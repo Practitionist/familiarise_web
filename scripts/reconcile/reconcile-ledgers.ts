@@ -20,6 +20,7 @@ import {
   evaluateLedgerBaseline,
   LEDGER_FINDINGS_BASELINE,
 } from "./ledger-findings-baseline";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type ReconcileScope = {
   /** Human-readable scope tag, e.g. "full" or "org:<orgId>". */
@@ -197,7 +198,7 @@ async function walletTotalsByOrgCurrency(
       kind: "WALLET",
       organizationId: { in: organizationIds },
     },
-    select: { id: true, organizationId: true, currency: true },
+    select: { id: true, organizationId: true },
   });
   const walletAccountIds = walletLedgerAccounts.map((a) => a.id);
   const netByAccountId = new Map<string, number>();
@@ -221,7 +222,7 @@ async function walletTotalsByOrgCurrency(
   const totals = new Map<string, number>();
   for (const wa of walletLedgerAccounts) {
     if (!wa.organizationId) continue;
-    const key = `${wa.organizationId}:${wa.currency}`;
+    const key = `${wa.organizationId}:${SETTLEMENT_CURRENCY}`;
     totals.set(key, (totals.get(key) ?? 0) + (netByAccountId.get(wa.id) ?? 0));
   }
   return totals;
@@ -262,7 +263,6 @@ export function walletDriftFindings(scope: {
           id: true,
           walletBalancePaise: true,
           ownerOrgId: true,
-          currency: true,
         },
       });
       if (accounts.length === 0) {
@@ -276,7 +276,7 @@ export function walletDriftFindings(scope: {
       const inSync: WalletAccountRef[] = [];
       for (const acct of accounts) {
         const walletTotal =
-          totals.get(`${acct.ownerOrgId}:${acct.currency}`) ?? 0;
+          totals.get(`${acct.ownerOrgId}:${SETTLEMENT_CURRENCY}`) ?? 0;
         const bal = acct.walletBalancePaise ?? 0;
         if (walletTotal === bal) {
           inSync.push({

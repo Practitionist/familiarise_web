@@ -183,7 +183,6 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
             select: {
               id: true,
               amountPaise: true,
-              currency: true,
               paymentIntent: true,
               paymentGateway: true,
               paymentStatus: true,

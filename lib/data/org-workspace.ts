@@ -25,6 +25,11 @@ import type {
 import prisma from "@/lib/prisma";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { describeAuditRows } from "@/lib/enterprise/audit-describe";
+import {
+  SETTLEMENT_CURRENCY,
+  withSettlementCurrency,
+  type SettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 /* ------------------------------------------------------------------ *
  * GET /api/organizations                                              *
@@ -46,7 +51,7 @@ export interface OperatorOrgRow {
       fundingSource: FundingSource;
       walletBalancePaise: number | null;
       minBalancePaise: number | null;
-      currency: string;
+      currency: SettlementCurrency;
     } | null;
   };
 }
@@ -75,7 +80,6 @@ export async function getOperatorOrganizations(
               fundingSource: true,
               walletBalancePaise: true,
               minBalancePaise: true,
-              currency: true,
             },
           },
         },
@@ -98,7 +102,9 @@ export async function getOperatorOrganizations(
         canHost: m.organization.canHost,
         // Flatten brandingProfile.logo so the UI sees the same shape as before.
         logo: m.organization.brandingProfile?.logo ?? null,
-        billingAccount: m.organization.billingAccount,
+        billingAccount:
+          m.organization.billingAccount &&
+          withSettlementCurrency(m.organization.billingAccount),
       },
     })),
   };
@@ -164,7 +170,6 @@ export async function getWorkspaceBillingRollup(
             select: {
               id: true,
               walletBalancePaise: true,
-              currency: true,
               fundingSource: true,
             },
           },
@@ -227,7 +232,7 @@ export async function getWorkspaceBillingRollup(
       organizationSlug: m.organization.slug,
       organizationStatus: m.organization.status,
       fundingSource: ba?.fundingSource ?? null,
-      currency: ba?.currency ?? "INR",
+      currency: SETTLEMENT_CURRENCY,
       walletBalancePaise: ba?.walletBalancePaise ?? 0,
       outstandingCount: inv?.outstandingCount ?? 0,
       outstandingPaise: inv?.outstandingPaise ?? 0,

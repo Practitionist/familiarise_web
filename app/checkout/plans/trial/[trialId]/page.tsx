@@ -21,6 +21,7 @@ import {
 } from "@/lib/trials/pay-link";
 
 import { TrialPayButton } from "./TrialPayButton";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * Branded checkout page for a paid trial.
@@ -72,7 +73,6 @@ export default async function TrialCheckoutPage({
             title: true,
             trialPricePaise: true,
             trialDurationMinutes: true,
-            priceCurrency: true,
             expertProfile: {
               select: { user: { select: { name: true } } },
             },
@@ -96,7 +96,7 @@ export default async function TrialCheckoutPage({
               where: { deletedAt: null },
               orderBy: { createdAt: "asc" },
               take: 1,
-              select: { id: true, amountPaise: true, currency: true },
+              select: { id: true, amountPaise: true },
             },
           },
         },
@@ -128,7 +128,7 @@ export default async function TrialCheckoutPage({
             deletedAt: null,
           },
           orderBy: { createdAt: "desc" },
-          select: { id: true, amountPaise: true, currency: true },
+          select: { id: true, amountPaise: true },
         })) ?? chargedPayment;
     }
   }
@@ -145,8 +145,7 @@ export default async function TrialCheckoutPage({
   const amountPaise = Number(
     chargedPayment?.amountPaise ?? trial.mentorshipPlan.trialPricePaise,
   );
-  const amountCurrency =
-    chargedPayment?.currency ?? trial.mentorshipPlan.priceCurrency;
+  const amountCurrency = SETTLEMENT_CURRENCY;
   // #1775 P-1 — the button lands on our pay page for a Razorpay order id.
   const payHref = payLinkHref({
     paymentId: chargedPayment?.id,

@@ -215,7 +215,7 @@ export async function walletCredit(
   const acct = await tx.billingAccount.update({
     where: { id: params.billingAccountId },
     data: { walletBalancePaise: { increment: params.amountPaise } },
-    select: { walletBalancePaise: true, currency: true, ownerOrgId: true },
+    select: { walletBalancePaise: true, ownerOrgId: true },
   });
   const balanceAfter = readCachedBalance(params.billingAccountId, acct);
 

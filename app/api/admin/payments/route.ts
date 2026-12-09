@@ -13,6 +13,7 @@ import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readPageParams } from "@/lib/backoffice/list-paging";
 import type { PaymentListItem } from "@/lib/backoffice/money-list-schemas";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const FiltersSchema = z.object({
   status: z.nativeEnum(PaymentStatus).optional(),
@@ -26,7 +27,6 @@ const FiltersSchema = z.object({
 const PAYMENT_LIST_SELECT = {
   id: true,
   amountPaise: true,
-  currency: true,
   paymentIntent: true,
   paymentGateway: true,
   paymentStatus: true,
@@ -89,7 +89,7 @@ export async function GET(req: NextRequest) {
     const payments = rows.map((p): PaymentListItem => ({
       id: p.id,
       amountPaise: Number(p.amountPaise),
-      currency: p.currency,
+      currency: SETTLEMENT_CURRENCY,
       paymentIntent: p.paymentIntent,
       paymentGateway: p.paymentGateway,
       paymentStatus: p.paymentStatus,

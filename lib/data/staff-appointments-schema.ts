@@ -7,7 +7,6 @@ import {
   AppointmentStatus,
   BookingSource,
   ClassStatus,
-  Currency,
   PaymentGateway,
   PaymentStatus,
   RescheduleInitiatorRole,
@@ -77,7 +76,7 @@ export const staffAppointmentSchema = z.object({
     .object({
       id: z.string(),
       amountPaise: z.number(),
-      currency: z.nativeEnum(Currency),
+      currency: z.string(),
       status: z.nativeEnum(PaymentStatus),
       gateway: z.nativeEnum(PaymentGateway),
       /** When a pending order's pay window closes. */

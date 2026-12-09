@@ -208,7 +208,6 @@ export async function POST(request: NextRequest) {
       description,
       durationInMonths,
       pricePaise,
-      priceCurrency,
       maxParticipants,
       refundWindowHours,
       language,
@@ -351,7 +350,6 @@ export async function POST(request: NextRequest) {
                   description,
                   durationInMonths,
                   pricePaise,
-                  priceCurrency,
                   maxParticipants,
                   refundWindowHours,
                   lateJoinUntilSession,
@@ -631,7 +629,6 @@ export async function PATCH(request: NextRequest) {
       description,
       durationInMonths,
       pricePaise,
-      priceCurrency,
       certificateProvided,
       waitlistEnabled,
       waitlistMax,
@@ -874,8 +871,6 @@ export async function PATCH(request: NextRequest) {
                     updateData.durationInMonths = durationInMonths;
                   if (pricePaise !== undefined)
                     updateData.pricePaise = pricePaise;
-                  if (priceCurrency !== undefined)
-                    updateData.priceCurrency = priceCurrency;
                   if (certificateProvided !== undefined)
                     updateData.certificateProvided = certificateProvided;
                   if (waitlistEnabled !== undefined)

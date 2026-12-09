@@ -125,7 +125,7 @@ async function readAs(id: string, role = "CONSULTANT") {
   });
   const body = (await res.json()) as {
     data?: {
-      payment?: { userId: string }[];
+      payment?: { userId: string; currency?: string }[];
       participants?: { userId: string }[];
     };
   };
@@ -154,6 +154,7 @@ describe("appointment detail seat scope", () => {
     const { status, data } = await readAs("host-user");
     expect(status).toBe(200);
     expect(data?.payment?.map((p) => p.userId)).toEqual(["buyer-a", "buyer-b"]);
+    expect(data?.payment?.map((p) => p.currency)).toEqual(["INR", "INR"]);
     expect(data?.participants?.map((p) => p.userId)).toEqual([
       "buyer-a",
       "buyer-b",

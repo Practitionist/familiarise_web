@@ -7,7 +7,7 @@
  * session first (requirePersonalProfileAccess).
  */
 
-import type { Currency, PayoutMethod, PayoutStatus } from "@prisma/client";
+import type { PayoutMethod, PayoutStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
 import { sanitizePayoutFailure } from "@/lib/dashboard/earnings-state";
@@ -15,6 +15,7 @@ import {
   RECOVERY_RELEASING_STATUSES,
   clawbackRecoveredPaise,
 } from "@/lib/payments/payouts/clawback-recovery";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface PayoutTimelineStep {
   label: string;
@@ -25,7 +26,7 @@ export interface ConsultantPayoutDetail {
   id: string;
   status: PayoutStatus;
   method: PayoutMethod;
-  currency: Currency;
+  currency: string;
   amountPaise: number;
   tdsPaise: number;
   tdsRateBps: number | null;
@@ -70,7 +71,6 @@ export async function readConsultantPayoutDetail(args: {
       id: true,
       status: true,
       method: true,
-      currency: true,
       amount: true,
       tdsDeducted: true,
       netAmount: true,
@@ -136,7 +136,7 @@ export async function readConsultantPayoutDetail(args: {
     id: payout.id,
     status: payout.status,
     method: payout.method,
-    currency: payout.currency,
+    currency: SETTLEMENT_CURRENCY,
     amountPaise: payout.amount,
     tdsPaise: payout.tdsDeducted,
     tdsRateBps: payout.tdsRateAppliedBps,

@@ -23,6 +23,7 @@ import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 const EarningStatusSchema = z.enum([
   "PENDING",
@@ -101,7 +102,6 @@ export async function GET(
             id: true,
             amountPaise: true,
             originalAmountPaise: true,
-            currency: true,
             paymentStatus: true,
             appointmentId: true,
             createdAt: true,
@@ -130,7 +130,7 @@ export async function GET(
   const nextCursor = hasMore ? (rows[rows.length - 1]?.id ?? null) : null;
 
   return NextResponse.json({
-    data: rows,
+    data: rows.map(withSettlementCurrency),
     pagination: { hasMore, nextCursor, limit: q.limit },
     aggregates: aggregates.map((g) => ({
       status: g.status,

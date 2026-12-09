@@ -30,7 +30,6 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
             expertProfileId: consultant.expertProfile.id,
             title: "Beginner Class",
             description: pick(CLASS_DESCRIPTIONS, i),
-            priceCurrency: "INR",
             durationInMonths: 1,
             pricePaise: faker.number.int({ min: 1990000, max: 3990000 }), // ₹19900-₹39900 in paise
             sessionsPerWeek: 1,
@@ -83,7 +82,6 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
             expertProfileId: consultant.expertProfile.id,
             title: "Intermediate Class",
             description: pick(CLASS_DESCRIPTIONS, i),
-            priceCurrency: "INR",
             durationInMonths: 3,
             pricePaise: faker.number.int({ min: 3490000, max: 6990000 }), // ₹34900-₹69900 in paise
             sessionsPerWeek: 2,
@@ -136,7 +134,6 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
             expertProfileId: consultant.expertProfile.id,
             title: "Advanced Class",
             description: pick(CLASS_DESCRIPTIONS, i),
-            priceCurrency: "INR",
             durationInMonths: 6,
             pricePaise: faker.number.int({ min: 4990000, max: 9990000 }), // ₹49900-₹99900 in paise
             sessionsPerWeek: 3,

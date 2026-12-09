@@ -259,7 +259,6 @@ export async function stageCaptureRefund(
       originalAmountPaise: input.charge.originalAmount,
       taxAmountPaise: input.charge.taxAmount,
       gstRegime: input.charge.gstRegime,
-      currency: "INR",
       paymentMethod: gatewayPaymentMethod(input.method),
       paymentIntent: input.paymentIntent,
       paymentGateway: "RAZORPAY",

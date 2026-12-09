@@ -69,6 +69,7 @@ import {
   createEarningsFromPayment,
   resolvePaymentForEarnings,
 } from "../../../lib/payments/payouts";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const DAY_MS = 24 * HOUR_MS;
 const OLD_GSTIN = process.env.PLATFORM_GSTIN;
@@ -114,7 +115,7 @@ const amountsOf = (rows: Awaited<ReturnType<typeof earningsOf>>) =>
     role: r.role,
     shareBps: r.shareBps,
     cycleOrdinal: r.cycleOrdinal,
-    currency: r.currency,
+    currency: SETTLEMENT_CURRENCY,
   }));
 
 describe("a licence-funded booking past its cap whose member pays the overage", () => {

@@ -86,7 +86,6 @@ export async function GET(
     creditNoteNumber: creditNote.creditNoteNumber,
     issuedAt: creditNote.issuedAt ?? creditNote.createdAt,
     reason: creditNote.reason,
-    displayCurrency: "INR",
     subtotalPaise: Number(creditNote.subtotalPaise),
     igstPaise: Number(creditNote.igstPaise),
     cgstPaise: Number(creditNote.cgstPaise),

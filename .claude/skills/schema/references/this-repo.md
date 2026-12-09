@@ -313,8 +313,13 @@ request with every reader, writer, seed and test that named it, into
 `feat/cutover-baseline`, never `dev`; the per-column list and live counts are in
 `docs/prisma/04-baseline-drops.md`. A tax fact lives on the encrypted tax-info row
 (`ExpertTaxInfo`, `OrganizationTaxInfo`), never on a profile: the TDS engine reads
-only whether a PAN is on file. No row stores a display currency or an FX rate for
-a buyer, because every amount is charged and shown in INR.
+only whether a PAN is on file. No row stores a currency, a display currency or
+an FX rate: every money column is INR paise by its `…Paise` name. Outgoing payloads
+(API JSON, webhooks, emails, Novu, gateway calls) still carry `currency: "INR"`
+from `SETTLEMENT_CURRENCY` (`lib/payments/settlement-currency.ts`), as Razorpay,
+Google `Money`, Square and PayPal pair every amount with an ISO 4217 code; a type
+that mirrors a row drops `currency`, a type that describes a payload keeps it.
+Record: `docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`.
 
 **When the sidecar step times out.** `prisma db push` drops the sidecar-owned
 uniques `appointment_feedback_level_key`, `consultant_earnings_occurrence_key`

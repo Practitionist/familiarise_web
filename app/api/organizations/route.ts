@@ -49,12 +49,6 @@ import { newId } from "@/lib/ids/new-id";
 // yet — callers that pick it would otherwise silently fall into the
 // TAG_ONLY path in checkout. Re-add here once checkout has a dedicated
 // PROJECT branch.
-// #1396 — the `Currency` enum stays on the column (ADR 15 keeps the type), but
-// this API refuses to write anything except INR. `BillingAccount.currency` is
-// forwarded verbatim into `createRazorpayOrder` by the wallet top-up route, and
-// every amount the platform stores is INR paise, so a USD account priced a
-// ₹1,000 top-up as a $1,000 order.
-const CurrencySchema = z.literal("INR");
 const DataRegionSchema = z.enum(["IN", "US", "EU"]);
 const SizeBucketSchema = z.enum([
   "SMALL_1_50",
@@ -99,7 +93,6 @@ const CreateBodySchema = z
     canHost: z.boolean().default(false),
     fundingSource: SelfServiceFundingSourceSchema.default("PERSONAL"),
     billingEmail: z.string().email(),
-    currency: CurrencySchema.default("INR"),
     paymentTermsDays: z.coerce.number().int().min(0).max(180).optional(),
     description: z.string().max(5000).nullable().optional(),
     industry: z.string().max(120).nullable().optional(),
@@ -293,8 +286,6 @@ export async function POST(req: NextRequest) {
           canSponsor: body.canSponsor,
           canHost: body.canHost,
           dataResidencyRegion: body.dataResidencyRegion,
-          contractCurrency: body.currency,
-          reportingCurrency: body.currency,
           billingEmail: body.billingEmail,
           paymentTermsDays: body.paymentTermsDays ?? 30,
           // #768 — branding fields live on OrgBrandingProfile. Upserted
@@ -339,7 +330,6 @@ export async function POST(req: NextRequest) {
           data: {
             ownerOrgId: org.id,
             billingEmail: body.billingEmail,
-            currency: body.currency,
             fundingSource: body.fundingSource,
             walletBalancePaise: body.fundingSource === "WALLET" ? 0 : null,
             // New WALLET accounts start enrolled in low-balance alerts

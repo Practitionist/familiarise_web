@@ -148,7 +148,6 @@ export async function GET(
     const data: OrgInvoicePdfData = {
       invoiceNumber: invoice.invoiceNumber,
       status: invoice.status,
-      displayCurrency: invoice.displayCurrency,
       subtotalPaise: invoice.subtotalPaise,
       igstPaise: invoice.igstPaise,
       cgstPaise: invoice.cgstPaise,

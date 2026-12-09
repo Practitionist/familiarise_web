@@ -68,7 +68,6 @@ export async function writeCheckoutPayment(
     amount,
     originalAmount,
     taxAmount,
-    currency,
     discountCodeId,
     consulteeBillingStateCode,
     buyerCountry: detectedBuyerCountry,
@@ -124,7 +123,6 @@ export async function writeCheckoutPayment(
     originalAmountPaise: originalAmount,
     // The licence invoice books the GST; a licensed booking books none.
     taxAmountPaise: isOrgLicensedPayment ? 0 : taxAmount,
-    currency,
     paymentMethod: isOrgWalletPayment
       ? "WALLET"
       : isOrgInvoicedPayment

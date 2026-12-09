@@ -160,7 +160,6 @@ export async function POST(request: NextRequest) {
         durationInMonths,
         durationInWeeks,
         pricePaise: Math.round(validatedData.pricePaise),
-        priceCurrency: validatedData.priceCurrency,
         sessionsPerWeek: validatedData.sessionsPerWeek,
         sessionDurationInHours,
         totalSessions,

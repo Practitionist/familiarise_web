@@ -25,6 +25,7 @@ import {
   assertRefundDoorOpen,
   assertTopUpOfPayment,
 } from "@/lib/backoffice/refund-eligibility";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /** One refund per dialog: a replay collapses on `Refund.dedupeKey @unique`, scoped to the admin and the payment. */
 function paymentRefundKey(
@@ -46,7 +47,6 @@ const REFUND_LIST_SELECT = {
   id: true,
   refundId: true,
   amountPaise: true,
-  currency: true,
   status: true,
   reason: true,
   paymentGateway: true,
@@ -111,7 +111,7 @@ export async function GET(req: NextRequest) {
       id: r.id,
       refundId: r.refundId,
       amountPaise: Number(r.amountPaise),
-      currency: r.currency,
+      currency: SETTLEMENT_CURRENCY,
       status: r.status,
       reason: r.reason,
       paymentGateway: r.paymentGateway,

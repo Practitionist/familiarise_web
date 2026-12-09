@@ -193,7 +193,6 @@ function makeWorld(legPaise: number) {
         usageLedgerEntryId: "ule-1",
       },
       bookingPricePaise: GROSS,
-      currency: "INR",
       paymentId: PAYMENT_ID,
       userId: "member-1",
       organizationId: ORG,

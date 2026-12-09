@@ -23,7 +23,6 @@ import {
   StyleSheet,
   renderToBuffer,
 } from "@react-pdf/renderer";
-import type { Currency } from "@prisma/client";
 // #1365 — the consumer documents share their page furniture, their Devanagari
 // registration and their formatting with the consumer tax invoice.
 import {
@@ -40,7 +39,6 @@ export type CreditNotePdfData = {
   creditNoteNumber: string;
   issuedAt?: Date | null;
   reason?: string | null;
-  displayCurrency: Currency;
   subtotalPaise: number;
   igstPaise: number;
   cgstPaise: number;
@@ -63,10 +61,10 @@ export type CreditNotePdfData = {
   };
 };
 
-function formatMoney(paise: number, currency: Currency): string {
-  return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", {
+function formatMoney(paise: number): string {
+  return new Intl.NumberFormat("en-IN", {
     style: "currency",
-    currency,
+    currency: "INR",
     minimumFractionDigits: 2,
   }).format(paise / 100);
 }
@@ -214,32 +212,24 @@ export function OrgCreditNoteDocument({
               Taxable value reduced (effective rate{" "}
               {effectiveTaxRate.toFixed(2)}%)
             </Text>
-            <Text style={styles.colNum}>
-              {formatMoney(data.subtotalPaise, data.displayCurrency)}
-            </Text>
+            <Text style={styles.colNum}>{formatMoney(data.subtotalPaise)}</Text>
           </View>
           {data.igstPaise > 0 && (
             <View style={styles.row}>
               <Text style={styles.colDesc}>IGST reversed</Text>
-              <Text style={styles.colNum}>
-                {formatMoney(data.igstPaise, data.displayCurrency)}
-              </Text>
+              <Text style={styles.colNum}>{formatMoney(data.igstPaise)}</Text>
             </View>
           )}
           {data.cgstPaise > 0 && (
             <View style={styles.row}>
               <Text style={styles.colDesc}>CGST reversed</Text>
-              <Text style={styles.colNum}>
-                {formatMoney(data.cgstPaise, data.displayCurrency)}
-              </Text>
+              <Text style={styles.colNum}>{formatMoney(data.cgstPaise)}</Text>
             </View>
           )}
           {data.sgstPaise > 0 && (
             <View style={styles.row}>
               <Text style={styles.colDesc}>SGST reversed</Text>
-              <Text style={styles.colNum}>
-                {formatMoney(data.sgstPaise, data.displayCurrency)}
-              </Text>
+              <Text style={styles.colNum}>{formatMoney(data.sgstPaise)}</Text>
             </View>
           )}
         </View>
@@ -249,7 +239,7 @@ export function OrgCreditNoteDocument({
             <View style={styles.totalLine}>
               <Text>Total credit to recipient</Text>
               <Text style={styles.grandTotal}>
-                {formatMoney(data.totalPaise, data.displayCurrency)}
+                {formatMoney(data.totalPaise)}
               </Text>
             </View>
           </View>
@@ -280,7 +270,6 @@ export type ConsumerCreditNotePdfData = {
   creditNoteNumber: string;
   issuedAt: Date;
   reason?: string | null;
-  currency: Currency;
   taxableValuePaise: number;
   cgstPaise: number;
   sgstPaise: number;
@@ -313,7 +302,6 @@ export function ConsumerCreditNoteDocument({
             data.reason ? ` — ${data.reason}` : ""
           }`}
           documentNumber={data.creditNoteNumber}
-          currency={data.currency}
           supplier={data.supplier}
           buyer={data.buyer}
           buyerHeading="Recipient"

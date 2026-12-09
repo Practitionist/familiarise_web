@@ -34,6 +34,7 @@ import {
   SESSION_TYPE_LABEL,
 } from "@/lib/labels/org-labels";
 import { JOIN_OPENS_LABEL, JOIN_WINDOW_NOTE } from "./join-window-copy";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const OVERAGE_BEHAVIOR_LABEL: Record<string, string> = {
   BLOCK: "Cap is enforced — bookings stop at the limit",
@@ -574,7 +575,7 @@ export default async function MyProgramPage({
                   <p className="text-xs font-semibold text-muted-foreground mt-2">
                     {formatCurrencyAmount(
                       Number(plan.pricePaise),
-                      plan.priceCurrency,
+                      SETTLEMENT_CURRENCY,
                     )}
                   </p>
                 </Link>

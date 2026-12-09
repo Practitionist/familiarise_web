@@ -271,7 +271,6 @@ export async function rollupOrgInvoiceAccruals(params: {
 
         const purchaseOrderId = await drawCoveringPurchaseOrder(tx, {
           organizationId,
-          currency: "INR",
           amountPaise: gst.totalPaise,
           now: issuedAt,
         });
@@ -287,15 +286,11 @@ export async function rollupOrgInvoiceAccruals(params: {
             invoiceNumber,
             fiscalYear,
             status: issueImmediately ? "ISSUED" : "DRAFT",
-            displayCurrency: "INR",
-            inrEquivalentPaise: gst.totalPaise,
             subtotalPaise: gst.subtotalPaise,
             igstPaise: gst.igstPaise,
             cgstPaise: gst.cgstPaise,
             sgstPaise: gst.sgstPaise,
             totalPaise: gst.totalPaise,
-            taxRate:
-              gst.igstPaise + gst.cgstPaise + gst.sgstPaise > 0 ? 0.18 : 0,
             hsnCode: gst.hsnCode,
             placeOfSupply: gst.placeOfSupply,
             reverseCharge: gst.reverseCharge,

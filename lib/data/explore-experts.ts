@@ -14,6 +14,7 @@ import {
   displayedScoreCount,
   PERSON_SCORE_ORDER,
 } from "@/lib/reviews-display";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * Server-side data access for the explore experts page.
@@ -67,7 +68,6 @@ export const consultantListInclude = {
       id: true,
       title: true,
       pricePaise: true,
-      priceCurrency: true,
       durationInHours: true,
     },
     // Cheapest-first: the drawer prints "starts from" off the taken rows, so
@@ -81,7 +81,6 @@ export const consultantListInclude = {
       id: true,
       title: true,
       pricePaise: true,
-      priceCurrency: true,
       durationInMonths: true,
       sessionsPerWeek: true,
       emailSupport: true,
@@ -192,7 +191,7 @@ export function toConsultantCard(row: ConsultantCardRow): IConsultantCardData {
       title: p.title,
       // BigInt (paise) → Number for serialization; fits Number.MAX_SAFE_INTEGER.
       pricePaise: Number(p.pricePaise),
-      priceCurrency: p.priceCurrency,
+      priceCurrency: SETTLEMENT_CURRENCY,
       durationInHours: p.durationInHours,
     })),
     mentorshipPlans: c.mentorshipPlans.map((p) => ({
@@ -200,7 +199,7 @@ export function toConsultantCard(row: ConsultantCardRow): IConsultantCardData {
       title: p.title,
       // BigInt (paise) → Number for serialization; fits Number.MAX_SAFE_INTEGER.
       pricePaise: Number(p.pricePaise),
-      priceCurrency: p.priceCurrency,
+      priceCurrency: SETTLEMENT_CURRENCY,
       durationInMonths: p.durationInMonths,
       sessionsPerWeek: p.sessionsPerWeek,
       emailSupport: p.emailSupport,
@@ -538,8 +537,8 @@ export const getCuratedExperts = unstable_cache(
       take: limit,
       include: consultantCardInclude,
     });
-    // Project through the allowlist — never spread the row (statutory PII +
-    // non-serializable Decimals must not cross the Server→Client boundary).
+    // Project through the allowlist — never spread the row (statutory PII
+    // must not cross the Server→Client boundary).
     return rows.map(toConsultantCard);
   },
   ["curated-experts", "v3"],

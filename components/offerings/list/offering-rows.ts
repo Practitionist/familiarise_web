@@ -20,6 +20,7 @@ import type {
 } from "@/types/planner-events";
 import type { OfferingPlanType } from "@/lib/offerings/stats";
 import { offeringStatKey } from "@/lib/offerings/stats";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export const OFFERING_TYPE_LABEL: Record<OfferingPlanType, string> = {
   consultation: "1:1",
@@ -134,7 +135,7 @@ function consultationRow(event: ConsultationPlanEvent): OfferingRow {
     instanceId: undefined,
     title: plan.title,
     description: plan.description ?? "",
-    priceText: price(plan.pricePaise, plan.priceCurrency),
+    priceText: price(plan.pricePaise, SETTLEMENT_CURRENCY),
     durationText: plural(plan.durationInHours, "hour", "hours"),
     sessionsPerWeek: null,
     sessionDurationInHours: null,
@@ -175,8 +176,8 @@ function subscriptionRow(event: SubscriptionPlanEvent): OfferingRow {
     // A weeks plan is priced for the whole plan; a months plan per month.
     priceText:
       typeof plan.durationInWeeks === "number"
-        ? `${price(plan.pricePaise, plan.priceCurrency)} for ${plural(plan.durationInWeeks, "week", "weeks")}`
-        : `${price(plan.pricePaise, plan.priceCurrency)}/mo`,
+        ? `${price(plan.pricePaise, SETTLEMENT_CURRENCY)} for ${plural(plan.durationInWeeks, "week", "weeks")}`
+        : `${price(plan.pricePaise, SETTLEMENT_CURRENCY)}/mo`,
     durationText:
       typeof plan.durationInWeeks === "number"
         ? plural(plan.durationInWeeks, "week", "weeks")
@@ -223,7 +224,7 @@ function webinarRow(
     instanceId: event.id,
     title: plan.title,
     description: plan.description ?? "",
-    priceText: price(plan.pricePaise, plan.priceCurrency),
+    priceText: price(plan.pricePaise, SETTLEMENT_CURRENCY),
     durationText: plural(plan.durationInHours, "hour", "hours"),
     sessionsPerWeek: null,
     sessionDurationInHours: null,
@@ -295,7 +296,7 @@ function classRows(
       instanceId: event.id,
       title: plan.title,
       description: plan.description ?? "",
-      priceText: price(plan.pricePaise, plan.priceCurrency),
+      priceText: price(plan.pricePaise, SETTLEMENT_CURRENCY),
       durationText: plural(plan.durationInMonths, "month", "months"),
       sessionsPerWeek,
       sessionDurationInHours,

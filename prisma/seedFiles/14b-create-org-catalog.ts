@@ -61,7 +61,6 @@ export async function createOrgCatalog() {
     const common = {
       organizationId: org.id,
       expertProfileId: consultantProfileId,
-      priceCurrency: "INR" as const,
       language: "English",
       targetAudience: pick(TARGET_AUDIENCE_POOL, orgIndex),
       whatsIncluded: pick(WHATS_INCLUDED_POOL, orgIndex),

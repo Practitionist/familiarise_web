@@ -41,6 +41,11 @@ import {
   BUYER_PAYMENT_DISPLAY_SELECT,
   DISCOUNT_CODE_SUMMARY_SELECT,
 } from "@/lib/data/payments-select";
+import {
+  SETTLEMENT_CURRENCY,
+  withSettlementCurrency,
+  type SettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 /** A Date on the server seed, an ISO string after a JSON refetch. */
 type Stamp = Date | string;
@@ -108,7 +113,7 @@ export interface ConsulteeCreditUsageRow {
   payment: {
     id: string;
     amountPaise: number;
-    currency: string;
+    currency: SettlementCurrency;
     createdAt: Stamp;
   } | null;
 }
@@ -128,7 +133,6 @@ const planSelect = {
   select: {
     title: true,
     pricePaise: true,
-    priceCurrency: true,
     expertProfile: {
       select: { user: { select: { name: true } } },
     },
@@ -367,7 +371,7 @@ function toPaymentInput(
     refunds: p.refunds,
     amountPaise: p.amountPaise,
     taxAmountPaise: p.taxAmountPaise,
-    currency: p.currency,
+    currency: SETTLEMENT_CURRENCY,
     createdAt: p.createdAt,
     expiresAt: p.expiresAt,
     gatewayOrderMinted:
@@ -421,7 +425,7 @@ export function toRow(p: PaymentRecord): ConsulteePaymentRow {
     amountPaise: p.amountPaise,
     originalAmountPaise: p.originalAmountPaise,
     taxAmountPaise: p.taxAmountPaise,
-    currency: p.currency,
+    currency: SETTLEMENT_CURRENCY,
     status: p.paymentStatus,
     paymentMethod: p.paymentMethod,
     paymentGateway: p.paymentGateway,
@@ -502,7 +506,6 @@ export async function readConsulteePayments(args: {
             select: {
               id: true,
               amountPaise: true,
-              currency: true,
               createdAt: true,
             },
           },
@@ -521,8 +524,11 @@ export async function readConsulteePayments(args: {
     total,
     page: query.page,
     pageSize: query.pageSize,
-    credits,
-    creditUsages,
+    credits: credits.map(withSettlementCurrency),
+    creditUsages: creditUsages.map((u) => ({
+      ...u,
+      payment: u.payment && withSettlementCurrency(u.payment),
+    })),
     creditSummary: {
       total: sum(creditAgg._sum.amountPaise),
       used: sum(creditAgg._sum.usedAmountPaise),
@@ -570,7 +576,6 @@ export async function readConsulteeMoneySummary(args: {
       },
       select: {
         amountPaise: true,
-        currency: true,
         refunds: {
           where: { deletedAt: null, status: "SUCCEEDED" },
           select: { amountPaise: true, status: true },
@@ -584,7 +589,7 @@ export async function readConsulteeMoneySummary(args: {
   ]);
   const byCurrency = new Map<string, number>();
   for (const p of paid) {
-    const currency = p.currency || "INR";
+    const currency = SETTLEMENT_CURRENCY;
     const net = Number(p.amountPaise) - refundedPaise(p);
     byCurrency.set(currency, (byCurrency.get(currency) ?? 0) + net);
   }
@@ -625,7 +630,6 @@ export async function readConsulteeFailedRefunds(
     },
     select: {
       amountPaise: true,
-      currency: true,
       createdAt: true,
       payment: {
         select: {
@@ -649,6 +653,6 @@ export async function readConsulteeFailedRefunds(
     .map((r) => ({
       paymentId: r.payment.parentPaymentId ?? r.payment.id,
       amountPaise: Number(r.amountPaise),
-      currency: r.currency,
+      currency: SETTLEMENT_CURRENCY,
     }));
 }

@@ -21,6 +21,7 @@ import {
   type BookingPresentationInput,
   type PaymentInput,
 } from "@/lib/dashboard/money-state";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 type Detail = TAppointmentDetail["appointment"];
 type PaymentRow = Detail["payment"][number];
@@ -39,7 +40,7 @@ function toPaymentInput(
     refunds: p.refunds,
     amountPaise: p.amountPaise,
     taxAmountPaise: p.taxAmountPaise,
-    currency: p.currency,
+    currency: SETTLEMENT_CURRENCY,
     createdAt: p.createdAt,
     expiresAt: "expiresAt" in p ? p.expiresAt : null,
     capturedAt: "capturedAt" in p ? p.capturedAt : null,
@@ -83,7 +84,7 @@ export function detailEntitlement(
 }
 
 type Money = bigint | number | string;
-type Priced = { pricePaise: Money; priceCurrency: string };
+type Priced = { pricePaise: Money };
 type Requested = {
   status: string;
   requestedAt?: Date | string | null;
@@ -101,7 +102,6 @@ export type LifecycleRows = {
     | (Requested & {
         mentorshipPlan?: {
           trialPricePaise: Money;
-          priceCurrency: string;
         } | null;
       })
     | null;
@@ -181,7 +181,7 @@ export function planOf(a: LifecycleRows): BookingPresentationInput["plan"] {
     return p
       ? {
           pricePaise: p.trialPricePaise ?? 0,
-          currency: p.priceCurrency,
+          currency: SETTLEMENT_CURRENCY,
           sessions: 1,
         }
       : null;
@@ -190,7 +190,7 @@ export function planOf(a: LifecycleRows): BookingPresentationInput["plan"] {
     const p = a.mentorship.mentorshipPlan;
     return {
       pricePaise: p.pricePaise,
-      currency: p.priceCurrency,
+      currency: SETTLEMENT_CURRENCY,
       // #1766 — the entitlement frozen at purchase, not today's plan.
       sessions: sessionsTotalOf({
         sessionsTotal: a.mentorship.sessionsTotal ?? null,
@@ -203,7 +203,7 @@ export function planOf(a: LifecycleRows): BookingPresentationInput["plan"] {
     a.webinar?.webinarPlan ??
     a.class?.classPlan;
   return p
-    ? { pricePaise: p.pricePaise, currency: p.priceCurrency, sessions: 1 }
+    ? { pricePaise: p.pricePaise, currency: SETTLEMENT_CURRENCY, sessions: 1 }
     : null;
 }
 

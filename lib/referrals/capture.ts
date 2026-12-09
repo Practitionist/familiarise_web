@@ -155,7 +155,6 @@ export async function recordReferralCapture(
                 userId: referral.referralCode.userId,
                 amountPaise: cfg.referrerRewardPaise,
                 remainingAmountPaise: cfg.referrerRewardPaise,
-                currency: "INR",
                 source: "REFERRAL_BONUS",
                 referralId: referral.id,
                 state: "PENDING",

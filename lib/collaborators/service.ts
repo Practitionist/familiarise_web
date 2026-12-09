@@ -226,7 +226,6 @@ async function readStanding(
     select: {
       deletedAt: true,
       verificationStatus: true,
-      residencyStatus: true,
       taxInfo: { select: { isIndianResident: true } },
       user: {
         select: { id: true, banned: true, banExpires: true, erasedAt: true },
@@ -244,10 +243,7 @@ async function readStanding(
     profile.user.banned === true &&
     (!profile.user.banExpires || profile.user.banExpires > new Date());
   if (banActive) return { ok: false, reason: "SUSPENDED" };
-  if (
-    profile.residencyStatus === "NON_RESIDENT" ||
-    profile.taxInfo?.isIndianResident === false
-  ) {
+  if (profile.taxInfo?.isIndianResident === false) {
     return { ok: false, reason: "NOT_PAYABLE" };
   }
   return { ok: true, userId: profile.user.id };

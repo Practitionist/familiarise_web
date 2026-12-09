@@ -1,6 +1,5 @@
 import { faker } from "@faker-js/faker";
 import {
-  Currency,
   OccurrenceCompletionStatus,
   OccurrenceOutcome,
   PaymentGateway,
@@ -161,7 +160,6 @@ export async function createPayments(users: UserWithProfiles[]) {
         // summed EUR + GBP + USD + INR minor units into one figure and labelled
         // it with a single symbol — the operator home page read ₹26,47,683.47
         // for a number that was four currencies added together.
-        currency: Currency.INR,
         description,
         receiptUrl: faker.internet.url(),
         // The upper-case values the capture webhook stores for a gateway charge.

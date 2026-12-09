@@ -62,7 +62,7 @@ import {
 } from "@/lib/email/senders/money";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
 import { voidVestedReferralRewards } from "@/lib/referrals/credit-reversal";
-import { toCurrencyEnum } from "@/lib/payments/validation/currency-guards";
+import { toSettlementCurrency } from "@/lib/payments/validation/currency-guards";
 import { getAppUrl } from "@/lib/url";
 import { goHref } from "@/lib/dashboard/go";
 import {
@@ -124,6 +124,7 @@ import {
   attemptStaged as attemptStagedEmails,
   type StagedRecipientEmail,
 } from "@/lib/email/send-to-recipients";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // Re-export payment handlers from lib (architectural fix)
 export {
@@ -294,13 +295,13 @@ export async function handleOrgPaymentSuccess(
           select: {
             name: true,
             billingAccount: {
-              select: { walletBalancePaise: true, currency: true },
+              select: { walletBalancePaise: true },
             },
           },
         });
         if (orgRow) {
           const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing`;
-          const currency = orgRow.billingAccount?.currency ?? "INR";
+          const currency = SETTLEMENT_CURRENCY;
           const newBalancePaise =
             orgRow.billingAccount?.walletBalancePaise ?? 0;
           const owners =
@@ -1213,13 +1214,11 @@ export async function handleRefundCreated(
           return;
         }
 
-        // Create new refund record
+        // A refund in any currency but INR throws here and dead-letters the event.
+        toSettlementCurrency(currency);
         const createdRefund = await tx.refund.create({
           data: {
             amountPaise: amount,
-            // #781 §A — gateway hands back a free-form ISO code; an unsupported
-            // one throws here and dead-letters the event rather than booking it.
-            currency: toCurrencyEnum(currency),
             status: mappedNewStatus,
             refundId,
             paymentGateway: PaymentGateway.RAZORPAY,
@@ -1538,6 +1537,8 @@ export async function handleDisputeCreated(
             `${DISPUTE_BEFORE_JOURNAL}:${disputeId}:${payment.id}`,
           );
         }
+        // A dispute in any currency but INR throws here and dead-letters the event.
+        toSettlementCurrency(currency);
         const created = await tx.dispute.create({
           data: {
             amountPaise: amount,
@@ -1547,7 +1548,6 @@ export async function handleDisputeCreated(
               amount,
               deducted,
             ),
-            currency: toCurrencyEnum(currency),
             reason,
             status: createdStatus ?? "NEEDS_RESPONSE",
             ...decidedStamp(createdStatus ?? "NEEDS_RESPONSE"),
@@ -1591,7 +1591,7 @@ export async function handleDisputeCreated(
           }
           const outcomeNotice = await stageDisputeUpdatedNotification(
             tx,
-            { paymentId: payment.id, amountPaise: amount, currency, reason },
+            { paymentId: payment.id, amountPaise: amount, reason },
             created.status,
             created.status,
             disputeId,
@@ -2468,7 +2468,6 @@ async function stageDisputeUpdatedNotification(
   dispute: {
     paymentId: string;
     amountPaise: number;
-    currency: string;
     reason: string | null;
   },
   priorStatus: DisputeStatus,
@@ -2494,7 +2493,7 @@ async function stageDisputeUpdatedNotification(
       {
         disputeId,
         amount: dispute.amountPaise,
-        currency: dispute.currency,
+        currency: SETTLEMENT_CURRENCY,
         reason: dispute.reason || "",
         status: mappedStatus,
         dashboardUrl,
@@ -2508,7 +2507,7 @@ async function stageDisputeUpdatedNotification(
           paymentId: dispute.paymentId,
           kind: "OPENED",
           amountPaise: dispute.amountPaise,
-          currency: dispute.currency,
+          currency: SETTLEMENT_CURRENCY,
           reason: dispute.reason,
           respondBy: respondBy ? new Date(respondBy * 1000) : null,
           dashboardUrl,
@@ -2527,7 +2526,7 @@ async function stageDisputeUpdatedNotification(
       {
         disputeId,
         amount: dispute.amountPaise,
-        currency: dispute.currency,
+        currency: SETTLEMENT_CURRENCY,
         reason: dispute.reason || undefined,
         status: mappedStatus,
         dashboardUrl,
@@ -2541,7 +2540,7 @@ async function stageDisputeUpdatedNotification(
           paymentId: dispute.paymentId,
           kind: "RESOLVED",
           amountPaise: dispute.amountPaise,
-          currency: dispute.currency,
+          currency: SETTLEMENT_CURRENCY,
           reason: dispute.reason,
           outcome: mappedStatus,
           dashboardUrl,

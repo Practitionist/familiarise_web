@@ -1,6 +1,5 @@
 import {
   PaymentStatus,
-  type Currency,
   type GstRegime,
   type PaymentGateway,
 } from "@prisma/client";
@@ -16,7 +15,6 @@ export type PriorIntent = {
   amountPaise: number;
   originalAmountPaise: number;
   taxAmountPaise: number;
-  currency: Currency;
   paymentGateway: PaymentGateway;
   /** Copied so a late capture on the tombstone keeps the regime it was priced under. */
   gstRegime: GstRegime | null;
@@ -37,7 +35,6 @@ export async function tombstonePriorIntent(
       originalAmountPaise: prior.originalAmountPaise,
       taxAmountPaise: prior.taxAmountPaise,
       gstRegime: prior.gstRegime,
-      currency: prior.currency,
       paymentMethod: "CARD",
       paymentIntent: prior.paymentIntent,
       gatewayPaymentId: prior.gatewayPaymentId,

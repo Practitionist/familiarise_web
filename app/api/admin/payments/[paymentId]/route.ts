@@ -11,6 +11,7 @@ import {
   DISCOUNT_CODE_SUMMARY_SELECT,
   FUNDING_LEG_SUMMARY_SELECT,
 } from "@/lib/data/payments-select";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 interface RouteParams {
   params: Promise<{
@@ -35,7 +36,6 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         originalAmountPaise: true,
         taxAmountPaise: true,
         welcomeDiscountPaise: true,
-        currency: true,
         description: true,
         receiptUrl: true,
         paymentMethod: true,
@@ -88,7 +88,9 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     const { appointment, ...payment } = row;
     return NextResponse.json({
-      ...payment,
+      ...withSettlementCurrency(payment),
+      refunds: payment.refunds.map(withSettlementCurrency),
+      disputes: payment.disputes.map(withSettlementCurrency),
       appointment: appointment && {
         id: appointment.id,
         appointmentType: appointment.appointmentType,

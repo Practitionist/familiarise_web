@@ -271,7 +271,6 @@ export async function mintConsumerInvoice(
       id: true,
       amountPaise: true,
       taxAmountPaise: true,
-      currency: true,
       paymentStatus: true,
       deletedAt: true,
       buyerCountry: true,
@@ -405,7 +404,6 @@ export async function mintConsumerInvoice(
       sgstPaise: tax.sgstPaise,
       igstPaise: tax.igstPaise,
       totalPaise: tax.totalPaise,
-      currency: payment.currency,
       // A digital product sale carries its category's SAC; every other supply is coaching.
       sacCode: payment.digitalProductPurchase
         ? DIGITAL_PRODUCT_SAC_CODES[

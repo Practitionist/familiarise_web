@@ -44,7 +44,6 @@ it("a checkout body with displayCurrency writes an INR payment", async () => {
   const payment = await prisma.payment.findFirstOrThrow({
     where: { clientIdempotencyKey: body.clientIdempotencyKey },
     select: {
-      currency: true,
       paymentStatus: true,
     },
   });

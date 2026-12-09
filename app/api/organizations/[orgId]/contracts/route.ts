@@ -15,6 +15,7 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { formatAuditDate } from "@/lib/labels/org-labels";
 import { computeCycleEnd } from "@/lib/enterprise/cycle-engine";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import {
   ContractStatusSchema,
@@ -44,7 +45,7 @@ export async function GET(
     },
     include: {
       billingAccount: {
-        select: { id: true, fundingSource: true, currency: true },
+        select: { id: true, fundingSource: true },
       },
       purchaseOrder: {
         select: { id: true, poNumber: true, status: true },
@@ -70,6 +71,7 @@ export async function GET(
   return NextResponse.json({
     data: contracts.map((c) => ({
       ...c,
+      billingAccount: withSettlementCurrency(c.billingAccount),
       supersededByContractId: c.supersededByContractId ?? null,
       supersededAt: c.supersededAt ?? null,
       supersessionReason: c.supersessionReason ?? null,
@@ -109,7 +111,6 @@ export async function POST(
     where: { id: body.billingAccountId },
     select: {
       ownerOrgId: true,
-      currency: true,
       fundingSource: true,
       subscription: { select: { id: true } },
     },

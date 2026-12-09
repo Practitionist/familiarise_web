@@ -177,6 +177,7 @@ import {
   type RequestExpiredNotice,
   type StagedRequestExpiredNotice,
 } from "@/lib/booking/expiry-notices";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export {
   createAppointmentFromWebhook,
@@ -323,13 +324,13 @@ async function adoptPreMintRow(
 ): Promise<boolean> {
   const row = await tx.payment.findUnique({
     where: { id: adoption.paymentId },
-    select: { paymentIntent: true, amountPaise: true, currency: true },
+    select: { paymentIntent: true, amountPaise: true },
   });
   if (
     !row ||
     !isPreMintIntent(row.paymentIntent) ||
     row.amountPaise !== adoption.amount ||
-    row.currency !== adoption.currency.toUpperCase()
+    SETTLEMENT_CURRENCY !== adoption.currency.toUpperCase()
   ) {
     return false;
   }
@@ -908,7 +909,7 @@ export async function handlePaymentSuccess(
                 user_id: payment.userId,
                 user_email: payment.user.email,
                 amount: payment.amountPaise,
-                currency: payment.currency,
+                currency: SETTLEMENT_CURRENCY,
                 error: refusal.reason,
                 action_required: payment.appointmentId
                   ? "IMMEDIATE: confirm the existing booking by hand or refund in full"
@@ -1310,7 +1311,7 @@ export async function handlePaymentSuccess(
             userId: payment.userId,
             userName: payment.user.name,
             amount: payment.amountPaise,
-            currency: payment.currency,
+            currency: SETTLEMENT_CURRENCY,
             capturedAfterTerminal: confirmResult.capturedAfterTerminal,
             doubleBookingBlocked: confirmResult.doubleBookingBlocked ?? false,
             seatReleased: confirmResult.seatReleased ?? false,
@@ -1809,7 +1810,6 @@ export async function handlePaymentFailure(
         paymentStatus: true,
         appointmentId: true,
         amountPaise: true,
-        currency: true,
         expiresAt: true,
         user: { select: { email: true, name: true } },
       },
@@ -1821,7 +1821,7 @@ export async function handlePaymentFailure(
       prePayment.appointmentId
     ) {
       preRenderedFailedEmail = await preparePaymentFailedEmail(
-        { ...prePayment, failureReason },
+        { ...prePayment, failureReason, currency: SETTLEMENT_CURRENCY },
         prisma,
       );
     }
@@ -1845,7 +1845,6 @@ export async function handlePaymentFailure(
         userId: true,
         appointmentId: true,
         amountPaise: true,
-        currency: true,
         expiresAt: true,
         user: { select: { email: true, name: true } },
         appointment: {
@@ -1962,7 +1961,7 @@ export async function handlePaymentFailure(
 
     const failedEmail = await stagePaymentFailedEmail(
       tx,
-      { ...payment, failureReason },
+      { ...payment, failureReason, currency: SETTLEMENT_CURRENCY },
       preRenderedFailedEmail,
     );
 
@@ -1979,7 +1978,7 @@ export async function handlePaymentFailure(
       payment.userId,
       {
         amount: payment.amountPaise,
-        currency: payment.currency,
+        currency: SETTLEMENT_CURRENCY,
         consultantName,
         appointmentType,
         failureReason: failureReason ?? "",

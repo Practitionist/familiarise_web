@@ -489,7 +489,6 @@ describe("the organisation rail", () => {
       data: {
         organizationId: org.id,
         accountHolderName: "Host org",
-        accountNumberEncrypted: "",
         accountNumberLast4: "4321",
         bankName: "Test Bank",
         ifscCode: "TEST0000001",

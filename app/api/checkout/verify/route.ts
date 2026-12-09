@@ -36,6 +36,7 @@ import {
   confirmGatewayTimeout,
   settledBy,
 } from "@/lib/payments/checkout/request-deadline";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * #1586 P1-J07/J08 — what the buyer's booking actually is once the money is
@@ -103,7 +104,7 @@ async function deriveBookingState(
           consumerInvoice: null,
           amountPaise: payment.amountPaise,
           taxAmountPaise: payment.taxAmountPaise,
-          currency: payment.currency,
+          currency: SETTLEMENT_CURRENCY,
           createdAt: payment.createdAt,
           expiresAt: payment.expiresAt,
         },
@@ -422,7 +423,7 @@ export async function GET(req: NextRequest) {
           }
         : null,
       amountPaise: payment.amountPaise,
-      currency: payment.currency,
+      currency: SETTLEMENT_CURRENCY,
       createdAt: payment.createdAt,
     });
   } catch (error) {

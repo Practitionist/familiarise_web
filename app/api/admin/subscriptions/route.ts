@@ -17,6 +17,7 @@ import {
   CANCELLABLE_FROM,
   transitionSubscriptionRequest,
 } from "@/lib/booking/transitions";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 type PlanEndBucket = "active" | "expiring_soon" | "expired";
 
@@ -272,7 +273,7 @@ export async function GET(req: NextRequest) {
         appointmentId: s.appointment?.id ?? null,
         mentorshipId: subscription?.id ?? null,
         amountPaise: s.amountPaise,
-        currency: s.currency,
+        currency: SETTLEMENT_CURRENCY,
         gateway: s.paymentGateway,
         userId: s.user?.id ?? s.userId,
         userName: s.user?.name || "Unknown",

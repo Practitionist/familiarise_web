@@ -25,6 +25,7 @@ import {
   OPEN_DISPUTE_WHERE,
 } from "@/lib/backoffice/queue-predicates";
 import { z } from "zod";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const adminDisputesQuerySchema = z.object({
   status: disputeStatusFilterSchema.optional(),
@@ -54,7 +55,6 @@ const disputeListSelect = (withEmail: boolean) =>
     id: true,
     disputeId: true,
     amountPaise: true,
-    currency: true,
     status: true,
     reason: true,
     paymentGateway: true,
@@ -265,7 +265,7 @@ export async function GET(req: NextRequest) {
         id: d.id,
         disputeId: d.disputeId,
         amountPaise: Number(d.amountPaise),
-        currency: d.currency,
+        currency: SETTLEMENT_CURRENCY,
         status: d.status,
         reason: d.reason,
         paymentGateway: d.paymentGateway,

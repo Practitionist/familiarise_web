@@ -119,7 +119,6 @@ export class ConsultationService {
         durationInHours: plan.durationInHours,
         // The form edits rupees; the API takes paise.
         pricePaise: priceToPaise(plan.price),
-        priceCurrency: plan.priceCurrency,
         language: plan.language,
         level: plan.level,
         prerequisites: plan.prerequisites,

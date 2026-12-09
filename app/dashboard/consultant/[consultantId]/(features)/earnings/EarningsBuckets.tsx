@@ -57,6 +57,7 @@ import type {
 } from "@/lib/data/consultant-earnings-analytics";
 import { PayoutWalkSheet } from "./PayoutWalkSheet";
 import { GetPaidNowSheet } from "./GetPaidNowSheet";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
 
@@ -854,7 +855,7 @@ function EarningItem({
   badge: ReturnType<typeof presentationBadge>;
   line: string;
 }>) {
-  const currency = earning.payment.currency ?? "INR";
+  const currency = SETTLEMENT_CURRENCY;
   const money = (paise: number) => formatCurrencyAmount(paise, currency);
   const title =
     earning.title ??

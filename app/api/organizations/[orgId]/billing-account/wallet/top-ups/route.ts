@@ -43,6 +43,7 @@ import {
   assertOrgBillingAvailable,
   currentGstRegime,
 } from "@/lib/payments/tax/gst-regime";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const TopUpBodySchema = z.object({
   // Minimum top-up of ₹100 (10000 paise) so gateway fees don't dwarf
@@ -170,7 +171,7 @@ export async function POST(
         amountPaise: true,
         status: true,
         notes: true,
-        billingAccount: { select: { ownerOrgId: true, currency: true } },
+        billingAccount: { select: { ownerOrgId: true } },
       },
     });
     if (existing) {
@@ -202,7 +203,7 @@ export async function POST(
             razorpayOrderId: existingOrderId,
             keyId: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
             amountPaise: existing.amountPaise,
-            currency: existing.billingAccount.currency,
+            currency: SETTLEMENT_CURRENCY,
             status: existing.status.toLowerCase(),
             reused: true,
           },
@@ -261,7 +262,7 @@ export async function POST(
             amountPaise: true,
             status: true,
             notes: true,
-            billingAccount: { select: { ownerOrgId: true, currency: true } },
+            billingAccount: { select: { ownerOrgId: true } },
           },
         });
         if (winner?.billingAccount.ownerOrgId === orgId) {
@@ -282,7 +283,7 @@ export async function POST(
                 razorpayOrderId: winnerOrderId,
                 keyId: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
                 amountPaise: winner.amountPaise,
-                currency: winner.billingAccount.currency,
+                currency: SETTLEMENT_CURRENCY,
                 status: winner.status.toLowerCase(),
                 reused: true,
               },
@@ -355,7 +356,7 @@ export async function POST(
   try {
     const order = await createRazorpayOrder({
       amount: effectiveAmountPaise,
-      currency: ba.currency,
+      currency: SETTLEMENT_CURRENCY,
       paymentGateway: "RAZORPAY",
       // PaymentIntentParams.metadata insists on appointmentId/Type for
       // booking flows; org-level payments don't have an appointment so
@@ -545,7 +546,7 @@ export async function POST(
       razorpayOrderId,
       keyId: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
       amountPaise: effectiveAmountPaise,
-      currency: ba.currency,
+      currency: SETTLEMENT_CURRENCY,
       status: "pending",
       reused: reusedPendingPlaceholder,
     },

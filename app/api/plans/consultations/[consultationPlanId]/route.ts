@@ -172,7 +172,6 @@ export async function PUT(
             validatedData.pricePaise !== undefined
               ? Math.round(validatedData.pricePaise)
               : undefined,
-          priceCurrency: validatedData.priceCurrency,
           language: validatedData.language,
           level: validatedData.level,
           prerequisites: validatedData.prerequisites,

@@ -29,6 +29,7 @@ import {
   toRow,
   type ConsulteePaymentRow,
 } from "@/lib/data/consultee-payments";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface PaymentTimelineStep {
   at: Date | null;
@@ -42,7 +43,7 @@ type BuyerRefundRow = Prisma.RefundGetPayload<{
 
 export type RefundDetail = Pick<
   BuyerRefundRow,
-  "id" | "currency" | "status" | "createdAt" | "updatedAt"
+  "id" | "status" | "createdAt" | "updatedAt"
 > & {
   amountPaise: number;
   /** Buyer-facing copy for a FAILED refund; the gateway's raw reason stays server-side. */
@@ -136,7 +137,7 @@ export async function readConsulteePaymentDetail(args: {
     .map((c) => ({
       id: c.id,
       amountPaise: Number(c.amountPaise),
-      currency: c.currency,
+      currency: SETTLEMENT_CURRENCY,
     }));
 
   return toPlain({
@@ -151,7 +152,7 @@ export async function readConsulteePaymentDetail(args: {
     refunds: refunds.map((r) => ({
       id: r.id,
       amountPaise: Number(r.amountPaise),
-      currency: r.currency,
+      currency: SETTLEMENT_CURRENCY,
       status: r.status,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,

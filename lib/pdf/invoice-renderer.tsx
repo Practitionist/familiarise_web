@@ -37,7 +37,6 @@ import {
 } from "@react-pdf/renderer";
 import type {
   OrgInvoiceStatus,
-  Currency,
   IrpStatus,
   PlaceOfSupplySource,
 } from "@prisma/client";
@@ -60,24 +59,13 @@ export { BODY_FONT } from "./statutory-document-frame";
 // Shared formatting helpers
 // ============================================================================
 
-/** Locale-aware Intl formatter used by the org document. Picks an
- * en-IN / en-US / en-GB locale by currency to keep digit grouping
- * idiomatic for the receiving finance team. */
-function formatMoneyIntl(paise: number, currency: Currency): string {
-  const major = paise / 100;
-  const locale =
-    currency === "INR"
-      ? "en-IN"
-      : currency === "USD"
-        ? "en-US"
-        : currency === "GBP"
-          ? "en-GB"
-          : "en-US";
-  return new Intl.NumberFormat(locale, {
+/** Rupees with en-IN digit grouping: every invoice is in INR. */
+function formatMoneyIntl(paise: number): string {
+  return new Intl.NumberFormat("en-IN", {
     style: "currency",
-    currency,
+    currency: "INR",
     minimumFractionDigits: 2,
-  }).format(major);
+  }).format(paise / 100);
 }
 
 // ============================================================================
@@ -95,7 +83,6 @@ export type OrgInvoiceLineItem = {
 export type OrgInvoicePdfData = {
   invoiceNumber: string;
   status: OrgInvoiceStatus;
-  displayCurrency: Currency;
   subtotalPaise: number;
   igstPaise: number;
   cgstPaise: number;
@@ -332,13 +319,10 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
               </Text>
               <Text style={orgStyles.tcQty}>{item.quantity}</Text>
               <Text style={orgStyles.tcUnit}>
-                {formatMoneyIntl(item.unitPrice, data.displayCurrency)}
+                {formatMoneyIntl(item.unitPrice)}
               </Text>
               <Text style={orgStyles.tcTotal}>
-                {formatMoneyIntl(
-                  item.quantity * item.unitPrice,
-                  data.displayCurrency,
-                )}
+                {formatMoneyIntl(item.quantity * item.unitPrice)}
               </Text>
             </View>
           ))}
@@ -348,14 +332,14 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
           <View style={orgStyles.totalRow}>
             <Text style={orgStyles.totalLabel}>Subtotal</Text>
             <Text style={orgStyles.totalValue}>
-              {formatMoneyIntl(data.subtotalPaise, data.displayCurrency)}
+              {formatMoneyIntl(data.subtotalPaise)}
             </Text>
           </View>
           {hasTax && data.igstPaise > 0 && (
             <View style={orgStyles.totalRow}>
               <Text style={orgStyles.totalLabel}>IGST</Text>
               <Text style={orgStyles.totalValue}>
-                {formatMoneyIntl(data.igstPaise, data.displayCurrency)}
+                {formatMoneyIntl(data.igstPaise)}
               </Text>
             </View>
           )}
@@ -363,7 +347,7 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
             <View style={orgStyles.totalRow}>
               <Text style={orgStyles.totalLabel}>CGST</Text>
               <Text style={orgStyles.totalValue}>
-                {formatMoneyIntl(data.cgstPaise, data.displayCurrency)}
+                {formatMoneyIntl(data.cgstPaise)}
               </Text>
             </View>
           )}
@@ -371,14 +355,14 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
             <View style={orgStyles.totalRow}>
               <Text style={orgStyles.totalLabel}>SGST</Text>
               <Text style={orgStyles.totalValue}>
-                {formatMoneyIntl(data.sgstPaise, data.displayCurrency)}
+                {formatMoneyIntl(data.sgstPaise)}
               </Text>
             </View>
           )}
           <View style={orgStyles.grandTotal}>
             <Text style={orgStyles.grandLabel}>Total</Text>
             <Text style={orgStyles.grandValue}>
-              {formatMoneyIntl(data.totalPaise, data.displayCurrency)}
+              {formatMoneyIntl(data.totalPaise)}
             </Text>
           </View>
         </View>
@@ -435,7 +419,6 @@ export type ConsumerInvoicePdfData = {
   invoiceNumber: string;
   issuedAt: Date;
   supplyDate: Date;
-  currency: Currency;
   sacCode: string;
   taxRateBps: number;
   taxableValuePaise: number;
@@ -470,7 +453,6 @@ export function ConsumerInvoiceDocument({
         <StatutoryDocumentFrame
           title="TAX INVOICE"
           documentNumber={data.invoiceNumber}
-          currency={data.currency}
           supplier={data.supplier}
           buyer={data.buyer}
           buyerHeading="Bill to"

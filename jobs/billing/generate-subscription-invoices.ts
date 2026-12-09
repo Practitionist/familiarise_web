@@ -43,7 +43,7 @@ import { BILLABLE_ORG_STATUSES } from "@/lib/enterprise/org-status";
 import { notifyOrgLicenseRenewalUpcoming } from "@/lib/novu/org-workflows";
 import { sendOrgOperationalEmail } from "@/lib/email/senders/money";
 import { getAppUrl } from "@/lib/url";
-import { Currency, OrgInvoiceStatus, Prisma } from "@prisma/client";
+import { OrgInvoiceStatus, Prisma } from "@prisma/client";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import {
@@ -239,7 +239,6 @@ async function generateSubscriptionInvoices(
           const purchaseOrderId = sub.contract.organization.requiresPO
             ? await drawCoveringPurchaseOrder(tx, {
                 organizationId: sub.contract.organization.id,
-                currency: Currency.INR,
                 amountPaise: gst.totalPaise,
                 now,
               })
@@ -255,8 +254,6 @@ async function generateSubscriptionInvoices(
               invoiceNumber,
               fiscalYear,
               status: issue ? OrgInvoiceStatus.ISSUED : OrgInvoiceStatus.DRAFT,
-              displayCurrency: Currency.INR,
-              inrEquivalentPaise: gst.totalPaise,
               subtotalPaise: gst.subtotalPaise,
               igstPaise: gst.igstPaise,
               cgstPaise: gst.cgstPaise,
@@ -310,7 +307,6 @@ async function generateSubscriptionInvoices(
               invoiceId: invoice.id,
               invoiceNumber,
               totalPaise: gst.totalPaise,
-              displayCurrency: Currency.INR,
               dueDate: dueDate.toISOString(),
               purchaseOrderId,
               contractId: sub.contract.id,
@@ -345,7 +341,6 @@ async function generateSubscriptionInvoices(
             invoiceId: result.invoiceId,
             invoiceNumber: result.invoiceNumber,
             totalPaise: result.totalPaise,
-            currency: Currency.INR,
             dueDate,
             orgName: sub.contract.organization.name,
           },

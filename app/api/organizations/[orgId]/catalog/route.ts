@@ -176,7 +176,6 @@ export async function POST(
         subtitle: body.subtitle ?? null,
         description: body.description,
         pricePaise: BigInt(body.pricePaise),
-        priceCurrency: "INR" as const,
         expertProfileId: body.expertProfileId,
         organizationId: orgId,
         visibility: body.visibility,

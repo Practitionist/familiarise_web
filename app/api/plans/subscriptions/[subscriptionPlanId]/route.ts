@@ -350,7 +350,6 @@ export async function PUT(
             validatedData.pricePaise !== undefined
               ? Math.round(validatedData.pricePaise)
               : undefined,
-          priceCurrency: validatedData.priceCurrency,
           sessionsPerWeek: validatedData.sessionsPerWeek,
           sessionDurationInHours: validatedData.sessionDurationInHours,
           emailSupport: validatedData.emailSupport,

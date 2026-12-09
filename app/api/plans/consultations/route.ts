@@ -86,7 +86,6 @@ export async function POST(request: NextRequest) {
         description: validatedData.description,
         durationInHours: validatedData.durationInHours,
         pricePaise: Math.round(validatedData.pricePaise),
-        priceCurrency: validatedData.priceCurrency,
         language: validatedData.language,
         level: validatedData.level,
         prerequisites: validatedData.prerequisites,

@@ -11,6 +11,7 @@ import { PaymentStatus } from "@prisma/client";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { recarveOverageBase } from "@/lib/payments/billing/overage-base-carve";
 import { tombstonePriorIntent } from "@/lib/payments/operations/prior-intent-tombstone";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * #775 — resume-checkout for a CHARGE_MEMBER overage side-charge.
@@ -40,12 +41,10 @@ export async function POST(
       overageBehavior: true,
       chargeStatus: true,
       marginalPaise: true,
-      currency: true,
       payment: {
         select: {
           id: true,
           userId: true,
-          currency: true,
           paymentStatus: true,
           // Needed to reuse an already-minted order instead of stamping a second one.
           paymentIntent: true,
@@ -217,7 +216,7 @@ export async function POST(
 
   const order = await createRazorpayOrder({
     amount: event.marginalPaise,
-    currency: event.payment.currency,
+    currency: SETTLEMENT_CURRENCY,
     paymentGateway: "RAZORPAY",
     metadata: {
       // appointmentId/appointmentType are required by the shared order-metadata

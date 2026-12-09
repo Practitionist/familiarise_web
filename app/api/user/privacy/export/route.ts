@@ -44,6 +44,7 @@ import {
 } from "@/lib/labels/org-labels";
 import { userRoleLabel } from "@/lib/labels/personal-dashboard";
 import { bpsToPercent } from "@/lib/collaborators/rules";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 /** Statute citations behind each plain sentence in `statutoryRetentionAndRightsInfo`. */
 const RETENTION_LEGAL_BASIS = {
@@ -233,7 +234,6 @@ export async function GET() {
         select: {
           id: true,
           amountPaise: true,
-          currency: true,
           paymentStatus: true,
           paymentGateway: true,
           createdAt: true,
@@ -247,7 +247,6 @@ export async function GET() {
           id: true,
           invoiceNumber: true,
           totalPaise: true,
-          currency: true,
           issuedAt: true,
         },
       }),
@@ -306,7 +305,7 @@ export async function GET() {
       }));
 
     const consumerInvoices = rawConsumerInvoices.map((inv) => ({
-      ...inv,
+      ...withSettlementCurrency(inv),
       totalPaise: Number(inv.totalPaise),
     }));
 
@@ -467,7 +466,7 @@ export async function GET() {
           collaborations,
           collaborationsTruncated:
             collaborationRows.length > COLLABORATIONS_LISTED,
-          payments,
+          payments: payments.map(withSettlementCurrency),
           consumerInvoices,
           digitalProductPurchases: filesExport.digitalProductPurchases,
           digitalProductPurchasesTruncated:

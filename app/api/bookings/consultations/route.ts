@@ -8,6 +8,7 @@ import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import {
   APPOINTMENT_LIST_SELECT,
+  withListPaymentCurrency,
   PARTY_PROFILE_SELECT,
   PROFILE_WITH_USER_SELECT,
 } from "@/lib/booking/list-selects";
@@ -172,7 +173,7 @@ export async function GET(request: NextRequest) {
     ]);
 
     return NextResponse.json({
-      data: consultations,
+      data: consultations.map(withListPaymentCurrency),
       meta: pageMeta(total, page, limit),
     });
   } catch (error) {
@@ -303,7 +304,10 @@ export async function PATCH(request: NextRequest) {
       },
     });
 
-    return NextResponse.json({ data: consultation, rejectionRefund });
+    return NextResponse.json({
+      data: withListPaymentCurrency(consultation),
+      rejectionRefund,
+    });
   } catch (error) {
     if (
       error instanceof IllegalTransitionError ||

@@ -92,6 +92,8 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 
 ## DR-03. `ExpertProfile.residencyStatus` and the `ResidencyStatus` enum
 
+**Status.** In the A2 dry run (with DR-04 and DR-08).
+
 **What.** `ExpertProfile.residencyStatus` (`ResidencyStatus`, default `RESIDENT`, table `ConsultantProfile`) and the enum `ResidencyStatus`. The fact lives on `ExpertTaxInfo.isIndianResident` (`Boolean`, default `true`) and `ExpertTaxInfo.country`.
 
 **Writers and readers today.** No production writer; seed `14a-create-organizations.ts` writes `RESIDENT`. Readers: `lib/collaborators/service.ts` (`getStanding` selects it and also ORs the tax-info flag), `lib/compliance/tds.ts` (type only, removed by DR-02), the deny list in `lib/data/consultant-public.ts` and comments in `lib/data/consultant-detail.ts` and `explore-programs.ts`; `lib/payments/payouts/shared-lifecycle.ts` passes the literal `"RESIDENT"` (removed by DR-02).
@@ -107,6 +109,8 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 **Proof.** `__tests__/collaborators/` standing tests keep passing with a fixture that has `isIndianResident: false` returning the non-resident outcome; `baseline-drops-absent.test.ts` **(new)**.
 
 ## DR-04. Every `currency` column on an INR-only model, and the `Currency` enum
+
+**Status.** In the A2 dry run. Payloads keep `currency: "INR"` from `SETTLEMENT_CURRENCY` (`lib/payments/settlement-currency.ts`, with `withSettlementCurrency` for response rows); see `docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`.
 
 **What.** Settlement is INR only (`assertInrSettlement` in `lib/payments/validation/currency-guards.ts` refuses everything else), and every money column beside these is named `…Paise`, which already says INR. Delete these 22 columns of type `Currency`, plus two more columns on `OrganizationInvoice`, plus the enum:
 
@@ -206,6 +210,8 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 **Proof.** `baseline-drops-absent.test.ts` **(new)**; the organisation route tests (`__tests__/enterprise/`) keep passing without the fields in their fixtures.
 
 ## DR-08. Organisation payout, invoice and tax-info placeholders
+
+**Status.** In the A2 dry run; with it the schema declares no `Decimal`, and the root `AGENTS.md` §2.6 exception is removed.
 
 **What.**
 

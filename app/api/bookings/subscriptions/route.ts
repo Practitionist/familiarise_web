@@ -8,6 +8,7 @@ import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import {
   APPOINTMENT_LIST_SELECT,
+  withListPaymentCurrency,
   PARTY_PROFILE_SELECT,
   PROFILE_WITH_USER_SELECT,
 } from "@/lib/booking/list-selects";
@@ -185,7 +186,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       // Every consumer sizes a sold plan off the plan block, so it carries the
       // weekly cap and session length the buyer bought.
-      data: subscriptions.map((sub) => ({
+      data: subscriptions.map(withListPaymentCurrency).map((sub) => ({
         ...sub,
         mentorshipPlan: {
           ...sub.mentorshipPlan,
@@ -350,7 +351,10 @@ export async function PATCH(request: NextRequest) {
         },
       });
 
-      return NextResponse.json({ data: subscription, rejectionRefund });
+      return NextResponse.json({
+        data: withListPaymentCurrency(subscription),
+        rejectionRefund,
+      });
     } catch (error) {
       if (error instanceof BookingRuleError) throw error;
       Sentry.captureException(

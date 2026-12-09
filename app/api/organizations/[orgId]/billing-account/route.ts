@@ -22,6 +22,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { assertWalletFundingSwitchable } from "@/lib/api/organizations/wallet";
@@ -102,7 +103,9 @@ export async function GET(
       { status: 404 },
     );
   }
-  return NextResponse.json({ billingAccount: org.billingAccount });
+  return NextResponse.json({
+    billingAccount: withSettlementCurrency(org.billingAccount),
+  });
 }
 
 export async function PATCH(
@@ -270,7 +273,9 @@ export async function PATCH(
       return next;
     });
 
-    return NextResponse.json({ billingAccount: updated });
+    return NextResponse.json({
+      billingAccount: withSettlementCurrency(updated),
+    });
   } catch (err) {
     if (err instanceof Error && "httpStatus" in err) {
       const status = typeof err.httpStatus === "number" ? err.httpStatus : 500;

@@ -201,7 +201,6 @@ export async function POST(request: NextRequest) {
       targetAudience,
       whatsIncluded,
       faqs,
-      priceCurrency,
       expertProfileId: consultantProfileId,
       topics: topicNames,
       scheduledAt,
@@ -326,7 +325,6 @@ export async function POST(request: NextRequest) {
                   description,
                   durationInHours,
                   pricePaise,
-                  priceCurrency,
                   maxParticipants,
                   refundWindowHours,
                   language,
@@ -592,7 +590,6 @@ export async function PATCH(request: NextRequest) {
       expertProfileId: consultantProfileId,
       topics: topicNames,
       scheduledAt,
-      priceCurrency,
       certificateProvided,
       waitlistEnabled,
       waitlistMax,
@@ -867,8 +864,6 @@ export async function PATCH(request: NextRequest) {
                     updateData.durationInHours = durationInHours;
                   if (pricePaise !== undefined)
                     updateData.pricePaise = pricePaise;
-                  if (priceCurrency !== undefined)
-                    updateData.priceCurrency = priceCurrency;
                   // The editor shows a webinar's effective capacity, so an edit moves
                   // that webinar's override; the plan's default moves only without one.
                   if (maxParticipants !== undefined && !webinarToUpdate)

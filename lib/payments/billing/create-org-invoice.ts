@@ -1,4 +1,3 @@
-import type { Currency } from "@prisma/client";
 import { z } from "zod";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
@@ -23,6 +22,7 @@ import {
   GST_REGISTRATION_REQUIRED,
   GST_INVOICE_REGISTRATION_MESSAGE,
 } from "@/lib/payments/tax/gst-regime";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const LineItemSchema = z.object({
   description: z.string().min(1).max(500),
@@ -31,29 +31,30 @@ const LineItemSchema = z.object({
   unitPrice: z.coerce.number().int().min(0).max(10_000_000_000),
 });
 
-export const CreateOrgInvoiceSchema = z.object({
-  purchaseOrderId: z.string().min(1).nullable().optional(),
-  contractId: z.string().min(1).nullable().optional(),
-  displayCurrency: z.enum(["INR", "USD", "EUR", "GBP"]).default("INR"),
-  items: z.array(LineItemSchema).min(1),
-  // Caller-provided so the composer can render NET-30 or NET-60 per contract terms.
-  dueDate: z.coerce.date(),
-  billingCycleStart: z.coerce.date().nullable().optional(),
-  billingCycleEnd: z.coerce.date().nullable().optional(),
-  // A DRAFT invoice isn't billed; some callers review before issuing.
-  issueImmediately: z.boolean().default(false),
-});
+export const CreateOrgInvoiceSchema = z
+  .object({
+    purchaseOrderId: z.string().min(1).nullable().optional(),
+    contractId: z.string().min(1).nullable().optional(),
+    items: z.array(LineItemSchema).min(1),
+    // Caller-provided so the composer can render NET-30 or NET-60 per contract terms.
+    dueDate: z.coerce.date(),
+    billingCycleStart: z.coerce.date().nullable().optional(),
+    billingCycleEnd: z.coerce.date().nullable().optional(),
+    // A DRAFT invoice isn't billed; some callers review before issuing.
+    issueImmediately: z.boolean().default(false),
+  })
+  .strict();
 
 export type CreateOrgInvoiceInput = z.infer<typeof CreateOrgInvoiceSchema>;
 
-/** Refuses a PO the org's invoice may not draw on: foreign, not ACTIVE, or in another currency. */
+/** Refuses a PO the org's invoice may not draw on: foreign or not ACTIVE. */
 async function assertInvoiceablePurchaseOrder(
   tx: Tx,
-  args: { orgId: string; purchaseOrderId: string; currency: Currency },
+  args: { orgId: string; purchaseOrderId: string },
 ): Promise<void> {
   const po = await tx.purchaseOrder.findUnique({
     where: { id: args.purchaseOrderId },
-    select: { organizationId: true, status: true, currency: true },
+    select: { organizationId: true, status: true },
   });
   if (po?.organizationId !== args.orgId) {
     throw new OpsRefusal(
@@ -66,13 +67,6 @@ async function assertInvoiceablePurchaseOrder(
     throw new OpsRefusal(
       "PO_NOT_ACTIVE",
       `PurchaseOrder is ${po.status}; only ACTIVE POs can be invoiced against`,
-    );
-  }
-  // The draw-down spends paise-for-paise, so the currencies must match.
-  if (po.currency !== args.currency) {
-    throw new OpsRefusal(
-      "PO_CURRENCY_MISMATCH",
-      `PurchaseOrder is denominated in ${po.currency}; this invoice is in ${args.currency}. A PO can only be drawn down by an invoice in its own currency.`,
     );
   }
 }
@@ -133,7 +127,6 @@ export async function createOrgInvoice(
     await assertInvoiceablePurchaseOrder(tx, {
       orgId,
       purchaseOrderId: input.purchaseOrderId,
-      currency: input.displayCurrency,
     });
   }
   if (input.contractId) {
@@ -148,15 +141,6 @@ export async function createOrgInvoice(
         400,
       );
     }
-  }
-
-  // INR-only: the GST breakdown below sums in displayCurrency with no FX conversion.
-  if (input.displayCurrency !== "INR") {
-    throw new OpsRefusal(
-      "CURRENCY_UNSUPPORTED",
-      "Non-INR invoices are not yet supported.",
-      400,
-    );
   }
 
   const subtotal = input.items.reduce(
@@ -222,7 +206,6 @@ export async function createOrgInvoice(
     const drawn = await drawPurchaseOrder(tx, {
       purchaseOrderId: input.purchaseOrderId,
       organizationId: orgId,
-      currency: input.displayCurrency,
       amountPaise: gst.totalPaise,
       now: issuedAt,
     });
@@ -243,14 +226,11 @@ export async function createOrgInvoice(
       invoiceNumber,
       fiscalYear,
       status: input.issueImmediately ? "ISSUED" : "DRAFT",
-      displayCurrency: input.displayCurrency,
-      inrEquivalentPaise: gst.totalPaise,
       subtotalPaise: gst.subtotalPaise,
       igstPaise: gst.igstPaise,
       cgstPaise: gst.cgstPaise,
       sgstPaise: gst.sgstPaise,
       totalPaise: gst.totalPaise,
-      taxRate: gst.igstPaise + gst.cgstPaise + gst.sgstPaise > 0 ? 0.18 : 0,
       hsnCode: gst.hsnCode,
       placeOfSupply: gst.placeOfSupply,
       reverseCharge: gst.reverseCharge,
@@ -304,7 +284,6 @@ export async function createOrgInvoice(
         invoiceId: created.id,
         invoiceNumber: created.invoiceNumber,
         totalPaise: created.totalPaise,
-        displayCurrency: created.displayCurrency,
         dueDate: created.dueDate.toISOString(),
         purchaseOrderId: created.purchaseOrderId,
         contractId: created.contractId,
@@ -329,7 +308,6 @@ export async function notifyCreatedOrgInvoice(
     invoiceId: created.invoice.id,
     invoiceNumber: created.invoice.invoiceNumber,
     totalPaise: created.invoice.totalPaise,
-    currency: input.displayCurrency,
     dueDate: input.dueDate,
     orgName: created.orgName,
   });
@@ -339,7 +317,6 @@ export interface IssuedOrgInvoiceNotice {
   invoiceId: string;
   invoiceNumber: string;
   totalPaise: number;
-  currency: Currency;
   dueDate: Date;
   orgName: string;
 }
@@ -362,7 +339,7 @@ export async function notifyIssuedOrgInvoice(
           invoiceNumber: notice.invoiceNumber,
           orgName: notice.orgName,
           totalPaise: notice.totalPaise,
-          currency: notice.currency,
+          currency: SETTLEMENT_CURRENCY,
           dueDate: notice.dueDate.toISOString(),
           dashboardUrl,
           pdfUrl: `${origin}/api/organizations/${orgId}/billing-account/invoices/${notice.invoiceId}/pdf`,
@@ -378,7 +355,7 @@ export async function notifyIssuedOrgInvoice(
           orgName: notice.orgName,
           kind: "INVOICE_ISSUED",
           amountPaise: notice.totalPaise,
-          currency: notice.currency,
+          currency: SETTLEMENT_CURRENCY,
           invoiceId: notice.invoiceId,
           invoiceNumber: notice.invoiceNumber,
           dueDate: notice.dueDate,
@@ -415,7 +392,6 @@ export async function issueDraftOrgInvoice(
       status: true,
       invoiceNumber: true,
       totalPaise: true,
-      displayCurrency: true,
       purchaseOrderId: true,
       dueDate: true,
       createdAt: true,
@@ -460,12 +436,10 @@ export async function issueDraftOrgInvoice(
     await assertInvoiceablePurchaseOrder(tx, {
       orgId,
       purchaseOrderId,
-      currency: invoice.displayCurrency,
     });
     const drawn = await drawPurchaseOrder(tx, {
       purchaseOrderId,
       organizationId: orgId,
-      currency: invoice.displayCurrency,
       amountPaise: invoice.totalPaise,
       now: issuedAt,
     });
@@ -503,7 +477,6 @@ export async function issueDraftOrgInvoice(
       invoiceId,
       invoiceNumber: invoice.invoiceNumber,
       totalPaise: invoice.totalPaise,
-      displayCurrency: invoice.displayCurrency,
       dueDate: dueDate.toISOString(),
       purchaseOrderId,
       contractId: invoice.contractId,
@@ -513,7 +486,6 @@ export async function issueDraftOrgInvoice(
     invoiceId,
     invoiceNumber: invoice.invoiceNumber,
     totalPaise: invoice.totalPaise,
-    currency: invoice.displayCurrency,
     dueDate,
     orgName: invoice.organization.name,
     purchaseOrderId,

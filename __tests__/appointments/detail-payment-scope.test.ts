@@ -59,7 +59,6 @@ const detail = {
         userId: A,
         paymentStatus: "SUCCEEDED",
         amountPaise: "324270",
-        currency: "INR",
         createdAt: "2026-09-12T00:00:00Z",
         expiresAt: null,
         receiptUrl: null,
@@ -73,7 +72,6 @@ const detail = {
         userId: B,
         paymentStatus: "EXPIRED",
         amountPaise: "274805",
-        currency: "INR",
         createdAt: "2026-09-10T00:00:00Z",
         expiresAt: null,
         receiptUrl: null,
@@ -118,7 +116,6 @@ describe("scopeAppointmentDetail", () => {
             userId: "u-org-admin",
             paymentStatus: "SUCCEEDED",
             amountPaise: "840865",
-            currency: "INR",
             createdAt: "2026-09-12T00:00:00Z",
             expiresAt: null,
             childPayments: [],
@@ -363,28 +360,24 @@ describe("seat payments", () => {
         userId: A,
         paymentStatus: "EXPIRED",
         amountPaise: 1,
-        currency: "INR",
         createdAt: "2026-09-12T00:00:00Z",
       },
       {
         userId: A,
         paymentStatus: "SUCCEEDED",
         amountPaise: 2,
-        currency: "INR",
         createdAt: "2026-09-01T00:00:00Z",
       },
       {
         userId: B,
         paymentStatus: "PENDING",
         amountPaise: 3,
-        currency: "INR",
         createdAt: "2026-09-01T00:00:00Z",
       },
       {
         userId: B,
         paymentStatus: "PENDING",
         amountPaise: 4,
-        currency: "INR",
         createdAt: "2026-09-02T00:00:00Z",
       },
     ]);
@@ -397,42 +390,7 @@ describe("seat payments", () => {
       refunded: 0,
       collectedPaise: 2,
       currency: "INR",
-      otherCurrency: 0,
     });
-  });
-
-  it("counts a zero-amount seat as paid and never adds paise of two currencies", () => {
-    const inr = {
-      userId: A,
-      paymentStatus: "SUCCEEDED",
-      amountPaise: 0,
-      currency: "INR",
-      createdAt: "2026-09-01T00:00:00Z",
-    };
-    const usd = {
-      userId: B,
-      paymentStatus: "SUCCEEDED",
-      amountPaise: 500,
-      currency: "USD",
-      createdAt: "2026-09-01T00:00:00Z",
-    };
-    // An appointment settles in the plan's currency (ADR 15); a row that
-    // breaks that is counted, not summed — whichever row comes first.
-    const expected = {
-      paid: 2,
-      pending: 0,
-      lapsed: 0,
-      refunded: 0,
-      collectedPaise: 0,
-      currency: "INR",
-      otherCurrency: 1,
-    };
-    expect(
-      summarizeSeatPayments(seatPaymentsByUser([inr, usd]), "INR"),
-    ).toEqual(expected);
-    expect(
-      summarizeSeatPayments(seatPaymentsByUser([usd, inr]), "INR"),
-    ).toEqual(expected);
   });
 
   it("derives the refund state and nets it out of what was collected", () => {
@@ -440,7 +398,6 @@ describe("seat payments", () => {
       userId: A,
       paymentStatus: "SUCCEEDED",
       amountPaise: 1000,
-      currency: "INR",
       createdAt: "2026-09-01T00:00:00Z",
       refunds: [{ amountPaise: 1000 }],
     };
@@ -448,7 +405,6 @@ describe("seat payments", () => {
       userId: B,
       paymentStatus: "SUCCEEDED",
       amountPaise: 1000,
-      currency: "INR",
       createdAt: "2026-09-01T00:00:00Z",
       refunds: [{ amountPaise: 250 }, { amountPaise: 100, status: "FAILED" }],
     };
@@ -476,7 +432,6 @@ describe("seat payments", () => {
       refunded: 1,
       collectedPaise: 750,
       currency: "INR",
-      otherCurrency: 0,
     });
   });
 });

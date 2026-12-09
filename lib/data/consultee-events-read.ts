@@ -22,6 +22,7 @@ import type { Scope } from "@/lib/api/scope/parse";
 import { expiredEdgeInclude } from "@/lib/appointments/list-status-facts";
 import { scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import { toPlain } from "@/lib/data/serialize";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import {
   markParked,
   PARKED_SESSIONS_COUNT,
@@ -80,7 +81,6 @@ function callerPaymentsInclude(userId: string) {
       expiresAt: true,
       // Landed refunds, so the list says "Refunded" where the detail page does.
       amountPaise: true,
-      currency: true,
       refunds: {
         where: { status: "SUCCEEDED", deletedAt: null },
         select: { amountPaise: true, updatedAt: true },
@@ -101,13 +101,14 @@ export class ConsulteeProfileNotFoundError extends Error {
  * Read the consultee's event union for a resolved scope. Returns the
  * inner payload shape (NOT wrapped in `{ data, success }`).
  */
-/** The booking's parked-session count, and each parked session marked, as the status chip and the session rows read them. */
+/** The booking's parked-session count, each parked session marked, and each payment's settlement currency. */
 function stampParked(ids: ReadonlySet<string>) {
   return <
     T extends {
       appointment: {
         _count: { occurrences: number };
         occurrences: { id: string }[];
+        payment: object[];
       } | null;
     },
   >(
@@ -120,6 +121,7 @@ function stampParked(ids: ReadonlySet<string>) {
       appointment: {
         ...appointment,
         occurrences: appointment.occurrences.map((o) => markParked(o, ids)),
+        payment: appointment.payment.map(withSettlementCurrency),
       },
     };
   };

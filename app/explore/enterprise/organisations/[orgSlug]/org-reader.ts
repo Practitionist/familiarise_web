@@ -13,7 +13,6 @@ const PUBLIC_PLAN_CARD_SELECT = {
   subtitle: true,
   description: true,
   pricePaise: true,
-  priceCurrency: true,
 } as const;
 
 // The page shows the first six plans and twelve experts, so each list is read in a

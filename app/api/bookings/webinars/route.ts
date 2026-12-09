@@ -12,6 +12,7 @@ import {
   occurrenceBetween,
   readEventListQuery,
 } from "@/lib/api/bookings/event-list-query";
+import { withListPaymentCurrency } from "@/lib/booking/list-selects";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
 
 /** The unscheduled side list is a to-do list, not a history. */
@@ -53,35 +54,37 @@ export async function GET(request: NextRequest) {
         : {};
 
     if (learnerProfileId) {
-      webinars = await prisma.webinar.findMany({
-        where: {
-          ...(webinarPlanOrgWhere && { webinarPlan: webinarPlanOrgWhere }),
-          OR: [
-            // Get webinars where consultee is registered through appointments
-            { appointment: learnerLiveSeat(learnerProfileId) },
-          ],
-          ...dateFilter,
-        },
-        include: {
-          webinarPlan: {
-            include: {
-              expertProfile: HOST_WITH_CONTACT,
-              topics: true,
-            },
+      webinars = await prisma.webinar
+        .findMany({
+          where: {
+            ...(webinarPlanOrgWhere && { webinarPlan: webinarPlanOrgWhere }),
+            OR: [
+              // Get webinars where consultee is registered through appointments
+              { appointment: learnerLiveSeat(learnerProfileId) },
+            ],
+            ...dateFilter,
           },
-          appointment: {
-            include: {
-              occurrences: true,
-              // A group appointment carries every attendee's Payment; return only this consultee's.
-              payment: {
-                where: {
-                  user: { learnerProfile: { id: learnerProfileId } },
+          include: {
+            webinarPlan: {
+              include: {
+                expertProfile: HOST_WITH_CONTACT,
+                topics: true,
+              },
+            },
+            appointment: {
+              include: {
+                occurrences: true,
+                // A group appointment carries every attendee's Payment; return only this consultee's.
+                payment: {
+                  where: {
+                    user: { learnerProfile: { id: learnerProfileId } },
+                  },
                 },
               },
             },
           },
-        },
-      });
+        })
+        .then((rows) => rows.map(withListPaymentCurrency));
     } else if (consultantProfileId) {
       const whereClause: Prisma.WebinarWhereInput = {
         webinarPlan: {

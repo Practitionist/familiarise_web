@@ -31,7 +31,6 @@ async function drawsAt(zone: string) {
     const draw = (now: Date) =>
       drawCoveringPurchaseOrder(tx, {
         organizationId: org.id,
-        currency: "INR",
         amountPaise: 1_000,
         now,
       });

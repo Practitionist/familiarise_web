@@ -141,11 +141,6 @@ describe("a code that can no longer be used at the commit", () => {
   it.each<[string, Partial<StoredCode>, Partial<StoredCode> | null]>([
     ["disabled", {}, { isActive: false }],
     ["past its expiry", {}, { expiresAt: new Date(Date.now() - 1_000) }],
-    [
-      "a fixed amount moved to another currency",
-      flat(30_000),
-      { currency: "USD" },
-    ],
     ["deleted", {}, null],
   ])(
     "is refused when %s, with the ₹2,000 the order costs without it, and its use is not spent",

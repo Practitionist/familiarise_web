@@ -1210,8 +1210,6 @@ model Organization {
   isGCC               Boolean           @default(false)
   parentCountry       String?
   parentEntityType    ParentEntityType?
-  contractCurrency    Currency          @default(INR)
-  reportingCurrency   Currency          @default(INR)
 
   // #771 D10 — tax / MSME / KYB carved into 1:1 satellites (mirrors
   // ConsultantTaxInfo). Keeps the core Organization row focused on identity +
@@ -1576,13 +1574,6 @@ enum DataRegion {
   EU
 }
 
-enum Currency {
-  INR
-  USD
-  EUR
-  GBP
-}
-
 enum ParentEntityType {
   LISTED_US
   PRIVATE_US
@@ -1623,8 +1614,6 @@ model OrganizationTaxInfo {
   panEncrypted    Bytes?
   panLast4        String?         @db.VarChar(4)
   hsnDefault      String          @default("999293") // SAC code; set 998314/998399 for professional/IT consulting
-  // #769 Comment 4 — multi-jurisdiction prep; today always IN.
-  taxJurisdiction TaxJurisdiction @default(IN)
 }
 
 // #771 D10 — MSME 43B(h) classification for HOST orgs receiving payouts (1:1).
@@ -1642,7 +1631,6 @@ model OrgKybVerification {
   organizationId    String       @id
   organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   kybVerifiedAt     DateTime? @db.Timestamptz(3)
-  sumsubApplicantId String?
 }
 
 model BillingAccount {
@@ -1650,7 +1638,6 @@ model BillingAccount {
   ownerOrgId   String        @unique
   organization Organization?
   billingEmail String
-  currency     Currency      @default(INR)
 
   fundingSource FundingSource
 
@@ -1817,8 +1804,6 @@ model WalletTopUp {
   providerOrderId   String            @unique
   providerPaymentId String? // gateway payment id, set on confirm
   amountPaise       BigInt
-  // #781 §A — money rows carry their currency explicitly; INR-only until #783.
-  currency          Currency          @default(INR)
   status            WalletTopUpStatus @default(PENDING)
   notes             String?
 
@@ -2198,7 +2183,6 @@ model OrganizationPayoutAccount {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   accountHolderName      String
-  accountNumberEncrypted String
   accountNumberLast4     String
   bankName               String
   ifscCode               String?
@@ -2249,7 +2233,6 @@ model OrganizationEarnings {
   orgSharePaise       BigInt
   expertSharePaise    BigInt   @map("consultantSharePaise")
   refundedAmountPaise BigInt   @default(0)
-  currency            Currency @default(INR)
 
   // Rate-card snapshot applied at earnings creation. We persist both the
   // rate-card id and the exact bps used, so that a later bump to the card
@@ -2296,7 +2279,6 @@ model OrganizationPayout {
   /// the host org, i.e. `netPayoutPaise - tdsAmountPaise` less any clawback
   /// recovered from this payout. The ORG_PAYOUT journal credits CASH at this figure.
   amountPaise    BigInt
-  currency       Currency       @default(INR)
   status         PayoutStatus
   paymentGateway PaymentGateway
 
@@ -2337,18 +2319,6 @@ model OrganizationPayout {
   /// the operator's bind and every retry compare against it, never the account row as it reads now.
   sentFundAccountId     String?
   mustPayByDate         DateTime?           @db.Timestamptz(3) // derived from MSME 15/45-day rule
-  // #781 §A — rail the batch was (or will be) submitted on.
-  paRouteProvider       PayoutRailProvider?
-  paReferenceId         String?
-  form15caPartCRef      String?
-  form15cbRef           String?
-  // Pinned to (18, 6): unbounded `numeric` could round one FX rate differently on two rows.
-  dtaaRateApplied       Decimal?            @db.Decimal(18, 6)
-  rbiPurposeCode        String? // P0802 | P0807
-  fxRateUsed            Decimal?            @db.Decimal(18, 6)
-  firceRef              String?
-
-  payoutReference            String?
   failureReason              String?
   /// Sends attempted after the first. `retryStagedOrgPayout` increments it by compare-and-set to
   /// record each retry in place; the stuck-payout job reads it against
@@ -2412,17 +2382,6 @@ model OrganizationPayout {
   @@index([approvedBy])
 }
 
-// #781 §A — closed set of payout rails (was a free-string code bag).
-enum PayoutRailProvider {
-  RAZORPAYX
-  CASHFREE_PAYOUTS
-}
-
-enum ResidencyStatus {
-  RESIDENT
-  NON_RESIDENT
-}
-
 enum MsmeStatus {
   NONE
   MICRO
@@ -2463,16 +2422,11 @@ model OrganizationInvoice {
   status        OrgInvoiceStatus @default(DRAFT)
 
   // Money
-  // Invoices display the constrained Currency enum: a formal document shows only settleable currencies.
-  displayCurrency    Currency
-  fxRateUsed         Decimal? @db.Decimal(18, 6)
-  inrEquivalentPaise BigInt // always captured for GST filings
   subtotalPaise      BigInt
   igstPaise          BigInt   @default(0)
   cgstPaise          BigInt   @default(0)
   sgstPaise          BigInt   @default(0)
   totalPaise         BigInt
-  taxRate            Decimal? @db.Decimal(18, 6)
 
   // Typed line items (was Json `items`). One row per line; HSN code,
   // tax-per-line, and Payment FK are queryable directly (no JSON
@@ -2702,7 +2656,6 @@ model ConsumerInvoice {
   igstPaise         BigInt @default(0)
   totalPaise        BigInt
 
-  currency   Currency @default(INR)
   sacCode    String   @default("999293")
   /// Rate in basis points, recorded for the document only. The tax heads are
   /// never re-derived from it.
@@ -2823,7 +2776,6 @@ model PurchaseOrder {
   validUntil           DateTime? @db.Date
   totalAmountPaise     BigInt
   remainingAmountPaise BigInt
-  currency             Currency  @default(INR)
   uploadedDocUrl       String?
   status               PoStatus  @default(ACTIVE)
 
@@ -3031,21 +2983,20 @@ enum LedgerDirection {
 }
 
 model LedgerAccount {
-  // Deterministic id: "<kind>|<orgId|_>|<membershipId|_>|<currency>" so
+  // Deterministic id: "<kind>|<orgId|_>|<profileId|_>|INR" so
   // resolveAccountId() upserts dedupe per scope without the Postgres
   // nullable-unique gotcha (a unique index doesn't dedupe NULLs).
   id              String            @id
   // Scope: platform-wide accounts leave both owners null; org / consultant
-  // sub-ledgers set the relevant owner. One account per (owner, kind, currency).
+  // sub-ledgers set the relevant owner. One account per (owner, kind).
   organizationId  String?
   expertProfileId String?           @map("consultantProfileId")
   kind            LedgerAccountKind
-  currency        Currency          @default(INR)
   entries         LedgerEntry[]
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 
-  @@unique([organizationId, expertProfileId, kind, currency])
+  @@unique([organizationId, expertProfileId, kind])
   @@index([kind])
 }
 
@@ -3398,7 +3349,6 @@ model ExpertProfile {
   maxActivePlanClients Int?
 
   // India statutory (compliance stubs read these; PAN lives encrypted on ConsultantTaxInfo)
-  residencyStatus                 ResidencyStatus @default(RESIDENT)
   msmeStatus                      MsmeStatus      @default(NONE)
   udyamNumber                     String?         @db.VarChar(19)
   writtenAgreementWithFamiliarise Boolean         @default(false)
@@ -3986,7 +3936,6 @@ model ConsultationPlan {
   description     String?  @db.Text
   durationInHours Float    @default(1)
   pricePaise      BigInt   @map("price") // paise (smallest currency unit, e.g. 50000 = ₹500)
-  priceCurrency   Currency @default(INR)
 
   // #1134 P1-6 — 1:1 recording was structurally impossible: isAppointmentOwner
   // and isRecordingEnabledForAppointment only understood webinar and class, so
@@ -4118,7 +4067,6 @@ model MentorshipPlan {
   /// null = durationInMonths × 4 weeks. CHECK lives in prisma/sql.
   durationInWeeks  Int?
   pricePaise       BigInt   @map("price") // paise (smallest currency unit, e.g. 50000 = ₹500)
-  priceCurrency    Currency @default(INR)
 
   // #1134 P1-6 — 1:1 recording was structurally impossible: isAppointmentOwner
   // and isRecordingEnabledForAppointment only understood webinar and class, so
@@ -4450,7 +4398,6 @@ model WebinarPlan {
   topics                          Topic[]   @relation("TopicToWebinarPlan")
   description                     String?   @db.Text
   pricePaise                      BigInt    @map("price") // paise (smallest currency unit, e.g. 50000 = ₹500)
-  priceCurrency                   Currency  @default(INR)
   certificateProvided             Boolean   @default(false)
   waitlistEnabled                 Boolean   @default(true)
   // null = MAX_GROUP_SESSION_PARTICIPANTS; the 200 ceiling is enforced in Zod.
@@ -4582,7 +4529,6 @@ model ClassPlan {
   topics                       Topic[]          @relation("TopicToClassPlan")
   classContents                ClassContent[]
   pricePaise                   BigInt           @map("price") // paise (smallest currency unit, e.g. 50000 = ₹500)
-  priceCurrency                Currency         @default(INR)
   certificateProvided          Boolean          @default(false)
   waitlistEnabled              Boolean          @default(true)
   // null = MAX_GROUP_SESSION_PARTICIPANTS; the 200 ceiling is enforced in Zod.
@@ -6352,7 +6298,6 @@ model Payment {
   amountPaise          BigInt         @map("amount") // final amount charged to gateway (after discounts + tax - credits)
   originalAmountPaise  BigInt         @map("originalAmount") // original plan price before discounts/credits/tax (for earnings)
   taxAmountPaise       BigInt         @default(0) @map("taxAmount") // GST amount charged
-  currency             Currency       @default(INR)
   description          String?
   receiptUrl           String?
   paymentMethod        String
@@ -6615,7 +6560,6 @@ enum PaymentStatus {
 model Refund {
   id                   String         @id @default(uuid())
   amountPaise          BigInt // Amount refunded in paise
-  currency             Currency       @default(INR)
   reason               String? // Reason for refund
   status               RefundStatus
   refundId             String         @unique // Gateway-specific refund ID
@@ -6744,7 +6688,6 @@ model Dispute {
   /// refund stamped before it. Null while the dispute is live, and on a row decided
   /// before the stamp existed (readers then fall back to `updatedAt`).
   decidedAt           DateTime?      @db.Timestamptz(3)
-  currency            Currency       @default(INR)
   reason              String // Dispute reason from gateway
   status              DisputeStatus
   disputeId           String         @unique // Gateway-specific dispute ID
@@ -6877,8 +6820,6 @@ model ExpertEarnings {
   /// gateway completion of that payout can find what it actually paid.
   releasedFromPayoutId String?
 
-  // Currency (always INR for MVP, extensible for multi-currency)
-  currency Currency @default(INR)
 
   // A6/A7/PM-16 — Timestamptz on the money models (#676).
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -6940,7 +6881,6 @@ model ExpertPayout {
   provider         PaymentGateway
   providerPayoutId String?        @unique
   amount           BigInt
-  currency         Currency       @default(INR)
   status           PayoutStatus   @default(PENDING)
   method           PayoutMethod
   batchId          String?
@@ -7414,7 +7354,6 @@ model DiscountCode {
   description      String
   discountType     DiscountType
   discountValue    Int // For PERCENTAGE: whole number (10 = 10%). For FIXED_AMOUNT: in paise
-  currency         Currency     @default(INR) // Currency for FIXED_AMOUNT discounts
   isActive         Boolean      @default(true)
   expiresAt        DateTime? @db.Timestamptz(3)
   maxUses          Int?
@@ -7523,7 +7462,6 @@ model ReferralCredit {
   id                   String              @id @default(cuid())
   userId               String
   amountPaise          BigInt              @map("amount") // Credit amount
-  currency             Currency            @default(INR)
   source               CreditSource
   referralId           String?
   usedAmountPaise      BigInt              @default(0) @map("usedAmount")
@@ -8950,7 +8888,6 @@ model OverageEvent {
   basePaise            BigInt              @default(0)
   surchargePaise       BigInt              @default(0)
   marginalPaise        BigInt
-  currency             Currency            @default(INR)
   chargeStatus         OverageChargeStatus @default(PENDING)
   /// CHARGE_MEMBER: Payment row for the instant overage charge.
   /// CHARGE_ORG: Payment row of the rolled-up cycle invoice, or — on the WALLET
@@ -8989,18 +8926,6 @@ model OverageEvent {
   @@index([chargeStatus, lastChargeAttemptAt])
   @@index([invoiceLineItemId])
   @@index([paymentId])
-}
-
-/// #769 Comment 4 — multi-jurisdiction tax prep. Today every org is IN;
-/// when the first non-India customer signs we refactor India-specific
-/// invoice columns into IndianTaxBreakdown and add UsSalesTaxBreakdown
-/// etc. The enum lives now so the eventual migration is a single shot.
-enum TaxJurisdiction {
-  IN
-  US
-  JP
-  GB
-  EU
 }
 
 // #1230 wave-4b — enterprise sales-lead capture. The contact form's

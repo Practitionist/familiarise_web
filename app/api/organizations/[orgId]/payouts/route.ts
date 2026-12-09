@@ -22,6 +22,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { createOrgPayoutBatch } from "@/lib/payments/payouts/org-payout-service";
@@ -163,7 +164,7 @@ export async function GET(
 
   return NextResponse.json({
     data: payouts.map((p) => ({
-      ...p,
+      ...withSettlementCurrency(p),
       clawbackRecoveredPaise: recovered.get(p.id) ?? 0,
     })),
     pagination: {
@@ -270,7 +271,10 @@ export async function POST(
       );
     }
 
-    return NextResponse.json({ payout }, { status: 201 });
+    return NextResponse.json(
+      { payout: withSettlementCurrency(payout) },
+      { status: 201 },
+    );
   } catch (err) {
     // PayoutValidationError carries `httpStatus` (409 for an unverified
     // payout account, no READY earnings, etc.), so the existing branch

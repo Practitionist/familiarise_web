@@ -58,9 +58,8 @@ is INR paise, and every price is shown in INR — so in practice the
 segment is always `INR`
 today. It is in the id ahead of need so that a future multi-currency
 ledger does not have to migrate every account key; until that future
-arrives, the `ledger_account_currency_inr` CHECK in `prisma/sql/check-constraints.sql` enforces INR-only,
-and the `AccountRef.currency` docblock instructs callers to leave the
-field unset so it defaults to INR.
+arrives, `ledgerAccountId` writes the `SETTLEMENT_CURRENCY` constant (`INR`)
+there and no account row stores a currency (`docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`).
 
 ## Alternatives considered
 
@@ -95,13 +94,11 @@ debugging but means they leak the scope structure into logs.
 
 A second consequence is that the `currency` segment is dead weight while
 the ledger stays INR-only — every id ends in `|INR` and the database
-forbids anything else (the `ledger_account_currency_inr` CHECK in
-`prisma/sql/check-constraints.sql`). That is deliberate forward-provisioning,
+has no currency column to vary (`docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`). That is deliberate forward-provisioning,
 not an active capability.
 
 Revisit this decision if the ledger genuinely goes multi-currency: at that
 point the `currency` segment starts carrying real variance, the
-`ledger_account_currency_inr` CHECK has to be retired, and the question of FX
-conversion before posting (explicitly out of scope today per the
-`AccountRef.currency` docblock) has to be answered before the
+account needs a real currency column again, and the question of FX
+conversion before posting (out of scope today) has to be answered before the
 deterministic id can be trusted across currencies.

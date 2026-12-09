@@ -234,7 +234,6 @@ export async function getMyArrangementData(params: {
               select: {
                 id: true,
                 createdAt: true,
-                currency: true,
                 appointment: {
                   select: {
                     id: true,

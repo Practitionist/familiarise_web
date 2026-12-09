@@ -1,11 +1,5 @@
 import { faker } from "@faker-js/faker";
-import {
-  Currency,
-  EarningStatus,
-  PaymentGateway,
-  PayoutMethod,
-  PayoutStatus,
-} from "@prisma/client";
+import { EarningStatus, PayoutMethod, PayoutStatus } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import {
   generateBatchId,
@@ -70,14 +64,6 @@ function getPayoutMethod(): PayoutMethod {
   return faker.datatype.boolean({ probability: 0.7 })
     ? PayoutMethod.BANK_TRANSFER
     : PayoutMethod.UPI;
-}
-
-/**
- * Get currency based on provider
- */
-function getCurrency(_provider: PaymentGateway): Currency {
-  // Always INR: processRazorpayPayout throws on anything else.
-  return Currency.INR;
 }
 
 /**
@@ -155,7 +141,6 @@ export async function createPayouts(): Promise<void> {
       // Determine provider and related fields
       const provider = weightedRandom(PAYOUT_PROVIDER_WEIGHTS);
       const method = getPayoutMethod();
-      const currency = getCurrency(provider);
       const status = weightedRandom(SEED_PAYOUT_STATUS_WEIGHTS);
 
       // Generate dates based on status
@@ -197,7 +182,6 @@ export async function createPayouts(): Promise<void> {
             provider,
             providerPayoutId: null,
             amount: totalAmount,
-            currency,
             status,
             method,
             batchId: generateBatchId(createdAt),

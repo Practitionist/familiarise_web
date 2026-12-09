@@ -1357,7 +1357,6 @@ async function createMultiPartyConsultantEarnings(
         status: initialEarningStatus,
         // The new-expert days follow each payee, never the owner's standing.
         holdUntil: await withNewExpertHold(tx, p.expertProfileId, holdUntil),
-        currency: "INR",
       },
     });
     if (isOwner) {
@@ -1471,7 +1470,6 @@ async function createSingleOwnerConsultantEarnings(
       appointmentOccurrenceId,
       status: initialEarningStatus,
       holdUntil: await withNewExpertHold(tx, consultantProfileId, holdUntil),
-      currency: "INR",
     },
   });
   return earnings.id;
@@ -1521,7 +1519,6 @@ async function createPrimaryAndCollabOrgEarnings(
           refundedAmountPaise: 0,
           status: initialEarningStatus,
           holdUntil,
-          currency: "INR",
           rateCardIdApplied: p.orgSplit.rateCardIdApplied,
           platformBpsApplied: p.orgSplit.platformBps,
           orgBpsApplied: p.orgSplit.orgBps,
@@ -1549,7 +1546,6 @@ async function createPrimaryAndCollabOrgEarnings(
         refundedAmountPaise: 0,
         status: initialEarningStatus,
         holdUntil,
-        currency: "INR",
         rateCardIdApplied: orgSplit.rateCardIdApplied,
         platformBpsApplied: orgSplit.platformBps,
         orgBpsApplied: orgSplit.orgBps,
@@ -2430,7 +2426,6 @@ export async function getConsultantEarnings(
             id: true,
             amountPaise: true,
             originalAmountPaise: true,
-            currency: true,
             createdAt: true,
             // #1675 PR-Y — the sponsor (legs are the funding truth, the method
             // the pre-legs fallback) and the plan title the row is named by.
@@ -2826,7 +2821,6 @@ export async function getOrgEarnings(
             id: true,
             amountPaise: true,
             originalAmountPaise: true,
-            currency: true,
             createdAt: true,
             appointment: {
               select: {
