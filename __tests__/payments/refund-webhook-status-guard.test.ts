@@ -317,6 +317,7 @@ type TransactionFn = (
   fn(txStub());
 
 import { DeferSignal, handleRefundCreated } from "../../app/api/webhooks/utils";
+import { notifyRefundProcessed } from "../../lib/novu";
 import { walletCredit } from "../../lib/api/organizations/wallet";
 import { postLedgerTxn } from "../../lib/payments/ledger/post";
 
@@ -449,6 +450,30 @@ describe("a refund event is applied only to the payment that was captured", () =
 });
 
 describe("handleRefundCreated status transition guard", () => {
+  test("an event naming the currency in another case settles, and its notice names INR", async () => {
+    store.refunds.push({
+      id: "row_1",
+      refundId: "rfnd_1",
+      status: "PENDING",
+      paymentId: "pay_1",
+    });
+
+    await handleRefundCreated(
+      "rfnd_1",
+      "order_1",
+      10_000,
+      " inr ",
+      "processed",
+    );
+
+    expect(store.refunds[0].status).toBe("SUCCEEDED");
+    expect(jest.mocked(notifyRefundProcessed)).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ currency: "INR" }),
+      expect.anything(),
+    );
+  });
+
   test("a stale refund.created does NOT downgrade a SUCCEEDED refund", async () => {
     store.refunds.push({
       id: "row_1",

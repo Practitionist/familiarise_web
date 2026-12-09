@@ -191,7 +191,7 @@ async function handOver(
     listed.id,
     orderId,
     listed.amount,
-    listed.currency || "INR",
+    listed.currency,
     listed.status,
     listed.payment_id,
     listed.notes,

@@ -112,7 +112,7 @@ async function importDispute(
     listed.id,
     listed.payment_id,
     listed.amount,
-    listed.currency || "INR",
+    listed.currency,
     listed.reason_description || listed.reason_code || "unknown",
     listed.status,
     listed.respond_by ?? null,
@@ -143,6 +143,7 @@ async function updateDispute(
     listed.amount_deducted ?? null,
     listed.phase ?? null,
     discoveryEventId(listed),
+    listed.currency,
   );
   if (mapped === null || mapped === stored) return false;
   const after = await prisma.dispute.findUnique({

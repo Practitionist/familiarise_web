@@ -54,9 +54,12 @@ import {
 import prisma from "@/lib/prisma";
 import { postGatewayFee } from "@/lib/payments/ledger/gateway-fee";
 import {
+  captureCurrencyOf,
   isParkedOutcome,
+  parkUnappliedCapture,
   type ParkedCaptureOutcome,
 } from "@/lib/payments/webhooks/unapplied-capture";
+import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/captured-amount";
 import {
   recordPayerInstruments,
   type PayerInstrumentFields,
@@ -222,7 +225,7 @@ export async function routeCapturedPayment(params: {
   return disposition;
 }
 
-/** Runs the capture's rail; only the booking rail parks a capture. */
+/** Runs the capture's rail; a capture not in INR is parked off the ledger on every rail. */
 async function dispatchCapturedPayment(params: {
   orderId: string;
   notes: Record<string, string>;
@@ -244,6 +247,28 @@ async function dispatchCapturedPayment(params: {
   const rail = await captureRailFor(orderId, notes);
   // No rail settles on an order total: without a payment entity the amount is withheld.
   const capturedPaise = gatewayPaymentId ? amountPaise : undefined;
+  const captureCurrency = captureCurrencyOf(currency);
+  // The booking rail parks its own; every other rail's foreign capture is parked here, before its handler runs.
+  if (
+    rail.rail !== "booking" &&
+    rail.rail !== "unknown" &&
+    captureCurrency !== BOOKING_CAPTURE_CURRENCY
+  ) {
+    // An order-level event carries no payment to park; its payment.captured twin parks it.
+    if (!gatewayPaymentId || capturedPaise === undefined) {
+      return "parked_not_inr";
+    }
+    return prisma.$transaction((tx) =>
+      parkUnappliedCapture(tx, {
+        gatewayPaymentId,
+        orderId,
+        amount: capturedPaise,
+        currency: captureCurrency,
+        order: null,
+        reason: "NOT_INR",
+      }),
+    );
+  }
   switch (rail.rail) {
     case "wallet_top_up":
     case "org_invoice":
@@ -479,7 +504,7 @@ export async function processRazorpayWebhookEvent(
           refundEvent.id,
           paymentIntentId,
           refundEvent.amount,
-          refundEvent.currency || "INR",
+          refundEvent.currency,
           refundEvent.status,
           refundEvent.payment_id,
           refundEvent.notes,
@@ -542,7 +567,7 @@ export async function processRazorpayWebhookEvent(
           failedRefundEvent.id,
           failedPaymentIntentId,
           failedRefundEvent.amount,
-          failedRefundEvent.currency || "INR",
+          failedRefundEvent.currency,
           "failed",
           failedRefundEvent.payment_id,
           failedRefundEvent.notes,
@@ -599,7 +624,7 @@ export async function processRazorpayWebhookEvent(
           disputeCreatedEvent.id,
           disputeCreatedEvent.payment_id,
           disputeCreatedEvent.amount,
-          disputeCreatedEvent.currency || "INR",
+          disputeCreatedEvent.currency,
           disputeCreatedEvent.reason_description ||
             disputeCreatedEvent.reason_code ||
             "unknown",
@@ -632,6 +657,7 @@ export async function processRazorpayWebhookEvent(
           null,
           disputeProgressEvent.phase ?? null,
           eventId,
+          disputeProgressEvent.currency,
         );
         if (disputeProgressResult instanceof DeferSignal) {
           deferred = true;
@@ -656,6 +682,7 @@ export async function processRazorpayWebhookEvent(
           verdictEvent.amount_deducted ?? null,
           verdictEvent.phase ?? null,
           eventId,
+          verdictEvent.currency,
         );
         if (verdictResult instanceof DeferSignal) {
           deferred = true;

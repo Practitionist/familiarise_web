@@ -132,6 +132,15 @@ beforeEach(() => {
 });
 
 describe("what reaches the refund webhook's handler", () => {
+  it("hands a listed refund's blank currency to the handler blank, so it is refused rather than read as INR", async () => {
+    mockList.mockResolvedValue([listed("rfnd_blank", { currency: "" })]);
+    db.refund.findMany.mockResolvedValue([]);
+
+    await discoverGatewayRefunds(never, NOW);
+
+    expect(mockHandleRefundCreated.mock.calls[0][3]).toBe("");
+  });
+
   it("hands a refund the database does not hold to handleRefundCreated as its webhook would, and leaves a known one alone", async () => {
     mockList.mockResolvedValue([
       listed("rfnd_new", { notes: { reservationId: "res_1" } }),

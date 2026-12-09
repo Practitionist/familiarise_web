@@ -631,7 +631,7 @@ export async function handleRefundCreated(
   refundId: string,
   paymentIntentId: string,
   amount: number,
-  currency: string,
+  currency: string | undefined,
   status: string,
   providerPaymentId?: string,
   notes?: Record<string, string>,
@@ -667,6 +667,14 @@ export async function handleRefundCreated(
           ? await findParkedCapture(tx, providerPaymentId)
           : null;
         if (parked) {
+          // A parked capture is refunded only in its own currency; any other code dead-letters the event.
+          const refundCurrency =
+            currency?.trim().toUpperCase() ?? parked.currency;
+          if (refundCurrency !== parked.currency) {
+            throw new Error(
+              `Unsupported currency code from gateway: refund ${refundId} is in ${currency}, its parked capture ${parked.gatewayPaymentId} in ${parked.currency}`,
+            );
+          }
           await applyParkedCaptureRefund(tx, parked, {
             gatewayRefundId: refundId,
             amountMinor: amount,
@@ -737,6 +745,7 @@ export async function handleRefundCreated(
             eventPaymentCaptured === false &&
             mapGatewayRefundStatus(status) !== RefundStatus.FAILED
           ) {
+            toSettlementCurrency(currency);
             unmatched = await unrecordedUnmatchedRefund(tx, {
               gatewayRefundId: refundId,
               orderId: paymentIntentId,
@@ -874,12 +883,12 @@ export async function handleRefundCreated(
                     actorMembershipId: null,
                     category: "INVOICE",
                     action: AUDIT_ACTIONS.INVOICE.INVOICE_REFUNDED,
-                    description: `Invoice ${invoice.invoiceNumber} refunded (${formatCurrencyAmount(amount, currency)})`,
+                    description: `Invoice ${invoice.invoiceNumber} refunded (${formatCurrencyAmount(amount, SETTLEMENT_CURRENCY)})`,
                     details: {
                       invoiceId: invoice.id,
                       refundId,
                       amount,
-                      currency,
+                      currency: SETTLEMENT_CURRENCY,
                       providerPaymentId,
                     },
                   },
@@ -1092,7 +1101,7 @@ export async function handleRefundCreated(
                 {
                   ...notificationScope(payment.organizationId),
                   amount,
-                  currency,
+                  currency: SETTLEMENT_CURRENCY,
                   dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                 },
                 {
@@ -1109,7 +1118,7 @@ export async function handleRefundCreated(
                 userId: payment.userId,
                 paymentId: payment.id,
                 amountPaise: amount,
-                currency,
+                currency: SETTLEMENT_CURRENCY,
                 required: refundNoticeKind(existingRefund.reason) !== null,
               });
             }
@@ -1179,7 +1188,7 @@ export async function handleRefundCreated(
                   {
                     ...notificationScope(payment.organizationId),
                     amount,
-                    currency,
+                    currency: SETTLEMENT_CURRENCY,
                     dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                   },
                   {
@@ -1196,7 +1205,7 @@ export async function handleRefundCreated(
                   userId: payment.userId,
                   paymentId: payment.id,
                   amountPaise: amount,
-                  currency,
+                  currency: SETTLEMENT_CURRENCY,
                   required: refundNoticeKind(reservation.reason) !== null,
                 });
               }
@@ -1251,7 +1260,7 @@ export async function handleRefundCreated(
               // page is not readable by a LEARNER whose booking was org-sponsored.
               ...notificationScope(payment.organizationId),
               amount,
-              currency,
+              currency: SETTLEMENT_CURRENCY,
               // #1527 — was a bare `/dashboard` router bounce; the recipient is
               // always the payer.
               dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
@@ -1266,7 +1275,7 @@ export async function handleRefundCreated(
             userId: payment.userId,
             paymentId: payment.id,
             amountPaise: amount,
-            currency,
+            currency: SETTLEMENT_CURRENCY,
           });
         }
       },
@@ -1392,7 +1401,7 @@ export async function handleDisputeCreated(
   disputeId: string,
   chargeId: string,
   amount: number,
-  currency: string,
+  currency: string | undefined,
   reason: string,
   status: string,
   dueBy: number | null,
@@ -1629,7 +1638,7 @@ export async function handleDisputeCreated(
           {
             disputeId,
             amount,
-            currency,
+            currency: SETTLEMENT_CURRENCY,
             reason,
             status: createdStatus ?? "NEEDS_RESPONSE",
             dashboardUrl,
@@ -1647,7 +1656,7 @@ export async function handleDisputeCreated(
             paymentId: payment.id,
             kind: "OPENED",
             amountPaise: amount,
-            currency,
+            currency: SETTLEMENT_CURRENCY,
             reason,
             respondBy: dueBy ? new Date(dueBy * 1000) : null,
             dashboardUrl,
@@ -2562,7 +2571,11 @@ export async function handleDisputeUpdated(
   amountDeductedPaise: number | null = null,
   phase: string | null = null,
   webhookEventId: string | null = null,
+  /** The event's currency code; absent reads as INR. */
+  currency: string | undefined = undefined,
 ) {
+  // Any currency but INR dead-letters before an INR row is read for writing or a deferral is chosen.
+  toSettlementCurrency(currency);
   const txOutcome = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {

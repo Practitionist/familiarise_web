@@ -102,10 +102,13 @@ export async function parkUnappliedCapture(
     currency: string;
     /** The booking order the capture names; null when no row names it. */
     order: { id: string; description: string | null } | null;
+    /** Set when a rail that is not a booking's parks a foreign capture: its order is real but no Payment row names it. */
+    reason?: ParkedCaptureReason;
   },
 ): Promise<ParkedCaptureOutcome> {
   const { gatewayPaymentId, amount, currency, order } = capture;
-  const reason: ParkedCaptureReason = order ? "NOT_INR" : "NO_MATCHING_ORDER";
+  const reason: ParkedCaptureReason =
+    capture.reason ?? (order ? "NOT_INR" : "NO_MATCHING_ORDER");
   // The ledger holds INR paise only; a foreign capture's INR value is not known here.
   if (currency === BOOKING_CAPTURE_CURRENCY) {
     await postUnappliedCaptureReceipt(tx, {
@@ -156,7 +159,9 @@ export async function parkUnappliedCapture(
   if (recorded) return outcome;
   const why = order
     ? `was taken in ${currency}, not INR, on booking payment ${order.id}`
-    : "matches no booking order";
+    : reason === "NOT_INR"
+      ? `was taken in ${currency}, not INR`
+      : "matches no booking order";
   const parked =
     currency === BOOKING_CAPTURE_CURRENCY
       ? "parked in UNAPPLIED_RECEIPTS"

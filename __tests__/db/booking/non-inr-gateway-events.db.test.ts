@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
   handleDisputeCreated,
+  handleDisputeUpdated,
   handleRefundCreated,
 } from "../../../app/api/webhooks/utils";
 
@@ -228,4 +229,105 @@ it("still defers a USD refund whose payment is not yet recorded, so a capture pa
   expect(result).toMatchObject({
     reason: expect.stringContaining("refund-before-capture"),
   });
+});
+
+it("leaves an INR dispute undecided when a USD verdict on it arrives", async () => {
+  const { payment } = await seedCapturedConsultation();
+  const disputeId = `disp_dbtier_${randomUUID()}`;
+  const dispute = await prisma.dispute.create({
+    data: {
+      paymentId: payment.id,
+      amountPaise: BigInt(50_000),
+      reason: "fraud",
+      status: "UNDER_REVIEW",
+      disputeId,
+      paymentGateway: "RAZORPAY",
+    },
+  });
+
+  await expect(
+    handleDisputeUpdated(
+      disputeId,
+      "lost",
+      null,
+      null,
+      5_000,
+      null,
+      null,
+      "USD",
+    ),
+  ).rejects.toThrow(REFUSED);
+
+  expect(
+    await prisma.dispute.findUniqueOrThrow({
+      where: { id: dispute.id },
+      select: { status: true, deductedAmountPaise: true },
+    }),
+  ).toMatchObject({ status: "UNDER_REVIEW", deductedAmountPaise: null });
+});
+
+it("refuses a USD update for a dispute it never recorded instead of waiting for one", async () => {
+  await expect(
+    handleDisputeUpdated(
+      `disp_dbtier_${randomUUID()}`,
+      "under_review",
+      null,
+      null,
+      null,
+      null,
+      null,
+      "USD",
+    ),
+  ).rejects.toThrow(REFUSED);
+});
+
+it("refunds nothing from an INR parked capture when its refund arrives in USD", async () => {
+  const gatewayPaymentId = `pay_dbtier_${randomUUID()}`;
+  const parked = await prisma.parkedCapture.create({
+    data: {
+      gatewayPaymentId,
+      gatewayOrderId: `order_dbtier_${randomUUID()}`,
+      reason: "NO_MATCHING_ORDER",
+      currency: "INR",
+      amountMinor: BigInt(100_000),
+    },
+  });
+  const gatewayRefundId = `rfnd_dbtier_${randomUUID()}`;
+
+  await expect(
+    usdRefundProcessed(
+      gatewayRefundId,
+      `order_unknown_${randomUUID()}`,
+      gatewayPaymentId,
+    ),
+  ).rejects.toThrow(/USD/);
+
+  expect(
+    await prisma.parkedCaptureRefund.count({
+      where: { parkedCaptureId: parked.id },
+    }),
+  ).toBe(0);
+});
+
+it("dead-letters a USD refund of a payment never captured and never recorded", async () => {
+  const gatewayRefundId = `rfnd_dbtier_${randomUUID()}`;
+
+  await expect(
+    handleRefundCreated(
+      gatewayRefundId,
+      `order_unknown_${randomUUID()}`,
+      20_000,
+      "USD",
+      "processed",
+      `pay_dbtier_${randomUUID()}`,
+      {},
+      false,
+    ),
+  ).rejects.toThrow(REFUSED);
+
+  expect(
+    await prisma.systemEvent.count({
+      where: { correlationId: `refund-unmatched:${gatewayRefundId}` },
+    }),
+  ).toBe(0);
 });

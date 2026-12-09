@@ -266,6 +266,7 @@ describe("a dispute the database holds", () => {
       20_000,
       "chargeback",
       "dispute-discovery:disp_unrecorded:closed:chargeback",
+      "INR",
     );
     // The row already holds the listed status: known, not a move the handler refused.
     expect(run).toMatchObject({
@@ -295,8 +296,19 @@ describe("a dispute the database holds", () => {
       30_000,
       "chargeback",
       "dispute-discovery:disp_review:lost:chargeback",
+      "INR",
     );
     expect(run).toMatchObject({ updated: 1, notAdopted: 0 });
+  });
+
+  it("hands a listed dispute's blank currency to the handler blank, so it is refused rather than read as INR", async () => {
+    mockList.mockResolvedValue([listed("disp_blank", { currency: "" })]);
+    held({});
+    mockHandleDisputeCreated.mockResolvedValue(undefined);
+
+    await discoverGatewayDisputes(never);
+
+    expect(mockHandleDisputeCreated.mock.calls[0][3]).toBe("");
   });
 
   it("never moves a dispute under review back to needing a response from the list, and still applies a forward move", async () => {
