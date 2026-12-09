@@ -94,7 +94,6 @@ export interface SecondaryRetentionPruneResult {
   cookiePreferencesPruned: number;
   unconfirmedNewsletterPruned: number;
   meetingPresencePruned: number;
-  meetingAttendancePruned: number;
   streamRevocationRetriesPruned: number;
   hasMore: boolean;
 }
@@ -395,21 +394,6 @@ async function pruneSecondaryRetentionPages(
         where: { ...occurrenceEnded, id: { in: ids } },
       }),
   );
-  const attendance = await mutateRetentionPage(
-    limit,
-    deadline,
-    (take) =>
-      prisma.meetingAttendance.findMany({
-        where: occurrenceEnded,
-        select: { id: true },
-        orderBy: [{ firstJoinedAt: "asc" }, { id: "asc" }],
-        take,
-      }),
-    (ids) =>
-      prisma.meetingAttendance.deleteMany({
-        where: { ...occurrenceEnded, id: { in: ids } },
-      }),
-  );
   const revocations = await mutateRetentionPage(
     limit,
     deadline,
@@ -430,16 +414,10 @@ async function pruneSecondaryRetentionPages(
     cookiePreferencesPruned: cookies.count,
     unconfirmedNewsletterPruned: unconfirmed.count,
     meetingPresencePruned: presence.count,
-    meetingAttendancePruned: attendance.count,
     streamRevocationRetriesPruned: revocations.count,
-    hasMore: [
-      exportJobs,
-      cookies,
-      unconfirmed,
-      presence,
-      attendance,
-      revocations,
-    ].some((p) => p.hasMore),
+    hasMore: [exportJobs, cookies, unconfirmed, presence, revocations].some(
+      (p) => p.hasMore,
+    ),
   };
 }
 

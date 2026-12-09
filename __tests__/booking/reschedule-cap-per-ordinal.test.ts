@@ -81,7 +81,7 @@ describe("reschedule caps per session", () => {
         row("d2", "EXPIRED", 2, RESTORED),
         row("a", "ACCEPTED", 1),
       ]),
-      { appointmentId: "appt", role: "CONSULTANT" },
+      { appointmentId: "appt", role: "EXPERT" },
     );
     expect(prior.total).toBe(1);
   });

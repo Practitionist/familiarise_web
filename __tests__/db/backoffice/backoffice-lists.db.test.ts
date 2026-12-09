@@ -51,7 +51,7 @@ describe("recordings needs attention", () => {
           recordedAt: room.startsAt,
           meetingId: room.meetingId,
           status: data.status,
-          // A PLATFORM row that is not EXPIRED must name its object (Recording_storage_and_publish_check).
+          // A PLATFORM row that is not EXPIRED must name its object (Recording_storage_check).
           ...(data.status === "AVAILABLE"
             ? {
                 storageType: "PLATFORM" as const,

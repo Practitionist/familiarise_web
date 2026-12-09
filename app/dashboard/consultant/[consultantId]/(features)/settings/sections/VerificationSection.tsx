@@ -21,7 +21,7 @@ import {
   Shield,
   XCircle,
 } from "lucide-react";
-import type { ConsultantVerificationStatus } from "@prisma/client";
+import type { ExpertVerificationStatus } from "@prisma/client";
 import {
   isPersistedDocument,
   type UploadedDocument,
@@ -48,7 +48,7 @@ interface VerificationSubmitData {
 // One tone entry per status replaces the 4-way ternary walls that used to
 // repeat for every color decision in the monolith.
 const STATUS_TONE: Record<
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   {
     icon: typeof CheckCircle;
     card: string;
@@ -117,7 +117,7 @@ export function VerificationSection({
 }: Readonly<{ consultant: TConsultantProfile }>) {
   const { toast } = useToast();
   const { data: session } = useSession();
-  const status = consultant.verificationStatus as ConsultantVerificationStatus;
+  const status = consultant.verificationStatus as ExpertVerificationStatus;
   // The endpoint reads the SIGNED-IN user's verification record, so fetch
   // only when the viewer owns this profile (an admin/staff viewing someone
   // else's settings would get their own, mismatched record) — same gating

@@ -27,6 +27,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { CreateTrialSchema } from "@/schemas/trials";
+import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
 import { scopeToPlanHostWhere, scopeToWhereOrgId } from "@/lib/api/scope/parse";
@@ -366,7 +367,7 @@ export async function POST(request: NextRequest) {
       );
     }
     const {
-      learnerProfileId,
+      learnerProfileId: namedLearnerProfileId,
       expertProfileId: consultantProfileId,
       mentorshipPlanId: subscriptionPlanId,
       notes,
@@ -376,8 +377,19 @@ export async function POST(request: NextRequest) {
 
     const isPrivileged =
       session.user.role === "ADMIN" || session.user.role === "STAFF";
-    // Any role may take a trial as a learner, with their own learner profile.
-    if (!isPrivileged && session.user.learnerProfileId !== learnerProfileId) {
+    // A back-office account holds no learner profile, so it names the learner.
+    if (isPrivileged && namedLearnerProfileId === undefined) {
+      return NextResponse.json(
+        { error: "Name the learner profile", code: "VALIDATION_FAILED" },
+        { status: 400 },
+      );
+    }
+    // Any other account takes a trial as a learner, with its own learner profile.
+    if (
+      !isPrivileged &&
+      namedLearnerProfileId !== undefined &&
+      session.user.learnerProfileId !== namedLearnerProfileId
+    ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -476,6 +488,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Enterprise: if the caller passed `organizationId`, verify they're
+    // an ACTIVE LEARNER member of that org before any profile is created or
+    // attribution stamped. This is org-tagging for analytics (conversion-rate
+    // per org) — never a payment claim. Silently
+    // dropping the field on membership mismatch would let a curious
+    // user forge org-tagged trial attribution; we return 403 instead so
+    // the client bug becomes obvious. `findFirst` with `userId`
+    // resolves against the BetterAuth User id on the session.
+    let resolvedOrgId: string | null = null;
+    if (organizationId) {
+      if (
+        !(await isActiveOrgLearner(prisma, organizationId, session.user.id))
+      ) {
+        return NextResponse.json(
+          { error: ORG_LEARNER_REQUIRED_MESSAGE, code: "ORG_LEARNER_REQUIRED" },
+          { status: 403 },
+        );
+      }
+      resolvedOrgId = organizationId;
+    }
+
+    // Every plan gate has passed: a first booking creates the caller's learner profile.
+    const learnerProfileId =
+      namedLearnerProfileId ??
+      (await ensureConsulteeProfile(prisma, session.user.id));
+
     // An earlier ended trial stays as it is; only one that holds the pair refuses.
     const blockingTrial = await prisma.trial.findFirst({
       where: blockingTrialWhere({
@@ -514,27 +552,6 @@ export async function POST(request: NextRequest) {
         { error: "Consultee profile not found" },
         { status: 404 },
       );
-    }
-
-    // Enterprise: if the caller passed `organizationId`, verify they're
-    // an ACTIVE LEARNER member of that org before we stamp
-    // attribution. This is org-tagging for analytics (conversion-rate
-    // per org) — never a payment claim. Silently
-    // dropping the field on membership mismatch would let a curious
-    // user forge org-tagged trial attribution; we return 403 instead so
-    // the client bug becomes obvious. `findFirst` with `userId`
-    // resolves against the BetterAuth User id on the session.
-    let resolvedOrgId: string | null = null;
-    if (organizationId) {
-      if (
-        !(await isActiveOrgLearner(prisma, organizationId, session.user.id))
-      ) {
-        return NextResponse.json(
-          { error: ORG_LEARNER_REQUIRED_MESSAGE, code: "ORG_LEARNER_REQUIRED" },
-          { status: 403 },
-        );
-      }
-      resolvedOrgId = organizationId;
     }
 
     const consulteeUserId = learnerProfile.user.id;

@@ -99,7 +99,7 @@ describe("#780 money-boundary extension drift", () => {
         schema,
       )?.[1] ?? "";
     const mapped: Record<string, string[]> = {
-      ReferralCode: ["referrerReward", "refereeReward", "totalEarned"],
+      ReferralCode: ["totalEarned"],
       Referral: ["referrerRewardAmount", "refereeRewardAmount"],
       ReferralCredit: ["amount", "usedAmount", "remainingAmount"],
       ReferralCreditUsage: ["amount", "originalAmount", "restoredAmount"],

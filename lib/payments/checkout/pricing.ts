@@ -6,7 +6,7 @@ import prisma from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
 import {
   type BookingMode,
-  type ConsultantVerificationStatus,
+  type ExpertVerificationStatus,
   type OfferingPlanStatus,
   type OrgPlanVisibility,
 } from "@prisma/client";
@@ -116,7 +116,7 @@ export async function calculateAmountAndValidate(
         organizationId: string | null;
         status?: OfferingPlanStatus | null;
         expertProfile: {
-          verificationStatus: ConsultantVerificationStatus;
+          verificationStatus: ExpertVerificationStatus;
           acceptingRequests: boolean;
           bookingMode: BookingMode;
         } | null;

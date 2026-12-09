@@ -14,7 +14,7 @@ This page states which payment gateway the platform runs, what is enforced about
 
 `routeGateway` (`lib/payments/gateway-router.ts`) returns `RAZORPAY` and `INR` for every buyer. An overseas buyer receives the same INR order and pays it with an overseas card; their issuer converts at its own rate. The request body's gateway field is checked with `assertGatewayUsable` first, so a client cannot ask for anything else.
 
-`PaymentGateway` has four enum values (`STRIPE`, `RAZORPAY`, `DODO_PAYMENTS`, `CARD`), but `UNIMPLEMENTED_GATEWAYS` in `lib/payments/constants.ts` lists `STRIPE` and `DODO_PAYMENTS`, and every money path refuses them with `UnsupportedGatewayError`. Searching the application code for Cashfree, Tazapay or Xflow finds one comment and an unused `PayoutRailProvider.CASHFREE_PAYOUTS` value; those gateways have been researched and parked, not built.
+`PaymentGateway` has two enum values (`STRIPE`, `RAZORPAY`), but `UNIMPLEMENTED_GATEWAYS` in `lib/payments/constants.ts` lists `STRIPE`, and every money path refuses it with `UnsupportedGatewayError`. Searching the application code for Cashfree, Tazapay or Xflow finds one comment and an unused `PayoutRailProvider.CASHFREE_PAYOUTS` value; those gateways have been researched and parked, not built.
 
 Settlement being INR-only is enforced at four independent points, so no single mistake can charge in the wrong currency.
 

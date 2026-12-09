@@ -435,7 +435,7 @@ export async function POST(request: NextRequest) {
                 await recordParticipants(
                   tx,
                   webinar.appointment.id,
-                  [{ userId: session.user.id, role: "CONSULTANT" }],
+                  [{ userId: session.user.id, role: "EXPERT" }],
                   { status: "CONFIRMED" },
                 );
               }
@@ -1207,7 +1207,7 @@ export async function PATCH(request: NextRequest) {
                           await recordParticipants(
                             tx,
                             created.id,
-                            [{ userId: owner.userId, role: "CONSULTANT" }],
+                            [{ userId: owner.userId, role: "EXPERT" }],
                             { status: "CONFIRMED" },
                           );
                         }

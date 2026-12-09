@@ -35,7 +35,6 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
             sessionsPerWeek: 1,
             sessionDurationInHours: 1.0,
             totalSessions: 4, // 1 × 1 × 4
-            totalHours: 4.0, // 4 × 1.0
             emailSupport: PlanEmailSupport.GENERAL,
             maxParticipants: faker.number.int({ min: 5, max: 15 }),
             language: faker.helpers.arrayElement([
@@ -87,7 +86,6 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
             sessionsPerWeek: 2,
             sessionDurationInHours: 1.5,
             totalSessions: 24, // 2 × 3 × 4
-            totalHours: 36.0, // 24 × 1.5
             emailSupport: PlanEmailSupport.PRIORITY,
             maxParticipants: faker.number.int({ min: 5, max: 12 }),
             language: faker.helpers.arrayElement([
@@ -139,7 +137,6 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
             sessionsPerWeek: 3,
             sessionDurationInHours: 2.0,
             totalSessions: 72, // 3 × 6 × 4
-            totalHours: 144.0, // 72 × 2.0
             emailSupport: PlanEmailSupport.DEDICATED,
             maxParticipants: faker.number.int({ min: 3, max: 10 }),
             language: faker.helpers.arrayElement([

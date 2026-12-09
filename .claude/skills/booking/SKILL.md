@@ -35,7 +35,7 @@ complete:
 | `transitionConsultationRequest`  | `Consultation.status`                    | `REQUEST_ALLOWED_FROM`               |
 | `transitionSubscriptionRequest`  | `Subscription.status`                    | `SUBSCRIPTION_ALLOWED_FROM`          |
 | `transitionWebinarEvent`         | `Webinar.status`                         | `EVENT_ALLOWED_FROM`                 |
-| `transitionClassEvent`           | `Class.status`                           | `CLASS_EVENT_ALLOWED_FROM`           |
+| `transitionClassEvent`           | `Class.status`                           | `EVENT_ALLOWED_FROM`                 |
 | `transitionOccurrenceCompletion` | `AppointmentOccurrence.completionStatus` | `OCCURRENCE_COMPLETION_ALLOWED_FROM` |
 | `transitionTrial`                | `Trial.status`                           | `TRIAL_ALLOWED_FROM`                 |
 | `transitionRescheduleRequest`    | `RescheduleRequest.status`               | `RESCHEDULE_ALLOWED_FROM`            |

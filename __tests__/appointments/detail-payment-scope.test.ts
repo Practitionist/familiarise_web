@@ -224,7 +224,7 @@ describe("payment display", () => {
     expect(paymentRailLabel({ ...row, paymentMethod: "LICENSE" })).toBe(
       "organisation licence",
     );
-    expect(paymentRailLabel({ ...row, paymentGateway: "CARD" })).toBeNull();
+    expect(paymentRailLabel({ ...row, paymentGateway: "LEGACY" })).toBeNull();
   });
 
   type LegCase = [string, string, number, [string, number][], string, string];

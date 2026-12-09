@@ -1,7 +1,6 @@
 /**
  * The rating gate on real Postgres: a learner rates a call Stream's settled
- * record shows them in, or one held before that record existed with their
- * MeetingAttendance row; a completed call with neither stays closed to them.
+ * record shows them in; a completed call without one stays closed to them.
  */
 import prisma from "../../../lib/prisma";
 import { heldOccurrence } from "../../../lib/reviews";
@@ -64,23 +63,9 @@ it("a call Stream's settled record shows the learner in is rateable", async () =
   expect(await rateable(room.occurrenceId, room.learnerId)).toBe(true);
 });
 
-it("a call held before the settled record, with the learner's attendance row, stays rateable", async () => {
+it("a completed call with no settled stay is not rateable", async () => {
   const room = await seedPastRoom(false);
-  await prisma.meetingAttendance.create({
-    data: {
-      meetingId: room.meetingId,
-      appointmentOccurrenceId: room.occurrenceId,
-      userId: room.learnerId,
-      firstJoinedAt: room.startsAt,
-      lastLeftAt: room.endsAt,
-    },
-  });
-  expect(await rateable(room.occurrenceId, room.learnerId)).toBe(true);
-});
-
-it("a completed call with neither a settled stay nor an attendance row is not rateable", async () => {
-  const room = await seedPastRoom(false);
-  // A row left by the retired mirror is not Stream's settled record.
+  // A presence row on an unsettled room is not Stream's settled record.
   await prisma.meetingPresence.create({
     data: {
       meetingId: room.meetingId,

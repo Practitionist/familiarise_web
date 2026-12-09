@@ -8,6 +8,7 @@
  */
 
 import { z } from "zod";
+import { personasOf, type PersonaSource } from "@/lib/auth/personas";
 import { COMPLIANCE_ALERT_EMAIL } from "@/lib/company";
 import type { EmailCategoryColumn } from "@/lib/email/preferences";
 import {
@@ -49,9 +50,8 @@ const ROLE_SWITCHES: Record<
   ADMIN: [...PERSONAL, ...ORGANISATION],
 };
 
-export interface PreferenceViewer {
+export interface PreferenceViewer extends PersonaSource {
   role?: string | null;
-  expertProfileId?: string | null;
   email?: string | null;
   /** True when the viewer holds at least one active organisation membership. */
   hasOrgMembership: boolean;
@@ -69,7 +69,7 @@ export function receivableSwitches(
 }
 
 function isExpert(viewer: PreferenceViewer): boolean {
-  return viewer.role === "CONSULTANT" || !!viewer.expertProfileId;
+  return personasOf(viewer).includes("EXPERT");
 }
 
 /** Quiet hours are read only by the consultant planning reminder (`lib/booking/week-nudge.ts`). */

@@ -670,7 +670,7 @@ describe("the organisation rail", () => {
       run: async () => {
         await prisma.overageEvent.update({
           where: { id: s.overage.overageId },
-          data: { chargeAttemptCount: { increment: 0 } },
+          data: { basePaise: { increment: 0 } },
           select: { id: true },
         });
       },

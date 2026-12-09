@@ -83,8 +83,7 @@ export async function createReferralCodes() {
     try {
       const status = faker.helpers.arrayElement([
         "SIGNED_UP",
-        "QUALIFIED",
-        "REWARDED",
+        "VESTED",
       ] as const);
 
       await prisma.referral.create({
@@ -92,14 +91,11 @@ export async function createReferralCodes() {
           referralCodeId: referralCodes[i].id,
           referredUserId: usersWithoutCodes[i].id,
           status,
-          ...(status === "QUALIFIED" || status === "REWARDED"
+          ...(status === "VESTED"
             ? {
                 qualifiedAt: faker.date.recent({ days: 14 }),
                 qualifyingAction: "first_paid_booking",
-              }
-            : {}),
-          ...(status === "REWARDED"
-            ? {
+                vestedAt: faker.date.recent({ days: 7 }),
                 referrerRewardAmountPaise: 50000,
                 refereeRewardAmountPaise: 20000,
               }
@@ -114,7 +110,7 @@ export async function createReferralCodes() {
 
   // Create some referral credits for users who earned rewards
   const rewardedReferrals = await prisma.referral.findMany({
-    where: { status: "REWARDED" },
+    where: { status: "VESTED" },
     include: { referralCode: true },
   });
 

@@ -23,8 +23,8 @@ const RATING_WEIGHTS = [
 ];
 
 const LOW_SCORE_CAUSES: RatingCause[] = [
-  "CONSULTANT",
-  "CONSULTANT",
+  "EXPERT",
+  "EXPERT",
   "PLATFORM_TECHNICAL",
   "SCHEDULING",
   "CONTENT",

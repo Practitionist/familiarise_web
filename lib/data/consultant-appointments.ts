@@ -371,12 +371,16 @@ export async function readConsultantAppointmentsPage(
   }
   if (statuses?.webinar) {
     statusFilters.push({
-      webinar: { status: statuses.webinar as Prisma.EnumWebinarStatusFilter },
+      webinar: {
+        status: statuses.webinar as Prisma.EnumScheduledEventStatusFilter,
+      },
     });
   }
   if (statuses?.class) {
     statusFilters.push({
-      class: { status: statuses.class as Prisma.EnumClassStatusFilter },
+      class: {
+        status: statuses.class as Prisma.EnumScheduledEventStatusFilter,
+      },
     });
   }
   if (statusFilters.length > 0) {

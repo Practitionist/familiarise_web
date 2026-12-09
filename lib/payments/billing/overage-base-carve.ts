@@ -171,7 +171,7 @@ export async function holdNewEarningsForUnpaidMemberOverage(
   // row first, so it either commits before this read or waits for this hold.
   const owed = await tx.overageEvent.updateMany({
     where: unpaidMemberOverageWhere(paymentId),
-    data: { chargeAttemptCount: { increment: 0 } },
+    data: { basePaise: { increment: 0 } },
   });
   if (owed.count === 0) return;
   await holdParentEarningsForMemberOverage(tx, paymentId);

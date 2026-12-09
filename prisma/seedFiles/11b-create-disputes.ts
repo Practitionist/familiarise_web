@@ -52,8 +52,6 @@ function generateDisputeId(gateway: PaymentGateway): string {
       return `dp_${faker.string.alphanumeric(24)}`;
     case "RAZORPAY":
       return `disp_${faker.string.alphanumeric(14)}`;
-    case "CARD":
-      return `card_disp_${faker.string.alphanumeric(12)}`;
     default:
       return `disp_${faker.string.alphanumeric(16)}`;
   }

@@ -83,7 +83,7 @@ export async function POST(request: Request, { params }: RouteContext) {
             appointmentId,
             storagePath: ofGrant(body.reply.storagePath),
             deletedAt: null,
-            uploadedByRole: "CONSULTANT",
+            uploadedByRole: "EXPERT",
           },
           select: { id: true },
         })
@@ -109,7 +109,7 @@ export async function POST(request: Request, { params }: RouteContext) {
                     appointmentId,
                     storagePath: ofGrant(body.reply.storagePath),
                     deletedAt: null,
-                    uploadedByRole: "CONSULTANT",
+                    uploadedByRole: "EXPERT",
                   },
                   select: {
                     id: true,
@@ -288,7 +288,7 @@ export async function POST(request: Request, { params }: RouteContext) {
               const slot = await resolveDocumentThreadSlot(tx, {
                 appointmentId,
                 parentDocumentId: doc.id,
-                uploadedByRole: "CONSULTANT",
+                uploadedByRole: "EXPERT",
               });
               reply = await tx.appointmentDocument.create({
                 data: documentRowData({

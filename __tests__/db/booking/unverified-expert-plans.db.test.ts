@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
-import type { ConsultantVerificationStatus } from "@prisma/client";
+import type { ExpertVerificationStatus } from "@prisma/client";
 import { z } from "zod";
 import prisma from "../../../lib/prisma";
 import { seedConsultee, seedHost, type SeededHost } from "./harness";
@@ -77,7 +77,7 @@ const TeamSchema = z.object({
   ),
 });
 
-async function seedExpert(status: ConsultantVerificationStatus) {
+async function seedExpert(status: ExpertVerificationStatus) {
   const host = await seedHost();
   await prisma.expertProfile.update({
     where: { id: host.expertProfileId },

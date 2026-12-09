@@ -24,7 +24,7 @@
 
 import { sellingOwnerWhere } from "@/lib/digital-products/seller";
 import type {
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   OfferingPlanStatus,
   OrgPlanVisibility,
   Prisma,
@@ -172,7 +172,7 @@ export async function isPlanViewable(
     status?: OfferingPlanStatus | null;
     /** The owner's public facts; null for an ownerless webinar or class plan. */
     expertProfile: {
-      verificationStatus: ConsultantVerificationStatus;
+      verificationStatus: ExpertVerificationStatus;
       deletedAt: Date | null;
     } | null;
   } | null,

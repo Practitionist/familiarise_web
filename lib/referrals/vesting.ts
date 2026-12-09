@@ -501,7 +501,7 @@ async function vestConsumerReferral(
 
   const vested = await tx.referral.updateMany({
     where: vestableWhere(r.id, ready.occurrenceId, ready.deliveredBefore),
-    data: { status: "VESTED", vestedAt: now, referrerRewardPaidAt: now },
+    data: { status: "VESTED", vestedAt: now },
   });
   if (vested.count === 0) throw new VestRaced("referral");
   const creditMoved = await tx.referralCredit.updateMany({
@@ -581,7 +581,7 @@ async function vestExpertReferral(
 
   const vested = await tx.referral.updateMany({
     where: vestableWhere(r.id, ready.occurrenceId, ready.deliveredBefore),
-    data: { status: "VESTED", vestedAt: now, referrerRewardPaidAt: now },
+    data: { status: "VESTED", vestedAt: now },
   });
   if (vested.count === 0) throw new VestRaced("referral");
 

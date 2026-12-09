@@ -107,7 +107,6 @@ export const REVIEW_DOCUMENT_SELECT = {
   originalName: true,
   fileSize: true,
   mimeType: true,
-  fileUrl: true,
   description: true,
   isValid: true,
   staffFeedback: true,

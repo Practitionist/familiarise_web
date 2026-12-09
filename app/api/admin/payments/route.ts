@@ -12,6 +12,10 @@ import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readPageParams } from "@/lib/backoffice/list-paging";
 import type { PaymentListItem } from "@/lib/backoffice/money-list-schemas";
+import {
+  PARTIAL_SEARCH_COUNT_CAP,
+  paymentSearch,
+} from "@/lib/backoffice/money-search";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
@@ -28,6 +32,7 @@ const PAYMENT_LIST_SELECT = {
   id: true,
   amountPaise: true,
   paymentIntent: true,
+  gatewayPaymentId: true,
   paymentGateway: true,
   paymentStatus: true,
   isMockPayment: true,
@@ -61,12 +66,11 @@ export async function GET(req: NextRequest) {
     const { status, gateway, appointmentType, search, orgId } = filters.data;
     const { page, limit, skip } = readPageParams(searchParams);
 
+    const found = search ? paymentSearch(search) : null;
     const where: Prisma.PaymentWhereInput = {
       ...(status ? { paymentStatus: status } : {}),
       ...(gateway ? { paymentGateway: gateway } : {}),
-      ...(search
-        ? { paymentIntent: { contains: search, mode: "insensitive" } }
-        : {}),
+      ...found?.where,
       ...(appointmentType ? { appointment: { appointmentType } } : {}),
       // A support drill into one tenant's payments.
       ...(orgId ? { organizationId: orgId } : {}),
@@ -82,7 +86,11 @@ export async function GET(req: NextRequest) {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         select: PAYMENT_LIST_SELECT,
       }),
-      prisma.payment.count({ where }),
+      // A fragment search scans, so its count stops at the cap.
+      prisma.payment.count({
+        where,
+        ...(found?.partial ? { take: PARTIAL_SEARCH_COUNT_CAP } : {}),
+      }),
     ]);
 
     // Field by field, so the body is the allowlist whatever the row carries.
@@ -91,6 +99,7 @@ export async function GET(req: NextRequest) {
       amountPaise: Number(p.amountPaise),
       currency: SETTLEMENT_CURRENCY,
       paymentIntent: p.paymentIntent,
+      gatewayPaymentId: p.gatewayPaymentId,
       paymentGateway: p.paymentGateway,
       paymentStatus: p.paymentStatus,
       isMockPayment: p.isMockPayment,

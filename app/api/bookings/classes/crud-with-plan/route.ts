@@ -22,7 +22,7 @@ import { ClassPlanBodySchema, ClassContentSchema } from "@/schemas/plans";
 import { editorStatusOrRefusal } from "@/lib/api/plans/event-status";
 import { EventEditorStatusSchema } from "@/schemas/event-instance";
 import { refundWindowHoursSchema } from "@/lib/booking/refund-window";
-import { ClassStatus, Prisma } from "@prisma/client";
+import { ScheduledEventStatus, Prisma } from "@prisma/client";
 import {
   EVENT_PUBLISHABLE_FROM,
   transitionClassEvent,
@@ -263,7 +263,6 @@ export async function POST(request: NextRequest) {
       sessionsPerWeek,
       durationInMonths,
     });
-    const totalHours = totalSessions * sessionDurationInHours;
     const lateJoinRefusal = lateJoinCutoffRefusal(
       lateJoinUntilSession,
       totalSessions,
@@ -288,7 +287,8 @@ export async function POST(request: NextRequest) {
       start = undefined; // Treat invalid start date string as undefined
     }
     const classStatus =
-      status ?? (start ? ClassStatus.SCHEDULED : ClassStatus.DRAFT);
+      status ??
+      (start ? ScheduledEventStatus.SCHEDULED : ScheduledEventStatus.DRAFT);
 
     // #784 — the session start times, computed once so the AE-2 co-host guard
     // and the appointment create below cannot drift apart.
@@ -323,7 +323,7 @@ export async function POST(request: NextRequest) {
     // already committed on the outer client.
     // A scheduled class makes the host busy at every session: hold those atoms.
     const hostWindows =
-      classStatus === ClassStatus.SCHEDULED
+      classStatus === ScheduledEventStatus.SCHEDULED
         ? sessionStarts.map((startsAt) => ({
             startsAt,
             endsAt: new Date(
@@ -370,7 +370,6 @@ export async function POST(request: NextRequest) {
                   sessionsPerWeek,
                   sessionDurationInHours,
                   totalSessions,
-                  totalHours,
                   emailSupport,
                   expertProfile: { connect: { id: consultantProfileId } },
                   topics: topicIds // Use validated topics here
@@ -406,7 +405,7 @@ export async function POST(request: NextRequest) {
               // #2010 — also verify the host consultant has no overlapping live
               // hold, co-host commitment, or confirmed session when publishing.
               if (
-                classStatus === ClassStatus.SCHEDULED &&
+                classStatus === ScheduledEventStatus.SCHEDULED &&
                 sessionWindows.length > 0
               ) {
                 await assertConsultantAvailableForWindows(tx, {
@@ -441,7 +440,8 @@ export async function POST(request: NextRequest) {
                                   durationInHours: sessionDurationInHours,
                                   expertProfileId: consultantProfileId,
                                   isTentative:
-                                    classStatus !== ClassStatus.SCHEDULED,
+                                    classStatus !==
+                                    ScheduledEventStatus.SCHEDULED,
                                   ordinal: index + 1,
                                 }),
                               ),
@@ -473,7 +473,7 @@ export async function POST(request: NextRequest) {
                 await recordParticipants(
                   tx,
                   classEvent.appointment.id,
-                  [{ userId: session.user.id, role: "CONSULTANT" }],
+                  [{ userId: session.user.id, role: "EXPERT" }],
                   { status: "CONFIRMED" },
                 );
               }
@@ -898,17 +898,10 @@ export async function PATCH(request: NextRequest) {
                       sessionsPerWeek ?? existingPlan.sessionsPerWeek;
                     const finalDurationInMonths =
                       durationInMonths ?? existingPlan.durationInMonths;
-                    const finalSessionDurationInHours =
-                      patchSessionDuration ??
-                      existingPlan.sessionDurationInHours ??
-                      1.0;
-
                     updateData.totalSessions = planTotalSessions({
                       sessionsPerWeek: finalMeetingsPerWeek,
                       durationInMonths: finalDurationInMonths,
                     });
-                    updateData.totalHours =
-                      updateData.totalSessions * finalSessionDurationInHours;
                   }
                   // The editor shows a batch's effective capacity, so an edit moves
                   // that batch's override; the plan's default moves only without one.
@@ -1001,7 +994,7 @@ export async function PATCH(request: NextRequest) {
                   if (updatedClass) {
                     // Prepare update data for the Class instance, handling optional validated fields
                     const classUpdateData: {
-                      status?: ClassStatus;
+                      status?: ScheduledEventStatus;
                       schedulingPeriodStartsAt?: Date | null;
                       schedulingPeriodEndsAt?: Date | null;
                       maxParticipants?: number | null;

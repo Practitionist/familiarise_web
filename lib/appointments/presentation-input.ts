@@ -269,7 +269,7 @@ function openReschedule(
     (o) => !o.deletedAt && isReleasedForReschedule(o),
   );
   return {
-    by: open.initiatorRole === "CONSULTANT" ? "CONSULTANT" : "REQUESTER",
+    by: open.initiatorRole === "EXPERT" ? "CONSULTANT" : "REQUESTER",
     // Unknown until the session loads; the page's own side decides meanwhile.
     mine: viewerId ? open.initiatedById === viewerId : undefined,
     proposedStartsAt: open.proposedTimes[0]?.startsAt ?? null,

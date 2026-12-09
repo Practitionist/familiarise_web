@@ -164,7 +164,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
     appointment.id,
     [
       { userId: args.consulteeUserId, role: "LEARNER" },
-      { userId: args.consultantUserId, role: "CONSULTANT" },
+      { userId: args.consultantUserId, role: "EXPERT" },
     ],
     {
       organizationId: args.organizationId,

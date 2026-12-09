@@ -6,13 +6,12 @@
 import {
   AppointmentStatus,
   BookingSource,
-  ClassStatus,
   PaymentGateway,
   PaymentStatus,
   RescheduleInitiatorRole,
   RescheduleRequestStatus,
   TrialStatus,
-  WebinarStatus,
+  ScheduledEventStatus,
 } from "@prisma/client";
 import { z } from "zod";
 
@@ -28,7 +27,7 @@ export type StaffAppointmentType = (typeof STAFF_APPOINTMENT_TYPES)[number];
 
 /** The row's status: its lifecycle row's stored status, lowercased. */
 const LIFECYCLE_STATUSES = new Set(
-  [AppointmentStatus, TrialStatus, WebinarStatus, ClassStatus].flatMap((e) =>
+  [AppointmentStatus, TrialStatus, ScheduledEventStatus].flatMap((e) =>
     Object.values(e).map((v) => v.toLowerCase()),
   ),
 );

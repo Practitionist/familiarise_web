@@ -239,8 +239,6 @@ describe("expireRecordings", () => {
 
     const scanWhere = mockRecording.findMany.mock.calls[1][0].where;
     expect(scanWhere.status).toEqual({ in: ["READY", "AVAILABLE"] });
-    expect(scanWhere).not.toHaveProperty("listingStatus");
-    expect(scanWhere).not.toHaveProperty("purchases");
     const orgArm = scanWhere.OR.find(
       (arm: { organization?: unknown }) => arm.organization !== undefined,
     );

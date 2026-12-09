@@ -516,7 +516,7 @@ export function AppointmentDetailClient({
       names,
       sponsorOrgName: paidRow ? sponsorOf(paidRow) : orgName,
     }),
-    role === "consultant" ? "CONSULTANT" : "LEARNER",
+    role === "consultant" ? "EXPERT" : "LEARNER",
     // Every deadline and time on the page reads in the viewer's profile zone.
     {
       joinWindowMs,
@@ -644,7 +644,7 @@ export function AppointmentDetailClient({
     detail.appointment.trial?.mentorshipPlan?.expertProfile?.userId;
   let viewerSide: RescheduleSide | null = null;
   if (viewerId && viewerId === requesterUserId) viewerSide = "LEARNER";
-  else if (viewerId && viewerId === hostUserId) viewerSide = "CONSULTANT";
+  else if (viewerId && viewerId === hostUserId) viewerSide = "EXPERT";
   const moveAnswers = openProposal
     ? rescheduleAnswersFor({
         viewerId,
@@ -761,11 +761,11 @@ export function AppointmentDetailClient({
     }>;
     if (isGroup) {
       return role === "consultee"
-        ? (seats.find((s) => s.role === "CONSULTANT")?.user.timezone ?? null)
+        ? (seats.find((s) => s.role === "EXPERT")?.user.timezone ?? null)
         : null;
     }
     const other = seats.filter((s) =>
-      role === "consultee" ? s.role === "CONSULTANT" : s.role === "LEARNER",
+      role === "consultee" ? s.role === "EXPERT" : s.role === "LEARNER",
     );
     return other.length === 1 ? (other[0].user.timezone ?? null) : null;
   })();

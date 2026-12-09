@@ -152,7 +152,7 @@ export async function seedOneToOne(
       {
         appointmentId: appointment.id,
         userId: host.userId,
-        role: "CONSULTANT",
+        role: "EXPERT",
         status: seat,
         createdAt: bookedAt,
       },
@@ -255,7 +255,7 @@ export async function seedPaidSubscription(
       {
         appointmentId: appointment.id,
         userId: host.userId,
-        role: "CONSULTANT",
+        role: "EXPERT",
         status: "CONFIRMED",
       },
       {

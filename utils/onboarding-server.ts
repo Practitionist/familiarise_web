@@ -397,7 +397,6 @@ export async function addConsultantIdentity(
       userId,
       updatedUser,
       body,
-      PlatformRole.CONSULTANT,
     );
     return {
       success: true,
@@ -804,11 +803,9 @@ async function maybeSubmitConsultantVerification(
   userId: string,
   updatedUser: OnboardingUser,
   body: unknown,
-  role: OnboardingData["role"],
 ): Promise<{ warning?: string; deferred?: boolean } | undefined> {
-  if (role !== PlatformRole.CONSULTANT || !updatedUser.expertProfileId) {
-    return undefined;
-  }
+  // Only an account holding an expert profile has anything to verify.
+  if (!updatedUser.expertProfileId) return undefined;
 
   const verificationBody = body as VerificationBody;
   const { hasDocuments, hasLinkedin } =
@@ -903,7 +900,6 @@ export async function processOnboardingData(
       userId,
       updatedUser,
       body,
-      validatedBody.role,
     );
 
     return {
