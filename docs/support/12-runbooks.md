@@ -262,7 +262,7 @@ curl -X POST -H "Authorization: Bearer $CRON_SECRET" "https://<host>/api/cleanup
 Expect 200 when clean, 500 when a row failed (the body lists `errors`), 409 when a run is in flight, and 503 in OFFLINE maintenance. Re-running is safe: every arm is idempotent per row and bounded. Recent runs:
 
 ```sql
-SELECT id, status, "startedAt", "endedAt", "durationMs", "triggeredBy", left("errorLog", 300)
+SELECT id, status, "startedAt", "endedAt", "durationMs", "trigger", "triggeredByUserId", left("errorLog", 300)
 FROM "SystemJobExecution" WHERE "jobName" = 'support-sla-sweep'
 ORDER BY "startedAt" DESC LIMIT 50;
 ```

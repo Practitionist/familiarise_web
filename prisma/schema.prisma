@@ -7799,9 +7799,11 @@ model SystemJobExecution {
   endedAt   DateTime? @db.Timestamptz(3)
 
   // Execution details
-  triggeredBy String? // User ID if manual, null if cron
-  outcome     RunOutcome? // null while RUNNING
-  result      Json? // JSON result of the job
+  trigger           JobTrigger
+  triggeredByUserId String? // the admin who ran it; set only when trigger is ADMIN
+  environment       String?     @db.VarChar(32) // the deployment that ran it (jobEnvironment())
+  outcome           RunOutcome? // null while RUNNING
+  result            Json? // the run's free payload: summary, counters, ids
   errorLog    String? @db.Text
 
   // Performance metrics
@@ -7814,8 +7816,15 @@ model SystemJobExecution {
   @@index([jobId])
   @@index([startedAt])
   @@index([status, startedAt])
-  @@index([triggeredBy])
+  @@index([trigger, startedAt])
   @@index([jobName, startedAt(sort: Desc)])
+}
+
+/// Who started a run: the ticker, a GitHub Actions entrypoint, or an admin (triggeredByUserId).
+enum JobTrigger {
+  CRON
+  GITHUB_ACTIONS
+  ADMIN
 }
 
 /// A finished run's verdict (lib/cron/run-outcome.ts). ATTENTION is a completed run with findings.
