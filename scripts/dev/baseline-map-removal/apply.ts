@@ -261,7 +261,7 @@ const CALL =
   /(\$queryRawUnsafe|\$executeRawUnsafe|Prisma\.raw|\.query|\.unsafe)$/;
 // Upper-case keywords only: this repo writes SQL in capitals, and UI copy says "Select".
 const SQLISH =
-  /\b(SELECT\s|INSERT\s+INTO|UPDATE\s+"|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(OR\s+REPLACE\s+)?(TRIGGER|FUNCTION|UNIQUE\s+INDEX|INDEX|TABLE|VIEW)|information_schema|pg_catalog|pg_constraint|pg_trigger|pg_indexes|pg_class|::regclass|FROM\s+"|JOIN\s+"|::"\w+")/;
+  /\b(SELECT\s|INSERT\s+INTO|UPDATE\s+("|[a-z_]+\s+SET\s)|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(OR\s+REPLACE\s+)?(TRIGGER|FUNCTION|UNIQUE\s+INDEX|INDEX|TABLE|VIEW)|information_schema|pg_catalog|pg_constraint|pg_trigger|pg_indexes|pg_class|::regclass|FROM\s+"|JOIN\s+"|::"\w+")/;
 const CATALOG =
   /(table_name|column_name|attname|relname|conname|typname|tablename|indexname|tgname|to_regclass|regclass|enum_range|udt_name)\W*$/i;
 const BARE_TABLE_LEAD =
@@ -612,6 +612,17 @@ function sqlRanges(
       if (ts.isTemplateExpression(n)) {
         n.templateSpans.forEach((s) => visit(s.expression, false));
       }
+      return;
+    }
+    // A fixture keyed by table (`{ ConsultantPayout: [...] }`) names the table in its key.
+    if (
+      tableData &&
+      ts.isIdentifier(n) &&
+      ts.isPropertyAssignment(n.parent) &&
+      n.parent.name === n &&
+      renamedTables.has(n.text)
+    ) {
+      data.push({ start: n.getStart(sf), end: n.getEnd() });
       return;
     }
     ts.forEachChild(n, (c) => visit(c, ctx));

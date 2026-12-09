@@ -2,7 +2,8 @@
   "keepMapClasses": ["stored-text"],
   "patches": [
     "patches/01-schema-tests-without-maps.patch",
-    "patches/02-sql-recording-tests.patch"
+    "patches/02-sql-recording-tests.patch",
+    "patches/03-renewal-unique-violation-test.patch"
   ],
   "edits": [
     {
@@ -16,6 +17,24 @@
       "from": "Prisma.sql`p.amount`",
       "to": "Prisma.sql`p.\"amountPaise\"`",
       "why": "the fixture passes the Payment amount fragment the production caller passes"
+    },
+    {
+      "file": "scripts/appointments/expire-stale-requests.ts",
+      "from": "kind === \"consultation\" ? \"consultationId\" : \"subscriptionId\";",
+      "to": "kind === \"consultation\" ? \"consultationId\" : \"mentorshipId\";",
+      "why": "the Appointment column name reaches the query through Prisma.raw"
+    },
+    {
+      "file": "lib/payments/checkout/handlers/subscription.ts",
+      "from": "isUniqueViolationOn(createErr, \"renewedFromSubscriptionId\")",
+      "to": "isUniqueViolationOn(createErr, \"renewedFromMentorshipId\")",
+      "why": "the matcher reads the column and index names Postgres reports"
+    },
+    {
+      "file": "lib/payments/checkout/handlers/subscription.ts",
+      "from": "// Postgres names the column, which the field maps to as renewedFromSubscriptionId.",
+      "to": "// Postgres names the column, which carries the field name renewedFromMentorshipId.",
+      "why": "the comment states the column the matcher reads"
     }
   ],
   "keep": [
