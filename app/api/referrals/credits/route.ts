@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { getSession } from "@/lib/auth-server";
 import { getCreditHistory, getUserCredits } from "@/lib/referrals/service";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET() {
   try {
@@ -19,7 +20,7 @@ export async function GET() {
       data: {
         totalAvailable,
         history: history.map((credit) => ({
-          ...credit,
+          ...withSettlementCurrency(credit),
           state: credit.state,
           expiresAt: credit.expiresAt,
           vestedAt: credit.vestedAt,

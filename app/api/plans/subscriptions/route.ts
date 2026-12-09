@@ -15,7 +15,8 @@ import {
   faqCreateNested,
   planContentInclude,
 } from "@/lib/api/plans/content";
-import { findOrCreateTopics, transformTopicsToStrings } from "@/lib/topics";
+import { findOrCreateTopics } from "@/lib/topics";
+import { planJson } from "@/lib/api/plans/plan-json";
 import { subscriptionPlanTotals } from "@/lib/booking/entitlement";
 
 import { getMinTrialPriceInPaise } from "@/lib/trials/pricing-config";
@@ -51,7 +52,7 @@ export async function GET(request: NextRequest) {
     ]);
 
     // Transform topics from objects to strings
-    const transformedPlans = subscriptionPlans.map(transformTopicsToStrings);
+    const transformedPlans = subscriptionPlans.map(planJson);
 
     return oneOnOnePlanListResponse(transformedPlans, list, total);
   } catch (error) {
@@ -206,7 +207,7 @@ export async function POST(request: NextRequest) {
     // Transform topics to strings in response
     return NextResponse.json(
       {
-        data: transformTopicsToStrings(newSubscriptionPlan),
+        data: planJson(newSubscriptionPlan),
         feasibilityWarnings: feasibility.warnings,
       },
       { status: 201 },

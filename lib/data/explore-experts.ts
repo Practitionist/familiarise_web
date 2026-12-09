@@ -191,7 +191,7 @@ export function toConsultantCard(row: ConsultantCardRow): IConsultantCardData {
       title: p.title,
       // BigInt (paise) → Number for serialization; fits Number.MAX_SAFE_INTEGER.
       pricePaise: Number(p.pricePaise),
-      priceCurrency: SETTLEMENT_CURRENCY,
+      currency: SETTLEMENT_CURRENCY,
       durationInHours: p.durationInHours,
     })),
     mentorshipPlans: c.mentorshipPlans.map((p) => ({
@@ -199,7 +199,7 @@ export function toConsultantCard(row: ConsultantCardRow): IConsultantCardData {
       title: p.title,
       // BigInt (paise) → Number for serialization; fits Number.MAX_SAFE_INTEGER.
       pricePaise: Number(p.pricePaise),
-      priceCurrency: SETTLEMENT_CURRENCY,
+      currency: SETTLEMENT_CURRENCY,
       durationInMonths: p.durationInMonths,
       sessionsPerWeek: p.sessionsPerWeek,
       emailSupport: p.emailSupport,

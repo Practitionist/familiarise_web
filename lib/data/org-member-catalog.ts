@@ -52,7 +52,7 @@ export type OrgCatalogEntry = {
   // Number, not bigint: the extended client returns plan prices as numbers
   // at runtime (#780). Still paise.
   pricePaise: number;
-  priceCurrency: string;
+  currency: string;
   planType: CoveredPlanType;
   isMembersOnly: boolean;
 };
@@ -91,7 +91,7 @@ export async function getOrgMemberCatalog(
       subtitle: row.subtitle,
       description: row.description,
       pricePaise: row.pricePaise,
-      priceCurrency: SETTLEMENT_CURRENCY,
+      currency: SETTLEMENT_CURRENCY,
       planType,
       // Worth surfacing: a member should know an offering is internal, so they
       // do not try to share the link with someone outside the org.

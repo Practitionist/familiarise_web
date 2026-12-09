@@ -21,7 +21,8 @@ import {
   curriculumCreateNested,
   faqReplaceNested,
 } from "@/lib/api/plans/content";
-import { findOrCreateTopics, transformTopicsToStrings } from "@/lib/topics";
+import { findOrCreateTopics } from "@/lib/topics";
+import { planJson } from "@/lib/api/plans/plan-json";
 import {
   activeClientsNotice,
   subscriptionPlanTotals,
@@ -112,7 +113,7 @@ export async function GET(
     return NextResponse.json(
       {
         data: {
-          ...transformTopicsToStrings(subscriptionPlan),
+          ...planJson(subscriptionPlan),
           ...(activeClients === undefined ? {} : { activeClients }),
         },
       },
@@ -412,7 +413,7 @@ export async function PUT(
     const activeClients = await activeClientCount(prisma, subscriptionPlanId);
     return NextResponse.json(
       {
-        data: transformTopicsToStrings(subscriptionPlan),
+        data: planJson(subscriptionPlan),
         activeClients,
         feasibilityWarnings: feasibility.warnings,
         notice: activeClientsNotice(activeClients),
@@ -540,7 +541,7 @@ export async function DELETE(
     }
 
     return NextResponse.json(
-      { data: transformTopicsToStrings(subscriptionPlan) },
+      { data: planJson(subscriptionPlan) },
       { status: 200 },
     );
   } catch (error) {

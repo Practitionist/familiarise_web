@@ -18,6 +18,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { activeOrgExpertWhere } from "@/lib/enterprise/membership-guards";
@@ -114,11 +115,11 @@ export async function GET(
   // the money convention the rest of the org surfaces use.
   return NextResponse.json({
     webinars: webinars.map((w) => ({
-      ...w,
+      ...withSettlementCurrency(w),
       pricePaise: w.pricePaise.toString(),
     })),
     classes: classes.map((c) => ({
-      ...c,
+      ...withSettlementCurrency(c),
       pricePaise: c.pricePaise.toString(),
     })),
   });
@@ -258,7 +259,12 @@ export async function POST(
 
     await purgePlanSurfaces(created);
     return NextResponse.json(
-      { plan: { ...created, pricePaise: created.pricePaise.toString() } },
+      {
+        plan: {
+          ...withSettlementCurrency(created),
+          pricePaise: created.pricePaise.toString(),
+        },
+      },
       { status: 201 },
     );
   } catch (err) {
