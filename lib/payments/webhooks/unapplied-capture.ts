@@ -70,7 +70,7 @@ export async function materialiseParkedCaptures(
     INSERT INTO "ParkedCapture" ("id","gatewayPaymentId","gatewayOrderId","paymentId","reason","currency","amountMinor","createdAt","updatedAt")
     SELECT DISTINCT ON (e."correlationId") uuidv7(),
       substring(e."correlationId" FROM ${Prisma.raw(String(UNAPPLIED_CAPTURE_PREFIX.length + 1))}),
-      COALESCE(e."context"->>'orderId', ''), e."context"->>'paymentId',
+      NULLIF(e."context"->>'orderId', ''), e."context"->>'paymentId',
       (e."context"->>'reason')::"ParkedCaptureReason", e."context"->>'currency',
       (e."context"->>'amount')::bigint, e."createdAt", now()
     FROM "system_events" e
@@ -138,7 +138,7 @@ export async function parkUnappliedCapture(
     data: [
       {
         gatewayPaymentId,
-        gatewayOrderId: capture.orderId,
+        gatewayOrderId: capture.orderId || null,
         paymentId: order?.id ?? null,
         reason,
         currency,

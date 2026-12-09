@@ -2432,8 +2432,8 @@ export async function getConsultantEarnings(
             originalAmountPaise: true,
             currency: true,
             createdAt: true,
-            // #1675 PR-Y — the sponsor (legs are the funding truth, the method
-            // the pre-legs fallback) and the plan title the row is named by.
+            // The sponsor (legs are the funding truth; the instrument tells a
+            // legless free row from a gateway one) and the plan title the row is named by.
             paymentMethod: true,
             organizationId: true,
             organization: { select: { name: true } },

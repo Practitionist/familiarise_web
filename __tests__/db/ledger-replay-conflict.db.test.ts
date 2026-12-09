@@ -16,7 +16,7 @@ async function seedPendingPayment(): Promise<string> {
     data: {
       amountPaise: BigInt(AMOUNT_PAISE),
       originalAmountPaise: BigInt(AMOUNT_PAISE),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_db_${randomUUID()}`,
       clientIdempotencyKey: randomUUID(),
       paymentGateway: "RAZORPAY",

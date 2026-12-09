@@ -141,7 +141,7 @@ Everything here is read-only except step 6, which runs one job. Never paste the 
 
    ```sql
    SELECT "jobName", status, "startedAt", "endedAt",
-          result->>'outcome' AS outcome
+          outcome
    FROM "SystemJobExecution"
    WHERE result->>'environment' = 'production'
      AND "jobName" IN ('cleanup-auth-tokens', 'ops-digest',

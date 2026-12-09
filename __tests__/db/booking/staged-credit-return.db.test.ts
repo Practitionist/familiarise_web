@@ -53,7 +53,7 @@ async function creditPayment(
       amountPaise: BigInt(0),
       originalAmountPaise: BigInt(credit - taxPaise),
       taxAmountPaise: BigInt(taxPaise),
-      paymentMethod: "credits",
+      paymentMethod: "NONE",
       paymentIntent: `free_${Date.now()}_${randomUUID().slice(0, 8)}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",

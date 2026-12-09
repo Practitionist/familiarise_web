@@ -28,7 +28,7 @@ const createBankAccountSchema = z.object({
   accountHolderName: z.string().min(2),
   bankName: z.string().optional(),
   accountNumber: z.string().optional(),
-  ifscCode: z.string().optional(),
+  ifscCode: z.string().length(11).optional(),
   upiId: z.string().optional(),
 });
 

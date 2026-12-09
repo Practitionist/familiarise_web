@@ -22,6 +22,7 @@
 import prisma from "@/lib/prisma";
 import type { Tx } from "@/lib/prisma";
 import { PaymentStatus, Prisma } from "@prisma/client";
+import { capturedInstrument } from "@/lib/payments/webhooks/gateway-instrument";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
@@ -105,6 +106,7 @@ async function checkFastPathSettledOverage(
   paymentIntentId: string,
   capturedPaise?: number,
   gatewayPaymentId?: string,
+  method?: string,
 ): Promise<boolean> {
   if (!prisma.payment?.findUnique) return false;
   const existingSide = await prisma.payment.findUnique({
@@ -129,7 +131,7 @@ async function checkFastPathSettledOverage(
   if (gatewayPaymentId && !existingSide.gatewayPaymentId) {
     await prisma.payment.updateMany({
       where: { id: existingSide.id, gatewayPaymentId: null },
-      data: { gatewayPaymentId },
+      data: { gatewayPaymentId, ...capturedInstrument(method) },
     });
   }
   return true;
@@ -232,6 +234,7 @@ async function settleOverageSidePaymentInTx(
   paymentIntentId: string,
   capturedPaise: number | undefined,
   gatewayPaymentId?: string,
+  method?: string,
 ): Promise<OverageTxOutcome> {
   const side = await tx.payment.findUnique({
     where: { paymentIntent: paymentIntentId },
@@ -245,7 +248,10 @@ async function settleOverageSidePaymentInTx(
     },
   });
   if (!side || capturedPaise === undefined) return null;
-  const capturedGatewayId = gatewayPaymentId ? { gatewayPaymentId } : {};
+  const capturedGatewayId = {
+    ...(gatewayPaymentId ? { gatewayPaymentId } : {}),
+    ...capturedInstrument(method),
+  };
 
   // A parentless EXPIRED row is the tombstone of a replaced order: park the capture and auto-refund it.
   if (!side.parentPaymentId) {
@@ -422,12 +428,15 @@ export async function handleOverageMemberSuccess(
   paymentIntentId: string,
   capturedPaise?: number,
   gatewayPaymentId?: string,
+  /** Razorpay's `method` for the capture; absent, the side payment keeps its own. */
+  method?: string,
 ): Promise<void> {
   if (
     await checkFastPathSettledOverage(
       paymentIntentId,
       capturedPaise,
       gatewayPaymentId,
+      method,
     )
   ) {
     return;
@@ -441,6 +450,7 @@ export async function handleOverageMemberSuccess(
           paymentIntentId,
           capturedPaise,
           gatewayPaymentId,
+          method,
         ),
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,

@@ -272,6 +272,8 @@ type GatewayLookup =
       amountPaise?: number;
       /** The captured payment's currency; the booking writer parks anything but INR. */
       currency?: string;
+      /** Razorpay's `method` for the captured payment; recorded as the instrument. */
+      method?: string;
       /** When the captured payment started; the gateway's payment record has no capture time. */
       paymentStartedAt?: Date;
     }
@@ -365,6 +367,11 @@ async function getRazorpayPaymentStatus(
               .optional()
               .catch(undefined)
               .parse(capturedPayment.currency),
+            method: z
+              .string()
+              .optional()
+              .catch(undefined)
+              .parse(capturedPayment.method),
             paymentStartedAt: gatewayPaymentTime(
               z
                 .number()
@@ -906,6 +913,7 @@ async function reconcilePaymentStatusUnlocked(
               amountPaise: gatewayStatus.amountPaise,
               currency: gatewayStatus.currency,
               gatewayPaymentId: gatewayStatus.paymentId,
+              method: gatewayStatus.method,
               captureTime: {
                 kind: "payment_started",
                 at: gatewayStatus.paymentStartedAt,

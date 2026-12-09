@@ -437,6 +437,7 @@ async function recheckClosedOrders(
         {},
         holding.amountPaise,
         holding.paymentId,
+        { method: holding.method },
       );
     } catch {
       unread.push(order.paymentIntent);
