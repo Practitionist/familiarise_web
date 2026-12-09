@@ -205,7 +205,7 @@ describe("the join window spans the whole occurrence", () => {
 });
 
 describe("ending the call ends the occurrence", () => {
-  // #1270 — a DELIBERATE end (`CALL_ENDED`). The `SESSION_TIMEOUT` counterpart
+  // A DELIBERATE end (`CALL_ENDED`). The `SESSION_TIMEOUT` counterpart
   // is asserted below, because the distinction between them is the whole point
   // of `isDeliberateEnd`.
   const ended = {
