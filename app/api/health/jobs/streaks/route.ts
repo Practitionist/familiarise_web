@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
       where: {
         jobName: { in: [...new Set(jobByTarget.values())] },
         status: { in: ["COMPLETED", "FAILED"] },
-        result: { path: ["environment"], equals: environment },
+        environment,
         startedAt: { gte: since },
       },
       _max: { startedAt: true },

@@ -187,7 +187,11 @@ it("prunes only plain old no-op runs, keeping checkpoint, idle, admin and newest
   const jobName = `retention-noop-${randomUUID()}`;
   const run = (
     days: number,
-    extra: { result?: object; triggeredBy?: string } = {},
+    extra: {
+      result?: object;
+      trigger?: "CRON" | "ADMIN";
+      triggeredByUserId?: string;
+    } = {},
   ) =>
     prisma.systemJobExecution.create({
       data: {
@@ -198,13 +202,17 @@ it("prunes only plain old no-op runs, keeping checkpoint, idle, admin and newest
         endedAt: daysAgo(days),
         itemsProcessed: 0,
         errorCount: 0,
+        trigger: "CRON",
         ...extra,
       },
     });
-  const plain = await run(20, { result: { environment: "production" } });
+  const plain = await run(20, { result: { reason: "plain" } });
   const checkpoint = await run(19, { result: { checkpoint: { cursor: "c" } } });
   const idle = await run(18, { result: { idle: ["some-target"] } });
-  const admin = await run(17, { triggeredBy: "admin:operator" });
+  const admin = await run(17, {
+    trigger: "ADMIN",
+    triggeredByUserId: "operator",
+  });
   const newest = await run(16);
 
   await pruneSystemJobExecutions({ limit: 500 });

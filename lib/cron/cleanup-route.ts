@@ -271,7 +271,13 @@ function verdictOfError(error: unknown): RunVerdict | null {
 }
 
 const tickIdSchema = z.string().uuid();
-const runTriggerSchema = z.string().regex(/^(cron|admin:[A-Za-z0-9_-]+)$/);
+const runTriggerSchema = z.discriminatedUnion("trigger", [
+  z.object({ trigger: z.literal("CRON"), triggeredByUserId: z.undefined() }),
+  z.object({
+    trigger: z.literal("ADMIN"),
+    triggeredByUserId: z.string().regex(/^[A-Za-z0-9_-]+$/),
+  }),
+]);
 
 /** The ticker's per-tick id, when the caller is the ticker. */
 function tickIdOf(req: NextRequest): string | undefined {
@@ -413,9 +419,15 @@ function refuseUnauthorized(
     };
   }
   // An authenticated dispatcher (the admin door's background hop) names the trigger.
-  const trigger = runTriggerSchema.safeParse(req.headers.get("x-run-trigger"));
+  const trigger = runTriggerSchema.safeParse({
+    trigger: req.headers.get("x-run-trigger") ?? undefined,
+    triggeredByUserId: req.headers.get("x-run-trigger-user") ?? undefined,
+  });
   const active = currentRun();
-  if (trigger.success && active) active.triggeredBy = trigger.data;
+  if (trigger.success && active) {
+    active.trigger = trigger.data.trigger;
+    active.triggeredByUserId = trigger.data.triggeredByUserId;
+  }
   return null;
 }
 
@@ -570,7 +582,8 @@ export function cleanupRoute<T extends object>(
     const outer = currentRun();
     return withRunContext(
       {
-        triggeredBy: outer?.triggeredBy ?? schedulerTrigger(),
+        trigger: outer?.trigger ?? schedulerTrigger(),
+        triggeredByUserId: outer?.triggeredByUserId,
         tickId: outer?.tickId ?? tickIdOf(req),
         opsActionLogId: outer?.opsActionLogId,
       },

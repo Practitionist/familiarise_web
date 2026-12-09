@@ -308,9 +308,9 @@ describe("cleanupRoute", () => {
         data: expect.objectContaining({
           status: "CANCELLED",
           outcome: "REFUSED",
+          environment: "preview",
           result: expect.objectContaining({
             reason: "job-run-production-only",
-            environment: "preview",
           }),
         }),
       }),
@@ -580,24 +580,32 @@ describe("cleanupRoute run record", () => {
   });
 
   it("takes the run trigger header only behind a valid bearer, and only in the allowed shape", async () => {
-    const seen: (string | undefined)[] = [];
+    const seen: (string | undefined)[][] = [];
     const { POST } = cleanupRoute({
       job: "transfer-recordings",
       run: async () => {
-        seen.push(currentRun()?.triggeredBy);
+        seen.push([currentRun()?.trigger, currentRun()?.triggeredByUserId]);
         return { success: true };
       },
     });
-    const admin = { "x-run-trigger": "admin:user_1" };
+    const admin = { "x-run-trigger": "ADMIN", "x-run-trigger-user": "user_1" };
 
     const refused = await POST(
       request("Bearer wrong-secret-of-equal-length", admin),
     );
     expect(refused.status).toBe(401);
     expect(executions.create).not.toHaveBeenCalled();
-    await POST(request(undefined, { "x-run-trigger": "admin:x;drop" }));
+    await POST(
+      request(undefined, {
+        "x-run-trigger": "ADMIN",
+        "x-run-trigger-user": "x;drop",
+      }),
+    );
     await POST(request(undefined, admin));
-    expect(seen).toEqual(["cron", "admin:user_1"]);
+    expect(seen).toEqual([
+      ["CRON", undefined],
+      ["ADMIN", "user_1"],
+    ]);
   });
 
   it("writes a zero-duration CANCELLED held row naming the holder on a 409", async () => {
@@ -614,7 +622,7 @@ describe("cleanupRoute run record", () => {
         jobName: "send-appointment-reminders",
         status: "CANCELLED",
         durationMs: 0,
-        triggeredBy: "cron",
+        trigger: "CRON",
         outcome: "HELD",
         result: expect.objectContaining({
           holderRunId: "exec-live",

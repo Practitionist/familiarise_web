@@ -86,7 +86,7 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
 
     expect(delegate.findFirst).toHaveBeenCalledWith({
       where: { jobName: "dunning", status: "RUNNING" },
-      select: { id: true, startedAt: true, createdAt: true, result: true },
+      select: { id: true, startedAt: true, createdAt: true },
     });
     expect(delegate.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -94,8 +94,8 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
         jobId: "dunning",
         jobName: "dunning",
         status: "RUNNING",
-        triggeredBy: expect.stringMatching(/^(cron|github-actions)$/),
-        result: { environment: "production" },
+        trigger: expect.stringMatching(/^(CRON|GITHUB_ACTIONS)$/),
+        environment: "production",
       }),
       select: { id: true },
     });
@@ -159,7 +159,6 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
       id: "exec-old",
       startedAt: new Date(Date.now() - ageMs),
       createdAt: new Date(Date.now() - ageMs - 60_000),
-      result: { environment: "preview" },
     });
     delegate.findFirst.mockResolvedValueOnce(heartbeat(90_000 - 5_000));
     await expect(
@@ -171,7 +170,7 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
     ).rejects.toBeInstanceOf(CronLockHeldError);
 
     delegate.findFirst.mockResolvedValueOnce(heartbeat(90_000 + 5_000));
-    await withRunContext({ triggeredBy: "cron" }, async () => {
+    await withRunContext({ trigger: "CRON" }, async () => {
       await withCronLock(
         "create-payout-batch",
         { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
@@ -193,11 +192,8 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
         durationMs: expect.any(Number),
         errorLog: "Lease expired (stale RUNNING row swept)",
         outcome: "FAILED",
-        result: {
-          reason: "lease-expired",
-          environment: "preview",
-          takenOverBy,
-        },
+        // The swept row keeps its own environment column.
+        result: { reason: "lease-expired", takenOverBy },
       },
     });
     // Duration runs from the swept row's acquisition, not its last heartbeat.
@@ -300,30 +296,36 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
     warn.mockRestore();
   });
 
-  it("records the run in the active context and takes triggeredBy from it", async () => {
-    await withRunContext({ triggeredBy: "admin:user-1" }, async () => {
-      await withCronLock("dunning", { failMode: "closed" }, async () => ({
-        checkpoint: "cursor-9",
-      }));
-      const run = currentRun();
-      expect(run?.runIds).toEqual(["exec-1"]);
-      expect(run?.finished.get("exec-1")).toEqual({ checkpoint: "cursor-9" });
-    });
+  it("records the run in the active context and takes its trigger from it", async () => {
+    await withRunContext(
+      { trigger: "ADMIN", triggeredByUserId: "user-1" },
+      async () => {
+        await withCronLock("dunning", { failMode: "closed" }, async () => ({
+          checkpoint: "cursor-9",
+        }));
+        const run = currentRun();
+        expect(run?.runIds).toEqual(["exec-1"]);
+        expect(run?.finished.get("exec-1")).toEqual({ checkpoint: "cursor-9" });
+      },
+    );
     expect(delegate.create).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ triggeredBy: "admin:user-1" }),
+        data: expect.objectContaining({
+          trigger: "ADMIN",
+          triggeredByUserId: "user-1",
+        }),
       }),
     );
   });
 
-  it("stamps triggeredBy as github-actions when GITHUB_ACTIONS is set, otherwise cron", async () => {
+  it("stamps the trigger GITHUB_ACTIONS when GITHUB_ACTIONS is set, otherwise CRON", async () => {
     const prev = process.env.GITHUB_ACTIONS;
     try {
       delete process.env.GITHUB_ACTIONS;
       await withCronLock("dunning", { failMode: "closed" }, async () => "ok");
       expect(delegate.create).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ triggeredBy: "cron" }),
+          data: expect.objectContaining({ trigger: "CRON" }),
         }),
       );
 
@@ -331,7 +333,7 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
       await withCronLock("dunning", { failMode: "closed" }, async () => "ok");
       expect(delegate.create).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ triggeredBy: "github-actions" }),
+          data: expect.objectContaining({ trigger: "GITHUB_ACTIONS" }),
         }),
       );
     } finally {
@@ -358,14 +360,13 @@ describe("lease loss", () => {
         status: "FAILED",
         result: {
           reason: "lease-expired",
-          environment: "production",
           takenOverBy: "exec-2",
         },
       });
       let releaseItem40: () => void = () => {};
       const done: number[] = [];
       let counters: { leaseLost: number } | undefined;
-      const running = withRunContext({ triggeredBy: "cron" }, async () => {
+      const running = withRunContext({ trigger: "CRON" }, async () => {
         counters = currentRun()?.counters;
         return withCronLock(
           "reconcile-payment-status",
@@ -397,7 +398,6 @@ describe("lease loss", () => {
         data: {
           result: {
             reason: "lease-expired",
-            environment: "production",
             takenOverBy: "exec-2",
             aborted: "lease-lost",
           },
@@ -462,7 +462,7 @@ describe("execution outcomes", () => {
       });
       let seen: AbortSignal | undefined;
       let counters: { leaseLost: number } | undefined;
-      const run = withRunContext({ triggeredBy: "cron" }, () => {
+      const run = withRunContext({ trigger: "CRON" }, () => {
         counters = currentRun()?.counters;
         return withCronLock("job", { failMode: "closed" }, ({ signal }) => {
           seen = signal;

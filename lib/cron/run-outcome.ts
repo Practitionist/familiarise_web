@@ -28,12 +28,13 @@ export function runOutcomeOfJob(outcome: JobOutcome): RunOutcome {
   return "FAILED";
 }
 
+/** `SystemJobExecution.environment`; the column holds 32 characters. */
 export function jobEnvironment(): string {
   return (
     process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT ??
     process.env.SENTRY_ENVIRONMENT ??
     "unknown"
-  );
+  ).slice(0, 32);
 }
 
 const checkpointSchema = z.object({ checkpoint: z.string().nullable() });

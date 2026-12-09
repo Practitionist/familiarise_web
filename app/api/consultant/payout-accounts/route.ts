@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { PaymentGateway, PayoutAccountType } from "@prisma/client";
 import { z } from "zod";
+import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { getSession } from "@/lib/auth-server";
 import {
   getRazorpayPayoutsService,
@@ -205,29 +206,38 @@ export async function POST(req: NextRequest) {
 
     // Set as default if first account
     const isFirst = expertProfile.payoutAccounts.length === 0;
-    const stamp = isFirst
+    let stamp = isFirst
       ? await consultantDefaultSwitchStamp(prisma, expertProfile.id, null)
       : {};
 
     // Create payout account record
-    const payoutAccount = await prisma.payoutAccount.create({
-      data: {
-        expertProfileId: expertProfile.id,
-        provider: PaymentGateway.RAZORPAY,
-        accountType: data.accountType,
-        accountHolderName: data.accountHolderName,
-        bankName: data.bankName,
-        accountNumberLast4: data.accountNumber?.slice(-4),
-        ifscCode: data.ifscCode,
-        upiId: data.upiId,
-        razorpayContactId,
-        razorpayFundAccId,
-        isDefault: isFirst,
-        // False until a penny-drop returns "valid"; the PATCH reverify action retries.
-        isVerified: pennyDropVerified,
-        ...stamp,
-      },
-    });
+    const accountData = {
+      expertProfileId: expertProfile.id,
+      provider: PaymentGateway.RAZORPAY,
+      accountType: data.accountType,
+      accountHolderName: data.accountHolderName,
+      bankName: data.bankName,
+      accountNumberLast4: data.accountNumber?.slice(-4),
+      ifscCode: data.ifscCode,
+      upiId: data.upiId,
+      razorpayContactId,
+      razorpayFundAccId,
+      // False until a penny-drop returns "valid"; the PATCH reverify action retries.
+      isVerified: pennyDropVerified,
+    };
+    let payoutAccount;
+    try {
+      payoutAccount = await prisma.payoutAccount.create({
+        data: { ...accountData, isDefault: isFirst, ...stamp },
+      });
+    } catch (error) {
+      // A concurrent first add took the default slot (payout_account_one_default).
+      if (!isFirst || !isUniqueViolation(error)) throw error;
+      payoutAccount = await prisma.payoutAccount.create({
+        data: { ...accountData, isDefault: false },
+      });
+      stamp = {};
+    }
     if (stamp.payoutsAllowedAfter) {
       await emailPayoutAccountChanged(
         [session.user.id],

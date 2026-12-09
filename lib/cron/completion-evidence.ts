@@ -22,10 +22,8 @@ export function configSkipWhere(
   return {
     status: "CANCELLED",
     outcome: "SKIPPED",
-    AND: [
-      { result: { path: ["environment"], equals: environment } },
-      { result: { path: ["reason"], string_ends_with: CONFIG_SKIP_SUFFIX } },
-    ],
+    environment,
+    result: { path: ["reason"], string_ends_with: CONFIG_SKIP_SUFFIX },
   };
 }
 
@@ -53,7 +51,7 @@ export async function readCompletionEvidence(
   const rows = await db.systemJobExecution.groupBy({
     by: ["jobName", "status"],
     where: {
-      result: { path: ["environment"], equals: environment },
+      environment,
       AND: [
         {
           OR: requirements.map((job) => ({
@@ -142,7 +140,7 @@ export async function readStandingConfigSkips(
     where: {
       jobName: { in: current.map((job) => job.jobName) },
       status: { in: ["COMPLETED", "FAILED"] },
-      result: { path: ["environment"], equals: environment },
+      environment,
       startedAt: { gte: since },
     },
     _max: { startedAt: true },

@@ -226,7 +226,8 @@ export async function runAdminRunRequest(
   try {
     const res = await withRunContext(
       {
-        triggeredBy: `admin:${request.requestedBy}`,
+        trigger: "ADMIN",
+        triggeredByUserId: request.requestedBy,
         opsActionLogId: request.id,
       },
       () => handlers.invoke(manualRunRequest(request.job, request.windowStart)),

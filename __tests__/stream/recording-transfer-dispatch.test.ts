@@ -44,12 +44,13 @@ it("names the admin who dispatched it, so the worker's row is not recorded as cr
     .fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>()
     .mockResolvedValue(new Response(null, { status: 202 }));
   global.fetch = fetchMock;
-  await withRunContext({ triggeredBy: "admin:user_1" }, () =>
+  await withRunContext({ trigger: "ADMIN", triggeredByUserId: "user_1" }, () =>
     dispatchBackgroundJob("transfer-recordings"),
   );
   expect(fetchMock.mock.calls[0][1]?.headers).toEqual({
     authorization: "Bearer dispatch-test",
-    "x-run-trigger": "admin:user_1",
+    "x-run-trigger": "ADMIN",
+    "x-run-trigger-user": "user_1",
   });
 });
 
