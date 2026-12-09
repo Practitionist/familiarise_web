@@ -6,7 +6,7 @@ import {
   linkParticipantsToPayment,
   transitionParticipant,
 } from "@/lib/booking/participants";
-import { PaymentStatus } from "@prisma/client";
+import { PaymentMethod, PaymentStatus } from "@prisma/client";
 import { ENABLE_HOST_ORGS } from "@/lib/feature-flags";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { markEventWaitlistBooked } from "@/lib/booking/event-waitlist";
@@ -58,8 +58,6 @@ export async function writeCheckoutPayment(
     holdExpiresAt,
     organizationId,
     billingAccountId,
-    isOrgWalletPayment,
-    isOrgInvoicedPayment,
     isOrgLicensedPayment,
     isOrgSponsoredPayment,
     isZeroAmountPayment,
@@ -125,15 +123,11 @@ export async function writeCheckoutPayment(
     // The licence invoice books the GST; a licensed booking books none.
     taxAmountPaise: isOrgLicensedPayment ? 0 : taxAmount,
     currency,
-    paymentMethod: isOrgWalletPayment
-      ? "WALLET"
-      : isOrgInvoicedPayment
-        ? "INVOICE"
-        : isOrgLicensedPayment
-          ? "LICENSE"
-          : isZeroAmountPayment
-            ? "CREDITS"
-            : "CARD",
+    // No instrument when the org or a credit pays; the rail is the payment's leg.
+    paymentMethod:
+      isOrgSponsoredPayment || isZeroAmountPayment
+        ? PaymentMethod.NONE
+        : PaymentMethod.CARD,
     paymentIntent: mintedOrder.id,
     // Random v4, not newId(): an idempotency key.
     clientIdempotencyKey:

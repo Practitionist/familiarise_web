@@ -194,7 +194,7 @@ export async function routeCapturedPayment(params: {
    * absent, `handleOrgPaymentSuccess` refuses to mark an invoice PAID.
    */
   gatewayPaymentId?: string;
-  /** Razorpay's `method`; the standalone sale rails record it on their Payment. */
+  /** Razorpay's `method`; every rail that settles a Payment records it as the instrument. */
   method?: string;
   /** What the door knows of when the gateway took the money. */
   captureTime?: CaptureTimeEvidence;
@@ -258,6 +258,7 @@ async function dispatchCapturedPayment(params: {
         orderId,
         capturedPaise,
         gatewayPaymentId,
+        method,
       );
       return "applied";
     case "digital_product_purchase":
@@ -279,6 +280,7 @@ async function dispatchCapturedPayment(params: {
         {
           ...(captureTime ? { captureTime } : {}),
           currency,
+          ...(method ? { method } : {}),
         },
       );
       return isParkedOutcome(outcome) ? outcome : "applied";

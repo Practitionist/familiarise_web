@@ -200,7 +200,7 @@ it("the closed-order arm reaches the order however many older closed orders othe
     id: `closed-left-behind-${seat0}-${i}`,
     amountPaise: BigInt(0),
     originalAmountPaise: BigInt(0),
-    paymentMethod: "card",
+    paymentMethod: "CARD" as const,
     paymentIntent: `order_left_behind_${seat0}_${i}`,
     paymentGateway: "RAZORPAY" as const,
     paymentStatus: "EXPIRED" as const,

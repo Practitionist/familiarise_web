@@ -1,14 +1,14 @@
 import { runOutcomeSchema, type RunOutcome } from "@/lib/cron/run-outcome";
 
 export const OUTCOME_LABELS: Record<RunOutcome, string> = {
-  completed: "Completed",
-  attention: "Needs attention",
-  partial: "Partial",
-  failed: "Failed",
-  held: "Held",
-  skipped: "Skipped",
-  refused: "Refused",
-  paused: "Paused",
+  COMPLETED: "Completed",
+  ATTENTION: "Needs attention",
+  PARTIAL: "Partial",
+  FAILED: "Failed",
+  HELD: "Held",
+  SKIPPED: "Skipped",
+  REFUSED: "Refused",
+  PAUSED: "Paused",
 };
 
 /** Bookkeeping the run row stores beside the summary; never shown as a count. */
@@ -34,10 +34,10 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 const STAND_DOWNS: ReadonlySet<RunOutcome> = new Set([
-  "held",
-  "skipped",
-  "refused",
-  "paused",
+  "HELD",
+  "SKIPPED",
+  "REFUSED",
+  "PAUSED",
 ]);
 
 /** A run that stood down (held, skipped, refused, paused): reported to the operator, never as an error. */

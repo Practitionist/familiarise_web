@@ -118,7 +118,7 @@ function paymentData(
   return {
     amountPaise: BigInt(100_000),
     originalAmountPaise: BigInt(100_000),
-    paymentMethod: "card",
+    paymentMethod: "CARD" as const,
     paymentIntent: `order_dbtier_${randomUUID()}`,
     paymentGateway: "RAZORPAY" as const,
     paymentStatus: status,

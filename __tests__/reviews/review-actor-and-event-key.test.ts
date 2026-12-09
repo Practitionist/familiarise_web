@@ -7,7 +7,7 @@
  *
  *   1. `pickExistingReview` is the ONE rule for "which of my reviews of this
  *      expert is the one this session edits": the row keyed on (track, event),
- *      else a NULL-track legacy row to adopt, never the other track's row. The
+ *      never the other track's row. The
  *      composer and the POST route both call it, so the form never shows a review
  *      the write would not update.
  *   2. A staff takedown of a reply stamps `replyRemovedBy = MODERATION` and
@@ -77,7 +77,6 @@ describe("pickExistingReview (#1549)", () => {
     track: "GROUP" as const,
     ratingUnitId: "webinar:a",
   };
-  const legacy = { id: "r3", track: null, ratingUnitId: null };
 
   it("keys 1:1 by track and GROUP by event, never crossing tracks", () => {
     const rows = [oneToOne, webinarA];
@@ -85,14 +84,6 @@ describe("pickExistingReview (#1549)", () => {
     expect(pickExistingReview(rows, "GROUP", "webinar:a")?.id).toBe("r2");
     // A second webinar is a new row, not an edit of the first one's review.
     expect(pickExistingReview(rows, "GROUP", "webinar:b")).toBeNull();
-  });
-
-  it("adopts a NULL-track legacy row only when no keyed row exists", () => {
-    expect(pickExistingReview([legacy], "ONE_TO_ONE", null)?.id).toBe("r3");
-    expect(pickExistingReview([legacy], "GROUP", "webinar:a")?.id).toBe("r3");
-    expect(pickExistingReview([legacy, oneToOne], "ONE_TO_ONE", null)?.id).toBe(
-      "r1",
-    );
   });
 });
 

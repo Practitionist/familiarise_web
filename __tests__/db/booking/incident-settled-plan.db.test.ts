@@ -184,7 +184,7 @@ describe("an incident after the plan was settled", () => {
         data: {
           amountPaise: BigInt(10_000),
           originalAmountPaise: BigInt(10_000),
-          paymentMethod: "card",
+          paymentMethod: "CARD",
           paymentIntent: `order_dbtier_${randomUUID()}`,
           paymentGateway: "RAZORPAY",
           paymentStatus: "SUCCEEDED",

@@ -77,7 +77,11 @@ describe("buildWhere — personal and org scopes", () => {
             payment: {
               some: {
                 organizationId: "org1",
-                paymentMethod: { in: ["WALLET", "INVOICE", "LICENSE"] },
+                legs: {
+                  some: {
+                    source: { in: ["WALLET", "INVOICE_ACCRUAL", "LICENSE"] },
+                  },
+                },
               },
             },
           },

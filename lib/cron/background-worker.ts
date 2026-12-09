@@ -37,8 +37,8 @@ async function recordAdapterFailure(
         errorLog: String(
           error instanceof Error ? (error.stack ?? error.message) : error,
         ).slice(0, ERROR_LOG_MAX_CHARS),
+        outcome: "FAILED",
         result: {
-          outcome: "failed",
           reason: "background-adapter",
           environment: jobEnvironment(),
         },

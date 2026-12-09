@@ -134,7 +134,7 @@ async function seatBuyer(
         data: {
           amountPaise: BigInt(pay.amount),
           originalAmountPaise: BigInt(pay.listPaise ?? SEAT),
-          paymentMethod: pay.intent ? "credits" : "card",
+          paymentMethod: pay.intent ? "NONE" : "CARD",
           paymentIntent: pay.intent ?? `order_dbtier_${randomUUID()}`,
           paymentGateway: "RAZORPAY",
           paymentStatus: "SUCCEEDED",
@@ -1176,7 +1176,7 @@ describe("a removal's refund belongs to the order it ended", () => {
       data: {
         amountPaise: BigInt(SEAT),
         originalAmountPaise: BigInt(SEAT),
-        paymentMethod: "card",
+        paymentMethod: "CARD",
         paymentIntent: `order_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "PENDING",

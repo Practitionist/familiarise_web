@@ -273,7 +273,7 @@ describe("cleanupRoute", () => {
     const res = await POST(request());
 
     expect(res.status).toBe(409);
-    expect(res.headers.get("x-run-outcome")).toBe("refused");
+    expect(res.headers.get("x-run-outcome")).toBe("REFUSED");
     expect(await res.json()).toMatchObject({
       code: "BACKGROUND_DISPATCH_PRODUCTION_ONLY",
     });
@@ -281,8 +281,8 @@ describe("cleanupRoute", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           status: "CANCELLED",
+          outcome: "REFUSED",
           result: expect.objectContaining({
-            outcome: "refused",
             reason: "background-dispatch-production-only",
           }),
         }),
@@ -301,14 +301,14 @@ describe("cleanupRoute", () => {
 
     expect(run).not.toHaveBeenCalled();
     expect(res.status).toBe(409);
-    expect(res.headers.get("x-run-outcome")).toBe("refused");
+    expect(res.headers.get("x-run-outcome")).toBe("REFUSED");
     expect(await res.json()).toMatchObject({ code: "JOB_RUN_PRODUCTION_ONLY" });
     expect(executions.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: "CANCELLED",
+          outcome: "REFUSED",
           result: expect.objectContaining({
-            outcome: "refused",
             reason: "job-run-production-only",
             environment: "preview",
           }),
@@ -472,7 +472,7 @@ describe("cleanupRoute run record", () => {
       const res = await POST(request());
       expect(res.status).toBe(207);
       expect(res.headers.get("x-job-outcome")).toBe("partial_failure");
-      expect(res.headers.get("x-run-outcome")).toBe("partial");
+      expect(res.headers.get("x-run-outcome")).toBe("PARTIAL");
       // The taker's sweep and the lock's own note own that row; the route adds none.
       expect(executions.updateMany).not.toHaveBeenCalled();
       expect(executions.create).not.toHaveBeenCalled();
@@ -492,7 +492,7 @@ describe("cleanupRoute run record", () => {
 
     const res = await POST(request());
     expect(res.status).toBe(207);
-    expect(res.headers.get("x-run-outcome")).toBe("partial");
+    expect(res.headers.get("x-run-outcome")).toBe("PARTIAL");
     expect(executions.updateMany).toHaveBeenCalledWith({
       where: {
         id: "exec-1",
@@ -500,8 +500,8 @@ describe("cleanupRoute run record", () => {
       },
       data: {
         status: "FAILED",
+        outcome: "PARTIAL",
         result: expect.objectContaining({
-          outcome: "partial",
           httpStatus: 207,
           tickId: TICK,
           checkpoint: "c-2",
@@ -549,13 +549,13 @@ describe("cleanupRoute run record", () => {
     expect((await route([])(request())).status).toBe(207);
     expect(executions.updateMany.mock.calls[0][0].data).toMatchObject({
       status: "COMPLETED",
-      result: expect.objectContaining({ outcome: "attention" }),
+      outcome: "ATTENTION",
     });
 
     expect((await route(["inv-9: gateway 502"])(request())).status).toBe(207);
     expect(executions.updateMany.mock.calls[1][0].data).toMatchObject({
       status: "FAILED",
-      result: expect.objectContaining({ outcome: "partial" }),
+      outcome: "PARTIAL",
     });
   });
 
@@ -574,7 +574,7 @@ describe("cleanupRoute run record", () => {
     expect((await POST(request())).status).toBe(207);
     expect(executions.updateMany.mock.calls[0][0].data).toMatchObject({
       status: "FAILED",
-      result: expect.objectContaining({ outcome: "partial" }),
+      outcome: "PARTIAL",
       errorCount: 2,
     });
   });
@@ -615,8 +615,8 @@ describe("cleanupRoute run record", () => {
         status: "CANCELLED",
         durationMs: 0,
         triggeredBy: "cron",
+        outcome: "HELD",
         result: expect.objectContaining({
-          outcome: "held",
           holderRunId: "exec-live",
           tickId: TICK,
         }),
@@ -638,8 +638,8 @@ describe("cleanupRoute run record", () => {
         data: expect.objectContaining({
           jobName: "test-job",
           status: "CANCELLED",
+          outcome: "REFUSED",
           result: expect.objectContaining({
-            outcome: "refused",
             reason: "maintenance:DEGRADED",
           }),
         }),
@@ -662,8 +662,8 @@ describe("cleanupRoute run record", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           status: "CANCELLED",
+          outcome: "SKIPPED",
           result: expect.objectContaining({
-            outcome: "skipped",
             reason: "PLATFORM_GSTIN not configured",
           }),
         }),

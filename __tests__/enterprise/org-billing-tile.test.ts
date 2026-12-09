@@ -59,7 +59,9 @@ it("counts only org-rail payments and reports them net of refunds", async () => 
     .where;
   expect(paymentWhere).toMatchObject({
     organizationId: "org-1",
-    paymentMethod: { in: ["WALLET", "INVOICE", "LICENSE"] },
+    legs: {
+      some: { source: { in: ["WALLET", "INVOICE_ACCRUAL", "LICENSE"] } },
+    },
     paymentStatus: "SUCCEEDED",
   });
   expect((prisma.refund.aggregate as jest.Mock).mock.calls[0][0].where).toEqual(

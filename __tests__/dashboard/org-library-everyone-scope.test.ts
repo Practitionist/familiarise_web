@@ -95,7 +95,11 @@ describe.each(READERS)("$name library, Everyone", ({ read }) => {
           payment: {
             some: {
               organizationId: ORG,
-              paymentMethod: { in: ["WALLET", "INVOICE", "LICENSE"] },
+              legs: {
+                some: {
+                  source: { in: ["WALLET", "INVOICE_ACCRUAL", "LICENSE"] },
+                },
+              },
             },
           },
         },
