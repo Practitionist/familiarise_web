@@ -182,7 +182,7 @@ describe("deriveBookingPresentation — the eight booking states", () => {
     "%s",
     (state, over, moneyKind, consultantNext, consulteeNext, row, label) => {
       const input = base(over);
-      const asConsultant = deriveBookingPresentation(input, "CONSULTANT", {
+      const asConsultant = deriveBookingPresentation(input, "EXPERT", {
         viewerZone: "UTC",
         now: NOW,
       });
@@ -211,7 +211,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
     const input = base({
       plan: { pricePaise: 600_000, currency: "INR", sessions: 6 },
     });
-    const c = deriveBookingPresentation(input, "CONSULTANT", {
+    const c = deriveBookingPresentation(input, "EXPERT", {
       viewerZone: "UTC",
       now: NOW,
     });
@@ -241,7 +241,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
 
   it("consultant AWAITING_PAYMENT: REMIND_OR_WITHDRAW carries the pay order's deadline (#1775)", () => {
     const input = base(TABLE[1][1]);
-    const c = deriveBookingPresentation(input, "CONSULTANT", {
+    const c = deriveBookingPresentation(input, "EXPERT", {
       viewerZone: "UTC",
       now: NOW,
     });
@@ -291,7 +291,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
       });
     const labels = (
       input: BookingPresentationInput,
-      viewer: "LEARNER" | "CONSULTANT",
+      viewer: "LEARNER" | "EXPERT",
     ) =>
       deriveBookingPresentation(input, viewer, {
         viewerZone: "UTC",
@@ -304,9 +304,9 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
       "Booked (you)",
       expect.stringMatching(/^You pay/),
     ]);
-    expect(labels(awaiting, "CONSULTANT")[0]).toBe("Booked by Rachel");
+    expect(labels(awaiting, "EXPERT")[0]).toBe("Booked by Rachel");
     const free = trial("SCHEDULED", []);
-    for (const viewer of ["LEARNER", "CONSULTANT"] as const) {
+    for (const viewer of ["LEARNER", "EXPERT"] as const) {
       const all = labels({ ...free, occurrences: confirmed }, viewer);
       expect(all.some((l) => /approve|request/i.test(l))).toBe(false);
     }
@@ -472,7 +472,7 @@ describe("ALLOCATE (#1775 C-5)", () => {
   });
 
   it("asks the consultant to schedule cycle 1 by capture + 48 h; the consultee waits", () => {
-    const consultant = deriveBookingPresentation(paidPending, "CONSULTANT", {
+    const consultant = deriveBookingPresentation(paidPending, "EXPERT", {
       viewerZone: "UTC",
       now: NOW,
     });
@@ -499,7 +499,7 @@ describe("ALLOCATE (#1775 C-5)", () => {
         holdExpiresAt: null,
         entitlement: { remaining: 4, nextBatch: 4 },
       }),
-      "CONSULTANT",
+      "EXPERT",
       { viewerZone: "UTC", now: NOW },
     );
     expect(presentation.nextAction).toEqual({
@@ -516,10 +516,10 @@ describe("ALLOCATE (#1775 C-5)", () => {
       holdExpiresAt: null,
       entitlement: { remaining: 4, nextBatch: 4 },
     });
-    const why = (role: "CONSULTANT" | "LEARNER") =>
+    const why = (role: "EXPERT" | "LEARNER") =>
       deriveBookingPresentation(input, role, { viewerZone: "UTC", now: NOW })
         .bookingState.why;
-    expect(why("CONSULTANT")).toBe("Week done. Schedule the next 4.");
+    expect(why("EXPERT")).toBe("Week done. Schedule the next 4.");
     expect(why("LEARNER")).toBe("Week done. Ethan is placing the next 4.");
   });
 });
@@ -659,7 +659,7 @@ describe("a plan that ended with sessions not held", () => {
       entitlement: { remaining: 2, nextBatch: 0, notHeld: 2, planEnded: true },
     });
   const whyFor = (input: BookingPresentationInput) =>
-    (["CONSULTANT", "LEARNER"] as const).map(
+    (["EXPERT", "LEARNER"] as const).map(
       (role) =>
         deriveBookingPresentation(input, role, { viewerZone: "UTC", now: NOW })
           .bookingState,

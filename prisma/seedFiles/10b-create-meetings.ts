@@ -16,23 +16,6 @@ const RECORDING_TITLES = [
   "Goal Setting Discussion",
 ];
 
-/**
- * Generate passcode for meetings
- */
-function generatePasscode(): string {
-  return faker.string.numeric(6);
-}
-
-/**
- * Generate host keys for consultants
- */
-function generateHostKeys(): string[] {
-  const numKeys = faker.number.int({ min: 1, max: 3 });
-  return Array.from({ length: numKeys }, () =>
-    faker.string.alphanumeric(12).toUpperCase(),
-  );
-}
-
 import { config } from "./config";
 
 // Meeting session volume - configurable via SEED_MODE environment variable
@@ -94,19 +77,10 @@ export async function createMeetings(): Promise<void> {
       const streamCallId = `occurrence-${slot.id}`;
       const slotEndsAt = new Date(slot.endsAt);
 
-      // Add passcode for some meetings
-      const hasPasscode = faker.datatype.boolean({ probability: 0.6 });
-      const passcode = hasPasscode ? generatePasscode() : null;
-
-      // Generate host keys
-      const hostKeys = generateHostKeys();
-
       const meeting = await prisma.meeting.create({
         data: {
           streamCallId,
           platform,
-          passcode,
-          hostKeys,
           appointmentOccurrenceId: slot.id,
           endedAt: slotEndsAt,
           endedReason: "call_ended",
@@ -142,7 +116,7 @@ export async function createMeetings(): Promise<void> {
             to: slotEndsAt,
           });
 
-          // Seed completed session recordings in durable PLATFORM storage so rows satisfy Recording_storage_and_publish_check.
+          // Seed completed session recordings in durable PLATFORM storage so rows satisfy Recording_storage_check.
           await prisma.recording.create({
             data: {
               title: j > 0 ? `${title} (Part ${j + 1})` : title,

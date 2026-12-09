@@ -128,7 +128,6 @@ function withEveryFile() {
       linkedAt: null,
       fileName: "k1.pdf",
       storagePath: `verification/${USER}/k1.pdf`,
-      fileUrl: `${STORAGE}/documents/verification/${USER}/k1.pdf`,
     },
   ]);
   db.appointmentDocument.findMany.mockResolvedValue([
@@ -143,7 +142,6 @@ function withEveryFile() {
       reviewedAt: at,
       appointmentId: "appt_1",
       storagePath: "appointments/appt_1/r.pdf",
-      fileUrl: `${STORAGE}/documents/appointments/appt_1/r.pdf`,
     },
   ]);
   db.planMaterial.findMany.mockResolvedValue([
@@ -160,7 +158,6 @@ function withEveryFile() {
       webinarPlan: null,
       classPlan: { id: "plan_1", title: "System design class" },
       storagePath: "plans/class-plans/plan_1/h.pdf",
-      fileUrl: `${STORAGE}/documents/plans/class-plans/plan_1/h.pdf`,
     },
   ]);
   db.recording.findMany.mockResolvedValue([

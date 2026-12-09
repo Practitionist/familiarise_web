@@ -233,7 +233,7 @@ describe("a stranded booking (released, no open proposal)", () => {
 });
 
 describe("a booking being moved is not a new request", () => {
-  async function released(by: "LEARNER" | "CONSULTANT") {
+  async function released(by: "LEARNER" | "EXPERT") {
     const host = await seedHost();
     // An expert's proposed times are checked against their published hours.
     await publishEveryHour(host);
@@ -274,7 +274,7 @@ describe("a booking being moved is not a new request", () => {
       json(
         `http://localhost/api/appointments/${booking.appointmentId}/reschedule`,
         "POST",
-        by === "CONSULTANT"
+        by === "EXPERT"
           ? {
               proposedSlots: [0, 1].map((half) => ({
                 startsAt: new Date(
@@ -294,7 +294,7 @@ describe("a booking being moved is not a new request", () => {
   }
 
   it("the consultant's own proposal never counts as a request to answer", async () => {
-    const { host } = await released("CONSULTANT");
+    const { host } = await released("EXPERT");
     expect(
       await countRequestsToAnswer({
         expertProfileId: host.expertProfileId,

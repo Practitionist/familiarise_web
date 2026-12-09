@@ -448,6 +448,9 @@ function RecommendForm({
 }
 
 /** Refund recommendations, their review, retry and void, and payout holds. */
+/** The case's refund section; the case header's Refund button opens and scrolls to it. */
+export const CASE_REFUND_SECTION_ID = "case-refund";
+
 export function FinancialPanel({
   caseId,
   paymentId,
@@ -493,7 +496,7 @@ export function FinancialPanel({
     }
   };
   return (
-    <details>
+    <details id={CASE_REFUND_SECTION_ID} open={Boolean(paymentId)}>
       <summary className="cursor-pointer font-medium">Financial review</summary>
       <div className="mt-2 space-y-3">
         {data.recommendations.map((rec) => {

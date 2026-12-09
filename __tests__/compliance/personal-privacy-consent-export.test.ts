@@ -347,7 +347,7 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
         education: [],
         certifications: [],
         memberships: [],
-        notificationPreferences: { marketingEmails: false },
+        notificationPreferences: { allNotifications: true },
         cookiePreferences: { analytics: false, marketing: false },
       });
       mockPrisma.consentArtifact.findMany.mockResolvedValueOnce([]);

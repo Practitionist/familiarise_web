@@ -208,7 +208,7 @@ describe("evidence parties", () => {
     );
 
     const select = db.appointment.findMany.mock.calls[0][0].select;
-    expect(select.participants.where.role).toBe("CONSULTANT");
+    expect(select.participants.where.role).toBe("EXPERT");
     expect(
       select.webinar.select.webinarPlan.select.collaborators.where,
     ).toEqual({

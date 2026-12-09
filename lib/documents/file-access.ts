@@ -72,7 +72,7 @@ export async function authorizeAppointmentDocument(
   }
 
   const viewerIsUploader =
-    (document.uploadedByRole === "CONSULTANT") === (party.role === "expert");
+    (document.uploadedByRole === "EXPERT") === (party.role === "expert");
   // The purge is the cleanup, not the guarantee: a row that outlived its
   // retention date because a sweep was late, stuck or disabled is unreadable.
   const keptUntil = party.booking.keptUntil;

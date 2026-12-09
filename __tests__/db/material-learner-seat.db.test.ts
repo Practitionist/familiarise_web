@@ -66,7 +66,6 @@ describe("the learner seat rule", () => {
         originalName: "Handout.pdf",
         fileSize: 1024,
         mimeType: "application/pdf",
-        fileUrl: "",
         storagePath: `plans/webinar-plans/${webinar.planId}/handout.pdf`,
         webinarPlanId: webinar.planId,
       },

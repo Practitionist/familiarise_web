@@ -30,7 +30,6 @@ import {
   parseJsonBody,
 } from "@/lib/documents/api-error";
 import { validateUploadFile } from "@/lib/documents/file-policy";
-import { getMaterialViewerUrl } from "@/lib/documents/urls";
 import {
   MaterialCommitSchema,
   MaterialFileSchema,
@@ -868,7 +867,6 @@ export function handleUploadMaterial(
                 originalName: body.originalName,
                 fileSize: stored.fileSize,
                 mimeType: stored.mimeType,
-                fileUrl: getMaterialViewerUrl(id),
                 storagePath: stored.copy.key,
                 description: body.description || null,
                 order: (maxOrder._max.order ?? -1) + 1,
@@ -1129,7 +1127,6 @@ export function handleReplaceMaterial(
               fileSize: stored.fileSize,
               mimeType: stored.mimeType,
               isStorageMissing: false,
-              missingDetectedAt: null,
               ...moved,
             },
           });

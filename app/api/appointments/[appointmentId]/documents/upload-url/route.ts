@@ -56,7 +56,7 @@ export async function POST(request: Request, { params }: RouteContext) {
       const slot = await checkDocumentThreadSlot(prisma, {
         appointmentId,
         parentDocumentId,
-        uploadedByRole: party.role === "expert" ? "CONSULTANT" : "LEARNER",
+        uploadedByRole: party.role === "expert" ? "EXPERT" : "LEARNER",
       });
       if (!slot.ok) throw new FileRouteError(slot.code);
     }
