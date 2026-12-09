@@ -112,7 +112,6 @@ jest.mock("../../../lib/booking/participants", () => ({
 jest.mock("../../../lib/booking/transitions", () => ({
   __esModule: true,
   CANCELLABLE_FROM: ["SCHEDULED"],
-  CLASS_EVENT_ALLOWED_FROM: { CANCELLED: [] },
   EVENT_ALLOWED_FROM: { CANCELLED: [] },
   SLOT_RESCHEDULABLE_FROM: ["SCHEDULED"],
   transitionClassEvent: jest.fn(),

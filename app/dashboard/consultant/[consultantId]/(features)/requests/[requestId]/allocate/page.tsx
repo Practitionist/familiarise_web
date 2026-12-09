@@ -207,7 +207,7 @@ export default async function AllocateSlotsPage({
     ? await prisma.rescheduleRequest.findFirst({
         where: {
           status: { in: RESCHEDULE_OPEN_STATUSES },
-          initiatorRole: "CONSULTANT",
+          initiatorRole: "EXPERT",
           proposedTimes: { none: {} },
           appointment: {
             ...(request.eventType === "consultation"

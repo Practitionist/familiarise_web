@@ -21,7 +21,6 @@ import type { Tx } from "@/lib/prisma";
  *                                             refunded / the CHARGE_ORG invoice
  *                                             is netted by a credit note —
  *                                             #715/#716, stamps reversedAt)
- *   BLOCKED ──▶ (terminal)                   set at creation only
  */
 import type { OverageChargeStatus, Prisma } from "@prisma/client";
 
@@ -39,7 +38,6 @@ const ALLOWED_FROM: Record<OverageChargeStatus, OverageChargeStatus[]> = {
   // the uncollected path (reverseBookingUtilization) narrows to non-CHARGED; the
   // credit-back path (refund cascade) narrows to CHARGED + stamps reversedAt.
   REVERSED: ["PENDING", "ACCRUED", "FAILED", "CHARGED"],
-  BLOCKED: [], // set at creation only
 };
 
 /**

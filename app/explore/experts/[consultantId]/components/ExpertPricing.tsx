@@ -19,6 +19,7 @@ import { useState, type MutableRefObject } from "react";
 
 import { PricingOption } from "../defaults";
 import { bookingModeBadge } from "@/lib/booking/booking-mode";
+import { planTotalHours } from "@/lib/booking/entitlement";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
 
 const getDurationLabel = (durationInHours: number): string => {
@@ -154,6 +155,7 @@ export function ExpertPricing({
           getSubscriptionDurationLabel(plan.durationInMonths),
           plan.durationInMonths,
         );
+        const totalHours = planTotalHours(plan);
         return {
           id: plan.id,
           title: durationLabel,
@@ -163,12 +165,12 @@ export function ExpertPricing({
           duration: `${plan.durationInMonths}`,
           durationInMonths: plan.durationInMonths,
           durationInWeeks: plan.durationInWeeks,
-          totalHours: plan.totalHours,
+          totalHours,
           totalSessions: plan.totalSessions,
           sessionsPerWeek: plan.sessionsPerWeek,
           sessionDurationInHours: plan.sessionDurationInHours,
           features: [
-            `${plan.totalHours} total hours`,
+            `${totalHours} total hours`,
             `${plan.totalSessions} sessions`,
             `${plan.sessionsPerWeek} session${plan.sessionsPerWeek > 1 ? "s" : ""} per week`,
             `${plan.sessionDurationInHours}h per session`,

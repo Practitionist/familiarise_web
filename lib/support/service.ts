@@ -9,12 +9,12 @@ import prisma, {
 } from "@/lib/prisma";
 import type {
   SupportChannel,
-  SupportThreadCategory,
   SupportCaseOwnership,
   SupportCaseStatus,
   SupportCase,
   SupportPriority,
 } from "@prisma/client";
+import type { SupportThreadCategory } from "@/schemas/enums";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { CLASSIFIED_REPORT_REASONS } from "@/lib/booking/outcome-reports";

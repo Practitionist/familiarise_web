@@ -182,7 +182,7 @@ Zone reference for November 2026: 09:00 IST = 03:30Z = 03:30 London = 19:30 LA (
 - Is the guard shown before payment (on the expert page) or only at submit?
 - Renewal is the legitimate second purchase: SU-81.
 
-## SU-30 — Consultant and staff can't buy; free plan purchase
+## SU-30 — Who may buy; free plan purchase
 
 **Why it matters:** role gates and the no-gateway path.
 
@@ -190,11 +190,14 @@ Zone reference for November 2026: 09:00 IST = 03:30Z = 03:30 London = 19:30 LA (
 
 1. As H2 (consultant), open H1's expert page, subscriptions tab.
 2. As ST, the same.
+2a. As H1, open your own expert page, subscriptions tab.
 3. As H1, create `qa-SU-30` weeks plan, 1 week × 1/week × 1 h, price ₹0 (if the editor accepts ₹0; record otherwise). As B4, buy it.
 
 **Expect:**
 
-- Steps 1–2: "Consultee Access Required" / "To subscribe to services, please sign in with a consultee account." No Start mentorship button.
+- Step 1: the plans and the Start mentorship button show; an expert may book another expert.
+- Step 2: "Personal account required" / "Back-office accounts can't book. Sign in with a personal account to book this expert." No Start mentorship button.
+- Step 2a: "This is your own plan" and no Start mentorship button.
 - Step 3: no gateway step; `Subscription` `PENDING`; payment row amount 0 or none (record which). H1's Requests shows it.
 
 **Probe further:**

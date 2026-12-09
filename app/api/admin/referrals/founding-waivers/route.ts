@@ -132,7 +132,7 @@ export const POST = withOpsAction(
         status: 201,
         response: { waiver, granted: granted + 1, cap: cfg.foundingExpertCap },
         after: {
-          expertProfileId: waiver.expertProfileId,
+          consultantProfileId: waiver.expertProfileId,
           reason: waiver.reason,
           sessionsRemaining: waiver.sessionsRemaining,
           expiresAt: waiver.expiresAt.toISOString(),

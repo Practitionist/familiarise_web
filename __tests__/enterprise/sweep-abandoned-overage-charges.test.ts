@@ -5,7 +5,7 @@
 /**
  * #785 (task #25) — abandoned overage-charge sweeper. Never-paid PENDING
  * CHARGE_MEMBER side-charges count toward the per-cycle circuit-breaker ceiling
- * (cycleOverageSoFarPaise excludes only REVERSED/BLOCKED/FAILED). This job FAILs
+ * (cycleOverageSoFarPaise excludes only REVERSED/FAILED). This job FAILs
  * the abandoned ones so they stop blocking legit bookings.
  */
 jest.mock("../../lib/prisma", () => {

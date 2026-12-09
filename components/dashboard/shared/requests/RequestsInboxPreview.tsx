@@ -45,7 +45,7 @@ export function ownMoveWaitingLine(row: {
   proposal: { status: string; initiatorRole: string } | null;
 }): string | null {
   return row.proposal?.status === "PENDING_REVIEW" &&
-    row.proposal.initiatorRole === "CONSULTANT"
+    row.proposal.initiatorRole === "EXPERT"
     ? `You proposed a new time · waiting on ${row.requester.name}`
     : null;
 }
@@ -179,7 +179,7 @@ export function RequestsInboxPreview({
       {rows.map((row) => {
         const { bookingState } = deriveBookingPresentation(
           row.presentation,
-          "CONSULTANT",
+          "EXPERT",
           { viewerZone: viewer.zone },
         );
         const badge = ownMoveWaitingLine(row)

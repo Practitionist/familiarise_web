@@ -14,6 +14,7 @@ import {
   soldSessionsPerWeek,
   soldTermsOf,
   subscriptionEntitlement,
+  planTotalHours,
   subscriptionPlanTotals,
   weeksPlanEndOf,
 } from "../../lib/booking/entitlement";
@@ -131,7 +132,7 @@ describe("plan length copy", () => {
         sessionsPerWeek: 3,
         sessionDurationInHours: 1.5,
       }),
-    ).toEqual({ durationInMonths: 6, totalSessions: 78, totalHours: 117 });
+    ).toEqual({ durationInMonths: 6, totalSessions: 78 });
     expect(
       subscriptionPlanTotals({
         durationInWeeks: null,
@@ -139,7 +140,16 @@ describe("plan length copy", () => {
         sessionsPerWeek: 3,
         sessionDurationInHours: 1,
       }),
-    ).toEqual({ durationInMonths: 6, totalSessions: 72, totalHours: 72 });
+    ).toEqual({ durationInMonths: 6, totalSessions: 72 });
+  });
+
+  it("derives the hours a plan includes from its sessions and their length", () => {
+    expect(
+      planTotalHours({ totalSessions: 78, sessionDurationInHours: 1.5 }),
+    ).toBe(117);
+    expect(
+      planTotalHours({ totalSessions: 72, sessionDurationInHours: 1 }),
+    ).toBe(72);
   });
 
   it("tells the author how many live buyers keep their terms", () => {

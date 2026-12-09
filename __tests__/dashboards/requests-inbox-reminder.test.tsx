@@ -43,7 +43,7 @@ import {
 function actions(row: InboxRowInput, now = NOW) {
   return rowActions(
     row,
-    deriveBookingPresentation(row.presentation, "CONSULTANT", {
+    deriveBookingPresentation(row.presentation, "EXPERT", {
       viewerZone: "UTC",
       now,
     }),

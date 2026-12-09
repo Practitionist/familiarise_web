@@ -390,8 +390,6 @@ export default async function MyProgramPage({
                     <p className="mt-2 text-xs text-muted-foreground">
                       Covers:{" "}
                       {a.program.coveredPlanTypes.map(planTypeWord).join(", ")}
-                      {a.program.allowedCategories.length > 0 &&
-                        ` · in ${a.program.allowedCategories.join(", ")}`}
                     </p>
                   )}
 

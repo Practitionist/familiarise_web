@@ -490,7 +490,6 @@ describe("the host org sees bookings on plans it hosts, whatever the buyer's tag
           originalName: "notes.pdf",
           fileSize: 10,
           mimeType: "application/pdf",
-          fileUrl: "https://example.invalid/x",
           storagePath: `docs/${randomUUID()}`,
         },
       });

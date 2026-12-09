@@ -111,7 +111,7 @@ const QUEUES: Array<{
   {
     key: "compliance",
     label: "Compliance",
-    hint: "Erasures, breaches, dead emails",
+    hint: "Erasure requests and open breaches",
     path: "compliance",
     surface: "compliance.manage",
     icon: FileWarning,

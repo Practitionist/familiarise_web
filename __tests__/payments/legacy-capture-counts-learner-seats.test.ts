@@ -38,7 +38,7 @@ const seat = (userId: string, role: string): Row => ({
 function eventWorld() {
   const participants = memTable(
     [
-      seat("host-user", "CONSULTANT"),
+      seat("host-user", "EXPERT"),
       seat("learner-user", "LEARNER"),
       seat("collaborator-user", "COLLABORATOR"),
     ],

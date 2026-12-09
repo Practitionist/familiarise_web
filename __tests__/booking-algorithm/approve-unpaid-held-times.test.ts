@@ -37,7 +37,7 @@ const mockTx = {
     findFirst: jest.fn(async () => null),
     findUnique: jest.fn(async () => ({
       participants: [
-        { userId: "u-expert", role: "CONSULTANT" },
+        { userId: "u-expert", role: "EXPERT" },
         { userId: "u-learner", role: "LEARNER" },
       ],
       occurrences: [

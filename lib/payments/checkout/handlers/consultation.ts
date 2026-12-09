@@ -109,7 +109,7 @@ export async function handleConsultationCheckout(
     tx,
     appointment.id,
     [
-      { userId: consultantUserId, role: "CONSULTANT" },
+      { userId: consultantUserId, role: "EXPERT" },
       { userId: consulteeUserId, role: "LEARNER" },
     ],
     { organizationId, status: skipPayment ? "CONFIRMED" : "HELD" },

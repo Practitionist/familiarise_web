@@ -43,7 +43,7 @@ export async function deliveringPartiesByAppointment(
       id: true,
       participants: {
         where: {
-          role: "CONSULTANT",
+          role: "EXPERT",
           status: { in: ["CONFIRMED", "ATTENDED"] },
         },
         select: { userId: true },

@@ -1,6 +1,6 @@
 import type {
   BookingMode,
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   OrgPlanVisibility,
 } from "@prisma/client";
 import { MARKETPLACE_VISIBILITY } from "@/lib/api/plans/visibility";
@@ -124,7 +124,7 @@ export function assertExpertTakesDirectCheckout(
  * trial and request doors, and every pay-link mint ask this. Booked sessions are untouched.
  */
 export function assertExpertVerified(
-  profile: { verificationStatus: ConsultantVerificationStatus } | null,
+  profile: { verificationStatus: ExpertVerificationStatus } | null,
   label: string,
 ): void {
   if (profile && profile.verificationStatus !== "VERIFIED") {

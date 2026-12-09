@@ -234,7 +234,7 @@ export function RescheduleProposalCard({
   // Before the session loads, the page's side stands in for the viewer.
   const isInitiator = viewerId
     ? viewerId === proposal.initiatedById
-    : (role === "consultant") === (proposal.initiatorRole === "CONSULTANT");
+    : (role === "consultant") === (proposal.initiatorRole === "EXPERT");
   // The viewer's own side, moved by their organisation: the server said the
   // withdraw route takes it back from them too.
   const keepsOwnTime =
@@ -247,7 +247,7 @@ export function RescheduleProposalCard({
     heading = "You asked to reschedule";
   } else if (keepsOwnTime) {
     heading = "Your organisation asked to move this booking";
-  } else if (proposal.initiatorRole === "CONSULTANT") {
+  } else if (proposal.initiatorRole === "EXPERT") {
     heading =
       role === "consultee"
         ? "Your consultant proposed new times"

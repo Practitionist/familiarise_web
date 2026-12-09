@@ -4,7 +4,7 @@ import prisma from "@/lib/prisma";
 import { getOptionalSession, getSession } from "@/lib/auth-server";
 import { isPlanViewable } from "@/lib/api/plans/visibility";
 import type {
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   OfferingPlanStatus,
   OrgPlanVisibility,
 } from "@prisma/client";
@@ -34,7 +34,7 @@ export async function canViewPlanDetail(
     status?: OfferingPlanStatus | null;
     /** Select `publicProfileFacts` so an unverified expert's plan 404s. */
     expertProfile: {
-      verificationStatus: ConsultantVerificationStatus;
+      verificationStatus: ExpertVerificationStatus;
       deletedAt: Date | null;
     } | null;
   } | null,

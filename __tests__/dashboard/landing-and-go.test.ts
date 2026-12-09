@@ -3,7 +3,10 @@ import {
   resolveDashboardLanding,
 } from "@/lib/dashboard/landing";
 import { goLibraryHref, resolveGoHref } from "@/lib/dashboard/go";
-import { supportRequestsHref } from "@/lib/dashboard/account-href";
+import {
+  accountSettingsHref,
+  supportRequestsHref,
+} from "@/lib/dashboard/account-href";
 
 // #1527 §6 — where /dashboard lands and how /dashboard/go resolves a viewer.
 describe("resolveDashboardLanding", () => {
@@ -28,14 +31,34 @@ describe("resolveDashboardLanding", () => {
     ).toBe("/dashboard/org-workspace/ow-1/home");
   });
 
-  it("keeps the role home, and sends role=null to onboarding", () => {
-    expect(
-      resolveDashboardLanding({
-        role: "LEARNER",
-        learnerProfileId: "ce-1",
-        expertProfileId: "cp-1",
-      }),
-    ).toBe("/dashboard/consultee/ce-1/home");
+  // The home follows the personas, expert first, whatever the role value says.
+  it.each([
+    ["LEARNER", "cp-1", "ce-1", "/dashboard/consultant/cp-1/home"],
+    ["CONSULTANT", "cp-1", "ce-1", "/dashboard/consultant/cp-1/home"],
+    ["LEARNER", null, "ce-1", "/dashboard/consultee/ce-1/home"],
+    ["CONSULTANT", null, "ce-1", "/dashboard/consultee/ce-1/home"],
+    ["LEARNER", "cp-1", null, "/dashboard/consultant/cp-1/home"],
+    ["LEARNER", null, null, "/form/onboarding"],
+  ])(
+    "role %s with expert %s and learner %s lands on %s",
+    (role, expertProfileId, learnerProfileId, home) => {
+      const user = { role, expertProfileId, learnerProfileId };
+      expect(resolveDashboardLanding(user)).toBe(home);
+      const tree = home.replace(/\/home$/, "");
+      const personal = tree.startsWith("/dashboard/consult");
+      expect(supportRequestsHref(user)).toBe(
+        personal ? `${tree}/support` : null,
+      );
+      expect(accountSettingsHref(user)).toBe(
+        personal ? `${tree}/settings/account` : null,
+      );
+      expect(resolveGoHref("auto", ["appointments"], user)).toBe(
+        personal ? `${tree}/appointments` : "/dashboard",
+      );
+    },
+  );
+
+  it("sends role=null to onboarding", () => {
     expect(resolveDashboardLanding({ role: null })).toBe("/form/onboarding");
   });
 });
@@ -96,7 +119,7 @@ describe("resolveGoHref", () => {
     ).toBe("/dashboard/organization/o1/appointments/a1");
   });
 
-  it("auto falls back role-first, respects one-sided surfaces, rejects unsafe paths", () => {
+  it("auto falls back expert-first, respects one-sided surfaces, rejects unsafe paths", () => {
     expect(resolveGoHref("auto", ["appointments"], dual)).toBe(
       "/dashboard/consultant/cp-1/appointments",
     );

@@ -97,7 +97,7 @@ const answerBy = new Date(original.getTime() - 15 * 60_000);
 const at = (d: Date) => formatInViewerZone(d, ZONE, "EEE d MMM, h:mm a");
 
 /** A paid 1:1 inside 24 hours, released with one proposed hour. */
-function stored(by: "CONSULTANT" | "LEARNER"): Row {
+function stored(by: "EXPERT" | "LEARNER"): Row {
   const half = (i: number) => ({
     startsAt: new Date(proposed.getTime() + i * 30 * 60_000),
     endsAt: new Date(proposed.getTime() + (i + 1) * 30 * 60_000),
@@ -147,7 +147,7 @@ function stored(by: "CONSULTANT" | "LEARNER"): Row {
         reason: null,
         expiresAt: answerBy,
         initiatorRole: by,
-        initiatedById: by === "CONSULTANT" ? expert.userId : learner.userId,
+        initiatedById: by === "EXPERT" ? expert.userId : learner.userId,
         proposedTimes: [half(0), half(1)],
       },
     ],
@@ -155,7 +155,7 @@ function stored(by: "CONSULTANT" | "LEARNER"): Row {
 }
 
 async function page(
-  by: "CONSULTANT" | "LEARNER",
+  by: "EXPERT" | "LEARNER",
   role: "consultant" | "consultee",
 ) {
   mockStored = stored(by);
@@ -187,7 +187,7 @@ const stands = "If nobody answers by then, the original time stands.";
 
 describe.each([
   [
-    "CONSULTANT",
+    "EXPERT",
     "consultant",
     "You proposed",
     `Charlotte has until ${at(answerBy)} to answer.`,
@@ -195,7 +195,7 @@ describe.each([
     ["Accept new times", "Decline…"],
   ],
   [
-    "CONSULTANT",
+    "EXPERT",
     "consultee",
     "Hannah proposed",
     `Answer by ${at(answerBy)}.`,
@@ -253,7 +253,7 @@ describe("the first paint, before the session loads", () => {
   });
 
   it.each([
-    ["CONSULTANT", "consultant", "You proposed", "Charlotte has until"],
+    ["EXPERT", "consultant", "You proposed", "Charlotte has until"],
     ["LEARNER", "consultee", "You proposed", "Hannah has until"],
   ] as const)(
     "a move proposed by the %s never tells the %s to answer it",

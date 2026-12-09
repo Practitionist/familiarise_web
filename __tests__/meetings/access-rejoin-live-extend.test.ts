@@ -15,7 +15,6 @@ const mockCallUpdate = jest.fn();
 
 const mockMeetingFindUnique = jest.fn();
 const mockMeetingUpdateMany = jest.fn();
-const mockAttendanceUpsert = jest.fn();
 const mockPresenceFindFirst = jest.fn();
 const mockPresenceCreate = jest.fn();
 const mockParticipantFindFirst = jest.fn();
@@ -90,10 +89,6 @@ jest.mock("../../lib/prisma", () => {
     meeting: {
       findUnique: (...a: unknown[]) => mockMeetingFindUnique(...a),
       updateMany: (...a: unknown[]) => mockMeetingUpdateMany(...a),
-    },
-    meetingAttendance: {
-      upsert: (...a: unknown[]) => mockAttendanceUpsert(...a),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     meetingPresence: {
       findFirst: (...a: unknown[]) => mockPresenceFindFirst(...a),
@@ -251,7 +246,6 @@ beforeEach(() => {
   mockParticipantFindFirst.mockResolvedValue({ id: "seat-1" });
   mockMeetingFindUnique.mockResolvedValue(makeLiveMeetingRow());
   mockMeetingUpdateMany.mockResolvedValue({ count: 1 });
-  mockAttendanceUpsert.mockResolvedValue({});
   mockPresenceFindFirst.mockResolvedValue(null);
   mockPresenceCreate.mockResolvedValue({});
   mockParticipantUpdateMany.mockResolvedValue({ count: 1 });
@@ -415,7 +409,6 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
 
     expect(res.status).toBe(200);
     expect(sequence).toEqual(["upsertUsersToStream", "updateCallMembers"]);
-    expect(mockAttendanceUpsert).not.toHaveBeenCalled();
     expect(mockPresenceCreate).not.toHaveBeenCalled();
     expect(mockParticipantUpdateMany).not.toHaveBeenCalled();
     expect(mockUpdateUserPermissions).not.toHaveBeenCalled();

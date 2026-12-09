@@ -8,9 +8,10 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
+import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
-import { readPageParams } from "@/lib/backoffice/list-paging";
+import { openFilterSchema, readPageParams } from "@/lib/backoffice/list-paging";
 import { OPEN_ERASURE_WHERE } from "@/lib/backoffice/queue-predicates";
 
 export async function GET(req: NextRequest) {
@@ -18,9 +19,18 @@ export async function GET(req: NextRequest) {
   if (auth.error) return auth.error;
 
   const searchParams = new URL(req.url).searchParams;
-  const open = searchParams.get("open") === "1";
+  // `open=1` is the nav badge's predicate; `open=0` is the decided requests.
+  const open = openFilterSchema.safeParse(searchParams.get("open"));
+  if (!open.success) {
+    return NextResponse.json(
+      { error: "Invalid query parameters", code: "INVALID_QUERY" },
+      { status: 400 },
+    );
+  }
   const { page, limit, skip } = readPageParams(searchParams);
-  const where = open ? OPEN_ERASURE_WHERE : undefined;
+  let where: Prisma.ErasureRequestWhereInput | undefined;
+  if (open.data === "1") where = OPEN_ERASURE_WHERE;
+  else if (open.data === "0") where = { NOT: OPEN_ERASURE_WHERE };
   const [requests, total] = await Promise.all([
     prisma.erasureRequest.findMany({
       relationLoadStrategy: "join",

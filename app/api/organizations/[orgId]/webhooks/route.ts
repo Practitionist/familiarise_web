@@ -151,7 +151,6 @@ export async function POST(
         secret,
         status: "ACTIVE",
         eventSubscriptions: parsed.data.eventSubscriptions,
-        createdByMembershipId: access.member.id,
       },
     });
     await tx.orgAuditLog.create({
