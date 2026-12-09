@@ -19,6 +19,7 @@ import {
   consultantDefaultSwitchStamp,
   consultantPayoutFreezeUrl,
   emailPayoutAccountChanged,
+  lockExpertPayoutDefault,
 } from "@/lib/payments/payouts/payout-account-change";
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -149,6 +150,13 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     // Handle setting as default (use transaction for atomicity)
     if (body.isDefault === true && !account.isDefault) {
       const stamp = await prisma.$transaction(async (tx) => {
+        await lockExpertPayoutDefault(tx, expertProfile.id);
+        // A concurrent switch to this same account already committed: nothing to change.
+        const current = await tx.payoutAccount.findUnique({
+          where: { id },
+          select: { isDefault: true },
+        });
+        if (current?.isDefault) return {};
         const next = await consultantDefaultSwitchStamp(
           tx,
           expertProfile.id,
@@ -246,7 +254,13 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
 
     // Delete the account and reassign default if needed (use transaction for atomicity)
     const stamp = await prisma.$transaction(async (tx) => {
-      const anotherAccount = account.isDefault
+      await lockExpertPayoutDefault(tx, expertProfile.id);
+      // Re-read under the lock: a concurrent switch may have moved the default.
+      const deleting = await tx.payoutAccount.findUnique({
+        where: { id },
+        select: { isDefault: true },
+      });
+      const anotherAccount = deleting?.isDefault
         ? await tx.payoutAccount.findFirst({
             where: {
               expertProfileId: expertProfile.id,

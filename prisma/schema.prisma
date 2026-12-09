@@ -193,12 +193,7 @@ model User {
   supportAttachments             SupportCaseAttachment[]
   supportChatAccessGranted       SupportCaseChatAccess[]          @relation("SupportChatAccessGrantor")
 
-  @@index([expertProfileId])
-  @@index([learnerProfileId])
-  @@index([adminProfileId])
   @@index([role])
-  @@index([staffProfileId])
-  @@index([orgWorkspaceProfileId])
   @@index([erasedAt])
   @@map("users")
 }
@@ -465,7 +460,6 @@ model SupportCase {
   @@unique([appealOfDecisionId, submitterUserId])
   @@unique([appealOfModerationActionId, submitterUserId])
   @@index([requesterUserId, status])
-  @@index([submitterUserId])
   @@index([appointmentId, requesterUserId])
   @@index([appointmentOccurrenceId])
   @@index([organizationId, status])
@@ -1345,7 +1339,6 @@ model Organization {
   // serve it because its leading column (canHost) is no longer in the predicate.
   @@index([isPublic, status])
   @@index([dataResidencyRegion])
-  @@index([billingAccountId])
   @@index([lastAccrualRollupAt, id])
   @@map("organizations")
 }
@@ -1366,7 +1359,6 @@ model Invitation {
   user      User?    @relation(fields: [userId], references: [id])
   userId    String?
 
-  @@index([organizationId])
   @@index([email])
   // Drives the "list pending invites" tab in /dashboard/.../members
   // and the dedup pre-check at POST /organizations/[orgId]/invitations.
@@ -2402,7 +2394,7 @@ model OrganizationInvoice {
   gstin         String? @db.VarChar(15)
 
   // E-invoice (IRN) — fields final; live IRP upload stubbed in v1
-  irn              String?   @db.VarChar(64)
+  irn              String?   @unique @db.VarChar(64)
   ackNumber        String?
   ackDate          DateTime? @db.Timestamptz(3)
   signedQrPayload  String?   @db.Text
@@ -2434,13 +2426,13 @@ model OrganizationInvoice {
   paidAt         DateTime? @db.Timestamptz(3)
   pdfUrl         String?
 
-  providerPaymentId      String?
+  providerPaymentId      String?  @unique
   // Razorpay `order_<…>` minted by /invoices/[id]/pay. Persisted so the
   // Pay endpoint is idempotent across retries — if the invoice still has
   // an unpaid order id we reuse it instead of minting a fresh one (which
   // would leak created-but-unpaid orders in the gateway). Cleared on
   // PAID/VOID transitions.
-  providerPaymentOrderId String?
+  providerPaymentOrderId String?  @unique
 
   paymentId String?  @unique
   payment   Payment? @relation("OrgInvoicePayment", fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: SetNull)
@@ -2816,7 +2808,6 @@ model OrgDomainClaim {
 
   @@unique([organizationId, domain])
   @@index([domain])
-  @@index([organizationId])
   @@map("org_domain_claims")
 }
 
@@ -3143,6 +3134,7 @@ model ConsentArtifact {
 
   @@index([userId, grantedAt])
   @@index([subjectPseudonymousId])
+  @@index([auditRetainedUntil])
 }
 
 model DataBreach {
@@ -3325,10 +3317,8 @@ model ExpertProfile {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  @@index([userId])
   @@index([domainId])
   @@index([isVerified])
-  @@index([verificationStatus])
   @@index([isIndependent])
   @@index([verificationStatus, isIndependent])
   // #705 — explore sorts and filters on the published score, not the raw mean.
@@ -3355,7 +3345,6 @@ model Domain {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  @@index([name])
 }
 
 model SubDomain {
@@ -3566,7 +3555,6 @@ model LearnerProfile {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  @@index([userId])
   @@index([careerStage])
   @@map("ConsulteeProfile")
 }
@@ -3582,7 +3570,6 @@ model StaffProfile {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  @@index([userId])
   @@index([department])
 }
 
@@ -3596,7 +3583,6 @@ model AdminProfile {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  @@index([userId])
 }
 
 /// Operator-side personal identity for users who run (own / maintain) an
@@ -3866,7 +3852,6 @@ model AvailabilityWindowCustom {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  @@index([expertProfileId])
   // CA-1 — availability-window range scans by consultant (#676).
   @@index([expertProfileId, startsAt, endsAt])
 }
@@ -3997,7 +3982,6 @@ model Consultation {
   // newest first — without this the planner-side list falls back to the
   // single-column indexes + sort.
   @@index([consultationPlanId, status, requestedAt])
-  @@index([status])
   @@index([requestedById, status])
   @@index([requestedAt])
   @@index([cancelledAt])
@@ -4165,7 +4149,6 @@ model Mentorship {
   @@index([mentorshipPlanId, status, requestedAt])
   // #1169 PR 9 — availability/allocation scans bound by the scheduling window.
   @@index([schedulingPeriodStartsAt, schedulingPeriodEndsAt])
-  @@index([status])
   @@index([requestedById, status])
   @@index([requestedAt])
   @@index([cancelledAt])
@@ -4255,7 +4238,6 @@ model Trial {
   // A pair keeps every trial; at most one blocks a new request, enforced by
   // `trial_one_blocking_per_pair_key` in prisma/sql/check-constraints.sql.
   @@index([learnerProfileId, expertProfileId])
-  @@index([expertProfileId])
   @@index([mentorshipPlanId])
   @@index([organizationId])
   // Expiry job scans for overdue unpaid trials.
@@ -4559,7 +4541,6 @@ model ClassContent {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  @@index([classPlanId])
   @@index([classPlanId, order])
 }
 
@@ -4583,7 +4564,6 @@ model MentorshipContent {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  @@index([mentorshipPlanId])
   @@index([mentorshipPlanId, order])
   @@map("SubscriptionContent")
 }
@@ -4796,8 +4776,6 @@ model Appointment {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  @@index([consultationId])
-  @@index([webinarId])
   @@index([organizationId, createdAt])
   // #1319 — every org-scoped read filters organizationId AND deletedAt: null;
   // the bare [deletedAt] index on a ~99%-NULL column cannot serve that.
@@ -5007,7 +4985,6 @@ model CancellationPolicy {
   createdAt          DateTime                 @default(now()) @db.Timestamptz(3)
   archivedAt         DateTime?                @db.Timestamptz(3)
 
-  @@unique([organizationId, version])
   @@index([organizationId, status])
 }
 
@@ -5022,7 +4999,6 @@ model CancellationPolicyTier {
   refundBps   Int
 
   @@unique([policyId, hoursBefore])
-  @@index([policyId])
 }
 
 enum CancellationPolicyStatus {
@@ -5276,7 +5252,6 @@ model AppointmentDocument {
   uploadedAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime @updatedAt @db.Timestamptz(3)
 
-  @@index([appointmentId])
   @@index([appointmentId, deletedAt, uploadedAt(sort: Desc)])
   @@index([appointmentId, rootDocumentId, deletedAt])
   @@index([reviewStatus])
@@ -5359,10 +5334,7 @@ model PlanMaterial {
 
   @@index([consultationPlanId])
   @@index([mentorshipPlanId])
-  @@index([webinarPlanId])
-  @@index([classPlanId])
   @@index([order])
-  @@index([organizationId])
   @@index([organizationId, uploadedAt(sort: Desc)])
   @@index([classPlanId, sessionOrdinal])
   @@index([webinarPlanId, sessionOrdinal])
@@ -5821,7 +5793,7 @@ model DigitalProductPurchase {
   buyerId                    String
   // Razorpay order id; null only on a free claim.
   gatewayOrderId             String?                      @unique
-  gatewayPaymentId           String?
+  gatewayPaymentId           String?                      @unique
   payment                    Payment?                     @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   paymentId                  String?                      @unique
   amountPaise                BigInt
@@ -5992,9 +5964,8 @@ model Recording {
 
   @@index([meetingId])
   @@index([organizationId, createdAt])
-  @@index([streamRecordingId])
-  @@index([status])
   @@index([storageType])
+  @@index([storagePath])
   @@index([streamUrlExpiresAt])
   @@index([status, storageType, streamUrlExpiresAt, id])
 }
@@ -6200,9 +6171,7 @@ model Payment {
   @@unique([userId, appointmentId])
   @@index([expiresAt, paymentStatus])
   @@index([isMockPayment])
-  @@index([paymentStatus])
   @@index([createdAt])
-  @@index([userId])
   @@index([appointmentId])
   @@index([paymentStatus, createdAt])
   @@index([organizationId])
@@ -6288,7 +6257,6 @@ model PaymentLeg {
   // real requirement, drop this constraint and add a `legGroupId` FK
   // instead — see the "redundancies" follow-up issue for context.
   @@unique([paymentId, source])
-  @@index([paymentId])
   @@index([source])
 }
 
@@ -6359,9 +6327,6 @@ model Refund {
   // Polling progress is separate from business modification and aging.
   lastReconciledAt DateTime? @db.Timestamptz(3)
 
-  @@index([paymentId])
-  @@index([status])
-  @@index([refundId])
   @@index([paymentId, status])
   @@index([status, cascadedAt])
   @@index([status, failedNotifiedAt])
@@ -6481,9 +6446,7 @@ model Dispute {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  @@index([paymentId])
   @@index([status])
-  @@index([disputeId])
   @@index([dueBy])
   @@index([paymentId, status])
   @@index([assignedToUserId])
@@ -6772,7 +6735,6 @@ model PayoutAccount {
   payouts           ExpertPayout[]
 
   @@index([expertProfileId])
-  @@index([isDefault])
 }
 
 ////////////////////////////////////////// TAX & COMPLIANCE //////////////////////////////////////////
@@ -6798,7 +6760,6 @@ model ExpertTaxInfo {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  @@index([expertProfileId])
   @@map("ConsultantTaxInfo")
 }
 
@@ -6872,8 +6833,6 @@ model TDSRecord {
   /// prisma/sql/check-constraints.sql, because Prisma cannot express a CHECK.
   @@unique([expertProfileId, financialYear, quarter, payoutId, isReversal])
   @@unique([organizationId, financialYear, quarter, orgPayoutId, isReversal])
-  @@index([expertProfileId, financialYear])
-  @@index([organizationId, financialYear])
   @@index([financialYear, quarter])
   @@index([reportedInForm26Q])
   @@index([payoutId])
@@ -6975,7 +6934,7 @@ model CreditNote {
 
   // E-invoice (IRN) — schema final per the freeze; live IRP upload of CRN/DBN
   // stays stubbed with the invoice uploader (#778 §D / ENABLE_IRP_UPLOADER).
-  irn              String?   @db.VarChar(64)
+  irn              String?   @unique @db.VarChar(64)
   ackNumber        String?
   ackDate          DateTime? @db.Timestamptz(3)
   signedQrPayload  String?   @db.Text
@@ -7144,7 +7103,6 @@ model DiscountCode {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  @@index([isActive])
   @@index([expiresAt])
   @@index([isActive, expiresAt])
 }
@@ -7179,8 +7137,6 @@ model ReferralCode {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  @@index([code])
-  @@index([customCode])
 }
 
 model Referral {
@@ -7271,7 +7227,6 @@ model ReferralCredit {
   // One credit per referral event. NULL referralIds never collide, so admin-issued
   // credits deduplicate on idempotencyKey instead.
   @@unique([userId, referralId, source])
-  @@index([userId])
   @@index([expiresAt])
   @@index([userId, expiresAt])
   @@index([state, expiresAt])
@@ -7872,7 +7827,6 @@ model SystemJobExecution {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([jobId])
-  @@index([status])
   @@index([startedAt])
   @@index([status, startedAt])
   @@index([triggeredBy])
