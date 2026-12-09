@@ -595,7 +595,10 @@ function sqlRanges(
       } else if (
         (overrides.relationListFiles.includes(file) &&
           /\brelation:/.test(value)) ||
-        (tableData && (inv.tables[value] || inv.ident[`"${value}"`]))
+        (tableData &&
+          !ts.isLiteralTypeNode(n.parent) &&
+          (inv.tables[value] ||
+            (/_(pkey|key|idx|fkey)$/.test(value) && inv.ident[`"${value}"`])))
       ) {
         data.push({ start: n.getStart(sf), end: n.getEnd() });
       }
