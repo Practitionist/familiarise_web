@@ -1,5 +1,5 @@
 import type {
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   Prisma,
   ScheduleType,
 } from "@prisma/client";
@@ -67,7 +67,7 @@ export interface FirstRunRow {
   description: string | null;
   headline: string | null;
   experience: number | null;
-  verificationStatus: ConsultantVerificationStatus;
+  verificationStatus: ExpertVerificationStatus;
   scheduleType: ScheduleType;
   taxInfo: {
     panLast4: string | null;

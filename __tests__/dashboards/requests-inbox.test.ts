@@ -70,7 +70,7 @@ describe("readRequestsInbox (A-1)", () => {
     // The fixture payment was created 2 h before NOW and has no capturedAt.
     expect(row?.deadline).toEqual(hoursAhead(46));
     expect(
-      deriveBookingPresentation(row!.presentation, "CONSULTANT", {
+      deriveBookingPresentation(row!.presentation, "EXPERT", {
         viewerZone: "UTC",
         now: NOW,
       }).nextAction,
@@ -117,7 +117,7 @@ describe("readRequestsInbox (A-1)", () => {
     // The presentation reads the row through money-state, not a status switch.
     const { bookingState, moneyState } = deriveBookingPresentation(
       byId["c-awaiting"].presentation,
-      "CONSULTANT",
+      "EXPERT",
       { viewerZone: "UTC", now: NOW },
     );
     expect(bookingState.state).toBe("AWAITING_PAYMENT");

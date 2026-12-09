@@ -86,7 +86,7 @@ import { persistSeatRevocation } from "@/lib/stream/access-revocation";
 const NOW = new Date("2026-11-09T12:00:00Z");
 const HOUR = 3_600_000;
 
-function parkedRow(initiatorRole: "LEARNER" | "CONSULTANT") {
+function parkedRow(initiatorRole: "LEARNER" | "EXPERT") {
   return {
     id: "c1",
     appointment: {
@@ -133,7 +133,7 @@ describe("the aged-park predicate", () => {
 
 describe("cancelAgedParkedConsultations", () => {
   it("cancels with the predicate in the CAS, owes the full balance, and strikes a consultant-started move", async () => {
-    mockFindMany.mockResolvedValue([parkedRow("CONSULTANT")]);
+    mockFindMany.mockResolvedValue([parkedRow("EXPERT")]);
 
     const result = await cancelAgedParkedConsultations({ now: NOW });
 
@@ -204,7 +204,7 @@ describe("cancelAgedParkedConsultations", () => {
   });
 
   it("drives nothing when the booking moved since the read", async () => {
-    mockFindMany.mockResolvedValue([parkedRow("CONSULTANT")]);
+    mockFindMany.mockResolvedValue([parkedRow("EXPERT")]);
     mockTransitionConsultation.mockRejectedValueOnce(
       new IllegalTransitionError("Consultation", "CANCELLED"),
     );

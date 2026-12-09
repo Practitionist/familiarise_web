@@ -62,11 +62,6 @@ export const BUCKET_POLICIES = {
     fileSizeLimit: 50 * MB,
     allowedMimeTypes: ["video/mp4", ...IMAGE_TYPES],
   },
-  "recordings-previews": {
-    public: true,
-    fileSizeLimit: 50 * MB,
-    allowedMimeTypes: ["video/mp4", "video/webm", ...IMAGE_TYPES],
-  },
   "support-attachments": {
     public: false,
     fileSizeLimit: SUPPORT_ATTACHMENT_MAX_BYTES,

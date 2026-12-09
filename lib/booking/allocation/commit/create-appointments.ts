@@ -244,10 +244,10 @@ export async function createAppointments(
       wrapper.id,
       consulteeUserId
         ? [
-            { userId: consultantUserId, role: "CONSULTANT" },
+            { userId: consultantUserId, role: "EXPERT" },
             { userId: consulteeUserId, role: "LEARNER" },
           ]
-        : [{ userId: consultantUserId, role: "CONSULTANT" }],
+        : [{ userId: consultantUserId, role: "EXPERT" }],
       { organizationId: organizationId ?? null, status: "CONFIRMED" },
     );
   } catch (error) {

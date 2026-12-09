@@ -300,7 +300,7 @@ async function resolvedProposal(
     Date.now() - faker.number.int({ min: 9, max: 30 }) * DAY_MS,
   );
   const initiatorRole: RescheduleInitiatorRole =
-    status === "DECLINED" ? "CONSULTANT" : "LEARNER";
+    status === "DECLINED" ? "EXPERT" : "LEARNER";
   const initiatedById =
     initiatorRole === "LEARNER"
       ? candidate.consulteeUserId

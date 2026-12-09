@@ -657,4 +657,4 @@ These existed earlier and are gone. Recognising them lets an engineer delete a l
 9. **Silent channel downgrades.** A self-serve turn on a case a human had already handled wrote it back to `SELF_SERVE` with no audit row, which dropped it out of the staff queue and the monthly compliance report. Code now never downgrades `HUMAN`, and every channel change writes `CHANNEL_CHANGED`.
 10. **An organisation billing dead end.** The org operator flow's "billing or charge dispute" answer sent operators to the read-only chargeback panel. It now escalates to an `ORG_BILLING` case for the organisation's billing admins.
 11. **An unhandled scope collision.** Reopening a closed case into a slot that already had an open case surfaced as a 500. It now returns 409 `OPEN_CASE_EXISTS`.
-12. **Unused enum values.** `SupportChannel.AI` and the `DUPLICATE_CLOSED` event kind remain in the schema with no writer. Treat them as leftovers rather than features; the AI copilot is deferred (P4).
+12. **Unused enum value.** `SupportChannel.AI` remains in the schema with no writer. Treat it as a leftover rather than a feature; the AI copilot is deferred (P4).

@@ -22,18 +22,18 @@ const routeFile = (url: string) =>
   );
 
 const proposal = (initiatorRole: RescheduleSide, times = 1) => ({
-  initiatedById: initiatorRole === "CONSULTANT" ? "expert" : "learner",
+  initiatedById: initiatorRole === "EXPERT" ? "expert" : "learner",
   initiatorRole,
   proposedTimes: Array.from({ length: times }, () => ({})),
 });
 
 describe("reschedule answers: what each viewer may send", () => {
   it.each([
-    ["learner", "LEARNER", "CONSULTANT", ["accept", "decline"]],
-    ["expert", "CONSULTANT", "CONSULTANT", ["withdraw"]],
-    ["expert", "CONSULTANT", "LEARNER", ["accept", "decline"]],
+    ["learner", "LEARNER", "EXPERT", ["accept", "decline"]],
+    ["expert", "EXPERT", "EXPERT", ["withdraw"]],
+    ["expert", "EXPERT", "LEARNER", ["accept", "decline"]],
     ["learner", "LEARNER", "LEARNER", ["withdraw"]],
-    ["operator", null, "CONSULTANT", []],
+    ["operator", null, "EXPERT", []],
   ] as const)(
     "%s (%s) on a %s proposal may send %j",
     (viewerId, viewerSide, initiatorRole, expected) => {
@@ -61,7 +61,7 @@ describe("reschedule answers: what each viewer may send", () => {
     const input = {
       viewerId: "learner",
       viewerSide: "LEARNER" as const,
-      proposal: proposal("CONSULTANT", 0),
+      proposal: proposal("EXPERT", 0),
     };
     expect(rescheduleAnswersFor(input)).toEqual(["decline"]);
     expect(rescheduleAnswersFor({ ...input, readOnly: true })).toEqual([]);

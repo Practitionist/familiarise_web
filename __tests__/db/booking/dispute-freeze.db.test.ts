@@ -406,7 +406,7 @@ it("a dispute first recorded as lost in part ends a plan that was never paused: 
   const proposal = await prisma.rescheduleRequest.create({
     data: {
       appointmentId: plan.appointmentId,
-      initiatorRole: "CONSULTANT",
+      initiatorRole: "EXPERT",
       initiatedById: plan.hostUserId,
       status: "PENDING_REVIEW",
       originStatus: "APPROVED",
@@ -513,7 +513,7 @@ async function seedDisputableSeat() {
       {
         appointmentId: appointment.id,
         userId: host.userId,
-        role: "CONSULTANT",
+        role: "EXPERT",
         status: "CONFIRMED",
       },
       {

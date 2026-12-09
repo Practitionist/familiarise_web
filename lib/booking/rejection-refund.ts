@@ -70,7 +70,7 @@ type RejectionArgs = {
    * Who declined. `LEARNER` must never reach here — the PATCH routes reject
    * it with a 403 — and this is the second lock on that door, not the first.
    */
-  actor: "CONSULTANT" | "PLATFORM" | "LEARNER";
+  actor: "EXPERT" | "PLATFORM" | "LEARNER";
 };
 
 /**

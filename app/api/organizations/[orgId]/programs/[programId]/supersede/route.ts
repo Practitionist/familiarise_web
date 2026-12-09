@@ -39,7 +39,6 @@ const SupersedeProgramBodySchema = z
   .object({
     name: z.string().min(2).max(120).optional(),
     coveredPlanTypes: z.array(CoveredPlanTypeSchema).min(1).optional(),
-    allowedCategories: z.array(z.string()).optional(),
     cycle: BillingCycleSchema.optional(),
     ratePerSeatPaise: z.coerce.number().int().min(0).optional(),
     coveredEngagementsPerCycle: z.coerce
@@ -483,7 +482,6 @@ async function executeProgramSupersedeTx(
       name: body.name ?? old.name,
       status: "ACTIVE",
       coveredPlanTypes: body.coveredPlanTypes ?? old.coveredPlanTypes,
-      allowedCategories: body.allowedCategories ?? old.allowedCategories,
       configLockedAt: migratedAssignmentCount > 0 ? now : null,
     },
   });

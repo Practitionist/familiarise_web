@@ -135,7 +135,7 @@ describe("server-built document threads", () => {
           id: "x",
           rootDocumentId: "r",
           versionNo: 2,
-          uploadedByRole: "CONSULTANT",
+          uploadedByRole: "EXPERT",
           reviewStatus: "APPROVED",
         }),
         row({ id: "v3", rootDocumentId: "r", versionNo: 3 }),
@@ -184,7 +184,7 @@ describe("server-built document threads", () => {
       [
         row({
           id: "s",
-          uploadedByRole: "CONSULTANT",
+          uploadedByRole: "EXPERT",
           reviewStatus: "APPROVED",
         }),
       ],
@@ -215,7 +215,7 @@ describe("server-built document threads", () => {
 
 describe("learner version slot under the booking lock", () => {
   async function learnerSlot(
-    rootRole: "LEARNER" | "CONSULTANT",
+    rootRole: "LEARNER" | "EXPERT",
     live: { uploadedByRole: string; reviewStatus: string; versionNo: number }[],
   ) {
     const tx = {
@@ -245,7 +245,7 @@ describe("learner version slot under the booking lock", () => {
     versionNo,
   });
   const reply = (versionNo: number) => ({
-    uploadedByRole: "CONSULTANT",
+    uploadedByRole: "EXPERT",
     reviewStatus: "APPROVED",
     versionNo,
   });
@@ -264,7 +264,7 @@ describe("learner version slot under the booking lock", () => {
   );
 
   it("refuses versions on a shared file and caps learner versions at 10, not counting replies", async () => {
-    await expect(learnerSlot("CONSULTANT", [reply(1)])).rejects.toMatchObject({
+    await expect(learnerSlot("EXPERT", [reply(1)])).rejects.toMatchObject({
       code: "THREAD_CLOSED",
     });
     const ten = Array.from({ length: 10 }, (_, i) => learner(i * 2 + 1));

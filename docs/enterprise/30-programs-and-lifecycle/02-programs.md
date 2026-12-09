@@ -174,8 +174,7 @@ model Program {
   name       String
   status     ProgramStatus @default(ACTIVE)
 
-  coveredPlanTypes  CoveredPlanType[]
-  allowedCategories String[]
+  coveredPlanTypes CoveredPlanType[]
 
   licensedSeatConfig LicensedSeatConfig?
   creditPoolConfig   CreditPoolConfig?
@@ -430,7 +429,7 @@ still fixable). Non-null ⇒ the `LOCKED_PROGRAM_FIELDS` (`type`,
 `creditBudgetPaise`, `overageBehavior`, `overageSurchargeBps`,
 `priceCapPerEngagementPaise`, `maxOveragePerCyclePaise`) are read-only. A
 money-field PATCH on a locked program returns `409 PROGRAM_CONFIG_LOCKED` —
-only `name` / `status` / `allowedCategories` stay editable. The predicate lives
+only `name` / `status` stay editable. The predicate lives
 in `lib/enterprise/config-lock.ts`; `configLockedAt` is authoritative, with a
 belt-and-braces derived count (`assignments|bookings|overageEvents > 0`) as a
 fallback. The `GET` route returns a `locked` boolean so the edit dialog can

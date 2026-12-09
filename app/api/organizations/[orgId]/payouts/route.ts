@@ -42,7 +42,7 @@ const PayoutStatusSchema = z.enum([
 // claims PENDING→PROCESSING before it checks the gateway and the re-drive
 // skips non-RAZORPAY rows (#1744 tracks that ordering), so the door refuses
 // the other enum members with a typed 400 rather than stranding a row.
-const PaymentGatewaySchema = z.enum(["STRIPE", "RAZORPAY", "CARD"]);
+const PaymentGatewaySchema = z.enum(["STRIPE", "RAZORPAY"]);
 const PAYOUT_GATEWAY = "RAZORPAY" as const;
 
 const CreatePayoutBodySchema = z

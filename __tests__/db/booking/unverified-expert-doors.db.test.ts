@@ -7,7 +7,7 @@
 import "./harness-request-doors";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
-import type { ConsultantVerificationStatus } from "@prisma/client";
+import type { ExpertVerificationStatus } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import {
   HOUR_MS,
@@ -167,7 +167,7 @@ async function rejectingAt(
   }
 }
 
-const setStatus = (host: SeededHost, status: ConsultantVerificationStatus) =>
+const setStatus = (host: SeededHost, status: ExpertVerificationStatus) =>
   prisma.expertProfile.update({
     where: { id: host.expertProfileId },
     data: { verificationStatus: status },
@@ -219,10 +219,7 @@ async function postTrial(host: SeededHost, planId: string) {
   return { res, buyer };
 }
 
-async function postRequest(
-  host: SeededHost,
-  status: ConsultantVerificationStatus,
-) {
+async function postRequest(host: SeededHost, status: ExpertVerificationStatus) {
   await publishEveryHour(host);
   await prisma.expertProfile.update({
     where: { id: host.expertProfileId },

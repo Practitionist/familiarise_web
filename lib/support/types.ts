@@ -13,9 +13,9 @@
 import type {
   AppointmentsType,
   SupportChannel,
-  SupportThreadCategory,
   SupportMessageSender,
 } from "@prisma/client";
+import type { SupportThreadCategory } from "@/schemas/enums";
 
 /** Where the session sits in its lifecycle — the support analogue of an
  *  order state. Gates which intents are offered (Swiggy pattern: you can't

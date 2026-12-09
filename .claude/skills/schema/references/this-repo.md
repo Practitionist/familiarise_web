@@ -451,6 +451,10 @@ checklist, with the owner-only steps and the rehearsal, is
 `references/runbook-cutover.md`. Those are the files to open on launch day, not
 this one.
 
+### Product drops already made on `feat/cutover-baseline`
+
+The baseline schema has no replay-sale model or columns, no `RegularTime`, `PlanEndChoice` or `MeetingAttendance`, no rating column on `SupportFlowOutcome`, and none of the other dead product columns and enum values listed under DR-01, DR-07 and DR-09 to DR-14 in `docs/prisma/04-baseline-drops.md`. Their sidecar CHECKs went with them, and `Recording_storage_check` replaces `Recording_storage_and_publish_check`. `__tests__/schema/baseline-drops-product-absent.test.ts` fails when any of them returns. A column with a reader is dropped in the same pull request as the reader, and a seed that writes it changes in that pull request too.
+
 ## Related skills and documents
 
 `/jobs` covers keeping the seed suite in sync with the schema, and the

@@ -121,7 +121,7 @@ describe("Support, Feedback & Review Megafix invariants", () => {
   describe("RatingCause & PlatformFeedbackStatus Zod schemas", () => {
     it("validates all 6 RatingCause enum values and rejects unknown strings", () => {
       for (const cause of [
-        "CONSULTANT",
+        "EXPERT",
         "PLATFORM_TECHNICAL",
         "PAYMENT",
         "SCHEDULING",

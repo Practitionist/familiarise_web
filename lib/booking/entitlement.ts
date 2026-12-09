@@ -304,6 +304,14 @@ export interface PurchasePlanShape extends SubscriptionPlanLength {
   sessionDurationInHours: number;
 }
 
+/** Hours a plan includes: sessions × the length of one; derived, never stored. */
+export function planTotalHours(plan: {
+  totalSessions: number;
+  sessionDurationInHours: number;
+}): number {
+  return plan.totalSessions * plan.sessionDurationInHours;
+}
+
 /**
  * The derived columns a plan row stores: a weeks plan derives its months
  * label, and both store sessions = weeks × sessions a week.
@@ -311,18 +319,13 @@ export interface PurchasePlanShape extends SubscriptionPlanLength {
 export function subscriptionPlanTotals(plan: PurchasePlanShape): {
   durationInMonths: number;
   totalSessions: number;
-  totalHours: number;
 } {
   const durationInMonths =
     plan.durationInWeeks !== null
       ? monthsForWeeks(plan.durationInWeeks)
       : plan.durationInMonths;
   const totalSessions = planWeeksOf(plan) * plan.sessionsPerWeek;
-  return {
-    durationInMonths,
-    totalSessions,
-    totalHours: totalSessions * plan.sessionDurationInHours,
-  };
+  return { durationInMonths, totalSessions };
 }
 
 /**

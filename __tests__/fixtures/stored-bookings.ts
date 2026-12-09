@@ -109,7 +109,7 @@ export function storedConsultation(status: string, pay: Pay, moving = false) {
             reason: null,
             round: 1,
             expiresAt: later(86_400_000),
-            initiatorRole: "CONSULTANT",
+            initiatorRole: "EXPERT",
             initiatedById: "u-e",
             createdAt: later(-60_000),
             proposedTimes: [],

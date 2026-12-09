@@ -75,9 +75,8 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 3. Calculates `totalSessions` using `ScheduleCalculationService.countWeeks()`:
    - `totalSessions = sessionsPerWeek x countWeeks(schedulingStart, schedulingEnd)`
    - Where `countWeeks()` counts Sunday-start weeks in the date range
-4. Calculates `totalHours = totalSessions x sessionDurationInHours`
-5. Creates `SubscriptionPlan` record with `SubscriptionContent[]` (curriculum)
-6. Returns the created plan
+4. Creates `SubscriptionPlan` record with `SubscriptionContent[]` (curriculum)
+5. Returns the created plan
 
 ### 2b. Class Plan
 
