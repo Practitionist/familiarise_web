@@ -4,7 +4,6 @@ import type {
   AdminRunRequestStatus,
   Prisma,
 } from "@prisma/client";
-import { z } from "zod";
 import prisma, { type Tx } from "@/lib/prisma";
 import { getCleanupJobHandlers } from "@/lib/cron/cleanup-registry";
 import { withRunContext } from "@/lib/cron/run-context";
@@ -83,9 +82,9 @@ export type AdminRunSettlement =
   "DONE" | "FAILED" | "RELEASED" | "LOST_CLAIM" | "LOST_SETTLE";
 
 const RAN_TO_THE_END: ReadonlySet<RunOutcome> = new Set([
-  "completed",
-  "attention",
-  "partial",
+  "COMPLETED",
+  "ATTENTION",
+  "PARTIAL",
 ]);
 
 /** The `OpsActionLog` `after.status` of an admin run. */
@@ -102,19 +101,15 @@ export type AdminRunAuditStatus =
 /** The audit status a recorded run outcome maps to; no outcome is FAILED. */
 export function auditStatusOf(outcome: RunOutcome | null): AdminRunAuditStatus {
   switch (outcome) {
-    case "completed":
-    case "attention":
+    case "COMPLETED":
+    case "ATTENTION":
       return "SUCCEEDED";
-    case "partial":
-      return "PARTIAL";
-    case "held":
-      return "HELD";
-    case "skipped":
-      return "SKIPPED";
-    case "refused":
-      return "REFUSED";
-    case "paused":
-      return "PAUSED";
+    case "PARTIAL":
+    case "HELD":
+    case "SKIPPED":
+    case "REFUSED":
+    case "PAUSED":
+      return outcome;
     default:
       return "FAILED";
   }
@@ -159,7 +154,7 @@ async function settle(
 ): Promise<AdminRunSettlement> {
   let status: AdminRunRequestStatus;
   if (outcome && RAN_TO_THE_END.has(outcome)) status = "DONE";
-  else if (outcome === "failed" || attempt >= MAX_ADMIN_RUN_ATTEMPTS)
+  else if (outcome === "FAILED" || attempt >= MAX_ADMIN_RUN_ATTEMPTS)
     status = "FAILED";
   else status = "REQUESTED";
   const written = await writeSettlement(
@@ -169,7 +164,7 @@ async function settle(
       status,
       runId,
       // A partial run keeps its marker, so the console does not show a clean DONE.
-      lastError: status === "DONE" && outcome !== "partial" ? null : detail,
+      lastError: status === "DONE" && outcome !== "PARTIAL" ? null : detail,
       ...(status === "REQUESTED" ? {} : { finishedAt: new Date() }),
     },
     outcome,
@@ -177,8 +172,6 @@ async function settle(
   if (!written) return "LOST_SETTLE";
   return status === "REQUESTED" ? "RELEASED" : status;
 }
-
-const runResultSchema = z.object({ outcome: runOutcomeSchema });
 
 /** The finished run row an attempt opened, found by the request id every run of it records. */
 async function finishedRunOf(
@@ -194,11 +187,9 @@ async function finishedRunOf(
       result: { path: ["opsActionLogId"], equals: requestId },
     },
     orderBy: { startedAt: "desc" },
-    select: { id: true, result: true },
+    select: { id: true, outcome: true },
   });
-  if (!run) return null;
-  const parsed = runResultSchema.safeParse(run.result);
-  return { id: run.id, outcome: parsed.success ? parsed.data.outcome : null };
+  return run;
 }
 
 function errorText(error: unknown): string {
@@ -228,7 +219,7 @@ export async function runAdminRunRequest(
 
   const handlers = getCleanupJobHandlers(request.job);
   if (!handlers) {
-    return settle(request.id, attempt, "failed", null, "Unknown job");
+    return settle(request.id, attempt, "FAILED", null, "Unknown job");
   }
   let outcome: RunOutcome | null = null;
   let detail: string;
@@ -242,7 +233,7 @@ export async function runAdminRunRequest(
     );
     const parsed = runOutcomeSchema.safeParse(res.headers.get("x-run-outcome"));
     outcome = parsed.success ? parsed.data : null;
-    detail = `Run ${outcome ?? "recorded no outcome"} (HTTP ${res.status})`;
+    detail = `Run ${outcome?.toLowerCase() ?? "recorded no outcome"} (HTTP ${res.status})`;
   } catch (error) {
     detail = errorText(error);
   }
@@ -263,7 +254,7 @@ async function recoverAdminRunRequest(
         request.attempts,
         run.outcome,
         run.id,
-        `Run ${run.outcome ?? "recorded no outcome"}`,
+        `Run ${run.outcome?.toLowerCase() ?? "recorded no outcome"}`,
       );
     }
   }

@@ -113,7 +113,7 @@ async function seedEndedPlan() {
     data: {
       amountPaise: BigInt(PRICE),
       originalAmountPaise: BigInt(PRICE),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",

@@ -239,7 +239,12 @@ it("rechecks a stranded execution's heartbeat and status in the write", async ()
       status: "RUNNING",
       startedAt: { lt: strandedCutoff(NOW) },
     },
-    data: { status: "FAILED", endedAt: NOW, errorLog: STRANDED_ERROR },
+    data: {
+      status: "FAILED",
+      outcome: "FAILED",
+      endedAt: NOW,
+      errorLog: STRANDED_ERROR,
+    },
   });
   expect(result.stranded).toBe(0);
   expect(result.hasMore).toBe(true);

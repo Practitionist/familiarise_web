@@ -73,7 +73,11 @@ it("reads PENDING and APPROVED-unallocated rows on bookings the org owns", async
         payment: {
           some: expect.objectContaining({
             organizationId: "o1",
-            paymentMethod: { in: ["WALLET", "INVOICE", "LICENSE"] },
+            legs: {
+              some: {
+                source: { in: ["WALLET", "INVOICE_ACCRUAL", "LICENSE"] },
+              },
+            },
           }),
         },
       },

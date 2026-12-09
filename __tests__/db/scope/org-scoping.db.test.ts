@@ -9,7 +9,7 @@
  *  - the org-party support grant uses the same ownership predicate.
  */
 import { randomUUID } from "node:crypto";
-import type { OrgStatus } from "@prisma/client";
+import type { OrgStatus, PaymentMethod } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import {
   buildWhere,
@@ -47,7 +47,11 @@ async function seedRequest(
     hostOrgId: string | null;
     tagOrgId: string | null;
     status?: "PENDING" | "APPROVED";
-    payment?: { method: string; source: "CARD" | "WALLET"; orgId?: string };
+    payment?: {
+      method: PaymentMethod;
+      source: "CARD" | "WALLET";
+      orgId?: string;
+    };
   },
 ) {
   const plan = await prisma.consultationPlan.create({
@@ -355,13 +359,13 @@ describe("an org owns a tagged booking only on a ground, while readable", () => 
       hostOrgId: null,
       tagOrgId: sponsor.id,
       status: "APPROVED",
-      payment: { method: "WALLET", source: "WALLET", orgId: sponsor.id },
+      payment: { method: "NONE", source: "WALLET", orgId: sponsor.id },
     });
     const cardPaid = await seedRequest(expert, learner, {
       hostOrgId: null,
       tagOrgId: sponsor.id,
       status: "APPROVED",
-      payment: { method: "card", source: "CARD" },
+      payment: { method: "CARD", source: "CARD" },
     });
     const elsewhere = await seedRequest(expert, learner, {
       hostOrgId: null,
@@ -424,7 +428,7 @@ describe("the host org sees bookings on plans it hosts, whatever the buyer's tag
       hostOrgId: host.id,
       tagOrgId: null,
       status: "APPROVED",
-      payment: { method: "card", source: "CARD" },
+      payment: { method: "CARD", source: "CARD" },
     });
     const sponsorTagged = await seedRequest(expert, learner, {
       hostOrgId: host.id,
@@ -476,7 +480,7 @@ describe("the host org sees bookings on plans it hosts, whatever the buyer's tag
       hostOrgId: null,
       tagOrgId: org.id,
       status: "APPROVED",
-      payment: { method: "card", source: "CARD" },
+      payment: { method: "CARD", source: "CARD" },
     });
     const hosted = await seedRequest(expert, learner, {
       hostOrgId: org.id,

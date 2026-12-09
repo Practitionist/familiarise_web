@@ -21,9 +21,9 @@ export function configSkipWhere(
 ): Prisma.SystemJobExecutionWhereInput {
   return {
     status: "CANCELLED",
+    outcome: "SKIPPED",
     AND: [
       { result: { path: ["environment"], equals: environment } },
-      { result: { path: ["outcome"], equals: "skipped" } },
       { result: { path: ["reason"], string_ends_with: CONFIG_SKIP_SUFFIX } },
     ],
   };
@@ -64,21 +64,14 @@ export async function readCompletionEvidence(
         {
           OR: [
             { status: "COMPLETED" },
-            {
-              status: "FAILED",
-              result: { path: ["outcome"], equals: "partial" },
-            },
+            { status: "FAILED", outcome: "PARTIAL" },
             {
               status: "CANCELLED",
-              AND: [
-                { result: { path: ["outcome"], equals: "skipped" } },
-                {
-                  result: {
-                    path: ["reason"],
-                    string_ends_with: CONFIG_SKIP_SUFFIX,
-                  },
-                },
-              ],
+              outcome: "SKIPPED",
+              result: {
+                path: ["reason"],
+                string_ends_with: CONFIG_SKIP_SUFFIX,
+              },
             },
           ],
         },

@@ -639,6 +639,12 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
       { source: "INVOICE_ACCRUAL", amountPaise: 100_000 },
     ]);
     expect(state.children).toEqual([{ amount: 29_500 }]);
+    // Invoiced to the org: no instrument; the OVERAGE_INVOICE_ACCRUAL leg is the rail.
+    expect(tx.payment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ paymentMethod: "NONE" }),
+      }),
+    );
     expect(tx.overageEvent.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
