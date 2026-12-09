@@ -49,9 +49,18 @@ export async function deleteStreamRecordingCopy(recording: {
       },
       () => false,
     );
-    return deleted
-      ? { success: true }
-      : { success: false, error: "Stream circuit is open" };
+    if (!deleted) return { success: false, error: "Stream circuit is open" };
+    // Gone only once a fresh listing no longer names the file.
+    const after = await RecordingService.getCallRecordingsFromStream(
+      recording.streamCallId,
+    );
+    if (after.status === "call-not-found") return { success: true };
+    if (after.status === "unavailable") {
+      return { success: false, error: after.error };
+    }
+    return after.recordings.some((r) => r.filename === filename)
+      ? { success: false, error: "Stream still lists the recording" }
+      : { success: true };
   } catch (error) {
     if (isExpectedStreamError(error)) return { success: true };
     return {

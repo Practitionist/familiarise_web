@@ -152,9 +152,17 @@ The flow runs through four steps and a self-imposed clock.
    the retry sweep uses too). Each external side effect is a step row: Novu,
    Stream, Razorpay, and `STORAGE` for the user's stored files, which the
    sweep retries by re-running the deletions (`retryErasedUserStoredFiles`,
-   safe to repeat). While a step is owed the request stays IN_PROGRESS, the
-   route answers 202 with the owed steps (vendor steps and Stream
-   revocations), and a repeat call is allowed.
+   safe to repeat). The `STORAGE` step settles only once a fresh listing of
+   every owner folder, R2 recording prefix and Stream recording comes back
+   without the user's files; a folder is emptied by listing it again from
+   the start until nothing is left, never by paging through it while
+   deleting, because offset pages shift as objects go. While a step is owed
+   the request stays IN_PROGRESS, the route answers 202 with the owed steps
+   (vendor steps and Stream revocations), and a repeat call is allowed. An
+   attempt that fails after another attempt or the sweep settled the work
+   changes nothing: a failure never moves a `SENT` step back, and the route
+   writes the request's status only while it is still PENDING or
+   IN_PROGRESS, answering 409 when it is already COMPLETED or REJECTED.
 4. Alternatively the admin rejects the request via
    `POST /api/admin/erasure-requests/[id]/reject` with a required
    `reason` — for example, the user has an open financial dispute.

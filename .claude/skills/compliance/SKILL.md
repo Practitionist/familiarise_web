@@ -130,6 +130,13 @@ obvious from the compliance side alone. `/finance` and `/enterprise` own it.
   R2, Stream recording copies). A dead-lettered step is still owed, so the
   request stays `IN_PROGRESS`; reprocessing it from the admin route re-arms that
   step for the retry sweep.
+- `STORAGE` settles only when a fresh listing proves the files gone: empty a
+  Supabase folder by re-listing it from the start until a listing is empty,
+  never by offset paging while deleting, and re-list the R2 prefix and Stream's
+  recordings after their deletes. A failure outcome is written only
+  `WHERE status <> 'SENT'`, and the route's request-status writes only while the
+  request is `PENDING` or `IN_PROGRESS`, so an overtaken attempt never reopens
+  settled work.
 
 ## Marketing consent, newsletter, cookies, mail erasure
 

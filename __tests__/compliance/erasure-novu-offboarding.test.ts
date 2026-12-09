@@ -189,11 +189,13 @@ describe("Novu off-boarding on the admin erasure path", () => {
 
   it("keeps a leg past its attempt cap dead-lettered when a manual retry is refused again", async () => {
     deleteSubscriber.mockResolvedValue(false);
-    const upsert = jest.fn(async () => ({}));
+    const updateMany = jest.fn(async () => ({ count: 1 }));
     const db = makeDb(true) as unknown as Record<string, unknown>;
     const legs = {
       findUnique: jest.fn(async () => ({ attempts: 6 })),
-      upsert,
+      upsert: jest.fn(async () => ({})),
+      updateMany,
+      createMany: jest.fn(async () => ({ count: 0 })),
     };
     const withLegs = new Proxy(db, {
       get: (target, model: string) =>
@@ -207,15 +209,11 @@ describe("Novu off-boarding on the admin erasure path", () => {
     await scrubUser(withLegs as never, "u1");
 
     const novu = (
-      upsert.mock.calls as unknown as [
-        { where: { erasureRequestId_vendor_vendorRef: { vendor: string } } },
-      ][]
-    ).find(
-      ([args]) =>
-        args.where.erasureRequestId_vendor_vendorRef.vendor === "NOVU",
-    );
+      updateMany.mock.calls as unknown as [{ where: { vendor: string } }][]
+    ).find(([args]) => args.where.vendor === "NOVU");
     expect(novu?.[0]).toMatchObject({
-      update: { status: "DEAD_LETTER", nextRetryAt: null },
+      where: { status: { not: "SENT" } },
+      data: { status: "DEAD_LETTER", nextRetryAt: null },
     });
   });
 });

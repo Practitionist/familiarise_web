@@ -457,10 +457,10 @@ async function executeErasureRevocationRow(
 
 async function recordErasureOutboxOutcome(params: {
   delegate: {
-    update: (args: {
-      where: { id: string };
+    updateMany: (args: {
+      where: { id: string; status?: { not: "SENT" } };
       data: Record<string, unknown>;
-    }) => Promise<unknown>;
+    }) => Promise<{ count: number }>;
   };
   row: { id: string; attempts: number; erasureRequestId: string | null };
   error: string | null;
@@ -508,7 +508,12 @@ async function recordErasureOutboxOutcome(params: {
       return;
     }
   } else {
-    await delegate.update({ where: { id: row.id }, data });
+    // A failure never downgrades a row another attempt already settled SENT.
+    const { count } = await delegate.updateMany({
+      where: { id: row.id, ...(error ? { status: { not: "SENT" } } : {}) },
+      data,
+    });
+    if (count === 0) return;
   }
   if (error) {
     if (gaveUp) {

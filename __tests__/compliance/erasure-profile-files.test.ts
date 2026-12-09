@@ -15,17 +15,34 @@ let inTx = false;
 const store = new Map<string, Set<string>>();
 const storage = {
   failRemove: false,
-  list: jest.fn(async (bucket: string, folder: string) => {
-    events.push(`storage:list:${bucket}`);
-    // As Supabase lists: objects directly in the folder, and each sub-folder once with a null id.
-    const entries = new Map<string, { id: string | null; name: string }>();
-    for (const p of store.get(bucket) ?? []) {
-      if (!p.startsWith(`${folder}/`)) continue;
-      const [name, ...rest] = p.slice(folder.length + 1).split("/");
-      entries.set(name, { id: rest.length > 0 ? null : name, name });
-    }
-    return { data: [...entries.values()], error: null };
-  }),
+  /** Runs before each page is read, as another writer could between two requests. */
+  beforePage: null as
+    null | ((bucket: string, folder: string, offset: number) => void),
+  list: jest.fn(
+    async (
+      bucket: string,
+      folder: string,
+      page: { limit?: number; offset?: number } = {},
+    ) => {
+      events.push(`storage:list:${bucket}`);
+      const offset = page.offset ?? 0;
+      storage.beforePage?.(bucket, folder, offset);
+      // As Supabase lists: objects directly in the folder, and each sub-folder once with a null id, by name.
+      const entries = new Map<string, { id: string | null; name: string }>();
+      for (const p of store.get(bucket) ?? []) {
+        if (!p.startsWith(`${folder}/`)) continue;
+        const [name, ...rest] = p.slice(folder.length + 1).split("/");
+        entries.set(name, { id: rest.length > 0 ? null : name, name });
+      }
+      const sorted = [...entries.values()].sort((a, b) =>
+        a.name.localeCompare(b.name, "en"),
+      );
+      return {
+        data: sorted.slice(offset, offset + (page.limit ?? 100)),
+        error: null,
+      };
+    },
+  ),
   remove: jest.fn(async (bucket: string, paths: string[]) => {
     events.push(`storage:remove:${bucket}`);
     if (storage.failRemove) return false;
@@ -47,7 +64,8 @@ jest.mock("../../lib/supabase-storage-core", () => ({
   supabaseAdmin: null,
   adminStorage: () => ({
     from: (bucket: string) => ({
-      list: (folder: string) => storage.list(bucket, folder),
+      list: (folder: string, page?: { limit?: number; offset?: number }) =>
+        storage.list(bucket, folder, page),
     }),
   }),
   removeObjects: (bucket: string, paths: string[]) =>
@@ -510,6 +528,55 @@ describe("scrubUser and the files a profile names", () => {
 });
 
 describe("the erasure retry", () => {
+  it("deletes a file that a concurrent delete shifted past the first listing page", async () => {
+    const folder = `avatars/${USER}`;
+    const files = Array.from(
+      { length: 1001 },
+      (_, i) => `${folder}/f${String(i).padStart(4, "0")}.png`,
+    );
+    store.set("profile-images", new Set(files));
+    rows.erasedAt = new Date();
+    rows.image = null;
+    rows.profileDisplayImage = null;
+    let shifted = false;
+    storage.beforePage = (bucket, listed, offset) => {
+      if (bucket !== "profile-images" || listed !== folder) return;
+      if (offset === 1000 && !shifted) {
+        shifted = true;
+        store.get(bucket)?.delete(files[0]);
+      }
+    };
+    try {
+      const retry = await scrubUser(db as never, USER);
+
+      expect(shifted).toBe(true);
+      expect([...(store.get("profile-images") ?? [])]).toEqual([]);
+      expect(retry.vendorFailures).toEqual([]);
+    } finally {
+      storage.beforePage = null;
+    }
+  });
+
+  it("leaves the step owed while a fresh listing still finds a file under the prefix", async () => {
+    const stubborn = `avatars/${USER}/late.png`;
+    rows.erasedAt = new Date();
+    rows.image = null;
+    rows.profileDisplayImage = null;
+    // A writer that lands the file again before every listing.
+    storage.beforePage = (bucket) => {
+      if (bucket === "profile-images") store.get(bucket)?.add(stubborn);
+    };
+    try {
+      const retry = await scrubUser(db as never, USER);
+
+      expect(retry.vendorFailures).toContain(
+        "profile_files:profile-images: objects not confirmed deleted — re-run required",
+      );
+    } finally {
+      storage.beforePage = null;
+    }
+  });
+
   it("deletes by the owner's folders after a first pass whose deletes all failed, and a second retry deletes nothing", async () => {
     storage.failRemove = true;
     const first = await scrubUser(db as never, USER);

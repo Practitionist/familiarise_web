@@ -776,19 +776,35 @@ async function settleVendorErasureOutbox(
         nextRetryAt: gaveUp ? null : nextRetryAt(nextAttempt, now),
       }
     : { status: "SENT" as const, completedAt: new Date() };
-  await prisma.vendorErasureOutbox
-    .upsert({
-      where: { erasureRequestId_vendor_vendorRef: key },
-      create: { ...key, ...outcome, attempts: 1 },
-      update: { ...outcome, attempts: { increment: 1 } },
-    })
-    .catch((error_) =>
-      reportSentryError(error_, {
-        subsystem: "compliance",
-        op: "scrubUser.settleVendorErasureOutbox",
-        extra: { erasureRequestId, vendor, vendorRef },
-      }),
-    );
+  const outbox = prisma.vendorErasureOutbox;
+  const write = async () => {
+    if (!error) {
+      await outbox.upsert({
+        where: { erasureRequestId_vendor_vendorRef: key },
+        create: { ...key, ...outcome, attempts: 1 },
+        update: { ...outcome, attempts: { increment: 1 } },
+      });
+      return;
+    }
+    // A failure never downgrades a step another attempt already settled SENT.
+    const { count } = await outbox.updateMany({
+      where: { ...key, status: { not: "SENT" } },
+      data: { ...outcome, attempts: { increment: 1 } },
+    });
+    if (count === 0) {
+      await outbox.createMany({
+        data: [{ ...key, ...outcome, attempts: 1 }],
+        skipDuplicates: true,
+      });
+    }
+  };
+  await write().catch((error_) =>
+    reportSentryError(error_, {
+      subsystem: "compliance",
+      op: "scrubUser.settleVendorErasureOutbox",
+      extra: { erasureRequestId, vendor, vendorRef },
+    }),
+  );
 }
 
 async function retryErasedUserVendorCleanup(

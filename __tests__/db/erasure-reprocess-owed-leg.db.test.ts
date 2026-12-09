@@ -12,10 +12,18 @@ jest.mock("../../lib/stream-client", () =>
   jest.requireActual("../fixtures/erasure-stream-client-stub"),
 );
 // Profile files have their own suite; here they only confirm or refuse the delete.
-const mockProfileFiles = { failures: [] as string[] };
+const mockProfileFiles = {
+  failures: [] as string[],
+  /** Replaces the answer for one call, as a slow attempt that others overtake. */
+  once: null as null | (() => Promise<string[]>),
+};
 jest.mock("../../lib/compliance/erasure/profile-files", () => ({
   ...jest.requireActual("../fixtures/profile-files-erasure-stub"),
-  retryProfileFiles: async () => mockProfileFiles.failures,
+  retryProfileFiles: async () => {
+    const once = mockProfileFiles.once;
+    mockProfileFiles.once = null;
+    return once ? once() : mockProfileFiles.failures;
+  },
 }));
 jest.mock("../../lib/novu/subscriber", () => ({
   deleteSubscriber: async () => true,
@@ -169,4 +177,45 @@ it("names an owed Stream revocation in the 202 when every vendor step is confirm
   expect((await response.json()).owedSteps).toEqual([
     "Stream revocation ERASURE_REVOKE (PENDING)",
   ]);
+});
+
+it("keeps a request the sweep completed closed when an older admin attempt then fails its file step", async () => {
+  mockOperator.id = (await seedUser("ADMIN")).userId;
+  const { userId } = await seedUser();
+  await prisma.user.update({
+    where: { id: userId },
+    data: { erasedAt: new Date(), pseudonymousId: `pseudo-${randomUUID()}` },
+  });
+  const request = await prisma.erasureRequest.create({
+    data: { userId, status: "IN_PROGRESS" },
+  });
+  const storage = await prisma.vendorErasureOutbox.create({
+    data: {
+      erasureRequestId: request.id,
+      vendor: "STORAGE",
+      vendorRef: userId,
+      status: "RETRY",
+      attempts: 1,
+      nextRetryAt: new Date("2000-01-01T00:00:00Z"),
+      // The oldest row, so the sweep reaches it before any other suite's.
+      createdAt: new Date("2000-01-01T00:00:00Z"),
+    },
+  });
+  // The admin attempt is overtaken: the sweep confirms the files and completes
+  // the request, then the admin attempt's own listing fails.
+  mockProfileFiles.once = async () => {
+    await retryModerationEnforcement();
+    return ["profile_files:profile-images: listing failed — re-run required"];
+  };
+
+  const response = await process(request.id);
+
+  expect(response.status).toBe(409);
+  expect(await requestStatus(request.id)).toBe("COMPLETED");
+  expect(
+    await prisma.vendorErasureOutbox.findUniqueOrThrow({
+      where: { id: storage.id },
+      select: { status: true },
+    }),
+  ).toEqual({ status: "SENT" });
 });

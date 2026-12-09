@@ -48,13 +48,12 @@ jest.mock("../../lib/prisma", () => ({
     // #1593 — the sweep also drains the erasure revocation outbox.
     streamRevocationOutbox: {
       findMany: jest.fn(async () => []),
-      update: jest.fn(async () => ({})),
       updateMany: jest.fn(async () => ({ count: 1 })),
       count: jest.fn(async () => 0),
     },
     vendorErasureOutbox: {
       findMany: jest.fn(async () => []),
-      update: jest.fn(async () => ({})),
+      updateMany: jest.fn(async () => ({ count: 1 })),
       count: jest.fn(async () => 0),
     },
     erasureRequest: {
@@ -117,11 +116,10 @@ import * as Sentry from "@sentry/nextjs";
 const findMany = prisma.moderationAction.findMany as jest.Mock;
 const update = prisma.moderationAction.update as jest.Mock;
 const outboxFindMany = prisma.streamRevocationOutbox.findMany as jest.Mock;
-const outboxUpdate = prisma.streamRevocationOutbox.update as jest.Mock;
 const outboxUpdateMany = prisma.streamRevocationOutbox.updateMany as jest.Mock;
 const outboxCount = prisma.streamRevocationOutbox.count as jest.Mock;
 const vendorOutboxFindMany = prisma.vendorErasureOutbox.findMany as jest.Mock;
-const vendorOutboxUpdate = prisma.vendorErasureOutbox.update as jest.Mock;
+const vendorOutboxUpdate = prisma.vendorErasureOutbox.updateMany as jest.Mock;
 const vendorOutboxCount = prisma.vendorErasureOutbox.count as jest.Mock;
 const erasureRequestUpdateMany = prisma.erasureRequest.updateMany as jest.Mock;
 const findUser = prisma.user.findUnique as jest.Mock;
@@ -175,7 +173,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockStreamConfigured = true;
   mockOffboardNotificationVendor.mockResolvedValue(["novu down"]);
-  vendorOutboxUpdate.mockResolvedValue({});
+  vendorOutboxUpdate.mockResolvedValue({ count: 1 });
   vendorOutboxCount.mockResolvedValue(0);
   erasureRequestUpdateMany.mockResolvedValue({ count: 1 });
   findUser.mockResolvedValue({ banned: true, banExpires: null });
@@ -185,7 +183,6 @@ beforeEach(() => {
   // `clearMocks` clears call records, not implementations, so the delegates
   // are re-pinned here so a later case cannot inherit an override.
   outboxCount.mockResolvedValue(0);
-  outboxUpdate.mockResolvedValue({});
   outboxUpdateMany.mockResolvedValue({ count: 1 });
   driveCollaboratorRevocationMock.mockResolvedValue(null);
 });
@@ -461,7 +458,7 @@ describe("retryModerationEnforcement", () => {
       "u-erased",
       Number.POSITIVE_INFINITY,
     );
-    expect(outboxUpdate).toHaveBeenCalledWith({
+    expect(outboxUpdateMany).toHaveBeenCalledWith({
       where: { id: "retry-1" },
       data: { status: "SENT", attempts: 2, completedAt: expect.any(Date) },
     });
@@ -517,7 +514,6 @@ describe("retryModerationEnforcement", () => {
       where: { id: "retry-dm", attempts: 0, nextRetryAt: null },
       data: { status: "SENT", attempts: 1, completedAt: expect.any(Date) },
     });
-    expect(outboxUpdate).not.toHaveBeenCalled();
     expect(result.accessRevocationsRecovered).toBe(1);
     expect(erasureRequestUpdateMany).not.toHaveBeenCalled();
   });
@@ -703,7 +699,7 @@ describe("retryModerationEnforcement", () => {
     const result = await retryModerationEnforcement();
 
     expect(vendorOutboxUpdate).toHaveBeenCalledWith({
-      where: { id: "vr-novu" },
+      where: { id: "vr-novu", status: { not: "SENT" } },
       data: {
         status: "DEAD_LETTER",
         attempts: 6,
@@ -743,7 +739,7 @@ describe("retryModerationEnforcement", () => {
       async (args: { where: { id: string }; data: { status: string } }) => {
         const row = rows.find((r) => r.id === args.where.id);
         if (row) row.status = args.data.status;
-        return {};
+        return { count: row ? 1 : 0 };
       },
     );
     const completed: string[] = [];
@@ -830,10 +826,10 @@ describe("retryModerationEnforcement", () => {
       erasureRequest: { userId: "u-erased" },
     };
     outboxFindMany.mockImplementation(async () => [{ ...row }]);
-    outboxUpdate.mockImplementation(
+    outboxUpdateMany.mockImplementation(
       async ({ data }: { data: { attempts: number } }) => {
         row.attempts = data.attempts;
-        return {};
+        return { count: 1 };
       },
     );
     // Another leg is still owed, so the erasure request stays open.
@@ -843,7 +839,7 @@ describe("retryModerationEnforcement", () => {
     const before = Date.now();
     const first = await retryModerationEnforcement();
 
-    const firstWrite = outboxUpdate.mock.calls[0][0] as {
+    const firstWrite = outboxUpdateMany.mock.calls[0][0] as {
       data: { status: string; attempts: number; nextRetryAt: Date };
     };
     expect(firstWrite.data).toMatchObject({ status: "RETRY", attempts: 6 });
@@ -857,8 +853,8 @@ describe("retryModerationEnforcement", () => {
     // The next daily attempt still fails: retried again, not reported again.
     const second = await retryModerationEnforcement();
 
-    expect(outboxUpdate).toHaveBeenCalledTimes(2);
-    expect(outboxUpdate.mock.calls[1][0]).toMatchObject({
+    expect(outboxUpdateMany).toHaveBeenCalledTimes(2);
+    expect(outboxUpdateMany.mock.calls[1][0]).toMatchObject({
       data: { status: "RETRY", attempts: 7 },
     });
     expect(Sentry.captureException).toHaveBeenCalledTimes(1);
@@ -952,7 +948,6 @@ describe("retryModerationEnforcement", () => {
       expect(outboxFindMany).not.toHaveBeenCalled();
       expect(redriveAccessRevocation).not.toHaveBeenCalled();
       expect(outboxUpdateMany).not.toHaveBeenCalled();
-      expect(outboxUpdate).not.toHaveBeenCalled();
       expect(vendorOutboxUpdate).not.toHaveBeenCalled();
       expect(result.streamUnconfigured).toBe(4);
       // Counted, not fetched, so a page of STREAM rows cannot starve the other vendors.

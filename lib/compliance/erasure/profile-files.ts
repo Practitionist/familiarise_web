@@ -268,6 +268,30 @@ async function listFolder(
   }
 }
 
+/** Delete-then-list rounds per folder before the folder is left for the next retry. */
+const EMPTY_FOLDER_PASSES = 3;
+
+/**
+ * Deletes everything under `folder` until a fresh listing finds nothing. Offset
+ * pages shift while objects go, so only a listing that comes back empty proves it.
+ */
+async function emptyFolder(
+  bucket: PurgeBucket,
+  folder: string,
+  nested: boolean,
+): Promise<boolean> {
+  for (let pass = 0; pass < EMPTY_FOLDER_PASSES; pass++) {
+    const keys = await listFolder(bucket, folder, nested);
+    if (keys.length === 0) return true;
+    for (let i = 0; i < keys.length; i += REMOVE_CHUNK) {
+      if (!(await removeObjects(bucket, keys.slice(i, i + REMOVE_CHUNK)))) {
+        return false;
+      }
+    }
+  }
+  return (await listFolder(bucket, folder, nested)).length === 0;
+}
+
 const certificateFolder = (userId: string) => `certifications/${userId}`;
 
 /** The owner's folders in each bucket, from the ids that name them, and the staged copy of every one. */
@@ -309,9 +333,10 @@ async function erasedFolders(
 
 /**
  * After commit, and again on every erasure retry: deletes the collected paths
- * and everything listed in the owner's folders through `removeObjects`, which
- * confirms each key is gone. Every bucket is purged even when an earlier one
- * failed; answers one failure line per bucket that did not confirm and reports once per run.
+ * and empties the owner's folders through `removeObjects`; a folder counts as
+ * deleted only once a fresh listing finds it empty. Every bucket is purged even
+ * when an earlier one failed; answers one failure line per bucket that did not
+ * confirm and reports once per run.
  */
 export async function purgeProfileFiles(
   db: Db,
@@ -334,31 +359,31 @@ export async function purgeProfileFiles(
     failures.push("profile_files: folders not resolved — re-run required");
   }
   for (const bucket of PURGE_BUCKETS) {
-    const paths = new Set(
-      bucket === UPLOAD_STAGING_BUCKET ? [] : (collected?.[bucket] ?? []),
-    );
-    let listed = true;
-    for (const folder of folders[bucket]) {
-      const nested =
-        (bucket === DOCUMENTS && folder === certificateFolder(userId)) ||
-        (bucket === UPLOAD_STAGING_BUCKET &&
-          folder === stagedFolder(DOCUMENTS, certificateFolder(userId)));
-      try {
-        for (const path of await listFolder(bucket, folder, nested))
-          paths.add(path);
-      } catch (error) {
-        errors.push(error);
-        listed = false;
-      }
-    }
-    const keys = [...paths];
+    const keys = [
+      ...new Set(
+        bucket === UPLOAD_STAGING_BUCKET ? [] : (collected?.[bucket] ?? []),
+      ),
+    ];
     let removed = true;
     for (let i = 0; i < keys.length; i += REMOVE_CHUNK) {
       if (!(await removeObjects(bucket, keys.slice(i, i + REMOVE_CHUNK)))) {
         removed = false;
       }
     }
-    if (!listed || !removed) {
+    let emptied = true;
+    for (const folder of folders[bucket]) {
+      const nested =
+        (bucket === DOCUMENTS && folder === certificateFolder(userId)) ||
+        (bucket === UPLOAD_STAGING_BUCKET &&
+          folder === stagedFolder(DOCUMENTS, certificateFolder(userId)));
+      try {
+        if (!(await emptyFolder(bucket, folder, nested))) emptied = false;
+      } catch (error) {
+        errors.push(error);
+        emptied = false;
+      }
+    }
+    if (!emptied || !removed) {
       failures.push(
         `profile_files:${bucket}: objects not confirmed deleted — re-run required`,
       );

@@ -86,7 +86,6 @@ jest.mock("../../lib/prisma", () => {
           userId: "learner-1",
           status: "PENDING",
         })),
-        update: jest.fn(async () => ({})),
         updateMany: jest.fn(async () => ({ count: 1 })),
       },
       vendorErasureOutbox: {
