@@ -4,6 +4,12 @@ import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { useRouter } from "next/navigation";
+import {
+  CASE_TOPIC_LABEL,
+  isOutboundIssueType,
+  outboundIssueTypesByTopic,
+  type OutboundIssueType,
+} from "@/lib/support/case-topic";
 import { throwSupportError } from "@/lib/support/error-copy";
 import {
   OutboundCaseResponse,
@@ -28,27 +34,19 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { ISSUE_TYPE_LABELS } from "@/utils/supportTicketUrl";
 import { UserSearchCombobox, type FoundUser } from "./UserSearchCombobox";
 
-const OUTBOUND_ISSUE_TYPES = [
-  { value: "GENERAL_INQUIRY", label: "General Inquiry" },
-  { value: "ACCOUNT_ISSUE", label: "Account Issue" },
-  { value: "BILLING_QUESTION", label: "Billing Question" },
-  { value: "REFUND_REQUEST", label: "Refund Follow-up" },
-  { value: "TAX_GST", label: "GST Invoice Correction" },
-  { value: "TDS_CERTIFICATE", label: "TDS Certificate (Form 16A)" },
-  { value: "PAN_CARD_MISMATCH", label: "PAN Mismatch" },
-  { value: "DOCUMENT_ISSUE", label: "Document / Compliance Issue" },
-  { value: "TECHNICAL_ISSUES", label: "Technical Issue" },
-  { value: "OTHER", label: "Other" },
-] as const;
+// The issue types staff may send under, grouped by the topic the inbox files each as.
+const ISSUE_TYPE_GROUPS = outboundIssueTypesByTopic();
 
-type OutboundIssueType = (typeof OUTBOUND_ISSUE_TYPES)[number]["value"];
 type SupportPriority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
 
 export function StaffSupportComposeDialog({
@@ -195,33 +193,23 @@ export function StaffSupportComposeDialog({
               <Label htmlFor="outbound-issue-type">Issue type *</Label>
               <Select
                 value={issueType}
-                onValueChange={(v) =>
-                  setIssueType(
-                    z
-                      .enum([
-                        "GENERAL_INQUIRY",
-                        "ACCOUNT_ISSUE",
-                        "BILLING_QUESTION",
-                        "REFUND_REQUEST",
-                        "TAX_GST",
-                        "TDS_CERTIFICATE",
-                        "PAN_CARD_MISMATCH",
-                        "DOCUMENT_ISSUE",
-                        "TECHNICAL_ISSUES",
-                        "OTHER",
-                      ])
-                      .parse(v),
-                  )
-                }
+                onValueChange={(v) => {
+                  if (isOutboundIssueType(v)) setIssueType(v);
+                }}
               >
                 <SelectTrigger id="outbound-issue-type">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {OUTBOUND_ISSUE_TYPES.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
+                  {ISSUE_TYPE_GROUPS.map((group) => (
+                    <SelectGroup key={group.topic}>
+                      <SelectLabel>{CASE_TOPIC_LABEL[group.topic]}</SelectLabel>
+                      {group.issueTypes.map((issueType) => (
+                        <SelectItem key={issueType} value={issueType}>
+                          {ISSUE_TYPE_LABELS[issueType]}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
                   ))}
                 </SelectContent>
               </Select>

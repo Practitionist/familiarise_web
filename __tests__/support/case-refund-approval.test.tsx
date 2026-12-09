@@ -120,7 +120,6 @@ function renderPanel(resolution: CaseResolution, paymentId?: string) {
       />
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByText("Financial review"));
   return client;
 }
 

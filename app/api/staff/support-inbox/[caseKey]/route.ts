@@ -37,6 +37,7 @@ export async function GET(
     const data = await readCaseWorkspace(ref, {
       showContact: hasBackofficePermission(role, "users.read"),
       showPayment: hasBackofficePermission(role, "payments.read"),
+      showErrors: hasBackofficePermission(role, "engineering.escalate"),
     });
     if (!data) {
       return supportError({

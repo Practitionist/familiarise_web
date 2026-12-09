@@ -447,11 +447,8 @@ function RecommendForm({
   );
 }
 
-/** Refund recommendations, their review, retry and void, and payout holds. */
-/** The case's refund section; the case header's Refund button opens and scrolls to it. */
-export const CASE_REFUND_SECTION_ID = "case-refund";
-
-export function FinancialPanel({
+/** The case's refund recommendations with their review, retry and void, and the form that recommends one. */
+export function RefundPanel({
   caseId,
   paymentId,
   paymentRail,
@@ -496,9 +493,8 @@ export function FinancialPanel({
     }
   };
   return (
-    <details id={CASE_REFUND_SECTION_ID} open={Boolean(paymentId)}>
-      <summary className="cursor-pointer font-medium">Financial review</summary>
-      <div className="mt-2 space-y-3">
+    <>
+      <div className="space-y-3">
         {data.recommendations.map((rec) => {
           const awaiting = rec.decidedAt ? null : rec.pendingApprovalExpiresAt;
           const unsent = unsentRefund(rec, now);
@@ -600,46 +596,6 @@ export function FinancialPanel({
             run={run}
           />
         )}
-        {data.holds.map((hold) => (
-          <div
-            key={hold.id}
-            className="space-y-1 rounded border border-border p-2 text-xs"
-          >
-            <p>
-              {hold.reason} ·{" "}
-              {hold.releasedAt ? (
-                <>Released {when(hold.releasedAt)}</>
-              ) : (
-                <>Payout held since {when(hold.createdAt)}</>
-              )}
-            </p>
-            {!hold.releasedAt && (
-              <p className="text-muted-foreground">
-                {heldEarningsLabel(hold.earningsHeld)}
-              </p>
-            )}
-            {data.canManageHolds && !hold.releasedAt && (
-              <ReasonAction
-                label="Release hold"
-                confirmLabel="Release this hold"
-                busy={busy}
-                onConfirm={(reason, done) =>
-                  run({ action: "RELEASE_HOLD", holdId: hold.id, reason }, done)
-                }
-              />
-            )}
-          </div>
-        ))}
-        {data.canManageHolds && paymentId && (
-          <ReasonAction
-            label="Hold payout"
-            confirmLabel="Hold this payout"
-            busy={busy}
-            onConfirm={(reason, done) =>
-              run({ action: "APPLY_HOLD", paymentId, reason }, done)
-            }
-          />
-        )}
         {canMoney && (
           <p className="text-xs text-muted-foreground">
             Reviewing a refund needs a reason of at least 5 characters.
@@ -662,6 +618,64 @@ export function FinancialPanel({
         onClose={() => setVoiding(null)}
         run={run}
       />
-    </details>
+    </>
+  );
+}
+
+/** The payout holds placed from this case, and the action that places one on its payment. */
+export function PayoutHoldPanel({
+  paymentId,
+  data,
+  busy,
+  run,
+}: Readonly<{
+  paymentId?: string;
+  data: CaseResolution;
+  busy: boolean;
+  run: RunCaseAction;
+}>) {
+  return (
+    <div className="space-y-3">
+      {data.holds.map((hold) => (
+        <div
+          key={hold.id}
+          className="space-y-1 rounded border border-border p-2 text-xs"
+        >
+          <p>
+            {hold.reason} ·{" "}
+            {hold.releasedAt ? (
+              <>Released {when(hold.releasedAt)}</>
+            ) : (
+              <>Payout held since {when(hold.createdAt)}</>
+            )}
+          </p>
+          {!hold.releasedAt && (
+            <p className="text-muted-foreground">
+              {heldEarningsLabel(hold.earningsHeld)}
+            </p>
+          )}
+          {data.canManageHolds && !hold.releasedAt && (
+            <ReasonAction
+              label="Release hold"
+              confirmLabel="Release this hold"
+              busy={busy}
+              onConfirm={(reason, done) =>
+                run({ action: "RELEASE_HOLD", holdId: hold.id, reason }, done)
+              }
+            />
+          )}
+        </div>
+      ))}
+      {data.canManageHolds && paymentId && (
+        <ReasonAction
+          label="Hold payout"
+          confirmLabel="Hold this payout"
+          busy={busy}
+          onConfirm={(reason, done) =>
+            run({ action: "APPLY_HOLD", paymentId, reason }, done)
+          }
+        />
+      )}
+    </div>
   );
 }

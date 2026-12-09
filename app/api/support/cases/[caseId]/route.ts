@@ -3,19 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireApiAuth, requireBackofficeSurface } from "@/lib/auth-helpers";
 import { parseRouteParams, supportError } from "@/lib/api/support-http";
-import prisma from "@/lib/prisma";
-import { caseThreadPartyIds } from "@/lib/support/case-access";
-import { stageExternalRequesterEmail } from "@/lib/support/external-requester";
-import { notifySupportTicketUpdate } from "@/lib/novu";
-import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
-import { notificationScope } from "@/lib/novu/workflows";
-import { supportTicketStatusLabel } from "@/lib/novu/humanize";
-import { supportRequestHref } from "@/lib/novu/resolve-href";
-import { caseKeyOf } from "@/lib/support/case-key";
-import { stageSupportTicketUpdateEmail } from "@/lib/email/senders/people";
+import { patchCaseAndNotify } from "@/lib/support/case-patch";
 import {
   PatchSupportCaseSchema,
-  patchSupportCaseLifecycle,
   readSupportCaseForViewer,
 } from "@/lib/support/case-service";
 import { sessionRole } from "@/lib/auth/session-role";
@@ -117,9 +107,8 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         { status: 403 },
       );
 
-    const result = await patchSupportCaseLifecycle(
+    const result = await patchCaseAndNotify(
       { ...parsed.data, caseId, actorId },
-      new Date(),
       {
         actorRole: String(auth.session.user.role ?? "UNKNOWN"),
         freshSession: isFreshSession(auth.session.session),
@@ -131,99 +120,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       return NextResponse.json(body, { status });
     }
 
-    const updatedCase = result.supportCase;
-    const statusTargets =
-      result.previousStatus !== updatedCase.status
-        ? [
-            {
-              id: updatedCase.id,
-              referenceNumber: updatedCase.referenceNumber,
-              title: updatedCase.title,
-              status: updatedCase.status,
-              submitterUserId: updatedCase.submitterUserId,
-              organizationId: updatedCase.organizationId,
-              updatedAtMs: updatedCase.updatedAt.getTime(),
-            },
-          ]
-        : [];
-
-    if (statusTargets.length > 0) {
-      const batches = await Promise.all(
-        statusTargets.map(async (t) => {
-          const current = await prisma.supportCase.findUnique({
-            where: { id: t.id },
-          });
-          if (!current) return [];
-          const statusLabel = supportTicketStatusLabel(t.status);
-          if (current.externalRequesterEmail) {
-            const email = await stageExternalRequesterEmail({
-              caseId: t.id,
-              reference: t.referenceNumber,
-              to: current.externalRequesterEmail,
-              subject: `Support update — ${t.referenceNumber}`,
-              text: `Reference: ${t.referenceNumber}. Status: ${statusLabel}.`,
-              emailType: "SUPPORT_TICKET_UPDATE",
-              entityRef: `case-status:${t.id}:${t.status}:${t.updatedAtMs}`,
-            });
-            return [{ stagedBell: null, emailRows: [email] }];
-          }
-          const recipients = await caseThreadPartyIds(current);
-          const dashboardUrl = supportRequestHref(
-            caseKeyOf({ kind: "case", id: t.id }),
-            t.organizationId,
-          );
-          return Promise.all(
-            recipients.map(async (recipientId) => {
-              const [bellResult, emailRows] = await Promise.all([
-                notifySupportTicketUpdate(
-                  recipientId,
-                  {
-                    ticketId: t.id,
-                    reference: t.referenceNumber,
-                    ticketTitle: t.title,
-                    status: statusLabel,
-                    statusCode: t.status,
-                    dashboardUrl,
-                    ...notificationScope(t.organizationId),
-                  },
-                  `case-status:${t.id}:${t.status}:${t.updatedAtMs}:${recipientId}`,
-                  { deferAttempt: true },
-                ),
-                stageSupportTicketUpdateEmail(prisma, {
-                  ticketId: t.id,
-                  ownerUserId: recipientId,
-                  reference: t.referenceNumber,
-                  title:
-                    current.ownershipScope === "PERSONAL"
-                      ? t.title
-                      : "Organization support case",
-                  statusCode:
-                    t.status === "ESCALATED" ? "IN_PROGRESS" : t.status,
-                  statusLabel,
-                  ticketUrl: dashboardUrl,
-                }),
-              ]);
-              return { stagedBell: bellResult?.staged ?? null, emailRows };
-            }),
-          );
-        }),
-      );
-      const stagedResults = batches.flat();
-      await flushNotificationsAfter(
-        {
-          bells: stagedResults.flatMap((r) =>
-            r.stagedBell ? [r.stagedBell] : [],
-          ),
-          emails: stagedResults.map((r) => ({
-            rows: r.emailRows,
-            emailType: "SUPPORT_TICKET_UPDATE",
-          })),
-        },
-        "support.case.patch",
-      );
-    }
-
-    return NextResponse.json({ data: updatedCase });
+    return NextResponse.json({ data: result.supportCase });
   } catch (cause) {
     return supportError({
       status: 500,

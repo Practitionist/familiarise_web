@@ -27,6 +27,7 @@ import {
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { Section } from "@/components/dashboard/Section";
 import { Stat, StatRow, StatSkeleton } from "@/components/dashboard/Stat";
+import { SelfServeHealth } from "@/components/dashboard/backoffice/support/SelfServeHealth";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -131,7 +132,9 @@ function formatFirstResponseValue(
   return "N/A";
 }
 
-export default function StaffMetricsPage() {
+export default function StaffMetricsPage({
+  showSelfServe = false,
+}: Readonly<{ showSelfServe?: boolean }>) {
   const [period, setPeriod] = useState("week");
 
   const {
@@ -316,6 +319,8 @@ export default function StaffMetricsPage() {
                 )}
               </StatRow>
             </Section>
+
+            {showSelfServe && <SelfServeHealth />}
 
             <Section title="Platform Overview">
               <StatRow>

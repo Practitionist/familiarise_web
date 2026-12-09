@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { MoreHorizontal, PanelRight, X } from "lucide-react";
-import { z } from "zod";
+import { PanelRight, X } from "lucide-react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { CopyId } from "@/components/dashboard/backoffice/CopyId";
 import { ErrorState } from "@/components/dashboard/ErrorState";
-import { CASE_REFUND_SECTION_ID } from "@/components/support/resolution/FinancialPanel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import {
   AlertDialog,
@@ -20,12 +20,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+} from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -34,6 +35,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useSetBreadcrumbLabel } from "@/components/dashboard/breadcrumb-override";
 import { bookingHref } from "@/lib/backoffice/booking-href";
 import { caseStatus, ticketPriority } from "@/lib/labels/backoffice-labels";
@@ -42,7 +49,11 @@ import { parseCaseKey } from "@/lib/support/case-key";
 import { CASE_TOPIC_LABEL, type CaseTopic } from "@/lib/support/case-topic";
 import { throwSupportError } from "@/lib/support/error-copy";
 import { savedRepliesFor } from "@/lib/support/saved-replies";
-import { resolutionDeadline, slaHint } from "@/lib/support/sla-hint";
+import {
+  caseDeadlines,
+  nearestDeadlineChip,
+  type DeadlineKind,
+} from "@/lib/support/sla-hint";
 import { supportKeys } from "@/lib/support/support-keys";
 import { OperatorTime } from "@/lib/time/operator-time";
 import type {
@@ -55,70 +66,20 @@ import { CaseDetails } from "./CaseDetails";
 import { SupportInChatPill } from "./CaseChatPanel";
 import { CaseConversation, type ComposerMode } from "./CaseConversation";
 import { useCaseMutations } from "./useCaseMutations";
+import { useInboxList } from "./useInboxList";
+import { useOperators } from "./useOperators";
 import styles from "./support-layout.module.css";
 import { cn } from "@/utils/tailwind";
-import { toneTextClass } from "@/lib/ui/tone";
 
 const UNASSIGNED = "unassigned";
 const SETTLED = new Set(["RESOLVED", "CLOSED"]);
 const DETAILS_ID = "support-case-details";
 
-// Details open/closed is one preference across cases (localStorage).
-const DETAILS_KEY = "support-details-open";
-const DETAILS_EVENT = "support-details-change";
-
-function subscribeDetails(onChange: () => void) {
-  window.addEventListener(DETAILS_EVENT, onChange);
-  window.addEventListener("storage", onChange);
-  return () => {
-    window.removeEventListener(DETAILS_EVENT, onChange);
-    window.removeEventListener("storage", onChange);
-  };
-}
-
-function readDetails(): boolean {
-  try {
-    return window.localStorage.getItem(DETAILS_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeDetails(open: boolean) {
-  try {
-    window.localStorage.setItem(DETAILS_KEY, open ? "1" : "0");
-  } catch {
-    // Private mode or a full quota: the choice lasts until the next case.
-  }
-  window.dispatchEvent(new Event(DETAILS_EVENT));
-}
-
-function useDetailsOpen() {
-  const open = useSyncExternalStore(subscribeDetails, readDetails, () => false);
-  return [open, writeDetails] as const;
-}
-
-const Operators = z.object({
-  users: z.array(z.object({ id: z.string(), name: z.string().nullable() })),
-});
-
-/** Staff and admins, for the assignee picker (the PATCH re-validates). */
-function useOperators(enabled: boolean) {
-  return useQuery({
-    queryKey: supportKeys.operators(),
-    enabled,
-    staleTime: 5 * 60_000,
-    queryFn: async () => {
-      const read = async (role: string) => {
-        const res = await fetch(`/api/admin/users?role=${role}`);
-        if (!res.ok) return [];
-        return Operators.parse(await res.json()).users;
-      };
-      const [staff, admins] = await Promise.all([read("STAFF"), read("ADMIN")]);
-      return [...staff, ...admins];
-    },
-  });
-}
+const DEADLINE_WORDS: Record<DeadlineKind, string> = {
+  reply: "Reply due",
+  resolution: "Resolve by",
+  decision: "Removal decision due",
+};
 
 const when = (iso: string | null) =>
   iso ? <OperatorTime value={iso} /> : null;
@@ -198,8 +159,9 @@ export function DuplicateDialog({
 }
 
 /**
- * One case: a two-row header, the conversation, and Details on demand (not a
- * modal: no backdrop, no focus trap). Header links only deep-link guarded flows.
+ * One case: the header, the conversation on the left, and the Act and Context
+ * column on the right. The column is always shown where it fits and is a panel
+ * opened from the header where it does not.
  */
 export function CaseWorkspace({
   caseKey,
@@ -211,22 +173,24 @@ export function CaseWorkspace({
   helpArticles: ArticleLink[];
 }>) {
   const { viewerId, basePath, can } = useBackofficeCapability();
-  const [detailsOpen, setDetailsOpen] = useDetailsOpen();
-  const detailsToggle = useRef<HTMLButtonElement | null>(null);
-  const detailsPanel = useRef<HTMLElement | null>(null);
-  // Esc closes Details only from inside it: the conversation keeps its keys.
+  const router = useRouter();
+  const inbox = useInboxList();
+  const [panelOpen, setPanelOpen] = useState(false);
+  const panelToggle = useRef<HTMLButtonElement | null>(null);
+  const panel = useRef<HTMLElement | null>(null);
+  // Esc closes the panel only from inside it: the conversation keeps its keys.
   useEffect(() => {
-    if (!detailsOpen) return;
+    if (!panelOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (!detailsPanel.current?.contains(document.activeElement)) return;
+      if (!panel.current?.contains(document.activeElement)) return;
       e.stopPropagation();
-      setDetailsOpen(false);
-      detailsToggle.current?.focus();
+      setPanelOpen(false);
+      panelToggle.current?.focus();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [detailsOpen, setDetailsOpen]);
+  }, [panelOpen]);
   const caseId = parseCaseKey(caseKey)?.id ?? caseKey;
   const query = useQuery({
     queryKey: supportKeys.workspace(caseId),
@@ -247,15 +211,19 @@ export function CaseWorkspace({
 
   const [mode, setMode] = useState<ComposerMode>("reply");
   const [replyDraft, setReplyDraft] = useState("");
-  const [reassignNote, setReassignNote] = useState("");
   const [confirmClose, setConfirmClose] = useState(false);
   const [duplicateTarget, setDuplicateTarget] = useState<string | null>(null);
+  // Set while a case assigned to someone else waits for the optional handover note.
+  const [reassign, setReassign] = useState<{ to: string | null } | null>(null);
+  const [reassignNote, setReassignNote] = useState("");
   useEffect(() => {
     setMode("reply");
     setReplyDraft("");
-    setReassignNote("");
     setConfirmClose(false);
     setDuplicateTarget(null);
+    setReassign(null);
+    setReassignNote("");
+    setPanelOpen(false);
   }, [caseKey]);
 
   if (query.isError && !data) {
@@ -278,9 +246,20 @@ export function CaseWorkspace({
     );
   }
 
-  const sla = slaHint(data.sla);
-  const deadline = resolutionDeadline(data.sla);
   const settled = SETTLED.has(data.status);
+  const decisionMs = data.reviewDueAt
+    ? new Date(data.reviewDueAt).getTime() - Date.now()
+    : null;
+  const deadline = nearestDeadlineChip(data.sla, decisionMs);
+  const deadlineTimes: Record<DeadlineKind, string | null> = {
+    reply: data.ackDueAt,
+    resolution: data.effectiveResolutionDueAt,
+    decision: data.reviewDueAt,
+  };
+  const deadlines = caseDeadlines(data.sla, decisionMs).flatMap((d) => {
+    const at = deadlineTimes[d.kind];
+    return at ? [{ kind: d.kind, at }] : [];
+  });
   const insert = (text: string) => {
     setMode("reply");
     setReplyDraft((d) => (d.trim() ? `${d.trimEnd()}\n\n${text}` : text));
@@ -324,6 +303,23 @@ export function CaseWorkspace({
       : []),
   ];
   const duplicates = data.duplicateOpenCases ?? [];
+  // A case someone else holds asks for a note first; any other change is made at once.
+  const assign = (to: string | null) => {
+    if (data.assignee && data.assignee.id !== viewerId) {
+      setReassignNote("");
+      setReassign({ to });
+      return;
+    }
+    update.mutate({ assignedToId: to });
+  };
+
+  // The next row of the list the operator came from; the inbox when this is its last.
+  const at = inbox.rows.findIndex((row) => row.key === data.key);
+  const nextRow =
+    at >= 0
+      ? inbox.rows[at + 1]
+      : inbox.rows.find((row) => row.key !== data.key);
+  const nextHref = nextRow ? inbox.caseHref(nextRow.key) : inbox.inboxHref;
 
   const links: { label: string; href: string }[] = [];
   if (data.booking && can("appointments.manage")) {
@@ -344,36 +340,20 @@ export function CaseWorkspace({
       href: `${basePath}/users/${data.person.id}`,
     });
   }
-  const refundHref =
-    data.payment && can("refunds.manage") && data.payment.status === "SUCCEEDED"
-      ? `${basePath}/payments/${data.payment.id}?refund=1`
-      : null;
-  // Staff refund within their limits from this case; the section sits in Details.
-  const refundInCase =
-    !refundHref &&
-    data.payment?.status === "SUCCEEDED" &&
-    can("supportRefunds.executeBounded");
-  const openRefundSection = () => {
-    setDetailsOpen(true);
-    requestAnimationFrame(() => {
-      const section = document.getElementById(CASE_REFUND_SECTION_ID);
-      if (section instanceof HTMLDetailsElement) section.open = true;
-      section?.scrollIntoView({ block: "nearest" });
-    });
-  };
 
   return (
     <div className={cn(styles.workspace, "space-y-3")}>
       <header className="space-y-2 rounded-lg border border-border bg-card px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <h2 className="min-w-0 break-words text-base font-semibold text-foreground">
               {data.subject}
             </h2>
+            {data.reference && (
+              <CopyId value={data.reference} label="case reference" />
+            )}
             <span className="min-w-0 break-words text-xs text-muted-foreground">
-              {[data.reference, CASE_TOPIC_LABEL[data.topic]]
-                .filter(Boolean)
-                .join(" · ")}
+              {CASE_TOPIC_LABEL[data.topic]}
               {data.createdAt && <> · {when(data.createdAt)}</>}
             </span>
           </div>
@@ -389,46 +369,23 @@ export function CaseWorkspace({
                 <Link href={l.href}>{l.label}</Link>
               </Button>
             ))}
-            {refundHref && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-8 w-8 p-0"
-                    aria-label="More actions"
-                  >
-                    <MoreHorizontal className="h-4 w-4" aria-hidden />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem asChild>
-                    <Link href={refundHref}>Issue refund</Link>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-            {refundInCase && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-8"
-                onClick={openRefundSection}
-              >
-                Refund
-              </Button>
-            )}
             {!settled && (
               <Button
                 size="sm"
-                variant="outline"
                 className="h-8"
                 disabled={busy}
-                onClick={() => setStatus.mutate("RESOLVED")}
+                onClick={() =>
+                  setStatus.mutate("RESOLVED", {
+                    onSuccess: () => router.push(nextHref),
+                  })
+                }
               >
-                Resolve
+                Resolve and next
               </Button>
             )}
+            <Button size="sm" variant="outline" className="h-8" asChild>
+              <Link href={nextHref}>Skip</Link>
+            </Button>
             {data.status !== "CLOSED" && (
               <Button
                 size="sm"
@@ -456,25 +413,30 @@ export function CaseWorkspace({
               </Button>
             )}
             <Button
-              ref={detailsToggle}
+              ref={panelToggle}
               size="sm"
-              variant={detailsOpen ? "secondary" : "outline"}
-              className="h-8"
-              aria-expanded={detailsOpen}
+              variant={panelOpen ? "secondary" : "outline"}
+              className={cn(styles.detailsToggle, "h-8")}
+              aria-expanded={panelOpen}
               aria-controls={DETAILS_ID}
-              onClick={() => setDetailsOpen(!detailsOpen)}
+              onClick={() => setPanelOpen(!panelOpen)}
             >
               <PanelRight className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-              Details
+              Act
             </Button>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 break-words text-xs text-muted-foreground [&>span]:min-w-0">
-          <span>
+          <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-medium text-foreground">
               {data.person.name ?? "Unknown user"}
             </span>
-            {data.person.email ? ` (${data.person.email})` : ""}
+            {data.person.email && (
+              <CopyId value={data.person.email} label="email" />
+            )}
+            {data.person.callbackRequested && (
+              <StatusBadge label="Callback" tone="critical" size="sm" />
+            )}
           </span>
           {data.booking && (
             <span>
@@ -500,39 +462,34 @@ export function CaseWorkspace({
               />
             </span>
           )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <StatusBadge {...caseStatus(data.status)} />
-          {sla && <StatusBadge {...sla} variant="dot" />}
-          {data.person.callbackRequested && (
-            <StatusBadge label="Callback" tone="critical" />
-          )}
           {can("supportChat.read") && (
             <SupportInChatPill caseId={data.caseId} />
           )}
-          {data.ackDueAt &&
-            !data.sla?.ackBreached &&
-            data.sla?.msToAckDue !== null && (
-              <span className="text-xs text-muted-foreground">
-                Reply due {when(data.ackDueAt)}
-              </span>
-            )}
-          {data.effectiveResolutionDueAt && deadline && (
-            <span
-              className={cn(
-                "text-xs",
-                deadline.tone === "critical"
-                  ? `font-medium ${toneTextClass(deadline.tone)}`
-                  : "text-muted-foreground",
-              )}
-            >
-              {deadline.prefix} {when(data.effectiveResolutionDueAt)}
-            </span>
-          )}
-          {data.reviewDueAt && (
-            <span className="text-xs font-medium text-foreground">
-              Removal decision due {when(data.reviewDueAt)}
-            </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <StatusBadge {...caseStatus(data.status)} />
+          {deadline && (
+            <TooltipProvider delayDuration={150}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    className="rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <StatusBadge {...deadline} variant="dot" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  <ul className="space-y-0.5">
+                    {deadlines.map((d) => (
+                      <li key={d.kind}>
+                        {DEADLINE_WORDS[d.kind]} {when(d.at)}
+                      </li>
+                    ))}
+                  </ul>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
           )}
           <Select
             value={data.priority ?? "MEDIUM"}
@@ -553,56 +510,87 @@ export function CaseWorkspace({
               ))}
             </SelectContent>
           </Select>
-          <Select
-            value={assignee}
-            disabled={busy}
-            onValueChange={(id) => {
-              const note = reassignNote.trim() || undefined;
-              update.mutate({
-                assignedToId: id === UNASSIGNED ? null : id,
-                note,
-              });
-              setReassignNote("");
+          <Popover
+            open={reassign !== null}
+            onOpenChange={(open) => {
+              if (!open) setReassign(null);
             }}
           >
-            <SelectTrigger
-              className="h-8 w-auto min-w-[10rem] text-xs"
-              aria-label="Assignee"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
-              {pickable.map((o) => (
-                <SelectItem key={o.id} value={o.id}>
-                  {o.id === viewerId ? "You" : (o.name ?? "Operator")}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <input
-            type="text"
-            value={reassignNote}
-            onChange={(e) => setReassignNote(e.target.value)}
-            placeholder="Reassignment note (optional)"
-            aria-label="Reassignment note"
-            className="h-8 w-44 rounded-md border border-border bg-background px-2 text-xs text-foreground placeholder:text-muted-foreground"
-          />
-          {data.assignee?.id !== viewerId && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-8"
-              disabled={busy}
-              onClick={() => {
-                const note = reassignNote.trim() || undefined;
-                update.mutate({ assignedToId: viewerId, note });
-                setReassignNote("");
-              }}
-            >
-              Assign to me
-            </Button>
-          )}
+            <PopoverAnchor asChild>
+              <div className="flex flex-wrap items-center gap-2">
+                <Select
+                  value={assignee}
+                  disabled={busy}
+                  onValueChange={(id) => assign(id === UNASSIGNED ? null : id)}
+                >
+                  <SelectTrigger
+                    className="h-8 w-auto min-w-[10rem] text-xs"
+                    aria-label="Assignee"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
+                    {pickable.map((o) => (
+                      <SelectItem key={o.id} value={o.id}>
+                        {o.id === viewerId ? "You" : (o.name ?? "Operator")}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {data.assignee?.id !== viewerId && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-8"
+                    disabled={busy}
+                    onClick={() => assign(viewerId)}
+                  >
+                    Assign to me
+                  </Button>
+                )}
+              </div>
+            </PopoverAnchor>
+            <PopoverContent className="p-3">
+              <form
+                className="space-y-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!reassign) return;
+                  update.mutate({
+                    assignedToId: reassign.to,
+                    note: reassignNote.trim() || undefined,
+                  });
+                  setReassign(null);
+                }}
+              >
+                <Label htmlFor="reassign-note" className="text-xs">
+                  Note for {data.assignee?.name ?? "the current assignee"}{" "}
+                  (optional)
+                </Label>
+                <Input
+                  id="reassign-note"
+                  value={reassignNote}
+                  onChange={(e) => setReassignNote(e.target.value)}
+                  className="h-8 text-xs"
+                />
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-8"
+                    onClick={() => setReassign(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button size="sm" className="h-8" disabled={busy}>
+                    Reassign
+                  </Button>
+                </div>
+              </form>
+            </PopoverContent>
+          </Popover>
         </div>
         {duplicates.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs">
@@ -687,30 +675,31 @@ export function CaseWorkspace({
         </div>
         <aside
           id={DETAILS_ID}
-          aria-label="Case details"
-          hidden={!detailsOpen}
-          ref={detailsPanel}
+          aria-label="Act and context"
+          data-open={panelOpen}
+          ref={panel}
           className={cn(
             styles.detailsPanel,
             "rounded-lg border border-border bg-card p-4 shadow-xl",
           )}
         >
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold">Case details</h3>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8"
-              aria-label="Close case details"
-              onClick={() => {
-                setDetailsOpen(false);
-                detailsToggle.current?.focus();
-              }}
-            >
-              <X className="h-4 w-4" aria-hidden />
-            </Button>
-          </div>
-          <CaseDetails data={data} />
+          <Button
+            size="icon"
+            variant="ghost"
+            className={cn(styles.detailsClose, "float-right h-8 w-8")}
+            aria-label="Close this panel"
+            onClick={() => {
+              setPanelOpen(false);
+              panelToggle.current?.focus();
+            }}
+          >
+            <X className="h-4 w-4" aria-hidden />
+          </Button>
+          <CaseDetails
+            data={data}
+            resolving={busy}
+            onResolve={() => setStatus.mutate("RESOLVED")}
+          />
         </aside>
       </div>
     </div>

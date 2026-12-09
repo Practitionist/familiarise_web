@@ -50,6 +50,7 @@ import {
   type BreachNoticeChannel,
   type BreachStep,
 } from "@/schemas/backoffice/data-breach";
+import { GrievanceSummary } from "./GrievanceSummary";
 import { GstRegisterDownload } from "./GstRegisterDownload";
 
 const PAGE_SIZE = 20;
@@ -826,6 +827,11 @@ export function CompliancePageClient() {
             value: "breaches",
             label: "Data breaches",
             content: <BreachesTab />,
+          },
+          {
+            value: "grievances",
+            label: "Grievance summary",
+            content: <GrievanceSummary />,
           },
           {
             value: "emails",
