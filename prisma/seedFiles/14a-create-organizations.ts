@@ -502,12 +502,9 @@ async function seedLearnPro(
       where: { id: user.expertProfile.id },
       data: {
         residencyStatus: ResidencyStatus.RESIDENT,
-        tdsSection: "194J",
-        tdsRateBps: 1000, // 10% (#781 §C — bps)
         msmeStatus: idx < 2 ? MsmeStatus.MICRO : MsmeStatus.NONE,
         udyamNumber: idx < 2 ? `UDYAM-KA-01-000000${idx + 1}` : null,
         writtenAgreementWithFamiliarise: true,
-        providerCountry: "IN",
       },
     });
     await prisma.membership.create({

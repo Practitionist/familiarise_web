@@ -1,6 +1,6 @@
 /**
- * A paid checkout through the route records no display currency and no
- * exchange rate on its Payment, even when a stale page still sends one.
+ * A paid checkout through the route records an INR Payment, even when a stale
+ * page still sends a display currency.
  */
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
@@ -25,7 +25,7 @@ jest.mock("../../../lib/compliance/dpdp", () =>
 
 import { POST as checkout } from "../../../app/api/checkout/route";
 
-it("a checkout body with displayCurrency writes an INR payment with neither audit column", async () => {
+it("a checkout body with displayCurrency writes an INR payment", async () => {
   const host = await seedHost();
   await publishEveryHour(host);
   const plan = await seedConsultationPlan(host, "INR-only consultation");
@@ -46,14 +46,10 @@ it("a checkout body with displayCurrency writes an INR payment with neither audi
     select: {
       currency: true,
       paymentStatus: true,
-      displayCurrencyAtCheckout: true,
-      exchangeRateAtCheckout: true,
     },
   });
   expect(payment).toMatchObject({
     currency: "INR",
     paymentStatus: "PENDING",
-    displayCurrencyAtCheckout: null,
-    exchangeRateAtCheckout: null,
   });
 });

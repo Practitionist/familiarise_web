@@ -1,6 +1,6 @@
 // Money result-extension map for the Prisma client. Extracted from lib/prisma.ts
 // so the connection/client setup there stays readable; this is the mechanical
-// BigInt/Decimal -> number conversion applied via $extends({ result }).
+// BigInt -> number conversion applied via $extends({ result }).
 // #780 — money is BigInt at the DB column (int4 ceiling ₹2.14cr was the v3
 // audit's #1 finding), number at the JS boundary (MAX_SAFE_INTEGER ≈ ₹90 lakh
 // crore). Every BigInt column is converted on read here so no bigint ever
@@ -20,18 +20,6 @@ function fn<K extends string>(field: K) {
     compute: (row: { [P in K]: bigint | null }) => {
       const v = row[field];
       return v === null ? null : Number(v);
-    },
-  };
-}
-
-// #781 §C — nullable Decimal → number. Prisma.Decimal instances can't cross
-// the RSC boundary; FX snapshots are 6-dp, well within double precision.
-function dn<K extends string>(field: K) {
-  return {
-    needs: { [field]: true } as { [P in K]: true },
-    compute: (row: { [P in K]: { toNumber(): number } | null }) => {
-      const v = row[field];
-      return v === null ? null : v.toNumber();
     },
   };
 }
@@ -132,13 +120,9 @@ export const moneyResultExtensions = {
     taxAmountPaise: f("taxAmountPaise"),
     welcomeDiscountPaise: fn("welcomeDiscountPaise"),
     refundOwedPaise: fn("refundOwedPaise"),
-    exchangeRateAtCheckout: dn("exchangeRateAtCheckout"),
   },
   paymentLeg: { amountPaise: f("amountPaise") },
-  refund: {
-    amountPaise: f("amountPaise"),
-    exchangeRateAtRefund: dn("exchangeRateAtRefund"),
-  },
+  refund: { amountPaise: f("amountPaise") },
   parkedCapture: {
     amountMinor: f("amountMinor"),
     refundedMinor: f("refundedMinor"),

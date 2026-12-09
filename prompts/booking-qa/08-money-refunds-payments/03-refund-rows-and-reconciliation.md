@@ -228,7 +228,7 @@ FROM "ConsultantEarnings" e WHERE e."consultantProfileId" = :h1 GROUP BY e.statu
 
 **Setup:** a B2 (London) booking. Prices read in INR only; record that no currency selector is offered.
 
-**Steps:** cancel at ≥ 24 h. R-04 plus `Refund.displayCurrency`, `exchangeRateAtRefund` (both must be null).
+**Steps:** cancel at ≥ 24 h. R-04 (the `Refund` row has no display-currency or rate column).
 
 **Expect:** the charge and refund are in INR paise in the DB, and every screen states them in INR.
 

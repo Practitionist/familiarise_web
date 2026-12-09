@@ -70,8 +70,8 @@ remain the reference pattern.
   snapshots `exchangeRateAtCheckout` and `exchangeRateAtRefund`, as the home of
   the buyer-facing code, fed by a navbar selector of nine display currencies
   (`SUPPORTED_CURRENCY_CODES` in `lib/currency-codes.ts`). The selector and its
-  rate feed were removed for the India launch; nothing writes the four columns,
-  and the schema freeze drops them. Do not re-add a display currency: real
+  rate feed were removed for the India launch, and the cutover baseline drops
+  the four columns. Do not re-add a display currency: real
   multi-currency would charge in that currency through the gateway.
 - **`CURRENCY_MULTIPLIERS`** played the role `toCurrencyEnum` plays now and was
   deleted because nothing imported it.
