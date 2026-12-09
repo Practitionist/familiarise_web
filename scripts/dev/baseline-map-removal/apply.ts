@@ -553,6 +553,12 @@ function sqlRanges(
   const tableData = overrides.tableDataDirs.some((d) => file.startsWith(d));
   const sql: Range[] = [];
   const data: Range[] = [];
+  // A type literal is a table only when it carries a renamed word; `"sessions"` there is a key.
+  const renamedTables = new Set(
+    inv.maps
+      .filter((m) => m.kind === "table" && m.cls === "rename")
+      .map((m) => m.db),
+  );
   const literalRanges = (n: ts.Node): Range[] => {
     if (ts.isTemplateExpression(n)) {
       return [n.head, ...n.templateSpans.map((s) => s.literal)].map((p) => ({
@@ -596,9 +602,10 @@ function sqlRanges(
         (overrides.relationListFiles.includes(file) &&
           /\brelation:/.test(value)) ||
         (tableData &&
-          !ts.isLiteralTypeNode(n.parent) &&
-          (inv.tables[value] ||
-            (/_(pkey|key|idx|fkey)$/.test(value) && inv.ident[`"${value}"`])))
+          (ts.isLiteralTypeNode(n.parent)
+            ? renamedTables.has(value)
+            : inv.tables[value] ||
+              (/_(pkey|key|idx|fkey)$/.test(value) && inv.ident[`"${value}"`])))
       ) {
         data.push({ start: n.getStart(sf), end: n.getEnd() });
       }
