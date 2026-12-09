@@ -76,12 +76,7 @@ describe("seeded payments", () => {
 
 describe("seeded refunds and disputes", () => {
   it("refunds are SUCCEEDED on every gateway (no PENDING on a fenced one)", () => {
-    for (const gateway of [
-      "STRIPE",
-      "RAZORPAY",
-      "CARD",
-      "DODO_PAYMENTS",
-    ] as const) {
+    for (const gateway of ["STRIPE", "RAZORPAY"] as const) {
       expect(seedRefundStatus(gateway)).toBe("SUCCEEDED");
     }
   });

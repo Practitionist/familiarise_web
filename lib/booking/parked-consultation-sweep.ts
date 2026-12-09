@@ -246,7 +246,7 @@ async function cancelOneParked(
 ): Promise<CancelledParked> {
   const consultantInitiated =
     row.appointment?.rescheduleRequests[0]?.initiatorRole ===
-    RescheduleInitiatorRole.CONSULTANT;
+    RescheduleInitiatorRole.EXPERT;
   const consulteeUserId = row.requestedBy?.user?.id ?? null;
   const consultantUserId =
     row.consultationPlan?.expertProfile?.user?.id ?? null;

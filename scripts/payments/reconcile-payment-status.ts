@@ -39,10 +39,7 @@ import { retireOrphanPendingPayment } from "./cleanup-abandoned-payments";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
 import { returnDiscountUse } from "@/lib/payments/checkout/discount-use";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
-import {
-  recordSystemErrorSafe,
-  recordSystemEvent,
-} from "@/lib/enterprise/system-events";
+import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { reportSentryMessage } from "@/lib/observability/report";
 import {
   hasDueRowFailureReport,
@@ -75,8 +72,7 @@ const GATEWAY_READ_HEADROOM_MS = 3_000;
 // not re-reported every tick; younger ones may still be gateway lag.
 const DEFAULT_ORPHAN_PENDING_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-// A row no sweep can read or cancel is stamped with the marker the orphan sweeps
-// already exclude, so it leaves every cohort once instead of failing each run.
+// A row marked for manual recovery is excluded from every orphan sweep.
 const MANUAL_RECOVERY_PREFIX = "REQUIRES_MANUAL_RECOVERY:";
 const notManualRecoveryWhere = {
   OR: [
@@ -248,8 +244,6 @@ export interface PaymentReconciliationResult {
   /** #1757 — unknown-id rows past the orphan age, retired PENDING → EXPIRED. */
   retiredCount: number;
   retired: string[];
-  /** Rows on a gateway no sweep can read, stamped for manual recovery; not a run failure. */
-  deadLettered: number;
   /** Closed orders read again at the gateway this run. */
   closedOrdersRead: number;
   /** Closed orders found captured and sent to the late-capture refund. */
@@ -278,6 +272,8 @@ type GatewayLookup =
       amountPaise?: number;
       /** The captured payment's currency; the booking writer parks anything but INR. */
       currency?: string;
+      /** Razorpay's `method` for the captured payment; recorded as the instrument. */
+      method?: string;
       /** When the captured payment started; the gateway's payment record has no capture time. */
       paymentStartedAt?: Date;
     }
@@ -371,6 +367,11 @@ async function getRazorpayPaymentStatus(
               .optional()
               .catch(undefined)
               .parse(capturedPayment.currency),
+            method: z
+              .string()
+              .optional()
+              .catch(undefined)
+              .parse(capturedPayment.method),
             paymentStartedAt: gatewayPaymentTime(
               z
                 .number()
@@ -569,7 +570,6 @@ async function reconcilePaymentStatusUnlocked(
   const unresolvable: string[] = [];
   let retiredCount = 0;
   const retired: string[] = [];
-  const deadLetteredIds: string[] = [];
 
   const minAge = new Date(Date.now() - MIN_AGE_MINUTES * 60 * 1000);
   const maxAge = new Date(Date.now() - MAX_AGE_DAYS * 24 * 60 * 60 * 1000);
@@ -748,24 +748,6 @@ async function reconcilePaymentStatusUnlocked(
           payment.paymentIntent,
           gatewayDeadlineAt,
         );
-      } else if (payment.paymentGateway !== PaymentGateway.STRIPE) {
-        // Permanent: neither this sweep nor the retire path can read this gateway.
-        const stamped = await prisma.payment.updateMany({
-          where: {
-            id: payment.id,
-            paymentStatus: PaymentStatus.PENDING,
-            ...notManualRecoveryWhere,
-          },
-          data: {
-            description: `${MANUAL_RECOVERY_PREFIX} unsupported gateway ${payment.paymentGateway}; its state cannot be read or cancelled.${payment.description ? ` Was: ${payment.description}` : ""}`,
-          },
-        });
-        if (stamped.count === 1) {
-          deadLetteredIds.push(payment.id);
-        } else {
-          skippedCount++;
-        }
-        continue;
       } else if (payment.createdAt < orphanCutoff) {
         lookup = {
           kind: "unknown_id",
@@ -931,6 +913,7 @@ async function reconcilePaymentStatusUnlocked(
               amountPaise: gatewayStatus.amountPaise,
               currency: gatewayStatus.currency,
               gatewayPaymentId: gatewayStatus.paymentId,
+              method: gatewayStatus.method,
               captureTime: {
                 kind: "payment_started",
                 at: gatewayStatus.paymentStartedAt,
@@ -1052,20 +1035,8 @@ async function reconcilePaymentStatusUnlocked(
   );
   console.log(`   Retired (orphan past the age cutoff): ${retiredCount}`);
   console.log(
-    `   Dead-lettered (unsupported gateway): ${deadLetteredIds.length}`,
-  );
-  console.log(
     `   Closed orders re-read: ${closedOrdersRead}, late captures refunded: ${lateCaptures.length}`,
   );
-
-  if (deadLetteredIds.length > 0) {
-    await recordSystemErrorSafe({
-      category: "PAYMENT",
-      summary: `reconcile-payment-status: ${deadLetteredIds.length} PENDING payment(s) on an unsupported gateway stamped for manual recovery`,
-      err: new Error("UNSUPPORTED_GATEWAY_DEAD_LETTERED"),
-      context: { paymentIds: deadLetteredIds },
-    });
-  }
 
   // Paged once per closed order and failure kind: a pre-commit failure is read again every run for 72 hours.
   const lateCaptureReport = await reportNewRowFailures({
@@ -1128,7 +1099,6 @@ async function reconcilePaymentStatusUnlocked(
     unresolvable,
     retiredCount,
     retired,
-    deadLettered: deadLetteredIds.length,
     closedOrdersRead,
     lateCaptures,
     lateCaptureNewFailures: lateCaptureReport.newFailures,

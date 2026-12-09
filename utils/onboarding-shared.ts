@@ -11,6 +11,9 @@ import {
 } from "@/schemas/user";
 import { AchievementCreateInputSchema } from "./onboarding";
 import { stepKeyForField } from "@/app/form/onboarding/field-map";
+import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { personasOf, type PersonaSource } from "@/lib/auth/personas";
+import { sessionRole } from "@/lib/auth/session-role";
 
 // ============================================================================
 // USER FIELD EXTRACTION
@@ -210,24 +213,10 @@ export function canUploadVerificationDoc(args: {
   );
 }
 
-/**
- * Who may write to the verification review queue (`/api/verification/submit`
- * + `/resubmit`). A `ConsultantProfile` row can outlive a role change, so the
- * live `User.role` must be CONSULTANT as well — otherwise an account that lost
- * the role could keep filing applications and paging admins.
- */
-export function canSubmitVerification(args: {
-  role: string | null | undefined;
-  hasConsultantProfile: boolean;
-}): boolean {
-  return args.hasConsultantProfile && args.role === "CONSULTANT";
-}
-
 /** The `User` columns every onboarding predicate reads. */
-export interface OnboardingStateUser {
+export interface OnboardingStateUser extends PersonaSource {
   role: string | null | undefined;
   onboardingCompleted: boolean | null | undefined;
-  expertProfileId?: string | null | undefined;
   staffProfileId?: string | null | undefined;
 }
 
@@ -244,14 +233,16 @@ export function isFullyOnboarded(user: OnboardingStateUser): boolean {
 }
 
 /**
- * Who may add a consultant identity to an onboarded learner or org operator
- * (the wizard's add mode, e.g. after an EXPERT invite).
+ * Who may add an expert profile to an onboarded account (the wizard's add
+ * mode, e.g. after an EXPERT invite): any non-back-office account without one.
  */
 export function canAddConsultantIdentity(user: OnboardingStateUser): boolean {
+  const role = sessionRole(user.role);
   return (
     user.onboardingCompleted === true &&
-    !user.expertProfileId &&
-    (user.role === "LEARNER" || user.role === "ORG_WORKSPACE")
+    !personasOf(user).includes("EXPERT") &&
+    role !== null &&
+    !isOperatorRole(role)
   );
 }
 

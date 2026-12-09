@@ -58,7 +58,7 @@ export function paymentsLapsed(
 }
 
 const proposalSide = (p: { initiatorRole: string }) =>
-  p.initiatorRole === "CONSULTANT"
+  p.initiatorRole === "EXPERT"
     ? ("CONSULTANT" as const)
     : ("REQUESTER" as const);
 

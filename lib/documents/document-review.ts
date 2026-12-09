@@ -141,7 +141,7 @@ export async function checkDocumentThreadSlot(
   params: {
     appointmentId: string;
     parentDocumentId: string | null | undefined;
-    uploadedByRole: "LEARNER" | "CONSULTANT";
+    uploadedByRole: "LEARNER" | "EXPERT";
   },
 ): Promise<ThreadSlotOutcome> {
   const { appointmentId, parentDocumentId, uploadedByRole } = params;
@@ -209,7 +209,7 @@ export async function resolveDocumentThreadSlot(
   params: {
     appointmentId: string;
     parentDocumentId: string | null | undefined;
-    uploadedByRole: "LEARNER" | "CONSULTANT";
+    uploadedByRole: "LEARNER" | "EXPERT";
   },
 ): Promise<{ rootDocumentId: string | null; versionNo: number }> {
   const outcome = await checkDocumentThreadSlot(tx, params);

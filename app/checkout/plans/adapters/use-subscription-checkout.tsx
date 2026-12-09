@@ -34,7 +34,7 @@ import {
   type CheckoutPlanAdapter,
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
-import { firstCycleWindow } from "@/lib/booking/entitlement";
+import { firstCycleWindow, planTotalHours } from "@/lib/booking/entitlement";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
 import { reportPaymentsError } from "../utils";
 import { firstCycleLines } from "./first-cycle-lines";
@@ -252,6 +252,7 @@ export function useSubscriptionCheckout(
   const durationInMonths = plan?.durationInMonths || 1;
   const sessionDurationInHours = plan?.sessionDurationInHours || 1;
   const computedSessions = sessionsPerWeek * durationInMonths * 4;
+  const totalSessions = plan?.totalSessions || computedSessions;
 
   return {
     appointmentType: "MENTORSHIP",
@@ -339,10 +340,10 @@ export function useSubscriptionCheckout(
           {sessionDurationInHours} hour(s)
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Total Sessions">
-          {plan?.totalSessions || computedSessions} sessions
+          {totalSessions} sessions
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Total Hours">
-          {plan?.totalHours || computedSessions * sessionDurationInHours} hours
+          {planTotalHours({ totalSessions, sessionDurationInHours })} hours
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Email Support">
           {PLAN_EMAIL_SUPPORT_LABEL[plan?.emailSupport ?? "GENERAL"]}
@@ -366,7 +367,7 @@ export function useSubscriptionCheckout(
     pricingTitle: "Subscription Pricing",
     feeLabel: planPriceLabel(plan ?? {}),
     includes: planIncludes(plan?.whatsIncluded, [
-      `${plan?.totalSessions || computedSessions} total sessions (${plan?.totalHours || computedSessions * sessionDurationInHours} hours)`,
+      `${totalSessions} total sessions (${planTotalHours({ totalSessions, sessionDurationInHours })} hours)`,
       `${sessionsPerWeek} sessions per week`,
       `${sessionDurationInHours} hour sessions`,
       `${PLAN_EMAIL_SUPPORT_LABEL[plan?.emailSupport ?? "GENERAL"]} email support`,

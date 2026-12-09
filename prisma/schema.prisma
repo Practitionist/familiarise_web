@@ -166,11 +166,9 @@ model User {
   // Soft-delete audit — who tombstoned an appointment document.
   documentsDeleted               AppointmentDocument[]            @relation("DocumentDeleter")
   // #366 — publish-time redistribution-consent attestations made by consultants.
-  recordingsConsentAttested      Recording[]                      @relation("RecordingConsentAttestor")
   recordingsUploaded             Recording[]                      @relation("RecordingUploadedBy")
   multipartUploads               MultipartUpload[]                @relation("MultipartUploadUploader")
   // #366 — replay purchases this user made.
-  recordingPurchases             RecordingPurchase[]              @relation("RecordingPurchaseBuyer")
   digitalProductPurchases        DigitalProductPurchase[]         @relation("DigitalProductPurchaseBuyer")
   digitalProductReports          DigitalProductReport[]           @relation("DigitalProductReporter")
   digitalProductReviews          DigitalProductReview[]           @relation("DigitalProductReviewBuyer")
@@ -334,7 +332,7 @@ model SupportFlowOutcome {
   // reporting dimension, not a state machine, and a third intake surface should
   // not need a migration to be counted.
   scope          String  @db.VarChar(32)
-  // Flow registry key — SupportThreadCategory for appointment scope, the
+  // Flow registry key — SupportThreadCategoryEnum (schemas/enums.ts) for appointment scope, the
   // PlatformFlowId for platform scope.
   flowKey        String  @db.VarChar(64)
   terminalNodeId String? @db.VarChar(64)
@@ -348,11 +346,6 @@ model SupportFlowOutcome {
   user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   organizationId String?
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
-
-  // #1300 — "did the self-serve tree help?" Bound to the flow terminal because a
-  // RESOLVED outcome writes no ticket. NULL = not asked or not answered, never a 1.
-  // See docs/support/01-intake-and-flows.md.
-  helpfulRating Int? @db.SmallInt
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 
@@ -678,7 +671,6 @@ enum SupportCaseEventKind {
   UNASSIGNED
   VISIBILITY_CHANGED
   LINKED_PROBLEM
-  DUPLICATE_CLOSED
   REOPENED
   AUTO_CLOSED
   CSAT_RATED
@@ -832,9 +824,9 @@ enum AppointmentFeedbackRole {
 
 /// #1300 — what a rater says drove a low score, on the private rating and the public
 /// review alike. A claim, never an adjudication. NULL = not asked or not answered;
-/// CONSULTANT is the only value about the person. See docs/reviews/04-rating-cause-and-aggregate-exclusion.md.
+/// EXPERT is the only value about the person. See docs/reviews/04-rating-cause-and-aggregate-exclusion.md.
 enum RatingCause {
-  CONSULTANT
+  EXPERT @map("CONSULTANT")
   /// Our stack failed — Stream video or chat, auth, the meeting route.
   PLATFORM_TECHNICAL
   /// Billing, refund or invoice friction, not the session.
@@ -859,27 +851,6 @@ enum SupportMessageSender {
   BOT
   AGENT
   SYSTEM
-}
-
-// The support intent — selects which flowchart runs. SPONSORSHIP_BILLING and
-// ORG_ADMIN_DISPUTE are the B2B-only intents (offered by context).
-enum SupportThreadCategory {
-  CANCEL_REFUND
-  RESCHEDULE
-  NO_SHOW
-  TECHNICAL
-  // #support-hub review — session materials (handouts, pre-reads). DOCUMENT_ISSUE
-  // was session-scoped (so refused on the platform form) with no appointment
-  // flow to send anyone to; this is that flow's category.
-  DOCUMENTS
-  PAYMENT_STATUS
-  RECORDING_ACCESS
-  QUALITY_COMPLAINT
-  SPONSORSHIP_BILLING
-  ORG_ADMIN_DISPUTE
-  // A threat, harassment, scam or other safety risk; unlocks a visible support intervention.
-  SAFETY_CONCERN
-  OTHER
 }
 
 enum PlatformFeedbackStatus {
@@ -1006,12 +977,6 @@ model NotificationPreference {
   // Channel preferences
   inAppEnabled Boolean @default(true)
   emailEnabled Boolean @default(true)
-  pushEnabled  Boolean @default(false)
-
-  // Legacy category preferences (kept for backward compatibility)
-  mentions       Boolean @default(false)
-  directMessages Boolean @default(false)
-  updates        Boolean @default(false)
 
   // Category preferences
   appointmentReminders Boolean @default(true)
@@ -1020,8 +985,6 @@ model NotificationPreference {
   feedbackAlerts       Boolean @default(true)
   trialNotifications   Boolean @default(true)
   subscriptionAlerts   Boolean @default(true)
-  /// Unread: marketing follows the MARKETING_COMMS consent; kept only for the data export until the schema batch drops it.
-  marketingEmails      Boolean @default(false)
 
   // Org category preferences (ADR 23). The seven categories above are all
   // B2C-shaped, so the entire ORG_* workflow family was unmutable — an org
@@ -1205,11 +1168,7 @@ model Organization {
   // code path. Subsidiary scoping remains a future structural change if a
   // conglomerate buyer materializes. See docs/enterprise/00-foundations/06-hierarchy.md.
 
-  // India / GCC context (all schema-final; compliance logic stubbed)
   dataResidencyRegion DataRegion        @default(IN)
-  isGCC               Boolean           @default(false)
-  parentCountry       String?
-  parentEntityType    ParentEntityType?
   contractCurrency    Currency          @default(INR)
   reportingCurrency   Currency          @default(INR)
 
@@ -1238,24 +1197,14 @@ model Organization {
   // OrgWorkspaceProfile). Org-render code reads via the relation include.
   brandingProfile OrgBrandingProfile?
 
-  // Legacy single-contact billing email — see contact directory below.
   billingEmail String?
 
-  // Contact directory (added 2026-05-15 per enterprise-procurement ask).
-  // `billingEmail` above remains the legacy single-contact field; the
-  // routing layer prefers `billingContactEmail` and falls back to
-  // `billingEmail` then OWNER membership email when both are null.
   // `escalationContactEmail` is used by SLA-breach alerts only.
-  billingContactName     String?
-  billingContactEmail    String? @db.VarChar(255)
-  billingContactPhone    String? @db.VarChar(32)
-  supportContactName     String?
   supportContactEmail    String? @db.VarChar(255)
   escalationContactEmail String? @db.VarChar(255)
 
   // Policies
   defaultCancellationPolicy String? @db.Text
-  defaultRefundPolicy       String? @db.Text
 
   // Marketplace visibility — any ACTIVE org can opt in to appear on
   // /explore/enterprise/organisations, regardless of capability. Discovery is
@@ -1384,11 +1333,6 @@ model Organization {
   // #support-hub — tickets attributed to this org (operator intake + escalated
   // org-appointment threads). Powers the org-filtered ops queue.
   moderationReports   ModerationReport[]
-
-  // #778 §D — annual aggregate turnover ≥ ₹5cr makes IRN/e-invoice mandatory
-  // (CGST e-invoicing threshold). Drives whether OrganizationInvoice must upload
-  // to the IRP. Flag frozen now; enforcement deferred.
-  aatoAboveEinvoiceThreshold Boolean @default(false)
 
   createdAt           DateTime             @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
@@ -1581,13 +1525,6 @@ enum Currency {
   USD
   EUR
   GBP
-}
-
-enum ParentEntityType {
-  LISTED_US
-  PRIVATE_US
-  EU
-  OTHER
 }
 
 enum GstRegStatus {
@@ -1793,14 +1730,7 @@ enum BillingCycle {
 // #772 B3 — WalletEntry removed. The wallet is a credit-normal liability in the
 // double-entry journal (the org's WALLET LedgerAccount); per-movement history is
 // LedgerEntry on that account, top-up lifecycle is WalletTopUp, and
-// BillingAccount.walletBalancePaise is the derived cache. WalletReason is retained as
-// the domain classifier for walletCredit/walletDebit's `reason` argument.
-enum WalletReason {
-  TOPUP
-  BOOKING
-  REFUND
-  ADJUSTMENT
-}
+// BillingAccount.walletBalancePaise is the derived cache.
 
 // #772 B3 — top-up idempotency + history record. Replaces the WalletEntry
 // "deltaPaise=0 placeholder" pattern: a top-up's lifecycle (PENDING → CONFIRMED
@@ -1866,8 +1796,7 @@ model Program {
   name       String
   status     ProgramStatus @default(ACTIVE)
 
-  coveredPlanTypes  CoveredPlanType[]
-  allowedCategories String[]
+  coveredPlanTypes CoveredPlanType[]
 
   licensedSeatConfig LicensedSeatConfig?
   creditPoolConfig   CreditPoolConfig?
@@ -2026,14 +1955,6 @@ model BookingUtilization {
   priceAtBookingPaise BigInt
   wasOverage          Boolean           @default(false)
 
-  // Rate-card snapshot at booking time. Settlement reads these values,
-  // NOT the current RateCard — so a retroactively-changed rate card
-  // doesn't rewrite history. A booking made yesterday at 85/10/5 still
-  // settles at 85/10/5 even if the card was bumped to 80/15/5 today.
-  platformBpsAtBooking Int?
-  orgBpsAtBooking      Int?
-  expertBpsAtBooking   Int? @map("consultantBpsAtBooking")
-
   // Reversal marker — set on refund. The row is never deleted; reversal
   // is expressed as an opposing UsageLedgerEntry plus this timestamp.
   // This keeps history queryable ("was this member using a seat on
@@ -2114,12 +2035,10 @@ enum OverageBehavior {
 //   CHARGE_ORG:    PENDING → ACCRUED (rolled into issued invoice) → CHARGED (invoice PAID)
 //   CHARGE_MEMBER: PENDING → CHARGED (side-payment SUCCEEDED) | FAILED (abandoned)
 //   either:        → REVERSED (booking refunded)
-//   circuit-breaker veto recorded as BLOCKED (no money moves).
 enum OverageChargeStatus {
   PENDING
   ACCRUED
   CHARGED
-  BLOCKED
   REVERSED
   FAILED
 }
@@ -2968,7 +2887,6 @@ model UsageLedgerEntry {
   /// the period must equal ProgramAssignment.engagementsUsed — the
   /// reconcile cron asserts this invariant nightly.
   engagementsConsumed Int
-  minutesConsumed     Int?
   priceAtBookingPaise BigInt
   wasOverage          Boolean @default(false)
   notes               String?
@@ -2990,7 +2908,7 @@ model UsageLedgerEntry {
 // The three single-entry logs above (WalletEntry, FundingLedgerEntry,
 // SettlementLedgerEntry) collapse into this one journal: every cash event is a
 // balanced transaction (Σ DEBIT == Σ CREDIT), balances are DERIVED (sum of
-// entries on an account), and the GRANT carve-out + "audience" split that
+// entries on an account), and the carve-out + "audience" split that
 // justified the old tables become postings + views. `BillingAccount.walletBalancePaise`
 // is retained only as a denormalized cache for the atomic-debit guard, asserted
 // equal to balance(WALLET account) by the reconcile cron.
@@ -3065,8 +2983,6 @@ enum LedgerTransactionKind {
   ORG_PAYOUT
   REFUND
   OVERAGE_MEMBER
-  /// reserved — never posted; see docs/finance/20-ledger/04-postings.md
-  GRANT
   REFERRAL_CREDIT // vest, restore, reversal and breakage of referral promotional credit
   UNAPPLIED_RECEIPT // a parked capture's cash, or its release when an operator recovers the booking
   GATEWAY_FEE // the gateway's fee and its GST on one capture, out of GATEWAY_CLEARING
@@ -3241,6 +3157,10 @@ model DataBreach {
   rootCause       String    @db.Text
   dpbReference    String?
 
+  // The Board is owed a first notice without delay and a detailed report within
+  // 72 hours of detectedAt. This is the first notice; reportedAt is the report.
+  boardInitialNoticeAt DateTime? @db.Timestamptz(3)
+
   // #778 §D — DPDP requires notifying affected data principals as well as the
   // Board (dual 72-hour duty under the 2025 Rules). reportedAt alone only
   // proves the Board leg; these prove the principal leg.
@@ -3316,7 +3236,7 @@ model ExpertProfile {
   offeringFormats             OfferingFormat[]             @default([])
   profileCompletionPercentage Int                          @default(0)
   isVerified                  Boolean                      @default(false)
-  verificationStatus          ConsultantVerificationStatus @default(PENDING_VERIFICATION)
+  verificationStatus          ExpertVerificationStatus     @default(PENDING_VERIFICATION)
   /// DISTINCT PEOPLE this consultant has delivered a session to — not sessions,
   /// not bookings, not requests; see lib/profiles/mentees-helped.ts for the
   /// definition and the arms. Stored rather than counted at read time because
@@ -3704,23 +3624,12 @@ model OrgWorkspaceProfile {
   // Operator preferences. Per-field docs: docs/enterprise/40-compliance-and-data/05-workspace-preferences.md.
   // Soft FK on default-landing org (plain String) so org deletes don't cascade here.
   defaultLandingOrganizationId String?
-  /// Unread: personal NotificationPreference switches gate every channel; slated for drop with the next schema batch.
-  notificationRoutingMode      NotificationRoutingMode @default(BELL_AND_EMAIL)
   locale                       String? // BCP-47 (e.g. "en-IN")
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@map("org_workspace_profiles")
-}
-
-/// Operator-level notification routing for cross-org lifecycle events.
-/// See docs/enterprise/40-compliance-and-data/05-workspace-preferences.md.
-enum NotificationRoutingMode {
-  BELL_AND_EMAIL
-  BELL_ONLY
-  EMAIL_ONLY
-  NEITHER
 }
 
 /// Admin-only platform operational events (stack traces, worker errors).
@@ -4132,7 +4041,6 @@ model MentorshipPlan {
   sessionsPerWeek        Int              @default(1)
   sessionDurationInHours Float            @default(1.0) // Duration of each session in hours
   totalSessions          Int              @default(4) // sessionsPerWeek × durationInMonths × 4
-  totalHours             Float            @default(4.0) // totalSessions × sessionDurationInHours
   emailSupport           PlanEmailSupport @default(GENERAL)
   language               String           @default("English")
   level                  PlanLevel        @default(BEGINNER)
@@ -4251,14 +4159,6 @@ model Mentorship {
   /// schedulable total is sessionsTotal − sessionsRefunded. CHECK in prisma/sql.
   sessionsRefunded Int @default(0)
 
-  /// Roll-forward fair rotation: the last time the Regular-time job filled it.
-  lastRolledAt DateTime? @db.Timestamptz(3)
-  /// Set when the roll-forward pauses after 3 plan weeks with nothing placed.
-  rollPausedAt DateTime? @db.Timestamptz(3)
-
-  regularTimes  RegularTime[]
-  planEndChoice PlanEndChoice?
-
   appointment             Appointment?
   convertedFromTrial      Trial?
   // #1743 — nullable-unique continuity link for same-plan re-purchase renewals.
@@ -4285,57 +4185,6 @@ model Mentorship {
   // Plan-end settlement keyset filters on status and walks planEndsAt.
   @@index([status, planEndsAt])
   @@map("Subscription")
-}
-
-/// One weekly slot of a 1:1 plan's Regular time (weekday + local start in
-/// `timezone`). An edit closes the live rows (validUntil) and inserts new ones.
-/// CHECK ranges and the one-live-slot partial unique live in prisma/sql.
-model RegularTime {
-  id                String     @id @default(cuid())
-  mentorshipId      String     @map("subscriptionId")
-  mentorship        Mentorship @relation(fields: [mentorshipId], references: [id], onDelete: Cascade)
-  /// ISO weekday 1..7 in `timezone`.
-  weekday           Int
-  /// Minutes after local midnight, 0..1439.
-  localStartMinutes Int
-  /// The subscription's schedulingTimezone when the row was set.
-  timezone          String
-  /// First plan-week start this row applies to.
-  validFrom         DateTime   @db.Timestamptz(3)
-  /// Set when a newer Regular time supersedes this row.
-  validUntil        DateTime?  @db.Timestamptz(3)
-  createdByUserId   String
-  createdAt         DateTime   @default(now()) @db.Timestamptz(3)
-
-  @@index([mentorshipId, validUntil])
-}
-
-enum PlanEndChoiceStatus {
-  OFFERED
-  EXTENDED
-  REFUNDED
-  EXPIRED
-  EXPERT_DECLINED
-}
-
-/// The learner's plan-end choice between extra weeks and a refund of unused
-/// sessions. One per subscription; shape CHECKs live in prisma/sql.
-model PlanEndChoice {
-  id                 String              @id @default(cuid())
-  mentorshipId       String              @unique @map("subscriptionId")
-  mentorship         Mentorship          @relation(fields: [mentorshipId], references: [id], onDelete: Cascade)
-  status             PlanEndChoiceStatus @default(OFFERED)
-  unusedAtOffer      Int
-  /// Null = refund only.
-  extraWeeksOffered  Int?
-  offeredAt          DateTime            @db.Timestamptz(3)
-  deadline           DateTime            @db.Timestamptz(3)
-  decidedAt          DateTime?           @db.Timestamptz(3)
-  decidedByUserId    String?
-  /// The plan end before the extension; restored on EXPERT_DECLINED.
-  previousPlanEndsAt DateTime?           @db.Timestamptz(3)
-
-  @@index([status, deadline])
 }
 
 enum AppointmentStatus {
@@ -4515,7 +4364,7 @@ model WebinarPlan {
 // feedbackSummary. Asymmetry is intentional; do not "fix" it with columns.
 model Webinar {
   id              String        @id @default(cuid())
-  status          WebinarStatus @default(SCHEDULED)
+  status          ScheduledEventStatus @default(SCHEDULED)
   feedbackSummary String?
 
   // Freeze ledger (UpdateChannelPartial rate-limit incident, 2026-08-23): the
@@ -4557,7 +4406,7 @@ model Webinar {
   @@index([status])
 }
 
-enum WebinarStatus {
+enum ScheduledEventStatus {
   /// Authored but not live: no seat can be bought and no detail page renders
   /// for anyone but the owner. Publishing requires at least one real session,
   /// which is what stops an unparseable scheduledAt producing a webinar with
@@ -4593,7 +4442,6 @@ model ClassPlan {
   sessionsPerWeek              Int              @default(1)
   sessionDurationInHours       Float            @default(1.0) // Duration of each session in hours
   totalSessions                Int              @default(4) // sessionsPerWeek × durationInMonths × 4
-  totalHours                   Float            @default(4.0) // totalSessions × sessionDurationInHours
   emailSupport                 PlanEmailSupport @default(GENERAL)
   // Default mirrors WebinarPlan's usable floor (a 1-participant "class" is a
   // consultation); per-instance capacity lives on Class.maxParticipants.
@@ -4664,7 +4512,7 @@ model Class {
   // #1076 — stamped from the host consultant's user.timezone at creation. See
   // Subscription.schedulingTimezone for why it is pinned, not followed.
   schedulingTimezone       String      @default("Asia/Kolkata")
-  status                   ClassStatus @default(SCHEDULED)
+  status                   ScheduledEventStatus @default(SCHEDULED)
 
   // Freeze ledger — see Webinar.chatFrozenAt.
   chatFrozenAt DateTime? @db.Timestamptz(3)
@@ -4751,14 +4599,6 @@ model MentorshipContent {
   @@map("SubscriptionContent")
 }
 
-enum ClassStatus {
-  /// See WebinarStatus.DRAFT.
-  DRAFT
-  SCHEDULED
-  COMPLETED
-  CANCELLED
-}
-
 model Topic {
   id   String @id @default(cuid())
   name String @unique
@@ -4816,11 +4656,8 @@ enum NewsletterMailingListMemberStatus {
 }
 
 enum NewsletterMailingListMemberSource {
-  LANDING_PAGE
   FOOTER
-  BLOG
   USE_CASE_PAGE
-  IMPORT
 
   @@map("NewsletterSource")
 }
@@ -5072,7 +4909,7 @@ model AppointmentParticipant {
 }
 
 enum ParticipantRole {
-  CONSULTANT
+  EXPERT @map("CONSULTANT")
   LEARNER @map("CONSULTEE")
   COLLABORATOR
 }
@@ -5333,7 +5170,7 @@ model RescheduleProposedTime {
 
 enum RescheduleInitiatorRole {
   LEARNER @map("CONSULTEE")
-  CONSULTANT
+  EXPERT @map("CONSULTANT")
   OPERATOR
 }
 
@@ -5397,7 +5234,6 @@ model AppointmentDocument {
   originalName String
   fileSize     Int
   mimeType     String
-  fileUrl      String
   storagePath  String
   description  String? // User description of what this document is (resume, ITR, legal document, etc.)
 
@@ -5435,7 +5271,6 @@ model AppointmentDocument {
   // DOC-3 (#694) — reconcile flags rows whose storage object is gone so the UI
   // can badge them and they're held out of review until re-uploaded.
   isStorageMissing  Boolean   @default(false)
-  missingDetectedAt DateTime? @db.Timestamptz(3)
 
   // Soft delete — rows are tombstoned first (hidden from lists/review); the
   // nightly cleanup job removes the storage object after a grace window and
@@ -5478,7 +5313,7 @@ enum DocumentReviewStatus {
 
 enum DocumentUploadRole {
   LEARNER @map("CONSULTEE")
-  CONSULTANT
+  EXPERT @map("CONSULTANT")
 }
 
 enum DocumentRemovalReason {
@@ -5496,7 +5331,6 @@ model PlanMaterial {
   originalName String
   fileSize     Int
   mimeType     String
-  fileUrl      String
   storagePath  String  @unique
   description  String? @db.Text
   order        Int     @default(0) // For ordering materials in display
@@ -5523,7 +5357,6 @@ model PlanMaterial {
 
   // The storage object is gone; set and cleared by reconcile-document-storage.
   isStorageMissing  Boolean   @default(false)
-  missingDetectedAt DateTime? @db.Timestamptz(3)
 
   // Denormalized org tag mirrored from the owning plan's organizationId so org
   // dashboards can scope materials without polymorphic joins. Null = personal
@@ -5609,7 +5442,6 @@ model AppointmentOccurrence {
   meeting     Meeting?
   // #1554 — attendance is keyed to the call itself, so the "were you there"
   // gate reads it without going through Meeting.
-  attendances MeetingAttendance[]
 
   // Referrals that vest when this session is delivered.
   qualifyingReferrals Referral[] @relation("ReferralQualifyingOccurrence")
@@ -5619,11 +5451,6 @@ model AppointmentOccurrence {
   movedAt         DateTime? @db.Timestamptz(3) // stamped when the host moves this session; waives the leave window
   hostCancelledAt DateTime? @db.Timestamptz(3) // the host cancelled this one session (a miss; no deletedAt)
   seatsSettledAt  DateTime? @db.Timestamptz(3) // its make-up happened or every seat got its unit back
-
-  // Stored on the missed session (voided or host-cancelled), never on its make-up;
-  // occurrence_replacement_stamps_on_miss in prisma/sql/check-constraints.sql holds that.
-  replacementRefundChosenAt DateTime? @db.Timestamptz(3) // the host side chose a refund for this missed session instead of a make-up
-  replacementMovedAt        DateTime? @db.Timestamptz(3) // this missed session's make-up was moved; set once from null, so at most once
 
   // #1569 — the end + 1 h sweep is the one writer of these. A void is a miss like a
   // host cancel: the row keeps its ordinal history and the make-up machine owes it.
@@ -5692,8 +5519,6 @@ model Meeting {
   id           String   @id @default(cuid())
   streamCallId String   @unique
   platform     Platform @default(STREAM)
-  passcode     String?
-  hostKeys     String[]
 
   // Recording state
   isRecording        Boolean   @default(false)
@@ -5727,7 +5552,6 @@ model Meeting {
   maintenanceWindow             MaintenanceWindow? @relation(fields: [maintenanceWindowId], references: [id], onDelete: Restrict)
 
   recordings        Recording[]
-  attendances       MeetingAttendance[] // Retired: nothing writes it; dropped at the next schema step
   recordingConsents RecordingConsent[] // #1134 P1-7
   presences         MeetingPresence[] // Stream's settled per-device record, written once with attendanceSettledAt
 
@@ -5755,12 +5579,6 @@ model Meeting {
   @@index([organizationId, createdAt])
 }
 
-/// STR-4 (#689) — one row per (session, participant). Stream's
-/// call.session_participant_joined/left webhooks upsert here: firstJoinedAt is
-/// set on the first join, lastLeftAt advances on each leave, joinCount tracks
-/// rejoins. Drives #471 (no-show = no row) and #472 (overrun = lastLeftAt/
-/// endedAt past the slot end). userId is the Stream user_id, which equals our
-/// User.id — stored plain like Meeting.recordingStartedBy, no FK.
 /// #1134 P1-7 — per-session recording consent.
 ///
 /// Before this, a consultee learned a session was being recorded from a passive
@@ -5768,7 +5586,7 @@ model Meeting {
 /// pre-join notice, no way to refuse, and no record that anyone had been told —
 /// on a platform whose 1:1 sessions are career and health consultations.
 ///
-/// Deliberately its own model rather than columns on MeetingAttendance: those
+/// Deliberately its own model rather than columns on MeetingPresence: those
 /// rows are written by Stream's participant webhooks at join time, while consent
 /// is a lobby decision taken BEFORE joining, and a compliance record should not
 /// depend on a webhook having fired. Deliberately not ConsentArtifact either —
@@ -5782,7 +5600,7 @@ model RecordingConsent {
   meeting   Meeting @relation(fields: [meetingId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   meetingId String
   /// Stream user id, which equals User.id. Stored plain, matching
-  /// MeetingAttendance.userId and Meeting.recordingStartedBy.
+  /// MeetingPresence.userId and Meeting.recordingStartedBy.
   userId    String
 
   decision      RecordingConsentDecision
@@ -5807,44 +5625,21 @@ enum RecordingConsentDecision {
   DECLINED
 }
 
-model MeetingAttendance {
-  id                      String                @id @default(cuid())
-  meeting                 Meeting               @relation(fields: [meetingId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  meetingId               String
-  // Retired: nothing writes it; read only by the rating gate's pre-rollout arm and the retention prune; dropped at the next schema step.
-  occurrence              AppointmentOccurrence @relation(fields: [appointmentOccurrenceId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  appointmentOccurrenceId String
-  userId                  String
-  firstJoinedAt           DateTime              @db.Timestamptz(3)
-  lastLeftAt              DateTime?             @db.Timestamptz(3)
-  joinCount               Int                   @default(1)
-
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @db.Timestamptz(3)
-
-  @@unique([meetingId, userId])
-  @@index([meetingId])
-  @@index([userId])
-  @@index([appointmentOccurrenceId, userId])
-}
-
 /// #1569 D2 — one row per Stream user_session_id (one device's stay in the call).
-/// The classifier merges a user's rows; MeetingAttendance stays the per-person summary.
+/// The classifier merges a user's rows.
 model MeetingPresence {
   id                      String                @id @default(cuid())
   meeting                 Meeting               @relation(fields: [meetingId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   meetingId               String
   occurrence              AppointmentOccurrence @relation(fields: [appointmentOccurrenceId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   appointmentOccurrenceId String
-  /// Stream user id, which equals User.id; stored plain like MeetingAttendance.userId.
+  /// Stream user id, which equals User.id; stored plain like Meeting.recordingStartedBy.
   userId                  String
   userSessionId           String
   /// The Stream call this device stay belongs to; set on every settled row.
   streamCallId            String?
   joinedAt                DateTime              @db.Timestamptz(3)
   leftAt                  DateTime?             @db.Timestamptz(3)
-  /// Retired: always false on a settled row; dropped at the next schema step.
-  closedByEnd             Boolean               @default(false)
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -5877,59 +5672,6 @@ enum RecordingStatus {
 enum RecordingOrigin {
   STREAM // Copied from a Stream call recording
   UPLOAD // Uploaded by the host
-}
-
-// #366 curated marketplace listing lifecycle. DRAFT → PUBLISHED on consultant
-// publish; UNPUBLISHED retains listing copy (price/copy/slug) for re-publish.
-enum RecordingListingStatus {
-  DRAFT
-  PUBLISHED
-  UNPUBLISHED
-}
-
-// Standalone replay purchase lifecycle. Deliberately NOT a Payment row:
-// bookings carry the ledger/appointment invariants, a replay sale is a
-// two-party digital good settled purely off the gateway order id.
-enum RecordingPurchaseStatus {
-  PENDING // Order minted, awaiting capture webhook
-  SUCCEEDED // Captured — buyer holds playback entitlement
-  FAILED // payment.failed arrived (terminal for this attempt)
-  REFUNDED // Manual support refund (v1 has no automated path)
-}
-
-// One row per attempted replay purchase. Entitlement = latest SUCCEEDED row
-// for (recordingId, buyerId); rebuys after refund create NEW rows, hence no
-// unique constraint on the pair.
-model RecordingPurchase {
-  id          String    @id @default(cuid())
-  recording   Recording @relation(fields: [recordingId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  recordingId String
-  // Cascade (not SetNull like the audit relations above) is deliberate:
-  // buyerId is required so SetNull is impossible, and DPDP/GDPR erasure of a
-  // user must not leave purchase rows keyed to a ghost identity. The gateway
-  // order id survives in Razorpay's ledger; we don't need it locally.
-  // Cascade (not SetNull like the audit relations above) is deliberate:
-  // buyerId is required so SetNull is impossible, and DPDP/GDPR erasure of a
-  // user must not leave purchase rows keyed to a ghost identity. The gateway
-  // order id survives in Razorpay's ledger; we don't need it locally.
-  buyer       User      @relation("RecordingPurchaseBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
-  buyerId     String
-
-  // Razorpay order_id (`order_…`) — mirrors Payment.paymentIntent usage and is
-  // what the webhook's notes.type=recording_purchase branch resolves by.
-  gatewayOrderId   String                  @unique
-  gatewayPaymentId String? // `pay_…`, stamped on capture
-  amountPaise      BigInt
-  status           RecordingPurchaseStatus @default(PENDING)
-  // Last gateway check by the recovery sweep; its rotation key, never the expiry clock.
-  reconciledAt     DateTime? @db.Timestamptz(3)
-
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @db.Timestamptz(3)
-
-  @@index([recordingId, buyerId, status])
-  @@index([buyerId])
-  @@index([status, reconciledAt])
 }
 
 enum DigitalProductStatus {
@@ -6219,10 +5961,6 @@ model Recording {
   codec        String? // e.g., "h264", "vp9"
   resolution   String? // e.g., "1920x1080", "1280x720"
 
-  // Preview clip (for explore pages)
-  previewClipUrl      String?
-  previewClipDuration Int? // Duration in seconds
-
   // Expiration tracking
   streamUrlExpiresAt DateTime? @db.Timestamptz(3) // Stream deletes its copy 14 days after the recording ends
   transferredAt      DateTime? @db.Timestamptz(3) // When copied to our bucket
@@ -6232,33 +5970,6 @@ model Recording {
   transferAttempts         Int       @default(0)
   lastTransferError        String?
   transferFailureAlertedAt DateTime? @db.Timestamptz(3)
-
-  // Curated marketplace listing, opt-in per recording. Publishing requires the
-  // copy in our bucket, a webinar/class plan and consultant consent attestation.
-  listingStatus      RecordingListingStatus @default(DRAFT)
-  listPricePaise     BigInt?
-  listingTitle       String?
-  listingDescription String?                @db.Text
-  tags               String[]
-  slug               String?                @unique
-  publishedAt        DateTime? @db.Timestamptz(3)
-  unpublishedAt      DateTime? @db.Timestamptz(3)
-
-  // Required when publishing a recording with previewClipUrl so speech clips expose a text transcript.
-  previewTranscript String? @db.Text
-
-  // Preview assets are copied into the PUBLIC `recordings-previews` bucket so
-  // ISR-cached explore cards never need signed URLs. Full media stays private.
-  previewClipStoragePath String?
-
-  // Publish-time attestation that attendees consented to the replay being
-  // resold (registration checkbox + publish checkbox; see publish route).
-  consentAttestedAt   DateTime? @db.Timestamptz(3)
-  consentAttestedById String?
-  consentAttestedBy   User?     @relation("RecordingConsentAttestor", fields: [consentAttestedById], references: [id], onDelete: SetNull)
-
-  // #366 — standalone replay purchases (see RecordingPurchase).
-  purchases RecordingPurchase[]
 
   meeting   Meeting @relation(fields: [meetingId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   meetingId String
@@ -6282,7 +5993,6 @@ model Recording {
   @@index([storageType])
   @@index([streamUrlExpiresAt])
   @@index([status, storageType, streamUrlExpiresAt, id])
-  @@index([listingStatus, publishedAt])
 }
 
 enum RecordingRemovalReason {
@@ -6338,9 +6048,6 @@ enum MultipartUploadStatus {
 }
 
 enum Platform {
-  ZOOM
-  GOOGLE_MEET
-  MICROSOFT_TEAMS
   STREAM
   CUSTOM
 }
@@ -6597,19 +6304,10 @@ enum PaymentLegSource {
 }
 
 enum PaymentGateway {
+  /// A historical label with no implementation: every money path refuses it
+  /// through UNIMPLEMENTED_GATEWAYS in lib/payments/constants.ts.
   STRIPE
   RAZORPAY
-  // Schema-only, deliberately. No client, no checkout path, no webhook handler,
-  // no payout submitter, and no date attached to building any of them. The value
-  // is reserved because Postgres has no `ALTER TYPE ... DROP VALUE` — adding one
-  // is free, removing one costs a type recreation and swap.
-  //
-  // It fails loudly rather than falling through a `default:` branch: see
-  // UNIMPLEMENTED_GATEWAYS in lib/payments/constants.ts and the throwing guard
-  // in lib/payments/validation/gateway-guards.ts. For a finance or CA review,
-  // treat it as not existing — no money has ever moved through it.
-  DODO_PAYMENTS
-  CARD
 }
 
 enum PaymentStatus {
@@ -7452,8 +7150,6 @@ model ReferralCode {
   userId              String  @unique
   code                String  @unique
   customCode          String? @unique
-  referrerRewardPaise BigInt? @map("referrerReward") // Reward for referrer
-  refereeRewardPaise  BigInt? @map("refereeReward") // Reward for new user
   totalReferrals      Int     @default(0)
   successfulReferrals Int     @default(0)
   totalEarnedPaise    BigInt  @default(0) @map("totalEarned")
@@ -7483,8 +7179,6 @@ model Referral {
   status                    ReferralStatus         @default(SIGNED_UP)
   referrerRewardAmountPaise BigInt?                @map("referrerRewardAmount")
   refereeRewardAmountPaise  BigInt?                @map("refereeRewardAmount")
-  referrerRewardPaidAt      DateTime? @db.Timestamptz(3)
-  refereeRewardPaidAt       DateTime? @db.Timestamptz(3)
   signedUpAt                DateTime               @default(now()) @db.Timestamptz(3)
   qualifiedAt               DateTime? @db.Timestamptz(3)
   qualifyingAction          String?
@@ -7666,7 +7360,7 @@ model ExpertFeeWaiver {
   id                String                    @id @default(cuid())
   expertProfileId   String                    @map("consultantProfileId")
   expertProfile     ExpertProfile             @relation(fields: [expertProfileId], references: [id], onDelete: Cascade)
-  reason            ConsultantFeeWaiverReason
+  reason            ExpertFeeWaiverReason
   sessionsRemaining Int
   expiresAt         DateTime                  @db.Timestamptz(3)
   // Null exactly when reason is FOUNDING_EXPERT, at most one per consultant (sidecar CHECK + partial unique).
@@ -7679,10 +7373,12 @@ model ExpertFeeWaiver {
   @@map("ConsultantFeeWaiver")
 }
 
-enum ConsultantFeeWaiverReason {
+enum ExpertFeeWaiverReason {
   REFERRED_EXPERT
   REFERRING_EXPERT
   FOUNDING_EXPERT
+
+  @@map("ConsultantFeeWaiverReason")
 }
 
 // Single-row platform pricing config (fixed id), mirroring
@@ -7703,17 +7399,13 @@ model PlatformVideoConfig {
   callTargetResolution        String   @default("720p")
   recordingQuality            String   @default("720p")
   screenshareTargetResolution String   @default("1080p")
-  updatedById                 String?
   createdAt                   DateTime @default(now()) @db.Timestamptz(3)
   updatedAt                   DateTime @updatedAt @db.Timestamptz(3)
 }
 
 enum ReferralStatus {
   SIGNED_UP
-  QUALIFIED
-  REWARDED
   EXPIRED
-  FRAUDULENT
   QUALIFYING // first paid marketplace capture seen; waiting on delivery + refund window
   VESTED // reward released
   VOID // disqualified; see voidReason
@@ -8097,7 +7789,6 @@ model ProfileVerificationDocument {
   originalName String
   fileSize     Int
   mimeType     String
-  fileUrl      String
   storagePath  String
   description  String? // Type of document (ID, degree, certificate, etc.)
 
@@ -8246,11 +7937,13 @@ model Announcement {
 
 //////////////////////////////////////////////////// CONSULTANT VERIFICATION ////////////////////////////////////////////////////
 
-enum ConsultantVerificationStatus {
+enum ExpertVerificationStatus {
   PENDING_VERIFICATION // Onboarding complete, awaiting review
   UNDER_REVIEW // Staff reviewing
   VERIFIED // Approved
   REJECTED // Needs resubmission
+
+  @@map("ConsultantVerificationStatus")
 }
 
 //////////////////////////////////////////////////// MAINTENANCE MODE ////////////////////////////////////////////////////
@@ -8301,7 +7994,6 @@ model MaintenanceRemediation {
   window         MaintenanceWindow            @relation(fields: [windowId], references: [id], onDelete: Restrict)
   startsAt       DateTime @db.Timestamptz(3)
   endsAt         DateTime @db.Timestamptz(3)
-  appointmentIds String[]
   requestedBy    String
   reason         String
   completedAt    DateTime? @db.Timestamptz(3)
@@ -8472,7 +8164,6 @@ model WebhookEndpoint {
   /// comment predates the #812 fix).
   secretRotatedAt       DateTime? @db.Timestamptz(3)
   previousSecretHash    String?
-  createdByMembershipId String?
   createdAt             DateTime              @default(now()) @db.Timestamptz(3)
   updatedAt             DateTime              @updatedAt @db.Timestamptz(3)
 
@@ -8601,7 +8292,7 @@ model NotificationOutbox {
   id             String                 @id @default(cuid())
   workflowId     String
   kind           NotificationOutboxKind
-  // #1654 — subscriber ids; empty for BROADCAST.
+  // Subscriber ids.
   recipients     String[]
   payload        Json
   // #1654 — Novu's dedupe key, derived at stage time so a re-drained row cannot ring twice.
@@ -8643,7 +8334,6 @@ enum NotificationCategory {
 enum NotificationOutboxKind {
   SINGLE
   MULTI
-  BROADCAST
 }
 
 /// Deliberately shared by every outbox-shaped table (EmailOutbox, EmailBatchOutbox, NotificationOutbox).
@@ -9003,8 +8693,6 @@ model OverageEvent {
   /// #779 §A — CHARGE_MEMBER timeout telemetry. A member-pays overage sits
   /// PENDING until the side-payment SUCCEEDS; if abandoned it must time out →
   /// FAILED. The sweep cron gates on these (mirrors the IRP retry fields).
-  chargeAttemptCount  Int       @default(0)
-  lastChargeAttemptAt DateTime? @db.Timestamptz(3)
   chargeFailureReason String?   @db.VarChar(500)
   chargeTimedOutAt    DateTime? @db.Timestamptz(3)
 
@@ -9015,7 +8703,6 @@ model OverageEvent {
   @@index([settledAt])
   // #781 §D — per-assignment settlement/reconcile scans
   @@index([programAssignmentId, chargeStatus, createdAt])
-  @@index([chargeStatus, lastChargeAttemptAt])
   @@index([invoiceLineItemId])
   @@index([paymentId])
 }

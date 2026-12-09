@@ -216,8 +216,6 @@ const createMeetingData = (
     create: {
       streamCallId: faker.string.uuid(),
       platform: faker.helpers.arrayElement(Object.values(Platform)),
-      passcode: faker.string.alphanumeric(6),
-      hostKeys: [faker.string.alphanumeric(8), faker.string.alphanumeric(8)],
       recordings: isPastAppointment
         ? {
             create: Array.from(
@@ -276,7 +274,7 @@ const requestParticipants = (
         ? [
             {
               userId: consultantUserId,
-              role: "CONSULTANT" as const,
+              role: "EXPERT" as const,
               status: released
                 ? ParticipantStatus.CANCELLED
                 : ParticipantStatus.CONFIRMED,
@@ -313,7 +311,7 @@ const eventParticipants = (
         ? [
             {
               userId: consultantUserId,
-              role: "CONSULTANT" as const,
+              role: "EXPERT" as const,
               status: seat,
             },
           ]

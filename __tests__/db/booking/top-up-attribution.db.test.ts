@@ -314,7 +314,7 @@ describe("a released seat whose payment carries a refund that records no purpose
     const { cls, userId, paymentId } = await stuckAndHeld();
     expect((await plainRefund(paymentId, 200_000)).status).toBe(200);
     const host = await prisma.appointmentParticipant.findFirstOrThrow({
-      where: { appointmentId: cls.appointmentId, role: "CONSULTANT" },
+      where: { appointmentId: cls.appointmentId, role: "EXPERT" },
       select: { userId: true },
     });
 

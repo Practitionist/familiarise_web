@@ -393,7 +393,7 @@ export async function PATCH(
                 ? await stampRejectionRefundOwed(tx, {
                     kind: "subscription",
                     requestId: subscriptionId,
-                    actor: isConsultant ? "CONSULTANT" : "PLATFORM",
+                    actor: isConsultant ? "EXPERT" : "PLATFORM",
                   })
                 : null;
             const subscription = await tx.mentorship.findUniqueOrThrow({
@@ -491,7 +491,7 @@ export async function PATCH(
           kind: "subscription",
           requestId: subscriptionId,
           initiatedByUserId: session.user.id,
-          actor: isConsultant ? "CONSULTANT" : "PLATFORM",
+          actor: isConsultant ? "EXPERT" : "PLATFORM",
           plan: ("rejectionPlan" in result && result.rejectionPlan) || null,
         });
       }

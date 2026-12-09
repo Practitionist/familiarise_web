@@ -103,7 +103,6 @@ import {
 } from "@/lib/payments/operations/cancellation-policy";
 import {
   CANCELLABLE_FROM,
-  CLASS_EVENT_ALLOWED_FROM,
   EVENT_ALLOWED_FROM,
   SLOT_RESCHEDULABLE_FROM,
   transitionClassEvent,
@@ -1098,7 +1097,7 @@ export async function POST(
                     appointmentId,
                     where: { id: appointment.class.id },
                     to: "CANCELLED",
-                    fromIn: CLASS_EVENT_ALLOWED_FROM.CANCELLED,
+                    fromIn: EVENT_ALLOWED_FROM.CANCELLED,
                   });
                   moved = true;
                 }

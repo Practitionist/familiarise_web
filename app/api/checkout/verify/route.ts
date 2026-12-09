@@ -312,6 +312,7 @@ export async function GET(req: NextRequest) {
                 : undefined,
             currency: captured?.currency,
             gatewayPaymentId: captured?.id,
+            method: captured?.method,
             // The fetched payment carries only when it started, not when it was captured.
             captureTime: {
               kind: "payment_started",

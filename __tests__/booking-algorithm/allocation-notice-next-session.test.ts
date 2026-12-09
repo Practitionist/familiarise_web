@@ -102,7 +102,7 @@ describe("a webinar or class allocation tells the team, read from the plan", () 
   const user = (id: string) => ({ id, name: id });
   // The former collaborator still has a live staff row; the current one has none.
   const SEATS = [
-    { role: "CONSULTANT", status: "CONFIRMED", user: user("host") },
+    { role: "EXPERT", status: "CONFIRMED", user: user("host") },
     { role: "LEARNER", status: "CONFIRMED", user: user("learner") },
     { role: "COLLABORATOR", status: "CONFIRMED", user: user("left-the-team") },
   ];

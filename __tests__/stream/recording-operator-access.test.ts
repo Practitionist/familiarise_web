@@ -113,8 +113,6 @@ const recordingFixture = {
   storageType: "PLATFORM",
   thumbnailUrl: "https://cdn.example/thumb.jpg",
   resolution: "1080p",
-  previewClipUrl: "https://cdn.example/clip.mp4",
-  previewClipDuration: 30,
   streamUrlExpiresAt: null,
   createdAt: new Date("2026-08-12T11:00:00Z"),
   meeting: {
@@ -207,9 +205,7 @@ describe("GET /api/stream/recordings/[recordingId] — operator access", () => {
     expect(body.recording.playbackUrl).toBeNull();
 
     // Not just the playback URL: a thumbnail is a frame of the session.
-    // The row's preview clip column is never read, so it never ships.
     expect(body.recording.thumbnailUrl).toBeNull();
-    expect(body.recording).not.toHaveProperty("previewClipUrl");
 
     // The metadata a support agent actually needs still comes back.
     expect(body.recording).toMatchObject({
@@ -422,7 +418,6 @@ describe("no route hands out a raw Stream S3 link", () => {
       "storageUrl",
       "storagePath",
       "thumbnailUrl",
-      "previewClipUrl",
       "streamRecordingId",
     ]) {
       expect({ field, selected: src.includes(`${field}: true`) }).toEqual({

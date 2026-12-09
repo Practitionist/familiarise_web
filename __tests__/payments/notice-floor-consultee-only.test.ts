@@ -29,7 +29,7 @@ type Occ = {
 };
 
 type Request = {
-  initiatorRole: "LEARNER" | "CONSULTANT";
+  initiatorRole: "LEARNER" | "EXPERT";
   status: string;
   createdAt: Date;
   releasedSessions: { ordinal: number; startsAt: string }[] | null;
@@ -181,7 +181,7 @@ describe("reschedule notice floor", () => {
     const ctx = await contextOf(
       fakeDb({
         occurrences: [occurrence("new", 1, 144, "SCHEDULED")],
-        requests: [move(1, 3, { initiatorRole: "CONSULTANT" })],
+        requests: [move(1, 3, { initiatorRole: "EXPERT" })],
       }),
     );
     expect(ctx.hoursUntilNextSession).toBeGreaterThan(143);
@@ -360,14 +360,14 @@ describe("reschedule notice floor on a plan cancel", () => {
         occurrence("replacement", 1, 120, "SCHEDULED"),
         occurrence("next", 2, 144, "SCHEDULED"),
       ],
-      [move(1, 1, { initiatorRole: "CONSULTANT" })],
+      [move(1, 1, { initiatorRole: "EXPERT" })],
     );
     expect(planQuoteFor(accepted).refundPaise).toBe(100_000);
 
     // Still unanswered, its original start three days out.
     const open = await planContextOf(
       [released("released-1", 1, 72), occurrence("next", 2, 144, "SCHEDULED")],
-      [openMove(1, 96, 24, { initiatorRole: "CONSULTANT" })],
+      [openMove(1, 96, 24, { initiatorRole: "EXPERT" })],
     );
     expect(planQuoteFor(open).refundPaise).toBe(100_000);
   });
@@ -375,7 +375,7 @@ describe("reschedule notice floor on a plan cancel", () => {
   it("gives full notice to a released session whose time passed with no new one, unless the learner released it", async () => {
     const byExpert = await planContextOf(
       [released("released-1", 1, -3), occurrence("next", 2, 144, "SCHEDULED")],
-      [move(1, 1, { initiatorRole: "CONSULTANT", status: "EXPIRED" })],
+      [move(1, 1, { initiatorRole: "EXPERT", status: "EXPIRED" })],
     );
     expect(planQuoteFor(byExpert).refundPaise).toBe(100_000);
 

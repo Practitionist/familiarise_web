@@ -21,7 +21,7 @@ const open = {
   current: {
     id: "rr-1",
     initiatedById: "u-ops",
-    initiatorRole: "CONSULTANT",
+    initiatorRole: "EXPERT",
     appointment: {
       consultationId: "con-1",
       mentorshipId: null,
@@ -113,7 +113,7 @@ beforeEach(() => {
   open.current = {
     ...open.current,
     initiatedById: "u-ops",
-    initiatorRole: "CONSULTANT",
+    initiatorRole: "EXPERT",
   };
   hostOrgOperators.clear();
   mockSponsorAdmins.clear();
@@ -248,7 +248,7 @@ describe("a move an organisation actor opened", () => {
     open.current = {
       ...open.current,
       initiatedById: "u-ops",
-      initiatorRole: "CONSULTANT",
+      initiatorRole: "EXPERT",
     };
     caller.current = BUYER;
     expect((await withdraw()).status).toBe(404);
@@ -288,7 +288,7 @@ describe("a party's own move", () => {
     open.current = {
       ...open.current,
       initiatedById: "u-expert",
-      initiatorRole: "CONSULTANT",
+      initiatorRole: "EXPERT",
     };
     expect((await withdraw()).status).toBe(404);
     expect(mockWithdraw).not.toHaveBeenCalled();

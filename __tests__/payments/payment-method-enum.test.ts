@@ -24,7 +24,7 @@ jest.mock("../../lib/payments/checkout/commit/ledger", () => ({
 import { PaymentMethod } from "@prisma/client";
 import { handleCheckout } from "../../lib/payments/checkout";
 import { calls, resetDouble } from "../booking/repro/checkout-harness/setup";
-import { gatewayPaymentMethod } from "../../lib/payments/webhooks/standalone-sale-capture";
+import { gatewayPaymentMethod } from "../../lib/payments/webhooks/gateway-instrument";
 import {
   isOrgFundedLegs,
   ORG_FUNDED_LEG_SOURCES,

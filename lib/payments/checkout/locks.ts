@@ -8,7 +8,7 @@ import {
   assertExpertVerified,
 } from "@/lib/booking/booking-rule-error";
 import { CHECKOUT_LABEL } from "@/lib/booking/expert-standing";
-import type { BookingMode, ConsultantVerificationStatus } from "@prisma/client";
+import type { BookingMode, ExpertVerificationStatus } from "@prisma/client";
 import {
   OCCUPYING_OCCURRENCE_WHERE,
   seatHoldingParticipant,
@@ -386,7 +386,7 @@ export async function verifyPlanExistsInsideLock(
     organizationId: string | null;
     collaborators?: { expertProfileId: string }[];
     expertProfile: {
-      verificationStatus: ConsultantVerificationStatus;
+      verificationStatus: ExpertVerificationStatus;
       acceptingRequests: boolean;
       bookingMode: BookingMode;
     } | null;

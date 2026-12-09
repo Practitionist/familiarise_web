@@ -1,7 +1,4 @@
-/**
- * Full recordings live in R2; preview clips and thumbnails live in the public
- * Supabase `recordings-previews` bucket.
- */
+/** Full recordings live in the private R2 recordings bucket. */
 
 import {
   RecordingStatus,
@@ -16,14 +13,10 @@ import {
   isR2Configured,
   listR2Keys,
 } from "@/lib/storage/r2-client";
-// The leaf module: `@/lib/supabase` is server-only and throws in cron processes.
-import { adminStorage, removeObjects } from "@/lib/supabase-storage-core";
-
-export const RECORDING_PREVIEWS_BUCKET = "recordings-previews";
 
 /**
  * True once the recording is copied to our bucket and no longer depends on
- * Stream's 14-day copy. Publish, purchase and marketplace listing gate on it.
+ * Stream's 14-day copy.
  */
 export function isDurablyOurs(recording: {
   status: string;
@@ -145,39 +138,6 @@ export async function deleteRecordingObject(
   }
 }
 
-/** Remove the recording's preview folder (clip and thumbnail); false means objects may survive. */
-async function deleteRecordingPreviews(
-  recordingId: string,
-  failures?: RunFailureReporter,
-): Promise<boolean> {
-  try {
-    const { data, error } = await adminStorage()
-      .from(RECORDING_PREVIEWS_BUCKET)
-      .list(recordingId);
-    if (error) {
-      if (failures)
-        failures.add("recording-preview-list", error, { recordingId });
-      else
-        streamLogger.error("Failed to list recording previews", error, {
-          recordingId,
-        });
-      return false;
-    }
-    return removeObjects(
-      RECORDING_PREVIEWS_BUCKET,
-      (data ?? []).map((file) => `${recordingId}/${file.name}`),
-    );
-  } catch (error) {
-    if (failures)
-      failures.add("recording-preview-delete", error, { recordingId });
-    else
-      streamLogger.error("Failed to delete recording previews", error, {
-        recordingId,
-      });
-    return false;
-  }
-}
-
 /** One recording's transfer attempts are few; a longer listing is retried next run. */
 const MAX_ATTEMPT_KEYS = 100;
 
@@ -211,7 +171,7 @@ async function deleteRecordingAttemptObjects(
   }
 }
 
-/** Delete every stored asset of a recording: its R2 objects plus its preview clip and thumbnail. */
+/** Delete every stored asset of a recording: its R2 objects, including abandoned transfer attempts. */
 export async function deleteRecordingAssets(
   recording: {
     id: string;
@@ -232,9 +192,6 @@ export async function deleteRecordingAssets(
       success: false,
       error: "Recording transfer objects were not removed",
     };
-  }
-  if (!(await deleteRecordingPreviews(recording.id, failures))) {
-    return { success: false, error: "Recording previews were not removed" };
   }
   return { success: true };
 }

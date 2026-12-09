@@ -5,7 +5,7 @@
  * read one thing.
  */
 
-import type { ClassStatus, WebinarStatus } from "@prisma/client";
+import type { ScheduledEventStatus } from "@prisma/client";
 
 import { liveOccurrencesOf } from "@/lib/appointments/occurrences";
 import type { Tone } from "@/lib/ui/tone";
@@ -82,7 +82,7 @@ const PUBLISHED: OfferingStatusChip = { label: "Published", tone: "success" };
 const DRAFT: OfferingStatusChip = { label: "Draft", tone: "neutral" };
 const ARCHIVED: OfferingStatusChip = { label: "Archived", tone: "neutral" };
 
-const EVENT_STATUS: Record<WebinarStatus | ClassStatus, OfferingStatusChip> = {
+const EVENT_STATUS: Record<ScheduledEventStatus, OfferingStatusChip> = {
   DRAFT,
   SCHEDULED: PUBLISHED,
   COMPLETED: { label: "Completed", tone: "neutral" },
@@ -111,7 +111,7 @@ function planStatus(
 }
 
 function eventStatus(
-  status: WebinarStatus | ClassStatus | null | undefined,
+  status: ScheduledEventStatus | null | undefined,
   archivedAt: Date | string | null | undefined,
 ): OfferingStatusChip {
   if (archivedAt) return ARCHIVED;

@@ -48,13 +48,11 @@ export const PATCH = withOpsAction(
           recordingQuality: recordingQuality ?? before.recordingQuality,
           screenshareTargetResolution:
             screenshareTargetResolution ?? before.screenshareTargetResolution,
-          updatedById: ctx.actor.userId,
         },
         update: {
           callTargetResolution,
           recordingQuality,
           screenshareTargetResolution,
-          updatedById: ctx.actor.userId,
         },
       });
       const after = await getPlatformVideoConfig(tx);

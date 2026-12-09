@@ -983,7 +983,7 @@ export function ModerationPage() {
                   {stats?.pendingReviews ?? 0}
                 </p>
               )}
-              <p className="text-sm text-muted-foreground">Reviews to Check</p>
+              <p className="text-sm text-muted-foreground">Reported reviews</p>
             </div>
           </CardContent>
         </Card>
@@ -1018,7 +1018,7 @@ export function ModerationPage() {
           </TabsTrigger>
           <TabsTrigger value="reviews" className="gap-2">
             <Star className="h-4 w-4" />
-            Reviews
+            Reported reviews
             <Badge variant="secondary" className="ml-1">
               {reviewsError && !reviewsData
                 ? "—"
@@ -1235,7 +1235,7 @@ export function ModerationPage() {
             </div>
           ) : reviews.length === 0 ? (
             <p className="text-center text-muted-foreground py-8">
-              No reviews to check
+              No reported reviews
             </p>
           ) : (
             <div className="space-y-3">

@@ -1,4 +1,4 @@
-import type { ConsultantVerificationStatus } from "@prisma/client";
+import type { ExpertVerificationStatus } from "@prisma/client";
 import type { getSession } from "@/lib/auth-server";
 import { isOperatorRole } from "@/lib/auth/operator-session-policy";
 import type { PlanRef } from "@/lib/collaborators/team";
@@ -11,7 +11,7 @@ type Session = Awaited<ReturnType<typeof getSession>>;
 /** A team member's profile as the plan detail reader selects it. */
 type TeamProfile = {
   userId: string;
-  verificationStatus: ConsultantVerificationStatus;
+  verificationStatus: ExpertVerificationStatus;
   deletedAt: Date | null;
   user: { id: string };
 };

@@ -174,7 +174,7 @@ describe("loadRecordingSource", () => {
       data: {
         appointmentId: busy.appointmentId,
         userId: host.userId,
-        role: "CONSULTANT",
+        role: "EXPERT",
         status: "CONFIRMED",
       },
     });
