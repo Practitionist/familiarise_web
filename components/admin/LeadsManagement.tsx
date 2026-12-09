@@ -8,7 +8,7 @@
 
 import { useState } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import type { LeadStatus } from "@prisma/client";
+import type { LeadSource, LeadStatus } from "@prisma/client";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { DashboardHeader } from "@/components/dashboard/PageScaffold";
 import { Button } from "@/components/ui/button";
@@ -50,6 +50,11 @@ const NEXT_STATUSES: Record<LeadStatus, LeadStatus[]> = {
 };
 
 const STATUS_LABEL = (s: LeadStatus) => LEAD_STATUS[s].label;
+
+const LEAD_SOURCE_LABEL: Record<LeadSource, string> = {
+  ENTERPRISE: "Enterprise",
+  TEAM_TRAINING: "Team training",
+};
 
 export function LeadsManagement() {
   const queryClient = useQueryClient();
@@ -146,7 +151,7 @@ export function LeadsManagement() {
                 <p className="font-medium">
                   {lead.companyName ?? lead.contactName}{" "}
                   <span className="text-xs text-zinc-400">
-                    · {lead.sourceCategory}
+                    · {LEAD_SOURCE_LABEL[lead.sourceCategory]}
                   </span>
                 </p>
                 <a

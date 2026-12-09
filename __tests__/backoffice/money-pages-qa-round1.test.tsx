@@ -324,7 +324,7 @@ it("pending payouts count one earning in the singular", async () => {
         status: "PENDING",
         method: "BANK_TRANSFER",
         provider: "RAZORPAY",
-        kind: null,
+        isInstant: false,
         earningsCount: 1,
         approvedAt: null,
         processedAt: null,

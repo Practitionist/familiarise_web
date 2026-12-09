@@ -1,7 +1,7 @@
 /**
  * Shared webhook idempotency ledger and connectivity health probe.
  */
-import { Prisma } from "@prisma/client";
+import { Prisma, type WebhookProvider } from "@prisma/client";
 
 import { failureKind } from "@/lib/observability/batch-kinds";
 import prisma, { type Tx } from "@/lib/prisma";
@@ -263,7 +263,7 @@ async function resolveExistingWebhookEvent(
  * Concurrent workers facing active leases (< 5m) or unique violations receive `isNew: false`.
  */
 export async function logWebhookEvent(
-  provider: string,
+  provider: WebhookProvider,
   eventId: string,
   eventType: string,
   payload: unknown,

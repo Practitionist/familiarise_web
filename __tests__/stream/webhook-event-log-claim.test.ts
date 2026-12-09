@@ -80,7 +80,7 @@ describe("the FAILED -> retry path", () => {
       claimedAt: null,
     });
 
-    const res = await logWebhookEvent("stream", "e1", "call.ended", {});
+    const res = await logWebhookEvent("STREAM", "e1", "call.ended", {});
 
     expect(res.isNew).toBe(true);
     const data = mockUpdateMany.mock.calls[0][0].data;
@@ -99,7 +99,7 @@ describe("the FAILED -> retry path", () => {
     });
 
     const res = await logWebhookEvent(
-      "razorpay",
+      "RAZORPAY",
       "evt",
       "payment.captured",
       {},
@@ -112,7 +112,7 @@ describe("the FAILED -> retry path", () => {
     mockFindUnique.mockResolvedValue(null);
 
     const res = await logWebhookEvent(
-      "razorpay",
+      "RAZORPAY",
       "evt",
       "payment.captured",
       {},
@@ -131,7 +131,7 @@ describe("the FAILED -> retry path", () => {
       claimedAt: null,
     });
 
-    const res = await logWebhookEvent("razorpay", "e1", "payment.captured", {});
+    const res = await logWebhookEvent("RAZORPAY", "e1", "payment.captured", {});
 
     expect(res).toMatchObject({ isNew: true, priorError: "boom" });
     expect(mockUpdateMany.mock.calls[0][0].data.error).toBe(
@@ -148,7 +148,7 @@ describe("the FAILED -> retry path", () => {
       claimedAt: ONE_MINUTE_AGO,
     });
 
-    const res = await logWebhookEvent("razorpay", "e1", "payment.captured", {});
+    const res = await logWebhookEvent("RAZORPAY", "e1", "payment.captured", {});
 
     expect(res.isNew).toBe(false);
     expect(mockUpdateMany).not.toHaveBeenCalled();
@@ -163,7 +163,7 @@ describe("the FAILED -> retry path", () => {
     });
     mockUpdateMany.mockResolvedValue({ count: 0 });
 
-    const res = await logWebhookEvent("stream", "e1", "call.ended", {});
+    const res = await logWebhookEvent("STREAM", "e1", "call.ended", {});
 
     expect(res.isNew).toBe(false);
     expect(mockUpdateMany.mock.calls[0][0].where).toMatchObject({
@@ -184,7 +184,7 @@ describe("the FAILED -> retry path", () => {
         receivedAt: SIX_MINUTES_AGO,
       });
 
-      const res = await logWebhookEvent("stream", "e1", "call.ended", {});
+      const res = await logWebhookEvent("STREAM", "e1", "call.ended", {});
 
       expect(res).toEqual({ isNew: false, eventRecordId: "r1" });
     }
@@ -202,7 +202,7 @@ describe("the IN-PROGRESS staleness escape", () => {
       claimedAt: SIX_MINUTES_AGO,
     });
 
-    const res = await logWebhookEvent("stream", "e1", "call.ended", {});
+    const res = await logWebhookEvent("STREAM", "e1", "call.ended", {});
 
     expect(res.isNew).toBe(true);
     expect(mockUpdateMany.mock.calls[0][0].where).toEqual({
@@ -221,7 +221,7 @@ describe("the IN-PROGRESS staleness escape", () => {
     });
     mockUpdateMany.mockResolvedValue({ count: 0 });
 
-    const res = await logWebhookEvent("stream", "e1", "call.ended", {});
+    const res = await logWebhookEvent("STREAM", "e1", "call.ended", {});
 
     expect(res.isNew).toBe(false);
   });
@@ -235,7 +235,7 @@ describe("the IN-PROGRESS staleness escape", () => {
       claimedAt: ONE_MINUTE_AGO,
     });
 
-    const res = await logWebhookEvent("stream", "e1", "call.ended", {});
+    const res = await logWebhookEvent("STREAM", "e1", "call.ended", {});
 
     expect(res.isNew).toBe(false);
     expect(mockUpdateMany).not.toHaveBeenCalled();
@@ -294,7 +294,7 @@ describe("the SUCCESS path stays idempotent", () => {
       receivedAt: SIX_MINUTES_AGO,
     });
 
-    const res = await logWebhookEvent("stream", "e1", "call.ended", {});
+    const res = await logWebhookEvent("STREAM", "e1", "call.ended", {});
 
     expect(res.isNew).toBe(false);
     expect(mockUpdateMany).not.toHaveBeenCalled();

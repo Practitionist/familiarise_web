@@ -53,6 +53,7 @@ jest.mock("../../lib/observability/report", () => ({
 import prisma from "../../lib/prisma";
 import { reportSentryMessage } from "../../lib/observability/report";
 import { processRazorpayWebhookEvent } from "../../app/api/webhooks/razorpay-dispatch";
+import { processStreamEvent } from "../../lib/stream/webhook-dispatch";
 import { sweepStuckWebhookEvents } from "../../scripts/cleanup/sweep-stuck-webhook-events";
 import {
   applyErrorBudget,
@@ -70,7 +71,7 @@ const mockProcess = processRazorpayWebhookEvent as jest.Mock;
 const stuckRow = (over: Record<string, unknown> = {}) => ({
   eventId: "payment.captured:pay_1",
   eventType: "payment.captured",
-  provider: "razorpay",
+  provider: "RAZORPAY",
   payload: { payment: { entity: { id: "pay_1" } } },
   receivedAt: new Date("2026-06-01T00:00:00Z"),
   claimedAt: null as Date | null | undefined,
@@ -128,7 +129,7 @@ describe("sweepStuckWebhookEvents", () => {
 
     const where = mockWe.findMany.mock.calls[0][0].where;
     expect(where).toMatchObject({
-      provider: { in: ["razorpay", "stream"] },
+      provider: { in: ["RAZORPAY", "STREAM"] },
     });
     expect(where.OR).toEqual([
       { processed: false, error: null },
@@ -149,6 +150,19 @@ describe("sweepStuckWebhookEvents", () => {
     expect(env.created_at).toBeUndefined();
     expect(evType).toBe("payment.captured");
     expect(evId).toBe("payment.captured:pay_1");
+  });
+
+  it("routes a stuck Stream row to the Stream dispatcher and never the payment one", async () => {
+    mockWe.findMany.mockResolvedValue([
+      { ...stuckRow(), provider: "STREAM", eventType: "call.ended" },
+    ]);
+    (processStreamEvent as jest.Mock).mockResolvedValue(undefined);
+    mockWe.findUnique.mockResolvedValue({ error: null, processed: true });
+
+    await sweepStuckWebhookEvents({ staleMinutes: 6 });
+
+    expect(processStreamEvent).toHaveBeenCalledTimes(1);
+    expect(mockProcess).not.toHaveBeenCalled();
   });
 
   it("hands back a row stored whole as it was signed, envelope time included", async () => {

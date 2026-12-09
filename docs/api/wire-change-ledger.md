@@ -458,7 +458,7 @@ These land with the cutover baseline (`docs/prisma/04-baseline-drops.md`: DR-01,
 
 Dropped columns that no route returned are listed in `docs/prisma/04-baseline-drops.md` and are not repeated here: `Mentorship.lastRolledAt` and `rollPausedAt`, `Meeting.passcode` and `hostKeys`, `MeetingPresence.closedByEnd`, the two `Referral` reward-paid stamps, `ReferralCode.referrerRewardPaise` and `refereeRewardPaise`, `OverageEvent.lastChargeAttemptAt` and `chargeAttemptCount`, `WebhookEndpoint.createdByMembershipId`, `missingDetectedAt` on documents and materials, `PlatformVideoConfig.updatedById`, `MaintenanceRemediation.appointmentIds`, `OrgWorkspaceProfile.notificationRoutingMode`, the occurrence remedy-choice stamps, the booking bps snapshots and `UsageLedgerEntry.minutesConsumed`.
 
-### 6.3 Cutover baseline types and enums (#3346, cutover baseline branch)
+### 6.4 Cutover baseline types and enums (#3346, cutover baseline branch)
 
 These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. The database values change with the reseed, so no `@map` keeps an old spelling. The record is `docs/decisions/2026-12-09-baseline-types-enums.md`.
 
@@ -470,6 +470,18 @@ These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach
 | #3346 | open (cutover baseline) | Response header `X-Run-Outcome` on `/api/cleanup/[job]` and `POST /api/admin/system-jobs/run`                                                                                  | lower case                                                                                              | upper case, the same eight values                                                                | res | `X-Job-Outcome` is unchanged.                                                                                    |
 | #3346 | open (cutover baseline) | The database: `Payment.paymentMethod`                                                                                                                                          | `text`                                                                                                  | enum `PaymentMethod`                                                                             | n/a | A mobile schema copy that writes a payment must send one of the eight values.                                    |
 | #3346 | open (cutover baseline) | The database: `SystemJobExecution`                                                                                                                                             | `result->>'outcome'`                                                                                    | column `outcome`, enum `RunOutcome`                                                              | n/a |                                                                                                                  |
+
+### 6.5 Cutover baseline accepted types (cutover baseline branch)
+
+These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. The record is `docs/decisions/2026-12-09-baseline-accepted-types.md`.
+
+| Route or reader                                  | Old                                   | New                                                             |
+| ------------------------------------------------ | ------------------------------------- | --------------------------------------------------------------- |
+| `GET /api/admin/payouts`, `payouts[]`            | `kind`: `"INSTANT"` or `null`         | `isInstant`: `true` or `false`                                  |
+| `GET /api/admin/payouts` query                   | `kind=INSTANT`                        | unchanged                                                       |
+| `GET /api/admin/leads`, `leads[].sourceCategory` | `enterprise`, `team-training`         | `ENTERPRISE`, `TEAM_TRAINING`                                   |
+| `POST /api/contact`, body `category`             | `enterprise`, `team-training`, others | unchanged; only those two still open a lead                     |
+| `GET`, `PATCH /api/admin/video-config`           | `480p`, `720p`, `1080p`               | unchanged; the stored enum maps `P480`, `P720`, `P1080` to them |
 
 ## 7. Pending: not on `dev` yet
 

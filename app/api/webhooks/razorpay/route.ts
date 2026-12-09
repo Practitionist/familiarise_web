@@ -163,7 +163,7 @@ export async function POST(req: NextRequest) {
 
   // Idempotency check (synchronous — must complete before returning 200)
   const { isNew, claim, receivedAt, priorError } = await logWebhookEvent(
-    "razorpay",
+    "RAZORPAY",
     eventId,
     eventType,
     rawEvent,

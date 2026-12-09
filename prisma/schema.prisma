@@ -6638,7 +6638,8 @@ model ExpertPayout {
   status           PayoutStatus   @default(PENDING)
   method           PayoutMethod
   batchId          String?
-  kind                String? // #1771 row 6 — 'INSTANT'; null = the Monday batch
+  /// An instant payout, minted on request; false = the Monday batch.
+  isInstant           Boolean        @default(false)
 
   // TDS (Tax Deducted at Source) — Section 194J
   tdsDeducted           BigInt    @default(0) // TDS amount deducted from this payout, in paise
@@ -7073,7 +7074,7 @@ model IdempotencyRecord {
 
 model WebhookEvent {
   id          String    @id @default(cuid())
-  provider    String // razorpay, stripe, etc.
+  provider    WebhookProvider
   eventId     String    @unique
   eventType   String
   payload     Json
@@ -7100,6 +7101,12 @@ model WebhookEvent {
   @@index([processed])
   @@index([eventType])
   @@index([receivedAt])
+}
+
+/// Who sent an inbound webhook; with the event id it names one delivery, so a misspelling cannot fork the dedup space.
+enum WebhookProvider {
+  RAZORPAY
+  STREAM
 }
 
 model DiscountCode {
@@ -7170,7 +7177,7 @@ model Referral {
   refereeRewardAmountPaise  BigInt?                @map("refereeRewardAmount")
   signedUpAt                DateTime               @default(now()) @db.Timestamptz(3)
   qualifiedAt               DateTime? @db.Timestamptz(3)
-  qualifyingAction          String?
+  qualifyingAction          ReferralQualifyingAction?
   // The capture that moved it to QUALIFYING and the session that must be delivered to vest.
   qualifyingPaymentId       String?
   qualifyingPayment         Payment?               @relation("ReferralQualifyingPayment", fields: [qualifyingPaymentId], references: [id], onDelete: SetNull)
@@ -7207,6 +7214,12 @@ model Referral {
   @@index([organizationId])
   @@index([qualifyingPaymentId])
   @@index([qualifyingOccurrenceId])
+}
+
+/// What made a referral qualify: the referee's own first paid booking, or, for a referred expert, the first paid booking they received.
+enum ReferralQualifyingAction {
+  FIRST_PAID_BOOKING
+  FIRST_PAID_BOOKING_RECEIVED
 }
 
 model ReferralCredit {
@@ -7385,11 +7398,18 @@ model PlatformPricingConfig {
 // lib/stream/video-quality.ts keys; a missing row reads as that module's defaults.
 model PlatformVideoConfig {
   id                          String   @id @default("singleton")
-  callTargetResolution        String   @default("720p")
-  recordingQuality            String   @default("720p")
-  screenshareTargetResolution String   @default("1080p")
+  callTargetResolution        VideoResolution @default(P720)
+  recordingQuality            VideoResolution @default(P720)
+  screenshareTargetResolution VideoResolution @default(P1080)
   createdAt                   DateTime @default(now()) @db.Timestamptz(3)
   updatedAt                   DateTime @updatedAt @db.Timestamptz(3)
+}
+
+/// A call, recording or share resolution; each column's own allowed subset (no 480p recording) lives in lib/stream/video-quality.ts.
+enum VideoResolution {
+  P480  @map("480p")
+  P720  @map("720p")
+  P1080 @map("1080p")
 }
 
 enum ReferralStatus {
@@ -8698,7 +8718,7 @@ model Lead {
   // (CR #1243); later genuine inquiries hash differently and create new
   // rows instead of being swallowed by the unique constraint.
   submissionKey  String     @unique
-  sourceCategory String
+  sourceCategory LeadSource
   companyName    String?
   contactName    String
   contactEmail   String @db.VarChar(320)
@@ -8711,6 +8731,12 @@ model Lead {
 
   @@index([status, createdAt])
   @@index([contactEmail])
+}
+
+/// The contact-form inquiry categories that open a lead.
+enum LeadSource {
+  ENTERPRISE
+  TEAM_TRAINING
 }
 
 enum LeadStatus {
