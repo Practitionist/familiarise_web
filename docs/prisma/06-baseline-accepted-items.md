@@ -28,6 +28,8 @@ CHECKs go in `prisma/sql/check-constraints.sql` (the file's `-- SPLIT` conventio
 | AC-J  | Names (14)                                                 |
 | AC-K  | The smaller calls (7, each pointing at an entry elsewhere) |
 
+Built on the baseline branch: AC-G1, G2, G4, G5, AC-H1 to H5, AC-I1 and AC-I2 (record: `docs/decisions/2026-12-09-baseline-accepted-integrity.md`). The record lists where the build differs from the text below.
+
 Total: 62 entries (71 counting the sub-rows of AC-F2 and AC-F4). Each entry stands for one audit row or one tight group of them, so the owner's "about 150 items" is the count of rows inside these entries.
 
 ## AC-A. Strings that become enums
