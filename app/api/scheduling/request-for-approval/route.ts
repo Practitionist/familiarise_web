@@ -783,7 +783,7 @@ export async function POST(req: NextRequest) {
                 [
                   {
                     userId: consultationPlan.expertProfile.user.id,
-                    role: "CONSULTANT",
+                    role: "EXPERT",
                   },
                   { userId: session.user.id, role: "LEARNER" },
                 ],

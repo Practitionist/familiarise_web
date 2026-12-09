@@ -493,12 +493,6 @@ export const NotificationPreferenceSchema = z.object({
   // Channel preferences
   inAppEnabled: z.boolean().default(true),
   emailEnabled: z.boolean().default(true),
-  pushEnabled: z.boolean().default(false),
-
-  // Legacy category preferences (kept for backward compatibility)
-  mentions: z.boolean().default(false),
-  directMessages: z.boolean().default(false),
-  updates: z.boolean().default(false),
 
   // Category preferences
   appointmentReminders: z.boolean().default(true),
@@ -536,16 +530,10 @@ export const WallClockTimeSchema = z
 
 /**
  * PUT body: any subset of the live switches; an unknown key is a 400, not a
- * silent drop. Columns no sender reads (push, the legacy categories) are not writable.
+ * silent drop.
  */
 export const NotificationPreferenceUpdateSchema =
-  NotificationPreferenceSchema.omit({
-    pushEnabled: true,
-    mentions: true,
-    directMessages: true,
-    updates: true,
-  })
-    .partial()
+  NotificationPreferenceSchema.partial()
     .extend({
       quietHoursStart: WallClockTimeSchema.nullable().optional(),
       quietHoursEnd: WallClockTimeSchema.nullable().optional(),

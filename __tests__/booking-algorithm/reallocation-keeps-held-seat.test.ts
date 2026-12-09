@@ -76,7 +76,7 @@ function classWorld(
   const payments: Row[] = opts.payments ?? [HELD_SEAT_PAYMENT];
   const participants = memTable(
     opts.seats ?? [
-      seat(HOST, "CONSULTANT"),
+      seat(HOST, "EXPERT"),
       seat(LEARNER, "LEARNER", { status: "HELD", paymentId: "pay-held" }),
     ],
     "seat",
@@ -277,7 +277,7 @@ describe("class reallocation keeps a HELD seat held", () => {
 
 describe("a re-plan carries learner seats only", () => {
   const staffedSeats = () => [
-    seat(HOST, "CONSULTANT"),
+    seat(HOST, "EXPERT"),
     seat(LEARNER, "LEARNER"),
     seat(COLLABORATOR, "COLLABORATOR"),
   ];

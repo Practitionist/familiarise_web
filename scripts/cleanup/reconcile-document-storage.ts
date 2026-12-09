@@ -319,9 +319,7 @@ async function setMissingFlag(
   if (ids.length === 0) return;
   const args = {
     where: { id: { in: ids } },
-    data: missing
-      ? { isStorageMissing: true, missingDetectedAt: new Date() }
-      : { isStorageMissing: false, missingDetectedAt: null },
+    data: missing ? { isStorageMissing: true } : { isStorageMissing: false },
   };
   if (table === "appointmentDocument") {
     await prisma.appointmentDocument.updateMany(args);

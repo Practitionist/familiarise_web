@@ -45,13 +45,14 @@ export async function getPlatformTotals(
   ] = await Promise.all([
     prisma.user.count(),
     prisma.user.count({ where: { createdAt: { gte: monthStart } } }),
-    prisma.user.count({ where: { role: PlatformRole.CONSULTANT } }),
-    prisma.user.count({
-      where: { role: PlatformRole.CONSULTANT, onboardingCompleted: true },
+    // Personas are profile rows; "active" means the owner finished onboarding.
+    prisma.expertProfile.count(),
+    prisma.expertProfile.count({
+      where: { user: { onboardingCompleted: true } },
     }),
-    prisma.user.count({ where: { role: PlatformRole.LEARNER } }),
-    prisma.user.count({
-      where: { role: PlatformRole.LEARNER, onboardingCompleted: true },
+    prisma.learnerProfile.count(),
+    prisma.learnerProfile.count({
+      where: { user: { onboardingCompleted: true } },
     }),
     prisma.user.count({ where: { role: PlatformRole.STAFF } }),
     prisma.appointment.count(),

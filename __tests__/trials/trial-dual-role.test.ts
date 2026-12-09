@@ -12,7 +12,7 @@ const session = {
   user: {
     id: "u-dual",
     role: "CONSULTANT",
-    learnerProfileId: "cee-dual",
+    learnerProfileId: "cee-dual" as string | undefined,
     expertProfileId: "cp-dual",
   },
 };
@@ -83,7 +83,13 @@ const state = {
   } | null,
   openRequests: 0,
   learnerMembership: true as boolean,
+  /** The caller's learner profile id; null until the first booking creates one. */
+  ownLearnerProfile: "cee-dual" as string | null,
 };
+const learnerUpsert = jest.fn(async () => {
+  state.ownLearnerProfile = "cee-new";
+  return { id: "cee-new" };
+});
 const trialCreate = jest.fn(async () => {
   lock.events.push("create");
   return {
@@ -156,10 +162,23 @@ jest.mock("../../lib/prisma", () => {
         })),
       },
       learnerProfile: {
-        findUnique: jest.fn(async () => ({
-          user: { id: "u-dual", name: "Dual", image: null },
-        })),
+        // By user: ensureConsulteeProfile's read; by id: the route's own read.
+        findUnique: jest.fn(
+          async ({ where }: { where: { userId?: string; id?: string } }) => {
+            if (where.userId) {
+              return state.ownLearnerProfile
+                ? {
+                    id: state.ownLearnerProfile,
+                    user: { learnerProfileId: state.ownLearnerProfile },
+                  }
+                : null;
+            }
+            return { user: { id: "u-dual", name: "Dual", image: null } };
+          },
+        ),
+        upsert: (...a: unknown[]) => learnerUpsert(...(a as [])),
       },
+      user: { updateMany: jest.fn(async () => ({ count: 1 })) },
       $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
     },
   };
@@ -167,6 +186,7 @@ jest.mock("../../lib/prisma", () => {
 
 import { NextRequest } from "next/server";
 import { POST } from "../../app/api/trials/route";
+import { trialCreateBody } from "../../lib/booking/picked-time";
 
 const pickStart = new Date(
   Math.ceil((Date.now() + 3 * 86_400_000) / 3_600_000) * 3_600_000,
@@ -199,6 +219,8 @@ beforeEach(() => {
   state.lockedSettings = null;
   state.openRequests = 0;
   state.learnerMembership = true;
+  state.ownLearnerProfile = "cee-dual";
+  session.user.learnerProfileId = "cee-dual";
   lock.busy = false;
   lock.events = [];
 });
@@ -282,4 +304,63 @@ it("a busy cap lock answers 409 REQUEST_CAP_BUSY with a retry hint", async () =>
   expect(body.code).toBe("REQUEST_CAP_BUSY");
   expect(body.retryAfter).toBe(5);
   expect(trialCreate).not.toHaveBeenCalled();
+});
+
+describe("an expert's first trial, before any learner profile exists", () => {
+  // The body MentorshipTrialStep sends when the profile read answers 404.
+  const firstTrial = (extra: Record<string, unknown> = {}) => {
+    const { learnerProfileId: _omitted, ...body } = trialCreateBody({
+      learnerProfileId: "unused",
+      expertProfileId: state.planOwner,
+      mentorshipPlanId: "plan-1",
+      pick: pickedSlot,
+    });
+    return POST(
+      new NextRequest("http://localhost/api/trials", {
+        method: "POST",
+        body: JSON.stringify({ ...body, ...extra }),
+      }),
+    );
+  };
+
+  beforeEach(() => {
+    session.user.learnerProfileId = undefined;
+    state.ownLearnerProfile = null;
+  });
+
+  it("creates the caller's own learner profile and books the trial on it", async () => {
+    const res = await firstTrial();
+    expect(res.status).toBe(201);
+    expect(learnerUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: "u-dual" } }),
+    );
+    expect(trialCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({ learnerProfileId: "cee-new" }),
+    });
+  });
+
+  it("still refuses the caller's own plan, and creates no profile for it", async () => {
+    state.planOwner = "cp-dual";
+    const res = await firstTrial();
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("SELF_BOOKING");
+    expect(learnerUpsert).not.toHaveBeenCalled();
+  });
+
+  it("refuses an org tag without a LEARNER membership before creating any profile", async () => {
+    state.learnerMembership = false;
+    const res = await firstTrial({ organizationId: "org-b" });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe("ORG_LEARNER_REQUIRED");
+    expect(learnerUpsert).not.toHaveBeenCalled();
+    expect(trialCreate).not.toHaveBeenCalled();
+  });
+
+  it("refuses a back-office caller that names no learner profile", async () => {
+    session.user.role = "STAFF";
+    const res = await firstTrial();
+    expect(res.status).toBe(400);
+    expect(learnerUpsert).not.toHaveBeenCalled();
+    expect(trialCreate).not.toHaveBeenCalled();
+  });
 });

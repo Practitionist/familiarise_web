@@ -223,13 +223,7 @@ describe("readRecordings", () => {
     expect(mockRecordingCount).toHaveBeenCalledWith({
       where: recordingsWhere(filters, NOW),
     });
-    for (const column of [
-      "storagePath",
-      "recordingUrl",
-      "thumbnailUrl",
-      "previewClipUrl",
-      "previewClipStoragePath",
-    ]) {
+    for (const column of ["storagePath", "recordingUrl", "thumbnailUrl"]) {
       expect(args.select).not.toHaveProperty(column);
     }
   });

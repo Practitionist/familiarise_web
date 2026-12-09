@@ -6,6 +6,10 @@ import { Prisma, RefundStatus, PaymentGateway } from "@prisma/client";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readPageParams } from "@/lib/backoffice/list-paging";
 import type { RefundListItem } from "@/lib/backoffice/money-list-schemas";
+import {
+  PARTIAL_SEARCH_COUNT_CAP,
+  refundSearch,
+} from "@/lib/backoffice/money-search";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import { RefundReplayExpiredError } from "@/lib/payments/operations/refund";
@@ -81,12 +85,11 @@ export async function GET(req: NextRequest) {
     const { status, gateway, search } = filters.data;
     const { page, limit, skip } = readPageParams(searchParams);
 
+    const found = search ? refundSearch(search) : null;
     const where: Prisma.RefundWhereInput = {
       ...(status ? { status } : {}),
       ...(gateway ? { paymentGateway: gateway } : {}),
-      ...(search
-        ? { refundId: { contains: search, mode: "insensitive" } }
-        : {}),
+      ...found?.where,
     };
 
     // The status counts are dashboard-wide, unfiltered by search or gateway.
@@ -100,7 +103,11 @@ export async function GET(req: NextRequest) {
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           select: REFUND_LIST_SELECT,
         }),
-        prisma.refund.count({ where }),
+        // A fragment search scans, so its count stops at the cap.
+        prisma.refund.count({
+          where,
+          ...(found?.partial ? { take: PARTIAL_SEARCH_COUNT_CAP } : {}),
+        }),
         prisma.refund.count({ where: { status: "PENDING" } }),
         prisma.refund.count({ where: { status: "SUCCEEDED" } }),
         prisma.refund.count({ where: { status: "FAILED" } }),

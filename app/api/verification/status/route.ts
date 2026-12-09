@@ -45,7 +45,6 @@ export async function GET() {
                 originalName: true,
                 fileSize: true,
                 mimeType: true,
-                fileUrl: true,
                 description: true,
                 uploadedAt: true,
                 isValid: true,

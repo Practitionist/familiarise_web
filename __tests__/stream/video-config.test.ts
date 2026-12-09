@@ -93,8 +93,8 @@ describe("getPlatformVideoConfig", () => {
 });
 
 describe("/api/admin/video-config", () => {
-  it("lets STAFF and ADMIN manage the surface", () => {
-    expect(hasBackofficePermission("STAFF", "videoConfig.manage")).toBe(true);
+  it("lets only ADMIN manage the surface: quality drives the video bill", () => {
+    expect(hasBackofficePermission("STAFF", "videoConfig.manage")).toBe(false);
     expect(hasBackofficePermission("ADMIN", "videoConfig.manage")).toBe(true);
     expect(hasBackofficePermission("CONSULTANT", "videoConfig.manage")).toBe(
       false,
@@ -150,7 +150,6 @@ describe("/api/admin/video-config", () => {
         create: expect.objectContaining({
           recordingQuality: "P1080",
           callTargetResolution: "P720",
-          updatedById: "staff-1",
         }),
         update: expect.objectContaining({ recordingQuality: "P1080" }),
       }),

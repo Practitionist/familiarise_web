@@ -55,7 +55,6 @@ export const PATCH = withOpsAction(
           screenshareTargetResolution: videoResolutionOf(
             screenshareTargetResolution ?? before.screenshareTargetResolution,
           ),
-          updatedById: ctx.actor.userId,
         },
         update: {
           callTargetResolution: callTargetResolution
@@ -67,7 +66,6 @@ export const PATCH = withOpsAction(
           screenshareTargetResolution: screenshareTargetResolution
             ? videoResolutionOf(screenshareTargetResolution)
             : undefined,
-          updatedById: ctx.actor.userId,
         },
       });
       const after = await getPlatformVideoConfig(tx);

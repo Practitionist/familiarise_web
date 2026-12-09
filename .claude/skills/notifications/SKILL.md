@@ -90,7 +90,7 @@ Novu Free is 10,000 workflow runs a month, counted across Development **and** Pr
 ## Settings and unsubscribe
 
 - `PUT /api/novu/preferences` parses the strict `NotificationPreferenceUpdateSchema` (`schemas/user.ts`): an unknown key, a non-`HH:MM` time, an unknown zone or an empty quiet window is a 400. GET and PUT answer through `NotificationPreferenceSchema`.
-- There is no marketing switch: marketing email and the newsletter follow the `MARKETING_COMMS` consent, and the panel links to Settings › Account › Data consent. The strict PUT rejects `marketingEmails` (unread column).
+- There is no marketing switch: marketing email and the newsletter follow the `MARKETING_COMMS` consent, and the panel links to Settings › Account › Data consent. The strict PUT rejects `marketingEmails` (the column is gone).
 - The panel shows only the switches `receivableSwitches` (`lib/notifications/receivable.ts`) returns for the viewer's role. A new category, or an event sent to a new audience, updates that map, its test and the role table in `docs/notifications/02-workflows-and-api.md`.
 - Panel saves are optimistic and share one mutation scope (serialized); never write a preference from a time input's `onChange`.
 - The bell-header gear is overlaid at offsets measured on `@novu/react` 3.19.2: the ⋯ row starts 10 px below the popover top and the gear sits 8 px left of ⋯ (`components/notifications/NotificationInbox.tsx`). Recheck both on any Novu SDK upgrade.
@@ -155,4 +155,4 @@ Relay fault drills run locally, never on a preview: previews refuse every relay 
 
 ## Deprecated & Superseded Approaches
 
-- The `clear-native-mutes` script and the `scrub-subscriber-pii` script were one-time cleanups that ran on Production on 2026-11-08 and are deleted. The relay's legacy guards (`review:legacy_delivery_format`, `review:legacy_broadcast`) are deleted too; a row with a `lastError` but no `firstAttemptAt` is now simply sent. Nothing writes the `BROADCAST` outbox kind, though the enum value remains in the schema.
+- The `clear-native-mutes` script and the `scrub-subscriber-pii` script were one-time cleanups that ran on Production on 2026-11-08 and are deleted. The relay's legacy guards (`review:legacy_delivery_format`, `review:legacy_broadcast`) are deleted too; a row with a `lastError` but no `firstAttemptAt` is now simply sent. The `NotificationOutboxKind` enum has no `BROADCAST` value.

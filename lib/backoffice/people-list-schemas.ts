@@ -197,6 +197,24 @@ export const leadPageSchema = z.object({
 });
 export type LeadRow = z.infer<typeof leadPageSchema>["leads"][number];
 
+/** The `persona` filter of `GET /api/admin/users`: users holding that profile. */
+export const userPersonaFilterSchema = z.enum(["EXPERT", "LEARNER"]);
+export type UserPersonaFilter = z.infer<typeof userPersonaFilterSchema>;
+
+/** The query the user directory sends to `GET /api/admin/users`. */
+export function userListSearchParams(filters: {
+  page: number;
+  search: string;
+  role: string | null;
+  persona: UserPersonaFilter | null;
+}): URLSearchParams {
+  const params = new URLSearchParams({ page: String(filters.page) });
+  if (filters.search) params.set("search", filters.search);
+  if (filters.role) params.set("role", filters.role);
+  if (filters.persona) params.set("persona", filters.persona);
+  return params;
+}
+
 /** One page of `GET /api/admin/users`. */
 export const userListPageSchema = z.object({
   users: z.array(

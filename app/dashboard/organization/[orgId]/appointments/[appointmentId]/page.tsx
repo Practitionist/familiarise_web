@@ -68,7 +68,7 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
     // The live proposal, so the badge reads "Being moved" here as on every page.
     reschedule: open
       ? {
-          by: open.initiatorRole === "CONSULTANT" ? "CONSULTANT" : "REQUESTER",
+          by: open.initiatorRole === "EXPERT" ? "CONSULTANT" : "REQUESTER",
           proposedStartsAt: open.proposedTimes[0]?.startsAt ?? null,
           originalStartsAt: null,
           expiresAt: open.expiresAt,

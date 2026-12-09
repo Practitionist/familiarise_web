@@ -40,6 +40,7 @@ import { useOrgScope } from "@/hooks/useOrgScope";
 import { scopeOrgId } from "@/lib/api/scope/parse";
 import { useSession } from "@/lib/auth-client";
 import { useServerSessionFacts } from "@/components/dashboard/ServerUserId";
+import { personasOf } from "@/lib/auth/personas";
 import { useSearchParams } from "next/navigation";
 import { useToast } from "@/components/ui/use-toast";
 
@@ -197,18 +198,12 @@ export const ChatSidebar = () => {
   const { client, setActiveChannel } = useChatContext();
   const { openConversation, markLinkUnavailable } = useChatPane();
   const { toast } = useToast();
-  // The app role, NOT `client.user.role` — mapRoleToStream collapses every
-  // non-staff account to Stream's `"user"`, so the old `=== "consultant"`
-  // check here could never be true.
+  // The app session, not `client.user.role`: every non-staff Stream user is
+  // `"user"`. The expert persona comes from the profile, never the role value.
   const { data: session } = useSession();
   const serverFacts = useServerSessionFacts();
   const appRole = session?.user?.role ?? serverFacts.role;
-  const isConsultant =
-    appRole === "CONSULTANT" ||
-    Boolean(
-      (session?.user as { expertProfileId?: string | null } | undefined)
-        ?.expertProfileId,
-    );
+  const isConsultant = personasOf(session?.user ?? {}).includes("EXPERT");
   // Channels can only be created against a webinar or class the viewer hosts,
   // so a consultee's dropdown had exactly one entry: "No events found".
   const canCreateChannels =

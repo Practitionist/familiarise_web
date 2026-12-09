@@ -36,7 +36,7 @@ describe("recordParticipants", () => {
       t,
       "apt_1",
       [
-        { userId: "u1", role: "CONSULTANT" },
+        { userId: "u1", role: "EXPERT" },
         { userId: "u2", role: "LEARNER" },
         { userId: "u2", role: "LEARNER" },
       ],
@@ -47,7 +47,7 @@ describe("recordParticipants", () => {
         {
           appointmentId: "apt_1",
           userId: "u1",
-          role: "CONSULTANT",
+          role: "EXPERT",
           status: "HELD",
           paymentId: null,
           organizationId: "org1",

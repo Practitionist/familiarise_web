@@ -151,10 +151,14 @@ describe("newsletter broadcast audience", () => {
 
   it("composes sources, tags and role on the confirmed list", () => {
     expect(
-      audienceWhere({ sources: ["BLOG"], tags: ["beta"], role: "EXPERT" }),
+      audienceWhere({
+        sources: ["USE_CASE_PAGE"],
+        tags: ["beta"],
+        role: "EXPERT",
+      }),
     ).toEqual({
       status: "SUBSCRIBED",
-      source: { in: ["BLOG"] },
+      source: { in: ["USE_CASE_PAGE"] },
       tags: { hasSome: ["beta"] },
       user: { is: { expertProfile: { isNot: null } } },
     });
