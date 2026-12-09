@@ -458,6 +458,17 @@ These land with the cutover baseline (`docs/prisma/04-baseline-drops.md`: DR-01,
 
 Dropped columns that no route returned are listed in `docs/prisma/04-baseline-drops.md` and are not repeated here: `Mentorship.lastRolledAt` and `rollPausedAt`, `Meeting.passcode` and `hostKeys`, `MeetingPresence.closedByEnd`, the two `Referral` reward-paid stamps, `ReferralCode.referrerRewardPaise` and `refereeRewardPaise`, `OverageEvent.lastChargeAttemptAt` and `chargeAttemptCount`, `WebhookEndpoint.createdByMembershipId`, `missingDetectedAt` on documents and materials, `PlatformVideoConfig.updatedById`, `MaintenanceRemediation.appointmentIds`, `DataBreach.principalNotification*`, `OrgWorkspaceProfile.notificationRoutingMode`, the occurrence remedy-choice stamps, the booking bps snapshots and `UsageLedgerEntry.minutesConsumed`.
 
+### 6.4 Leftover mentorship names (on `feat/cutover-baseline`, not on `dev`)
+
+Nothing is aliased; the old key is refused or absent after the baseline lands. The database names are the ones the baseline migration creates, with no `@map`.
+
+| Group                    | Route or reader                                                                                      | Old                                                                                    | New                                                                          |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Notification preferences | `GET`, `PUT /api/novu/preferences` body and response; `GET /api/user/privacy/export` `notifications` | `subscriptionAlerts` (a `PUT` carrying it is a 400, the body is strict)                | `mentorshipAlerts`                                                           |
+| Notification category    | Novu workflow tag of every mentorship workflow; `FailedEmail.deliveryCategory`                       | `subscriptions`                                                                        | `mentorships` (the owner re-syncs Novu)                                      |
+| Database                 | `NotificationPreference` column, enum `NotificationCategory`                                         | `subscriptionAlerts`, `subscriptions`                                                  | `mentorshipAlerts`, `mentorships`                                            |
+| Database                 | Implicit join tables                                                                                 | `_ConsultantProfileToSubDomain`, `_ConsultantProfileToTag`, `_TopicToSubscriptionPlan` | `_ExpertProfileToSubDomain`, `_ExpertProfileToTag`, `_TopicToMentorshipPlan` |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.
@@ -548,7 +559,7 @@ The database column is the old name in the right-hand column.
 | `BookingUtilization.expertBpsAtBooking`                                                                                                                    | `consultantBpsAtBooking`    | #3334 |
 | `CancellationPolicy.expertInitiatedBps`                                                                                                                    | `consultantInitiatedBps`    | #3334 |
 
-Relation fields (`learnerProfile`, `mentorship`, `mentorshipPlan`, `mentorshipPlans`, and the rest of section 5) have no column and so no map. The implicit join tables keep their names (`_ConsultantProfileToSubDomain`, `_ConsultantProfileToTag`, `_TopicToConsultationPlan`, `_TopicToSubscriptionPlan`, `_TopicToWebinarPlan`, `_TopicToClassPlan`), because the relation name strings were not renamed.
+Relation fields (`learnerProfile`, `mentorship`, `mentorshipPlan`, `mentorshipPlans`, and the rest of section 5) have no column and so no map. On `dev` the implicit join tables keep their names (`_ConsultantProfileToSubDomain`, `_ConsultantProfileToTag`, `_TopicToConsultationPlan`, `_TopicToSubscriptionPlan`, `_TopicToWebinarPlan`, `_TopicToClassPlan`), because the relation name strings were not renamed. The cutover baseline renames three of them (section 6.4).
 
 ### 8.3 Enum values renamed by the train
 

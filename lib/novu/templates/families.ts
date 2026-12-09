@@ -64,7 +64,7 @@ const FAMILY_CATEGORY: Record<FamilyId, PreferenceCategory | null> = {
   refund: "payments",
   payout: "payments",
   referral: "payments",
-  subscription: "subscriptions",
+  subscription: "mentorships",
   trial: "trials",
   "support-ticket": "support",
   feedback: "feedback",

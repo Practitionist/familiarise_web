@@ -281,7 +281,7 @@ flowchart LR
 Both `resolveRecipientBellPolicy` (for in-app bells) and `loadEmailRecipients` (for emails) read the same `NotificationPreference` row and category columns (`EMAIL_CATEGORY_COLUMN`):
 
 - **Channels**: `allNotifications` (the master switch) and `inAppEnabled` gate bells; `allNotifications` and `emailEnabled` gate optional email. These are the only channel controls; a workspace operator has no separate setting.
-- **Category Columns (`NotificationPreference`)**: `appointmentReminders` (`appointments`), `paymentNotifications` (`payments`), `subscriptionAlerts` (`subscriptions`), `trialNotifications` (`trials`), `supportUpdates` (`support`), `feedbackAlerts` (`feedback`), `orgBillingAlerts` (`orgBilling`), `orgMembershipAlerts` (`orgMembership`), and `orgProgramAlerts` (`orgProgram`).
+- **Category Columns (`NotificationPreference`)**: `appointmentReminders` (`appointments`), `paymentNotifications` (`payments`), `mentorshipAlerts` (`mentorships`), `trialNotifications` (`trials`), `supportUpdates` (`support`), `feedbackAlerts` (`feedback`), `orgBillingAlerts` (`orgBilling`), `orgMembershipAlerts` (`orgMembership`), and `orgProgramAlerts` (`orgProgram`).
 
 ### Low-Level Policy & Delivery Guard Flowchart
 
