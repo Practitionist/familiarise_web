@@ -854,7 +854,7 @@ describe("a refund event that says its payment was never captured books nothing 
 describe("an invoice paid directly at the gateway", () => {
   test("keys its credit note on the gateway refund id, since no local Refund row exists", async () => {
     const tx = txStub();
-    tx.organizationInvoice.findFirst.mockResolvedValue({
+    tx.organizationInvoice.findUnique.mockResolvedValue({
       id: "inv_2",
       organizationId: "org_1",
       invoiceNumber: "INV-2",
