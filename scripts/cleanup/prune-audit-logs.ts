@@ -3,11 +3,10 @@
 import prisma from "../../lib/prisma";
 import type {
   AppointmentStatus,
-  ClassStatus,
   OrgAuditCategory,
   Prisma,
   TrialStatus,
-  WebinarStatus,
+  ScheduledEventStatus,
 } from "@prisma/client";
 import { z } from "zod";
 import { AUDIT_ACTIONS } from "../../lib/enterprise/audit-actions";
@@ -109,10 +108,7 @@ const TERMINAL_REQUEST: AppointmentStatus[] = [
   "CANCELLED",
   "EXPIRED",
 ];
-const TERMINAL_EVENT: (WebinarStatus & ClassStatus)[] = [
-  "COMPLETED",
-  "CANCELLED",
-];
+const TERMINAL_EVENT: ScheduledEventStatus[] = ["COMPLETED", "CANCELLED"];
 const TERMINAL_TRIAL: TrialStatus[] = ["COMPLETED", "CONVERTED", "CANCELLED"];
 
 /**

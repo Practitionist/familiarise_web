@@ -143,7 +143,7 @@ export async function recordOverageAtCheckout(
   // Cycle overage-so-far. A ProgramAssignment is per-cycle, so every
   // OverageEvent on this assignmentId is already cycle-scoped. No settledAt
   // filter (a mid-cycle invoice run stamps settledAt but must not reset the
-  // breaker); excludes REVERSED/BLOCKED/FAILED so a refunded/never-collected
+  // breaker); excludes REVERSED/FAILED so a refunded/never-collected
   // overage frees the ceiling again. Tax-exclusive (base + surcharge), like the cap.
   const currentAssignment =
     typeof tx.programAssignment?.findUnique === "function"
@@ -172,7 +172,7 @@ export async function recordOverageAtCheckout(
       programAssignmentId: cycleAssignmentIds
         ? { in: cycleAssignmentIds }
         : programAssignmentId,
-      chargeStatus: { notIn: ["REVERSED", "BLOCKED", "FAILED"] },
+      chargeStatus: { notIn: ["REVERSED", "FAILED"] },
     },
     _sum: { basePaise: true, surchargePaise: true },
   });

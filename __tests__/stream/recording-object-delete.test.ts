@@ -5,19 +5,12 @@
 const deleteR2Object = jest.fn();
 const listR2Keys = jest.fn();
 let r2Configured = false;
-const removeObjects = jest.fn();
-const list = jest.fn();
 
 jest.mock("../../lib/storage/r2-client", () => ({
   createR2PresignedGetUrl: jest.fn(),
   deleteR2Object: (...args: unknown[]) => deleteR2Object(...args),
   listR2Keys: (...args: unknown[]) => listR2Keys(...args),
   isR2Configured: () => r2Configured,
-}));
-
-jest.mock("../../lib/supabase-storage-core", () => ({
-  adminStorage: () => ({ from: () => ({ list }) }),
-  removeObjects: (...args: unknown[]) => removeObjects(...args),
 }));
 
 jest.mock("../../lib/stream-logger", () => ({
@@ -55,13 +48,8 @@ it.each(["result", "throw"])(
 );
 
 describe("deleteRecordingAssets", () => {
-  it("deletes the R2 copy and the preview folder from the previews bucket", async () => {
+  it("deletes the R2 copy", async () => {
     deleteR2Object.mockResolvedValue({ success: true });
-    list.mockResolvedValue({
-      data: [{ name: "clip.mp4" }, { name: "thumb.jpg" }],
-      error: null,
-    });
-    removeObjects.mockResolvedValue(true);
 
     await expect(
       deleteRecordingAssets({
@@ -72,13 +60,9 @@ describe("deleteRecordingAssets", () => {
     expect(deleteR2Object).toHaveBeenCalledWith({
       key: "recordings/rec-1/a.mp4",
     });
-    expect(removeObjects).toHaveBeenCalledWith("recordings-previews", [
-      "rec-1/clip.mp4",
-      "rec-1/thumb.jpg",
-    ]);
   });
 
-  it("fails without touching previews when the R2 delete fails", async () => {
+  it("fails and sweeps nothing further when the R2 delete fails", async () => {
     deleteR2Object.mockResolvedValue({
       success: false,
       error: "R2 DELETE failed",
@@ -88,13 +72,11 @@ describe("deleteRecordingAssets", () => {
       storagePath: "recordings/rec-1/a.mp4",
     });
     expect(result).toEqual({ success: false, error: "R2 DELETE failed" });
-    expect(removeObjects).not.toHaveBeenCalled();
+    expect(listR2Keys).not.toHaveBeenCalled();
   });
 
   it("sweeps every object under the recording's prefix and fails while any survives", async () => {
     r2Configured = true;
-    list.mockResolvedValue({ data: [], error: null });
-    removeObjects.mockResolvedValue(true);
     listR2Keys.mockResolvedValue({
       keys: [
         "recordings/rec-1/attempt-1.mp4",

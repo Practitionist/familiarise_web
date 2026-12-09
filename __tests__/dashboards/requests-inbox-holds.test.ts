@@ -147,11 +147,10 @@ describe("direct checkout holds", () => {
     });
     expect(row.deadline).toEqual(row.checkoutHold?.expiresAt);
     expect(row.bucket).toBe("waiting-on-them");
-    const presentation = deriveBookingPresentation(
-      row.presentation,
-      "CONSULTANT",
-      { viewerZone: "UTC", now: NOW },
-    );
+    const presentation = deriveBookingPresentation(row.presentation, "EXPERT", {
+      viewerZone: "UTC",
+      now: NOW,
+    });
     expect(rowActions(row, presentation)).toEqual({
       primary: null,
       secondary: [],
@@ -215,7 +214,7 @@ describe("approving a request's own times", () => {
       expect(isDialogFreeApproval(row)).toBe(true);
       const presentation = deriveBookingPresentation(
         row.presentation,
-        "CONSULTANT",
+        "EXPERT",
         { viewerZone: "UTC", now: NOW },
       );
       expect(rowActions(row, presentation).primary).toEqual({

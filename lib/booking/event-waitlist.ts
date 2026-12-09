@@ -11,7 +11,7 @@ import {
   BackupInterestStatus,
   Prisma,
   type CollaboratorStatus,
-  type ConsultantVerificationStatus,
+  type ExpertVerificationStatus,
   type OccurrenceCompletionStatus,
   type OrgPlanVisibility,
 } from "@prisma/client";
@@ -139,7 +139,7 @@ interface EventPlan {
   waitlistMax: number | null;
   expertProfile: {
     userId: string;
-    verificationStatus: ConsultantVerificationStatus;
+    verificationStatus: ExpertVerificationStatus;
     deletedAt: Date | null;
   } | null;
   collaborators: { expertProfileId: string }[];

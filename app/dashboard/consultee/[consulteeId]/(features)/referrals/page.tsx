@@ -7,7 +7,7 @@ export default async function ConsulteeReferralsPage({
   const { consulteeId } = await params;
   return (
     <ReferralsPage
-      role="LEARNER"
+      persona="LEARNER"
       creditsHref={`/dashboard/consultee/${consulteeId}/payments?tab=credits`}
     />
   );

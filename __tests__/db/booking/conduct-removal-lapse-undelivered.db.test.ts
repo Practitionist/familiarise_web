@@ -94,7 +94,7 @@ async function seedClass(shape: { delivered: number; underWay?: boolean }) {
     data: {
       appointmentId: appointment.id,
       userId: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       status: "CONFIRMED",
     },
   });

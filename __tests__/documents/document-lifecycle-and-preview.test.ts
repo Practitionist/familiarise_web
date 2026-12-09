@@ -223,7 +223,7 @@ describe("DELETE binds the action to the caller's side", () => {
     expect(
       (prisma.appointmentDocument.updateMany as jest.Mock).mock.calls[0][0]
         .where,
-    ).toMatchObject({ uploadedByRole: "CONSULTANT", rootDocumentId: null });
+    ).toMatchObject({ uploadedByRole: "EXPERT", rootDocumentId: null });
   });
 
   it("lets a learner withdraw only the latest pending version", async () => {

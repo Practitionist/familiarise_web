@@ -281,7 +281,7 @@ it("counts only confirmed delivery seats, the plan owner, accepted presenters an
   const unseated = await seedUser();
   const seat = {
     appointmentId: webinar.appointmentId,
-    role: "CONSULTANT",
+    role: "EXPERT",
   } as const;
   await prisma.appointmentParticipant.createMany({
     data: [

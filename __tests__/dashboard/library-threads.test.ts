@@ -38,7 +38,7 @@ describe("Documents library threads", () => {
           id: "r",
           rootDocumentId: "d",
           versionNo: 2,
-          uploadedByRole: "CONSULTANT",
+          uploadedByRole: "EXPERT",
           uploadedAt: new Date("2026-10-02T10:00:00Z"),
         }),
         row({

@@ -44,7 +44,7 @@ export const BOOKING_WORDS = [
 ] as const;
 export type BookingWord = (typeof BOOKING_WORDS)[number];
 
-export type StatusViewer = "CONSULTANT" | "LEARNER" | "ORG_ADMIN" | "STAFF";
+export type StatusViewer = "EXPERT" | "LEARNER" | "ORG_ADMIN" | "STAFF";
 
 /** One lifecycle edge; `by` is the side that wrote it, null for the system. */
 export type HistoryEdgeInput = {
@@ -185,7 +185,7 @@ type EndCause =
 /** Is this a host looking at their own webinar or class? */
 function isHostEvent(f: BookingStatusFacts, viewer: StatusViewer): boolean {
   return (
-    GROUP_KINDS.has(upper(f.kind)) && (viewer === "CONSULTANT" || !!f.eventView)
+    GROUP_KINDS.has(upper(f.kind)) && (viewer === "EXPERT" || !!f.eventView)
   );
 }
 
@@ -322,7 +322,7 @@ function wordOf(
       return "Completed";
     case "CONFIRMED":
     case "AWAITING_ALLOCATION":
-      return GROUP_KINDS.has(upper(f.kind)) && viewer !== "CONSULTANT"
+      return GROUP_KINDS.has(upper(f.kind)) && viewer !== "EXPERT"
         ? "Registered"
         : "Confirmed";
     default:
@@ -368,7 +368,7 @@ function reasonOf(
 ): string {
   const consultant = f.names?.consultant ?? "the expert";
   const payer = f.names?.payer ?? "the learner";
-  const isExpert = viewer === "CONSULTANT";
+  const isExpert = viewer === "EXPERT";
   const isLearner = viewer === "LEARNER";
   const day = (d: Date) => formatInViewerZone(d, zone, "d MMM");
   const dayTime = (d: Date) => formatInViewerZone(d, zone, "EEE d MMM, h:mm a");
@@ -483,7 +483,7 @@ function endedReason(
   payer: string,
   day: (d: Date) => string,
 ): string {
-  const isExpert = viewer === "CONSULTANT";
+  const isExpert = viewer === "EXPERT";
   const isLearner = viewer === "LEARNER";
   switch (cause) {
     case "DECLINED":

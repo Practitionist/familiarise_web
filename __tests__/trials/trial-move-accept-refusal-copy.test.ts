@@ -71,7 +71,7 @@ beforeEach(() => {
   mockFindFirst.mockResolvedValue({
     id: "req-1",
     initiatedById: "expert-user",
-    initiatorRole: "CONSULTANT",
+    initiatorRole: "EXPERT",
     appointment: { trial: { id: "trial-1" } },
   });
 });

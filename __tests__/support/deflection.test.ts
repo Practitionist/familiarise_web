@@ -21,7 +21,6 @@ jest.mock("../../lib/prisma", () => ({
       create: jest.fn(),
       groupBy: jest.fn(),
       findMany: jest.fn(),
-      updateMany: jest.fn(),
     },
     supportCase: { findMany: jest.fn() },
   },
@@ -35,7 +34,6 @@ const mockPrisma = prisma as unknown as {
     create: jest.Mock;
     groupBy: jest.Mock;
     findMany: jest.Mock;
-    updateMany: jest.Mock;
   };
   supportCase: { findMany: jest.Mock };
 };

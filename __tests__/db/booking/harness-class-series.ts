@@ -56,7 +56,7 @@ export async function seedClassUnderWay(host: SeededHost, shape: ClassShape) {
     data: {
       appointmentId: appointment.id,
       userId: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       status: "CONFIRMED",
     },
   });

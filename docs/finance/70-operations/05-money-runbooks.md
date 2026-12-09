@@ -185,7 +185,7 @@ A `PENDING` earning that is simply young is not held: `release-earnings` moves i
 **Confirm.** A `CHARGE_MEMBER` overage that is still `PENDING` counts toward the program's per-cycle ceiling, so enough of them wedge new overage on that assignment.
 
 ```sql
-SELECT id, "chargeStatus", "chargeAttemptCount", "chargeFailureReason",
+SELECT id, "chargeStatus", "chargeFailureReason",
        "chargeTimedOutAt", "createdAt"
 FROM "OverageEvent"
 WHERE "overageBehavior" = 'CHARGE_MEMBER' AND "chargeStatus" = 'PENDING'

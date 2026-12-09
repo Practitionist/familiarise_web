@@ -137,7 +137,7 @@ export async function previewOverageForBooking(
   const soFarAgg = await prisma.overageEvent.aggregate({
     where: {
       programAssignmentId: assignment.id,
-      chargeStatus: { notIn: ["REVERSED", "BLOCKED", "FAILED"] },
+      chargeStatus: { notIn: ["REVERSED", "FAILED"] },
     },
     _sum: { basePaise: true, surchargePaise: true },
   });

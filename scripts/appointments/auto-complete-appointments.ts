@@ -22,8 +22,7 @@
 import prisma from "../../lib/prisma";
 import type { PrismaLike } from "../../lib/prisma";
 import {
-  WebinarStatus,
-  ClassStatus,
+  ScheduledEventStatus,
   AppointmentStatus,
   OccurrenceCompletionStatus,
   TrialStatus,
@@ -163,7 +162,7 @@ type SettledAnd = Prisma.AppointmentWhereInput["AND"];
 
 function completableWebinarWhere(settled: SettledAnd) {
   return {
-    status: WebinarStatus.SCHEDULED,
+    status: ScheduledEventStatus.SCHEDULED,
     appointment: { AND: settled },
   } satisfies Prisma.WebinarWhereInput;
 }
@@ -173,7 +172,7 @@ function completableWebinarWhere(settled: SettledAnd) {
 // transaction decides the rest (classIsFinished).
 function completableClassWhere(settled: SettledAnd) {
   return {
-    status: ClassStatus.SCHEDULED,
+    status: ScheduledEventStatus.SCHEDULED,
     // One wrapper: at least one occurrence, and every live one ended.
     appointment: { AND: settled },
   } satisfies Prisma.ClassWhereInput;
@@ -440,7 +439,7 @@ async function completeWebinars(
           transitionWebinarEvent(tx, {
             where: { id: webinar.id },
             whereAnd: NO_PARKED_SESSION,
-            to: WebinarStatus.COMPLETED,
+            to: ScheduledEventStatus.COMPLETED,
             fromIn: EVENT_ALLOWED_FROM.COMPLETED,
             reason: AUTO_COMPLETE_REASON,
           }),
@@ -558,7 +557,7 @@ async function completeClasses(
               await transitionClassEvent(tx, {
                 where: { id: cls.id },
                 whereAnd: NO_PARKED_SESSION,
-                to: ClassStatus.COMPLETED,
+                to: ScheduledEventStatus.COMPLETED,
                 fromIn: EVENT_ALLOWED_FROM.COMPLETED,
                 reason: AUTO_COMPLETE_REASON,
               });

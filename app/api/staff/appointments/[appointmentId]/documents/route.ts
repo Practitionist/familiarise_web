@@ -40,7 +40,7 @@ export async function GET(
       threads: roots.map((r) => ({
         rootId: r.id,
         title: r.originalName,
-        uploadedBy: r.uploadedByRole === "CONSULTANT" ? "expert" : "learner",
+        uploadedBy: r.uploadedByRole === "EXPERT" ? "expert" : "learner",
         uploadedAt: r.uploadedAt.toISOString(),
         versions: r._count.threadVersions + 1,
         removalRequestedAt: r.removalRequestedAt?.toISOString() ?? null,

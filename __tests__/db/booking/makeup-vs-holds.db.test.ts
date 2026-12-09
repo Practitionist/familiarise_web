@@ -61,7 +61,7 @@ async function seedMissedClass(host: SeededHost) {
     data: {
       appointmentId: appointment.id,
       userId: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       status: "CONFIRMED",
     },
   });

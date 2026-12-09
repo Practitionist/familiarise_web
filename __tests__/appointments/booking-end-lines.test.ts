@@ -62,7 +62,7 @@ const lapsedHold = (history: BookingPresentationInput["history"]) =>
     { viewerZone: "UTC", now: NOW },
   );
 
-const closedHold = (viewer: "LEARNER" | "CONSULTANT") =>
+const closedHold = (viewer: "LEARNER" | "EXPERT") =>
   bookingStatus(
     {
       kind: "CONSULTATION",
@@ -80,7 +80,7 @@ describe("a hold closed by Request again", () => {
     expect(closedHold("LEARNER").line).toBe(
       "You closed this payment link and requested again.",
     );
-    expect(closedHold("CONSULTANT").line).toBe(
+    expect(closedHold("EXPERT").line).toBe(
       "The learner closed this payment link and requested again.",
     );
   });
@@ -106,7 +106,7 @@ describe("a cancelled booking's reason line", () => {
   const cancelled = (extra: object) =>
     bookingStatus(
       { kind: "CONSULTATION", status: "CANCELLED", ...extra },
-      "CONSULTANT",
+      "EXPERT",
       { now: NOW, zone: "UTC" },
     );
 

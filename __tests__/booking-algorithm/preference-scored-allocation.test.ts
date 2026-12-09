@@ -852,7 +852,7 @@ describe("#1340 — resolveConsumedPreferenceRequests and the confirming proposa
     tx.rescheduleRequest.findMany.mockImplementation(async () => [
       {
         id: STALE,
-        initiatorRole: "CONSULTANT",
+        initiatorRole: "EXPERT",
         appointmentId: "appt-1",
         _count: { proposedTimes: 0 },
       },

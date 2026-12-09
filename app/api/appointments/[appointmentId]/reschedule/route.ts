@@ -140,7 +140,7 @@ function roleOf(
   isConsultant: boolean,
 ): RescheduleInitiatorRole | null {
   if (isConsultee) return "LEARNER";
-  if (isConsultant) return "CONSULTANT";
+  if (isConsultant) return "EXPERT";
   return null;
 }
 
@@ -712,7 +712,7 @@ async function requestReschedule(
               role: initiatorRole,
             });
             if (trialCapReached(prior)) {
-              throw initiatorRole === "CONSULTANT"
+              throw initiatorRole === "EXPERT"
                 ? Object.assign(
                     new Error(expertRescheduleCapMessage("trial")),
                     { httpStatus: 409, code: "EXPERT_RESCHEDULE_CAP" },
@@ -730,7 +730,7 @@ async function requestReschedule(
               role: initiatorRole,
             });
             if (
-              initiatorRole === "CONSULTANT" &&
+              initiatorRole === "EXPERT" &&
               prior.total >= MAX_EXPERT_RESCHEDULES
             ) {
               throw Object.assign(

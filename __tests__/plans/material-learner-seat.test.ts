@@ -50,7 +50,7 @@ const erasureSeats = [
 ];
 
 const rows: Record<string, Participant> = {
-  host: { userId: "previous-owner", role: "CONSULTANT", status: "CONFIRMED" },
+  host: { userId: "previous-owner", role: "EXPERT", status: "CONFIRMED" },
   collaborator: {
     userId: "former-cohost",
     role: "COLLABORATOR",
