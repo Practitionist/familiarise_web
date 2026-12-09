@@ -93,7 +93,7 @@ const CATEGORY_FIELDS: ToggleField<EmailCategoryColumn>[] = [
     description: "Trial session requests and updates",
   },
   {
-    key: "subscriptionAlerts",
+    key: "mentorshipAlerts",
     label: "Subscriptions",
     description: "Subscription starts, renewals and cancellations",
   },

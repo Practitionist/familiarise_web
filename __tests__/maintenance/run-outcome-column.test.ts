@@ -37,7 +37,7 @@ it("the code's outcome vocabulary is the database enum", () => {
 });
 
 it("a route's verdict lands in the outcome column, not in result", async () => {
-  await withRunContext({ triggeredBy: "cron" }, async () => {
+  await withRunContext({ trigger: "CRON" }, async () => {
     noteRunFinished("row-1", null);
     await recordRouteRun(currentRun()!, {
       jobName: "job-a",
@@ -54,7 +54,7 @@ it("a route's verdict lands in the outcome column, not in result", async () => {
 });
 
 it("a stand-down that opened no row is written with its outcome", async () => {
-  await withRunContext({ triggeredBy: "cron" }, async () => {
+  await withRunContext({ trigger: "CRON" }, async () => {
     await recordRouteRun(currentRun()!, {
       jobName: "job-b",
       outcome: "HELD",

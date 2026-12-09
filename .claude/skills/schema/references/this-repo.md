@@ -294,6 +294,21 @@ defaults themselves move to `@default(uuid(7)) @db.Uuid` in the cutover
 baseline. Portable background: `id-strategy.md`. Record:
 `docs/decisions/2026-12-08-uuidv7-row-ids.md`.
 
+## Indexes and uniques
+
+An `@@index` is declared only when no key already serves it. A plain `@@index`
+whose columns are the whole of an `@unique`, `@id`, `@@unique` or `@@id`, or a
+leading prefix of another `@@index` or key on the same model, is dead weight on
+every write: `__tests__/schema/no-redundant-indexes.test.ts` fails the build on
+it. A unique that Prisma cannot express (a partial unique, `NULLS NOT DISTINCT`)
+lives in `prisma/sql/check-constraints.sql`; when the schema declares the same
+columns plain, keep the sidecar form only if it enforces more, and delete the
+other. A nullable unique allows many NULLs, which is why a vendor id that a
+handler clears (an order id after a credit note) can be `@unique`. A write that
+reads "is there a default yet" and then inserts races; the partial unique is the
+arbiter and the route handles its refusal. Record:
+`docs/decisions/2026-12-09-baseline-accepted-integrity.md`.
+
 ## Making a schema change today
 
 The procedure until the cutover is short, and the ordering is what matters.

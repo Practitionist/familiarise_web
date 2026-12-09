@@ -159,6 +159,17 @@ export async function PATCH(
         });
       }
 
+      // contract_effective_order holds on the stored dates merged with this edit.
+      const effectiveFrom = body.effectiveFrom ?? current.effectiveFrom;
+      const effectiveTo =
+        body.effectiveTo !== undefined ? body.effectiveTo : current.effectiveTo;
+      if (effectiveTo && effectiveTo.getTime() <= effectiveFrom.getTime()) {
+        throw Object.assign(
+          new Error("effectiveTo must be after effectiveFrom"),
+          { httpStatus: 400 },
+        );
+      }
+
       // Reject term edits (effective dates, payment terms) once the
       // contract is in use — those terms are committed the moment it's
       // signed or starts billing (#777 §B). autoRenew/status stay open.
