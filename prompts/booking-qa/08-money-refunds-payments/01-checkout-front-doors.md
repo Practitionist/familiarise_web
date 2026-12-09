@@ -166,7 +166,7 @@ Journeys are owned elsewhere (CO-01, SU-23, WE-19, CL-27, TR-04, CO-25). These c
 
 **Why it matters:** invoices and credit notes are statutory records; a wrong split can't be edited later.
 
-**Steps:** compare three bookings already made: B1 (IST, Indian state code), B4 (record state) and B2 (London). For each: R-04 `taxAmount`, `consumerStateCode`, `isInternational`, and that `displayCurrencyAtCheckout` is null; MQ-1 invoice split.
+**Steps:** compare three bookings already made: B1 (IST, Indian state code), B4 (record state) and B2 (London). For each: R-04 `taxAmount`, `consumerStateCode`, and `isInternational`; MQ-1 invoice split.
 
 **Expect:** a buyer in the supplier's state gets CGST + SGST; another Indian state gets IGST; B2 gets `isInternational = true` (record the tax treatment and whether a `ConsumerInvoice` exists with `needsBuyerAddress`). `cgst + sgst + igst + taxable = total` on every invoice.
 

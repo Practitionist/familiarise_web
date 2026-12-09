@@ -188,8 +188,6 @@ export async function GET(
             },
           ],
         },
-        // Explicit select: Payment.exchangeRateAtCheckout is a Decimal, which
-        // must not travel through a join-loaded read.
         select: {
           id: true,
           amountPaise: true,
