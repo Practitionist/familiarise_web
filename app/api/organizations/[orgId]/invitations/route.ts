@@ -39,7 +39,7 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 // EXPERT is gated by canHost below; SUPPORT stays owner-only (Settings).
 
 const InviteBodySchema = z.object({
-  email: z.string().email(),
+  email: z.string().email().max(320),
   role: HostInvitableMemberRoleSchema,
   // Default expiry: 14 days. Overridable up to 30 to avoid long-lived
   // invite tokens sitting in inboxes indefinitely.

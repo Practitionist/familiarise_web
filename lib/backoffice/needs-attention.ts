@@ -157,7 +157,7 @@ const lastError = (text: string | null): string | null =>
   text ? scrubStringValue(text).slice(0, LAST_ERROR_MAX_CHARS) : null;
 interface ParkedCaptureListed {
   gatewayPaymentId: string;
-  gatewayOrderId: string;
+  gatewayOrderId: string | null;
   reason: keyof typeof UNAPPLIED_CAPTURE_STATE;
   currency: string;
   amountMinor: number;
