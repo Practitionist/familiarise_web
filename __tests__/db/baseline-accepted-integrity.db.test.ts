@@ -10,56 +10,8 @@
 import { randomUUID } from "node:crypto";
 
 import { isCheckViolation, isUniqueViolation } from "../../lib/db/pg-errors";
-import type { Tx } from "../../lib/prisma";
 import { inRolledBackTransaction } from "./rollback-harness";
-
-type Values = Record<string, unknown>;
-
-const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
-
-async function relaxedInsert(
-  tx: Tx,
-  table: string,
-  values: Values,
-  keepConstraint: string | null = null,
-) {
-  await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = replica`);
-  const notNull = await tx.$queryRawUnsafe<{ column_name: string }[]>(
-    `SELECT a.attname AS column_name
-       FROM pg_attribute a
-      WHERE a.attrelid = to_regclass($1) AND a.attnum > 0 AND NOT a.attisdropped
-        AND a.attnotnull
-        AND NOT EXISTS (
-          SELECT 1 FROM pg_index i
-           WHERE i.indrelid = a.attrelid AND i.indisprimary AND a.attnum = ANY (i.indkey)
-        )`,
-    quote(table),
-  );
-  for (const { column_name } of notNull) {
-    await tx.$executeRawUnsafe(
-      `ALTER TABLE ${quote(table)} ALTER COLUMN ${quote(column_name)} DROP NOT NULL`,
-    );
-  }
-  // Other CHECKs on the table describe row shapes this case does not build.
-  const others = await tx.$queryRawUnsafe<{ conname: string }[]>(
-    `SELECT conname FROM pg_constraint
-      WHERE conrelid = to_regclass($1) AND contype = 'c' AND conname <> $2`,
-    quote(table),
-    keepConstraint ?? "",
-  );
-  for (const { conname } of others) {
-    await tx.$executeRawUnsafe(
-      `ALTER TABLE ${quote(table)} DROP CONSTRAINT ${quote(conname)}`,
-    );
-  }
-  const columns = ["id", ...Object.keys(values)];
-  const params = [randomUUID(), ...Object.values(values)];
-  await tx.$executeRawUnsafe(
-    `INSERT INTO ${quote(table)} (${columns.map(quote).join(", ")})
-     VALUES (${columns.map((_, i) => `$${i + 1}`).join(", ")})`,
-    ...params,
-  );
-}
+import { relaxedInsert, type Values } from "./relaxed-insert-harness";
 
 const T0 = new Date("2027-01-01T00:00:00Z");
 const T1 = new Date("2027-02-01T00:00:00Z");
