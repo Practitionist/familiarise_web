@@ -430,7 +430,7 @@ it("keeps the admin request open until a failed expired asset is deleted on retr
   expect(deleteR2Object).toHaveBeenCalledTimes(3);
   expect(mockUpdateManyAndReturn).toHaveBeenLastCalledWith(
     // The row was already EXPIRED, so the retry claim re-captures it without restamping removal.
-    expect.objectContaining({ data: { recordingUrl: "" } }),
+    expect.objectContaining({ data: { recordingUrl: null } }),
   );
 });
 

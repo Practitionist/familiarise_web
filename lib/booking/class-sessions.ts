@@ -93,6 +93,7 @@ import {
   type ViewerZone,
 } from "@/lib/time/viewer-zone";
 import { eventTimeRefusal } from "./event-time-rules";
+import { isReliabilityClear } from "./reliability-flag";
 import { pendingVoidRefusal } from "./pending-void-gate";
 import {
   reliabilityThresholdMet,
@@ -221,9 +222,7 @@ export function reliabilityFlagDue(
   lastMissAt: Date,
 ): boolean {
   if (!latest) return true;
-  const cleared =
-    (latest.context as { cleared?: unknown } | null)?.cleared === true;
-  return cleared && lastMissAt > latest.createdAt;
+  return isReliabilityClear(latest.context) && lastMissAt > latest.createdAt;
 }
 
 /**

@@ -7,6 +7,7 @@ import {
   AchievementType,
 } from "@prisma/client";
 import { experienceValidation } from "@/schemas/shared";
+import { optionalE164PhoneSchema } from "@/schemas/phone";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
 import { MAX_OUTSTANDING_UPLOADS } from "@/lib/verification/documents";
 import {
@@ -185,7 +186,7 @@ const VerificationDocumentsSchema = z
 export const OnboardingBaseSchema = z.object({
   name: z.string().min(1, "Name is required"),
   email: z.string().email("Invalid email address").max(320),
-  phone: z.string().optional(),
+  phone: optionalE164PhoneSchema,
   address: z.string().optional(),
   timezone: z.string().max(64).optional(),
   onlineStatus: z.boolean().optional().default(false),
@@ -248,7 +249,7 @@ export const OnboardingDataSchema = z.discriminatedUnion("role", [
 export const PersonalInfoAndRoleFormSchema = z.object({
   name: z.string().min(1, "Name is required"),
   email: z.string().email("Invalid email address").max(320),
-  phone: z.string().optional(),
+  phone: optionalE164PhoneSchema,
   address: z.string().optional(),
   role: z.nativeEnum(PlatformRole),
   onlineStatus: z.boolean().optional(),
@@ -511,7 +512,7 @@ export function transformOnboardingFormToServerData(
  */
 export const OrgOnboardingSchema = OnboardingGateSchema.extend({
   name: z.string().trim().min(1, "Name is required").max(200),
-  phone: z.string().trim().min(1).max(50).optional(),
+  phone: optionalE164PhoneSchema,
   timezone: z.string().trim().min(1).max(64).optional(),
 }).strict();
 

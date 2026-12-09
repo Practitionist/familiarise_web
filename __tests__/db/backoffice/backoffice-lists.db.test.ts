@@ -46,7 +46,7 @@ describe("recordings needs attention", () => {
       const row = await prisma.recording.create({
         data: {
           title: "Database tier recording",
-          recordingUrl: "",
+          recordingUrl: null,
           durationInMinutes: 60,
           recordedAt: room.startsAt,
           meetingId: room.meetingId,

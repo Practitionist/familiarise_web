@@ -180,7 +180,7 @@ COMMIT;
 
 > **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
-**Here.** `LEARNER @map("CONSULTEE")` appears in five enums (`PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole`, `DocumentUploadRole`). The stored value stays `CONSULTEE`, the client and the wire say `LEARNER`, and raw SQL such as `role = 'CONSULTEE'` in `lib/booking/dispute-freeze.ts` compares the stored value. `__tests__/schema/learner-role-value.test.ts` pins that each of the five enums names `LEARNER`, stores `CONSULTEE` and has no `CONSULTEE` member in the client.
+**Here.** `LEARNER @map("CONSULTEE")` appears in five enums (`PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole`, `DocumentUploadRole`). The stored value stays `CONSULTEE`, the client and the wire say `LEARNER`, and raw SQL such as `role = 'CONSULTEE'` in `lib/booking/dispute-freeze.ts` compares the stored value. `__tests__/schema/learner-role-value.test.ts` pins that each of the five enums names `LEARNER`, stores `CONSULTEE` and has no `CONSULTEE` member in the client. The read direction bites too: a raw `SELECT` returns the stored label, so comparing it with a Prisma read of the same column never matches. `MeetingEndReason` stores `call_ended` for `CALL_ENDED`, and the outcome sweep's room fence maps the raw label back with `endReasonFromStored` before it compares (`__tests__/schema/baseline-accepted-structural.test.ts` pins every label).
 
 **With live data.** `ALTER TYPE … RENAME VALUE` is instant and takes no table lock (tested), but it changes the stored spelling for old and new code at once, so an old instance writing `'CONSULTEE'` fails with an invalid-value error. PostgreSQL has no way to remove a value, so a real value change is a sequence:
 
@@ -545,7 +545,7 @@ What is different about live data is what the column holds. A column of personal
 
 ## 11. Adding `NOT NULL`, `CHECK`, foreign key and unique constraints
 
-**Here.** The sidecars add a constraint `NOT VALID` and validate it straight away in the same file, because the tables are small or empty (for example `occurrence_confirmed_requires_consultant_chk` and `meeting_ended_reason_known` in `prisma/sql/check-constraints.sql`). The audit's accepted items go the same way into the baseline: checks for basis points between 0 and 10,000, money at or above zero, end after start, new foreign keys, `Cascade` becoming `Restrict`, one default payout account per expert, and length limits. The baseline builds an empty database, so nothing is validated against old rows.
+**Here.** The sidecars add a constraint `NOT VALID` and validate it straight away in the same file, because the tables are small or empty (for example `occurrence_confirmed_requires_consultant_chk` in `prisma/sql/check-constraints.sql`). The audit's accepted items go the same way into the baseline: checks for basis points between 0 and 10,000, money at or above zero, end after start, new foreign keys, `Cascade` becoming `Restrict`, one default payout account per expert, and length limits. The baseline builds an empty database, so nothing is validated against old rows.
 
 **With live data.** Two statements, in two transactions, so that the expensive half runs under a weak lock. All of this was read from `pg_locks` in the test.
 

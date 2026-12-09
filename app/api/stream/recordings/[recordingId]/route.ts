@@ -339,7 +339,7 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams) {
       where: { id: recordingId, status: recording.status },
       data: {
         status: RecordingStatus.EXPIRED,
-        recordingUrl: "",
+        recordingUrl: null,
         removedAt: new Date(),
         removalReason: REMOVAL_REASON[access.via],
       },

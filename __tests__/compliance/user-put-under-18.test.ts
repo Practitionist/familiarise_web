@@ -91,3 +91,17 @@ it("accepts an 18th birthday today and writes the parsed date", async () => {
     new Date("2013-03-15"),
   );
 });
+
+it("stores the phone as E.164 and refuses one that is not a phone", async () => {
+  const ok = await put({ phone: "098765 43210" });
+  expect(ok.status).toBe(200);
+  expect(mockUserUpdate.mock.calls[0][0].data.phone).toBe("+919876543210");
+
+  const bad = await put({ phone: "12345" });
+  expect(bad.status).toBe(400);
+  expect(await bad.json()).toMatchObject({
+    code: "VALIDATION",
+    field: "phone",
+  });
+  expect(mockUserUpdate).toHaveBeenCalledTimes(1);
+});

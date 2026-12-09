@@ -6,7 +6,7 @@ import {
   type SupportCase,
 } from "@prisma/client";
 import { SupportIssueTypeEnum } from "@/schemas/enums";
-import { callbackPhoneSchema } from "@/lib/validation/phone";
+import { e164PhoneSchema } from "@/schemas/phone";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import { supportRequestHref } from "@/lib/novu/resolve-href";
@@ -205,7 +205,7 @@ export const CreateSupportCaseObjectSchema = z.object({
     .optional(),
   appointmentId: z.string().min(1).max(64).nullable().optional(),
   appointmentOccurrenceId: z.string().min(1).max(64).nullable().optional(),
-  callbackPhone: callbackPhoneSchema.nullish(),
+  callbackPhone: e164PhoneSchema.nullish(),
   callbackWindow: CallbackWindowSchema.nullish(),
   clientIntakeId: z.string().trim().min(1).max(128).nullable().optional(),
   subjects: z

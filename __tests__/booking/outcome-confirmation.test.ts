@@ -121,7 +121,7 @@ function verdict(id: string, overrides: Row = {}, meeting: Row = {}): Row {
     outcomeConfirmedAt: null,
     meeting: {
       endedAt: at(62),
-      endedReason: "session_timeout",
+      endedReason: "SESSION_TIMEOUT",
       attendanceSettledAt: hoursAgo(51),
       attendanceCorroboratedSessionIds: [],
       presences: [{ userId: "hannah", joinedAt: at(0), leftAt: at(60) }],

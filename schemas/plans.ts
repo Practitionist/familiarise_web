@@ -89,8 +89,8 @@ const requiredDescriptionSchema = z
     "Description contains inappropriate language",
   );
 
-// Optional free text (prerequisites, materials). Empty/absent is fine; what
-// IS present must be meaningful and profanity-free.
+// Optional free text (prerequisites, materials). Blank is stored as null; absent
+// stays absent so an edit leaves the column alone; text must be meaningful and clean.
 const optionalFreeText = (label: string) =>
   z
     .string()
@@ -103,7 +103,8 @@ const optionalFreeText = (label: string) =>
     .refine(
       (val) => !val || profanityFreeRefinement(val),
       `${label} contain inappropriate language`,
-    );
+    )
+    .transform((val) => (val === undefined || val?.trim() ? val : null));
 
 const learningOutcomesSchema = z
   .array(z.string().min(1, "Learning outcome cannot be empty"))

@@ -77,7 +77,7 @@ it("closes the room on the call id it asked Stream about, and nothing else", asy
       lastStreamSessionId: "s-early",
       lastJoinedAt: null,
     },
-    data: { endedAt, endedReason: "reconciled" },
+    data: { endedAt, endedReason: "RECONCILED" },
   });
   expect(result).toMatchObject({
     reconciled: 1,
@@ -103,7 +103,7 @@ it("records the session Stream names on the call with the end it reconciles", as
     },
     data: {
       endedAt,
-      endedReason: "reconciled",
+      endedReason: "RECONCILED",
       lastStreamSessionId: "s-late",
     },
   });
