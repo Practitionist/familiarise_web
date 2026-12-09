@@ -1,3 +1,4 @@
+import type { VideoResolution } from "@prisma/client";
 import { z } from "zod";
 
 /** Call and screen-share resolutions staff may choose; no 4K, and Stream recording tops out at 1440p. */
@@ -6,6 +7,26 @@ export const RECORDING_QUALITIES = ["720p", "1080p"] as const;
 export const SCREENSHARE_RESOLUTIONS = ["720p", "1080p"] as const;
 
 const callResolutionSchema = z.enum(CALL_RESOLUTIONS);
+
+type ResolutionKey = (typeof CALL_RESOLUTIONS)[number];
+
+/** The stored enum's names cannot start with a digit; the key is the database text. */
+const KEY_BY_ENUM: Record<VideoResolution, ResolutionKey> = {
+  P480: "480p",
+  P720: "720p",
+  P1080: "1080p",
+};
+const ENUM_BY_KEY: Record<ResolutionKey, VideoResolution> = {
+  "480p": "P480",
+  "720p": "P720",
+  "1080p": "P1080",
+};
+
+export const videoResolutionKey = (stored: VideoResolution): ResolutionKey =>
+  KEY_BY_ENUM[stored];
+export const videoResolutionOf = (key: ResolutionKey): VideoResolution =>
+  ENUM_BY_KEY[key];
+
 const recordingQualitySchema = z.enum(RECORDING_QUALITIES);
 const screenshareResolutionSchema = z.enum(SCREENSHARE_RESOLUTIONS);
 
