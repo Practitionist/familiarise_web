@@ -471,7 +471,19 @@ These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach
 | #3346 | open (cutover baseline) | The database: `Payment.paymentMethod`                                                                                                                                          | `text`                                                                                                  | enum `PaymentMethod`                                                                             | n/a | A mobile schema copy that writes a payment must send one of the eight values.                                    |
 | #3346 | open (cutover baseline) | The database: `SystemJobExecution`                                                                                                                                             | `result->>'outcome'`                                                                                    | column `outcome`, enum `RunOutcome`                                                              | n/a |                                                                                                                  |
 
-### 6.5 Leftover mentorship names (on `feat/cutover-baseline`, not on `dev`)
+### 6.5 Cutover baseline accepted types (cutover baseline branch)
+
+These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. The record is `docs/decisions/2026-12-09-baseline-accepted-types.md`.
+
+| Route or reader                                  | Old                                   | New                                                             |
+| ------------------------------------------------ | ------------------------------------- | --------------------------------------------------------------- |
+| `GET /api/admin/payouts`, `payouts[]`            | `kind`: `"INSTANT"` or `null`         | `isInstant`: `true` or `false`                                  |
+| `GET /api/admin/payouts` query                   | `kind=INSTANT`                        | unchanged                                                       |
+| `GET /api/admin/leads`, `leads[].sourceCategory` | `enterprise`, `team-training`         | `ENTERPRISE`, `TEAM_TRAINING`                                   |
+| `POST /api/contact`, body `category`             | `enterprise`, `team-training`, others | unchanged; only those two still open a lead                     |
+| `GET`, `PATCH /api/admin/video-config`           | `480p`, `720p`, `1080p`               | unchanged; the stored enum maps `P480`, `P720`, `P1080` to them |
+
+### 6.6 Leftover mentorship names (on `feat/cutover-baseline`, not on `dev`)
 
 Nothing is aliased; the old key is refused or absent after the baseline lands. The database names are the ones the baseline migration creates, with no `@map`.
 
@@ -572,7 +584,7 @@ The database column is the old name in the right-hand column.
 | `BookingUtilization.expertBpsAtBooking`                                                                                                                    | `consultantBpsAtBooking`    | #3334 |
 | `CancellationPolicy.expertInitiatedBps`                                                                                                                    | `consultantInitiatedBps`    | #3334 |
 
-Relation fields (`learnerProfile`, `mentorship`, `mentorshipPlan`, `mentorshipPlans`, and the rest of section 5) have no column and so no map. On `dev` the implicit join tables keep their names (`_ConsultantProfileToSubDomain`, `_ConsultantProfileToTag`, `_TopicToConsultationPlan`, `_TopicToSubscriptionPlan`, `_TopicToWebinarPlan`, `_TopicToClassPlan`), because the relation name strings were not renamed. The cutover baseline renames three of them (section 6.5).
+Relation fields (`learnerProfile`, `mentorship`, `mentorshipPlan`, `mentorshipPlans`, and the rest of section 5) have no column and so no map. On `dev` the implicit join tables keep their names (`_ConsultantProfileToSubDomain`, `_ConsultantProfileToTag`, `_TopicToConsultationPlan`, `_TopicToSubscriptionPlan`, `_TopicToWebinarPlan`, `_TopicToClassPlan`), because the relation name strings were not renamed. The cutover baseline renames three of them (section 6.6).
 
 ### 8.3 Enum values renamed by the train
 

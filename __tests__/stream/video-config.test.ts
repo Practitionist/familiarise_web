@@ -78,10 +78,11 @@ describe("getPlatformVideoConfig", () => {
   });
 
   it("reads a stored row and falls back per field on a value it no longer knows", async () => {
+    // The stored enum allows 480p everywhere; a recording at 480p is outside the staff form's subset.
     mockFindUnique.mockResolvedValue({
-      callTargetResolution: "1080p",
-      recordingQuality: "4k",
-      screenshareTargetResolution: "720p",
+      callTargetResolution: "P1080",
+      recordingQuality: "P480",
+      screenshareTargetResolution: "P720",
     });
     await expect(getPlatformVideoConfig()).resolves.toEqual({
       callTargetResolution: "1080p",
@@ -122,6 +123,12 @@ describe("/api/admin/video-config", () => {
     expect(mockUpsert).not.toHaveBeenCalled();
   });
 
+  it("refuses a 480p recording, which the enum would store but the form never offers", async () => {
+    const res = await patch({ recordingQuality: "480p", reason: "too small" });
+    expect(res.status).toBe(400);
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
   it("refuses an empty change", async () => {
     expect((await patch({ reason: "nothing to do" })).status).toBe(400);
     expect(mockUpsert).not.toHaveBeenCalled();
@@ -129,9 +136,9 @@ describe("/api/admin/video-config", () => {
 
   it("saves the change and writes the audit row with before and after", async () => {
     mockFindUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
-      callTargetResolution: "720p",
-      recordingQuality: "1080p",
-      screenshareTargetResolution: "1080p",
+      callTargetResolution: "P720",
+      recordingQuality: "P1080",
+      screenshareTargetResolution: "P1080",
     });
     const res = await patch({
       recordingQuality: "1080p",
@@ -141,10 +148,10 @@ describe("/api/admin/video-config", () => {
     expect(mockUpsert).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
-          recordingQuality: "1080p",
-          callTargetResolution: "720p",
+          recordingQuality: "P1080",
+          callTargetResolution: "P720",
         }),
-        update: expect.objectContaining({ recordingQuality: "1080p" }),
+        update: expect.objectContaining({ recordingQuality: "P1080" }),
       }),
     );
     expect(mockOpsCreate).toHaveBeenCalledWith({

@@ -94,7 +94,7 @@ export async function createReferralCodes() {
           ...(status === "VESTED"
             ? {
                 qualifiedAt: faker.date.recent({ days: 14 }),
-                qualifyingAction: "first_paid_booking",
+                qualifyingAction: "FIRST_PAID_BOOKING",
                 vestedAt: faker.date.recent({ days: 7 }),
                 referrerRewardAmountPaise: 50000,
                 refereeRewardAmountPaise: 20000,

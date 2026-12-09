@@ -199,7 +199,7 @@ function storeRow(over: Partial<Row> = {}): void {
   store.row = {
     eventId: EVENT_ID,
     eventType: "order.paid",
-    provider: "razorpay",
+    provider: "RAZORPAY",
     payload: orderPaid,
     receivedAt: new Date(Date.now() - 60 * 60_000),
     claimedAt: null,

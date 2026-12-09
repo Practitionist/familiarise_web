@@ -123,7 +123,7 @@ export async function recordReferralCapture(
           status: "SIGNED_UP",
           signedUpAt: { gte: windowStart },
         },
-        data: { ...qualifying, qualifyingAction: "first_paid_booking" },
+        data: { ...qualifying, qualifyingAction: "FIRST_PAID_BOOKING" },
       });
       if (claimed.count === 1) {
         await recordBudgetSpend(tx, payment.welcomeDiscountPaise ?? 0, now);
@@ -177,7 +177,7 @@ export async function recordReferralCapture(
         signedUpAt: { gte: windowStart },
         referralCode: { userId: { not: payment.userId } },
       },
-      data: { ...qualifying, qualifyingAction: "first_paid_booking_received" },
+      data: { ...qualifying, qualifyingAction: "FIRST_PAID_BOOKING_RECEIVED" },
     });
   }
 }

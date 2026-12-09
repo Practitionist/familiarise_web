@@ -15,10 +15,11 @@ const mockParticipantFindMany = jest.fn();
 const mockAppointmentFindUnique = jest.fn();
 const mockVideoConfigFindUnique = jest.fn();
 const mockCaptureException = jest.fn();
+// The row as the database returns it: the enum's names.
 const configuredQuality = {
-  callTargetResolution: "1080p",
-  recordingQuality: "1080p",
-  screenshareTargetResolution: "720p",
+  callTargetResolution: "P1080",
+  recordingQuality: "P1080",
+  screenshareTargetResolution: "P720",
 };
 const configuredSettings = {
   video: expect.objectContaining({

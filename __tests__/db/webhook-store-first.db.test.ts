@@ -28,7 +28,7 @@ async function storeAndDispatch(receivedAt?: Date) {
   const { payload, raw } = unreadableCapture();
   const eventId = `payment.captured:${payload.payment.entity.id}:dbtier`;
   const { isNew, claim } = await logWebhookEvent(
-    "razorpay",
+    "RAZORPAY",
     eventId,
     "payment.captured",
     payload,
