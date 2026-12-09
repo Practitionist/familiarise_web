@@ -30,6 +30,14 @@ The database is rebuilt at the cutover, so none of this needs a backfill. Two ki
 
 AC-C4 (E.164 phone normalisation with a shared helper and `VarChar(16)`) changes what the profile, onboarding, contact and support routes accept and what the seeds write; AC-E1 (`Recording.recordingUrl` nullable) rewrites ten writers in the files the product drops are deleting; AC-E6 (the `"None"` plan default) changes the planner forms and `PlanDetailBody`. Each is a visible product behaviour, not a column type, and is built after its neighbours merge.
 
+## The owner's calls (9 December 2026)
+
+| Call                               | Decision                                                                           | Rejected alternative                              |
+| ---------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `Organization.invoiceNumberPrefix` | `VarChar(6)`, the longest prefix that fits beside the fiscal year and the sequence | `VarChar(16)` and rely on the generator's fitting |
+| The e-mail cap                     | 320 on every input schema and column                                               | 254 on the inputs                                 |
+| AC-C4, AC-E1, AC-E6                | Separate pull requests, built after the product drops                              | Folding them into this one                        |
+
 ## Deprecated & Superseded Approaches
 
 - **An unbounded `String` for a standardised code** (an IFSC, a GSTIN, an ISO country): the database now refuses what Zod would have refused, so a writer that skips validation cannot store it.
