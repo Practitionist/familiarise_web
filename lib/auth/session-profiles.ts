@@ -86,5 +86,5 @@ export function sessionProfilesAndMemberships(
 }
 
 function paiseOrNull(value: bigint | number | null | undefined): number | null {
-  return value == null ? null : Number(value);
+  return value === null || value === undefined ? null : Number(value);
 }
