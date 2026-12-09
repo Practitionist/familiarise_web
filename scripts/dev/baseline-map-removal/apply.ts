@@ -83,10 +83,17 @@ const mode = process.argv.includes("--check")
 // ---------------------------------------------------------------- inventory
 
 /** A legacy table map only re-spells its model (plural, snake_case or lowerCamel). */
-function classify(kind: MapEntry["kind"], prisma: string, db: string): MapClass {
+function classify(
+  kind: MapEntry["kind"],
+  prisma: string,
+  db: string,
+): MapClass {
   if (kind === "enumValue" && !/^[A-Za-z_]\w*$/.test(db)) return "stored-text";
-  const norm = (s: string) => s.toLowerCase().replace(/_/g, "").replace(/s$/, "");
-  return kind === "table" && norm(prisma) === norm(db) ? "legacy-table" : "rename";
+  const norm = (s: string) =>
+    s.toLowerCase().replace(/_/g, "").replace(/s$/, "");
+  return kind === "table" && norm(prisma) === norm(db)
+    ? "legacy-table"
+    : "rename";
 }
 
 function readMaps(schema: string): MapEntry[] {
@@ -143,9 +150,13 @@ function stripMaps(schema: string, maps: MapEntry[]): string {
     .join("\n");
 }
 
-function renameRelations(schema: string, renames: Record<string, string>): string {
+function renameRelations(
+  schema: string,
+  renames: Record<string, string>,
+): string {
   return Object.entries(renames).reduce(
-    (out, [from, to]) => out.split(`@relation("${from}"`).join(`@relation("${to}"`),
+    (out, [from, to]) =>
+      out.split(`@relation("${from}"`).join(`@relation("${to}"`),
     schema,
   );
 }
@@ -228,9 +239,12 @@ function buildInventory(
   }
 
   return {
-    generatedFrom: execFileSync("git", ["rev-parse", "--short", "HEAD"], {
-      encoding: "utf8",
-    }).trim(),
+    // The last commit that changed the schema, so a rerun on the same tip writes the same file.
+    generatedFrom: execFileSync(
+      "git",
+      ["log", "-1", "--format=%h", "--", "prisma/schema.prisma"],
+      { encoding: "utf8" },
+    ).trim(),
     maps,
     kept,
     ident,
@@ -270,7 +284,8 @@ class Rewriter {
     // An owner counts under its old or its new name, so a second run resolves the same way.
     const owners = Object.entries(this.inv.ambiguous).filter(
       ([owner, m]) =>
-        tok in m && (named.has(owner) || named.has(this.inv.ident[owner] ?? owner)),
+        tok in m &&
+        (named.has(owner) || named.has(this.inv.ident[owner] ?? owner)),
     );
     const spellings = new Set(owners.map(([, m]) => m[tok]));
     return spellings.size === 1 ? [...spellings][0] : null;
@@ -292,42 +307,68 @@ class Rewriter {
     lineAt: (offset: number) => number,
     base: number,
   ): string {
-    const named = new Set([...stmt.matchAll(/\\?"([^"\\\n]+)\\?"/g)].map((m) => `"${m[1]}"`));
+    const named = new Set(
+      [...stmt.matchAll(/\\?"([^"\\\n]+)\\?"/g)].map((m) => `"${m[1]}"`),
+    );
     const rewritten = stmt
       .replace(
         /(\\?)"([^"\\\n]+)(\\?)"|'([^'\n]*)'/g,
-        (tok, open: string | undefined, dq: string | undefined, close: string | undefined, sq: string | undefined, offset: number) => {
+        (
+          tok,
+          open: string | undefined,
+          dq: string | undefined,
+          close: string | undefined,
+          sq: string | undefined,
+          offset: number,
+        ) => {
           const before = stmt.slice(Math.max(0, offset - 60), offset);
           const line = lineAt(base + offset);
           if (dq !== undefined) {
             const quoted = `"${dq}"`;
-            const wrap = (q: string) => `${open ?? ""}"${q.slice(1, -1)}${close ?? ""}"`;
+            const wrap = (q: string) =>
+              `${open ?? ""}"${q.slice(1, -1)}${close ?? ""}"`;
             const next = this.inv.ident[quoted];
             if (next) return this.count(wrap(next));
-            if (!Object.values(this.inv.ambiguous).some((m) => quoted in m)) return tok;
+            if (!Object.values(this.inv.ambiguous).some((m) => quoted in m))
+              return tok;
             const resolved = this.resolve(quoted, named);
-            if (resolved !== null) return resolved === quoted ? tok : this.count(wrap(resolved));
+            if (resolved !== null)
+              return resolved === quoted ? tok : this.count(wrap(resolved));
             if (!this.kept(file, quoted)) {
-              this.flags.push({ file, line, rule: "ambiguous identifier", text: quoted });
+              this.flags.push({
+                file,
+                line,
+                rule: "ambiguous identifier",
+                text: quoted,
+              });
             }
             return tok;
           }
           const quoted = `'${sq}'`;
           if (sq !== undefined && sq.includes('"')) {
             // A quoted relation inside a string, as in to_regclass('public."x"').
-            const inner = sq.replace(/(\\?)"([^"\\]+)(\\?)"/g, (q: string, a: string, name: string, b: string) => {
-              const next = this.inv.ident[`"${name}"`];
-              return next ? this.count(`${a}"${next.slice(1, -1)}${b}"`) : q;
-            });
+            const inner = sq.replace(
+              /(\\?)"([^"\\]+)(\\?)"/g,
+              (q: string, a: string, name: string, b: string) => {
+                const next = this.inv.ident[`"${name}"`];
+                return next ? this.count(`${a}"${next.slice(1, -1)}${b}"`) : q;
+              },
+            );
             if (inner !== sq) return `'${inner}'`;
           }
           const value = this.inv.values[quoted];
           if (value) return this.count(value);
           if (Object.values(this.inv.ambiguous).some((m) => quoted in m)) {
             const resolved = this.resolve(quoted, named);
-            if (resolved !== null) return resolved === quoted ? tok : this.count(resolved);
+            if (resolved !== null)
+              return resolved === quoted ? tok : this.count(resolved);
             if (!this.kept(file, quoted)) {
-              this.flags.push({ file, line, rule: "ambiguous value", text: quoted });
+              this.flags.push({
+                file,
+                line,
+                rule: "ambiguous value",
+                text: quoted,
+              });
             }
             return tok;
           }
@@ -336,25 +377,46 @@ class Rewriter {
           if (!asIdent) return tok;
           if (CATALOG.test(before)) {
             const bare = asIdent.slice(1, -1);
-            const after = stmt.slice(offset + tok.length, offset + tok.length + 12);
-            const regclass = /^::regclass/.test(after) || /to_regclass\W*$/i.test(before);
-            return this.count(regclass && bare !== bare.toLowerCase() ? `'${asIdent}'` : `'${bare}'`);
+            const after = stmt.slice(
+              offset + tok.length,
+              offset + tok.length + 12,
+            );
+            const regclass =
+              /^::regclass/.test(after) || /to_regclass\W*$/i.test(before);
+            return this.count(
+              regclass && bare !== bare.toLowerCase()
+                ? `'${asIdent}'`
+                : `'${bare}'`,
+            );
           }
           if (!this.kept(file, quoted)) {
-            this.flags.push({ file, line, rule: "quoted name outside a catalog query", text: quoted });
+            this.flags.push({
+              file,
+              line,
+              rule: "quoted name outside a catalog query",
+              text: quoted,
+            });
           }
           return tok;
         },
       )
-      .replace(/(?<!["'\w.])([a-z_]+)(?=(\.["A-Za-z_])|(?![\w"'.(]))/g, (word: string, _w: string, qualifier: string | undefined, offset: number) => {
-        const next = this.inv.tables[word];
-        if (!next) return word;
-        const before = stmt.slice(Math.max(0, offset - 20), offset);
-        // A table after a keyword, or a table qualifying a column (`t."col"`).
-        return BARE_TABLE_LEAD.test(before) || qualifier
-          ? this.count(`"${next}"`)
-          : word;
-      });
+      .replace(
+        /(?<!["'\w.])([a-z_]+)(?=(\.["A-Za-z_])|(?![\w"'.(]))/g,
+        (
+          word: string,
+          _w: string,
+          qualifier: string | undefined,
+          offset: number,
+        ) => {
+          const next = this.inv.tables[word];
+          if (!next) return word;
+          const before = stmt.slice(Math.max(0, offset - 20), offset);
+          // A table after a keyword, or a table qualifying a column (`t."col"`).
+          return BARE_TABLE_LEAD.test(before) || qualifier
+            ? this.count(`"${next}"`)
+            : word;
+        },
+      );
     return this.qualified(rewritten, stmt, file, lineAt, base);
   }
 
@@ -371,13 +433,19 @@ class Rewriter {
   ): string {
     const columns = new Set(
       Object.keys(this.inv.ident)
-        .concat(Object.values(this.inv.ambiguous).flatMap((m) => Object.keys(m)))
+        .concat(
+          Object.values(this.inv.ambiguous).flatMap((m) => Object.keys(m)),
+        )
         .map((t) => t.slice(1, -1))
         .filter((c) => /^[a-z_]+$/.test(c) && !(c in this.inv.tables)),
     );
     const aliases = new Map<string, string>();
     for (const m of original.matchAll(/"(\w+)"\s+(?:AS\s+)?([a-z_]\w*)\b/gi)) {
-      if (!/^(ON|WHERE|SET|USING|AND|OR|JOIN|LEFT|INNER|GROUP|ORDER|FOR|AS|IS|IN|WITH|NOT|LIMIT|RETURNING|DO|THEN)$/i.test(m[2])) {
+      if (
+        !/^(ON|WHERE|SET|USING|AND|OR|JOIN|LEFT|INNER|GROUP|ORDER|FOR|AS|IS|IN|WITH|NOT|LIMIT|RETURNING|DO|THEN)$/i.test(
+          m[2],
+        )
+      ) {
         aliases.set(m[2], `"${m[1]}"`);
       }
     }
@@ -393,7 +461,8 @@ class Rewriter {
         );
         const unambiguous = this.inv.ident[quoted];
         const next = ambiguous ? ambiguous[1][quoted] : unambiguous;
-        if (table && next) return next === quoted ? whole : this.count(`${alias}.${next}`);
+        if (table && next)
+          return next === quoted ? whole : this.count(`${alias}.${next}`);
         this.flags.push({
           file,
           line: lineAt(base + offset),
@@ -408,16 +477,26 @@ class Rewriter {
   /** Old names still present in SQL text outside `--` comments, for --check. */
   leftovers(sql: string, file: string, lineAt: (offset: number) => number) {
     const text = sql.replace(/--[^\n]*/g, (c) => " ".repeat(c.length));
-    const ambiguous = new Set(Object.values(this.inv.ambiguous).flatMap((m) => Object.keys(m)));
+    const ambiguous = new Set(
+      Object.values(this.inv.ambiguous).flatMap((m) => Object.keys(m)),
+    );
     const names = [
       ...Object.keys(this.inv.ident).filter((t) => !ambiguous.has(t)),
       ...Object.keys(this.inv.values).filter((t) => !ambiguous.has(t)),
     ].map((t) => t.slice(1, -1));
     for (const name of names) {
-      const re = new RegExp(`(?<![A-Za-z0-9_])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`, "g");
+      const re = new RegExp(
+        `(?<![A-Za-z0-9_])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`,
+        "g",
+      );
       for (const m of text.matchAll(re)) {
         if (this.kept(file, name)) continue;
-        this.flags.push({ file, line: lineAt(m.index ?? 0), rule: "leftover old name", text: name });
+        this.flags.push({
+          file,
+          line: lineAt(m.index ?? 0),
+          rule: "leftover old name",
+          text: name,
+        });
       }
     }
   }
@@ -495,7 +574,8 @@ function sqlRanges(
       }
       return;
     }
-    if (ts.isCallExpression(n) && CALL.test(n.expression.getText(sf))) ctx = true;
+    if (ts.isCallExpression(n) && CALL.test(n.expression.getText(sf)))
+      ctx = true;
     const literal =
       ts.isStringLiteral(n) ||
       ts.isNoSubstitutionTemplateLiteral(n) ||
@@ -508,11 +588,13 @@ function sqlRanges(
         ctx ||
         allSql ||
         SQLISH.test(body) ||
-        (readsSidecars && /"\w+"/.test(ts.isRegularExpressionLiteral(n) ? body : value))
+        (readsSidecars &&
+          /"\w+"/.test(ts.isRegularExpressionLiteral(n) ? body : value))
       ) {
         sql.push(...literalRanges(n));
       } else if (
-        (overrides.relationListFiles.includes(file) && /\brelation:/.test(value)) ||
+        (overrides.relationListFiles.includes(file) &&
+          /\brelation:/.test(value)) ||
         (tableData && (inv.tables[value] || inv.ident[`"${value}"`]))
       ) {
         data.push({ start: n.getStart(sf), end: n.getEnd() });
@@ -530,7 +612,8 @@ function sqlRanges(
 
 function lineOf(text: string) {
   const starts = [0];
-  for (let i = 0; i < text.length; i++) if (text[i] === "\n") starts.push(i + 1);
+  for (let i = 0; i < text.length; i++)
+    if (text[i] === "\n") starts.push(i + 1);
   return (offset: number) => {
     let lo = 0;
     let hi = starts.length - 1;
@@ -587,7 +670,10 @@ function rewriteFile(
       );
     // A relation list renames only the words after `relation:`, up to the next label.
     const out = /\brelation:/.test(seg)
-      ? seg.replace(/(\brelation:)([\s\S]*?)(?=\b\w+:|$)/g, (_m, label: string, list: string) => label + rename(list))
+      ? seg.replace(
+          /(\brelation:)([\s\S]*?)(?=\b\w+:|$)/g,
+          (_m, label: string, list: string) => label + rename(list),
+        )
       : rename(seg);
     if (out !== seg) {
       rw.changes += 1;
@@ -604,7 +690,10 @@ function rewriteFile(
 
 // ---------------------------------------------------------------- main
 
-function applyPatch(patch: string, check: boolean): "applied" | "already" | "fails" {
+function applyPatch(
+  patch: string,
+  check: boolean,
+): "applied" | "already" | "fails" {
   const path = join(HERE, patch);
   const git = (args: string[]) => {
     try {
@@ -640,7 +729,9 @@ function main() {
   } else if (existsSync(INVENTORY)) {
     inv = JSON.parse(readFileSync(INVENTORY, "utf8")) as Inventory;
   } else {
-    throw new Error("the schema has no maps to remove and there is no inventory.json");
+    throw new Error(
+      "the schema has no maps to remove and there is no inventory.json",
+    );
   }
   const byClass = (list: MapEntry[]) =>
     Object.entries(
@@ -663,31 +754,38 @@ function main() {
 
   const rw = new Rewriter(inv, overrides.keep);
   const touched: string[] = [];
+  // Edits fix text the rules cannot resolve, so they run before the rewrite reads it.
+  const problems: string[] = [];
+  for (const e of overrides.edits) {
+    if (e.to.includes(e.from))
+      throw new Error(`edit not idempotent in ${e.file}`);
+    const path = join(ROOT, e.file);
+    const text = existsSync(path) ? readFileSync(path, "utf8") : "";
+    if (!text.includes(e.from)) {
+      if (!text.includes(e.to))
+        problems.push(`edit matches nothing in ${e.file}: ${e.why}`);
+      continue;
+    }
+    touched.push(e.file);
+    rw.changes += 1;
+    if (mode === "apply") writeFileSync(path, text.split(e.from).join(e.to));
+  }
   for (const file of trackedFiles()) {
-    if (!existsSync(join(ROOT, file)) || overrides.skipFiles.includes(file)) continue;
+    if (!existsSync(join(ROOT, file)) || overrides.skipFiles.includes(file))
+      continue;
     const out = rewriteFile(file, inv, overrides, rw);
     if (out === null) continue;
-    touched.push(file);
+    if (!touched.includes(file)) touched.push(file);
     if (mode === "apply") writeFileSync(join(ROOT, file), out);
   }
   if (maps.length > 0) {
     touched.push("prisma/schema.prisma");
     if (mode === "apply") {
-      writeFileSync(SCHEMA, renameRelations(stripMaps(schema, maps), overrides.relationRenames));
+      writeFileSync(
+        SCHEMA,
+        renameRelations(stripMaps(schema, maps), overrides.relationRenames),
+      );
     }
-  }
-  const problems: string[] = [];
-  for (const e of overrides.edits) {
-    if (e.to.includes(e.from)) throw new Error(`edit not idempotent in ${e.file}`);
-    const path = join(ROOT, e.file);
-    const text = existsSync(path) ? readFileSync(path, "utf8") : "";
-    if (!text.includes(e.from)) {
-      if (!text.includes(e.to)) problems.push(`edit matches nothing in ${e.file}: ${e.why}`);
-      continue;
-    }
-    if (!touched.includes(e.file)) touched.push(e.file);
-    rw.changes += 1;
-    if (mode === "apply") writeFileSync(path, text.split(e.from).join(e.to));
   }
   // Patches are written against the rewritten tree, so --check reports them only after an apply.
   for (const patch of mode === "apply" ? overrides.patches : []) {
@@ -700,9 +798,13 @@ function main() {
     `${mode === "check" ? "would change" : "changed"} ${touched.length} files, ${rw.changes} rewrites`,
   );
   for (const f of touched.sort()) console.log(`  ${f}`);
-  for (const f of rw.flags) console.log(`FLAG ${f.file}:${f.line} ${f.rule} ${f.text}`);
+  for (const f of rw.flags)
+    console.log(`FLAG ${f.file}:${f.line} ${f.rule} ${f.text}`);
   for (const p of problems) console.log(`PROBLEM ${p}`);
-  if (problems.length > 0 || (mode === "check" && (touched.length > 0 || rw.flags.length > 0))) {
+  if (
+    problems.length > 0 ||
+    (mode === "check" && (touched.length > 0 || rw.flags.length > 0))
+  ) {
     process.exitCode = 1;
   }
 }

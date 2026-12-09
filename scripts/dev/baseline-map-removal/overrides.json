@@ -1,7 +1,5 @@
 {
-  "keepMapClasses": [
-    "stored-text"
-  ],
+  "keepMapClasses": ["stored-text"],
   "patches": [
     "patches/01-schema-tests-without-maps.patch",
     "patches/02-sql-recording-tests.patch"
@@ -32,18 +30,10 @@
       "why": "RAISE EXCEPTION text; no reader matches it"
     }
   ],
-  "sqlFiles": [
-    "scripts/db/rehearsal-9-checks.ts"
-  ],
-  "relationListFiles": [
-    "scripts/db/cutover-migration-plan.ts"
-  ],
-  "tableDataDirs": [
-    "__tests__/db/"
-  ],
-  "skipFiles": [
-    "__tests__/db/check-db-schema-required.test.ts"
-  ],
+  "sqlFiles": ["scripts/db/rehearsal-9-checks.ts"],
+  "relationListFiles": ["scripts/db/cutover-migration-plan.ts"],
+  "tableDataDirs": ["__tests__/db/"],
+  "skipFiles": ["__tests__/db/check-db-schema-required.test.ts"],
   "relationRenames": {
     "ConsultantProfileToSubDomain": "ExpertProfileToSubDomain",
     "ConsultantProfileToTag": "ExpertProfileToTag",
