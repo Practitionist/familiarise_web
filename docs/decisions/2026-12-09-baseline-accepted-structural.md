@@ -72,17 +72,17 @@ The Stream-copy cleanup filters `recordingUrl: { not: null }`. The transfer clai
 ### E6: plan prerequisites and materials have no `"None"` default
 
 - **The schema.** The eight columns lose `@default("None")`.
-- **The plan Zod `optionalFreeText`.** It stores blank text as `null`. An absent field stays absent, so an edit leaves the column alone.
+- **The plan Zod `optionalFreeText`.** It stores blank text, or a plain "None", as `null`. An absent field stays absent, so an edit leaves the column alone. A host who types "None" therefore gets no card and no "Course materials" line, and no reader compares the string.
 - **The readers.** `PlanDetailBody` and the class checkout stop treating the string `"None"` as empty.
 - **The seeds.** They write `null` where they wrote `"None"`.
 
 ## How the spec's wording was read
 
-| Entry | Wording                                                            | Read as                                                                                                                                                                                              |
-| ----- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| E6    | "the UI renders 'None'"                                            | Null hides the plan page's prerequisites and materials cards, as `"None"` did. The checkout summaries already print "None" for an empty value. A host who types "None" now gets a card that says so. |
-| C4    | "a shared helper in `schemas/`"                                    | `schemas/phone.ts`. `stripCallbackTags` stays in `lib/validation/phone.ts`, and no re-export is kept.                                                                                                |
-| A3    | The lib type and the Prisma enum share the name `MeetingEndReason` | The lib type is the generated enum, so there is one list.                                                                                                                                            |
+| Entry | Wording                                                            | Read as                                                                                                                                                                                                                                             |
+| ----- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E6    | "the UI renders 'None'"                                            | Null hides the plan page's prerequisites and materials cards, as `"None"` did. The checkout summaries already print "None" for an empty value. A host who types a plain "None" is stored as null, so the writer, not each reader, owns the absence. |
+| C4    | "a shared helper in `schemas/`"                                    | `schemas/phone.ts`. `stripCallbackTags` stays in `lib/validation/phone.ts`, and no re-export is kept.                                                                                                                                               |
+| A3    | The lib type and the Prisma enum share the name `MeetingEndReason` | The lib type is the generated enum, so there is one list.                                                                                                                                                                                           |
 
 ## Deprecated & Superseded Approaches
 

@@ -30,9 +30,13 @@ describe.each([
       expect(field.parse("")).toBeNull();
       expect(field.parse("   ")).toBeNull();
       expect(field.parse(null)).toBeNull();
+      expect(field.parse(" None ")).toBeNull();
       expect(field.parse(undefined)).toBeUndefined();
       expect(field.parse("Comfortable with SQL joins")).toBe(
         "Comfortable with SQL joins",
+      );
+      expect(field.parse("None — come with a question")).toBe(
+        "None — come with a question",
       );
     },
   );

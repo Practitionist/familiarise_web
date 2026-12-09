@@ -337,7 +337,7 @@ How each column is enforced:
 
 Two fallbacks cover legacy and unexpected rows. An ended row with a NULL reason is read as deliberate and host-reopenable with no money meaning. A stored value outside the vocabulary is read with the `STREAM_ENDED` policy.
 
-`mapStreamCallEndedReason` converts a `call.ended` webhook into a reason. An end before the booked start becomes `ENDED_EARLY`. An end by a user, or with no Stream reason, or with `CALL_ENDED` or `end_call`, becomes `CALL_ENDED`. Any other Stream reason becomes `STREAM_ENDED`, and the raw Stream value is only logged, never stored.
+`mapStreamCallEndedReason` converts a `call.ended` webhook into a reason. An end before the booked start becomes `ENDED_EARLY`. An end by a user, or with no Stream reason, or with Stream's own `call_ended` or `end_call`, becomes `CALL_ENDED`. Any other Stream reason becomes `STREAM_ENDED`, and the raw Stream value is only logged, never stored.
 
 ---
 
