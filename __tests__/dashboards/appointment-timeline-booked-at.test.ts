@@ -87,7 +87,7 @@ it("shows the booking's creation time after a move restarted the hold clock", as
       names: { payer: "Charlotte", consultant: "Hannah" },
       sponsorOrgName: null,
     }),
-    "CONSULTANT",
+    "EXPERT",
     { viewerZone: "Asia/Kolkata" },
   );
 

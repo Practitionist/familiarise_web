@@ -352,63 +352,6 @@ function SessionControls({
   );
 }
 
-function FlowRatingCard({
-  flowRating,
-  humanIntent,
-  onRate,
-  onPickHuman,
-}: Readonly<{
-  flowRating: number | null;
-  humanIntent: { category: string; label: string } | undefined;
-  onRate: (rating: number) => void;
-  onPickHuman: (option: Option) => void;
-}>) {
-  return (
-    <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs">
-      <p className="font-medium text-foreground">
-        {flowRating
-          ? "Thanks for rating this answer."
-          : "Was this self-serve answer helpful?"}
-      </p>
-      <div className="mt-1.5 flex items-center gap-1">
-        {[1, 2, 3, 4, 5].map((star) => (
-          <Button
-            key={star}
-            type="button"
-            size="sm"
-            variant={flowRating === star ? "default" : "outline"}
-            className="h-7 w-7 p-0 text-xs"
-            aria-label={`Rate ${star} out of 5`}
-            onClick={() => onRate(star)}
-          >
-            {star}★
-          </Button>
-        ))}
-      </div>
-      {flowRating !== null && flowRating <= 2 && humanIntent && (
-        <div className="mt-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-7 px-2 text-xs"
-            onClick={() =>
-              onPickHuman({
-                id: humanIntent.category,
-                label: humanIntent.label,
-                escalates: true,
-                isCategory: true,
-              })
-            }
-          >
-            {humanIntent.label}
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function SessionComposer({
   t,
   requestsHref,
@@ -496,11 +439,6 @@ export function SessionConversation({
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<Option | null>(null);
   const [offline, setOffline] = useState(false);
-  const [flowRating, setFlowRating] = useState<number | null>(null);
-
-  useEffect(() => {
-    setFlowRating(null);
-  }, [t.lastOutcomeId]);
 
   useEffect(() => {
     setOffline(!navigator.onLine);
@@ -513,25 +451,6 @@ export function SessionConversation({
       window.removeEventListener("online", goOnline);
     };
   }, []);
-
-  const rateFlow = async (rating: number) => {
-    if (!t.lastOutcomeId) return;
-    try {
-      const res = await fetch(
-        `/api/support/flow-outcomes/${t.lastOutcomeId}/rating`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ rating }),
-        },
-      );
-      if (res.ok) {
-        setFlowRating(rating);
-      }
-    } catch {
-      // Best-effort rating telemetry.
-    }
-  };
 
   const escalating =
     picked && (picked.isCategory || t.options.some((o) => o.id === picked.id))
@@ -643,14 +562,6 @@ export function SessionConversation({
             status={t.thread.status}
             resolvedAt={t.thread.resolvedAt}
             rating={t.thread.csatRating}
-          />
-        )}
-        {t.isResolved && !t.isHuman && (
-          <FlowRatingCard
-            flowRating={flowRating}
-            humanIntent={humanIntent}
-            onRate={(star) => void rateFlow(star)}
-            onPickHuman={setPicked}
           />
         )}
         <div aria-live="polite" className="sr-only">

@@ -8,7 +8,7 @@
  */
 
 import type {
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   ProfileVerificationStatus,
   VerificationDocumentIssue,
 } from "@prisma/client";
@@ -60,7 +60,7 @@ export interface ReviewVerificationDecided {
   consultantUserId: string | null;
   /** The request's status before the decision, for the audit row. */
   previousStatus: ProfileVerificationStatus;
-  profileStatus: ConsultantVerificationStatus;
+  profileStatus: ExpertVerificationStatus;
   round: number;
   /** The consultant's bell + email, staged in the transaction; attempt after commit. */
   staged: {
@@ -81,7 +81,7 @@ export const REVIEW_REFUSAL_STATUS: Record<ReviewRefusalCode, number> = {
 /** Request status → profile status. NEEDS_INFO returns the profile to the pre-review default. */
 export const PROFILE_STATUS_FOR_DECISION: Record<
   ReviewDecision,
-  ConsultantVerificationStatus
+  ExpertVerificationStatus
 > = {
   APPROVED: "VERIFIED",
   REJECTED: "REJECTED",
@@ -146,7 +146,7 @@ async function stageDecisionNotices(
     consultantUserId: string | null;
     expertProfileId: string;
     verificationId: string;
-    profileStatus: ConsultantVerificationStatus;
+    profileStatus: ExpertVerificationStatus;
     reason: string | undefined;
   },
 ): Promise<{

@@ -7,7 +7,7 @@ import type { z } from "zod";
 import type { RescheduleRespondSchema } from "@/schemas/appointments";
 
 export type RescheduleAnswer = "accept" | "decline" | "withdraw";
-export type RescheduleSide = "CONSULTANT" | "LEARNER";
+export type RescheduleSide = "EXPERT" | "LEARNER";
 
 export interface RescheduleAnswerRequest {
   url: string;
@@ -46,7 +46,7 @@ export function rescheduleAnswersFor(args: {
     return viewerSide === proposal.initiatorRole ? ["withdraw"] : [];
   }
   const counterparty: RescheduleSide =
-    proposal.initiatorRole === "CONSULTANT" ? "LEARNER" : "CONSULTANT";
+    proposal.initiatorRole === "EXPERT" ? "LEARNER" : "EXPERT";
   if (viewerSide !== counterparty) return [];
   return proposal.proposedTimes.length > 0
     ? ["accept", "decline"]

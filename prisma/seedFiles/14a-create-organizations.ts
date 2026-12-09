@@ -531,12 +531,9 @@ async function seedLearnPro(
       where: { id: user.expertProfile.id },
       data: {
         residencyStatus: ResidencyStatus.RESIDENT,
-        tdsSection: "194J",
-        tdsRateBps: 1000, // 10% (#781 §C — bps)
         msmeStatus: idx < 2 ? MsmeStatus.MICRO : MsmeStatus.NONE,
         udyamNumber: idx < 2 ? `UDYAM-KA-01-000000${idx + 1}` : null,
         writtenAgreementWithFamiliarise: true,
-        providerCountry: "IN",
       },
     });
     await prisma.membership.create({
@@ -640,7 +637,7 @@ async function seedIit(params: {
       creditPoolConfig: {
         create: {
           cycle: "MONTHLY",
-          creditBudgetPerCycle: 10_000, // 10k credits = ₹10k / month
+          creditBudgetPaise: 10_000 * 100, // ₹10k / month
           priceCapPerEngagementPaise: 5_000 * 100, // ₹5K per-engagement cap
         },
       },

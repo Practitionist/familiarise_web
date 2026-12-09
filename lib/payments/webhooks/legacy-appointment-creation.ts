@@ -217,7 +217,7 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
       occurrences: { create: occurrence },
       participants: {
         create: [
-          { userId: consultantUserId, role: "CONSULTANT", status: "CONFIRMED" },
+          { userId: consultantUserId, role: "EXPERT", status: "CONFIRMED" },
           { userId: data.userId, role: "LEARNER", status: "CONFIRMED" },
         ],
       },

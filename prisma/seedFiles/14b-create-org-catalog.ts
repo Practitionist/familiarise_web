@@ -110,7 +110,6 @@ export async function createOrgCatalog() {
         sessionsPerWeek: 2,
         sessionDurationInHours: 1.5,
         totalSessions: 16,
-        totalHours: 24,
         maxParticipants: 20,
         certificateProvided: true,
         classContents: {
@@ -138,7 +137,6 @@ export async function createOrgCatalog() {
         sessionsPerWeek: 1,
         sessionDurationInHours: 1,
         totalSessions: 4,
-        totalHours: 4,
         maxParticipants: 15,
         archivedAt: new Date(),
       },

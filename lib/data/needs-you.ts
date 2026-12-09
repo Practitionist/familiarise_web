@@ -162,7 +162,7 @@ const AWAITING_CLIENT_ANSWER = {
     rescheduleRequests: {
       some: {
         status: "PENDING_REVIEW",
-        initiatorRole: "CONSULTANT",
+        initiatorRole: "EXPERT",
         proposedTimes: { some: {} },
       },
     },

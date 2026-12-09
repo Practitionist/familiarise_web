@@ -124,6 +124,6 @@ The campaign outbox is #2508 "Newsletter system design v1" and is **planned**: a
 - **`WAITLIST_HMAC_SECRET`.** A separate secret for newsletter links, with no fallback. It is replaced by the derived key; the owner deletes the variable after the release.
 - **Confirmation without a consent record.** The first double opt-in changed the row status but wrote no `ConsentArtifact`, so there was no evidence of what the person agreed to. It now writes the artifact.
 - **A `GET` unsubscribe that changed the row.** Link scanners triggered false unsubscribes. The `GET` now only shows a page.
-- **The `marketingEmails` switch.** The notification panel once had a marketing switch that nothing read. `MARKETING_COMMS` consent now drives the subscriber row directly. Delete any new reader of the column.
+- **The `marketingEmails` switch.** The notification panel once had a marketing switch that nothing read. `MARKETING_COMMS` consent now drives the subscriber row directly. Do not add the column back.
 - **Broadcasting to every `SUBSCRIBED` row.** The audience once ignored the consent ledger, so a row whose artifact was withdrawn or past its retention date could still be mailed. `withLiveMarketingConsent` now filters on a live artifact.
 - **Whole-list broadcasts.** The first broadcast sent to every subscriber with no filter, test, preview or ceiling. Segments, the test and warm-up modes and the 2,000 refusal replace it.

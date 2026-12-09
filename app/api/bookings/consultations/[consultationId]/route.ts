@@ -545,7 +545,7 @@ export async function PATCH(
                 ? await stampRejectionRefundOwed(tx, {
                     kind: "consultation",
                     requestId: consultationId,
-                    actor: isConsultant ? "CONSULTANT" : "PLATFORM",
+                    actor: isConsultant ? "EXPERT" : "PLATFORM",
                   })
                 : null;
             const consultation = await tx.consultation.findUniqueOrThrow({
@@ -614,7 +614,7 @@ export async function PATCH(
               kind: "consultation",
               requestId: consultationId,
               initiatedByUserId: session.user.id,
-              actor: isConsultant ? "CONSULTANT" : "PLATFORM",
+              actor: isConsultant ? "EXPERT" : "PLATFORM",
               plan: ("rejectionPlan" in result && result.rejectionPlan) || null,
             })
           : null;

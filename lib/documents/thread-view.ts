@@ -62,7 +62,7 @@ export interface ThreadRow {
   id: string;
   rootDocumentId: string | null;
   versionNo: number;
-  uploadedByRole: "LEARNER" | "CONSULTANT";
+  uploadedByRole: "LEARNER" | "EXPERT";
   originalName: string;
   mimeType: string;
   fileSize: number;
@@ -122,7 +122,7 @@ function versionLabel(
   rootId: string,
   viewerRole: DocumentPartyRole,
 ): ThreadVersionView["label"] {
-  if (row.uploadedByRole === "CONSULTANT") {
+  if (row.uploadedByRole === "EXPERT") {
     return row.id === rootId ? "Shared file" : "Expert reply";
   }
   return viewerRole === "learner" ? "Your version" : "Learner version";
@@ -138,7 +138,7 @@ function buildThread(
   const latest = versions.at(-1)!;
   const learnerRows = versions.filter((v) => v.uploadedByRole === "LEARNER");
   const latestLearner = learnerRows.at(-1) ?? null;
-  const kind = root.uploadedByRole === "CONSULTANT" ? "shared" : "submission";
+  const kind = root.uploadedByRole === "EXPERT" ? "shared" : "submission";
   const status: ThreadStatus =
     kind === "shared" || !latestLearner
       ? "SHARED"

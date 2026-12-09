@@ -42,7 +42,7 @@ export interface VolumeConfig {
     webinar: number;
     class: number;
   };
-  // Phase 6b: authored-but-not-live group sessions (WebinarStatus/ClassStatus
+  // Phase 6b: authored-but-not-live group sessions (ScheduledEventStatus
   // DRAFT). Deliberately small — a draft is a work-in-progress, not a state a
   // catalog accumulates.
   draftSessions: { webinar: number; class: number };

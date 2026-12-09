@@ -89,4 +89,28 @@ describe("re-plan hard delete (interim guard)", () => {
     expect(tx.appointmentOccurrence.deleteMany).not.toHaveBeenCalled();
     expect(tx.appointment.deleteMany).not.toHaveBeenCalled();
   });
+
+  it("keeps a future session that carries an incident remedy when an in-progress re-plan frees the rest", async () => {
+    const tx = txWith([
+      row({ id: "free", ordinal: 1 }),
+      row({
+        id: "voided",
+        ordinal: 2,
+        completionStatus: "VOIDED",
+        _count: { incidentRemedies: 1 },
+      }),
+    ]);
+    const result = await deleteExistingAppointments(
+      tx as unknown as Tx,
+      "class",
+      "class-1",
+      false,
+      true,
+    );
+    expect(tx.appointmentOccurrence.deleteMany).toHaveBeenCalledWith({
+      where: { appointmentId: "apt-1", id: { in: ["free"] } },
+    });
+    expect(tx.appointment.deleteMany).not.toHaveBeenCalled();
+    expect(result.preservedSlotCount).toBe(1);
+  });
 });

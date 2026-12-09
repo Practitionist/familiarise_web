@@ -129,20 +129,6 @@ export function heldOccurrence(userId: string) {
           },
         ],
       },
-      // 3. A call held before attendance came from Stream's record, with your
-      //    MeetingAttendance row and a closed room. Nothing writes those rows now,
-      //    so this keeps every session the earlier rule accepted and admits no new one.
-      {
-        AND: [
-          { attendances: { some: { userId } } },
-          {
-            OR: [
-              { meeting: { endedAt: { not: null } } },
-              { endsAt: { lt: new Date() } },
-            ],
-          },
-        ],
-      },
     ],
   };
 }

@@ -405,7 +405,7 @@ export function DisputesPage({
       <PagedListFilterCard
         search={{
           label: "Search disputes",
-          placeholder: "Search by dispute ID...",
+          placeholder: "Dispute ID, payment ID or amount",
           value: searchQuery,
           onChange: setSearchQuery,
         }}

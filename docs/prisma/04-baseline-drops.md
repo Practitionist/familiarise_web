@@ -3,7 +3,7 @@ title: Baseline drops (per-change specification)
 type: reference
 audience: the engineers who write the baseline drop pull requests
 status: planned
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Baseline drops (per-change specification)
@@ -65,6 +65,8 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 **Proof.** `npx tsc --noEmit`; `baseline-drops-absent.test.ts` **(new)** asserting the three types and 14 columns are absent; `baseline-integrity-checks.db.test.ts` **(new)** inserting an `AVAILABLE` platform recording without a `storagePath` and expecting `Recording_storage_check` to refuse it.
 
 ## DR-02. The dead tax cluster on `ExpertProfile`
+
+**Status.** Built on `feat/cutover-baseline` (sub-PR A1). `TdsConsultantInput` is `{ panOnFile?: boolean }`; `createOrgPayoutBatch` no longer writes `OrganizationPayout.dtaaRateApplied`, which DR-08 drops. The new schema test is `__tests__/schema/baseline-drops-money-absent.test.ts`.
 
 **What.** Table `ConsultantProfile`, 12 columns: `tdsLowerRateCert` (`String?`), `tdsLowerRateCertValidFrom` and `tdsLowerRateCertValidTo` (`DateTime?`), `tdsLowerRateCertRateBps` (`Int?`), `tdsSection` (`String?`), `tdsRateBps` (`Int?`), `providerCountry` (`String`, default `"IN"`), `swiftBic`, `ibanOrAccount` and `rbiPurposeCode` (`String?`), `bankCurrency` (`Currency`, default `INR`; dropped by DR-04) and `panNumber` (`String?`, `@db.VarChar(10)`, **cleartext PAN**). The audit counts 11 for the cluster and `panNumber` separately; the owner's note says 11 "including" it. Both mean the same twelve.
 
@@ -153,6 +155,8 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 
 ## DR-05. The display-currency columns
 
+**Status.** Built on `feat/cutover-baseline` (sub-PR A1). The pending-payments gateway read keeps its explicit `select`, which is tighter than an `include`; only its Decimal note went. The root `AGENTS.md` §2.6 exception stays until DR-08 drops the last `Decimal` columns.
+
 **What.** `Payment.displayCurrencyAtCheckout` (`String?`, `@db.VarChar(3)`), `Payment.exchangeRateAtCheckout` (`Decimal?`, `@db.Decimal(18, 6)`), `Refund.displayCurrency` (`String?`, `@db.VarChar(3)`), `Refund.exchangeRateAtRefund` (`Decimal?`, `@db.Decimal(18, 6)`) and `OrgWorkspaceProfile.currencyDisplayCode` (`String?`; table `org_workspace_profiles`).
 
 **Writers and readers today.** No production writer for the four money-table columns. The only mentions are the Decimal-to-number mapping in `lib/prisma-extensions.ts`, the `PaymentRow` type in `lib/payments/payouts/earnings-service.ts`, and the explicit-select comment in `app/api/dashboard/consultee/[consulteeId]/pending-payments/route.ts`. `currencyDisplayCode` is written and read: `app/api/org-workspace/[orgWorkspaceId]/settings/route.ts` (its schema field, update and select), `lib/data/org-workspace.ts` and `app/dashboard/org-workspace/[orgWorkspaceId]/settings/utils/types.ts`.
@@ -168,6 +172,8 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 **Proof.** `baseline-drops-absent.test.ts` **(new)** also asserts the schema declares no `Decimal`; the pending-payments route test keeps passing without the explicit select.
 
 ## DR-06. The LUT columns on `ExpertTaxInfo`
+
+**Status.** Built on `feat/cutover-baseline` (sub-PR A1).
 
 **What.** `ExpertTaxInfo.lutValidUntil` (`DateTime?`) and `lutNumber` (`String?`), table `ConsultantTaxInfo`. The owner re-approved `lutValidUntil` on 8 December; `lutNumber` is its sibling and goes with it. `OrganizationInvoice.lutNumber` is live and stays.
 

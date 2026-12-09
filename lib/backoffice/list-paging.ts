@@ -25,6 +25,9 @@ export const pageNumberSchema = positiveInt(1, 10_000);
 export const pageSizeSchema = (fallback: number) =>
   positiveInt(fallback, MAX_PAGE_SIZE);
 
+/** `?open`: "1" is a queue's open work, "0" its decided history, absent both. */
+export const openFilterSchema = z.enum(["0", "1"]).nullable();
+
 export interface PageParams {
   page: number;
   limit: number;

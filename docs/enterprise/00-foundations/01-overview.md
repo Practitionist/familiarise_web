@@ -49,8 +49,8 @@ that mirrors `StaffProfile` and `AdminProfile`, and it exists for any user who
 operates at least one org. `POST /api/organizations` provisions one inside the
 creation transaction, and `prisma/scripts/backfill-org-workspace-profiles.ts`
 covers existing OWNERs. It stores operator workspace preferences
-(`defaultLandingOrganizationId`, `locale`, `currencyDisplayCode`; the
-`notificationRoutingMode` column is unread until the next schema batch drops it), while public directory and co-branding presentation live on
+(`defaultLandingOrganizationId`, `locale`; notification
+channels are the operator's personal switches), while public directory and co-branding presentation live on
 `OrgBrandingProfile` (`logo`, `bannerImage`, `primaryColor`, `secondaryColor`,
 `description`, `industry`, `website`, `sizeBucket`, `directoryType`). The profile id surfaces on the BetterAuth
 session and backs the operator home at
@@ -222,7 +222,7 @@ carries one per over-cap metered batch, keyed by `batchKey` (the batch's
 `UsageLedgerEntry` id; unique with `bookingUtilizationId`), so a subscription that
 goes over cap on several allocations carries several. Each splits into `basePaise`
 plus `surchargePaise`, which sum to `marginalPaise`. Meanwhile, the append-only entitlement consumption log is
-`UsageLedgerEntry` (`engagementsConsumed`, `minutesConsumed`, `priceAtBookingPaise`,
+`UsageLedgerEntry` (`engagementsConsumed`, `priceAtBookingPaise`,
 `wasOverage`), whose signed `engagementsConsumed` sum across a period is reconciled
 nightly against `ProgramAssignment.engagementsUsed`.
 
@@ -300,7 +300,6 @@ erDiagram
         bool    requiresPO
         int     paymentTermsDays "India Net-60 default"
         string  invoiceNumberPrefix
-        string  billingContactEmail
         string  supportContactEmail
         string  billingAccountId FK
     }
@@ -355,7 +354,6 @@ erDiagram
         ProgramType   type         "LICENSED_SEAT | CREDIT_POOL"
         ProgramStatus status
         json          coveredPlanTypes
-        json          allowedCategories
         date          configLockedAt "money-config lock (set at 1st assignment)"
         date          archivedAt     "soft-delete"
     }
@@ -378,7 +376,6 @@ erDiagram
         string   membershipId        FK
         string   paymentId           FK "nullable"
         int      engagementsConsumed "signed (+consume / -reverse)"
-        int      minutesConsumed     "nullable"
         bigint   priceAtBookingPaise
         bool     wasOverage
         string   notes
@@ -497,9 +494,7 @@ erDiagram
         string                  id                           PK
         string                  userId                       UK
         string                  defaultLandingOrganizationId
-        NotificationRoutingMode notificationRoutingMode
         string                  locale
-        string                  currencyDisplayCode
     }
     OrgDataExportJob {
         string              id                      PK
@@ -651,7 +646,7 @@ flowchart TD
     subgraph PROGRAMS["Programs & Entitlements"]
         Program["Program\ntype: LICENSED_SEAT | CREDIT_POOL\nconfigLockedAt · archivedAt"]
         LicSeat["LicensedSeatConfig\noverageSurchargeBps · maxOveragePerCyclePaise"]
-        CreditPool["CreditPoolConfig\ncreditBudgetPerCycle (1 credit = ₹1)\npriceCapPerEngagementPaise · overageSurchargeBps · maxOveragePerCyclePaise"]
+        CreditPool["CreditPoolConfig\ncreditBudgetPaise\npriceCapPerEngagementPaise · overageSurchargeBps · maxOveragePerCyclePaise"]
         Assignment["ProgramAssignment\nstatus · engagementsUsed · consumedPaise\nrolledTo (chain)"]
         BookUtil["BookingUtilization\nbps snapshot"]
         Overage["OverageEvent\nbase+surcharge=marginal · chargeStatus"]
@@ -662,7 +657,7 @@ flowchart TD
         OrgPayout["OrganizationPayout\ntds · mustPayByDate"]
     end
     subgraph LEDGER["Ledger (double-entry, immutable)"]
-        UsageLedger["UsageLedgerEntry\nengagementsConsumed · minutesConsumed\npriceAtBookingPaise · wasOverage"]
+        UsageLedger["UsageLedgerEntry\nengagementsConsumed\npriceAtBookingPaise · wasOverage"]
         Account["LedgerAccount\n10+ kinds · deterministic id"]
         Txn["LedgerTransaction\nidempotencyKey · kind"]
         Entry["LedgerEntry\nDEBIT/CREDIT · amountPaise"]

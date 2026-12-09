@@ -64,6 +64,8 @@ describe("unverifiedUserPurgeWhere", () => {
       erasureRequests: { none: {} },
       dpdpGrievances: { none: {} },
       supportCasesSubmitted: { none: {} },
+      reportsSubmitted: { none: {} },
+      reportsReceived: { none: {} },
     });
   });
 });

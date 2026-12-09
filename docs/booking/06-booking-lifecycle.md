@@ -993,9 +993,9 @@ The map is `TRIAL_ALLOWED_FROM` in `lib/booking/transitions.ts`. The `COMPLETED`
 
 **Important**: `COMPLETED` to `CONVERTED` is not triggered by the cron job. It happens inside `handleSubscriptionCheckout()` when the system finds a completed trial from the same consultee for the same consultant and links it to the new subscription.
 
-### 8c. WebinarStatus / ClassStatus
+### 8c. ScheduledEventStatus
 
-Used by `Webinar.status` and `Class.status`. Both enums share the same values and transition logic.
+Used by `Webinar.status` and `Class.status`: one enum, one transition map.
 
 ```mermaid
 stateDiagram-v2

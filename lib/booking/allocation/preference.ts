@@ -98,7 +98,7 @@ export async function resolveConsumedPreferenceRequests(
   // times over it would move the booking without asking.
   if (
     answered.some(
-      (r) => r.initiatorRole === "CONSULTANT" && r._count.proposedTimes > 0,
+      (r) => r.initiatorRole === "EXPERT" && r._count.proposedTimes > 0,
     )
   ) {
     throw new AllocationConflictError(
@@ -109,7 +109,7 @@ export async function resolveConsumedPreferenceRequests(
   // The expert's bare release of a paid session is never placed by the expert
   // side: the client accepts proposed times, or the expiry restores the original.
   const bareExpertRelease = answered.filter(
-    (r) => r.initiatorRole === "CONSULTANT" && r._count.proposedTimes === 0,
+    (r) => r.initiatorRole === "EXPERT" && r._count.proposedTimes === 0,
   );
   if (
     bareExpertRelease.length > 0 &&

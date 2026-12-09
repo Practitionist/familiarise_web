@@ -171,7 +171,7 @@ The cases about the upload mechanism itself (two hosts, abandoned uploads, a rep
 
 ## Deprecated & Superseded Approaches
 
-- **A per-recording sale as the way to reach a recording.** A buyer could reach a replay through a `RecordingPurchase`, and `viewerPlaybackAccess` had an arm for it. Replays are share-only, so the purchase arm, the publish and preview routes and the sold-recording exemption in retention are deleted. Do not extend them. The listing, preview and purchase columns are still in the schema until a later cleanup **(planned)**, and nothing reads them.
+- **A per-recording sale as the way to reach a recording.** A buyer could reach a replay through a `RecordingPurchase`, and `viewerPlaybackAccess` had an arm for it. Replays are share-only, so the purchase arm, the publish and preview routes and the sold-recording exemption in retention are deleted. Do not extend them. The listing, preview and purchase columns and the `RecordingPurchase` model are dropped from the schema.
 - **Treating "the host was in the call" as consent to upload.** A live recording is gated by the lobby consent. An upload is gated again, because it happens later and by a different request: a 1:1 needs every learner's `GRANTED` row, a group needs the host's attestation.
 - **Reusing `createDbMeeting` for a late upload.** It checks entitlement to the room. The upload path uses a helper extracted from it that only finds or creates the `Meeting` row, born ended and settled.
 - **A find-or-create `Meeting` that a sweep could act on.** A plain find-or-create would be classified by the outcome sweep and could move money; the outcome gate and the born-settled room replace it.

@@ -1,5 +1,5 @@
 import prisma from "@/lib/prisma";
-import { ConsultantVerificationStatus } from "@prisma/client";
+import { ExpertVerificationStatus } from "@prisma/client";
 
 /**
  * Check if a consultant is verified
@@ -10,7 +10,7 @@ export async function checkConsultantVerification(
   consultantProfileId: string,
 ): Promise<{
   isVerified: boolean;
-  status: ConsultantVerificationStatus;
+  status: ExpertVerificationStatus;
   message?: string;
 }> {
   const profile = await prisma.expertProfile.findUnique({
@@ -24,13 +24,13 @@ export async function checkConsultantVerification(
   if (!profile) {
     return {
       isVerified: false,
-      status: ConsultantVerificationStatus.PENDING_VERIFICATION,
+      status: ExpertVerificationStatus.PENDING_VERIFICATION,
       message: "Consultant profile not found",
     };
   }
 
-  if (profile.verificationStatus !== ConsultantVerificationStatus.VERIFIED) {
-    const statusMessages: Record<ConsultantVerificationStatus, string> = {
+  if (profile.verificationStatus !== ExpertVerificationStatus.VERIFIED) {
+    const statusMessages: Record<ExpertVerificationStatus, string> = {
       PENDING_VERIFICATION:
         "Your profile needs to be verified before you can perform this action.",
       UNDER_REVIEW:
@@ -49,7 +49,7 @@ export async function checkConsultantVerification(
 
   return {
     isVerified: true,
-    status: ConsultantVerificationStatus.VERIFIED,
+    status: ExpertVerificationStatus.VERIFIED,
   };
 }
 
@@ -62,7 +62,7 @@ export async function checkConsultantVerificationByUserId(
   userId: string,
 ): Promise<{
   isVerified: boolean;
-  status: ConsultantVerificationStatus | null;
+  status: ExpertVerificationStatus | null;
   expertProfileId?: string;
   message?: string;
 }> {

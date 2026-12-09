@@ -50,12 +50,7 @@ function liveOveragePaise(
 ): number {
   if (u.overageEvents.length === 0) return u.wasOverage ? pricePaise : 0;
   return u.overageEvents
-    .filter(
-      (e) =>
-        !e.reversedAt &&
-        e.chargeStatus !== "REVERSED" &&
-        e.chargeStatus !== "BLOCKED",
-    )
+    .filter((e) => !e.reversedAt && e.chargeStatus !== "REVERSED")
     .reduce((sum, e) => sum + e.marginalPaise, 0);
 }
 

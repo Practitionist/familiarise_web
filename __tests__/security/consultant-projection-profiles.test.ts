@@ -85,14 +85,14 @@ describe("GET /api/profiles/consultant", () => {
     db.expertProfile.findFirst.mockResolvedValue({
       id: "cp-1",
       userId: "u-1",
-      panNumber: "ABCDE1234F",
+      udyamNumber: "UDYAM-KA-01-0000001",
       user: { id: "u-1", name: "Ada", image: null },
     });
     jest.spyOn(console, "error").mockImplementation(() => undefined);
     const res = await GET(publicRequest());
     const text = await res.text();
     expect(res.status).toBe(500);
-    expect(text).not.toContain("ABCDE1234F");
+    expect(text).not.toContain("UDYAM-KA-01-0000001");
     expect(JSON.parse(text)).not.toHaveProperty("data");
   });
 });
