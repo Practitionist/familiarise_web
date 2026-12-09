@@ -236,6 +236,19 @@ const CHECKS: CheckCase[] = [
     bad: { discountType: "FIXED_AMOUNT", percentBps: null, amountPaise: 0 },
     good: { discountType: "FIXED_AMOUNT", percentBps: null, amountPaise: 1 },
   },
+  {
+    // A NULL comparison would make the CHECK unknown, and Postgres accepts unknown.
+    table: "DiscountCode",
+    constraint: "discount_code_value_matches_type",
+    bad: { discountType: "PERCENTAGE", percentBps: null, amountPaise: null },
+    good: { discountType: "PERCENTAGE", percentBps: 1, amountPaise: null },
+  },
+  {
+    table: "DiscountCode",
+    constraint: "discount_code_value_matches_type",
+    bad: { discountType: "FIXED_AMOUNT", percentBps: null, amountPaise: null },
+    good: { discountType: "FIXED_AMOUNT", percentBps: null, amountPaise: 100 },
+  },
 ];
 
 const refusal = (run: Promise<unknown>) =>
