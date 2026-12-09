@@ -278,7 +278,7 @@ it("renders copyable short Payout IDs with full-ID titles across Payouts, Pendin
             method: "BANK_TRANSFER",
             provider: "RAZORPAY",
             earningsCount: 2,
-            kind: null,
+            isInstant: false,
             mustPayByDate: null,
             createdAt: "2026-11-01T00:00:00.000Z",
             approvedAt: "2026-11-01T00:00:00.000Z",

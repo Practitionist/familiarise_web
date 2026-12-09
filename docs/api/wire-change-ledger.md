@@ -458,7 +458,7 @@ These land with the cutover baseline (`docs/prisma/04-baseline-drops.md`: DR-01,
 
 Dropped columns that no route returned are listed in `docs/prisma/04-baseline-drops.md` and are not repeated here: `Mentorship.lastRolledAt` and `rollPausedAt`, `Meeting.passcode` and `hostKeys`, `MeetingPresence.closedByEnd`, the two `Referral` reward-paid stamps, `ReferralCode.referrerRewardPaise` and `refereeRewardPaise`, `OverageEvent.lastChargeAttemptAt` and `chargeAttemptCount`, `WebhookEndpoint.createdByMembershipId`, `missingDetectedAt` on documents and materials, `PlatformVideoConfig.updatedById`, `MaintenanceRemediation.appointmentIds`, `OrgWorkspaceProfile.notificationRoutingMode`, the occurrence remedy-choice stamps, the booking bps snapshots and `UsageLedgerEntry.minutesConsumed`.
 
-### 6.3 Cutover baseline types and enums (#3346, cutover baseline branch)
+### 6.4 Cutover baseline types and enums (#3346, cutover baseline branch)
 
 These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. The database values change with the reseed, so no `@map` keeps an old spelling. The record is `docs/decisions/2026-12-09-baseline-types-enums.md`.
 
@@ -470,6 +470,29 @@ These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach
 | #3346 | open (cutover baseline) | Response header `X-Run-Outcome` on `/api/cleanup/[job]` and `POST /api/admin/system-jobs/run`                                                                                  | lower case                                                                                              | upper case, the same eight values                                                                | res | `X-Job-Outcome` is unchanged.                                                                                    |
 | #3346 | open (cutover baseline) | The database: `Payment.paymentMethod`                                                                                                                                          | `text`                                                                                                  | enum `PaymentMethod`                                                                             | n/a | A mobile schema copy that writes a payment must send one of the eight values.                                    |
 | #3346 | open (cutover baseline) | The database: `SystemJobExecution`                                                                                                                                             | `result->>'outcome'`                                                                                    | column `outcome`, enum `RunOutcome`                                                              | n/a |                                                                                                                  |
+
+### 6.5 Cutover baseline accepted types (cutover baseline branch)
+
+These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. The record is `docs/decisions/2026-12-09-baseline-accepted-types.md`.
+
+| Route or reader                                  | Old                                   | New                                                             |
+| ------------------------------------------------ | ------------------------------------- | --------------------------------------------------------------- |
+| `GET /api/admin/payouts`, `payouts[]`            | `kind`: `"INSTANT"` or `null`         | `isInstant`: `true` or `false`                                  |
+| `GET /api/admin/payouts` query                   | `kind=INSTANT`                        | unchanged                                                       |
+| `GET /api/admin/leads`, `leads[].sourceCategory` | `enterprise`, `team-training`         | `ENTERPRISE`, `TEAM_TRAINING`                                   |
+| `POST /api/contact`, body `category`             | `enterprise`, `team-training`, others | unchanged; only those two still open a lead                     |
+| `GET`, `PATCH /api/admin/video-config`           | `480p`, `720p`, `1080p`               | unchanged; the stored enum maps `P480`, `P720`, `P1080` to them |
+
+### 6.6 Cutover baseline foreign keys (#3347, cutover baseline branch)
+
+These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. No JSON key changes; three delete routes answer differently for an account with booking history. The record is `docs/decisions/2026-12-09-baseline-accepted-foreign-keys.md`.
+
+| Route or reader                                                                                    | Old                                                            | New                                                                                                   |
+| -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `DELETE /api/user/consultees/[id]`, a learner profile that ever made a request but has no payments | 200, the profile and its requests deleted                      | 409, `code: "BOOKING_HISTORY_BLOCKS_DELETE"`; also when a request committed after the check blocks it |
+| `DELETE /api/user/consultants/[id]`, an expert with bookings on a plan but no money history        | 200, hard delete with the plans                                | 200, `softDeleted: true`; the plans stay                                                              |
+| `DELETE /api/organizations/[orgId]`, an organisation tagged on a payment                           | hard delete                                                    | soft delete, as for any organisation with settled history                                             |
+| The database: `CreditNote.gatewayRefundId`                                                         | the gateway refund id of a direct invoice refund in `refundId` | its own unique column; `refundId` names a `Refund` row only                                           |
 
 ## 7. Pending: not on `dev` yet
 
