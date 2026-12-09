@@ -73,16 +73,32 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const { startDate, endDate, ...fields } = parsed.data;
+    const toDate = (value: string | null) => (value ? new Date(value) : null);
+    // announcement_date_order holds on the stored dates merged with this edit.
+    const nextStart =
+      startDate === undefined
+        ? existingAnnouncement.startDate
+        : toDate(startDate);
+    const nextEnd =
+      endDate === undefined ? existingAnnouncement.endDate : toDate(endDate);
+    if (nextStart && nextEnd && nextEnd.getTime() <= nextStart.getTime()) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Validation failed",
+          details: [
+            { path: ["endDate"], message: "endDate must be after startDate" },
+          ],
+        },
+        { status: 400 },
+      );
+    }
     const announcement = await prisma.announcement.update({
       where: { id },
       data: {
         ...fields,
-        ...(startDate !== undefined && {
-          startDate: startDate ? new Date(startDate) : null,
-        }),
-        ...(endDate !== undefined && {
-          endDate: endDate ? new Date(endDate) : null,
-        }),
+        ...(startDate !== undefined && { startDate: nextStart }),
+        ...(endDate !== undefined && { endDate: nextEnd }),
       },
     });
 
