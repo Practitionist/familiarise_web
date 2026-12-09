@@ -471,7 +471,19 @@ These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach
 | #3346 | open (cutover baseline) | The database: `Payment.paymentMethod`                                                                                                                                          | `text`                                                                                                  | enum `PaymentMethod`                                                                             | n/a | A mobile schema copy that writes a payment must send one of the eight values.                                    |
 | #3346 | open (cutover baseline) | The database: `SystemJobExecution`                                                                                                                                             | `result->>'outcome'`                                                                                    | column `outcome`, enum `RunOutcome`                                                              | n/a |                                                                                                                  |
 
-### 6.5 Cutover baseline adds (#3341, cutover baseline branch)
+### 6.5 Cutover baseline accepted types (cutover baseline branch)
+
+These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. The record is `docs/decisions/2026-12-09-baseline-accepted-types.md`.
+
+| Route or reader                                  | Old                                   | New                                                             |
+| ------------------------------------------------ | ------------------------------------- | --------------------------------------------------------------- |
+| `GET /api/admin/payouts`, `payouts[]`            | `kind`: `"INSTANT"` or `null`         | `isInstant`: `true` or `false`                                  |
+| `GET /api/admin/payouts` query                   | `kind=INSTANT`                        | unchanged                                                       |
+| `GET /api/admin/leads`, `leads[].sourceCategory` | `enterprise`, `team-training`         | `ENTERPRISE`, `TEAM_TRAINING`                                   |
+| `POST /api/contact`, body `category`             | `enterprise`, `team-training`, others | unchanged; only those two still open a lead                     |
+| `GET`, `PATCH /api/admin/video-config`           | `480p`, `720p`, `1080p`               | unchanged; the stored enum maps `P480`, `P720`, `P1080` to them |
+
+### 6.6 Cutover baseline adds (#3341, cutover baseline branch)
 
 These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. Each column is born with its new name, so there is no `@map`. The record is `docs/decisions/2026-12-09-baseline-adds.md`.
 

@@ -169,7 +169,7 @@ it("above the cap the payout waits in the approval queue", async () => {
   expect(outcome.awaitingApproval).toBe(true);
   expect(store.payouts[0]).toMatchObject({
     status: "PENDING",
-    kind: "INSTANT",
+    isInstant: true,
   });
 });
 

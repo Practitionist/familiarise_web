@@ -60,7 +60,7 @@ async function storedCaptureTime(
   ];
   const rows = await tx.webhookEvent.findMany({
     where: {
-      provider: "razorpay",
+      provider: "RAZORPAY",
       receivedAt: { gte: ids.receivedSince },
       eventType: { in: ["payment.captured", "order.paid"] },
       signature: { not: null },

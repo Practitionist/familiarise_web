@@ -55,7 +55,7 @@ export type OperatorPayout = {
   method: PayoutMethod;
   provider: PaymentGateway;
   batchId: string | null;
-  kind: string | null;
+  isInstant: boolean;
   earningsCount: number;
   approvedAt: Date | null;
   approvedBy: string | null;
@@ -119,7 +119,7 @@ export function payoutListWhere(
     Object.assign(where, PARKED_PAYOUT_WHERE);
   }
   if (filters.kind) {
-    where.kind = filters.kind;
+    where.isInstant = true;
   }
   if (search) {
     where.expertProfile = {
@@ -197,7 +197,7 @@ export async function getOperatorPayouts(
       method: p.method,
       provider: p.provider,
       batchId: p.batchId,
-      kind: p.kind,
+      isInstant: p.isInstant,
       earningsCount: p._count.earnings,
       approvedAt: p.approvedAt,
       approvedBy: p.approvedBy,
