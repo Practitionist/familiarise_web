@@ -18,7 +18,7 @@ export async function lockUnerasedUserTx(
   mode: keyof typeof ROW_LOCK = "share",
 ): Promise<boolean> {
   const rows = await tx.$queryRaw<{ id: string }[]>(
-    Prisma.sql`SELECT u."id" FROM users u WHERE u."id" = ${userId} AND u."erasedAt" IS NULL ${ROW_LOCK[mode]}`,
+    Prisma.sql`SELECT u."id" FROM "User" u WHERE u."id" = ${userId} AND u."erasedAt" IS NULL ${ROW_LOCK[mode]}`,
   );
   return rows.length === 1;
 }

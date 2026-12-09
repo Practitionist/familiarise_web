@@ -691,7 +691,7 @@ export function incidentsWithUnreportedClaims(
           AND o."outcomeConfirmedAt" IS NOT NULL
           AND a."consultationId" IS NOT NULL
           AND NOT EXISTS (
-            SELECT 1 FROM system_events e
+            SELECT 1 FROM "SystemEvent" e
             WHERE e."correlationId" = ${INCIDENT_NO_SHOW_CLAIM_PREFIX} || i.id || ':' || o.id
           )
       )

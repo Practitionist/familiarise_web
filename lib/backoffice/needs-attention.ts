@@ -237,7 +237,7 @@ const REFUNDED_LIVE_BOOKINGS = Prisma.sql`
   FROM "Payment" p
   JOIN "Refund" r ON r."paymentId" = p.id
     AND r.status = 'SUCCEEDED' AND r."deletedAt" IS NULL
-  WHERE p."paymentStatus" = 'SUCCEEDED' AND p."deletedAt" IS NULL AND p.amount > 0
+  WHERE p."paymentStatus" = 'SUCCEEDED' AND p."deletedAt" IS NULL AND p."amountPaise" > 0
     AND p.id IN (
       SELECT i."paymentId" FROM "Refund" i
       WHERE i.status = 'SUCCEEDED' AND i."deletedAt" IS NULL
@@ -252,7 +252,7 @@ const REFUNDED_LIVE_BOOKINGS = Prisma.sql`
       WHERE s."appointmentId" = p."appointmentId" AND s."userId" = p."userId"
         AND s.status IN ('CANCELLED', 'REFUNDED'))
   GROUP BY p.id
-  HAVING sum(r."amountPaise") >= p.amount`;
+  HAVING sum(r."amountPaise") >= p."amountPaise"`;
 
 const refundedLiveRowsSchema = z.array(
   z.object({

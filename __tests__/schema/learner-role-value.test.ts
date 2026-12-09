@@ -22,13 +22,10 @@ function enumBody(name: string): string {
 }
 
 describe("the learner role value", () => {
-  it.each(ROLE_ENUMS)(
-    "%s names the value LEARNER and stores CONSULTEE",
-    (name) => {
-      expect(enumBody(name)).toMatch(/^\s*LEARNER @map\("CONSULTEE"\)\s*$/m);
-      expect(enumBody(name)).not.toMatch(/^\s*CONSULTEE\b/m);
-      expect(Object.keys(client[name])).toContain("LEARNER");
-      expect(Object.keys(client[name])).not.toContain("CONSULTEE");
-    },
-  );
+  it.each(ROLE_ENUMS)("%s names and stores the value LEARNER", (name) => {
+    expect(enumBody(name)).toMatch(/^\s*LEARNER\s*$/m);
+    expect(enumBody(name)).not.toMatch(/^\s*CONSULTEE\b/m);
+    expect(Object.keys(client[name])).toContain("LEARNER");
+    expect(Object.keys(client[name])).not.toContain("CONSULTEE");
+  });
 });

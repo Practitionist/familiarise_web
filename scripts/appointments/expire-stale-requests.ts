@@ -561,8 +561,7 @@ async function stageExpiredRefunds(
   entityId: string,
 ): Promise<RefundOwedMarker[]> {
   const kind = ARM_WRAPPER[arm];
-  const relation =
-    kind === "consultation" ? "consultationId" : "subscriptionId";
+  const relation = kind === "consultation" ? "consultationId" : "mentorshipId";
   const payments = await tx.$queryRaw<
     {
       id: string;
@@ -1439,7 +1438,7 @@ function unstampedUnallocatedRefundPredicate(): Prisma.Sql {
           AND returned.status IN ('SUCCEEDED', 'PENDING')
       ))
       OR (left(p."paymentIntent", 5) <> 'free_'
-        AND ${refundableBalancePaiseSql(Prisma.sql`p.id`, Prisma.sql`p.amount`)} > 0)
+        AND ${refundableBalancePaiseSql(Prisma.sql`p.id`, Prisma.sql`p."amountPaise"`)} > 0)
     )`;
 }
 
@@ -1465,7 +1464,7 @@ async function unallocatedObligationsRemain(
   const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
     SELECT p.id FROM "Payment" p
     JOIN "Appointment" a ON a.id = p."appointmentId"
-    JOIN "Subscription" s ON s.id = a."subscriptionId"
+    JOIN "Mentorship" s ON s.id = a."mentorshipId"
     WHERE ${retainedUnallocatedObligationWhere(subscriptionId)}
     LIMIT ${1}
   `);
@@ -1474,12 +1473,12 @@ async function unallocatedObligationsRemain(
 
 // Shared by the backlog check and the ticker's idle probe.
 function retainedUnallocatedObligationWhere(subscriptionId?: string) {
-  return Prisma.sql`s."requestStatus" = 'EXPIRED' AND p."paymentStatus" = 'SUCCEEDED'
+  return Prisma.sql`s."status" = 'EXPIRED' AND p."paymentStatus" = 'SUCCEEDED'
       ${subscriptionId ? Prisma.sql`AND s.id = ${subscriptionId}` : Prisma.empty}
       AND p."deletedAt" IS NULL AND p."refundOwedKey" IS NOT NULL
       AND EXISTS (
         SELECT 1 FROM "BookingStatusHistory" h
-        WHERE h."entityId" = s.id AND h.entity = 'SUBSCRIPTION'
+        WHERE h."entityId" = s.id AND h.entity = 'MENTORSHIP'
           AND h.reason = 'UNALLOCATED_48H' AND h."toStatus" = 'EXPIRED'
       )`;
 }
@@ -1588,7 +1587,7 @@ async function expireOneUnallocated(
           const due = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
         SELECT p.id FROM "Payment" p
         JOIN "Appointment" a ON a.id = p."appointmentId"
-        WHERE a."subscriptionId" = ${subscription.id}
+        WHERE a."mentorshipId" = ${subscription.id}
           AND ${unstampedUnallocatedRefundPredicate()}
         ORDER BY p."createdAt" ASC, p.id ASC
         LIMIT ${paymentLimit + 1}

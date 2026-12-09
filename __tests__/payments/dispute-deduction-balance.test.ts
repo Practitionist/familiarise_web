@@ -95,7 +95,7 @@ describe("the refundable balance after a dispute", () => {
   it("the query projection counts the same rows the same way", () => {
     const sql = refundableBalancePaiseSql(
       Prisma.sql`p.id`,
-      Prisma.sql`p.amount`,
+      Prisma.sql`p."amountPaise"`,
     );
     const text = sql.strings.join("?").replace(/\s+/g, " ");
     expect(text).toContain(

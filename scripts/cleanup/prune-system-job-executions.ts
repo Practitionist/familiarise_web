@@ -199,7 +199,7 @@ async function pruneMessagingRetentionPages(
     async (ids) => ({
       // Preserve the retention clock on legacy rows without sentAt.
       count: await prisma.$executeRaw(Prisma.sql`
-        UPDATE "FailedEmail" SET "htmlBody" = '', "textBody" = NULL
+        UPDATE "EmailOutbox" SET "htmlBody" = '', "textBody" = NULL
         WHERE "id" IN (${Prisma.join(ids)}) AND "status" = 'SENT'
           AND COALESCE("sentAt", "updatedAt") < ${scrubBefore}
           AND ("htmlBody" <> '' OR "textBody" IS NOT NULL)
@@ -218,7 +218,7 @@ async function pruneMessagingRetentionPages(
       }),
     async (ids) => ({
       count: await prisma.$executeRaw(Prisma.sql`
-        UPDATE "FailedEmailBatch" SET "payload" = '[]'::jsonb
+        UPDATE "EmailBatchOutbox" SET "payload" = '[]'::jsonb
         WHERE "id" IN (${Prisma.join(ids)}) AND "status" = 'SENT'
           AND COALESCE("sentAt", "updatedAt") < ${scrubBefore}
           AND "payload" <> '[]'::jsonb

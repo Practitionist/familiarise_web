@@ -29,7 +29,7 @@ export async function readExpertStandingForShare(
 ): Promise<ExpertStanding | null> {
   const [row] = StandingRowsSchema.parse(
     await tx.$queryRaw(
-      Prisma.sql`SELECT "verificationStatus", "deletedAt", "acceptingRequests", "bookingMode", "maxOpenRequests" FROM "ConsultantProfile" WHERE "id" = ${consultantProfileId} FOR SHARE`,
+      Prisma.sql`SELECT "verificationStatus", "deletedAt", "acceptingRequests", "bookingMode", "maxOpenRequests" FROM "ExpertProfile" WHERE "id" = ${consultantProfileId} FOR SHARE`,
     ),
   );
   return row ?? null;

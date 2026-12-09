@@ -130,13 +130,13 @@ export async function readAvailabilityGridMarker(
   const classKey = options?.classId ?? "";
   const rows = await db.$queryRaw<AvailabilityGridMarker[]>`
     WITH event_cohosts AS (
-      SELECT cb."consultantProfileId" AS id
+      SELECT cb."expertProfileId" AS id
         FROM "Collaborator" cb
         JOIN "Webinar" w ON w."webinarPlanId" = cb."webinarPlanId"
        WHERE w.id = ${webinarKey}
          AND cb.status::text = 'ACCEPTED'
       UNION
-      SELECT cb."consultantProfileId" AS id
+      SELECT cb."expertProfileId" AS id
         FROM "Collaborator" cb
         JOIN "Class" cl ON cl."classPlanId" = cb."classPlanId"
        WHERE cl.id = ${classKey}
@@ -144,17 +144,17 @@ export async function readAvailabilityGridMarker(
     ),
     consultant AS (
       SELECT id, "userId", "updatedAt"
-        FROM "ConsultantProfile"
+        FROM "ExpertProfile"
        WHERE id = ${consultantId}
       UNION
       SELECT cp.id, cp."userId", cp."updatedAt"
-        FROM "ConsultantProfile" cp
+        FROM "ExpertProfile" cp
         JOIN event_cohosts ec ON ec.id = cp.id
     ),
     candidates AS (
       SELECT s."appointmentId" AS id
         FROM "AppointmentOccurrence" s
-        JOIN consultant c ON c.id = s."consultantProfileId"
+        JOIN consultant c ON c.id = s."expertProfileId"
        WHERE s."startsAt" < ${window.endsAt}
          AND s."endsAt" > ${window.startsAt}
       UNION
@@ -170,29 +170,29 @@ export async function readAvailabilityGridMarker(
         FROM "Appointment" a
         JOIN "Consultation" c ON c.id = a."consultationId"
         JOIN "ConsultationPlan" cp ON cp.id = c."consultationPlanId"
-        JOIN consultant co ON co.id = cp."consultantProfileId"
+        JOIN consultant co ON co.id = cp."expertProfileId"
       UNION
       SELECT a.id
         FROM "Appointment" a
-        JOIN "Subscription" sb ON sb.id = a."subscriptionId"
-        JOIN "SubscriptionPlan" sp ON sp.id = sb."subscriptionPlanId"
-        JOIN consultant co ON co.id = sp."consultantProfileId"
+        JOIN "Mentorship" sb ON sb.id = a."mentorshipId"
+        JOIN "MentorshipPlan" sp ON sp.id = sb."mentorshipPlanId"
+        JOIN consultant co ON co.id = sp."expertProfileId"
       UNION
       SELECT a.id
         FROM "Appointment" a
         JOIN "Webinar" w ON w.id = a."webinarId"
         JOIN "WebinarPlan" wp ON wp.id = w."webinarPlanId"
-        JOIN consultant co ON co.id = wp."consultantProfileId"
+        JOIN consultant co ON co.id = wp."expertProfileId"
       UNION
       SELECT a.id
         FROM "Appointment" a
         JOIN "Class" cl ON cl.id = a."classId"
         JOIN "ClassPlan" clp ON clp.id = cl."classPlanId"
-        JOIN consultant co ON co.id = clp."consultantProfileId"
+        JOIN consultant co ON co.id = clp."expertProfileId"
       UNION
       SELECT ts."appointmentId"
         FROM "Trial" ts
-        JOIN consultant co ON co.id = ts."consultantProfileId"
+        JOIN consultant co ON co.id = ts."expertProfileId"
        WHERE ts."appointmentId" IS NOT NULL
       UNION
       -- Co-host commitments: webinar/class appointments on plans where this
@@ -203,14 +203,14 @@ export async function readAvailabilityGridMarker(
         FROM "Appointment" a
         JOIN "Webinar" w ON w.id = a."webinarId"
         JOIN "Collaborator" cb ON cb."webinarPlanId" = w."webinarPlanId"
-        JOIN consultant co ON co.id = cb."consultantProfileId"
+        JOIN consultant co ON co.id = cb."expertProfileId"
        WHERE cb.status::text = 'ACCEPTED'
       UNION
       SELECT a.id
         FROM "Appointment" a
         JOIN "Class" c ON c.id = a."classId"
         JOIN "Collaborator" cb ON cb."classPlanId" = c."classPlanId"
-        JOIN consultant co ON co.id = cb."consultantProfileId"
+        JOIN consultant co ON co.id = cb."expertProfileId"
        WHERE cb.status::text = 'ACCEPTED'
     ),
     reach AS (
@@ -237,22 +237,22 @@ export async function readAvailabilityGridMarker(
         THEN (SELECT max(c."updatedAt") FROM consultant c)
         ELSE NULL
       END AS "profileUpdatedAt",
-      (SELECT cp."deletedAt" FROM "ConsultantProfile" cp WHERE cp.id = ${consultantId}) AS "consultantDeletedAt",
-      (SELECT cp."scheduleType"::text FROM "ConsultantProfile" cp WHERE cp.id = ${consultantId}) AS "scheduleType",
-      (SELECT cp."userId" FROM "ConsultantProfile" cp WHERE cp.id = ${consultantId}) AS "consultantUserId",
+      (SELECT cp."deletedAt" FROM "ExpertProfile" cp WHERE cp.id = ${consultantId}) AS "consultantDeletedAt",
+      (SELECT cp."scheduleType"::text FROM "ExpertProfile" cp WHERE cp.id = ${consultantId}) AS "scheduleType",
+      (SELECT cp."userId" FROM "ExpertProfile" cp WHERE cp.id = ${consultantId}) AS "consultantUserId",
       (SELECT max(t) FROM (
           SELECT max(w."updatedAt") AS t
             FROM "AvailabilityWindowWeekly" w
-            JOIN consultant co ON co.id = w."consultantProfileId"
+            JOIN consultant co ON co.id = w."expertProfileId"
           UNION ALL
           SELECT max(cu."updatedAt")
             FROM "AvailabilityWindowCustom" cu
-            JOIN consultant co ON co.id = cu."consultantProfileId"
+            JOIN consultant co ON co.id = cu."expertProfileId"
        ) a) AS "availabilityUpdatedAt",
       (SELECT (SELECT count(*) FROM "AvailabilityWindowWeekly" w
-                 JOIN consultant co ON co.id = w."consultantProfileId")
+                 JOIN consultant co ON co.id = w."expertProfileId")
             + (SELECT count(*) FROM "AvailabilityWindowCustom" cu
-                 JOIN consultant co ON co.id = cu."consultantProfileId"))::int
+                 JOIN consultant co ON co.id = cu."expertProfileId"))::int
         AS "availabilityRowCount",
       (SELECT max(p."updatedAt")
          FROM "Payment" p
@@ -261,7 +261,7 @@ export async function readAvailabilityGridMarker(
       (SELECT count(*) FROM window_slots ws)::int AS "slotRowCount",
       (SELECT max(cb."updatedAt")
          FROM "Collaborator" cb
-         JOIN consultant co ON co.id = cb."consultantProfileId") AS "collaboratorsUpdatedAt",
+         JOIN consultant co ON co.id = cb."expertProfileId") AS "collaboratorsUpdatedAt",
       (SELECT max(p."updatedAt")
          FROM "AppointmentParticipant" p
          JOIN reach r ON r.id = p."appointmentId"
@@ -274,8 +274,8 @@ export async function readAvailabilityGridMarker(
             JOIN reach r ON r.id = a.id
           UNION ALL
           SELECT max(sb."updatedAt")
-            FROM "Subscription" sb
-            JOIN "Appointment" a ON a."subscriptionId" = sb.id
+            FROM "Mentorship" sb
+            JOIN "Appointment" a ON a."mentorshipId" = sb.id
             JOIN reach r ON r.id = a.id
           UNION ALL
           SELECT max(w."updatedAt")

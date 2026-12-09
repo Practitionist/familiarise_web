@@ -36,7 +36,7 @@ DECLARE
   v_non_license_count BIGINT;
   r RECORD;
 BEGIN
-  SELECT "amount" INTO v_amount FROM "Payment" WHERE "id" = p_payment_id;
+  SELECT "amountPaise" INTO v_amount FROM "Payment" WHERE "id" = p_payment_id;
   IF NOT FOUND THEN
     RETURN; -- payment already gone (cascade delete) — nothing to guard
   END IF;
@@ -140,7 +140,7 @@ $$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 DROP TRIGGER IF EXISTS payment_amount_vs_legs ON "Payment";
 -- SPLIT
 CREATE CONSTRAINT TRIGGER payment_amount_vs_legs
-  AFTER INSERT OR UPDATE OF "amount" ON "Payment"
+  AFTER INSERT OR UPDATE OF "amountPaise" ON "Payment"
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW
   EXECUTE FUNCTION assert_payment_legs_on_payment_update();
@@ -159,7 +159,7 @@ DECLARE
   v_charged_back BIGINT;
 BEGIN
   -- Concurrent refund commits on one payment serialize here, so each sees the other's row.
-  SELECT "amount" INTO v_amount FROM "Payment" WHERE "id" = p_payment_id FOR UPDATE;
+  SELECT "amountPaise" INTO v_amount FROM "Payment" WHERE "id" = p_payment_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN;
   END IF;

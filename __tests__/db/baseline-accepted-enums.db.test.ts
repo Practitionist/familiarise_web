@@ -47,9 +47,9 @@ describe("baseline accepted enums", () => {
   it("an expert payout is a batch payout unless it is marked instant", async () => {
     const isInstant = await inRolledBackTransaction(async (tx) => {
       const id = randomUUID();
-      await relaxedInsert(tx, "ConsultantPayout", { id });
+      await relaxedInsert(tx, "ExpertPayout", { id });
       const rows = await tx.$queryRawUnsafe<{ isInstant: boolean }[]>(
-        `SELECT "isInstant" FROM "ConsultantPayout" WHERE "id" = $1`,
+        `SELECT "isInstant" FROM "ExpertPayout" WHERE "id" = $1`,
         id,
       );
       return rows[0].isInstant;

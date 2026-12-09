@@ -143,10 +143,10 @@ async function liveOverlapPairs(host: SeededHost): Promise<number> {
       WHERE o."deletedAt" IS NULL AND o."hostCancelledAt" IS NULL
         AND o."completionStatus" <> 'CANCELLED'
         AND (w.id IS NULL OR w.status <> 'DRAFT')
-        AND (o."consultantProfileId" = ${host.expertProfileId}
+        AND (o."expertProfileId" = ${host.expertProfileId}
              OR EXISTS (SELECT 1 FROM "Collaborator" c
                         WHERE c."webinarPlanId" = wp.id
-                          AND c."consultantProfileId" = ${host.expertProfileId}
+                          AND c."expertProfileId" = ${host.expertProfileId}
                           AND c.status = 'ACCEPTED'))
     )
     SELECT count(*)::int AS pairs FROM live a JOIN live b

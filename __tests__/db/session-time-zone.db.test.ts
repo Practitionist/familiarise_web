@@ -104,7 +104,7 @@ afterAll(async () => {
 async function storedEpoch(userId: string) {
   const [row] = await prisma.$queryRaw<{ banExpires: number }[]>`
     SELECT (extract(epoch FROM "banExpires") * 1000)::float8 AS "banExpires"
-    FROM "users" WHERE id = ${userId}`;
+    FROM "User" WHERE id = ${userId}`;
   return row.banExpires;
 }
 
@@ -391,7 +391,7 @@ describe("a session in Asia/Kolkata", () => {
     const after = Date.now();
     const [{ createdAtMs }] = await prisma.$queryRaw<{ createdAtMs: number }[]>`
       SELECT (extract(epoch FROM "createdAt") * 1000)::float8 AS "createdAtMs"
-      FROM "users" WHERE id = ${id}`;
+      FROM "User" WHERE id = ${id}`;
     expect(createdAtMs).toBeGreaterThanOrEqual(before - KOLKATA_OFFSET_MS);
     expect(createdAtMs).toBeLessThanOrEqual(after - KOLKATA_OFFSET_MS);
   });
@@ -405,7 +405,7 @@ describe("a session in Asia/Kolkata", () => {
     const past = (db: { $queryRawUnsafe: typeof prisma.$queryRawUnsafe }) =>
       db
         .$queryRawUnsafe<{ past: boolean }[]>(
-          `SELECT "banExpires" < now() AS "past" FROM "users" WHERE id = $1`,
+          `SELECT "banExpires" < now() AS "past" FROM "User" WHERE id = $1`,
           userId,
         )
         .then(([row]) => row.past);

@@ -43,7 +43,7 @@ it("preserves a dead letter requeued while retention waits for its row lock", as
   try {
     await operator.query("BEGIN");
     await operator.query(
-      'SELECT "id" FROM "FailedEmail" WHERE "id" = $1 FOR UPDATE',
+      'SELECT "id" FROM "EmailOutbox" WHERE "id" = $1 FOR UPDATE',
       [row.id],
     );
     sweep = pruneMessagingRetentionTables(NOW, { limit: 1 });
@@ -65,7 +65,7 @@ it("preserves a dead letter requeued while retention waits for its row lock", as
     }
     expect(blocked).toBe(true);
     await operator.query(
-      'UPDATE "FailedEmail" SET "status" = \'PENDING\', "updatedAt" = $2 WHERE "id" = $1',
+      'UPDATE "EmailOutbox" SET "status" = \'PENDING\', "updatedAt" = $2 WHERE "id" = $1',
       [row.id, NOW],
     );
     await operator.query("COMMIT");

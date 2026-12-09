@@ -271,7 +271,7 @@ async function memberPays(o: Overage) {
  */
 async function loseFirstSendThenRetryInPlace(
   payoutId: string,
-  table: "ConsultantPayout" | "OrganizationPayout",
+  table: "ExpertPayout" | "OrganizationPayout",
   firstSend: () => Promise<unknown>,
   run: () => Promise<void>,
 ) {
@@ -390,7 +390,7 @@ describe("the consultant rail", () => {
 
     // A day on, the gateway holds nothing for it: never staged, it returns to APPROVED with its earnings.
     await memberPays(s.overage);
-    await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
+    await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
     await handleStuckPayouts({ limit: 500 });
     expect((await payoutOf(s.payoutId)).status).toBe("APPROVED");
     await linked(s.earningId, s.payoutId);
@@ -436,7 +436,7 @@ describe("the consultant rail", () => {
     await linked(s.earningId, s.payoutId);
 
     await memberPays(s.overage);
-    await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
+    await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
     await handleStuckPayouts({ limit: 500 });
     await processPayoutById(s.payoutId);
     await processPayoutById(s.payoutId);
@@ -451,7 +451,7 @@ describe("the consultant rail", () => {
     const s = await seedBatched();
     await loseFirstSendThenRetryInPlace(
       s.payoutId,
-      "ConsultantPayout",
+      "ExpertPayout",
       () => processPayoutById(s.payoutId),
       () => memberRetries(s.overage, s.buyer.userId),
     );
@@ -470,7 +470,7 @@ describe("the consultant rail", () => {
     await linked(s.earningId, s.payoutId);
 
     await memberPays(s.overage);
-    await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
+    await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
     await handleStuckPayouts({ limit: 500 });
 
     expect(createPayout).toHaveBeenCalledTimes(2);

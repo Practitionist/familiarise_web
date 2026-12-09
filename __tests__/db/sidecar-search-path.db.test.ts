@@ -30,7 +30,7 @@ it("a session temp table cannot stand in for a table a sidecar function reads", 
   try {
     // Temp tables come first on the default path; this one claims a payment of 5 paise with no legs.
     await client.query(
-      `CREATE TEMP TABLE "Payment" ("id" text PRIMARY KEY, "amount" bigint)`,
+      `CREATE TEMP TABLE "Payment" ("id" text PRIMARY KEY, "amountPaise" bigint)`,
     );
     await client.query(`INSERT INTO "Payment" VALUES ('shadow', 5)`);
     await expect(

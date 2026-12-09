@@ -50,7 +50,7 @@ export async function sessionAccessLogReady(db: PrismaLike): Promise<boolean> {
   if (tableReady) return true;
   try {
     const [row] = await db.$queryRaw<{ ready: boolean }[]>`
-      SELECT to_regclass('session_access_logs') IS NOT NULL AS ready`;
+      SELECT to_regclass('"SessionAccessLog"') IS NOT NULL AS ready`;
     tableReady = row?.ready === true;
   } catch {
     return false;
@@ -128,7 +128,7 @@ const END_STAMP_CHUNK = 1000;
  */
 function liveUserId(userId: string | null, lockUser: boolean) {
   if (userId === null) return Prisma.sql`NULL`;
-  return Prisma.sql`(SELECT u."id" FROM users u
+  return Prisma.sql`(SELECT u."id" FROM "User" u
     WHERE u."id" = ${userId} AND u."erasedAt" IS NULL
     ${lockUser ? Prisma.sql`FOR SHARE` : Prisma.empty})`;
 }
@@ -165,12 +165,12 @@ export async function recordSessionEnds(
       "end",
       () =>
         db.$executeRaw`
-        INSERT INTO session_access_logs
+        INSERT INTO "SessionAccessLog"
           ("id", "sessionId", "userId", "ipAddress", "userAgent", "startedAt", "endedAt", "endReason")
         VALUES ${Prisma.join(rows)}
         ON CONFLICT ("sessionId") DO UPDATE
           SET "endedAt" = EXCLUDED."endedAt", "endReason" = EXCLUDED."endReason"
-          WHERE session_access_logs."endedAt" IS NULL`,
+          WHERE "SessionAccessLog"."endedAt" IS NULL`,
     );
     ok &&= written;
   }
