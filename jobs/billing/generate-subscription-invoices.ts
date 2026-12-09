@@ -28,7 +28,6 @@
  */
 
 import prisma from "@/lib/prisma";
-import { orgBuyerCountry } from "@/lib/compliance/gst";
 import { generateOrgInvoiceNumber } from "@/lib/payments/billing/invoice-numbering";
 import { postInvoiceIssuedJournal } from "@/lib/payments/billing/org-invoice-journal";
 import { notifyIssuedOrgInvoice } from "@/lib/payments/billing/create-org-invoice";
@@ -244,8 +243,8 @@ async function generateSubscriptionInvoices(
           const gst = orgInvoiceGst({
             subtotalPaise: subtotal,
             parties,
+            org: sub.contract.organization,
             supplierStateCode: supplierState,
-            buyerCountry: orgBuyerCountry(sub.contract.organization),
           });
 
           // An org that requires a PO gets a DRAFT for an admin to issue with one.

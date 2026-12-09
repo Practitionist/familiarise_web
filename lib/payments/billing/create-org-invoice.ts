@@ -208,8 +208,8 @@ export async function createOrgInvoice(
   const gst = orgInvoiceGst({
     subtotalPaise: subtotal,
     parties,
+    org,
     supplierStateCode: supplierState,
-    buyerCountry: orgBuyerCountry(org),
     hsnCode: org.taxInfo?.hsnDefault,
   });
   if (
@@ -427,21 +427,21 @@ function issueDayTaxHeads(
     hsnCode: string;
   },
   parties: InvoiceParties,
-  buyerCountry: "IN" | "US",
+  org: { dataResidencyRegion: string },
 ): Pick<
   Prisma.OrganizationInvoiceUncheckedUpdateManyInput,
-  "placeOfSupply" | "igstPaise" | "cgstPaise" | "sgstPaise"
+  "placeOfSupply" | "igstPaise" | "cgstPaise" | "sgstPaise" | "lutNumber"
 > {
   const draftTaxPaise = draft.igstPaise + draft.cgstPaise + draft.sgstPaise;
   const expected = orgInvoiceGst({
     subtotalPaise: draft.subtotalPaise,
     taxPaise: draftTaxPaise,
     parties,
+    org,
     supplierStateCode: parties.supplierStateCode,
-    buyerCountry,
     hsnCode: draft.hsnCode,
   });
-  const domestic = buyerCountry === "IN";
+  const domestic = orgBuyerCountry(org) === "IN";
   // Zero-rating holds only under a LUT valid on the day of issue (Rule 96A).
   if (
     !domestic &&
@@ -454,6 +454,11 @@ function issueDayTaxHeads(
       "This draft was zero-rated under a LUT that is not valid today. Cancel the draft and raise a new invoice once a LUT is in force, or raise it with IGST.",
     );
   }
+  // A zero-rated invoice quotes the LUT in force on its issue date.
+  const lut =
+    expected.reason === "ZERO_RATED_EXPORT"
+      ? { lutNumber: lutNumberForSupply(expected.reason) }
+      : {};
   const sameHeads =
     expected.totalPaise === draft.totalPaise &&
     expected.igstPaise === draft.igstPaise &&
@@ -462,7 +467,7 @@ function issueDayTaxHeads(
   const samePlace =
     !domestic ||
     numericStateCode(null, draft.placeOfSupply) === expected.placeOfSupply;
-  if (sameHeads && samePlace) return {};
+  if (sameHeads && samePlace) return lut;
   if (
     domestic &&
     draft.placeOfSupply === null &&
@@ -553,11 +558,7 @@ export async function issueDraftOrgInvoice(
 
   const parties = await snapshotInvoiceParties(tx, orgId);
   assertIssuableParties(parties);
-  const taxHeads = issueDayTaxHeads(
-    invoice,
-    parties,
-    orgBuyerCountry(invoice.organization),
-  );
+  const taxHeads = issueDayTaxHeads(invoice, parties, invoice.organization);
 
   const issuedAt = new Date();
   if (drawNew && purchaseOrderId) {
