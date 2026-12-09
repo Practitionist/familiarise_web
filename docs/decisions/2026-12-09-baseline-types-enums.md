@@ -33,16 +33,27 @@ The cutover rebuilds and reseeds the database, so neither change needs a backfil
 
 - **The turnover alarm keys on the instrument, not a leg list.** The old list was the rails checkout confirms without the gateway (`WALLET`, `INVOICE`, `CREDITS`). A leg list cannot say "credits" exactly: a development mock card payment that also spent a credit carries a `REFERRAL_CREDIT` leg and would have been counted. The predicate is `paymentMethod = 'NONE'` with no `LICENSE` leg. A licensed seat is also `NONE`, but its booking payment keeps the full list price while the licence invoice is the sale, so it stays out, as it did before.
 - **`cardless_emi` and any other unlisted Razorpay method store `CARD`.** The spec's eight values have no slot for them; before this change they stored the method upper-cased.
-- **AC-A8 is built for the outcome only.** The `triggeredBy` split (`JobTrigger`, `triggeredByUserId`) and the `environment` column are not in this change; `triggeredBy` keeps its string and the environment stays in `result`. See the open question below.
+- **AC-A8 is built in two pull requests.** This one carries the outcome; the trigger split and the `environment` column follow on the same branch (section "The trigger and the environment").
 - **The stranded-run sweep stamps `FAILED`.** It wrote no outcome before, so a swept row would have been the one finished row with a null outcome.
 
 ### Monitors keyed on outcome strings
 
 Read on 9 December 2026. No Better Stack monitor, heartbeat, alert or exploration reads a run outcome: the three monitors check HTTP status, and the eight alerts read the `cron-tick summary` log line, which carries the ticker's own `X-Job-Outcome` buckets, not `RunOutcome`. No Sentry field carries it either: `cleanupRoute` logs the job's summary, and the cron check-in reports `ok` or `error`. Nothing needs renaming before the cutover.
 
-## Open question for the owner
+## The trigger and the environment (second pull request)
 
-The trigger split in AC-A8 (`trigger JobTrigger`, `triggeredByUserId`, and an `environment` column) was left out because the brief for this change named the outcome only. Recommended: build it as a follow-up sub-PR on the baseline branch before the cutover, because it is the same table and the reseed removes the `admin:<id>` strings for free. Alternatives: fold it into this pull request in a second round, or defer it past launch and keep parsing `admin:<id>` in the staff route.
+Placed by the owner's acceptance of AC-A8 and the coordinator's call on 9 December 2026: a follow-up pull request on the baseline branch, after this one.
+
+| Area               | Now                                                                                                                                                                                                                                                 | Enforced by                                                                                            |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| The trigger        | `enum JobTrigger { CRON GITHUB_ACTIONS ADMIN }` and `SystemJobExecution.trigger`, required, with `triggeredByUserId` set only for `ADMIN`. `triggeredBy` and its `admin:<userId>` string are gone, and the index is `@@index([trigger, startedAt])` | `__tests__/maintenance/run-trigger-column.test.ts`                                                     |
+| The run context    | `RunContext` carries `trigger` and `triggeredByUserId`; `adminActorId()` reads the column pair, and both admin doors (the Run route and the run-request drainer) set `ADMIN` with the user id                                                       | `__tests__/maintenance/run-context.test.ts`, `admin-run-requests.test.ts`                              |
+| The background hop | `dispatchBackgroundJob` sends `x-run-trigger: ADMIN` and `x-run-trigger-user: <id>` for an admin run; the route accepts them only behind the bearer check, through a Zod discriminated union                                                        | `__tests__/maintenance/cleanup-route.test.ts`, `__tests__/stream/recording-transfer-dispatch.test.ts`  |
+| The staff list     | Names an admin from `triggeredByUserId` and the ticker from `trigger`; the `admin:` parser is deleted                                                                                                                                               | `__tests__/maintenance/run-trigger-column.test.ts`                                                     |
+| The environment    | `SystemJobExecution.environment VarChar(32)` (`jobEnvironment()`, cut to 32 characters), written when the row opens; the health, digest, metrics, idle-skip and staff reads filter the column instead of `result.environment`                       | `__tests__/maintenance/operational-health.test.ts`, `streaks-route.test.ts`                            |
+| The prune          | A run started by an admin is kept by `trigger <> 'ADMIN'`                                                                                                                                                                                           | `__tests__/maintenance/prune-system-job-executions.test.ts`, `__tests__/db/retention-state.db.test.ts` |
+
+`MANUAL`, in the spec because 64 live rows held `manual`, is not a value: nothing in `lib`, `app` or `scripts` writes it, and the spec asked for that check before keeping it.
 
 ## Consequences
 

@@ -122,7 +122,7 @@ async function jobsSection(
       where: {
         jobName: { in: idle.map((job) => job.jobName) },
         status: { in: ["COMPLETED", "FAILED"] },
-        result: { path: ["environment"], equals: environment },
+        environment,
         startedAt: { gte: since(now, RUN_HISTORY_MS) },
       },
       _max: { endedAt: true },
@@ -427,7 +427,7 @@ async function telemetrySection(
     FROM "SystemJobExecution" s
     CROSS JOIN LATERAL (SELECT s."result"->'telemetry' AS t) x
     WHERE s."startedAt" >= ${since(now, DAY_MS)}
-      AND s."result"->>'environment' = ${environment}
+      AND s."environment" = ${environment}
       AND jsonb_typeof(t) = 'object'`);
   const [totals] = z.tuple([telemetryRowSchema]).parse(rows);
   const rejected =
@@ -466,7 +466,7 @@ async function canarySection(
     where: {
       jobName: CANARY_JOB,
       status: { in: ["COMPLETED", "FAILED", "CANCELLED"] },
-      result: { path: ["environment"], equals: environment },
+      environment,
     },
     orderBy: { startedAt: "desc" },
     select: { startedAt: true, result: true },

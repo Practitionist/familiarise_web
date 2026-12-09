@@ -50,12 +50,9 @@ const ERROR_LOG_MAX_CHARS = 8_000;
 
 const LEASE_EXPIRED_SWEEP_MESSAGE = "Lease expired (stale RUNNING row swept)";
 
-const runEnvironmentSchema = z.object({ environment: z.string() });
-
 /** The fields a taker's sweep writes on the row it took over. */
 const sweptResultSchema = z.object({
   reason: z.string().optional(),
-  environment: z.string().optional(),
   takenOverBy: z.string().optional(),
 });
 
@@ -165,10 +162,7 @@ async function recordJobFinish(
       data: {
         status: statusOfOutcome(outcome),
         outcome,
-        result: {
-          environment: jobEnvironment(),
-          ...(checkpoint ?? {}),
-        },
+        result: { ...(checkpoint ?? {}) },
         endedAt: now,
         durationMs: Math.max(0, now.getTime() - acquiredAtMs),
         errorLog:
@@ -252,14 +246,13 @@ export async function withCronLock<T>(
     // The partial unique index allows at most one RUNNING row per job.
     const running = await delegate.findFirst({
       where: { jobName, status: "RUNNING" },
-      select: { id: true, startedAt: true, createdAt: true, result: true },
+      select: { id: true, startedAt: true, createdAt: true },
     });
     if (running && running.startedAt > cutoff) {
       throw new CronLockHeldError(jobName, running.id);
     }
     if (running) {
-      // The swept row keeps its owner's environment, not the taker's.
-      const owner = runEnvironmentSchema.safeParse(running.result);
+      // The swept row keeps its owner's environment column, not the taker's.
       const swept = await delegate.updateMany({
         where: {
           id: running.id,
@@ -272,11 +265,7 @@ export async function withCronLock<T>(
           durationMs: Math.max(0, now.getTime() - running.createdAt.getTime()),
           errorLog: LEASE_EXPIRED_SWEEP_MESSAGE,
           outcome: "FAILED",
-          result: {
-            reason: "lease-expired",
-            ...(owner.success ? owner.data : {}),
-            takenOverBy: rowId,
-          },
+          result: { reason: "lease-expired", takenOverBy: rowId },
         },
       });
       if (swept.count > 0) noteCounter("leaseTakeover");
@@ -288,8 +277,9 @@ export async function withCronLock<T>(
         jobId: jobName,
         jobName,
         status: "RUNNING",
-        triggeredBy: currentRun()?.triggeredBy ?? schedulerTrigger(),
-        result: { environment: jobEnvironment() },
+        trigger: currentRun()?.trigger ?? schedulerTrigger(),
+        triggeredByUserId: currentRun()?.triggeredByUserId,
+        environment: jobEnvironment(),
       },
       select: { id: true },
     });

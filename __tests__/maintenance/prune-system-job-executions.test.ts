@@ -261,7 +261,7 @@ it("drains run history in whole DELETE batches, no-op runs before the 180-day ti
   expect(queries).toHaveLength(3);
   const [noOp, , aged] = queries;
   expect(noOp.sql).toContain("\"status\" = 'COMPLETED'");
-  expect(noOp.sql).toContain("NOT LIKE 'admin:%'");
+  expect(noOp.sql).toContain(`s."trigger" <> 'ADMIN'`);
   expect(noOp.sql).toContain("'checkpoint'");
   expect(noOp.sql).toContain('n."startedAt" > s."startedAt"');
   expect(noOp.values).toContainEqual(noOpRunRetentionCutoff(NOW));

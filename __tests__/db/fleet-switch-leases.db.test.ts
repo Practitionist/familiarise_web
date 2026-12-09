@@ -123,11 +123,11 @@ it("an idle skip counts only from a tick row whose finish was recorded: a legacy
     startedAt: at,
     endedAt: at,
     durationMs: dispatch ? 1_200 : 0,
-    triggeredBy: "cron",
+    trigger: "CRON" as const,
+    environment,
     outcome: "COMPLETED" as const,
     result: {
       reason: "tick-claim",
-      environment,
       idle,
       idleCount: idle.length,
       ...(dispatch ? { dispatch } : {}),

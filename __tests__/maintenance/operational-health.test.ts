@@ -197,10 +197,7 @@ describe("operational absence checks", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     const where = groupBy.mock.calls[0][0].where;
-    expect(where?.result).toEqual({
-      path: ["environment"],
-      equals: "production",
-    });
+    expect(where?.environment).toBe("production");
     const reminders = requirementFor("appointment-reminders");
     expect(where?.AND).toEqual(
       expect.arrayContaining([
@@ -310,7 +307,7 @@ describe("operational absence checks", () => {
     expect(groupBy).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          result: { path: ["environment"], equals: "development" },
+          environment: "development",
         }),
       }),
     );

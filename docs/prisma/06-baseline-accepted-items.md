@@ -92,7 +92,7 @@ enum PaymentMethod {
 
 ### AC-A8. `SystemJobExecution`: the trigger and the outcome
 
-The outcome half is built on the baseline branch ([`../decisions/2026-12-09-baseline-types-enums.md`](../decisions/2026-12-09-baseline-types-enums.md)): `RunOutcome` and the `outcome` column. The trigger split and the `environment` column are not built yet.
+Built on the baseline branch in two pull requests ([`../decisions/2026-12-09-baseline-types-enums.md`](../decisions/2026-12-09-baseline-types-enums.md)): `RunOutcome` and the `outcome` column, then `JobTrigger`, `triggeredByUserId` and the `environment` column. `MANUAL` is not a value, because nothing writes it.
 
 **Today.** `triggeredBy String?` packs two facts into one string, and its schema comment ("User ID if manual, null if cron") is wrong. `result Json?` is filtered by JSON path in the health, digest and staff routes (`lib/cron/completion-evidence.ts`, `lib/observability/ops-digest.ts`, `lib/backoffice/job-run-metrics.ts`, `app/api/health/jobs/route.ts`, `app/api/health/jobs/streaks/route.ts`, `app/api/staff/system-jobs/executions/route.ts`, `lib/cron/admin-run-requests.ts`, `app/api/health/route.ts`), so every read scans by status plus a JSON predicate. Writers of `triggeredBy`: `cron` from `lib/cron/background-worker.ts` and `app/api/health/jobs/tick/route.ts`, `admin:<userId>` from `lib/cron/admin-run-requests.ts` and `app/api/admin/system-jobs/run/route.ts`, and `schedulerTrigger()` in `lib/cron/run-context.ts` (`github-actions` when `GITHUB_ACTIONS` is set, otherwise `cron`).
 
