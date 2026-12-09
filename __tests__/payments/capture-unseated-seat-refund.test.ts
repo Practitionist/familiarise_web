@@ -117,7 +117,10 @@ const txStub = {
   webinar: { findUnique: webinarFindUnique, updateMany: webinarUpdateMany },
   class: { findUnique: classFindUnique, updateMany: classUpdateMany },
   bookingStatusHistory: { createMany: jest.fn(), create: historyCreate },
-  paymentLeg: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+  paymentLeg: {
+    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    findMany: jest.fn().mockResolvedValue([{ source: "CARD" }]),
+  },
   bookingUtilization: { findUnique: bookingUtilizationFindUnique },
 };
 

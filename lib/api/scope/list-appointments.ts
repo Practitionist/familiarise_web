@@ -22,7 +22,7 @@ import {
   liveParticipant,
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
-import { ORG_FUNDED_PAYMENT_METHODS } from "@/lib/payments/org-funded";
+import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { readOrgOwnerUserIds } from "@/lib/enterprise/related-party";
 import type { AppointmentsType, Prisma } from "@prisma/client";
@@ -128,7 +128,7 @@ function attendedArms(uid: string): Prisma.AppointmentWhereInput[] {
 
 /**
  * Rows an org owns, only while it is readable: tagged to the org AND unpaid
- * or paid from this org's money (WALLET/INVOICE/LICENSE), OR delivered on a
+ * or paid from this org's money (a WALLET, INVOICE_ACCRUAL or LICENSE leg), OR delivered on a
  * plan the org hosts, whatever the buyer's tag or rail. A tagged card-paid
  * booking on someone else's plan is not the org's. Org lists stay
  * metadata-only. Every org-side read of bookings (lists, queues, documents,
@@ -150,10 +150,7 @@ export function orgOwnedAppointmentWhere(
           { payment: { none: {} } },
           {
             payment: {
-              some: {
-                organizationId: orgId,
-                paymentMethod: { in: ORG_FUNDED_PAYMENT_METHODS },
-              },
+              some: { organizationId: orgId, ...orgFundedLegsWhere() },
             },
           },
         ],
@@ -252,7 +249,7 @@ export async function listAppointmentsScoped(
         // twenty it did not. Empty for 1:1 kinds, where `getMember` already
         // names the counterpart, and empty for a hosted-but-not-funded event.
         //
-        // The paymentMethod clause mirrors the WHERE above rather than repeating
+        // The legs clause mirrors the WHERE above rather than repeating
         // the reasoning: a payer card row merely tagged to this org is not this
         // org's money, so it must not be presented as a seat this org bought.
         ...(params.scope.kind === "org"
@@ -260,7 +257,7 @@ export async function listAppointmentsScoped(
               payment: {
                 where: {
                   organizationId: params.scope.orgId,
-                  paymentMethod: { in: ORG_FUNDED_PAYMENT_METHODS },
+                  ...orgFundedLegsWhere(),
                 },
                 select: {
                   id: true,

@@ -43,7 +43,7 @@ After the distributed lock is held and revalidation passes, checkout derives the
 org_wallet_<ts>_<rand>   |   org_invoice_<ts>_<rand>   |   org_license_<ts>_<rand>
 ```
 
-(The sibling zero-amount path mints `free_…` ids the same way.) Inside the Serializable booking transaction, the `skipPayment` flag then changes three things at once: appointment slots are created **confirmed** rather than tentative, the `Payment` row is written with `paymentStatus: SUCCEEDED` and no `expiresAt` (with `paymentMethod` mapped to `WALLET`/`INVOICE`/`LICENSE`), and no webhook is ever needed to complete the booking. The row carries `organizationId` and `billingAccountId` so the reporting tag and the settlement pointer both survive — see the funding-seam doc for why those are different questions.
+(The sibling zero-amount path mints `free_…` ids the same way.) Inside the Serializable booking transaction, the `skipPayment` flag then changes three things at once: appointment slots are created **confirmed** rather than tentative, the `Payment` row is written with `paymentStatus: SUCCEEDED` and no `expiresAt` (with `paymentMethod` `NONE`, because no instrument paid, and a `WALLET`, `INVOICE_ACCRUAL` or `LICENSE` leg naming the rail), and no webhook is ever needed to complete the booking. The row carries `organizationId` and `billingAccountId` so the reporting tag and the settlement pointer both survive — see the funding-seam doc for why those are different questions.
 
 ### The WALLET debit
 

@@ -143,7 +143,12 @@ describe("a capture whose payment carries no notes", () => {
 
     await capture();
 
-    expect(handleOverageMemberSuccess).toHaveBeenCalledWith(ORDER, 50_000, PAY);
+    expect(handleOverageMemberSuccess).toHaveBeenCalledWith(
+      ORDER,
+      50_000,
+      PAY,
+      undefined,
+    );
     expect(handlePaymentSuccess).not.toHaveBeenCalled();
   });
 
@@ -198,6 +203,42 @@ describe("a capture whose payment carries no notes", () => {
     expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
       currency: "INR",
     });
+  });
+});
+
+describe("the instrument the gateway names", () => {
+  const upiCapture = () =>
+    routeCapturedPayment({
+      orderId: ORDER,
+      notes: {},
+      amountPaise: 50_000,
+      currency: "INR",
+      gatewayPaymentId: PAY,
+      method: "upi",
+    });
+
+  it("rides to the booking writer", async () => {
+    paymentRow.mockResolvedValue({ parentPaymentId: null });
+
+    await upiCapture();
+
+    expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
+      currency: "INR",
+      method: "upi",
+    });
+  });
+
+  it("rides to the overage writer", async () => {
+    paymentRow.mockResolvedValue({ parentPaymentId: "pay-parent" });
+
+    await upiCapture();
+
+    expect(handleOverageMemberSuccess).toHaveBeenCalledWith(
+      ORDER,
+      50_000,
+      PAY,
+      "upi",
+    );
   });
 });
 

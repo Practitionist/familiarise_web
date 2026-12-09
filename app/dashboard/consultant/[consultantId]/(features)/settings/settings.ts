@@ -147,7 +147,7 @@ export const getInitialWeeklySlots = (
   const formattedWeeklySlots: SlotsType = {};
   for (const slot of consultant.availabilityWindowsWeekly) {
     if (!slot || !hasWeeklyRowLocalColumns(slot)) {
-      console.warn("Weekly slot without local columns:", slot?.id);
+      console.warn("Weekly slot without usable local columns");
       continue;
     }
     const day = slot.localStartDay.toLowerCase();

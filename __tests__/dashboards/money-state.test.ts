@@ -34,6 +34,7 @@ const pay = (
   paymentGateway: "RAZORPAY",
   receiptUrl: null,
   consumerInvoice: null,
+  legs: [],
   amountPaise: amount,
   currency: "INR",
   createdAt: PAST,
@@ -319,7 +320,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
       occurrences: [slot(false)],
       payments: [
         pay("SUCCEEDED", 500_000, {
-          paymentMethod: "WALLET",
+          paymentMethod: "NONE",
           legs: [{ source: "WALLET" }],
         }),
       ],
@@ -383,7 +384,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
 
 describe("derivePaymentPresentation — a list row's money is the detail page's", () => {
   const wallet = pay("SUCCEEDED", 500_000, {
-    paymentMethod: "WALLET",
+    paymentMethod: "NONE",
     legs: [{ source: "WALLET" }],
   });
   const refund = (amountPaise: number, status: string) => ({
