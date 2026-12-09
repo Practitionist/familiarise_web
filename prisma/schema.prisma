@@ -6948,6 +6948,8 @@ model CreditNote {
   // gapless sequence number. Postgres allows many NULLs, so manual CNs are fine.
   refundId        String?              @unique
   refund          Refund?              @relation("CreditNoteRefund", fields: [refundId], references: [id], onDelete: Restrict)
+  /// The gateway refund of an invoice paid directly, which has no Payment and so no Refund row; one note per gateway refund.
+  gatewayRefundId String?              @unique
   // #738-B — triggering dispute (chargeback LOST), when the CN arises from one.
   // Same idempotency discipline as refundId: one credit note per dispute.
   disputeId       String?              @unique

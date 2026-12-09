@@ -9,6 +9,7 @@ import {
   isForeignKeyViolation,
   isUniqueViolation,
 } from "../../lib/db/pg-errors";
+import { mintInvoiceRefundCreditNote } from "../../lib/payments/operations/refund";
 import { fkInsert } from "./fk-insert-harness";
 import { inRolledBackTransaction } from "./rollback-harness";
 
@@ -134,5 +135,56 @@ describe("baseline accepted foreign keys", () => {
       );
     });
     expect(isUniqueViolation(error)).toBe(true);
+  });
+
+  it("a gateway refund of a paid invoice mints its credit note once, with no local Refund row", async () => {
+    const notes = await inRolledBackTransaction(async (tx) => {
+      const organizationId = await fkInsert(tx, "organizations", {
+        name: "Invoice refund org",
+        slug: `invoice-refund-${randomUUID()}`,
+      });
+      const invoiceId = await fkInsert(tx, "OrganizationInvoice", {
+        organizationId,
+        invoiceNumber: "INV-1",
+        issuedAt: new Date(),
+        subtotalPaise: 42_373,
+        igstPaise: 7_627,
+        cgstPaise: 0,
+        sgstPaise: 0,
+        totalPaise: 50_000,
+      });
+      await tx.$executeRawUnsafe(
+        `UPDATE "OrganizationInvoice" SET "status" = 'PAID' WHERE "id" = $1`,
+        invoiceId,
+      );
+      const mint = () =>
+        mintInvoiceRefundCreditNote(tx, {
+          invoiceId,
+          gatewayRefundId: "rfnd_invoice_direct",
+          amountPaise: 5_000,
+          reason: "Invoice INV-1 refund",
+        });
+      const first = await mint();
+      const second = await mint();
+      const rows = await tx.creditNote.findMany({
+        where: { invoiceId },
+        select: {
+          id: true,
+          refundId: true,
+          gatewayRefundId: true,
+          totalPaise: true,
+        },
+      });
+      return { first, second, rows };
+    });
+    expect(notes.second).toEqual(notes.first);
+    expect(notes.rows).toMatchObject([
+      {
+        id: notes.first.creditNoteId,
+        refundId: null,
+        gatewayRefundId: "rfnd_invoice_direct",
+        totalPaise: 5_000,
+      },
+    ]);
   });
 });

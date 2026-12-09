@@ -64,6 +64,7 @@ beforeEach(() => {
     id: "cee-1",
     userId: "u-buyer",
   });
+  db.consultation.count.mockResolvedValue(0);
 });
 
 it("refuses STAFF: only the owner deletes a learner profile", async () => {
@@ -89,12 +90,24 @@ it("refuses an owner who ever made a request, paid or not, without deleting", as
     "status" in (args as { where: object }).where ? 0 : 1,
   );
   const res = await DELETE(call("DELETE"), params);
-  expect(res.status).toBe(400);
+  expect(res.status).toBe(409);
   expect(await res.json()).toMatchObject({
     code: "BOOKING_HISTORY_BLOCKS_DELETE",
   });
   expect(db.learnerProfile.delete).not.toHaveBeenCalled();
-  db.consultation.count.mockResolvedValue(0);
+});
+
+it("answers 409 when a request made after the count makes the key refuse the delete", async () => {
+  db.learnerProfile.delete.mockRejectedValueOnce(
+    Object.assign(new Error("Foreign key constraint violated"), {
+      code: "P2003",
+    }),
+  );
+  const res = await DELETE(call("DELETE"), params);
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({
+    code: "BOOKING_HISTORY_BLOCKS_DELETE",
+  });
 });
 
 it("deletes an owner with no payments and no requests", async () => {

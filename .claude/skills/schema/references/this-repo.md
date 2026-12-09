@@ -114,7 +114,9 @@ parent's delete path counts those children first (`evaluateUserDeletionEligibili
 the learner and expert profile deletes, the organisation hard delete) and takes the
 scrub or soft-delete path instead of reaching the foreign key. A column that names
 another table's row is a foreign key unless it is a vendor or client id, an actor
-stamp, polymorphic, must outlive erasure, or names a row not yet created. Record:
+stamp, polymorphic, must outlive erasure, or names a row not yet created. A vendor
+id never goes in a foreign-key column: the invoice-direct gateway refund keys its
+credit note on `CreditNote.gatewayRefundId`, not `refundId`. Record:
 `docs/decisions/2026-12-09-baseline-accepted-foreign-keys.md`.
 
 ## Audit guards
