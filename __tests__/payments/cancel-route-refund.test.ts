@@ -887,7 +887,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       role: "OWNER",
     });
     // The org's money paid, which is the whole basis of the act-for-org right.
-    mockOrgFundingPayment.mockResolvedValue({ paymentMethod: "WALLET" });
+    mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "WALLET" }] });
     // Inside the final two hours: the buyer's own tier pays nothing here, while
     // the consultant tier would pay in full. The org admin must score as the
     // buyer they act for.
@@ -951,7 +951,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       status: "ACTIVE",
       role: "OWNER",
     });
-    mockOrgFundingPayment.mockResolvedValue({ paymentMethod: "CARD" });
+    mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "CARD" }] });
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120] }),
     );

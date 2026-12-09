@@ -58,7 +58,7 @@ async function seedTwoReadyEarnings() {
       data: {
         amountPaise: BigInt(50_000),
         originalAmountPaise: BigInt(50_000),
-        paymentMethod: "card",
+        paymentMethod: "CARD",
         paymentIntent: `order_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",

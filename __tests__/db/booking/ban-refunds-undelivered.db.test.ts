@@ -344,7 +344,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
       data: {
         amountPaise: BigInt(100_000),
         originalAmountPaise: BigInt(100_000),
-        paymentMethod: "card",
+        paymentMethod: "CARD",
         paymentIntent: `order_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",
@@ -380,7 +380,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
       data: {
         amountPaise: BigInt(0),
         originalAmountPaise: BigInt(100_000),
-        paymentMethod: "credits",
+        paymentMethod: "NONE",
         paymentIntent: `free_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",

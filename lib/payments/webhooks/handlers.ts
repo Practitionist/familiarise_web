@@ -28,6 +28,7 @@ import {
   OccurrenceCompletionStatus,
   TrialStatus,
 } from "@prisma/client";
+import { capturedInstrument } from "@/lib/payments/webhooks/gateway-instrument";
 import {
   buildCohostCommitmentFilter,
   buildDeadHoldFilter,
@@ -411,13 +412,19 @@ export async function handlePaymentSuccess(
     captureTime?: CaptureTimeEvidence;
     /** The captured payment's currency as the gateway reported it; anything but INR is parked, never booked. */
     currency?: string;
+    /** Razorpay's `method` for the capture; absent, the row keeps the instrument checkout wrote. */
+    method?: string;
   },
 ): Promise<PaymentSuccessTxResult["outcome"] | null> {
   const recovering = options?.recover === true;
   const captureCurrency = captureCurrencyOf(options?.currency);
   const notInr = captureCurrency !== BOOKING_CAPTURE_CURRENCY;
   const metadata = { ...normalizeLegacySlotKeys(rawMetadata) };
-  const capturedGatewayId = gatewayPaymentId ? { gatewayPaymentId } : {};
+  // Every capture write stamps what the gateway named: its payment id and the instrument.
+  const capturedGatewayId = {
+    ...(gatewayPaymentId ? { gatewayPaymentId } : {}),
+    ...capturedInstrument(options?.method),
+  };
 
   let preMintAdoption: PreMintAdoption | null = null;
   if (!recovering && prisma.payment?.findUnique) {
@@ -450,7 +457,7 @@ export async function handlePaymentSuccess(
       if (gatewayPaymentId && !existing.gatewayPaymentId) {
         await prisma.payment.updateMany({
           where: { id: existing.id, gatewayPaymentId: null },
-          data: { gatewayPaymentId },
+          data: capturedGatewayId,
         });
       }
       return "confirmed";

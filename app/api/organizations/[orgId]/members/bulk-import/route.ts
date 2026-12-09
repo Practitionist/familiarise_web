@@ -44,7 +44,7 @@ import { scheduleAfter } from "@/lib/api/after-safe";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 
 const EntrySchema = z.object({
-  email: z.string().trim().toLowerCase().email(),
+  email: z.string().trim().toLowerCase().email().max(320),
   // Kept for the CSV shape; the invitee chooses their own name at signup.
   name: z.string().trim().min(1).max(200),
 });

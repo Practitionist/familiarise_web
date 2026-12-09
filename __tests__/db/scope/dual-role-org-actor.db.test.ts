@@ -146,7 +146,7 @@ describe("related-party bookings", () => {
           data: {
             amountPaise: BigInt(100_000),
             originalAmountPaise: BigInt(100_000),
-            paymentMethod: "WALLET",
+            paymentMethod: "NONE",
             paymentIntent: `org_dbtier_${randomUUID()}`,
             paymentGateway: "RAZORPAY",
             paymentStatus: "SUCCEEDED",

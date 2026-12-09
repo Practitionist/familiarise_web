@@ -87,7 +87,7 @@ async function seat(webinar: SeededWebinar, paid: boolean) {
     data: {
       amountPaise: amount,
       originalAmountPaise: amount,
-      paymentMethod: paid ? "card" : "credits",
+      paymentMethod: paid ? "CARD" : "NONE",
       paymentIntent: paid
         ? `order_dbtier_${randomUUID()}`
         : `free_${randomUUID()}`,

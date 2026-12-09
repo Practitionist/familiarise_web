@@ -279,7 +279,7 @@ export async function seatPaidWith(
     data: {
       amountPaise: BigInt(payment.amount),
       originalAmountPaise: BigInt(payment.originalAmount),
-      paymentMethod: payment.amount === 0 ? "credits" : "card",
+      paymentMethod: payment.amount === 0 ? "NONE" : "CARD",
       paymentIntent: payment.paymentIntent,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",

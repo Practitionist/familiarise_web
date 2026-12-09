@@ -3,7 +3,7 @@ import type { OrgRole, PaymentStatus } from "@prisma/client";
 
 import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { isOrgFundedPaymentMethod } from "@/lib/payments/org-funded";
+import { isOrgFundedLegs } from "@/lib/payments/org-funded";
 
 /** What the funding org may do to one of its bookings as the payer. */
 export type OrgActorAction = "reschedule" | "cancel";
@@ -102,8 +102,8 @@ export function isActForOrgBooking(target: OrgActorTarget): boolean {
  * than `SUCCEEDED` alone on purpose. Today the two are the same set: an org rail
  * (WALLET/INVOICE/LICENSE) is `SUCCEEDED` at creation, written inside the booking
  * transaction with no gateway phase, so no org-tagged `PENDING` row is reachable
- * — the only other one is the approval pay-link, which is hardcoded
- * `paymentMethod: "CARD"` and already fails the rail test below. A `SUCCEEDED`-only
+ * — the only other one is the approval pay-link, which carries only a CARD
+ * leg and already fails the rail test below. A `SUCCEEDED`-only
  * predicate would therefore be free today and wrong the day any org rail gains a
  * two-phase settle: it would silently strip the org's authority over its own
  * booking, and nothing at this gate would change to signal it. `PENDING` is
@@ -137,9 +137,9 @@ export async function isOrgFundedByOrg(
       paymentStatus: { in: ORG_FUNDING_PAYMENT_STATUSES },
       deletedAt: null,
     },
-    select: { paymentMethod: true },
+    select: { legs: { select: { source: true } } },
   });
-  return isOrgFundedPaymentMethod(payment?.paymentMethod);
+  return isOrgFundedLegs(payment?.legs);
 }
 
 /**

@@ -49,7 +49,7 @@ export const CreateOrganizationResponseSchema = z.object({
 // authority on defaults (currency, dataResidencyRegion, requiresPO).
 export const CreateOrganizationPayloadSchema = z.object({
   name: z.string().trim().min(2).max(200),
-  billingEmail: z.string().email(),
+  billingEmail: z.string().email().max(320),
   canSponsor: z.boolean(),
   canHost: z.boolean(),
   description: z.string().max(5000).optional(),
@@ -92,7 +92,7 @@ export const PatchOrganizationPayloadSchema = z.object({
   description: z.string().max(5000).nullable().optional(),
   industry: z.string().max(120).nullable().optional(),
   website: z.string().url().nullable().optional(),
-  billingEmail: z.string().email().optional(),
+  billingEmail: z.string().email().max(320).optional(),
   paymentTermsDays: z.number().int().min(0).max(180).optional(),
   canSponsor: z.boolean().optional(),
   canHost: z.boolean().optional(),
@@ -332,7 +332,7 @@ export const InvitationsListResponseSchema = z.object({
 // route refuses with EXPERT_REQUIRES_CANHOST / LEARNER_REQUIRES_CANSPONSOR.
 export const CreateInvitationPayloadSchema = z
   .object({
-    email: z.string().email(),
+    email: z.string().email().max(320),
     role: MemberRoleSchema,
     persona: PersonaSchema.nullable().default(null),
     // Default 14 days, at most 30, so tokens do not sit in inboxes indefinitely.
