@@ -67,7 +67,7 @@ async function createPendingPayment(
     data: {
       amountPaise: 10000,
       originalAmountPaise: 10000,
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent,
       paymentGateway: "RAZORPAY",
       paymentStatus: "PENDING",

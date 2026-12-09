@@ -36,7 +36,7 @@ function toPaymentInput(
     paymentGateway: p.paymentGateway,
     receiptUrl: p.receiptUrl,
     consumerInvoice: p.consumerInvoice,
-    legs: "legs" in p ? p.legs : undefined,
+    legs: p.legs,
     refunds: p.refunds,
     amountPaise: p.amountPaise,
     taxAmountPaise: p.taxAmountPaise,

@@ -33,10 +33,10 @@ import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
 import { lockDeliverableDigitalProduct } from "@/lib/digital-products/product-lock";
 import { recordExpertCustomerRelationship } from "@/lib/referrals/capture";
 import { DIGITAL_PRODUCT_SALE_PREFIX } from "@/lib/payments/webhooks/auto-refund-marker";
+import { gatewayPaymentMethod } from "@/lib/payments/webhooks/gateway-instrument";
 import {
   AUTO_REFUND_MARKERS,
   cardLeg,
-  gatewayPaymentMethod,
   gstRegimeNote,
   paiseNote,
   refundStagedCapture,

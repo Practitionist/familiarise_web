@@ -17,7 +17,7 @@ import { firstCycleWindow, purchaseTermsOf } from "@/lib/booking/entitlement";
 import { recordParticipants } from "@/lib/booking/participants";
 import { appendCreationHistory } from "@/lib/booking/transitions";
 import { seatPayerOrganizationId } from "@/lib/data/org-sponsored-seats";
-import { isOrgFundedPaymentMethod } from "@/lib/payments/org-funded";
+import { isOrgFundedLegs } from "@/lib/payments/org-funded";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { getClassCapacity, getWebinarCapacity } from "@/lib/events/capacity";
 import { reportSentryError } from "@/lib/observability/report";
@@ -102,10 +102,17 @@ export async function createAppointmentFromWebhook(
   const userId = payment.user.id;
 
   let appointment;
-  const seatOrg = seatPayerOrganizationId(
-    payment.organizationId,
-    isOrgFundedPaymentMethod(payment.paymentMethod),
-  );
+  /** An event seat carries the org only when the org's money paid for it. */
+  const seatOrg = async () =>
+    seatPayerOrganizationId(
+      payment.organizationId,
+      isOrgFundedLegs(
+        await tx.paymentLeg.findMany({
+          where: { paymentId: payment.id },
+          select: { source: true },
+        }),
+      ),
+    );
 
   switch (appointmentType) {
     case AppointmentsType.CONSULTATION:
@@ -145,14 +152,14 @@ export async function createAppointmentFromWebhook(
       appointment = await createWebinar(tx, {
         eventId,
         userId,
-        organizationId: seatOrg,
+        organizationId: await seatOrg(),
       });
       break;
     case AppointmentsType.CLASS:
       appointment = await createClass(tx, {
         eventId,
         userId,
-        organizationId: seatOrg,
+        organizationId: await seatOrg(),
       });
       break;
     default:

@@ -46,7 +46,7 @@ const CurrencySchema = z.literal("INR");
 // Wallet minimum balance is a notify-only floor (the cron emails finance below it).
 const PatchBodySchema = z
   .object({
-    billingEmail: z.string().email().optional(),
+    billingEmail: z.string().email().max(320).optional(),
     currency: CurrencySchema.optional(),
     fundingSource: FundingSourceSchema.optional(),
     creditLimitPaise: z.coerce.number().int().min(0).nullable().optional(),

@@ -19,14 +19,14 @@ datasource db {
 model User {
   id                  String   @id @default(cuid())
   name                String
-  email               String   @unique
+  email               String   @unique @db.VarChar(320)
   emailVerified       Boolean  @default(false)
   image               String?
   phone               String?  @unique
   address             String?
   onlineStatus        Boolean  @default(false)
-  timezone            String?
-  onboardingCompleted Boolean? @default(false)
+  timezone            String? @db.VarChar(64)
+  onboardingCompleted Boolean @default(false)
   role                PlatformRole @default(LEARNER)
 
   // New fields for enhanced user profile
@@ -781,14 +781,10 @@ model AppointmentFeedback {
   rating         Int           @db.SmallInt
   comment        String?       @db.Text
 
-  // #705 — who is rating whom. The POST authorizes any participant, so without
-  // this a consultant's rating of their OWN session is indistinguishable from
-  // an attendee's and lands in the org quality average. Nullable and never
-  // backfilled: rows written before this column cannot be attributed, and
-  // asserting LEARNER over them would re-admit the very self-ratings being
-  // excluded. Aggregates filter on LEARNER, so unknown provenance fails
-  // closed.
-  raterRole AppointmentFeedbackRole?
+  // Who is rating whom. The POST authorizes any participant, so a consultant's
+  // rating of their OWN session must stay distinguishable from an attendee's;
+  // aggregates filter on LEARNER.
+  raterRole AppointmentFeedbackRole
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 
@@ -999,7 +995,7 @@ model NotificationPreference {
   quietHoursEnabled  Boolean @default(false)
   quietHoursStart    String? // "22:00" format in user timezone
   quietHoursEnd      String? // "08:00" format in user timezone
-  quietHoursTimezone String? // e.g. "Asia/Kolkata"
+  quietHoursTimezone String? @db.VarChar(64) // e.g. "Asia/Kolkata"
 
   @@map("notification_preferences")
 }
@@ -1188,14 +1184,14 @@ model Organization {
   // Sequences are tracked in `OrgInvoiceCounter` (atomic UPSERT…RETURNING);
   // dropping this column without backfilling the counter table will break
   // future generation. Null prefix → slug-derived fallback at issue time.
-  invoiceNumberPrefix String?
+  invoiceNumberPrefix String? @db.VarChar(6)
 
   // #768 lockdown #6 — branding fields carved out into OrgBrandingProfile.
   // Optional 1:1 sibling pattern (mirrors ConsultantProfile and
   // OrgWorkspaceProfile). Org-render code reads via the relation include.
   brandingProfile OrgBrandingProfile?
 
-  billingEmail String?
+  billingEmail String? @db.VarChar(320)
 
   // `escalationContactEmail` is used by SLA-breach alerts only.
   supportContactEmail    String? @db.VarChar(255)
@@ -1355,7 +1351,7 @@ model Organization {
 model Invitation {
   id             String           @id @default(cuid())
   organizationId String
-  email          String
+  email          String @db.VarChar(320)
   role           OrgRole
   status         InvitationStatus @default(PENDING)
   expiresAt      DateTime @db.Timestamptz(3)
@@ -1550,7 +1546,7 @@ model OrganizationTaxInfo {
   // PAN encrypted at rest; last 4 cached for "ending XXXX" UI.
   panEncrypted    Bytes?
   panLast4        String?         @db.VarChar(4)
-  hsnDefault      String          @default("999293") // SAC code; set 998314/998399 for professional/IT consulting
+  hsnDefault      String          @default("999293") @db.VarChar(8) // SAC code; set 998314/998399 for professional/IT consulting
 }
 
 // #771 D10 — MSME 43B(h) classification for HOST orgs receiving payouts (1:1).
@@ -1574,7 +1570,7 @@ model BillingAccount {
   id           String        @id @default(uuid())
   ownerOrgId   String        @unique
   organization Organization?
-  billingEmail String
+  billingEmail String @db.VarChar(320)
 
   fundingSource FundingSource
 
@@ -2104,7 +2100,7 @@ model OrganizationPayoutAccount {
   accountHolderName      String
   accountNumberLast4     String
   bankName               String
-  ifscCode               String?
+  ifscCode               String? @db.VarChar(11)
   routingNumber          String?
   swiftCode              String?
 
@@ -2334,7 +2330,7 @@ model OrganizationInvoice {
   // numbering. Uniqueness is enforced per-org (not globally) so two orgs can
   // both legitimately issue "ACME-2026-001". The seq is allocated atomically
   // via `OrgInvoiceCounter.nextSeq` (UPSERT…RETURNING) at issue time.
-  invoiceNumber String
+  invoiceNumber String @db.VarChar(16)
   // April–March Indian fiscal year (e.g. invoices issued Jan–Mar 2026 land
   // in fiscalYear=2025). Computed at the issue site, never updated.
   fiscalYear    Int              @default(0)
@@ -2353,7 +2349,7 @@ model OrganizationInvoice {
   lineItems InvoiceLineItem[]
 
   // GST
-  hsnCode       String  @default("999293")
+  hsnCode       String  @default("999293") @db.VarChar(8)
   placeOfSupply String? @db.VarChar(2)
   reverseCharge Boolean @default(false)
   lutNumber     String? // zero-rated exports
@@ -2484,7 +2480,7 @@ model InvoiceLineItem {
   // lines once per-line rates ship.
   taxPaise       BigInt?
   // Per-line HSN. Falls back to invoice.hsnCode at render time.
-  hsnCode        String?
+  hsnCode        String? @db.VarChar(8)
   // Optional Payment link for INVOICE rollups (one Payment per line on
   // monthly NET-X cycles).
   paymentId      String?
@@ -2549,7 +2545,7 @@ model ConsumerInvoice {
   userId    String
   user      User    @relation(fields: [userId], references: [id], onDelete: Restrict)
 
-  invoiceNumber String @unique
+  invoiceNumber String @unique @db.VarChar(16)
   fiscalYear    Int
 
   // Supplier + buyer snapshots. A tax invoice must keep saying what it said on
@@ -2559,7 +2555,7 @@ model ConsumerInvoice {
   supplierAddress   String
   supplierStateCode String  @db.VarChar(2)
   buyerName         String
-  buyerEmail        String
+  buyerEmail        String @db.VarChar(320)
   buyerAddress      String?
   buyerStateCode    String? @db.VarChar(2)
 
@@ -2575,7 +2571,7 @@ model ConsumerInvoice {
   igstPaise         BigInt @default(0)
   totalPaise        BigInt
 
-  sacCode    String   @default("999293")
+  sacCode    String   @default("999293") @db.VarChar(8)
   /// Rate in basis points, recorded for the document only. The tax heads are
   /// never re-derived from it.
   taxRateBps Int      @default(1800)
@@ -2613,7 +2609,7 @@ model ConsumerInvoice {
 /// or rewritten; the credit note is what reverses it.
 model ConsumerCreditNote {
   id               String @id @default(cuid())
-  creditNoteNumber String @unique
+  creditNoteNumber String @unique @db.VarChar(16)
   fiscalYear       Int
 
   consumerInvoiceId String
@@ -3342,7 +3338,7 @@ model Tag {
 
 model ExpertReview {
   id                String  @id @default(uuid())
-  rating            Int     @default(0) @db.SmallInt
+  rating            Int @db.SmallInt
   reviewDescription String? @db.Text
 
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
@@ -3364,9 +3360,8 @@ model ExpertReview {
   // Deliberately not moved on edit: reassigning merges event buckets.
   ratingUnitId String?
 
-  // #1300 — which reputation this feeds. NULL = legacy, unclassifiable, counts toward
-  // neither score (fails closed, like AppointmentFeedback.raterRole). Never moved once set.
-  track ReviewTrack?
+  // Which reputation this feeds. Never moved once set.
+  track ReviewTrack
 
   // #1300 — version of the LIVE text; 1 = never edited. Also the allocator for
   // ConsultantReviewRevision.revisionNo: this row's lock serialises concurrent edits.
@@ -3792,20 +3787,14 @@ model AvailabilityWindowWeekly {
   startTimeUtc      Int        @db.SmallInt // Minutes since midnight UTC (0-1439)
   endDay            DayOfWeek
   endTimeUtc        Int        @db.SmallInt // Minutes since midnight UTC (0-1439)
-  utcOffsetMinutes  Int        @default(0) @db.SmallInt // UTC offset in minutes at window creation (e.g. 330 for IST, -300 for EST)
-  // #872 — DST schema finalized, implementation deferred. IST-only at launch, so
-  // the frozen utcOffsetMinutes above is the live source of truth. The columns
-  // below are the DST-correct representation (RFC 5545 / Calendly-style: local
-  // wall-clock + IANA zone, materialized to UTC per occurrence — a frozen offset
-  // drifts across DST). They are WRITTEN from 2026-09-05 by every weekly save
-  // path (lib/scheduling/weeklyUtcOffset.ts) and READ BY NOTHING until the
-  // reader flip lands with the post-MVP algorithm + UI, so going DST-aware
-  // needs no post-launch migration and no backfill.
-  timezone          String?    @db.VarChar(64) // IANA zone, e.g. "Asia/Kolkata"
-  localStartMinutes Int?       @db.SmallInt
-  localEndMinutes   Int?       @db.SmallInt
-  localStartDay     DayOfWeek?
-  localEndDay       DayOfWeek?
+  utcOffsetMinutes  Int        @db.SmallInt // UTC offset in minutes at window creation (e.g. 330 for IST, -300 for EST)
+  // The DST-correct representation (RFC 5545 style: local wall-clock plus IANA
+  // zone, materialised to UTC per occurrence); every weekly save writes all five.
+  timezone          String     @db.VarChar(64) // IANA zone, e.g. "Asia/Kolkata"
+  localStartMinutes Int        @db.SmallInt
+  localEndMinutes   Int        @db.SmallInt
+  localStartDay     DayOfWeek
+  localEndDay       DayOfWeek
 
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   expertProfileId String        @map("consultantProfileId")
@@ -4064,7 +4053,7 @@ model Mentorship {
   // the per-day/week caps bucket on the consultant's days. Pinned at creation
   // rather than followed live: moving it would shift an existing booking's day
   // boundaries. The default only applies where the consultant has no zone.
-  schedulingTimezone       String    @default("Asia/Kolkata")
+  schedulingTimezone       String    @default("Asia/Kolkata") @db.VarChar(64)
 
   status             AppointmentStatus   @default(PENDING) @map("requestStatus")
   requestedBy        LearnerProfile      @relation(fields: [requestedById], references: [id], onUpdate: Cascade, onDelete: Cascade)
@@ -4457,7 +4446,7 @@ model Class {
   schedulingPeriodEndsAt   DateTime?   @db.Timestamptz(3)
   // #1076 — stamped from the host consultant's user.timezone at creation. See
   // Subscription.schedulingTimezone for why it is pinned, not followed.
-  schedulingTimezone       String      @default("Asia/Kolkata")
+  schedulingTimezone       String      @default("Asia/Kolkata") @db.VarChar(64)
   status                   ScheduledEventStatus @default(SCHEDULED)
 
   // Freeze ledger — see Webinar.chatFrozenAt.
@@ -4561,7 +4550,7 @@ model Topic {
 // The newsletter mailing list: one row per address that asked for product news.
 model NewsletterMailingListMember {
   id    String  @id @default(uuid())
-  email String  @unique
+  email String  @unique @db.VarChar(320)
   name  String?
 
   status NewsletterMailingListMemberStatus @default(PENDING)
@@ -6007,7 +5996,7 @@ model Payment {
   taxAmountPaise       BigInt         @default(0) @map("taxAmount") // GST amount charged
   description          String?
   receiptUrl           String?
-  paymentMethod        String
+  paymentMethod        PaymentMethod // the instrument; the rail is PaymentLeg.source
   paymentIntent        String         @unique
   /// #1353 — the gateway's PAYMENT id (`pay_…` on Razorpay, `ch_…` on Stripe),
   /// as distinct from `paymentIntent`, which holds the ORDER id. Refund and
@@ -6035,7 +6024,7 @@ model Payment {
   isMockPayment        Boolean        @default(false) // For development: mock payments skip gateway calls
 
   // International payment tracking
-  buyerCountry              String? // ISO 3166-1 alpha-2 code detected at checkout
+  buyerCountry              String? @db.VarChar(2) // ISO 3166-1 alpha-2 code detected at checkout
   isInternational           Boolean  @default(false) // Denormalized for query efficiency
 
   // #778 §D — GST place-of-supply (Sec 12/13) for B2C: buyer's state code, else
@@ -6120,13 +6109,8 @@ model Payment {
   bookingUtilization         BookingUtilization?      @relation("PaymentBookingUtilization") // Program entitlement usage
   invoiceLineItems           InvoiceLineItem[] // back-relation for InvoiceLineItem.payment
 
-  // Stackable funding. A Payment may be split across multiple sources
-  // — e.g. ₹500 referral credit + ₹1,500 card. When `legs.length > 0`,
-  // sum(legs.amountPaise) over non-reversal, non-REFERRAL_CREDIT legs MUST
-  // equal `amountPaise` — the credit is already netted out of it.
-  // Single-source checkouts
-  // leave `legs` empty (back-compat: old Payments had no legs and worked
-  // off `amountPaise` + `paymentMethod` alone).
+  // The funding rails. When `legs.length > 0`, sum(legs.amountPaise) over
+  // non-reversal, non-REFERRAL_CREDIT legs equals `amountPaise`; a free booking has none.
   legs PaymentLeg[]
 
   // #775 — CHARGE_MEMBER overage side-charge links back to the booking
@@ -6161,6 +6145,18 @@ model Payment {
   @@index([billingAccountId])
   @@index([attributionReferralId])
   @@index([paymentStatus, lastReconciledAt, id])
+}
+
+/// The instrument a payer used. A payment the org, a credit or nothing funded is NONE.
+enum PaymentMethod {
+  CARD
+  UPI
+  NETBANKING
+  EMI
+  PAYLATER
+  GATEWAY_WALLET
+  BANK_TRANSFER
+  NONE
 }
 
 // Null on orders priced before the regime was stamped.
@@ -6316,12 +6312,12 @@ model ParkedCapture {
   id               String              @id @default(uuid())
   gatewayPaymentId String              @unique
   /// Empty when the capture named no order.
-  gatewayOrderId   String
+  gatewayOrderId   String?
   /// The booking order a capture not in INR named; null when no row names the capture.
   paymentId        String?
   reason           ParkedCaptureReason
   /// The code the gateway reported, kept as sent; every amount on this row and its refunds is in its minor units.
-  currency         String
+  currency         String @db.VarChar(3)
   amountMinor      BigInt
   /// What SUCCEEDED refunds returned; equals amountMinor exactly when the row is REFUNDED.
   refundedMinor    BigInt              @default(0)
@@ -6675,7 +6671,7 @@ model PayoutAccount {
   accountHolderName  String?
   bankName           String?
   accountNumberLast4 String? // Only last 4 digits
-  ifscCode           String?
+  ifscCode           String? @db.VarChar(11)
 
   // UPI
   upiId String?
@@ -6711,9 +6707,9 @@ model ExpertTaxInfo {
   panEncrypted     Bytes? // AES-256-GCM encrypted PAN. Format: [12B IV][ciphertext][16B auth tag]
   panLast4         String?        @db.VarChar(4) // Cleartext last 4 chars for masked display
   panVerified      Boolean        @default(false)
-  gstin            String? // GSTIN for registered consultants
+  gstin            String? @db.VarChar(15) // GSTIN for registered consultants
   gstinVerified    Boolean        @default(false)
-  country          String         @default("IN") // ISO 3166-1 alpha-2
+  country          String         @default("IN") @db.VarChar(2) // ISO 3166-1 alpha-2
   isIndianResident Boolean        @default(true)
   /// #1132 — limb 1 of the 194-O ₹5L exemption: only INDIVIDUAL/HUF get a
   /// threshold, everyone else is withheld from the first rupee. Nullable and
@@ -6860,7 +6856,7 @@ enum CreditNoteStatus {
 model CreditNote {
   id               String @id @default(cuid())
   // Sequential per-org per CGST Rule 53; mirrors OrganizationInvoice.invoiceNumber.
-  creditNoteNumber String
+  creditNoteNumber String @db.VarChar(16)
   fiscalYear       Int    @default(0)
 
   organizationId  String
@@ -7767,6 +7763,7 @@ model SystemJobExecution {
 
   // Execution details
   triggeredBy String? // User ID if manual, null if cron
+  outcome     RunOutcome? // null while RUNNING
   result      Json? // JSON result of the job
   errorLog    String? @db.Text
 
@@ -7783,6 +7780,18 @@ model SystemJobExecution {
   @@index([status, startedAt])
   @@index([triggeredBy])
   @@index([jobName, startedAt(sort: Desc)])
+}
+
+/// A finished run's verdict (lib/cron/run-outcome.ts). ATTENTION is a completed run with findings.
+enum RunOutcome {
+  COMPLETED
+  ATTENTION
+  PARTIAL
+  FAILED
+  HELD
+  SKIPPED
+  REFUSED
+  PAUSED
 }
 
 /// An admin "Run now" for a job that answers before its run finishes; the ticker
@@ -8273,7 +8282,7 @@ model EmailEvent {
 /// #1647 — addresses the senders must not write to; mirrors Resend's own list so support can
 /// explain a non-delivery. `sourceEventId` is the EmailEvent that created the row, null for MANUAL.
 model EmailSuppression {
-  email         String                 @id
+  email         String                 @id @db.VarChar(320)
   reason        EmailSuppressionReason
   sourceEventId String?
   createdAt     DateTime               @default(now()) @db.Timestamptz(3)
@@ -8630,7 +8639,7 @@ model Lead {
   sourceCategory String
   companyName    String?
   contactName    String
-  contactEmail   String
+  contactEmail   String @db.VarChar(320)
   phone          String?
   subject        String
   message        String     @db.Text

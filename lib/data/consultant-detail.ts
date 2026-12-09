@@ -217,7 +217,6 @@ export const getConsultantReviewTracks = cache(
       where: {
         expertProfileId: consultantProfileId,
         deletedAt: null,
-        track: { not: null },
       },
     });
     const present = new Set(rows.map((r) => r.track));

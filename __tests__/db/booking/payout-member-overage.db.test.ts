@@ -162,7 +162,7 @@ async function seedParentWithFailedOverage(buyerUserId: string) {
     data: {
       amountPaise: BigInt(PRICE),
       originalAmountPaise: BigInt(PRICE),
-      paymentMethod: "wallet",
+      paymentMethod: "NONE",
       paymentIntent: `wallet_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -701,7 +701,7 @@ describe("the organisation rail", () => {
       data: {
         amountPaise: BigInt(50_000),
         originalAmountPaise: BigInt(50_000),
-        paymentMethod: "ENTERPRISE_INVOICE_ACCRUAL",
+        paymentMethod: "NONE",
         paymentIntent: `overage_accrual_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",

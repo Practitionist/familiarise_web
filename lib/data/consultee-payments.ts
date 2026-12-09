@@ -17,7 +17,7 @@ import prisma from "@/lib/prisma";
 import { spendableCreditsWhere } from "@/lib/referrals/service";
 import { scopeToWhereOrgId, type Scope } from "@/lib/api/scope/parse";
 import { refundedPaise } from "@/lib/appointments/seat-payments";
-import { ORG_FUNDED_PAYMENT_METHODS } from "@/lib/payments/org-funded";
+import { notOrgFundedLegsWhere } from "@/lib/payments/org-funded";
 import {
   isSponsoredPayment,
   paymentDiscountBreakdown,
@@ -572,7 +572,7 @@ export async function readConsulteeMoneySummary(args: {
         deletedAt: null,
         paymentStatus: "SUCCEEDED",
         createdAt: { gte: since },
-        paymentMethod: { notIn: ORG_FUNDED_PAYMENT_METHODS },
+        ...notOrgFundedLegsWhere(),
       },
       select: {
         amountPaise: true,

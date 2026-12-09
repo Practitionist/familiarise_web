@@ -92,7 +92,7 @@ const CreateBodySchema = z
     canSponsor: z.boolean().default(true),
     canHost: z.boolean().default(false),
     fundingSource: SelfServiceFundingSourceSchema.default("PERSONAL"),
-    billingEmail: z.string().email(),
+    billingEmail: z.string().email().max(320),
     paymentTermsDays: z.coerce.number().int().min(0).max(180).optional(),
     description: z.string().max(5000).nullable().optional(),
     industry: z.string().max(120).nullable().optional(),

@@ -202,6 +202,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
         paymentGateway: "RAZORPAY",
         receiptUrl: null,
         consumerInvoice: null,
+        legs: [],
         createdAt: new Date("2026-10-08T10:00:00.000Z"),
       };
 

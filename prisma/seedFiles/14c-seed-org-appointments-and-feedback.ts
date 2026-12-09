@@ -13,6 +13,7 @@ import {
   ParticipantStatus,
   PaymentGateway,
   PaymentLegSource,
+  PaymentMethod,
   PaymentStatus,
 } from "@prisma/client";
 import prisma from "../../lib/prisma";
@@ -33,7 +34,7 @@ interface SeedCompletedOrgConsultationArgs {
   endsAt: Date;
   requestedAt: Date;
   totalPricePaise: number;
-  paymentMethod: string;
+  paymentMethod: PaymentMethod;
   seedTag: string;
   legs: Array<{
     source: PaymentLegSource;
@@ -358,7 +359,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       endsAt,
       requestedAt: new Date(startsAt.getTime() - 3 * dayMs),
       totalPricePaise,
-      paymentMethod: "INVOICE",
+      paymentMethod: PaymentMethod.NONE,
       seedTag: `wipro_org_${i + 1}`,
       legs: isOverage
         ? [
@@ -471,7 +472,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       endsAt,
       requestedAt: new Date(startsAt.getTime() - 2 * dayMs),
       totalPricePaise: pricePaise,
-      paymentMethod: "CARD",
+      paymentMethod: PaymentMethod.CARD,
       seedTag: "learnpro_host",
       legs: [
         {
@@ -535,7 +536,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       endsAt,
       requestedAt: new Date(startsAt.getTime() - 2 * dayMs),
       totalPricePaise: pricePaise,
-      paymentMethod: "WALLET",
+      paymentMethod: PaymentMethod.NONE,
       seedTag: "iitm_hybrid",
       legs: [
         {

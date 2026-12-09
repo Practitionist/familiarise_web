@@ -4,6 +4,7 @@ import {
   OccurrenceOutcome,
   PaymentGateway,
   PaymentLegSource,
+  PaymentMethod,
   PaymentStatus,
   Prisma,
   DiscountType,
@@ -162,13 +163,16 @@ export async function createPayments(users: UserWithProfiles[]) {
         // for a number that was four currencies added together.
         description,
         receiptUrl: faker.internet.url(),
-        // The upper-case values the capture webhook stores for a gateway charge.
-        paymentMethod: faker.helpers.arrayElement([
-          "CARD",
-          "UPI",
-          "NETBANKING",
-          "GATEWAY_WALLET",
-        ]),
+        // A gateway charge's instrument; a zero-amount row had none.
+        paymentMethod:
+          finalAmount > 0
+            ? faker.helpers.arrayElement<PaymentMethod>([
+                PaymentMethod.CARD,
+                PaymentMethod.UPI,
+                PaymentMethod.NETBANKING,
+                PaymentMethod.GATEWAY_WALLET,
+              ])
+            : PaymentMethod.NONE,
         paymentIntent,
         paymentGateway: faker.helpers.arrayElement<PaymentGateway>(
           Object.values(PaymentGateway),

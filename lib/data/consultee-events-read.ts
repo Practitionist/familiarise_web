@@ -67,7 +67,7 @@ const liveProposalInclude = {
 
 /**
  * Only the caller's own Payment rows: a group appointment carries every attendee's.
- * `paymentMethod` tells Home which bookings an organization's money paid for.
+ * `legs` tell Home which bookings an organization's money paid for.
  */
 function callerPaymentsInclude(userId: string) {
   return {
@@ -75,7 +75,7 @@ function callerPaymentsInclude(userId: string) {
     select: {
       id: true,
       paymentStatus: true,
-      paymentMethod: true,
+      legs: { select: { source: true } },
       createdAt: true,
       // The pay window of a held booking or seat, so the list can tell a live hold from a lapsed one.
       expiresAt: true,

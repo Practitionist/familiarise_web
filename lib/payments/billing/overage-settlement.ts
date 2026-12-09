@@ -575,7 +575,7 @@ async function recordMemberOverageCharge(
 }
 
 /**
- * Mint a child `ENTERPRISE_INVOICE_ACCRUAL` Payment carrying a tax-inclusive
+ * Mint a child invoice-accrual Payment carrying a tax-inclusive
  * `OVERAGE_INVOICE_ACCRUAL` leg, born `SUCCEEDED` so the rollup bills it, and
  * post its accrual journal (`Dr ORG_RECEIVABLE / Cr PLATFORM_FEE / Cr GST_PAYABLE`)
  * since no booking journal ever runs for it.
@@ -608,7 +608,8 @@ async function mintChildOverageAccrualPayment(
       originalAmountPaise: accrualPaise,
       taxAmountPaise: taxPaise,
       gstRegime: currentGstRegime(),
-      paymentMethod: "ENTERPRISE_INVOICE_ACCRUAL",
+      // Invoiced to the org: no instrument; the OVERAGE_INVOICE_ACCRUAL leg is the rail.
+      paymentMethod: "NONE",
       // Random v4, not newId(): a unique placeholder for the gateway reference.
       paymentIntent: `overage_accrual_${globalThis.crypto.randomUUID()}`,
       paymentGateway,

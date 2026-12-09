@@ -15,6 +15,7 @@
 
 import { faker } from "@faker-js/faker";
 import prisma from "../../../lib/prisma";
+import { weeklyRowLocalColumns } from "../../../utils/schedule/weekly-projection";
 
 interface ValidationTestCase {
   name: string;
@@ -284,6 +285,12 @@ export const impossibleCases: ValidationTestCase[] = [
           startTimeUtc: 540, // 9:00 AM UTC
           endDay: "MONDAY",
           endTimeUtc: 720, // 12:00 PM UTC
+          utcOffsetMinutes: 330,
+          ...weeklyRowLocalColumns(
+            { startDay: "MONDAY", startTimeUtc: 540, endTimeUtc: 720 },
+            "Asia/Kolkata",
+            330,
+          ),
         },
       });
 
@@ -295,6 +302,12 @@ export const impossibleCases: ValidationTestCase[] = [
           startTimeUtc: 600, // 10:00 AM UTC — overlaps with first slot
           endDay: "MONDAY",
           endTimeUtc: 840, // 2:00 PM UTC
+          utcOffsetMinutes: 330,
+          ...weeklyRowLocalColumns(
+            { startDay: "MONDAY", startTimeUtc: 600, endTimeUtc: 840 },
+            "Asia/Kolkata",
+            330,
+          ),
         },
       });
     },

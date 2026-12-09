@@ -249,23 +249,23 @@ type RunVerdict = Omit<RouteRunRecord, "jobName" | "httpStatus">;
 function verdictOfError(error: unknown): RunVerdict | null {
   if (error instanceof CronLockHeldError) {
     return {
-      outcome: "held",
+      outcome: "HELD",
       reason: "lock-held",
       holderRunId: error.holderRunId,
     };
   }
   if (error instanceof CronLockUnavailableError) return null;
   if (error instanceof MaintenanceActiveError) {
-    return { outcome: "refused", reason: `maintenance:${error.phase}` };
+    return { outcome: "REFUSED", reason: `maintenance:${error.phase}` };
   }
   if (error instanceof MaintenanceUnavailableError) {
-    return { outcome: "refused", reason: "maintenance-state-unreadable" };
+    return { outcome: "REFUSED", reason: "maintenance-state-unreadable" };
   }
   if (error instanceof ProductionOnlyRefusal) {
-    return { outcome: "refused", reason: error.reason };
+    return { outcome: "REFUSED", reason: error.reason };
   }
   return {
-    outcome: "failed",
+    outcome: "FAILED",
     reason: error instanceof Error ? error.name : "thrown",
   };
 }
@@ -389,7 +389,7 @@ function leaseLostResult(body: unknown): CleanupExecutionResult {
     status: 207,
     ok: true,
     outcome: "partial_failure",
-    runOutcome: "partial",
+    runOutcome: "PARTIAL",
   };
 }
 
@@ -551,7 +551,7 @@ export function cleanupRoute<T extends object>(
       const lockJob = error instanceof CronLockHeldError ? error.jobName : job;
       if (verdict)
         await record({ ...verdict, httpStatus: failure.status }, lockJob);
-      return { ...failure, runOutcome: verdict?.outcome ?? "failed" };
+      return { ...failure, runOutcome: verdict?.outcome ?? "FAILED" };
     }
   }
 

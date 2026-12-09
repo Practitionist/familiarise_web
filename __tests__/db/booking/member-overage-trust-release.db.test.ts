@@ -49,7 +49,7 @@ async function seedTrustParkedParent() {
     data: {
       amountPaise: BigInt(PRICE),
       originalAmountPaise: BigInt(PRICE),
-      paymentMethod: "invoice",
+      paymentMethod: "NONE",
       paymentIntent: `invoice_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
