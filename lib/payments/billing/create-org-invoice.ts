@@ -4,7 +4,7 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { deriveGstBreakdown, orgBuyerCountry } from "@/lib/compliance/gst";
 import { lutNumberForSupply } from "@/lib/compliance/lut";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
+import { dispatchInvoiceIssued } from "@/lib/payments/billing/invoice-issued-event";
 import { notifyOrgInvoiceIssued } from "@/lib/novu/org-workflows";
 import { sendOrgBillingEmail } from "@/lib/email/senders/money";
 import { reportSentryError } from "@/lib/observability/report";
@@ -276,18 +276,13 @@ export async function createOrgInvoice(
 
   // Integrators only see invoices they must act on; a DRAFT fires on its later ISSUED PATCH.
   if (input.issueImmediately) {
-    await dispatchWebhookEvent({
-      prisma: tx,
-      organizationId: orgId,
-      eventType: "invoice.issued",
-      payload: {
-        invoiceId: created.id,
-        invoiceNumber: created.invoiceNumber,
-        totalPaise: created.totalPaise,
-        dueDate: created.dueDate.toISOString(),
-        purchaseOrderId: created.purchaseOrderId,
-        contractId: created.contractId,
-      },
+    await dispatchInvoiceIssued(tx, orgId, {
+      invoiceId: created.id,
+      invoiceNumber: created.invoiceNumber,
+      totalPaise: created.totalPaise,
+      dueDate: created.dueDate,
+      purchaseOrderId: created.purchaseOrderId,
+      contractId: created.contractId,
     });
   }
 
@@ -469,18 +464,13 @@ export async function issueDraftOrgInvoice(
     },
   });
   await postInvoiceIssuedJournal(tx, invoiceId);
-  await dispatchWebhookEvent({
-    prisma: tx,
-    organizationId: orgId,
-    eventType: "invoice.issued",
-    payload: {
-      invoiceId,
-      invoiceNumber: invoice.invoiceNumber,
-      totalPaise: invoice.totalPaise,
-      dueDate: dueDate.toISOString(),
-      purchaseOrderId,
-      contractId: invoice.contractId,
-    },
+  await dispatchInvoiceIssued(tx, orgId, {
+    invoiceId,
+    invoiceNumber: invoice.invoiceNumber,
+    totalPaise: invoice.totalPaise,
+    dueDate,
+    purchaseOrderId,
+    contractId: invoice.contractId,
   });
   return {
     invoiceId,

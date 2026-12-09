@@ -20,7 +20,7 @@ import { deriveGstBreakdown, orgBuyerCountry } from "@/lib/compliance/gst";
 import { numericStateCode } from "@/lib/compliance/state-codes";
 import { lutNumberForSupply } from "@/lib/compliance/lut";
 import { recordSystemError } from "@/lib/enterprise/system-events";
-import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
+import { dispatchInvoiceIssued } from "@/lib/payments/billing/invoice-issued-event";
 import { notifyOrgInvoiceIssued } from "@/lib/novu/org-workflows";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
@@ -439,19 +439,13 @@ export async function rollupOrgInvoiceAccruals(params: {
             dueDate,
             dashboardUrl,
           };
-          await dispatchWebhookEvent({
-            prisma: tx,
-            organizationId,
-            eventType: "invoice.issued",
-            payload: {
-              invoiceId: invoice.id,
-              invoiceNumber,
-              totalPaise: gst.totalPaise,
-              displayCurrency: "INR",
-              dueDate: dueDate.toISOString(),
-              purchaseOrderId,
-              contractId: null,
-            },
+          await dispatchInvoiceIssued(tx, organizationId, {
+            invoiceId: invoice.id,
+            invoiceNumber,
+            totalPaise: gst.totalPaise,
+            dueDate,
+            purchaseOrderId,
+            contractId: null,
           });
         }
 

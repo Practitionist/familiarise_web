@@ -160,6 +160,7 @@ export async function settleOrgInvoicePaid(
       invoiceId,
       invoiceNumber: invoice.invoiceNumber,
       paidPaise: sumPaise(received._sum.amountPaise),
+      currency: SETTLEMENT_CURRENCY,
       paymentId: args.paymentRef,
       settledAt: paidAt.toISOString(),
     },

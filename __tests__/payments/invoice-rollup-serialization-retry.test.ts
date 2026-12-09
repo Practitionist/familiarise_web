@@ -247,8 +247,11 @@ describe("rollupOrgInvoiceAccruals — issued-invoice notice + webhook", () => {
     expect(mockDispatchWebhook.mock.calls[0][0]).toMatchObject({
       prisma: tx,
       eventType: "invoice.issued",
-      payload: { invoiceId: "inv_9" },
+      payload: { invoiceId: "inv_9", currency: "INR" },
     });
+    expect(mockDispatchWebhook.mock.calls[0][0].payload).not.toHaveProperty(
+      "displayCurrency",
+    );
     expect(mockAttemptTrigger).toHaveBeenCalledWith({ id: "ob_1" });
   });
 

@@ -45,7 +45,7 @@ import { sendOrgOperationalEmail } from "@/lib/email/senders/money";
 import { getAppUrl } from "@/lib/url";
 import { OrgInvoiceStatus, Prisma } from "@prisma/client";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
-import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
+import { dispatchInvoiceIssued } from "@/lib/payments/billing/invoice-issued-event";
 import {
   createRunFailureReporter,
   type RunFailureReporter,
@@ -299,18 +299,13 @@ async function generateSubscriptionInvoices(
           // A licence fee is billed once, so its GST is booked here and nowhere else.
           await postInvoiceIssuedJournal(tx, invoice.id);
 
-          await dispatchWebhookEvent({
-            prisma: tx,
-            organizationId: sub.contract.organization.id,
-            eventType: "invoice.issued",
-            payload: {
-              invoiceId: invoice.id,
-              invoiceNumber,
-              totalPaise: gst.totalPaise,
-              dueDate: dueDate.toISOString(),
-              purchaseOrderId,
-              contractId: sub.contract.id,
-            },
+          await dispatchInvoiceIssued(tx, sub.contract.organization.id, {
+            invoiceId: invoice.id,
+            invoiceNumber,
+            totalPaise: gst.totalPaise,
+            dueDate,
+            purchaseOrderId,
+            contractId: sub.contract.id,
           });
 
           return {

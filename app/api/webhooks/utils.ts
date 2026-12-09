@@ -711,6 +711,8 @@ export async function handleRefundCreated(
           if (decision.kind === "defer") {
             return new DeferSignal(`refund_before_capture:${refundId}`);
           }
+          // Any currency but INR throws before an INR row is written, so the event dead-letters.
+          toSettlementCurrency(currency);
           if (decision.kind === "refuse") {
             // Books nothing; one event per gateway refund, whatever redelivers it.
             unmatched = await unrecordedUnmatchedRefund(tx, {
@@ -769,6 +771,7 @@ export async function handleRefundCreated(
             },
           });
           if (topUp) {
+            toSettlementCurrency(currency);
             const mapped = mapGatewayRefundStatus(status);
             if (mapped === "SUCCEEDED") {
               // The refund-remaining door books the same key first when it issued this refund.
@@ -807,6 +810,7 @@ export async function handleRefundCreated(
             },
           });
           if (invoice) {
+            toSettlementCurrency(currency);
             const mapped = mapGatewayRefundStatus(status);
             if (mapped === "SUCCEEDED") {
               // Per-refund idempotency — keyed on the LEDGER JOURNAL, not the
@@ -1214,8 +1218,6 @@ export async function handleRefundCreated(
           return;
         }
 
-        // A refund in any currency but INR throws here and dead-letters the event.
-        toSettlementCurrency(currency);
         const createdRefund = await tx.refund.create({
           data: {
             amountPaise: amount,
@@ -1469,6 +1471,8 @@ export async function handleDisputeCreated(
           );
           return new DeferSignal(`dispute_before_payment:${disputeId}`);
         }
+        // Any currency but INR throws before an INR row is written, so the event dead-letters.
+        toSettlementCurrency(currency);
 
         // Check if dispute already exists
         const existingDispute = await tx.dispute.findUnique({
@@ -1537,8 +1541,6 @@ export async function handleDisputeCreated(
             `${DISPUTE_BEFORE_JOURNAL}:${disputeId}:${payment.id}`,
           );
         }
-        // A dispute in any currency but INR throws here and dead-letters the event.
-        toSettlementCurrency(currency);
         const created = await tx.dispute.create({
           data: {
             amountPaise: amount,
