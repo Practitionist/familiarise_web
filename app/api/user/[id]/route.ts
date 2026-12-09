@@ -346,6 +346,7 @@ async function evaluateUserDeletionEligibility(id: string): Promise<{
     consultationRequestCount,
     mentorshipRequestCount,
     referredCount,
+    expertBookingCount,
   ] = await Promise.all([
     soleOwnerOrganizationsForUser(prisma, id),
     moneyInFlightForUser(prisma, id),
@@ -381,6 +382,21 @@ async function evaluateUserDeletionEligibility(id: string): Promise<{
     prisma.consultation.count({ where: { requestedBy: { userId: id } } }),
     prisma.mentorship.count({ where: { requestedBy: { userId: id } } }),
     prisma.referral.count({ where: { referredUserId: id } }),
+    // A booking on any of the user's expert plans keeps the plan, and so the profile (Restrict).
+    Promise.all([
+      prisma.consultation.count({
+        where: { consultationPlan: { expertProfile: { userId: id } } },
+      }),
+      prisma.mentorship.count({
+        where: { mentorshipPlan: { expertProfile: { userId: id } } },
+      }),
+      prisma.webinar.count({
+        where: { webinarPlan: { expertProfile: { userId: id } } },
+      }),
+      prisma.class.count({
+        where: { classPlan: { expertProfile: { userId: id } } },
+      }),
+    ]).then((counts) => counts.reduce((sum, n) => sum + n, 0)),
   ]);
 
   if (hasMoneyInFlight(inFlight)) {
@@ -440,7 +456,8 @@ async function evaluateUserDeletionEligibility(id: string): Promise<{
         supportHistoryCount +
         consultationRequestCount +
         mentorshipRequestCount +
-        referredCount >
+        referredCount +
+        expertBookingCount >
       0,
   };
 }

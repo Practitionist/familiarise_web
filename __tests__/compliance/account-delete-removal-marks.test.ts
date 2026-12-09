@@ -88,6 +88,8 @@ jest.mock("../../lib/prisma", () => {
       referral: zero,
       consultation: { count: () => mockConsultationCount() },
       mentorship: zero,
+      webinar: zero,
+      class: zero,
       programAssignment: zero,
       erasureRequest: { ...zero, findFirst: jest.fn(async () => null) },
       appointmentParticipant: {
@@ -131,6 +133,14 @@ it("erases in place a learner whose only history is a request, since the request
   expect(res.status).toBe(200);
   expect(await res.json()).toMatchObject({ softDeleted: true });
   expect(mockScrub).toHaveBeenCalled();
+  expect(mockUserDelete).not.toHaveBeenCalled();
+});
+
+it("erases in place an expert whose plans carry a booking, since the booking keeps the plan", async () => {
+  mockConsultationCount.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+  const res = await del();
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({ softDeleted: true });
   expect(mockUserDelete).not.toHaveBeenCalled();
 });
 

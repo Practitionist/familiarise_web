@@ -23,7 +23,7 @@ The database is rebuilt at the cutover, so no entry carries a backfill. A foreig
 
 ### What each restricted parent now does first
 
-- **A user's hard delete** (`evaluateUserDeletionEligibility`) counts the user's consultation and mentorship requests and the referral that brought them, beside the history it already counted. Any of them sends the account down the scrub path, so the delete never reaches the key.
+- **A user's hard delete** (`evaluateUserDeletionEligibility`) counts the user's consultation and mentorship requests, the referral that brought them, and every booking on the plans of their expert profile (the delete cascades user, profile, plans), beside the history it already counted. Any of them sends the account down the scrub path, so the delete never reaches the key.
 - **A learner profile delete** refuses a profile that ever made a request, paid or not, with `BOOKING_HISTORY_BLOCKS_DELETE`, as it already did for a profile with payments.
 - **An expert profile delete** treats a booking on any of the expert's plans like money history: the profile is soft-deleted and its plans stay, instead of the plans being deleted out from under the booking.
 - **An organisation delete** counts payments tagged with the organisation (either key) as settled history, so a shell organisation that was ever tagged is soft-deleted.
@@ -36,6 +36,8 @@ The database is rebuilt at the cutover, so no entry carries a backfill. A foreig
 ### Left open: the 24-column soft-id batch (AC-F1)
 
 The list in the spec is 24 columns, not the 25 the audit counted. A fresh scan of the schema finds 150 `String ...Id` columns with no relation; the 24 and the five of AC-F2 are the ones the audit classified as ours. Six more look like ours and are in no class: `CreditNote.refundId`, `.disputeId`, `.overageEventId`, `.voidedInvoiceId` and `ConsumerCreditNote.refundId`, `.disputeId`. They need the owner's call (recommended: add them to the batch, `Restrict`, since each names a money row). The batch itself changes about 30 columns and the order seeds write them in, which only a seed run on a rebuilt database proves.
+
+A refusal by a `Restrict` relation is SQLSTATE 23001 on some Postgres versions and 23503 on others, so `isForeignKeyViolation` accepts both.
 
 ## Deprecated & Superseded Approaches
 
