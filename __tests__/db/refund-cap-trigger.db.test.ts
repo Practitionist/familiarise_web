@@ -37,7 +37,7 @@ async function capOn({ paidPaise, disputes, refundsPaise }: Case) {
         data: {
           amountPaise: BigInt(paidPaise),
           originalAmountPaise: BigInt(paidPaise),
-          paymentMethod: "card",
+          paymentMethod: "CARD",
           paymentIntent: `order_dbtier_${randomUUID()}`,
           paymentGateway: "RAZORPAY",
           paymentStatus: "SUCCEEDED",

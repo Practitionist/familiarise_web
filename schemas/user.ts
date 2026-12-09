@@ -236,13 +236,13 @@ export const websiteUrlSchema = z
 
 export const PersonalInfoAndRoleSchema = z.object({
   name: z.string().min(1, "Name is required"),
-  email: z.string().email("Invalid email address"),
+  email: z.string().email("Invalid email address").max(320),
   emailVerified: z.date().optional(),
   image: z.string().optional(),
   phone: z.string().optional(),
   address: z.string().optional(),
   onlineStatus: z.boolean().optional().default(false),
-  timezone: z.string().optional(),
+  timezone: z.string().max(64).optional(),
   onboardingCompleted: z.boolean().optional().default(false),
   role: UserRoleEnum,
   // New fields
@@ -512,7 +512,7 @@ export const NotificationPreferenceSchema = z.object({
   quietHoursEnabled: z.boolean().default(false),
   quietHoursStart: z.string().nullable().default(null),
   quietHoursEnd: z.string().nullable().default(null),
-  quietHoursTimezone: z.string().nullable().default(null),
+  quietHoursTimezone: z.string().max(64).nullable().default(null),
 });
 
 export type NotificationPreference = z.infer<

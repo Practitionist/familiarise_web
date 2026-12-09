@@ -5,7 +5,14 @@
  * Used for tax jurisdiction determination (GST vs zero-rated export).
  */
 
-// Maps locale strings to ISO 3166-1 alpha-2 country codes
+/** ISO 3166-1 user-assigned codes (AA, QM-QZ, XA-XZ, ZZ; Cloudflare's XX) and geo-database continents. */
+const NOT_A_COUNTRY = /^(AA|Q[M-Z]|X[A-Z]|ZZ|EU|AP)$/;
+
+/** An ISO 3166-1 alpha-2 country code, uppercased, or null for anything else (`IND`, `T1`, `XX`). */
+export function toAlpha2Country(raw: string | null | undefined): string | null {
+  const code = raw?.trim().toUpperCase() ?? "";
+  return /^[A-Z]{2}$/.test(code) && !NOT_A_COUNTRY.test(code) ? code : null;
+}
 
 /**
  * Detect buyer country using a cascading strategy.
@@ -21,19 +28,10 @@ export function detectBuyerCountry(params: {
   cfIpCountry?: string | null;
   acceptLanguage?: string | null;
 }): string {
-  // 1. User profile country (most reliable)
-  if (params.userCountry && params.userCountry.length === 2) {
-    return params.userCountry.toUpperCase();
-  }
-
-  // 2. Cloudflare geo-IP header
-  if (
-    params.cfIpCountry &&
-    params.cfIpCountry !== "XX" &&
-    params.cfIpCountry !== "T1"
-  ) {
-    return params.cfIpCountry.toUpperCase();
-  }
+  // 1. User profile country (most reliable), then 2. the Cloudflare geo-IP header.
+  const asserted =
+    toAlpha2Country(params.userCountry) ?? toAlpha2Country(params.cfIpCountry);
+  if (asserted) return asserted;
 
   // 3. Accept-Language is deliberately NOT a tax signal.
   //

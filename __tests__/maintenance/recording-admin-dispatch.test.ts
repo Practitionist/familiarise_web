@@ -269,9 +269,9 @@ it("repeats a windowed job's latest due window and refuses when none has come du
 });
 
 it.each([
-  ["partial", 207, "PARTIAL"],
-  ["attention", 207, "SUCCEEDED"],
-  ["held", 409, "HELD"],
+  ["PARTIAL", 207, "PARTIAL"],
+  ["ATTENTION", 207, "SUCCEEDED"],
+  ["HELD", 409, "HELD"],
 ])("audits a %s run as %s", async (runOutcome, httpStatus, auditStatus) => {
   const handlers = registry.getCleanupJobHandlers("reconcile-refunds");
   if (!handlers) throw new Error("reconcile-refunds is not registered");

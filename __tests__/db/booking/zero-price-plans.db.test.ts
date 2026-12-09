@@ -264,7 +264,7 @@ it("a charged payment whose earnings carry no gross still needs its journal", as
     data: {
       amountPaise: BigInt(9_000),
       originalAmountPaise: BigInt(0),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",

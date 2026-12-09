@@ -46,7 +46,7 @@ describe("refundRailLine for a free booking", () => {
 const payment = (over: Partial<PaymentInput>): PaymentInput => ({
   id: "p1",
   paymentStatus: "SUCCEEDED",
-  paymentMethod: "CREDITS",
+  paymentMethod: "NONE",
   paymentGateway: "RAZORPAY",
   receiptUrl: null,
   consumerInvoice: null,
@@ -67,7 +67,9 @@ describe("isFreePayment", () => {
     ).toBe(false);
     expect(isFreePayment(payment({ amountPaise: 50_000 }))).toBe(false);
     expect(isFreePayment(payment({ legs: undefined }))).toBe(false);
-    expect(isFreePayment(payment({ paymentMethod: "WALLET" }))).toBe(false);
+    expect(
+      isFreePayment(payment({ legs: [{ source: "LICENSE", amountPaise: 0 }] })),
+    ).toBe(false);
   });
 });
 

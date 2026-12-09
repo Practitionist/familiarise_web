@@ -7,15 +7,15 @@
  * it differently.
  *
  * `sponsoredSeatsWhere` (lib/data/org-sponsored-seats.ts) requires a Payment
- * on one of the three org rails; the org appointments list keyed on
+ * with a leg on one of the three org rails; the org appointments list keyed on
  * `Appointment.organizationId` alone. That column is a TAG — checkout stamps it
  * for a `fundingSource: PERSONAL` booking too, where the member's own card paid
  * — so the list published the amount of a member's personal purchase to every
  * MANAGER+ in the org, and act-for-org let the org's OWNER cancel it (refunding
  * the member's card).
  *
- * Both read the one tuple in `lib/payments/org-funded.ts`; this file pins the
- * list's WHERE clause to the predicate.
+ * Both read the one leg tuple in `lib/payments/org-funded.ts`; this file pins
+ * the list's WHERE clause to the predicate.
  */
 
 jest.mock("../../lib/prisma", () => ({
@@ -27,7 +27,10 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import prisma from "../../lib/prisma";
-import { isOrgFundedPaymentMethod } from "../../lib/payments/org-funded";
+import {
+  isOrgFundedLegs,
+  ORG_FUNDED_LEG_SOURCES,
+} from "../../lib/payments/org-funded";
 import {
   isActForOrgBooking,
   isOrgFundedByOrg,
@@ -42,30 +45,24 @@ function listWhereClause(): unknown {
   return buildWhere({ scope: { kind: "org", orgId: "org-1" }, userId: "u1" });
 }
 
-describe("the org-funded rail tuple", () => {
-  it("is the same three rails isOrgFundedPaymentMethod accepts", () => {
-    for (const method of ["WALLET", "INVOICE", "LICENSE"]) {
-      expect(isOrgFundedPaymentMethod(method)).toBe(true);
+describe("the org-funded leg tuple", () => {
+  it("is the same three legs isOrgFundedLegs accepts", () => {
+    for (const source of ORG_FUNDED_LEG_SOURCES) {
+      expect(isOrgFundedLegs([{ source }])).toBe(true);
     }
-    // The PERSONAL rail and a card are the same non-answer, and null/undefined
-    // (a Payment with no method yet) must not read as "org funded" either.
-    for (const method of [
-      "PERSONAL",
+    // A card or credit leg is the member's own, and a payment with no legs is not org funded.
+    for (const source of [
       "CARD",
-      "CREDITS",
-      "BANK",
-      "",
-      null,
-      undefined,
+      "REFERRAL_CREDIT",
+      "OVERAGE_INVOICE_ACCRUAL",
     ]) {
-      expect(isOrgFundedPaymentMethod(method)).toBe(false);
+      expect(isOrgFundedLegs([{ source }])).toBe(false);
     }
+    expect(isOrgFundedLegs([])).toBe(false);
+    expect(isOrgFundedLegs(null)).toBe(false);
   });
 
   it("the list's WHERE clause is built from exactly those three", () => {
-    const fromPredicate = ["WALLET", "INVOICE", "LICENSE"].filter(
-      isOrgFundedPaymentMethod,
-    );
     const where = listWhereClause() as { OR: unknown[] };
     expect(where.OR[0]).toMatchObject({
       OR: expect.arrayContaining([
@@ -73,7 +70,7 @@ describe("the org-funded rail tuple", () => {
           payment: {
             some: {
               organizationId: "org-1",
-              paymentMethod: { in: fromPredicate },
+              legs: { some: { source: { in: [...ORG_FUNDED_LEG_SOURCES] } } },
             },
           },
         },
@@ -94,11 +91,11 @@ describe("isOrgFundedByOrg — the act-for-org gate", () => {
   });
 
   it("accepts each org rail and refuses a member's own card", async () => {
-    for (const method of ["WALLET", "INVOICE", "LICENSE"]) {
-      m.payment.findFirst.mockResolvedValue({ paymentMethod: method });
+    for (const source of ORG_FUNDED_LEG_SOURCES) {
+      m.payment.findFirst.mockResolvedValue({ legs: [{ source }] });
       await expect(isOrgFundedByOrg(TARGET, "org-1")).resolves.toBe(true);
     }
-    m.payment.findFirst.mockResolvedValue({ paymentMethod: "CARD" });
+    m.payment.findFirst.mockResolvedValue({ legs: [{ source: "CARD" }] });
     await expect(isOrgFundedByOrg(TARGET, "org-1")).resolves.toBe(false);
   });
 
@@ -116,7 +113,7 @@ describe("isOrgFundedByOrg — the act-for-org gate", () => {
     // asserted in their own right below — the previous exact-`toEqual` on the
     // whole `where` meant any added filter failed here, which is how a gate
     // that had to name `paymentStatus` and `deletedAt` came to name neither.
-    m.payment.findFirst.mockResolvedValue({ paymentMethod: "WALLET" });
+    m.payment.findFirst.mockResolvedValue({ legs: [{ source: "WALLET" }] });
     await isOrgFundedByOrg(TARGET, "org-1");
 
     expect(m.payment.findFirst).toHaveBeenCalledWith(
@@ -125,7 +122,7 @@ describe("isOrgFundedByOrg — the act-for-org gate", () => {
           appointment: { consultationId: "cons-1" },
           organizationId: "org-1",
         }),
-        select: { paymentMethod: true },
+        select: { legs: { select: { source: true } } },
       }),
     );
   });
@@ -140,7 +137,7 @@ describe("isOrgFundedByOrg — the act-for-org gate", () => {
     // FAILED/EXPIRED is the exclusion that matters: the org's money demonstrably
     // did not pay, so admitting it would let an org owner cancel a booking and
     // push the refund onto the member's card.
-    m.payment.findFirst.mockResolvedValue({ paymentMethod: "WALLET" });
+    m.payment.findFirst.mockResolvedValue({ legs: [{ source: "WALLET" }] });
     await isOrgFundedByOrg(TARGET, "org-1");
 
     const { where } = m.payment.findFirst.mock.calls[0]![0] as {
@@ -153,7 +150,9 @@ describe("isOrgFundedByOrg — the act-for-org gate", () => {
   });
 
   it("uses the subscription key for a subscription booking", async () => {
-    m.payment.findFirst.mockResolvedValue({ paymentMethod: "INVOICE" });
+    m.payment.findFirst.mockResolvedValue({
+      legs: [{ source: "INVOICE_ACCRUAL" }],
+    });
     await isOrgFundedByOrg(
       {
         organizationId: "org-1",

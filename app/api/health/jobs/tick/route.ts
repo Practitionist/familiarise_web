@@ -59,7 +59,6 @@ export async function POST(request: NextRequest) {
   if (!prisma) return unavailable();
   const now = new Date();
   const claim = {
-    outcome: "completed",
     reason: "tick-claim",
     environment: jobEnvironment(),
     tickId,
@@ -81,6 +80,7 @@ export async function POST(request: NextRequest) {
         endedAt: now,
         durationMs: 0,
         triggeredBy: "cron",
+        outcome: "COMPLETED",
         result: { ...claim, [IDLE_RESULT_KEY]: [], idleCount: 0 },
       },
       select: { id: true },

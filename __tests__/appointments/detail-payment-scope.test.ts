@@ -201,9 +201,10 @@ describe("payment display", () => {
     paymentGateway: "RAZORPAY",
     receiptUrl: null,
     consumerInvoice: null,
+    legs: [],
   };
 
-  it("reads sponsorship off the funding legs, then off the method", () => {
+  it("reads sponsorship off the funding legs; a legless row by its instrument", () => {
     expect(paymentFunding({ ...row, legs: [{ source: "WALLET" }] })).toBe(
       "ORG",
     );
@@ -214,19 +215,27 @@ describe("payment display", () => {
         legs: [{ source: "CARD" }, { source: "REFERRAL_CREDIT" }],
       }),
     ).toBe("SELF");
-    expect(paymentFunding({ ...row, paymentMethod: "INVOICE" })).toBe("ORG");
+    expect(
+      paymentFunding({
+        ...row,
+        paymentMethod: "NONE",
+        legs: [{ source: "INVOICE_ACCRUAL" }],
+      }),
+    ).toBe("ORG");
     // An org-tagged PERSONAL booking: the member paid their own card.
     expect(paymentFunding({ ...row, legs: [] })).toBe("SELF");
-    expect(paymentFunding({ ...row, paymentMethod: "credit_card" })).toBe(
-      "SELF",
-    );
+    expect(paymentFunding({ ...row, paymentMethod: "NONE" })).toBe("CREDITS");
   });
 
   it("names the gateway, not an instrument it never recorded", () => {
     expect(paymentRailLabel(row)).toBe("Razorpay");
-    expect(paymentRailLabel({ ...row, paymentMethod: "LICENSE" })).toBe(
-      "organisation licence",
-    );
+    expect(
+      paymentRailLabel({
+        ...row,
+        paymentMethod: "NONE",
+        legs: [{ source: "LICENSE" }],
+      }),
+    ).toBe("organisation licence");
     expect(paymentRailLabel({ ...row, paymentGateway: "LEGACY" })).toBeNull();
   });
 
@@ -246,7 +255,7 @@ describe("payment display", () => {
     ],
     [
       "referral credit only",
-      "CREDITS",
+      "NONE",
       0,
       [["REFERRAL_CREDIT", 118_000]],
       "referral credit",
@@ -254,7 +263,7 @@ describe("payment display", () => {
     ],
     [
       "wallet",
-      "WALLET",
+      "NONE",
       118_000,
       [["WALLET", 118_000]],
       "organisation wallet",
@@ -262,7 +271,7 @@ describe("payment display", () => {
     ],
     [
       "invoice accrual",
-      "INVOICE",
+      "NONE",
       118_000,
       [["INVOICE_ACCRUAL", 118_000]],
       "invoiced to the organisation",
@@ -270,7 +279,7 @@ describe("payment display", () => {
     ],
     [
       "licence",
-      "LICENSE",
+      "NONE",
       118_000,
       [["LICENSE", 0]],
       "organisation licence",
@@ -278,7 +287,7 @@ describe("payment display", () => {
     ],
     [
       "CHARGE_ORG overage child",
-      "ENTERPRISE_INVOICE_ACCRUAL",
+      "NONE",
       23_600,
       [["OVERAGE_INVOICE_ACCRUAL", 23_600]],
       "invoiced to the organisation",
@@ -286,7 +295,7 @@ describe("payment display", () => {
     ],
     [
       "carved invoice parent",
-      "INVOICE",
+      "NONE",
       141_600,
       [
         ["INVOICE_ACCRUAL", 0],
@@ -326,14 +335,9 @@ describe("payment display", () => {
     },
   );
 
-  it("falls back to the method only for a row with no legs", () => {
+  it("a legless row with no instrument reads as credits", () => {
     expect(paymentFundingBreakdown([])).toEqual([]);
-    expect(paymentRailLabel({ ...row, paymentMethod: "INVOICE" })).toBe(
-      "invoiced to the organisation",
-    );
-    expect(paymentRailLabel({ ...row, paymentMethod: "CREDITS" })).toBe(
-      "credits",
-    );
+    expect(paymentRailLabel({ ...row, paymentMethod: "NONE" })).toBe("credits");
   });
 
   it("links the tax invoice first, the gateway receipt second, nothing unpaid", () => {
