@@ -77,8 +77,14 @@ export function sessionProfilesAndMemberships(
       canSponsor: m.organization.canSponsor,
       canHost: m.organization.canHost,
       fundingSource: m.organization.billingAccount?.fundingSource ?? null,
-      walletBalancePaise:
-        m.organization.billingAccount?.walletBalancePaise ?? null,
+      // The bare payload types BigInt; the session carries a number of paise.
+      walletBalancePaise: paiseOrNull(
+        m.organization.billingAccount?.walletBalancePaise,
+      ),
     }));
   return { profiles, personas: personasOf(profiles), organizationMemberships };
+}
+
+function paiseOrNull(value: bigint | number | null | undefined): number | null {
+  return value == null ? null : Number(value);
 }

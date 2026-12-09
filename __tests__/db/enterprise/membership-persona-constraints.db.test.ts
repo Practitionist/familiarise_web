@@ -96,6 +96,22 @@ describe("the persona constraints", () => {
     ).rejects.toThrow(/membership_persona_matches_profile/);
   });
 
+  it("refuses a profile link on a row with no persona", async () => {
+    await expect(
+      inRolledBackTransaction(async (tx) => {
+        const w = await world(tx);
+        await tx.membership.create({
+          data: {
+            userId: w.userId,
+            organizationId: w.organizationId,
+            role: "OWNER",
+            learnerProfileId: w.learnerId,
+          },
+        });
+      }),
+    ).rejects.toThrow(/membership_persona_matches_profile/);
+  });
+
   it("refuses to delete a learner profile a membership holds as its persona", async () => {
     await expect(
       inRolledBackTransaction(async (tx) => {

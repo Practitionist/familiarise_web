@@ -2113,13 +2113,14 @@ CREATE CONSTRAINT TRIGGER parked_capture_refund_refunded_sum
   EXECUTE FUNCTION assert_parked_capture_refunded_sum();
 -- SPLIT
 -- A membership's persona names its one profile link: EXPERT holds only the
--- expert link, LEARNER only the learner link, no persona neither.
+-- expert link, LEARNER only the learner link, no persona neither. Every branch
+-- is two-valued, because a CHECK that evaluates to NULL passes.
 ALTER TABLE "Membership" DROP CONSTRAINT IF EXISTS "membership_persona_matches_profile";
 -- SPLIT
 ALTER TABLE "Membership" ADD CONSTRAINT "membership_persona_matches_profile" CHECK (
   ("persona" IS NULL AND "consultantProfileId" IS NULL AND "consulteeProfileId" IS NULL)
-  OR ("persona" = 'EXPERT' AND "consultantProfileId" IS NOT NULL AND "consulteeProfileId" IS NULL)
-  OR ("persona" = 'LEARNER' AND "consulteeProfileId" IS NOT NULL AND "consultantProfileId" IS NULL)
+  OR ("persona" IS NOT NULL AND "persona" = 'EXPERT' AND "consultantProfileId" IS NOT NULL AND "consulteeProfileId" IS NULL)
+  OR ("persona" IS NOT NULL AND "persona" = 'LEARNER' AND "consulteeProfileId" IS NOT NULL AND "consultantProfileId" IS NULL)
 );
 -- SPLIT
 -- MEMBER grants no management, so a MEMBER row without a persona grants nothing.

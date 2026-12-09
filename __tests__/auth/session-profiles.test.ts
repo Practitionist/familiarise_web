@@ -56,6 +56,25 @@ function read(row: Record<string, unknown>): SessionProfilesAndMemberships {
 }
 
 describe("the session's profiles and memberships", () => {
+  it("carries the wallet balance as a number of paise, as the payer picker reads it", () => {
+    const out = sessionProfilesAndMemberships(
+      read({
+        memberships: [
+          {
+            ...membership("wipro", "MEMBER", "LEARNER"),
+            organization: org("wipro", {
+              billingAccount: {
+                fundingSource: "WALLET",
+                walletBalancePaise: BigInt(250_000),
+              },
+            }),
+          },
+        ],
+      }),
+    );
+    expect(out.organizationMemberships[0]?.walletBalancePaise).toBe(250_000);
+  });
+
   it("Charlotte: an OWNER who delivers here carries persona EXPERT", () => {
     const out = sessionProfilesAndMemberships(
       read({
