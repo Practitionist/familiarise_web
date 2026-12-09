@@ -62,7 +62,7 @@ The tombstone row keeps no media: the object, preview folder (clip and thumbnail
 
 **Delete answers 200 once the tombstone is written.** `DELETE /api/stream/recordings/:id` returns 200 after the conditional `EXPIRED` write. It also deletes Stream's copy for that segment; a failure there is logged and leaves `streamRecordingId` in place so the row can be retried. The removal notice, the asset purge and the pointer clear that follow are best-effort, and anything left over is finished by the expiry sweep. A storage object that is already missing counts as deleted, so a retry never fails on it. A `DELETE` on a recording that is already `EXPIRED` answers `GONE` and writes nothing, so a repeat never re-stamps `removedAt` or notifies the learners twice. The manage sheet re-reads the list after any failure.
 
-**The `Recording_storage_and_publish_check` constraint matches `prisma/sql/check-constraints.sql`.** An active `PLATFORM` row needs a `storagePath`, and an `EXPIRED` platform row may have a null `storagePath` once its object is gone. A `PUBLISHED` listing still requires the path, a positive price and the consent attestation.
+**The `Recording_storage_check` constraint matches `prisma/sql/check-constraints.sql`.** An active `PLATFORM` row needs a `storagePath`, and an `EXPIRED` platform row may have a null `storagePath` once its object is gone. The constraint is named `Recording_storage_check`; the listing arm went with the replay-sale columns.
 
 ### Erasure during an in-flight transfer
 
@@ -523,7 +523,7 @@ The panel then shows the deleted, skipped and failed counts and reloads. The rou
 
 ## Replays are included with the booking
 
-Nothing is sold per recording. A learner watches the recordings of the booking they hold, the host can pin a past batch or run of the same plan as a source ([shared-run access](#shared-run-and-multi-batch-access)), and every recording follows the retention schedule above with no exemption. No code reads or writes the listing, preview or purchase columns that `Recording` and `RecordingPurchase` still carry in the schema; `__tests__/stream/replay-sale-columns-unread.test.ts` fails if one is named again.
+Nothing is sold per recording. A learner watches the recordings of the booking they hold, the host can pin a past batch or run of the same plan as a source ([shared-run access](#shared-run-and-multi-batch-access)), and every recording follows the retention schedule above with no exemption. The listing, preview, consent-attestation and purchase columns and the `RecordingPurchase` model are dropped from the schema.
 
 ## Storage
 

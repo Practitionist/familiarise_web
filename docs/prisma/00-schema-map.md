@@ -490,7 +490,6 @@ erDiagram
         string webinarPlanId
         string classPlanId
         string fileName
-        string fileUrl
         int order
     }
     PlanFaq {
@@ -740,7 +739,7 @@ erDiagram
     Webinar {
         string id
         string webinarPlanId
-        WebinarStatus status
+        ScheduledEventStatus status
         string feedbackSummary
     }
     ClassPlan {
@@ -756,7 +755,7 @@ erDiagram
     ClassBatch {
         string id
         string classPlanId
-        ClassStatus status
+        ScheduledEventStatus status
         datetime schedulingPeriodStartsAt
         datetime schedulingPeriodEndsAt
     }
@@ -812,11 +811,11 @@ erDiagram
     }
     Webinar {
         string id
-        WebinarStatus status
+        ScheduledEventStatus status
     }
     Class {
         string id
-        ClassStatus status
+        ScheduledEventStatus status
     }
     Trial {
         string id
@@ -946,7 +945,6 @@ erDiagram
         string id
         string verificationId
         string fileName
-        string fileUrl
         boolean isValid
         string staffFeedback
         string description
@@ -1326,10 +1324,6 @@ India-statutory gaps:
 
 | Field                        | Type                        | Purpose                                                                                                                           |
 | ---------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `billingContactName`         | `String?`                   | Named human at the org for invoice/PO correspondence.                                                                             |
-| `billingContactEmail`        | `String? @db.VarChar(255)`  | Used by Novu `ORG_INVOICE_*` workflows when present; falls back to OWNER membership email.                                        |
-| `billingContactPhone`        | `String? @db.VarChar(32)`   | Optional.                                                                                                                         |
-| `supportContactName`         | `String?`                   | Surfaced on order-confirmation emails for the org's members.                                                                      |
 | `supportContactEmail`        | `String? @db.VarChar(255)`  | Routed via Novu when set.                                                                                                         |
 | `escalationContactEmail`     | `String? @db.VarChar(255)`  | Used by SLA-breach alerts only.                                                                                                   |
 | `invoiceNumberPrefix`        | `String?`                   | Per-org override for the human-readable invoice prefix. Null → slug-derived. Used by `lib/payments/billing/invoice-numbering.ts`. |
@@ -1642,7 +1636,6 @@ erDiagram
         string membershipId
         string paymentId
         int engagementsConsumed
-        int minutesConsumed
         int priceAtBookingPaise
         boolean wasOverage
     }
@@ -1874,11 +1867,10 @@ The `LEARNER` value of `PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRo
 | `Currency`                          | INR, USD, EUR, GBP                                                                                                                                                         |
 | `GstRegStatus`                      | REGULAR, COMPOSITION, UNREGISTERED                                                                                                                                         |
 | `FundingSource`                     | PERSONAL, LICENSE, WALLET, INVOICE                                                                                                                                         |
-| `WalletReason`                      | TOPUP, BOOKING, REFUND, ADJUSTMENT                                                                                                                                         |
 | `WalletTopUpStatus`                 | PENDING, CONFIRMED, FAILED                                                                                                                                                 |
 | `LedgerAccountKind`                 | CASH, WALLET, PLATFORM_FEE, PLATFORM_PROMO, DISCOUNT, CONSULTANT_PAYABLE, ORG_PAYABLE, ORG_RECEIVABLE, CONSULTANT_RECEIVABLE, TDS_PAYABLE, GST_PAYABLE, UNAPPLIED_RECEIPTS |
 | `LedgerDirection`                   | DEBIT, CREDIT                                                                                                                                                              |
-| `LedgerTransactionKind`             | BOOKING, TOPUP, TOPUP_REFUND, INVOICE_ISSUED, INVOICE_PAID, PAYOUT, ORG_PAYOUT, REFUND, OVERAGE_MEMBER, GRANT, UNAPPLIED_RECEIPT                                           |
+| `LedgerTransactionKind`             | BOOKING, TOPUP, TOPUP_REFUND, INVOICE_ISSUED, INVOICE_PAID, PAYOUT, ORG_PAYOUT, REFUND, OVERAGE_MEMBER, UNAPPLIED_RECEIPT                                                  |
 | `ContractStatus`                    | DRAFT, ACTIVE, EXPIRED, TERMINATED                                                                                                                                         |
 | `ContractSupersessionReason`        | AMENDMENT, RENEWAL, TERMINATION_REPLACEMENT                                                                                                                                |
 | `BillingCycle`                      | MONTHLY, QUARTERLY, ANNUAL                                                                                                                                                 |
@@ -1887,7 +1879,7 @@ The `LEARNER` value of `PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRo
 | `ProgramStatus`                     | ACTIVE, PAUSED, EXPIRED, CANCELLED                                                                                                                                         |
 | `AssignmentStatus`                  | ACTIVE, ROLLED, PAUSED, CLOSED, CANCELLED                                                                                                                                  |
 | `OverageBehavior`                   | BLOCK, CHARGE_MEMBER, CHARGE_ORG                                                                                                                                           |
-| `OverageChargeStatus`               | PENDING, ACCRUED, CHARGED, BLOCKED, REVERSED, FAILED                                                                                                                       |
+| `OverageChargeStatus`               | PENDING, ACCRUED, CHARGED, REVERSED, FAILED                                                                                                                                |
 | `OrgPlanVisibility`                 | PUBLIC, ORG_ONLY, ORG_AND_PUBLIC                                                                                                                                           |
 | `CoveredPlanType`                   | CONSULTATION, CLASS, WEBINAR, MENTORSHIP                                                                                                                                   |
 | `OrgInvoiceStatus`                  | DRAFT, ISSUED, PAID, OVERDUE, VOID, CANCELLED, REFUNDED                                                                                                                    |
@@ -1906,15 +1898,14 @@ The `LEARNER` value of `PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRo
 | `BookingSource`                     | DIRECT_CHECKOUT, REQUEST_SUBMITTED                                                                                                                                         |
 | `TrialStatus`                       | AWAITING_PAYMENT, SCHEDULED, COMPLETED, CONVERTED, CANCELLED                                                                                                               |
 | `NewsletterMailingListMemberStatus` | PENDING, SUBSCRIBED, UNSUBSCRIBED, BOUNCED (the `NewsletterMailingListMember` list)                                                                                        |
-| `NewsletterMailingListMemberSource` | LANDING_PAGE, FOOTER, BLOG, USE_CASE_PAGE, IMPORT                                                                                                                          |
-| `WebinarStatus`                     | DRAFT, SCHEDULED, COMPLETED, CANCELLED                                                                                                                                     |
-| `ClassStatus`                       | DRAFT, SCHEDULED, COMPLETED, CANCELLED                                                                                                                                     |
+| `NewsletterMailingListMemberSource` | FOOTER, USE_CASE_PAGE                                                                                                                                                      |
+| `ScheduledEventStatus`              | DRAFT, SCHEDULED, COMPLETED, CANCELLED                                                                                                                                     |
 | `DayOfWeek`                         | MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY                                                                                                             |
 | `ScheduleType`                      | WEEKLY, CUSTOM                                                                                                                                                             |
-| `Platform`                          | ZOOM, GOOGLE_MEET, MICROSOFT_TEAMS, STREAM, CUSTOM                                                                                                                         |
+| `Platform`                          | STREAM, CUSTOM                                                                                                                                                             |
 | `RecordingStorageType`              | STREAM_S3, PLATFORM                                                                                                                                                        |
 | `RecordingStatus`                   | RECORDING, PROCESSING, READY, TRANSFERRING, AVAILABLE, FAILED, EXPIRED                                                                                                     |
-| `PaymentGateway`                    | STRIPE, RAZORPAY, DODO_PAYMENTS, CARD                                                                                                                                      |
+| `PaymentGateway`                    | STRIPE, RAZORPAY                                                                                                                                                           |
 | `PaymentStatus`                     | PENDING, SUCCEEDED, FAILED, EXPIRED                                                                                                                                        |
 | `PaymentLegSource`                  | CARD, WALLET, REFERRAL_CREDIT, INVOICE_ACCRUAL, OVERAGE_INVOICE_ACCRUAL, LICENSE                                                                                           |
 | `RefundStatus`                      | PENDING, SUCCEEDED, FAILED, CANCELLED                                                                                                                                      |
@@ -1932,7 +1923,7 @@ The `LEARNER` value of `PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRo
 | `ProfileVerificationStatus`         | PENDING, APPROVED, REJECTED, NEEDS_INFO, SUPERSEDED                                                                                                                        |
 | `DocumentReviewStatus`              | PENDING, IN_REVIEW, APPROVED, REJECTED, NEEDS_REVISION                                                                                                                     |
 | `DocumentUploadRole`                | LEARNER, CONSULTANT                                                                                                                                                        |
-| `ReferralStatus`                    | SIGNED_UP, QUALIFIED, REWARDED, EXPIRED, FRAUDULENT                                                                                                                        |
+| `ReferralStatus`                    | SIGNED_UP, EXPIRED                                                                                                                                                         |
 | `CreditSource`                      | REFERRAL_BONUS, REFEREE_BONUS, PROMOTION, COMPENSATION, MANUAL                                                                                                             |
 | `DiscountType`                      | PERCENTAGE, FIXED_AMOUNT                                                                                                                                                   |
 | `AchievementType`                   | AWARD, PUBLICATION, PROJECT, TALK, OPEN_SOURCE, OTHER                                                                                                                      |
@@ -1950,4 +1941,3 @@ The `LEARNER` value of `PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRo
 | `SystemJobStatus`                   | RUNNING, COMPLETED, FAILED, CANCELLED                                                                                                                                      |
 | `MaintenancePhase`                  | OFF, DEGRADED, OFFLINE                                                                                                                                                     |
 | `OrgPayoutAccountStatus`            | PENDING_VERIFICATION, VERIFIED, FAILED_VERIFICATION, SUSPENDED                                                                                                             |
-| `ParentEntityType`                  | LISTED_US, PRIVATE_US, EU, OTHER                                                                                                                                           |

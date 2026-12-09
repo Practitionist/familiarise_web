@@ -216,8 +216,6 @@ const createMeetingData = (
     create: {
       streamCallId: faker.string.uuid(),
       platform: faker.helpers.arrayElement(Object.values(Platform)),
-      passcode: faker.string.alphanumeric(6),
-      hostKeys: [faker.string.alphanumeric(8), faker.string.alphanumeric(8)],
       recordings: isPastAppointment
         ? {
             create: Array.from(

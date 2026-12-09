@@ -79,7 +79,7 @@ it("flags a material whose object is gone, and only that material", async () => 
   expect(prisma.planMaterial.updateMany).toHaveBeenCalledTimes(1);
   expect(prisma.planMaterial.updateMany).toHaveBeenCalledWith({
     where: { id: { in: ["mat-1"] } },
-    data: { isStorageMissing: true, missingDetectedAt: expect.any(Date) },
+    data: { isStorageMissing: true },
   });
   expect(prisma.appointmentDocument.updateMany).not.toHaveBeenCalled();
 });
@@ -108,7 +108,7 @@ it("clears the flag once the object is back", async () => {
   expect(result.missingFilesFound).toBe(0);
   expect(prisma.planMaterial.updateMany).toHaveBeenCalledWith({
     where: { id: { in: ["mat-1"] } },
-    data: { isStorageMissing: false, missingDetectedAt: null },
+    data: { isStorageMissing: false },
   });
   expect(prisma.appointmentDocument.updateMany).not.toHaveBeenCalled();
 });

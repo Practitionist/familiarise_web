@@ -199,6 +199,7 @@ export function useClassCheckout(
   const totalSessions = planDetails?.totalSessions;
   const sessionsPerWeek = planDetails?.sessionsPerWeek || 2;
   const durationInMonths = planDetails?.durationInMonths || 1;
+  const sessionCount = totalSessions || sessionsPerWeek * durationInMonths * 4;
 
   return {
     appointmentType: "CLASS",
@@ -283,7 +284,7 @@ export function useClassCheckout(
     pricingTitle: "Class Pricing",
     feeLabel: "Enrollment Fee",
     includes: planIncludes(planDetails?.whatsIncluded, [
-      `${totalSessions || sessionsPerWeek * durationInMonths * 4} total sessions (${planDetails?.totalHours || sessionsPerWeek * durationInMonths * 4} hours)`,
+      `${sessionCount} total sessions (${sessionCount * (planDetails?.sessionDurationInHours ?? 1)} hours)`,
       `${sessionsPerWeek} sessions per week`,
       planDetails?.materialProvided &&
         planDetails.materialProvided !== "None" &&

@@ -211,8 +211,6 @@ export async function POST(
                 sessionsPerWeek: body.sessionsPerWeek,
                 sessionDurationInHours: body.sessionDurationInHours,
                 totalSessions: planTotalSessions(body),
-                totalHours:
-                  planTotalSessions(body) * body.sessionDurationInHours,
                 maxParticipants: body.maxParticipants ?? 30,
               },
             });

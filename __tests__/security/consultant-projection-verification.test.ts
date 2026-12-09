@@ -106,7 +106,7 @@ describe("GET /api/admin/verification/[verificationId]", () => {
       params: Promise.resolve({ verificationId: "v-1" }),
     });
     const args = verificationDb.findUnique.mock.calls[0][0];
-    expect(args.include.documents.select).toMatchObject({ fileUrl: true });
+    expect(args.include.documents.select).not.toHaveProperty("fileUrl");
     expect(args.include.documents.select).not.toHaveProperty("storagePath");
   });
 

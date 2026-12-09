@@ -27,7 +27,10 @@
  *      checkout when that journal did not post.
  */
 
-import type { Prisma, WalletReason } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
+
+/** Why a wallet balance moved; the domain classifier of `walletCredit` and `walletDebit`. */
+export type WalletReason = "TOPUP" | "BOOKING" | "REFUND" | "ADJUSTMENT";
 
 import prisma, { type Db, type Tx } from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";

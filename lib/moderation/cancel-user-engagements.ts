@@ -64,7 +64,6 @@ import {
 import { REFUNDABLE_BALANCE_SELECT } from "@/lib/payments/refundable-balance";
 import {
   CANCELLABLE_FROM,
-  CLASS_EVENT_ALLOWED_FROM,
   EVENT_ALLOWED_FROM,
   SLOT_RESCHEDULABLE_FROM,
   transitionClassEvent,
@@ -300,7 +299,7 @@ async function collectConsultantWork(
     prisma.class.findMany({
       where: {
         classPlan: { expertProfileId: consultantProfileId },
-        status: { in: CLASS_EVENT_ALLOWED_FROM.CANCELLED },
+        status: { in: EVENT_ALLOWED_FROM.CANCELLED },
         appointment: { occurrences: { some: futureSlot } },
       },
       select: { id: true },
@@ -800,7 +799,7 @@ async function casCancelGroupEvent(
             ...audit,
             where: { id: eventId },
             to: "CANCELLED",
-            fromIn: CLASS_EVENT_ALLOWED_FROM.CANCELLED,
+            fromIn: EVENT_ALLOWED_FROM.CANCELLED,
           });
         }
       } catch (err) {

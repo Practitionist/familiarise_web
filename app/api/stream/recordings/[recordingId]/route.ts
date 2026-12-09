@@ -226,7 +226,6 @@ function sanitizeRecordingMutationResponse(recording: unknown) {
   const {
     recordingUrl: _recordingUrl,
     storagePath: _storagePath,
-    previewClipStoragePath: _previewClipStoragePath,
     ...safeRecording
   } = recording as Record<string, unknown>;
   return safeRecording;

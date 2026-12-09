@@ -355,7 +355,7 @@ mcp__supabase__execute_sql({
   project_id: "pzmbxqdgibfkhjwzeprf",
   query: "SELECT column_name FROM information_schema.columns
           WHERE table_name = 'organizations'
-            AND column_name IN ('msmeStatus', 'invoiceNumberPrefix', 'billingContactEmail');"
+            AND column_name IN ('msmeStatus', 'invoiceNumberPrefix', 'escalationContactEmail');"
 })
 // Expected: 3 rows returned
 ```

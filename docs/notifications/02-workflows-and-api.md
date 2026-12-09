@@ -303,10 +303,6 @@ Returns the current user's notification preferences. The row is parsed through `
   "allNotifications": true,
   "inAppEnabled": true,
   "emailEnabled": true,
-  "pushEnabled": false,
-  "mentions": false,
-  "directMessages": false,
-  "updates": false,
   "appointmentReminders": true,
   "paymentNotifications": true,
   "supportUpdates": true,
@@ -500,6 +496,6 @@ graph TD
 - **Announcement broadcast (removed)**: every new announcement fired `notifyGeneralAnnouncement`, a Novu broadcast to every subscriber with no server-side preference check. Inbox posts are now opt-in and fan out through bell policy as described under Admin / System.
 - **Maintenance bells (removed)**: `maintenance-scheduled`, `maintenance-started` and `maintenance-ended` were first Novu broadcasts with no preference check, then per-audience fan-outs staged by `stageMaintenanceBells`. They are deleted: no window is ever scheduled ahead, the relay is blocked while maintenance is `OFFLINE`, and users cannot open the app then. The banner and the maintenance page cover the live state. Delete any residual reference.
 - **Unfiltered settings panel (replaced)**: the panel once showed every category to every viewer, a disabled "Push Notifications (Soon)" row, cards hidden when the master switch was off, and saved only after the server answered, one request per keystroke in the time fields. The role map, the optimistic serialized save and the blur-saved time fields above replace it; push has no delivery path, so its column is unused.
-- **Marketing & Promotions switch (removed 2026-11-07)**: the panel showed a `marketingEmails` switch to every viewer and the consent route copied `MARKETING_COMMS` into it, but no sender ever read the column. It is replaced by the consent link above; the column is unread until the schema batch drops it.
+- **Marketing & Promotions switch (removed 2026-11-07)**: the panel showed a `marketingEmails` switch to every viewer and the consent route copied `MARKETING_COMMS` into it, but no sender ever read the column. It is replaced by the consent link above; the column is gone from the baseline schema.
 - **`session-no-show` (replaced 2026-11-24)**: the learner of a 1:1 session the sweep recorded as `LEARNER_ABSENT` got a bell and the `CLASS_SESSION_NO_SHOW` email saying the session "counts as held", with no report window and no notice to the expert. `session-outcome-proposed` replaces both, for both sides; `session-missed-recording` still covers a group seat absent from a held, recorded session.
 - **Workspace routing (removed 2026-11-07)**: `OrgWorkspaceProfile.notificationRoutingMode` gated both channels for an operator on top of their personal switches, and the panel explained when it blocked one (`routingBlocks`). It duplicated the same person's switches, so both gates and the panel stopped reading it; the column is dropped with the next schema batch.

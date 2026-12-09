@@ -43,10 +43,7 @@ export const appointmentTypeSchema = z.enum([
 ]);
 
 // The checkout-selectable subset of PaymentGateway; unimplemented labels never validate here.
-export const paymentGatewaySchema = z.enum([
-  PaymentGateway.RAZORPAY,
-  PaymentGateway.CARD,
-]);
+export const paymentGatewaySchema = z.enum([PaymentGateway.RAZORPAY]);
 
 export type SupportedCheckoutGateway = z.infer<typeof paymentGatewaySchema>;
 

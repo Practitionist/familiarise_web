@@ -659,9 +659,6 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         notificationPreferences: {
           create: {
             allNotifications: faker.datatype.boolean(),
-            mentions: faker.datatype.boolean(),
-            directMessages: faker.datatype.boolean(),
-            updates: faker.datatype.boolean(),
           },
         },
       };

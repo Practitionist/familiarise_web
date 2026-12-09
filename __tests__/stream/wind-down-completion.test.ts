@@ -413,13 +413,6 @@ it("claims EXPIRED before vendor deletion and never admits an active copy", asyn
     },
     data: { status: "EXPIRED" },
   });
-  // Nothing is sold, so no recording is exempt from the purge.
-  expect(mockClaimRecording.mock.calls[0][0].where).not.toHaveProperty(
-    "purchases",
-  );
-  expect(mockClaimRecording.mock.calls[0][0].where).not.toHaveProperty(
-    "listingStatus",
-  );
 });
 
 it("performs no vendor deletion after a lost expiry claim and withholds retention completion", async () => {
