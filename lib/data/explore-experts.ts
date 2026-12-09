@@ -144,7 +144,7 @@ export const orgMembershipInclude = {
 
 // Merged include for the public card-shaped reads (explore list route + curated
 // rows). Returning the raw row would carry the consultant's statutory PII scalars
-// (panNumber, ibanOrAccount, swiftBic, TDS/residency/MSME, ...) — so EVERY caller
+// (residency/MSME/Udyam, ...) — so EVERY caller
 // must project through `toConsultantCard`, never spread the row. (#945)
 export const consultantCardInclude = {
   ...consultantListInclude,

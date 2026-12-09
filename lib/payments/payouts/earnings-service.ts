@@ -97,21 +97,18 @@ interface OrgEarningsSummary {
   heldEarnings: number;
 }
 
-// #780/#781 — payments arrive via the extended client (money as number, FX
-// Decimal as number); the raw Payment model type still says bigint/Decimal.
+// Payments arrive via the extended client (money as number); the raw Payment model type still says bigint.
 type PaymentRow = Omit<
   Payment,
   | "amountPaise"
   | "originalAmountPaise"
   | "taxAmountPaise"
-  | "exchangeRateAtCheckout"
   | "welcomeDiscountPaise"
   | "refundOwedPaise"
 > & {
   amountPaise: number;
   originalAmountPaise: number;
   taxAmountPaise: number;
-  exchangeRateAtCheckout: number | null;
   welcomeDiscountPaise: number | null;
   refundOwedPaise: number | null;
 };
