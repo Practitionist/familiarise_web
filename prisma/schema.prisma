@@ -7108,9 +7108,7 @@ model WebhookEvent {
 /// Who sent an inbound webhook; with the event id it names one delivery, so a misspelling cannot fork the dedup space.
 enum WebhookProvider {
   RAZORPAY
-  RAZORPAYX
   STREAM
-  RESEND
 }
 
 model DiscountCode {

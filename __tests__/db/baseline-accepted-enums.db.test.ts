@@ -16,7 +16,7 @@ const outcome = (table: string, values: Values) =>
 
 describe("baseline accepted enums", () => {
   it.each([
-    ["WebhookEvent", "provider", "RAZORPAYX", "razorpay"],
+    ["WebhookEvent", "provider", "STREAM", "razorpay"],
     ["Lead", "sourceCategory", "TEAM_TRAINING", "team-training"],
     [
       "Referral",
