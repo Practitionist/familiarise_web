@@ -2458,6 +2458,7 @@ model OrganizationInvoice {
 
   // #778 §D — GST credit notes (Sec 34) adjusting this invoice.
   creditNotes CreditNote[]
+  voidingCreditNote CreditNote? @relation("CreditNoteVoidedInvoice")
   receipts    OrganizationInvoiceReceipt[]
 
   /// #779 §A — DUNNING lifecycle. The dunning cron flips ISSUED→OVERDUE when
@@ -2674,7 +2675,9 @@ model ConsumerCreditNote {
   /// redelivery or a cron retry re-reads the existing note instead of minting a
   /// second one and burning a gapless number.
   refundId     String? @unique
+  refund       Refund? @relation("ConsumerCreditNoteRefund", fields: [refundId], references: [id], onDelete: Restrict)
   disputeId    String? @unique
+  dispute      Dispute? @relation("ConsumerCreditNoteDispute", fields: [disputeId], references: [id], onDelete: Restrict)
   reason       String?
   /// Issued past the CGST s.34(2) cutoff: no tax reversed, so it stays out of GSTR-1.
   isCommercial Boolean @default(false)
@@ -6317,6 +6320,8 @@ enum PaymentStatus {
 
 model Refund {
   id                   String         @id @default(uuid())
+  creditNote         CreditNote? @relation("CreditNoteRefund")
+  consumerCreditNote ConsumerCreditNote? @relation("ConsumerCreditNoteRefund")
   amountPaise          BigInt // Amount refunded in paise
   currency             Currency       @default(INR)
   reason               String? // Reason for refund
@@ -6434,6 +6439,8 @@ enum ParkedCaptureStatus {
 
 model Dispute {
   id                  String         @id @default(uuid())
+  creditNote         CreditNote? @relation("CreditNoteDispute")
+  consumerCreditNote ConsumerCreditNote? @relation("ConsumerCreditNoteDispute")
   amountPaise         BigInt // Disputed amount in paise
   /// What the bank took on this dispute, in paise, stored with every terminal
   /// status: 0 when it ended with nothing taken. Null while the dispute is open,
@@ -6940,14 +6947,18 @@ model CreditNote {
   // redelivery / cron retry / app re-run can't mint a duplicate or burn a
   // gapless sequence number. Postgres allows many NULLs, so manual CNs are fine.
   refundId        String?              @unique
+  refund          Refund?              @relation("CreditNoteRefund", fields: [refundId], references: [id], onDelete: Restrict)
   // #738-B — triggering dispute (chargeback LOST), when the CN arises from one.
   // Same idempotency discipline as refundId: one credit note per dispute.
   disputeId       String?              @unique
+  dispute         Dispute?             @relation("CreditNoteDispute", fields: [disputeId], references: [id], onDelete: Restrict)
   // #1894 — non-refund trigger: an overage base already invoiced and credited
   // back. A statutory document must name its real trigger, not borrow refundId.
   overageEventId  String?              @unique
+  overageEvent    OverageEvent?        @relation("CreditNoteOverage", fields: [overageEventId], references: [id], onDelete: Restrict)
   /// Set when the platform voided the invoice this note cancels; one per invoice.
   voidedInvoiceId String?              @unique
+  voidedInvoice   OrganizationInvoice? @relation("CreditNoteVoidedInvoice", fields: [voidedInvoiceId], references: [id], onDelete: Restrict)
   reason          String?
   /// Issued past the CGST s.34(2) cutoff: no tax reversed, so it stays out of GSTR-1.
   isCommercial    Boolean              @default(false)
@@ -8631,6 +8642,7 @@ enum OrgDirectoryType {
 /// into a single InvoiceLineItem on the org's renewal invoice.
 model OverageEvent {
   id                   String              @id @default(cuid())
+  creditNote CreditNote? @relation("CreditNoteOverage")
   programAssignmentId  String
   programAssignment    ProgramAssignment   @relation(fields: [programAssignmentId], references: [id], onDelete: Restrict)
   bookingUtilizationId String

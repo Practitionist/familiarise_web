@@ -50,6 +50,12 @@ const RESTRICT = relations(
   "ClassPlan <- Class.classPlanId",
   "ConsulteeProfile <- Consultation.requestedById",
   "ConsulteeProfile <- Subscription.requestedById",
+  "Refund <- CreditNote.refundId",
+  "Dispute <- CreditNote.disputeId",
+  "OverageEvent <- CreditNote.overageEventId",
+  "OrganizationInvoice <- CreditNote.voidedInvoiceId",
+  "Refund <- ConsumerCreditNote.refundId",
+  "Dispute <- ConsumerCreditNote.disputeId",
 );
 
 const SET_NULL = relations(
@@ -57,7 +63,7 @@ const SET_NULL = relations(
   "users <- ModerationReport.assignedToId",
 );
 
-const NEW_KEYS = [...RESTRICT.slice(0, 3), ...SET_NULL];
+const NEW_KEYS = [...RESTRICT.slice(0, 3), ...RESTRICT.slice(-6), ...SET_NULL];
 
 const refusal = (run: Promise<unknown>) =>
   run.then(

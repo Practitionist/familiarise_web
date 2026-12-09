@@ -35,9 +35,19 @@ The database is rebuilt at the cutover, so no entry carries a backfill. A foreig
 
 ### Left open: the 24-column soft-id batch (AC-F1)
 
-The list in the spec is 24 columns, not the 25 the audit counted. A fresh scan of the schema finds 150 `String ...Id` columns with no relation; the 24 and the five of AC-F2 are the ones the audit classified as ours. Six more look like ours and are in no class: `CreditNote.refundId`, `.disputeId`, `.overageEventId`, `.voidedInvoiceId` and `ConsumerCreditNote.refundId`, `.disputeId`. They need the owner's call (recommended: add them to the batch, `Restrict`, since each names a money row). The batch itself changes about 30 columns and the order seeds write them in, which only a seed run on a rebuilt database proves.
+The list in the spec is 24 columns, not the 25 the audit counted. A fresh scan of the schema finds 150 `String ...Id` columns with no relation; the 24 and the five of AC-F2 are the ones the audit classified as ours. The batch itself changes about 30 columns and the order seeds write them in, which only a seed run on a rebuilt database proves, so it is its own pull request.
+
+Six more columns looked like ours and were in no class: `CreditNote.refundId`, `.disputeId`, `.overageEventId`, `.voidedInvoiceId` and `ConsumerCreditNote.refundId`, `.disputeId`. The owner decided on 9 December to add them to the batch as `Restrict`, and they are built here: a credit note names its real trigger, and the trigger cannot be deleted. Rejected: leaving them soft with a comment, and `SetNull`.
 
 A refusal by a `Restrict` relation is SQLSTATE 23001 on some Postgres versions and 23503 on others, so `isForeignKeyViolation` accepts both.
+
+## The owner's calls (9 December 2026)
+
+| Call                                                                                                                                                   | Decision                                                                     | Rejected alternative                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- | -------------------------------------------------- |
+| The user-hub half of AC-F3 (ReferralCredit, DpdpGrievance, ModerationReport, SupportCase, ExpertCustomerRelationship and DigitalProductPurchase users) | A follow-up pull request after the user-delete and erasure paths are audited | Folding it into this pull request                  |
+| An expert with only unpaid bookings                                                                                                                    | The profile is soft-deleted and its plans stay                               | Refusing the delete until the bookings are cleared |
+| The six credit-note columns                                                                                                                            | `Restrict` foreign keys, in this pull request                                | Soft with a comment; `SetNull`                     |
 
 ## Deprecated & Superseded Approaches
 
