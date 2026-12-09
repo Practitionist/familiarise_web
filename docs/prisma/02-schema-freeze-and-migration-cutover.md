@@ -131,7 +131,7 @@ function bodies, so no ticket reference reaches the history. Every function
 already ends `SET search_path = public, pg_temp`
 (`docs/decisions/2026-12-08-sidecar-functions-pin-search-path.md`), and the DDL
 gate accepts every rendered file with no exception; a unit test re-checks that
-on every CI run. The per-migration table, the placement rules, the five hand edits
+on every CI run. The per-migration table, the placement rules, the four hand edits
 (among them wrapping the baseline and `btree_gist` in `extensions`), the owner's
 2026-12-08 decisions and what is still unproven are in
 `07-sidecars-to-migrations-plan.md`.

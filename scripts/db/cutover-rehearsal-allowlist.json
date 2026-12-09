@@ -1,1 +1,14 @@
-[]
+[
+  {
+    "category": "relations",
+    "side": "history-only",
+    "entry": "r public.OrgDataExportArtifact rls=true force_rls=false acl=- options=-",
+    "reason": "the cutover adds row-level security to the export ledger; the old-way build does not replay org-data-export-artifacts.sql"
+  },
+  {
+    "category": "relations",
+    "side": "push-only",
+    "entry": "r public.OrgDataExportArtifact rls=false force_rls=false acl=- options=-",
+    "reason": "the old-way build leaves the export ledger without row-level security; the operator applies that file by hand"
+  }
+]

@@ -49,7 +49,7 @@ export const CUTOVER_MIGRATIONS: PlannedMigration[] = [
       "The Data API roles get no grant on public, and the export ledger is RLS-locked.",
     takes: keys(`
     grants: public
-    file: org-data-export-artifacts.sql
+    rls: OrgDataExportArtifact
     `),
   },
   {
@@ -173,8 +173,26 @@ export const NOT_MIGRATED: Record<string, string> = {
     "The owner sets the database time zone to UTC before traffic (runbook-cutover.md step 6).",
 };
 
+/** Files whose CREATE TABLE and CREATE INDEX statements the schema already declares, so `0_baseline` generates them. */
+export const SCHEMA_DECLARED: Record<string, string> = {
+  "org-data-export-artifacts.sql":
+    "The table and its indexes are schema models; only the row-level security statement is a migration.",
+};
+/** The skipped statements: the duplicate creates, and the file's own transaction wrapper (the renderer adds its own). */
+const SCHEMA_CREATE =
+  /^\s*(?:CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX)\b|BEGIN\b|COMMIT\b|SET\s+LOCAL\s+lock_timeout\b)/i;
+
 const REL = String.raw`(?:"?public"?\.)?"?(\w+)"?`;
 const OWNER_RULES: [RegExp, string][] = [
+  [
+    new RegExp(
+      String.raw`\bALTER\s+TABLE\s+(?:ONLY\s+)?` +
+        REL +
+        String.raw`\s+(?:ENABLE|FORCE)\s+ROW\s+LEVEL\s+SECURITY\b`,
+      "i",
+    ),
+    "rls",
+  ],
   [/\bCREATE\s+EXTENSION\s+(?:IF\s+NOT\s+EXISTS\s+)?"?(\w+)/i, "extension"],
   [
     new RegExp(
@@ -257,19 +275,23 @@ export function placeStatements(dir: string = SQL_DIR): Placement[] {
     const whole = CUTOVER_MIGRATIONS.filter((m) =>
       m.takes.includes(`file:${file}`),
     );
-    return rawStatements(sql).map((statement, index) => {
+    const declared = file in SCHEMA_DECLARED;
+    return rawStatements(sql).flatMap((statement, index) => {
+      if (declared && SCHEMA_CREATE.test(codeOnly(statement.trim()))) return [];
       const owner = statementOwner(statement, sql);
       const claimed =
         whole.length > 0
           ? whole
           : CUTOVER_MIGRATIONS.filter((m) => owner && m.takes.includes(owner));
-      return {
-        file,
-        index,
-        statement,
-        owner,
-        folders: claimed.map((m) => m.folder),
-      };
+      return [
+        {
+          file,
+          index,
+          statement,
+          owner,
+          folders: claimed.map((m) => m.folder),
+        },
+      ];
     });
   });
 }
@@ -302,6 +324,28 @@ export function planProblems(dir: string = SQL_DIR): string[] {
       problems.push(
         `${file} is listed in NOT_MIGRATED but is not in prisma/sql`,
       );
+  const schema = fs.readFileSync(
+    path.join(SQL_DIR, "..", "schema.prisma"),
+    "utf8",
+  );
+  for (const file of Object.keys(SCHEMA_DECLARED)) {
+    if (!present.has(file)) {
+      problems.push(
+        `${file} is listed in SCHEMA_DECLARED but is not in prisma/sql`,
+      );
+      continue;
+    }
+    const sql = fs.readFileSync(path.join(dir, file), "utf8");
+    for (const statement of rawStatements(sql)) {
+      const table = /^\s*CREATE\s+TABLE\s+"?(\w+)"?/i.exec(
+        codeOnly(statement.trim()),
+      )?.[1];
+      if (table && !new RegExp(`^model ${table} \\{`, "m").test(schema))
+        problems.push(
+          `${file} creates ${table}, which is not a model in schema.prisma`,
+        );
+    }
+  }
   const folders = CUTOVER_MIGRATIONS.map((m) => m.folder);
   if (
     folders.some((f, i) => i > 0 && !(folders[i - 1] < f)) ||

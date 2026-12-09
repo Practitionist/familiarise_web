@@ -169,15 +169,13 @@ export function parseSupabaseTarget(
 const GIST_FROM = /CREATE EXTENSION IF NOT EXISTS btree_gist;/;
 const GIST_TO =
   "CREATE SCHEMA IF NOT EXISTS extensions;\nCREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA extensions;";
-const RLS_LINE =
-  'ALTER TABLE "OrgDataExportArtifact" ENABLE ROW LEVEL SECURITY;';
 
 export interface Migration {
   folder: string;
   sql: string;
 }
 
-/** The hand edits of doc 03 section 6 that rehearsal 9 tests: btree_gist in `extensions`, and RLS on the export ledger. */
+/** The hand edit of doc 07 section 6 that rehearsal 9 tests: btree_gist in `extensions`. The export ledger's RLS is a rendered statement. */
 export function withHandEdits(migrations: Migration[]): {
   migrations: Migration[];
   applied: string[];
@@ -201,11 +199,6 @@ export function withHandEdits(migrations: Migration[]): {
     "0_baseline_02_extensions",
     "btree_gist in the extensions schema",
     (sql) => sql.replace(GIST_FROM, GIST_TO),
-  );
-  run(
-    "0_baseline_01_data_api_lockdown",
-    "row-level security on OrgDataExportArtifact",
-    (sql) => sql.replace(/COMMIT;\s*$/, `${RLS_LINE}\nCOMMIT;\n`),
   );
   return { migrations: copy, applied };
 }

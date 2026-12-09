@@ -138,7 +138,7 @@ describe("the hand edits", () => {
     },
   ];
 
-  it("moves btree_gist to extensions and adds row-level security, leaving the input alone", () => {
+  it("moves btree_gist to extensions, leaving the input alone", () => {
     const { migrations, applied } = withHandEdits(rendered);
     expect(migrations[1].sql).toContain(
       "CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA extensions;",
@@ -146,8 +146,8 @@ describe("the hand edits", () => {
     expect(migrations[1].sql).toContain(
       "CREATE SCHEMA IF NOT EXISTS extensions;",
     );
-    expect(migrations[0].sql).toMatch(/ENABLE ROW LEVEL SECURITY;\nCOMMIT;\n$/);
-    expect(applied).toHaveLength(2);
+    expect(migrations[0].sql).toBe(rendered[0].sql);
+    expect(applied).toHaveLength(1);
     expect(rendered[1].sql).not.toContain("extensions");
   });
 
@@ -162,7 +162,13 @@ describe("the hand edits", () => {
     const { migrations, applied } = historyMigrations("CREATE TABLE t ();");
     expect(migrations[0].folder).toBe("0_baseline");
     expect(migrations).toHaveLength(13);
-    expect(applied).toHaveLength(2);
+    expect(applied).toHaveLength(1);
+    expect(
+      migrations.find((m) => m.folder === "0_baseline_01_data_api_lockdown")
+        ?.sql,
+    ).toContain(
+      'ALTER TABLE "OrgDataExportArtifact" ENABLE ROW LEVEL SECURITY;',
+    );
   });
 });
 

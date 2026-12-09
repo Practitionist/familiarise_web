@@ -81,3 +81,32 @@ it("renders migrations the DDL gate accepts: wrapped, pinned, expand-only", () =
   );
   expect(lintHistory(rendered, [])).toEqual([]);
 });
+
+it("places only the row-level security statement of the export ledger sidecar", () => {
+  expect(
+    placeStatements()
+      .filter((p) => p.file === "org-data-export-artifacts.sql")
+      .map((p) => [p.owner, p.folders]),
+  ).toEqual([
+    ["rls:OrgDataExportArtifact", ["0_baseline_01_data_api_lockdown"]],
+  ]);
+  const sql = renderMigrations().find(
+    (m) => m.folder === "0_baseline_01_data_api_lockdown",
+  )?.sql;
+  expect(sql).toContain(
+    'ALTER TABLE "OrgDataExportArtifact" ENABLE ROW LEVEL SECURITY;',
+  );
+  expect(sql).not.toMatch(
+    /CREATE (UNIQUE )?(TABLE|INDEX)[^;]*OrgDataExportArtifact/,
+  );
+});
+
+it("refuses a schema-declared sidecar that creates a table the schema does not declare", () => {
+  const dir = sqlDirWith({
+    "org-data-export-artifacts.sql":
+      'CREATE TABLE "NotAModel" ("id" TEXT NOT NULL);\n-- SPLIT\nALTER TABLE "OrgDataExportArtifact" ENABLE ROW LEVEL SECURITY;',
+  });
+  expect(planProblems(dir)).toEqual([
+    "org-data-export-artifacts.sql creates NotAModel, which is not a model in schema.prisma",
+  ]);
+});
