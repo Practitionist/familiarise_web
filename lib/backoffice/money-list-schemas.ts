@@ -157,7 +157,7 @@ export const payoutListItemSchema = z.object({
   status: z.nativeEnum(PayoutStatus),
   method: z.nativeEnum(PayoutMethod),
   provider: z.nativeEnum(PaymentGateway),
-  kind: z.string().nullable(),
+  isInstant: z.boolean(),
   earningsCount: z.number().int().nonnegative(),
   approvedAt: z.string().nullable(),
   processedAt: z.string().nullable(),

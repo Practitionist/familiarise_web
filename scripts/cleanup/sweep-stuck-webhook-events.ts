@@ -3,7 +3,7 @@
  * or transiently failed across the Razorpay and Stream handlers.
  */
 import { z } from "zod";
-import type { Prisma } from "@prisma/client";
+import type { Prisma, WebhookProvider } from "@prisma/client";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { processRazorpayWebhookEvent } from "@/app/api/webhooks/razorpay-dispatch";
 import { processStreamEvent } from "@/lib/stream/webhook-dispatch";
@@ -38,7 +38,7 @@ const streamEventPayloadSchema = z
 interface StuckWebhookRow {
   eventId: string;
   eventType: string;
-  provider: string;
+  provider: WebhookProvider;
   payload: unknown;
   signature?: string | null;
   receivedAt: Date;
@@ -68,8 +68,8 @@ function toErrorMessage(error: unknown): string {
   return JSON.stringify(error) ?? "Unknown error";
 }
 
-function giveUpReason(provider: string): string {
-  if (provider === "stream") {
+function giveUpReason(provider: WebhookProvider): string {
+  if (provider === "STREAM") {
     return "gave up: Stream event never became processable";
   }
   return "gave up: payment never arrived";
@@ -179,7 +179,7 @@ async function dispatchClaimedStuckEvent(
   ev: StuckWebhookRow,
   claim: WebhookClaim,
 ): Promise<void> {
-  if (ev.provider === "stream") {
+  if (ev.provider === "STREAM") {
     const parsedStream = streamEventPayloadSchema.safeParse(ev.payload);
     const callCid = parsedStream.success
       ? parsedStream.data.call_cid
@@ -251,7 +251,7 @@ async function markWebhookEventFailed(
         processedAt: null,
         claimedAt: rotatedClaimedAt,
         error: `${SWEEP_FAILED_PREFIX}${msg}`,
-        ...(ev.provider !== "razorpay" ? { deferCount: { increment: 1 } } : {}),
+        ...(ev.provider !== "RAZORPAY" ? { deferCount: { increment: 1 } } : {}),
       },
     })
     .catch(() => {});
@@ -273,7 +273,7 @@ async function settleDispatchedEventOutcome(
     after?.claimedAt?.getTime() !== claim.claimedAt?.getTime();
 
   if (wroteOutcome && after?.error !== null && after?.error !== undefined) {
-    if (ev.provider !== "razorpay" && !isTerminalWebhookError(after.error)) {
+    if (ev.provider !== "RAZORPAY" && !isTerminalWebhookError(after.error)) {
       await prisma.webhookEvent
         .updateMany({
           where: {
@@ -314,7 +314,7 @@ async function settleDispatchedEventOutcome(
       return;
     }
 
-    if (ev.provider !== "razorpay") {
+    if (ev.provider !== "RAZORPAY") {
       await prisma.webhookEvent
         .updateMany({
           where: {

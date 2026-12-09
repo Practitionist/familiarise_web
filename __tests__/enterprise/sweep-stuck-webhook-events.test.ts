@@ -53,6 +53,7 @@ jest.mock("../../lib/observability/report", () => ({
 import prisma from "../../lib/prisma";
 import { reportSentryMessage } from "../../lib/observability/report";
 import { processRazorpayWebhookEvent } from "../../app/api/webhooks/razorpay-dispatch";
+import { processStreamEvent } from "../../lib/stream/webhook-dispatch";
 import { sweepStuckWebhookEvents } from "../../scripts/cleanup/sweep-stuck-webhook-events";
 import {
   applyErrorBudget,
@@ -149,6 +150,19 @@ describe("sweepStuckWebhookEvents", () => {
     expect(env.created_at).toBeUndefined();
     expect(evType).toBe("payment.captured");
     expect(evId).toBe("payment.captured:pay_1");
+  });
+
+  it("routes a stuck Stream row to the Stream dispatcher and never the payment one", async () => {
+    mockWe.findMany.mockResolvedValue([
+      { ...stuckRow(), provider: "STREAM", eventType: "call.ended" },
+    ]);
+    (processStreamEvent as jest.Mock).mockResolvedValue(undefined);
+    mockWe.findUnique.mockResolvedValue({ error: null, processed: true });
+
+    await sweepStuckWebhookEvents({ staleMinutes: 6 });
+
+    expect(processStreamEvent).toHaveBeenCalledTimes(1);
+    expect(mockProcess).not.toHaveBeenCalled();
   });
 
   it("hands back a row stored whole as it was signed, envelope time included", async () => {

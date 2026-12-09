@@ -3,6 +3,8 @@
  * invalid input, a resolution is stored as its text ("720p") through `@map`,
  * and a payout is a batch payout unless it says it is instant.
  */
+import { randomUUID } from "node:crypto";
+
 import { inRolledBackTransaction } from "./rollback-harness";
 import { relaxedInsert, type Values } from "./relaxed-insert-harness";
 
@@ -44,9 +46,11 @@ describe("baseline accepted enums", () => {
 
   it("an expert payout is a batch payout unless it is marked instant", async () => {
     const isInstant = await inRolledBackTransaction(async (tx) => {
-      await relaxedInsert(tx, "ConsultantPayout", {});
+      const id = randomUUID();
+      await relaxedInsert(tx, "ConsultantPayout", { id });
       const rows = await tx.$queryRawUnsafe<{ isInstant: boolean }[]>(
-        `SELECT "isInstant" FROM "ConsultantPayout" LIMIT 1`,
+        `SELECT "isInstant" FROM "ConsultantPayout" WHERE "id" = $1`,
+        id,
       );
       return rows[0].isInstant;
     });
