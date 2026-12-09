@@ -1,8 +1,4 @@
-import {
-  BookingMode,
-  ConsultantVerificationStatus,
-  Prisma,
-} from "@prisma/client";
+import { BookingMode, ExpertVerificationStatus, Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import type { Tx } from "@/lib/prisma";
@@ -11,7 +7,7 @@ import { isPublicExpertProfile } from "@/lib/profiles/public-profile";
 
 const StandingRowsSchema = z.array(
   z.object({
-    verificationStatus: z.nativeEnum(ConsultantVerificationStatus),
+    verificationStatus: z.nativeEnum(ExpertVerificationStatus),
     deletedAt: z.date().nullable(),
     acceptingRequests: z.boolean(),
     bookingMode: z.nativeEnum(BookingMode),

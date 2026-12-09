@@ -27,13 +27,12 @@ import {
 } from "@/lib/backoffice/capability";
 import { readRefundNeedsHuman } from "@/lib/backoffice/needs-human";
 import {
-  DEAD_LETTER_EMAIL_WHERE,
+  OPEN_BREACH_WHERE,
   OPEN_DISPUTE_WHERE,
   OPEN_ERASURE_WHERE,
   ORG_AWAITING_VERIFICATION_WHERE,
   PENDING_CONSULTANT_VERIFICATION_WHERE,
   PENDING_REPORT_WHERE,
-  UNREPORTED_BREACH_WHERE,
 } from "@/lib/backoffice/queue-predicates";
 import { inboxBadgeCountReads } from "@/lib/support/case-read";
 import type { BackofficeBadgeKey } from "@/lib/dashboard/backoffice-nav";
@@ -103,14 +102,7 @@ export async function GET(req: NextRequest) {
         "compliance",
         prisma.erasureRequest.count({ where: OPEN_ERASURE_WHERE }),
       ],
-      [
-        "compliance",
-        prisma.dataBreach.count({ where: UNREPORTED_BREACH_WHERE }),
-      ],
-      [
-        "compliance",
-        prisma.emailOutbox.count({ where: DEAD_LETTER_EMAIL_WHERE }),
-      ],
+      ["compliance", prisma.dataBreach.count({ where: OPEN_BREACH_WHERE })],
     );
   }
 

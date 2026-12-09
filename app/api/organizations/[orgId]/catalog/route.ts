@@ -249,7 +249,7 @@ export async function POST(
             planId: plan.id,
             kind: body.kind,
             visibility: body.visibility,
-            expertProfileId: body.expertProfileId,
+            consultantProfileId: body.expertProfileId,
           },
         },
       });

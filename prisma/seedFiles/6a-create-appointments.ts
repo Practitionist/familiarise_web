@@ -274,7 +274,7 @@ const requestParticipants = (
         ? [
             {
               userId: consultantUserId,
-              role: "CONSULTANT" as const,
+              role: "EXPERT" as const,
               status: released
                 ? ParticipantStatus.CANCELLED
                 : ParticipantStatus.CONFIRMED,
@@ -311,7 +311,7 @@ const eventParticipants = (
         ? [
             {
               userId: consultantUserId,
-              role: "CONSULTANT" as const,
+              role: "EXPERT" as const,
               status: seat,
             },
           ]

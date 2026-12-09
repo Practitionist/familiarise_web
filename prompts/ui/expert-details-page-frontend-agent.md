@@ -60,7 +60,7 @@ model ConsultantProfile {
   rating                      Float    @default(0)
   totalMenteesHelped          Int      @default(0)
   isVerified                  Boolean  @default(false)
-  verificationStatus          ConsultantVerificationStatus
+  verificationStatus          ExpertVerificationStatus
   languages                   String[]
   toolsAndTechnologies        String[]
   mentoringStyle              String?  @db.Text

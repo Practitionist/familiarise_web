@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { ErrorState } from "@/components/dashboard/ErrorState";
+import { CASE_REFUND_SECTION_ID } from "@/components/support/resolution/FinancialPanel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import {
   AlertDialog,
@@ -347,6 +348,19 @@ export function CaseWorkspace({
     data.payment && can("refunds.manage") && data.payment.status === "SUCCEEDED"
       ? `${basePath}/payments/${data.payment.id}?refund=1`
       : null;
+  // Staff refund within their limits from this case; the section sits in Details.
+  const refundInCase =
+    !refundHref &&
+    data.payment?.status === "SUCCEEDED" &&
+    can("supportRefunds.executeBounded");
+  const openRefundSection = () => {
+    setDetailsOpen(true);
+    requestAnimationFrame(() => {
+      const section = document.getElementById(CASE_REFUND_SECTION_ID);
+      if (section instanceof HTMLDetailsElement) section.open = true;
+      section?.scrollIntoView({ block: "nearest" });
+    });
+  };
 
   return (
     <div className={cn(styles.workspace, "space-y-3")}>
@@ -393,6 +407,16 @@ export function CaseWorkspace({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+            )}
+            {refundInCase && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8"
+                onClick={openRefundSection}
+              >
+                Refund
+              </Button>
             )}
             {!settled && (
               <Button

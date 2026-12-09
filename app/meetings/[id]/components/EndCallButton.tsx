@@ -14,6 +14,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useSession } from "@/lib/auth-client";
 import { leaveCallAndReleaseMedia } from "@/lib/stream/media-teardown";
+import { afterCallHref } from "../after-call-href";
 import { useSessionInfo } from "../session-info";
 
 /** Upper bound on POST /api/meetings/[id]/end before releasing local media and navigating away. */
@@ -48,28 +49,14 @@ export function CallExitButton({
   const [isEnding, setIsEnding] = useState(false);
   const endingRef = useRef(false);
 
-  const getDashboardUrl = useCallback(() => {
-    if (!session?.user) return "/";
-    if (info.organizationId) {
-      return `/dashboard/organization/${info.organizationId}/appointments`;
-    }
-    const {
-      role,
-      expertProfileId: consultantProfileId,
-      learnerProfileId,
-      staffProfileId,
-    } = session.user;
-    if (role === "CONSULTANT" && consultantProfileId) {
-      return `/dashboard/consultant/${consultantProfileId}/home`;
-    }
-    if (role === "LEARNER" && learnerProfileId) {
-      return `/dashboard/consultee/${learnerProfileId}/home`;
-    }
-    if (role === "STAFF" && staffProfileId) {
-      return "/dashboard/staff/support";
-    }
-    return "/";
-  }, [info.organizationId, session]);
+  const getDashboardUrl = useCallback(
+    () =>
+      afterCallHref(session?.user, {
+        isHost,
+        organizationId: info.organizationId,
+      }),
+    [info.organizationId, isHost, session],
+  );
 
   const handleEndForEveryone = useCallback(async () => {
     if (endingRef.current) return;

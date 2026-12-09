@@ -617,7 +617,7 @@ function seed() {
       {
         userId: "u-expert",
         organizationId: null,
-        role: "CONSULTANT",
+        role: "EXPERT",
         status: "CONFIRMED",
       },
     ],

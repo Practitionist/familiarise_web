@@ -422,7 +422,7 @@ describe("every learner screen says the same thing about one payment", () => {
           names: presentationNames(detail!, { role: "consultant", name: null }),
           sponsorOrgName: null,
         }),
-        "CONSULTANT",
+        "EXPERT",
         { viewerZone: ZONE },
       ).moneyState.line;
       for (const line of [...lines, expertPage]) {
@@ -485,13 +485,13 @@ describe("the expert's Requests row and booking page agree on a checkout hold", 
 
   it("an open checkout reads due with its window, never Not due yet", async () => {
     const until = formatInViewerZone(hoursAhead(0.25), ZONE, "EEE d MMM HH:mm");
-    expect(await inboxMoney("CONSULTANT", INBOX_NOW)).toBe(
+    expect(await inboxMoney("EXPERT", INBOX_NOW)).toBe(
       `₹1,500.00 due · Razorpay · link valid until ${until}`,
     );
   });
 
   it("a row left open past the window says a late payment can still confirm it", async () => {
-    expect(await inboxMoney("CONSULTANT", hoursAhead(1))).toBe(
+    expect(await inboxMoney("EXPERT", hoursAhead(1))).toBe(
       `₹1,500.00 · ${stillOpen(formatInViewerZone(hoursAhead(0.25), ZONE, "EEE d MMM"), "Priya Nair's")}`,
     );
   });

@@ -123,7 +123,7 @@ describe("auto-confirmation is asymmetric", () => {
 
   it("never lets a consultant's proposal confirm without the consultee", () => {
     // Being free at a time is not consent to be moved to it.
-    expect(mayAutoConfirm("CONSULTANT")).toBe(false);
+    expect(mayAutoConfirm("EXPERT")).toBe(false);
   });
 });
 

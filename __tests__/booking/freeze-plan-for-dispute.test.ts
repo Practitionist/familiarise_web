@@ -381,7 +381,7 @@ it("a proposal the freeze closed is not counted against either side's reschedule
   const findMany = jest.fn(async (_args: unknown) => []);
   await countedReleases({ rescheduleRequest: { findMany } } as never, {
     appointmentId: "apt-1",
-    initiatorRole: "CONSULTANT",
+    initiatorRole: "EXPERT",
   });
   expect(findMany.mock.calls[0][0]).toMatchObject({
     where: {

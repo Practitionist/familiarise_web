@@ -23,7 +23,7 @@ Documents are offered for consultations, subscriptions and trials (`supportsDocu
 ## Data model
 
 - Each file is one `AppointmentDocument` row. A **thread** is `COALESCE(rootDocumentId, id)`, and `versionNo` is the 1-based sequence inside it. Live versions are unique per thread (sidecar index `appointment_doc_thread_version_unique` in `prisma/sql/check-constraints.sql`), and a live `storagePath` is unique (`AppointmentDocument_active_storagePath_key`). Application code never re-checks either rule.
-- A learner row has `uploadedByRole = LEARNER` and a stored `reviewStatus` (`PENDING`, `IN_REVIEW`, `NEEDS_REVISION`, `APPROVED`, `REJECTED`). The stored value is `REJECTED`; the thread status and the UI call it "Not accepted". An expert row has `uploadedByRole = CONSULTANT` and `responseToDocumentId` set when it answers a learner version. Its stored status is ignored by every reader.
+- A learner row has `uploadedByRole = LEARNER` and a stored `reviewStatus` (`PENDING`, `IN_REVIEW`, `NEEDS_REVISION`, `APPROVED`, `REJECTED`). The stored value is `REJECTED`; the thread status and the UI call it "Not accepted". An expert row has `uploadedByRole = EXPERT` and `responseToDocumentId` set when it answers a learner version. Its stored status is ignored by every reader.
 - Deletion is a tombstone: `deletedAt`, `deletedById` and a `removalReason`. The purge removes the object and then the row.
 - Two nullable columns on `AppointmentDocument` record the removal flow. Both are additive, so the launch schema freeze is respected.
 

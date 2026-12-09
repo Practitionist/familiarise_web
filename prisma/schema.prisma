@@ -824,9 +824,9 @@ enum AppointmentFeedbackRole {
 
 /// #1300 — what a rater says drove a low score, on the private rating and the public
 /// review alike. A claim, never an adjudication. NULL = not asked or not answered;
-/// CONSULTANT is the only value about the person. See docs/reviews/04-rating-cause-and-aggregate-exclusion.md.
+/// EXPERT is the only value about the person. See docs/reviews/04-rating-cause-and-aggregate-exclusion.md.
 enum RatingCause {
-  CONSULTANT
+  EXPERT @map("CONSULTANT")
   /// Our stack failed — Stream video or chat, auth, the meeting route.
   PLATFORM_TECHNICAL
   /// Billing, refund or invoice friction, not the session.
@@ -3157,6 +3157,10 @@ model DataBreach {
   rootCause       String    @db.Text
   dpbReference    String?
 
+  // The Board is owed a first notice without delay and a detailed report within
+  // 72 hours of detectedAt. This is the first notice; reportedAt is the report.
+  boardInitialNoticeAt DateTime? @db.Timestamptz(3)
+
   // #778 §D — DPDP requires notifying affected data principals as well as the
   // Board (dual 72-hour duty under the 2025 Rules). reportedAt alone only
   // proves the Board leg; these prove the principal leg.
@@ -3230,7 +3234,7 @@ model ExpertProfile {
   offeringFormats             OfferingFormat[]             @default([])
   profileCompletionPercentage Int                          @default(0)
   isVerified                  Boolean                      @default(false)
-  verificationStatus          ConsultantVerificationStatus @default(PENDING_VERIFICATION)
+  verificationStatus          ExpertVerificationStatus     @default(PENDING_VERIFICATION)
   /// DISTINCT PEOPLE this consultant has delivered a session to — not sessions,
   /// not bookings, not requests; see lib/profiles/mentees-helped.ts for the
   /// definition and the arms. Stored rather than counted at read time because
@@ -4903,7 +4907,7 @@ model AppointmentParticipant {
 }
 
 enum ParticipantRole {
-  CONSULTANT
+  EXPERT @map("CONSULTANT")
   LEARNER @map("CONSULTEE")
   COLLABORATOR
 }
@@ -5164,7 +5168,7 @@ model RescheduleProposedTime {
 
 enum RescheduleInitiatorRole {
   LEARNER @map("CONSULTEE")
-  CONSULTANT
+  EXPERT @map("CONSULTANT")
   OPERATOR
 }
 
@@ -5307,7 +5311,7 @@ enum DocumentReviewStatus {
 
 enum DocumentUploadRole {
   LEARNER @map("CONSULTEE")
-  CONSULTANT
+  EXPERT @map("CONSULTANT")
 }
 
 enum DocumentRemovalReason {
@@ -7347,7 +7351,7 @@ model ExpertFeeWaiver {
   id                String                    @id @default(cuid())
   expertProfileId   String                    @map("consultantProfileId")
   expertProfile     ExpertProfile             @relation(fields: [expertProfileId], references: [id], onDelete: Cascade)
-  reason            ConsultantFeeWaiverReason
+  reason            ExpertFeeWaiverReason
   sessionsRemaining Int
   expiresAt         DateTime                  @db.Timestamptz(3)
   // Null exactly when reason is FOUNDING_EXPERT, at most one per consultant (sidecar CHECK + partial unique).
@@ -7360,10 +7364,12 @@ model ExpertFeeWaiver {
   @@map("ConsultantFeeWaiver")
 }
 
-enum ConsultantFeeWaiverReason {
+enum ExpertFeeWaiverReason {
   REFERRED_EXPERT
   REFERRING_EXPERT
   FOUNDING_EXPERT
+
+  @@map("ConsultantFeeWaiverReason")
 }
 
 // Single-row platform pricing config (fixed id), mirroring
@@ -7900,11 +7906,13 @@ model Announcement {
 
 //////////////////////////////////////////////////// CONSULTANT VERIFICATION ////////////////////////////////////////////////////
 
-enum ConsultantVerificationStatus {
+enum ExpertVerificationStatus {
   PENDING_VERIFICATION // Onboarding complete, awaiting review
   UNDER_REVIEW // Staff reviewing
   VERIFIED // Approved
   REJECTED // Needs resubmission
+
+  @@map("ConsultantVerificationStatus")
 }
 
 //////////////////////////////////////////////////// MAINTENANCE MODE ////////////////////////////////////////////////////

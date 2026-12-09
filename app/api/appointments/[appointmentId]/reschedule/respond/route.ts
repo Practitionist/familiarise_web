@@ -112,7 +112,7 @@ export async function POST(
       !!open &&
       open.initiatedById !== session.user.id &&
       (await actsForRescheduleSide(
-        open.initiatorRole === "CONSULTANT" ? "LEARNER" : "CONSULTANT",
+        open.initiatorRole === "EXPERT" ? "LEARNER" : "EXPERT",
         open.appointment,
         session,
       ));

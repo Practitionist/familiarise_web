@@ -475,7 +475,7 @@ export async function POST(request: NextRequest) {
                 await recordParticipants(
                   tx,
                   classEvent.appointment.id,
-                  [{ userId: session.user.id, role: "CONSULTANT" }],
+                  [{ userId: session.user.id, role: "EXPERT" }],
                   { status: "CONFIRMED" },
                 );
               }
