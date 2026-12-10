@@ -1414,6 +1414,8 @@ export async function handleDisputeCreated(
     amountDeductedPaise?: number | null;
   },
 ) {
+  // Any currency but INR dead-letters before a deferral is chosen or an INR row is written.
+  toSettlementCurrency(currency);
   const gateway = PaymentGateway.RAZORPAY;
   const razorpayClient = getRazorpayClient();
   let resolvedPaymentIntent: string | undefined;
@@ -1480,8 +1482,6 @@ export async function handleDisputeCreated(
           );
           return new DeferSignal(`dispute_before_payment:${disputeId}`);
         }
-        // Any currency but INR throws before an INR row is written, so the event dead-letters.
-        toSettlementCurrency(currency);
 
         // Check if dispute already exists
         const existingDispute = await tx.dispute.findUnique({

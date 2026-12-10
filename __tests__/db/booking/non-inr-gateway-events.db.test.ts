@@ -281,6 +281,22 @@ it("refuses a USD update for a dispute it never recorded instead of waiting for 
   ).rejects.toThrow(REFUSED);
 });
 
+it("refuses a USD dispute of a payment it holds no row for instead of waiting for one", async () => {
+  await expect(
+    handleDisputeCreated(
+      `disp_dbtier_${randomUUID()}`,
+      `pay_dbtier_${randomUUID()}`,
+      50_000,
+      "USD",
+      "fraud",
+      "open",
+      null,
+      true,
+      { isRedrive: true },
+    ),
+  ).rejects.toThrow(REFUSED);
+});
+
 it("refunds nothing from an INR parked capture when its refund arrives in USD", async () => {
   const gatewayPaymentId = `pay_dbtier_${randomUUID()}`;
   const parked = await prisma.parkedCapture.create({

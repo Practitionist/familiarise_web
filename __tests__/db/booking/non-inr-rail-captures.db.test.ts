@@ -84,6 +84,6 @@ it("parks a USD capture of a top-up order off the INR ledger and books no fee", 
   ).toMatchObject({
     reason: "NOT_INR",
     currency: "USD",
-    amountMinor: BigInt(100_000),
+    amountMinor: 100_000,
   });
 });

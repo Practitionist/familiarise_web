@@ -157,10 +157,10 @@ export async function parkUnappliedCapture(
     select: { id: true },
   });
   if (recorded) return outcome;
-  const why = order
-    ? `was taken in ${currency}, not INR, on booking payment ${order.id}`
-    : reason === "NOT_INR"
-      ? `was taken in ${currency}, not INR`
+  const onPayment = order ? `, on booking payment ${order.id}` : "";
+  const why =
+    reason === "NOT_INR"
+      ? `was taken in ${currency}, not INR${onPayment}`
       : "matches no booking order";
   const parked =
     currency === BOOKING_CAPTURE_CURRENCY
