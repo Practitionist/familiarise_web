@@ -48,8 +48,8 @@ const CHECKED_BY: Record<string, string> = {
   // No amount is read: an order id, or whether the payment was captured.
   "app/api/webhooks/utils.ts": "order_id",
   "scripts/refunds/reconcile-pending-refunds.ts": "gatewayShowsCapture",
-  // RazorpayX pays out our own amounts; a payout read back is compared with the row's.
-  "lib/payments/payouts/razorpay-payouts.ts": "RAZORPAYX",
+  // RazorpayX pays out our own amounts and only a payout's status is read back, which settles one in INR alone.
+  "lib/payments/payouts/razorpay-payouts.ts": "currency: request.currency",
 };
 
 function sourceFiles(dir: string): string[] {

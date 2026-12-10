@@ -168,13 +168,20 @@ it.each(ANSWERS)(
   },
 );
 
-it("an unknown id and a failed read are doubt of different kinds, and neither is a status", () => {
+it("an unknown id, a failed read and a payout not in INR are doubt of different kinds, and none is a status", () => {
   expect(
     classifyPayoutStatusRead({ kind: "unknown_id", detail: "not found" }),
   ).toEqual({ kind: "HOLD", why: "UNKNOWN_ID", detail: "not found" });
   expect(
     classifyPayoutStatusRead({ kind: "gateway_error", detail: "503" }),
   ).toEqual({ kind: "HOLD", why: "READ_ERROR", detail: "503" });
+  expect(
+    classifyPayoutStatusRead({
+      kind: "status",
+      status: "processed",
+      currency: "USD",
+    }),
+  ).toMatchObject({ kind: "HOLD", why: "NOT_INR" });
   expect(
     classifyPayoutStatusRead({
       kind: "status",

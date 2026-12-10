@@ -125,6 +125,7 @@ const disputeEntitySchema = z.object({
 
 const payoutEntitySchema = z.object({
   id: z.string(),
+  currency: gatewayCurrencySchema.nullish(),
   status: z.string(),
   failure_reason: z.string().nullable().optional(),
   status_details: razorpayPayoutStatusDetailsSchema,
@@ -709,6 +710,7 @@ export async function processRazorpayWebhookEvent(
         const payoutEvent = payoutEntitySchema.parse(
           event.payload?.payout?.entity,
         );
+        toSettlementCurrency(payoutEvent.currency);
         const failureReason =
           payoutEvent.failure_reason ??
           payoutEvent.status_details?.description ??

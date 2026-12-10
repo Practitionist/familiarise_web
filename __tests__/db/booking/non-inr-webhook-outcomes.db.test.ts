@@ -147,6 +147,21 @@ describe("a dispute not in INR dead-letters", () => {
   );
 });
 
+it("a USD payout event dead-letters", async () => {
+  expect(
+    await deliver("payout.processed", {
+      payout: {
+        entity: {
+          id: `pout_${shortId()}`,
+          status: "processed",
+          amount: 40_000,
+          currency: "USD",
+        },
+      },
+    }),
+  ).toMatchObject(DEAD_LETTERED);
+});
+
 it("a USD refund of a settled INR payment dead-letters", async () => {
   const { payment, gatewayPaymentId } = await seedCapturedConsultation();
 
