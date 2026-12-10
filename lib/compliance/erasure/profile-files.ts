@@ -408,15 +408,14 @@ export async function purgeProfileFiles(
     };
     failures.push("profile_files: folders not resolved — re-run required");
   }
+  let stagingListed = true;
   try {
     folders[UPLOAD_STAGING_BUCKET].push(
       ...(await stagedSessionFolders(db, userId)),
     );
   } catch (error) {
     errors.push(error);
-    failures.push(
-      "profile_files: staged session documents not listed — re-run required",
-    );
+    stagingListed = false;
   }
   for (const bucket of PURGE_BUCKETS) {
     const keys = [
@@ -430,7 +429,7 @@ export async function purgeProfileFiles(
         removed = false;
       }
     }
-    let emptied = true;
+    let emptied = bucket !== UPLOAD_STAGING_BUCKET || stagingListed;
     for (const folder of folders[bucket]) {
       const nested =
         (bucket === DOCUMENTS && folder === certificateFolder(userId)) ||
