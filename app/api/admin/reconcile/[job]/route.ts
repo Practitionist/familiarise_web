@@ -53,7 +53,7 @@ export const POST = withOpsAction(
         status: ledger
           ? statusFor(
               { success: ledger.summary.status !== "FAILED" },
-              ledger.summary.status === "COMPLETED" && !ledger.ok,
+              ledger.summary.status === "COMPLETED" && !ledger.isBalanced,
             )
           : 200,
       };
