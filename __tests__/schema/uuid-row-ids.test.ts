@@ -102,6 +102,7 @@ const TEXT_ID_COLUMNS: Record<string, string> = {
   "Recording.streamCallId": VENDOR,
   "MultipartUpload.r2UploadId": VENDOR,
   "Payment.gatewayPaymentId": VENDOR,
+  "CreditNote.gatewayRefundId": VENDOR,
   "Refund.refundId": VENDOR,
   "ParkedCapture.gatewayPaymentId": VENDOR,
   "ParkedCapture.gatewayOrderId": VENDOR,
