@@ -522,6 +522,8 @@ async function refundFreeCreditPayment(
             currency: payment.currency,
             reason: input.reason,
             status: RefundStatus.SUCCEEDED,
+            // The whole restoration stamps the seat REFUNDED below, in this transaction.
+            endsSeat: true,
             // Random v4, not newId(): a unique placeholder for the gateway reference.
             refundId: `credits_${globalThis.crypto.randomUUID()}`,
             dedupeKey: input.dedupeKey ?? null,
@@ -762,10 +764,15 @@ export async function restoreSessionCredits(input: {
           const settledOwed = await settleOwedByHand(tx, payment.id, {
             kind: completes ? "whole" : "credits-part",
           });
-          // Kept on the row, so a keyed replay answers the real amount.
-          await tx.refund.update({
-            where: { id: refundRow.id },
+          // Kept on the row, so a keyed replay answers the real amount and the seat decision.
+          const decided = await tx.refund.updateMany({
+            where: {
+              id: refundRow.id,
+              status: RefundStatus.SUCCEEDED,
+              endsSeat: null,
+            },
             data: {
+              endsSeat: completes,
               metadata: {
                 initiatedByUserId: input.initiatedByUserId,
                 source: completes ? "free-credit" : "free-credit-partial",
@@ -775,6 +782,11 @@ export async function restoreSessionCredits(input: {
               } as Prisma.InputJsonValue,
             },
           });
+          if (decided.count !== 1) {
+            throw new Error(
+              `Refund ${refundRow.id} changed while its seat was decided`,
+            );
+          }
           createdRefundId = refundRow.id;
           await reverseFreeCreditSettlement(tx, {
             paymentId: payment.id,

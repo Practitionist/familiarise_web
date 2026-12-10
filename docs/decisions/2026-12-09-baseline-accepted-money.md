@@ -22,6 +22,7 @@ The database is rebuilt at the cutover, so neither carries a backfill.
 
 - `settleRefundSeatTx` (`lib/payments/operations/refund-seat.ts`) reads the column first. When it is set, the stored decision is answered as is: nothing is recomputed and nothing is applied again.
 - Otherwise it decides from the stored `seatIntent` and writes `data: { endsSeat }`, keeping its compare-and-set on `status: SUCCEEDED` in the Serializable transaction that settled the refund.
+- The credits rail has no balance to decide from, so it records its own answer in the same transaction. A whole restoration creates its row with `endsSeat: true`. A staged return of session credits writes whether it returned the last credit, on its own `SUCCEEDED` and undecided row.
 - `findDedupedRefund` answers a replay from the column.
 - `null` means "not decided": a `PENDING` row, or a refund that no booking door asked for.
 
