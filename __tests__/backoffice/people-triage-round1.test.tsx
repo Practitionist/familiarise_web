@@ -1,7 +1,7 @@
 /**
- * Review round 1 on the people screens: a fee in bps is read whole, a pager
- * follows a list that shrank, and the staff support times carry their UTC
- * reading on hover.
+ * Review round 1 on the people screens: a fee typed as a percentage is read
+ * exactly into basis points, a pager follows a list that shrank, and the staff
+ * support times carry their UTC reading on hover.
  */
 
 import { readFileSync } from "node:fs";
@@ -14,8 +14,8 @@ jest.mock("@/hooks/use-toast", () => ({
 
 import {
   makerOrSystem,
-  parseWholeBps,
-} from "@/components/dashboard/backoffice/fees/PlatformFeesPageClient";
+  parseFeePercent,
+} from "@/components/dashboard/backoffice/pricing/FeeScheduleTab";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
 import { SupportBubble } from "@/components/support/SupportBubble";
@@ -25,15 +25,18 @@ import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
 it.each([
-  ["1500", 1500],
+  ["15", 1500],
   ["0", 0],
+  ["12.5", 1250],
+  ["12.55", 1255],
+  ["50", 5000],
   ["1e3", null],
-  ["12.5", null],
+  ["12.555", null],
   ["", null],
-  ["5001", null],
+  ["50.01", null],
   ["-1", null],
-])("reads the fee %p as %p", (raw, expected) => {
-  expect(parseWholeBps(raw)).toBe(expected);
+])("reads the fee %p%% as %p basis points", (raw, expected) => {
+  expect(parseFeePercent(raw)).toBe(expected);
 });
 
 it("moves a pager back to the last page when the list shrinks under it", () => {

@@ -60,7 +60,7 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 2,
     why: IDEMPOTENCY_KEY,
   },
-  "components/dashboard/backoffice/referrals/ReferralCreditsPageClient.tsx": {
+  "components/dashboard/backoffice/referrals/referral-shared.ts": {
     count: 1,
     why: IDEMPOTENCY_KEY,
   },

@@ -15,13 +15,14 @@ export class OpsDoorError extends Error {
   }
 }
 
-/** POSTs one console door; a refusal throws with the route's own copy. */
+/** Sends one console door (a POST unless `method` says PATCH); a refusal throws with the route's own copy. */
 export async function callOpsDoor(
   url: string,
   body: Record<string, unknown>,
+  method: "POST" | "PATCH" = "POST",
 ): Promise<Record<string, unknown>> {
   const res = await fetchWithReauth(url, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -60,10 +61,12 @@ export function useOpsDoor(opts: {
     mutationFn: ({
       url,
       body,
+      method,
     }: {
       url: string;
       body: Record<string, unknown>;
-    }) => callOpsDoor(url, body),
+      method?: "POST" | "PATCH";
+    }) => callOpsDoor(url, body, method),
     onSuccess: (data) => {
       const done =
         typeof opts.success === "string" ? opts.success : opts.success(data);

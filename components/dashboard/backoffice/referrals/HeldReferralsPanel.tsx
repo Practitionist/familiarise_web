@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { CheckCircle2, Loader2, ShieldAlert, XCircle } from "lucide-react";
+import { CheckCircle2, Loader2, XCircle } from "lucide-react";
 
+import { AllCaughtUp } from "@/components/dashboard/EmptyState";
+import { TablePagination } from "@/components/dashboard/TablePagination";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -30,7 +32,16 @@ import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
+import { countLabel } from "@/lib/ui/count-label";
+import { OperatorTime } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
+
+import { ReferralPerson } from "./ReferralsListCard";
+import {
+  MIN_AUDIT_REASON_LENGTH,
+  fetchReferralList,
+  sendReferralAction,
+} from "./referral-shared";
 
 interface Party {
   id: string;
@@ -53,33 +64,15 @@ export interface HeldReferralItem {
   } | null;
 }
 
-interface HeldResponse {
-  data: HeldReferralItem[];
-  total: number;
-  totalPages: number;
-}
-
-type Decision = "RELEASE" | "VOID";
-
 const HOLD_REASON_LABEL: Record<string, string> = {
   SAME_IP: "Same network as other referrals",
   SAME_DEVICE: "Same network and browser as other referrals",
 };
 
 const QUERY_KEY = "admin-held-referrals";
+const PAGE_SIZE = 25;
 
 /** The page to show once the page count is known: never past the last page, never below 1. */
-/** The card title: never "0 held" when the queue could not be read. */
-export function headerCount(
-  loading: boolean,
-  failed: boolean,
-  total: number,
-): string {
-  if (loading) return "Loading…";
-  if (failed) return "Held for review";
-  return `${total} held for review`;
-}
-
 export function clampPage(page: number, totalPages: number): number {
   return Math.max(1, Math.min(page, totalPages));
 }
@@ -88,19 +81,12 @@ function partyLabel(p: Party): string {
   return p.email || p.name || p.id;
 }
 
-function fmtDate(d: string | null): string {
-  return d ? new Date(d).toLocaleDateString("en-IN") : "—";
-}
-
-async function fetchHeld(page: number): Promise<HeldResponse> {
-  const res = await fetch(`/api/admin/referrals/held?page=${page}&limit=25`);
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(
-      (body as { error?: string }).error ?? "Failed to load held referrals",
-    );
-  }
-  return res.json();
+function fetchHeld(page: number) {
+  return fetchReferralList<HeldReferralItem>(
+    "/api/admin/referrals/held",
+    new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) }),
+    "Failed to load held referrals",
+  );
 }
 
 const COLUMNS: ResponsiveColumn<HeldReferralItem>[] = [
@@ -108,17 +94,15 @@ const COLUMNS: ResponsiveColumn<HeldReferralItem>[] = [
     key: "referee",
     header: "Referred friend",
     primary: true,
-    cell: (r) => (
-      <span className="truncate font-medium">{partyLabel(r.referredUser)}</span>
-    ),
+    cell: (r) => <ReferralPerson person={r.referredUser} />,
   },
   {
     key: "referrer",
     header: "Referrer",
     cell: (r) => (
       <div className="min-w-0">
-        <p className="truncate">{partyLabel(r.referralCode.user)}</p>
-        <p className="truncate text-xs text-muted-foreground">
+        <ReferralPerson person={r.referralCode.user} />
+        <p className="truncate font-mono text-xs text-muted-foreground">
           {r.referralCode.code}
         </p>
       </div>
@@ -141,9 +125,36 @@ const COLUMNS: ResponsiveColumn<HeldReferralItem>[] = [
   {
     key: "heldAt",
     header: "Held on",
-    cell: (r) => fmtDate(r.heldAt),
+    cell: (r) => <OperatorTime value={r.heldAt} kind="date" />,
   },
 ];
+
+type Decision = "RELEASE" | "VOID";
+type Target = { referral: HeldReferralItem; decision: Decision };
+
+/** Row actions built outside render, so the table never remounts them. */
+function heldActions(onDecide: (target: Target) => void) {
+  return function HeldActions(r: HeldReferralItem) {
+    return (
+      <div className="flex items-center justify-end gap-1">
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => onDecide({ referral: r, decision: "RELEASE" })}
+        >
+          <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Release
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => onDecide({ referral: r, decision: "VOID" })}
+        >
+          <XCircle className="mr-1 h-3.5 w-3.5" /> Void
+        </Button>
+      </div>
+    );
+  };
+}
 
 function DecisionDialog({
   referral,
@@ -160,20 +171,13 @@ function DecisionDialog({
   const release = decision === "RELEASE";
 
   const mutation = useMutation({
-    mutationFn: async (auditReason: string) => {
-      const res = await fetch(`/api/admin/referrals/held/${referral.id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision, reason: auditReason }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(
-          (json as { error?: string }).error ?? "Failed to decide referral",
-        );
-      }
-      return json;
-    },
+    mutationFn: (auditReason: string) =>
+      sendReferralAction(
+        `/api/admin/referrals/held/${referral.id}`,
+        "POST",
+        { decision, reason: auditReason },
+        "Failed to decide referral",
+      ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
       onClose();
@@ -184,8 +188,8 @@ function DecisionDialog({
   const handleConfirm = () => {
     setError(null);
     const trimmed = reason.trim();
-    if (trimmed.length < 5) {
-      setError("Audit reason must be at least 5 characters.");
+    if (trimmed.length < MIN_AUDIT_REASON_LENGTH) {
+      setError("Reason must be at least 5 characters.");
       return;
     }
     mutation.mutate(trimmed);
@@ -202,7 +206,7 @@ function DecisionDialog({
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">
             {release
-              ? "The referral goes back to waiting, and the next vest run settles it as usual."
+              ? "The referral goes back to waiting and pays out as usual."
               : "The referral is voided and the referrer's pending credit with it."}{" "}
             Friend:{" "}
             <strong className="text-foreground">
@@ -211,7 +215,7 @@ function DecisionDialog({
             .
           </p>
           <div className="space-y-1.5">
-            <Label htmlFor="held-decision-reason">Audit reason *</Label>
+            <Label htmlFor="held-decision-reason">Reason *</Label>
             <Input
               id="held-decision-reason"
               value={reason}
@@ -219,7 +223,11 @@ function DecisionDialog({
               placeholder="e.g. Checked: same household, genuine friend"
             />
           </div>
-          {error && <p className="text-sm text-red-600">{error}</p>}
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
         </div>
         <ResponsiveModalFooter>
           <Button variant="outline" onClick={onClose}>
@@ -241,22 +249,18 @@ function DecisionDialog({
   );
 }
 
-/** ADMIN's "Held for review" queue: referrals the vest sweep held, each released or voided. */
+/** Referrals held for review, oldest first; an admin releases or voids each with a reason. */
 export function HeldReferralsPanel() {
   const [page, setPage] = useState(1);
-  const [target, setTarget] = useState<{
-    referral: HeldReferralItem;
-    decision: Decision;
-  } | null>(null);
+  const [target, setTarget] = useState<Target | null>(null);
+  const rowActions = useMemo(() => heldActions(setTarget), []);
 
   const query = useQuery({
     queryKey: [QUERY_KEY, { page }],
     queryFn: () => fetchHeld(page),
     placeholderData: keepPreviousData,
   });
-  const rows = query.data?.data ?? [];
   const total = query.data?.total ?? 0;
-  const totalPages = query.data?.totalPages ?? 1;
 
   // Deciding the last row of the last page shrinks the page count under the current page.
   useEffect(() => {
@@ -270,88 +274,35 @@ export function HeldReferralsPanel() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">
-            {headerCount(query.isLoading, query.error !== null, total)}
+            {countLabel(
+              { loading: query.isLoading, failed: query.isError },
+              total,
+              () => `${total} held for review`,
+              "Held referrals couldn't be loaded",
+            )}
           </CardTitle>
           <CardDescription>
-            Referrals whose sign-up signals matched a review rule. Nothing vests
-            until an admin releases or voids them.
+            A held referral pays nothing until it is released or voided.
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          {query.isLoading && (
-            <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" /> Loading held
-              referrals…
-            </div>
-          )}
-          {query.error && (
-            <p className="text-sm text-red-600">{query.error.message}</p>
-          )}
-          {!query.isLoading && !query.error && rows.length === 0 && (
-            <div className="py-12 text-center text-muted-foreground">
-              <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-muted-foreground/40" />
-              <p className="text-sm">No referrals are held for review.</p>
-            </div>
-          )}
-          {rows.length > 0 && (
-            <div
-              aria-busy={query.isFetching}
-              className={`transition-opacity ${query.isFetching ? "opacity-60" : ""}`}
-            >
-              <ResponsiveTable<HeldReferralItem>
-                columns={COLUMNS}
-                rows={rows}
-                getRowId={(r) => r.id}
-                rowActions={(r) => (
-                  <div className="flex items-center justify-end gap-1">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        setTarget({ referral: r, decision: "RELEASE" })
-                      }
-                    >
-                      <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Release
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="text-red-600 hover:text-red-700"
-                      onClick={() =>
-                        setTarget({ referral: r, decision: "VOID" })
-                      }
-                    >
-                      <XCircle className="mr-1 h-3.5 w-3.5" /> Void
-                    </Button>
-                  </div>
-                )}
-              />
-            </div>
-          )}
-          {totalPages > 1 && (
-            <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
-              <span>
-                Page {page} of {totalPages}
-              </span>
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  Previous
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
+        <CardContent className="space-y-4">
+          <ResponsiveTable<HeldReferralItem>
+            columns={COLUMNS}
+            rows={query.data?.data ?? []}
+            getRowId={(r) => r.id}
+            rowActions={rowActions}
+            isLoading={query.isLoading}
+            error={query.isError && !query.data ? query.error : undefined}
+            onRetry={() => void query.refetch()}
+            empty={<AllCaughtUp />}
+          />
+          {total > 0 && (
+            <TablePagination
+              page={page}
+              pageSize={PAGE_SIZE}
+              total={total}
+              onPageChange={setPage}
+            />
           )}
         </CardContent>
       </Card>

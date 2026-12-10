@@ -310,6 +310,11 @@ export const feeScheduleSchema = z.object({
 });
 export type FeeSchedule = z.infer<typeof feeScheduleSchema>;
 
+const feeExampleRailSchema = z.object({
+  platformFeePaise: z.number().int().nonnegative(),
+  expertReceivesPaise: z.number().int().nonnegative(),
+});
+
 /** One page of `GET /api/admin/fee-schedules`, with the rates in force now. */
 export const feeSchedulePageSchema = z.object({
   schedules: z.array(feeScheduleSchema),
@@ -317,6 +322,15 @@ export const feeSchedulePageSchema = z.object({
     marketplaceBps: z.number().int(),
     ownLinkBps: z.number().int(),
   }),
+  /** One session priced at the rates in force; null while pricing refuses the GST setup. */
+  example: z
+    .object({
+      sessionPaise: z.number().int().positive(),
+      gstPaise: z.number().int().nonnegative(),
+      marketplace: feeExampleRailSchema,
+      ownLink: feeExampleRailSchema,
+    })
+    .nullable(),
   total: z.number().int().nonnegative(),
   page: z.number().int().positive(),
   limit: z.number().int().positive(),

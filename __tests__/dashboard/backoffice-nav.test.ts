@@ -20,6 +20,7 @@ import {
   type BackofficeTree,
 } from "@/lib/backoffice/capability";
 import { findMoneyTab } from "@/lib/backoffice/money-tabs";
+import { opensPricingReferrals } from "@/lib/backoffice/pricing-referral-tabs";
 
 // The tree's own role: an admin in the admin tree, staff in the staff tree.
 const nav = (tree: BackofficeTree) =>
@@ -66,12 +67,13 @@ describe("BACKOFFICE_PERMISSIONS", () => {
       "announcements.manage",
       "systemJobs.manage",
       "maintenance.manage",
-      // Leads, compliance, the newsletter list and send, and the trial-price floor.
+      // Leads, compliance, the newsletter list and send, the trial-price floor and discount codes.
       "leads.manage",
       "compliance.manage",
       "newsletter.manage",
       "newsletter.send",
       "trialPricing.manage",
+      "discounts.manage",
     ] as BackofficeSurface[]) {
       expect(hasBackofficePermission("STAFF", surface)).toBe(false);
       expect(hasBackofficePermission("ADMIN", surface)).toBe(true);
@@ -197,7 +199,6 @@ describe("buildBackofficeNav", () => {
       "money/payouts",
       "invoices",
       "referral-credits",
-      "platform-fees",
     ]);
     expect(paths("Growth")).toEqual([
       "announcements",
@@ -253,9 +254,25 @@ describe("buildBackofficeNav", () => {
     }
   });
 
-  it("counts 27 items for an admin and 18 for staff", () => {
-    expect(flatten(nav("admin"))).toHaveLength(27);
-    expect(flatten(nav("staff"))).toHaveLength(18);
+  it("counts 26 items for an admin and 17 for staff", () => {
+    expect(flatten(nav("admin"))).toHaveLength(26);
+    expect(flatten(nav("staff"))).toHaveLength(17);
+  });
+
+  it("has one Pricing & referrals item, last in Money, and no Platform fees item", () => {
+    for (const tree of ["admin", "staff"] as const) {
+      const money = nav(tree).find((g) => g.label === "Money");
+      expect(money?.items.at(-1)).toMatchObject({
+        name: "Pricing & referrals",
+        path: "referral-credits",
+      });
+      expect(flatten(nav(tree))).not.toContain("platform-fees");
+    }
+    expect(
+      existsSync(
+        join(process.cwd(), "app/dashboard/(backoffice)/[tree]/platform-fees"),
+      ),
+    ).toBe(false);
   });
 
   it("has no Products item: reported products are a tab of Moderation", () => {
@@ -337,6 +354,13 @@ describe("buildBackofficeNav", () => {
   describe.each(["admin", "staff"] as const)("%s items open", (tree) => {
     const TREE_DIR = join(process.cwd(), "app/dashboard/(backoffice)/[tree]");
     const role = tree === "admin" ? "ADMIN" : "STAFF";
+    const pageSource = (path: string): string | undefined => {
+      const file = [
+        join(TREE_DIR, path, "page.tsx"),
+        join(TREE_DIR, path, "(index)", "page.tsx"),
+      ].find((candidate) => existsSync(candidate));
+      return file ? readFileSync(file, "utf8") : undefined;
+    };
     const pageSurface = (path: string): string | undefined => {
       const moneyKey = path.startsWith("money/") ? path.slice(6) : null;
       if (moneyKey) {
@@ -344,24 +368,45 @@ describe("buildBackofficeNav", () => {
           ? findMoneyTab(moneyKey)?.surface
           : undefined;
       }
-      const file = [
-        join(TREE_DIR, path, "page.tsx"),
-        join(TREE_DIR, path, "(index)", "page.tsx"),
-      ].find((candidate) => existsSync(candidate));
-      if (!file) return undefined;
       return /requireBackofficePage\(\s*"([^"]+)"/.exec(
-        readFileSync(file, "utf8"),
+        pageSource(path) ?? "",
       )?.[1];
+    };
+    // A page of tabs gates on its own function instead of one surface.
+    const GATED_PAGES: Record<
+      string,
+      {
+        gate: string;
+        admits: (holds: (s: BackofficeSurface) => boolean) => boolean;
+      }
+    > = {
+      "referral-credits": {
+        gate: "opensPricingReferrals",
+        admits: opensPricingReferrals,
+      },
+    };
+
+    /** Whether the page's own gate lets the role in; undefined when the page names no gate. */
+    const pageAdmits = (path: string): boolean | undefined => {
+      const gated = GATED_PAGES[path];
+      if (gated) {
+        const guarded = new RegExp(
+          `requireBackofficePage\\(\\s*${gated.gate}\\b`,
+        ).test(pageSource(path) ?? "");
+        return guarded
+          ? gated.admits((surface) => hasBackofficePermission(role, surface))
+          : undefined;
+      }
+      const surface = pageSurface(path);
+      return surface === undefined
+        ? undefined
+        : hasBackofficePermission(role, surface as BackofficeSurface);
     };
 
     it.each(flatten(nav(tree)).map((path) => [path] as const))(
       "%s has a page the role's own gate lets in",
       (path) => {
-        const surface = pageSurface(path);
-        expect(surface).toBeDefined();
-        expect(
-          hasBackofficePermission(role, surface as BackofficeSurface),
-        ).toBe(true);
+        expect(pageAdmits(path)).toBe(true);
       },
     );
   });

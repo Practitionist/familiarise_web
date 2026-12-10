@@ -16,7 +16,7 @@ import type { SlaState } from "@/lib/support/sla";
 import {
   deriveCreditState,
   type ReferralCreditItem,
-} from "@/components/dashboard/backoffice/referrals/ReferralCreditsPageClient";
+} from "@/components/dashboard/backoffice/referrals/referral-shared";
 
 describe("support SLA status badges and sla-at-risk inbox query", () => {
   const baseSla: SlaState = {

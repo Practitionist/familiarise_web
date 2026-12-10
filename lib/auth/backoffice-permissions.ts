@@ -95,6 +95,8 @@ export type BackofficeSurface =
   | "analytics.read"
   // The platform trial-price floor every expert prices above.
   | "trialPricing.manage"
+  // Discount codes: who may create a code and change what it gives.
+  | "discounts.manage"
   | "systemJobs.manage"
   | "maintenance.manage"
   // Call, screen-share and recording quality: a cost lever staff and admin both own.
@@ -196,6 +198,8 @@ export const BACKOFFICE_PERMISSIONS: Record<
   "analytics.read": OPERATORS,
   // A platform price rule, so admin's like the rest of platform config.
   "trialPricing.manage": ADMIN_ONLY,
+  // A code takes money off every order that uses it, so it is admin's too.
+  "discounts.manage": ADMIN_ONLY,
   "systemJobs.manage": ADMIN_ONLY,
   "maintenance.manage": ADMIN_ONLY,
   "videoConfig.manage": ADMIN_ONLY,

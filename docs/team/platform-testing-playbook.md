@@ -1097,12 +1097,14 @@ There are no revenue trends, user growth, booking conversion or cancellation cha
 - Open User 360: each section loads on its own, so one that fails shows its own error with a retry
 - Suspend or ban users from User 360 (ADMIN, with a reason)
 
-### Referral credits and Platform fees
+### Pricing & referrals
 
-**Where:** `/dashboard/<tree>/referral-credits` and `/dashboard/<tree>/platform-fees`
+**Where:** `/dashboard/<tree>/referral-credits` (tabs in the URL, `?tab=`)
 
-- Referral credits: credits, fee waivers and the program economics (`referrals.read`, writes ADMIN); referrals held for review are ADMIN only (`referrals.manage`)
-- Platform fees: the take-rate schedules, who proposed and who approved each, and the propose and approve doors (`payments.read`, writes ADMIN); the effective-from time is typed in IST
+- Fee schedule: the fees as percentages, one ₹1,000 session priced at them, who proposed and who approved each schedule, and propose and approve (`payments.read`, writes ADMIN); the effective-from time is typed in IST
+- Trial pricing (ADMIN): the minimum trial price; Save stays disabled until the amount changes
+- Discount codes (ADMIN): create, edit, pause and resume; a used code keeps its code, type and value
+- Programme economics, Fee waivers and Credits (`referrals.read`, writes ADMIN); Held referrals is ADMIN only (`referrals.manage`)
 
 ---
 
@@ -1353,7 +1355,7 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] On TDS, check that the financial year selected on load is the one open in India, record a filing dated today and check that it is stored as that calendar day at 00:00 UTC
 - [ ] Check that Approvals pages, badges each proposal's status and names the person and the booking it points at
 - [ ] On Organizations, check that dates read as IST dates (not `9/14/2026`) and that the SSO approvals and the verification queue page past their first page
-- [ ] On Platform fees, propose a schedule with an IST effective-from time and approve it with a second admin; check that Referral credits no longer shows fee schedules
+- [ ] On the Fee schedule tab of Pricing & referrals, propose a schedule as a percentage with an IST effective-from time and approve it with a second admin; check the worked example against a real ₹1,000 booking
 - [ ] Send a newsletter test with a reason and find its audit row (`newsletter.broadcast`)
 - [ ] Manage platform configuration
 

@@ -194,6 +194,11 @@ import { POST as reportAction } from "../../app/api/staff/moderation/reports/[re
 import { POST as reportUnban } from "../../app/api/staff/moderation/reports/[reportId]/unban/route";
 import { DELETE as reviewDelete } from "../../app/api/staff/moderation/reviews/[reviewId]/route";
 import { GET as feeSchedulesGet } from "../../app/api/admin/fee-schedules/route";
+import {
+  GET as discountCodesGet,
+  POST as discountCodesPost,
+} from "../../app/api/admin/discount-codes/route";
+import { PATCH as discountCodePatch } from "../../app/api/admin/discount-codes/[codeId]/route";
 import { GET as announcementsManageGet } from "../../app/api/announcements/manage/route";
 
 const APPOINTMENT_ID = "3b0a1b7c-42cd-465e-8b4d-8dccba7f8820";
@@ -529,6 +534,39 @@ const routes: Array<
     "announcements.manage",
     () => announcementsManageGet(get("/api/announcements/manage")),
   ],
+  [
+    "GET /api/admin/discount-codes",
+    "discounts.manage",
+    () => discountCodesGet(get("/api/admin/discount-codes")),
+  ],
+  [
+    "POST /api/admin/discount-codes",
+    "discounts.manage",
+    () =>
+      discountCodesPost(
+        send("POST", "/api/admin/discount-codes", {
+          code: "WELCOME10",
+          discountType: "PERCENTAGE",
+          discountValue: 10,
+          reason: REASON,
+        }),
+        { params: Promise.resolve({}) },
+      ),
+    201,
+  ],
+  [
+    "PATCH /api/admin/discount-codes/[id]",
+    "discounts.manage",
+    () =>
+      discountCodePatch(
+        send("PATCH", "/api/admin/discount-codes/row-1", {
+          isActive: false,
+          reason: REASON,
+        }),
+        idParams("codeId"),
+      ),
+    404,
+  ],
 ];
 
 const cases = routes.flatMap(([name, surface, call, ok = 200]) =>
@@ -560,6 +598,16 @@ it("puts the newsletter list, with its subscriber emails, on an ADMIN-only key",
 it("puts the trial-price floor on an ADMIN-only key", () => {
   expect(hasBackofficePermission("ADMIN", "trialPricing.manage")).toBe(true);
   expect(hasBackofficePermission("STAFF", "trialPricing.manage")).toBe(false);
+});
+
+it("puts discount codes, read and write, on an ADMIN-only key", () => {
+  expect(hasBackofficePermission("ADMIN", "discounts.manage")).toBe(true);
+  expect(hasBackofficePermission("STAFF", "discounts.manage")).toBe(false);
+  const staff = cases.filter(
+    ([name, role]) => name.includes("/discount-codes") && role === "STAFF",
+  );
+  expect(staff).toHaveLength(3);
+  for (const [, , , , status] of staff) expect(status).toBe(403);
 });
 
 it.each(cases)(

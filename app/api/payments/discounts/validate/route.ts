@@ -6,6 +6,7 @@ import { DiscountType } from "@prisma/client";
 import { getSession } from "@/lib/auth-server";
 import { discountLimiter, applyRateLimit } from "@/lib/rate-limit";
 import { computeDiscountPaise } from "@/lib/payments/pricing/derive-checkout-amount";
+import { normalizeDiscountCode } from "@/lib/payments/pricing/discount-code";
 import { platformFundedCapPaise } from "@/lib/payments/pricing/platform-funded-cap";
 import { validateDiscountCurrency } from "@/lib/payments/validation/currency-guards";
 import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
@@ -115,7 +116,7 @@ export async function POST(request: NextRequest) {
     } = parsed.data;
 
     const discountCode = await prisma.discountCode.findUnique({
-      where: { code: code.toUpperCase().trim() },
+      where: { code: normalizeDiscountCode(code) },
     });
 
     if (!discountCode) {

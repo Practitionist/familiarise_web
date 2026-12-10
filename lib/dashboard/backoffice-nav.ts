@@ -9,7 +9,6 @@ import {
   CreditCard,
   FileWarning,
   Film,
-  Gift,
   Handshake,
   Percent,
   Home,
@@ -36,6 +35,7 @@ import {
 } from "@/lib/backoffice/capability";
 import type { NavGroup, NavItem } from "@/lib/dashboard/nav/types";
 import { moneyTab, type MoneyTabKey } from "@/lib/backoffice/money-tabs";
+import { opensPricingReferrals } from "@/lib/backoffice/pricing-referral-tabs";
 
 /**
  * The one nav definition behind both back-office trees.
@@ -43,8 +43,8 @@ import { moneyTab, type MoneyTabKey } from "@/lib/backoffice/money-tabs";
  * `/dashboard/admin` and `/dashboard/staff` are one route tree
  * (`(backoffice)/[tree]`); the tree picks the audience and the viewer's role
  * caps it (lib/backoffice/capability.ts). Every item is filtered through
- * `can(cap, surface)`, so an admin opening the staff tree sees exactly the
- * staff console.
+ * `can(cap, surface)`, or for a page of tabs through that page's own gate, so
+ * an admin opening the staff tree sees exactly the staff console.
  *
  * Five labelled groups follow Home: the queues that wait on a person, the
  * customers' records, money, growth and the platform itself. The operator's
@@ -64,12 +64,19 @@ export type BackofficeBadgeKey =
   | "payouts"
   | "compliance";
 
-type NavItemSpec = NavItem & {
-  surface: BackofficeSurface;
-  /** Restrict this item to one tree when both can't host it. */
-  only?: BackofficeTree;
-  badgeKey?: BackofficeBadgeKey;
-};
+type SurfaceCheck = (surface: BackofficeSurface) => boolean;
+
+/** What admits a viewer to an item: one surface, or the gate of a page of tabs. */
+type NavItemGate =
+  | { surface: BackofficeSurface }
+  | { shownTo: (holds: SurfaceCheck) => boolean };
+
+type NavItemSpec = NavItem &
+  NavItemGate & {
+    /** Restrict this item to one tree when both can't host it. */
+    only?: BackofficeTree;
+    badgeKey?: BackofficeBadgeKey;
+  };
 
 type NavGroupSpec = {
   label?: string;
@@ -204,17 +211,12 @@ function groupSpecs(): NavGroupSpec[] {
           path: "invoices",
           surface: "invoices.read",
         },
+        // The fee schedule, trial pricing, discount codes and the referral programme, one tab each.
         {
-          name: "Referral credits",
-          icon: Gift,
-          path: "referral-credits",
-          surface: "referrals.read",
-        },
-        {
-          name: "Platform fees",
+          name: "Pricing & referrals",
           icon: Percent,
-          path: "platform-fees",
-          surface: "payments.read",
+          path: "referral-credits",
+          shownTo: opensPricingReferrals,
         },
       ],
     },
@@ -282,14 +284,17 @@ function groupSpecs(): NavGroupSpec[] {
 export function buildBackofficeNav(
   cap: Pick<BackofficeCapability, "tree" | "role" | "audience">,
 ): NavGroup[] {
+  const holds: SurfaceCheck = (surface) => can(cap, surface);
+  const admits = (item: NavItemSpec) =>
+    "surface" in item ? holds(item.surface) : item.shownTo(holds);
   return groupSpecs()
     .map((g) => ({
       label: g.label,
       items: g.items
-        .filter(
-          (it) => (!it.only || it.only === cap.tree) && can(cap, it.surface),
-        )
-        .map(({ surface: _s, only: _only, ...rest }) => rest),
+        .filter((it) => (!it.only || it.only === cap.tree) && admits(it))
+        .map(({ name, icon, path, badgeKey }): NavItem =>
+          badgeKey ? { name, icon, path, badgeKey } : { name, icon, path },
+        ),
     }))
     .filter((g) => g.items.length > 0);
 }
