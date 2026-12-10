@@ -34,6 +34,10 @@ jest.mock("../../lib/prisma", () => ({
       delete: (...a: unknown[]) => mockLearnerDelete(...a),
     },
     membership: { count: (...a: unknown[]) => mockMembershipCount(...a) },
+    consultation: { count: jest.fn(async () => 0) },
+    mentorship: { count: jest.fn(async () => 0) },
+    webinar: { count: jest.fn(async () => 0) },
+    class: { count: jest.fn(async () => 0) },
     payment: { count: jest.fn(async () => 0) },
     $transaction: (...a: unknown[]) => mockTransaction(...a),
   },
@@ -59,6 +63,7 @@ jest.mock("../../app/api/user/consultants/utils/consultee-bookings", () => ({
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
 import { NextRequest } from "next/server";
+import { Prisma } from "@prisma/client";
 import { DELETE as deleteExpert } from "@/app/api/user/consultants/[id]/route";
 import { DELETE as deleteLearner } from "@/app/api/user/consultees/[id]/route";
 
@@ -99,4 +104,45 @@ it("still deletes a learner profile no membership holds", async () => {
   );
   expect(res.status).toBe(200);
   expect(mockLearnerDelete).toHaveBeenCalledWith({ where: { id: "lp-1" } });
+});
+
+// What Prisma 7 + adapter-pg throw when a Restrict key refuses a delete.
+const keyRefusal = (constraint: string) =>
+  new Prisma.PrismaClientKnownRequestError("Foreign key constraint violated", {
+    code: "P2003",
+    clientVersion: "test",
+    meta: {
+      driverAdapterError: { cause: { constraint: { index: constraint } } },
+    },
+  });
+
+describe.each([
+  [
+    "expert",
+    () => deleteExpert(call("/api/user/consultants/ep-1"), params("ep-1")),
+    (error: unknown) => mockTransaction.mockRejectedValue(error),
+  ],
+  [
+    "learner",
+    () => deleteLearner(call("/api/user/consultees/lp-1"), params("lp-1")),
+    (error: unknown) => mockLearnerDelete.mockRejectedValue(error),
+  ],
+])("a delete refused by a key after the counts, %s", (_kind, run, refuse) => {
+  beforeEach(() => mockMembershipCount.mockResolvedValue(0));
+
+  it("answers PROFILE_IN_MEMBERSHIP when a membership key refused it", async () => {
+    refuse(keyRefusal("Membership_consulteeProfileId_fkey"));
+    const res = await run();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "PROFILE_IN_MEMBERSHIP" });
+  });
+
+  it("answers BOOKING_HISTORY_BLOCKS_DELETE when a booking key refused it", async () => {
+    refuse(keyRefusal("Consultation_requestedById_fkey"));
+    const res = await run();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: "BOOKING_HISTORY_BLOCKS_DELETE",
+    });
+  });
 });

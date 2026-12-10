@@ -37,6 +37,7 @@ import {
   endCollaborationsForUser,
 } from "@/lib/collaborators/ending";
 import { apiError } from "@/lib/errors";
+import { isForeignKeyViolation } from "@/lib/db/pg-errors";
 import { oneOnOnePlanDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { dateToMinuteUtc } from "@/utils/scheduling-engine/slotTimeUtils";
 import {
@@ -775,11 +776,23 @@ export async function DELETE(
       );
     }
 
+    // A booking on any plan keeps the plan (Restrict), paid or not.
+    const bookingCounts = await Promise.all([
+      prisma.consultation.count({
+        where: { consultationPlan: { expertProfileId: id } },
+      }),
+      prisma.mentorship.count({
+        where: { mentorshipPlan: { expertProfileId: id } },
+      }),
+      prisma.webinar.count({ where: { webinarPlan: { expertProfileId: id } } }),
+      prisma.class.count({ where: { classPlan: { expertProfileId: id } } }),
+    ]);
     const hasMoneyHistory =
       ownerCheck._count.earnings +
         (ownerCheck._count.organizationEarnings ?? 0) +
         ownerCheck._count.payouts +
-        ownerCheck._count.tdsRecords >
+        ownerCheck._count.tdsRecords +
+        bookingCounts.reduce((sum, n) => sum + n, 0) >
       0;
 
     if (hasMoneyHistory) {
@@ -825,35 +838,54 @@ export async function DELETE(
     // No money ever moved — full hard delete is safe. The collaborator rows
     // cascade with the profile, so their plans are captured in the same
     // transaction as the deletes, before the profile goes (#1580).
-    const hardRemoved = await prisma.$transaction(async (tx) => {
-      const removed = await endCollaborationsForUser(tx, session.user.id, {
-        endedByUserId: session.user.id,
-      });
-      await tx.availabilityWindowWeekly.deleteMany({
-        where: { expertProfileId: id },
-      });
-      await tx.availabilityWindowCustom.deleteMany({
-        where: { expertProfileId: id },
-      });
-      await tx.consultationPlan.deleteMany({
-        where: { expertProfileId: id },
-      });
-      await tx.mentorshipPlan.deleteMany({
-        where: { expertProfileId: id },
-      });
-      await tx.webinarPlan.deleteMany({ where: { expertProfileId: id } });
-      await tx.classPlan.deleteMany({ where: { expertProfileId: id } });
-      await tx.expertReview.deleteMany({
-        where: { expertProfileId: id },
-      });
-      if (typeof tx.payoutAccount?.deleteMany === "function") {
-        await tx.payoutAccount.deleteMany({
+    const hardRemoved = await prisma
+      .$transaction(async (tx) => {
+        const removed = await endCollaborationsForUser(tx, session.user.id, {
+          endedByUserId: session.user.id,
+        });
+        await tx.availabilityWindowWeekly.deleteMany({
           where: { expertProfileId: id },
         });
-      }
-      await tx.expertProfile.delete({ where: { id } });
-      return removed;
-    });
+        await tx.availabilityWindowCustom.deleteMany({
+          where: { expertProfileId: id },
+        });
+        await tx.consultationPlan.deleteMany({
+          where: { expertProfileId: id },
+        });
+        await tx.mentorshipPlan.deleteMany({
+          where: { expertProfileId: id },
+        });
+        await tx.webinarPlan.deleteMany({ where: { expertProfileId: id } });
+        await tx.classPlan.deleteMany({ where: { expertProfileId: id } });
+        await tx.expertReview.deleteMany({
+          where: { expertProfileId: id },
+        });
+        if (typeof tx.payoutAccount?.deleteMany === "function") {
+          await tx.payoutAccount.deleteMany({
+            where: { expertProfileId: id },
+          });
+        }
+        await tx.expertProfile.delete({ where: { id } });
+        return removed;
+      })
+      .catch((error: unknown) => {
+        // A booking made since the count keeps its plan; nothing was deleted.
+        // A membership key refusal is not a booking: the outer catch names it.
+        if (isForeignKeyViolation(error) && !isMembershipRestrictError(error)) {
+          return null;
+        }
+        throw error;
+      });
+    if (hardRemoved === null) {
+      return NextResponse.json(
+        {
+          error:
+            "A booking arrived while your profile was being deleted, so nothing was deleted. Try again, and the profile will be deactivated instead.",
+          code: "BOOKING_HISTORY_BLOCKS_DELETE",
+        },
+        { status: 409 },
+      );
+    }
     await afterCollaborationEnded(hardRemoved, "consultant.delete");
     purgeExpertSurfaces(id);
     return NextResponse.json({ message: "Consultant deleted successfully" });
