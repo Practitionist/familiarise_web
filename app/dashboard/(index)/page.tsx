@@ -13,7 +13,7 @@ import {
 // today: sign-in honours it before ever reaching /dashboard.
 export default async function Dashboard() {
   const { user } = await requireOnboarded();
-  // One extra read, ORG_WORKSPACE only (the workspace's default org).
+  // One extra read, ORG_OPERATOR only (the workspace's default org).
   const workspaceLandingOrgId = await readWorkspaceLandingOrgId(user);
   redirect(resolveDashboardLanding(user, { workspaceLandingOrgId }));
 }

@@ -380,7 +380,7 @@ The models and exact relations in this diagram are defined in [`prisma/schema.pr
 
 | Name                           | Meaning                                                                                                                                                        | Stored on                                                |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `PlatformRole`                 | Platform account/dashboard facet such as `CONSULTANT`, `LEARNER`, `ORG_WORKSPACE`, `STAFF`, or `ADMIN`.                                                        | `User.role`                                              |
+| `PlatformRole`                 | Platform authority: `USER`, `ORG_OPERATOR`, `STAFF` or `ADMIN`; personas come from the profile rows.                                                           | `User.role`                                              |
 | `OrgRole`                      | Authority and function inside one organization: `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER`, `EXPERT`, `LEARNER`, or `SUPPORT`.                          | `Membership.role`                                        |
 | `canSponsor` / `canHost`       | Commercial capabilities of the organization. Sponsoring funds members' sessions; hosting owns expert supply and org earnings.                                  | `Organization`                                           |
 | `OrgKind` / `OrgDirectoryType` | Market taxonomy. `OrgKind` is host classification; `OrgDirectoryType` is visitor-facing directory classification. Neither grants authority or enables funding. | `Organization.kind` / `OrgBrandingProfile.directoryType` |
@@ -630,7 +630,7 @@ The insert is Serializable. If the org is still pending verification, it counts 
 request having joined; other provisioning failures reject the callback so the user is not left with a successful SSO login that promised org
 access but failed to create it.
 
-`OrganizationSSOSettings.defaultRoleForAutoJoin` exists in the schema as a OrgRole but the Zod boundary narrows writes to LEARNER. The field
+`OrganizationSSOSettings.defaultPersonaForAutoJoin` exists in the schema as a OrgRole but the Zod boundary narrows writes to LEARNER. The field
 remains useful for expressing tenant policy while preserving the least-privilege floor.
 
 Enforced-domain sessions have a 24-hour absolute lifetime. Manual member suspension/removal for a verified-domain org revokes the user's

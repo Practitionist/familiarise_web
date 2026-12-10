@@ -243,7 +243,7 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
     const mint = (refundId: string) =>
       mintInvoiceRefundCreditNote(tx as never, {
         invoiceId: "inv1",
-        refundId,
+        gatewayRefundId: refundId,
         amountPaise: 60_000,
         reason: "test",
       });
@@ -325,7 +325,7 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
     });
     await mintInvoiceRefundCreditNote(tx as never, {
       invoiceId: "inv1",
-      refundId: "ref_half",
+      gatewayRefundId: "rfnd_half",
       amountPaise: 102,
       reason: "half",
     });

@@ -82,7 +82,7 @@ async function isHostOrgOperatorOf(
   return (
     membership?.status === "ACTIVE" &&
     membership.organization.status !== "DEACTIVATED" &&
-    hasOrgPermission(membership.role, "catalog.manage")
+    hasOrgPermission(membership, "catalog.manage")
   );
 }
 

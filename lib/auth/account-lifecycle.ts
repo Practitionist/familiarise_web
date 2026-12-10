@@ -5,7 +5,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { AUTH_PROVIDERS } from "@/lib/auth-providers";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { buildSignupConsentArtifacts } from "@/lib/compliance/dpdp";
 import { notifyAccountSecurityNotice } from "@/lib/novu/service";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
@@ -256,7 +256,7 @@ export async function onPasswordChanged(
 /** `emailAndPassword.onPasswordReset`. */
 export async function onPasswordReset(user: LifecycleUser): Promise<void> {
   const { role, twoFactorEnabled } = userFlags(user);
-  const operator = isOperatorRole(role);
+  const operator = isBackofficeRole(role);
   await onPasswordChanged(user, {
     viaReset: true,
     // An unenrolled operator's first reset is their invitation, not a change.

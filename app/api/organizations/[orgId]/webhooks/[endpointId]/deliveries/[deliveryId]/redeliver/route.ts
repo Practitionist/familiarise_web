@@ -64,10 +64,7 @@ export async function POST(
       if (
         delivery?.endpoint.organizationId !== orgId ||
         (carriesMemberData([delivery.eventType]) &&
-          !hasOrgPermission(
-            access.member.role,
-            "webhooks.subscribe.memberEvents",
-          ))
+          !hasOrgPermission(access.member, "webhooks.subscribe.memberEvents"))
       ) {
         throw Object.assign(new Error("Delivery not found"), {
           httpStatus: 404,

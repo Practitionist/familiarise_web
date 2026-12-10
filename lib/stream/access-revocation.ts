@@ -299,7 +299,7 @@ async function seatStaffUserIds(ctx: SeatContext): Promise<Set<string>> {
   );
   if (hostProfileIds.length > 0) {
     const hosts = await prisma.user.findMany({
-      where: { expertProfileId: { in: hostProfileIds } },
+      where: { expertProfile: { id: { in: hostProfileIds } } },
       select: { id: true },
     });
     for (const host of hosts) staff.add(host.id);

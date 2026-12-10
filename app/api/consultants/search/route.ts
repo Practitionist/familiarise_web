@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
         select: { role: true },
       });
       canSearch = memberships.some((m) =>
-        hasOrgPermission(m.role, "catalog.manage"),
+        hasOrgPermission(m, "catalog.manage"),
       );
     }
 

@@ -12,14 +12,14 @@ describe("canAddConsultantIdentity", () => {
   it("admits an onboarded learner or org operator with no consultant profile", () => {
     expect(
       canAddConsultantIdentity({
-        role: "LEARNER",
+        role: "USER",
         onboardingCompleted: true,
         expertProfileId: null,
       }),
     ).toBe(true);
     expect(
       canAddConsultantIdentity({
-        role: "ORG_WORKSPACE",
+        role: "ORG_OPERATOR",
         onboardingCompleted: true,
         expertProfileId: null,
       }),
@@ -29,7 +29,7 @@ describe("canAddConsultantIdentity", () => {
   it("reads the expert persona, not the role: any personal role without the profile may add one", () => {
     expect(
       canAddConsultantIdentity({
-        role: "CONSULTANT",
+        role: "USER",
         onboardingCompleted: true,
         expertProfileId: null,
         learnerProfileId: "ce1",
@@ -37,7 +37,7 @@ describe("canAddConsultantIdentity", () => {
     ).toBe(true);
     expect(
       canAddConsultantIdentity({
-        role: "LEARNER",
+        role: "USER",
         onboardingCompleted: true,
         expertProfileId: "cp1",
       }),
@@ -47,7 +47,7 @@ describe("canAddConsultantIdentity", () => {
   it("refuses a user still in onboarding — the normal wizard owns them", () => {
     expect(
       canAddConsultantIdentity({
-        role: "LEARNER",
+        role: "USER",
         onboardingCompleted: false,
         expertProfileId: null,
       }),
@@ -57,7 +57,7 @@ describe("canAddConsultantIdentity", () => {
   it("refuses an account that already has a consultant profile", () => {
     expect(
       canAddConsultantIdentity({
-        role: "CONSULTANT",
+        role: "USER",
         onboardingCompleted: true,
         expertProfileId: "cp1",
       }),

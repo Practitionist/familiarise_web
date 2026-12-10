@@ -64,7 +64,7 @@ export async function GET(
 
   // The DNS proof token belongs with identity.manage (OWNER), who alone may
   // verify (#1527).
-  const isOwner = hasOrgPermission(access.member.role, "identity.manage");
+  const isOwner = hasOrgPermission(access.member, "identity.manage");
   return NextResponse.json({
     data: isOwner
       ? claims

@@ -404,7 +404,7 @@ the wire. A captured envelope from a deploy preview of this branch, sent while
 signed in as a Wipro org OWNER, contained:
 
 ```json
-"user": { "id": "<cuid>", "username": "ORG_WORKSPACE" },
+"user": { "id": "<cuid>", "username": "ORG_OPERATOR" },
 "tags": { "branch": "pull/1868/head" },
 "release": "<this commit>",
 "settings": { "infer_ip": "never" }

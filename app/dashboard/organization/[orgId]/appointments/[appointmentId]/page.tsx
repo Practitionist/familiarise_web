@@ -200,12 +200,12 @@ export default async function OrgAppointmentDetailPage({
   if (
     !mayCancel &&
     !mayReschedule &&
-    !hasOrgPermission(role, "operations.read")
+    !hasOrgPermission({ role }, "operations.read")
   ) {
     notFound();
   }
   const mayAllocate = hasOrgPermission(
-    role,
+    { role },
     "appointments.allocate.calendarRead",
   );
 

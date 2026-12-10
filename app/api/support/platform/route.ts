@@ -169,16 +169,14 @@ async function buildPlatformContext(
   ]);
   return {
     userId,
-    isOperator: memberships.some((m) =>
-      hasOrgPermission(m.role, "operations.read"),
-    ),
+    isOperator: memberships.some((m) => hasOrgPermission(m, "operations.read")),
     isBillingReader: memberships.some((m) =>
-      hasOrgPermission(m.role, "billing.read"),
+      hasOrgPermission(m, "billing.read"),
     ),
     isExpert: expertProfile !== null,
     organizationIds: memberships.map((m) => m.organizationId),
     billingOrgIds: memberships
-      .filter((m) => hasOrgPermission(m.role, "supportCases.billing.manage"))
+      .filter((m) => hasOrgPermission(m, "supportCases.billing.manage"))
       .map((m) => m.organizationId),
   };
 }

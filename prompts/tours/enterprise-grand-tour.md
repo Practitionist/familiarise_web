@@ -1797,7 +1797,7 @@ attacker org could enforce SSO against an unverified email-domain
 suffix and lock out members of an unrelated tenant. After T.18
 flips `verifiedAt` the PATCH returns `409` until the T.19 provider is
 approved, then succeeds. The PATCH branch that
-ONLY changes `defaultRoleForAutoJoin` (a non-sensitive setting)
+ONLY changes `defaultPersonaForAutoJoin` (a non-sensitive setting)
 still works without a verified domain.
 
 ---
