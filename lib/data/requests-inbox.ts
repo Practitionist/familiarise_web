@@ -269,9 +269,9 @@ type ReminderRequest = Omit<
 /** The Remind rule on live rows only, as the detail page and the remind route read it. */
 function liveInboxReminderExpiry(r: ReminderRequest, now: Date): Date | null {
   if (!r.appointment || r.appointment.deletedAt) return null;
-  const payment = r.appointment.payment.filter((p) => !p.deletedAt);
+  const payments = r.appointment.payments.filter((p) => !p.deletedAt);
   return (
-    liveReminderPayment({ ...r, appointment: { payment } }, now)?.expiresAt ??
+    liveReminderPayment({ ...r, appointment: { payments } }, now)?.expiresAt ??
     null
   );
 }
@@ -338,7 +338,7 @@ function toPaymentInput(p: PaymentRow): PaymentInput {
 /** The soonest live pay-link clock on the wrapper, if one is minted. */
 function pendingPayLinkDeadline(a: AppointmentRow | null): Date | null {
   return (
-    (a?.payment ?? [])
+    (a?.payments ?? [])
       .filter((p) => p.paymentStatus === "PENDING" && p.expiresAt)
       .map((p) => new Date(p.expiresAt as Date))
       .sort((x, y) => x.getTime() - y.getTime())[0] ?? null
@@ -353,7 +353,7 @@ function checkoutHoldOf(
   if (row.status !== "PENDING" || row.bookingSource !== "DIRECT_CHECKOUT") {
     return null;
   }
-  if ((a?.payment ?? []).some((p) => p.paymentStatus === "SUCCEEDED")) {
+  if ((a?.payments ?? []).some((p) => p.paymentStatus === "SUCCEEDED")) {
     return null;
   }
   const expiresAt = pendingPayLinkDeadline(a);
@@ -401,12 +401,12 @@ function wrapperFacts(a: AppointmentRow | null, appointmentType: string) {
   return {
     appointmentType,
     occurrences: slots,
-    payments: (a?.payment ?? []).map(toPaymentInput),
-    refunds: (a?.payment ?? []).flatMap((p) => p.refunds),
-    disputes: (a?.payment ?? []).flatMap((p) => p.disputes),
+    payments: (a?.payments ?? []).map(toPaymentInput),
+    refunds: (a?.payments ?? []).flatMap((p) => p.refunds),
+    disputes: (a?.payments ?? []).flatMap((p) => p.disputes),
     // The consultant is never the co-payer, so no child rows are theirs.
     childPayments: [] as PaymentInput[],
-    sponsorOrgName: (a?.payment ?? []).some(isSponsoredPayment)
+    sponsorOrgName: (a?.payments ?? []).some(isSponsoredPayment)
       ? (a?.organization?.name ?? null)
       : null,
     history: a?.statusHistory ?? [],

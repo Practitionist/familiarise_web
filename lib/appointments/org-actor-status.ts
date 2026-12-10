@@ -13,7 +13,7 @@ export function orgActorStatusFacts(
 ): Pick<BookingStatusFacts, "paid" | "parkedSessions" | "planEnded"> {
   return {
     // A settled charge, so a paid plan waiting for its times is not read as unpaid.
-    paid: appointment.payment.some((p) => p.paymentStatus === "SUCCEEDED"),
+    paid: appointment.payments.some((p) => p.paymentStatus === "SUCCEEDED"),
     parkedSessions: appointment.parkedSessions,
     planEnded: planEndedOf(appointment.mentorship, now),
   };

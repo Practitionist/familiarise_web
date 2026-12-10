@@ -83,7 +83,7 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
       where: {
         ...LIVE_TENTATIVE_SLOT,
         appointment: {
-          payment: {
+          payments: {
             some: {
               paymentStatus: PaymentStatus.SUCCEEDED,
             },

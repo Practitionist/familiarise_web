@@ -343,7 +343,7 @@ async function loadAppointmentDetail(appointmentId: string) {
           {
             ...consultation,
             appointment: {
-              payment: appointment.payments.filter((p) => !p.deletedAt),
+              payments: appointment.payments.filter((p) => !p.deletedAt),
             },
           },
           new Date(),

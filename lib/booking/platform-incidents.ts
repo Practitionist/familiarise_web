@@ -651,6 +651,7 @@ async function unreportedClaims(
           payments: {
             where: { paymentStatus: "SUCCEEDED", deletedAt: null },
             select: { id: true },
+            orderBy: { createdAt: "asc" },
             take: 1,
           },
         },

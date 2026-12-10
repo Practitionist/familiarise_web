@@ -1301,6 +1301,7 @@ async function findReminderCandidates(
   const paymentSelect = {
     where: paymentWhere,
     select: { id: true, amountPaise: true, currency: true, expiresAt: true },
+    orderBy: { createdAt: "asc" },
     take: 1,
   } as const;
   const [consultations, subscriptions] = await Promise.all([

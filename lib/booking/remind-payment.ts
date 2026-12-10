@@ -43,7 +43,7 @@ const REMIND_SELECT = {
       deletedAt: true,
       organizationId: true,
       organization: { select: { name: true } },
-      payment: {
+      payments: {
         where: { paymentStatus: PaymentStatus.PENDING, deletedAt: null },
         orderBy: { createdAt: "desc" as const },
         take: 1,

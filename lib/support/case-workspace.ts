@@ -207,7 +207,7 @@ function caseStatusFacts(
     id: string;
     consultation: { bookingSource: string } | null;
     mentorship: { bookingSource: string } | null;
-    payment: {
+    payments: {
       paymentStatus: string;
       expiresAt: Date | null;
       amountPaise: number;

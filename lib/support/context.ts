@@ -106,6 +106,7 @@ export async function buildSupportContext(
       payments: {
         where: { paymentStatus: "SUCCEEDED", amountPaise: { gt: 0 } },
         select: { id: true, amountPaise: true },
+        orderBy: { createdAt: "asc" },
         take: 1,
       },
       // The caller's own live learner seat: it decides which ended sessions they may report on.

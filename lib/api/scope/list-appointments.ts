@@ -433,14 +433,14 @@ export async function listAppointmentsScoped(
         parkedSessions: parked.get(a.id) ?? 0,
         planEnded: planEndedOf(a.mentorship, now),
         // Org lists flag sessions an OWNER of this org delivered on its money
-        // (the `payment` include is already this org's funded rails only).
+        // (the `payments` include is already this org's funded rails only).
         relatedParty:
           !!owners &&
           !!expertUserId &&
           owners.has(expertUserId) &&
-          "payment" in a &&
-          Array.isArray(a.payment) &&
-          a.payment.length > 0,
+          "payments" in a &&
+          Array.isArray(a.payments) &&
+          a.payments.length > 0,
       };
     }),
     total,
