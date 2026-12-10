@@ -487,7 +487,7 @@ export const POST = withOpsAction(
         before: { unfiledRecords: unfiledBefore },
         after: {
           recordsUpdated,
-          isReportedInForm26Q: markFiled,
+          reportedInForm26Q: markFiled,
           ackNumber: ackNumber ?? null,
           recordId: recordId ?? null,
         },

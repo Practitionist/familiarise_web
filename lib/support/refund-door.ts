@@ -92,7 +92,7 @@ export const reviewSupportRefundDoor = withOpsAction(
         },
         after: {
           caseId,
-          isApproved: body.approve,
+          approved: body.approve,
           paymentId: outcome?.paymentId ?? null,
           amountPaise: outcome?.amountPaise ?? null,
           movedPaise: outcome?.movedPaise ?? 0,

@@ -99,11 +99,11 @@ export const POST = withOpsAction(
         target: { kind: "ConsultantProfile", id: profile.id },
         before: {
           panLast4: taxInfo.panLast4,
-          isPanVerified: taxInfo.isPanVerified,
+          panVerified: taxInfo.isPanVerified,
         },
         after: {
           panLast4: taxInfo.panLast4,
-          isPanVerified: verify,
+          panVerified: verify,
           ...nameCheck,
         },
         response: { isPanVerified: verify },

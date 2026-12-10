@@ -122,7 +122,7 @@ export async function readPendingAges(
       )} AS "disputesDue",
       ${ageOf(
         Prisma.sql`SELECT ${due.webhook} FROM "WebhookEvent"
-          WHERE isProcessed = false
+          WHERE "isProcessed" = false
             AND ${due.received}
               >= ${epochParam(new Date(now.getTime() - WEBHOOK_GIVE_UP_MS))}`,
         now,
