@@ -101,7 +101,7 @@ describe("program assignment requires an ACTIVE membership (B2B gap 10)", () => 
     mockMembershipFindFirst.mockResolvedValue({
       id: MEMBERSHIP,
       status: "ACTIVE",
-      role: "LEARNER",
+      persona: "LEARNER",
     });
 
     const res = await POST(request(), params());
@@ -120,7 +120,7 @@ describe("program assignment requires an ACTIVE membership (B2B gap 10)", () => 
       mockMembershipFindFirst.mockResolvedValue({
         id: MEMBERSHIP,
         status,
-        role: "LEARNER",
+        persona: "LEARNER",
       });
 
       const res = await POST(request(), params());
@@ -152,7 +152,7 @@ describe("program assignment requires an ACTIVE membership (B2B gap 10)", () => 
     mockMembershipFindFirst.mockResolvedValue({
       id: MEMBERSHIP,
       status: "ACTIVE",
-      role: "LEARNER",
+      persona: "LEARNER",
     });
 
     await POST(request(), params());

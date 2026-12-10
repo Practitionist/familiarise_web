@@ -21,7 +21,7 @@ import { RequestsClient } from "./RequestsClient";
  * The ALLOCATION surface is gated on the member holding a consultant profile
  * rather than on a permission key. Allocation is a delivery act — only the
  * person who delivers the session can choose its slots — so this is an
- * EXPERT-shaped surface even though `OrgRole.EXPERT` is not itself the gate:
+ * EXPERT-shaped surface even though the EXPERT membership persona is not itself the gate:
  * an OWNER who also delivers has a consultant profile and belongs here.
  *
  * #1166 B2B gap 8 — a payer admin who does not deliver used to be redirected
@@ -50,9 +50,7 @@ export default async function OrgRequestsPage({
   const consultantProfileId = access.member.expertProfileId;
 
   if (!consultantProfileId) {
-    if (
-      !hasOrgPermission(access.member.role, "appointments.unscheduled.read")
-    ) {
+    if (!hasOrgPermission(access.member, "appointments.unscheduled.read")) {
       redirect(`/dashboard/organization/${orgId}/home`);
     }
     redirect(`/dashboard/organization/${orgId}/appointments?tab=unscheduled`);

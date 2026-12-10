@@ -922,7 +922,7 @@ async function escalationOwnershipTx(
     where: { userId, organizationId: prior.organizationId, status: "ACTIVE" },
     select: { role: true },
   });
-  return member && hasOrgPermission(member.role, "supportCases.billing.manage")
+  return member && hasOrgPermission(member, "supportCases.billing.manage")
     ? "ORG_BILLING"
     : prior.ownershipScope;
 }

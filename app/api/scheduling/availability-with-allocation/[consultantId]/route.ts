@@ -152,7 +152,7 @@ function isOwnLiveSession(o: {
 // is authorized the same as the owning consultant. isPrivileged only covers
 // PLATFORM staff, so without this an org admin 403s and loses the whole
 // calendar rather than just the tooltip detail. The roles come from the org
-// matrix (#1851); consultantProfileId + role: "EXPERT" identifies the org the
+// matrix; consultantProfileId + persona: "EXPERT" identifies the org the
 // consultant belongs to.
 //
 // #1851 decision 10 — only for the org's own members. With a consultee named,
@@ -167,7 +167,7 @@ async function isOrgAdminOfConsultant(
     memberships: {
       some: {
         expertProfileId: consultantId,
-        role: "EXPERT" as const,
+        persona: "EXPERT" as const,
         status: "ACTIVE" as const,
       },
     },

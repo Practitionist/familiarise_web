@@ -215,7 +215,7 @@ describe("webinar PATCH on an organisation's plan", () => {
   const member = (status: string) => ({
     organizationId: "org-1",
     expertProfileId: "cp-1",
-    role: "EXPERT",
+    persona: "EXPERT",
     status,
   });
 

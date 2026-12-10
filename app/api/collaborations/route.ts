@@ -38,7 +38,7 @@ async function orgHostedView(
   if (
     membership?.status !== "ACTIVE" ||
     !ORG_SCOPE_READABLE_STATUSES.includes(membership.organization.status) ||
-    !hasOrgPermission(membership.role, "catalog.manage")
+    !hasOrgPermission(membership, "catalog.manage")
   ) {
     return NextResponse.json(
       { error: "Forbidden — your role does not grant catalog.manage" },

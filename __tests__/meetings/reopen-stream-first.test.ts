@@ -47,7 +47,7 @@ jest.mock("../../lib/meetings/call-provisioning", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    user: { findUnique: async () => ({ expertProfileId: "cp-host" }) },
+    expertProfile: { findUnique: async () => ({ id: "cp-host" }) },
     collaborator: { findFirst: async () => null },
     meeting: {
       findUnique: async () => ({

@@ -34,10 +34,7 @@ export async function resolveRecordingWriteAccess(
       },
       select: { role: true, organization: { select: { name: true } } },
     });
-    if (
-      membership &&
-      hasAnyOrgPermission(membership.role, ["catalog.manage"])
-    ) {
+    if (membership && hasAnyOrgPermission(membership, ["catalog.manage"])) {
       return {
         allowed: true,
         via: "org",

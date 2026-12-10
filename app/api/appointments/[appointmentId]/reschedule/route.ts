@@ -327,7 +327,7 @@ async function requestReschedule(
     const isHostOrgOperator =
       hostOrgMembership?.status === "ACTIVE" &&
       hostOrgMembership.organization.status !== "DEACTIVATED" &&
-      hasOrgPermission(hostOrgMembership.role, "catalog.manage");
+      hasOrgPermission(hostOrgMembership, "catalog.manage");
     const fundingOrgActor = orgScope
       ? await resolveOrgActor(session.user.id, orgScope, "reschedule")
       : null;

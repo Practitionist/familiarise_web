@@ -117,11 +117,6 @@ describe("org-funded readers read the legs", () => {
   it("find the wallet and licence bookings and leave the member's own card", async () => {
     const host = await seedHost();
     const learner = await seedConsultee();
-    // The month-spend reader finds the learner through the user's profile column.
-    await prisma.user.update({
-      where: { id: learner.userId },
-      data: { learnerProfileId: learner.learnerProfileId },
-    });
     const org = await prisma.organization.create({
       data: {
         name: `Rail ${randomUUID().slice(0, 6)}`,

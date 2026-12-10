@@ -48,6 +48,7 @@ import {
   ResidencyStatus,
   MsmeStatus,
   PoStatus,
+  Persona,
   PlatformRole,
   OrgDirectoryType,
   OrgSizeBucket,
@@ -61,7 +62,26 @@ import type { UserWithProfiles } from "./1a-create-users";
 import { calendarDay } from "./utils";
 import { DEFAULT_SEED_PASSWORD, assertSeedPasswordSafeForEnv } from "./config";
 
-// The tour owner is ORG_WORKSPACE (not an operator): it shares the seed default.
+/**
+ * A membership's persona with its one profile link, as the CHECK
+ * `membership_persona_matches_profile` requires. A MEMBER row must hold the
+ * persona, so a missing profile there is a seed bug, not a null link.
+ */
+function learnerSeat(profileId: string | null | undefined, required: boolean) {
+  if (profileId)
+    return { persona: Persona.LEARNER, learnerProfileId: profileId };
+  if (required)
+    throw new Error("A seeded learner MEMBER needs a learner profile");
+  return { persona: null };
+}
+
+function expertSeat(profileId: string | null | undefined) {
+  return profileId
+    ? { persona: Persona.EXPERT, expertProfileId: profileId }
+    : { persona: null };
+}
+
+// The tour owner is ORG_OPERATOR (not a back-office operator): it shares the seed default.
 const RAW_SEED_PASSWORD = process.env.SEED_PASSWORD?.trim();
 const SEED_PASSWORD = RAW_SEED_PASSWORD || DEFAULT_SEED_PASSWORD;
 
@@ -213,7 +233,7 @@ export async function createOrganizations(
   }
 
   // ---------------------------------------------------- TOUR OWNER (#723)
-  // Dedicated ORG_WORKSPACE account with deterministic credentials so tour
+  // Dedicated ORG_OPERATOR account with deterministic credentials so tour
   // scripts and integration tests can sign in without hunting for the
   // right seed user. Idempotent so re-running `npm run db:seed` doesn't
   // dup. Adopts the canonical Wipro org as its OWNER membership.
@@ -328,7 +348,7 @@ async function seedWipro(
       role: OrgRole.OWNER,
       status: MemberStatus.ACTIVE,
       departmentLabel: "Corporate-Ops",
-      learnerProfileId: owner.learnerProfile?.id ?? null,
+      ...learnerSeat(owner.learnerProfile?.id, false),
       payoutRecipient: PayoutRecipient.SELF,
     },
   });
@@ -344,10 +364,10 @@ async function seedWipro(
       data: {
         userId: user.id,
         organizationId: org.id,
-        role: OrgRole.LEARNER,
+        role: OrgRole.MEMBER,
         status: MemberStatus.ACTIVE,
         departmentLabel: idx === 0 ? "EMEA-Product" : "India-Engineering",
-        learnerProfileId: user.learnerProfile?.id ?? null,
+        ...learnerSeat(user.learnerProfile?.id, true),
       },
     });
     const engagements = idx === 0 ? 3 : 1;
@@ -490,7 +510,7 @@ async function seedLearnPro(
       role: OrgRole.OWNER,
       status: MemberStatus.ACTIVE,
       departmentLabel: "Management",
-      expertProfileId: owner.expertProfile?.id ?? null,
+      ...expertSeat(owner.expertProfile?.id),
       payoutRecipient: PayoutRecipient.SELF,
     },
   });
@@ -511,8 +531,9 @@ async function seedLearnPro(
       data: {
         userId: user.id,
         organizationId: org.id,
-        role: OrgRole.EXPERT,
+        role: OrgRole.MEMBER,
         status: MemberStatus.ACTIVE,
+        persona: Persona.EXPERT,
         expertProfileId: user.expertProfile.id,
         payoutRecipient: PayoutRecipient.SELF,
         rateCardOverrideId: idx === 0 ? rateCard.id : null,
@@ -682,7 +703,7 @@ async function seedIit(params: {
         role: OrgRole.OWNER,
         status: MemberStatus.ACTIVE,
         departmentLabel: "Academic-Leadership",
-        expertProfileId: params.owner.expertProfile.id,
+        ...expertSeat(params.owner.expertProfile?.id),
         payoutRecipient: PayoutRecipient.ORGANIZATION,
       },
     });
@@ -695,8 +716,9 @@ async function seedIit(params: {
       data: {
         userId: prof.id,
         organizationId: org.id,
-        role: OrgRole.EXPERT,
+        role: OrgRole.MEMBER,
         status: MemberStatus.ACTIVE,
+        persona: Persona.EXPERT,
         expertProfileId: prof.expertProfile.id,
         payoutRecipient: PayoutRecipient.ORGANIZATION,
         departmentLabel: "Academic-Faculty",
@@ -711,8 +733,9 @@ async function seedIit(params: {
       data: {
         userId: ext.id,
         organizationId: org.id,
-        role: OrgRole.EXPERT,
+        role: OrgRole.MEMBER,
         status: MemberStatus.ACTIVE,
+        persona: Persona.EXPERT,
         expertProfileId: ext.expertProfile.id,
         payoutRecipient: PayoutRecipient.SELF,
         departmentLabel: "External-Panel",
@@ -729,9 +752,9 @@ async function seedIit(params: {
       data: {
         userId: student.id,
         organizationId: org.id,
-        role: OrgRole.LEARNER,
+        role: OrgRole.MEMBER,
         status: MemberStatus.ACTIVE,
-        learnerProfileId: student.learnerProfile?.id ?? null,
+        ...learnerSeat(student.learnerProfile?.id, true),
         departmentLabel: "CSE-UG-2026",
       },
     });
@@ -786,7 +809,7 @@ async function seedSoloConsultant(user: UserWithProfiles) {
       organizationId: org.id,
       role: OrgRole.OWNER,
       status: MemberStatus.ACTIVE,
-      expertProfileId: user.expertProfile.id,
+      ...expertSeat(user.expertProfile?.id),
       payoutRecipient: PayoutRecipient.SELF,
     },
   });
@@ -831,7 +854,7 @@ async function seedConsentArtifacts(users: UserWithProfiles[]) {
 }
 
 // ---------------------------------------------------------------------------
-// Tour owner — dedicated ORG_WORKSPACE with deterministic credentials (#723)
+// Tour owner — dedicated ORG_OPERATOR with deterministic credentials
 // ---------------------------------------------------------------------------
 
 const TOUR_OWNER_EMAIL = "tour-owner@familiarise.dev";
@@ -844,7 +867,7 @@ async function seedTourOwner(): Promise<void> {
 
   // Adopt the canonical Wipro org as this owner's primary org. Skip the
   // seed if Wipro didn't materialize (smaller seed mode) — the tour
-  // matrix only needs an ORG_WORKSPACE attached to *some* seed org.
+  // matrix only needs an ORG_OPERATOR attached to *some* seed org.
   const wipro = await prisma.organization.findUnique({
     where: { slug: "wipro" },
     select: { id: true, name: true },
@@ -861,12 +884,12 @@ async function seedTourOwner(): Promise<void> {
   // 1. User row (idempotent via email upsert)
   const user = await prisma.user.upsert({
     where: { email: TOUR_OWNER_EMAIL },
-    update: { role: PlatformRole.ORG_WORKSPACE },
+    update: { role: PlatformRole.ORG_OPERATOR },
     create: {
       email: TOUR_OWNER_EMAIL,
       name: "Tour Owner",
       emailVerified: true,
-      role: PlatformRole.ORG_WORKSPACE,
+      role: PlatformRole.ORG_OPERATOR,
       onboardingCompleted: true,
       timezone: "Asia/Kolkata",
       country: "India",
@@ -897,18 +920,14 @@ async function seedTourOwner(): Promise<void> {
     });
   }
 
-  // 3. OrgWorkspaceProfile + User.orgWorkspaceProfileId link (mirror the runtime
-  // lazy-create at app/api/organizations/route.ts:288).
+  // 3. OrgWorkspaceProfile (the runtime creates it in POST /api/organizations).
   const orgWorkspace = await prisma.orgWorkspaceProfile.upsert({
     where: { userId: user.id },
     create: { userId: user.id },
     update: {},
     select: { id: true },
   });
-  await prisma.user.updateMany({
-    where: { id: user.id, orgWorkspaceProfileId: null },
-    data: { orgWorkspaceProfileId: orgWorkspace.id },
-  });
+  void orgWorkspace;
 
   // 4. OWNER membership in Wipro (idempotent — skip if already present)
   const existingMembership = await prisma.membership.findFirst({
@@ -940,7 +959,7 @@ async function seedTourOwner(): Promise<void> {
 async function reconcileSeededIsIndependent(): Promise<void> {
   const hosted = await prisma.membership.findMany({
     where: {
-      role: OrgRole.EXPERT,
+      persona: Persona.EXPERT,
       status: MemberStatus.ACTIVE,
       organization: { canHost: true },
       expertProfileId: { not: null },

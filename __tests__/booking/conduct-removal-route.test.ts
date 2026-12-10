@@ -4,7 +4,7 @@
 const mockSession = {
   current: {
     id: "",
-    role: "LEARNER",
+    role: "USER",
     expertProfileId: null as string | null,
   },
 };
@@ -157,7 +157,7 @@ it.each([
 it("on an organisation's plan the host may remove only while an active expert of that organisation", async () => {
   mockSession.current = {
     id: "caller",
-    role: "CONSULTANT",
+    role: "USER",
     expertProfileId: "profile-host",
   };
   mockPlan.organizationId = "org-1";
@@ -172,7 +172,7 @@ it("on an organisation's plan the host may remove only while an active expert of
         organizationId: "org-1",
         expertProfileId: "profile-host",
         status: "ACTIVE",
-        role: "EXPERT",
+        persona: "EXPERT",
       },
     });
 
@@ -190,7 +190,7 @@ it.each([["%20"], ["x".repeat(65)]])(
   async (eventId) => {
     mockSession.current = {
       id: "caller",
-      role: "CONSULTANT",
+      role: "USER",
       expertProfileId: "profile-host",
     };
     const prisma = jest.requireMock("@/lib/prisma").default as {
@@ -213,7 +213,7 @@ it.each([["%20"], ["x".repeat(65)]])(
 it("answers a bad body with a plain sentence, never the schema's internals", async () => {
   mockSession.current = {
     id: "caller",
-    role: "CONSULTANT",
+    role: "USER",
     expertProfileId: "profile-host",
   };
   const response = await handleGroupConductRemoval(
@@ -233,7 +233,7 @@ it("answers a bad body with a plain sentence, never the schema's internals", asy
 it("reports an unexpected failure to Sentry once, through the reporter that flushes before the function freezes", async () => {
   mockSession.current = {
     id: "caller",
-    role: "CONSULTANT",
+    role: "USER",
     expertProfileId: "profile-host",
   };
   const fault = new Error("connection reset");

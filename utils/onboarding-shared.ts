@@ -11,7 +11,7 @@ import {
 } from "@/schemas/user";
 import { AchievementCreateInputSchema } from "./onboarding";
 import { stepKeyForField } from "@/app/form/onboarding/field-map";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { personasOf, type PersonaSource } from "@/lib/auth/personas";
 import { sessionRole } from "@/lib/auth/session-role";
 
@@ -26,7 +26,6 @@ export function buildUserUpdateData(data: OnboardingData) {
     email: data.email,
     phone: data.phone || null,
     address: data.address,
-    role: data.role,
     onboardingCompleted: true,
     timezone: data.timezone,
     dateOfBirth: data.dateOfBirth ?? null,
@@ -213,7 +212,7 @@ export function canUploadVerificationDoc(args: {
   );
 }
 
-/** The `User` columns every onboarding predicate reads. */
+/** The session fields every onboarding predicate reads. */
 export interface OnboardingStateUser extends PersonaSource {
   role: string | null | undefined;
   onboardingCompleted: boolean | null | undefined;
@@ -222,13 +221,13 @@ export interface OnboardingStateUser extends PersonaSource {
 
 /**
  * The one "fully onboarded" predicate for guards, the wizard and recovery.
- * Consultee and org-workspace profiles are created lazily, so only the
- * consultant and staff profiles are required.
+ * Every completion writes its profile in the same transaction as the flag
+ * (wizard path, organisation create), or needs none (the invite gate), so
+ * only a STAFF account is checked for its profile.
  */
 export function isFullyOnboarded(user: OnboardingStateUser): boolean {
   if (user.onboardingCompleted !== true) return false;
-  if (user.role === "CONSULTANT") return !!user.expertProfileId;
-  if (user.role === "STAFF") return !!user.staffProfileId;
+  if (sessionRole(user.role) === "STAFF") return !!user.staffProfileId;
   return true;
 }
 
@@ -242,7 +241,7 @@ export function canAddConsultantIdentity(user: OnboardingStateUser): boolean {
     user.onboardingCompleted === true &&
     !personasOf(user).includes("EXPERT") &&
     role !== null &&
-    !isOperatorRole(role)
+    !isBackofficeRole(role)
   );
 }
 

@@ -297,7 +297,7 @@ export async function resolveOrgFunding(
     // SECURITY: Verify the caller is an active Membership of this org.
     const callerMembership = await prisma.membership.findUnique({
       where: { userId_organizationId: { userId, organizationId: org.id } },
-      select: { role: true, status: true, id: true },
+      select: { persona: true, status: true, id: true },
     });
     if (!callerMembership || callerMembership.status !== "ACTIVE") {
       // qa-1753 — the pre-tx twin of the in-tx check carries the same code.

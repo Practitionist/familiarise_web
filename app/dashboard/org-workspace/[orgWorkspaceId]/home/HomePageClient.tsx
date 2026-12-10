@@ -71,8 +71,7 @@ const ROLE_ORDER: OrgRole[] = [
   "BILLING_ADMIN",
   "MANAGER",
   "SUPPORT",
-  "EXPERT",
-  "LEARNER",
+  "MEMBER",
 ];
 
 async function fetchOrgs(): Promise<{ data: OrgMembershipRow[] }> {

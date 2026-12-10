@@ -3,7 +3,6 @@ import { join } from "path";
 import * as client from "@prisma/client";
 
 const ROLE_ENUMS = [
-  "PlatformRole",
   "ParticipantRole",
   "AppointmentFeedbackRole",
   "RescheduleInitiatorRole",

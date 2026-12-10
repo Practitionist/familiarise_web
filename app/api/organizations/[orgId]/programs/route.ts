@@ -232,7 +232,7 @@ export async function GET(
   // ?includeArchived=true surfaces them (history view).
   const includeArchived = url.searchParams.get("includeArchived") === "true";
 
-  const canReadAll = hasOrgPermission(access.member.role, "programs.read");
+  const canReadAll = hasOrgPermission(access.member, "programs.read");
 
   const programs = await prisma.program.findMany({
     where: {
