@@ -51,7 +51,6 @@ import {
   type BreachStep,
 } from "@/schemas/backoffice/data-breach";
 import { GrievanceSummary } from "./GrievanceSummary";
-import { GstRegisterDownload } from "./GstRegisterDownload";
 
 const PAGE_SIZE = 20;
 
@@ -814,7 +813,7 @@ export function CompliancePageClient() {
     <div className="space-y-6">
       <PageHeader
         title="Compliance"
-        description="Erasure requests, data breaches, emails that never arrived, and the monthly GST outward-supplies register."
+        description="Erasure requests, data breaches and emails that never arrived."
       />
       <UrlTabs
         tabs={[
@@ -837,11 +836,6 @@ export function CompliancePageClient() {
             value: "emails",
             label: "Failed emails",
             content: <FailedEmailsTab />,
-          },
-          {
-            value: "gst-register",
-            label: "GST register",
-            content: <GstRegisterDownload />,
           },
         ]}
       />

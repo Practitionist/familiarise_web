@@ -9,6 +9,8 @@ import {
   istDateKey,
   istDayStart,
   istDayStartOfKey,
+  istMonthStart,
+  nextMonthStart,
 } from "@/lib/compliance/ist-period";
 
 // India has no daylight saving, so the next IST midnight is always 24 hours on.
@@ -53,6 +55,22 @@ export function istDayRange({
 export function istDayOf(now: Date): Required<InstantRange> {
   const gte = istDayStart(now);
   return { gte, lt: new Date(gte.getTime() + DAY_MS) };
+}
+
+/** One India calendar month typed as `YYYY-MM`; a month that is not a real one fails the parse. */
+export const listMonthSchema = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Not a calendar month");
+
+/** The instants a month covers: from 00:00 IST on its first day to just before 00:00 IST on the next month's. */
+export function istMonthRange(month: string): Required<InstantRange> {
+  const gte = istMonthStart(month);
+  return { gte, lt: nextMonthStart(gte) };
+}
+
+/** `month` as a list page's URL carries it; an unset or malformed one is dropped. */
+export function readListMonth(value: string | null): string | undefined {
+  return value && listMonthSchema.safeParse(value).success ? value : undefined;
 }
 
 /** Today in India as `YYYY-MM-DD`, the value a "today" link carries in `from` and `to`. */

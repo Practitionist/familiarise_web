@@ -16,7 +16,7 @@ import {
   failedEmailSchema,
   pageOf,
 } from "@/app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient";
-import { consultantsPageSchema } from "@/app/dashboard/(backoffice)/[tree]/tds/TdsPageClient";
+import { consultantsPageSchema } from "@/components/dashboard/backoffice/tds/year-summary-export";
 import { opsLogPageSchema } from "@/components/dashboard/backoffice/money/AuditTab";
 import { incidentsPageSchema } from "@/components/dashboard/backoffice/system-health/IncidentsTab";
 import {

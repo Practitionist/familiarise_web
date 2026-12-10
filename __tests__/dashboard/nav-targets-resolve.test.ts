@@ -72,9 +72,7 @@ const backofficeCap = (tree: BackofficeTree) =>
 
 describe("back-office nav targets resolve", () => {
   it.each(["admin", "staff"] as const)("%s tree", (tree) => {
-    const nav = buildBackofficeDashboardNav(backofficeCap(tree), {
-      showTds: true,
-    });
+    const nav = buildBackofficeDashboardNav(backofficeCap(tree));
     expect(flattenNav(nav).length).toBeGreaterThan(0);
     // One route tree serves both.
     expect(missingPaths(nav, "(backoffice)/[tree]")).toEqual([]);
@@ -369,18 +367,8 @@ describe("org nav role walk (#1527 matrix)", () => {
  */
 describe("no redundant group nesting", () => {
   const navs: Array<[string, DashboardNav["groups"]]> = [
-    [
-      "admin",
-      buildBackofficeNav(backofficeCap("admin"), {
-        showTds: true,
-      }),
-    ],
-    [
-      "staff",
-      buildBackofficeNav(backofficeCap("staff"), {
-        showTds: true,
-      }),
-    ],
+    ["admin", buildBackofficeNav(backofficeCap("admin"))],
+    ["staff", buildBackofficeNav(backofficeCap("staff"))],
     ["consultant", buildConsultantNav("cp-1").groups],
     ["consultee", buildConsulteeNav("ce-1").groups],
     [
@@ -424,9 +412,7 @@ describe("where Settings lives", () => {
   it.each(["admin", "staff"] as const)(
     "the %s back office has no Settings rail item; its settings page is the avatar menu's",
     (tree) => {
-      const nav = buildBackofficeDashboardNav(backofficeCap(tree), {
-        showTds: true,
-      });
+      const nav = buildBackofficeDashboardNav(backofficeCap(tree));
       expect(flattenNav(nav).some((item) => item.path === "settings")).toBe(
         false,
       );

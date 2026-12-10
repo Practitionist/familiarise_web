@@ -22,10 +22,9 @@ import {
 import { findMoneyTab } from "@/lib/backoffice/money-tabs";
 
 // The tree's own role: an admin in the admin tree, staff in the staff tree.
-const nav = (tree: BackofficeTree, options = {}) =>
+const nav = (tree: BackofficeTree) =>
   buildBackofficeNav(
     resolveBackofficeCapability(tree === "admin" ? "ADMIN" : "STAFF", tree)!,
-    options,
   );
 
 const flatten = (groups: ReturnType<typeof buildBackofficeNav>) =>
@@ -106,7 +105,6 @@ describe("buildBackofficeNav", () => {
     // The exact class of bug the matrix exists to prevent: a visible tab whose
     // page guard 403s. Every rendered path must resolve to a granted surface.
     const forbidden = [
-      "tds",
       "organizations",
       "compliance",
       "announcements",
@@ -116,14 +114,14 @@ describe("buildBackofficeNav", () => {
       "newsletter",
       "home",
     ];
-    const staffPaths = flatten(nav("staff", { showTds: true }));
+    const staffPaths = flatten(nav("staff"));
     for (const path of forbidden) {
       expect(staffPaths).not.toContain(path);
     }
   });
 
   it("gives the admin tree the full surface list", () => {
-    const adminPaths = flatten(nav("admin", { showTds: true }));
+    const adminPaths = flatten(nav("admin"));
     for (const path of [
       "home",
       "support",
@@ -140,7 +138,6 @@ describe("buildBackofficeNav", () => {
       "money/disputes",
       "money/payouts",
       "invoices",
-      "tds",
       "verification",
       "compliance",
       "metrics",
@@ -176,7 +173,7 @@ describe("buildBackofficeNav", () => {
   });
 
   it("lists each admin group's items in order", () => {
-    const groups = nav("admin", { showTds: true });
+    const groups = nav("admin");
     const paths = (label: string) =>
       groups.find((g) => g.label === label)?.items.map((i) => i.path);
     expect(paths("Queues")).toEqual([
@@ -201,7 +198,6 @@ describe("buildBackofficeNav", () => {
       "invoices",
       "referral-credits",
       "platform-fees",
-      "tds",
     ]);
     expect(paths("Growth")).toEqual([
       "announcements",
@@ -230,7 +226,7 @@ describe("buildBackofficeNav", () => {
 
   it("has one System health item in place of Stuck work, System jobs, Reconcile and Incidents", () => {
     for (const tree of ["admin", "staff"] as const) {
-      const paths = flatten(nav(tree, { showTds: true }));
+      const paths = flatten(nav(tree));
       for (const gone of ["stuck-work", "money/reconcile", "money/incidents"]) {
         expect(paths).not.toContain(gone);
       }
@@ -257,10 +253,9 @@ describe("buildBackofficeNav", () => {
     }
   });
 
-  it("counts 28 items for an admin and 18 for staff with every conditional item shown", () => {
-    const options = { showTds: true };
-    expect(flatten(nav("admin", options))).toHaveLength(28);
-    expect(flatten(nav("staff", options))).toHaveLength(18);
+  it("counts 27 items for an admin and 18 for staff", () => {
+    expect(flatten(nav("admin"))).toHaveLength(27);
+    expect(flatten(nav("staff"))).toHaveLength(18);
   });
 
   it("has no Products item: reported products are a tab of Moderation", () => {
@@ -280,13 +275,13 @@ describe("buildBackofficeNav", () => {
 
   it("has no Settings item; the avatar menu opens the operator's settings", () => {
     for (const tree of ["admin", "staff"] as const) {
-      expect(flatten(nav(tree, { showTds: true }))).not.toContain("settings");
+      expect(flatten(nav(tree))).not.toContain("settings");
     }
   });
 
   it("folds Org payouts, Earnings and Approvals into Payouts, and has no Support spend", () => {
     for (const tree of ["admin", "staff"] as const) {
-      const paths = flatten(nav(tree, { showTds: true }));
+      const paths = flatten(nav(tree));
       for (const gone of [
         "money/org-payouts",
         "money/earnings",
@@ -300,9 +295,18 @@ describe("buildBackofficeNav", () => {
     }
   });
 
-  it("honours the TDS feature flag on the admin tree", () => {
-    expect(flatten(nav("admin", { showTds: false }))).not.toContain("tds");
-    expect(flatten(nav("admin", { showTds: true }))).toContain("tds");
+  it("has one Invoices & tax item in both trees and no TDS item", () => {
+    for (const tree of ["admin", "staff"] as const) {
+      const items = nav(tree).flatMap((g) => g.items);
+      expect(items.find((i) => i.path === "invoices")?.name).toBe(
+        "Invoices & tax",
+      );
+      expect(items.map((i) => i.path)).not.toContain("tds");
+      expect(items.map((i) => i.name)).not.toContain("TDS");
+    }
+    expect(
+      existsSync(join(process.cwd(), "app/dashboard/(backoffice)/[tree]/tds")),
+    ).toBe(false);
   });
 
   it("emits no empty groups", () => {
@@ -316,16 +320,13 @@ describe("buildBackofficeNav", () => {
   it("shows an admin in the staff tree exactly the staff console", () => {
     const adminAsStaff = buildBackofficeNav(
       resolveBackofficeCapability("ADMIN", "staff")!,
-      { showTds: true },
     );
-    expect(flatten(adminAsStaff)).toEqual(
-      flatten(nav("staff", { showTds: true })),
-    );
+    expect(flatten(adminAsStaff)).toEqual(flatten(nav("staff")));
   });
 
   it("gives the staff tree strictly fewer items than the admin tree", () => {
-    const staff = flatten(nav("staff", { showTds: true }));
-    const admin = flatten(nav("admin", { showTds: true }));
+    const staff = flatten(nav("staff"));
+    const admin = flatten(nav("admin"));
     expect(staff.length).toBeLessThan(admin.length);
   });
 
@@ -353,14 +354,15 @@ describe("buildBackofficeNav", () => {
       )?.[1];
     };
 
-    it.each(
-      flatten(nav(tree, { showTds: true })).map((path) => [path] as const),
-    )("%s has a page the role's own gate lets in", (path) => {
-      const surface = pageSurface(path);
-      expect(surface).toBeDefined();
-      expect(hasBackofficePermission(role, surface as BackofficeSurface)).toBe(
-        true,
-      );
-    });
+    it.each(flatten(nav(tree)).map((path) => [path] as const))(
+      "%s has a page the role's own gate lets in",
+      (path) => {
+        const surface = pageSurface(path);
+        expect(surface).toBeDefined();
+        expect(
+          hasBackofficePermission(role, surface as BackofficeSurface),
+        ).toBe(true);
+      },
+    );
   });
 });

@@ -11,7 +11,6 @@ import {
   staffTwinHref,
 } from "@/lib/backoffice/capability";
 import { operatorHasBeenAskedForConsent } from "@/lib/compliance/operator-consent";
-import { ENABLE_TDS_ADMIN_VIEW } from "@/lib/feature-flags";
 import { OPERATOR_ZONE } from "@/lib/time/operator-zone";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 
@@ -48,8 +47,6 @@ export default async function BackofficeLayout({
       <OperatorDashboardShell
         userName={session.user.name ?? null}
         userImage={session.user.image ?? null}
-        // The TDS page 404s while the flag is off; hide its nav item.
-        showTds={ENABLE_TDS_ADMIN_VIEW}
       >
         {/* Every back-office time reads in India time, on the server and in the browser. */}
         <DisplayZoneProvider zone={OPERATOR_ZONE}>

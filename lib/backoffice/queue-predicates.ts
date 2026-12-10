@@ -95,6 +95,11 @@ export const HELD_REFERRAL_WHERE: Prisma.ReferralWhereInput = {
   status: "HELD",
 };
 
+/** Organisation invoices marked overdue; the Overdue line and the list it opens read this. */
+export const OVERDUE_ORG_INVOICE_WHERE: Prisma.OrganizationInvoiceWhereInput = {
+  status: "OVERDUE",
+};
+
 // Sessions waiting for a decision: `needsHumanWhere(now)` in lib/booking/misses.ts.
 // Approvals: `proposalStatusWhere("PROPOSED", now)` in lib/backoffice/ops-proposals.ts.
 

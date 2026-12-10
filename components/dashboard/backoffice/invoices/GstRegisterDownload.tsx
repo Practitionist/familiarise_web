@@ -36,10 +36,9 @@ export function GstRegisterDownload() {
           GST outward-supplies register
         </CardTitle>
         <CardDescription>
-          Every tax invoice and credit note the platform issued in one IST
-          calendar month, in the shape a chartered accountant files GSTR-1 from.
-          The export job runs on the second of the following month, so a month
-          becomes downloadable only once that job has produced it.
+          Every tax invoice and credit note issued in one India calendar month,
+          in the layout an accountant prepares GSTR-1 from, ready from the 2nd
+          of the following month.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

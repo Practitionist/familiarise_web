@@ -32,6 +32,7 @@ const SYNONYMS: Record<string, string[]> = {
   payouts: ["earnings", "withdraw", "bank"],
   earnings: ["income", "payouts", "revenue", "money"],
   payments: ["invoice", "receipts", "charges"],
+  invoices: ["tds", "gst", "gst register", "credit notes"],
   members: ["people", "team", "users", "invite"],
   support: ["help", "ticket", "requests", "support requests", "cases"],
   requests: ["bookings", "pending", "approvals"],

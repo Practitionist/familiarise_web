@@ -35,22 +35,16 @@ const LIST_HOMES = {
 export interface OperatorDashboardShellProps {
   userName: string | null;
   userImage: string | null;
-  /** ENABLE_TDS_ADMIN_VIEW, read by the server layout. */
-  showTds?: boolean;
   children: React.ReactNode;
 }
 
 export function OperatorDashboardShell({
   userName,
   userImage,
-  showTds = false,
   children,
 }: Readonly<OperatorDashboardShellProps>) {
   const cap = useBackofficeCapability();
-  const nav = useMemo(
-    () => buildBackofficeDashboardNav(cap, { showTds }),
-    [cap, showTds],
-  );
+  const nav = useMemo(() => buildBackofficeDashboardNav(cap), [cap]);
   const roleLabel = cap.tree === "admin" ? "Admin" : "Staff";
   const pathname = usePathname() ?? "";
   // Queue badges on the nav and the mobile tabs. Home reads the detail body

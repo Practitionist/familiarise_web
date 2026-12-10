@@ -1,7 +1,4 @@
-import {
-  buildBackofficeNav,
-  type BackofficeNavOptions,
-} from "@/lib/dashboard/backoffice-nav";
+import { buildBackofficeNav } from "@/lib/dashboard/backoffice-nav";
 import type { BackofficeCapability } from "@/lib/backoffice/capability";
 
 import type { DashboardNav } from "./types";
@@ -15,9 +12,8 @@ const MOBILE_TABS: Record<BackofficeCapability["tree"], string[]> = {
 /** Adapts `buildBackofficeNav` to the shared shell. */
 export function buildBackofficeDashboardNav(
   cap: BackofficeCapability,
-  options: BackofficeNavOptions = {},
 ): DashboardNav {
-  const groups = buildBackofficeNav(cap, options);
+  const groups = buildBackofficeNav(cap);
   const paths = new Set(groups.flatMap((g) => g.items.map((i) => i.path)));
   return {
     basePath: cap.basePath,

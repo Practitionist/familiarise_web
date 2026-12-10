@@ -14,7 +14,6 @@ import {
   Percent,
   Home,
   Inbox,
-  Landmark,
   ListChecks,
   Megaphone,
   Receipt,
@@ -67,8 +66,6 @@ export type BackofficeBadgeKey =
 
 type NavItemSpec = NavItem & {
   surface: BackofficeSurface;
-  /** Structural condition (a feature flag, an empty feature), ANDed with the matrix. */
-  show?: boolean;
   /** Restrict this item to one tree when both can't host it. */
   only?: BackofficeTree;
   badgeKey?: BackofficeBadgeKey;
@@ -78,11 +75,6 @@ type NavGroupSpec = {
   label?: string;
   items: NavItemSpec[];
 };
-
-export interface BackofficeNavOptions {
-  /** ENABLE_TDS_ADMIN_VIEW. Hides the item when the page would 404. */
-  showTds?: boolean;
-}
 
 const MONEY_ICONS: Record<MoneyTabKey, LucideIcon> = {
   payments: CreditCard,
@@ -110,7 +102,7 @@ const moneyItem = (key: MoneyTabKey): NavItemSpec => {
   };
 };
 
-function groupSpecs({ showTds = false }: BackofficeNavOptions): NavGroupSpec[] {
+function groupSpecs(): NavGroupSpec[] {
   return [
     {
       items: [
@@ -205,8 +197,9 @@ function groupSpecs({ showTds = false }: BackofficeNavOptions): NavGroupSpec[] {
         moneyItem("disputes"),
         // Expert payouts, earnings holds, organisation payouts and second approvals, one tab each.
         moneyItem("payouts"),
+        // Learner and organisation invoices, the GST register and TDS, one tab each.
         {
-          name: "Invoices",
+          name: "Invoices & tax",
           icon: Receipt,
           path: "invoices",
           surface: "invoices.read",
@@ -222,13 +215,6 @@ function groupSpecs({ showTds = false }: BackofficeNavOptions): NavGroupSpec[] {
           icon: Percent,
           path: "platform-fees",
           surface: "payments.read",
-        },
-        {
-          name: "TDS",
-          icon: Landmark,
-          path: "tds",
-          surface: "tds.read",
-          show: showTds,
         },
       ],
     },
@@ -295,19 +281,15 @@ function groupSpecs({ showTds = false }: BackofficeNavOptions): NavGroupSpec[] {
 
 export function buildBackofficeNav(
   cap: Pick<BackofficeCapability, "tree" | "role" | "audience">,
-  options: BackofficeNavOptions = {},
 ): NavGroup[] {
-  return groupSpecs(options)
+  return groupSpecs()
     .map((g) => ({
       label: g.label,
       items: g.items
         .filter(
-          (it) =>
-            it.show !== false &&
-            (!it.only || it.only === cap.tree) &&
-            can(cap, it.surface),
+          (it) => (!it.only || it.only === cap.tree) && can(cap, it.surface),
         )
-        .map(({ surface: _s, show: _show, only: _only, ...rest }) => rest),
+        .map(({ surface: _s, only: _only, ...rest }) => rest),
     }))
     .filter((g) => g.items.length > 0);
 }

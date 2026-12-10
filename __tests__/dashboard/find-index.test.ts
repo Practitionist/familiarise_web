@@ -121,6 +121,21 @@ describe("Find index", () => {
     },
   );
 
+  it.each(["tds", "gst", "invoices", "tax"])(
+    "an operator who types %s finds Invoices & tax",
+    (word) => {
+      const nav = buildBackofficeDashboardNav(
+        resolveBackofficeCapability("ADMIN", "admin")!,
+      );
+      expect(filterFind(buildFindIndex({ nav }), word)).toContainEqual(
+        expect.objectContaining({
+          label: "Invoices & tax",
+          href: "/dashboard/admin/invoices",
+        }),
+      );
+    },
+  );
+
   it("lists the account menu's My library once, and the workspace settings once", () => {
     const nav = buildWorkspaceNav("ow-1");
     const settingsHref = "/dashboard/org-workspace/ow-1/settings";

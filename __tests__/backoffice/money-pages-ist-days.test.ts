@@ -36,7 +36,7 @@ jest.mock("../../lib/backoffice/ops-action-log", () => {
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { POST as tdsPost } from "../../app/api/admin/tds/route";
-import { getCurrentFY } from "../../app/dashboard/(backoffice)/[tree]/tds/TdsPageClient";
+import { getCurrentFY } from "../../lib/backoffice/tds-schemas";
 import { incidentWindowBody } from "../../components/dashboard/backoffice/system-health/IncidentsTab";
 import { istDateKey, istFilingDate } from "../../lib/compliance/ist-period";
 
