@@ -50,6 +50,7 @@ const select = (args: { where: Record<string, unknown> }) =>
     createdAt: new Date("2026-11-01T00:00:00Z"),
     organization: { name: "Wipro", billingEmail: null, taxInfo: null },
     lineItems: [],
+    creditNotes: [],
     billedPayments: [],
     payment: null,
   }));
