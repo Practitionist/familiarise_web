@@ -497,7 +497,18 @@ Nothing is aliased; the old key is refused or absent after the baseline lands. T
 | Database                 | `NotificationPreference` column, enum `NotificationCategory`                                         | `subscriptionAlerts`, `subscriptions`                                                  | `mentorshipAlerts`, `mentorships`                                            |
 | Database                 | Implicit join tables                                                                                 | `_ConsultantProfileToSubDomain`, `_ConsultantProfileToTag`, `_TopicToSubscriptionPlan` | `_ExpertProfileToSubDomain`, `_ExpertProfileToTag`, `_TopicToMentorshipPlan` |
 
-### 6.7 Cutover baseline accepted money items (cutover baseline branch)
+### 6.7 Cutover baseline foreign keys (#3347, cutover baseline branch)
+
+These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. No JSON key changes; three delete routes answer differently for an account with booking history. The record is `docs/decisions/2026-12-09-baseline-accepted-foreign-keys.md`.
+
+| Route or reader                                                                                    | Old                                                            | New                                                                                                                           |
+| -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `DELETE /api/user/consultees/[id]`, a learner profile that ever made a request but has no payments | 200, the profile and its requests deleted                      | 409, `code: "BOOKING_HISTORY_BLOCKS_DELETE"`; also when a request committed after the check blocks it                         |
+| `DELETE /api/user/consultants/[id]`, an expert with bookings on a plan but no money history        | 200, hard delete with the plans                                | 200, `softDeleted: true`; the plans stay; 409 `BOOKING_HISTORY_BLOCKS_DELETE` when a booking made during the delete blocks it |
+| `DELETE /api/organizations/[orgId]`, an organisation tagged on a payment                           | hard delete                                                    | soft delete, as for any organisation with settled history                                                                     |
+| The database: `CreditNote.gatewayRefundId`                                                         | the gateway refund id of a direct invoice refund in `refundId` | its own unique column; `refundId` names a `Refund` row only                                                                   |
+
+### 6.8 Cutover baseline accepted money items (cutover baseline branch)
 
 These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. The record is `docs/decisions/2026-12-09-baseline-accepted-money.md`.
 

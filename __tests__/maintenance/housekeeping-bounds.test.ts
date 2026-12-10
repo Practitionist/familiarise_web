@@ -457,6 +457,7 @@ it("keeps money-surface console actions eight years and the rest two", async () 
   expect(money).toEqual({
     surface: { notIn: expect.not.arrayContaining(["refunds.manage"]) },
     createdAt: { lt: new Date("2018-10-23T12:00:00Z") },
+    executedProposal: { is: null },
   });
   expect(other.surface.in).toEqual(
     expect.arrayContaining(["systemJobs.manage", "users.read"]),

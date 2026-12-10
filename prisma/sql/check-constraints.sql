@@ -430,12 +430,12 @@ ALTER TABLE "CreditNote" ADD CONSTRAINT "credit_note_amounts_nonnegative"
     AND "igstPaise" + "cgstPaise" + "sgstPaise" <= "totalPaise"
   );
 -- SPLIT
--- #1582 C-P0-01 — exactly one trigger keys an org credit note: a Refund, a
--- Dispute, an OverageEvent reversal, or the platform's void of its invoice.
+-- Exactly one trigger keys an org credit note: a Refund, a gateway refund of an
+-- invoice paid directly, a Dispute, an OverageEvent reversal, or the platform's void of its invoice.
 ALTER TABLE "CreditNote" DROP CONSTRAINT IF EXISTS "credit_note_trigger_xor";
 -- SPLIT
 ALTER TABLE "CreditNote" ADD CONSTRAINT "credit_note_trigger_xor"
-  CHECK (num_nonnulls("refundId", "disputeId", "overageEventId", "voidedInvoiceId") = 1);
+  CHECK (num_nonnulls("refundId", "gatewayRefundId", "disputeId", "overageEventId", "voidedInvoiceId") = 1);
 -- SPLIT
 ALTER TABLE "WalletTopUp" DROP CONSTRAINT IF EXISTS "wallet_topup_amount_positive";
 -- SPLIT
