@@ -242,7 +242,7 @@ function historyWhere(
   // removed row (#781 §B), as the seat-payments read already treats it.
   return {
     userId,
-    user: { learnerProfileId: consulteeId },
+    user: { learnerProfile: { id: consulteeId } },
     parentPaymentId: null,
     deletedAt: null,
     ...scopeToWhereOrgId(scope),
@@ -567,7 +567,7 @@ export async function readConsulteeMoneySummary(args: {
     prisma.payment.findMany({
       where: {
         userId,
-        user: { learnerProfileId: consulteeId },
+        user: { learnerProfile: { id: consulteeId } },
         parentPaymentId: null,
         deletedAt: null,
         paymentStatus: "SUCCEEDED",

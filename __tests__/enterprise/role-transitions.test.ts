@@ -1,35 +1,19 @@
-import { isBlockedRoleTransition } from "@/lib/enterprise/role-transitions";
+import { isBlockedPersonaTransition } from "@/lib/enterprise/role-transitions";
 
-describe("isBlockedRoleTransition", () => {
-  it("blocks LEARNER -> EXPERT", () => {
-    expect(isBlockedRoleTransition("LEARNER", "EXPERT")).toBe(true);
+describe("isBlockedPersonaTransition", () => {
+  it("blocks a switch between LEARNER and EXPERT in either direction", () => {
+    expect(isBlockedPersonaTransition("LEARNER", "EXPERT")).toBe(true);
+    expect(isBlockedPersonaTransition("EXPERT", "LEARNER")).toBe(true);
   });
 
-  it("blocks EXPERT -> LEARNER", () => {
-    expect(isBlockedRoleTransition("EXPERT", "LEARNER")).toBe(true);
+  it("allows keeping a persona", () => {
+    expect(isBlockedPersonaTransition("LEARNER", "LEARNER")).toBe(false);
+    expect(isBlockedPersonaTransition("EXPERT", "EXPERT")).toBe(false);
   });
 
-  it("allows same-role no-op", () => {
-    expect(isBlockedRoleTransition("LEARNER", "LEARNER")).toBe(false);
-    expect(isBlockedRoleTransition("EXPERT", "EXPERT")).toBe(false);
-  });
-
-  it("allows MAINTAINER <-> MANAGER", () => {
-    expect(isBlockedRoleTransition("MAINTAINER", "MANAGER")).toBe(false);
-    expect(isBlockedRoleTransition("MANAGER", "MAINTAINER")).toBe(false);
-  });
-
-  it("allows MANAGER -> LEARNER and MAINTAINER -> EXPERT", () => {
-    // Non-LEARNER/EXPERT roles can downgrade into either consumer or
-    // provider role without tripping the guard — that path still
-    // requires OWNER authorization upstream, but the transition itself
-    // is not blocked by policy.
-    expect(isBlockedRoleTransition("MANAGER", "LEARNER")).toBe(false);
-    expect(isBlockedRoleTransition("MAINTAINER", "EXPERT")).toBe(false);
-  });
-
-  it("allows OWNER transitions in either direction", () => {
-    expect(isBlockedRoleTransition("OWNER", "MAINTAINER")).toBe(false);
-    expect(isBlockedRoleTransition("MAINTAINER", "OWNER")).toBe(false);
+  it("allows adding or removing a persona (history is the guard's question)", () => {
+    expect(isBlockedPersonaTransition(null, "EXPERT")).toBe(false);
+    expect(isBlockedPersonaTransition("LEARNER", null)).toBe(false);
+    expect(isBlockedPersonaTransition(null, null)).toBe(false);
   });
 });

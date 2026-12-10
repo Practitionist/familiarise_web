@@ -17,6 +17,7 @@ import type { StepProps } from "./types";
 import {
   MEMBER_ROLE_LABEL,
   SELF_SERVICE_MEMBER_ROLES,
+  memberRoleLabel,
   narrowSelfServiceRole,
   type SelfServiceMemberRole,
 } from "@/lib/labels/org-labels";
@@ -121,11 +122,7 @@ export function InviteTeamStep({ onNext, onBack, initialData }: StepProps) {
           </Label>
           <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto p-2 border border-zinc-200 rounded-lg bg-zinc-50">
             {emails.map((email) => (
-              <Badge
-                key={email}
-                variant="secondary"
-                className="gap-1 pr-1"
-              >
+              <Badge key={email} variant="secondary" className="gap-1 pr-1">
                 {email}
                 <button
                   type="button"
@@ -156,7 +153,9 @@ export function InviteTeamStep({ onNext, onBack, initialData }: StepProps) {
           <SelectContent>
             {SELF_SERVICE_MEMBER_ROLES.map((r) => (
               <SelectItem key={r} value={r}>
-                {MEMBER_ROLE_LABEL[r]}
+                {r === "MEMBER"
+                  ? memberRoleLabel(r, "LEARNER")
+                  : MEMBER_ROLE_LABEL[r]}
               </SelectItem>
             ))}
           </SelectContent>

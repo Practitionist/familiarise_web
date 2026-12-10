@@ -2,7 +2,7 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import prisma from "@/lib/prisma";
 import { applyRateLimit, staffCreateLimiter } from "@/lib/rate-limit";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { sendOperatorSetupLink } from "@/lib/auth/operators";
 
 /**
@@ -36,7 +36,7 @@ export const POST = withOpsAction(
           })
         : null;
       // Not a way to send a reset email to any customer.
-      if (!target || !isOperatorRole(target.role)) {
+      if (!target || !isBackofficeRole(target.role)) {
         throw new OpsRefusal("NOT_FOUND", "No such operator.", 404);
       }
 

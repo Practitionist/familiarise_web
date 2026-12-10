@@ -50,7 +50,7 @@ jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
   dispatchWebhookEvent: jest.fn(),
 }));
 jest.mock("../../lib/api/organizations/membership-transitions", () => ({
-  applyMembershipRoleEffects: jest.fn(),
+  applyMembershipPersonaEffects: jest.fn(),
   recomputeConsultantIsIndependent: jest.fn(),
 }));
 jest.mock("../../lib/enterprise/transitions", () => ({
@@ -83,7 +83,7 @@ function sessionUser(overrides: Record<string, unknown> = {}) {
     email: EMAIL,
     emailVerified: true,
     name: "New Person",
-    role: "LEARNER",
+    role: "USER",
     banned: false,
     onboardingCompleted: false,
     expertProfileId: null,
@@ -223,17 +223,17 @@ describe("org members never run the B2C wizard", () => {
 });
 
 describe("the shared isFullyOnboarded predicate in the guards", () => {
-  it("sends an onboarded CONSULTANT without a profile to the missing-profile notice", async () => {
+  it("admits an onboarded USER with no persona: completion writes its profile with the flag", async () => {
     mockLookupSession.mockResolvedValue({
       kind: "session",
       session: {
         session: { id: "s1" },
-        user: sessionUser({ role: "CONSULTANT", onboardingCompleted: true }),
+        user: sessionUser({ role: "USER", onboardingCompleted: true }),
       },
     });
-    await expect(requireOnboarded()).rejects.toThrow(
-      "REDIRECT /form/onboarding?error=missing_profile",
-    );
+    await expect(requireOnboarded()).resolves.toMatchObject({
+      user: { role: "USER" },
+    });
   });
 
   it("keeps a fully onboarded user out of the wizard", async () => {

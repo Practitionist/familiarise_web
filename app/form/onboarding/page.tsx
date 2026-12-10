@@ -13,7 +13,7 @@ export default async function OnboardingPage({
 }) {
   const [session, params] = await Promise.all([getSession(), searchParams]);
   const addIdentity =
-    params.add === "CONSULTANT" &&
+    params.add === "EXPERT" &&
     !!session?.user &&
     canAddConsultantIdentity(session.user);
   return (

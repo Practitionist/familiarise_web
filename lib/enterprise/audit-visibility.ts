@@ -46,8 +46,8 @@ const DRAFT_INVOICE_ROW: Prisma.OrgAuditLogWhereInput = {
 export function auditRowScope(
   role: OrgRole,
 ): Prisma.OrgAuditLogWhereInput | null {
-  const ops = hasOrgPermission(role, "audit.read.ops");
-  const money = hasOrgPermission(role, "audit.read.money");
+  const ops = hasOrgPermission({ role }, "audit.read.ops");
+  const money = hasOrgPermission({ role }, "audit.read.money");
   const hideDrafts = money && !canSeeDraftInvoices(role);
   if (ops && money) return hideDrafts ? { NOT: DRAFT_INVOICE_ROW } : {};
   if (money) {
@@ -64,8 +64,8 @@ export function visibleAuditCategories(
   role: OrgRole,
   all: readonly OrgAuditCategory[],
 ): OrgAuditCategory[] {
-  const ops = hasOrgPermission(role, "audit.read.ops");
-  const money = hasOrgPermission(role, "audit.read.money");
+  const ops = hasOrgPermission({ role }, "audit.read.ops");
+  const money = hasOrgPermission({ role }, "audit.read.money");
   return all.filter((category) =>
     AUDIT_MONEY_CATEGORIES.includes(category) ? money : ops,
   );

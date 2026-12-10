@@ -22,7 +22,8 @@ jest.mock("../../app/dashboard/organization/[orgId]/useOrgRole", () => {
     useOrgRole: () => ({
       role: mockRole,
       isLoading: false,
-      can: (surface: OrgSurface) => hasOrgPermission(mockRole, surface),
+      can: (surface: OrgSurface) =>
+        hasOrgPermission({ role: mockRole }, surface),
     }),
     useRequireOrgAccess: () => ({ allowed: true, isLoading: false }),
   };

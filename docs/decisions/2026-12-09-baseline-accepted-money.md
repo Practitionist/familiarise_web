@@ -3,7 +3,7 @@
 - **Status**: Accepted. The owner accepted the entries wholesale on 8 December 2026 (`docs/prisma/03-baseline-changes-overview.md`). This record covers AC-B1 and AC-D2 of `docs/prisma/06-baseline-accepted-items.md` as they were built, and the choices the build had to make.
 - **Date**: 2026-12-09
 - **Author**: Platform engineering
-- **Related**: `docs/prisma/06-baseline-accepted-items.md`; `docs/api/wire-change-ledger.md` section 6.8; `docs/decisions/2026-11-21-refund-idempotency-key-binding.md`; tracker #3265
+- **Related**: `docs/prisma/06-baseline-accepted-items.md`; `docs/api/wire-change-ledger.md` section 6.9; `docs/decisions/2026-11-21-refund-idempotency-key-binding.md`; tracker #3265
 
 ## Context
 

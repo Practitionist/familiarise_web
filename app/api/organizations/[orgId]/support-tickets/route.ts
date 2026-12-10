@@ -49,10 +49,10 @@ export async function GET(
 
     const { page, pageSize } = parsePagination(new URL(req.url));
     const scopes = [
-      ...(hasOrgPermission(access.member.role, "supportCases.operations.manage")
+      ...(hasOrgPermission(access.member, "supportCases.operations.manage")
         ? ["ORG_OPERATIONS" as const]
         : []),
-      ...(hasOrgPermission(access.member.role, "supportCases.billing.manage")
+      ...(hasOrgPermission(access.member, "supportCases.billing.manage")
         ? ["ORG_BILLING" as const]
         : []),
     ];

@@ -7,8 +7,8 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { applyRateLimit, staffCreateLimiter } from "@/lib/rate-limit";
 import {
-  OPERATOR_ROLES,
-  createOperator,
+  BACKOFFICE_ROLES,
+  createBackofficeUser,
   sendOperatorSetupLink,
 } from "@/lib/auth/operators";
 import { reportSentryError } from "@/lib/observability/report";
@@ -30,7 +30,7 @@ export const POST = withOpsAction(
   {
     email: z.string().trim().toLowerCase().email().max(320),
     name: z.string().trim().min(1).max(200),
-    role: z.enum(OPERATOR_ROLES),
+    role: z.enum(BACKOFFICE_ROLES),
   },
   {
     mode: "gateway",
@@ -45,7 +45,7 @@ export const POST = withOpsAction(
         );
       }
 
-      const operator = await createOperator(body);
+      const operator = await createBackofficeUser(body);
 
       // The account exists either way; a lost email is recovered with
       // "Forgot password", so it does not fail the request.
@@ -89,7 +89,7 @@ export async function GET(_req: NextRequest) {
   if (auth.error) return auth.error;
 
   const operators = await prisma.user.findMany({
-    where: { role: { in: [...OPERATOR_ROLES] } },
+    where: { role: { in: [...BACKOFFICE_ROLES] } },
     orderBy: { createdAt: "asc" },
     select: {
       id: true,

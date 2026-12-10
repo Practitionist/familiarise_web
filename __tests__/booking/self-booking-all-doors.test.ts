@@ -83,7 +83,10 @@ jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 const mockSessionUser: { id: string; expertProfileId?: string } = {
   id: "user_consultee",
 };
-const mockOrgMembership = { status: "ACTIVE", role: "LEARNER" };
+const mockOrgMembership: { status: string; persona: string | null } = {
+  status: "ACTIVE",
+  persona: "LEARNER",
+};
 const mockConsultationCount = jest.fn(async () => 0);
 const mockSubscriptionCount = jest.fn(async () => 0);
 const mockTrialCount = jest.fn(async () => 0);
@@ -140,7 +143,7 @@ beforeEach(() => {
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "warn").mockImplementation(() => {});
   mockSessionUser.expertProfileId = undefined;
-  mockOrgMembership.role = "LEARNER";
+  mockOrgMembership.persona = "LEARNER";
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -194,10 +197,10 @@ describe("request-for-approval", () => {
     expect(res.status).toBe(201);
   });
 
-  it.each(["EXPERT", "MANAGER", "OWNER"])(
-    "a %s membership cannot tag the request to the org: 409 SPONSOR_SEAT_ROLE",
-    async (role) => {
-      mockOrgMembership.role = role;
+  it.each([["EXPERT"], [null]])(
+    "a membership with persona %s cannot tag the request to the org: 409 SPONSOR_SEAT_ROLE",
+    async (persona) => {
+      mockOrgMembership.persona = persona;
       const res = await POST(request({ organizationId: "org_b" }));
       expect(res.status).toBe(409);
       expect((await res.json()).code).toBe("SPONSOR_SEAT_ROLE");
@@ -205,7 +208,7 @@ describe("request-for-approval", () => {
     },
   );
 
-  it("a LEARNER membership tags the request", async () => {
+  it("a membership with persona LEARNER tags the request, on any rung", async () => {
     const res = await POST(request({ organizationId: "org_b" }));
     expect(res.status).toBe(201);
   });

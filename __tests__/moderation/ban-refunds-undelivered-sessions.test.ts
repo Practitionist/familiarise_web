@@ -284,6 +284,8 @@ const expertIsBanned = () =>
   mockUserFindUnique.mockResolvedValue({
     learnerProfileId: null,
     expertProfileId: "expert-profile",
+    learnerProfile: null,
+    expertProfile: { id: "expert-profile" },
   });
 
 beforeEach(() => {
@@ -333,6 +335,8 @@ describe("a ban refunds a plan for what was not delivered", () => {
     mockUserFindUnique.mockResolvedValue({
       learnerProfileId: "learner-profile",
       expertProfileId: null,
+      learnerProfile: { id: "learner-profile" },
+      expertProfile: null,
     });
     mockContext.mockResolvedValue(
       planContext({ delivered: 8, placedAhead: 2 }),
@@ -483,6 +487,8 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
     mockUserFindUnique.mockResolvedValue({
       learnerProfileId: "learner-profile",
       expertProfileId: null,
+      learnerProfile: { id: "learner-profile" },
+      expertProfile: null,
     });
     mockSubscriptionFindMany.mockResolvedValue([]);
     Object.assign(mockSeat, {
@@ -652,6 +658,8 @@ describe("a ban's transactions run under the allocation limits, not the 5-second
     mockUserFindUnique.mockResolvedValue({
       learnerProfileId: "learner-profile",
       expertProfileId: null,
+      learnerProfile: { id: "learner-profile" },
+      expertProfile: null,
     });
     mockSubscriptionFindMany.mockResolvedValue([]);
     Object.assign(mockSeat, {

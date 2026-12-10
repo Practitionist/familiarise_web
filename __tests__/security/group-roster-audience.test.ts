@@ -88,7 +88,7 @@ const storedPlan = (
             userId: "host-user",
             expertProfileId: "host-profile",
             status: organisationExpert,
-            role: "EXPERT",
+            persona: "EXPERT",
           },
           ...Object.entries(roles).map(([userId, role]) => ({
             userId,
@@ -179,7 +179,7 @@ function seedWebinar(
 async function readAs(id: string) {
   mockRosterAuth.mockResolvedValue({
     session: {
-      user: { id, role: "CONSULTANT", expertProfileId: PROFILES[id] },
+      user: { id, role: "USER", expertProfileId: PROFILES[id] },
     },
   });
   const { GET } =

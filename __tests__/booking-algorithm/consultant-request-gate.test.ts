@@ -125,7 +125,7 @@ const mockProfile = requestDoorProfile();
 /** The sponsoring organisation and the requester's membership in it, as each read finds them. */
 const mockSponsor: {
   org: { canSponsor: boolean; status: string } | null;
-  membership: { status: string; role: string } | null;
+  membership: { status: string; persona: string | null } | null;
 } = { org: null, membership: null };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -213,7 +213,7 @@ beforeEach(() => {
   mockProfile.bookingMode = "REQUEST";
   mockProfile.maxOpenRequests = null;
   mockSponsor.org = { canSponsor: true, status: "ACTIVE" };
-  mockSponsor.membership = { status: "ACTIVE", role: "LEARNER" };
+  mockSponsor.membership = { status: "ACTIVE", persona: "LEARNER" };
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -720,7 +720,7 @@ describe("request-for-approval sponsoring organisation", () => {
     [
       "removed the member",
       () => {
-        mockSponsor.membership = { status: "REMOVED", role: "LEARNER" };
+        mockSponsor.membership = { status: "REMOVED", persona: "LEARNER" };
       },
       403,
       undefined,
@@ -728,7 +728,7 @@ describe("request-for-approval sponsoring organisation", () => {
     [
       "made the member an expert",
       () => {
-        mockSponsor.membership = { status: "ACTIVE", role: "EXPERT" };
+        mockSponsor.membership = { status: "ACTIVE", persona: "EXPERT" };
       },
       409,
       "SPONSOR_SEAT_ROLE",

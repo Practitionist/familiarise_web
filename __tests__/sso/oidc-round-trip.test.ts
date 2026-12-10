@@ -21,7 +21,7 @@
  *   Only the SSO account hooks (domain check, IdP claim checks and the
  *   unfinished-user cleanup) are wired in, the way lib/auth.ts calls them.
  * - The JIT module's own Prisma calls hit a small in-memory fake, and
- *   `applyMembershipRoleEffects` is stubbed; the gate logic itself has unit
+ *   `applyMembershipPersonaEffects` is stubbed; the gate logic itself has unit
  *   coverage in jit-membership.test.ts.
  * - The mock IdP listens on localhost, so the SSRF guard on registration is
  *   stubbed and the IdP origin is added to `trustedOrigins` (the plugin only
@@ -109,7 +109,8 @@ jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
   dispatchWebhookEvent: jest.fn(async () => undefined),
 }));
 jest.mock("../../lib/api/organizations/membership-transitions", () => ({
-  applyMembershipRoleEffects: async () => ({
+  applyMembershipPersonaEffects: async () => ({
+    persona: "LEARNER",
     learnerProfileId: "consultee_1",
     expertProfileId: null,
     payoutRecipient: "SELF",
@@ -358,8 +359,9 @@ it("signs a user in through the IdP, creates the session and JIT-joins the org",
     {
       userId: user.id,
       organizationId: ORG_ID,
-      role: "LEARNER",
+      role: "MEMBER",
       status: "ACTIVE",
+      persona: "LEARNER",
       learnerProfileId: "consultee_1",
       expertProfileId: null,
       payoutRecipient: "SELF",

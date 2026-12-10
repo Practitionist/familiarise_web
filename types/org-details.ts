@@ -3,6 +3,7 @@ import type {
   OrgRole,
   MemberStatus,
   OrgStatus,
+  Persona,
 } from "@prisma/client";
 
 /**
@@ -54,12 +55,12 @@ export interface OrgDetailsResponse {
    */
   membership: {
     role: OrgRole;
+    /** The side of a session this member sits on here; null for a manager only. */
+    persona: Persona | null;
     status: MemberStatus;
     /**
-     * Set when this member also delivers sessions. Distinct from
-     * `role === "EXPERT"` — an OWNER or MANAGER can hold a consultant profile
-     * too, and the delivery surfaces (Requests) key off the profile, not the
-     * role.
+     * Set when this member also delivers sessions; the delivery surfaces
+     * (Requests) key off the profile, not the role.
      */
     expertProfileId: string | null;
   };

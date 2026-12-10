@@ -92,7 +92,8 @@ describe("/dashboard/organization/[orgId] entry-point routing", () => {
       user: { id: "u-learner", role: "USER" },
     });
     mockedPrisma.membership.findUnique.mockResolvedValueOnce({
-      role: "LEARNER",
+      role: "MEMBER",
+      persona: "LEARNER",
       status: "ACTIVE",
       organization: { canSponsor: true, canHost: false },
     });
@@ -112,7 +113,8 @@ describe("/dashboard/organization/[orgId] entry-point routing", () => {
         user: { id: "u-member", role: "USER" },
       });
       mockedPrisma.membership.findUnique.mockResolvedValueOnce({
-        role,
+        role: "MEMBER",
+        persona: role,
         status: "ACTIVE",
         organization,
       });
@@ -127,7 +129,8 @@ describe("/dashboard/organization/[orgId] entry-point routing", () => {
       user: { id: "u-expert", role: "USER" },
     });
     mockedPrisma.membership.findUnique.mockResolvedValueOnce({
-      role: "EXPERT",
+      role: "MEMBER",
+      persona: "EXPERT",
       status: "ACTIVE",
       organization: { canSponsor: false, canHost: true },
     });
@@ -181,7 +184,8 @@ describe("/dashboard/organization/[orgId] entry-point routing", () => {
     // A SUSPENDED or REMOVED membership shouldn't grant any org dashboard
     // routing; OrgRoot bounces the user out to their personal dashboard.
     mockedPrisma.membership.findUnique.mockResolvedValueOnce({
-      role: "LEARNER",
+      role: "MEMBER",
+      persona: "LEARNER",
       status: "REMOVED",
     });
 

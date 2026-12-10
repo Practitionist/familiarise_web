@@ -18,6 +18,7 @@ import {
   MEMBER_EXPERT_SELECT,
   buildOrgMembersQuery,
   memberExpertOf,
+  toPersonaCounts,
   toRoleCounts,
 } from "@/lib/data/org-members-query";
 import type {
@@ -40,13 +41,14 @@ export async function getOrgMembers(
     query,
   );
 
-  const [total, rows, groups] = await prisma.$transaction([
+  const [total, rows, groups, personaGroups] = await prisma.$transaction([
     prisma.membership.count({ where }),
     prisma.membership.findMany({
       where,
       select: {
         id: true,
         role: true,
+        persona: true,
         status: true,
         payoutRecipient: true,
         createdAt: true,
@@ -63,14 +65,22 @@ export async function getOrgMembers(
       _count: { _all: true },
       orderBy: { role: "asc" },
     }),
+    prisma.membership.groupBy({
+      by: ["persona"],
+      where: countsWhere,
+      _count: { _all: true },
+      orderBy: { persona: "asc" },
+    }),
   ]);
 
   return {
     total,
     counts: toRoleCounts(groups),
+    personaCounts: toPersonaCounts(personaGroups),
     members: rows.map((r) => ({
       id: r.id,
       role: r.role,
+      persona: r.persona,
       // The query's status filter never admits ERASED.
       status: r.status as MemberRow["status"],
       // Finance data: `payouts.read` only, as the members route shapes it.

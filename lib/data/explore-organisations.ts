@@ -38,7 +38,7 @@ export * from "@/lib/explore/organisation-types";
  * whenever memberships are written without recomputing it.
  */
 const EXPERT_MEMBERSHIP_WHERE = {
-  role: "EXPERT",
+  persona: "EXPERT",
   status: "ACTIVE",
   expertProfile: {
     verificationStatus: "VERIFIED",
