@@ -21,6 +21,11 @@ export const razorpayNotesSchema = z
     return normalized;
   });
 
+/** A vendor currency code, trimmed and upper-cased. Every vendor schema with an `amount` carries it. */
+export const gatewayCurrencySchema = z
+  .string()
+  .transform((code) => code.trim().toUpperCase());
+
 /** Payer instrument fields; a malformed one reads as absent and never fails the event. */
 const payerInstrumentShape = {
   vpa: z.string().nullable().optional().catch(undefined),
@@ -37,7 +42,7 @@ export const razorpayPaymentEntitySchema = z
   .object({
     id: z.string(),
     amount: z.number().int().positive(),
-    currency: z.string(),
+    currency: gatewayCurrencySchema,
     status: z.string(),
     order_id: z.string().nullable().optional(),
     notes: razorpayNotesSchema,
@@ -68,7 +73,7 @@ export const razorpayOrderEntitySchema = z
   .object({
     id: z.string(),
     amount: z.number(),
-    currency: z.string(),
+    currency: gatewayCurrencySchema,
     status: z.string(),
     notes: razorpayNotesSchema,
   })
@@ -84,7 +89,7 @@ export const razorpayFetchedPaymentSchema = z
     order_id: z.string(),
     status: z.string(),
     amount: z.number().int().positive(),
-    currency: z.string(),
+    currency: gatewayCurrencySchema,
     notes: razorpayNotesSchema,
     method: z.string().optional().catch(undefined),
     /** When the gateway created the payment, in Unix seconds; the only time the entity carries. */
@@ -191,7 +196,7 @@ export const disputeUpdateEntitySchema = z
     respond_by: z.number().nullable().optional(),
     phase: z.string().nullable().optional(),
     amount: z.number().optional(),
-    currency: z.string().optional(),
+    currency: gatewayCurrencySchema.optional(),
     /** Paise Razorpay pulled from the balance; 0 until the dispute is lost. */
     amount_deducted: z.number().nullable().optional(),
     reason_code: z.string().nullable().optional(),
@@ -208,7 +213,7 @@ export const razorpayListedRefundSchema = z.object({
   id: z.string().min(1),
   payment_id: z.string().min(1),
   amount: z.number().int().positive(),
-  currency: z.string().optional(),
+  currency: gatewayCurrencySchema.optional(),
   status: z.string(),
   notes: razorpayNotesSchema,
   created_at: z.number().int().positive(),
@@ -225,7 +230,7 @@ const razorpayListedDisputeSchema = z.object({
   id: z.string().min(1),
   payment_id: z.string().min(1),
   amount: z.number().int().positive(),
-  currency: z.string().optional(),
+  currency: gatewayCurrencySchema.optional(),
   status: z.string(),
   phase: z.string().nullable().optional(),
   reason_code: z.string().nullable().optional(),
@@ -259,7 +264,7 @@ const orderEventPayloadSchema = z.object({
         .object({
           id: z.string(),
           amount: z.number().int().optional(),
-          currency: z.string().optional().catch(undefined),
+          currency: gatewayCurrencySchema.optional(),
           notes: razorpayNotesSchema,
           method: z.string().optional().catch(undefined),
           fee: z.number().int().nonnegative().nullable().optional(),
@@ -409,7 +414,7 @@ export const razorpayWebhookEnvelopeSchema = z
                 id: z.string().optional(),
                 payment_id: z.string().optional(),
                 amount: z.number().optional(),
-                currency: z.string().optional(),
+                currency: gatewayCurrencySchema.optional(),
                 status: z.string().optional(),
                 speed_requested: z.string().nullable().optional(),
                 speed_processed: z.string().nullable().optional(),
@@ -427,7 +432,7 @@ export const razorpayWebhookEnvelopeSchema = z
                 id: z.string().optional(),
                 payment_id: z.string().optional(),
                 amount: z.number().optional(),
-                currency: z.string().optional(),
+                currency: gatewayCurrencySchema.optional(),
                 reason_code: z.string().nullable().optional(),
                 reason_description: z.string().nullable().optional(),
                 status: z.string().optional(),
@@ -468,7 +473,6 @@ export const razorpayWebhookEnvelopeSchema = z
             entity: z
               .object({
                 id: z.string().optional(),
-                amount: z.number().optional(),
                 status: z.string().optional(),
                 fees: z.number().optional(),
                 tax: z.number().optional(),

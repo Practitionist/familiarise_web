@@ -119,7 +119,31 @@ const mockRows: Record<string, Row> = {
   mentorshipPlan: mockPlan,
   webinarPlan: mockPlan,
   classPlan: mockPlan,
+  organizationInvoice: {
+    id: "inv-1",
+    organizationId: "org-1",
+    status: "ISSUED",
+    totalPaise: 118_000,
+    lineItems: [{ id: "li-1", unitPricePaise: 100_000, taxPaise: 18_000 }],
+    creditNotes: [{ id: "cn-1", totalPaise: 11_800, status: "ISSUED" }],
+    billedPayments: [{ id: "pay-1", amountPaise: 50_000 }],
+    purchaseOrder: null,
+    payment: null,
+  },
+  digitalProduct: {
+    id: "dp-1",
+    title: "Guide",
+    pricePaise: 19_900,
+    status: "PUBLISHED",
+    expertProfileId: "ep-9",
+    organizationId: "org-1",
+    sections: [],
+  },
+  digitalProductPurchase: { id: "dpp-1", amountPaise: 19_900 },
 };
+jest.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+  invoiceOutstandingPaise: async () => 106_200,
+}));
 const mockOps: Record<string, (model: string, args: Row) => unknown> = {
   findMany: (model, args) =>
     mockRows[model] ? [projectRow(mockRows[model], args)] : [],
@@ -151,9 +175,12 @@ jest.mock("@/lib/prisma", () => ({
     },
   ),
 }));
-const mockAdmin = { user: { id: "admin-1", role: "ADMIN" } };
+const mockAdmin = {
+  user: { id: "admin-1", role: "ADMIN", expertProfileId: "ep-1" },
+};
 jest.mock("@/lib/auth-helpers", () => ({
   requireApiAuth: jest.fn(async () => ({ session: mockAdmin })),
+  requireApiSession: jest.fn(async () => ({ session: mockAdmin })),
   isPrivileged: () => true,
   authorizeEventAccess: async () => null,
   requireBackofficeSurface: jest.fn(async () => ({
@@ -198,7 +225,50 @@ it.each<Case>([
     "referral credits",
     "@/app/api/referrals/credits/route",
     {},
-    (b) => B(b).data.history as unknown[],
+    (b) => [B(b).data, ...(B(b).data.history as unknown[])],
+    2,
+  ],
+  [
+    "org invoice detail",
+    "@/app/api/organizations/[orgId]/billing-account/invoices/[invoiceId]/route",
+    { orgId: "org-1", invoiceId: "inv-1" },
+    (b) => {
+      const { invoice } = B(b);
+      return [
+        invoice,
+        ...(invoice.lineItems as unknown[]),
+        ...(invoice.creditNotes as unknown[]),
+        ...(invoice.billedPayments as unknown[]),
+      ];
+    },
+    4,
+  ],
+  [
+    "an expert's digital products",
+    "@/app/api/digital-products/route",
+    {},
+    (b) => b.data as unknown[],
+    1,
+  ],
+  [
+    "an organisation's digital products",
+    "@/app/api/organizations/[orgId]/digital-products/route",
+    { orgId: "org-1" },
+    (b) => b.data as unknown[],
+    1,
+  ],
+  [
+    "a digital product",
+    "@/app/api/digital-products/[productId]/route",
+    { productId: "dp-1" },
+    (b) => [b.data],
+    1,
+  ],
+  [
+    "a digital product purchase",
+    "@/app/api/digital-products/purchases/[purchaseId]/route",
+    { purchaseId: "dpp-1" },
+    (b) => [b.data],
     1,
   ],
   [

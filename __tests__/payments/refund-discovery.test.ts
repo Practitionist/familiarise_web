@@ -59,6 +59,7 @@ jest.mock("../../lib/observability/report", () => ({
 }));
 
 import prisma from "../../lib/prisma";
+import { GatewayCurrencyError } from "../../lib/payments/validation/currency-guards";
 import { discoverGatewayRefunds } from "../../lib/payments/discovery/refund-discovery";
 
 interface DiscoveryPrismaMock {
@@ -1238,6 +1239,20 @@ describe("the window and its position", () => {
     );
     expect(second).toMatchObject({ imported: 1, errors: [] });
     expect(positionOf(second).deferred).toEqual([]);
+  });
+
+  it("gives up at once on a refund refused for its currency", async () => {
+    mockList.mockResolvedValue([listed("rfnd_usd", { currency: "USD" })]);
+    mockHandleRefundCreated.mockRejectedValue(
+      new GatewayCurrencyError("Unsupported currency code from gateway: USD"),
+    );
+
+    const first = await discoverGatewayRefunds(never, NOW);
+
+    expect(first).toMatchObject({ notHeld: 1, imported: 0 });
+    mockReadCheckpoint.mockResolvedValue(first.checkpoint);
+    await discoverGatewayRefunds(never, minutesLater(15));
+    expect(mockHandleRefundCreated).toHaveBeenCalledTimes(1);
   });
 
   it("no longer marks a refund as never handed over once its hand-over has thrown", async () => {

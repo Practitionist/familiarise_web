@@ -62,6 +62,7 @@ jest.mock("../../lib/observability/report", () => ({
 }));
 
 import prisma from "../../lib/prisma";
+import { GatewayCurrencyError } from "../../lib/payments/validation/currency-guards";
 import { discoverGatewayDisputes } from "../../lib/payments/discovery/dispute-discovery";
 
 interface DiscoveryPrismaMock {
@@ -692,6 +693,21 @@ describe("the place in the list", () => {
     expect(mockHandleDisputeCreated).toHaveBeenCalledTimes(1);
     expect(second).toMatchObject({ imported: 1, errors: [] });
     expect(positionOf(second).deferred).toEqual([]);
+  });
+
+  it("gives up at once on a dispute refused for its currency", async () => {
+    mockList.mockResolvedValue([listed("disp_usd", { currency: "USD" })]);
+    mockHandleDisputeCreated.mockRejectedValue(
+      new GatewayCurrencyError("Unsupported currency code from gateway: USD"),
+    );
+
+    const first = await discoverGatewayDisputes(never, NOW);
+
+    expect(first).toMatchObject({ failing: 1, imported: 0 });
+    mockReadCheckpoint.mockResolvedValue(first.checkpoint);
+    const second = await discoverGatewayDisputes(never, hoursLater(1));
+    expect(second).toMatchObject({ failing: 1, errors: [] });
+    expect(mockHandleDisputeCreated).toHaveBeenCalledTimes(1);
   });
 
   it("remembers a failed settlement of a dispute it already holds, and stops after three failures with the id reported", async () => {

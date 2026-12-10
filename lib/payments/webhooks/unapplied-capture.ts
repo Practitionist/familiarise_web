@@ -8,10 +8,6 @@ import {
   capturedAmountText,
 } from "@/lib/payments/captured-amount";
 
-/** A capture's currency, upper-cased; a door that could not read one passes none, which counts as INR. */
-export const captureCurrencyOf = (currency: string | undefined): string =>
-  currency === undefined ? BOOKING_CAPTURE_CURRENCY : currency.toUpperCase();
-
 /** A parked capture's one operator finding is keyed on its gateway payment id. */
 export const UNAPPLIED_CAPTURE_PREFIX = "unapplied-capture:";
 

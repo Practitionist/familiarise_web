@@ -13,18 +13,52 @@ import {
 export { SETTLEMENT_CURRENCY, type SettlementCurrency };
 
 /**
- * A gateway's currency code, checked against INR. Null or undefined reads as
- * INR; a blank or any other code throws, so a webhook dead-letters it.
+ * A gateway currency the books refuse. No retry changes the answer, so a
+ * webhook dead-letters it and a job leaves its row as it was.
  */
+export class GatewayCurrencyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "GatewayCurrencyError";
+  }
+}
+
+const refusedCode = (raw: string, expected: string): GatewayCurrencyError =>
+  new GatewayCurrencyError(
+    `Unsupported currency code from gateway: ${raw.trim() === "" ? "<blank>" : raw.slice(0, 20)}${
+      expected === SETTLEMENT_CURRENCY ? "" : `, expected ${expected}`
+    }`,
+  );
+
+/**
+ * A gateway's currency code, trimmed and upper-cased. Null or undefined reads
+ * as INR; a blank, or anything that is not three letters, throws.
+ */
+export function gatewayCurrencyCode(raw: string | null | undefined): string {
+  if (raw === null || raw === undefined) return SETTLEMENT_CURRENCY;
+  const code = raw.trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(code)) throw refusedCode(raw, SETTLEMENT_CURRENCY);
+  return code;
+}
+
+/**
+ * Throws unless a gateway's code is `expected`, the currency of the money it
+ * answers for; an absent code reads as that currency.
+ */
+export function requireGatewayCurrency(
+  raw: string | null | undefined,
+  expected: string,
+): void {
+  if (raw === null || raw === undefined) return;
+  if (raw.trim().toUpperCase() !== expected) throw refusedCode(raw, expected);
+}
+
+/** A gateway's code as the settlement currency; any code but INR throws. */
 export function toSettlementCurrency(
   raw: string | null | undefined,
 ): SettlementCurrency {
-  if (raw === null || raw === undefined) return SETTLEMENT_CURRENCY;
-  const up = raw.trim().toUpperCase();
-  if (up === SETTLEMENT_CURRENCY) return SETTLEMENT_CURRENCY;
-  throw new Error(
-    `Unsupported currency code from gateway: ${up === "" ? "<blank>" : raw}`,
-  );
+  requireGatewayCurrency(raw, SETTLEMENT_CURRENCY);
+  return SETTLEMENT_CURRENCY;
 }
 
 /**

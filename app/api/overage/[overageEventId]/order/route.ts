@@ -11,7 +11,10 @@ import { PaymentStatus } from "@prisma/client";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { recarveOverageBase } from "@/lib/payments/billing/overage-base-carve";
 import { tombstonePriorIntent } from "@/lib/payments/operations/prior-intent-tombstone";
-import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import {
+  SETTLEMENT_CURRENCY,
+  toSettlementCurrency,
+} from "@/lib/payments/validation/currency-guards";
 
 /**
  * #775 — resume-checkout for a CHARGE_MEMBER overage side-charge.
@@ -150,6 +153,8 @@ export async function POST(
       const existingOrder = await withRazorpaySdkTimeout("orders.fetch", () =>
         razorpayClient.orders.fetch(existingOrderId),
       );
+      // An order in any other currency throws, so it is neither reused nor replaced.
+      const currency = toSettlementCurrency(existingOrder.currency);
       const amountMatches =
         Number(existingOrder.amount) === event.marginalPaise;
 
@@ -162,7 +167,7 @@ export async function POST(
         return NextResponse.json({
           orderId: existingOrder.id,
           amount: Number(existingOrder.amount),
-          currency: existingOrder.currency,
+          currency,
           keyId: process.env.RAZORPAY_KEY_ID ?? null,
         });
       }

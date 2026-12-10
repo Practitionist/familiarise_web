@@ -62,7 +62,11 @@ import {
 } from "@/lib/email/senders/money";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
 import { voidVestedReferralRewards } from "@/lib/referrals/credit-reversal";
-import { toSettlementCurrency } from "@/lib/payments/validation/currency-guards";
+import {
+  gatewayCurrencyCode,
+  requireGatewayCurrency,
+  toSettlementCurrency,
+} from "@/lib/payments/validation/currency-guards";
 import { getAppUrl } from "@/lib/url";
 import { goHref } from "@/lib/dashboard/go";
 import {
@@ -579,6 +583,19 @@ function decideRefundEvent(
   return { kind: "book" };
 }
 
+/** True when the row settled the gateway payment a refund names, or either side names none to compare. */
+function refundsSettledCapture(
+  payment: { paymentStatus: PaymentStatus; gatewayPaymentId: string | null },
+  refundedPaymentId: string | undefined,
+): boolean {
+  return (
+    payment.paymentStatus === PaymentStatus.SUCCEEDED &&
+    (!refundedPaymentId ||
+      !payment.gatewayPaymentId ||
+      payment.gatewayPaymentId === refundedPaymentId)
+  );
+}
+
 /** The event to record for a refused refund, or null when this gateway refund already has one. */
 async function unrecordedUnmatchedRefund(
   tx: Tx,
@@ -638,6 +655,8 @@ export async function handleRefundCreated(
   /** The event's embedded payment `captured` flag, when the event carries one. */
   eventPaymentCaptured?: boolean,
 ) {
+  // A code that names no currency is refused before a deferral is chosen.
+  gatewayCurrencyCode(currency);
   // Serializable + retry — the contract `applyRefundCascade` documents for
   // every driver ("Caller must pass a transaction client; the cascade itself
   // has no prisma.$transaction wrapper because it is meant to compose with
@@ -668,13 +687,7 @@ export async function handleRefundCreated(
           : null;
         if (parked) {
           // A parked capture is refunded only in its own currency; any other code dead-letters the event.
-          const refundCurrency =
-            currency?.trim().toUpperCase() ?? parked.currency;
-          if (refundCurrency !== parked.currency) {
-            throw new Error(
-              `Unsupported currency code from gateway: refund ${refundId} is in ${currency}, its parked capture ${parked.gatewayPaymentId} in ${parked.currency}`,
-            );
-          }
+          requireGatewayCurrency(currency, parked.currency);
           await applyParkedCaptureRefund(tx, parked, {
             gatewayRefundId: refundId,
             amountMinor: amount,
@@ -718,6 +731,14 @@ export async function handleRefundCreated(
           );
           if (decision.kind === "defer") {
             return new DeferSignal(`refund_before_capture:${refundId}`);
+          }
+          // A foreign refund of a gateway payment this row did not settle may be of a capture yet to be parked.
+          if (
+            gatewayCurrencyCode(currency) !== SETTLEMENT_CURRENCY &&
+            eventPaymentCaptured !== false &&
+            !refundsSettledCapture(payment, providerPaymentId)
+          ) {
+            return new DeferSignal(`foreign_refund_before_capture:${refundId}`);
           }
           // Any currency but INR throws before an INR row is written, so the event dead-letters.
           toSettlementCurrency(currency);

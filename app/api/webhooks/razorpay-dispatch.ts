@@ -39,6 +39,7 @@ import {
   razorpayPayoutErrorSchema,
   fundAccountValidationEntitySchema,
   disputeUpdateEntitySchema,
+  gatewayCurrencySchema,
   gatewayPaymentTime,
   razorpayWebhookEnvelopeSchema,
 } from "@/schemas/webhooks/razorpay";
@@ -54,12 +55,16 @@ import {
 import prisma from "@/lib/prisma";
 import { postGatewayFee } from "@/lib/payments/ledger/gateway-fee";
 import {
-  captureCurrencyOf,
   isParkedOutcome,
   parkUnappliedCapture,
   type ParkedCaptureOutcome,
 } from "@/lib/payments/webhooks/unapplied-capture";
 import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/captured-amount";
+import {
+  GatewayCurrencyError,
+  gatewayCurrencyCode,
+  toSettlementCurrency,
+} from "@/lib/payments/validation/currency-guards";
 import {
   recordPayerInstruments,
   type PayerInstrumentFields,
@@ -91,7 +96,7 @@ const refundEntitySchema = z.object({
   id: z.string(),
   payment_id: z.string(),
   amount: z.number(),
-  currency: z.string().optional(),
+  currency: gatewayCurrencySchema.optional(),
   status: z.string(),
   speed_requested: z.string().nullable().optional(),
   speed_processed: z.string().nullable().optional(),
@@ -107,7 +112,7 @@ const disputeEntitySchema = z.object({
   id: z.string(),
   payment_id: z.string(),
   amount: z.number(),
-  currency: z.string().optional(),
+  currency: gatewayCurrencySchema.optional(),
   reason_code: z.string().nullable().optional(),
   reason_description: z.string().nullable().optional(),
   status: z.string(),
@@ -244,10 +249,11 @@ async function dispatchCapturedPayment(params: {
   // is what's known here.
   Sentry.getCurrentScope().setTag("gatewayOrderId", orderId);
 
+  // Read first: a code that names no currency settles nothing and parks nothing.
+  const captureCurrency = gatewayCurrencyCode(currency);
   const rail = await captureRailFor(orderId, notes);
   // No rail settles on an order total: without a payment entity the amount is withheld.
   const capturedPaise = gatewayPaymentId ? amountPaise : undefined;
-  const captureCurrency = captureCurrencyOf(currency);
   // The booking rail parks its own; every other rail's foreign capture is parked here, before its handler runs.
   if (
     rail.rail !== "booking" &&
@@ -597,6 +603,7 @@ export async function processRazorpayWebhookEvent(
           }));
           break;
         }
+        toSettlementCurrency(speedEvent.currency);
         const prevMeta =
           existingRefund.metadata &&
           typeof existingRefund.metadata === "object" &&
@@ -794,7 +801,11 @@ export async function processRazorpayWebhookEvent(
         `⏳ Deferring ${eventType} ${eventId}: ${handlerError.message}`,
       );
     } else {
-      processingError = errorMessageOf(handlerError);
+      // A refused currency stays refused, so it leaves the sweeper's queue.
+      processingError =
+        handlerError instanceof GatewayCurrencyError
+          ? permanentFailure(errorMessageOf(handlerError))
+          : errorMessageOf(handlerError);
       console.error(
         `Razorpay webhook processing error for ${eventId}:`,
         handlerError,

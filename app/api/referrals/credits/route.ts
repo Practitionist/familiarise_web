@@ -18,7 +18,7 @@ export async function GET() {
 
     return NextResponse.json({
       data: {
-        totalAvailable,
+        ...withSettlementCurrency({ totalAvailable }),
         history: history.map((credit) => ({
           ...withSettlementCurrency(credit),
           state: credit.state,

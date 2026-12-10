@@ -91,7 +91,6 @@ import {
 } from "@/lib/payments/ledger/unapplied-receipts";
 import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/captured-amount";
 import {
-  captureCurrencyOf,
   isCaptureParked,
   isParkedNotInrCapture,
   materialiseParkedCaptures,
@@ -179,6 +178,7 @@ import {
   type StagedRequestExpiredNotice,
 } from "@/lib/booking/expiry-notices";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { gatewayCurrencyCode } from "@/lib/payments/validation/currency-guards";
 
 export {
   createAppointmentFromWebhook,
@@ -418,7 +418,7 @@ export async function handlePaymentSuccess(
   },
 ): Promise<PaymentSuccessTxResult["outcome"] | null> {
   const recovering = options?.recover === true;
-  const captureCurrency = captureCurrencyOf(options?.currency);
+  const captureCurrency = gatewayCurrencyCode(options?.currency);
   const notInr = captureCurrency !== BOOKING_CAPTURE_CURRENCY;
   const metadata = { ...normalizeLegacySlotKeys(rawMetadata) };
   // Every capture write stamps what the gateway named: its payment id and the instrument.

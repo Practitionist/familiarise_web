@@ -87,6 +87,8 @@ export async function GET(
       ...withSettlementCurrency(invoice),
       purchaseOrder:
         invoice.purchaseOrder && withSettlementCurrency(invoice.purchaseOrder),
+      lineItems: invoice.lineItems.map(withSettlementCurrency),
+      creditNotes: invoice.creditNotes.map(withSettlementCurrency),
       billedPayments: invoice.billedPayments.map(withSettlementCurrency),
       payment: invoice.payment && withSettlementCurrency(invoice.payment),
       outstandingPaise,

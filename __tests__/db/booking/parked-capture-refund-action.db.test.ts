@@ -366,6 +366,26 @@ it("a processed webhook that lands before the click records its answer gives one
   ).toBe(1);
 });
 
+it("a refund the gateway answers for in another currency than the capture's is not recorded", async () => {
+  const { payment } = await parkedRupeeCapture();
+  gateway.answers = "processed";
+  gateway.beforeAnswer = async (refund) => {
+    Object.assign(refund, { currency: "USD" });
+  };
+
+  const res = await click(payment.id);
+
+  expect(res.status).toBe(502);
+  expect(await parkedRow(payment.id)).toMatchObject({
+    status: "REFUND_PENDING",
+    refundedMinor: 0,
+    closedAt: null,
+    refunds: [],
+  });
+  expect(await heldFor(payment.id)).toBe(SEAT_PRICE);
+  expect(await reversalsOf(payment.id)).toBe(0);
+});
+
 it("two clicks at once make one gateway refund", async () => {
   const { payment } = await parkedRupeeCapture();
 
