@@ -390,37 +390,40 @@ describe("issueDraftOrgInvoice", () => {
     });
   });
 
-  it.each([
-    ["2020-03-31", "refuses", null],
-    ["2099-03-31", "quotes the LUT on", "AD0604270099999"],
-  ])(
-    "with a LUT valid till %s, %s a rollup draft with one zero-rated booking",
-    async (validTill, _verb, lutNumber) => {
-      await withLut(validTill, async () => {
-        const tx = txFor(acme());
-        tx.organizationInvoice.findFirst.mockResolvedValue(
-          exportDraft({
-            subtotalPaise: 20_000_000,
-            igstPaise: 1_800_000,
-            lineItems: [
-              { payment: { taxAmountPaise: 0 } },
-              { payment: { taxAmountPaise: 1_800_000 } },
-            ],
-          }),
-        );
-        if (lutNumber === null) {
-          await expect(issue(tx)).rejects.toMatchObject({
-            code: "INVOICE_LUT_NOT_VALID",
-          });
-          expect(tx.organizationInvoice.updateMany).not.toHaveBeenCalled();
-          return;
-        }
-        await issue(tx);
-        const { data } = tx.organizationInvoice.updateMany.mock.calls[0][0];
-        expect(data).toMatchObject({ status: "ISSUED", lutNumber });
+  /** A rollup draft billing one zero-rated booking and one that paid IGST. */
+  const mixedDraft = () =>
+    exportDraft({
+      subtotalPaise: 20_000_000,
+      igstPaise: 1_800_000,
+      lineItems: [
+        { payment: { taxAmountPaise: 0 } },
+        { payment: { taxAmountPaise: 1_800_000 } },
+      ],
+    });
+
+  it("refuses a rollup draft with one zero-rated booking once the LUT has lapsed", async () => {
+    await withLut("2020-03-31", async () => {
+      const tx = txFor(acme());
+      tx.organizationInvoice.findFirst.mockResolvedValue(mixedDraft());
+      await expect(issue(tx)).rejects.toMatchObject({
+        code: "INVOICE_LUT_NOT_VALID",
       });
-    },
-  );
+      expect(tx.organizationInvoice.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  it("quotes the LUT in force on a rollup draft with one zero-rated booking", async () => {
+    await withLut("2099-03-31", async () => {
+      const tx = txFor(acme());
+      tx.organizationInvoice.findFirst.mockResolvedValue(mixedDraft());
+      await issue(tx);
+      const { data } = tx.organizationInvoice.updateMany.mock.calls[0][0];
+      expect(data).toMatchObject({
+        status: "ISSUED",
+        lutNumber: "AD0604270099999",
+      });
+    });
+  });
 
   it("drops a lapsed LUT number from a ₹0 export draft", async () => {
     await withLut("2020-03-31", async () => {
