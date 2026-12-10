@@ -4,22 +4,22 @@
  * declares an incident; only an operator does.
  */
 
+import { MeetingEndReason } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import {
   DEAD_LETTER_PREFIX,
   MAX_REMEDY_ATTEMPTS,
 } from "@/lib/booking/incident-keys";
-import type { MeetingEndReason } from "@/lib/meetings/end-reasons";
 
 const HOUR_MS = 3_600_000;
 const SUGGESTION_DAYS = 7;
 const SIGNAL_ROWS_CAP = 5_000;
 /** Ends a call can have without anything having gone wrong. */
 const EXPECTED_END_REASONS: MeetingEndReason[] = [
-  "call_ended",
-  "session_timeout",
-  "ended_early",
-  "reconciled",
+  MeetingEndReason.CALL_ENDED,
+  MeetingEndReason.SESSION_TIMEOUT,
+  MeetingEndReason.ENDED_EARLY,
+  MeetingEndReason.RECONCILED,
 ];
 /** A bucket is flagged at this many signals and this multiple of the hourly mean. */
 const MIN_SIGNALS = 5;

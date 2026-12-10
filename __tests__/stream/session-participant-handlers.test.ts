@@ -63,8 +63,8 @@ it("a join clears only a non-deliberate, rejoinable end older than itself, on th
     ),
   ).toBe(true);
   expect([...where.endedReason.in].sort()).toEqual([
-    "ended_early",
-    "session_timeout",
+    "ENDED_EARLY",
+    "SESSION_TIMEOUT",
   ]);
   expect(data).toEqual({ endedAt: null, endedReason: null });
   expect(db.meetingPresence.createMany).not.toHaveBeenCalled();

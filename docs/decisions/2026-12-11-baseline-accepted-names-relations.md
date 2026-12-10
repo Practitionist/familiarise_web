@@ -3,7 +3,7 @@
 - **Status**: Accepted. The owner accepted the entries wholesale on 8 December 2026 (`docs/prisma/03-baseline-changes-overview.md`); this record covers AC-J1 and AC-J7 of `docs/prisma/06-baseline-accepted-items.md`. The other AC-J entries have their own records.
 - **Date**: 2026-12-11
 - **Author**: Platform engineering
-- **Related**: `docs/prisma/06-baseline-accepted-items.md` (AC-J); `docs/decisions/2026-12-11-baseline-accepted-names.md`; `docs/api/wire-change-ledger.md` section 6.10; tracker #3265
+- **Related**: `docs/prisma/06-baseline-accepted-items.md` (AC-J); `docs/decisions/2026-12-11-baseline-accepted-names.md`; `docs/api/wire-change-ledger.md` section 6.11; tracker #3265
 
 ## Context
 

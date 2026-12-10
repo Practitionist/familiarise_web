@@ -29,7 +29,7 @@ async function seedPastRoom(
       streamCallId: `occurrence-${booking.occurrenceId}`,
       appointmentOccurrenceId: booking.occurrenceId,
       endedAt: endsAt,
-      endedReason: "session_timeout",
+      endedReason: "SESSION_TIMEOUT",
       attendanceSettledAt: settled ? new Date() : null,
     },
   });
