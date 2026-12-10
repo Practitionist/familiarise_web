@@ -89,8 +89,8 @@ const requiredDescriptionSchema = z
     "Description contains inappropriate language",
   );
 
-/** Blank text, or a plain "None", is the absence the column stores as null. */
-const NOTHING_TO_SAY = /^\s*(none\.?)?\s*$/i;
+/** Trimmed blank text, or a plain "None", is the absence the column stores as null. */
+const NOTHING_TO_SAY = /^(none\.?)?$/i;
 
 // Optional free text (prerequisites, materials). Blank or "none" is stored as null;
 // absent stays absent so an edit leaves the column alone; text must be meaningful and clean.
@@ -108,7 +108,9 @@ const optionalFreeText = (label: string) =>
       `${label} contain inappropriate language`,
     )
     .transform((val) =>
-      val === undefined || !NOTHING_TO_SAY.test(val ?? "") ? val : null,
+      val === undefined || !NOTHING_TO_SAY.test((val ?? "").trim())
+        ? val
+        : null,
     );
 
 const learningOutcomesSchema = z

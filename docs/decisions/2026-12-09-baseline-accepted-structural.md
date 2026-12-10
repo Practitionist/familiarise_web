@@ -3,7 +3,7 @@
 - **Status**: Accepted. The owner accepted the entries wholesale on 8 December 2026 (`docs/prisma/03-baseline-changes-overview.md`). This record covers AC-A3, AC-B2, AC-C4, AC-E1 and AC-E6 of `docs/prisma/06-baseline-accepted-items.md` as they were built, and the choices the build had to make.
 - **Date**: 2026-12-09
 - **Author**: Platform engineering
-- **Related**: `docs/prisma/06-baseline-accepted-items.md`; `docs/api/wire-change-ledger.md` section 6.7; `docs/decisions/2026-12-09-baseline-accepted-types.md`; tracker #3265
+- **Related**: `docs/prisma/06-baseline-accepted-items.md`; `docs/api/wire-change-ledger.md` section 6.8; `docs/decisions/2026-12-09-baseline-accepted-types.md`; tracker #3265
 
 ## Context
 
