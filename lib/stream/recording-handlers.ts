@@ -974,7 +974,7 @@ export async function handleRecordingFailed(
         select: { id: true },
         data: {
           title: "Recording Failed",
-          recordingUrl: "",
+          recordingUrl: null,
           durationInMinutes: 0,
           recordedAt: new Date(),
           streamCallId,

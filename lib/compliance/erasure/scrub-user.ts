@@ -548,14 +548,14 @@ async function purgeSingleUserRecordingOnErasure(
   // A live row is stamped removed at the claim, so a recording_ready racing the vendor deletes is absorbed.
   const [live] = await db.recording.updateManyAndReturn({
     where: { ...eligible, id: recordingId, status: { not: "EXPIRED" } },
-    data: { status: "EXPIRED", recordingUrl: "", removedAt: now },
+    data: { status: "EXPIRED", recordingUrl: null, removedAt: now },
     select: claimSelect,
   });
   const [rec] = live
     ? [live]
     : await db.recording.updateManyAndReturn({
         where: { ...eligible, id: recordingId, status: "EXPIRED" },
-        data: { recordingUrl: "" },
+        data: { recordingUrl: null },
         select: claimSelect,
       });
   if (!rec) return;

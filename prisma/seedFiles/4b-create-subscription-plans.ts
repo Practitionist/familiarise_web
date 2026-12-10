@@ -53,7 +53,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
             subtitle: pick(PLAN_SUBTITLES, i),
             targetAudience: pick(TARGET_AUDIENCE_POOL, i),
             whatsIncluded: pick(WHATS_INCLUDED_POOL, i),
-            prerequisites: "None",
+            prerequisites: null,
             materialProvided: "Basic learning materials and resources",
             learningOutcomes: [
               "Understand basic concepts",

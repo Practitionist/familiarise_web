@@ -527,7 +527,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         }),
         data: expect.objectContaining({
           status: "EXPIRED",
-          recordingUrl: "",
+          recordingUrl: null,
           removalReason: "DECLINED",
         }),
       }),

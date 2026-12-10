@@ -219,7 +219,7 @@ describe("DPDP erasure Stream principal leg", () => {
       }),
       data: {
         status: "EXPIRED",
-        recordingUrl: "",
+        recordingUrl: null,
         removedAt: expect.any(Date),
       },
       select: {

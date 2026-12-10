@@ -134,7 +134,7 @@ export async function discardRecording(args: {
     },
     data: {
       status: RecordingStatus.EXPIRED,
-      recordingUrl: "",
+      recordingUrl: null,
       removedAt: new Date(),
       removalReason: args.reason === "DECLINED" ? "DECLINED" : null,
     },
