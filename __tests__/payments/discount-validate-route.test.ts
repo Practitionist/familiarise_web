@@ -56,6 +56,10 @@ const base = {
   maxUses: null,
   currentUses: 0,
   currency: "INR",
+  discountType: "PERCENTAGE",
+  percentBps: 2500,
+  amountPaise: null,
+  maxDiscountPaise: null,
 };
 
 beforeEach(() => jest.clearAllMocks());
@@ -67,7 +71,8 @@ describe("discount preview shares checkout's arithmetic and guard", () => {
     const code = {
       ...base,
       discountType: "PERCENTAGE",
-      discountValue: 25,
+      percentBps: 2500,
+      amountPaise: null,
       maxDiscountPaise: 20_000,
     };
     findUnique.mockResolvedValue(code);
@@ -81,12 +86,16 @@ describe("discount preview shares checkout's arithmetic and guard", () => {
 
     expect(res.status).toBe(200);
     expect(body.valid).toBe(true);
+    // The wire names the value its type reads; there is no dual-unit discountValue.
+    expect(body).toMatchObject({ percentBps: 2500, amountPaise: null });
+    expect(body).not.toHaveProperty("discountValue");
     // The code's own 20,000 cap is above the floor checkout applies (unregistered, 10 % take):
     // 10 % of 118,000 less ceil(3.54 % of 118,000) = 11,800 − 4,178.
     expect(
       computeDiscountPaise(118_000, {
         discountType: "PERCENTAGE",
-        discountValue: 25,
+        percentBps: 2500,
+        amountPaise: null,
         maxDiscountPaise: 20_000,
       }),
     ).toBe(20_000);
@@ -104,7 +113,8 @@ describe("discount preview shares checkout's arithmetic and guard", () => {
     findUnique.mockResolvedValue({
       ...base,
       discountType: "FIXED_AMOUNT",
-      discountValue: 5_000,
+      percentBps: null,
+      amountPaise: 5_000,
       maxDiscountPaise: null,
       currency: "USD",
     });

@@ -525,7 +525,8 @@ describe("a discount code that changed before the order was created", () => {
       valid: true,
       code: "SAVE10",
       discountType: "PERCENTAGE",
-      discountValue: 10,
+      percentBps: 1000,
+      amountPaise: null,
       discountAmount,
     };
   };

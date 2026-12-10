@@ -72,7 +72,8 @@ beforeEach(() => {
     maxUses: 100,
     currentUses: 3,
     discountType: "PERCENTAGE",
-    discountValue: 10,
+    percentBps: 1000,
+    amountPaise: null,
     maxDiscountPaise: null,
     currency: null,
   });

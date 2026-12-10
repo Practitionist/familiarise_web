@@ -70,7 +70,12 @@ export interface ConsulteePaymentRow {
   planTitle: string;
   consultantName: string;
   organizationId: string | null;
-  discount: { code: string; type: string; value: number } | null;
+  discount: {
+    code: string;
+    type: string;
+    percentBps: number | null;
+    amountPaise: number | null;
+  } | null;
   /** Paise each pre-tax discount took off the list price. */
   discountBreakdown: PaymentDiscountBreakdown;
   refunds: ConsulteePaymentRefund[];
@@ -435,7 +440,8 @@ export function toRow(p: PaymentRecord): ConsulteePaymentRow {
       ? {
           code: p.discountCode.code,
           type: p.discountCode.discountType,
-          value: p.discountCode.discountValue,
+          percentBps: p.discountCode.percentBps,
+          amountPaise: p.discountCode.amountPaise,
         }
       : null,
     discountBreakdown: paymentDiscountBreakdown({
