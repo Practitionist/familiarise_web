@@ -6362,7 +6362,9 @@ model Refund {
   refundId             String         @unique // Gateway-specific refund ID
   dedupeKey            String?        @unique // #1780 — one refund per (payment, occurrence|seat|series): a DB guarantee
   paymentGateway       PaymentGateway
-  metadata             Json? // Additional gateway-specific metadata
+  metadata             Json? // Additional gateway-specific metadata; parsed through refundMetadataSchema (schemas/refund-metadata.ts)
+  /// Whether this refund ended the booking seat, decided once in the transaction that settled it SUCCEEDED; null until then, or when no booking door asked.
+  endsSeat             Boolean?
 
   payment   Payment @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   paymentId String
@@ -7164,7 +7166,10 @@ model DiscountCode {
   code             String       @unique
   description      String
   discountType     DiscountType
-  discountValue    Int // For PERCENTAGE: whole number (10 = 10%). For FIXED_AMOUNT: in paise
+  /// PERCENTAGE only: basis points, 2100 = 21%; sidecar CHECK discount_code_value_matches_type.
+  percentBps       Int?
+  /// FIXED_AMOUNT only: paise off the base price.
+  amountPaise      BigInt?
   currency         Currency     @default(INR) // Currency for FIXED_AMOUNT discounts
   isActive         Boolean      @default(true)
   expiresAt        DateTime? @db.Timestamptz(3)
@@ -8235,8 +8240,8 @@ enum WebhookEndpointStatus {
 
 /// One row per delivery attempt cycle for a (WebhookEndpoint, eventType,
 /// payload) tuple. The worker (scripts/cleanup/dispatch-outbound-webhooks.ts)
-/// polls (status, nextRetryAt) and walks the exponential backoff schedule
-/// (1m → 5m → 30m → 2h → 8h) before marking FAILED at attempt 5. `signature`
+/// polls (status, nextRetryAt), retries after 1m → 5m → 30m → 2h and marks
+/// DEAD_LETTER on the fifth failed attempt; a permanent 4xx is FAILED at once. `signature`
 /// stores the `t=...,v1=...` envelope so re-deliveries can reproduce the
 /// same header for the receiver's idempotency key.
 model WebhookOutbox {
@@ -8246,7 +8251,7 @@ model WebhookOutbox {
   eventType         String
   payload           Json
   signature         String?
-  status            DeliveryStatus  @default(PENDING)
+  status            OutboxStatus    @default(PENDING)
   httpStatusCode    Int?
   attempts          Int             @default(0)
   nextRetryAt       DateTime? @db.Timestamptz(3)
@@ -8260,18 +8265,6 @@ model WebhookOutbox {
   @@index([webhookEndpointId, createdAt])
   @@index([status, updatedAt])
   @@map("OutboundWebhookDelivery")
-}
-
-enum DeliveryStatus {
-  PENDING
-  IN_FLIGHT
-  SUCCESS
-  RETRY
-  FAILED
-  /// All retry attempts exhausted — terminal, operator-replayable via the
-  /// redeliver route. FAILED stays for receiver-rejected (permanent 4xx /
-  /// endpoint paused) deliveries.
-  DEAD_LETTER
 }
 
 /// Transactional-email dead-letter. deliver() (lib/email/) persists the already
@@ -8292,7 +8285,7 @@ model EmailOutbox {
   htmlBody    String              @db.Text
   textBody    String?             @db.Text
   emailType   String
-  status      EmailDeliveryStatus @default(PENDING)
+  status      OutboxStatus        @default(PENDING)
   attempts    Int                 @default(0)
   nextRetryAt DateTime?           @db.Timestamptz(3)
   lastError   String?             @db.Text
@@ -8325,7 +8318,7 @@ model EmailBatchOutbox {
   idempotencyKey String              @unique
   emailType      String
   payload        Json
-  status         EmailDeliveryStatus @default(PENDING)
+  status         OutboxStatus        @default(PENDING)
   attempts       Int                 @default(0)
   nextRetryAt    DateTime?           @db.Timestamptz(3)
   lastError      String?             @db.Text
@@ -8355,7 +8348,7 @@ model NotificationOutbox {
   entityRef      String?
   // #1654 — quiet-hours / zoned deferral: the relay skips the row until this instant.
   notBefore      DateTime?              @db.Timestamptz(3)
-  status         EmailDeliveryStatus    @default(PENDING)
+  status         OutboxStatus           @default(PENDING)
   attempts       Int                    @default(0)
   nextRetryAt    DateTime?              @db.Timestamptz(3)
   lastError      String?                @db.Text
@@ -8389,15 +8382,6 @@ enum NotificationCategory {
 enum NotificationOutboxKind {
   SINGLE
   MULTI
-}
-
-/// Deliberately shared by every outbox-shaped table (EmailOutbox, EmailBatchOutbox, NotificationOutbox).
-enum EmailDeliveryStatus {
-  PENDING
-  RETRY
-  SENT
-  /// All retries exhausted — terminal, operator-replayable.
-  DEAD_LETTER
 }
 
 /// #1647 — one row per Resend webhook event (`email.delivered`, `email.bounced`, ...);
@@ -8531,7 +8515,7 @@ model StreamRevocationOutbox {
   counterpartUserId String?
   planType          CollaboratorType?
   planId            String
-  status            RetryStatus          @default(PENDING)
+  status            OutboxStatus         @default(PENDING)
   attempts          Int                  @default(0)
   nextRetryAt       DateTime?            @db.Timestamptz(3)
   lastError         String?              @db.Text
@@ -8564,6 +8548,8 @@ enum ErasureVendor {
   STREAM
   NOVU
   RAZORPAY
+  /// The erased user's stored files: Supabase Storage objects, R2 recordings and Stream's recording copies.
+  STORAGE
 }
 
 /// Durable outbox row for external vendor erasure steps (Novu subscriber,
@@ -8576,7 +8562,7 @@ model VendorErasureOutbox {
   vendor           ErasureVendor
   vendorRef        String
   payload          Json?
-  status           RetryStatus    @default(PENDING)
+  status           OutboxStatus   @default(PENDING)
   attempts         Int            @default(0)
   nextRetryAt      DateTime?      @db.Timestamptz(3)
   lastError        String?        @db.Text
@@ -8589,12 +8575,18 @@ model VendorErasureOutbox {
   @@map("VendorErasureRetry")
 }
 
-/// Declared after the model that uses it. FAILED = the last attempt failed and
-/// the next is scheduled; SUCCEEDED is terminal.
-enum RetryStatus {
+/// Deliberately shared by every outbox table. PENDING and RETRY are due work, IN_FLIGHT is a claimed
+/// row (WebhookOutbox only); SENT, FAILED and DEAD_LETTER settle it. Sets: lib/outbox/status.ts.
+enum OutboxStatus {
   PENDING
-  SUCCEEDED
+  IN_FLIGHT
+  /// Always carries a nextRetryAt (the *_retry_has_due_time sidecar CHECKs).
+  RETRY
+  SENT
+  /// The receiver permanently rejected it, or its endpoint was switched off; operator-replayable.
   FAILED
+  /// Retries ran out or a policy refused it (reason in lastError); operator-replayable.
+  DEAD_LETTER
 }
 
 enum ErasureStatus {

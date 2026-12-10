@@ -186,6 +186,35 @@ describe("Novu off-boarding on the admin erasure path", () => {
     await scrubUser(makeDb(true) as never, "u1");
     expect(deleteSubscriber).toHaveBeenCalledWith("u1");
   });
+
+  it("keeps a leg past its attempt cap dead-lettered when a manual retry is refused again", async () => {
+    deleteSubscriber.mockResolvedValue(false);
+    const updateMany = jest.fn(async () => ({ count: 1 }));
+    const db = makeDb(true) as unknown as Record<string, unknown>;
+    const legs = {
+      findUnique: jest.fn(async () => ({ status: "DEAD_LETTER", attempts: 6 })),
+      updateMany,
+      createMany: jest.fn(async () => ({ count: 0 })),
+    };
+    const withLegs = new Proxy(db, {
+      get: (target, model: string) =>
+        model === "vendorErasureOutbox"
+          ? legs
+          : model === "erasureRequest"
+            ? { findFirst: jest.fn(async () => ({ id: "er-1" })) }
+            : target[model],
+    });
+
+    await scrubUser(withLegs as never, "u1");
+
+    const novu = (
+      updateMany.mock.calls as unknown as [{ where: { vendor: string } }][]
+    ).find(([args]) => args.where.vendor === "NOVU");
+    expect(novu?.[0]).toMatchObject({
+      where: { status: "DEAD_LETTER", attempts: 6 },
+      data: { status: "DEAD_LETTER", nextRetryAt: null },
+    });
+  });
 });
 
 describe("support evidence files on the erasure paths", () => {

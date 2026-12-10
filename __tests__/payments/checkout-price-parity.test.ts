@@ -68,7 +68,15 @@ async function serverAmount(input: ServerInputs): Promise<Amounts> {
     discount: input.discount
       ? {
           discountType: input.discount.type,
-          discountValue: input.discount.value,
+          // The scenario names whole percent; the code stores basis points.
+          percentBps:
+            input.discount.type === "PERCENTAGE"
+              ? input.discount.value * 100
+              : null,
+          amountPaise:
+            input.discount.type === "FIXED_AMOUNT"
+              ? input.discount.value
+              : null,
           maxDiscountPaise:
             input.discount.type === "PERCENTAGE"
               ? (input.discount.maxDiscountPaise ?? null)
@@ -360,7 +368,11 @@ describe("checkout price parity — the edges that actually move money", () => {
       basePaise: 500000,
       buyerCountry: "IN",
       gstRegime: "REGISTERED",
-      discount: { discountType: "PERCENTAGE", discountValue: 10 },
+      discount: {
+        discountType: "PERCENTAGE",
+        percentBps: 1000,
+        amountPaise: null,
+      },
       useReferralCredits: true,
       creditCapBps: 10_000,
       promoFeeBps: PROMO_FEE_BPS,
@@ -416,8 +428,12 @@ describe("checkout price parity — the edges that actually move money", () => {
         basePaise: 500000,
         buyerCountry: "IN",
         gstRegime: "REGISTERED",
-        discount: { discountType: "PERCENTAGE", discountValue: 150 },
+        discount: {
+          discountType: "PERCENTAGE",
+          percentBps: 15_000,
+          amountPaise: null,
+        },
       }),
-    ).rejects.toThrow(/between 1 and 100/);
+    ).rejects.toThrow(/Invalid discount code/);
   });
 });

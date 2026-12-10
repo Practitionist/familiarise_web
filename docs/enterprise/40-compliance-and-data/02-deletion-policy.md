@@ -144,10 +144,62 @@ The flow runs through four steps and a self-imposed clock.
 2. An admin reviews the queue via `GET /api/admin/erasure-requests`.
 3. The admin processes a request via
    `POST /api/admin/erasure-requests/[id]/process`, which flips the
-   status to IN_PROGRESS, runs `scrubUser`, and marks the row COMPLETED.
+   status to IN_PROGRESS, re-arms any dead-lettered vendor erasure step,
+   runs `scrubUser`, and marks the row COMPLETED only once no
+   `StreamRevocationOutbox` or `VendorErasureOutbox` step of the request is
+   owed (`completeErasureRequestIfSettled` in
+   `lib/compliance/erasure/request-completion.ts`, one conditional write that
+   the retry sweep uses too). Each external side effect is a step row: Novu,
+   Stream, Razorpay, and `STORAGE` for the user's stored files, which the
+   sweep retries by re-running the deletions (`retryErasedUserStoredFiles`,
+   safe to repeat). The `STORAGE` step settles only once a fresh listing of
+   every owner folder, R2 recording prefix and Stream recording comes back
+   without the user's files; a folder is emptied by listing it again from
+   the start until nothing is left, never by paging through it while
+   deleting, because offset pages shift as objects go. An empty listing only
+   counts three hours after the scrub (`LATE_WRITE_WINDOW_MS` in
+   `lib/compliance/erasure/storage-hold.ts`), because an upload URL or a
+   recording copy that began before it could still write a file until then;
+   see "How long an erasure takes" below. While a step is owed
+   the request stays IN_PROGRESS, the route answers 202 with the owed steps
+   (vendor steps and Stream revocations), and a repeat call is allowed. An
+   attempt that fails after another attempt or the sweep settled the work
+   changes nothing: a failure never moves a `SENT` step or Stream revocation
+   back, a second scrub of the same request never resets a settled step, and
+   the route writes the request's status only while it is still PENDING or
+   IN_PROGRESS, answering 409 when it is already COMPLETED or REJECTED. A
+   storage bucket is created on its first upload, so one that does not exist
+   yet counts as empty; any other listing error keeps the step owed.
 4. Alternatively the admin rejects the request via
    `POST /api/admin/erasure-requests/[id]/reject` with a required
    `reason` — for example, the user has an open financial dispute.
+
+##### How long an erasure takes
+
+The person's own rows are scrubbed at once. The request itself stays
+`IN_PROGRESS` for about three hours, because a file can still arrive from
+something that started before the scrub: a Supabase signed upload URL works
+for two hours after it was issued, an R2 upload URL for one, and a running
+recording copy for up to 12 minutes. When the three hours are over the retry
+sweep deletes whatever landed, checks that nothing is left, and completes the
+request. Waiting spends none of the step's six attempts, and the compliance
+page says under the request's status what it is waiting for and until when.
+
+| What happens                                           | When the request completes                                                            |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Nothing arrives late                                   | 3 h to 3 h 30 min after the scrub (the sweep runs every 30 minutes)                   |
+| The closing check finds a recording that slipped in    | It is deleted and the wait runs once more: up to 7 h                                  |
+| Storage, R2 or Stream is down during the closing check | The check is retried after 1 min, 5 min, 30 min, 2 h and 8 h                          |
+| It is still down after six attempts                    | Never by itself: the step is dead-lettered until an admin processes the request again |
+
+For example, an admin processes a request at 10:00. The learner had opened a
+profile-photo upload at 09:59, and the browser sends the photo at 11:30. The
+photo lands in the private staging bucket, where no page can show it. At 13:15
+the sweep deletes it, finds every folder empty and marks the request
+`COMPLETED`.
+
+This wait is well inside our 30-day promise, and the DPDP Rules set no
+deadline that it could miss.
 
 Our **30-day erasure turnaround is an internal service standard, not a
 statutory deadline.** The DPDP Rules 2025 fix no fixed response time for

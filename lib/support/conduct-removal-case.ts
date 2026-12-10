@@ -9,6 +9,7 @@ import prisma, {
   type PrismaLike,
   type Tx,
 } from "@/lib/prisma";
+import { OUTBOX_OWED } from "@/lib/outbox/status";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
   isFreeCreditIntent,
@@ -838,7 +839,7 @@ export async function settleDecidedRemoval(caseId: string): Promise<void> {
           kind: "CONDUCT_CALL_BLOCK",
           planId: target.appointmentId,
           userId: target.userId,
-          status: { not: "SUCCEEDED" },
+          status: { in: [...OUTBOX_OWED] },
         },
         select: { nextRetryAt: true },
       }),

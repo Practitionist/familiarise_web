@@ -126,8 +126,9 @@ tax-inclusive total. It returns `originalAmount`, `discountPaise`,
 `discountedAmount`, `taxAmount`, `taxRate`, `isZeroRated`, `taxedAmount`,
 `creditsApplied`, `amount`, `isInternational` and `tax`. Its helpers
 `computeDiscountPaise` (which multiplies before dividing, and throws outright on
-a negative `discountValue` or `maxDiscountPaise`, since either would raise the price
-above list) and `isCreditRedemptionEligible` are exported only so the parity
+a negative `maxDiscountPaise`, or a code whose `percentBps` or `amountPaise` does not
+match its type (`isWellFormedDiscount`), since either would raise the price
+above list or price in the wrong unit) and `isCreditRedemptionEligible` are exported only so the parity
 suite can drive them; neither has a production call site outside the module, and
 neither should be reimplemented.
 

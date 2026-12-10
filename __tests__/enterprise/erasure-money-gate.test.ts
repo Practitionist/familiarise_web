@@ -85,8 +85,14 @@ jest.mock("../../lib/prisma", () => ({
         userId: "u1",
         status: "PENDING",
       })),
-      update: jest.fn(async () => ({})),
+      updateMany: jest.fn(async () => ({ count: 1 })),
     },
+    // No vendor erasure step is owed, so a clean scrub completes the request.
+    vendorErasureOutbox: {
+      updateMany: jest.fn(async () => ({ count: 0 })),
+      findMany: jest.fn(async () => []),
+    },
+    streamRevocationOutbox: { findMany: jest.fn(async () => []) },
     user: {
       findUnique: jest.fn(async () => ({
         id: "u1",
@@ -163,7 +169,7 @@ describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
     expect(body.counts).toMatchObject({ unsettledEarnings: 1 });
     expect(prisma.$transaction).not.toHaveBeenCalled();
     // The request was not moved to IN_PROGRESS either.
-    expect(prisma.erasureRequest.update).not.toHaveBeenCalled();
+    expect(prisma.erasureRequest.updateMany).not.toHaveBeenCalled();
   });
 
   it("scrubs a clean user and nulls the consultee's goals in the transaction", async () => {
@@ -195,8 +201,8 @@ describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
     expect(body.counts).toMatchObject({ activeSubscriptions: 1 });
     // The transaction threw before its later writes, so it rolls back whole.
     expect(tx.account.deleteMany).not.toHaveBeenCalled();
-    expect(prisma.erasureRequest.update).toHaveBeenLastCalledWith({
-      where: { id: "er_1" },
+    expect(prisma.erasureRequest.updateMany).toHaveBeenLastCalledWith({
+      where: { id: "er_1", status: "IN_PROGRESS" },
       data: { status: "PENDING" },
     });
   });
@@ -210,9 +216,9 @@ describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
     expect(res.status).toBe(202);
     expect(body.status).toBe("IN_PROGRESS");
     expect(body.vendorFailures).toHaveLength(1);
-    expect(prisma.erasureRequest.update).toHaveBeenLastCalledWith(
+    expect(prisma.erasureRequest.updateMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        where: { id: "er_1" },
+        where: { id: "er_1", status: { in: ["PENDING", "IN_PROGRESS"] } },
         data: expect.objectContaining({
           status: "IN_PROGRESS",
         }),

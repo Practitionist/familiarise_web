@@ -25,11 +25,11 @@ const mockRetryTable = {
       where: { kind?: string; planId?: string };
       data: { status: string };
     };
-    if (data.status !== "SUCCEEDED") return { count: 0 };
+    if (data.status !== "SENT") return { count: 0 };
     const settled = retryRows.filter(
       (row) => row.kind === where.kind && row.planId === where.planId,
     );
-    for (const row of settled) row.status = "SUCCEEDED";
+    for (const row of settled) row.status = "SENT";
     return { count: settled.length };
   }),
   update: jest.fn(async () => ({})),

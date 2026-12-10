@@ -22,8 +22,8 @@ import {
   type AppointmentWithOwnership,
 } from "@/lib/stream/recording-utils";
 import {
-  discardDeclinedRecording,
-  wasDeclinedDuringRecording,
+  discardRecording,
+  recordingDiscardReason,
 } from "@/lib/stream/recording-decline";
 import {
   absorbIntoErasedRecording,
@@ -435,17 +435,17 @@ export class RecordingService {
       notify,
     } = params;
 
-    if (
-      await wasDeclinedDuringRecording(
-        sessionId,
-        appointment,
-        new Date(streamRec.end_time),
-      )
-    ) {
-      await discardDeclinedRecording({
+    const discard = await recordingDiscardReason(
+      sessionId,
+      appointment,
+      new Date(streamRec.end_time),
+    );
+    if (discard) {
+      await discardRecording({
         meetingId: sessionId,
         streamCallId,
         filename: streamRec.filename,
+        reason: discard,
       });
       return;
     }

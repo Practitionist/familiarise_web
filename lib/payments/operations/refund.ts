@@ -105,7 +105,6 @@ import {
 import {
   seatIntentOf,
   settleRefundSeatTx,
-  storedSeatDecision,
   storedSeatIntent,
   type SeatDecision,
 } from "./refund-seat";
@@ -157,9 +156,12 @@ import {
   type OwedMarkerInput,
   type RefundOwedMarker,
 } from "./refund-owed";
-import { type HandSettledOwed } from "./owed-refund-failure";
 import { paysTopUpsTx } from "./top-up-attribution";
-import type { PaidTopUp } from "./top-up-record";
+import {
+  refundMetadataObject,
+  type HandSettledOwed,
+  type PaidTopUp,
+} from "@/schemas/refund-metadata";
 
 import {
   applyCappedEarningReversal,
@@ -261,6 +263,7 @@ export async function findDedupedRefund(
       amountPaise: true,
       status: true,
       metadata: true,
+      endsSeat: true,
     },
   });
   if (!row) return null;
@@ -275,7 +278,7 @@ export async function findDedupedRefund(
     return null;
   }
   assertRefundReplayMatches(row, request);
-  const endsSeat = storedSeatDecision(row.metadata);
+  const endsSeat = row.endsSeat ?? undefined;
   const legacySeat =
     row.status === RefundStatus.SUCCEEDED &&
     endsSeat === undefined &&
@@ -903,12 +906,8 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
           ...(gateway.metadata
             ? {
                 metadata: {
-                  ...(reserved.metadata &&
-                  typeof reserved.metadata === "object" &&
-                  !Array.isArray(reserved.metadata)
-                    ? reserved.metadata
-                    : {}),
-                  ...(gateway.metadata as Record<string, unknown>),
+                  ...refundMetadataObject(reserved.metadata),
+                  ...refundMetadataObject(gateway.metadata),
                 } as Prisma.InputJsonValue,
               }
             : {}),
@@ -969,12 +968,8 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
           where: { id: reserved.id, status: RefundStatus.PENDING },
           data: {
             metadata: {
-              ...(reserved.metadata &&
-              typeof reserved.metadata === "object" &&
-              !Array.isArray(reserved.metadata)
-                ? reserved.metadata
-                : {}),
-              ...(gateway.metadata as Record<string, unknown>),
+              ...refundMetadataObject(reserved.metadata),
+              ...refundMetadataObject(gateway.metadata),
             } as Prisma.InputJsonValue,
           },
         })

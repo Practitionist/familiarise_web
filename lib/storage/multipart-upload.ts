@@ -11,6 +11,8 @@ import {
   type Prisma,
 } from "@prisma/client";
 
+import { oneToOneAppointmentOf } from "@/lib/compliance/erasure/one-to-one-bookings";
+import { LATE_WRITE_WINDOW_MS } from "@/lib/compliance/erasure/storage-hold";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { digitalProductsBucket } from "@/lib/digital-products/storage";
 import { reportSentryError } from "@/lib/observability/report";
@@ -777,12 +779,33 @@ export function settleProductAssetUploadTx(
   });
 }
 
-/** Erasure: CAS the user's live uploads, recordings and product files alike, to ABORTED inside the scrub transaction. */
-export function abortUserUploadsTx(tx: Tx, userId: string) {
+/** An erased user's uploads: their own, and anyone's recording of a 1:1 session they were in. */
+function erasedUserUploads(userId: string): Prisma.MultipartUploadWhereInput {
+  return {
+    OR: [
+      { uploadedById: userId },
+      { occurrence: { appointment: oneToOneAppointmentOf({ id: userId }) } },
+    ],
+  };
+}
+
+/** Erasure: CAS the erased user's live uploads to ABORTED inside the scrub transaction. */
+export function abortUserUploadsTx(
+  tx: Pick<Tx, "multipartUpload">,
+  userId: string,
+) {
   return tx.multipartUpload.updateManyAndReturn({
-    where: { uploadedById: userId, status: { in: LIVE } },
+    where: { ...erasedUserUploads(userId), status: { in: LIVE } },
     data: { status: MultipartUploadStatus.ABORTED },
-    select: { id: true, purpose: true, storageKey: true, r2UploadId: true },
+    select: {
+      id: true,
+      purpose: true,
+      storageKey: true,
+      r2UploadId: true,
+      uploadedById: true,
+      occurrenceId: true,
+      originalName: true,
+    },
   });
 }
 
@@ -838,22 +861,31 @@ export async function releaseErasedUserUploads(
 }
 
 /**
- * The erasure retry: releases the R2 storage of every ABORTED session the
- * erased user left, then deletes the rows R2 confirmed, so a later retry has none.
+ * The erasure retry: aborts any session opened meanwhile, releases the R2 storage of every
+ * ABORTED one, then deletes the rows R2 confirmed. A row younger than the late-write window
+ * stays: only it names the object a completion still in flight could publish.
  */
 export async function retryErasedUserUploads(
   db: Pick<PrismaLike, "multipartUpload">,
   userId: string,
 ): Promise<string[]> {
+  await abortUserUploadsTx(db, userId);
   const sessions = await db.multipartUpload.findMany({
-    where: { uploadedById: userId, status: MultipartUploadStatus.ABORTED },
+    where: {
+      ...erasedUserUploads(userId),
+      status: MultipartUploadStatus.ABORTED,
+    },
     select: { id: true, purpose: true, storageKey: true, r2UploadId: true },
   });
   if (sessions.length === 0) return [];
   const { released, failures } = await releaseByPurpose(sessions);
   if (released.length > 0) {
     await db.multipartUpload.deleteMany({
-      where: { id: { in: released }, status: MultipartUploadStatus.ABORTED },
+      where: {
+        id: { in: released },
+        status: MultipartUploadStatus.ABORTED,
+        updatedAt: { lt: new Date(Date.now() - LATE_WRITE_WINDOW_MS) },
+      },
     });
   }
   return erasedUploadFailures(failures, userId);

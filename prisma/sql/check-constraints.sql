@@ -1536,6 +1536,38 @@ CREATE INDEX IF NOT EXISTS "NotificationOutbox_active_outbox_idx"
   WHERE "status" IN ('PENDING', 'RETRY');
 
 -- SPLIT
+-- An outbox row waiting for a retry always says when; a drainer that gave up writes DEAD_LETTER instead.
+ALTER TABLE "FailedEmail" DROP CONSTRAINT IF EXISTS "failed_email_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "FailedEmail" ADD CONSTRAINT "failed_email_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "FailedEmailBatch" DROP CONSTRAINT IF EXISTS "failed_email_batch_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "FailedEmailBatch" ADD CONSTRAINT "failed_email_batch_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "NotificationOutbox" DROP CONSTRAINT IF EXISTS "notification_outbox_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "NotificationOutbox" ADD CONSTRAINT "notification_outbox_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "OutboundWebhookDelivery" DROP CONSTRAINT IF EXISTS "outbound_webhook_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "OutboundWebhookDelivery" ADD CONSTRAINT "outbound_webhook_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "StreamRevocationRetry" DROP CONSTRAINT IF EXISTS "stream_revocation_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "StreamRevocationRetry" ADD CONSTRAINT "stream_revocation_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "VendorErasureRetry" DROP CONSTRAINT IF EXISTS "vendor_erasure_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "VendorErasureRetry" ADD CONSTRAINT "vendor_erasure_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+
+-- SPLIT
 -- A stamped refund-owed amount is positive; NULL means the full remaining balance.
 ALTER TABLE "Payment" DROP CONSTRAINT IF EXISTS "payment_refund_owed_paise_positive";
 -- SPLIT
@@ -1789,7 +1821,7 @@ ALTER TABLE "StreamRevocationRetry" ADD CONSTRAINT "stream_revocation_retry_owne
 -- One open retry per revocation target; a settled row frees the key for the next revocation.
 CREATE UNIQUE INDEX IF NOT EXISTS "stream_revocation_retry_open_key"
   ON "StreamRevocationRetry" ("kind", "planId", "userId")
-  WHERE "erasureRequestId" IS NULL AND "status" <> 'SUCCEEDED';
+  WHERE "erasureRequestId" IS NULL AND "status" <> 'SENT';
 -- SPLIT
 -- One open admin run request per job; a settled request frees the job for the next one.
 CREATE UNIQUE INDEX IF NOT EXISTS "admin_run_request_one_open_key"
@@ -2227,6 +2259,18 @@ ALTER TABLE "DiscountCode" DROP CONSTRAINT IF EXISTS "discount_code_max_discount
 -- SPLIT
 ALTER TABLE "DiscountCode" ADD CONSTRAINT "discount_code_max_discount_nonnegative"
   CHECK ("maxDiscount" IS NULL OR "maxDiscount" >= 0);
+-- SPLIT
+-- A code carries exactly the value its type reads: basis points for a percentage, paise for a fixed amount.
+-- IS NOT NULL keeps a missing value from making the CHECK unknown, which Postgres accepts.
+ALTER TABLE "DiscountCode" DROP CONSTRAINT IF EXISTS "discount_code_value_matches_type";
+-- SPLIT
+ALTER TABLE "DiscountCode" ADD CONSTRAINT "discount_code_value_matches_type"
+  CHECK (
+    ("discountType" = 'PERCENTAGE' AND "percentBps" IS NOT NULL
+      AND "percentBps" BETWEEN 1 AND 10000 AND "amountPaise" IS NULL)
+    OR ("discountType" = 'FIXED_AMOUNT' AND "amountPaise" IS NOT NULL
+      AND "amountPaise" > 0 AND "percentBps" IS NULL)
+  );
 -- SPLIT
 ALTER TABLE "Dispute" DROP CONSTRAINT IF EXISTS "dispute_deducted_nonnegative";
 -- SPLIT
