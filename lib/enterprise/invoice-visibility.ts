@@ -4,7 +4,7 @@ import { hasOrgPermission } from "@/lib/auth/org-permissions";
 
 /** A draft invoice is visible only to a role that manages billing. */
 export function canSeeDraftInvoices(role: OrgRole): boolean {
-  return hasOrgPermission(role, "billing.manage");
+  return hasOrgPermission({ role }, "billing.manage");
 }
 
 /**

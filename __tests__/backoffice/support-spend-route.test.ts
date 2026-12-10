@@ -136,7 +136,7 @@ describe("GET /api/admin/support-spend", () => {
   });
 
   it("refuses a non-operator", async () => {
-    mockViewer.role = "CONSULTANT";
+    mockViewer.role = "USER";
     expect((await getSpend(spendRequest())).status).toBe(403);
     expect(mockOpsFindMany).not.toHaveBeenCalled();
   });

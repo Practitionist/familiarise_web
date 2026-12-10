@@ -61,6 +61,10 @@ import {
 } from "@/lib/scheduling/weeklyUtcOffset";
 import { partitionWeeklyRows } from "@/utils/schedule/weekly-projection";
 import { malformedIdResponse, readJsonBody } from "@/lib/api/parse";
+import {
+  isMembershipRestrictError,
+  profileInMembershipResponse,
+} from "@/lib/profiles/profile-in-membership";
 // The Booking requests settings; null clears the cap. Only the PATCH writes
 // them, so a whole-profile save can never carry a stale copy back.
 const bookingRequestFields = z
@@ -826,6 +830,11 @@ export async function DELETE(
       });
     }
 
+    const membershipLinks = await prisma.membership.count({
+      where: { expertProfileId: id },
+    });
+    if (membershipLinks > 0) return profileInMembershipResponse();
+
     // No money ever moved — full hard delete is safe. The collaborator rows
     // cascade with the profile, so their plans are captured in the same
     // transaction as the deletes, before the profile goes (#1580).
@@ -861,7 +870,10 @@ export async function DELETE(
       })
       .catch((error: unknown) => {
         // A booking made since the count keeps its plan; nothing was deleted.
-        if (isForeignKeyViolation(error)) return null;
+        // A membership key refusal is not a booking: the outer catch names it.
+        if (isForeignKeyViolation(error) && !isMembershipRestrictError(error)) {
+          return null;
+        }
         throw error;
       });
     if (hardRemoved === null) {
@@ -878,6 +890,7 @@ export async function DELETE(
     purgeExpertSurfaces(id);
     return NextResponse.json({ message: "Consultant deleted successfully" });
   } catch (error) {
+    if (isMembershipRestrictError(error)) return profileInMembershipResponse();
     return apiError({ tag: "[Consultant.DELETE]", error, subsystem: "auth" });
   }
 }

@@ -1,5 +1,7 @@
+import type { Persona } from "@prisma/client";
+
 /** Which side of a session an account can sit on; held when the profile row exists. */
-export type Persona = "EXPERT" | "LEARNER";
+export type { Persona };
 
 /** The profile ids the session carries; a persona is never read from `User.role`. */
 export interface PersonaSource {
@@ -28,4 +30,21 @@ export function personaHomeHref(
   return user.learnerProfileId
     ? `/dashboard/consultee/${user.learnerProfileId}/home`
     : null;
+}
+
+/** The relation select that reads an account's two persona profile ids. */
+export const PERSONA_PROFILE_SELECT = {
+  expertProfile: { select: { id: true } },
+  learnerProfile: { select: { id: true } },
+} as const;
+
+/** The profile ids from a user row read with `PERSONA_PROFILE_SELECT`. */
+export function personaProfileIds(row: {
+  expertProfile?: { id: string } | null;
+  learnerProfile?: { id: string } | null;
+}): { expertProfileId: string | null; learnerProfileId: string | null } {
+  return {
+    expertProfileId: row.expertProfile?.id ?? null,
+    learnerProfileId: row.learnerProfile?.id ?? null,
+  };
 }

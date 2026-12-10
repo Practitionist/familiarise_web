@@ -106,7 +106,7 @@ function readExperts(orgId: string) {
     where: {
       organizationId: orgId,
       status: "ACTIVE",
-      role: "EXPERT",
+      persona: "EXPERT",
       expertProfileId: { not: null },
     },
     select: {

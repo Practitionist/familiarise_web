@@ -150,7 +150,7 @@ async function takeCannotFundPromo(
   const hostMembership = await db.membership.findFirst({
     where: {
       expertProfileId: consultantProfileId,
-      role: "EXPERT",
+      persona: "EXPERT",
       status: "ACTIVE",
       organization: { canHost: true, status: "ACTIVE" },
     },

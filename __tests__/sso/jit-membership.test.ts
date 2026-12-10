@@ -5,7 +5,8 @@
 /**
  * SSO JIT writes the typed Membership straight from the sso() provisionUser
  * hook. Covers the gates (org lifecycle, unverified seat cap), a pending
- * invitation's role, idempotent re-login, and a provider without an org.
+ * invitation's role and persona, idempotent re-login, and a provider without
+ * an org. A join without an invitation is role MEMBER with the org's persona.
  */
 
 import { Prisma } from "@prisma/client";
@@ -39,8 +40,9 @@ jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
   dispatchWebhookEvent: (a: unknown) => dispatchWebhookEvent(a),
 }));
 
-const applyMembershipRoleEffects = jest.fn(
+const applyMembershipPersonaEffects = jest.fn(
   async (_tx: unknown, _input: unknown) => ({
+    persona: "LEARNER" as const,
     learnerProfileId: "consultee_1",
     expertProfileId: null,
     payoutRecipient: "SELF" as const,
@@ -50,8 +52,8 @@ const recomputeConsultantIsIndependent = jest.fn(
   async (_tx: unknown, _id: string) => undefined,
 );
 jest.mock("../../lib/api/organizations/membership-transitions", () => ({
-  applyMembershipRoleEffects: (t: unknown, input: unknown) =>
-    applyMembershipRoleEffects(t, input),
+  applyMembershipPersonaEffects: (t: unknown, input: unknown) =>
+    applyMembershipPersonaEffects(t, input),
   recomputeConsultantIsIndependent: (t: unknown, id: string) =>
     recomputeConsultantIsIndependent(t, id),
 }));
@@ -68,13 +70,15 @@ const input = {
 
 function org(
   status: string,
-  defaultRoleForAutoJoin?: string,
+  defaultPersonaForAutoJoin?: string,
   capabilities = { canSponsor: true, canHost: true },
 ) {
   return {
     status,
     ...capabilities,
-    ssoSettings: defaultRoleForAutoJoin ? { defaultRoleForAutoJoin } : null,
+    ssoSettings: defaultPersonaForAutoJoin
+      ? { defaultPersonaForAutoJoin }
+      : null,
   };
 }
 
@@ -88,9 +92,10 @@ beforeEach(() => {
   tx.invitation.updateMany.mockResolvedValue({ count: 1 });
 });
 
-it("creates an ACTIVE membership with the org's auto-join role in a Serializable transaction", async () => {
+it("creates an ACTIVE MEMBER with the org's auto-join persona in a Serializable transaction", async () => {
   db.organization.findUnique.mockResolvedValue(org("ACTIVE", "EXPERT"));
-  applyMembershipRoleEffects.mockResolvedValueOnce({
+  applyMembershipPersonaEffects.mockResolvedValueOnce({
+    persona: "EXPERT",
     learnerProfileId: null,
     expertProfileId: "consultant_1",
     payoutRecipient: "SELF",
@@ -99,22 +104,23 @@ it("creates an ACTIVE membership with the org's auto-join role in a Serializable
   await expect(provisionSsoMembership(input)).resolves.toEqual({
     kind: "joined",
     organizationId: "org_1",
-    role: "EXPERT",
+    role: "MEMBER",
   });
 
   expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {
     isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
   });
-  expect(applyMembershipRoleEffects).toHaveBeenCalledWith(tx, {
+  expect(applyMembershipPersonaEffects).toHaveBeenCalledWith(tx, {
     userId: "user_1",
-    role: "EXPERT",
+    persona: "EXPERT",
   });
   expect(tx.membership.create).toHaveBeenCalledWith({
     data: {
       userId: "user_1",
       organizationId: "org_1",
-      role: "EXPERT",
+      role: "MEMBER",
       status: "ACTIVE",
+      persona: "EXPERT",
       learnerProfileId: null,
       expertProfileId: "consultant_1",
       payoutRecipient: "SELF",
@@ -158,6 +164,7 @@ it("applies a pending invitation's role and marks the invitation accepted", asyn
   tx.invitation.findFirst.mockResolvedValue({
     id: "inv_1",
     role: "MAINTAINER",
+    persona: null,
   });
 
   await expect(provisionSsoMembership(input)).resolves.toEqual({
@@ -174,15 +181,15 @@ it("applies a pending invitation's role and marks the invitation accepted", asyn
       expiresAt: { gt: expect.any(Date) },
     },
     orderBy: { createdAt: "desc" },
-    select: { id: true, role: true },
+    select: { id: true, role: true, persona: true },
   });
   expect(tx.invitation.updateMany).toHaveBeenCalledWith({
     where: { id: "inv_1", status: "PENDING" },
     data: { status: "ACCEPTED", userId: "user_1" },
   });
-  expect(applyMembershipRoleEffects).toHaveBeenCalledWith(tx, {
+  expect(applyMembershipPersonaEffects).toHaveBeenCalledWith(tx, {
     userId: "user_1",
-    role: "MAINTAINER",
+    persona: null,
   });
   expect(tx.membership.create).toHaveBeenCalledWith({
     data: expect.objectContaining({ role: "MAINTAINER" }),
@@ -203,7 +210,7 @@ it("falls back to the default role when the invitation was claimed concurrently"
   tx.invitation.updateMany.mockResolvedValue({ count: 0 });
 
   await expect(provisionSsoMembership(input)).resolves.toMatchObject({
-    role: "LEARNER",
+    role: "MEMBER",
   });
 });
 
@@ -219,10 +226,10 @@ it("does not consume an invitation when the seat cap refuses the join", async ()
   expect(tx.invitation.updateMany).not.toHaveBeenCalled();
 });
 
-it("defaults to LEARNER when the org has no SSO settings row", async () => {
+it("defaults to a MEMBER with persona LEARNER when the org has no SSO settings row", async () => {
   await provisionSsoMembership(input);
   expect(tx.membership.create).toHaveBeenCalledWith({
-    data: expect.objectContaining({ role: "LEARNER" }),
+    data: expect.objectContaining({ role: "MEMBER", persona: "LEARNER" }),
   });
 });
 
@@ -303,7 +310,7 @@ it("refuses a PENDING_VERIFICATION org at the seat cap, counting inside the tran
   expect(tx.membership.count).toHaveBeenCalledWith({
     where: { organizationId: "org_1", status: "ACTIVE" },
   });
-  expect(applyMembershipRoleEffects).not.toHaveBeenCalled();
+  expect(applyMembershipPersonaEffects).not.toHaveBeenCalled();
   expect(tx.membership.create).not.toHaveBeenCalled();
   expect(recordSystemEvent).toHaveBeenCalledWith(
     expect.objectContaining({

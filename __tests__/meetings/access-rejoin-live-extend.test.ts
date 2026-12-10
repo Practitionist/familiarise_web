@@ -242,7 +242,7 @@ beforeEach(() => {
   mockGetSession.mockResolvedValue({
     user: { id: "user-host", banned: false },
   });
-  mockUserFindUnique.mockResolvedValue({ expertProfileId: "cp-host" });
+  mockUserFindUnique.mockResolvedValue({ expertProfile: { id: "cp-host" } });
   mockParticipantFindFirst.mockResolvedValue({ id: "seat-1" });
   mockMeetingFindUnique.mockResolvedValue(makeLiveMeetingRow());
   mockMeetingUpdateMany.mockResolvedValue({ count: 1 });
@@ -283,7 +283,7 @@ describe("DPDP consent gate in resolveMeetingAccess", () => {
     row.occurrence.expertProfileId = "cp-org-expert";
     mockMeetingFindUnique.mockResolvedValue(row);
     mockUserFindUnique.mockResolvedValue({
-      expertProfileId: "cp-org-expert",
+      expertProfile: { id: "cp-org-expert" },
     });
 
     const access = await resolveMeetingAccess(
@@ -299,7 +299,7 @@ describe("a seat whose own payment is under a bank dispute", () => {
   afterEach(() => mockDisputeFindFirst.mockResolvedValue(null));
 
   it("cannot join its class or webinar until the bank decides; a 1:1 learner still can", async () => {
-    mockUserFindUnique.mockResolvedValue({ expertProfileId: null });
+    mockUserFindUnique.mockResolvedValue({ expertProfile: null });
     mockDisputeFindFirst.mockResolvedValue({ id: "dispute-1" });
 
     mockMeetingFindUnique.mockResolvedValue(
@@ -434,7 +434,7 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
     mockGetSession.mockResolvedValue({
       user: { id: "user-attendee", banned: false },
     });
-    mockUserFindUnique.mockResolvedValue({ expertProfileId: null });
+    mockUserFindUnique.mockResolvedValue({ expertProfile: null });
 
     for (const appointmentType of ["WEBINAR", "CLASS"] as const) {
       mockUpdateUserPermissions.mockClear();
@@ -455,7 +455,7 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
     mockGetSession.mockResolvedValue({
       user: { id: "user-consultee", banned: false },
     });
-    mockUserFindUnique.mockResolvedValue({ expertProfileId: null });
+    mockUserFindUnique.mockResolvedValue({ expertProfile: null });
     mockMeetingFindUnique.mockResolvedValue(
       makeLiveMeetingRow({ appointmentType: "CONSULTATION" }),
     );
@@ -484,7 +484,7 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
     expect(hostRes.status).toBe(200);
     expect(mockGoLive).toHaveBeenCalledTimes(1);
 
-    mockUserFindUnique.mockResolvedValue({ expertProfileId: null });
+    mockUserFindUnique.mockResolvedValue({ expertProfile: null });
     const participantRes = await livePOST(req, { params });
     expect(participantRes.status).toBe(403);
   });
@@ -593,7 +593,7 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
     });
     expect(mockUpdateCallMembers).not.toHaveBeenCalled();
 
-    mockUserFindUnique.mockResolvedValue({ expertProfileId: null });
+    mockUserFindUnique.mockResolvedValue({ expertProfile: null });
     const participantRes = await joinPOST(req, { params });
     expect(participantRes.status).toBe(403);
     expect(await participantRes.json()).toMatchObject({

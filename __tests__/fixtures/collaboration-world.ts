@@ -7,6 +7,7 @@ export type WorldMembership = {
   expertProfileId: string | null;
   status: string;
   role: string;
+  persona: string | null;
 };
 
 /** A collaborator in the shape the view select returns. */
@@ -89,17 +90,22 @@ export const orgPlan = (
   organization: { status },
 });
 
+/** `role` is a rung, or EXPERT / LEARNER for a MEMBER with that persona. */
 export const member = (
   userId: string,
   role: string,
   status = "ACTIVE",
-): WorldMembership => ({
-  userId,
-  organizationId: "org-1",
-  expertProfileId: PROFILE_OF[userId] ?? null,
-  status,
-  role,
-});
+): WorldMembership => {
+  const persona = role === "EXPERT" || role === "LEARNER" ? role : null;
+  return {
+    userId,
+    organizationId: "org-1",
+    expertProfileId: PROFILE_OF[userId] ?? null,
+    status,
+    role: persona ? "MEMBER" : role,
+    persona,
+  };
+};
 
 /**
  * Plan `plan-1`, owned by `u-owner`, with a presenter, a crew member, an

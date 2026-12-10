@@ -184,7 +184,7 @@ export async function revalidateInsideLock(
       };
       const membership = await tx.membership.findUnique({
         where: { id: orgContext.callerMembershipId },
-        select: { id: true, status: true, role: true },
+        select: { id: true, status: true, persona: true },
       });
       if (membership?.status !== "ACTIVE") {
         throw Object.assign(

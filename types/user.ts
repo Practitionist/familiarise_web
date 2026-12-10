@@ -15,4 +15,14 @@ export type TUserWithProfessionalBackground = Prisma.UserGetPayload<{
     education: true;
     certifications: true;
   };
-}>;
+}> &
+  UserProfileIds;
+
+/** The five profile ids GET /api/user/[id] reads from the profile rows. */
+export interface UserProfileIds {
+  expertProfileId: string | null;
+  learnerProfileId: string | null;
+  staffProfileId: string | null;
+  adminProfileId: string | null;
+  orgWorkspaceProfileId: string | null;
+}

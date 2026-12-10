@@ -10,7 +10,7 @@ import {
   type ModerationReportRef,
   type TransactionalEffectResult,
 } from "@/lib/moderation/side-effects";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { reportSentryError } from "@/lib/observability/report";
 
@@ -93,7 +93,7 @@ export const PATCH = withOpsAction(
       // a `userId` is a `userId` — without this check it would be the most
       // convenient ban-a-customer route in the app, reached through an
       // operator-only URL.
-      if (!isOperatorRole(target.role)) {
+      if (!isBackofficeRole(target.role)) {
         throw new OpsRefusal(
           "NOT_AN_OPERATOR",
           "That account is not a staff member or administrator.",

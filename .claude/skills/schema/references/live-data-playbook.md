@@ -180,7 +180,7 @@ COMMIT;
 
 > **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
-**Here.** `LEARNER @map("CONSULTEE")` appears in five enums (`PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole`, `DocumentUploadRole`). The stored value stays `CONSULTEE`, the client and the wire say `LEARNER`, and raw SQL such as `role = 'CONSULTEE'` in `lib/booking/dispute-freeze.ts` compares the stored value. `__tests__/schema/learner-role-value.test.ts` pins that each of the five enums names `LEARNER`, stores `CONSULTEE` and has no `CONSULTEE` member in the client.
+**Here.** `LEARNER @map("CONSULTEE")` appears in four enums (`ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole`, `DocumentUploadRole`); `PlatformRole` lost the value in the role split, which the baseline builds from empty. The stored value stays `CONSULTEE`, the client and the wire say `LEARNER`, and raw SQL such as `role = 'CONSULTEE'` in `lib/booking/dispute-freeze.ts` compares the stored value. `__tests__/schema/learner-role-value.test.ts` pins that each of the four enums names `LEARNER`, stores `CONSULTEE` and has no `CONSULTEE` member in the client.
 
 **With live data.** `ALTER TYPE … RENAME VALUE` is instant and takes no table lock (tested), but it changes the stored spelling for old and new code at once, so an old instance writing `'CONSULTEE'` fails with an invalid-value error. PostgreSQL has no way to remove a value, so a real value change is a sequence:
 

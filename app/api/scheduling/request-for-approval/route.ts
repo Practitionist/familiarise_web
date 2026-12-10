@@ -196,7 +196,7 @@ async function sponsorRefusal(
     }),
     db.membership.findUnique({
       where: { userId_organizationId: { userId, organizationId } },
-      select: { status: true, role: true },
+      select: { status: true, persona: true },
     }),
   ]);
   const orgTransactable =
@@ -210,7 +210,7 @@ async function sponsorRefusal(
       },
     };
   }
-  if (membership.role !== "LEARNER") {
+  if (membership.persona !== "LEARNER") {
     return {
       httpStatus: 409,
       body: {

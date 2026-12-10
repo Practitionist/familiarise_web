@@ -356,7 +356,7 @@ async function resolveOrgSplit(
       ? await tx.membership.findFirst({
           where: {
             expertProfileId: consultantProfileId,
-            role: "EXPERT",
+            persona: "EXPERT",
             status: "ACTIVE",
             organizationId: ownerOrgId,
             organization: { canHost: true, status: "ACTIVE" },
@@ -369,7 +369,7 @@ async function resolveOrgSplit(
     (await tx.membership.findFirst({
       where: {
         expertProfileId: consultantProfileId,
-        role: "EXPERT",
+        persona: "EXPERT",
         status: "ACTIVE",
         organization: { canHost: true, status: "ACTIVE" },
       },

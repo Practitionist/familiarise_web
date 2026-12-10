@@ -167,10 +167,7 @@ jest.mock("../../lib/prisma", () => {
           async ({ where }: { where: { userId?: string; id?: string } }) => {
             if (where.userId) {
               return state.ownLearnerProfile
-                ? {
-                    id: state.ownLearnerProfile,
-                    user: { learnerProfileId: state.ownLearnerProfile },
-                  }
+                ? { id: state.ownLearnerProfile }
                 : null;
             }
             return { user: { id: "u-dual", name: "Dual", image: null } };
@@ -178,7 +175,8 @@ jest.mock("../../lib/prisma", () => {
         ),
         upsert: (...a: unknown[]) => learnerUpsert(...(a as [])),
       },
-      user: { updateMany: jest.fn(async () => ({ count: 1 })) },
+      // The back-office refusal reads the caller's role before a profile write.
+      user: { findUnique: jest.fn(async () => ({ role: "USER" })) },
       $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
     },
   };
@@ -258,7 +256,7 @@ it("tags an org only through a LEARNER membership", async () => {
   expect((await res.json()).code).toBe("ORG_LEARNER_REQUIRED");
   expect(membershipFindFirst).toHaveBeenCalledWith(
     expect.objectContaining({
-      where: expect.objectContaining({ role: "LEARNER", status: "ACTIVE" }),
+      where: expect.objectContaining({ persona: "LEARNER", status: "ACTIVE" }),
     }),
   );
   expect(trialCreate).not.toHaveBeenCalled();

@@ -38,7 +38,7 @@ const ORG = "org-1";
 const MEMBER = { organizationId: ORG, status: "ACTIVE" as const };
 
 function ctx(
-  role: "OWNER" | "MANAGER" | "LEARNER",
+  role: "OWNER" | "MANAGER" | "MEMBER",
   orgStatus?:
     "ACTIVE" | "SUSPENDED" | "DEACTIVATED" | "PENDING_VERIFICATION" | null,
 ) {
@@ -70,7 +70,7 @@ describe("ORG_SCOPE_READABLE_STATUSES", () => {
 });
 
 describe("resolveOrgScope on a DEACTIVATED org", () => {
-  it.each(["OWNER", "MANAGER", "LEARNER"] as const)(
+  it.each(["OWNER", "MANAGER", "MEMBER"] as const)(
     "refuses a %s even with an ACTIVE membership",
     (role) => {
       const res = resolveOrgScope(ctx(role, "DEACTIVATED"));
@@ -89,11 +89,11 @@ describe("resolveOrgScope on a DEACTIVATED org", () => {
     expect(res).toMatchObject({ ok: false, code: "ORG_DEACTIVATED" });
   });
 
-  it("refuses the LEARNER before the operations.read downgrade would have", () => {
+  it("refuses the MEMBER before the operations.read downgrade would have", () => {
     // Otherwise a deactivated org would answer `orgMember` — a live, working
     // read scoped to the caller's own rows — which is the opposite of the
     // point.
-    const res = resolveOrgScope(ctx("LEARNER", "DEACTIVATED"));
+    const res = resolveOrgScope(ctx("MEMBER", "DEACTIVATED"));
     expect(res.ok).toBe(false);
   });
 
@@ -146,7 +146,7 @@ describe("resolveOrgScope is otherwise unchanged", () => {
   });
 
   it("SUSPENDED keeps the learner downgrade to their own rows", () => {
-    const res = resolveOrgScope(ctx("LEARNER", "SUSPENDED"));
+    const res = resolveOrgScope(ctx("MEMBER", "SUSPENDED"));
     expect(res).toEqual({
       ok: true,
       scope: { kind: "orgMember", orgId: ORG, userId: "u1" },

@@ -78,6 +78,7 @@ import {
   withAppointmentLock,
   withEventCheckoutLock,
 } from "@/utils/appointmentlock";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 export interface BulkCancelSummary {
   engagementsCancelled: number;
@@ -156,10 +157,13 @@ export async function cancelFutureEngagementsForUser(
     refundsAlreadyOwed: [],
   };
 
-  const target = await prisma.user.findUnique({
-    where: { id: targetUserId },
-    select: { learnerProfileId: true, expertProfileId: true },
-  });
+  const target = await prisma.user
+    .findUnique({
+      where: { id: targetUserId },
+      select: PERSONA_PROFILE_SELECT,
+      relationLoadStrategy: "join",
+    })
+    .then((row) => row && { ...row, ...personaProfileIds(row) });
   if (!target) return summary;
 
   const futureSlot: FutureSlotFilter = {
