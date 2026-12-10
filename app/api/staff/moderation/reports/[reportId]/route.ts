@@ -118,8 +118,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
 function buildReportPatchData(
   validatedData: z.infer<z.ZodObject<typeof patchReportShape>>,
-): Prisma.ModerationReportUpdateManyMutationInput {
-  const updateData: Prisma.ModerationReportUpdateManyMutationInput = {};
+): Prisma.ModerationReportUncheckedUpdateManyInput {
+  const updateData: Prisma.ModerationReportUncheckedUpdateManyInput = {};
   if (validatedData.status !== undefined) {
     updateData.status = validatedData.status;
     updateData.resolvedAt = null;

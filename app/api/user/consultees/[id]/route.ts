@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
+import { isForeignKeyViolation } from "@/lib/db/pg-errors";
 import {
   requireApiAuth,
   isPrivileged,
@@ -159,6 +160,17 @@ export async function PATCH(
   }
 }
 
+function bookingHistoryBlocksDelete() {
+  return NextResponse.json(
+    {
+      error:
+        "Your learner profile has booking history, so it can't be deleted on its own. Delete your account instead.",
+      code: "BOOKING_HISTORY_BLOCKS_DELETE",
+    },
+    { status: 409 },
+  );
+}
+
 export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -211,7 +223,19 @@ export async function DELETE(
       );
     }
 
-    await prisma.learnerProfile.delete({ where: { id } });
+    // A request keeps its learner profile (Restrict), paid or not; one made
+    // after this count still reaches the delete, which the key then refuses.
+    const requests =
+      (await prisma.consultation.count({ where: { requestedById: id } })) +
+      (await prisma.mentorship.count({ where: { requestedById: id } }));
+    if (requests > 0) return bookingHistoryBlocksDelete();
+
+    try {
+      await prisma.learnerProfile.delete({ where: { id } });
+    } catch (error) {
+      if (isForeignKeyViolation(error)) return bookingHistoryBlocksDelete();
+      throw error;
+    }
     return NextResponse.json({ message: "Consultee profile deleted" });
   } catch (error) {
     Sentry.captureException(
