@@ -98,19 +98,19 @@ it("ends expired grants as EXPIRED and grants on resolved or deleted cases as CA
       id: "g-expired",
       caseId: "c1",
       kind: "READ",
-      supportCase: { status: "IN_PROGRESS", deletedAt: null },
+      case: { status: "IN_PROGRESS", deletedAt: null },
     },
     {
       id: "g-resolved",
       caseId: "c2",
       kind: "INTERVENE",
-      supportCase: { status: "RESOLVED", deletedAt: null },
+      case: { status: "RESOLVED", deletedAt: null },
     },
     {
       id: "g-deleted",
       caseId: "c3",
       kind: "READ",
-      supportCase: { status: "OPEN", deletedAt: NOW },
+      case: { status: "OPEN", deletedAt: NOW },
     },
   ];
   const { result, errors } = await sweep();
@@ -216,7 +216,7 @@ it("only notices resolved or closed cases with no live grant left", async () => 
   expect(noticeScan?.[0].where).toMatchObject({
     endedAt: { not: null },
     reviewNoticeAt: null,
-    supportCase: {
+    case: {
       status: { in: ["RESOLVED", "CLOSED"] },
       deletedAt: null,
       chatAccess: { none: { endedAt: null } },

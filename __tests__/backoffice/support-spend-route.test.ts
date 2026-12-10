@@ -52,7 +52,7 @@ jest.mock("../../lib/prisma", () => ({
         select?: { Payment?: unknown };
       }) =>
         // The target read (payments by buyer) finds none in these fixtures.
-        select?.Payment
+        select?.payments
           ? []
           : mockUsers.filter(
               (u) =>

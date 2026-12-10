@@ -388,7 +388,7 @@ describe("POST /api/support/appeals", () => {
       caseId: "case-1",
       decidedById: "staff",
       appealUntil: new Date(Date.now() + 86_400_000),
-      supportCase: {
+      case: {
         id: "case-1",
         organizationId: null,
         ownershipScope: "PERSONAL",

@@ -508,6 +508,15 @@ These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach
 | `DELETE /api/organizations/[orgId]`, an organisation tagged on a payment                           | hard delete                                                    | soft delete, as for any organisation with settled history                                                                     |
 | The database: `CreditNote.gatewayRefundId`                                                         | the gateway refund id of a direct invoice refund in `refundId` | its own unique column; `refundId` names a `Refund` row only                                                                   |
 
+### 6.9 Cutover baseline relation names (cutover baseline branch)
+
+These changes are on the `feat/cutover-baseline` branch, not on `dev`. A relation field has no column, so the database and the JSON keys of every route are unchanged. The only reader that can see the change is code that spells a Prisma `include`, `select` or `where` key. The record is `docs/decisions/2026-12-11-baseline-accepted-names-relations.md`.
+
+| Group           | Where                                                                                                                                                                                                                         | Old           | New        |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ---------- |
+| Prisma relation | `User` and `DiscountCode`, the list of payments                                                                                                                                                                               | `Payment`     | `payments` |
+| Prisma relation | The owning case on `SupportCaseSubject`, `SupportCaseMessage`, `SupportCaseEvent`, `SupportCaseEvidenceRequest`, `SupportCaseDecision`, `SupportFinancialRecommendation`, `SupportCaseAttachment` and `SupportCaseChatAccess` | `supportCase` | `case`     |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

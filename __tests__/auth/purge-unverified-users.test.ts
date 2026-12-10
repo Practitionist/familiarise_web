@@ -56,7 +56,7 @@ describe("unverifiedUserPurgeWhere", () => {
       staffProfileId: null,
       adminProfileId: null,
       orgWorkspaceProfileId: null,
-      Payment: { none: {} },
+      payments: { none: {} },
       consumerInvoices: { none: {} },
       appointmentParticipations: { none: {} },
       referralCredits: { none: {} },

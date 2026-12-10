@@ -185,7 +185,7 @@ describe("DPDP export of staff chat access", () => {
     expiresAt: at,
     endedAt: at,
     endReason: "CASE_RESOLVED",
-    supportCase: {
+    case: {
       referenceNumber: "FAM-1",
       requesterUserId: "u1",
       submitterUserId: "u1",
@@ -230,15 +230,15 @@ describe("DPDP export of staff chat access", () => {
     ]);
     expect(Object.keys(findArgs().select).sort()).toEqual([
       "basis",
+      "case",
       "createdAt",
       "endReason",
       "endedAt",
       "expiresAt",
       "id",
       "kind",
-      "supportCase",
     ]);
-    expect(findArgs().select.supportCase).toEqual({
+    expect(findArgs().select.case).toEqual({
       select: {
         referenceNumber: true,
         requesterUserId: true,
@@ -252,7 +252,7 @@ describe("DPDP export of staff chat access", () => {
       {
         ...grant,
         basis: "FRAUD_OR_SCAM",
-        supportCase: {
+        case: {
           referenceNumber: "FAM-9",
           requesterUserId: "reporter",
           submitterUserId: "reporter",
@@ -277,8 +277,8 @@ describe("DPDP export of staff chat access", () => {
       expect.objectContaining({
         OR: [
           { scopeUserIds: { has: "u1" } },
-          { supportCase: { requesterUserId: "u1" } },
-          { supportCase: { submitterUserId: "u1" } },
+          { case: { requesterUserId: "u1" } },
+          { case: { submitterUserId: "u1" } },
         ],
       }),
     );
@@ -294,7 +294,7 @@ describe("DPDP export of staff chat access", () => {
 
   it("never lists any grant on a case whose notice was withheld", async () => {
     await readSupportExport("u1");
-    expect(findArgs().where.supportCase).toEqual({
+    expect(findArgs().where.case).toEqual({
       deletedAt: null,
       chatAccess: { none: { withholdNotice: true } },
     });

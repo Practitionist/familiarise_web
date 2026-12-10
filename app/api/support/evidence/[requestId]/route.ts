@@ -120,7 +120,7 @@ export async function POST(req: NextRequest, context: Context) {
   const outcome = await prisma.$transaction(async (tx) => {
     const row = await tx.supportCaseEvidenceRequest.findFirst({
       where: { id: requestId, recipientUserId: auth.session.user.id },
-      include: { supportCase: true },
+      include: { case: true },
     });
     if (!row) return { status: 404, error: "Not found" };
     if (row.responseClientId === input.data.clientTurnId && row.respondedAt)
@@ -134,18 +134,15 @@ export async function POST(req: NextRequest, context: Context) {
     if (
       row.cancelledAt ||
       row.respondedAt ||
-      row.supportCase.resolvedAt ||
-      row.supportCase.deletedAt
+      row.case.resolvedAt ||
+      row.case.deletedAt
     )
       return {
         status: 409,
         error:
           "This evidence request has closed or already received a response",
       };
-    const eligible = await evidenceRecipients(
-      tx,
-      row.supportCase.appointmentId,
-    );
+    const eligible = await evidenceRecipients(tx, row.case.appointmentId);
     if (!eligible.some((person) => person.id === auth.session.user.id))
       return {
         status: 403,
@@ -155,7 +152,7 @@ export async function POST(req: NextRequest, context: Context) {
     const parent = await tx.supportCase.updateMany({
       where: {
         id: row.caseId,
-        updatedAt: row.supportCase.updatedAt,
+        updatedAt: row.case.updatedAt,
         resolvedAt: null,
         deletedAt: null,
       },
@@ -194,10 +191,8 @@ export async function POST(req: NextRequest, context: Context) {
     });
     await stageCaseNotice(
       tx,
-      row.supportCase,
-      row.supportCase.assignedToId
-        ? [row.supportCase.assignedToId]
-        : [row.requestedById],
+      row.case,
+      row.case.assignedToId ? [row.case.assignedToId] : [row.requestedById],
       "Evidence received",
       `evidence-response:${row.id}`,
     );
