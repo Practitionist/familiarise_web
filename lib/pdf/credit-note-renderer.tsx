@@ -43,6 +43,8 @@ export type CreditNotePdfData = {
   reason?: string | null;
   displayCurrency: Currency;
   subtotalPaise: number;
+  /** The part of the subtotal reversed at 0% beside taxed value; 0 when one rate covers it all. */
+  untaxedPaise: number;
   igstPaise: number;
   cgstPaise: number;
   sgstPaise: number;
@@ -212,6 +214,27 @@ export function OrgCreditNoteDocument({
               {formatMoney(data.subtotalPaise, data.displayCurrency)}
             </Text>
           </View>
+          {data.untaxedPaise > 0 && (
+            <>
+              <View style={styles.row}>
+                <Text style={styles.colDesc}>
+                  of which taxed at {fullRate}%
+                </Text>
+                <Text style={styles.colNum}>
+                  {formatMoney(
+                    data.subtotalPaise - data.untaxedPaise,
+                    data.displayCurrency,
+                  )}
+                </Text>
+              </View>
+              <View style={styles.row}>
+                <Text style={styles.colDesc}>of which taxed at 0%</Text>
+                <Text style={styles.colNum}>
+                  {formatMoney(data.untaxedPaise, data.displayCurrency)}
+                </Text>
+              </View>
+            </>
+          )}
           {data.igstPaise > 0 && (
             <View style={styles.row}>
               <Text style={styles.colDesc}>IGST reversed @ {fullRate}%</Text>

@@ -5,8 +5,8 @@
 /**
  * The B2B tax invoice prints the Rule 46 particulars an issued invoice
  * carries: the rate beside each tax head (clause l), the place of supply with
- * the state's name (clause n) and the reverse-charge answer, "No" included
- * (clause p).
+ * the state's name (clause n), the reverse-charge answer, "No" included
+ * (clause p), and an export's endorsement (the export proviso).
  */
 
 jest.mock(
@@ -21,6 +21,11 @@ import {
 import { linesOfRender } from "../fixtures/react-pdf-lines";
 import { printedInvoiceParties } from "@/lib/payments/billing/invoice-parties";
 
+const ON_PAYMENT_OF_IGST =
+  "SUPPLY MEANT FOR EXPORT/SUPPLY TO SEZ UNIT OR SEZ DEVELOPER FOR AUTHORISED OPERATIONS ON PAYMENT OF INTEGRATED TAX";
+const UNDER_LUT =
+  "SUPPLY MEANT FOR EXPORT/SUPPLY TO SEZ UNIT OR SEZ DEVELOPER FOR AUTHORISED OPERATIONS UNDER BOND OR LETTER OF UNDERTAKING WITHOUT PAYMENT OF INTEGRATED TAX";
+
 const invoice = (heads: {
   placeOfSupply: string;
   igstPaise: number;
@@ -32,6 +37,8 @@ const invoice = (heads: {
   displayCurrency: "INR",
   subtotalPaise: 10_000_000,
   totalPaise: 11_800_000,
+  untaxedPaise: 0,
+  lutNumber: null,
   hsnCode: "999293",
   gstin: "29AABCW1234K1Z5",
   reverseCharge: false,
@@ -128,4 +135,66 @@ it("an export invoice names the place of supply as Other Country (96) and prints
       "500 Howard Street, San Francisco, California - 94105, United States",
     ]),
   );
+});
+
+describe("an export invoice's Rule 46 endorsement, from the tax it was issued with", () => {
+  const exported = async (issued: {
+    igstPaise: number;
+    lutNumber: string | null;
+    untaxedPaise?: number;
+  }) =>
+    linesOf({
+      ...invoice({
+        placeOfSupply: "96",
+        cgstPaise: 0,
+        sgstPaise: 0,
+        ...issued,
+      }),
+      ...issued,
+      untaxedPaise: issued.untaxedPaise ?? 0,
+      gstin: null,
+    });
+
+  it("under a LUT", async () => {
+    const lines = await exported({
+      igstPaise: 0,
+      lutNumber: "AD0604270012345",
+    });
+    expect(lines).toEqual(
+      expect.arrayContaining([UNDER_LUT, "LUT: AD0604270012345"]),
+    );
+    expect(lines).not.toContain(ON_PAYMENT_OF_IGST);
+  });
+
+  it("on payment of IGST", async () => {
+    const lines = await exported({ igstPaise: 1_800_000, lutNumber: null });
+    expect(lines).toContain(ON_PAYMENT_OF_IGST);
+    expect(lines).not.toContain(UNDER_LUT);
+  });
+
+  it("both, with the value under each rate, when one invoice bills both kinds", async () => {
+    const lines = await exported({
+      igstPaise: 900_000,
+      lutNumber: "AD0604270012345",
+      untaxedPaise: 4_000_000,
+    });
+    expect(lines).toEqual(
+      expect.arrayContaining([ON_PAYMENT_OF_IGST, UNDER_LUT]),
+    );
+    const after = (label: string) => lines[lines.indexOf(label) + 1];
+    expect(after("Value taxed at 18%")).toMatch(/60,000\.00/);
+    expect(after("Value taxed at 0%")).toMatch(/40,000\.00/);
+  });
+
+  it("never on a domestic invoice", async () => {
+    const lines = await linesOf(
+      invoice({
+        placeOfSupply: "29",
+        igstPaise: 1_800_000,
+        cgstPaise: 0,
+        sgstPaise: 0,
+      }),
+    );
+    expect(lines.join("\n")).not.toContain("SUPPLY MEANT FOR EXPORT");
+  });
 });

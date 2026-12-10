@@ -3,7 +3,7 @@
  * PATCH /api/organizations/[orgId]/billing-account/invoices/[invoiceId]
  *
  * A draft reads as not found to a role that does not manage billing. A tenant
- * may only cancel a DRAFT. Issuing, voiding and due-date or PDF
+ * may only cancel a DRAFT, whose bookings then go to the next rollup. Issuing, voiding and due-date or PDF
  * edits are the platform's; PAID and OVERDUE are webhook- and cron-owned.
  */
 
@@ -15,6 +15,7 @@ import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { transitionOrgInvoice } from "@/lib/enterprise/transitions";
 import { ORG_INVOICE_STATUS_LABEL } from "@/lib/labels/org-labels";
+import { releaseInvoiceBookings } from "@/lib/payments/billing/invoice-bookings-release";
 import { invoiceOutstandingPaise } from "@/lib/payments/billing/org-invoice-settlement";
 
 const PatchBodySchema = z.object({ status: z.literal("CANCELLED") }).strict();
@@ -155,6 +156,9 @@ export async function PATCH(
           },
         },
       });
+
+      // A cancelled rollup draft bills nothing, so the next rollup bills its bookings.
+      await releaseInvoiceBookings(tx, invoiceId);
 
       // CANCELLED is terminal and the CAS above runs once, so this returns
       // exactly the PO budget the invoice drew down at creation.

@@ -35,6 +35,7 @@ jest.mock("../../lib/prisma", () => ({
         supplierGstin: "06AAFCF1234Q1ZN",
         supplierAddress: "Gurgaon, Haryana",
         supplierStateCode: "06",
+        lutNumber: null,
         organization: { billingEmail: null },
         lineItems: [],
       }),

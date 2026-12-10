@@ -44,7 +44,6 @@ import {
   autoRefundPendingDescription,
   unreturnedCaptureWhere,
 } from "@/lib/payments/webhooks/auto-refund-marker";
-import { prorate } from "@/lib/payments/utils/money";
 
 type OverageTxOutcome =
   | { kind: "settled"; sideId: string }
@@ -146,6 +145,7 @@ async function resolveInvoicedBaseAfterRecarve(
   basePaise: number;
   invoiceId: string;
   overageEventId: string;
+  supplyPaymentId: string;
 } | null> {
   const recarve = await recarveOverageBase(tx, { sidePaymentId: sideId });
   if (recarve !== "invoiced") return null;
@@ -158,18 +158,19 @@ async function resolveInvoicedBaseAfterRecarve(
       payment: {
         select: {
           parentPayment: {
-            select: { billableToOrgInvoiceId: true },
+            select: { id: true, billableToOrgInvoiceId: true },
           },
         },
       },
     },
   });
-  const invoiceId = ctx?.payment?.parentPayment?.billableToOrgInvoiceId;
-  if (ctx && invoiceId && ctx.basePaise > 0) {
+  const parent = ctx?.payment?.parentPayment;
+  if (ctx && parent?.billableToOrgInvoiceId && ctx.basePaise > 0) {
     return {
       basePaise: ctx.basePaise,
-      invoiceId,
+      invoiceId: parent.billableToOrgInvoiceId,
       overageEventId: ctx.id,
+      supplyPaymentId: parent.id,
     };
   }
   await recordSystemErrorSafe({
@@ -362,6 +363,7 @@ async function settleOverageSidePaymentInTx(
     basePaise: number;
     invoiceId: string;
     overageEventId: string;
+    supplyPaymentId: string;
   } | null = null;
   let moved = await transitionOverage(
     tx,
@@ -494,6 +496,7 @@ async function neutraliseInvoicedOverageBase(
     basePaise: number;
     invoiceId: string;
     overageEventId: string;
+    supplyPaymentId: string;
   },
 ): Promise<void> {
   const {
@@ -503,6 +506,7 @@ async function neutraliseInvoicedOverageBase(
     basePaise,
     invoiceId,
     overageEventId,
+    supplyPaymentId,
   } = args;
   const key = `overage-recarve-invoice:${sidePaymentId}`;
 
@@ -531,26 +535,13 @@ async function neutraliseInvoicedOverageBase(
 
   const invoice = await tx.organizationInvoice.findUnique({
     where: { id: invoiceId },
-    select: {
-      invoiceNumber: true,
-      subtotalPaise: true,
-      igstPaise: true,
-      cgstPaise: true,
-      sgstPaise: true,
-    },
+    select: { invoiceNumber: true },
   });
-  const taxPaise = invoice
-    ? invoice.igstPaise + invoice.cgstPaise + invoice.sgstPaise
-    : 0;
-  const grossBasePaise =
-    invoice && invoice.subtotalPaise > 0
-      ? basePaise + prorate(basePaise, taxPaise, invoice.subtotalPaise, "round")
-      : basePaise;
 
   const { creditNoteId, outcome } = await mintInvoiceRefundCreditNote(tx, {
     invoiceId,
     overageEventId,
-    amountPaise: grossBasePaise,
+    supplyPaymentId,
     exactSubtotalPaise: basePaise,
     reason:
       `Overage base for side-payment ${sidePaymentId} was paid ` +
@@ -579,7 +570,6 @@ async function neutraliseInvoicedOverageBase(
     paymentIntentId,
     invoiceId,
     basePaise,
-    grossBasePaise,
     creditNoteId,
     creditNoteOutcome: outcome ?? null,
     ledgerReversalKey: key,

@@ -9,6 +9,7 @@ import { Prisma } from "@prisma/client";
 
 import { isCheckViolation } from "../../lib/db/pg-errors";
 import prisma from "../../lib/prisma";
+import { REGISTERED_ADDRESS_PATCH_FIELDS } from "../../schemas/registered-address";
 
 const ADDRESS = {
   registeredAddressLine1: "Doddakannelli, Sarjapur Road",
@@ -93,6 +94,30 @@ describe("organization_tax_info_address_complete", () => {
       { ...US_ADDRESS, registeredCountryCode: "us" },
     ],
     [
+      "a country code ISO 3166-1 does not assign",
+      { ...US_ADDRESS, registeredCountryCode: "UK" },
+    ],
+    ["a blank line 1", { ...US_ADDRESS, registeredAddressLine1: " " }],
+    ["a blank line 2", { ...US_ADDRESS, registeredAddressLine2: "" }],
+    ["a blank city", { ...US_ADDRESS, registeredCity: "\t" }],
+    ["a blank region", { ...US_ADDRESS, registeredRegion: " " }],
+    ["a blank postal code", { ...US_ADDRESS, registeredPostalCode: " " }],
+    // A CHECK that evaluates to NULL passes, so each column is tried null on its own.
+    ...(
+      [
+        "registeredAddressLine1",
+        "registeredCity",
+        "registeredPostalCode",
+        "registeredCountryCode",
+      ] as const
+    ).flatMap((column) => [
+      [
+        `an Indian address with a null ${column}`,
+        { ...ADDRESS, [column]: null },
+      ],
+      [`a US address with a null ${column}`, { ...US_ADDRESS, [column]: null }],
+    ]),
+    [
       "an Indian PIN with a leading zero",
       { ...ADDRESS, registeredPostalCode: "012345" },
     ],
@@ -108,6 +133,23 @@ describe("organization_tax_info_address_complete", () => {
       }),
     );
     expect(isCheckViolation(error)).toBe(true);
+  });
+
+  it("takes the same country codes as the PATCH", async () => {
+    const [{ sql }] = await prisma.$queryRaw<{ sql: string }[]>`
+      SELECT pg_get_constraintdef(oid) AS sql FROM pg_constraint
+      WHERE conname = 'organization_tax_info_address_complete'`;
+    const inSql = /'((?:[A-Z]{2} ){100,}[A-Z]{2})'/.exec(sql)?.[1].split(" ");
+    const letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+    const inZod = letters
+      .flatMap((first) => letters.map((second) => first + second))
+      .filter(
+        (code) =>
+          REGISTERED_ADDRESS_PATCH_FIELDS.registeredCountryCode.safeParse(code)
+            .success,
+      );
+    expect(inSql).toEqual(inZod);
+    expect(inZod).toHaveLength(249);
   });
 
   it.each([
@@ -181,6 +223,32 @@ describe("organization_invoice_parties_complete", () => {
     [
       "a foreign buyer placed in an Indian state",
       { ...US_PARTIES, ...exportHeads, placeOfSupply: "06" },
+    ],
+    ["a blank buyer name", { ...PARTIES, buyerLegalName: " " }],
+    ["a blank buyer city", { ...PARTIES, buyerCity: " " }],
+    // A CHECK that evaluates to NULL passes, so each column is tried null on its own.
+    ...(
+      [
+        "buyerLegalName",
+        "buyerAddressLine1",
+        "buyerCity",
+        "buyerPostalCode",
+        "buyerCountryCode",
+        "supplierName",
+        "supplierGstin",
+        "supplierAddress",
+        "supplierStateCode",
+      ] as const
+    ).flatMap((column) => [
+      [`a null ${column}, buyer in India`, { ...PARTIES, [column]: null }],
+      [
+        `a null ${column}, buyer abroad`,
+        { ...US_PARTIES, ...exportHeads, placeOfSupply: "96", [column]: null },
+      ],
+    ]),
+    [
+      "a foreign buyer and no place of supply",
+      { ...US_PARTIES, ...exportHeads, placeOfSupply: null },
     ],
   ])("refuses an issued invoice with %s", async (_label, extra) => {
     const ids = await seedOrg();

@@ -486,6 +486,11 @@ describe("the organisation PATCH's registered address fields", () => {
     ],
     ["a lower-case country", { ...SF_ADDRESS, registeredCountryCode: "us" }],
     [
+      "a country code ISO 3166-1 does not assign",
+      { ...SF_ADDRESS, registeredCountryCode: "UK" },
+    ],
+    ["a blank line 1", { ...SF_ADDRESS, registeredAddressLine1: "  " }],
+    [
       "an Indian PIN with a leading zero",
       { ...ADDRESS, registeredPostalCode: "012345" },
     ],

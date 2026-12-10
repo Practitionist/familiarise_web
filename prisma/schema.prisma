@@ -2569,9 +2569,8 @@ model InvoiceLineItem {
   description    String              @db.VarChar(500)
   quantity       Int
   unitPricePaise BigInt
-  // Per-line tax. Null when GST is computed only at invoice level
-  // (current state); cron migration will distribute totalTaxPaise across
-  // lines once per-line rates ship.
+  // The tax this line's booking accrued, set on every rollup line, so a credit note
+  // reverses that supply's own tax. Null when one rate covers the whole invoice.
   taxPaise       BigInt?
   // Per-line HSN. Falls back to invoice.hsnCode at render time.
   hsnCode        String? @db.VarChar(8)

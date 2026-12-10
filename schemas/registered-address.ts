@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { isIsoCountryCode } from "@/lib/compliance/iso-countries";
+
 /**
  * An organisation's registered address as a PATCH writes it, mirroring CHECK
  * organization_tax_info_address_complete so a bad body is a 400, not a 500:
@@ -27,7 +29,7 @@ export const REGISTERED_ADDRESS_PATCH_FIELDS = {
   registeredPostalCode: z.string().trim().min(1).max(12).nullable().optional(),
   registeredCountryCode: z
     .string()
-    .regex(/^[A-Z]{2}$/, "INVALID_COUNTRY_CODE")
+    .refine(isIsoCountryCode, "INVALID_COUNTRY_CODE")
     .nullable()
     .optional(),
 };

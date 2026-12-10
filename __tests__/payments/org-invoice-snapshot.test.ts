@@ -107,6 +107,7 @@ jest.mock("@/lib/prisma", () => ({
 
 import { runGenerateSubscriptionInvoices } from "@/jobs/billing/generate-subscription-invoices";
 import { issueDraftOrgInvoice } from "@/lib/payments/billing/create-org-invoice";
+import { generateOrgInvoiceNumber } from "@/lib/payments/billing/invoice-numbering";
 import type { Tx } from "@/lib/prisma";
 import { COMPANY_INFO } from "@/lib/company";
 
@@ -305,5 +306,65 @@ describe("an export buyer's licence renewal", () => {
       buyerRegion: "California",
       buyerStateCode: null,
     });
+  });
+
+  it("judges the LUT when the invoice is issued, not when the run started", async () => {
+    process.env = {
+      ...OLD_ENV,
+      PLATFORM_LUT_NUMBER: "AD0604260012345",
+      PLATFORM_LUT_VALID_TILL: "2027-03-31",
+    };
+    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+    try {
+      // 23:59:59.500 IST on the LUT's last day; the buyer loads after midnight.
+      jest.setSystemTime(new Date("2027-03-31T18:29:59.500Z"));
+      const afterMidnight = new Date("2027-03-31T18:30:01.000Z");
+      tx.organization.findUniqueOrThrow.mockImplementationOnce(async () => {
+        jest.setSystemTime(afterMidnight);
+        return {
+          name: "Acme Inc",
+          taxInfo: {
+            legalName: "Acme Inc",
+            gstin: null,
+            gstStateCode: null,
+            registeredAddressLine1: "500 Howard Street",
+            registeredAddressLine2: null,
+            registeredCity: "San Francisco",
+            registeredRegion: "California",
+            registeredPostalCode: "94105",
+            registeredCountryCode: "US",
+          },
+        };
+      });
+      findMany.mockReset();
+      findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        {
+          ...dueSub,
+          contract: {
+            ...dueSub.contract,
+            organization: {
+              ...dueSub.contract.organization,
+              dataResidencyRegion: "US",
+            },
+          },
+        },
+      ]);
+
+      await runGenerateSubscriptionInvoices({});
+
+      expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
+        status: "ISSUED",
+        igstPaise: 1_800_000,
+        lutNumber: null,
+        issuedAt: afterMidnight,
+        dueDate: new Date("2027-04-30T18:30:01.000Z"),
+      });
+      // The fiscal year in the invoice number is the one it is issued in.
+      expect(jest.mocked(generateOrgInvoiceNumber).mock.calls[0][2]).toEqual(
+        afterMidnight,
+      );
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

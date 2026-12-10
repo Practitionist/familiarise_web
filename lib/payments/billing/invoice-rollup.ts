@@ -339,6 +339,7 @@ export async function rollupOrgInvoiceAccruals(params: {
                 description: l.description,
                 quantity: l.quantity,
                 unitPricePaise: l.unitPricePaise,
+                taxPaise: l.taxPaise,
                 paymentId: l.paymentId,
                 hsnCode: gst.hsnCode,
               })),

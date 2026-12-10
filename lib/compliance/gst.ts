@@ -80,6 +80,45 @@ const GST_RATE = GST_STANDARD_RATE_PERCENT / 100;
 /** The GST place-of-supply code for a recipient outside India ("96 - Other Country" on the GST portal). */
 export const EXPORT_PLACE_OF_SUPPLY = "96";
 
+/**
+ * The endorsements an export invoice carries, as the case may be, in the words of
+ * CGST Rules 2017, Rule 46 (the proviso on the export of goods or services).
+ */
+export const EXPORT_ENDORSEMENT_IGST_PAID =
+  "SUPPLY MEANT FOR EXPORT/SUPPLY TO SEZ UNIT OR SEZ DEVELOPER FOR AUTHORISED OPERATIONS ON PAYMENT OF INTEGRATED TAX";
+export const EXPORT_ENDORSEMENT_UNDER_LUT =
+  "SUPPLY MEANT FOR EXPORT/SUPPLY TO SEZ UNIT OR SEZ DEVELOPER FOR AUTHORISED OPERATIONS UNDER BOND OR LETTER OF UNDERTAKING WITHOUT PAYMENT OF INTEGRATED TAX";
+
+/**
+ * PURE. The Rule 46 endorsements of an issued invoice, from its own columns. One
+ * invoice can bill exports of both kinds: bookings that paid IGST beside bookings under the LUT.
+ */
+export function exportEndorsements(invoice: {
+  placeOfSupply?: string | null;
+  igstPaise: number;
+  lutNumber: string | null;
+}): string[] {
+  if (invoice.placeOfSupply !== EXPORT_PLACE_OF_SUPPLY) return [];
+  return [
+    ...(invoice.igstPaise > 0 ? [EXPORT_ENDORSEMENT_IGST_PAID] : []),
+    ...(invoice.lutNumber !== null ? [EXPORT_ENDORSEMENT_UNDER_LUT] : []),
+  ];
+}
+
+/** PURE. The value of the lines billed at 0% beside taxed ones; 0 when one rate covers the invoice. */
+export function untaxedLinesPaise(
+  lines: {
+    quantity: number;
+    unitPricePaise: number;
+    taxPaise: number | null;
+  }[],
+): number {
+  if (!lines.some((l) => l.taxPaise !== null && l.taxPaise > 0)) return 0;
+  return lines
+    .filter((l) => l.taxPaise === 0)
+    .reduce((sum, l) => sum + l.quantity * l.unitPricePaise, 0);
+}
+
 /** An organisation's GST buyer country: domestic only when its data residency is India. */
 export function orgBuyerCountry(org: {
   dataResidencyRegion: string;

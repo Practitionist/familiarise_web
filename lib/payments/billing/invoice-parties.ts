@@ -107,8 +107,14 @@ export function invoiceParties(
 function buyerAddressWhole(parties: InvoiceParties): boolean {
   const { buyerAddressLine1, buyerCity, buyerPostalCode, buyerCountryCode } =
     parties;
-  if (!buyerAddressLine1 || !buyerCity || !buyerPostalCode || !buyerCountryCode)
+  if (
+    !buyerAddressLine1?.trim() ||
+    !buyerCity?.trim() ||
+    !buyerPostalCode?.trim() ||
+    !buyerCountryCode
+  ) {
     return false;
+  }
   return buyerCountryCode === "IN"
     ? INDIAN_PIN.test(buyerPostalCode) && parties.buyerStateCode !== null
     : parties.buyerStateCode === null;

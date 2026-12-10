@@ -28,6 +28,7 @@ const note = (heads: {
   reason: "Refund",
   displayCurrency: "INR",
   subtotalPaise: 101,
+  untaxedPaise: 0,
   totalPaise: 101 + heads.igstPaise + heads.cgstPaise + heads.sgstPaise,
   originalInvoiceNumber: "WIPRO-2026-001",
   originalInvoiceDate: new Date("2027-02-02T05:00:00Z"),
@@ -59,4 +60,15 @@ it("prints 9% beside each reversed half", async () => {
   expect(lines).toEqual(
     expect.arrayContaining(["CGST reversed @ 9%", "SGST reversed @ 9%"]),
   );
+});
+
+it("splits the taxable value when a whole-invoice note reverses two rates", async () => {
+  const lines = await linesOf({
+    ...note({ igstPaise: 1_620, cgstPaise: 0, sgstPaise: 0 }),
+    subtotalPaise: 17_000,
+    untaxedPaise: 8_000,
+  });
+  const after = (label: string) => lines[lines.indexOf(label) + 1];
+  expect(after("of which taxed at 18%")).toMatch(/90\.00/);
+  expect(after("of which taxed at 0%")).toMatch(/80\.00/);
 });

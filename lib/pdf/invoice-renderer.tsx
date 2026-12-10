@@ -51,6 +51,7 @@ import {
 } from "./statutory-document-frame";
 import { formatInvoiceDate, invoiceDateLabel } from "@/lib/time/invoice-date";
 import {
+  exportEndorsements,
   EXPORT_PLACE_OF_SUPPLY,
   GST_STANDARD_RATE_PERCENT,
 } from "@/lib/compliance/gst";
@@ -109,6 +110,10 @@ export type OrgInvoicePdfData = {
   cgstPaise: number;
   sgstPaise: number;
   totalPaise: number;
+  /** The part of the subtotal billed at 0% beside taxed lines; 0 when one rate covers it all. */
+  untaxedPaise: number;
+  /** The LUT a zero-rated export was made under, as issued. */
+  lutNumber: string | null;
   hsnCode: string;
   placeOfSupply?: string | null;
   gstin?: string | null;
@@ -227,6 +232,7 @@ const orgStyles = StyleSheet.create({
     borderRadius: 3,
     marginTop: 4,
   },
+  endorsement: { marginTop: 14, fontSize: 9, fontWeight: "bold" },
   irnBlock: {
     marginTop: 16,
     padding: 8,
@@ -367,6 +373,27 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
               {formatMoneyIntl(data.subtotalPaise, data.displayCurrency)}
             </Text>
           </View>
+          {data.untaxedPaise > 0 && (
+            <>
+              <View style={orgStyles.totalRow}>
+                <Text style={orgStyles.totalLabel}>
+                  Value taxed at {GST_STANDARD_RATE_PERCENT}%
+                </Text>
+                <Text style={orgStyles.totalValue}>
+                  {formatMoneyIntl(
+                    data.subtotalPaise - data.untaxedPaise,
+                    data.displayCurrency,
+                  )}
+                </Text>
+              </View>
+              <View style={orgStyles.totalRow}>
+                <Text style={orgStyles.totalLabel}>Value taxed at 0%</Text>
+                <Text style={orgStyles.totalValue}>
+                  {formatMoneyIntl(data.untaxedPaise, data.displayCurrency)}
+                </Text>
+              </View>
+            </>
+          )}
           {hasTax && data.igstPaise > 0 && (
             <View style={orgStyles.totalRow}>
               <Text style={orgStyles.totalLabel}>
@@ -404,6 +431,19 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
             </Text>
           </View>
         </View>
+
+        {exportEndorsements({
+          placeOfSupply: data.placeOfSupply,
+          igstPaise: data.igstPaise,
+          lutNumber: data.lutNumber,
+        }).map((endorsement) => (
+          <Text key={endorsement} style={orgStyles.endorsement}>
+            {endorsement}
+          </Text>
+        ))}
+        {data.lutNumber !== null && (
+          <Text style={orgStyles.partyLine}>LUT: {data.lutNumber}</Text>
+        )}
 
         {data.irn?.value && (
           <View style={orgStyles.irnBlock}>

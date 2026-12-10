@@ -38,6 +38,7 @@ import {
   createInvoicePdfSignedUrl,
 } from "@/lib/pdf/storage";
 import { billingEmail } from "@/lib/email/config";
+import { untaxedLinesPaise } from "@/lib/compliance/gst";
 import { printedInvoiceParties } from "@/lib/payments/billing/invoice-parties";
 
 const PDF_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24h — matches signed-URL TTL
@@ -132,6 +133,8 @@ export async function GET(
       cgstPaise: invoice.cgstPaise,
       sgstPaise: invoice.sgstPaise,
       totalPaise: invoice.totalPaise,
+      untaxedPaise: untaxedLinesPaise(invoice.lineItems),
+      lutNumber: invoice.lutNumber,
       hsnCode: invoice.hsnCode,
       placeOfSupply: invoice.placeOfSupply,
       gstin: parties.buyer.gstin,

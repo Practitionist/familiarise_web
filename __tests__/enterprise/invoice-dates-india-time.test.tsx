@@ -245,6 +245,7 @@ const orgInvoiceRow = {
   totalPaise: 118_000,
   hsnCode: "998311",
   placeOfSupply: "29",
+  lutNumber: null,
   ...ISSUED_PARTIES,
   reverseCharge: false,
   issuedAt: ISSUED,
@@ -357,6 +358,7 @@ beforeEach(() => {
     invoice: {
       invoiceNumber: "WIPRO-2026-0001",
       issuedAt: ISSUED,
+      lineItems: [{ quantity: 1, unitPricePaise: 10_000, taxPaise: null }],
       ...ISSUED_PARTIES,
     },
   });

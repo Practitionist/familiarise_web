@@ -181,9 +181,6 @@ async function generateSubscriptionInvoices(
       continue;
     }
 
-    const dueDate = new Date(now);
-    dueDate.setDate(dueDate.getDate() + sub.contract.paymentTermsDays);
-
     // Advance cycle once — compute outside the tx for a stable target.
     const nextStart = sub.currentCycleEnd;
     const nextEnd = nextPeriodEnd(nextStart, sub.cycle);
@@ -223,6 +220,17 @@ async function generateSubscriptionInvoices(
             return { claimed: false as const };
           }
 
+          // One read of the buyer for the tax heads and the copy on the invoice.
+          const parties = await snapshotInvoiceParties(
+            tx,
+            sub.contract.organization.id,
+          );
+          // The GST, the LUT, the number's fiscal year and the issue date are judged at
+          // this instant; the run's own clock can be on the other side of midnight.
+          const issuedAt = new Date();
+          const dueDate = new Date(issuedAt);
+          dueDate.setDate(dueDate.getDate() + sub.contract.paymentTermsDays);
+
           // Per-org sequential number — atomic counter reservation.
           const { invoiceNumber, fiscalYear } = await generateOrgInvoiceNumber(
             tx,
@@ -232,21 +240,16 @@ async function generateSubscriptionInvoices(
               invoiceNumberPrefix:
                 sub.contract.organization.invoiceNumberPrefix,
             },
-            now,
+            issuedAt,
           );
           competingInvoiceNumber = invoiceNumber;
 
-          // One read of the buyer for the tax heads and the copy on the invoice.
-          const parties = await snapshotInvoiceParties(
-            tx,
-            sub.contract.organization.id,
-          );
           const gst = orgInvoiceGst({
             subtotalPaise: subtotal,
             parties,
             org: sub.contract.organization,
             supplierStateCode: supplierState,
-            now,
+            now: issuedAt,
           });
 
           // An org that requires a PO gets a DRAFT for an admin to issue with one.
@@ -255,7 +258,7 @@ async function generateSubscriptionInvoices(
                 organizationId: sub.contract.organization.id,
                 currency: Currency.INR,
                 amountPaise: gst.totalPaise,
-                now,
+                now: issuedAt,
               })
             : null;
           const poCovered =
@@ -287,7 +290,7 @@ async function generateSubscriptionInvoices(
                   ? gst.placeOfSupply
                   : null,
               reverseCharge: gst.reverseCharge,
-              lutNumber: lutNumberForSupply(gst.reason, now),
+              lutNumber: lutNumberForSupply(gst.reason, issuedAt),
               ...parties,
               lineItems: {
                 create: [
@@ -306,7 +309,7 @@ async function generateSubscriptionInvoices(
                   },
                 ],
               },
-              issuedAt: issue ? now : null,
+              issuedAt: issue ? issuedAt : null,
               dueDate,
               billingCycleStart: sub.currentCycleStart,
               billingCycleEnd: sub.currentCycleEnd,
@@ -347,6 +350,7 @@ async function generateSubscriptionInvoices(
             invoiceId: invoice.id,
             invoiceNumber,
             totalPaise: gst.totalPaise,
+            dueDate,
           };
         },
         {
@@ -370,7 +374,7 @@ async function generateSubscriptionInvoices(
             invoiceNumber: result.invoiceNumber,
             totalPaise: result.totalPaise,
             currency: Currency.INR,
-            dueDate,
+            dueDate: result.dueDate,
             orgName: sub.contract.organization.name,
           },
         );

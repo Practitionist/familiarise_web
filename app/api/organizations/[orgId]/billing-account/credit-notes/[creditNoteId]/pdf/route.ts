@@ -20,6 +20,10 @@ import {
 } from "@/lib/pdf/credit-note-renderer";
 import { billingEmail } from "@/lib/email/config";
 import {
+  GST_STANDARD_RATE_PERCENT,
+  untaxedLinesPaise,
+} from "@/lib/compliance/gst";
+import {
   INVOICE_PARTIES_SELECT,
   printedInvoiceParties,
 } from "@/lib/payments/billing/invoice-parties";
@@ -48,6 +52,9 @@ export async function GET(
         select: {
           invoiceNumber: true,
           issuedAt: true,
+          lineItems: {
+            select: { quantity: true, unitPricePaise: true, taxPaise: true },
+          },
           ...INVOICE_PARTIES_SELECT,
         },
       },
@@ -84,12 +91,29 @@ export async function GET(
     );
   }
 
+  const taxPaise =
+    creditNote.igstPaise + creditNote.cgstPaise + creditNote.sgstPaise;
+  // Only a note on the whole invoice spans both rates; one on a booking has its line's rate.
+  const spansRates =
+    taxPaise > 0 &&
+    !creditNote.refundId &&
+    !creditNote.disputeId &&
+    !creditNote.overageEventId &&
+    untaxedLinesPaise(creditNote.invoice.lineItems) > 0;
+
   const data: CreditNotePdfData = {
     creditNoteNumber: creditNote.creditNoteNumber,
     issuedAt: creditNote.issuedAt ?? creditNote.createdAt,
     reason: creditNote.reason,
     displayCurrency: "INR",
     subtotalPaise: Number(creditNote.subtotalPaise),
+    untaxedPaise: spansRates
+      ? Math.max(
+          0,
+          creditNote.subtotalPaise -
+            Math.round((taxPaise * 100) / GST_STANDARD_RATE_PERCENT),
+        )
+      : 0,
     igstPaise: Number(creditNote.igstPaise),
     cgstPaise: Number(creditNote.cgstPaise),
     sgstPaise: Number(creditNote.sgstPaise),
