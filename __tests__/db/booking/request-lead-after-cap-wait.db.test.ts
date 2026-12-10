@@ -32,6 +32,7 @@ jest.mock("../../../lib/payments/index", () => ({
 import { createPaymentIntent } from "../../../lib/payments/index";
 import { POST as requestTrial } from "../../../app/api/trials/route";
 import { POST as requestForApproval } from "../../../app/api/scheduling/request-for-approval/route";
+import { learnerSeat } from "../seed";
 
 /** Only the application's clock is moved; timers and the database's clock stay real. */
 const ONLY_DATE: Parameters<typeof jest.useFakeTimers>[0] = {
@@ -170,7 +171,12 @@ async function seedSponsor(userId: string): Promise<string> {
     },
   });
   await prisma.membership.create({
-    data: { userId, organizationId: org.id, role: "LEARNER" },
+    data: {
+      userId,
+      organizationId: org.id,
+      role: "MEMBER",
+      ...(await learnerSeat(userId)),
+    },
   });
   return org.id;
 }

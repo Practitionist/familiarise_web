@@ -129,7 +129,7 @@ describe("recordings needs attention", () => {
 describe("products filters", () => {
   it("finds a product by an open report or a takedown, and counts only open reports and succeeded sales", async () => {
     const host = await seedHost();
-    const reporter = await seedUser("LEARNER");
+    const reporter = await seedUser("USER", "learner");
     const tag = randomUUID();
     const product = await prisma.digitalProduct.create({
       data: {

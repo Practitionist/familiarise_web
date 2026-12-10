@@ -1,4 +1,4 @@
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 
 /** Where a booking opens in the console: the Appointments page, opened on it. */
 export const bookingHref = (basePath: string, appointmentId: string) =>
@@ -14,7 +14,7 @@ export function operatorOpsHref(
   isParty: boolean,
   appointmentId: string,
 ): string | null {
-  if (isParty || !isOperatorRole(viewer?.role)) return null;
+  if (isParty || !isBackofficeRole(viewer?.role)) return null;
   const tree = viewer?.role === "ADMIN" ? "admin" : "staff";
   return bookingHref(`/dashboard/${tree}`, appointmentId);
 }

@@ -57,7 +57,7 @@ export async function collabChannelAccess(
     });
     if (
       membership &&
-      hasAnyOrgPermission(membership.role, ["messaging.read", "catalog.manage"])
+      hasAnyOrgPermission(membership, ["messaging.read", "catalog.manage"])
     ) {
       return "ok";
     }

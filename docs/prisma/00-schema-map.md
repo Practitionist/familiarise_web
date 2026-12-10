@@ -1290,7 +1290,7 @@ erDiagram
         string id
         string organizationId
         boolean enforceSSO
-        OrgRole defaultRoleForAutoJoin
+        OrgRole defaultPersonaForAutoJoin
         int version
     }
     OrgDomainClaim {
@@ -1853,12 +1853,12 @@ erDiagram
 
 Every enum in the schema and its values.
 
-The `LEARNER` value of `PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole` is stored as `CONSULTEE` (`@map("CONSULTEE")`) until the cutover. The `EXPERT` value of `ParticipantRole`, `RescheduleInitiatorRole`, `DocumentUploadRole` and `RatingCause` is stored as `CONSULTANT` (`@map("CONSULTANT")`) until the cutover; `PlatformRole` keeps `CONSULTANT`.
+The `LEARNER` value of `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole` is stored as `CONSULTEE` (`@map("CONSULTEE")`) until the cutover. The `EXPERT` value of `ParticipantRole`, `RescheduleInitiatorRole`, `DocumentUploadRole` and `RatingCause` is stored as `CONSULTANT` (`@map("CONSULTANT")`) until the cutover; `PlatformRole` keeps `CONSULTANT`.
 
 | Enum                                | Values                                                                                                                                                                     |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PlatformRole`                      | CONSULTANT, LEARNER, ADMIN, STAFF, ORG_WORKSPACE                                                                                                                           |
-| `OrgRole`                           | OWNER, MAINTAINER, MANAGER, EXPERT, LEARNER, SUPPORT                                                                                                                       |
+| `PlatformRole`                      | USER, ORG_OPERATOR, STAFF, ADMIN                                                                                                                                           |
+| `OrgRole`                           | OWNER, MAINTAINER, BILLING_ADMIN, MANAGER, SUPPORT, MEMBER; plus `Persona` (EXPERT, LEARNER)                                                                               |
 | `MemberStatus`                      | PENDING, ACTIVE, SUSPENDED, REMOVED                                                                                                                                        |
 | `OrgStatus`                         | PENDING_VERIFICATION, ACTIVE, SUSPENDED, DEACTIVATED                                                                                                                       |
 | `OrgSizeBucket`                     | SMALL_1_50, MEDIUM_51_200, LARGE_201_1000, ENTERPRISE_1000_PLUS                                                                                                            |

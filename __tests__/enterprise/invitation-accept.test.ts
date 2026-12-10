@@ -20,7 +20,7 @@ import { join } from "path";
 
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-import { applyMembershipRoleEffects } from "@/lib/api/organizations/membership-transitions";
+import { applyMembershipPersonaEffects } from "@/lib/api/organizations/membership-transitions";
 import { isOnboardingBlocked } from "@/lib/enterprise/org-status";
 import type { PrismaLike } from "@/lib/prisma";
 
@@ -80,22 +80,21 @@ describe("who-is-acting identity gates (#819)", () => {
     expect(src).toContain('existing?.status === "ERASED"');
   });
 
-  it("accepting as LEARNER lazy-creates and links the LearnerProfile", async () => {
+  it("accepting with persona LEARNER lazy-creates the LearnerProfile and links it on the row", async () => {
     expect(read("app/api/organizations/invitations/accept/route.ts")).toContain(
-      "applyMembershipRoleEffects(tx",
+      "applyMembershipPersonaEffects(tx",
     );
 
     const upsert = jest.fn(async () => ({ id: "cp-1" }));
-    const updateMany = jest.fn(async () => ({ count: 1 }));
     const tx = {
-      // No profile yet: the joined read misses, so the helper creates and links one.
       learnerProfile: { findUnique: jest.fn(async () => null), upsert },
-      user: { updateMany },
+      user: { findUnique: jest.fn(async () => ({ role: "USER" })) },
     } as unknown as PrismaLike;
 
     await expect(
-      applyMembershipRoleEffects(tx, { userId: "u-1", role: "LEARNER" }),
+      applyMembershipPersonaEffects(tx, { userId: "u-1", persona: "LEARNER" }),
     ).resolves.toEqual({
+      persona: "LEARNER",
       learnerProfileId: "cp-1",
       expertProfileId: null,
       payoutRecipient: "SELF",
@@ -103,9 +102,5 @@ describe("who-is-acting identity gates (#819)", () => {
     expect(upsert).toHaveBeenCalledWith(
       expect.objectContaining({ create: { userId: "u-1" } }),
     );
-    expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "u-1", learnerProfileId: null },
-      data: { learnerProfileId: "cp-1" },
-    });
   });
 });

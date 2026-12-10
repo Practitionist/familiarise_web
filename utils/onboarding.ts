@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   ScheduleType,
-  PlatformRole,
+  OnboardingPath,
   Gender,
   OfferingFormat,
   AchievementType,
@@ -105,7 +105,7 @@ export const BaseConsultantProfileCreateInputSchema =
   consultantScalarFields.merge(prismaRelationsSchema);
 
 // The wizard's "at least one window" rule lived only in the client; the
-// server now refuses a CONSULTANT payload whose chosen schedule type carries no
+// server now refuses an EXPERT payload whose chosen schedule type carries no
 // windows (the same rule the settings PUT and lib/scheduling/availability-contract
 // enforce), so a direct caller cannot onboard an unbookable consultant.
 export const ConsultantProfileCreateObjectSchema = z.object({
@@ -229,14 +229,14 @@ const OnboardingSubmitBaseSchema = OnboardingBaseSchema.merge(
   OnboardingConsentSchema,
 );
 
-export const OnboardingDataSchema = z.discriminatedUnion("role", [
+export const OnboardingDataSchema = z.discriminatedUnion("path", [
   OnboardingSubmitBaseSchema.extend({
-    role: z.literal(PlatformRole.CONSULTANT),
+    path: z.literal(OnboardingPath.EXPERT),
     expertProfile: ConsultantProfileCreateObjectSchema,
     learnerProfile: z.undefined().optional(),
   }),
   OnboardingSubmitBaseSchema.extend({
-    role: z.literal(PlatformRole.LEARNER),
+    path: z.literal(OnboardingPath.LEARNER),
     expertProfile: z.undefined().optional(),
     learnerProfile: ConsulteeProfileCreateObjectSchema,
   }),
@@ -251,7 +251,7 @@ export const PersonalInfoAndRoleFormSchema = z.object({
   email: z.string().email("Invalid email address").max(320),
   phone: optionalE164PhoneSchema,
   address: z.string().optional(),
-  role: z.nativeEnum(PlatformRole),
+  path: z.nativeEnum(OnboardingPath),
   onlineStatus: z.boolean().optional(),
   onboardingCompleted: z.boolean().optional(),
   dateOfBirth: DateOfBirthSchema,
@@ -287,7 +287,7 @@ export const PreferredScheduleFormSchema = z.object({
 });
 
 // ============================================================================
-// ROLE-SPECIFIC ONBOARDING FORM SCHEMAS (replaces the mega-schema)
+// PATH-SPECIFIC ONBOARDING FORM SCHEMAS (replaces the mega-schema)
 // ============================================================================
 
 const sharedFormFields = PersonalInfoAndRoleFormSchema.extend({
@@ -302,7 +302,7 @@ const sharedFormFields = PersonalInfoAndRoleFormSchema.extend({
 });
 
 const consultantFormFields = sharedFormFields.extend({
-  role: z.literal(PlatformRole.CONSULTANT),
+  path: z.literal(OnboardingPath.EXPERT),
   // Consultant profile fields (from single source)
   ...consultantScalarFields.shape,
   // Loosened to optional for progressive step state; the cap still applies.
@@ -340,19 +340,19 @@ const consultantFormFields = sharedFormFields.extend({
 });
 
 const consulteeFormFields = sharedFormFields.extend({
-  role: z.literal(PlatformRole.LEARNER),
+  path: z.literal(OnboardingPath.LEARNER),
   ...ConsulteeProfileSchema.shape,
 });
 
-// ORG_WORKSPACE collects personal info + agreement here; the create-org
+// The ORGANISATION path collects personal info + agreement here; the create-org
 // wizard then completes onboarding inside `POST /api/organizations`.
 const orgWorkspaceFormFields = sharedFormFields.extend({
-  role: z.literal("ORG_WORKSPACE" as const),
+  path: z.literal(OnboardingPath.ORGANISATION),
 });
 
-// Combined mega-schema: discriminated union on role to prevent
-// z.union from matching the wrong schema and stripping role-specific fields
-export const OnboardingFormDataSchema = z.discriminatedUnion("role", [
+// Combined mega-schema: discriminated union on path to prevent
+// z.union from matching the wrong schema and stripping path-specific fields
+export const OnboardingFormDataSchema = z.discriminatedUnion("path", [
   consultantFormFields,
   consulteeFormFields,
   orgWorkspaceFormFields,
@@ -379,16 +379,16 @@ export type ConsulteeProfileCreateData = z.infer<
 >;
 
 // OnboardingFormData — flat type with all possible fields (for page-level form state).
-// Individual steps use role-specific schemas for stricter validation.
-// Omit `role` from each branch before intersecting, then add it back as PlatformRole,
-// because the literal role types ("CONSULTANT" & "LEARNER" & ...) would collapse to `never`.
+// Individual steps use path-specific schemas for stricter validation.
+// Omit `path` from each branch before intersecting, then add it back as OnboardingPath,
+// because the literal path types ("EXPERT" & "LEARNER" & ...) would collapse to `never`.
 export type OnboardingFormData = Omit<
   z.infer<typeof consultantFormFields>,
-  "role"
+  "path"
 > &
-  Partial<Omit<z.infer<typeof consulteeFormFields>, "role">> &
-  Partial<Omit<z.infer<typeof orgWorkspaceFormFields>, "role">> & {
-    role: PlatformRole;
+  Partial<Omit<z.infer<typeof consulteeFormFields>, "path">> &
+  Partial<Omit<z.infer<typeof orgWorkspaceFormFields>, "path">> & {
+    path: OnboardingPath;
   };
 
 // ============================================================================
@@ -406,7 +406,7 @@ function pickUserFields(formData: OnboardingFormData) {
       formData.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
     onlineStatus: formData.onlineStatus || false,
     onboardingCompleted: true,
-    role: formData.role,
+    path: formData.path,
     dateOfBirth: formData.dateOfBirth,
     gender: formData.gender,
     city: formData.city,
@@ -475,19 +475,19 @@ export function transformOnboardingFormToServerData(
 ): OnboardingSubmitPayload {
   const base = pickUserFields(formData);
 
-  switch (formData.role) {
-    case PlatformRole.CONSULTANT:
+  switch (formData.path) {
+    case OnboardingPath.EXPERT:
       return {
         ...base,
-        role: PlatformRole.CONSULTANT,
+        path: OnboardingPath.EXPERT,
         expertProfile: { create: buildConsultantServerProfile(formData) },
         learnerProfile: undefined,
       };
 
-    case PlatformRole.LEARNER:
+    case OnboardingPath.LEARNER:
       return {
         ...base,
-        role: PlatformRole.LEARNER,
+        path: OnboardingPath.LEARNER,
         expertProfile: undefined,
         learnerProfile: {
           create: {
@@ -502,7 +502,7 @@ export function transformOnboardingFormToServerData(
       };
 
     default:
-      throw new Error(`Invalid role: ${formData.role}`);
+      throw new Error(`Invalid onboarding path: ${formData.path}`);
   }
 }
 

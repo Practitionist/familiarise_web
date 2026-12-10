@@ -616,6 +616,8 @@ describe("Event Channel Actions", () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         expertProfileId: null,
         learnerProfileId: "consultee-123",
+        expertProfile: null,
+        learnerProfile: { id: "consultee-123" },
       });
       mockPrisma.webinar.findMany.mockResolvedValue([]);
       mockPrisma.class.findMany.mockResolvedValue([]);
@@ -635,6 +637,8 @@ describe("Event Channel Actions", () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         expertProfileId: "consultant-123",
         learnerProfileId: null,
+        expertProfile: { id: "consultant-123" },
+        learnerProfile: null,
       });
 
       // Mock consultant webinars
@@ -678,6 +682,8 @@ describe("Event Channel Actions", () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         expertProfileId: null,
         learnerProfileId: "consultee-123",
+        expertProfile: null,
+        learnerProfile: { id: "consultee-123" },
       });
 
       mockPrisma.webinar.findMany.mockResolvedValue([]);
@@ -727,6 +733,8 @@ describe("Event Channel Actions", () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         expertProfileId: "consultant-123",
         learnerProfileId: null,
+        expertProfile: { id: "consultant-123" },
+        learnerProfile: null,
       });
       mockPrisma.webinar.findMany.mockResolvedValue([
         { id: "webinar-1" },
@@ -756,6 +764,8 @@ describe("Event Channel Actions", () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         expertProfileId: null,
         learnerProfileId: "consultee-123",
+        expertProfile: null,
+        learnerProfile: { id: "consultee-123" },
       });
       mockPrisma.webinar.findMany.mockResolvedValueOnce([
         { id: "appointment-webinar" },
@@ -781,6 +791,8 @@ describe("Event Channel Actions", () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         expertProfileId: "consultant-123",
         learnerProfileId: null,
+        expertProfile: { id: "consultant-123" },
+        learnerProfile: null,
       });
       mockPrisma.webinar.findMany.mockResolvedValue([]);
       mockPrisma.class.findMany.mockResolvedValue([
@@ -812,6 +824,8 @@ describe("Event Channel Actions", () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         expertProfileId: "consultant-123",
         learnerProfileId: "consultee-123",
+        expertProfile: { id: "consultant-123" },
+        learnerProfile: { id: "consultee-123" },
       });
       mockPrisma.webinar.findMany.mockResolvedValue([]);
       mockPrisma.class.findMany.mockResolvedValue([]);
@@ -848,6 +862,8 @@ describe("Event Channel Actions", () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         expertProfileId: null,
         learnerProfileId: null,
+        expertProfile: null,
+        learnerProfile: null,
       });
       mockPrisma.webinar.findMany.mockResolvedValue([]);
       mockPrisma.class.findMany.mockResolvedValue([]);
@@ -870,6 +886,8 @@ describe("Event Channel Actions", () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         expertProfileId: null,
         learnerProfileId: "consultee-123",
+        expertProfile: null,
+        learnerProfile: { id: "consultee-123" },
       });
       mockPrisma.webinar.findMany.mockResolvedValue([]);
       mockPrisma.class.findMany.mockResolvedValue([]);
@@ -932,6 +950,8 @@ describe("Event Channel Actions", () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         expertProfileId: null,
         learnerProfileId: "consultee-123",
+        expertProfile: null,
+        learnerProfile: { id: "consultee-123" },
       });
       mockPrisma.webinar.findMany.mockResolvedValue([]);
       mockPrisma.class.findMany.mockResolvedValue([]);
@@ -966,6 +986,8 @@ describe("Event Channel Actions", () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         expertProfileId: null,
         learnerProfileId: "consultee-123",
+        expertProfile: null,
+        learnerProfile: { id: "consultee-123" },
       });
       mockPrisma.webinar.findMany.mockResolvedValue([]);
       mockPrisma.class.findMany.mockResolvedValue([]);
@@ -991,6 +1013,8 @@ describe("Event Channel Actions", () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         expertProfileId: null,
         learnerProfileId: "consultee-123",
+        expertProfile: null,
+        learnerProfile: { id: "consultee-123" },
       });
       mockPrisma.webinar.findMany.mockResolvedValue([]);
       mockPrisma.class.findMany.mockResolvedValue([]);

@@ -340,7 +340,7 @@ async function isActiveOrgLearner(
   userId: string,
 ): Promise<boolean> {
   const membership = await db.membership.findFirst({
-    where: { organizationId, userId, status: "ACTIVE", role: "LEARNER" },
+    where: { organizationId, userId, status: "ACTIVE", persona: "LEARNER" },
     select: { id: true },
   });
   return Boolean(membership);

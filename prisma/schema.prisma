@@ -27,7 +27,7 @@ model User {
   onlineStatus        Boolean  @default(false)
   timezone            String? @db.VarChar(64)
   onboardingCompleted Boolean @default(false)
-  role                PlatformRole @default(LEARNER)
+  role                PlatformRole @default(USER)
 
   // New fields for enhanced user profile
   dateOfBirth         DateTime? @db.Date
@@ -56,17 +56,12 @@ model User {
   consumerInvoices        ConsumerInvoice[]
   razorpayCustomerId      String?                 @unique // #1771 row 1
 
-  // Relations
-  expertProfile     ExpertProfile?
-  expertProfileId       String?              @unique @map("consultantProfileId")
-  learnerProfile        LearnerProfile?
-  learnerProfileId      String?              @unique @map("consulteeProfileId")
-  staffProfile          StaffProfile?
-  staffProfileId        String?              @unique
-  adminProfile          AdminProfile?
-  adminProfileId        String?              @unique
-  orgWorkspaceProfile   OrgWorkspaceProfile?
-  orgWorkspaceProfileId String?              @unique
+  // Profiles hold the userId; a persona is the existence of the profile row.
+  expertProfile       ExpertProfile?
+  learnerProfile      LearnerProfile?
+  staffProfile        StaffProfile?
+  adminProfile        AdminProfile?
+  orgWorkspaceProfile OrgWorkspaceProfile?
 
   rescheduleRequestsInitiated RescheduleRequest[]      @relation("RescheduleInitiator")
   // #1319 — A9 participant edge, A12 status-history actor, cancelledBy FKs.
@@ -212,10 +207,9 @@ model OnboardingDraft {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId String @unique
 
-  /// Role picked at step 0 (null until then). Mirrors User.role's enum but is
-  /// informational only: User.role is written only when processOnboardingData
-  /// completes onboarding.
-  role PlatformRole?
+  /// Path picked at step 0 (null until then); onboarding creates the matching
+  /// profile or organisation and never writes a persona into User.role.
+  path OnboardingPath?
 
   /// Zero-based index into the role's step registry.
   currentStep Int @default(0)
@@ -1350,6 +1344,8 @@ model Invitation {
   organizationId String
   email          String @db.VarChar(320)
   role           OrgRole
+  /// The side of a session the invitee takes; required when role is MEMBER.
+  persona        Persona?
   status         InvitationStatus @default(PENDING)
   expiresAt      DateTime @db.Timestamptz(3)
   inviterId      String
@@ -1398,18 +1394,22 @@ model Membership {
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  status MemberStatus @default(ACTIVE)
-  role   OrgRole
+  status  MemberStatus @default(ACTIVE)
+  role    OrgRole
+  /// The side of a session this member sits on here; MEMBER must hold one, and
+  /// the matching profile link is set exactly when it does (check-constraints.sql).
+  persona Persona?
 
   // Simple org-internal scoping label (no materialized scopePath in v1).
   departmentLabel String?
 
-  // Profile FKs (at most one set, depending on role + org capability).
+  // Profile FKs: the one matching `persona`, or neither. Restrict: a profile a
+  // membership holds is not deleted until the persona is removed.
   learnerProfileId   String?           @map("consulteeProfileId")
-  learnerProfile     LearnerProfile? @relation("LearnerMembership", fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
+  learnerProfile     LearnerProfile? @relation("LearnerMembership", fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
 
   expertProfileId String?        @map("consultantProfileId")
-  expertProfile   ExpertProfile? @relation("ExpertMembership", fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
+  expertProfile   ExpertProfile? @relation("ExpertMembership", fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
 
   // Provider-side knobs
   payoutRecipient    PayoutRecipient @default(SELF)
@@ -1431,6 +1431,7 @@ model Membership {
 
   @@unique([userId, organizationId])
   @@index([organizationId, role, status])
+  @@index([organizationId, persona, status])
   @@index([userId, status])
   @@index([learnerProfileId])
   @@index([expertProfileId])
@@ -1438,19 +1439,10 @@ model Membership {
   @@index([rateCardOverrideId])
 }
 
-/// Per-organization membership role. Every value here is intentionally
-/// disjoint from PlatformRole so a grep, log line, or audit entry never
-/// has to disambiguate which namespace it belongs to.
-///
-///   MAINTAINER  — org admin (below owner). Was ADMIN; renamed to
-///                 avoid the collision with PlatformRole.ADMIN (platform
-///                 admin). GitHub/GitLab use the same term.
-///   EXPERT      — delivers services on behalf of the org. Was
-///                 CONSULTANT; renamed to avoid the collision with
-///                 PlatformRole.CONSULTANT (platform user type). Matches
-///                 the industry term used by GLG / Catalant / Toptal.
-///   LEARNER     — consumes services through the org. Explicit
-///                 "receives sessions" semantics.
+/// The organisation's management ladder (lib/auth/role-ranks.ts orders it;
+/// lib/auth/org-permissions.ts authorises). Values stay disjoint from PlatformRole.
+///   MAINTAINER  — org admin below the owner.
+///   MEMBER      — the floor: no management grant; must hold a Membership.persona.
 enum OrgRole {
   OWNER
   MAINTAINER
@@ -1462,11 +1454,24 @@ enum OrgRole {
   /// Required for large orgs that delegate billing to a separate team.
   BILLING_ADMIN
   MANAGER
-  EXPERT
-  LEARNER
   SUPPORT
+  MEMBER
 
   @@map("MemberRole")
+}
+
+/// Which side of a session a person sits on. An account holds a persona when
+/// its ExpertProfile or LearnerProfile row exists; a membership stores one.
+enum Persona {
+  EXPERT
+  LEARNER
+}
+
+/// The onboarding wizard's step-0 choice.
+enum OnboardingPath {
+  EXPERT
+  LEARNER
+  ORGANISATION
 }
 
 enum MemberStatus {
@@ -2785,7 +2790,8 @@ model OrganizationSSOSettings {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   enforceSSO             Boolean    @default(false)
-  defaultRoleForAutoJoin OrgRole @default(LEARNER)
+  /// An SSO just-in-time join is always role MEMBER with this persona.
+  defaultPersonaForAutoJoin Persona @default(LEARNER)
 
   /// Optimistic-lock clock — same CAS contract as Organization.version.
   version Int @default(1)
@@ -7526,12 +7532,12 @@ enum PlanEmailSupport {
   DEDICATED
 }
 
+/// Platform authority only; personas come from the profile rows.
 enum PlatformRole {
-  CONSULTANT
-  LEARNER @map("CONSULTEE")
-  ADMIN
+  USER // every account that is not a platform operator
+  ORG_OPERATOR // may create organisations; owns an OrgWorkspaceProfile
   STAFF
-  ORG_WORKSPACE // Enterprise org operator — manages orgs, no booking/consulting
+  ADMIN
 
   @@map("UserRole")
 }

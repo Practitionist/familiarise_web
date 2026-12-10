@@ -628,7 +628,7 @@ flowchart TD
     subgraph IAM["Identity & Access"]
         Membership["Membership\nrole · status"]
         Invitation["Invitation"]
-        SSOSettings["OrganizationSSOSettings\nenforceSSO · ssoEnforcedAt · defaultRoleForAutoJoin"]
+        SSOSettings["OrganizationSSOSettings\nenforceSSO · ssoEnforcedAt · defaultPersonaForAutoJoin"]
         DomainClaim["OrgDomainClaim\n@@unique([organizationId, domain])\npartial UK on verified domain"]
         SsoProvider["SsoProvider"]
     end
@@ -812,7 +812,7 @@ across `prisma migrate reset`). Source: `prisma/seedFiles/14a-create-organizatio
 
 **Tour owner:** `tour-owner@familiarise.dev`, password from
 `SEED_PASSWORD` (default: the seed default in `prisma/seedFiles/1a-create-users.ts`). Created with
-`PlatformRole = ORG_WORKSPACE` and `OrgWorkspaceProfile`; OWNER of `wipro` so
+`PlatformRole = ORG_OPERATOR` and `OrgWorkspaceProfile`; OWNER of `wipro` so
 the operator portfolio (`/dashboard/org-workspace/<id>/home`) renders
 populated on first sign-in.
 

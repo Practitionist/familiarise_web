@@ -22,7 +22,7 @@ jest.mock("../../lib/observability/throttled-capture", () => ({
   captureThrottled: jest.fn(),
 }));
 
-const mockViewer: { role: "ADMIN" | "STAFF" | "CONSULTANT" } = {
+const mockViewer: { role: "ADMIN" | "STAFF" | "USER" } = {
   role: "ADMIN",
 };
 const mockGate = jest.fn();
@@ -532,7 +532,7 @@ const routes: Array<
 ];
 
 const cases = routes.flatMap(([name, surface, call, ok = 200]) =>
-  (["ADMIN", "STAFF", "CONSULTANT"] as const).map(
+  (["ADMIN", "STAFF", "USER"] as const).map(
     (role) =>
       [
         name,

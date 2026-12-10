@@ -89,7 +89,7 @@ async function hasOrgMetadataAccess(
   });
   return (
     !!membership &&
-    hasAnyOrgPermission(membership.role, ["operations.read", "catalog.manage"])
+    hasAnyOrgPermission(membership, ["operations.read", "catalog.manage"])
   );
 }
 

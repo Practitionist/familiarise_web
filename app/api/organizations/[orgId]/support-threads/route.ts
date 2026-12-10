@@ -158,8 +158,7 @@ export async function GET(
           lastMessageAt: t.lastMessageAt ?? t.createdAt,
           resolvedAt: t.resolvedAt,
           canCorrespond:
-            permission !== null &&
-            hasOrgPermission(access.member.role, permission),
+            permission !== null && hasOrgPermission(access.member, permission),
           member: t.requester,
           appointment: {
             appointmentType: t.appointment?.appointmentType,

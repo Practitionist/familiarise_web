@@ -75,11 +75,11 @@ PATCH with `{ domains }` adds or removes covered domains.
 
 `OrganizationSSOSettings` has three policy columns:
 
-| Column                   | Meaning                                                                   |
-| ------------------------ | ------------------------------------------------------------------------- |
-| `enforceSSO`             | Members on the enforced domains must sign in through a covering provider. |
-| `defaultRoleForAutoJoin` | `OrgRole` given on a JIT join without an invitation. Locked to `LEARNER`. |
-| `version`                | Optimistic-lock counter; a stale write gets `409 VERSION_CONFLICT`.       |
+| Column                      | Meaning                                                                   |
+| --------------------------- | ------------------------------------------------------------------------- |
+| `enforceSSO`                | Members on the enforced domains must sign in through a covering provider. |
+| `defaultPersonaForAutoJoin` | `OrgRole` given on a JIT join without an invitation. Locked to `LEARNER`. |
+| `version`                   | Optimistic-lock counter; a stale write gets `409 VERSION_CONFLICT`.       |
 
 Enforcement is **per domain**. A verified domain is enforced only when an
 approved provider covers it and at least one covering provider is proven. A
@@ -127,7 +127,7 @@ typed `Membership` row in the provider's org.
 
 - **Role.** If the email has a pending invitation to that org, its role is used
   and the invitation is marked accepted in the same transaction. Otherwise the
-  role is `defaultRoleForAutoJoin`.
+  role is `defaultPersonaForAutoJoin`.
 - **Seats.** A join refused by the seat cap succeeds on a later login, once a
   seat frees up.
 - **Existing rows.** Any existing row, `REMOVED` and `SUSPENDED` included, is

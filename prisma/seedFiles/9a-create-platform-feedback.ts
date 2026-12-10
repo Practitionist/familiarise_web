@@ -190,9 +190,7 @@ export async function createPlatformFeedback(
   console.log(`Creating ${NUM_FEEDBACKS} feedback entries...`);
 
   // Filter to users who can submit feedback (consultees and consultants)
-  const eligibleUsers = users.filter(
-    (user) => user.role === "LEARNER" || user.role === "CONSULTANT",
-  );
+  const eligibleUsers = users.filter((user) => user.role === "USER");
 
   if (eligibleUsers.length === 0) {
     console.warn("No eligible users found for feedback creation");

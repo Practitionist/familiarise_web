@@ -61,6 +61,15 @@ jest.mock("../../lib/prisma", () => {
       updateMany: (...args: unknown[]) => mockOccurrenceUpdateMany(...args),
     },
     user: { findUnique: (...args: unknown[]) => mockUserFindUnique(...args) },
+    // The reopen door reads the caller's expert profile row by userId.
+    expertProfile: {
+      findUnique: async (...args: unknown[]) =>
+        (
+          (await mockUserFindUnique(...args)) as {
+            expertProfile?: { id: string } | null;
+          } | null
+        )?.expertProfile ?? null,
+    },
     collaborator: { findFirst: jest.fn().mockResolvedValue(null) },
   };
   txClient.$transaction = (run: (tx: typeof txClient) => unknown) =>
@@ -159,8 +168,8 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
     mockOccurrenceFindFirst.mockResolvedValue(null);
     mockOccurrenceUpdateMany.mockResolvedValue({ count: 1 });
     mockUserFindUnique.mockResolvedValue({
-      role: "CONSULTANT",
-      expertProfileId: "cprof-host-1",
+      role: "USER",
+      expertProfile: { id: "cprof-host-1" },
     });
     mockEnd.mockResolvedValue({});
   });
@@ -400,8 +409,8 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
     it("refuses consultees on POST /reopen with 403", async () => {
       mockGetSession.mockResolvedValue({ user: { id: "student-user-9" } });
       mockUserFindUnique.mockResolvedValue({
-        role: "LEARNER",
-        expertProfileId: null,
+        role: "USER",
+        expertProfile: null,
       });
       mockParticipantFindFirst.mockResolvedValue({ id: "part-9" });
       mockMeetingFindUnique.mockResolvedValue(

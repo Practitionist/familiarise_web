@@ -652,13 +652,13 @@ async function buildSeatMissedRecordingBell(
   tx: Tx,
   args: {
     slot: BellSlot;
-    seat: { userId: string; user: { learnerProfileId: string | null } };
+    seat: { userId: string; user: { learnerProfile: { id: string } | null } };
     planTitle: string;
     zone?: string;
   },
 ): Promise<StagedTrigger | null> {
   const { slot, seat, planTitle, zone } = args;
-  const profileId = seat.user.learnerProfileId;
+  const profileId = seat.user.learnerProfile?.id ?? null;
   const recordingUrl = profileId
     ? personalHref("consultee", profileId, "recordings")
     : `${getAppUrl()}/dashboard`;
@@ -697,7 +697,7 @@ async function stageMissedRecordingBells(
         where: { role: "LEARNER", ...liveParticipant() },
         select: {
           userId: true,
-          user: { select: { learnerProfileId: true } },
+          user: { select: { learnerProfile: { select: { id: true } } } },
         },
       },
     },

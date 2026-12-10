@@ -1,6 +1,6 @@
 // schemas/user.ts
 import { z } from "zod";
-import { PlatformRole } from "@prisma/client";
+import { OnboardingPath, PlatformRole } from "@prisma/client";
 import { experienceValidation } from "./shared";
 import { optionalE164PhoneSchema } from "./phone";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
@@ -245,7 +245,7 @@ export const PersonalInfoAndRoleSchema = z.object({
   onlineStatus: z.boolean().optional().default(false),
   timezone: z.string().max(64).optional(),
   onboardingCompleted: z.boolean().optional().default(false),
-  role: UserRoleEnum,
+  path: z.nativeEnum(OnboardingPath),
   // New fields
   dateOfBirth: DateOfBirthSchema,
   gender: GenderEnum.optional().nullable(),

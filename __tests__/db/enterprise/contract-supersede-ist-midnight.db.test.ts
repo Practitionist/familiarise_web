@@ -58,9 +58,9 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 it("covers sponsored checkout right after a 01:30 IST amendment", async () => {
-  const learner = await seedUser("LEARNER");
+  const learner = await seedUser("USER", "learner");
   const { orgId } = await seedWalletMember(learner.userId, 100_000);
-  const owner = await seedUser("LEARNER");
+  const owner = await seedUser("USER", "learner");
   const ownerMembership = await prisma.membership.create({
     data: { userId: owner.userId, organizationId: orgId, role: "OWNER" },
   });

@@ -100,7 +100,7 @@ export async function resolveCollaborationViewer(
     }
     if (row.organizationId) {
       const orgRole = await activeOrgRole(db, row.organizationId, userId);
-      if (orgRole && hasOrgPermission(orgRole, "catalog.manage")) {
+      if (orgRole && hasOrgPermission({ role: orgRole }, "catalog.manage")) {
         return {
           plan,
           viewer: { kind: "manager", via: "org", canWrite },
@@ -149,7 +149,7 @@ export const seesAttendeePayments = (
   orgRole: OrgRole | null = null,
 ): boolean =>
   viewer.kind === "manager" ||
-  (orgRole !== null && hasOrgPermission(orgRole, "audit.read.money"));
+  (orgRole !== null && hasOrgPermission({ role: orgRole }, "audit.read.money"));
 
 /** The plan behind a webinar or class booking; null for any other booking. */
 export async function appointmentPlanRef(
