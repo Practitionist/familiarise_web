@@ -1046,7 +1046,7 @@ erDiagram
         string paymentId
         DisputeStatus status
         int amount
-        datetime dueBy
+        datetime dueAt
         string disputeId
     }
     Invoice {
@@ -1168,7 +1168,7 @@ erDiagram
         EarningRole role
         float sharePercentage
         EarningStatus status
-        datetime holdUntil
+        datetime holdUntilAt
         datetime paidAt
     }
     Payout {
@@ -1196,9 +1196,9 @@ erDiagram
     ExpertTaxInfo {
         string id
         string expertProfileId
-        boolean panVerified
+        boolean isPanVerified
         string gstin
-        boolean gstinVerified
+        boolean isGstinVerified
         boolean isIndianResident
     }
     TDSRecord {
@@ -1209,7 +1209,7 @@ erDiagram
         int quarter
         int tdsDeducted
         float tdsRate
-        boolean reportedInForm26Q
+        boolean isReportedInForm26Q
         datetime form26QFilingDate
     }
     TdsAdjustment {
@@ -1221,7 +1221,7 @@ erDiagram
         string financialYear
         int quarter
         int amountPaise
-        boolean reportedInForm26Q
+        boolean isReportedInForm26Q
     }
 
     ExpertProfile ||--o{ ExpertEarnings : "earns"
@@ -1274,7 +1274,7 @@ erDiagram
         MemberStatus status
         PayoutRecipient payoutRecipient
         string rateCardOverrideId
-        boolean exclusiveEngagement
+        boolean isExclusive
         string departmentLabel
     }
     Invitation {

@@ -585,7 +585,7 @@ page it lands on and the reason for that choice.
 Both `/my-program` and `/compensation` are read-only in v1. A LEARNER
 cannot self-assign to a Program; an EXPERT cannot flip their own
 `payoutRecipient`. Mutations remain on operator pages. Membership also
-carries an `exclusiveEngagement` boolean (ADR 18) recording an
+carries an `isExclusive` boolean (ADR 18) recording an
 org-declared exclusivity arrangement for internal consultants. This was
 an unenforced schema stub when it landed, but it is no longer: as of
 2026-07-11 checkout rejects a booking of the consultant's independent

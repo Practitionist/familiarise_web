@@ -296,7 +296,7 @@ gate a concurrent writer walked through:
   refuses a window whose length differs from the plan's duration with 400
   `WINDOW_DURATION_MISMATCH`. Request-for-approval, direct checkout and the trial
   route all call it, so a 6-hour window can no longer be sold at a 1-hour price.
-- A paused expert (`acceptingRequests = false`) refuses direct checkout and
+- A paused expert (`isAcceptingRequests = false`) refuses direct checkout and
   trials with 409 `NOT_ACCEPTING_BOOKINGS`; existing bookings are unaffected.
 - An expert who is not verified refuses direct checkout (pricing and the
   in-lock re-read), trials, requests and every approval or trial pay-link mint
@@ -612,10 +612,10 @@ A published webinar is never rescheduled; its host re-times it
 hour (409 `RETIME_TOO_SOON`). The host and every ACCEPTED co-host must be free;
 an attendee already busy then is flagged and notified, never a reason to refuse.
 The move opens a free leave: every seat bought before it may leave with a full
-refund of what is undelivered until `Webinar.retimeBy`, which is the earlier of 7
+refund of what is undelivered until `Webinar.retimeDeadlineAt`, which is the earlier of 7
 days after the move and the new start, and is only ever lengthened
 (`retimeLeaveUntil` and `extendRetimeLeave` in `lib/booking/retime-leave.ts`). A
-class make-up opens the same leave on `Class.retimeBy`. Seat leave reads it
+class make-up opens the same leave on `Class.retimeDeadlineAt`. Seat leave reads it
 through `inRetimeFreeLeave`.
 
 An operator of the plan's host org who cancels is recorded as the actor and

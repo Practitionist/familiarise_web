@@ -123,7 +123,7 @@ ORDER BY "createdAt" DESC LIMIT 25;
 **Confirm.** An earning is `HELD` while it has an active `EarningsHold` row; `preHoldStatus` remembers where it was.
 
 ```sql
-SELECT e.id, e.status, e."holdUntil", h.reason, h."sourceRef", h."placedAt"
+SELECT e.id, e.status, e."holdUntilAt", h.reason, h."sourceRef", h."placedAt"
 FROM "ConsultantEarnings" e
 JOIN "EarningsHold" h ON h."consultantEarningsId" = e.id AND h."releasedAt" IS NULL
 ORDER BY h."placedAt" DESC LIMIT 25;
@@ -140,18 +140,18 @@ A `PENDING` earning past its hold-until time whose payment still owes a refund i
 
 ```sql
 SELECT 'consultant' AS arm, e.id, e."consultantSharePaise" AS "sharePaise",
-       e."holdUntil", p.id AS payment, p."refundOwedKey",
+       e."holdUntilAt", p.id AS payment, p."refundOwedKey",
        p."refundOwedAttempts", p."refundOwedAt"
 FROM "ConsultantEarnings" e
 JOIN "Payment" p ON p.id = e."paymentId"
-WHERE e.status = 'PENDING' AND e."holdUntil" <= now()
+WHERE e.status = 'PENDING' AND e."holdUntilAt" <= now()
   AND p."refundOwedKey" IS NOT NULL
 UNION ALL
-SELECT 'organisation', o.id, o."orgSharePaise", o."holdUntil", p.id,
+SELECT 'organisation', o.id, o."orgSharePaise", o."holdUntilAt", p.id,
        p."refundOwedKey", p."refundOwedAttempts", p."refundOwedAt"
 FROM "OrganizationEarnings" o
 JOIN "Payment" p ON p.id = o."paymentId"
-WHERE o.status = 'PENDING' AND o."holdUntil" <= now()
+WHERE o.status = 'PENDING' AND o."holdUntilAt" <= now()
   AND p."refundOwedKey" IS NOT NULL
 ORDER BY "refundOwedAt" LIMIT 25;
 ```
