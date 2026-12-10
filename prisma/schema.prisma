@@ -6318,7 +6318,9 @@ model Refund {
   refundId             String         @unique // Gateway-specific refund ID
   dedupeKey            String?        @unique // #1780 — one refund per (payment, occurrence|seat|series): a DB guarantee
   paymentGateway       PaymentGateway
-  metadata             Json? // Additional gateway-specific metadata
+  metadata             Json? // Additional gateway-specific metadata; parsed through refundMetadataSchema (schemas/refund-metadata.ts)
+  /// Whether this refund ended the booking seat, decided once in the transaction that settled it SUCCEEDED; null until then, or when no booking door asked.
+  endsSeat             Boolean?
 
   payment   Payment @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   paymentId String
@@ -7117,7 +7119,10 @@ model DiscountCode {
   code             String       @unique
   description      String
   discountType     DiscountType
-  discountValue    Int // For PERCENTAGE: whole number (10 = 10%). For FIXED_AMOUNT: in paise
+  /// PERCENTAGE only: basis points, 2100 = 21%; sidecar CHECK discount_code_value_matches_type.
+  percentBps       Int?
+  /// FIXED_AMOUNT only: paise off the base price.
+  amountPaise      BigInt?
   currency         Currency     @default(INR) // Currency for FIXED_AMOUNT discounts
   isActive         Boolean      @default(true)
   expiresAt        DateTime? @db.Timestamptz(3)
