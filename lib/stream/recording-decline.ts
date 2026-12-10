@@ -103,7 +103,7 @@ export async function discardDeclinedRecording(args: {
     },
     data: {
       status: RecordingStatus.EXPIRED,
-      recordingUrl: "",
+      recordingUrl: null,
       removedAt: new Date(),
       removalReason: "DECLINED",
     },

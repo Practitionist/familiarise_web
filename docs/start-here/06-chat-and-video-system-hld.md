@@ -100,7 +100,7 @@ The responsibilities, in the order a request meets them:
 
 ### 4.1 Meeting
 
-A `Meeting` has no status column. Its state is read from `endedAt`, `endedReason`, the occurrence window and Stream. The typed end reasons live in `lib/meetings/end-reasons.ts`, and the database refuses any other value through the sidecar CHECK `meeting_ended_reason_known` in `prisma/sql/check-constraints.sql`.
+A `Meeting` has no status column. Its state is read from `endedAt`, `endedReason`, the occurrence window and Stream. The end reason is the enum `MeetingEndReason`, so the database refuses any other value; `lib/meetings/end-reasons.ts` gives each value its policy.
 
 ```mermaid
 stateDiagram-v2

@@ -1,4 +1,5 @@
 import { EarningsHoldReason, type AppointmentStatus } from "@prisma/client";
+import { z } from "zod";
 import { refundMetadataSchema } from "@/schemas/refund-metadata";
 
 import prisma, { type Tx } from "@/lib/prisma";
@@ -292,9 +293,24 @@ const EVENT_SELECT = {
 /** A subscription paid in referral credit whose undelivered share waits on ops. */
 const PARTIAL_CREDIT_PREFIX = "partial-credit:";
 
-function contextString(ctx: unknown, key: string): string | null {
-  const v = (ctx as Record<string, unknown> | null)?.[key];
-  return typeof v === "string" ? v : null;
+const eventFieldsSchema = z.object({
+  paymentId: z.string().nullish().catch(null),
+  occurrenceId: z.string().nullish().catch(null),
+  unitPaise: z.number().int().nullish().catch(null),
+});
+
+/** The payment, occurrence and unit price a needs-human SystemEvent carries; a field of the wrong type reads as null. */
+export function needsHumanEventFields(context: unknown): {
+  paymentId: string | null;
+  occurrenceId: string | null;
+  unitPaise: number | null;
+} {
+  const parsed = eventFieldsSchema.safeParse(context);
+  return {
+    paymentId: (parsed.success && parsed.data.paymentId) || null,
+    occurrenceId: (parsed.success && parsed.data.occurrenceId) || null,
+    unitPaise: parsed.success ? (parsed.data.unitPaise ?? null) : null,
+  };
 }
 
 function toItem(
@@ -307,14 +323,11 @@ function toItem(
     | "seat-share-unrecorded"
     | "dispute-figure-mismatch",
 ) {
-  const unit = (e.context as { unitPaise?: unknown } | null)?.unitPaise;
   return {
     id: e.id,
     message: e.message,
     createdAt: e.createdAt,
-    paymentId: contextString(e.context, "paymentId"),
-    occurrenceId: contextString(e.context, "occurrenceId"),
-    unitPaise: typeof unit === "number" ? unit : null,
+    ...needsHumanEventFields(e.context),
     kind,
     caseId: null as string | null,
     /** An ended credit plan: ops may also answer that no credit is owed. */

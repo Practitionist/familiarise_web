@@ -66,10 +66,9 @@ export function PlanDetailBody({
   faqs,
   topics,
 }: Readonly<PlanDetailBodyProps>) {
-  // "None" is the historical default on prerequisites/materialProvided, so it
-  // means "nothing to say" rather than a value worth giving a card to.
-  const hasPrerequisites = prerequisites && prerequisites !== "None";
-  const hasMaterials = materialProvided && materialProvided !== "None";
+  // Null prerequisites or materials mean the plan has nothing to say: no card.
+  const hasPrerequisites = Boolean(prerequisites);
+  const hasMaterials = Boolean(materialProvided);
   const hasPositioning =
     (targetAudience?.length ?? 0) > 0 || (whatsIncluded?.length ?? 0) > 0;
 

@@ -192,7 +192,7 @@ function consultation(
             extendedSeconds: 0,
             attendanceSettledAt: null,
             endedAt: minutesAgo(endedMinutesAgo),
-            endedReason: "call_ended",
+            endedReason: "CALL_ENDED",
           },
         },
       ],

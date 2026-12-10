@@ -368,7 +368,7 @@ describe("Dashboard 30m rejoin grace & mid-slot ended_early reopen", () => {
           endsAt,
           isTentative: false,
           completionStatus: "COMPLETED",
-          meeting: { id: "mtg-1", endedAt: endsAt, endedReason: "call_ended" },
+          meeting: { id: "mtg-1", endedAt: endsAt, endedReason: "CALL_ENDED" },
         },
         { rejoinGraceMs: REJOIN_GRACE_MS, now },
       ),
@@ -391,7 +391,7 @@ describe("Dashboard 30m rejoin grace & mid-slot ended_early reopen", () => {
           meeting: {
             id: "mtg-1",
             endedAt: new Date(now.getTime() - 2 * MINUTE),
-            endedReason: "ended_early",
+            endedReason: "ENDED_EARLY",
           },
         },
         { now },
@@ -582,7 +582,7 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
 
   it("refuses /join for a room Stream sealed, and offers only the host a reopen", async () => {
     mockMeetingFindUnique.mockResolvedValue(
-      makeLiveMeetingRow({ endedAt: new Date(), endedReason: "stream_ended" }),
+      makeLiveMeetingRow({ endedAt: new Date(), endedReason: "STREAM_ENDED" }),
     );
 
     const hostRes = await joinPOST(req, { params });
@@ -689,7 +689,7 @@ describe("OverrunBanner state & Trial in-call chat guard", () => {
       completionStatus: "COMPLETED",
       meetingId: "mtg-1",
       meetingEndedAt: new Date(Date.now() - 60 * MINUTE),
-      meetingEndedReason: "call_ended",
+      meetingEndedReason: "CALL_ENDED",
       parked: false,
     };
 
