@@ -53,9 +53,9 @@ flowchart TD
         OrgWorkspaceProfile
     end
     subgraph Taxonomy["Domain Taxonomy"]
-        Domain
-        SubDomain
-        Tag
+        ExpertiseDomain
+        ExpertiseSubDomain
+        ExpertiseTag
         Topic
     end
     subgraph Background["Professional Background"]
@@ -303,16 +303,16 @@ erDiagram
         string id
         string domainId
     }
-    Domain {
+    ExpertiseDomain {
         string id
         string name
     }
-    SubDomain {
+    ExpertiseSubDomain {
         string id
         string name
         string domainId
     }
-    Tag {
+    ExpertiseTag {
         string id
         string name
         string domainId
@@ -328,11 +328,11 @@ erDiagram
         int rating
     }
 
-    Domain ||--|{ SubDomain : "has"
-    Domain ||--|{ Tag : "has"
-    ExpertProfile }o--|| Domain : "primary domain"
-    ExpertProfile }o--o{ SubDomain : "tagged"
-    ExpertProfile }o--o{ Tag : "tagged"
+    ExpertiseDomain ||--|{ ExpertiseSubDomain : "has"
+    ExpertiseDomain ||--|{ ExpertiseTag : "has"
+    ExpertProfile }o--|| ExpertiseDomain : "primary domain"
+    ExpertProfile }o--o{ ExpertiseSubDomain : "tagged"
+    ExpertProfile }o--o{ ExpertiseTag : "tagged"
     ExpertProfile ||--o{ ExpertReview : "receives"
     Topic }o--o{ ConsultationPlan : "on plan"
     Topic }o--o{ MentorshipPlan : "on plan"
@@ -611,7 +611,7 @@ erDiagram
         string id
         string slotOfAppointmentId
         string streamCallId
-        Platform platform
+        MeetingProvider platform
         boolean isRecording
         datetime endedAt
         string endedReason
@@ -870,7 +870,7 @@ erDiagram
         string id
         string slotOfAppointmentId
         string streamCallId
-        Platform platform
+        MeetingProvider platform
         boolean isRecording
         string recordingStartedBy
         datetime recordingStartedAt
@@ -1397,7 +1397,7 @@ erDiagram
         int activeSeatCount
         datetime currentCycleStart
         datetime currentCycleEnd
-        datetime nextInvoiceDate
+        datetime nextInvoiceAt
     }
     RateCard {
         string id
@@ -1902,7 +1902,7 @@ The `LEARNER` value of `PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRo
 | `ScheduledEventStatus`              | DRAFT, SCHEDULED, COMPLETED, CANCELLED                                                                                                                                     |
 | `DayOfWeek`                         | MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY                                                                                                             |
 | `ScheduleType`                      | WEEKLY, CUSTOM                                                                                                                                                             |
-| `Platform`                          | STREAM, CUSTOM                                                                                                                                                             |
+| `MeetingProvider`                   | STREAM, CUSTOM                                                                                                                                                             |
 | `RecordingStorageType`              | STREAM_S3, PLATFORM                                                                                                                                                        |
 | `RecordingStatus`                   | RECORDING, PROCESSING, READY, TRANSFERRING, AVAILABLE, FAILED, EXPIRED                                                                                                     |
 | `PaymentGateway`                    | STRIPE, RAZORPAY                                                                                                                                                           |

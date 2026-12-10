@@ -215,7 +215,7 @@ export async function GET(
                   licenseContract.subscription.currentCycleStart.toISOString(),
                 currentCycleEnd:
                   licenseContract.subscription.currentCycleEnd.toISOString(),
-                nextInvoiceDate:
+                nextInvoiceAt:
                   licenseContract.subscription.nextInvoiceAt.toISOString(),
               }
             : null,

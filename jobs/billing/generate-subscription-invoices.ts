@@ -2,13 +2,13 @@
  * Cron: generate BillingSubscription-driven invoices — REAL (Issue #681).
  *
  * Schedule: the ticker's daily window from 03:00 UTC, in `limit`-sized slices.
- * Scope: every `BillingSubscription` with `nextInvoiceDate <= windowStart`
+ * Scope: every `BillingSubscription` with `nextInvoiceAt <= windowStart`
  * (or now for a manual run), so a later slice never bills a newly due cycle.
  *
  * Concurrency:
  *   Each due subscription is handled inside a Serializable `$transaction`.
  *   The claim step is a conditional `updateMany` that only advances
- *   `nextInvoiceDate` if it's still `<= now` — this doubles as the
+ *   `nextInvoiceAt` if it's still `<= now` — this doubles as the
  *   distributed lock: two cron replicas (or a retried invocation) race
  *   on the UPDATE, exactly one wins, the loser's `claimed.count === 0`
  *   and it silently skips. All three side-effects
@@ -19,7 +19,7 @@
  * For each due subscription:
  *   1. Compute the invoice amount (flatFeePaise for FLAT_FEE, or
  *      activeSeatCount × ratePerSeatPaise for PER_SEAT).
- *   2. Atomically claim the subscription by advancing `nextInvoiceDate`
+ *   2. Atomically claim the subscription by advancing `nextInvoiceAt`
  *      from `<= now` to the next cycle end.
  *   3. Create an OrganizationInvoice with GST breakdown (stubbed via
  *      lib/compliance/gst.ts).
@@ -53,7 +53,7 @@ import {
 import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
 import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
 
-// Reminder fires when nextInvoiceDate is within this many days. Once
+// Reminder fires when nextInvoiceAt is within this many days. Once
 // per cycle (gated by BillingSubscription.renewalReminderSentAt).
 const RENEWAL_REMINDER_WINDOW_DAYS = 7;
 
@@ -196,7 +196,7 @@ async function generateSubscriptionInvoices(
     try {
       const result = await prisma.$transaction(
         async (tx) => {
-          // Claim: advance nextInvoiceDate atomically. Only one worker
+          // Claim: advance nextInvoiceAt atomically. Only one worker
           // can win this UPDATE because we gate on the pre-update value.
           const claimed = await tx.billingSubscription.updateMany({
             where: {
