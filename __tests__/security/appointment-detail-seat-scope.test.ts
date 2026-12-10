@@ -82,7 +82,7 @@ function seedWebinar(organizationId: string | null = null) {
     async (args: {
       select?: { participants: { where: SeatWhere } };
       include?: {
-        payment?: { where?: SeatWhere };
+        payments?: { where?: SeatWhere };
         participants?: { where: SeatWhere };
       };
     }) => {
