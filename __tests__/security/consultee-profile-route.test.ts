@@ -64,6 +64,7 @@ beforeEach(() => {
     id: "cee-1",
     userId: "u-buyer",
   });
+  db.consultation.count.mockResolvedValue(0);
 });
 
 it("refuses STAFF: only the owner deletes a learner profile", async () => {
@@ -81,6 +82,38 @@ it("refuses the owner while a booking is still live", async () => {
     code: "ACTIVE_APPOINTMENTS_BLOCK_DELETE",
   });
   expect(db.learnerProfile.delete).not.toHaveBeenCalled();
+});
+
+it("refuses an owner who ever made a request, paid or not, without deleting", async () => {
+  // The live-booking check filters by status; the history count does not.
+  db.consultation.count.mockImplementation(async (args: unknown) =>
+    "status" in (args as { where: object }).where ? 0 : 1,
+  );
+  const res = await DELETE(call("DELETE"), params);
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({
+    code: "BOOKING_HISTORY_BLOCKS_DELETE",
+  });
+  expect(db.learnerProfile.delete).not.toHaveBeenCalled();
+});
+
+it("answers 409 when a request made after the count makes the key refuse the delete", async () => {
+  db.learnerProfile.delete.mockRejectedValueOnce(
+    Object.assign(new Error("Foreign key constraint violated"), {
+      code: "P2003",
+    }),
+  );
+  const res = await DELETE(call("DELETE"), params);
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({
+    code: "BOOKING_HISTORY_BLOCKS_DELETE",
+  });
+});
+
+it("deletes an owner with no payments and no requests", async () => {
+  const res = await DELETE(call("DELETE"), params);
+  expect(res.status).toBe(200);
+  expect(db.learnerProfile.delete).toHaveBeenCalledTimes(1);
 });
 
 it("an edit that omits skillsToDevelop leaves the stored list untouched", async () => {

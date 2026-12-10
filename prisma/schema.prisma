@@ -102,6 +102,7 @@ model User {
   // Staff Dashboard Relations
   reportsSubmitted  ModerationReport[] @relation("ReportsSubmitted")
   reportsReceived   ModerationReport[] @relation("ReportsReceived")
+  reportsAssigned   ModerationReport[] @relation("ModerationReportAssignee")
   moderationActions ModerationAction[]
 
   // Referral system
@@ -1247,6 +1248,7 @@ model Organization {
   // without coupling trials to the Program/BookingUtilization ledger
   // (that's a Programs v2 item in epic #703).
   trialsByOrg Trial[] @relation("TrialsByOrg")
+  workspaceLandings OrgWorkspaceProfile[] @relation("WorkspaceDefaultLanding")
 
   // Referral attribution (#727) — same contract as TrialsByOrg.
   referralsByOrg Referral[]    @relation("ReferralsByOrg")
@@ -2179,6 +2181,7 @@ model OrganizationEarnings {
   /// The last payout that released this row back to READY on failure, so a late
   /// gateway completion of that payout can find what it actually paid.
   releasedFromPayoutId String?
+  releasedFromPayout   OrganizationPayout? @relation("OrgEarningsReleasedFrom", fields: [releasedFromPayoutId], references: [id], onDelete: Restrict)
 
   // A6/A7/PM-16 — Timestamptz on the money models (#676).
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -2192,6 +2195,7 @@ model OrganizationEarnings {
   // #781 §D — createdAt-ordered finance reads (payout batching, statements)
   @@index([organizationId, status, createdAt])
   @@index([orgPayoutId])
+  @@index([releasedFromPayoutId])
 }
 
 model OrganizationPayout {
@@ -2301,6 +2305,7 @@ model OrganizationPayout {
   orgPayoutAccount   OrganizationPayoutAccount? @relation(fields: [orgPayoutAccountId], references: [id], onDelete: SetNull)
 
   earnings   OrganizationEarnings[]
+  releasedEarnings OrganizationEarnings[] @relation("OrgEarningsReleasedFrom")
   tdsRecords TDSRecord[]
 
   // A6/A7/PM-16 — Timestamptz on the money models (#676).
@@ -2442,6 +2447,7 @@ model OrganizationInvoice {
 
   // #778 §D — GST credit notes (Sec 34) adjusting this invoice.
   creditNotes CreditNote[]
+  voidingCreditNote CreditNote? @relation("CreditNoteVoidedInvoice")
   receipts    OrganizationInvoiceReceipt[]
 
   /// #779 §A — DUNNING lifecycle. The dunning cron flips ISSUED→OVERDUE when
@@ -2658,7 +2664,9 @@ model ConsumerCreditNote {
   /// redelivery or a cron retry re-reads the existing note instead of minting a
   /// second one and burning a gapless number.
   refundId     String? @unique
+  refund       Refund? @relation("ConsumerCreditNoteRefund", fields: [refundId], references: [id], onDelete: Restrict)
   disputeId    String? @unique
+  dispute      Dispute? @relation("ConsumerCreditNoteDispute", fields: [disputeId], references: [id], onDelete: Restrict)
   reason       String?
   /// Issued past the CGST s.34(2) cutoff: no tax reversed, so it stays out of GSTR-1.
   isCommercial Boolean @default(false)
@@ -3603,13 +3611,14 @@ model OrgWorkspaceProfile {
   userId String @unique
 
   // Operator preferences. Per-field docs: docs/enterprise/40-compliance-and-data/05-workspace-preferences.md.
-  // Soft FK on default-landing org (plain String) so org deletes don't cascade here.
   defaultLandingOrganizationId String?
+  defaultLandingOrganization Organization? @relation("WorkspaceDefaultLanding", fields: [defaultLandingOrganizationId], references: [id], onDelete: SetNull)
   locale                       String? // BCP-47 (e.g. "en-IN")
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
+  @@index([defaultLandingOrganizationId])
   @@map("org_workspace_profiles")
 }
 
@@ -3658,6 +3667,7 @@ model OpsActionLog {
   after         Json?
   correlationId String?
   createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  executedProposal OpsActionProposal?
 
   @@index([targetKind, targetId])
   @@index([actorUserId, createdAt])
@@ -3690,6 +3700,7 @@ model OpsActionProposal {
   /// A PROPOSED row past this is expired; read-time, so no sweep runs.
   expiresAt              DateTime                @db.Timestamptz(3)
   executedOpsActionLogId String?                 @unique
+  executedOpsActionLog   OpsActionLog?           @relation(fields: [executedOpsActionLogId], references: [id], onDelete: Restrict)
   createdAt              DateTime                @default(now()) @db.Timestamptz(3)
 
   @@index([status, createdAt])
@@ -3926,11 +3937,11 @@ model ConsultationPlan {
 
 model Consultation {
   id                 String           @id @default(uuid())
-  consultationPlan   ConsultationPlan @relation(fields: [consultationPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  consultationPlan   ConsultationPlan @relation(fields: [consultationPlanId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   consultationPlanId String
 
   status                AppointmentStatus   @default(PENDING) @map("requestStatus")
-  requestedBy           LearnerProfile      @relation(fields: [requestedById], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  requestedBy           LearnerProfile      @relation(fields: [requestedById], references: [id], onUpdate: Cascade, onDelete: Restrict)
   requestedById         String
   requestedAt           DateTime            @default(now()) @db.Timestamptz(3)
   requestNotes          String?
@@ -4092,7 +4103,7 @@ model Mentorship {
   schedulingTimezone       String    @default("Asia/Kolkata") @db.VarChar(64)
 
   status             AppointmentStatus   @default(PENDING) @map("requestStatus")
-  requestedBy        LearnerProfile      @relation(fields: [requestedById], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  requestedBy        LearnerProfile      @relation(fields: [requestedById], references: [id], onUpdate: Cascade, onDelete: Restrict)
   requestedById      String
   requestedAt        DateTime            @default(now()) @db.Timestamptz(3)
   requestNotes       String?
@@ -4110,7 +4121,7 @@ model Mentorship {
   /// for why it is read as a MAX across the pair rather than per row.
   chatFrozenAt DateTime? @db.Timestamptz(3)
 
-  mentorshipPlan   MentorshipPlan @relation(fields: [mentorshipPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  mentorshipPlan   MentorshipPlan @relation(fields: [mentorshipPlanId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   mentorshipPlanId String         @map("subscriptionPlanId")
 
   /// Entitlement frozen at purchase, like Payment.amountPaise; plan edits
@@ -4354,7 +4365,7 @@ model Webinar {
   /// Set by a host re-time: attendees may leave with a full refund until then.
   retimeBy DateTime? @db.Timestamptz(3)
 
-  webinarPlan   WebinarPlan @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  webinarPlan   WebinarPlan @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   webinarPlanId String
 
   appointment Appointment?
@@ -4496,7 +4507,7 @@ model Class {
   /// Set by a host re-time: attendees may leave with a full refund until then.
   retimeBy DateTime? @db.Timestamptz(3)
 
-  classPlan   ClassPlan @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  classPlan   ClassPlan @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   classPlanId String
 
   appointment Appointment?
@@ -6128,14 +6139,14 @@ model Payment {
   // Enterprise: optional org tagging.
   // Set on payments made by an org member (fundingSource: PERSONAL/WALLET/INVOICE/LICENSE).
   // HYBRID orgs with canHost=true also trigger a 3-way split via RateCard.
-  organization       Organization? @relation("PaymentOrgTag", fields: [organizationId], references: [id], onUpdate: Cascade, onDelete: SetNull)
+  organization       Organization? @relation("PaymentOrgTag", fields: [organizationId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   organizationId     String?
-  hostOrganization   Organization? @relation("PaymentHostOrg", fields: [hostOrganizationId], references: [id], onUpdate: Cascade, onDelete: SetNull)
+  hostOrganization   Organization? @relation("PaymentHostOrg", fields: [hostOrganizationId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   hostOrganizationId String?
 
   // WALLET/INVOICE funding settlement — which billing account is charged.
   billingAccountId String?
-  billingAccount   BillingAccount? @relation(fields: [billingAccountId], references: [id], onUpdate: Cascade, onDelete: SetNull)
+  billingAccount   BillingAccount? @relation(fields: [billingAccountId], references: [id], onUpdate: Cascade, onDelete: Restrict)
 
   // INVOICED funding: rolled up into this org invoice when the cron runs.
   // null = not yet billed (still in this month's pending charges).
@@ -6153,6 +6164,7 @@ model Payment {
   // The funding rails. When `legs.length > 0`, sum(legs.amountPaise) over
   // non-reversal, non-REFERRAL_CREDIT legs equals `amountPaise`; a free booking has none.
   legs PaymentLeg[]
+  parkedCaptures ParkedCapture[] @relation("ParkedCapturePayment")
 
   // #775 — CHARGE_MEMBER overage side-charge links back to the booking
   // Payment that breached the cap. null on normal bookings.
@@ -6242,7 +6254,7 @@ enum PaymentAttributionSource {
 model PaymentLeg {
   id          String           @id @default(uuid())
   paymentId   String
-  payment     Payment          @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  payment     Payment          @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   source      PaymentLegSource
   amountPaise BigInt
   sourceRef   String? // see header — kind depends on `source`
@@ -6291,6 +6303,8 @@ enum PaymentStatus {
 
 model Refund {
   id                   String         @id @default(uuid())
+  creditNote         CreditNote? @relation("CreditNoteRefund")
+  consumerCreditNote ConsumerCreditNote? @relation("ConsumerCreditNoteRefund")
   amountPaise          BigInt // Amount refunded in paise
   currency             Currency       @default(INR)
   reason               String? // Reason for refund
@@ -6351,6 +6365,7 @@ model ParkedCapture {
   gatewayOrderId   String?
   /// The booking order a capture not in INR named; null when no row names the capture.
   paymentId        String?
+  payment          Payment? @relation("ParkedCapturePayment", fields: [paymentId], references: [id], onDelete: Restrict)
   reason           ParkedCaptureReason
   /// The code the gateway reported, kept as sent; every amount on this row and its refunds is in its minor units.
   currency         String @db.VarChar(3)
@@ -6404,6 +6419,8 @@ enum ParkedCaptureStatus {
 
 model Dispute {
   id                  String         @id @default(uuid())
+  creditNote         CreditNote? @relation("CreditNoteDispute")
+  consumerCreditNote ConsumerCreditNote? @relation("ConsumerCreditNoteDispute")
   amountPaise         BigInt // Disputed amount in paise
   /// What the bank took on this dispute, in paise, stored with every terminal
   /// status: 0 when it ended with nothing taken. Null while the dispute is open,
@@ -6905,14 +6922,20 @@ model CreditNote {
   // redelivery / cron retry / app re-run can't mint a duplicate or burn a
   // gapless sequence number. Postgres allows many NULLs, so manual CNs are fine.
   refundId        String?              @unique
+  refund          Refund?              @relation("CreditNoteRefund", fields: [refundId], references: [id], onDelete: Restrict)
+  /// The gateway refund of an invoice paid directly, which has no Payment and so no Refund row; one note per gateway refund.
+  gatewayRefundId String?              @unique
   // #738-B — triggering dispute (chargeback LOST), when the CN arises from one.
   // Same idempotency discipline as refundId: one credit note per dispute.
   disputeId       String?              @unique
+  dispute         Dispute?             @relation("CreditNoteDispute", fields: [disputeId], references: [id], onDelete: Restrict)
   // #1894 — non-refund trigger: an overage base already invoiced and credited
   // back. A statutory document must name its real trigger, not borrow refundId.
   overageEventId  String?              @unique
+  overageEvent    OverageEvent?        @relation("CreditNoteOverage", fields: [overageEventId], references: [id], onDelete: Restrict)
   /// Set when the platform voided the invoice this note cancels; one per invoice.
   voidedInvoiceId String?              @unique
+  voidedInvoice   OrganizationInvoice? @relation("CreditNoteVoidedInvoice", fields: [voidedInvoiceId], references: [id], onDelete: Restrict)
   reason          String?
   /// Issued past the CGST s.34(2) cutoff: no tax reversed, so it stays out of GSTR-1.
   isCommercial    Boolean              @default(false)
@@ -7175,7 +7198,7 @@ model Referral {
   organizationId String?
 
   referralCode ReferralCode @relation(fields: [referralCodeId], references: [id])
-  referredUser User         @relation("ReferredUser", fields: [referredUserId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  referredUser User         @relation("ReferredUser", fields: [referredUserId], references: [id], onUpdate: Cascade, onDelete: Restrict)
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -7249,8 +7272,8 @@ model ReferralCreditUsage {
   restoredAmountPaise BigInt   @default(0) @map("restoredAmount") // Cumulative amount restored across partial refunds (drift-free tracking)
   createdAt           DateTime @default(now()) @db.Timestamptz(3)
 
-  credit  ReferralCredit @relation(fields: [creditId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  payment Payment        @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  credit  ReferralCredit @relation(fields: [creditId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  payment Payment        @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
 
   @@unique([creditId, paymentId])
   @@index([paymentId])
@@ -7304,7 +7327,7 @@ model ExpertCustomerRelationship {
   buyer           User                     @relation(fields: [buyerUserId], references: [id], onDelete: Cascade)
   source          PaymentAttributionSource
   firstPaymentId  String
-  firstPayment    Payment                  @relation(fields: [firstPaymentId], references: [id], onDelete: Cascade)
+  firstPayment    Payment                  @relation(fields: [firstPaymentId], references: [id], onDelete: Restrict)
   createdAt       DateTime                 @default(now()) @db.Timestamptz(3)
 
   @@unique([expertProfileId, buyerUserId])
@@ -7337,7 +7360,7 @@ model ExpertFeeWaiver {
   expiresAt         DateTime                  @db.Timestamptz(3)
   // Null exactly when reason is FOUNDING_EXPERT, at most one per consultant (sidecar CHECK + partial unique).
   referralId        String?
-  referral          Referral?                 @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  referral          Referral?                 @relation(fields: [referralId], references: [id], onDelete: Restrict)
   createdAt         DateTime                  @default(now()) @db.Timestamptz(3)
 
   @@unique([referralId, expertProfileId])
@@ -7662,6 +7685,7 @@ model ModerationReport {
 
   // Staff assignment
   assignedToId String?
+  assignedTo   User?   @relation("ModerationReportAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
 
   // Resolution
   resolvedAt DateTime? @db.Timestamptz(3)
@@ -8631,6 +8655,7 @@ enum OrgDirectoryType {
 /// into a single InvoiceLineItem on the org's renewal invoice.
 model OverageEvent {
   id                   String              @id @default(cuid())
+  creditNote CreditNote? @relation("CreditNoteOverage")
   programAssignmentId  String
   programAssignment    ProgramAssignment   @relation(fields: [programAssignmentId], references: [id], onDelete: Restrict)
   bookingUtilizationId String

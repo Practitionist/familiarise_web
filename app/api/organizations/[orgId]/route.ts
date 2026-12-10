@@ -830,12 +830,17 @@ async function hasSettledFinancialHistory(
       billingAccountId: true,
     },
   });
+  // A payment tagged with the organisation keeps it (Restrict on all three keys).
+  const tagged = await tx.payment.count({
+    where: { OR: [{ organizationId: orgId }, { hostOrganizationId: orgId }] },
+  });
   return (
     history._count.contracts +
       history._count.invoices +
       history._count.purchaseOrders +
       history._count.earnings +
-      history._count.payouts >
+      history._count.payouts +
+      tagged >
       0 || history.billingAccountId !== null
   );
 }
