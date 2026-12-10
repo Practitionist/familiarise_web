@@ -129,7 +129,7 @@ async function reportRollupGaps(gaps: RollupGaps): Promise<void> {
     await recordSystemEvent({
       category: "INVOICE",
       severity: "WARN",
-      message: `INVOICE_LUT_NOT_VALID: ${gaps.heldForLut.length} export invoice(s) held as DRAFT because their bookings were zero-rated under a LUT that is no longer valid; file a LUT or cancel and re-raise each with IGST`,
+      message: `INVOICE_LUT_NOT_VALID: ${gaps.heldForLut.length} export invoice(s) held as DRAFT because bookings on them were zero-rated under a LUT that is no longer valid; file a LUT, then issue each draft`,
       context: { invoices: gaps.heldForLut.slice(0, 50) },
     });
   }

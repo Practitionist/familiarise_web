@@ -429,6 +429,8 @@ function issueDayTaxHeads(
     sgstPaise: number;
     totalPaise: number;
     hsnCode: string;
+    /** The lines that bill a booking; a manual or licence invoice has none. */
+    lineItems: { payment: { taxAmountPaise: number } | null }[];
   },
   parties: InvoiceParties,
   org: { dataResidencyRegion: string },
@@ -446,13 +448,27 @@ function issueDayTaxHeads(
     hsnCode: draft.hsnCode,
     now,
   });
-  if (expected.reason === "EXPORT_LUT_LAPSED") {
+  // One zero-rated booking puts the whole draft under the LUT, even beside
+  // bookings that paid IGST.
+  const zeroRated =
+    expected.reason === "ZERO_RATED_EXPORT" ||
+    expected.reason === "EXPORT_LUT_LAPSED" ||
+    (orgBuyerCountry(org) !== "IN" &&
+      draft.lineItems.some((l) => l.payment?.taxAmountPaise === 0));
+  const lutNumber = zeroRated
+    ? lutNumberForSupply("ZERO_RATED_EXPORT", now)
+    : null;
+  if (zeroRated && lutNumber === null) {
     throw new OpsRefusal(
       "INVOICE_LUT_NOT_VALID",
-      "This draft was zero-rated under a LUT that is not valid today. Cancel the draft and raise a new invoice once a LUT is in force, or raise it with IGST.",
+      "This draft was zero-rated under a LUT that is not valid today. Issue it once a LUT is in force.",
     );
   }
-  if (expected.reason === "EXPORT_IGST_CHARGED") {
+  // A booking's IGST was posted when it was priced, so a draft that bills bookings keeps it.
+  if (
+    expected.reason === "EXPORT_IGST_CHARGED" &&
+    draft.lineItems.length === 0
+  ) {
     throw new OpsRefusal(
       "INVOICE_LUT_NOW_IN_FORCE",
       "This draft charges IGST on an export, but a LUT is in force today, so the supply is zero-rated. Cancel the draft and raise a new invoice.",
@@ -463,7 +479,6 @@ function issueDayTaxHeads(
     expected.igstPaise === draft.igstPaise &&
     expected.cgstPaise === draft.cgstPaise &&
     expected.sgstPaise === draft.sgstPaise;
-  const lutNumber = lutNumberForSupply(expected.reason, now);
   if (orgBuyerCountry(org) !== "IN") {
     if (sameHeads) {
       return { placeOfSupply: expected.placeOfSupply, lutNumber };
@@ -524,6 +539,10 @@ export async function issueDraftOrgInvoice(
       cgstPaise: true,
       sgstPaise: true,
       hsnCode: true,
+      lineItems: {
+        where: { paymentId: { not: null } },
+        select: { payment: { select: { taxAmountPaise: true } } },
+      },
       organization: {
         select: { name: true, requiresPO: true, dataResidencyRegion: true },
       },

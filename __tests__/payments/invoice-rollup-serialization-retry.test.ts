@@ -485,6 +485,60 @@ describe("rollupOrgInvoiceAccruals — an export organisation's LUT", () => {
     expect(mockNotifyIssued).not.toHaveBeenCalled();
   });
 
+  it("holds the invoice when only some bookings were zero-rated under the lapsed LUT", async () => {
+    process.env = {
+      ...OLD_ENV,
+      PLATFORM_LUT_NUMBER: "AD0604260012345",
+      PLATFORM_LUT_VALID_TILL: "2020-03-31",
+    };
+    const { tx, invoiceCreate } = issuingTx({
+      address: SF_ADDRESS,
+      payments: [
+        { id: "pay_1", taxAmountPaise: 0, legs: [{ amountPaise: 1000 }] },
+        { id: "pay_2", taxAmountPaise: 180, legs: [{ amountPaise: 1180 }] },
+      ],
+    });
+    mockTransaction.mockImplementation(async (fn) => fn(tx));
+
+    const r = await rollupOrgInvoiceAccruals({ organizationId: "org_1" });
+
+    expect(r.heldForLut).toBe(true);
+    expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
+      status: "DRAFT",
+      issuedAt: null,
+      igstPaise: 180,
+      totalPaise: 2180,
+      lutNumber: null,
+    });
+    expect(mockNotifyIssued).not.toHaveBeenCalled();
+  });
+
+  it("quotes the LUT when only some bookings are zero-rated under it", async () => {
+    process.env = {
+      ...OLD_ENV,
+      PLATFORM_LUT_NUMBER: "AD0604270012345",
+      PLATFORM_LUT_VALID_TILL: "2099-03-31",
+    };
+    const { tx, invoiceCreate } = issuingTx({
+      address: SF_ADDRESS,
+      payments: [
+        { id: "pay_1", taxAmountPaise: 0, legs: [{ amountPaise: 1000 }] },
+        { id: "pay_2", taxAmountPaise: 180, legs: [{ amountPaise: 1180 }] },
+      ],
+    });
+    mockTransaction.mockImplementation(async (fn) => fn(tx));
+
+    const r = await rollupOrgInvoiceAccruals({ organizationId: "org_1" });
+
+    expect(r.heldForLut).toBe(false);
+    expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
+      status: "ISSUED",
+      igstPaise: 180,
+      totalPaise: 2180,
+      lutNumber: "AD0604270012345",
+    });
+  });
+
   it("issues bookings that paid IGST before a LUT took effect with that IGST", async () => {
     process.env = {
       ...OLD_ENV,

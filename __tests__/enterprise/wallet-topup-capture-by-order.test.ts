@@ -31,7 +31,7 @@ const walletTopUpFindUnique = jest.fn(
 const db = {
   digitalProductPurchase: { findUnique: jest.fn(async () => null) },
   payment: { findUnique: jest.fn(async () => null) },
-  organizationInvoice: { findFirst: jest.fn(async () => null) },
+  organizationInvoice: { findUnique: jest.fn(async () => null) },
   walletTopUp: { findUnique: walletTopUpFindUnique },
 } as unknown as PrismaLike;
 
