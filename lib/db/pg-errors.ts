@@ -45,11 +45,12 @@ export function isUniqueViolation(error: unknown): boolean {
   return sqlState(error) === "23505";
 }
 
-/** Postgres 23503 / Prisma P2003 — a foreign key refused the write or the delete. */
+/** Postgres 23503 (or 23001 for a RESTRICT refusal) / Prisma P2003 — a foreign key refused the write or the delete. */
 export function isForeignKeyViolation(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   if ((error as MaybePgError).code === "P2003") return true;
-  return sqlState(error) === "23503";
+  const state = sqlState(error);
+  return state === "23503" || state === "23001";
 }
 
 /** Postgres 23514 — a CHECK, or a trigger that raises as one, refused the row. */

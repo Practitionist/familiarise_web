@@ -72,6 +72,7 @@ const mockUserDelete = jest.fn(async () => {
   }
   return {};
 });
+const mockConsultationCount = jest.fn(async () => 0);
 jest.mock("../../lib/prisma", () => {
   const zero = { count: jest.fn(async () => 0) };
   const tx = {
@@ -84,6 +85,11 @@ jest.mock("../../lib/prisma", () => {
       user: { findUnique: jest.fn(async () => ({ id: "host-1" })) },
       payment: zero,
       referralCredit: zero,
+      referral: zero,
+      consultation: { count: () => mockConsultationCount() },
+      mentorship: zero,
+      webinar: zero,
+      class: zero,
       programAssignment: zero,
       erasureRequest: { ...zero, findFirst: jest.fn(async () => null) },
       appointmentParticipant: {
@@ -119,6 +125,23 @@ it("erases a remover's account in place, keeping the user row the marks point at
   expect(mockScrub).toHaveBeenCalled();
   expect(mockUserDelete).not.toHaveBeenCalled();
   expect(mockPurgeFootprint).not.toHaveBeenCalled();
+});
+
+it("erases in place a learner whose only history is a request, since the request keeps the profile", async () => {
+  mockConsultationCount.mockResolvedValueOnce(1);
+  const res = await del();
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({ softDeleted: true });
+  expect(mockScrub).toHaveBeenCalled();
+  expect(mockUserDelete).not.toHaveBeenCalled();
+});
+
+it("erases in place an expert whose plans carry a booking, since the booking keeps the plan", async () => {
+  mockConsultationCount.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+  const res = await del();
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({ softDeleted: true });
+  expect(mockUserDelete).not.toHaveBeenCalled();
 });
 
 it("answers a mark written mid-delete with a clear 409, never a foreign-key 500", async () => {
