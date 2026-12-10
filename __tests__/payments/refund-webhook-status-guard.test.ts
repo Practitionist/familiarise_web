@@ -876,6 +876,41 @@ describe("a refund event that says its payment was never captured books nothing 
 // #1128 (owner decision Q7) — the invoice-refund block used to swallow a
 // failed journal / wallet credit, committing the credit note with no money
 // truth behind it and nothing for a sweep to find.
+describe("an invoice paid directly at the gateway", () => {
+  test("keys its credit note on the gateway refund id, since no local Refund row exists", async () => {
+    const tx = txStub();
+    tx.organizationInvoice.findUnique.mockResolvedValue({
+      id: "inv_2",
+      organizationId: "org_1",
+      invoiceNumber: "INV-2",
+      totalPaise: 50_000,
+      status: "PAID",
+    } as never);
+    (prisma as unknown as { $transaction: TransactionFn }).$transaction = (
+      fn,
+    ) => fn(tx);
+
+    await handleRefundCreated(
+      "rfnd_inv_2",
+      "order_unknown",
+      5_000,
+      "INR",
+      "processed",
+      "pay_inv_2",
+    );
+
+    const { mintInvoiceRefundCreditNote } = jest.requireMock<{
+      mintInvoiceRefundCreditNote: jest.Mock;
+    }>("../../lib/payments/operations/refund");
+    const [, args] = mintInvoiceRefundCreditNote.mock.calls.at(-1) ?? [];
+    expect(args).toMatchObject({
+      invoiceId: "inv_2",
+      gatewayRefundId: "rfnd_inv_2",
+    });
+    expect(args).not.toHaveProperty("refundId");
+  });
+});
+
 describe("an invoice refund whose wallet credit fails aborts the transaction", () => {
   test("a throwing walletCredit propagates so the tx rolls back — no committed CN", async () => {
     const tx = txStub();
