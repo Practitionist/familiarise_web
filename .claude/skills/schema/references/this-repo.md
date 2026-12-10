@@ -129,8 +129,11 @@ so a rename carries no `@map`, and the implicit join tables are renamed with the
 Enums sit just after the first model that uses them, and an enum's values are upper
 snake case; a vendor tag that predates them (`NOVU_CATEGORY`) is mapped in one table, not
 renamed. A Prisma field built as a string, a hand-typed client row, a shorthand property
-and a test's mock row are invisible to the compiler: search the old name as a string as
-well as an identifier. Record: `docs/decisions/2026-12-11-baseline-accepted-names.md`.
+and a test's mock row are invisible to the compiler. After the compiler is clean, search
+each old name as a string before you push: `git grep -n -P '\bOLD\b' -- . ':(exclude)docs'`
+(the `-P` is required, BSD `-E` ignores `\b`), read every hit that is a mock row, a
+`select`/`include`/`where` key, a hand-typed response type or a raw SQL string, and
+fix it; then run the jest directories of the models you touched. Record: `docs/decisions/2026-12-11-baseline-accepted-names.md`.
 
 ## Audit guards
 
