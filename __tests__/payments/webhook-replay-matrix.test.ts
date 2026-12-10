@@ -446,7 +446,9 @@ describe("out-of-order delivery", () => {
       ),
     ).toHaveLength(1);
     expect(eventRows("order.paid")[0]).toMatchObject({ isProcessed: true });
-    expect(eventRows("payment.captured")[0]).toMatchObject({ isProcessed: true });
+    expect(eventRows("payment.captured")[0]).toMatchObject({
+      isProcessed: true,
+    });
   });
 
   it("payment.captured after the client return already confirmed it: the gateway id is backfilled once, never re-confirmed", async () => {
