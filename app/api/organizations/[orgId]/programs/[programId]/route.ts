@@ -122,7 +122,7 @@ export async function GET(
     where: {
       id: programId,
       contract: { organizationId: orgId },
-      ...(!hasOrgPermission(access.member.role, "programs.read") && {
+      ...(!hasOrgPermission(access.member, "programs.read") && {
         assignments: { some: { membershipId: access.member.id } },
       }),
     },

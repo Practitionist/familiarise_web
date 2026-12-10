@@ -101,14 +101,14 @@ export const consultantListInclude = {
 //
 // Arch 4-Modified shape: a consultant belongs to an org via `Membership`
 // (relation name "ConsultantMembership"). "Consultant" in the org context
-// is `OrgRole.EXPERT`, and a hosting org is `Organization.canHost=true`.
+// is `Membership.persona = EXPERT`, and a hosting org is `Organization.canHost=true`.
 //
 // Typed via `satisfies` so Prisma's generated include types validate the
 // filter at compile time (no `as const` string-literal narrowing needed).
 export const orgMembershipInclude = {
   memberships: {
     where: {
-      role: "EXPERT",
+      persona: "EXPERT",
       status: "ACTIVE",
       organization: {
         canHost: true,
@@ -499,7 +499,7 @@ export function affiliationWhere(
     conditions.push({
       memberships: {
         some: {
-          role: "EXPERT",
+          persona: "EXPERT",
           status: "ACTIVE",
           organization: {
             slug: orgSlug,

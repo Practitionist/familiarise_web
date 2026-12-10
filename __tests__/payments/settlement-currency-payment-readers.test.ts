@@ -220,7 +220,7 @@ it("the org's billing account names INR, redacted or not", async () => {
   const org = projectRow(mockOrg, { include: orgDetailsInclude }) as Parameters<
     typeof redactOrgDetailsForRole
   >[0];
-  for (const role of ["OWNER", "EXPERT"] as const) {
+  for (const role of ["OWNER", "MEMBER"] as const) {
     expect(
       currencies([redactOrgDetailsForRole(org, role).billingAccount]),
     ).toEqual(["INR"]);

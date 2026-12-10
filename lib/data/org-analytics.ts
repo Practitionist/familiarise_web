@@ -533,7 +533,7 @@ export function orgAnalyticsForRole(
   payload: OrgAnalyticsPayload,
   role: OrgRole,
 ): OrgAnalyticsPayload {
-  if (!hasOrgPermission(role, "billing.read")) {
+  if (!hasOrgPermission({ role }, "billing.read")) {
     return {
       ...payload,
       capabilities: { ...payload.capabilities, walletBalancePaise: null },
@@ -557,7 +557,7 @@ export function orgAnalyticsForRole(
       earnings: null,
     };
   }
-  if (!hasOrgPermission(role, "payouts.read")) {
+  if (!hasOrgPermission({ role }, "payouts.read")) {
     return { ...payload, earnings: null };
   }
   return payload;

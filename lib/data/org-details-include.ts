@@ -87,7 +87,7 @@ export function redactOrgDetailsForRole<T extends OrgMoneyShape>(
   const billingAccount =
     org.billingAccount &&
     withSettlementCurrency(
-      hasOrgPermission(role, "billing.read")
+      hasOrgPermission({ role }, "billing.read")
         ? org.billingAccount
         : {
             ...org.billingAccount,
@@ -96,7 +96,7 @@ export function redactOrgDetailsForRole<T extends OrgMoneyShape>(
           },
     );
   const payoutAccount =
-    org.payoutAccount && !hasOrgPermission(role, "payouts.read")
+    org.payoutAccount && !hasOrgPermission({ role }, "payouts.read")
       ? { ...org.payoutAccount, accountNumberLast4: null, bankName: null }
       : org.payoutAccount;
   // Spreads over a generic row can't be narrowed field-by-field by tsc.

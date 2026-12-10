@@ -339,7 +339,7 @@ it("reports failed lapse refunds through the sweep's errors, never once per case
 it("refuses a co-host whose seat was revoked while the removal waited for its lock", async () => {
   const webinar = await seedWebinar({ capacity: 10, price: 0 });
   const { userId } = await seat(webinar, false);
-  const cohost = await seedUser("CONSULTANT");
+  const cohost = await seedUser("USER", "consultant");
   const domain = await prisma.domain.create({
     data: { name: `db-tier-${randomUUID()}` },
   });

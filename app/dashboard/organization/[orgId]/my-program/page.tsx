@@ -68,7 +68,7 @@ export default async function MyProgramPage({
       : null;
   const access = await requireOrgAccess(orgId, { readOnly: true });
   // Same grant as the nav item (#1527): the sponsored member's own page.
-  if (access.error || !hasOrgPermission(access.member.role, "myProgram.read")) {
+  if (access.error || !hasOrgPermission(access.member, "myProgram.read")) {
     redirect(`/dashboard/organization/${orgId}/home`);
   }
   // #1527 — a host-only org sponsors nothing: explain instead of a 404

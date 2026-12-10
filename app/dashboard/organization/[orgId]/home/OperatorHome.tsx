@@ -132,6 +132,7 @@ export function OperatorHome({ orgId }: Readonly<{ orgId: string }>) {
 
   const viewer = {
     role,
+    persona: null,
     canSponsor,
     canHost,
     expertProfileId: null,

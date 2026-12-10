@@ -20,7 +20,7 @@ jest.mock("../../lib/api/after-safe", () => ({
 
 let currentMockUser: {
   id: string;
-  role: "ADMIN" | "STAFF" | "LEARNER";
+  role: "ADMIN" | "STAFF" | "USER";
 } | null = {
   id: "admin_1",
   role: "ADMIN",
@@ -176,7 +176,7 @@ describe("#1839 — Backoffice Referral Credits API", () => {
     });
 
     it("rejects non-operator roles with 403", async () => {
-      currentMockUser = { id: "user_1", role: "LEARNER" };
+      currentMockUser = { id: "user_1", role: "USER" };
       const req = new NextRequest(
         "http://localhost/api/admin/referrals/credits",
       );

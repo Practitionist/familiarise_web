@@ -158,7 +158,7 @@ async function managesOrgMaterials(
   });
   return (
     !!membership &&
-    hasAnyOrgPermission(membership.role, ["materials.manage.orgPlan"])
+    hasAnyOrgPermission(membership, ["materials.manage.orgPlan"])
   );
 }
 

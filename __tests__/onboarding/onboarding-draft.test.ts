@@ -146,7 +146,7 @@ describe("prepareDraftForPersist", () => {
     const bloated = { bio: "x".repeat(ONBOARDING_DRAFT_MAX_BYTES + 10) };
     expect(
       prepareDraftForPersist({
-        role: null,
+        path: null,
         currentStep: 0,
         baseVersion: 0,
         payload: bloated,
@@ -156,7 +156,7 @@ describe("prepareDraftForPersist", () => {
 
   it("accepts a realistic filled consultant form", () => {
     const payload = {
-      role: "CONSULTANT",
+      path: "EXPERT",
       name: "Ada",
       weeklySlots: Array.from({ length: 14 }, (_, i) => ({
         startDay: "MONDAY",
@@ -167,7 +167,7 @@ describe("prepareDraftForPersist", () => {
     };
     expect(
       prepareDraftForPersist({
-        role: "CONSULTANT" as never,
+        path: "EXPERT" as never,
         currentStep: 3,
         baseVersion: 0,
         payload,
@@ -208,7 +208,7 @@ describe("saveOnboardingDraftAction", () => {
       success: false,
     });
 
-    const badRole = { ...validInput(), role: "ADMIN" };
+    const badRole = { ...validInput(), path: "ADMIN" };
     await expect(saveOnboardingDraftAction(badRole)).resolves.toMatchObject({
       success: false,
     });
@@ -296,7 +296,7 @@ describe("saveOnboardingDraftAction", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: USER_ID,
-        role: "CONSULTANT",
+        role: "USER",
         onboardingCompleted: true,
         expertProfileId: "cp_1",
       },
@@ -311,7 +311,7 @@ describe("saveOnboardingDraftAction", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: USER_ID,
-        role: "LEARNER",
+        role: "USER",
         onboardingCompleted: true,
         expertProfileId: null,
       },
@@ -358,7 +358,7 @@ describe("loadOnboardingDraftAction", () => {
 
   it("revives dates and returns the CAS version with a stored snapshot", async () => {
     mockFindUnique.mockResolvedValue({
-      role: "CONSULTANT",
+      path: "EXPERT",
       currentStep: 2,
       version: 7,
       payload: {
@@ -382,7 +382,7 @@ describe("loadOnboardingDraftAction", () => {
     // at step 3 with the answers discarded would strand the user on a blank
     // later step, so the step goes back to 0 with the payload.
     mockFindUnique.mockResolvedValue({
-      role: "CONSULTANT",
+      path: "EXPERT",
       currentStep: 3,
       version: 2,
       payload: { name: "Ada", description: "years of notes" },
@@ -391,7 +391,7 @@ describe("loadOnboardingDraftAction", () => {
     await expect(loadOnboardingDraftAction()).resolves.toEqual({
       success: true,
       draft: {
-        role: "CONSULTANT",
+        path: "EXPERT",
         currentStep: 0,
         payload: {},
         version: 2,
@@ -483,7 +483,7 @@ function validInput(
   overrides: Partial<Record<string, unknown>> = {},
 ): Record<string, unknown> {
   return {
-    role: "LEARNER",
+    path: "LEARNER",
     currentStep: 1,
     payload: { name: "Ada", termsAccepted: false },
     baseVersion: 0,
@@ -502,7 +502,7 @@ function validInput(
 describe("byte gate counts UTF-8 bytes, not JS string length", () => {
   const under = (payload: Record<string, unknown>) =>
     prepareDraftForPersist({
-      role: null,
+      path: null,
       currentStep: 0,
       baseVersion: 0,
       payload,
@@ -535,7 +535,7 @@ describe("byte gate counts UTF-8 bytes, not JS string length", () => {
 describe("prepareDraftForPersistDetailed reports WHY it refused", () => {
   it("reports OVER_BUDGET with the byte count, so a stuck draft is diagnosable", () => {
     const tooBig = prepareDraftForPersistDetailed({
-      role: null,
+      path: null,
       currentStep: 0,
       baseVersion: 0,
       payload: { description: "x".repeat(ONBOARDING_DRAFT_MAX_BYTES + 1) },
@@ -547,12 +547,12 @@ describe("prepareDraftForPersistDetailed reports WHY it refused", () => {
     );
   });
 
-  it("reports INVALID for a role outside the three draftable flows", () => {
-    // STAFF is invite-only and deliberately not draftable — but the caller
-    // must be able to tell that apart from "the user wrote too much".
+  it("reports INVALID for a path outside the three onboarding paths", () => {
+    // The caller must be able to tell a bad path apart from "the user wrote
+    // too much".
     expect(
       prepareDraftForPersistDetailed({
-        role: "STAFF",
+        path: "STAFF" as never,
         currentStep: 0,
         baseVersion: 0,
         payload: {},
@@ -563,7 +563,7 @@ describe("prepareDraftForPersistDetailed reports WHY it refused", () => {
   it("encodeDraftForSaveDetailed returns the prepared value on success", () => {
     expect(
       encodeDraftForSaveDetailed({
-        role: null,
+        path: null,
         currentStep: 1,
         baseVersion: 0,
         payload: { name: "Asha" },
@@ -576,7 +576,7 @@ describe("prepareDraftForPersistDetailed reports WHY it refused", () => {
     // them something is wrong and nothing about how to fix it.
     expect(
       prepareDraftForPersistDetailed({
-        role: null,
+        path: null,
         currentStep: 0,
         baseVersion: 0,
         payload: {
@@ -600,7 +600,7 @@ describe("prepareDraftForPersistDetailed reports WHY it refused", () => {
 describe("structural payload contract", () => {
   const prepare = (payload: Record<string, unknown>) =>
     prepareDraftForPersistDetailed({
-      role: null,
+      path: null,
       currentStep: 0,
       baseVersion: 0,
       payload,
@@ -688,7 +688,7 @@ describe("payload generation marker", () => {
   it("stamps the current generation on every save", () => {
     expect(
       prepareDraftForPersistDetailed({
-        role: null,
+        path: null,
         currentStep: 0,
         baseVersion: 0,
         payload: { name: "Ada" },
@@ -708,7 +708,7 @@ describe("payload generation marker", () => {
     // it could make a stale payload look current and defeat the whole check.
     expect(
       prepareDraftForPersistDetailed({
-        role: null,
+        path: null,
         currentStep: 0,
         baseVersion: 0,
         payload: {
@@ -726,18 +726,18 @@ describe("payload generation marker", () => {
     });
   });
 
-  it("quarantines a payload saved before the learner role value", () => {
+  it("quarantines a payload saved before the role became a path", () => {
     expect(
       readStoredDraftPayload({
-        role: "CONSULTEE",
-        [ONBOARDING_DRAFT_VERSION_KEY]: 1,
+        role: "CONSULTANT",
+        [ONBOARDING_DRAFT_VERSION_KEY]: 2,
       }),
     ).toEqual({ payload: {}, reason: "VERSION" });
   });
 
   it("round-trips a payload it wrote itself", () => {
     const written = prepareDraftForPersistDetailed({
-      role: null,
+      path: null,
       currentStep: 0,
       baseVersion: 0,
       payload: {

@@ -82,7 +82,7 @@ export const fetchOrgBySlug = cache(async (slug: string) => {
       },
       memberships: {
         where: {
-          role: "EXPERT",
+          persona: "EXPERT",
           status: "ACTIVE",
           expertProfile: {
             verificationStatus: "VERIFIED",

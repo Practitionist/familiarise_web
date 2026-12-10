@@ -170,18 +170,18 @@ export async function POST(req: NextRequest) {
   const body = parsed.data;
   const onboarding = body.onboarding;
 
-  // Only PlatformRole.ORG_WORKSPACE (or a platform ADMIN seeding fixtures) creates
-  // organizations. A not-yet-onboarded account becomes ORG_WORKSPACE only by
+  // Only PlatformRole.ORG_OPERATOR (or a platform ADMIN seeding fixtures) creates
+  // organizations. A not-yet-onboarded account becomes ORG_OPERATOR only by
   // sending `onboarding`, committed atomically below; consultants and
   // consultees join orgs by invitation.
   const creatorRole = auth.session.user.role;
   const firstTimeOwner =
     onboarding !== undefined &&
     auth.session.user.onboardingCompleted !== true &&
-    (creatorRole === "LEARNER" || creatorRole === "ORG_WORKSPACE");
+    (creatorRole === "USER" || creatorRole === "ORG_OPERATOR");
   if (
     !firstTimeOwner &&
-    creatorRole !== "ORG_WORKSPACE" &&
+    creatorRole !== "ORG_OPERATOR" &&
     creatorRole !== "ADMIN"
   ) {
     return NextResponse.json(
@@ -225,7 +225,7 @@ export async function POST(req: NextRequest) {
           tx,
           auth.session.user.id,
           {
-            role: "ORG_WORKSPACE",
+            role: "ORG_OPERATOR",
             name: onboarding.name,
             phone: onboarding.phone,
             timezone: onboarding.timezone,
@@ -359,17 +359,12 @@ export async function POST(req: NextRequest) {
 
       // Lazy-create the operator-side profile for this user. Idempotent
       // across the creator's 2nd+ org — they already have one
-      // OrgWorkspaceProfile row pinned by `userId @unique`. The user.update
-      // via updateMany keeps the call cheap when the link is already set.
+      // OrgWorkspaceProfile row pinned by `userId @unique`.
       const orgWorkspace = await tx.orgWorkspaceProfile.upsert({
         where: { userId: auth.session.user.id },
         create: { userId: auth.session.user.id },
         update: {},
         select: { id: true },
-      });
-      await tx.user.updateMany({
-        where: { id: auth.session.user.id, orgWorkspaceProfileId: null },
-        data: { orgWorkspaceProfileId: orgWorkspace.id },
       });
 
       await tx.orgAuditLog.create({

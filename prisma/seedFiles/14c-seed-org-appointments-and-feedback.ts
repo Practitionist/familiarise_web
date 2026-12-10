@@ -209,7 +209,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       include: {
         memberships: {
           where: {
-            role: "EXPERT",
+            persona: "EXPERT",
             status: "ACTIVE",
             expertProfileId: { not: null },
           },
@@ -304,7 +304,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
   // -------------------------------------------------------------------------
   const wiproLearners = wipro.memberships.filter(
     (m) =>
-      m.role === "LEARNER" &&
+      m.persona === "LEARNER" &&
       m.user.learnerProfile &&
       m.programAssignments.length > 0,
   );
@@ -494,12 +494,12 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
   // -------------------------------------------------------------------------
   const iitStudents = iitMadras.memberships.filter(
     (m) =>
-      m.role === "LEARNER" &&
+      m.persona === "LEARNER" &&
       m.user.learnerProfile &&
       m.programAssignments.length > 0,
   );
   const iitExperts = iitMadras.memberships.filter(
-    (m) => m.role === "EXPERT" && m.expertProfile !== null,
+    (m) => m.persona === "EXPERT" && m.expertProfile !== null,
   );
 
   if (iitStudents.length > 0 && iitExperts.length > 0) {

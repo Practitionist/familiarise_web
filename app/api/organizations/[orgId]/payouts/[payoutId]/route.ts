@@ -123,7 +123,7 @@ async function assertMayApprove(
     confirmSelfApproval: string | undefined;
   },
 ): Promise<boolean> {
-  if (!hasOrgPermission(input.actor.role, "payouts.approve")) {
+  if (!hasOrgPermission(input.actor, "payouts.approve")) {
     throw refusal(
       "Your role cannot approve payouts.",
       403,

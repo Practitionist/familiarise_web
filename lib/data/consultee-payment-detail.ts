@@ -98,7 +98,7 @@ export async function readConsulteePaymentDetail(args: {
     where: {
       id: paymentId,
       userId,
-      user: { learnerProfileId: consulteeId },
+      user: { learnerProfile: { id: consulteeId } },
       parentPaymentId: null,
       deletedAt: null,
     },

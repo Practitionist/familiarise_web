@@ -319,7 +319,7 @@ export async function readConsultantAppointmentsPage(
             some: {
               ...liveParticipant(),
               ...NOT_COLLABORATOR_ROW,
-              user: { learnerProfileId },
+              user: { learnerProfile: { id: learnerProfileId } },
             },
           },
         },
