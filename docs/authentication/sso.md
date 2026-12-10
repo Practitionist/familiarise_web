@@ -142,7 +142,7 @@ sequenceDiagram
    It writes the typed `Membership`, after the org-status and seat-cap gates,
    in a Serializable transaction. A PENDING, unexpired `Invitation` for the
    email and org supplies the role, and is CAS-marked ACCEPTED in the same
-   transaction. Otherwise the role is `defaultRoleForAutoJoin` (LEARNER). Any
+   transaction. Otherwise the role is `defaultPersonaForAutoJoin` (LEARNER). Any
    existing membership row, REMOVED and SUSPENDED included, is left alone.
 6. **Proof** (`lib/sso/provider-proof.ts`). When the signed-in user is an
    ACTIVE OWNER of the provider's org, the provider gets `provenAt` and

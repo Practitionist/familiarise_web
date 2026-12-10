@@ -366,7 +366,7 @@ describe("class PATCH on an organisation's plan", () => {
         organizationId: "org-1",
         expertProfileId: "cp-1",
         status: "ACTIVE",
-        role: "EXPERT",
+        persona: "EXPERT",
       },
     });
     expect(transaction).not.toHaveBeenCalled();

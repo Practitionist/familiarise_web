@@ -64,7 +64,7 @@ export async function GET(
     );
   }
 
-  const canReadAll = hasOrgPermission(access.member.role, "programs.read");
+  const canReadAll = hasOrgPermission(access.member, "programs.read");
   const assignment = await prisma.programAssignment.findFirst({
     where: {
       id: assignmentId,
@@ -396,7 +396,7 @@ export async function PATCH(
   // (programs.assign), which includes ending a seat early with `cancel`.
   if (
     (body.periodStart !== undefined || body.periodEnd !== undefined) &&
-    !hasOrgPermission(member.role, "programs.seat.period")
+    !hasOrgPermission(member, "programs.seat.period")
   ) {
     return NextResponse.json(
       {

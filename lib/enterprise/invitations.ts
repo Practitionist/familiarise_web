@@ -1,7 +1,7 @@
-import type { OrgRole } from "@prisma/client";
+import type { OrgRole, Persona } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { MEMBER_ROLE_LABEL } from "@/lib/labels/org-labels";
+import { memberRoleLabel } from "@/lib/labels/org-labels";
 import {
   DomainVerificationRequiredError,
   UNVERIFIED_ORG_SEAT_CAP,
@@ -32,6 +32,8 @@ export interface IssueInvitationInput {
   /** Already trimmed and lowercased. */
   email: string;
   role: OrgRole;
+  /** Required with MEMBER; the capability gate has already run. */
+  persona: Persona | null;
   expiresAt: Date;
   inviter: {
     userId: string;
@@ -74,7 +76,7 @@ export function canCallerAssignRole(
  * cannot be invited again.
  */
 export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
-  const { orgId, email, role, expiresAt, inviter } = input;
+  const { orgId, email, role, persona, expiresAt, inviter } = input;
   const actor = {
     kind: "member" as const,
     membershipId: inviter.membershipId,
@@ -137,13 +139,14 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
   const record = existing
     ? await tx.invitation.update({
         where: { id: existing.id },
-        data: { role, expiresAt },
+        data: { role, persona, expiresAt },
       })
     : await tx.invitation.create({
         data: {
           organizationId: orgId,
           email,
           role,
+          persona,
           status: "PENDING",
           expiresAt,
           inviterId: inviter.userId,
@@ -158,8 +161,8 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
       action: existing
         ? AUDIT_ACTIONS.MEMBER.INVITE_RESENT
         : AUDIT_ACTIONS.MEMBER.INVITE_SENT,
-      description: `${existing ? "Re-sent" : "Sent"} invite to ${email} as ${MEMBER_ROLE_LABEL[role]}`,
-      details: { email, role, expiresAt: expiresAt.toISOString() },
+      description: `${existing ? "Re-sent" : "Sent"} invite to ${email} as ${memberRoleLabel(role, persona)}`,
+      details: { email, role, persona, expiresAt: expiresAt.toISOString() },
     },
   });
 
@@ -169,7 +172,7 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
   const invite = {
     inviterName: inviter.name,
     orgName: input.orgName,
-    role,
+    role: memberRoleLabel(role, persona),
     inviteUrl: `${input.origin}/organizations/invite/${record.token}`,
     expiresAt: expiresAt.toISOString(),
   };

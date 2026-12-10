@@ -14,7 +14,7 @@ sign-in, 2FA, SSO) is in [`../authentication/`](../authentication/README.md).
 
 | Axis         | Key               | Source of truth                                                                                              |
 | ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------ |
-| Platform     | `User.role`       | `PlatformRole` enum: `LEARNER`, `CONSULTANT`, `STAFF`, `ADMIN`, `ORG_WORKSPACE`                              |
+| Platform     | `User.role`       | `PlatformRole` enum: `USER`, `ORG_OPERATOR`, `STAFF`, `ADMIN`; personas from the profile rows                |
 | Organisation | `Membership.role` | `ORG_PERMISSIONS` in [`lib/auth/org-permissions.ts`](../../lib/auth/org-permissions.ts)                      |
 | Back office  | `User.role`       | `BACKOFFICE_PERMISSIONS` in [`lib/auth/backoffice-permissions.ts`](../../lib/auth/backoffice-permissions.ts) |
 

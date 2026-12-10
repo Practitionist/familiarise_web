@@ -424,7 +424,7 @@ export default function InviteAcceptPage({
                     // The wizard's add mode creates the expert profile on this
                     // (already onboarded) account and returns here to accept.
                     <Link
-                      href={`/form/onboarding?add=CONSULTANT&callbackUrl=${encodeURIComponent(`/organizations/invite/${token}`)}`}
+                      href={`/form/onboarding?add=EXPERT&callbackUrl=${encodeURIComponent(`/organizations/invite/${token}`)}`}
                     >
                       <Button size="sm">Set up your expert profile</Button>
                     </Link>

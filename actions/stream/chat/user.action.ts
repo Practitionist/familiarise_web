@@ -21,6 +21,7 @@ import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import type { UpsertRefusal } from "@/lib/stream/connect-failure";
 import * as Sentry from "@sentry/nextjs";
 import { getSession } from "@/lib/auth-server";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 // Input validation schemas
 const userIdSchema = z.string().min(1, "User ID is required");
@@ -392,35 +393,42 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
   try {
     // Fetch current user's profile IDs once
     const [currentUser, users] = await Promise.all([
-      prisma.user.findUnique({
-        where: { id: validatedUserId },
-        select: { expertProfileId: true, learnerProfileId: true },
-      }),
-      prisma.user.findMany({
-        where: {
-          AND: [
-            // Stream's system and recording users live only in Stream, never in this table.
-            { id: { not: validatedUserId } },
-            {
-              OR: [
-                { name: { contains: validatedTerm, mode: "insensitive" } },
-                { email: { contains: validatedTerm, mode: "insensitive" } },
-              ],
-            },
-          ],
-        },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          image: true,
-          role: true,
-          expertProfileId: true,
-          learnerProfileId: true,
-        },
-        take: SEARCH_CANDIDATE_LIMIT,
-        orderBy: [{ name: "asc" }],
-      }),
+      prisma.user
+        .findUnique({
+          where: { id: validatedUserId },
+          select: PERSONA_PROFILE_SELECT,
+          relationLoadStrategy: "join",
+        })
+        .then((row) => row && personaProfileIds(row)),
+      prisma.user
+        .findMany({
+          where: {
+            AND: [
+              // Stream's system and recording users live only in Stream, never in this table.
+              { id: { not: validatedUserId } },
+              {
+                OR: [
+                  { name: { contains: validatedTerm, mode: "insensitive" } },
+                  { email: { contains: validatedTerm, mode: "insensitive" } },
+                ],
+              },
+            ],
+          },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            image: true,
+            role: true,
+            ...PERSONA_PROFILE_SELECT,
+          },
+          take: SEARCH_CANDIDATE_LIMIT,
+          orderBy: [{ name: "asc" }],
+          relationLoadStrategy: "join",
+        })
+        .then((rows) =>
+          rows.map((row) => ({ ...row, ...personaProfileIds(row) })),
+        ),
     ]);
 
     // No caller profile means no relationship is derivable, so nothing is

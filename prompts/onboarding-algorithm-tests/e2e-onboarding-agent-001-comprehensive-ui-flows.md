@@ -62,7 +62,7 @@ You have access to two MCP tools:
 ### Key Fields
 
 - `users.onboardingCompleted` — `Boolean`, default `false`
-- `users.role` — enum: `CONSULTANT`, `CONSULTEE`, `ORG_WORKSPACE`, `STAFF`, `ADMIN` (`STAFF`/`ADMIN` exist only via the ADMIN Team page, never the wizard)
+- `users.role` — enum: `CONSULTANT`, `CONSULTEE`, `ORG_OPERATOR`, `STAFF`, `ADMIN` (`STAFF`/`ADMIN` exist only via the ADMIN Team page, never the wizard)
 - `users.bio` — `VARCHAR(160)`, max 160 chars
 - `ConsultantProfile.scheduleType` — enum: `WEEKLY`, `CUSTOM`
 - `ConsultantProfile.headline` — `VARCHAR(120)`, max 120 chars

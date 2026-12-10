@@ -750,7 +750,7 @@ erDiagram
   OrganizationSSOSettings {
     string organizationId UK
     boolean enforceSSO
-    enum defaultRoleForAutoJoin
+    enum defaultPersonaForAutoJoin
   }
   OrgDomainClaim {
     string domain UK

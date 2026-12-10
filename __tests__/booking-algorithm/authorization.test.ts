@@ -92,9 +92,11 @@ function makeSession(overrides: Record<string, unknown> = {}) {
     user: {
       id: "user-1",
       name: "Test User",
-      role: "LEARNER",
+      role: "USER",
       expertProfileId: null,
       learnerProfileId: null,
+      expertProfile: null,
+      learnerProfile: null,
       staffProfileId: null,
       adminProfileId: null,
       ...overrides,
@@ -105,27 +107,33 @@ function makeSession(overrides: Record<string, unknown> = {}) {
 function consultantSession() {
   return makeSession({
     id: "consultant-user",
-    role: "CONSULTANT",
+    role: "USER",
     expertProfileId: "cp-001",
     learnerProfileId: null,
+    expertProfile: { id: "cp-001" },
+    learnerProfile: null,
   });
 }
 
 function consulteeSession() {
   return makeSession({
     id: "consultee-user",
-    role: "LEARNER",
+    role: "USER",
     expertProfileId: null,
     learnerProfileId: "ce-001",
+    expertProfile: null,
+    learnerProfile: { id: "ce-001" },
   });
 }
 
 function strangerSession() {
   return makeSession({
     id: "stranger-user",
-    role: "LEARNER",
+    role: "USER",
     expertProfileId: null,
     learnerProfileId: "ce-stranger",
+    expertProfile: null,
+    learnerProfile: { id: "ce-stranger" },
   });
 }
 
@@ -136,6 +144,8 @@ function adminSession() {
     twoFactorEnabled: true,
     expertProfileId: null,
     learnerProfileId: null,
+    expertProfile: null,
+    learnerProfile: null,
     adminProfileId: "admin-001",
   });
 }
@@ -147,6 +157,8 @@ function staffSession() {
     twoFactorEnabled: true,
     expertProfileId: null,
     learnerProfileId: null,
+    expertProfile: null,
+    learnerProfile: null,
     staffProfileId: "staff-001",
   });
 }
@@ -477,7 +489,7 @@ describe("authorizeEventAccess", () => {
       // Suspended in the organisation: no operator rights either.
       (prisma.membership.findUnique as jest.Mock).mockResolvedValue({
         status: "SUSPENDED",
-        role: "EXPERT",
+        persona: "EXPERT",
         organization: { status: "ACTIVE" },
       });
 
@@ -497,7 +509,7 @@ describe("authorizeEventAccess", () => {
           organizationId: "org-1",
           expertProfileId: "cp-001",
           status: "ACTIVE",
-          role: "EXPERT",
+          persona: "EXPERT",
         },
       });
 

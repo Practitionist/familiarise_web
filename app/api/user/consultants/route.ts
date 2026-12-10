@@ -186,7 +186,7 @@ export async function GET(request: NextRequest) {
       conditions.push({
         memberships: {
           some: {
-            role: "EXPERT",
+            persona: "EXPERT",
             status: "ACTIVE",
             organization: {
               slug: orgSlug,

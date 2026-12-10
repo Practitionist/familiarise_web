@@ -153,7 +153,7 @@ export async function GET(
   const access = await requireOrgAccess(orgId, { readOnly: true });
   if (access.error) return access.error;
   const selfId = access.session.user.id;
-  const readsOthers = hasOrgPermission(access.member.role, "consent.read");
+  const readsOthers = hasOrgPermission(access.member, "consent.read");
 
   const url = new URL(req.url);
   const parsedQuery = QuerySchema.safeParse(

@@ -13,6 +13,9 @@ export function canRaiseAboutOrg(membership: {
 }): boolean {
   return (
     membership.status === "ACTIVE" &&
-    hasOrgPermission(membership.role as OrgRole, "supportRequests.org")
+    hasOrgPermission(
+      { role: membership.role as OrgRole },
+      "supportRequests.org",
+    )
   );
 }

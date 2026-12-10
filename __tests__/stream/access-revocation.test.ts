@@ -872,7 +872,7 @@ describe("grant fence when the seat check cannot be read", () => {
       lost: [],
     });
     expect(mockRevocationPrisma.user.findMany).toHaveBeenCalledWith({
-      where: { expertProfileId: { in: ["cp-occ"] } },
+      where: { expertProfile: { id: { in: ["cp-occ"] } } },
       select: { id: true },
     });
     expect(mockRevocationUpdateCallMembers).not.toHaveBeenCalled();
@@ -1399,7 +1399,7 @@ describe("daily membership reconciler", () => {
       ),
     ]);
     mockRevocationPrisma.user.findMany.mockResolvedValueOnce([
-      { id: "0190a000-0000-7000-8000-000000000001", role: "CONSULTANT" },
+      { id: "0190a000-0000-7000-8000-000000000001", role: "USER" },
       { id: "0190a000-0000-7000-8000-000000000006", role: "STAFF" },
     ] as never);
     const { reconcileStreamMemberships } =

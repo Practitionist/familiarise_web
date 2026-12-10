@@ -364,8 +364,8 @@ async function canOrganiserRemoveParticipant(
   });
   return memberships.some(
     (m) =>
-      hasOrgPermission(m.role, "catalog.manage") ||
-      hasOrgPermission(m.role, "appointments.actForOrg.cancel"),
+      hasOrgPermission(m, "catalog.manage") ||
+      hasOrgPermission(m, "appointments.actForOrg.cancel"),
   );
 }
 
@@ -525,8 +525,8 @@ async function canRemoveForConduct(
   });
   return (
     !!membership &&
-    (hasOrgPermission(membership.role, "catalog.manage") ||
-      hasOrgPermission(membership.role, "appointments.actForOrg.cancel"))
+    (hasOrgPermission(membership, "catalog.manage") ||
+      hasOrgPermission(membership, "appointments.actForOrg.cancel"))
   );
 }
 

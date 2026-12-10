@@ -114,11 +114,11 @@ async function isAuthorizedReopenHost(
     } | null;
   },
 ): Promise<boolean> {
-  const userRecord = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { expertProfileId: true },
+  const expertProfile = await prisma.expertProfile.findUnique({
+    where: { userId },
+    select: { id: true },
   });
-  const profileId = userRecord?.expertProfileId;
+  const profileId = expertProfile?.id;
   if (!profileId) return false;
 
   const planOwnerId =

@@ -41,6 +41,7 @@ import {
   endAllowsHostReopen,
   endBlocksRejoin,
 } from "@/lib/meetings/end-reasons";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 import { isId } from "@/schemas/common/id";
 
 /** Server-side meeting access role granted to an authorized caller. */
@@ -313,10 +314,13 @@ export async function resolveMeetingAccess(
   const meetingId = meeting.id;
   const appointment = meeting.occurrence.appointment;
 
-  const userProfile = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { expertProfileId: true },
-  });
+  const userProfile = await prisma.user
+    .findUnique({
+      where: { id: userId },
+      select: PERSONA_PROFILE_SELECT,
+      relationLoadStrategy: "join",
+    })
+    .then((row) => row && { ...row, ...personaProfileIds(row) });
 
   // A group-event room opens on the seat alone, so it needs a fulfilled entitlement
   // (`paidParticipant`); a 1:1 is also gated by its own booking status.
