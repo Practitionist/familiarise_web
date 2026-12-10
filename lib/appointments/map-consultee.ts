@@ -143,7 +143,7 @@ function mapConsultation(
     meta: null,
     organizationId: c.appointment?.organizationId ?? null,
     pendingPaymentUrl: c.pendingPaymentUrl ?? null,
-    pendingPaymentId: payablePaymentId(c.appointment?.payment),
+    pendingPaymentId: payablePaymentId(c.appointment?.payments),
     bookingSource: c.bookingSource,
     ...facts,
     collaborators: [],
@@ -195,7 +195,7 @@ function mapSubscription(
     meta: null,
     organizationId: target?.organizationId ?? null,
     pendingPaymentUrl: s.pendingPaymentUrl ?? null,
-    pendingPaymentId: payablePaymentId(target?.payment),
+    pendingPaymentId: payablePaymentId(target?.payments),
     bookingSource: s.bookingSource,
     ...facts,
     planEnded: planEndedOf(s, now),
@@ -290,7 +290,7 @@ function mapWebinar(
     seatStatus,
     ...facts,
     // The learner's own held order, so a seat they must pay has a Pay link.
-    pendingPaymentId: payablePaymentId(w.appointment?.payment),
+    pendingPaymentId: payablePaymentId(w.appointment?.payments),
     collaborators: collaborators(w.webinarPlan.collaborators),
     collaboratorRole: null,
     raw: {
@@ -334,7 +334,7 @@ function mapClass(c: TConsulteeClass, now: Date, zone?: string): AppointmentVM {
     seatStatus,
     ...facts,
     // The learner's own held order, so a seat they must pay has a Pay link.
-    pendingPaymentId: payablePaymentId(target?.payment),
+    pendingPaymentId: payablePaymentId(target?.payments),
     collaborators: collaborators(c.classPlan.collaborators),
     collaboratorRole: null,
     raw: {
@@ -385,7 +385,7 @@ function mapTrial(t: TTrialWithPlan, now: Date): AppointmentVM {
             ? `/checkout/plans/trial/${t.id}`
             : null)),
     pendingPaymentId: payablePaymentId(
-      (t.appointment as { payment?: unknown } | null)?.payment as Parameters<
+      (t.appointment as { payments?: unknown } | null)?.payments as Parameters<
         typeof payablePaymentId
       >[0],
     ),

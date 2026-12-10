@@ -244,7 +244,7 @@ const orgInvoiceRow = {
   contractId: null,
   irn: null,
   ackNumber: null,
-  ackDate: null,
+  irpAcknowledgedAt: null,
   irpStatus: "PENDING",
   purchaseOrder: null,
   contract: null,
@@ -299,7 +299,7 @@ const consumerInvoiceRow = {
   userId: "buyer-1",
   invoiceNumber: "FAM-2026-00001",
   issuedAt: ISSUED,
-  supplyDate: ISSUED,
+  suppliedAt: ISSUED,
   taxableValuePaise: 100_000,
   cgstPaise: 0,
   sgstPaise: 0,
@@ -608,7 +608,7 @@ describe("an invoice issued at 23:33 UTC on 19 Oct reads 20 Oct 2026 (IST)", () 
         restore();
       }
       const stored = db.organizationInvoice.update.mock.calls[0][0].data;
-      return { filed, ackDate: stored.ackDate as Date };
+      return { filed, ackDate: stored.irpAcknowledgedAt as Date };
     }
 
     beforeEach(() => {
@@ -637,7 +637,7 @@ describe("an invoice issued at 23:33 UTC on 19 Oct reads 20 Oct 2026 (IST)", () 
         ...orgInvoiceRow,
         irn: "irn-1",
         ackNumber: "1",
-        ackDate,
+        irpAcknowledgedAt: ackDate,
         irpStatus: "GENERATED",
       });
       await orgInvoicePdf(req(), {

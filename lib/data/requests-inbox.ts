@@ -120,7 +120,7 @@ const INBOX_APPOINTMENT_SELECT = {
     },
     deletedAt: true,
     // The order id is read only to say whether a gateway order ever existed.
-    payment: {
+    payments: {
       select: {
         ...BUYER_PAYMENT_DISPLAY_SELECT,
         deletedAt: true,
@@ -257,7 +257,7 @@ type ReminderRequest = Omit<
 > & {
   appointment: {
     deletedAt: Date | null;
-    payment: readonly {
+    payments: readonly {
       paymentStatus: string;
       createdAt: Date;
       expiresAt: Date | null;

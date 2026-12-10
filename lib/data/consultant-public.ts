@@ -180,7 +180,7 @@ export const consultantPublicApiSchema = z
     profileCompletionPercentage: z.number().nullish(),
     isVerified: z.boolean().nullish(),
     verificationStatus: z.string().nullish(),
-    totalMenteesHelped: z.number().nullish(),
+    learnersHelpedCount: z.number().nullish(),
     scheduleType: z.string().nullish(),
     bookingMode: z.string().nullish(),
     acceptingRequests: z.boolean().nullish(),

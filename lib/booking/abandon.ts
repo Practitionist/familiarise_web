@@ -136,7 +136,7 @@ async function abandonRequest(
   const data = {
     cancellationNotes: ABANDON_NOTE,
     cancelledAt,
-    cancelledBy: target.userId,
+    cancelledById: target.userId,
   };
   try {
     if (target.kind === "consultation") {

@@ -93,7 +93,7 @@ export async function PATCH(
     }
 
     const { appointment } = auth.detail;
-    const hasSucceededPayment = appointment.payment.some(
+    const hasSucceededPayment = appointment.payments.some(
       (p) => p.paymentStatus === "SUCCEEDED",
     );
     if (hasSucceededPayment) {

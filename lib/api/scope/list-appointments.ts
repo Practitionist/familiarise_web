@@ -279,7 +279,9 @@ export async function listAppointmentsScoped(
         _count: {
           select: {
             occurrences: { where: { deletedAt: null } },
-            payments: { where: { paymentStatus: "SUCCEEDED", deletedAt: null } },
+            payments: {
+              where: { paymentStatus: "SUCCEEDED", deletedAt: null },
+            },
           },
         },
         // The open move, so a booking being rescheduled reads "Being moved".

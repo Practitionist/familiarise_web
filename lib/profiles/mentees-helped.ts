@@ -1,5 +1,5 @@
 /**
- * `ConsultantProfile.totalMenteesHelped` — the number a consultant's public
+ * `ConsultantProfile.learnersHelpedCount` — the number a consultant's public
  * profile shows as the trust stat beside their rating and their review count.
  *
  * It had exactly one writer in the whole repo: `prisma/seedFiles/1a-create-users.ts`,

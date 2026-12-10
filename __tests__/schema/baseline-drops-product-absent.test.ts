@@ -190,7 +190,7 @@ describe("dropped enum values", () => {
   );
 
   it("keeps the values the code still writes", () => {
-    expect(enumValues("Platform")).toEqual(["STREAM", "CUSTOM"]);
+    expect(enumValues("MeetingProvider")).toEqual(["STREAM", "CUSTOM"]);
     expect(enumValues("PaymentGateway")).toEqual(["STRIPE", "RAZORPAY"]);
     expect(enumValues("NewsletterMailingListMemberSource")).toEqual([
       "FOOTER",

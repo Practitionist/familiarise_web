@@ -457,7 +457,7 @@ async function createConsultantProfileData() {
     profileCompletionPercentage,
     isVerified,
     verificationStatus,
-    // `totalMenteesHelped` is deliberately NOT set here. It used to be
+    // `learnersHelpedCount` is deliberately NOT set here. It used to be
     // `experience * faker.number.int({min:5,max:20})`, which made every
     // consultant's public "mentees helped" a random integer frozen at seed
     // time. It is now DERIVED from delivered sessions by

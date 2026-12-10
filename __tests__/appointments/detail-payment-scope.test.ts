@@ -53,7 +53,7 @@ const detail = {
       { userId: A, role: "LEARNER", user: { id: A, name: "A", image: null } },
       { userId: B, role: "LEARNER", user: { id: B, name: "B", image: null } },
     ],
-    payment: [
+    payments: [
       {
         id: "p-a",
         userId: A,
@@ -93,7 +93,7 @@ const STAFF = { userId: "u-staff", privileged: true, managesGroupPlan: false };
 describe("scopeAppointmentDetail", () => {
   it("gives an attendee only their own payment rows", () => {
     const scoped = scopeAppointmentDetail(detail, attendee(A));
-    expect(scoped.appointment.payment.map((p) => p.id)).toEqual(["p-a"]);
+    expect(scoped.appointment.payments.map((p) => p.id)).toEqual(["p-a"]);
   });
 
   it("leaves a 1:1 booking whole for its attendee, whoever paid", () => {
@@ -112,7 +112,7 @@ describe("scopeAppointmentDetail", () => {
         occurrences: [],
         rescheduleRequests: [],
         participants: [],
-        payment: [
+        payments: [
           {
             id: "p-sponsor",
             userId: "u-org-admin",
@@ -128,16 +128,16 @@ describe("scopeAppointmentDetail", () => {
       siblings: [],
     } as unknown as TAppointmentDetail;
     expect(
-      scopeAppointmentDetail(consultation, attendee(A)).appointment.payment,
+      scopeAppointmentDetail(consultation, attendee(A)).appointment.payments,
     ).toHaveLength(1);
   });
 
   it("leaves the host's and staff's view whole", () => {
     expect(
-      scopeAppointmentDetail(detail, MANAGING_EXPERT).appointment.payment,
+      scopeAppointmentDetail(detail, MANAGING_EXPERT).appointment.payments,
     ).toHaveLength(2);
     expect(
-      scopeAppointmentDetail(detail, STAFF).appointment.payment,
+      scopeAppointmentDetail(detail, STAFF).appointment.payments,
     ).toHaveLength(2);
   });
 
@@ -147,10 +147,10 @@ describe("scopeAppointmentDetail", () => {
       attendee(PRESENTER),
     ).appointment;
     expect(presenter.participants.map((p) => p.userId)).toEqual([A, B]);
-    expect(presenter.payment).toEqual([]);
+    expect(presenter.payments).toEqual([]);
     const crew = scopeAppointmentDetail(detail, attendee(CREW)).appointment;
     expect(crew.participants).toEqual([]);
-    expect(crew.payment).toEqual([]);
+    expect(crew.payments).toEqual([]);
   });
 
   it("says which of the roster and the payments each viewer is shown", () => {
@@ -177,18 +177,18 @@ describe("scopeAppointmentDetail", () => {
   it("gives the named expert who no longer manages the plan no attendee's seat or payment", () => {
     const lapsed = scopeAppointmentDetail(detail, attendee(HOST)).appointment;
     expect(lapsed.participants).toEqual([]);
-    expect(lapsed.payment).toEqual([]);
+    expect(lapsed.payments).toEqual([]);
   });
 
   it("keeps a receipt only on the payer's own rows, and on staff's", () => {
     const host = scopeAppointmentDetail(detail, MANAGING_EXPERT).appointment
-      .payment[0];
+      .payments[0];
     expect(host.consumerInvoice).toBeNull();
     expect(host.childPayments[0].consumerInvoice).toBeNull();
     const own = scopeAppointmentDetail(detail, attendee(A)).appointment
-      .payment[0];
+      .payments[0];
     expect(own.consumerInvoice).toEqual({ id: "inv-a" });
-    const staff = scopeAppointmentDetail(detail, STAFF).appointment.payment[0];
+    const staff = scopeAppointmentDetail(detail, STAFF).appointment.payments[0];
     expect(staff.consumerInvoice).toEqual({ id: "inv-a" });
   });
 });

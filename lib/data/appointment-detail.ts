@@ -372,7 +372,7 @@ async function loadAppointmentDetail(appointmentId: string) {
       ...row,
       parkedSessions: parked.occurrences,
       occurrences: row.occurrences.map((o) => markParked(o, parkedIds)),
-      payment: appointment.payments.map(({ paymentIntent, ...p }) => ({
+      payments: appointment.payments.map(({ paymentIntent, ...p }) => ({
         ...p,
         gatewayOrderMinted: !isPreMintIntent(paymentIntent),
       })),
@@ -546,7 +546,7 @@ export type DetailViewer = {
 export type DetailVisibility = {
   /** Every attendee's seat is in `participants`. */
   rosterVisible: boolean;
-  /** Every attendee's payment is in `payment`. */
+  /** Every attendee's payment is in `payments`. */
   paymentsVisible: boolean;
   appointment: {
     /** The withdraw route accepts this viewer for the open reschedule. */
@@ -575,14 +575,14 @@ export function scopeAppointmentDetail<T extends TAppointmentDetail>(
   detail: T,
   viewer: DetailViewer,
 ): T & DetailVisibility {
-  const { webinarId, classId, payment, participants } = detail.appointment;
+  const { webinarId, classId, payments, participants } = detail.appointment;
   const privileged = viewer.privileged === true;
   const isGroup = !!webinarId || !!classId;
   const everyPayment = !isGroup || privileged || viewer.managesGroupPlan;
   const everySeat = everyPayment || isPresenter(viewer.userId, detail);
   const rows = everyPayment
-    ? payment
-    : payment.filter((p) => p.userId === viewer.userId);
+    ? payments
+    : payments.filter((p) => p.userId === viewer.userId);
   const scopedParticipants = everySeat
     ? participants
     : participants.filter((p) => p.userId === viewer.userId);
@@ -599,7 +599,7 @@ export function scopeAppointmentDetail<T extends TAppointmentDetail>(
         }),
       ),
       participants: scopedParticipants,
-      payment: rows.map((p) =>
+      payments: rows.map((p) =>
         privileged || p.userId === viewer.userId ? p : withoutReceipt(p),
       ),
     },

@@ -1301,7 +1301,7 @@ describe("Cancel Route Handler - POST", () => {
           status: "CANCELLED",
           cancellationReason: "SCHEDULE_CONFLICT",
           cancellationNotes: "Cannot make it",
-          cancelledBy: "user-1",
+          cancelledById: "user-1",
         }),
       });
 
@@ -1373,7 +1373,7 @@ describe("Cancel Route Handler - POST", () => {
         data: expect.objectContaining({
           status: "CANCELLED",
           cancellationReason: "FINANCIAL_REASONS",
-          cancelledBy: "user-1",
+          cancelledById: "user-1",
         }),
       });
     });
@@ -1682,7 +1682,7 @@ describe("Cancel Route Handler - POST", () => {
       prisma as unknown as { consultation: { findUnique: jest.Mock } }
     ).consultation.findUnique.mockResolvedValueOnce({
       status: "CANCELLED",
-      cancelledBy: "user-1",
+      cancelledById: "user-1",
       cancelledAt: new Date(),
       cancellationReason: null,
     });
