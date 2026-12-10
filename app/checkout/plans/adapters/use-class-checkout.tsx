@@ -286,9 +286,7 @@ export function useClassCheckout(
     includes: planIncludes(planDetails?.whatsIncluded, [
       `${sessionCount} total sessions (${sessionCount * (planDetails?.sessionDurationInHours ?? 1)} hours)`,
       `${sessionsPerWeek} sessions per week`,
-      planDetails?.materialProvided &&
-        planDetails.materialProvided !== "None" &&
-        "Course materials",
+      planDetails?.materialProvided && "Course materials",
       planDetails?.recordingEnabled && "Session recordings",
       planDetails?.certificateProvided && "Certificate of completion",
     ]),

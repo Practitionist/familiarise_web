@@ -251,7 +251,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
           where: { id: "rec-del", status: "AVAILABLE" },
           data: {
             status: "EXPIRED",
-            recordingUrl: "",
+            recordingUrl: null,
             removedAt: expect.any(Date),
             removalReason: "EXPERT_DELETED",
           },

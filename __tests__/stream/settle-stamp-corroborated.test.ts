@@ -35,6 +35,7 @@ jest.mock("../../lib/prisma", () => {
   };
 });
 
+import { MeetingEndReason } from "@prisma/client";
 import { settleOccurrenceAttendance } from "@/lib/meetings/settle-attendance";
 
 const ENDS = new Date("2026-11-23T05:30:00Z");
@@ -48,7 +49,7 @@ const target = {
     extendedSeconds: 0,
     attendanceSettledAt: null,
     endedAt: ENDS,
-    endedReason: "session_timeout",
+    endedReason: MeetingEndReason.SESSION_TIMEOUT,
     lastJoinedAt: null,
     streamReportReadySessionIds: ["s-1"],
     lastStreamSessionId: "s-2",

@@ -64,7 +64,7 @@ jest.mock("../../lib/prisma", () => {
     meeting: {
       findUnique: jest.fn(async () => ({
         endedAt: at(60),
-        endedReason: "call_ended",
+        endedReason: "CALL_ENDED",
         streamCallId: "c",
         attendanceSettledAt: null,
       })),
@@ -78,6 +78,7 @@ jest.mock("../../lib/prisma", () => {
     emailSuppression: { findMany: jest.fn(async () => []) },
   };
   client.$executeRaw = jest.fn(async () => 1);
+  // A raw read returns the stored label, not the enum value.
   client.$queryRaw = jest.fn(async () => [
     {
       endedAt: at(60),
@@ -134,7 +135,7 @@ const slot = {
     extendedSeconds: 0,
     attendanceSettledAt: null,
     endedAt: at(60),
-    endedReason: "call_ended",
+    endedReason: "CALL_ENDED",
   },
   appointment: {
     organizationId: null,

@@ -6,7 +6,11 @@
  * outcome columns in one CAS. The Stream webhooks and the orphan reconciler only close the room.
  */
 
-import { OccurrenceCompletionStatus, type Prisma } from "@prisma/client";
+import {
+  OccurrenceCompletionStatus,
+  type MeetingEndReason,
+  type Prisma,
+} from "@prisma/client";
 import { z } from "zod";
 
 import { readJobCheckpoint } from "@/lib/cron/with-cron-lock";
@@ -29,6 +33,7 @@ import { personalHref } from "@/lib/novu/resolve-href";
 import { getAppUrl } from "@/lib/url";
 import { REJOIN_GRACE_MS } from "@/lib/appointments/occurrences";
 import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
+import { endReasonFromStored } from "@/lib/meetings/end-reasons";
 import {
   ATTENDANCE_SETTLE_WAIT_MS,
   attendanceReadableAt,
@@ -198,7 +203,7 @@ export async function readOutageWindows(
 
 type RoomEnd = {
   endedAt: Date | null;
-  endedReason: string | null;
+  endedReason: MeetingEndReason | null;
   attendanceSettledAt: Date | null;
 };
 
@@ -313,7 +318,7 @@ async function roomChangedSinceRead(
   if (!current) return true;
   return (
     (current.endedAt?.getTime() ?? null) !== (end.endedAt?.getTime() ?? null) ||
-    current.endedReason !== end.endedReason ||
+    endReasonFromStored(current.endedReason) !== end.endedReason ||
     current.streamCallId !== settledCallId ||
     (requireUnsettled && current.settledAt !== null)
   );

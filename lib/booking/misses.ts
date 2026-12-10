@@ -3,6 +3,7 @@
  * The make-up machine that owes each miss lives in class-sessions.ts.
  */
 
+import { MeetingEndReason } from "@prisma/client";
 import type { OccurrenceOutcome, Prisma } from "@prisma/client";
 
 import { classifiedReasons, REPORT_EFFECT } from "./outcome-reports";
@@ -61,7 +62,7 @@ export const AWAITING_HUMAN = {
   deletedAt: null,
   OR: [
     { outcome: { in: [...PARKED_OUTCOMES] } },
-    { outcome: null, meeting: { endedReason: "maintenance" } },
+    { outcome: null, meeting: { endedReason: MeetingEndReason.MAINTENANCE } },
     // Nobody joined or no room, on a paid booking; a free one has no money to hold and completes.
     {
       outcome: { in: ["NOBODY_JOINED", "OFFLINE"] },

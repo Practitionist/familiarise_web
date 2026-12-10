@@ -17,7 +17,7 @@ import {
 } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import {
-  sanitizePhone,
+  seedPhone,
   sanitizeString,
   generateDateOfBirth,
   generateBio,
@@ -628,7 +628,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         email,
         emailVerified: true,
         image: sanitizeString(faker.image.avatar()),
-        phone: sanitizePhone(faker.phone.number()),
+        phone: seedPhone(),
         address: sanitizeString(faker.location.streetAddress()),
         onlineStatus: faker.datatype.boolean(),
         // #1775 — the QA logins are read in one zone, so a preview's clocks

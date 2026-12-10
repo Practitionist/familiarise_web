@@ -1,5 +1,5 @@
 import { faker } from "@faker-js/faker";
-import { MeetingProvider } from "@prisma/client";
+import { MeetingEndReason, MeetingProvider } from "@prisma/client";
 import prisma from "../../lib/prisma";
 
 // Recording title templates
@@ -83,7 +83,7 @@ export async function createMeetings(): Promise<void> {
           platform,
           appointmentOccurrenceId: slot.id,
           endedAt: slotEndsAt,
-          endedReason: "call_ended",
+          endedReason: MeetingEndReason.CALL_ENDED,
         },
       });
 
