@@ -225,7 +225,7 @@ describe("POST /api/meetings/[meetingId]/extend — immutable booked end", () =>
       ],
       meeting: {
         endedAt: new Date(BOOKED_END.getTime() + MIN),
-        endedReason: "session_timeout",
+        endedReason: "SESSION_TIMEOUT",
       },
       maintenanceWindows: [],
     });

@@ -122,6 +122,20 @@ describe("intake validation and limits", () => {
     expect(createOrReuseSupportCase).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["098765 43210", "+919876543210"],
+    ["011 2345 6789", "+911123456789"],
+    ["00 44 20 7946 0958", "+442079460958"],
+    ["+44 (0)20 7946 0958", "+442079460958"],
+  ])("files the callback number %s as %s", async (typed, stored) => {
+    signIn("member");
+    const response = await post({ callbackPhone: typed });
+    expect(response.status).toBe(201);
+    expect(createOrReuseSupportCase).toHaveBeenCalledWith(
+      expect.objectContaining({ callbackPhone: stored }),
+    );
+  });
+
   it("does not spend the hourly spam budget of an operator who manages tickets", async () => {
     signIn("staff-1", "STAFF");
     await post({ requesterUserId: "member" });

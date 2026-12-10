@@ -430,6 +430,26 @@ describe("first attempt freezes the audience", () => {
     });
   });
 
+  it("dead-letters a row whose stored payload is not a flat Novu payload, and never calls Novu", async () => {
+    const result = await attemptTrigger(
+      row({ payload: { appointmentId: "appt-1", nested: { not: "flat" } } }),
+    );
+
+    expect(result).toMatchObject({
+      success: false,
+      outcome: "DEAD_LETTER",
+      deadLetterReason: "payload:invalid",
+    });
+    expect(requests()).toHaveLength(0);
+    expect(mockUpdateMany).toHaveBeenCalledWith({
+      where: { id: "nx-1", status: ACTIVE },
+      data: expect.objectContaining({
+        status: "DEAD_LETTER",
+        lastError: "payload:invalid",
+      }),
+    });
+  });
+
   it("treats a recipient whose user row is gone as revoked at the attempt", async () => {
     mockUserFindMany.mockResolvedValue([]);
 

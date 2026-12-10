@@ -463,7 +463,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
         intervals: baseIntervals,
         meeting: {
           endedAt: new Date("2026-10-10T10:30:00Z"),
-          endedReason: "call_ended",
+          endedReason: "CALL_ENDED",
           endedByUserId: "learner-1",
         },
         maintenanceWindows: [],
@@ -479,7 +479,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
         intervals: baseIntervals,
         meeting: {
           endedAt: new Date("2026-10-10T10:30:00Z"),
-          endedReason: "session_timeout",
+          endedReason: "SESSION_TIMEOUT",
           endedByUserId: null,
         },
         maintenanceWindows: [],
@@ -495,7 +495,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
         intervals: baseIntervals,
         meeting: {
           endedAt: new Date("2026-10-10T10:30:00Z"),
-          endedReason: "call_ended",
+          endedReason: "CALL_ENDED",
           endedByUserId: "host-1",
         },
         maintenanceWindows: [],
@@ -525,7 +525,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
 
       expect(prisma.meeting.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ endedReason: "stream_ended" }),
+          data: expect.objectContaining({ endedReason: "STREAM_ENDED" }),
         }),
       );
     });

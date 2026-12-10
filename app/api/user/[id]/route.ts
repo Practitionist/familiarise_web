@@ -39,6 +39,7 @@ import { supportRetainedHistoryCount } from "@/lib/support/erasure";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { readJsonBody } from "@/lib/api/parse";
 import { isForeignKeyViolation } from "@/lib/db/pg-errors";
+import { optionalE164PhoneSchema } from "@/schemas/phone";
 /**
  * Convert empty strings to undefined so Prisma skips the field update.
  * For enum fields, also validates against the allowed values.
@@ -193,10 +194,22 @@ export async function PUT(
       );
     }
 
+    const parsedPhone = optionalE164PhoneSchema.safeParse(phone);
+    if (!parsedPhone.success) {
+      return NextResponse.json(
+        {
+          error: parsedPhone.error.issues[0]?.message ?? "Invalid phone number",
+          code: "VALIDATION",
+          field: "phone",
+        },
+        { status: 400 },
+      );
+    }
+
     const data = {
       name: emptyToUndefined(name),
       image: emptyToUndefined(image),
-      phone: emptyToUndefined(phone),
+      phone: parsedPhone.data,
       address: emptyToUndefined(address),
       timezone: emptyToUndefined(currentTimezone),
       dateOfBirth: parsedDateOfBirth?.data,
