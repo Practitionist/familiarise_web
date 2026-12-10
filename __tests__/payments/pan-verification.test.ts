@@ -139,7 +139,7 @@ describe("POST /api/admin/users/[userId]/tax-info/verify-pan", () => {
       });
       expect(res.status).toBe(200);
       expect(logged()).toMatchObject({
-        data: { after: { isPanVerified: true, overrideNameMismatch: true } },
+        data: { after: { panVerified: true, overrideNameMismatch: true } },
       });
     },
   );

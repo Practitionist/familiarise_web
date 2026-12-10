@@ -269,7 +269,7 @@ describe("a refund of a payment that is not parked takes the path it always took
     await deliverSigned(refundEventOf(payment, refund));
 
     const [row] = await storedRefundRows(refund.id);
-    expect(row).toMatchObject({ processed: false, error: null });
+    expect(row).toMatchObject({ isProcessed: false, error: null });
     expect(
       await prisma.parkedCaptureRefund.count({
         where: { gatewayRefundId: refund.id },
