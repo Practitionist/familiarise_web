@@ -45,7 +45,7 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
               "Chinese",
             ]),
             level: PlanLevel.BEGINNER,
-            prerequisites: "None",
+            prerequisites: null,
             materialProvided: "Slides, worked examples and the cohort repo",
             learningOutcomes: faker.helpers.arrayElements(
               [

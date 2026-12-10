@@ -44,7 +44,7 @@ export async function createWebinarPlans(consultants: UserWithProfiles[]) {
             subtitle: pick(PLAN_SUBTITLES, i),
             targetAudience: pick(TARGET_AUDIENCE_POOL, i),
             whatsIncluded: pick(WHATS_INCLUDED_POOL, i),
-            prerequisites: "None",
+            prerequisites: null,
             materialProvided: "Slides and a recording link after the session",
             learningOutcomes: faker.helpers.arrayElements(
               [

@@ -31,6 +31,15 @@ export type NovuPayload = Record<
   string | number | boolean | null | undefined
 >;
 
+/** A stored payload as JSON returns it: flat, with no `undefined`. */
+const novuPayloadSchema = z.record(
+  z.string(),
+  z.union([z.string(), z.number(), z.boolean(), z.null()]),
+);
+
+/** The dead-letter reason for a row whose stored payload does not parse. */
+const INVALID_PAYLOAD = "payload:invalid";
+
 export interface TriggerResult {
   success: boolean;
   error?: Error | string;
@@ -691,13 +700,11 @@ async function triggerMany(
  */
 async function sendChunk(
   row: StagedTrigger,
+  payload: NovuPayload,
   anchor: Date,
   chunk: string[],
 ): Promise<ChunkOutcome> {
-  const wire = toWire(
-    row.workflowId as NovuWorkflowId,
-    row.payload as NovuPayload,
-  );
+  const wire = toWire(row.workflowId as NovuWorkflowId, payload);
   const transactionId = row.transactionId || row.id;
   const idempotencyKey = triggerIdempotencyKey(
     transactionId,
@@ -842,6 +849,8 @@ export async function attemptTrigger(
   if (pastReplayWindow(row.firstAttemptAt)) {
     return deadLetter(PROVIDER_WINDOW_EXPIRED, row.attempts);
   }
+  const payload = novuPayloadSchema.safeParse(row.payload);
+  if (!payload.success) return deadLetter(INVALID_PAYLOAD, row.attempts);
 
   let recipients = row.recipients;
   let anchor = row.firstAttemptAt ? new Date(row.firstAttemptAt) : null;
@@ -1009,7 +1018,7 @@ export async function attemptTrigger(
   const unsent = recipients.slice(NOVU_BULK_LIMIT);
   let sent: ChunkOutcome;
   try {
-    sent = await sendChunk(row, sentAnchor, chunk);
+    sent = await sendChunk(row, payload.data, sentAnchor, chunk);
   } catch (error) {
     // Unknown outcome: the next attempt resends the same body under the same key.
     const reported = reportTriggerFailure(

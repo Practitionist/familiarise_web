@@ -231,7 +231,7 @@ describe("processOnboardingData claim-first CAS", () => {
     );
     const result = await processOnboardingData(
       USER_ID,
-      consulteeBody({ phone: "+910000000000" }),
+      consulteeBody({ phone: "+919876543210" }),
       PROVENANCE,
     );
     expect(result).toMatchObject({

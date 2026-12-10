@@ -49,7 +49,7 @@ function seed(
     hostCancelledAt: null,
     voidedAt: null,
     seatsSettledAt: null,
-    meeting: { endedReason: "session_timeout" },
+    meeting: { endedReason: "SESSION_TIMEOUT" },
     appointment: { mentorshipId: subscriptionId },
   };
   const payment: Row = {
@@ -104,7 +104,7 @@ describe("a plan with two dated tranches and one learner-absent session", () => 
       hostCancelledAt: null,
       voidedAt: null,
       seatsSettledAt: null,
-      meeting: { endedReason: "session_timeout" },
+      meeting: { endedReason: "SESSION_TIMEOUT" },
       appointment: { mentorshipId: "sub_1" },
       ...over,
     });
