@@ -101,7 +101,7 @@ import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import { nextRetryAt } from "@/lib/retry/backoff";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
-import { liveParticipant, paidParticipant } from "@/lib/booking/participants";
+import { paidParticipant } from "@/lib/booking/participants";
 import { LIVE_SLOT_WHERE } from "@/lib/booking/cancellation-scope";
 import {
   checkActiveAppointments,
