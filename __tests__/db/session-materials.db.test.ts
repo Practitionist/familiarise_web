@@ -103,7 +103,7 @@ async function seat(
   appointmentId: string,
   status: ParticipantStatus = "CONFIRMED",
 ) {
-  const { userId } = await seedUser("LEARNER");
+  const { userId } = await seedUser("USER", "learner");
   await prisma.learnerProfile.create({ data: { userId } });
   await prisma.appointmentParticipant.create({
     data: { appointmentId, userId, role: "LEARNER", status },
@@ -159,7 +159,8 @@ async function seedMatrix() {
     data: {
       userId: host.userId,
       organizationId: org.id,
-      role: "EXPERT",
+      role: "MEMBER",
+      persona: "EXPERT",
       expertProfileId: host.expertProfileId,
     },
   });
@@ -180,7 +181,7 @@ async function seedMatrix() {
     where: { id: invite.id },
     data: { status: "ACCEPTED" },
   });
-  const { userId: orgManager } = await seedUser("LEARNER");
+  const { userId: orgManager } = await seedUser("USER", "learner");
   await prisma.membership.create({
     data: { userId: orgManager, organizationId: org.id, role: "MANAGER" },
   });
@@ -192,7 +193,7 @@ async function seedMatrix() {
     learnerB: await seat(b.appointmentId),
     releasedA: await seat(a.appointmentId, "CANCELLED"),
     refundedA: await seat(a.appointmentId, "REFUNDED"),
-    stranger: (await seedUser("LEARNER")).userId,
+    stranger: (await seedUser("USER", "learner")).userId,
   };
   const files = {
     whole: await material(plan.id, org.id),

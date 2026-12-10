@@ -1,9 +1,8 @@
 /**
- * Lazily create + link the operator profile for a user whose role is
- * ORG_WORKSPACE. Mirrors ensure-consultee-profile: idempotent on the
- * `userId @unique`, and the link is written only when it is still null.
+ * Lazily create the workspace profile for a user whose role is ORG_OPERATOR.
+ * Idempotent on the `userId @unique`.
  *
- * Callers: `requireOnboarded`, which heals an onboarded ORG_WORKSPACE row that
+ * Callers: `requireOnboarded`, which heals an onboarded ORG_OPERATOR row that
  * lacks the link. `POST /api/organizations` upserts the same row in its tx.
  */
 
@@ -18,10 +17,6 @@ export async function ensureOrgWorkspaceProfile(
     create: { userId },
     update: {},
     select: { id: true },
-  });
-  await db.user.updateMany({
-    where: { id: userId, orgWorkspaceProfileId: null },
-    data: { orgWorkspaceProfileId: profile.id },
   });
   return profile.id;
 }

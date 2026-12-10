@@ -96,7 +96,7 @@ describe("sponsored seats are for learners only", () => {
     mockMembershipFindFirst.mockResolvedValue({
       id: MEMBERSHIP,
       status: "ACTIVE",
-      role: "LEARNER",
+      persona: "LEARNER",
     });
     const res = await POST(request(), params());
     expect(res.status).toBe(201);

@@ -175,7 +175,7 @@ CURRENT STACK → AWS EQUIVALENT MAPPING
 │  │  • custom:expertProfileId           • CONSULTANT                                      │ │
 │  │  • custom:learnerProfileId            • STAFF                                           │ │
 │  │  • custom:organizationId                • ADMIN                                           │ │
-│  │  • custom:orgRole (OrgRole)          • ORG_WORKSPACE                                       │ │
+│  │  • custom:orgRole (OrgRole)          • ORG_OPERATOR                                       │ │
 │  │    OWNER/MAINTAINER/MANAGER/            • (OrgRole scoped to Membership row,           │ │
 │  │    EXPERT/LEARNER/SUPPORT                 not Cognito groups)                             │ │
 │  │  Triggers (Lambda):                                                                       │ │

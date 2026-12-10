@@ -59,7 +59,7 @@ describe("org appointment detail binds both ids", () => {
     for (const c of checks) expect(src).toContain(c);
     // #1527 — no act-for-org grant and no operations.read → 404.
     expect(src).toMatch(
-      /!mayCancel &&\s*!mayReschedule &&\s*!hasOrgPermission\(role, "operations\.read"\)\s*\)\s*\{\s*notFound\(\);/,
+      /!mayCancel &&\s*!mayReschedule &&\s*!hasOrgPermission\(\{ role \}, "operations\.read"\)\s*\)\s*\{\s*notFound\(\);/,
     );
   });
 

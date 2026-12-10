@@ -24,13 +24,13 @@ Three manually-created test accounts (`owner-test`, `learner-test`, `a@gmail.com
 
 ## Platform Roles (PlatformRole)
 
-| Role            | Dashboard                         | Description                                                                            |
-| --------------- | --------------------------------- | -------------------------------------------------------------------------------------- |
-| `ADMIN`         | `/dashboard/admin/…`              | Full platform control — maintenance mode, TDS, everything STAFF can do                 |
-| `STAFF`         | `/dashboard/staff/[id]/…`         | Day-to-day ops — payments, refunds, disputes, moderation, support tickets, system jobs |
-| `CONSULTANT`    | `/dashboard/consultant/[id]/…`    | Expert who creates services, manages availability, earns money                         |
-| `LEARNER`       | `/dashboard/consultee/[id]/…`     | Client who books sessions, attends calls, leaves reviews                               |
-| `ORG_WORKSPACE` | `/dashboard/org-workspace/[id]/…` | Enterprise org administrator — manages orgs, no booking/consulting                     |
+| Role           | Dashboard                         | Description                                                                            |
+| -------------- | --------------------------------- | -------------------------------------------------------------------------------------- |
+| `ADMIN`        | `/dashboard/admin/…`              | Full platform control — maintenance mode, TDS, everything STAFF can do                 |
+| `STAFF`        | `/dashboard/staff/[id]/…`         | Day-to-day ops — payments, refunds, disputes, moderation, support tickets, system jobs |
+| `CONSULTANT`   | `/dashboard/consultant/[id]/…`    | Expert who creates services, manages availability, earns money                         |
+| `LEARNER`      | `/dashboard/consultee/[id]/…`     | Client who books sessions, attends calls, leaves reviews                               |
+| `ORG_OPERATOR` | `/dashboard/org-workspace/[id]/…` | Enterprise org administrator — manages orgs, no booking/consulting                     |
 
 ---
 
@@ -123,7 +123,7 @@ All passwords: the seed default password
 
 ---
 
-### ORG_WORKSPACE accounts
+### ORG_OPERATOR accounts
 
 | Name       | Email                        | Password     | Orgs owned                                       | PayoutRecipient on membership |
 | ---------- | ---------------------------- | ------------ | ------------------------------------------------ | ----------------------------- |
@@ -198,18 +198,18 @@ A platform `ADMIN` gets a **read-only** synthetic OWNER stub (`__admin_stub_<use
 
 **Funding:** WALLET · **Program:** CREDIT_POOL · **Both billing + payout flows active**
 
-| Member             | Email                             | Password     | OrgRole   | PlatformRole  | PayoutRecipient             |
-| ------------------ | --------------------------------- | ------------ | --------- | ------------- | --------------------------- |
-| charlotte          | charlotte.anderson@gmail.com      | seed default | **OWNER** | ORG_WORKSPACE | ORGANIZATION                |
-| Andrew Anderson    | andrew.anderson@gmail.com         | seed default | EXPERT    | CONSULTANT    | **ORGANIZATION** (salaried) |
-| Angela Anderson    | angela.anderson@outlook.com       | seed default | EXPERT    | CONSULTANT    | **ORGANIZATION** (salaried) |
-| Arjun Anderson     | arjun.anderson@yahoo.com          | seed default | EXPERT    | CONSULTANT    | SELF (marketplace share)    |
-| Benjamin Anderson  | benjamin.anderson@hotmail.com     | seed default | EXPERT    | CONSULTANT    | SELF                        |
-| Catherine Anderson | catherine.anderson@protonmail.com | seed default | EXPERT    | CONSULTANT    | SELF                        |
-| Rachel Anderson    | rachel.anderson@hotmail.com       | seed default | LEARNER   | LEARNER       | SELF                        |
-| Raj Anderson       | raj.anderson@protonmail.com       | seed default | LEARNER   | LEARNER       | SELF                        |
-| Rebecca Anderson   | rebecca.anderson@gmail.com        | seed default | LEARNER   | LEARNER       | SELF                        |
-| Robert Anderson    | robert.anderson@outlook.com       | seed default | LEARNER   | LEARNER       | SELF                        |
+| Member             | Email                             | Password     | OrgRole   | PlatformRole | PayoutRecipient             |
+| ------------------ | --------------------------------- | ------------ | --------- | ------------ | --------------------------- |
+| charlotte          | charlotte.anderson@gmail.com      | seed default | **OWNER** | ORG_OPERATOR | ORGANIZATION                |
+| Andrew Anderson    | andrew.anderson@gmail.com         | seed default | EXPERT    | CONSULTANT   | **ORGANIZATION** (salaried) |
+| Angela Anderson    | angela.anderson@outlook.com       | seed default | EXPERT    | CONSULTANT   | **ORGANIZATION** (salaried) |
+| Arjun Anderson     | arjun.anderson@yahoo.com          | seed default | EXPERT    | CONSULTANT   | SELF (marketplace share)    |
+| Benjamin Anderson  | benjamin.anderson@hotmail.com     | seed default | EXPERT    | CONSULTANT   | SELF                        |
+| Catherine Anderson | catherine.anderson@protonmail.com | seed default | EXPERT    | CONSULTANT   | SELF                        |
+| Rachel Anderson    | rachel.anderson@hotmail.com       | seed default | LEARNER   | LEARNER      | SELF                        |
+| Raj Anderson       | raj.anderson@protonmail.com       | seed default | LEARNER   | LEARNER      | SELF                        |
+| Rebecca Anderson   | rebecca.anderson@gmail.com        | seed default | LEARNER   | LEARNER      | SELF                        |
+| Robert Anderson    | robert.anderson@outlook.com       | seed default | LEARNER   | LEARNER      | SELF                        |
 
 ---
 
@@ -225,27 +225,27 @@ Single-consultant convenience org.
 
 ### Wipro test — SPONSOR (`wipro-test`)
 
-| Member       | Email                    | Password    | OrgRole   | PlatformRole  | PayoutRecipient |
-| ------------ | ------------------------ | ----------- | --------- | ------------- | --------------- |
-| owner-test   | owner-test@example.com   | **Unknown** | **OWNER** | ORG_WORKSPACE | SELF            |
-| learner-test | learner-test@example.com | **Unknown** | LEARNER   | LEARNER       | SELF            |
+| Member       | Email                    | Password    | OrgRole   | PlatformRole | PayoutRecipient |
+| ------------ | ------------------------ | ----------- | --------- | ------------ | --------------- |
+| owner-test   | owner-test@example.com   | **Unknown** | **OWNER** | ORG_OPERATOR | SELF            |
+| learner-test | learner-test@example.com | **Unknown** | LEARNER   | LEARNER      | SELF            |
 
 ---
 
 ### GitHub India Test — HYBRID (`github-india-test`)
 
-| Member     | Email                  | Password    | OrgRole   | PlatformRole  | PayoutRecipient |
-| ---------- | ---------------------- | ----------- | --------- | ------------- | --------------- |
-| owner-test | owner-test@example.com | **Unknown** | **OWNER** | ORG_WORKSPACE | SELF            |
+| Member     | Email                  | Password    | OrgRole   | PlatformRole | PayoutRecipient |
+| ---------- | ---------------------- | ----------- | --------- | ------------ | --------------- |
+| owner-test | owner-test@example.com | **Unknown** | **OWNER** | ORG_OPERATOR | SELF            |
 
 ---
 
 ### LearnPro Test — HOST (`learnpro-test`)
 
-| Member         | Email                      | Password     | OrgRole   | PlatformRole  | PayoutRecipient |
-| -------------- | -------------------------- | ------------ | --------- | ------------- | --------------- |
-| a              | a@gmail.com                | **Unknown**  | **OWNER** | ORG_WORKSPACE | SELF            |
-| Aditi Anderson | aditi.anderson@outlook.com | seed default | EXPERT    | CONSULTANT    | SELF            |
+| Member         | Email                      | Password     | OrgRole   | PlatformRole | PayoutRecipient |
+| -------------- | -------------------------- | ------------ | --------- | ------------ | --------------- |
+| a              | a@gmail.com                | **Unknown**  | **OWNER** | ORG_OPERATOR | SELF            |
+| Aditi Anderson | aditi.anderson@outlook.com | seed default | EXPERT    | CONSULTANT   | SELF            |
 
 ---
 
@@ -267,23 +267,23 @@ These accounts exist in the DB but have no `Membership` rows linked to any organ
 
 Every valid combination of `PlatformRole × org capability kind × OrgRole`.
 
-| PlatformRole  | Org kind | OrgRole               | Seeded example                                                                           |
-| ------------- | -------- | --------------------- | ---------------------------------------------------------------------------------------- |
-| ORG_WORKSPACE | SPONSOR  | OWNER                 | owner-test@example.com (Wipro test)                                                      |
-| ORG_WORKSPACE | HYBRID   | OWNER                 | charlotte.anderson@gmail.com (IIT Madras); owner-test@example.com (GitHub India Test)    |
-| ORG_WORKSPACE | HOST     | OWNER                 | a@gmail.com (LearnPro Test)                                                              |
-| LEARNER       | SPONSOR  | OWNER                 | samantha.anderson@yahoo.com (Wipro) — unusual but valid                                  |
-| LEARNER       | SPONSOR  | LEARNER               | olivia/patrick/priya.anderson (Wipro); learner-test (Wipro test)                         |
-| LEARNER       | HYBRID   | LEARNER               | rachel/raj/rebecca/robert.anderson (IIT Madras)                                          |
-| CONSULTANT    | HOST     | OWNER                 | daniel.anderson@outlook.com (LearnPro Academy); arjun.anderson@yahoo.com (own org)       |
-| CONSULTANT    | HOST     | EXPERT (SELF)         | aarav/aditi/alex/amit/ananya.anderson (LearnPro Academy); aditi.anderson (LearnPro Test) |
-| CONSULTANT    | HYBRID   | EXPERT (SELF)         | arjun/benjamin/catherine.anderson (IIT Madras)                                           |
-| CONSULTANT    | HYBRID   | EXPERT (ORGANIZATION) | andrew/angela.anderson (IIT Madras) — salaried                                           |
-| ADMIN         | any      | Read-only OWNER stub  | qa-admin-1@qa.familiarise.invalid — org reads only; writes via `/api/admin/*`            |
-| STAFF         | any      | None                  | qa-staff-1@qa.familiarise.invalid — back office only                                     |
-| any           | any      | MAINTAINER            | **Not seeded** — create via `PATCH /members/[id]` as OWNER                               |
-| any           | any      | MANAGER               | **Not seeded** — create via `PATCH /members/[id]` as OWNER                               |
-| any           | any      | SUPPORT               | **Not seeded** — create via `PATCH /members/[id]` as OWNER                               |
+| PlatformRole | Org kind | OrgRole               | Seeded example                                                                           |
+| ------------ | -------- | --------------------- | ---------------------------------------------------------------------------------------- |
+| ORG_OPERATOR | SPONSOR  | OWNER                 | owner-test@example.com (Wipro test)                                                      |
+| ORG_OPERATOR | HYBRID   | OWNER                 | charlotte.anderson@gmail.com (IIT Madras); owner-test@example.com (GitHub India Test)    |
+| ORG_OPERATOR | HOST     | OWNER                 | a@gmail.com (LearnPro Test)                                                              |
+| LEARNER      | SPONSOR  | OWNER                 | samantha.anderson@yahoo.com (Wipro) — unusual but valid                                  |
+| LEARNER      | SPONSOR  | LEARNER               | olivia/patrick/priya.anderson (Wipro); learner-test (Wipro test)                         |
+| LEARNER      | HYBRID   | LEARNER               | rachel/raj/rebecca/robert.anderson (IIT Madras)                                          |
+| CONSULTANT   | HOST     | OWNER                 | daniel.anderson@outlook.com (LearnPro Academy); arjun.anderson@yahoo.com (own org)       |
+| CONSULTANT   | HOST     | EXPERT (SELF)         | aarav/aditi/alex/amit/ananya.anderson (LearnPro Academy); aditi.anderson (LearnPro Test) |
+| CONSULTANT   | HYBRID   | EXPERT (SELF)         | arjun/benjamin/catherine.anderson (IIT Madras)                                           |
+| CONSULTANT   | HYBRID   | EXPERT (ORGANIZATION) | andrew/angela.anderson (IIT Madras) — salaried                                           |
+| ADMIN        | any      | Read-only OWNER stub  | qa-admin-1@qa.familiarise.invalid — org reads only; writes via `/api/admin/*`            |
+| STAFF        | any      | None                  | qa-staff-1@qa.familiarise.invalid — back office only                                     |
+| any          | any      | MAINTAINER            | **Not seeded** — create via `PATCH /members/[id]` as OWNER                               |
+| any          | any      | MANAGER               | **Not seeded** — create via `PATCH /members/[id]` as OWNER                               |
+| any          | any      | SUPPORT               | **Not seeded** — create via `PATCH /members/[id]` as OWNER                               |
 
 ---
 

@@ -246,7 +246,8 @@ describe("an unverified expert's plans", () => {
       data: hosts.map((h) => ({
         userId: h.userId,
         organizationId: org.id,
-        role: "EXPERT" as const,
+        role: "MEMBER" as const,
+        persona: "EXPERT" as const,
         expertProfileId: h.expertProfileId,
       })),
     });
@@ -357,7 +358,8 @@ describe("an unverified expert's plans", () => {
       data: {
         userId: member.userId,
         organizationId: org.id,
-        role: "LEARNER",
+        role: "MEMBER",
+        persona: "LEARNER",
         learnerProfileId: member.learnerProfileId,
       },
     });

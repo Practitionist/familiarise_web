@@ -1,16 +1,21 @@
-import type { OrgRole, MemberStatus, OrgStatus } from "@prisma/client";
+import type {
+  OrgRole,
+  MemberStatus,
+  OrgStatus,
+  Persona,
+  PlatformRole,
+} from "@prisma/client";
 
 import {
-  MEMBER_ROLE_LABEL,
   MEMBER_STATUS_LABEL,
+  PERSONA_LABEL,
+  memberRoleLabel,
 } from "@/lib/labels/org-labels";
-import type { Persona } from "@/lib/auth/personas";
 import { humanizeEnum } from "@/lib/ui/tone";
 
 /**
- * #1527 — end users read "Expert" and "Learner", B2C and B2B alike (the same
- * words as the org roles EXPERT / LEARNER). Internal ids stay consultant /
- * consultee.
+ * End users read "Expert" and "Learner", B2C and B2B alike (the same words
+ * as the membership personas). Internal ids stay consultant / consultee.
  */
 export const PERSONAL_SIDE_LABEL = {
   consultant: "Expert",
@@ -18,20 +23,22 @@ export const PERSONAL_SIDE_LABEL = {
 } as const;
 
 /** The persona words end users read. */
-export const PERSONA_LABEL: Record<Persona, string> = {
-  EXPERT: PERSONAL_SIDE_LABEL.consultant,
-  LEARNER: PERSONAL_SIDE_LABEL.consultee,
-};
+export { PERSONA_LABEL };
 
 // The stored value's label for back-office role columns and filters.
-const PLATFORM_ROLE_LABEL: Partial<Record<string, string>> = {
-  CONSULTANT: PERSONAL_SIDE_LABEL.consultant,
-  LEARNER: PERSONAL_SIDE_LABEL.consultee,
+const PLATFORM_ROLE_LABEL: Record<PlatformRole, string> = {
+  USER: "User",
+  ORG_OPERATOR: "Organisation operator",
+  STAFF: "Staff",
+  ADMIN: "Admin",
 };
 
 /** A stored `PlatformRole` value for display, as a back-office column shows it. */
 export function userRoleLabel(role: string | null | undefined): string {
-  return PLATFORM_ROLE_LABEL[role ?? ""] ?? humanizeEnum(role ?? "none");
+  const known = Object.entries(PLATFORM_ROLE_LABEL).find(
+    ([value]) => value === role,
+  );
+  return known ? known[1] : humanizeEnum(role ?? "none");
 }
 
 /**
@@ -100,6 +107,7 @@ export interface DashboardFacetMembership {
   organizationName: string;
   organizationLogo?: string | null;
   role: OrgRole;
+  persona?: Persona | null;
   /** Membership status; the session only carries ACTIVE ones. */
   status?: MemberStatus;
   orgStatus?: OrgStatus;
@@ -192,7 +200,7 @@ export function resolveDashboardFacets(
       href: `/dashboard/organization/${m.organizationId}`,
       organizationId: m.organizationId,
       image: m.organizationLogo ?? null,
-      roleLabel: MEMBER_ROLE_LABEL[m.role],
+      roleLabel: memberRoleLabel(m.role, m.persona ?? null),
       statusLabel: membershipStatusLabel(m),
     });
   }
@@ -219,17 +227,17 @@ export function resolveDashboardFacets(
     });
   }
 
-  // Creation lives in the workspace; an ORG_WORKSPACE row without its
-  // profile yet uses the legacy backstop route.
+  // Creation lives in the workspace; an ORG_OPERATOR row without its
+  // profile yet uses the backstop route.
   let createOrganizationHref: string | null = null;
   if (input.orgWorkspaceProfileId) {
     createOrganizationHref = `/dashboard/org-workspace/${input.orgWorkspaceProfileId}/create`;
-  } else if (input.role === "ORG_WORKSPACE") {
+  } else if (input.role === "ORG_OPERATOR") {
     createOrganizationHref = "/dashboard/organization/create";
   }
 
   const becomeExpertHref = input.canBecomeExpert
-    ? "/form/onboarding?add=CONSULTANT"
+    ? "/form/onboarding?add=EXPERT"
     : null;
 
   return {

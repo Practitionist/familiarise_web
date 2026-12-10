@@ -89,7 +89,7 @@ export async function GET(
     return NextResponse.json({ error: "Program not found" }, { status: 404 });
   }
 
-  const canReadAll = hasOrgPermission(access.member.role, "programs.read");
+  const canReadAll = hasOrgPermission(access.member, "programs.read");
   const url = new URL(req.url);
   const membershipId = canReadAll
     ? (url.searchParams.get("membershipId") ?? undefined)
