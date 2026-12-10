@@ -309,7 +309,7 @@ sequenceDiagram
   D->>D: one OpsActionLog row with movedPaise, release staff lock
 ```
 
-Staff can see their own headroom on the Support spend tab: rupees moved since IST midnight and over the rolling 24 hours, what is left of the ₹50,000, and what is left of the ₹5,000 on each payment they touched (`readSupportSpend()` in `lib/backoffice/support-spend.ts`).
+Staff see their own headroom in the refund review dialog: what is left of the ₹50,000 over the rolling 24 hours (`staffRefundRoomPaise()` in `lib/support/money-policy.ts`, the figure the approval refuses above), beside what the payment already carries against its ₹5,000.
 
 ### 7.3 Payout holds
 

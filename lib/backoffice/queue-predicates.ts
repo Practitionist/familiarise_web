@@ -88,7 +88,7 @@ export const parkedCaptureSince = (p: {
 }): Date => p.capturedAt ?? p.createdAt;
 
 // Payouts: `payoutListWhere({ status: "PENDING" })` in
-// lib/api/operators/payouts.ts, the Awaiting approval tab's own builder.
+// lib/api/operators/payouts.ts, the builder of the Payouts list, which opens on that set.
 
 /** Referral rewards stopped before they vest, waiting for an admin to release or void them. */
 export const HELD_REFERRAL_WHERE: Prisma.ReferralWhereInput = {

@@ -41,8 +41,7 @@ import { MentorshipsTab } from "../../components/dashboard/backoffice/payments/M
 import { DisputeDetailPage } from "../../components/dashboard/shared/DisputeDetailPage";
 import { EntityTraceView } from "../../components/dashboard/backoffice/EntityTraceView";
 import { CompliancePageClient } from "../../app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient";
-import { SupportSpendTab } from "../../components/dashboard/backoffice/money/SupportSpendTab";
-import PendingPayoutsSection from "../../components/dashboard/backoffice/payouts/sections/PendingPayoutsSection";
+import { PayoutsList } from "../../components/dashboard/backoffice/payouts/PayoutsList";
 import type { EntityTrace } from "../../lib/backoffice/entity-trace-types";
 
 const APPT = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
@@ -262,58 +261,7 @@ it("failed emails name the email type in words", async () => {
   expect(screen.queryByText(/APPOINTMENT_RESCHEDULED/)).toBeNull();
 });
 
-it("support spend labels the operator's role in words", () => {
-  withQuery(
-    <SupportSpendTab
-      initial={{
-        operators: [
-          {
-            userId: "staff-1",
-            name: "Asha",
-            role: "STAFF",
-            capped: true,
-            refunds: {
-              istDayPaise: 0,
-              rolling24hPaise: 0,
-              rolling30dPaise: 0,
-              count30d: 0,
-              platformCancel30dPaise: 0,
-              platformCancelUnsplit30dPaise: 0,
-            },
-            remainingDailyCapPaise: 0,
-            holds: {
-              appliedIstDay: 0,
-              applied30d: 0,
-              released30d: 0,
-              heldPaise30d: 0,
-              appliedWithoutAmount30d: 0,
-            },
-            payments: [],
-            audit: {
-              supportRefunds: {},
-              platformCancels: {},
-              holdsApplied: {},
-            },
-          },
-        ],
-        total: 1,
-        page: 1,
-        pageSize: 10,
-        windows: {
-          istDayStart: "2026-11-16T18:30:00.000Z",
-          rolling24hStart: "2026-11-16T04:00:00.000Z",
-          rolling30dStart: "2026-10-18T04:00:00.000Z",
-        },
-        caps: { perPaymentPaise: 500_000, rolling24hPaise: 5_000_000 },
-        fetchedAt: new Date().toISOString(),
-      }}
-    />,
-  );
-  expect(screen.getByText("Staff")).toBeTruthy();
-  expect(screen.queryByText("STAFF")).toBeNull();
-});
-
-it("pending payouts count one earning in the singular", async () => {
+it("a payout waiting for approval counts one earning in the singular", async () => {
   serve(() => ({
     payouts: [
       {
@@ -332,15 +280,18 @@ it("pending payouts count one earning in the singular", async () => {
         approvedAt: null,
         processedAt: null,
         failureReason: null,
+        gatewayUtr: null,
         createdAt: "2026-11-01T00:00:00.000Z",
         mustPayByDate: null,
       },
     ],
     pagination: { total: 1, limit: 20, offset: 0, hasMore: false },
   }));
-  withQuery(<PendingPayoutsSection />);
+  withQuery(<PayoutsList />);
   await waitFor(() =>
-    expect(screen.getAllByText("1 earning").length).toBeGreaterThan(0),
+    expect(
+      screen.getAllByText("1 earning · Bank transfer").length,
+    ).toBeGreaterThan(0),
   );
-  expect(screen.queryByText("1 earnings")).toBeNull();
+  expect(screen.queryByText(/1 earnings/)).toBeNull();
 });

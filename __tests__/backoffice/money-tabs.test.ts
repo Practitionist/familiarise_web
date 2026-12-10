@@ -1,27 +1,31 @@
 /**
  * The staff sections are the admin sections reduced by BACKOFFICE_PERMISSIONS,
- * every `/money/<key>` URL is one known section, and a section link carries
- * its query.
+ * and every `/money/<key>` URL is one known section.
  */
 
 import {
   MONEY_TAB_KEYS,
   findMoneyTab,
-  moneyHubHref,
   moneyTabsFor,
 } from "@/lib/backoffice/money-tabs";
 
-it("hides the admin-only sections from staff and keeps the rest", () => {
+it("serves the same five sections to staff and admin; a section's admin-only tabs check their own surface", () => {
   const staff = moneyTabsFor("STAFF").map((t) => t.key);
   expect(staff).toEqual([
     "payments",
     "refunds",
     "disputes",
     "payouts",
-    "support-spend",
     "audit",
   ]);
   expect(moneyTabsFor("ADMIN").map((t) => t.key)).toEqual([...MONEY_TAB_KEYS]);
+  expect([...MONEY_TAB_KEYS]).toEqual([
+    "payments",
+    "refunds",
+    "disputes",
+    "payouts",
+    "audit",
+  ]);
 });
 
 it("resolves every section key, the audit log included, and nothing else", () => {
@@ -30,15 +34,20 @@ it("resolves every section key, the audit log included, and nothing else", () =>
   expect(findMoneyTab("class-series")).toBeUndefined();
 });
 
-it("carries the old query onto the hub URL", () => {
-  expect(moneyHubHref("/dashboard/admin", "payouts", { tab: "earnings" })).toBe(
-    "/dashboard/admin/money/payouts?tab=earnings",
-  );
-});
-
 it("serves no reconcile or incidents section; both live on System health", () => {
   expect(findMoneyTab("reconcile")).toBeUndefined();
   expect(findMoneyTab("incidents")).toBeUndefined();
+});
+
+it("serves no earnings, org-payouts, approvals or support-spend section", () => {
+  for (const gone of [
+    "earnings",
+    "org-payouts",
+    "approvals",
+    "support-spend",
+  ]) {
+    expect(findMoneyTab(gone)).toBeUndefined();
+  }
 });
 
 it("has no class-series section", () => {

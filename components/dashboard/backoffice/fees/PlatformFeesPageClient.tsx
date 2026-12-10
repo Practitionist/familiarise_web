@@ -319,7 +319,7 @@ export function PlatformFeesPageClient() {
           title="Approve this fee schedule?"
           description={`${pct(approveTarget.marketplaceBps)} marketplace / ${pct(approveTarget.ownLinkBps)} own link. The admin who proposed it cannot approve it while another admin is active.`}
           confirmLabel="Approve schedule"
-          requireReason={{ label: "Checker approval reason" }}
+          requireReason={{ label: "Why you are approving" }}
           onConfirm={async ({ reason }) => {
             await callOpsDoor(
               `/api/admin/fee-schedules/${approveTarget.id}/approve`,

@@ -3,22 +3,33 @@
  */
 
 /**
- * #1771 K-9 — the audit read: a STAFF viewer gets their own rows whatever
- * actor they ask for; an ADMIN may filter by any actor.
+ * The audit read: a STAFF viewer gets their own rows whatever actor they ask
+ * for, on a page, in an export and in the filter options; an ADMIN may filter
+ * by any actor. A day range and the staff-refunds preset narrow the same read.
  */
 
 const findMany = jest.fn(async (_a: unknown) => []);
+const groupBy = jest.fn(
+  async (_a: unknown): Promise<{ action: string; targetKind: string }[]> => [],
+);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     opsActionLog: {
       findMany: (a: unknown) => findMany(a),
+      groupBy: (a: unknown) => groupBy(a),
       count: async () => 0,
     },
   },
 }));
 
-import { readOpsLog } from "../../lib/backoffice/ops-log-read";
+import { CSV_EXPORT_ROW_CAP } from "../../lib/backoffice/csv-export";
+import {
+  exportOpsLog,
+  opsLogWhere,
+  readOpsLog,
+  readOpsLogFilterOptions,
+} from "../../lib/backoffice/ops-log-read";
 
 const whereOf = () =>
   (findMany.mock.calls.at(-1)?.[0] as { where: Record<string, unknown> }).where;
@@ -78,5 +89,112 @@ it("reads a since instant exactly, as the spend drill-through sends it", async (
   });
   expect(whereOf()).toEqual({
     createdAt: { gte: new Date("2026-10-01T02:00:00.000Z") },
+  });
+});
+
+const ADMIN = { userId: "admin_1", role: "ADMIN" };
+const STAFF = { userId: "staff_1", role: "STAFF" };
+
+describe("until", () => {
+  it("runs a date-only until to the end of that India day", () => {
+    expect(
+      opsLogWhere(ADMIN, { since: "2026-10-01", until: "2026-10-02" }),
+    ).toEqual({
+      createdAt: {
+        gte: new Date("2026-09-30T18:30:00.000Z"),
+        lt: new Date("2026-10-02T18:30:00.000Z"),
+      },
+    });
+    expect(opsLogWhere(ADMIN, { until: "2026-10-01" })).toEqual({
+      createdAt: { lt: new Date("2026-10-01T18:30:00.000Z") },
+    });
+  });
+
+  it("includes an until instant exactly", () => {
+    expect(opsLogWhere(ADMIN, { until: "2026-10-01T07:30:00+05:30" })).toEqual({
+      createdAt: { lte: new Date("2026-10-01T02:00:00.000Z") },
+    });
+  });
+});
+
+describe("the staff-refunds preset", () => {
+  const PRESET = {
+    actorRole: "STAFF",
+    action: { in: ["support.refund.review", "appointment.cancel.platform"] },
+  };
+
+  it("is every refund action taken by a staff member, for an admin", () => {
+    expect(opsLogWhere(ADMIN, { preset: "staff-refunds" })).toEqual({
+      AND: [PRESET],
+    });
+  });
+
+  it("narrows with the other filters, and a staff viewer still reads only their own rows", () => {
+    expect(
+      opsLogWhere(STAFF, {
+        preset: "staff-refunds",
+        actorUserId: "admin_1",
+        since: "2026-10-01",
+      }),
+    ).toEqual({
+      actorUserId: "staff_1",
+      createdAt: { gte: new Date("2026-09-30T18:30:00.000Z") },
+      AND: [PRESET],
+    });
+  });
+
+  it("counts the page's total with the list's own where", async () => {
+    const page = await readOpsLog({
+      viewer: ADMIN,
+      filters: { preset: "staff-refunds" },
+      page: 1,
+    });
+    expect(whereOf()).toEqual({ AND: [PRESET] });
+    expect(page.total).toBe(0);
+  });
+});
+
+describe("export", () => {
+  it("reads the page's own where and order without paging, one row past the cap", async () => {
+    await readOpsLog({ viewer: ADMIN, filters: { action: "x" }, page: 3 });
+    const page = findMany.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    await exportOpsLog({ viewer: ADMIN, filters: { action: "x" } });
+    const exported = findMany.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(exported.where).toEqual(page.where);
+    expect(exported.orderBy).toEqual(page.orderBy);
+    expect(exported.take).toBe(CSV_EXPORT_ROW_CAP + 1);
+    expect(exported.skip).toBeUndefined();
+  });
+
+  it("pins a staff viewer's export to their own rows", async () => {
+    await exportOpsLog({ viewer: STAFF, filters: { actorUserId: "admin_1" } });
+    expect(whereOf()).toEqual({ actorUserId: "staff_1" });
+  });
+});
+
+describe("filter options", () => {
+  it("offers the distinct actions and record kinds of the rows the viewer may read, in one grouped read", async () => {
+    groupBy.mockResolvedValueOnce([
+      { action: "refund.issue", targetKind: "Payment" },
+      { action: "payout.approve", targetKind: "ConsultantPayout" },
+      { action: "refund.issue", targetKind: "Appointment" },
+    ]);
+    expect(await readOpsLogFilterOptions("admin_1", "ADMIN")).toEqual({
+      actions: ["payout.approve", "refund.issue"],
+      targetKinds: ["Appointment", "ConsultantPayout", "Payment"],
+    });
+    expect(groupBy).toHaveBeenCalledTimes(1);
+    expect(groupBy).toHaveBeenCalledWith({
+      by: ["action", "targetKind"],
+      where: {},
+    });
+  });
+
+  it("reads a staff viewer's options from their own rows", async () => {
+    await readOpsLogFilterOptions("staff_1", "STAFF");
+    expect(groupBy).toHaveBeenLastCalledWith({
+      by: ["action", "targetKind"],
+      where: { actorUserId: "staff_1" },
+    });
   });
 });

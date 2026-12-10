@@ -6,15 +6,12 @@ import { OperatorConsentGate } from "@/components/dashboard/backoffice/OperatorC
 import { OperatorDashboardShell } from "@/components/dashboard/OperatorDashboardShell";
 import { requireOperator } from "@/lib/auth-guard";
 import {
-  can,
   isBackofficeTree,
   resolveBackofficeCapability,
   staffTwinHref,
 } from "@/lib/backoffice/capability";
-import { approvalsInUse } from "@/lib/backoffice/ops-proposals";
 import { operatorHasBeenAskedForConsent } from "@/lib/compliance/operator-consent";
 import { ENABLE_TDS_ADMIN_VIEW } from "@/lib/feature-flags";
-import prisma from "@/lib/prisma";
 import { OPERATOR_ZONE } from "@/lib/time/operator-zone";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 
@@ -43,13 +40,8 @@ export default async function BackofficeLayout({
     redirect(staffTwinHref((await headers()).get("x-pathname")));
   }
   // Operators are created by an admin, so nobody has consented for them; the
-  // first sign-in asks (lib/compliance/operator-consent.ts). Approvals is
-  // listed only while it has a use, and only its own surface asks.
-  const [asked, showApprovals] = await Promise.all([
-    operatorHasBeenAskedForConsent(session.user.id),
-    can(cap, "payments.manage") ? approvalsInUse(prisma, new Date()) : false,
-  ]);
-  const askConsent = !asked;
+  // first sign-in asks (lib/compliance/operator-consent.ts).
+  const askConsent = !(await operatorHasBeenAskedForConsent(session.user.id));
 
   return (
     <BackofficeCapabilityProvider value={cap} viewerId={session.user.id}>
@@ -58,7 +50,6 @@ export default async function BackofficeLayout({
         userImage={session.user.image ?? null}
         // The TDS page 404s while the flag is off; hide its nav item.
         showTds={ENABLE_TDS_ADMIN_VIEW}
-        showApprovals={showApprovals}
       >
         {/* Every back-office time reads in India time, on the server and in the browser. */}
         <DisplayZoneProvider zone={OPERATOR_ZONE}>

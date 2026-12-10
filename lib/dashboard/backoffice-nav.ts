@@ -6,11 +6,9 @@ import {
   BarChart3,
   Building2,
   CalendarCheck,
-  Coins,
   CreditCard,
   FileWarning,
   Film,
-  Gauge,
   Gift,
   Handshake,
   Percent,
@@ -84,8 +82,6 @@ type NavGroupSpec = {
 export interface BackofficeNavOptions {
   /** ENABLE_TDS_ADMIN_VIEW. Hides the item when the page would 404. */
   showTds?: boolean;
-  /** A second admin exists to approve, or a proposal is still open. */
-  showApprovals?: boolean;
 }
 
 const MONEY_ICONS: Record<MoneyTabKey, LucideIcon> = {
@@ -93,10 +89,6 @@ const MONEY_ICONS: Record<MoneyTabKey, LucideIcon> = {
   refunds: RotateCcw,
   disputes: Scale,
   payouts: Banknote,
-  "org-payouts": Landmark,
-  earnings: Coins,
-  approvals: ListChecks,
-  "support-spend": Gauge,
   audit: ScrollText,
 };
 
@@ -107,7 +99,7 @@ const MONEY_BADGES: Partial<Record<MoneyTabKey, BackofficeBadgeKey>> = {
 };
 
 /** A `/money/<key>` section as a sidebar item, whichever group lists it. */
-const moneyItem = (key: MoneyTabKey, show?: boolean): NavItemSpec => {
+const moneyItem = (key: MoneyTabKey): NavItemSpec => {
   const tab = moneyTab(key);
   return {
     name: tab.label,
@@ -115,14 +107,10 @@ const moneyItem = (key: MoneyTabKey, show?: boolean): NavItemSpec => {
     path: `money/${key}`,
     surface: tab.surface,
     badgeKey: MONEY_BADGES[key],
-    show,
   };
 };
 
-function groupSpecs({
-  showTds = false,
-  showApprovals = false,
-}: BackofficeNavOptions): NavGroupSpec[] {
+function groupSpecs({ showTds = false }: BackofficeNavOptions): NavGroupSpec[] {
   return [
     {
       items: [
@@ -215,11 +203,8 @@ function groupSpecs({
         moneyItem("payments"),
         moneyItem("refunds"),
         moneyItem("disputes"),
+        // Expert payouts, earnings holds, organisation payouts and second approvals, one tab each.
         moneyItem("payouts"),
-        moneyItem("org-payouts"),
-        moneyItem("earnings"),
-        moneyItem("approvals", showApprovals),
-        moneyItem("support-spend"),
         {
           name: "Invoices",
           icon: Receipt,

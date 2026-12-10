@@ -66,6 +66,8 @@ const Preview = z.object({
     /** Plain copy for a remedy that moves no money, e.g. a 100% discount booking. */
     note: z.string().nullable(),
     committedPaise: z.number(),
+    /** What a staff reviewer may still refund before their rolling limit; null for an admin. */
+    roomLeftPaise: z.number().nullable(),
   }),
 });
 type RefundPreview = z.infer<typeof Preview>["data"] & {
@@ -243,6 +245,12 @@ function ReviewDialog({
           <p className="text-xs text-muted-foreground">
             Already refunded or committed on this payment:{" "}
             {inr(preview.committedPaise)}.
+          </p>
+        )}
+        {preview !== null && preview.roomLeftPaise !== null && (
+          <p className="text-xs text-muted-foreground">
+            You can refund up to {inr(preview.roomLeftPaise)} more. Your limit
+            counts the last 24 hours.
           </p>
         )}
         <p className="text-xs text-muted-foreground">
@@ -523,7 +531,7 @@ export function RefundPanel({
                   {data.canVoidRecommendations && (
                     <Link
                       className="underline"
-                      href={`${basePath}/money/approvals`}
+                      href={`${basePath}/money/payouts?tab=approvals`}
                     >
                       View money approvals
                     </Link>

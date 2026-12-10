@@ -37,8 +37,9 @@ const FILTER_DRIVEN_QUERIES = [
   // this route as a tab (ADR 19); `page.tsx` is now a server wrapper.
   "app/dashboard/consultant/[consultantId]/(features)/earnings/EarningsSummaryPanel.tsx",
   "app/dashboard/organization/[orgId]/payouts/PayoutRunsPanel.tsx",
-  // #1527 — the payouts board tabs (the inner Earnings tab was removed).
-  "components/dashboard/backoffice/payouts/sections/PayoutListSection.tsx",
+  // The Earnings and Organisations tabs of Payouts; its Payouts tab reads through useMoneyList.
+  "components/dashboard/backoffice/payouts/EarningsTab.tsx",
+  "components/dashboard/backoffice/payouts/OrgPayoutsTab.tsx",
   "app/dashboard/organization/[orgId]/purchase-orders/PurchaseOrdersPanel.tsx",
   "components/dashboard/shared/OperatorAppointmentsClient.tsx",
   // Already correct before this sweep — kept so they cannot regress.

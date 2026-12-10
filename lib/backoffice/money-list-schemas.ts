@@ -16,6 +16,8 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 
+import { PAID_PAYOUT_GROUP } from "./payout-status-groups";
+
 /** A person as a money row names them; email is null where the viewer may not see it. */
 export const personRefSchema = z.object({
   id: z.string(),
@@ -211,6 +213,8 @@ export const payoutListItemSchema = z.object({
   approvedAt: z.string().nullable(),
   processedAt: z.string().nullable(),
   failureReason: z.string().nullable(),
+  /** The bank's reference (UTR) for a paid transfer. */
+  gatewayUtr: z.string().nullable(),
   createdAt: z.string(),
   /** The MSME statutory pay-by date; null for a vendor that is not MSME. */
   mustPayByDate: z.string().nullable(),
@@ -243,6 +247,8 @@ export type OrgPayoutListItem = z.infer<typeof orgPayoutListItemSchema>;
 export const orgPayoutListPageSchema = z.object({
   payouts: z.array(orgPayoutListItemSchema),
   pagination: offsetPagination,
+  /** The organisation the list is filtered to; null with no filter or an unknown id. */
+  organization: z.object({ id: z.string(), name: z.string() }).nullable(),
 });
 
 /** The query each Home "Today" figure opens its list on: the status it counts, on that India day. */
@@ -252,17 +258,9 @@ export function todayListQuery(day: string) {
     payments: `?status=${PaymentStatus.SUCCEEDED}&${range}`,
     refunds: `?tab=all&status=${RefundStatus.SUCCEEDED}&${range}`,
     disputes: `?state=all&${range}`,
+    payouts: `?status=${PAID_PAYOUT_GROUP}&${range}`,
   };
 }
-
-/** The expert an Earnings link opens on (`?expertProfileId=`); anything else is no filter. */
-export const earningsExpertParam = z
-  .string()
-  .trim()
-  .min(1)
-  .max(64)
-  .optional()
-  .catch(undefined);
 
 /** One expert earning, with the payment it came from and who paid for what. */
 export const earningListItemSchema = z.object({
@@ -293,6 +291,8 @@ export type EarningListItem = z.infer<typeof earningListItemSchema>;
 export const earningListPageSchema = z.object({
   earnings: z.array(earningListItemSchema),
   pagination: offsetPagination,
+  /** The expert the list is filtered to; null with no filter or when the person is not an expert. */
+  expert: personRefSchema.nullable(),
 });
 
 const namedUserSchema = z.object({ id: z.string(), name: z.string() });

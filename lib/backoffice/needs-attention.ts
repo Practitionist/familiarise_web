@@ -624,7 +624,13 @@ const SOURCES: readonly AttentionSource[] = [
             ageMs: now.getTime() - p.updatedAt.getTime(),
             attempts: p.retryCount,
             lastError: lastError(p.failureReason),
-            links: [{ label: "Payouts", path: "money/payouts" }],
+            // Every status, narrowed to this payout: the list opens on the ones awaiting approval.
+            links: [
+              {
+                label: "Payouts",
+                path: `money/payouts?status=all&q=${encodeURIComponent(p.id)}`,
+              },
+            ],
           },
         })),
         ...org.map((p) => ({
@@ -635,7 +641,12 @@ const SOURCES: readonly AttentionSource[] = [
             ageMs: now.getTime() - p.updatedAt.getTime(),
             attempts: null,
             lastError: lastError(p.failureReason),
-            links: [{ label: "Org payouts", path: "money/org-payouts" }],
+            links: [
+              {
+                label: "Organisation payouts",
+                path: "money/payouts?tab=organisations",
+              },
+            ],
           },
         })),
       ];

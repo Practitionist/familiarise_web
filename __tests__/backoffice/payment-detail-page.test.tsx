@@ -248,7 +248,7 @@ describe("Where the money went", () => {
     const earning = within(fact(section, "Expert earning"));
     expect(earning.getByRole("link", { name: "₹800.00" })).toHaveAttribute(
       "href",
-      "/dashboard/admin/money/earnings?expertProfileId=expert-profile-1",
+      "/dashboard/admin/money/payouts?tab=earnings&expertProfileId=expert-profile-1",
     );
     expect(earning.getByRole("link", { name: "Vikram Shah" })).toHaveAttribute(
       "href",
@@ -257,7 +257,7 @@ describe("Where the money went", () => {
     expect(earning.getByText(/Platform fee ₹200\.00/)).toBeInTheDocument();
     expect(earning.getByRole("link", { name: "Payout" })).toHaveAttribute(
       "href",
-      "/dashboard/admin/money/payouts",
+      "/dashboard/admin/money/payouts?status=all&q=payout-1",
     );
     expect(earning.getByText("payout-1")).toBeInTheDocument();
 

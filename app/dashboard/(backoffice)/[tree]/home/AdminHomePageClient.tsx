@@ -181,7 +181,7 @@ function Today() {
     {
       label: "Payouts sent",
       value: `${rupees(payoutsSent.amountPaise)} (${payoutsSent.count})`,
-      path: "money/payouts?tab=paid",
+      path: `money/payouts${lists.payouts}`,
     },
   ];
   return (

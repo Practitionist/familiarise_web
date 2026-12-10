@@ -1328,8 +1328,8 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] On Money, check that Payments, Refunds, Disputes and Earnings name the buyer and the booking on every row, and that the names match the payment in the database
 - [ ] Page each money list to its last page and check that the "1–20 of N" total matches a count in the database
 - [ ] As STAFF, open the payments and refunds API responses in the network panel and check that no `payerVpaHash`, `payerPhoneHash`, `metadata` or `failureReason` appears, and that the disputes list carries no buyer email
-- [ ] Check that Audit and Support spend name the person and the booking a row points at, and fall back to the kind and id for anything else
-- [ ] On Payouts, page "Awaiting approval", export a page as CSV and check the file is named with today's IST date; check the trend's last bar is today in IST
+- [ ] Check that the Audit log names the person and the booking a row points at, and falls back to the kind and id for anything else
+- [ ] On Payouts, page "Awaiting approval", export the list as CSV with a filter applied and check the file is named with today's IST date and its row count matches the list's total
 - [ ] On Trace, open a booking trace and check that the form shows "Booking id" and the id, the summary lists Booking once and names the customer, and the timeline fits its card
 - [ ] On Moderation, page the reports and the reviews past their first page, and check "1–N of total" matches a count in the database
 - [ ] Dismiss a report with a reason and find its `OpsActionLog` row (`moderation.action.NO_ACTION`) with your name, the reason and the status before and after

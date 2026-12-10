@@ -89,7 +89,7 @@ export default async function BackofficeCollaborationsPage({
   const here = `${cap.basePath}/collaborations`;
   // Holding an earning is an admin door; staff read the list without the link.
   const holdsHref = can(cap, "payouts.manage")
-    ? `${cap.basePath}/money/earnings`
+    ? `${cap.basePath}/money/payouts?tab=earnings`
     : null;
 
   return (
@@ -153,7 +153,7 @@ export default async function BackofficeCollaborationsPage({
                 {holdsHref ? (
                   <TableCell>
                     <Link
-                      href={`${holdsHref}?expertProfileId=${encodeURIComponent(row.expertProfileId)}`}
+                      href={`${holdsHref}&expertProfileId=${encodeURIComponent(row.expertProfileId)}`}
                       className="underline"
                     >
                       Earnings holds

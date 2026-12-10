@@ -1,9 +1,9 @@
 /**
- * Admin Payouts API
- * Manage consultant payouts (view, batch-create).
+ * Admin Payouts API: list expert payouts (a page, or the filtered list as
+ * CSV) and mint a payout batch.
  *
- * GET is a thin shell — listing/aggregation logic lives in
- * `lib/api/operators/payouts.ts`; staff read it too (`payouts.read`).
+ * GET is a thin shell over `lib/api/operators/payouts.ts`; staff read it too
+ * (`payouts.read`).
  */
 
 import { PARTY_PROFILE_SELECT } from "@/lib/booking/list-selects";
@@ -12,18 +12,52 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { createPayoutBatch } from "@/lib/payments/payouts";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
-import { getOperatorPayouts } from "@/lib/api/operators";
+import {
+  exportOperatorPayouts,
+  getOperatorPayouts,
+  type OperatorPayout,
+  type OperatorPayoutFilters,
+} from "@/lib/api/operators";
 import { parseRequestBody } from "@/lib/api/parse";
+import {
+  csvExportResponse,
+  csvOperatorTime,
+  csvRupees,
+  type CsvColumn,
+} from "@/lib/backoffice/csv-export";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
+import { gatewayLabel, payoutMethodLabel } from "@/lib/labels/money-labels";
+import { payoutStatusBadge } from "@/lib/labels/session-labels";
 import {
   adminPayoutBatchSchema,
   adminPayoutsQuerySchema,
 } from "@/schemas/payouts";
 
+/** Every column reads the list item, so a file holds nothing the list does not send. */
+const PAYOUT_CSV_COLUMNS: CsvColumn<OperatorPayout>[] = [
+  { header: "Created (IST)", cell: (p) => csvOperatorTime(p.createdAt) },
+  { header: "Approved (IST)", cell: (p) => csvOperatorTime(p.approvedAt) },
+  { header: "Paid (IST)", cell: (p) => csvOperatorTime(p.processedAt) },
+  { header: "Expert name", cell: (p) => p.consultantName },
+  { header: "Expert email", cell: (p) => p.consultantEmail },
+  { header: "Amount", cell: (p) => csvRupees(p.amount) },
+  { header: "Currency", cell: (p) => p.currency },
+  { header: "Status", cell: (p) => payoutStatusBadge(p.status).label },
+  { header: "Instant", cell: (p) => (p.kind === "INSTANT" ? "Yes" : "No") },
+  { header: "Method", cell: (p) => payoutMethodLabel(p.method) },
+  { header: "Gateway", cell: (p) => gatewayLabel(p.provider) },
+  { header: "Earnings", cell: (p) => p.earningsCount },
+  { header: "Pay by (IST)", cell: (p) => csvOperatorTime(p.mustPayByDate) },
+  { header: "Failure reason", cell: (p) => p.failureReason },
+  { header: "Bank reference (UTR)", cell: (p) => p.gatewayUtr },
+  { header: "Payout ID", cell: (p) => p.id },
+];
+
 /**
  * GET /api/admin/payouts
- * Get payouts with optional status + search filters
+ * Expert payouts by status or status group, search, day range and kind;
+ * `format=csv` answers with the same filtered list as a file.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -35,25 +69,41 @@ export async function GET(req: NextRequest) {
       adminPayoutsQuerySchema,
       {
         status: searchParams.get("status"),
-        statusIn: searchParams.get("statusIn")?.split(",") ?? null,
+        group: searchParams.get("group"),
         kind: searchParams.get("kind"),
         search: searchParams.get("search"),
-        // #674 comment 7 — org-scope filter via earnings.payment.organizationId.
         orgId: searchParams.get("orgId"),
         needsReconciliation: searchParams.get("needsReconciliation"),
+        format: searchParams.get("format"),
+        from: searchParams.get("from") || undefined,
+        to: searchParams.get("to") || undefined,
         limit: searchParams.get("limit") ?? undefined,
         offset: searchParams.get("offset") ?? undefined,
       },
       "Invalid query parameters",
     );
     if (queryError) return queryError;
-    const result = await getOperatorPayouts({
+    const filters: OperatorPayoutFilters = {
       status: query.status ?? null,
-      statusIn: query.statusIn ?? null,
+      group: query.group ?? null,
       kind: query.kind ?? null,
       search: query.search,
       orgId: query.orgId,
       needsReconciliation: query.needsReconciliation === "1",
+      from: query.from,
+      to: query.to,
+    };
+
+    if (query.format === "csv") {
+      return csvExportResponse(
+        "payouts",
+        await exportOperatorPayouts(filters),
+        PAYOUT_CSV_COLUMNS,
+      );
+    }
+
+    const result = await getOperatorPayouts({
+      ...filters,
       limit: query.limit,
       offset: query.offset,
     });

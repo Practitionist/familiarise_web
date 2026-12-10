@@ -51,10 +51,7 @@ jest.mock("@/components/dashboard/backoffice/useBackofficeNavCounts", () => ({
   },
 }));
 
-function shellProps(
-  tree: BackofficeTree,
-  props: { showApprovals?: boolean } = {},
-): DashboardShellProps {
+function shellProps(tree: BackofficeTree): DashboardShellProps {
   render(
     <BackofficeCapabilityProvider
       value={resolveBackofficeCapability(
@@ -63,7 +60,7 @@ function shellProps(
       )!}
       viewerId="op-1"
     >
-      <OperatorDashboardShell userName="Asha" userImage={null} {...props}>
+      <OperatorDashboardShell userName="Asha" userImage={null}>
         <p>page</p>
       </OperatorDashboardShell>
     </BackofficeCapabilityProvider>,
@@ -99,11 +96,17 @@ it.each(["admin", "staff"] as const)(
   },
 );
 
-it("lists Approvals only when the layout says it has a use", () => {
-  const paths = (showApprovals: boolean) =>
-    flattenNav(shellProps("admin", { showApprovals }).nav).map((i) => i.path);
-  expect(paths(false)).not.toContain("money/approvals");
-  expect(paths(true)).toContain("money/approvals");
+it("lists no Approvals, Earnings, Org payouts or Support spend item: they are tabs of Payouts or gone", () => {
+  const paths = flattenNav(shellProps("admin").nav).map((i) => i.path);
+  for (const gone of [
+    "money/approvals",
+    "money/earnings",
+    "money/org-payouts",
+    "money/support-spend",
+  ]) {
+    expect(paths).not.toContain(gone);
+  }
+  expect(paths).toContain("money/payouts");
 });
 
 it("feeds the badges from the counts body", () => {

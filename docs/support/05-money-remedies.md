@@ -125,7 +125,7 @@ The caps are defined once in `lib/support/staff-refund-limits.ts` (`STAFF_REFUND
 - **ADMIN** skips both caps. Any role other than STAFF or ADMIN gets 403 `FORBIDDEN`.
 - **No second admin on platform cancels.** The platform cancel door has no `secondApprover`, so an ADMIN platform cancel above ₹25,000 runs without a second admin, unlike a support refund of the same size. A privileged non-party who calls the participant cancel route directly gets 403 `PLATFORM_CANCEL_DOOR_REQUIRED`.
 
-The per-operator spend view (`lib/backoffice/support-spend.ts`) reads the same ops-log rows over 30 days: STAFF see only their own row, ADMIN see everyone.
+The refund review dialog tells a STAFF reviewer what they can still refund: `staffRefundRoomPaise()` in `lib/support/money-policy.ts` is the rolling limit less that sum, never below zero, and `assertBoundedRefund()` refuses a refund above the same figure. The preview route (`GET /api/support/cases/[caseId]/recommendations/[recommendationId]/preview`) sends it as `roomLeftPaise`, null for an ADMIN. An admin lists staff refunds with the Audit log's "Refunds by staff" preset.
 
 ### Worked example: caps
 
@@ -184,7 +184,7 @@ Not built yet; the rules above still apply until each one lands.
 
 - `lib/support/case-actions.ts`: `recommendRefundTx()`, `quoteCaseRefund()`, `priceCaseRefundReview()`, `assertRefundExecutable()`, `reviewRefundTx()`, `claimRefundRetry()`, `voidRecommendationTx()`, `applyHoldTx()`, `releaseHoldTx()`, `executeApprovedRefund()`, `linkedPayment()`, `financialPaymentScope()`.
 - `lib/support/refund-door.ts`, `lib/support/case-doors.ts`, `lib/support/money-policy.ts`, `lib/support/case-holds.ts`.
-- `lib/backoffice/ops-action-log.ts` (`withOpsAction()`), `lib/backoffice/ops-proposals.ts`, `lib/backoffice/maintenance-gate.ts`, `lib/backoffice/support-spend.ts`.
+- `lib/backoffice/ops-action-log.ts` (`withOpsAction()`), `lib/backoffice/ops-proposals.ts`, `lib/backoffice/maintenance-gate.ts`.
 - `lib/booking/platform-cancel.ts`, `app/api/staff/appointments/[appointmentId]/cancel/route.ts`, `lib/booking/platform-reschedule.ts`, `app/api/staff/appointments/[appointmentId]/reschedule/route.ts`, `lib/backoffice/booking-href.ts`.
 - `lib/payments/operations/booking-refund.ts` (`refundBookingPayment()`), `lib/payments/payouts/earnings-holds.ts`.
 - `lib/booking/plan-refund.ts` (`sessionShareOf()`, `planRefundBasis()`, `removePlanSessions()`, `restorePlanSessions()`); `components/support/resolution/FinancialPanel.tsx` (the session-count form).

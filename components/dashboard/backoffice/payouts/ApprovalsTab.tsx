@@ -5,7 +5,6 @@ import { useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
@@ -17,9 +16,9 @@ import {
 import { proposalStatus } from "@/lib/labels/backoffice-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
-import { ReasonDialog } from "./ReasonDialog";
-import { TargetCell } from "./TargetCell";
-import { useOpsDoor } from "./ops-door";
+import { ReasonDialog } from "@/components/dashboard/backoffice/money/ReasonDialog";
+import { TargetCell } from "@/components/dashboard/backoffice/money/TargetCell";
+import { useOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
 
 const STATUSES = [
   "PROPOSED",
@@ -37,7 +36,7 @@ async function fetchProposals(status: Status, page: number) {
   return readListBody(res, proposalPageSchema, "Failed to load");
 }
 
-/** One proposal: what it does, what it points at, who asked, and the doors while it waits. */
+/** One proposal: what it does, what it points at, who asked, and the decisions while it waits. */
 function ProposalRow({
   p,
   viewerId,
@@ -146,11 +145,12 @@ export function ApprovalsTab({ viewerId }: Readonly<{ viewerId: string }>) {
   }
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Approvals"
-        description="With two or more admins, a refund, invoice or credit action above ₹25,000 waits here until a different admin approves it. A proposal expires after 24 hours."
-      />
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">
+        With two or more admins, a refund, invoice or credit action above
+        ₹25,000 waits here until a different admin approves it. A proposal
+        expires after 24 hours.
+      </p>
       <div className="flex flex-wrap gap-2">
         {STATUSES.map((s) => (
           <Button
@@ -206,6 +206,11 @@ export function ApprovalsTab({ viewerId }: Readonly<{ viewerId: string }>) {
             : "Nothing runs; the proposer can propose it again."
         }
         confirmLabel={deciding?.decision === "approve" ? "Approve" : "Reject"}
+        reasonLabel={
+          deciding?.decision === "approve"
+            ? "Why you are approving"
+            : "Why you are rejecting"
+        }
         pending={decide.isPending}
         onConfirm={(reason) =>
           deciding &&

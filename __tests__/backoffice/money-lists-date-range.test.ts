@@ -32,6 +32,7 @@ const mockPrisma = {
   payment: { findMany: jest.fn(), count: jest.fn() },
   refund: { findMany: jest.fn(), count: jest.fn() },
   dispute: { findMany: jest.fn(), count: jest.fn() },
+  expertPayout: { findMany: jest.fn(), count: jest.fn() },
   user: { findMany: jest.fn() },
 };
 
@@ -40,6 +41,9 @@ jest.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: "ADMIN" } },
   }),
+}));
+jest.mock("../../lib/payments/payouts", () => ({
+  getPayoutStats: async () => ({}),
 }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -50,7 +54,10 @@ jest.mock("../../lib/prisma", () => ({
 
 import { GET as getDisputes } from "../../app/api/admin/disputes/route";
 import { GET as getPayments } from "../../app/api/admin/payments/route";
+import { GET as getPayouts } from "../../app/api/admin/payouts/route";
 import { GET as getRefunds } from "../../app/api/admin/refunds/route";
+import { payoutListWhere } from "../../lib/api/operators/payouts";
+import { adminPayoutsQuerySchema } from "../../schemas/payouts";
 
 // 9 Dec 2026, 02:00 IST: the India day began at 18:30 UTC on the 8th.
 const NOW = new Date("2026-12-08T20:30:00.000Z");
@@ -72,6 +79,7 @@ beforeEach(() => {
     mockPrisma.payment,
     mockPrisma.refund,
     mockPrisma.dispute,
+    mockPrisma.expertPayout,
   ]) {
     model.findMany.mockResolvedValue([]);
     model.count.mockResolvedValue(0);
@@ -423,6 +431,33 @@ describe("Home's Today links open the rows each figure counted", () => {
     await call(getDisputes, `/api/admin/disputes?${params}`);
     expect(mockPrisma.dispute.count.mock.calls[0][0]).toEqual({
       where: today.disputesOpened,
+    });
+  });
+  it("Payouts sent: the Payouts list's where is the figure's predicate, on the paid status", async () => {
+    const params = linkParams(links.payouts);
+    expect(Object.fromEntries(params)).toEqual({
+      status: "paid",
+      from: TODAY,
+      to: TODAY,
+    });
+    // The page sends its `status` to the list as the status group.
+    const { group, from, to } = adminPayoutsQuerySchema.parse({
+      group: params.get("status"),
+      from: params.get("from"),
+      to: params.get("to"),
+    });
+    expect(payoutListWhere({ group, from, to })).toEqual(today.payoutsSent);
+    expect(today.payoutsSent).toEqual({
+      status: "COMPLETED",
+      processedAt: DAY,
+    });
+
+    await call(
+      getPayouts,
+      `/api/admin/payouts?group=paid&from=${TODAY}&to=${TODAY}`,
+    );
+    expect(mockPrisma.expertPayout.count).toHaveBeenCalledWith({
+      where: today.payoutsSent,
     });
   });
 });

@@ -1,0 +1,131 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * The audit log route: `format=csv` exports the filtered log under the same
+ * scoping as the page, so a staff member exports only their own rows.
+ */
+
+import { NextRequest } from "next/server";
+
+import { CSV_EXPORT_ROW_CAP } from "../../lib/backoffice/csv-export";
+
+const mockFindMany = jest.fn();
+const mockCount = jest.fn();
+let mockViewer = { id: "staff_1", role: "STAFF" };
+
+jest.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: async () => ({ session: { user: mockViewer } }),
+}));
+jest.mock("../../lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    opsActionLog: {
+      findMany: (...a: unknown[]) => mockFindMany(...a),
+      count: (...a: unknown[]) => mockCount(...a),
+    },
+    // No row in these fixtures names a person or a booking.
+    user: { findMany: async () => [] },
+    appointment: { findMany: async () => [] },
+    organization: { findMany: async () => [] },
+    lead: { findMany: async () => [] },
+    eventOccurrence: { findMany: async () => [] },
+  },
+}));
+
+import { GET } from "../../app/api/admin/ops-actions/route";
+
+const row = (overrides: Record<string, unknown> = {}) => ({
+  id: "log-1",
+  createdAt: new Date("2026-12-09T04:00:00.000Z"),
+  actorUserId: "staff_1",
+  actor: { name: "Asha Rao" },
+  actorRole: "STAFF",
+  surface: "supportRefunds.executeBounded",
+  action: "support.refund.review",
+  targetKind: "SupportFinancialRecommendation",
+  targetId: "rec-1",
+  reason: "=Course cancelled, refund agreed",
+  before: null,
+  after: { movedPaise: 120_000 },
+  correlationId: null,
+  ...overrides,
+});
+
+const get = (query: string) =>
+  GET(new NextRequest(`http://test/api/admin/ops-actions${query}`));
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockViewer = { id: "staff_1", role: "STAFF" };
+  mockFindMany.mockResolvedValue([]);
+  mockCount.mockResolvedValue(0);
+});
+
+it("exports a staff member's own rows whatever actor the query names", async () => {
+  mockFindMany.mockResolvedValue([row()]);
+  const res = await get(
+    "?format=csv&actorUserId=admin_1&preset=staff-refunds&until=2026-12-09",
+  );
+  expect(res.status).toBe(200);
+  expect(res.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
+  expect(res.headers.get("Content-Disposition")).toMatch(
+    /^attachment; filename="audit-log-\d{4}-\d{2}-\d{2}\.csv"$/,
+  );
+  expect(mockCount).not.toHaveBeenCalled();
+  const read = mockFindMany.mock.calls[0][0];
+  expect(read.where).toEqual({
+    actorUserId: "staff_1",
+    createdAt: { lt: new Date("2026-12-09T18:30:00.000Z") },
+    AND: [
+      {
+        actorRole: "STAFF",
+        action: {
+          in: ["support.refund.review", "appointment.cancel.platform"],
+        },
+      },
+    ],
+  });
+  expect(read.take).toBe(CSV_EXPORT_ROW_CAP + 1);
+  expect(read.skip).toBeUndefined();
+
+  const [header, line] = (await res.text()).replace("\uFEFF", "").split("\r\n");
+  expect(header).toBe(
+    "When (IST),Who,Role,Action,Record kind,Record ID,Person,Booking,Reason,Operator ID",
+  );
+  expect(line).toContain("2026-12-09 09:30");
+  expect(line).toContain("Asha Rao");
+  expect(line).toContain("support.refund.review");
+  // A reason that starts a formula is exported as text.
+  expect(line).toContain("'=Course cancelled");
+});
+
+it("lets an admin export another operator's rows", async () => {
+  mockViewer = { id: "admin_1", role: "ADMIN" };
+  await get("?format=csv&actorUserId=staff_1");
+  expect(mockFindMany.mock.calls[0][0].where).toEqual({
+    actorUserId: "staff_1",
+  });
+});
+
+it("pages the same where when no format is named, and counts it for the preset's header", async () => {
+  mockViewer = { id: "admin_1", role: "ADMIN" };
+  mockCount.mockResolvedValue(12);
+  const res = await get("?preset=staff-refunds&page=2");
+  const body = await res.json();
+  expect(body.total).toBe(12);
+  expect(mockCount).toHaveBeenCalledWith({
+    where: mockFindMany.mock.calls[0][0].where,
+  });
+  expect(mockFindMany.mock.calls[0][0]).toMatchObject({ skip: 50, take: 50 });
+});
+
+it.each(["?until=2026-13-01", "?preset=everything", "?format=xlsx"])(
+  "refuses %s",
+  async (query) => {
+    const res = await get(query);
+    expect(res.status).toBe(400);
+    expect(mockFindMany).not.toHaveBeenCalled();
+  },
+);

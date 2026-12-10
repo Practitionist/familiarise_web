@@ -129,8 +129,9 @@ describe("queue tiles", () => {
 
   it("Approvals opens the list on proposals still open, as the tile counts them", async () => {
     const { page, query } = tileLink("approvals");
-    expect(page).toBe("/dashboard/admin/money/approvals");
-    expect([...query.keys()]).toEqual([]);
+    // Approvals is a tab of Payouts; the tab reads its list with no other filter.
+    expect(page).toBe("/dashboard/admin/money/payouts");
+    expect(Object.fromEntries(query)).toEqual({ tab: "approvals" });
     const before = new Date();
     const res = await getProposals(
       new NextRequest("http://localhost/api/admin/ops-proposals"),

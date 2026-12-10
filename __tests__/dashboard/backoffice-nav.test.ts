@@ -106,7 +106,6 @@ describe("buildBackofficeNav", () => {
     // The exact class of bug the matrix exists to prevent: a visible tab whose
     // page guard 403s. Every rendered path must resolve to a granted surface.
     const forbidden = [
-      "money/earnings",
       "tds",
       "organizations",
       "compliance",
@@ -140,7 +139,6 @@ describe("buildBackofficeNav", () => {
       "money/refunds",
       "money/disputes",
       "money/payouts",
-      "money/earnings",
       "invoices",
       "tds",
       "verification",
@@ -178,7 +176,7 @@ describe("buildBackofficeNav", () => {
   });
 
   it("lists each admin group's items in order", () => {
-    const groups = nav("admin", { showTds: true, showApprovals: true });
+    const groups = nav("admin", { showTds: true });
     const paths = (label: string) =>
       groups.find((g) => g.label === label)?.items.map((i) => i.path);
     expect(paths("Queues")).toEqual([
@@ -200,10 +198,6 @@ describe("buildBackofficeNav", () => {
       "money/refunds",
       "money/disputes",
       "money/payouts",
-      "money/org-payouts",
-      "money/earnings",
-      "money/approvals",
-      "money/support-spend",
       "invoices",
       "referral-credits",
       "platform-fees",
@@ -236,7 +230,7 @@ describe("buildBackofficeNav", () => {
 
   it("has one System health item in place of Stuck work, System jobs, Reconcile and Incidents", () => {
     for (const tree of ["admin", "staff"] as const) {
-      const paths = flatten(nav(tree, { showTds: true, showApprovals: true }));
+      const paths = flatten(nav(tree, { showTds: true }));
       for (const gone of ["stuck-work", "money/reconcile", "money/incidents"]) {
         expect(paths).not.toContain(gone);
       }
@@ -263,10 +257,10 @@ describe("buildBackofficeNav", () => {
     }
   });
 
-  it("counts 32 items for an admin and 19 for staff with every conditional item shown", () => {
-    const options = { showTds: true, showApprovals: true };
-    expect(flatten(nav("admin", options))).toHaveLength(32);
-    expect(flatten(nav("staff", options))).toHaveLength(19);
+  it("counts 28 items for an admin and 18 for staff with every conditional item shown", () => {
+    const options = { showTds: true };
+    expect(flatten(nav("admin", options))).toHaveLength(28);
+    expect(flatten(nav("staff", options))).toHaveLength(18);
   });
 
   it("has no Products item: reported products are a tab of Moderation", () => {
@@ -290,18 +284,20 @@ describe("buildBackofficeNav", () => {
     }
   });
 
-  it("shows Approvals only while it has a use", () => {
-    expect(flatten(nav("admin"))).not.toContain("money/approvals");
-    expect(flatten(nav("admin", { showApprovals: false }))).not.toContain(
-      "money/approvals",
-    );
-    expect(flatten(nav("admin", { showApprovals: true }))).toContain(
-      "money/approvals",
-    );
-    // The option never widens the matrix: approving is admin's.
-    expect(flatten(nav("staff", { showApprovals: true }))).not.toContain(
-      "money/approvals",
-    );
+  it("folds Org payouts, Earnings and Approvals into Payouts, and has no Support spend", () => {
+    for (const tree of ["admin", "staff"] as const) {
+      const paths = flatten(nav(tree, { showTds: true }));
+      for (const gone of [
+        "money/org-payouts",
+        "money/earnings",
+        "money/approvals",
+        "money/support-spend",
+      ]) {
+        expect(paths).not.toContain(gone);
+        expect(findMoneyTab(gone.slice("money/".length))).toBeUndefined();
+      }
+      expect(paths).toContain("money/payouts");
+    }
   });
 
   it("honours the TDS feature flag on the admin tree", () => {
@@ -358,9 +354,7 @@ describe("buildBackofficeNav", () => {
     };
 
     it.each(
-      flatten(nav(tree, { showTds: true, showApprovals: true })).map(
-        (path) => [path] as const,
-      ),
+      flatten(nav(tree, { showTds: true })).map((path) => [path] as const),
     )("%s has a page the role's own gate lets in", (path) => {
       const surface = pageSurface(path);
       expect(surface).toBeDefined();

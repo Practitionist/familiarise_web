@@ -16,10 +16,6 @@ export const MONEY_TAB_KEYS = [
   "refunds",
   "disputes",
   "payouts",
-  "org-payouts",
-  "earnings",
-  "approvals",
-  "support-spend",
   "audit",
 ] as const;
 export type MoneyTabKey = (typeof MONEY_TAB_KEYS)[number];
@@ -34,16 +30,8 @@ const SECTIONS: Record<MoneyTabKey, Omit<MoneyTab, "key">> = {
   payments: { label: "Payments", surface: "payments.read" },
   refunds: { label: "Refunds", surface: "refunds.read" },
   disputes: { label: "Disputes", surface: "disputes.read" },
+  // Its Earnings, Organisations and Approvals tabs each check their own surface.
   payouts: { label: "Payouts", surface: "payouts.read" },
-  // The section is the approve, hold and release actions, so admin.
-  "org-payouts": { label: "Org payouts", surface: "payouts.manage" },
-  // The section is the hold and release actions, so admin; the earnings read
-  // itself follows `payouts.read`.
-  earnings: { label: "Earnings", surface: "payouts.manage" },
-  approvals: { label: "Approvals", surface: "payments.manage" },
-  // Read from the audit log, so it follows that log's scoping: staff see
-  // their own row, admins every operator.
-  "support-spend": { label: "Support spend", surface: "opsLog.read" },
   audit: { label: "Audit log", surface: "opsLog.read" },
 };
 
@@ -59,23 +47,4 @@ export function moneyTabsFor(audience: PlatformRole): MoneyTab[] {
 
 export function findMoneyTab(key: string): MoneyTab | undefined {
   return MONEY_TABS.find((t) => t.key === key);
-}
-
-type SearchParams = Record<string, string | string[] | undefined>;
-
-/** A money section's URL with a query. */
-export function moneyHubHref(
-  treePath: string,
-  tabKey: string,
-  searchParams: SearchParams = {},
-): string {
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(searchParams)) {
-    for (const v of Array.isArray(value) ? value : [value]) {
-      if (v !== undefined) query.append(key, v);
-    }
-  }
-  const qs = query.toString();
-  const suffix = qs ? `?${qs}` : "";
-  return `${treePath}/money/${tabKey}${suffix}`;
 }

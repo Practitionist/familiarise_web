@@ -103,7 +103,7 @@ export const QUEUES: Record<QueueKey, QueueSpec> = {
   approvals: {
     label: "Approvals",
     surfaces: ["payments.manage"],
-    path: "money/approvals",
+    path: "money/payouts?tab=approvals",
   },
   heldReferrals: {
     label: "Held referrals",

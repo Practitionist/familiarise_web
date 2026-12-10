@@ -84,6 +84,30 @@ export function paymentSearch(
   };
 }
 
+/**
+ * The payouts list's search: `pout_…` is the gateway's payout id and an
+ * id-shaped text the payout's own id, both matched exactly; anything else is a
+ * bank reference (UTR) pasted whole, or part of the expert's name or email.
+ */
+export function payoutSearchWhere(raw: string): Prisma.ExpertPayoutWhereInput {
+  const search = raw.trim();
+  if (search.startsWith("pout_")) return { providerPayoutId: search };
+  const id = searchId(search);
+  if (id) return { id };
+  return {
+    OR: [
+      { gatewayUtr: { equals: search, mode: "insensitive" } },
+      {
+        expertProfile: {
+          user: {
+            OR: [{ name: fragment(search) }, { email: fragment(search) }],
+          },
+        },
+      },
+    ],
+  };
+}
+
 export function refundSearch(
   raw: string,
 ): MoneySearch<Prisma.RefundWhereInput> {

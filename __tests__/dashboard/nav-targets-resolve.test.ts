@@ -74,7 +74,6 @@ describe("back-office nav targets resolve", () => {
   it.each(["admin", "staff"] as const)("%s tree", (tree) => {
     const nav = buildBackofficeDashboardNav(backofficeCap(tree), {
       showTds: true,
-      showApprovals: true,
     });
     expect(flattenNav(nav).length).toBeGreaterThan(0);
     // One route tree serves both.
@@ -374,14 +373,12 @@ describe("no redundant group nesting", () => {
       "admin",
       buildBackofficeNav(backofficeCap("admin"), {
         showTds: true,
-        showApprovals: true,
       }),
     ],
     [
       "staff",
       buildBackofficeNav(backofficeCap("staff"), {
         showTds: true,
-        showApprovals: true,
       }),
     ],
     ["consultant", buildConsultantNav("cp-1").groups],
@@ -429,7 +426,6 @@ describe("where Settings lives", () => {
     (tree) => {
       const nav = buildBackofficeDashboardNav(backofficeCap(tree), {
         showTds: true,
-        showApprovals: true,
       });
       expect(flattenNav(nav).some((item) => item.path === "settings")).toBe(
         false,

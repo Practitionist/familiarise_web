@@ -4,7 +4,12 @@
  * Prisma client.
  */
 
-import { PaymentStatus, RefundStatus, type Prisma } from "@prisma/client";
+import {
+  PaymentStatus,
+  PayoutStatus,
+  RefundStatus,
+  type Prisma,
+} from "@prisma/client";
 import { z } from "zod";
 
 import { ORG_FUNDED_PAYMENT_METHODS } from "@/lib/payments/org-funded";
@@ -46,6 +51,43 @@ export const refundDayWhere = (day: InstantRange) =>
 /** A dispute's day is the day it was opened. */
 export const disputeDayWhere = (day: InstantRange) =>
   ({ createdAt: day }) satisfies Prisma.DisputeWhereInput;
+
+/** A paid payout's day is the day it was paid. */
+export const paidPayoutDayWhere = (day: InstantRange) =>
+  ({
+    status: PayoutStatus.COMPLETED,
+    processedAt: day,
+  }) satisfies Prisma.ExpertPayoutWhereInput;
+
+const payoutStatusIs = (statuses: readonly PayoutStatus[]) =>
+  statuses.length === 1 ? statuses[0] : { in: [...statuses] };
+
+/**
+ * The status and day half of the payouts list's `where`. A payout that is not
+ * paid has no paid time, so its day is the day it was created.
+ */
+export function payoutStatusDayWhere(query: {
+  /** Absent lists every status. */
+  statuses?: readonly PayoutStatus[];
+  from?: string;
+  to?: string;
+}): Prisma.ExpertPayoutWhereInput {
+  const day = istDayRange(query);
+  const { statuses } = query;
+  if (!day) return statuses ? { status: payoutStatusIs(statuses) } : {};
+  const paid = paidPayoutDayWhere(day);
+  if (!statuses) {
+    return {
+      OR: [paid, { status: { not: PayoutStatus.COMPLETED }, createdAt: day }],
+    };
+  }
+  const unpaid = statuses.filter((s) => s !== PayoutStatus.COMPLETED);
+  if (unpaid.length === 0) return paid;
+  const unpaidOnDay = { status: payoutStatusIs(unpaid), createdAt: day };
+  return unpaid.length === statuses.length
+    ? unpaidOnDay
+    : { OR: [paid, unpaidOnDay] };
+}
 
 // ── Payments ────────────────────────────────────────────────────────────
 

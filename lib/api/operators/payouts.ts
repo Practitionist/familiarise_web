@@ -1,43 +1,40 @@
 /**
- * Shared operator payout listing.
- *
- * Used by `app/api/admin/payouts/route.ts` (GET), which both trees read
- * (the staff twin was deleted, #1527).
- *
- * The admin route additionally exposes a POST handler for creating payout
- * batches; that logic stays inline in the admin route file because staff
- * does not have it.
+ * The expert payout list both back-office trees read through
+ * `GET /api/admin/payouts`: one page of it, or the whole filtered list for a
+ * CSV export. Call after the route's surface gate.
  */
 
-import { PARKED_PAYOUT_WHERE } from "@/lib/payments/payouts/shared-lifecycle";
-import prisma from "@/lib/prisma";
 import {
   PaymentGateway,
   PayoutMethod,
   PayoutStatus,
   Prisma,
 } from "@prisma/client";
+
+import { CSV_EXPORT_ROW_CAP } from "@/lib/backoffice/csv-export";
+import { payoutStatusDayWhere } from "@/lib/backoffice/money-list-filters";
+import { payoutSearchWhere } from "@/lib/backoffice/money-search";
+import {
+  PAYOUT_GROUP_STATUSES,
+  type PayoutStatusGroup,
+} from "@/lib/backoffice/payout-status-groups";
 import { getPayoutStats } from "@/lib/payments/payouts";
+import { PARKED_PAYOUT_WHERE } from "@/lib/payments/payouts/shared-lifecycle";
+import prisma from "@/lib/prisma";
 
 export type OperatorPayoutFilters = {
   status?: PayoutStatus | null;
-  /** #1527 — any of these statuses; ignored when `status` is set. */
-  statusIn?: PayoutStatus[] | null;
-  /** #1771 K-4 — 'INSTANT' narrows to above-cap instant payouts (PR-2). */
+  /** What an operator acts on; ignored when `status` is set. */
+  group?: PayoutStatusGroup | null;
+  /** 'INSTANT' narrows to instant payouts. */
   kind?: "INSTANT" | null;
   search?: string | null;
+  /** India days, both inclusive (`payoutStatusDayWhere`). */
+  from?: string;
+  to?: string;
   limit?: number;
   offset?: number;
-  /**
-   * #674 comment 7 — optional org-scope filter. Restricts the consultant
-   * payout list to payouts whose underlying ConsultantEarnings rows came
-   * from Payments tagged to the given org. Useful for support drilling
-   * into "Acme paid these consultants out of pocket".
-   *
-   * Note: this is the consultant payout surface (`Payout` model). For
-   * org-side payouts (`OrganizationPayout`), use the dedicated
-   * `/api/organizations/[orgId]/payouts` route.
-   */
+  /** Only payouts whose earnings came from this organisation's payments. */
   orgId?: string | null;
   /** Only payouts parked for a person: PROCESSING with `needsReconciliationAt` set. */
   needsReconciliation?: boolean;
@@ -61,7 +58,11 @@ export type OperatorPayout = {
   approvedBy: string | null;
   processedAt: Date | null;
   failureReason: string | null;
+  /** The bank's reference for a paid transfer; null until the gateway reports it. */
+  gatewayUtr: string | null;
   createdAt: Date;
+  /** The MSME statutory pay-by date; null for a vendor that is not MSME. */
+  mustPayByDate: Date | null;
 };
 
 export type OperatorPayoutResult = {
@@ -75,17 +76,7 @@ export type OperatorPayoutResult = {
   };
 };
 
-/**
- * Fetch the operator payout list for admin/staff dashboards.
- *
- * Single source of truth — call after the route's surface gate. Search-by-consultant filter is supported on
- * both surfaces (admin always exposed it; staff did not but the query is
- * harmless when `search` is empty).
- */
-/**
- * Clamp and finite-check a pagination value. Guards against `NaN` from
- * `parseInt("abc")` propagating into Prisma `take` / `skip`.
- */
+/** A whole number within bounds; anything else is the fallback. */
 function sanitizePagination(
   value: number | undefined,
   fallback: number,
@@ -99,46 +90,95 @@ function sanitizePagination(
   return floored;
 }
 
+function statusesOf(
+  filters: OperatorPayoutFilters,
+): readonly PayoutStatus[] | undefined {
+  if (filters.status) return [filters.status];
+  return filters.group ? PAYOUT_GROUP_STATUSES[filters.group] : undefined;
+}
+
 /**
- * The payout list's `where`. #1527 — also the Payouts nav badge
- * (`{ status: "PENDING" }`, the Awaiting approval tab), so the two agree.
+ * The payout list's `where`. The Payouts badge counts
+ * `{ status: "PENDING" }`, which is also the list's default view.
  */
 export function payoutListWhere(
   filters: OperatorPayoutFilters,
 ): Prisma.ExpertPayoutWhereInput {
-  const status = filters.status ?? null;
-  const search = filters.search ?? null;
-  const orgId = filters.orgId ?? null;
-  const where: Prisma.ExpertPayoutWhereInput = {};
-  if (status) {
-    where.status = status;
-  } else if (filters.statusIn?.length) {
-    where.status = { in: filters.statusIn };
-  }
-  if (filters.needsReconciliation) {
-    Object.assign(where, PARKED_PAYOUT_WHERE);
-  }
-  if (filters.kind) {
-    where.kind = filters.kind;
-  }
-  if (search) {
-    where.expertProfile = {
-      user: {
-        OR: [
-          { name: { contains: search, mode: "insensitive" } },
-          { email: { contains: search, mode: "insensitive" } },
-        ],
-      },
-    };
-  }
-  if (orgId) {
-    // Filter to payouts whose earnings came from this org's payments.
-    where.earnings = {
-      some: { payment: { is: { organizationId: orgId } } },
-    };
-  }
+  const search = filters.search?.trim();
+  return {
+    ...payoutStatusDayWhere({
+      statuses: statusesOf(filters),
+      from: filters.from,
+      to: filters.to,
+    }),
+    ...(filters.needsReconciliation ? PARKED_PAYOUT_WHERE : {}),
+    ...(filters.kind ? { kind: filters.kind } : {}),
+    ...(filters.orgId
+      ? {
+          earnings: {
+            some: { payment: { is: { organizationId: filters.orgId } } },
+          },
+        }
+      : {}),
+    ...(search ? { AND: [payoutSearchWhere(search)] } : {}),
+  };
+}
 
-  return where;
+/** The one joined read behind a list page and its CSV export. */
+const readPayouts = (
+  where: Prisma.ExpertPayoutWhereInput,
+  range: { skip?: number; take: number },
+) =>
+  prisma.expertPayout.findMany({
+    relationLoadStrategy: "join",
+    where,
+    include: {
+      expertProfile: {
+        select: {
+          id: true,
+          userId: true,
+          user: { select: { name: true, email: true } },
+        },
+      },
+      // A count, not every earning id, rides the joined read.
+      _count: { select: { earnings: true } },
+    },
+    // The soonest MSME pay-by date first (payouts with none last), then newest.
+    orderBy: [
+      { mustPayByDate: { sort: "asc", nulls: "last" } },
+      { createdAt: "desc" },
+      { id: "asc" },
+    ],
+    ...range,
+  });
+
+type PayoutRow = Awaited<ReturnType<typeof readPayouts>>[number];
+
+/** Field by field, so the body is the allowlist whatever the row carries. */
+function toOperatorPayout(p: PayoutRow): OperatorPayout {
+  return {
+    id: p.id,
+    expertProfileId: p.expertProfileId,
+    consultantUserId: p.expertProfile.userId,
+    consultantName: p.expertProfile.user.name || "Unknown",
+    consultantEmail: p.expertProfile.user.email,
+    // Paise arrive as numbers; the payload type still says bigint.
+    amount: Number(p.amount),
+    currency: p.currency,
+    status: p.status,
+    method: p.method,
+    provider: p.provider,
+    batchId: p.batchId,
+    kind: p.kind,
+    earningsCount: p._count.earnings,
+    approvedAt: p.approvedAt,
+    approvedBy: p.approvedBy,
+    processedAt: p.processedAt,
+    failureReason: p.failureReason,
+    gatewayUtr: p.gatewayUtr,
+    createdAt: p.createdAt,
+    mustPayByDate: p.mustPayByDate,
+  };
 }
 
 export async function getOperatorPayouts(
@@ -155,58 +195,13 @@ export async function getOperatorPayouts(
   const where = payoutListWhere(filters);
 
   const [payouts, total, stats] = await Promise.all([
-    prisma.expertPayout.findMany({
-      relationLoadStrategy: "join",
-      where,
-      include: {
-        expertProfile: {
-          select: {
-            id: true,
-            userId: true,
-            user: { select: { name: true, email: true } },
-          },
-        },
-        // A count, not every earning id, rides the joined read.
-        _count: { select: { earnings: true } },
-      },
-      // #863 — MSME §43B(h): pay micro/small vendors within their statutory
-      // window first. Order by mustPayByDate ascending (soonest deadline on top,
-      // nulls last), then newest. Gives ops a due-date-first work queue.
-      orderBy: [
-        { mustPayByDate: { sort: "asc", nulls: "last" } },
-        { createdAt: "desc" },
-        { id: "asc" },
-      ],
-      take: limit,
-      skip: offset,
-    }),
+    readPayouts(where, { take: limit, skip: offset }),
     prisma.expertPayout.count({ where }),
     getPayoutStats(),
   ]);
 
   return {
-    payouts: payouts.map((p) => ({
-      id: p.id,
-      expertProfileId: p.expertProfileId,
-      consultantUserId: p.expertProfile.userId,
-      consultantName: p.expertProfile.user.name || "Unknown",
-      consultantEmail: p.expertProfile.user.email,
-      amount: p.amount,
-      currency: p.currency,
-      status: p.status,
-      method: p.method,
-      provider: p.provider,
-      batchId: p.batchId,
-      kind: p.kind,
-      earningsCount: p._count.earnings,
-      approvedAt: p.approvedAt,
-      approvedBy: p.approvedBy,
-      processedAt: p.processedAt,
-      failureReason: p.failureReason,
-      createdAt: p.createdAt,
-      // #863 — MSME statutory pay-by date (null for non-MSME vendors).
-      mustPayByDate: p.mustPayByDate,
-    })),
+    payouts: payouts.map(toOperatorPayout),
     stats,
     pagination: {
       total,
@@ -215,4 +210,17 @@ export async function getOperatorPayouts(
       hasMore: offset + limit < total,
     },
   };
+}
+
+/**
+ * The whole filtered list in the list's own order, for a CSV export: one row
+ * past the cap, so the export can say it is incomplete.
+ */
+export async function exportOperatorPayouts(
+  filters: OperatorPayoutFilters,
+): Promise<OperatorPayout[]> {
+  const rows = await readPayouts(payoutListWhere(filters), {
+    take: CSV_EXPORT_ROW_CAP + 1,
+  });
+  return rows.map(toOperatorPayout);
 }

@@ -47,7 +47,7 @@ function EarningLine({
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {links.canOpenEarnings ? (
           <Link
-            href={`${links.basePath}/money/earnings?expertProfileId=${encodeURIComponent(earning.expertProfileId)}`}
+            href={`${links.basePath}/money/payouts?tab=earnings&expertProfileId=${encodeURIComponent(earning.expertProfileId)}`}
             className={LINK}
           >
             {amount}
@@ -74,7 +74,10 @@ function EarningLine({
       {earning.payout && (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           {links.canOpenPayouts ? (
-            <Link href={`${links.basePath}/money/payouts`} className={LINK}>
+            <Link
+              href={`${links.basePath}/money/payouts?status=all&q=${encodeURIComponent(earning.payout.id)}`}
+              className={LINK}
+            >
               Payout
             </Link>
           ) : (

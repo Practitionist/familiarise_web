@@ -4,9 +4,8 @@
 
 /**
  * Money screens count days in India time, whatever zone the code runs in: the
- * TDS financial year and filing date, the payouts trend and the CSV filename,
- * and the incident window an operator types. Run under TZ=UTC and
- * TZ=America/Los_Angeles.
+ * TDS financial year and filing date, and the incident window an operator
+ * types. Run under TZ=UTC and TZ=America/Los_Angeles.
  */
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
@@ -34,18 +33,10 @@ jest.mock("../../lib/backoffice/ops-action-log", () => {
   };
 });
 
-const mockPayouts = jest.fn();
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    expertPayout: { findMany: (...a: unknown[]) => mockPayouts(...a) },
-  },
-}));
+jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { POST as tdsPost } from "../../app/api/admin/tds/route";
-import { GET as trendGet } from "../../app/api/admin/payouts/trend/route";
 import { getCurrentFY } from "../../app/dashboard/(backoffice)/[tree]/tds/TdsPageClient";
-import { payoutCsvFilename } from "../../components/dashboard/backoffice/payouts/sections/PayoutListSection";
 import { incidentWindowBody } from "../../components/dashboard/backoffice/system-health/IncidentsTab";
 import { istDateKey, istFilingDate } from "../../lib/compliance/ist-period";
 
@@ -101,40 +92,6 @@ describe("TDS", () => {
     expect(istFilingDate("2026-03-15", EARLY_APRIL_FIRST)?.toISOString()).toBe(
       "2026-03-15T00:00:00.000Z",
     );
-  });
-});
-
-describe("payouts", () => {
-  it("buckets the trend by India-time day", async () => {
-    jest.useFakeTimers().setSystemTime(new Date("2026-11-16T20:00:00.000Z"));
-    mockPayouts.mockResolvedValue([
-      // 01:30 IST on 17 November.
-      { createdAt: new Date("2026-11-16T20:00:00.000Z"), amount: 50_000 },
-      // 23:30 IST on 16 November.
-      { createdAt: new Date("2026-11-16T18:00:00.000Z"), amount: 20_000 },
-    ]);
-    const { series } = (await (await trendGet()).json()) as {
-      series: { day: string; label: string; totalPaise: number }[];
-    };
-    expect(series).toHaveLength(7);
-    expect(series.at(-1)).toEqual({
-      day: "2026-11-17",
-      label: "17 Nov",
-      totalPaise: 50_000,
-    });
-    expect(series.at(-2)).toMatchObject({
-      day: "2026-11-16",
-      totalPaise: 20_000,
-    });
-    expect(mockPayouts.mock.calls[0][0]).toMatchObject({
-      where: { createdAt: { gte: new Date("2026-11-10T18:30:00.000Z") } },
-    });
-  });
-
-  it("names the CSV by the India-time date", () => {
-    expect(
-      payoutCsvFilename("paid", new Date("2026-11-16T20:00:00.000Z")),
-    ).toBe("payouts-paid-2026-11-17.csv");
   });
 });
 

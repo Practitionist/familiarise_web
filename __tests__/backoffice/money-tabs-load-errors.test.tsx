@@ -38,15 +38,13 @@ jest.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/system-jobs",
 }));
 
-import { ApprovalsTab } from "../../components/dashboard/backoffice/money/ApprovalsTab";
+import { ApprovalsTab } from "../../components/dashboard/backoffice/payouts/ApprovalsTab";
 import { AuditTab } from "../../components/dashboard/backoffice/money/AuditTab";
 import { IncidentsTab } from "../../components/dashboard/backoffice/system-health/IncidentsTab";
-import { SupportSpendTab } from "../../components/dashboard/backoffice/money/SupportSpendTab";
 import AdminTDSPage, {
   collectConsultantPages,
 } from "../../app/dashboard/(backoffice)/[tree]/tds/TdsPageClient";
 import { keepPreviousPageOnly } from "../../components/dashboard/shared/paged-list-filters";
-import type { SupportSpendReport } from "../../lib/backoffice/support-spend-types";
 
 const failing = () =>
   jest.fn().mockResolvedValue({ ok: false, json: async () => ({}) });
@@ -94,13 +92,17 @@ it("Audit says a failed load failed, not that nothing matches", async () => {
         pageSize: 50,
         fetchedAt: new Date().toISOString(),
       }}
+      // The server read other filters than the address holds, so its page does not stand in.
+      initialFilters={{ action: "refund.issue" }}
+      options={{ actions: ["refund.issue"], targetKinds: ["Payment"] }}
+      operators={[]}
     />,
   );
-  fireEvent.change(screen.getByLabelText("Action"), {
-    target: { value: "refund.issue" },
-  });
-  expect(await screen.findByText("The audit log could not load.")).toBeTruthy();
-  expect(screen.queryByText("No actions match these filters.")).toBeNull();
+  await screen.findByText("We couldn't load this");
+  const alert = alertWith("We couldn't load this");
+  expect(within(alert).getByRole("button", { name: /Try again/ })).toBeTruthy();
+  expect(screen.queryByText("No actions recorded yet")).toBeNull();
+  expect(screen.queryByText("Nothing matches these filters")).toBeNull();
 });
 
 it("Incidents says a failed load failed, not that nothing happened", async () => {
@@ -108,30 +110,6 @@ it("Incidents says a failed load failed, not that nothing happened", async () =>
   renderWithQuery(<IncidentsTab canDeclare={false} />);
   expect(await screen.findByText("Incidents could not load.")).toBeTruthy();
   expect(screen.queryByText("No incident has been declared.")).toBeNull();
-});
-
-it("Support spend shows an error for a failed page, not page 1's operators", async () => {
-  const initial: SupportSpendReport = {
-    operators: [],
-    total: 25,
-    page: 1,
-    pageSize: 10,
-    windows: {
-      istDayStart: "2026-11-16T18:30:00.000Z",
-      rolling24hStart: "2026-11-16T04:00:00.000Z",
-      rolling30dStart: "2026-10-18T04:00:00.000Z",
-    },
-    caps: { perPaymentPaise: 500_000, rolling24hPaise: 5_000_000 },
-    fetchedAt: new Date().toISOString(),
-  };
-  global.fetch = failing();
-  renderWithQuery(<SupportSpendTab initial={initial} />);
-  expect(screen.getByText("No operators to show.")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /Next/ }));
-  expect(
-    await screen.findByText("This page of support spend could not load."),
-  ).toBeTruthy();
-  expect(screen.queryByText("No operators to show.")).toBeNull();
 });
 
 describe("TDS export", () => {

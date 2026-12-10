@@ -6,6 +6,7 @@ import prisma from "@/lib/prisma";
 import { istDayOf, type InstantRange } from "./list-date-range";
 import {
   disputeDayWhere,
+  paidPayoutDayWhere,
   paymentDayWhere,
   refundDayWhere,
 } from "./money-list-filters";
@@ -21,7 +22,7 @@ export function todayMoneyWhere(day: InstantRange) {
     captured: { paymentStatus: "SUCCEEDED", ...paymentDayWhere(day) },
     refunded: { status: "SUCCEEDED", ...refundDayWhere(day) },
     disputesOpened: disputeDayWhere(day),
-    payoutsSent: { status: "COMPLETED", processedAt: day },
+    payoutsSent: paidPayoutDayWhere(day),
   } satisfies {
     captured: Prisma.PaymentWhereInput;
     refunded: Prisma.RefundWhereInput;

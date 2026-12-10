@@ -189,7 +189,10 @@ it("puts today's money on one line, each figure a link to its list", async () =>
       "0",
       "/dashboard/admin/money/disputes?state=all&from=2026-12-09&to=2026-12-09",
     ],
-    ["₹0.00 (0)", "/dashboard/admin/money/payouts?tab=paid"],
+    [
+      "₹0.00 (0)",
+      "/dashboard/admin/money/payouts?status=paid&from=2026-12-09&to=2026-12-09",
+    ],
   ]);
 });
 

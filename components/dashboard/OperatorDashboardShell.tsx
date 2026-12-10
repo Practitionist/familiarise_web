@@ -37,8 +37,6 @@ export interface OperatorDashboardShellProps {
   userImage: string | null;
   /** ENABLE_TDS_ADMIN_VIEW, read by the server layout. */
   showTds?: boolean;
-  /** Whether Approvals has a use, read by the server layout. */
-  showApprovals?: boolean;
   children: React.ReactNode;
 }
 
@@ -46,13 +44,12 @@ export function OperatorDashboardShell({
   userName,
   userImage,
   showTds = false,
-  showApprovals = false,
   children,
 }: Readonly<OperatorDashboardShellProps>) {
   const cap = useBackofficeCapability();
   const nav = useMemo(
-    () => buildBackofficeDashboardNav(cap, { showTds, showApprovals }),
-    [cap, showTds, showApprovals],
+    () => buildBackofficeDashboardNav(cap, { showTds }),
+    [cap, showTds],
   );
   const roleLabel = cap.tree === "admin" ? "Admin" : "Staff";
   const pathname = usePathname() ?? "";

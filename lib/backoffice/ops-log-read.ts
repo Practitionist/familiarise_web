@@ -2,74 +2,170 @@ import type { Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { istDayStart } from "@/lib/compliance/ist-period";
-import { isDateOnlySince, type OpsLogFilters } from "@/schemas/ops-log";
-import type { OpsLogPage } from "./ops-log-types";
+import { renderMemo } from "@/lib/render-memo";
+import { BOUNDED_REFUND_ACTIONS } from "@/lib/support/staff-refund-limits";
+import {
+  isDateOnly,
+  type OpsLogFilters,
+  type OpsLogPreset,
+} from "@/schemas/ops-log";
+import { CSV_EXPORT_ROW_CAP } from "./csv-export";
+import type {
+  OpsLogFilterOptions,
+  OpsLogPage,
+  OpsLogRow,
+} from "./ops-log-types";
 import { resolveTargets, targetKey } from "./target-refs";
 
 export const OPS_LOG_PAGE_SIZE = 50;
 
-/** A date-only `since` starts at IST midnight, like every other money-area day. */
-function sinceInstant(since: string): Date {
-  // UTC midnight of the date falls at 05:30 IST on that same date.
-  return isDateOnlySince(since)
-    ? istDayStart(new Date(since))
-    : new Date(since);
+// India has no daylight saving, so the next IST midnight is always 24 hours on.
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+interface OpsLogViewer {
+  userId: string;
+  role: string;
 }
 
+/** UTC midnight of a date falls at 05:30 IST on that same date, so it names the India day. */
+const dayStart = (day: string): Date => istDayStart(new Date(day));
+
+/** A day-only `since` starts at 00:00 IST and a day-only `until` runs to the end of that India day. */
+function createdAtWhere(
+  filters: OpsLogFilters,
+): Prisma.DateTimeFilter | undefined {
+  const { since, until } = filters;
+  if (!since && !until) return undefined;
+  const range: Prisma.DateTimeFilter = {};
+  if (since) range.gte = isDateOnly(since) ? dayStart(since) : new Date(since);
+  if (until && isDateOnly(until)) {
+    range.lt = new Date(dayStart(until).getTime() + DAY_MS);
+  } else if (until) {
+    range.lte = new Date(until);
+  }
+  return range;
+}
+
+const PRESET_WHERE: Record<OpsLogPreset, Prisma.OpsActionLogWhereInput> = {
+  "staff-refunds": {
+    actorRole: "STAFF",
+    action: { in: [...BOUNDED_REFUND_ACTIONS] },
+  },
+};
+
 /**
- * #1771 K-9 — one page of OpsActionLog, newest first. A STAFF viewer reads
- * only their own rows whatever filter they send; an ADMIN reads every row.
+ * The log's `where` for one viewer, shared by a page and its CSV export. A
+ * STAFF viewer reads only their own rows whatever filter they send; an ADMIN
+ * reads every row.
  */
-export async function readOpsLog(args: {
-  viewer: { userId: string; role: string };
-  filters: OpsLogFilters;
-  page: number;
-}): Promise<OpsLogPage> {
-  const f = args.filters;
-  const actorUserId =
-    args.viewer.role === "ADMIN" ? f.actorUserId : args.viewer.userId;
-  const where: Prisma.OpsActionLogWhereInput = {
+export function opsLogWhere(
+  viewer: OpsLogViewer,
+  f: OpsLogFilters,
+): Prisma.OpsActionLogWhereInput {
+  const actorUserId = viewer.role === "ADMIN" ? f.actorUserId : viewer.userId;
+  const createdAt = createdAtWhere(f);
+  return {
     ...(actorUserId ? { actorUserId } : {}),
     ...(f.surface ? { surface: f.surface } : {}),
     ...(f.targetKind ? { targetKind: f.targetKind } : {}),
     ...(f.targetId ? { targetId: f.targetId } : {}),
     ...(f.action ? { action: f.action } : {}),
-    ...(f.since ? { createdAt: { gte: sinceInstant(f.since) } } : {}),
+    ...(createdAt ? { createdAt } : {}),
+    ...(f.preset ? { AND: [PRESET_WHERE[f.preset]] } : {}),
   };
-  const page = Math.max(1, Math.floor(args.page) || 1);
-  const [rows, total] = await Promise.all([
-    prisma.opsActionLog.findMany({
-      relationLoadStrategy: "join",
-      where,
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * OPS_LOG_PAGE_SIZE,
-      take: OPS_LOG_PAGE_SIZE,
-      include: { actor: { select: { name: true } } },
-    }),
-    prisma.opsActionLog.count({ where }),
-  ]);
+}
+
+/** The one joined read behind a page and its CSV export, newest first. */
+const readRows = (
+  where: Prisma.OpsActionLogWhereInput,
+  range: { skip?: number; take: number },
+) =>
+  prisma.opsActionLog.findMany({
+    relationLoadStrategy: "join",
+    where,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    ...range,
+    include: { actor: { select: { name: true } } },
+  });
+
+/** Rows with what each target names: the person and the booking behind its id. */
+async function withTargets(
+  rows: Awaited<ReturnType<typeof readRows>>,
+): Promise<OpsLogRow[]> {
   const targets = await resolveTargets(
     rows.map((r) => ({ kind: r.targetKind, id: r.targetId })),
   );
+  return rows.map((r) => ({
+    id: r.id,
+    createdAt: r.createdAt.toISOString(),
+    actorUserId: r.actorUserId,
+    actorName: r.actor?.name ?? null,
+    actorRole: r.actorRole,
+    surface: r.surface,
+    action: r.action,
+    targetKind: r.targetKind,
+    targetId: r.targetId,
+    target: targets.get(targetKey(r.targetKind, r.targetId)) ?? null,
+    reason: r.reason,
+    before: r.before,
+    after: r.after,
+  }));
+}
+
+/** One page of the audit log, newest first, scoped to what the viewer may read. */
+export async function readOpsLog(args: {
+  viewer: OpsLogViewer;
+  filters: OpsLogFilters;
+  page: number;
+}): Promise<OpsLogPage> {
+  const where = opsLogWhere(args.viewer, args.filters);
+  const page = Math.max(1, Math.floor(args.page) || 1);
+  const [rows, total] = await Promise.all([
+    readRows(where, {
+      skip: (page - 1) * OPS_LOG_PAGE_SIZE,
+      take: OPS_LOG_PAGE_SIZE,
+    }),
+    prisma.opsActionLog.count({ where }),
+  ]);
   return {
-    rows: rows.map((r) => ({
-      id: r.id,
-      createdAt: r.createdAt.toISOString(),
-      actorUserId: r.actorUserId,
-      actorName: r.actor?.name ?? null,
-      actorRole: r.actorRole,
-      surface: r.surface,
-      action: r.action,
-      targetKind: r.targetKind,
-      targetId: r.targetId,
-      target: targets.get(targetKey(r.targetKind, r.targetId)) ?? null,
-      reason: r.reason,
-      before: r.before,
-      after: r.after,
-    })),
+    rows: await withTargets(rows),
     total,
     page,
     pageSize: OPS_LOG_PAGE_SIZE,
     fetchedAt: new Date().toISOString(),
   };
 }
+
+/**
+ * The whole filtered log under the same scoping, for a CSV export: one row
+ * past the cap, so the export can say it is incomplete.
+ */
+export async function exportOpsLog(args: {
+  viewer: OpsLogViewer;
+  filters: OpsLogFilters;
+}): Promise<OpsLogRow[]> {
+  return withTargets(
+    await readRows(opsLogWhere(args.viewer, args.filters), {
+      take: CSV_EXPORT_ROW_CAP + 1,
+    }),
+  );
+}
+
+const byText = (a: string, b: string) => a.localeCompare(b);
+
+/**
+ * The actions and record kinds the viewer's rows hold, for the filter
+ * selects: one grouped statement, read once per render.
+ */
+export const readOpsLogFilterOptions = renderMemo(
+  async (userId: string, role: string): Promise<OpsLogFilterOptions> => {
+    const groups = await prisma.opsActionLog.groupBy({
+      by: ["action", "targetKind"],
+      where: opsLogWhere({ userId, role }, {}),
+    });
+    return {
+      actions: [...new Set(groups.map((g) => g.action))].sort(byText),
+      targetKinds: [...new Set(groups.map((g) => g.targetKind))].sort(byText),
+    };
+  },
+);

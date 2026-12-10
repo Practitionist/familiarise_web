@@ -87,9 +87,9 @@ it("names the expert and whoever ended a collaboration, each linked to their bac
 
 it("opens the earnings door on the expert's own rows, for an operator who may hold earnings only", async () => {
   expect(await page("ADMIN")).toContain(
-    'href="/dashboard/admin/money/earnings?expertProfileId=cp-ravi"',
+    'href="/dashboard/admin/money/payouts?tab=earnings&amp;expertProfileId=cp-ravi"',
   );
   const staff = await page("STAFF");
-  expect(staff).not.toContain("money/earnings");
+  expect(staff).not.toContain("tab=earnings");
   expect(staff).toContain('href="/dashboard/staff/users/u-ravi"');
 });
