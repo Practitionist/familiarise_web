@@ -12,10 +12,15 @@ import {
   WebinarPlanSchema,
 } from "@/schemas/plans";
 
-// schemas/plans loads the ESM-only bad-words checker; its validations are not under test here.
-jest.mock("../../utils/contentValidation", () =>
-  jest.requireActual("../fixtures/content-validation-stub"),
-);
+// Only the ESM-only word list is stubbed: the gibberish check, which refuses blank text, is real.
+jest.mock("bad-words", () => ({
+  Filter: class {
+    addWords() {}
+    isProfane() {
+      return false;
+    }
+  },
+}));
 
 describe.each([
   ["consultation", ConsultationPlanSchema],
@@ -28,7 +33,9 @@ describe.each([
     (key) => {
       const field = schema.shape[key];
       expect(field.parse("")).toBeNull();
-      expect(field.parse("   ")).toBeNull();
+      expect(field.parse(" ")).toBeNull();
+      expect(field.parse("    ")).toBeNull();
+      expect(field.parse("\t\n")).toBeNull();
       expect(field.parse(null)).toBeNull();
       expect(field.parse(" None ")).toBeNull();
       expect(field.parse(undefined)).toBeUndefined();

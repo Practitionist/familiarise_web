@@ -26,6 +26,18 @@ describe("e164PhoneSchema", () => {
     ["+91 98765-43210", "+919876543210"],
     ["(91) 98765 43210", "+919876543210"],
     ["+44 20 7946 0958", "+442079460958"],
+    ["011 2345 6789", "+911123456789"],
+    ["+91 (0)11 2345 6789", "+911123456789"],
+    ["+91 098765 43210", "+919876543210"],
+    ["(0)98765 43210", "+919876543210"],
+    ["0091 98765 43210", "+919876543210"],
+    ["00 44 20 7946 0958", "+442079460958"],
+    ["+44 (0)20 7946 0958", "+442079460958"],
+    ["0044(0)20 7946 0958", "+442079460958"],
+    ["+1 (415) 555-0132", "+14155550132"],
+    ["+1.415.555.0132", "+14155550132"],
+    // Italy dials the leading zero from abroad, so it is part of the number.
+    ["+39 06 6988 2800", "+390669882800"],
   ])("normalises %s to %s", (input, stored) => {
     expect(e164PhoneSchema.parse(input)).toBe(stored);
   });
@@ -36,6 +48,19 @@ describe("e164PhoneSchema", () => {
     "+0123456789",
     "call me",
     "+1234567890123456",
+    // A trunk zero or a bracketed zero that does not say which digits are dialled.
+    "+44 020 7946 0958",
+    "+44 20 (0)7946 0958",
+    "+39 (0)6 6988 2800",
+    // Ten digits that are not an Indian mobile, and a double zero before ten digits.
+    "4155550132",
+    "1123456789",
+    "0098765 43210",
+    // Another country's exit code, and an Indian number of the wrong length.
+    "011 44 20 7946 0958",
+    "+91 98765 4321",
+    "+91 98765 432101",
+    "98765 43210 / 98765 43211",
   ])("refuses %s", (input) => {
     expect(e164PhoneSchema.safeParse(input).success).toBe(false);
   });
@@ -56,6 +81,9 @@ describe("each User.phone writer normalises through the helper", () => {
     ["organisation onboarding", OrgOnboardingSchema.shape.phone],
   ])("%s", (_writer, phone) => {
     expect(phone.parse("098765 43210")).toBe("+919876543210");
+    expect(phone.parse("011 2345 6789")).toBe("+911123456789");
+    expect(phone.parse("00 44 20 7946 0958")).toBe("+442079460958");
+    expect(phone.parse("+44 (0)20 7946 0958")).toBe("+442079460958");
     expect(phone.parse("")).toBeUndefined();
     expect(phone.parse(undefined)).toBeUndefined();
     expect(phone.safeParse("12345").success).toBe(false);

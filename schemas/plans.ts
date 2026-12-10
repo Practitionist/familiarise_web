@@ -99,6 +99,11 @@ const optionalFreeText = (label: string) =>
     .string()
     .optional()
     .nullable()
+    .transform((val) =>
+      val === undefined || !NOTHING_TO_SAY.test((val ?? "").trim())
+        ? val
+        : null,
+    )
     .refine(
       (val) => !val || meaningfulContentRefinement(val),
       `${label} contain nonsensical text or gibberish`,
@@ -106,11 +111,6 @@ const optionalFreeText = (label: string) =>
     .refine(
       (val) => !val || profanityFreeRefinement(val),
       `${label} contain inappropriate language`,
-    )
-    .transform((val) =>
-      val === undefined || !NOTHING_TO_SAY.test((val ?? "").trim())
-        ? val
-        : null,
     );
 
 const learningOutcomesSchema = z

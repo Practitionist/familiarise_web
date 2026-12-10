@@ -115,13 +115,20 @@ describe("POST /api/contact demo company name", () => {
 });
 
 describe("POST /api/contact phone", () => {
-  it("stores the lead's phone as E.164 and refuses one that is not a phone", async () => {
-    await post({ ...demoBody, phone: "098765 43210" });
+  it.each([
+    ["098765 43210", "+919876543210"],
+    ["011 2345 6789", "+911123456789"],
+    ["00 44 20 7946 0958", "+442079460958"],
+    ["+44 (0)20 7946 0958", "+442079460958"],
+  ])("stores the lead's phone %s as %s", async (typed, stored) => {
+    await post({ ...demoBody, phone: typed });
     const { data } = (prisma.lead.create as jest.Mock).mock.calls[0][0];
-    expect(data.phone).toBe("+919876543210");
+    expect(data.phone).toBe(stored);
+  });
 
+  it("refuses one that is not a phone", async () => {
     const res = await post({ ...demoBody, phone: "12345" });
     expect(res.status).toBe(400);
-    expect(prisma.lead.create).toHaveBeenCalledTimes(1);
+    expect(prisma.lead.create).not.toHaveBeenCalled();
   });
 });

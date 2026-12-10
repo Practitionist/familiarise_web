@@ -42,9 +42,11 @@ The database is rebuilt at the cutover, so none of these entries carries a backf
 ### C4: every phone is E.164 in a `VarChar(16)` column
 
 - **The helper.** `e164PhoneSchema` lives in `schemas/phone.ts`. It is the old support callback normaliser, moved:
-  - an Indian mobile in any common spelling becomes `+91` and ten digits;
-  - an international number keeps its `+` and must be E.164;
+  - a number with no country code is Indian: a mobile in any common spelling, or a landline typed with its trunk `0` (`011 2345 6789`), becomes `+91` and ten digits;
+  - an international number starts with `+` or `00` and must be E.164. A bracketed trunk zero after the country code is dropped, so `+44 (0)20 7946 0958` is stored as `+442079460958`;
+  - a spelling that could mean two numbers is refused, because asking again is cheaper than storing a wrong number: an unbracketed zero after a country code other than India's (`+44 020 …`), ten digits that are not an Indian mobile, or `00` and ten digits;
   - ten repeated digits are refused.
+- **Why not `libphonenumber-js`.** The onboarding form imports this schema, so the library and its per-country data would ship to the browser. The forms need India and a correctly spelled international number, which this covers. The limit is that a foreign number typed in its national form (`020 7946 0958`) reads as Indian.
 - **The optional form.** `optionalE164PhoneSchema` reads blank or null as absent.
 - **The writers.** Every writer of `User.phone` parses through it:
   - `PUT /api/user/[id]`, which answers 400 `VALIDATION` on `phone`;
