@@ -22,7 +22,10 @@ import type { Scope } from "@/lib/api/scope/parse";
 import { expiredEdgeInclude } from "@/lib/appointments/list-status-facts";
 import { scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import { toPlain } from "@/lib/data/serialize";
-import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 import {
   markParked,
   PARKED_SESSIONS_COUNT,
@@ -101,7 +104,7 @@ export class ConsulteeProfileNotFoundError extends Error {
  * Read the consultee's event union for a resolved scope. Returns the
  * inner payload shape (NOT wrapped in `{ data, success }`).
  */
-/** The booking's parked-session count, each parked session marked, and each payment's settlement currency. */
+/** The booking's parked-session count, each parked session marked, and the settlement currency of its plan and payments. */
 function stampParked(ids: ReadonlySet<string>) {
   return <
     T extends {
@@ -114,10 +117,12 @@ function stampParked(ids: ReadonlySet<string>) {
   >(
     row: T,
   ) => {
-    if (!row.appointment) return { ...row, appointment: null };
+    if (!row.appointment) {
+      return { ...withPlanCurrency(row), appointment: null };
+    }
     const appointment = withParkedSessions(row.appointment);
     return {
-      ...row,
+      ...withPlanCurrency(row),
       appointment: {
         ...appointment,
         occurrences: appointment.occurrences.map((o) => markParked(o, ids)),

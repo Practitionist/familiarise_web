@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { transformNestedPlanTopics } from "@/lib/topics";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { scopeToPlanHostWhere } from "@/lib/api/scope/parse";
@@ -145,7 +146,7 @@ export async function GET(request: NextRequest) {
 
     // Transform topics from objects to strings in nested webinarPlan
     const transformedWebinars = webinars.map((w) =>
-      transformNestedPlanTopics(w, "webinarPlan"),
+      withPlanCurrency(transformNestedPlanTopics(w, "webinarPlan")),
     );
 
     return NextResponse.json({ data: transformedWebinars }, { status: 200 });

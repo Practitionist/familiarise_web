@@ -14,6 +14,7 @@ import {
 } from "@/lib/booking/list-selects";
 import { Prisma, AppointmentStatus } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { UpdateSubscriptionStatusSchema } from "@/schemas/subscriptions";
 import {
   requireApiAuth,
@@ -352,7 +353,7 @@ export async function PATCH(request: NextRequest) {
       });
 
       return NextResponse.json({
-        data: withListPaymentCurrency(subscription),
+        data: withPlanCurrency(withListPaymentCurrency(subscription)),
         rejectionRefund,
       });
     } catch (error) {

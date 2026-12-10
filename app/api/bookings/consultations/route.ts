@@ -15,6 +15,7 @@ import {
 import { Prisma, AppointmentStatus } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { transitionConsultationRequest } from "@/lib/booking/transitions";
 import { requestListOrderBy } from "@/lib/booking/list-query";
 import { flushBackupInterestNotices } from "@/lib/booking/backup-interest";
@@ -305,7 +306,7 @@ export async function PATCH(request: NextRequest) {
     });
 
     return NextResponse.json({
-      data: withListPaymentCurrency(consultation),
+      data: withPlanCurrency(withListPaymentCurrency(consultation)),
       rejectionRefund,
     });
   } catch (error) {

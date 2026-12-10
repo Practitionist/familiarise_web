@@ -32,7 +32,10 @@ import { planCollaboratorScalars } from "@/lib/api/plans/consultant-projection";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { AppointmentsType, AppointmentStatus, Prisma } from "@prisma/client";
 import { toPlain } from "@/lib/data/serialize";
-import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 import {
   markParked,
   PARKED_SESSIONS_COUNT,
@@ -632,7 +635,7 @@ export async function readConsultantAppointmentsPage(
     appointments.filter((row) => row._count.occurrences > 0).map((r) => r.id),
   );
   const stamped = appointments.map((row) => ({
-    ...row,
+    ...withPlanCurrency(row),
     parkedSessions: row._count.occurrences,
     occurrences: row.occurrences.map((o) => markParked(o, parkedIds)),
     payment: row.payment.map(withSettlementCurrency),

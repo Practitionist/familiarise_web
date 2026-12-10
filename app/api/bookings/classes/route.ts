@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 
 import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { transformNestedPlanTopics } from "@/lib/topics";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { scopeToPlanHostWhere } from "@/lib/api/scope/parse";
@@ -160,7 +161,7 @@ export async function GET(request: NextRequest) {
 
     // Transform topics from objects to strings in nested classPlan
     const transformedClasses = classes.map((c) =>
-      transformNestedPlanTopics(c, "classPlan"),
+      withPlanCurrency(transformNestedPlanTopics(c, "classPlan")),
     );
 
     return NextResponse.json({ data: transformedClasses }, { status: 200 });

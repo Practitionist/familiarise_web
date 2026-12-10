@@ -3,8 +3,9 @@
  */
 
 /**
- * Routes that return payout, referral-credit and plan rows read whole name
- * INR beside every amount, under the one key `currency`. Stored rows go
+ * Routes that return payout, referral-credit and plan rows read whole, or a
+ * booking with its plan row nested, name INR beside every amount, under the
+ * one key `currency`. Stored rows go
  * through each route's real query, projected onto a mocked Prisma.
  */
 import { NextRequest } from "next/server";
@@ -39,7 +40,56 @@ const mockPlan = {
   outcomes: [],
   prerequisites: [],
 };
+const mockRequester = {
+  id: "lp-1",
+  userId: "u-1",
+  user: { id: "u-1", name: "Ravi", email: "r@example.test", image: null },
+};
+const mockAppointment = {
+  id: "appt-1",
+  deletedAt: null,
+  createdAt: mockAt,
+  organizationId: null,
+  occurrences: [],
+  payment: [],
+  participants: [],
+  statusHistory: [],
+  rescheduleRequests: [],
+};
+/** One booking of each kind; a query includes the wrapper's own plan. */
+const mockBooking = {
+  id: "00000000-0000-7000-8000-000000000001",
+  status: "APPROVED",
+  createdAt: mockAt,
+  requestedAt: mockAt,
+  requestedById: "lp-1",
+  learnerProfileId: "lp-1",
+  expertProfileId: "ep-1",
+  requestedBy: mockRequester,
+  learnerProfile: mockRequester,
+  expertProfile: mockExpert,
+  consultationPlan: mockPlan,
+  mentorshipPlan: mockPlan,
+  webinarPlan: mockPlan,
+  classPlan: mockPlan,
+  appointment: mockAppointment,
+};
 const mockRows: Record<string, Row> = {
+  consultation: mockBooking,
+  mentorship: mockBooking,
+  webinar: mockBooking,
+  class: mockBooking,
+  trial: mockBooking,
+  appointment: {
+    ...mockAppointment,
+    consultation: mockBooking,
+    mentorship: mockBooking,
+    webinar: mockBooking,
+    class: mockBooking,
+    trial: mockBooking,
+  },
+  expertProfile: mockExpert,
+  learnerProfile: mockRequester,
   expertPayout: {
     id: "po-1",
     amount: 40_000,
@@ -77,6 +127,7 @@ const mockOps: Record<string, (model: string, args: Row) => unknown> = {
     mockRows[model] ? projectRow(mockRows[model], args) : null,
   count: (model) => (mockRows[model] ? 1 : 0),
   aggregate: () => ({ _sum: {} }),
+  groupBy: () => [],
 };
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
@@ -100,7 +151,11 @@ jest.mock("@/lib/prisma", () => ({
     },
   ),
 }));
+const mockAdmin = { user: { id: "admin-1", role: "ADMIN" } };
 jest.mock("@/lib/auth-helpers", () => ({
+  requireApiAuth: jest.fn(async () => ({ session: mockAdmin })),
+  isPrivileged: () => true,
+  authorizeEventAccess: async () => null,
   requireBackofficeSurface: jest.fn(async () => ({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   })),
@@ -187,6 +242,65 @@ it.each<Case>([
     { orgId: "org-1" },
     (b) => [...(b.webinars as unknown[]), ...(b.classes as unknown[])],
     2,
+  ],
+  ...(
+    [
+      ["consultation", "consultations/[consultationId]", "consultationPlan"],
+      ["subscription", "subscriptions/[subscriptionId]", "mentorshipPlan"],
+      ["webinar", "webinars/[webinarId]", "webinarPlan"],
+      ["class", "classes/[classId]", "classPlan"],
+    ] as const
+  ).map(([kind, path, plan]): Case => [
+    `${kind} booking detail`,
+    `@/app/api/bookings/${path}/route`,
+    { [`${kind}Id`]: mockBooking.id },
+    (b) => [B(b).data[plan]],
+    1,
+  ]),
+  ...(
+    [
+      ["webinar bookings", "bookings/webinars", "webinarPlan"],
+      ["class bookings", "bookings/classes", "classPlan"],
+      ["trials", "trials", "mentorshipPlan"],
+    ] as const
+  ).map(([name, path, plan]): Case => [
+    name,
+    `@/app/api/${path}/route`,
+    {},
+    (b) => (b.data as Row[]).map((row) => row[plan]),
+    1,
+  ]),
+  [
+    "trial detail",
+    "@/app/api/trials/[trialId]/route",
+    { trialId: mockBooking.id },
+    (b) => [B(b).data.mentorshipPlan],
+    1,
+  ],
+  [
+    "expert planner",
+    "@/app/api/dashboard/consultant/[consultantId]/planner/route",
+    { consultantId: "ep-1" },
+    (b) => {
+      const { webinars, classes } = B(b).data as Record<string, Row[]>;
+      return [webinars[0].webinarPlan, classes[0].classPlan];
+    },
+    2,
+  ],
+  [
+    "scheduling appointment detail",
+    "@/app/api/scheduling/appointments/[appointmentId]/route",
+    { appointmentId: mockBooking.id },
+    (b) => {
+      const data = B(b).data as Record<string, Row>;
+      return [
+        data.consultation.consultationPlan,
+        data.mentorship.mentorshipPlan,
+        data.webinar.webinarPlan,
+        data.class.classPlan,
+      ];
+    },
+    4,
   ],
 ])("GET %s names INR on each money row", async (_, mod, params, pick, n) => {
   const { GET } = await import(mod);

@@ -1,3 +1,7 @@
+import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import * as Sentry from "@sentry/nextjs";
@@ -465,7 +469,10 @@ export async function POST(request: NextRequest) {
       result.webinar,
       "webinarPlan",
     );
-    return NextResponse.json({ data: transformedWebinar }, { status: 201 });
+    return NextResponse.json(
+      { data: withPlanCurrency(transformedWebinar) },
+      { status: 201 },
+    );
   } catch (error) {
     // --- Zod Error Handling ---
     if (error instanceof z.ZodError) {
@@ -1337,10 +1344,12 @@ export async function PATCH(request: NextRequest) {
     // Transform topics to strings in response
     let responseData;
     if (result.webinar) {
-      responseData = transformNestedPlanTopics(result.webinar, "webinarPlan");
+      responseData = withPlanCurrency(
+        transformNestedPlanTopics(result.webinar, "webinarPlan"),
+      );
     } else {
       responseData = {
-        ...result.webinarPlan,
+        ...withSettlementCurrency(result.webinarPlan),
         topics: result.webinarPlan.topics.map((t) => t.name),
       };
     }

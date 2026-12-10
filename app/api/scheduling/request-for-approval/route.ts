@@ -1,3 +1,4 @@
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -163,7 +164,7 @@ async function replayRequest(
     );
   }
   return NextResponse.json(
-    { message: SUBMITTED_MESSAGE, data: original },
+    { message: SUBMITTED_MESSAGE, data: withPlanCurrency(original) },
     { status: 201 },
   );
 }
@@ -926,7 +927,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         message: SUBMITTED_MESSAGE,
-        data: createdConsultation,
+        data: createdConsultation && withPlanCurrency(createdConsultation),
       },
       { status: 201 },
     );

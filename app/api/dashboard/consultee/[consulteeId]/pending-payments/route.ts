@@ -294,7 +294,7 @@ export async function GET(
           amountPaise:
             frozen?.amountPaise ??
             (consultation.consultationPlan?.pricePaise || 0),
-          currency: (SETTLEMENT_CURRENCY ?? SETTLEMENT_CURRENCY) || "INR",
+          currency: SETTLEMENT_CURRENCY,
           // #1775 P-1 — an order id resolves to our pay page.
           paymentUrl:
             payLinkHref({
