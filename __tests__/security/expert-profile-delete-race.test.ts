@@ -27,6 +27,7 @@ jest.mock("../../lib/prisma", () => {
       mentorship: count(),
       webinar: count(),
       class: count(),
+      membership: count(),
       $transaction: jest.fn(),
     },
   };
