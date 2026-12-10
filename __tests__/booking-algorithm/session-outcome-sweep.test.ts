@@ -83,10 +83,12 @@ jest.mock("../../lib/prisma", () => {
     appointment: {
       findUnique: async () => ({
         class: { classPlan: { title: "Python", recordingEnabled: true } },
-        participants: ["learner", "absent"].map((userId) => ({
-          userId,
-          user: { learnerProfileId: `cp-${userId}` },
-        })),
+        participants: ["0190a000-0000-7000-8000-000000000002", "absent"].map(
+          (userId) => ({
+            userId,
+            user: { learnerProfileId: `cp-${userId}` },
+          }),
+        ),
       }),
     },
     recording: { findFirst: async () => recording.current },
@@ -130,8 +132,16 @@ import {
 
 const at = (m: number) => new Date(Date.UTC(2026, 8, 25, 10, 0) + m * 60_000);
 const stays = (hostLeaves: number) => [
-  { userId: "host", joinedAt: at(0), leftAt: at(hostLeaves) },
-  { userId: "learner", joinedAt: at(0), leftAt: at(60) },
+  {
+    userId: "0190a000-0000-7000-8000-000000000001",
+    joinedAt: at(0),
+    leftAt: at(hostLeaves),
+  },
+  {
+    userId: "0190a000-0000-7000-8000-000000000002",
+    joinedAt: at(0),
+    leftAt: at(60),
+  },
 ];
 const slot = (hostLeaves: number): OutcomeSlot => {
   settle.mockResolvedValue({ kind: "settled", intervals: stays(hostLeaves) });
@@ -155,7 +165,9 @@ const slot = (hostLeaves: number): OutcomeSlot => {
       classId: null,
       webinarId: null,
       mentorship: {
-        mentorshipPlan: { expertProfile: { userId: "host" } },
+        mentorshipPlan: {
+          expertProfile: { userId: "0190a000-0000-7000-8000-000000000001" },
+        },
       },
     },
   } as unknown as OutcomeSlot;
@@ -302,7 +314,12 @@ it.each([
               {
                 appointmentId: "apt-1",
                 role: "LEARNER",
-                userId: { in: ["host", "learner"] },
+                userId: {
+                  in: [
+                    "0190a000-0000-7000-8000-000000000001",
+                    "0190a000-0000-7000-8000-000000000002",
+                  ],
+                },
               },
               { status: { in: ["CONFIRMED"] } },
             ],

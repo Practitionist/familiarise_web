@@ -451,7 +451,7 @@ describe("a refund event is applied only to the payment that was captured", () =
 describe("handleRefundCreated status transition guard", () => {
   test("a stale refund.created does NOT downgrade a SUCCEEDED refund", async () => {
     store.refunds.push({
-      id: "row_1",
+      id: "0190a000-0000-7000-8000-000000000001",
       refundId: "rfnd_1",
       status: "SUCCEEDED",
       paymentId: "pay_1",
@@ -473,7 +473,7 @@ describe("handleRefundCreated status transition guard", () => {
 
   test("a late refund.processed settles a FAILED refund and cascades exactly once", async () => {
     store.refunds.push({
-      id: "row_1",
+      id: "0190a000-0000-7000-8000-000000000001",
       refundId: "rfnd_1",
       status: "FAILED",
       paymentId: "pay_1",
@@ -486,13 +486,16 @@ describe("handleRefundCreated status transition guard", () => {
     expect(applyRefundCascade).toHaveBeenCalledTimes(1);
     expect(applyRefundCascade).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ paymentId: "pay_1", refundId: "row_1" }),
+      expect.objectContaining({
+        paymentId: "pay_1",
+        refundId: "0190a000-0000-7000-8000-000000000001",
+      }),
     );
   });
 
   test("a late refund.processed claims the FAILED placeholder its notes name instead of booking a second row", async () => {
     store.refunds.push({
-      id: "row_1",
+      id: "0190a000-0000-7000-8000-000000000001",
       refundId: "pending_row_1",
       status: "FAILED",
       paymentId: "pay_1",
@@ -510,7 +513,7 @@ describe("handleRefundCreated status transition guard", () => {
         "INR",
         "processed",
         "pay_gateway_1",
-        { reservationId: "row_1" },
+        { reservationId: "0190a000-0000-7000-8000-000000000001" },
       );
 
     await deliver();
@@ -518,7 +521,7 @@ describe("handleRefundCreated status transition guard", () => {
 
     expect(store.refunds).toEqual([
       expect.objectContaining({
-        id: "row_1",
+        id: "0190a000-0000-7000-8000-000000000001",
         refundId: "rfnd_late",
         status: "SUCCEEDED",
         metadata: expect.objectContaining({ settledOwedResettled: true }),
@@ -533,13 +536,16 @@ describe("handleRefundCreated status transition guard", () => {
     expect(applyRefundCascade).toHaveBeenCalledTimes(1);
     expect(applyRefundCascade).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ paymentId: "pay_1", refundId: "row_1" }),
+      expect.objectContaining({
+        paymentId: "pay_1",
+        refundId: "0190a000-0000-7000-8000-000000000001",
+      }),
     );
   });
 
   test("a pending event for a FAILED placeholder returns that row to PENDING under the gateway id, and the later success settles it", async () => {
     store.refunds.push({
-      id: "row_1",
+      id: "0190a000-0000-7000-8000-000000000001",
       refundId: "pending_row_1",
       status: "FAILED",
       paymentId: "pay_1",
@@ -556,14 +562,14 @@ describe("handleRefundCreated status transition guard", () => {
         "INR",
         status,
         "pay_gateway_1",
-        { reservationId: "row_1" },
+        { reservationId: "0190a000-0000-7000-8000-000000000001" },
       );
 
     await deliver("pending");
 
     expect(store.refunds).toEqual([
       expect.objectContaining({
-        id: "row_1",
+        id: "0190a000-0000-7000-8000-000000000001",
         refundId: "rfnd_late",
         status: "PENDING",
       }),
@@ -584,7 +590,7 @@ describe("handleRefundCreated status transition guard", () => {
 
     expect(store.refunds).toEqual([
       expect.objectContaining({
-        id: "row_1",
+        id: "0190a000-0000-7000-8000-000000000001",
         refundId: "rfnd_late",
         status: "SUCCEEDED",
         metadata: expect.objectContaining({ settledOwedResettled: true }),
@@ -593,13 +599,16 @@ describe("handleRefundCreated status transition guard", () => {
     expect(applyRefundCascade).toHaveBeenCalledTimes(1);
     expect(applyRefundCascade).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ paymentId: "pay_1", refundId: "row_1" }),
+      expect.objectContaining({
+        paymentId: "pay_1",
+        refundId: "0190a000-0000-7000-8000-000000000001",
+      }),
     );
   });
 
   test("a pending event never rebinds a FAILED reservation that already holds another gateway refund id", async () => {
     store.refunds.push({
-      id: "row_1",
+      id: "0190a000-0000-7000-8000-000000000001",
       refundId: "rfnd_first",
       status: "FAILED",
       paymentId: "pay_1",
@@ -613,11 +622,11 @@ describe("handleRefundCreated status transition guard", () => {
       "INR",
       "pending",
       "pay_gateway_1",
-      { reservationId: "row_1" },
+      { reservationId: "0190a000-0000-7000-8000-000000000001" },
     );
 
     expect(store.refunds[0]).toEqual({
-      id: "row_1",
+      id: "0190a000-0000-7000-8000-000000000001",
       refundId: "rfnd_first",
       status: "FAILED",
       paymentId: "pay_1",
@@ -628,7 +637,7 @@ describe("handleRefundCreated status transition guard", () => {
 
   test("a stale refund.created cannot reopen a FAILED refund", async () => {
     store.refunds.push({
-      id: "row_1",
+      id: "0190a000-0000-7000-8000-000000000001",
       refundId: "rfnd_1",
       status: "FAILED",
       paymentId: "pay_1",
@@ -642,7 +651,7 @@ describe("handleRefundCreated status transition guard", () => {
 
   test("PENDING → processed maps the enum, settles, and cascades once", async () => {
     store.refunds.push({
-      id: "row_1",
+      id: "0190a000-0000-7000-8000-000000000001",
       refundId: "rfnd_1",
       status: "PENDING",
       paymentId: "pay_1",
@@ -654,7 +663,10 @@ describe("handleRefundCreated status transition guard", () => {
     expect(applyRefundCascade).toHaveBeenCalledTimes(1);
     expect(applyRefundCascade).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ paymentId: "pay_1", refundId: "row_1" }),
+      expect.objectContaining({
+        paymentId: "pay_1",
+        refundId: "0190a000-0000-7000-8000-000000000001",
+      }),
     );
   });
 
@@ -666,7 +678,7 @@ describe("handleRefundCreated status transition guard", () => {
   // for up to a week against a payment that had been captured all along.
   test("a refund whose paymentIntentId is a pay_ id resolves via gatewayPaymentId", async () => {
     store.refunds.push({
-      id: "row_1",
+      id: "0190a000-0000-7000-8000-000000000001",
       refundId: "rfnd_1",
       status: "PENDING",
       paymentId: "pay_1",
@@ -690,7 +702,7 @@ describe("handleRefundCreated status transition guard", () => {
 
   test("same-status redelivery of a PENDING refund is a no-op", async () => {
     store.refunds.push({
-      id: "row_1",
+      id: "0190a000-0000-7000-8000-000000000001",
       refundId: "rfnd_1",
       status: "PENDING",
       paymentId: "pay_1",
@@ -714,7 +726,7 @@ describe("a booking refund's seat is decided as its webhook settles it", () => {
   test("a reservation left PENDING by a gateway timeout ends its seat in the webhook's transaction", async () => {
     // The ₹500 refund reached Razorpay, but the HTTP call timed out: the row kept its placeholder id.
     store.refunds.push({
-      id: "row_1",
+      id: "0190a000-0000-7000-8000-000000000001",
       refundId: "pending_row_1",
       status: "PENDING",
       paymentId: "pay_1",
@@ -737,7 +749,7 @@ describe("a booking refund's seat is decided as its webhook settles it", () => {
       "INR",
       "processed",
       undefined,
-      { reservationId: "row_1" },
+      { reservationId: "0190a000-0000-7000-8000-000000000001" },
     );
 
     expect(store.refunds[0]).toMatchObject({
@@ -752,14 +764,14 @@ describe("a booking refund's seat is decided as its webhook settles it", () => {
       { history: { reason: "refunded", actorUserId: null } },
     );
     expect(mockIntentInTx).toHaveBeenCalledWith(used[0], {
-      refundId: "row_1",
+      refundId: "0190a000-0000-7000-8000-000000000001",
       payerUserId: "user_1",
     });
   });
 
   test("a dashboard refund with no stored intent leaves the seat alone", async () => {
     store.refunds.push({
-      id: "row_1",
+      id: "0190a000-0000-7000-8000-000000000001",
       refundId: "rfnd_1",
       status: "PENDING",
       paymentId: "pay_1",

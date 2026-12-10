@@ -142,7 +142,9 @@ it("the fixture would expose a relation read whole", () => {
 });
 
 it("returns no strike or reliability key at any depth", async () => {
-  const detail = await getConsultantDetail("cp-1");
+  const detail = await getConsultantDetail(
+    "0190a000-0000-7000-8000-000000000001",
+  );
   expect(detail).not.toBeNull();
   const keys = keysOf(detail);
   expect(keys).toContain("webinarPlans");
@@ -150,7 +152,7 @@ it("returns no strike or reliability key at any depth", async () => {
 });
 
 it("lists only plans a buyer can purchase", async () => {
-  await getConsultantDetail("cp-2");
+  await getConsultantDetail("0190a000-0000-7000-8000-000000000002");
   const select = findUnique.mock.calls.at(-1)![0].select as Record<
     string,
     { where: unknown; include?: { classes?: { where: unknown } } }
@@ -186,7 +188,9 @@ describe("certificate files on the public profile", () => {
 
   it("carries a documentOnFile boolean and no file column, and reads filed ids only", async () => {
     certificationFindMany.mockClear();
-    const detail = await getConsultantDetail("cp-3");
+    const detail = await getConsultantDetail(
+      "0190a000-0000-7000-8000-000000000003",
+    );
     const certifications = detail!.user.certifications;
     expect(certifications).toHaveLength(1);
     expect(certifications[0].documentOnFile).toBe(true);
@@ -197,12 +201,14 @@ describe("certificate files on the public profile", () => {
       select: { id: true },
     });
     certificationFindMany.mockResolvedValueOnce([]);
-    const unfiled = await getConsultantDetail("cp-4");
+    const unfiled = await getConsultantDetail(
+      "0190a000-0000-7000-8000-000000000004",
+    );
     expect(unfiled!.user.certifications[0].documentOnFile).toBe(false);
   });
 
   it("selects the cover image and intro video columns", async () => {
-    await getConsultantDetail("cp-5");
+    await getConsultantDetail("0190a000-0000-7000-8000-000000000005");
     const select = findUnique.mock.calls.at(-1)![0].select;
     expect(select).toMatchObject({
       coverImagePath: true,

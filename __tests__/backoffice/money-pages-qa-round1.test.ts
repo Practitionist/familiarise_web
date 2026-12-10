@@ -33,7 +33,7 @@ jest.mock("next/navigation", () => ({
 /** 160 earnings, four to each of 40 creation instants. */
 const mockEarnings = Array.from({ length: 160 }, (_, i) => ({
   id: `earn-${String(i).padStart(3, "0")}`,
-  paymentId: "pay-1",
+  paymentId: "0190a000-0000-7000-8000-000000000001",
   expertProfileId: "cp-1",
   expertSharePaise: 10_000,
   status: "PENDING",
@@ -44,8 +44,12 @@ const mockEarnings = Array.from({ length: 160 }, (_, i) => ({
     user: { name: "Aarav Anderson", email: "aarav@example.test" },
   },
   payment: {
-    id: "pay-1",
-    user: { id: "user-1", name: "Priya Anderson", email: "p@example.test" },
+    id: "0190a000-0000-7000-8000-000000000001",
+    user: {
+      id: "0190a000-0000-7000-8000-000000000002",
+      name: "Priya Anderson",
+      email: "p@example.test",
+    },
     appointment: null,
   },
 }));
@@ -100,23 +104,25 @@ jest.mock("../../lib/prisma", () => ({
     user: {
       findMany: mockRead("user", () => [
         {
-          id: "user-1",
+          id: "0190a000-0000-7000-8000-000000000002",
           name: "Priya Anderson",
           email: "p@example.test",
-          Payment: [{ id: "pay-1", appointment: null }],
+          Payment: [
+            { id: "0190a000-0000-7000-8000-000000000001", appointment: null },
+          ],
         },
       ]),
     },
     appointment: { findMany: mockRead("appointment", () => []) },
     organization: {
       findMany: mockRead("organization", () => [
-        { id: "org-1", name: "Wipro" },
+        { id: "0190a000-0000-7000-8000-000000000005", name: "Wipro" },
       ]),
     },
     lead: {
       findMany: mockRead("lead", () => [
         {
-          id: "lead-1",
+          id: "0190a000-0000-7000-8000-000000000006",
           contactName: "Meera Iyer",
           contactEmail: "meera@example.test",
           companyName: "Acme",
@@ -211,26 +217,36 @@ it.each([
 it("names organisation and lead targets, with at most four reads a page", async () => {
   for (const key of Object.keys(mockReads)) delete mockReads[key];
   const refs = await resolveTargets([
-    { kind: "User", id: "user-1" },
-    { kind: "Payment", id: "pay-1" },
-    { kind: "Appointment", id: "appt-1" },
-    { kind: "AppointmentOccurrence", id: "occ-1" },
-    { kind: "Organization", id: "org-1" },
-    { kind: "Lead", id: "lead-1" },
+    { kind: "User", id: "0190a000-0000-7000-8000-000000000002" },
+    { kind: "Payment", id: "0190a000-0000-7000-8000-000000000001" },
+    { kind: "Appointment", id: "0190a000-0000-7000-8000-000000000003" },
+    {
+      kind: "AppointmentOccurrence",
+      id: "0190a000-0000-7000-8000-000000000004",
+    },
+    { kind: "Organization", id: "0190a000-0000-7000-8000-000000000005" },
+    { kind: "Lead", id: "0190a000-0000-7000-8000-000000000006" },
   ]);
   const reads = Object.values(mockReads).reduce((n, c) => n + c.length, 0);
   expect(reads).toBeLessThanOrEqual(4);
-  expect(refs.get(targetKey("Organization", "org-1"))?.person).toMatchObject({
+  expect(
+    refs.get(targetKey("Organization", "0190a000-0000-7000-8000-000000000005"))
+      ?.person,
+  ).toMatchObject({
     name: "Wipro",
   });
-  expect(refs.get(targetKey("Lead", "lead-1"))?.person).toMatchObject({
+  expect(
+    refs.get(targetKey("Lead", "0190a000-0000-7000-8000-000000000006"))?.person,
+  ).toMatchObject({
     name: "Meera Iyer (Acme)",
     email: "meera@example.test",
   });
-  expect(refs.get(targetKey("User", "user-1"))?.person?.name).toBe(
-    "Priya Anderson",
-  );
-  expect(refs.get(targetKey("Payment", "pay-1"))?.person?.name).toBe(
-    "Priya Anderson",
-  );
+  expect(
+    refs.get(targetKey("User", "0190a000-0000-7000-8000-000000000002"))?.person
+      ?.name,
+  ).toBe("Priya Anderson");
+  expect(
+    refs.get(targetKey("Payment", "0190a000-0000-7000-8000-000000000001"))
+      ?.person?.name,
+  ).toBe("Priya Anderson");
 });
