@@ -83,7 +83,7 @@ function buildPayloadFor(
     invoice: {
       invoiceNumber: candidate.invoiceNumber,
       issuedAt: candidate.issuedAt,
-      reverseCharge: candidate.reverseCharge,
+      reverseCharge: candidate.isReverseCharge,
       lutNumber: candidate.lutNumber,
       subtotalPaise: candidate.subtotalPaise,
       cgstPaise: candidate.cgstPaise,
@@ -143,7 +143,7 @@ function fetchIrpCandidates(
       id: true,
       invoiceNumber: true,
       issuedAt: true,
-      reverseCharge: true,
+      isReverseCharge: true,
       lutNumber: true,
       subtotalPaise: true,
       cgstPaise: true,

@@ -108,7 +108,7 @@ describe("concurrent refund reviews", () => {
       await prisma.supportFinancialRecommendation.findUniqueOrThrow({
         where: { id: recommendationId },
       });
-    expect(stored.approved).toBe(true);
+    expect(stored.isApproved).toBe(true);
     expect([first.userId, second.userId]).toContain(stored.decidedById);
     expect(
       (await decidedEvents(caseId, recommendationId)).map(
@@ -140,7 +140,7 @@ describe("concurrent refund reviews", () => {
         where: { id: recommendationId },
       });
     const approvedWon = stored.decidedById === approver.userId;
-    expect(stored.approved).toBe(approvedWon);
+    expect(stored.isApproved).toBe(approvedWon);
     expect(
       (await decidedEvents(caseId, recommendationId)).map(
         (event) => event.note,

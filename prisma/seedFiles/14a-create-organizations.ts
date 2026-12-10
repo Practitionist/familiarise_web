@@ -419,7 +419,7 @@ async function seedWipro(
       taxRate: 0.18,
       hsnCode: "999293",
       placeOfSupply: "KA",
-      reverseCharge: false,
+      isReverseCharge: false,
       gstin: "29AABCW1234K1Z5",
       irn: null,
       irpStatus: IrpStatus.PENDING,

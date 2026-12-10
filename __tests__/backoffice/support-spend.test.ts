@@ -94,7 +94,7 @@ jest.mock("../../lib/prisma", () => ({
         };
       }) => {
         mockRecFindMany(args);
-        const { paymentId, approved, id } = args.where;
+        const { paymentId, isApproved: approved, id } = args.where;
         return mockRecommendations.filter(
           (r) =>
             paymentId.in.includes(r.paymentId) &&
@@ -196,10 +196,30 @@ describe("committedSupportPaiseByPayment", () => {
 
   it("leaves out only the excluded recommendation", async () => {
     mockRecommendations.push(
-      { id: "rec-1", paymentId: "pay-1", amountPaise: 200_000, isApproved: true },
-      { id: "rec-2", paymentId: "pay-1", amountPaise: 100_000, isApproved: true },
-      { id: "rec-3", paymentId: "pay-1", amountPaise: 900_000, isApproved: null },
-      { id: "rec-4", paymentId: "pay-2", amountPaise: 50_000, isApproved: true },
+      {
+        id: "rec-1",
+        paymentId: "pay-1",
+        amountPaise: 200_000,
+        isApproved: true,
+      },
+      {
+        id: "rec-2",
+        paymentId: "pay-1",
+        amountPaise: 100_000,
+        isApproved: true,
+      },
+      {
+        id: "rec-3",
+        paymentId: "pay-1",
+        amountPaise: 900_000,
+        isApproved: null,
+      },
+      {
+        id: "rec-4",
+        paymentId: "pay-2",
+        amountPaise: 50_000,
+        isApproved: true,
+      },
     );
     mockRecFindMany.mockClear();
     const committed = await committedSupportPaiseByPayment(

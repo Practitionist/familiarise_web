@@ -145,13 +145,23 @@ export async function inRetimeFreeLeave(
     kind === "webinar"
       ? await tx.webinar.findUnique({
           where: { id: eventId },
-          select: { retimeDeadlineAt: true, appointment: { select: { id: true } } },
+          select: {
+            retimeDeadlineAt: true,
+            appointment: { select: { id: true } },
+          },
         })
       : await tx.class.findUnique({
           where: { id: eventId },
-          select: { retimeDeadlineAt: true, appointment: { select: { id: true } } },
+          select: {
+            retimeDeadlineAt: true,
+            appointment: { select: { id: true } },
+          },
         });
-  if (!event?.retimeDeadlineAt || event.retimeDeadlineAt <= now || !event.appointment) {
+  if (
+    !event?.retimeDeadlineAt ||
+    event.retimeDeadlineAt <= now ||
+    !event.appointment
+  ) {
     return false;
   }
   const moved = await tx.appointmentOccurrence.count({

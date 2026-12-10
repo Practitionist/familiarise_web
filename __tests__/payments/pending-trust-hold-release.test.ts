@@ -211,7 +211,9 @@ describe("releaseHeldEarnings restores the recorded prior", () => {
   ])(
     "a row held from %s (holdUntilAt %s) returns to %s",
     async (from, holdUntilAt, to) => {
-      const { store, tx } = await opsHeld([earning("e1", from, { holdUntilAt })]);
+      const { store, tx } = await opsHeld([
+        earning("e1", from, { holdUntilAt }),
+      ]);
 
       const out = await releaseHeldEarnings(tx, "e1", "review clean", "adm-1");
 

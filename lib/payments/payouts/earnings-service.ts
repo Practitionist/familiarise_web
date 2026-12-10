@@ -1356,7 +1356,11 @@ async function createMultiPartyConsultantEarnings(
         appointmentOccurrenceId,
         status: initialEarningStatus,
         // The new-expert days follow each payee, never the owner's standing.
-        holdUntilAt: await withNewExpertHold(tx, p.expertProfileId, holdUntilAt),
+        holdUntilAt: await withNewExpertHold(
+          tx,
+          p.expertProfileId,
+          holdUntilAt,
+        ),
         currency: "INR",
       },
     });
@@ -1470,7 +1474,11 @@ async function createSingleOwnerConsultantEarnings(
       expertSharePaise: totalConsultantPool,
       appointmentOccurrenceId,
       status: initialEarningStatus,
-      holdUntilAt: await withNewExpertHold(tx, consultantProfileId, holdUntilAt),
+      holdUntilAt: await withNewExpertHold(
+        tx,
+        consultantProfileId,
+        holdUntilAt,
+      ),
       currency: "INR",
     },
   });

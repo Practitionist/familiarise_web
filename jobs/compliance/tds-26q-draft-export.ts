@@ -557,7 +557,9 @@ export async function runTdsReturnDraftExport(
         },
       });
 
-      const alreadyReported = records.filter((r) => r.isReportedInForm26Q).length;
+      const alreadyReported = records.filter(
+        (r) => r.isReportedInForm26Q,
+      ).length;
 
       const byDeductee = accumulateByDeductee(records);
       const consultantIds = [...byDeductee.values()]

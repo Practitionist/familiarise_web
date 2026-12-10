@@ -319,7 +319,9 @@ describe("a confirmed reschedule releases the reallocation buffer", () => {
       jest.useRealTimers();
     }
     expect(mockAllocate).not.toHaveBeenCalled();
-    expect(state.consultant.every((r) => r.holdUntilAt === buffered)).toBe(true);
+    expect(state.consultant.every((r) => r.holdUntilAt === buffered)).toBe(
+      true,
+    );
     expect(state.org.every((r) => r.holdUntilAt === buffered)).toBe(true);
   });
 });

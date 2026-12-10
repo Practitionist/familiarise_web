@@ -104,8 +104,7 @@ async function runMsmePaymentAlertsUnlocked(): Promise<{
       ownerId: r.expertProfileId,
     })),
   ].sort(
-    (a, b) =>
-      (a.mustPayByAt?.getTime() ?? 0) - (b.mustPayByAt?.getTime() ?? 0),
+    (a, b) => (a.mustPayByAt?.getTime() ?? 0) - (b.mustPayByAt?.getTime() ?? 0),
   );
 
   const atRisk = atRiskRows.length;

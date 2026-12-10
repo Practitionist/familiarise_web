@@ -298,7 +298,7 @@ export async function rollupOrgInvoiceAccruals(params: {
               gst.igstPaise + gst.cgstPaise + gst.sgstPaise > 0 ? 0.18 : 0,
             hsnCode: gst.hsnCode,
             placeOfSupply: gst.placeOfSupply,
-            reverseCharge: gst.reverseCharge,
+            isReverseCharge: gst.reverseCharge,
             gstin: org.taxInfo?.gstin ?? null,
             lutNumber: lutNumberForSupply(gst.reason),
             irpStatus: "PENDING",

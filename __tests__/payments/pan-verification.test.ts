@@ -70,7 +70,11 @@ const verifyPan = (body: Record<string, unknown>) =>
     { params: Promise.resolve({ userId: "u_1" }) },
   );
 
-function consultant(name: string, holder: string | null, isPanVerified = false) {
+function consultant(
+  name: string,
+  holder: string | null,
+  isPanVerified = false,
+) {
   tx.expertProfile.findUnique.mockResolvedValue({
     id: "cp_1",
     user: { name },

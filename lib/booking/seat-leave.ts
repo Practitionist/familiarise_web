@@ -270,7 +270,13 @@ export async function planSelfLeave(
         select: { retimeDeadlineAt: true },
       }),
     ]);
-    assertOutsideWindow(next, joinedAt, windowHours, now, !event?.retimeDeadlineAt);
+    assertOutsideWindow(
+      next,
+      joinedAt,
+      windowHours,
+      now,
+      !event?.retimeDeadlineAt,
+    );
     return { mode: "full" };
   }
   await refuseWhileVoidPending(tx, seat, payment, userId, now);

@@ -264,7 +264,7 @@ async function generateSubscriptionInvoices(
               totalPaise: gst.totalPaise,
               hsnCode: gst.hsnCode,
               placeOfSupply: gst.placeOfSupply,
-              reverseCharge: gst.reverseCharge,
+              isReverseCharge: gst.reverseCharge,
               gstin: sub.contract.organization.taxInfo?.gstin ?? null,
               lineItems: {
                 create: [

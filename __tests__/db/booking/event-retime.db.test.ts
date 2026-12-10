@@ -80,7 +80,9 @@ describe("webinar re-time", () => {
       select: { retimeDeadlineAt: true },
     });
     expect(event.retimeDeadlineAt).toEqual(result.retimeDeadlineAt);
-    expect(result.retimeDeadlineAt.getTime()).toBeLessThanOrEqual(newStart.getTime());
+    expect(result.retimeDeadlineAt.getTime()).toBeLessThanOrEqual(
+      newStart.getTime(),
+    );
 
     // The busy attendee's notice is flagged and names the free-leave deadline,
     // staged in the move's transaction.

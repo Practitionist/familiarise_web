@@ -263,6 +263,8 @@ The list is from a scan against `9ae6027d1` and uses the model spellings of that
 
 ## AC-J. Names
 
+Built on the baseline branch: AC-J8 and J10 (record: `docs/decisions/2026-12-11-baseline-accepted-names-instants-flags.md`). The other AC-J entries are separate pull requests.
+
 Each is a rename inside the baseline; where the entry says "relation", the database does not change. Counts of affected files are the audit's estimates, not re-measured, except where measured below; the compiler finds every one.
 
 | Entry  | Today                                                                                                                                                                                                                                                                                                                                                                                                                                            | Becomes                                                                                                                                                                                                 | Notes                                                                                                                                                                                                                                            |

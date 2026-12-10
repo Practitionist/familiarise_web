@@ -311,7 +311,7 @@ describe("closing a delivery out", () => {
   it("records success with isProcessed: true, processedAt Date, null error, and non-null claimedAt", async () => {
     await markWebhookEventProcessed("e1", undefined);
     const data = mockUpdate.mock.calls[0][0].data;
-    expect(data.processed).toBe(true);
+    expect(data.isProcessed).toBe(true);
     expect(data.processedAt).toBeInstanceOf(Date);
     expect(data.claimedAt).toBeInstanceOf(Date);
     expect(data.error).toBeNull();
@@ -321,14 +321,14 @@ describe("closing a delivery out", () => {
     await markWebhookEventProcessed("e1", undefined, { claimedAt: null });
     const data = mockUpdateMany.mock.calls[0][0].data;
     expect(data.claimedAt).toBeInstanceOf(Date);
-    expect(data.processed).toBe(true);
+    expect(data.isProcessed).toBe(true);
   });
 
   it("does NOT let an empty error message read as success and keeps isProcessed: false / processedAt: null", async () => {
     await markWebhookEventProcessed("e1", "");
     const data = mockUpdate.mock.calls[0][0].data;
     expect(data.error).toBe("");
-    expect(data.processed).toBe(false);
+    expect(data.isProcessed).toBe(false);
     expect(data.processedAt).toBeNull();
   });
 
@@ -336,7 +336,7 @@ describe("closing a delivery out", () => {
     await markWebhookEventProcessed("e1", "handler exploded");
     const data = mockUpdate.mock.calls[0][0].data;
     expect(data.error).toBe("handler exploded");
-    expect(data.processed).toBe(false);
+    expect(data.isProcessed).toBe(false);
     expect(data.processedAt).toBeNull();
   });
 });

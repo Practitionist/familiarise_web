@@ -86,7 +86,7 @@ export type ReconcileReport = {
   id: string;
   runAt: Date;
   scope: string;
-  ok: boolean;
+  isBalanced: boolean;
   durationMs: number;
   summary: ReconcileCounts & {
     /** Every finding the run raised, baselined or not. */
@@ -1838,7 +1838,7 @@ async function loadReconciliationReport(opts: ReconcileScope) {
       await prisma.ledgerReconciliationReport.update({
         where: { id: row.id },
         data: {
-          ok: false,
+          isBalanced: false,
           summary: {
             status: "FAILED",
             error: "Interrupted audit had no resumable checkpoint",
@@ -1849,7 +1849,7 @@ async function loadReconciliationReport(opts: ReconcileScope) {
     row = await prisma.ledgerReconciliationReport.create({
       data: {
         scope: opts.scope,
-        ok: false,
+        isBalanced: false,
         durationMs: 0,
         summary: {
           ...EMPTY_COUNTS,
@@ -1983,7 +1983,7 @@ async function runReconcileLedgersUnlocked(
     const report = await prisma.ledgerReconciliationReport.update({
       where: { id: row.id },
       data: {
-        ok: status === "COMPLETED" && baseline.ok,
+        isBalanced: status === "COMPLETED" && baseline.ok,
         durationMs: activeDurationMs,
         summary,
         findings: ctx.findings,
@@ -1994,7 +1994,7 @@ async function runReconcileLedgersUnlocked(
       id: report.id,
       runAt: report.runAt,
       scope: opts.scope,
-      ok: report.ok,
+      isBalanced: report.isBalanced,
       durationMs: report.durationMs,
       summary,
       findings: ctx.findings,

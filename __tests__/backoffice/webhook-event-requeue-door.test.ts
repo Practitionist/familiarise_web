@@ -50,7 +50,7 @@ const row = (error: string | null, isProcessed = false) => ({
   eventId: "refund.processed:rfnd_1:evt_1",
   eventType: "refund.processed",
   provider: "RAZORPAY",
-  processed,
+  isProcessed,
   error,
 });
 

@@ -37,7 +37,10 @@ function weekly(firstStartMs: number): LedgerOccurrence[] {
   });
 }
 
-function fakeTx(occurrences: LedgerOccurrence[], retimeDeadlineAt: Date | null = null) {
+function fakeTx(
+  occurrences: LedgerOccurrence[],
+  retimeDeadlineAt: Date | null = null,
+) {
   return {
     class: {
       findUnique: jest.fn(async () => ({

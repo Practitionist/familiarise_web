@@ -1378,7 +1378,9 @@ function buildStatusDatesPatch(
 } {
   if (!status) return {};
   const bankedPause =
-    existing.awaitingUserSinceAt !== null ? userRepliedPatch(existing, now) : {};
+    existing.awaitingUserSinceAt !== null
+      ? userRepliedPatch(existing, now)
+      : {};
   if (status === "RESOLVED") {
     return { resolvedAt: now, closedAt: null, ...bankedPause };
   }

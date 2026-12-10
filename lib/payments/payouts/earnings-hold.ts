@@ -121,7 +121,11 @@ export async function stampConsultantHolds(
     const res = await db.expertEarnings.updateMany({
       where: { ...where, expertProfileId: consultantProfileId },
       data: {
-        holdUntilAt: await withNewExpertHold(db, consultantProfileId, holdUntilAt),
+        holdUntilAt: await withNewExpertHold(
+          db,
+          consultantProfileId,
+          holdUntilAt,
+        ),
       },
     });
     stamped += res.count;
