@@ -6,6 +6,8 @@
 // webhook. These pin that the orphan reconciler, attendance settlement and the
 // outcome sweep leave it, and the session's outcome and money, as they were.
 
+import type { MeetingEndReason } from "@prisma/client";
+
 const rows: Room[] = [];
 interface Room {
   id: string;
@@ -14,7 +16,7 @@ interface Room {
   lastStreamSessionId: string | null;
   lastJoinedAt: Date | null;
   endedAt: Date | null;
-  endedReason: string | null;
+  endedReason: MeetingEndReason | null;
   attendanceSettledAt: Date | null;
   streamReportReadySessionIds: string[];
   occurrence: { id: string; endsAt: Date };
@@ -90,7 +92,7 @@ const uploadRoom = (): Room => ({
   lastStreamSessionId: null,
   lastJoinedAt: null,
   endedAt: endsAt,
-  endedReason: "stream_not_found",
+  endedReason: "STREAM_NOT_FOUND",
   attendanceSettledAt: now,
   streamReportReadySessionIds: [],
   occurrence: { id: "occ-1", endsAt },
@@ -181,7 +183,7 @@ describe("the outcome sweep and money", () => {
     expect(
       classifySessionOutcome({
         ...input,
-        meeting: { endedAt: endsAt, endedReason: "stream_not_found" },
+        meeting: { endedAt: endsAt, endedReason: "STREAM_NOT_FOUND" },
       }).outcome,
     ).toBe("NOBODY_JOINED");
     expect(gate(roomless("SCHEDULED", null))).toBe("SESSION_OUTCOME_PENDING");

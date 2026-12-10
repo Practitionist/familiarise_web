@@ -22,7 +22,7 @@ model User {
   email               String   @unique @db.VarChar(320)
   emailVerified       Boolean  @default(false)
   image               String?
-  phone               String?  @unique
+  phone               String?  @unique @db.VarChar(16) // E.164, normalised by schemas/phone.ts
   address             String?
   onlineStatus        Boolean  @default(false)
   timezone            String? @db.VarChar(64)
@@ -398,7 +398,7 @@ model SupportCase {
   assignedToId String?
   assignedTo   User?   @relation("SupportCaseAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
 
-  callbackPhone  String? @db.VarChar(32)
+  callbackPhone  String? @db.VarChar(16) // E.164, normalised by schemas/phone.ts
   callbackWindow String? @db.VarChar(64)
 
   ackDueAt               DateTime? @db.Timestamptz(3)
@@ -3941,8 +3941,8 @@ model ConsultationPlan {
   recordingEnabled Boolean   @default(false)
   language         String    @default("English")
   level            PlanLevel @default(BEGINNER)
-  prerequisites    String?   @default("None")
-  materialProvided String?   @default("None")
+  prerequisites    String?
+  materialProvided String?
   learningOutcomes String[]  @default([])
   // Buyer-facing positioning: who the offering is for, and what the price buys.
   targetAudience   String[]  @default([])
@@ -4078,8 +4078,8 @@ model MentorshipPlan {
   emailSupport           PlanEmailSupport @default(GENERAL)
   language               String           @default("English")
   level                  PlanLevel        @default(BEGINNER)
-  prerequisites          String?          @default("None")
-  materialProvided       String?          @default("None")
+  prerequisites          String?
+  materialProvided       String?
   learningOutcomes       String[]         @default([])
   // See ConsultationPlan.targetAudience.
   targetAudience         String[]         @default([])
@@ -4344,8 +4344,8 @@ model WebinarPlan {
   refundWindowHours               Int? // #1780 row 2 — free-cancellation window before start, 24–168 h (null → 24)
   language                        String    @default("English")
   level                           PlanLevel @default(BEGINNER)
-  prerequisites                   String?   @default("None")
-  materialProvided                String?   @default("None")
+  prerequisites                   String?
+  materialProvided                String?
   learningOutcomes                String[]  @default([])
   // See ConsultationPlan.targetAudience.
   targetAudience                  String[]  @default([])
@@ -4485,8 +4485,8 @@ model ClassPlan {
   lateJoinersGetPastRecordings Boolean          @default(false)
   language                     String           @default("English")
   level                        PlanLevel        @default(BEGINNER)
-  prerequisites                String?          @default("None")
-  materialProvided             String?          @default("None")
+  prerequisites                String?
+  materialProvided             String?
   learningOutcomes             String[]         @default([])
   // See ConsultationPlan.targetAudience.
   targetAudience               String[]         @default([])
@@ -5549,7 +5549,7 @@ model Meeting {
 
   // Session lifecycle
   endedAt     DateTime? @db.Timestamptz(3) // When session actually ended
-  endedReason String? // One of MEETING_END_REASONS (lib/meetings/end-reasons.ts); sidecar CHECK meeting_ended_reason_known
+  endedReason MeetingEndReason?
 
   // Room time: the booked end is AppointmentOccurrence.endsAt; the room closes at endsAt + extendedSeconds
   extendedSeconds Int @default(0)
@@ -5599,6 +5599,21 @@ model Meeting {
   @@index([maintenanceWindowId, maintenanceChannelFrozenAt, endedAt])
   @@index([maintenanceWindowId, maintenanceChannelRecoveredAt])
   @@index([organizationId, createdAt])
+}
+
+/// Why a room ended; lib/meetings/end-reasons.ts gives each value its rejoin, reopen and money policy.
+enum MeetingEndReason {
+  CALL_ENDED            @map("call_ended")
+  MAINTENANCE           @map("maintenance")
+  ORG_DEACTIVATED       @map("org_deactivated")
+  ORG_DELETED           @map("org_deleted")
+  SESSION_TIMEOUT       @map("session_timeout")
+  ENDED_EARLY           @map("ended_early")
+  STREAM_ENDED          @map("stream_ended")
+  RECONCILED            @map("reconciled")
+  RECONCILED_NO_END     @map("reconciled_no_end")
+  STREAM_NOT_FOUND      @map("stream_not_found")
+  STREAM_NOT_CONFIGURED @map("stream_not_configured")
 }
 
 /// #1134 P1-7 — per-session recording consent.
@@ -5955,7 +5970,7 @@ model DigitalProductReviewRevision {
 model Recording {
   id                String   @id @default(cuid())
   title             String
-  recordingUrl      String
+  recordingUrl      String? // null when no file is held at the vendor URL
   durationInMinutes Int
   recordedAt        DateTime @db.Timestamptz(3)
 
@@ -8776,7 +8791,7 @@ model Lead {
   companyName    String?
   contactName    String
   contactEmail   String @db.VarChar(320)
-  phone          String?
+  phone          String?    @db.VarChar(16) // E.164, normalised by schemas/phone.ts
   subject        String
   message        String     @db.Text
   status         LeadStatus @default(NEW)

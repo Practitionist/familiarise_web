@@ -54,7 +54,7 @@ jest.mock("../../lib/prisma", () => ({
         id: "ms-1",
         streamCallId: "occurrence-slot-1",
         endedAt: new Date(Date.now() - 2 * 60_000),
-        endedReason: "call_ended",
+        endedReason: "CALL_ENDED",
         extendedSeconds: 900,
         extensionsUsed: 1,
         occurrence: {

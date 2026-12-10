@@ -165,7 +165,7 @@ const classify = (
     endsAt: at(60),
     hostUserIds: ["host"],
     intervals,
-    meeting: { endedAt: at(60), endedReason: "session_timeout" },
+    meeting: { endedAt: at(60), endedReason: "SESSION_TIMEOUT" },
     maintenanceWindows: windows,
   }).outcome;
 const learnerOnly = [{ userId: "l", joinedAt: at(0), leftAt: at(60) }];

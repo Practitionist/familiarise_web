@@ -81,7 +81,7 @@ async function stageHalfHourTimeout(
     where: { id: room.meetingId },
     data: {
       endedAt: new Date(room.startsAt.getTime() + 30 * MIN),
-      endedReason: "session_timeout",
+      endedReason: "SESSION_TIMEOUT",
       streamReportReadySessionIds: ["S"],
     },
   });
@@ -127,7 +127,7 @@ it("a host's deliberate end that lands after the sweep loaded the room stamps no
   const slot = await loadSlot(room.occurrenceId);
   await prisma.meeting.update({
     where: { id: room.meetingId },
-    data: { endedReason: "call_ended" },
+    data: { endedReason: "CALL_ENDED" },
   });
 
   const now = new Date(room.endsAt.getTime() + READ_AT);
@@ -157,7 +157,7 @@ it("a void that would land while a door holds the booking's lock waits: the door
   await stageHalfHourTimeout(room);
   await prisma.meeting.update({
     where: { id: room.meetingId },
-    data: { endedReason: "call_ended" },
+    data: { endedReason: "CALL_ENDED" },
   });
   const now = new Date(room.endsAt.getTime() + READ_AT);
 
@@ -240,7 +240,7 @@ it("a host's deliberate end that commits while the outcome write waits on the se
       // The host's "End for everyone" at the same moment commits on another connection.
       await prisma.meeting.update({
         where: { id: room.meetingId },
-        data: { endedReason: "call_ended" },
+        data: { endedReason: "CALL_ENDED" },
       });
     },
     { timeout: 20_000 },
@@ -313,7 +313,7 @@ it("an ops re-read during which a host's end commits stores nothing; asked again
   // The host's "End for everyone" at 30 minutes commits while Stream is being read.
   await prisma.meeting.update({
     where: { id: room.meetingId },
-    data: { endedReason: "call_ended" },
+    data: { endedReason: "CALL_ENDED" },
   });
   release();
 
@@ -350,7 +350,7 @@ it("an eight-hour consultation that overran to just before its booked end plus s
     where: { id: room.meetingId },
     data: {
       endedAt: hostEnd,
-      endedReason: "call_ended",
+      endedReason: "CALL_ENDED",
       streamReportReadySessionIds: ["A"],
       lastStreamSessionId: "A",
     },
@@ -463,7 +463,7 @@ it("a host's end whose session lookup fails is stamped as before, keeping the se
 
   expect(
     await recordMeetingEndedSynchronously(room.streamCallId, hostEnd),
-  ).toMatchObject({ kind: "recorded", endedReason: "call_ended" });
+  ).toMatchObject({ kind: "recorded", endedReason: "CALL_ENDED" });
   expect(
     await prisma.meeting.findUniqueOrThrow({
       where: { id: room.meetingId },
@@ -514,7 +514,7 @@ it("a host end that commits during the Stream read moves the cutoff, so the read
   // The host's end commits while Stream is being read; its lookup named no session.
   await prisma.meeting.update({
     where: { id: room.meetingId },
-    data: { endedAt: hostEnd, endedReason: "call_ended" },
+    data: { endedAt: hostEnd, endedReason: "CALL_ENDED" },
   });
   release();
 

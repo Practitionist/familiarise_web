@@ -14,7 +14,7 @@
 import { stageOrgDeactivatedNotices } from "@/lib/enterprise/org-deactivated-notice";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { Prisma, type OrgRole } from "@prisma/client";
+import { Prisma, MeetingEndReason, type OrgRole } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   orgDetailsInclude,
@@ -34,7 +34,6 @@ import { numericStateCode } from "@/lib/compliance/state-codes";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 import { isStreamConfigured } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
-import type { MeetingEndReason } from "@/lib/meetings/end-reasons";
 import { endActiveStreamVideoCalls } from "@/lib/stream/channel-administration";
 import { MIN_ORG_RETENTION_DAYS } from "@/lib/stream/recording-retention";
 import {
@@ -45,7 +44,7 @@ import {
   registeredAddressIsWhole,
 } from "@/schemas/registered-address";
 
-const ORG_DELETED_CALL_REASON: MeetingEndReason = "org_deleted";
+const ORG_DELETED_CALL_REASON = MeetingEndReason.ORG_DELETED;
 
 const SizeBucketSchema = z.enum([
   "SMALL_1_50",
