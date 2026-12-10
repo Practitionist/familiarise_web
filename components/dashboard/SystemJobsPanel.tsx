@@ -56,10 +56,11 @@ import { reconcileFeedbackSchema } from "@/schemas/backoffice/reconciliation";
 
 /** The newest moment the job ran or was skipped for having no work. */
 function lastRunAt(metric: JobRunMetric | undefined): string | null {
-  const at = [metric?.lastRun?.at, metric?.lastSuccessAt]
-    .flatMap((value) => (value ? [value] : []))
-    .sort();
-  return at.at(-1) ?? null;
+  // Both are ISO instants, so the later one is the greater string.
+  return [metric?.lastRun?.at, metric?.lastSuccessAt].reduce<string | null>(
+    (latest, at) => (at && (latest === null || at > latest) ? at : latest),
+    null,
+  );
 }
 
 function TimeWithAge({
