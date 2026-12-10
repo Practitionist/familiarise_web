@@ -82,7 +82,6 @@ describe("client money interfaces name the field the schema declares", () => {
     ["Payment", "types/payments.ts", "PaymentDetail"],
     // #1527 — the support case's payment card (types/tickets.ts retired).
     ["Payment", "types/support-case.ts", "CasePayment"],
-    ["Payment", "types/subscriptions.ts", "SubscriptionListItem"],
   ])("%s (schema) matches %s → %s", (model, file, iface) => {
     expect(interfaceMoneyField(read(file), iface)).toBe(
       schemaMoneyField(model),
@@ -96,8 +95,8 @@ describe("client money interfaces name the field the schema declares", () => {
 
 describe("paise values reach a paise formatter", () => {
   const PAISE_PAGES = [
-    "components/dashboard/shared/RefundsPage.tsx",
-    "components/dashboard/shared/DisputesPage.tsx",
+    "components/dashboard/backoffice/refunds/refund-columns.tsx",
+    "components/dashboard/backoffice/disputes/dispute-columns.tsx",
     "components/dashboard/shared/DisputeDetailPage.tsx",
   ];
 

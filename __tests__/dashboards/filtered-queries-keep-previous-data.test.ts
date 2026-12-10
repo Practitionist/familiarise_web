@@ -42,10 +42,10 @@ const FILTER_DRIVEN_QUERIES = [
   "app/dashboard/organization/[orgId]/purchase-orders/PurchaseOrdersPanel.tsx",
   "components/dashboard/shared/OperatorAppointmentsClient.tsx",
   // Already correct before this sweep — kept so they cannot regress.
-  "components/dashboard/shared/DisputesPage.tsx",
+  // The Payments, Mentorships, Refunds and Disputes lists share this hook.
+  "components/dashboard/backoffice/money/useMoneyList.ts",
   "components/dashboard/shared/FeedbackPage.tsx",
   "components/dashboard/backoffice/support/useInboxList.ts",
-  "components/dashboard/shared/SubscriptionsPage.tsx",
 ];
 
 describe("filter-driven dashboard queries keep the previous page on screen", () => {

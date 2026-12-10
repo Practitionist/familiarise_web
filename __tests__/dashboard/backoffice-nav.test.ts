@@ -142,7 +142,6 @@ describe("buildBackofficeNav", () => {
       "money/payouts",
       "money/earnings",
       "invoices",
-      "subscriptions",
       "tds",
       "verification",
       "compliance",
@@ -206,7 +205,6 @@ describe("buildBackofficeNav", () => {
       "money/approvals",
       "money/support-spend",
       "invoices",
-      "subscriptions",
       "referral-credits",
       "platform-fees",
       "tds",
@@ -265,10 +263,10 @@ describe("buildBackofficeNav", () => {
     }
   });
 
-  it("counts 33 items for an admin and 20 for staff with every conditional item shown", () => {
+  it("counts 32 items for an admin and 19 for staff with every conditional item shown", () => {
     const options = { showTds: true, showApprovals: true };
-    expect(flatten(nav("admin", options))).toHaveLength(33);
-    expect(flatten(nav("staff", options))).toHaveLength(20);
+    expect(flatten(nav("admin", options))).toHaveLength(32);
+    expect(flatten(nav("staff", options))).toHaveLength(19);
   });
 
   it("has no Products item: reported products are a tab of Moderation", () => {

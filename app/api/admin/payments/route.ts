@@ -1,12 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
-import {
-  AppointmentsType,
-  PaymentGateway,
-  PaymentStatus,
-  Prisma,
-} from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
@@ -18,24 +12,20 @@ import {
   type CsvColumn,
 } from "@/lib/backoffice/csv-export";
 import { readPageParams } from "@/lib/backoffice/list-paging";
-import type { PaymentListItem } from "@/lib/backoffice/money-list-schemas";
 import {
-  PARTIAL_SEARCH_COUNT_CAP,
-  paymentSearch,
-} from "@/lib/backoffice/money-search";
+  paymentListQuerySchema,
+  paymentListWhere,
+} from "@/lib/backoffice/money-list-filters";
+import {
+  refundedMarker,
+  type PaymentListItem,
+  type RefundedMarker,
+} from "@/lib/backoffice/money-list-schemas";
+import { PARTIAL_SEARCH_COUNT_CAP } from "@/lib/backoffice/money-search";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { gatewayLabel } from "@/lib/labels/money-labels";
 import { SESSION_TYPE_LABEL } from "@/lib/labels/org-labels";
 import { paymentStatusBadge } from "@/lib/labels/session-labels";
-
-const FiltersSchema = z.object({
-  status: z.nativeEnum(PaymentStatus).optional(),
-  gateway: z.nativeEnum(PaymentGateway).optional(),
-  appointmentType: z.nativeEnum(AppointmentsType).optional(),
-  search: z.string().trim().max(200).optional(),
-  orgId: z.string().trim().max(128).optional(),
-  format: z.enum(["csv"]).optional(),
-});
 
 /** Allowlist: the payer instrument hashes, metadata and refund-owed notes never leave the server. */
 const PAYMENT_LIST_SELECT = {
@@ -50,6 +40,9 @@ const PAYMENT_LIST_SELECT = {
   createdAt: true,
   user: { select: { id: true, name: true, email: true } },
   appointment: { select: BOOKING_TITLE_SELECT },
+  digitalProductPurchase: { select: { product: { select: { title: true } } } },
+  refunds: { where: { status: "SUCCEEDED" }, select: { amountPaise: true } },
+  disputes: { select: { id: true } },
   consumerInvoice: {
     select: { id: true, invoiceNumber: true, issuedAt: true },
   },
@@ -68,10 +61,16 @@ const readPayments = (
     select: PAYMENT_LIST_SELECT,
   });
 
+type PaymentRow = Awaited<ReturnType<typeof readPayments>>[number];
+
+/** Paise arrive as numbers; the payload type still says bigint. */
+function refundedOf(p: PaymentRow): RefundedMarker | null {
+  const refunded = p.refunds.reduce((sum, r) => sum + Number(r.amountPaise), 0);
+  return refundedMarker(Number(p.amountPaise), refunded);
+}
+
 /** Field by field, so the body is the allowlist whatever the row carries. */
-function toPaymentListItem(
-  p: Awaited<ReturnType<typeof readPayments>>[number],
-): PaymentListItem {
+function toPaymentListItem(p: PaymentRow): PaymentListItem {
   return {
     id: p.id,
     amountPaise: Number(p.amountPaise),
@@ -88,6 +87,9 @@ function toPaymentListItem(
       email: p.user.email,
     },
     booking: bookingRefOf(p.appointment),
+    productTitle: p.digitalProductPurchase?.product.title ?? null,
+    refunded: refundedOf(p),
+    disputed: p.disputes.length > 0,
     consumerInvoice: p.consumerInvoice && {
       id: p.consumerInvoice.id,
       invoiceNumber: p.consumerInvoice.invoiceNumber,
@@ -97,11 +99,19 @@ function toPaymentListItem(
 }
 
 /** Every column reads the list item, so a file holds nothing the list does not send. */
+const REFUNDED_CSV: Record<RefundedMarker, string> = {
+  PART: "Part refunded",
+  FULL: "Refunded",
+};
+
 const PAYMENT_CSV_COLUMNS: CsvColumn<PaymentListItem>[] = [
   { header: "Created (IST)", cell: (p) => csvOperatorTime(p.createdAt) },
   { header: "Buyer name", cell: (p) => p.buyer?.name },
   { header: "Buyer email", cell: (p) => p.buyer?.email },
-  { header: "Booking", cell: (p) => p.booking?.title },
+  {
+    header: "Booking or product",
+    cell: (p) => p.booking?.title ?? p.productTitle,
+  },
   {
     header: "Booking type",
     cell: (p) => p.booking && SESSION_TYPE_LABEL[p.booking.type],
@@ -109,6 +119,8 @@ const PAYMENT_CSV_COLUMNS: CsvColumn<PaymentListItem>[] = [
   { header: "Amount", cell: (p) => csvRupees(p.amountPaise) },
   { header: "Currency", cell: (p) => p.currency },
   { header: "Status", cell: (p) => paymentStatusBadge(p.paymentStatus).label },
+  { header: "Refunded", cell: (p) => p.refunded && REFUNDED_CSV[p.refunded] },
+  { header: "Disputed", cell: (p) => (p.disputed ? "Yes" : "No") },
   { header: "Gateway", cell: (p) => gatewayLabel(p.paymentGateway) },
   { header: "Mock payment", cell: (p) => (p.isMockPayment ? "Yes" : "No") },
   { header: "Invoice number", cell: (p) => p.consumerInvoice?.invoiceNumber },
@@ -123,35 +135,25 @@ export async function GET(req: NextRequest) {
     if (auth.error) return auth.error;
 
     const searchParams = req.nextUrl.searchParams;
-    const filters = FiltersSchema.safeParse({
+    const query = paymentListQuerySchema.safeParse({
       status: searchParams.get("status") || undefined,
-      gateway: searchParams.get("gateway") || undefined,
-      appointmentType: searchParams.get("appointmentType") || undefined,
+      type: searchParams.get("type") || undefined,
       search: searchParams.get("search") || undefined,
       orgId: searchParams.get("orgId") || undefined,
       format: searchParams.get("format") || undefined,
+      from: searchParams.get("from") || undefined,
+      to: searchParams.get("to") || undefined,
     });
-    if (!filters.success) {
+    if (!query.success) {
       return NextResponse.json(
         { error: "Invalid query parameters", code: "INVALID_QUERY" },
         { status: 400 },
       );
     }
-    const { status, gateway, appointmentType, search, orgId, format } =
-      filters.data;
-
-    const found = search ? paymentSearch(search) : null;
-    const where: Prisma.PaymentWhereInput = {
-      ...(status ? { paymentStatus: status } : {}),
-      ...(gateway ? { paymentGateway: gateway } : {}),
-      ...found?.where,
-      ...(appointmentType ? { appointment: { appointmentType } } : {}),
-      // A support drill into one tenant's payments.
-      ...(orgId ? { organizationId: orgId } : {}),
-    };
+    const { where, partial } = paymentListWhere(query.data);
 
     // The list's own filter and order with no paging; one row past the cap shows the export is incomplete.
-    if (format === "csv") {
+    if (query.data.format === "csv") {
       const rows = await readPayments(where, { take: CSV_EXPORT_ROW_CAP + 1 });
       return csvExportResponse(
         "payments",
@@ -167,7 +169,7 @@ export async function GET(req: NextRequest) {
       // A fragment search scans, so its count stops at the cap.
       prisma.payment.count({
         where,
-        ...(found?.partial ? { take: PARTIAL_SEARCH_COUNT_CAP } : {}),
+        ...(partial ? { take: PARTIAL_SEARCH_COUNT_CAP } : {}),
       }),
     ]);
 

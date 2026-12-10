@@ -9,6 +9,7 @@ import type {
   LedgerDirection,
   LedgerTransactionKind,
   PaymentGateway,
+  PaymentLegSource,
   PayoutMethod,
 } from "@prisma/client";
 
@@ -19,6 +20,18 @@ export const PAYMENT_GATEWAY_LABEL: Record<PaymentGateway, string> = {
   RAZORPAY: "Razorpay",
   DODO_PAYMENTS: "Dodo Payments",
   CARD: "Card",
+};
+
+/** How one part of a payment was paid. */
+export const PAYMENT_LEG_LABEL: Record<PaymentLegSource, string> = {
+  CARD: "Card or UPI",
+  WALLET: "Organisation wallet",
+  REFERRAL_CREDIT: "Referral credit",
+  INVOICE_ACCRUAL: "Invoiced to the organisation",
+  OVERAGE_INVOICE_ACCRUAL: "Invoiced to the organisation, over the cap",
+  LICENSE: "Organisation licence",
+  INVOICE_ACCRUAL_REVERSAL: "Organisation invoice reversed",
+  OVERAGE_INVOICE_ACCRUAL_REVERSAL: "Over-the-cap invoice reversed",
 };
 
 export const PAYOUT_METHOD_LABEL: Record<PayoutMethod, string> = {
@@ -157,6 +170,8 @@ function label(map: Record<string, string>, value: string | null | undefined) {
 
 export const gatewayLabel = (v: string | null | undefined) =>
   label(PAYMENT_GATEWAY_LABEL, v);
+export const paymentLegLabel = (v: string | null | undefined) =>
+  label(PAYMENT_LEG_LABEL, v);
 export const ledgerAccountLabel = (v: string | null | undefined) =>
   label(LEDGER_ACCOUNT_LABEL, v);
 export const payoutMethodLabel = (v: string | null | undefined) =>

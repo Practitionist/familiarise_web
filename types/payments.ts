@@ -19,6 +19,26 @@ export interface PaymentConsumerInvoice {
   id: string;
   invoiceNumber: string;
   issuedAt: string;
+  /** Credit notes raised against the invoice, oldest first. */
+  creditNotes?: PaymentCreditNote[];
+}
+
+export interface PaymentCreditNote {
+  id: string;
+  creditNoteNumber: string;
+  totalPaise: number;
+  issuedAt: string;
+}
+
+/** One expert's share of a payment, with the payout it left in. */
+export interface PaymentDetailEarning {
+  id: string;
+  expertProfileId: string;
+  expertSharePaise: number;
+  platformFeePaise: number;
+  status: string;
+  expert: { id: string; name: string | null; email: string };
+  payout: { id: string; status: string } | null;
 }
 
 // ─── Payment Detail (admin/payments/[paymentId]) ───────────────────
@@ -69,6 +89,7 @@ export interface PaymentDetail {
   paymentStatus: string;
   isMockPayment?: boolean;
   expiresAt: string | null;
+  capturedAt?: string | null;
   createdAt: string;
   user: {
     id: string;
@@ -89,6 +110,7 @@ export interface PaymentDetail {
   refunds: PaymentDetailRefund[];
   disputes: PaymentDetailDispute[];
   consumerInvoice?: PaymentConsumerInvoice | null;
+  earnings?: PaymentDetailEarning[];
   /** Set on a digital product sale: the evidence shown before a refund. */
   digitalProductPurchase?: PaymentDigitalProductPurchase | null;
 }

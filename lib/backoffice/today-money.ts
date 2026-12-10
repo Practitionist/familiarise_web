@@ -1,29 +1,27 @@
 import type { Prisma } from "@prisma/client";
 
-import { istDayStart } from "@/lib/compliance/ist-period";
 import { sumPaise } from "@/lib/payments/utils/money";
 import prisma from "@/lib/prisma";
 
+import { istDayOf, type InstantRange } from "./list-date-range";
+import {
+  disputeDayWhere,
+  paymentDayWhere,
+  refundDayWhere,
+} from "./money-list-filters";
 import type { TodayMoney } from "./today-money-schema";
 
 /**
- * What each of Home's "Today" figures counts, from the start of the IST day.
- * A refund carries no completion time, so a refund counts on the day it was
- * created once it has succeeded.
+ * What each of Home's "Today" figures counts on one India day. Each is the
+ * `where` its list filters by for that status and day, so a figure's link
+ * opens the rows it counted.
  */
-export function todayMoneyWhere(since: Date) {
+export function todayMoneyWhere(day: InstantRange) {
   return {
-    captured: {
-      paymentStatus: "SUCCEEDED",
-      // Rails confirmed at checkout carry no capture time; they count from creation.
-      OR: [
-        { capturedAt: { gte: since } },
-        { capturedAt: null, createdAt: { gte: since } },
-      ],
-    },
-    refunded: { status: "SUCCEEDED", createdAt: { gte: since } },
-    disputesOpened: { createdAt: { gte: since } },
-    payoutsSent: { status: "COMPLETED", processedAt: { gte: since } },
+    captured: { paymentStatus: "SUCCEEDED", ...paymentDayWhere(day) },
+    refunded: { status: "SUCCEEDED", ...refundDayWhere(day) },
+    disputesOpened: disputeDayWhere(day),
+    payoutsSent: { status: "COMPLETED", processedAt: day },
   } satisfies {
     captured: Prisma.PaymentWhereInput;
     refunded: Prisma.RefundWhereInput;
@@ -38,8 +36,8 @@ const COUNT_ALL = { _all: true } as const;
 export async function readTodayMoney(
   now: Date = new Date(),
 ): Promise<TodayMoney> {
-  const since = istDayStart(now);
-  const where = todayMoneyWhere(since);
+  const day = istDayOf(now);
+  const where = todayMoneyWhere(day);
   const [captured, refunded, disputesOpened, payoutsSent] =
     await prisma.$transaction([
       prisma.payment.aggregate({
@@ -60,7 +58,7 @@ export async function readTodayMoney(
       }),
     ]);
   return {
-    since: since.toISOString(),
+    since: day.gte.toISOString(),
     captured: {
       count: captured._count._all,
       amountPaise: sumPaise(captured._sum.amountPaise),

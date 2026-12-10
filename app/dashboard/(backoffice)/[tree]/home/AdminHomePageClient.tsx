@@ -35,7 +35,8 @@ import {
 import { Section } from "@/components/dashboard/Section";
 import { Stat, StatRow, StatSkeleton } from "@/components/dashboard/Stat";
 import { Skeleton } from "@/components/ui/skeleton";
-import { HOME_TILE_LIST_QUERY } from "@/lib/backoffice/money-list-schemas";
+import { todayIstKey } from "@/lib/backoffice/list-date-range";
+import { todayListQuery } from "@/lib/backoffice/money-list-schemas";
 import {
   QUEUE_KEYS,
   QUEUES,
@@ -159,21 +160,23 @@ function Today() {
   }
 
   const { captured, refunded, disputesOpened, payoutsSent } = today.data;
+  // Each link carries the day the figures were counted on and the status each counts.
+  const lists = todayListQuery(todayIstKey(new Date(today.data.since)));
   const figures = [
     {
       label: "Captured",
       value: `${rupees(captured.amountPaise)} (${captured.count})`,
-      path: `money/payments${HOME_TILE_LIST_QUERY.payments}`,
+      path: `money/payments${lists.payments}`,
     },
     {
       label: "Refunded",
       value: `${rupees(refunded.amountPaise)} (${refunded.count})`,
-      path: `money/refunds${HOME_TILE_LIST_QUERY.refunds}`,
+      path: `money/refunds${lists.refunds}`,
     },
     {
       label: "Disputes opened",
       value: String(disputesOpened),
-      path: "money/disputes",
+      path: `money/disputes${lists.disputes}`,
     },
     {
       label: "Payouts sent",

@@ -36,7 +36,6 @@ export async function renderMoneyTab(args: {
   return (
     <MoneyTabBody
       tabKey={tab.key}
-      cap={cap}
       viewer={{ userId: session.user.id, role: String(cap.role) }}
       searchParams={args.searchParams}
     />

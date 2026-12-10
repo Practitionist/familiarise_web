@@ -4,63 +4,30 @@ import { DisputesPage } from "@/components/dashboard/shared/DisputesPage";
 import { PayoutsBoard } from "@/components/dashboard/backoffice/payouts/PayoutsBoard";
 import { EarningsTab } from "./EarningsTab";
 import { OrgPayoutsTab } from "./OrgPayoutsTab";
-import { RefundDoorsPanel } from "./RefundsTab";
 import { ApprovalsTab } from "./ApprovalsTab";
 import { AuditTab } from "./AuditTab";
 import { SupportSpendTab } from "./SupportSpendTab";
 import { readOpsLog } from "@/lib/backoffice/ops-log-read";
 import { readSupportSpend } from "@/lib/backoffice/support-spend";
-import { can, type BackofficeCapability } from "@/lib/backoffice/capability";
-import {
-  disputeStatusParam,
-  earningsExpertParam,
-  paymentStatusParam,
-  refundStatusParam,
-} from "@/lib/backoffice/money-list-schemas";
+import { earningsExpertParam } from "@/lib/backoffice/money-list-schemas";
 import { opsLogFiltersFromSearchParams } from "@/schemas/ops-log";
 
-/**
- * #1771 K-2 — one tab's body. Each mounts the page component that already
- * served the old URL, so the hub moves the pages without rewriting them.
- * Detail links read the tree from the capability context (#1527).
- */
+/** One money section's body. Detail links read the tree from the capability context. */
 export async function MoneyTabBody({
   tabKey,
-  cap,
   viewer,
   searchParams,
 }: Readonly<{
   tabKey: string;
-  cap: BackofficeCapability;
   viewer: { userId: string; role: string };
   searchParams: Record<string, string | string[] | undefined>;
 }>) {
   switch (tabKey) {
-    // Each list opens on the status its link names; a new status remounts it.
-    case "payments": {
-      const status = paymentStatusParam.parse(searchParams.status);
-      return <PaymentsPage key={status ?? "all"} initialStatus={status} />;
-    }
-    case "refunds": {
-      const status = refundStatusParam.parse(searchParams.status);
-      return (
-        <RefundsPage
-          key={status ?? "all"}
-          initialStatus={status}
-          apiEndpoint="/api/admin/refunds"
-          title="Refunds"
-          description={
-            can(cap, "refunds.manage")
-              ? "Manage and view all payment refunds"
-              : "View and track refund requests"
-          }
-          queryKeyPrefix={`${cap.tree}-refunds`}
-          beforeContent={
-            can(cap, "refunds.manage") ? <RefundDoorsPanel /> : undefined
-          }
-        />
-      );
-    }
+    // Payments, Refunds and Disputes read their filters from the URL themselves.
+    case "payments":
+      return <PaymentsPage />;
+    case "refunds":
+      return <RefundsPage />;
     case "payouts":
       return <PayoutsBoard />;
     case "org-payouts":
@@ -73,22 +40,8 @@ export async function MoneyTabBody({
           )}
         />
       );
-    case "disputes": {
-      const status = disputeStatusParam.parse(searchParams.status);
-      return (
-        <DisputesPage
-          key={status ?? "all"}
-          initialStatus={status}
-          apiEndpoint="/api/admin/disputes"
-          title="Disputes"
-          description={
-            can(cap, "disputes.manage")
-              ? "Manage and respond to payment disputes"
-              : "View and track payment disputes"
-          }
-        />
-      );
-    }
+    case "disputes":
+      return <DisputesPage />;
     case "approvals":
       return <ApprovalsTab viewerId={viewer.userId} />;
     case "support-spend":

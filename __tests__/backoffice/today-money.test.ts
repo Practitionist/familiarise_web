@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-/** Home's "Today" figures: four statements in one transaction, each from the start of the IST day. */
+/** Home's "Today" figures: four statements in one transaction, each over the IST day. */
 
 import {
   readTodayMoney,
@@ -28,6 +28,10 @@ jest.mock("../../lib/prisma", () => ({
 // 9 Dec 2026, 02:00 IST: the IST day began at 18:30 UTC on the 8th.
 const NOW = new Date("2026-12-08T20:30:00.000Z");
 const IST_DAY_START = new Date("2026-12-08T18:30:00.000Z");
+const IST_DAY = {
+  gte: IST_DAY_START,
+  lt: new Date("2026-12-09T18:30:00.000Z"),
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -39,24 +43,21 @@ beforeEach(() => {
   ]);
 });
 
-it("counts each figure from the start of the IST day, not the UTC day", () => {
-  expect(todayMoneyWhere(IST_DAY_START)).toEqual({
+it("counts each figure over the IST day, not the UTC day", () => {
+  expect(todayMoneyWhere(IST_DAY)).toEqual({
     captured: {
       paymentStatus: "SUCCEEDED",
-      OR: [
-        { capturedAt: { gte: IST_DAY_START } },
-        { capturedAt: null, createdAt: { gte: IST_DAY_START } },
-      ],
+      OR: [{ capturedAt: IST_DAY }, { capturedAt: null, createdAt: IST_DAY }],
     },
-    refunded: { status: "SUCCEEDED", createdAt: { gte: IST_DAY_START } },
-    disputesOpened: { createdAt: { gte: IST_DAY_START } },
-    payoutsSent: { status: "COMPLETED", processedAt: { gte: IST_DAY_START } },
+    refunded: { status: "SUCCEEDED", createdAt: IST_DAY },
+    disputesOpened: { createdAt: IST_DAY },
+    payoutsSent: { status: "COMPLETED", processedAt: IST_DAY },
   });
 });
 
 it("reads the four figures in one transaction, a count and its amount per statement", async () => {
   const today = await readTodayMoney(NOW);
-  const where = todayMoneyWhere(IST_DAY_START);
+  const where = todayMoneyWhere(IST_DAY);
 
   expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
   expect(mockPrisma.$transaction.mock.calls[0][0]).toHaveLength(4);

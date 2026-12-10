@@ -74,6 +74,9 @@ const paymentRow = {
   clientIdempotencyKey: "idem-key",
   user,
   appointment,
+  digitalProductPurchase: null,
+  refunds: [{ amountPaise: 50_000 }],
+  disputes: [],
   consumerInvoice: {
     id: "inv-1",
     invoiceNumber: "FAM/26-27/000123",
@@ -91,9 +94,13 @@ const refundRow = {
   createdAt: new Date("2026-11-02T04:00:00Z"),
   metadata: { gateway: "raw-metadata" },
   failureReason: "BAD_REQUEST_ERROR",
+  supportRecommendation: {
+    supportCase: { id: "case-1", referenceNumber: "FAM-2026-000042" },
+  },
   payment: {
     id: paymentRow.id,
     paymentIntent: paymentRow.paymentIntent,
+    gatewayPaymentId: paymentRow.gatewayPaymentId,
     payerVpaHash: "a".repeat(64),
     user,
     appointment,
@@ -122,7 +129,7 @@ beforeEach(() => {
 describe("payments export", () => {
   it("reads with the list's where, order and select, and ignores page and limit", async () => {
     const filters =
-      "status=SUCCEEDED&gateway=RAZORPAY&search=pay_1&orgId=org-9";
+      "status=SUCCEEDED&search=pay_1&orgId=org-9&from=2026-11-01&to=2026-11-02";
     await call(paymentsGet, `/api/admin/payments?${filters}&page=3&limit=10`);
     const list = mockPaymentFindMany.mock.calls[0][0];
     expect(list).toMatchObject({ skip: 20, take: 10 });
@@ -133,11 +140,16 @@ describe("payments export", () => {
     );
     const exported = mockPaymentFindMany.mock.calls[1][0];
     expect(exported.where).toEqual(list.where);
+    // The export honours the day range: 1 and 2 Nov in India, both whole days.
+    const days = {
+      gte: new Date("2026-10-31T18:30:00.000Z"),
+      lt: new Date("2026-11-02T18:30:00.000Z"),
+    };
     expect(exported.where).toEqual({
       paymentStatus: "SUCCEEDED",
-      paymentGateway: "RAZORPAY",
-      gatewayPaymentId: "pay_1",
       organizationId: "org-9",
+      OR: [{ capturedAt: days }, { capturedAt: null, createdAt: days }],
+      AND: [{ gatewayPaymentId: "pay_1" }],
     });
     expect(exported.orderBy).toEqual(list.orderBy);
     expect(exported.select).toBe(list.select);
@@ -162,11 +174,13 @@ describe("payments export", () => {
       "Created (IST)",
       "Buyer name",
       "Buyer email",
-      "Booking",
+      "Booking or product",
       "Booking type",
       "Amount",
       "Currency",
       "Status",
+      "Refunded",
+      "Disputed",
       "Gateway",
       "Mock payment",
       "Invoice number",
@@ -175,7 +189,9 @@ describe("payments export", () => {
       "Record ID",
     ]);
     expect(text).toContain("2026-11-02 01:45");
-    expect(text).toContain(",1500.50,INR,Paid,Razorpay,No,FAM/26-27/000123,");
+    expect(text).toContain(
+      ",1500.50,INR,Paid,Part refunded,No,Razorpay,No,FAM/26-27/000123,",
+    );
     expect(text).toContain(
       "order_Q1w2e3r4t5y6u7,pay_Q1w2e3r4t5y6u7,0199a1b2-0000-7000-8000-000000000001",
     );
@@ -232,7 +248,8 @@ describe("payments export", () => {
 
 describe("refunds export", () => {
   it("reads with the list's where, order and select, and ignores page and limit", async () => {
-    const filters = "status=FAILED&gateway=RAZORPAY&search=rfnd_1";
+    const filters =
+      "status=FAILED&gateway=RAZORPAY&search=rfnd_1&from=2026-11-02&to=2026-11-02";
     await call(refundsGet, `/api/admin/refunds?${filters}&page=2&limit=50`);
     const list = mockRefundFindMany.mock.calls[0][0];
     expect(list).toMatchObject({ skip: 50, take: 50 });
@@ -244,9 +261,14 @@ describe("refunds export", () => {
     );
     const exported = mockRefundFindMany.mock.calls[1][0];
     expect(exported.where).toEqual(list.where);
+    // The export honours the day range: 2 Nov in India.
     expect(exported.where).toMatchObject({
       status: "FAILED",
       paymentGateway: "RAZORPAY",
+      createdAt: {
+        gte: new Date("2026-11-01T18:30:00.000Z"),
+        lt: new Date("2026-11-02T18:30:00.000Z"),
+      },
     });
     expect(exported.orderBy).toEqual(list.orderBy);
     expect(exported.select).toBe(list.select);
@@ -272,14 +294,17 @@ describe("refunds export", () => {
       "Currency",
       "Status",
       "Reason",
+      "Requested by",
+      "Support case",
       "Gateway",
       "Refund ID",
+      "Payment ID",
       "Order ID",
       "Payment record ID",
       "Record ID",
     ]);
     expect(text).toContain(
-      ",500.00,INR,Refund failed,HOST_CANCELLED_SESSION,Razorpay,rfnd_Q1w2e3r4t5y6u7,order_Q1w2e3r4t5y6u7,",
+      ",500.00,INR,Refund failed,HOST_CANCELLED_SESSION,,FAM-2026-000042,Razorpay,rfnd_Q1w2e3r4t5y6u7,pay_Q1w2e3r4t5y6u7,order_Q1w2e3r4t5y6u7,",
     );
     expect(text).toContain("2026-11-02 09:30");
     for (const secret of [

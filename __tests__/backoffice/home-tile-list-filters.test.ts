@@ -8,16 +8,10 @@
  */
 
 import { NextRequest } from "next/server";
-import type { ReactElement } from "react";
 
 import { GET as getDisputes } from "../../app/api/admin/disputes/route";
 import { GET as getProposals } from "../../app/api/admin/ops-proposals/route";
-import { GET as getPayments } from "../../app/api/admin/payments/route";
 import { GET as getHeldReferrals } from "../../app/api/admin/referrals/held/route";
-import { GET as getRefunds } from "../../app/api/admin/refunds/route";
-import { MoneyTabBody } from "../../components/dashboard/backoffice/money/MoneyTabBody";
-import type { BackofficeCapability } from "../../lib/backoffice/capability";
-import { HOME_TILE_LIST_QUERY } from "../../lib/backoffice/money-list-schemas";
 import { proposalStatusWhere } from "../../lib/backoffice/ops-proposals";
 import {
   productFiltersSchema,
@@ -36,9 +30,7 @@ import {
 } from "../../lib/support/inbox-query";
 
 const mockPrisma = {
-  payment: { findMany: jest.fn(), count: jest.fn() },
-  refund: { findMany: jest.fn(), count: jest.fn() },
-  dispute: { findMany: jest.fn(), count: jest.fn(), groupBy: jest.fn() },
+  dispute: { findMany: jest.fn(), count: jest.fn() },
   referral: { findMany: jest.fn(), count: jest.fn() },
   opsActionProposal: { findMany: jest.fn(), count: jest.fn() },
 };
@@ -55,35 +47,11 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-const CAP = {
-  tree: "admin",
-  basePath: "/dashboard/admin",
-  role: "ADMIN",
-  audience: "ADMIN",
-} as unknown as BackofficeCapability;
-
 /** A tile's link, split the way the browser would: the page and its query. */
 function tileLink(key: QueueKey) {
   const url = new URL(QUEUES[key].path, "http://localhost/dashboard/admin/");
   return { page: url.pathname, query: url.searchParams };
 }
-
-/** The `initialStatus` MoneyTabBody hands the list for a link's query string. */
-async function initialStatusFor(
-  tab: "payments" | "refunds" | "disputes",
-  query: URLSearchParams,
-) {
-  const el = (await MoneyTabBody({
-    tabKey: tab,
-    cap: CAP,
-    viewer: { userId: "op-1", role: "ADMIN" },
-    searchParams: Object.fromEntries(query),
-  })) as ReactElement<{ initialStatus?: string }>;
-  return el.props.initialStatus;
-}
-
-const listUrl = (path: string, status: string | undefined) =>
-  new NextRequest(`http://localhost${path}?status=${status}&page=1&limit=20`);
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -91,22 +59,25 @@ beforeEach(() => {
     model.findMany.mockResolvedValue([]);
     model.count.mockResolvedValue(0);
   }
-  mockPrisma.dispute.groupBy.mockResolvedValue([]);
 });
 
 describe("queue tiles", () => {
   it("Open disputes opens the list on the open set the tile counts", async () => {
     const { page, query } = tileLink("disputes");
     expect(page).toBe("/dashboard/admin/money/disputes");
-    const status = await initialStatusFor("disputes", query);
-    expect(status).toBe("OPEN");
-    const res = await getDisputes(listUrl("/api/admin/disputes", status));
+    // No query: the list's default view, which it requests as `state=open`.
+    expect([...query.keys()]).toEqual([]);
+    const res = await getDisputes(
+      new NextRequest(
+        "http://localhost/api/admin/disputes?state=open&page=1&limit=20",
+      ),
+    );
     expect(res.status).toBe(200);
     // The list total uses the same predicate as the tile's count.
     expect(mockPrisma.dispute.count).toHaveBeenNthCalledWith(1, {
       where: OPEN_DISPUTE_WHERE,
     });
-    // The open/closed page split keeps the open set instead of overwriting it.
+    // The waiting-first page split keeps the open set instead of overwriting it.
     const splits = mockPrisma.dispute.count.mock.calls
       .map(([args]) => args.where)
       .filter((where) => Array.isArray(where?.AND));
@@ -181,42 +152,4 @@ describe("queue tiles", () => {
     expect(QUEUES.erasures.path).toBe("compliance");
     expect(QUEUES.expertVerification.path).toBe("verification");
   });
-});
-
-describe("Today links", () => {
-  it("Captured opens Payments on SUCCEEDED", async () => {
-    const status = await initialStatusFor(
-      "payments",
-      new URLSearchParams(HOME_TILE_LIST_QUERY.payments),
-    );
-    expect(status).toBe("SUCCEEDED");
-    const res = await getPayments(listUrl("/api/admin/payments", status));
-    expect(res.status).toBe(200);
-    expect(mockPrisma.payment.count).toHaveBeenCalledWith({
-      where: { paymentStatus: "SUCCEEDED" },
-    });
-  });
-
-  it("Refunded opens Refunds on SUCCEEDED", async () => {
-    const status = await initialStatusFor(
-      "refunds",
-      new URLSearchParams(HOME_TILE_LIST_QUERY.refunds),
-    );
-    expect(status).toBe("SUCCEEDED");
-    const res = await getRefunds(listUrl("/api/admin/refunds", status));
-    expect(res.status).toBe(200);
-    expect(mockPrisma.refund.count).toHaveBeenNthCalledWith(1, {
-      where: { status: "SUCCEEDED" },
-    });
-  });
-});
-
-it("ignores a status the list does not know", async () => {
-  const el = (await MoneyTabBody({
-    tabKey: "disputes",
-    cap: CAP,
-    viewer: { userId: "op-1", role: "ADMIN" },
-    searchParams: { status: "NOT_A_STATUS" },
-  })) as ReactElement<{ initialStatus?: string }>;
-  expect(el.props.initialStatus).toBeUndefined();
 });

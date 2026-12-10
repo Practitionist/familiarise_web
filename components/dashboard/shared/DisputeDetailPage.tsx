@@ -1,56 +1,41 @@
 "use client";
 
-import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import { useState } from "react";
-import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Textarea } from "@/components/ui/textarea";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Separator } from "@/components/ui/separator";
-import {
-  ArrowLeft,
-  AlertTriangle,
-  Loader2,
-  AlertCircle,
-  Clock,
-  CheckCircle,
-  CreditCard,
-  User,
-  Calendar,
-  FileText,
-  Lock,
-} from "lucide-react";
-import { RazorpayEvidenceForm } from "./RazorpayEvidenceForm";
-import { evidenceRefusal } from "@/lib/payments/dispute-status";
-import { formatCurrencyAmount } from "@/utils/formatting";
+import Link from "next/link";
+import { useState } from "react";
+
+import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { BookingCell } from "@/components/dashboard/backoffice/BookingCell";
-import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
+import { CopyId } from "@/components/dashboard/backoffice/CopyId";
+import { DisputeDaysLeft } from "@/components/dashboard/backoffice/disputes/dispute-columns";
+import { DisputeEvidenceList } from "@/components/dashboard/backoffice/disputes/DisputeEvidenceList";
+import { DisputeOwner } from "@/components/dashboard/backoffice/disputes/DisputeOwner";
+import { PersonLink } from "@/components/dashboard/backoffice/PersonLink";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { PageHeader } from "@/components/dashboard/PageScaffold";
+import {
+  KeyValueList,
+  Section,
+  type KeyValueItem,
+} from "@/components/dashboard/Section";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { disputeStatus } from "@/lib/labels/backoffice-labels";
-import { disputeReasonText, gatewayLabel } from "@/lib/labels/money-labels";
-import { humanizeEnum } from "@/lib/ui/tone";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  readDisputeEvidence,
+  type DisputeEvidenceView,
+} from "@/lib/backoffice/dispute-evidence";
+import { disputeStateBadge } from "@/lib/backoffice/dispute-states";
+import { traceHref } from "@/lib/backoffice/entity-trace-types";
+import { razorpayDisputeUrl } from "@/lib/backoffice/razorpay-links";
+import { disputeReasonText } from "@/lib/labels/money-labels";
+import { evidenceRefusal } from "@/lib/payments/dispute-status";
 import { OperatorTime } from "@/lib/time/operator-time";
-import type { DisputeDetails } from "@/types/disputes";
+import { humanizeEnum } from "@/lib/ui/tone";
+import { formatCurrencyAmount } from "@/utils/formatting";
+import type { DisputeDetails, DisputeEvidencePack } from "@/types/disputes";
 
-/** #1771 K-7 — a Razorpay draft sits in `evidence` with no submission stamp. */
-const isRazorpayDraft = (d: {
-  evidence?: unknown;
-  evidenceSubmittedAt?: string | null;
-}) =>
-  !d.evidenceSubmittedAt &&
-  (d.evidence as { action?: unknown } | null)?.action === "draft";
-
-const getDaysUntilDue = (dueBy: string | null) => {
-  if (!dueBy) return null;
-  const now = new Date();
-  const due = new Date(dueBy);
-  const diffDays = Math.ceil(
-    (due.getTime() - now.getTime()) / (1000 * 60 * 60 * 24),
-  );
-  return diffDays;
-};
+import { RazorpayEvidenceForm } from "./RazorpayEvidenceForm";
 
 async function fetchDisputeDetails(
   apiEndpoint: string,
@@ -63,6 +48,142 @@ async function fetchDisputeDetails(
   return response.json() as Promise<DisputeDetails>;
 }
 
+function disputeFacts(dispute: DisputeDetails, now: number): KeyValueItem[] {
+  return [
+    {
+      label: "Amount",
+      value: (
+        <span className="text-lg font-semibold tabular-nums">
+          {formatCurrencyAmount(dispute.amountPaise, dispute.currency)}
+        </span>
+      ),
+    },
+    { label: "Reason", value: disputeReasonText(dispute.reason) },
+    {
+      label: "Respond by",
+      value: <DisputeDaysLeft dispute={dispute} now={now} />,
+    },
+    { label: "Opened", value: <OperatorTime value={dispute.createdAt} /> },
+    {
+      label: "Last updated",
+      value: <OperatorTime value={dispute.updatedAt} />,
+    },
+    {
+      label: "Charge refundable",
+      value: dispute.isChargeRefundable ? "Yes" : "No",
+    },
+    {
+      label: "Record id",
+      value: <CopyId value={dispute.id} label="record id" />,
+    },
+  ];
+}
+
+function paymentFacts(
+  payment: NonNullable<DisputeDetails["payment"]>,
+  basePath: string,
+  canOpenUsers: boolean,
+): KeyValueItem[] {
+  return [
+    {
+      label: "Order id",
+      value: <CopyId value={payment.paymentIntent} label="order id" />,
+    },
+    {
+      label: "Amount",
+      value: formatCurrencyAmount(payment.amountPaise, payment.currency),
+    },
+    {
+      label: "Paid with",
+      value: payment.paymentMethod
+        ? humanizeEnum(payment.paymentMethod)
+        : "Not recorded",
+    },
+    {
+      label: "Payer",
+      value: (
+        <PersonLink
+          person={payment.user}
+          basePath={basePath}
+          canOpenUsers={canOpenUsers}
+        />
+      ),
+    },
+    {
+      label: "Booking",
+      value: <BookingCell booking={payment.booking} basePath={basePath} />,
+    },
+    { label: "Paid", value: <OperatorTime value={payment.createdAt} /> },
+  ];
+}
+
+/** What the platform holds about the booking, read beside the evidence form. */
+function recordFacts(
+  pack: DisputeEvidencePack,
+  bookingTitle: string | undefined,
+): KeyValueItem[] {
+  const { occurrences, attendance, supportHistory } = pack;
+  const pending =
+    attendance.pendingSessions > 0
+      ? `, ${attendance.pendingSessions} still being read`
+      : "";
+  return [
+    {
+      label: "Booking",
+      value: pack.booking
+        ? (bookingTitle ?? humanizeEnum(pack.booking.appointmentType))
+        : "No linked booking",
+    },
+    {
+      label: "Sessions",
+      value: `${occurrences.completedCount} of ${occurrences.total} completed`,
+    },
+    {
+      label: "Attendance",
+      value: `${attendance.presentCount} recorded${pending}`,
+      hint: attendance.summary,
+    },
+    {
+      label: "Support cases",
+      value: `${supportHistory.ticketCount} (${supportHistory.openCount} open)`,
+    },
+  ];
+}
+
+/** The evidence card's body: what was sent, or why nothing is shown. */
+function EvidenceBody({
+  dispute,
+  evidence,
+}: Readonly<{
+  dispute: DisputeDetails;
+  evidence: DisputeEvidenceView | null;
+}>) {
+  if (evidence) {
+    return (
+      <div className="space-y-3">
+        {evidence.draft && !dispute.evidenceSubmittedAt && (
+          <p className="text-sm font-medium text-destructive">
+            A draft is saved at the gateway but not sent. Send it before the
+            deadline.
+          </p>
+        )}
+        <DisputeEvidenceList evidence={evidence} currency={dispute.currency} />
+      </div>
+    );
+  }
+  if (dispute.evidenceSubmittedAt) {
+    // Evidence is withheld from viewers without disputes.manage; its submission is not.
+    return (
+      <p className="text-sm text-muted-foreground">
+        Evidence was sent on{" "}
+        <OperatorTime value={dispute.evidenceSubmittedAt} />. Only an admin can
+        read it.
+      </p>
+    );
+  }
+  return <p className="text-sm text-muted-foreground">No evidence sent yet.</p>;
+}
+
 export interface DisputeDetailPageProps {
   /** Dispute ID from URL params */
   disputeId: string;
@@ -70,21 +191,23 @@ export interface DisputeDetailPageProps {
   apiEndpoint?: string;
   /** React Query key prefix */
   queryKeyPrefix?: string;
+  /** Whether the owner shows: only once a second admin exists to share disputes with. */
+  showOwner?: boolean;
 }
 
 export function DisputeDetailPage({
   disputeId,
   apiEndpoint = "/api/admin/disputes",
   queryKeyPrefix = "dispute",
-}: DisputeDetailPageProps) {
-  // #1527 — links stay in the viewer's tree; evidence is `disputes.manage`.
+  showOwner = false,
+}: Readonly<DisputeDetailPageProps>) {
+  // Links stay in the viewer's tree; evidence is `disputes.manage`.
   const { basePath, can, viewerId } = useBackofficeCapability();
-  const allowEvidenceSubmission = can("disputes.manage");
-
+  const canManage = can("disputes.manage");
+  const canOpenUsers = can("users.read");
   const [showEvidenceForm, setShowEvidenceForm] = useState(false);
-  const [assignmentReason, setAssignmentReason] = useState("");
-  const [assignmentError, setAssignmentError] = useState<string | null>(null);
-  const [assigning, setAssigning] = useState(false);
+  // Read once per mount, so the deadline is counted from one instant.
+  const [now] = useState(() => Date.now());
 
   const {
     data: dispute,
@@ -97,499 +220,156 @@ export function DisputeDetailPage({
     staleTime: 30 * 1000,
   });
 
-  if (error) {
+  if (error && !dispute) {
     return (
-      <div className="flex items-center justify-center h-full">
-        <Card className="w-full max-w-md">
-          <CardHeader>
-            <CardTitle className="text-red-600">Error</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-gray-700">
-              {error instanceof Error
-                ? error.message
-                : "Failed to load dispute details"}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
+      <ErrorState
+        title="This dispute could not be loaded"
+        onRetry={() => void refetch()}
+        variant="page"
+      />
     );
   }
 
   if (isLoading || !dispute) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="h-8 w-8 animate-spin text-zinc-400" />
+      <div className="space-y-6">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-48 w-full" />
+        <Skeleton className="h-48 w-full" />
       </div>
     );
   }
 
-  const daysUntilDue = getDaysUntilDue(dispute.dueBy);
-  const isUrgent =
-    daysUntilDue !== null && daysUntilDue <= 3 && daysUntilDue >= 0;
-  const needsResponse =
-    dispute.status === "NEEDS_RESPONSE" ||
-    dispute.status === "WARNING_NEEDS_RESPONSE";
-  // The evidence door's own predicate: Razorpay, open, and before its deadline.
+  // The evidence form's own rule: Razorpay, open, and before its deadline.
   const canSubmitEvidence =
-    allowEvidenceSubmission &&
+    canManage &&
     evidenceRefusal(
       {
         status: dispute.status,
         paymentGateway: dispute.paymentGateway,
         dueBy: dispute.dueBy ? new Date(dispute.dueBy) : null,
       },
-      Date.now(),
+      now,
     ) === null;
 
-  async function assign(assignedToUserId: string | null) {
+  async function assign(change: "claim" | "release", reason: string) {
     if (!dispute) return;
-    setAssigning(true);
-    setAssignmentError(null);
-    try {
-      const response = await fetch(`${apiEndpoint}/${disputeId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          assignedToUserId,
-          expectedUpdatedAt: dispute.updatedAt,
-          reason: assignmentReason,
-        }),
-      });
-      if (!response.ok)
-        throw new Error(
-          response.status === 409
-            ? "This dispute changed. Refresh it before assigning an owner."
-            : "Could not update the chargeback owner. Refresh and try again.",
-        );
-      setAssignmentReason("");
-      await refetch();
-    } catch (error) {
-      setAssignmentError(
-        error instanceof Error ? error.message : "Could not update owner",
+    const response = await fetch(`${apiEndpoint}/${disputeId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        assignedToUserId: change === "claim" ? viewerId : null,
+        expectedUpdatedAt: dispute.updatedAt,
+        reason,
+      }),
+    });
+    if (!response.ok) {
+      throw new Error(
+        response.status === 409
+          ? "This dispute changed. Refresh it before changing the owner."
+          : "Could not change the owner. Refresh and try again.",
       );
-    } finally {
-      setAssigning(false);
     }
+    await refetch();
   }
+
+  const razorpayUrl = razorpayDisputeUrl(dispute.disputeId);
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Chargeback owner</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-sm">
-            {dispute.assignedTo?.name ?? "Unassigned"}. This owner coordinates
-            the gateway response and evidence.
-          </p>
-          {allowEvidenceSubmission && (
-            <>
-              <Textarea
-                aria-label="Assignment reason"
-                placeholder="Reason for changing the owner (at least 5 characters)"
-                value={assignmentReason}
-                onChange={(event) => setAssignmentReason(event.target.value)}
-                maxLength={1000}
+      <PageHeader
+        title="Dispute"
+        back={{ href: `${basePath}/money/disputes`, label: "Disputes" }}
+        meta={
+          <>
+            <StatusBadge {...disputeStateBadge(dispute.status)} />
+            <CopyId
+              value={dispute.disputeId}
+              label="dispute id"
+              href={razorpayUrl ?? undefined}
+              hrefLabel="Open in Razorpay"
+            />
+            {showOwner && (
+              <DisputeOwner
+                ownerName={dispute.assignedTo?.name ?? null}
+                hasOwner={dispute.assignedToUserId !== null}
+                ownedByViewer={dispute.assignedToUserId === viewerId}
+                canChange={canManage}
+                onAssign={assign}
               />
-              <div className="flex gap-2">
-                <Button
-                  disabled={
-                    assigning ||
-                    assignmentReason.trim().length < 5 ||
-                    dispute.assignedToUserId === viewerId
-                  }
-                  onClick={() => void assign(viewerId)}
-                >
-                  Assign to me
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={
-                    assigning ||
-                    assignmentReason.trim().length < 5 ||
-                    !dispute.assignedToUserId
-                  }
-                  onClick={() => void assign(null)}
-                >
-                  Unassign
-                </Button>
-              </div>
-              {assignmentError && (
-                <p role="alert" className="text-sm text-red-600">
-                  {assignmentError}
-                </p>
-              )}
-            </>
-          )}
-        </CardContent>
-      </Card>
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Button asChild variant="ghost">
-            <Link href={`${basePath}/money/disputes`}>
-              <ArrowLeft className="h-4 w-4 mr-2" />
-              Back
-            </Link>
-          </Button>
-          <div>
-            <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-              Dispute Details
-            </h1>
-            <p className="text-zinc-500 dark:text-zinc-400 font-mono">
-              {dispute.disputeId || dispute.id.slice(-12).toUpperCase()}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <StatusBadge {...disputeStatus(dispute.status)} />
-          {canSubmitEvidence && !showEvidenceForm && (
-            <Button onClick={() => setShowEvidenceForm(true)}>
-              Submit Evidence
+            )}
+          </>
+        }
+        actions={
+          <>
+            <Button variant="outline" asChild>
+              <Link href={traceHref(basePath, "payment", dispute.paymentId)}>
+                Open in Trace
+              </Link>
             </Button>
-          )}
-        </div>
-      </div>
+            {canSubmitEvidence && !showEvidenceForm && (
+              <Button onClick={() => setShowEvidenceForm(true)}>
+                Submit evidence
+              </Button>
+            )}
+          </>
+        }
+      />
 
-      {/* Urgent Alert */}
-      {isUrgent && needsResponse && (
-        <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" />
-          <AlertTitle>Urgent: Response Required</AlertTitle>
-          <AlertDescription>
-            This dispute is due{" "}
-            {daysUntilDue === 0 ? "today" : `in ${daysUntilDue} days`}.
-            {canSubmitEvidence && " Submit evidence as soon as possible."}
-            {!allowEvidenceSubmission &&
-              " Please escalate to an admin immediately for evidence submission."}
-          </AlertDescription>
-        </Alert>
-      )}
-
-      {/* Read-Only Notice (staff view) */}
-      {!allowEvidenceSubmission && (
-        <Alert>
-          <Lock className="h-4 w-4" />
-          <AlertTitle>Staff View (Read-Only)</AlertTitle>
-          <AlertDescription>
-            As a staff member, you can view dispute details but cannot submit
-            evidence. Please escalate to an admin if action is required.
-          </AlertDescription>
-        </Alert>
+      {!canManage && (
+        <p className="text-sm text-muted-foreground">
+          Only an admin can submit evidence.
+        </p>
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">
-        {/* Dispute Information */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-yellow-600" />
-              Dispute Information
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <p className="text-sm text-zinc-500">Dispute Amount</p>
-                <p className="text-xl font-bold">
-                  {formatCurrencyAmount(dispute.amountPaise, dispute.currency)}
-                </p>
-              </div>
-              <div>
-                <p className="text-sm text-zinc-500">Payment Gateway</p>
-                <p className="font-medium">
-                  {gatewayLabel(dispute.paymentGateway)}
-                </p>
-              </div>
-            </div>
-
-            <Separator />
-
-            <div>
-              <p className="text-sm text-zinc-500">Reason</p>
-              <p className="font-medium">{disputeReasonText(dispute.reason)}</p>
-            </div>
-
-            {dispute.dueBy && (
-              <div
-                className={
-                  isUrgent ? "p-3 rounded-lg bg-red-50 dark:bg-red-950/20" : ""
-                }
-              >
-                <p className="text-sm text-zinc-500">Response Due By</p>
-                <p className={`font-medium ${isUrgent ? "text-red-600" : ""}`}>
-                  <OperatorTime value={dispute.dueBy} />
-                </p>
-                {daysUntilDue !== null && daysUntilDue >= 0 && (
-                  <p
-                    className={`text-sm ${isUrgent ? "text-red-500" : "text-zinc-400"}`}
-                  >
-                    {daysUntilDue === 0
-                      ? "Due today!"
-                      : `${daysUntilDue} days remaining`}
-                  </p>
-                )}
-              </div>
-            )}
-
-            <Separator />
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <p className="text-sm text-zinc-500">Created</p>
-                <p className="font-medium">
-                  <OperatorTime value={dispute.createdAt} />
-                </p>
-              </div>
-              <div>
-                <p className="text-sm text-zinc-500">Last Updated</p>
-                <p className="font-medium">
-                  <OperatorTime value={dispute.updatedAt} />
-                </p>
-              </div>
-            </div>
-
-            <div>
-              <p className="text-sm text-zinc-500">Charge Refundable</p>
-              <p className="font-medium">
-                {dispute.isChargeRefundable ? "Yes" : "No"}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Payment Information */}
+        <Section title="Dispute" variant="card">
+          <KeyValueList items={disputeFacts(dispute, now)} />
+        </Section>
         {dispute.payment && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg flex items-center gap-2">
-                <CreditCard className="h-5 w-5 text-blue-600" />
-                Payment Information
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div>
-                <p className="text-sm text-zinc-500">Payment ID</p>
-                <p className="font-mono text-sm">
-                  {dispute.payment.paymentIntent}
-                </p>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <p className="text-sm text-zinc-500">Amount</p>
-                  <p className="font-medium">
-                    {formatCurrencyAmount(
-                      dispute.payment.amountPaise,
-                      dispute.payment.currency,
-                    )}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-sm text-zinc-500">Payment Method</p>
-                  <p className="font-medium">
-                    {dispute.payment.paymentMethod
-                      ? humanizeEnum(dispute.payment.paymentMethod)
-                      : "N/A"}
-                  </p>
-                </div>
-              </div>
-
-              <Separator />
-
-              <div className="flex items-center gap-3">
-                <User className="h-5 w-5 text-zinc-400" />
-                <PersonCell person={dispute.payment.user} />
-              </div>
-
-              <div>
-                <p className="text-sm text-zinc-500">Booking</p>
-                <BookingCell
-                  booking={dispute.payment.booking}
-                  basePath={basePath}
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <Calendar className="h-5 w-5 text-zinc-400" />
-                <div>
-                  <p className="text-sm text-zinc-500">Payment Date</p>
-                  <p className="font-medium">
-                    <OperatorTime value={dispute.payment.createdAt} />
-                  </p>
-                </div>
-              </div>
-
-              <a
+          <Section
+            title="Payment"
+            variant="card"
+            actions={
+              <Link
                 href={`${basePath}/payments/${dispute.paymentId}`}
-                className="block text-blue-600 hover:text-blue-700 font-medium"
+                className="text-sm font-medium text-foreground underline underline-offset-4 hover:text-muted-foreground"
               >
-                View Full Payment Details →
-              </a>
-            </CardContent>
-          </Card>
+                Open payment
+              </Link>
+            }
+          >
+            <KeyValueList
+              items={paymentFacts(dispute.payment, basePath, canOpenUsers)}
+            />
+          </Section>
         )}
       </div>
 
-      {/* Existing Evidence */}
       {dispute.evidencePack && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg flex items-center gap-2">
-              <FileText className="h-5 w-5 text-emerald-600" />
-              Evidence Pack (Read-Only Summary)
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4 text-sm">
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div>
-                <p className="text-zinc-500">Booking</p>
-                <p className="font-medium">
-                  {dispute.evidencePack.booking
-                    ? (dispute.payment?.booking?.title ??
-                      humanizeEnum(
-                        dispute.evidencePack.booking.appointmentType,
-                      ))
-                    : "No linked booking"}
-                </p>
-              </div>
-              <div>
-                <p className="text-zinc-500">Occurrences</p>
-                <p className="font-medium">
-                  {dispute.evidencePack.occurrences.completedCount} of{" "}
-                  {dispute.evidencePack.occurrences.total} completed
-                </p>
-              </div>
-              <div>
-                <p className="text-zinc-500">Attendance Telemetry</p>
-                <p className="font-medium">
-                  {dispute.evidencePack.attendance.presentCount} record(s)
-                  {dispute.evidencePack.attendance.pendingSessions > 0 &&
-                    ` · ${dispute.evidencePack.attendance.pendingSessions} pending`}
-                </p>
-              </div>
-              <div>
-                <p className="text-zinc-500">Support History</p>
-                <p className="font-medium">
-                  {dispute.evidencePack.supportHistory.ticketCount} thread(s) (
-                  {dispute.evidencePack.supportHistory.openCount} open)
-                </p>
-              </div>
-            </div>
-            <p className="text-xs text-zinc-500">
-              {dispute.evidencePack.attendance.summary}
-            </p>
-          </CardContent>
-        </Card>
+        <Section title="What our records show" variant="card">
+          <KeyValueList
+            items={recordFacts(
+              dispute.evidencePack,
+              dispute.payment?.booking?.title,
+            )}
+          />
+        </Section>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg flex items-center gap-2">
-            <FileText className="h-5 w-5 text-purple-600" />
-            Evidence
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {dispute.evidence ? (
-            <div className="space-y-4">
-              {isRazorpayDraft(dispute) ? (
-                <Alert className="border-amber-200 bg-amber-50 dark:bg-amber-950/20">
-                  <Clock className="h-4 w-4 text-amber-600" />
-                  <AlertTitle>
-                    Draft saved on Razorpay — not submitted
-                  </AlertTitle>
-                  <AlertDescription>
-                    The dispute is still open. Submit the evidence before the
-                    deadline or the chargeback is lost.
-                  </AlertDescription>
-                </Alert>
-              ) : (
-                <Alert className="bg-green-50 dark:bg-green-950/20 border-green-200">
-                  <CheckCircle className="h-4 w-4 text-green-600" />
-                  <AlertTitle>Evidence Submitted</AlertTitle>
-                  <AlertDescription>
-                    {/* This block is already gated on `dispute.evidence`, so the
-                      submission is a fact; only its timestamp can be missing,
-                      and only for disputes recorded before the column existed.
-                      Saying "submitted on N/A" made a known fact look like
-                      missing data. */}
-                    {dispute.evidenceSubmittedAt ? (
-                      <>
-                        Evidence was submitted on{" "}
-                        <OperatorTime value={dispute.evidenceSubmittedAt} />
-                      </>
-                    ) : (
-                      "Evidence was submitted. The submission time was not recorded for this dispute."
-                    )}
-                  </AlertDescription>
-                </Alert>
-              )}
-              <div className="p-4 rounded-lg bg-zinc-50 dark:bg-zinc-900">
-                <pre className="text-sm whitespace-pre-wrap overflow-auto">
-                  {typeof dispute.evidence === "object"
-                    ? JSON.stringify(dispute.evidence, null, 2)
-                    : String(dispute.evidence)}
-                </pre>
-              </div>
-            </div>
-          ) : dispute.evidenceSubmittedAt ? (
-            // Evidence is withheld from viewers without disputes.manage; its submission is not.
-            <div className="flex flex-col items-center justify-center py-8 text-zinc-500">
-              <FileText className="h-12 w-12 mb-4 text-zinc-300" />
-              <p className="font-medium">
-                Evidence was submitted on{" "}
-                <OperatorTime value={dispute.evidenceSubmittedAt} />. Only
-                admins can view it.
-              </p>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center py-8 text-zinc-500">
-              <FileText className="h-12 w-12 mb-4 text-zinc-300" />
-              <p className="font-medium">No evidence submitted yet</p>
-              {needsResponse && !allowEvidenceSubmission && (
-                <p className="text-sm text-zinc-400 mt-2">
-                  Please escalate to an admin to submit evidence
-                </p>
-              )}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <Section title="Evidence" variant="card">
+        <EvidenceBody
+          dispute={dispute}
+          evidence={readDisputeEvidence(dispute.evidence)}
+        />
+      </Section>
 
-      {/* #1771 K-7 — Razorpay evidence goes through its own form. */}
       {showEvidenceForm && canSubmitEvidence && (
         <RazorpayEvidenceForm
           disputeId={dispute.id}
           dueBy={dispute.dueBy}
           queryKey={[queryKeyPrefix, disputeId]}
         />
-      )}
-
-      {/* Gateway-specific Notes (admin only) */}
-      {allowEvidenceSubmission && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Important Notes</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm text-gray-600">
-            <p>
-              • Razorpay disputes: upload the documents and save a draft or
-              submit it here; Razorpay only takes evidence while a dispute is
-              open.
-            </p>
-            <p>
-              • Always respond before the due date to avoid automatic loss of
-              the dispute.
-            </p>
-            <p>
-              • Be thorough and provide all relevant documentation to support
-              your case.
-            </p>
-          </CardContent>
-        </Card>
       )}
     </div>
   );

@@ -151,9 +151,7 @@ it("shows a dispute's respond-by date in place of its age", async () => {
   });
   renderHome();
   const tile = await screen.findByRole("link", { name: /Open disputes/ });
-  expect(tile.getAttribute("href")).toBe(
-    "/dashboard/admin/money/disputes?status=OPEN",
-  );
+  expect(tile.getAttribute("href")).toBe("/dashboard/admin/money/disputes");
   expect(tile.textContent).toContain("Respond by 11 Dec 2026");
   expect(tile.textContent).not.toContain("Oldest waiting");
 });
@@ -178,9 +176,19 @@ it("puts today's money on one line, each figure a link to its list", async () =>
     .getAllByRole("link")
     .map((a) => [a.textContent, a.getAttribute("href")]);
   expect(links).toEqual([
-    ["₹12,300.00 (9)", "/dashboard/admin/money/payments?status=SUCCEEDED"],
-    ["₹1,000.00 (1)", "/dashboard/admin/money/refunds?status=SUCCEEDED"],
-    ["0", "/dashboard/admin/money/disputes"],
+    // `since` is 00:00 IST on 9 Dec: each link carries that day and the status its figure counts.
+    [
+      "₹12,300.00 (9)",
+      "/dashboard/admin/money/payments?status=SUCCEEDED&from=2026-12-09&to=2026-12-09",
+    ],
+    [
+      "₹1,000.00 (1)",
+      "/dashboard/admin/money/refunds?tab=all&status=SUCCEEDED&from=2026-12-09&to=2026-12-09",
+    ],
+    [
+      "0",
+      "/dashboard/admin/money/disputes?state=all&from=2026-12-09&to=2026-12-09",
+    ],
     ["₹0.00 (0)", "/dashboard/admin/money/payouts?tab=paid"],
   ]);
 });

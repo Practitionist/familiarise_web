@@ -35,13 +35,13 @@ const COPY: Record<
     confirm: "Refund",
   },
   override: {
-    title: "Refund at an overridden tier",
+    title: "Override the refund amount",
     description:
       "The cancellation quote, with every notice tier replaced by this percentage.",
     confirm: "Refund at this tier",
   },
   credits: {
-    title: "Return sessions of credits",
+    title: "Give the sessions back as credit",
     description:
       "For a class seat paid in credits. While the seat is live, only sessions the host cancelled and did not make up; once it is released, any undelivered session.",
     confirm: "Return credits",

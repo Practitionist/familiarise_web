@@ -8,8 +8,13 @@ import { readFileSync } from "fs";
 import { join } from "path";
 
 import {
+  disputeListQuerySchema,
+  disputeListWhere,
+} from "@/lib/backoffice/money-list-filters";
+import {
   DEAD_LETTER_EMAIL_WHERE,
   OPEN_BREACH_WHERE,
+  OPEN_DISPUTE_WHERE,
 } from "@/lib/backoffice/queue-predicates";
 import {
   inboxBadgeFilters,
@@ -30,7 +35,8 @@ const SHARED: Array<[string, string]> = [
     "app/api/admin/verification/route.ts",
   ],
   ["ORG_AWAITING_VERIFICATION_WHERE", "app/api/admin/organizations/route.ts"],
-  ["OPEN_DISPUTE_WHERE", "app/api/admin/disputes/route.ts"],
+  // The disputes route builds its `where` here.
+  ["OPEN_DISPUTE_WHERE", "lib/backoffice/money-list-filters.ts"],
   ["payoutListWhere", "lib/api/operators/payouts.ts"],
   ["OPEN_ERASURE_WHERE", "app/api/admin/erasure-requests/route.ts"],
   ["OPEN_BREACH_WHERE", "app/api/admin/data-breaches/route.ts"],
@@ -55,6 +61,34 @@ describe("nav badges reuse their page's predicate", () => {
     expect(inboxBadgeFilters("u1").view).toBe("needs-reply");
     const read_ = read("lib/support/case-read.ts");
     expect(read_).toContain("inboxWhere(inboxBadgeFilters(viewerId))");
+  });
+
+  it("the Disputes list's default view is the open set the badge counts", () => {
+    // The page sends `state=open` when its URL names no state.
+    expect(read("components/dashboard/shared/DisputesPage.tsx")).toContain(
+      ".transform((value) => value ?? OPEN_DISPUTES_VIEW)",
+    );
+    const { where } = disputeListWhere(
+      disputeListQuerySchema.parse({ state: "open" }),
+      { email: true },
+    );
+    expect(where).toEqual(OPEN_DISPUTE_WHERE);
+    expect(read("app/api/admin/disputes/route.ts")).toContain(
+      "disputeListWhere(",
+    );
+  });
+
+  it("the Refunds page's Needs action tab is the list the badge counts", () => {
+    // The badge counts the rows `readRefundNeedsHuman` answers; the tab lists
+    // them from the one route that reads it, and labels itself with that list's length.
+    expect(NAV_COUNTS).toContain("const items = await readRefundNeedsHuman();");
+    expect(NAV_COUNTS).toContain("count: items.length");
+    expect(
+      read("components/dashboard/backoffice/refunds/refund-needs.ts"),
+    ).toContain('fetch("/api/admin/refunds/needs-human")');
+    const page = read("components/dashboard/shared/RefundsPage.tsx");
+    expect(page).toContain("queryFn: fetchRefundNeeds");
+    expect(page).toContain(".data?.items.length");
   });
 
   it("the Compliance badge counts erasures and open breaches, never failed emails", () => {

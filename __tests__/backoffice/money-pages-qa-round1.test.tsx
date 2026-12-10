@@ -37,7 +37,7 @@ jest.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/compliance",
 }));
 
-import { SubscriptionsPage } from "../../components/dashboard/shared/SubscriptionsPage";
+import { MentorshipsTab } from "../../components/dashboard/backoffice/payments/MentorshipsTab";
 import { DisputeDetailPage } from "../../components/dashboard/shared/DisputeDetailPage";
 import { EntityTraceView } from "../../components/dashboard/backoffice/EntityTraceView";
 import { CompliancePageClient } from "../../app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient";
@@ -81,7 +81,7 @@ function withQuery(ui: React.ReactElement) {
   );
 }
 
-it("Subscriptions opens the booking on Appointments, never the missing /bookings page", async () => {
+it("Mentorships opens the booking on Appointments, never the missing /bookings page", async () => {
   serve(() => ({
     subscriptions: [
       {
@@ -92,7 +92,10 @@ it("Subscriptions opens the booking on Appointments, never the missing /bookings
         gateway: "RAZORPAY",
         userName: "Priya Anderson",
         userEmail: "priya@example.test",
+        userId: "user-1",
+        consultantUserId: "user-2",
         consultantName: "Aarav Anderson",
+        planTitle: "Career coaching, monthly",
         startDate: null,
         endDate: null,
         status: "active",
@@ -104,8 +107,8 @@ it("Subscriptions opens the booking on Appointments, never the missing /bookings
     stats: { activeCount: 1, expiringCount: 0, expiredCount: 0 },
     pagination: { total: 1, limit: 20, offset: 0, hasMore: false },
   }));
-  withQuery(<SubscriptionsPage />);
-  const ops = await screen.findAllByRole("link", { name: "Ops" });
+  withQuery(<MentorshipsTab />);
+  const ops = await screen.findAllByRole("link", { name: "Open booking" });
   for (const link of ops) {
     expect(link).toHaveAttribute(
       "href",
@@ -162,15 +165,15 @@ function disputeDetail(overrides: Record<string, unknown> = {}) {
   };
 }
 
-it("Dispute detail names the gateway, the method and the booking, and goes back to the Money tab", async () => {
+it("Dispute detail names the method and the booking in words, and goes back to the Money tab", async () => {
   serve(() => disputeDetail());
   withQuery(<DisputeDetailPage disputeId="d1" />);
   await screen.findAllByText("Career coaching");
-  expect(screen.getByText("Razorpay")).toBeTruthy();
   expect(screen.getByText("Card")).toBeTruthy();
   expect(screen.queryByText("RAZORPAY")).toBeNull();
+  expect(screen.queryByText("UNDER_REVIEW")).toBeNull();
   expect(screen.queryByText(/CONSULTATION \(/)).toBeNull();
-  expect(screen.getByRole("link", { name: /Back/ })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: "Disputes" })).toHaveAttribute(
     "href",
     "/dashboard/admin/money/disputes",
   );
@@ -189,7 +192,7 @@ it.each([
   withQuery(<DisputeDetailPage disputeId="d1" />);
   await screen.findAllByText("Career coaching");
   expect(
-    screen.queryByRole("button", { name: "Submit Evidence" }) !== null,
+    screen.queryByRole("button", { name: "Submit evidence" }) !== null,
   ).toBe(offered);
 });
 

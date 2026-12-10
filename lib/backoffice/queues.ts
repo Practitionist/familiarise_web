@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
-import { HOME_TILE_LIST_QUERY } from "@/lib/backoffice/money-list-schemas";
 import type { BackofficeBadgeKey } from "@/lib/dashboard/backoffice-nav";
 
 /**
@@ -92,7 +91,8 @@ export const QUEUES: Record<QueueKey, QueueSpec> = {
     label: "Open disputes",
     surfaces: ["disputes.read"],
     badge: "disputes",
-    path: `money/disputes${HOME_TILE_LIST_QUERY.disputes}`,
+    // The list's default view is the open set.
+    path: "money/disputes",
   },
   payouts: {
     label: "Payouts to approve",

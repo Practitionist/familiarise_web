@@ -11,10 +11,11 @@ jest.mock(
     }),
   }),
 );
-jest.mock(
-  "../../components/dashboard/backoffice/money/BookingOpsPanel",
-  () => ({ BookingOpsPanel: () => null }),
-);
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn() }),
+  usePathname: () => "/dashboard/admin/money/payments",
+  useSearchParams: () => new URLSearchParams("tab=mentorships"),
+}));
 jest.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: jest.fn() }),
 }));
@@ -23,7 +24,7 @@ jest.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: unknown[]) => mockFetchWithReauth(...args),
 }));
 
-import { SubscriptionsPage } from "../../components/dashboard/shared/SubscriptionsPage";
+import { MentorshipsTab } from "../../components/dashboard/backoffice/payments/MentorshipsTab";
 
 const APPT = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
 
@@ -34,9 +35,12 @@ function row(appointmentId: string | null) {
     amountPaise: 500_000,
     currency: "INR",
     gateway: "RAZORPAY",
-    userName: "Learner",
+    userId: "user-1",
+    userName: "Asha Rao",
     userEmail: "learner@example.com",
-    consultantName: "Expert",
+    consultantUserId: "user-2",
+    consultantName: "Vikram Shah",
+    planTitle: "Career coaching, monthly",
     startDate: null,
     endDate: null,
     status: "active",
@@ -77,14 +81,11 @@ async function cancelWithReason(confirm: string) {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <SubscriptionsPage />
+      <MentorshipsTab />
     </QueryClientProvider>,
   );
   fireEvent.click(
-    (await screen.findAllByRole("button", { name: "Inspect" }))[0],
-  );
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Cancel Subscription" }),
+    (await screen.findAllByRole("button", { name: "Cancel mentorship" }))[0],
   );
   fireEvent.change(
     await screen.findByLabelText("Reason (kept in the audit log)"),
@@ -109,8 +110,8 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-describe("SubscriptionsPage operator cancel", () => {
-  it("cancels a booked subscription through the staff cancel door, with the quote and a reason", async () => {
+describe("Mentorships tab operator cancel", () => {
+  it("cancels a booked mentorship through the staff cancel door, with the quote and a reason", async () => {
     serve(APPT);
     const { url, body } = await cancelWithReason("Cancel booking");
     expect(url).toBe(`/api/staff/appointments/${APPT}/cancel`);
@@ -125,9 +126,9 @@ describe("SubscriptionsPage operator cancel", () => {
     expect(plainCalls).not.toContain(`/api/appointments/${APPT}/cancel`);
   });
 
-  it("marks a subscription with no booking cancelled through the audited admin door", async () => {
+  it("marks a mentorship with no booking cancelled through the audited admin door", async () => {
     serve(null);
-    const { url, body } = await cancelWithReason("Cancel subscription");
+    const { url, body } = await cancelWithReason("Cancel mentorship");
     expect(url).toBe("/api/admin/subscriptions");
     expect(body).toEqual({
       mentorshipId: "sub-1",
@@ -135,4 +136,30 @@ describe("SubscriptionsPage operator cancel", () => {
       reason: "Learner asked for it",
     });
   });
+});
+
+it("names the people Learner and Expert, shows no total tile and no audit wording", async () => {
+  serve(APPT);
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <MentorshipsTab />
+    </QueryClientProvider>,
+  );
+  await screen.findAllByText("Asha Rao");
+  const text = document.body.textContent ?? "";
+  expect(text).toContain("Learner");
+  expect(text).toContain("Expert");
+  expect(text).toContain("Career coaching, monthly");
+  for (const gone of ["Consultee", "Consultant", "Subscription", "Audited"]) {
+    expect(text).not.toContain(gone);
+  }
+  expect(text).not.toMatch(/Total/);
+  // The link to the payment that bought the plan.
+  expect(
+    screen.getAllByRole("link", { name: "Open payment" })[0],
+  ).toHaveAttribute("href", "/dashboard/admin/payments/pay-1");
 });

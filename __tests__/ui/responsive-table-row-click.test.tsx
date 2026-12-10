@@ -23,7 +23,19 @@ import {
 const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
+  usePathname: () => "/dashboard/admin/money/disputes",
+  useSearchParams: () => new URLSearchParams(),
 }));
+
+// jsdom has no media queries; the shortcuts sheet reads one.
+beforeAll(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+});
 
 interface Row {
   id: string;
@@ -175,6 +187,7 @@ it("keeps dispute ID clicks, double-clicks and copies from opening the dispute r
           payment: {
             id: "pay-1",
             paymentIntent: "pay_intent_999999",
+            gatewayPaymentId: null,
             buyer: { id: "user-1", name: "Priya Anderson", email: null },
             booking: null,
           },
@@ -184,14 +197,7 @@ it("keeps dispute ID clicks, double-clicks and copies from opening the dispute r
       page: 1,
       limit: 20,
       totalPages: 1,
-      urgentDisputes: 0,
-      urgentEvidence: {
-        open: 0,
-        deadlinePassed: 0,
-        notOpen: 0,
-        otherGateway: 0,
-      },
-      stats: { underReviewCount: 0, wonCount: 0 },
+      dueThisWeek: 0,
     }),
   }) as unknown as typeof fetch;
 
@@ -214,11 +220,14 @@ it("keeps dispute ID clicks, double-clicks and copies from opening the dispute r
     </QueryClientProvider>,
   );
 
-  // Both ids show in full; selecting or copying one never opens the row.
-  const ids = await waitFor(() => [
-    ...screen.getAllByText("cm9dispute9876abcd"),
-    ...screen.getAllByText("dp_external_123456"),
-  ]);
+  // The dispute id shows in full; selecting or copying it never opens the row.
+  const ids = await screen.findAllByText("dp_external_123456");
+  const link = document.querySelector<HTMLAnchorElement>("a[data-row-link]");
+  expect(link?.getAttribute("href")).toBe(
+    "/dashboard/admin/disputes/cm9dispute9876abcd",
+  );
+  const linkClick = jest.fn((e: MouseEvent) => e.preventDefault());
+  link?.addEventListener("click", linkClick);
   for (const idText of ids) {
     window.getSelection()?.removeAllRanges();
     fireEvent.click(idText, { detail: 1 });
@@ -228,20 +237,19 @@ it("keeps dispute ID clicks, double-clicks and copies from opening the dispute r
   }
   window.getSelection()?.removeAllRanges();
   for (const copy of screen.getAllByRole("button", {
-    name: "Copy Internal ID",
+    name: "Copy dispute id",
   })) {
     fireEvent.click(copy);
   }
 
-  expect(mockPush).not.toHaveBeenCalled();
-  expect(writeText).toHaveBeenCalledWith("cm9dispute9876abcd");
+  expect(linkClick).not.toHaveBeenCalled();
+  expect(writeText).toHaveBeenCalledWith("dp_external_123456");
 
+  // A plain click on the row follows the row's own link.
   const row = ids[0].closest("tr");
   expect(row).not.toBeNull();
   if (row) fireEvent.click(row);
-  expect(mockPush).toHaveBeenCalledWith(
-    "/dashboard/admin/disputes/cm9dispute9876abcd",
-  );
+  expect(linkClick).toHaveBeenCalledTimes(1);
 });
 
 it("renders copyable short Payout IDs with full-ID titles across Payouts, Pending payouts, and Org payouts", async () => {

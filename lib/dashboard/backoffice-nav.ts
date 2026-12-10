@@ -20,7 +20,6 @@ import {
   ListChecks,
   Megaphone,
   Receipt,
-  RefreshCw,
   RotateCcw,
   Scale,
   ScrollText,
@@ -226,12 +225,6 @@ function groupSpecs({
           icon: Receipt,
           path: "invoices",
           surface: "invoices.read",
-        },
-        {
-          name: "Subscriptions",
-          icon: RefreshCw,
-          path: "subscriptions",
-          surface: "subscriptions.read",
         },
         {
           name: "Referral credits",

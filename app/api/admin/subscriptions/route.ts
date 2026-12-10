@@ -280,7 +280,7 @@ export async function GET(req: NextRequest) {
         consultantUserId: consultantUser?.id ?? null,
         consultantName: consultantUser?.name,
         consultantEmail: consultantUser?.email ?? null,
-        planTitle: plan?.title ?? "Subscription Plan",
+        planTitle: plan?.title ?? "Mentorship plan",
         durationInMonths: plan?.durationInMonths ?? 1,
         sessionsPerWeek:
           subscription?.sessionsPerWeek ?? plan?.sessionsPerWeek ?? 1,
@@ -355,7 +355,7 @@ export const POST = withOpsAction(
       if (!existing) {
         throw new OpsRefusal(
           "SUBSCRIPTION_NOT_FOUND",
-          "Subscription not found.",
+          "Mentorship not found.",
           404,
         );
       }
@@ -363,7 +363,7 @@ export const POST = withOpsAction(
       if (existing.status === "CANCELLED") {
         throw new OpsRefusal(
           "ALREADY_IN_STATE",
-          "Subscription is already in CANCELLED state.",
+          "This mentorship is already cancelled.",
           409,
         );
       }
@@ -373,7 +373,7 @@ export const POST = withOpsAction(
       if (existing.appointment) {
         throw new OpsRefusal(
           "USE_CANCEL_DOOR",
-          "This subscription has a booking, so it can't just be marked cancelled. Cancel the booking instead: that releases its sessions and refunds the buyer.",
+          "This mentorship has a booking, so it can't just be marked cancelled. Cancel the booking instead: that releases its sessions and refunds the learner.",
           409,
           { appointmentId: existing.appointment.id },
         );
