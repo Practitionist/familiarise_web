@@ -4,10 +4,16 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { ModerationReportStatus, type Prisma } from "@prisma/client";
+import {
+  ModerationReportStatus,
+  PlatformRole,
+  type Prisma,
+} from "@prisma/client";
 import { z } from "zod";
 
 import { isPrivileged, requireBackofficeSurface } from "@/lib/auth-helpers";
+import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
+import type { ModerationReportDetailInput } from "@/lib/backoffice/moderation-schemas";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
@@ -40,6 +46,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     const { reportId } = await params;
 
     const report = await prisma.moderationReport.findUnique({
+      relationLoadStrategy: "join",
       where: { id: reportId },
       include: {
         reportedBy: {
@@ -62,14 +69,37 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
             banExpires: true,
           },
         },
+        // The review with its removal state and the actions already taken on
+        // it; the reviewer by public identity only, anonymous or not.
         review: {
           select: {
             id: true,
             rating: true,
             reviewDescription: true,
             appointmentId: true,
+            createdAt: true,
+            deletedAt: true,
+            removedBy: true,
+            isAnonymous: true,
+            replyBody: true,
+            replyDeletedAt: true,
+            replyRemovedBy: true,
+            editedAt: true,
             expertProfile: {
               select: { user: { select: { name: true } } },
+            },
+            learnerProfile: {
+              select: { id: true, user: { select: { name: true } } },
+            },
+            moderationActions: {
+              select: {
+                actionType: true,
+                notes: true,
+                createdAt: true,
+                takenBy: { select: { id: true, name: true } },
+              },
+              orderBy: { createdAt: "desc" },
+              take: 5,
             },
           },
         },
@@ -96,13 +126,20 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       report.review ? readExclusionDropsBelowGate(report.review.id) : false,
     ]);
 
-    return NextResponse.json({
+    const role = z.nativeEnum(PlatformRole).safeParse(auth.session.user.role);
+    const body: ModerationReportDetailInput = {
       report: {
         ...report,
         bookingContext,
         exclusionDropsBelowGate,
       },
-    });
+      // Removing a review, suspending and banning are refused without this grant.
+      capabilities: {
+        canModerateUsers:
+          role.success && hasBackofficePermission(role.data, "users.moderate"),
+      },
+    };
+    return NextResponse.json(body);
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

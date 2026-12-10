@@ -27,11 +27,6 @@ export const PENDING_REPORT_WHERE: Prisma.ModerationReportWhereInput = {
   status: "PENDING",
 };
 
-/** A review enters the moderation queue only by carrying a pending report. */
-export const REPORTED_REVIEW_WHERE: Prisma.ExpertReviewWhereInput = {
-  moderationReports: { some: PENDING_REPORT_WHERE },
-};
-
 /** A product report nobody has answered; a takedown answers every one on its product. */
 export const OPEN_PRODUCT_REPORT_WHERE: Prisma.DigitalProductReportWhereInput =
   { resolvedAt: null };

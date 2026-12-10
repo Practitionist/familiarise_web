@@ -19,7 +19,6 @@ import {
   Landmark,
   ListChecks,
   Megaphone,
-  Package,
   Receipt,
   RefreshCw,
   RotateCcw,
@@ -150,19 +149,12 @@ function groupSpecs({
           badgeKey: "support",
         },
         {
-          // The badge counts open reports, product reports included.
+          // Reports and reported products, one tab each; the badge counts both.
           name: "Moderation",
           icon: Shield,
           path: "moderation",
           surface: "moderation.manage",
           badgeKey: "moderation",
-        },
-        // Reported products are a moderation queue; a takedown needs moderation.manage.
-        {
-          name: "Products",
-          icon: Package,
-          path: "products",
-          surface: "moderation.manage",
         },
         {
           // One queue for experts and organizations.

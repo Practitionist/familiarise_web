@@ -49,6 +49,7 @@ const SYNONYMS: Record<string, string[]> = {
   sessions: ["offerings", "consultations", "subscriptions", "1:1"],
   programs: ["offerings", "webinars", "classes", "cohorts"],
   products: ["offerings", "digital products", "downloads", "ebooks", "files"],
+  moderation: ["reports", "flagged", "products", "takedown"],
   collaborations: ["co-host", "invitations", "collaborators"],
   analytics: ["reports", "metrics", "stats"],
   audit: ["log", "history"],

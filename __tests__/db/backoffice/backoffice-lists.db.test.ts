@@ -206,24 +206,23 @@ describe("products filters", () => {
           select: { id: true },
         })
       ).map((p) => p.id);
-    const none = {
+    const view = (name: Parameters<typeof productsWhere>[0]["view"]) => ({
+      q: undefined,
       status: undefined,
       category: undefined,
-      reported: false,
-      takenDown: false,
-      reviewReported: false,
-    };
-    expect(await ids({ ...none, reported: true })).toEqual([product.id]);
-    expect(await ids({ ...none, takenDown: true })).toEqual([]);
+      view: name,
+    });
+    expect(await ids(view("reported"))).toEqual([product.id]);
+    expect(await ids(view("takenDown"))).toEqual([]);
 
     await prisma.digitalProduct.update({
       where: { id: quiet.id },
       data: { takenDownAt: new Date(), status: "ARCHIVED" },
     });
-    expect(await ids({ ...none, takenDown: true })).toEqual([quiet.id]);
+    expect(await ids(view("takenDown"))).toEqual([quiet.id]);
 
     const { rows } = await readProducts({
-      filters: { ...none, reported: true },
+      filters: view("reported"),
       page: 1,
     });
     expect(rows.find((r) => r.id === product.id)).toMatchObject({

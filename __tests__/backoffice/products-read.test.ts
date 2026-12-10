@@ -9,6 +9,7 @@ const mockFindUnique = jest.fn();
 const mockCount = jest.fn();
 const mockAssetFindMany = jest.fn();
 const mockReviewFindMany = jest.fn();
+const mockGroupBy = jest.fn();
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -23,6 +24,9 @@ jest.mock("@/lib/prisma", () => ({
     digitalProductReview: {
       findMany: (...args: unknown[]) => mockReviewFindMany(...args),
     },
+    digitalProductReport: {
+      groupBy: (...args: unknown[]) => mockGroupBy(...args),
+    },
   },
 }));
 
@@ -35,6 +39,7 @@ import {
   readProductDetail,
   readProducts,
 } from "@/lib/backoffice/products-read";
+import { OPEN_PRODUCT_REPORT_WHERE } from "@/lib/backoffice/queue-predicates";
 
 const owner = { id: "u-asha", name: "Asha", email: "asha@example.com" };
 const summary = (over: Record<string, unknown> = {}) => ({
@@ -58,52 +63,54 @@ describe("productFiltersSchema", () => {
   it("reads each known filter and drops an unknown value", () => {
     expect(
       productFiltersSchema.parse({
+        q: "  kit  ",
+        view: "takenDown",
         status: "ARCHIVED",
         category: "VIDEO",
-        reported: "1",
-        takenDown: "1",
-        reviewReported: "1",
       }),
     ).toEqual({
+      q: "kit",
+      view: "takenDown",
       status: "ARCHIVED",
       category: "VIDEO",
-      reported: true,
-      takenDown: true,
-      reviewReported: true,
     });
     expect(
-      productFiltersSchema.parse({
-        status: "all",
-        category: "BOOK",
-        reported: "0",
-      }),
-    ).toEqual({
-      status: undefined,
-      category: undefined,
-      reported: false,
-      takenDown: false,
-      reviewReported: false,
-    });
+      productFiltersSchema.parse({ status: "all", category: "BOOK", q: " " }),
+    ).toMatchObject({ q: undefined, status: undefined, category: undefined });
+  });
+
+  it("opens on the products with an open report when no view, or an unknown one, is named", () => {
+    expect(productFiltersSchema.parse({}).view).toBe("reported");
+    expect(productFiltersSchema.parse({ view: "everything" }).view).toBe(
+      "reported",
+    );
+    expect(productFiltersSchema.parse({ view: "all" }).view).toBe("all");
   });
 });
 
 describe("productsWhere", () => {
-  it("is empty with no filter and ANDs each filter it is given", () => {
-    expect(productsWhere(productFiltersSchema.parse({}))).toEqual({});
+  const filters = (over: Record<string, string> = {}) =>
+    productFiltersSchema.parse({ view: "all", ...over });
+
+  it("is empty for all products and ANDs each filter it is given", () => {
+    expect(productsWhere(filters())).toEqual({});
     expect(
-      productsWhere({
-        status: "PUBLISHED",
-        category: "DOCUMENT",
-        reported: true,
-        takenDown: true,
-        reviewReported: true,
-      }),
+      productsWhere(
+        filters({
+          view: "takenDown",
+          status: "PUBLISHED",
+          category: "DOCUMENT",
+        }),
+      ),
     ).toEqual({
       AND: [
         { status: "PUBLISHED" },
         { category: "DOCUMENT" },
-        { reports: { some: { resolvedAt: null } } },
         { takenDownAt: { not: null } },
+      ],
+    });
+    expect(productsWhere(filters({ view: "reviewReported" }))).toEqual({
+      AND: [
         {
           reviews: {
             some: { reportedAt: { not: null }, reportResolvedAt: null },
@@ -112,16 +119,43 @@ describe("productsWhere", () => {
       ],
     });
   });
+
+  it("the default view is the open-report set the Moderation badge counts", () => {
+    expect(productsWhere(productFiltersSchema.parse({}))).toEqual({
+      AND: [{ reports: { some: OPEN_PRODUCT_REPORT_WHERE } }],
+    });
+  });
+
+  it("searches the title, the owner's name and the organisation's name, and an id only when the text is one", () => {
+    const contains = { contains: "kit", mode: "insensitive" };
+    expect(productsWhere(filters({ q: "kit" }))).toEqual({
+      AND: [
+        {
+          OR: [
+            { title: contains },
+            { expertProfile: { user: { name: contains } } },
+            { organization: { name: contains } },
+          ],
+        },
+      ],
+    });
+    const id = "cm4x9k2p10000abcd1234efgh";
+    const [{ OR }] = (
+      productsWhere(filters({ q: id })) as { AND: { OR: unknown[] }[] }
+    ).AND;
+    expect(OR[0]).toEqual({ id });
+  });
 });
 
 describe("readProducts", () => {
   it("reads one bounded page in a stable order, counting succeeded sales, open reports and current files only", async () => {
     mockCount.mockResolvedValue(51);
     mockFindMany.mockResolvedValue([summary()]);
-    const filters = productFiltersSchema.parse({ reported: "1" });
+    const filters = productFiltersSchema.parse({ view: "all" });
     const { rows, total } = await readProducts({ filters, page: 2 });
 
     expect(total).toBe(51);
+    expect(mockGroupBy).not.toHaveBeenCalled();
     const args = mockFindMany.mock.calls[0][0];
     expect(args).toMatchObject({
       where: productsWhere(filters),
@@ -155,7 +189,42 @@ describe("readProducts", () => {
         videoSeconds: 600,
         purchases: 7,
         openReports: 2,
+        oldestOpenReportAt: null,
       },
+    ]);
+  });
+
+  it("orders the reported view by each product's oldest open report, oldest first", async () => {
+    const older = new Date("2026-11-01T00:00:00Z");
+    const newer = new Date("2026-11-20T00:00:00Z");
+    mockCount.mockResolvedValue(2);
+    mockGroupBy.mockResolvedValue([
+      { productId: "dp-old", _min: { createdAt: older } },
+      { productId: "dp-new", _min: { createdAt: newer } },
+    ]);
+    // The rows come back in no particular order; the page keeps the queue's.
+    mockFindMany.mockResolvedValue([
+      summary({ id: "dp-new" }),
+      summary({ id: "dp-old" }),
+    ]);
+    const filters = productFiltersSchema.parse({});
+    const { rows, total } = await readProducts({ filters, page: 2 });
+
+    expect(total).toBe(2);
+    expect(mockGroupBy).toHaveBeenCalledWith({
+      by: ["productId"],
+      where: { resolvedAt: null, product: productsWhere(filters) },
+      _min: { createdAt: true },
+      orderBy: [{ _min: { createdAt: "asc" } }, { productId: "asc" }],
+      skip: PRODUCTS_PAGE_SIZE,
+      take: PRODUCTS_PAGE_SIZE,
+    });
+    expect(mockFindMany.mock.calls[0][0].where).toEqual({
+      id: { in: ["dp-old", "dp-new"] },
+    });
+    expect(rows.map((r) => [r.id, r.oldestOpenReportAt])).toEqual([
+      ["dp-old", older],
+      ["dp-new", newer],
     ]);
   });
 
@@ -163,7 +232,7 @@ describe("readProducts", () => {
     mockCount.mockResolvedValue(1);
     mockFindMany.mockResolvedValue([summary({ category: "DOCUMENT" })]);
     const { rows } = await readProducts({
-      filters: productFiltersSchema.parse({}),
+      filters: productFiltersSchema.parse({ view: "all" }),
       page: 1,
     });
     expect(rows[0].videoSeconds).toBeNull();

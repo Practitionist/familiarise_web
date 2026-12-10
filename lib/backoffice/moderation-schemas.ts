@@ -1,7 +1,7 @@
 /**
  * The moderation queue's response bodies as Zod schemas, shared by the routes
- * that build them and `ModerationPage`, which parses every body so a malformed
- * 200 shows the error state. Client-safe: no Prisma client, only its enums.
+ * that build them and the Moderation screens, which parse every body so a
+ * malformed 200 shows the error state. Client-safe: no Prisma client, only its enums.
  */
 
 import {
@@ -92,8 +92,8 @@ const reportPersonSchema = z.object({
   role: z.nativeEnum(PlatformRole),
 });
 
-/** One report as `GET /api/staff/moderation/reports` lists it. */
-export const moderationReportItemSchema = z.object({
+/** What a report is, wherever it is read: the list and the report's own page. */
+const reportCoreShape = {
   id: z.string(),
   type: z.nativeEnum(ModerationReportType),
   status: z.nativeEnum(ModerationReportStatus),
@@ -110,6 +110,14 @@ export const moderationReportItemSchema = z.object({
     banExpires: optionalInstant,
   }),
   reviewId: z.string().nullable(),
+  supportCase: LinkedReportCaseSchema.nullable(),
+  createdAt: instant,
+  resolvedAt: optionalInstant,
+};
+
+/** One report as `GET /api/staff/moderation/reports` lists it. */
+export const moderationReportItemSchema = z.object({
+  ...reportCoreShape,
   review: reviewSubjectSchema.nullable(),
   contextSignals: z
     .object({
@@ -122,9 +130,6 @@ export const moderationReportItemSchema = z.object({
   assignedToId: z.string().nullable(),
   actionCount: z.number(),
   latestAction: latestActionSchema.nullable(),
-  supportCase: LinkedReportCaseSchema.nullable(),
-  createdAt: instant,
-  resolvedAt: optionalInstant,
 });
 export type ModerationReport = z.infer<typeof moderationReportItemSchema>;
 
@@ -136,6 +141,8 @@ const pageMeta = z.object({
   hasMore: z.boolean(),
 });
 
+const capabilitiesSchema = z.object({ canModerateUsers: z.boolean() });
+
 export const moderationReportsPageSchema = z.object({
   reports: z.array(moderationReportItemSchema),
   counts: z.object({
@@ -146,7 +153,7 @@ export const moderationReportsPageSchema = z.object({
     actionTaken: z.number(),
     escalated: z.number(),
   }),
-  capabilities: z.object({ canModerateUsers: z.boolean() }),
+  capabilities: capabilitiesSchema,
   pagination: pageMeta,
 });
 export type ModerationReportsPage = z.infer<typeof moderationReportsPageSchema>;
@@ -155,10 +162,40 @@ export type ModerationReportsPageInput = z.input<
   typeof moderationReportsPageSchema
 >;
 
-/** `GET /api/staff/moderation/reports/[reportId]`: the history and booking context the drawer reads. */
+const reviewActionSchema = z.object({
+  actionType: z.nativeEnum(ModerationActionType),
+  notes: z.string().nullable(),
+  createdAt: instant,
+  takenBy: z.object({ id: z.string(), name: z.string().nullable() }).nullable(),
+});
+
+/**
+ * The reported review on its report's page. The reviewer's name is sent to
+ * staff even when the review is anonymous to the public; the screen says so.
+ */
+const reportedReviewSchema = reviewSubjectSchema.extend({
+  createdAt: instant,
+  deletedAt: optionalInstant,
+  removedBy: z.nativeEnum(ReviewActor).nullable(),
+  isAnonymous: z.boolean(),
+  replyBody: z.string().nullable(),
+  replyDeletedAt: optionalInstant,
+  replyRemovedBy: z.nativeEnum(ReviewActor).nullable(),
+  editedAt: optionalInstant,
+  learnerProfile: z.object({
+    id: z.string(),
+    user: z.object({ name: z.string().nullable() }),
+  }),
+  /** Actions taken on the review itself, newest first. */
+  moderationActions: z.array(reviewActionSchema),
+});
+export type ReportedReview = z.infer<typeof reportedReviewSchema>;
+
+/** `GET /api/staff/moderation/reports/[reportId]`: the report, its history and its context. */
 export const moderationReportDetailSchema = z.object({
   report: z.object({
-    id: z.string(),
+    ...reportCoreShape,
+    review: reportedReviewSchema.nullable(),
     actions: z.array(
       z.object({
         id: z.string(),
@@ -176,7 +213,6 @@ export const moderationReportDetailSchema = z.object({
           .nullable(),
       }),
     ),
-    supportCase: LinkedReportCaseSchema.nullable(),
     bookingContext: z
       .object({
         appointmentId: z.string(),
@@ -190,83 +226,13 @@ export const moderationReportDetailSchema = z.object({
       .nullable(),
     exclusionDropsBelowGate: z.boolean(),
   }),
+  capabilities: capabilitiesSchema,
 });
 export type ModerationReportDetail = z.infer<
   typeof moderationReportDetailSchema
 >["report"];
-
-const reviewActionSchema = z.object({
-  actionType: z.nativeEnum(ModerationActionType),
-  notes: z.string().nullable(),
-  createdAt: instant,
-  takenBy: z.object({ id: z.string(), name: z.string().nullable() }).nullable(),
-});
-
-/**
- * One review on the moderation queue. The reviewer's name is sent to staff
- * even when the review is anonymous to the public; the screen says so.
- */
-export const moderationReviewItemSchema = z.object({
-  id: z.string(),
-  rating: z.number(),
-  reviewDescription: z.string().nullable(),
-  consultant: z.object({
-    profileId: z.string(),
-    name: z.string().nullable(),
-    email: z.string(),
-    image: z.string().nullable(),
-  }),
-  reviewer: z.object({
-    profileId: z.string(),
-    name: z.string().nullable(),
-    image: z.string().nullable(),
-  }),
-  createdAt: instant,
-  deletedAt: optionalInstant,
-  removedBy: z.nativeEnum(ReviewActor).nullable(),
-  isAnonymous: z.boolean(),
-  replyBody: z.string().nullable(),
-  repliedAt: optionalInstant,
-  replyDeletedAt: optionalInstant,
-  replyRemovedBy: z.nativeEnum(ReviewActor).nullable(),
-  editedAt: optionalInstant,
-  moderationActions: z.array(reviewActionSchema),
-});
-export type ModerationReview = z.infer<typeof moderationReviewItemSchema>;
-
-export const moderationReviewsPageSchema = z.object({
-  reviews: z.array(moderationReviewItemSchema),
-  distribution: z.record(z.number()),
-  pagination: pageMeta,
-});
-export type ModerationReviewsPageInput = z.input<
-  typeof moderationReviewsPageSchema
+/** What the route builds: instants may still be Dates. */
+export type ModerationReportDetailInput = z.input<
+  typeof moderationReportDetailSchema
 >;
-
-/** The four stat-card counters, inside the stats route's `stats` envelope. */
-export const moderationStatsSchema = z.object({
-  pendingReports: z.number().int().nonnegative(),
-  pendingProfiles: z.number().int().nonnegative(),
-  pendingReviews: z.number().int().nonnegative(),
-  resolvedToday: z.number().int().nonnegative(),
-});
-export type ModerationStats = z.infer<typeof moderationStatsSchema>;
-
-export const moderationStatsBodySchema = z.object({
-  stats: moderationStatsSchema,
-  reportsByType: z.array(
-    z.object({ type: z.nativeEnum(ModerationReportType), count: z.number() }),
-  ),
-  actionsByType: z.array(
-    z.object({
-      actionType: z.nativeEnum(ModerationActionType),
-      count: z.number(),
-    }),
-  ),
-  period: z.object({
-    days: z.number(),
-    startDate: instant,
-    endDate: instant,
-  }),
-});
-export type ModerationStatsBody = z.input<typeof moderationStatsBodySchema>;
+export type ModerationReportAction = ModerationReportDetail["actions"][number];

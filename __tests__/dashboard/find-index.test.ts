@@ -51,6 +51,27 @@ describe("Find index", () => {
     expect(results.map((e) => e.label)).toContain("Payments");
   });
 
+  it('an operator\'s "products" finds Moderation, where reported products are a tab', () => {
+    for (const [role, tree] of [
+      ["ADMIN", "admin"],
+      ["STAFF", "staff"],
+    ] as const) {
+      const nav = buildBackofficeDashboardNav(
+        resolveBackofficeCapability(role, tree)!,
+      );
+      const index = buildFindIndex({ nav });
+      expect(index.map((e) => e.href)).not.toContain(
+        `${nav.basePath}/products`,
+      );
+      expect(filterFind(index, "products").map((e) => e.href)).toContain(
+        `${nav.basePath}/moderation`,
+      );
+      expect(filterFind(index, "takedown")[0].href).toBe(
+        `${nav.basePath}/moderation`,
+      );
+    }
+  });
+
   it("an operator's Find still reaches Settings through the avatar menu's link", () => {
     const nav = buildBackofficeDashboardNav(
       resolveBackofficeCapability("ADMIN", "admin")!,

@@ -29,7 +29,7 @@ The table below lists the files the reviews subsystem is built from.
 | `app/api/user/reviews/route.ts`                        | `GET` the public list, `POST` create-or-edit                                                                                                 |
 | `app/api/user/reviews/[id]/route.ts`                   | `GET` one review (public), `PUT` edit, `DELETE` soft-remove; `PUT`/`DELETE` are OWNER-ONLY, staff act only through `/api/staff/moderation/*` |
 | `app/api/user/reviews/[id]/reply/route.ts`             | `PUT` and `DELETE` the consultant's reply                                                                                                    |
-| `app/api/staff/moderation/reviews/route.ts`            | The staff queue                                                                                                                              |
+| `app/api/staff/moderation/reports/[reportId]/route.ts` | A report with its reported review, the review's state and its earlier moderation actions                                                     |
 | `app/api/staff/moderation/reviews/[reviewId]/route.ts` | The ADMIN-only soft delete                                                                                                                   |
 | `app/api/report/route.ts`                              | `POST` a moderation report, including the `REVIEW` type                                                                                      |
 | `lib/reviews-recompute.ts`                             | `recomputeAllConsultantRatings`, the full recompute; shared by the script and the seed                                                       |

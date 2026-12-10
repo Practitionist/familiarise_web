@@ -1017,18 +1017,18 @@ graph TD
 **Sub-features:**
 
 - **Profile Verification** (its own page, `users.verify`): review consultant profiles and approve, reject or ask for more, with a reason for the audit log that the applicant does not see.
-- **Report Management:** handle user reports. Every decision, including Dismiss, opens a confirm that asks for a reason, and each writes an audit row. Suspend, Ban, Lift ban and removing a public review are ADMIN only.
-- **Review Moderation:** check reviews for spam or abuse and remove one with a reason (ADMIN). An anonymous review shows its author to staff, labelled "Anonymous to the public".
-- **Stats:** the four cards; "Resolved Today" counts from 00:00 IST.
-- Reports and reviews page 20 at a time with "1–20 of N".
+- **Report Management:** the Reports tab lists pending reports, oldest first; a row opens the report's own page. A decision is one choice and one reason, required for everything except Dismiss, and each writes an audit row. Suspend, Ban, Lift ban and removing a public review are ADMIN only; the suspension length is asked only after Suspend is picked. "Decide and next" opens the next open report.
+- **Review Moderation:** a reported review is a report of type Review. Its page shows the review, whether it was removed and by whom, and earlier actions on it; an admin removes it with a reason. An anonymous review shows its author to staff, labelled "Anonymous to the public".
+- **Tab counts:** Reports and Products each show their open count, and the two add up to the sidebar badge.
+- Reports page 20 at a time with "1–20 of N".
 
 ### Products
 
-**Where:** `/dashboard/<tree>/products` (`moderation.manage`)
+**Where:** `/dashboard/<tree>/moderation?tab=products` (`moderation.manage`)
 
-- Filter by status, category, open reports and taken down; the filters stay in the URL
-- Each row shows the owner, price, current files and size (video length for a video product), purchases and open reports
-- Open a product to read its file versions and reports; **Take down** asks for a reason in a confirm, and an unknown id shows "Page not found"
+- The tab opens on products with an open report, the oldest report first; "All products", "Taken down" and "Has reported reviews" are values of the same filter, beside status, category and search, and all stay in the URL
+- Each row shows the owner, open reports and the oldest one's age, status, price, current files and size (video length for a video product) and purchases
+- Open a product to read its file versions, reviews and reports. **Dismiss report** closes one report and leaves the product up; **Take down** and **Restore** (ADMIN) each ask for a reason in a confirm; an unknown id shows "Page not found"
 
 ### Recordings
 

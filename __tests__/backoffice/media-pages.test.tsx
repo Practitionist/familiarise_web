@@ -1,15 +1,16 @@
 /** @jest-environment node */
 
 /**
- * The back-office Recordings and Products pages behind the real page guard:
+ * The back-office Recordings and product pages behind the real page guard:
  * a non-operator and an operator without the page's surface are sent away
- * before any loader runs; a missing product answers notFound(); the takedown
- * door shows only where it can act; nothing on a page is a storage location;
+ * before any loader runs; a missing product answers notFound(); each product
+ * action shows only where it can act; nothing on a page is a storage location;
  * the Recordings page audits every tenant whose rows it shows before it renders.
  */
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
@@ -102,16 +103,13 @@ jest.mock("@/lib/backoffice/refused-orphan-pages", () => ({
   ORPHAN_DELETE_SURFACE: "systemJobs.manage",
   refusedOrphanCursors: () => mockRefusedCursors(),
 }));
-const mockReadProducts = jest.fn();
 const mockReadDetail = jest.fn();
 jest.mock("@/lib/backoffice/products-read", () => ({
   ...jest.requireActual("@/lib/backoffice/products-read"),
-  readProducts: (...args: unknown[]) => mockReadProducts(...args),
   readProductDetail: (...args: unknown[]) => mockReadDetail(...args),
 }));
 
 import RecordingsPage from "@/app/dashboard/(backoffice)/[tree]/recordings/page";
-import ProductsPage from "@/app/dashboard/(backoffice)/[tree]/products/(index)/page";
 import ProductDetailPage from "@/app/dashboard/(backoffice)/[tree]/products/[productId]/page";
 import { buildBackofficeNav } from "@/lib/dashboard/backoffice-nav";
 import { resolveBackofficeCapability } from "@/lib/backoffice/capability";
@@ -193,6 +191,7 @@ const product = {
 const detail = {
   ...product,
   takedownReason: null,
+  allowVideoDownload: false,
   publishedAt: NOW,
   createdAt: NOW,
   files: [
@@ -246,21 +245,17 @@ const recordingsPage = async (sp: Record<string, string> = {}) =>
       searchParams: Promise.resolve(sp),
     }),
   );
-const productsPage = async (sp: Record<string, string> = {}) =>
-  renderToStaticMarkup(
-    await ProductsPage({
-      params: Promise.resolve({ tree: tree(mockSession().user.role) }),
-      searchParams: Promise.resolve(sp),
-    }),
-  );
+// The decision column reads the query client, as it does under the console's shell.
 const detailPage = async (productId = "dp-1") =>
   renderToStaticMarkup(
-    await ProductDetailPage({
-      params: Promise.resolve({
-        tree: tree(mockSession().user.role),
-        productId,
-      }),
-    }),
+    <QueryClientProvider client={new QueryClient()}>
+      {await ProductDetailPage({
+        params: Promise.resolve({
+          tree: tree(mockSession().user.role),
+          productId,
+        }),
+      })}
+    </QueryClientProvider>,
   );
 
 beforeEach(() => {
@@ -282,7 +277,6 @@ beforeEach(() => {
   mockOrgAuditCreateMany.mockReset().mockResolvedValue({ count: 0 });
   mockSystemEvent.mockReset().mockResolvedValue({ id: "e-1" });
   mockRefusedCursors.mockResolvedValue([]);
-  mockReadProducts.mockResolvedValue({ rows: [product], total: 1, page: 1 });
   mockReadDetail.mockResolvedValue(detail);
 });
 
@@ -294,16 +288,12 @@ describe("access", () => {
       RecordingsPage({ params, searchParams: Promise.resolve({}) }),
     ).rejects.toThrow("REDIRECT /dashboard");
     await expect(
-      ProductsPage({ params, searchParams: Promise.resolve({}) }),
-    ).rejects.toThrow("REDIRECT /dashboard");
-    await expect(
       ProductDetailPage({
         params: Promise.resolve({ tree: "staff", productId: "dp-1" }),
       }),
     ).rejects.toThrow("REDIRECT /dashboard");
     expect(mockReadRecordings).not.toHaveBeenCalled();
     expect(mockReadUploads).not.toHaveBeenCalled();
-    expect(mockReadProducts).not.toHaveBeenCalled();
     expect(mockReadDetail).not.toHaveBeenCalled();
     expect(mockAudit).not.toHaveBeenCalled();
   });
@@ -319,16 +309,12 @@ describe("access", () => {
     expect(mockAudit).not.toHaveBeenCalled();
   });
 
-  it("sends an operator without moderation.manage away from both product pages", async () => {
+  it("sends an operator without moderation.manage away from the product page", async () => {
     mockSession.mockReturnValue(operator("STAFF"));
     mockRevoked.add("moderation.manage");
-    await expect(productsPage()).rejects.toThrow(
-      "REDIRECT /dashboard/staff/support",
-    );
     await expect(detailPage()).rejects.toThrow(
       "REDIRECT /dashboard/staff/support",
     );
-    expect(mockReadProducts).not.toHaveBeenCalled();
     expect(mockReadDetail).not.toHaveBeenCalled();
   });
 
@@ -339,13 +325,15 @@ describe("access", () => {
         .map((i) => i.path);
     for (const role of ["ADMIN", "STAFF"] as const) {
       expect(paths(role)).toEqual(
-        expect.arrayContaining(["recordings", "products"]),
+        expect.arrayContaining(["recordings", "moderation"]),
       );
+      // Products are a tab of Moderation, not an item of their own.
+      expect(paths(role)).not.toContain("products");
     }
     mockRevoked.add("recordings.read");
     mockRevoked.add("moderation.manage");
     expect(paths("STAFF")).not.toContain("recordings");
-    expect(paths("STAFF")).not.toContain("products");
+    expect(paths("STAFF")).not.toContain("moderation");
   });
 });
 
@@ -649,26 +637,7 @@ describe("Recordings page", () => {
   });
 });
 
-describe("Products pages", () => {
-  it("passes the URL filters to the loader and links each row to its detail", async () => {
-    mockSession.mockReturnValue(operator("ADMIN"));
-    const html = await productsPage({ reported: "1", category: "VIDEO" });
-    expect(mockReadProducts).toHaveBeenCalledWith({
-      filters: {
-        status: undefined,
-        category: "VIDEO",
-        reported: true,
-        takenDown: false,
-        reviewReported: false,
-      },
-      page: 1,
-    });
-    expect(html).toContain('href="/dashboard/admin/products/dp-1"');
-    expect(html).toContain("Interview kit");
-    expect(html).toContain("₹499.00");
-    expect(html).toContain("1 h 5 min");
-  });
-
+describe("Product page", () => {
   it("answers notFound() for a product that does not exist, and for an id that cannot be one", async () => {
     mockSession.mockReturnValue(operator("STAFF"));
     mockReadDetail.mockResolvedValue(null);
@@ -678,19 +647,80 @@ describe("Products pages", () => {
     expect(mockReadDetail).not.toHaveBeenCalled();
   });
 
-  it("shows files, reports and the takedown door to an operator holding moderation.manage", async () => {
+  it("shows files, open reports, dismiss and take down to an operator holding moderation.manage", async () => {
     for (const role of ["ADMIN", "STAFF"] as const) {
       mockSession.mockReturnValue(operator(role));
       const html = await detailPage();
       expect(html).toContain("lesson-1.mp4");
       expect(html).toContain("Not what it says");
       expect(html).toContain("Riya");
-      expect(html).toContain("Take down");
+      expect(html).toContain("Open reports (1)");
+      expect(html).toContain(">Dismiss report<");
+      expect(html).toContain(">Take down<");
+      expect(html).not.toContain(">Restore<");
       expect(html).not.toContain("products/dp-1/");
+      expect(html).toContain(
+        `href="/dashboard/${tree(role)}/moderation?tab=products"`,
+      );
     }
   });
 
-  it("lists a review with its report reason and the doors its state allows", async () => {
+  it("names a file's type and size in words, never its MIME type", async () => {
+    mockSession.mockReturnValue(operator("STAFF"));
+    mockReadDetail.mockResolvedValue({
+      ...detail,
+      category: "DOCUMENT",
+      videoSeconds: null,
+      files: [
+        {
+          ...detail.files[0],
+          originalName: "guide.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 2_202_009,
+          durationSeconds: null,
+        },
+      ],
+    });
+    const html = await detailPage();
+    expect(html).toContain("PDF, 2.1 MB");
+    expect(html).not.toContain("application/pdf");
+  });
+
+  it("links a current file to the download route operators already use, and no video its owner keeps to streaming", async () => {
+    mockSession.mockReturnValue(operator("STAFF"));
+    const pdf = {
+      ...detail.files[0],
+      id: "a-2",
+      originalName: "notes.pdf",
+      mimeType: "application/pdf",
+      durationSeconds: null,
+    };
+    const old = { ...pdf, id: "a-3", status: "SUPERSEDED" };
+    mockReadDetail.mockResolvedValue({
+      ...detail,
+      files: [detail.files[0], pdf, old],
+    });
+    const html = await detailPage();
+    expect(html).toContain(
+      'href="/api/digital-products/dp-1/assets/a-2/download"',
+    );
+    expect(html).not.toContain("assets/a-1/");
+    expect(html).not.toContain("assets/a-3/");
+  });
+
+  it("shows no organisation row that repeats the owner", async () => {
+    mockSession.mockReturnValue(operator("STAFF"));
+    mockReadDetail.mockResolvedValue({
+      ...detail,
+      owner: null,
+      organizationName: "Academy",
+    });
+    const html = await detailPage();
+    expect(html.split(">Academy<")).toHaveLength(2);
+    expect(html).not.toContain(">Organisation</dt>");
+  });
+
+  it("lists a review with its report reason and the actions its state allows", async () => {
     mockSession.mockReturnValue(operator("ADMIN"));
     const html = await detailPage();
     for (const text of [
@@ -706,25 +736,32 @@ describe("Products pages", () => {
     }
   });
 
-  it("hides the takedown door once the product is down", async () => {
-    mockSession.mockReturnValue(operator("ADMIN"));
+  it("offers Restore on a taken-down product to an admin only, and no Take down", async () => {
     mockReadDetail.mockResolvedValue({
       ...detail,
       takenDownAt: NOW,
       takedownReason: "Pirated",
+      reports: [{ ...detail.reports[0], resolvedAt: NOW }],
     });
-    const html = await detailPage();
-    expect(html).not.toContain(">Take down<");
-    expect(html).toContain("Pirated");
+    mockSession.mockReturnValue(operator("ADMIN"));
+    const admin = await detailPage();
+    expect(admin).not.toContain(">Take down<");
+    expect(admin).toContain("Pirated");
+    expect(admin).toContain(">Restore<");
+    expect(admin).toContain("No open reports");
+    expect(admin).toContain("Resolved reports");
+
+    mockSession.mockReturnValue(operator("STAFF"));
+    const staff = await detailPage();
+    expect(staff).not.toContain(">Take down<");
+    expect(staff).not.toContain(">Restore<");
   });
 });
 
-it("keeps the product list's skeleton off the product detail", () => {
+it("has no product list page left under the back office", () => {
   const dir = join(process.cwd(), "app/dashboard/(backoffice)/[tree]/products");
   expect(() => readFileSync(join(dir, "loading.tsx"))).toThrow();
-  expect(readFileSync(join(dir, "(index)/loading.tsx"), "utf8")).toContain(
-    "TableSkeleton",
-  );
+  expect(() => readFileSync(join(dir, "(index)/page.tsx"))).toThrow();
 });
 
 it("has no reference left to the deleted presigned-expiry helper", () => {

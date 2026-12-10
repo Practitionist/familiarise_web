@@ -5,17 +5,15 @@
 
 import type { ModerationActionType } from "@prisma/client";
 
-/** A moderation action: the reason is the audit row's and, with any note, the action's. */
+/** A moderation action: the one reason is the audit row's and the action's note. */
 export function moderationActionBody(input: {
   actionType: ModerationActionType;
   reason: string;
-  note?: string;
   suspensionDays?: number;
 }) {
-  const notes = [input.reason, input.note?.trim()].filter(Boolean).join("\n\n");
   return {
     actionType: input.actionType,
-    notes,
+    notes: input.reason,
     reason: input.reason,
     ...(input.actionType === "USER_SUSPENDED" && input.suspensionDays
       ? { suspensionDays: input.suspensionDays }
@@ -23,10 +21,9 @@ export function moderationActionBody(input: {
   };
 }
 
-/** Lifting a ban; the note is kept on the moderation row when given. */
-export function unbanBody(input: { reason: string; note?: string }) {
-  const note = input.note?.trim();
-  return { reason: input.reason, ...(note ? { notes: note } : {}) };
+/** Lifting a ban; the reason is also kept on the moderation row. */
+export function unbanBody(input: { reason: string }) {
+  return { reason: input.reason };
 }
 
 /** A verification decision: the applicant reads the reason and feedback; the audit row keeps `reason`. */

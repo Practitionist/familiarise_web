@@ -130,7 +130,6 @@ describe("buildBackofficeNav", () => {
       "support",
       "feedback",
       "moderation",
-      "products",
       "appointments",
       "recordings",
       "newsletter",
@@ -186,7 +185,6 @@ describe("buildBackofficeNav", () => {
     expect(paths("Queues")).toEqual([
       "support",
       "moderation",
-      "products",
       "verification",
       "compliance",
     ]);
@@ -267,10 +265,17 @@ describe("buildBackofficeNav", () => {
     }
   });
 
-  it("counts 34 items for an admin and 21 for staff with every conditional item shown", () => {
+  it("counts 33 items for an admin and 20 for staff with every conditional item shown", () => {
     const options = { showTds: true, showApprovals: true };
-    expect(flatten(nav("admin", options))).toHaveLength(34);
-    expect(flatten(nav("staff", options))).toHaveLength(21);
+    expect(flatten(nav("admin", options))).toHaveLength(33);
+    expect(flatten(nav("staff", options))).toHaveLength(20);
+  });
+
+  it("has no Products item: reported products are a tab of Moderation", () => {
+    for (const tree of ["admin", "staff"] as const) {
+      expect(flatten(nav(tree))).not.toContain("products");
+      expect(flatten(nav(tree))).toContain("moderation");
+    }
   });
 
   it("shows Metrics under Platform in both trees", () => {

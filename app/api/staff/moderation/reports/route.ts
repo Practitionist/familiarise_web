@@ -11,6 +11,7 @@ import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { readReviewReportSignals } from "@/lib/moderation/review-context";
 import { readPageParams } from "@/lib/backoffice/list-paging";
+import { PENDING_REPORT_WHERE } from "@/lib/backoffice/queue-predicates";
 import type { ModerationReportsPageInput } from "@/lib/backoffice/moderation-schemas";
 import {
   ModerationReportType,
@@ -91,11 +92,9 @@ const REPORT_INCLUDE = {
   },
 } satisfies Prisma.ModerationReportInclude;
 
-// The id breaks a tie, so a page never repeats or skips a report.
+// Longest waiting first; the id breaks a tie, so a page never repeats or skips a report.
 const REPORT_ORDER_BY: Prisma.ModerationReportOrderByWithRelationInput[] = [
-  { status: "asc" },
-  { reportCount: "desc" },
-  { createdAt: "desc" },
+  { createdAt: "asc" },
   { id: "asc" },
 ];
 
@@ -158,8 +157,11 @@ export async function GET(req: NextRequest) {
     const { page, limit, skip: offset } = readPageParams(searchParams, 20);
     const filterWhere = buildModerationFilterWhere(searchParams, type);
 
+    // Pending is the queue the Moderation badge counts, by the same predicate.
+    const statusWhere: Prisma.ModerationReportWhereInput =
+      status === "PENDING" ? PENDING_REPORT_WHERE : { status };
     const where: Prisma.ModerationReportWhereInput = status
-      ? { ...filterWhere, status }
+      ? { ...filterWhere, ...statusWhere }
       : filterWhere;
 
     const coercionWhere: Prisma.ModerationReportWhereInput = {

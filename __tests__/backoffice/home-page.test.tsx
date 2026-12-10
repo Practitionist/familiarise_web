@@ -108,7 +108,7 @@ it("shows one linked tile per queue that holds work, with the oldest item's age"
   await screen.findByText("Sessions to decide");
   expect(hrefOf(/^Support/)).toBe("/dashboard/admin/support");
   expect(hrefOf(/Product reports/)).toBe(
-    "/dashboard/admin/products?reported=1",
+    "/dashboard/admin/moderation?tab=products",
   );
   expect(hrefOf(/Sessions to decide/)).toBe("/dashboard/admin/appointments");
   expect(hrefOf(/Held referrals/)).toBe(

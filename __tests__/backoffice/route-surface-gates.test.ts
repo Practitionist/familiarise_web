@@ -191,9 +191,7 @@ import {
 } from "../../app/api/staff/moderation/reports/[reportId]/route";
 import { POST as reportAction } from "../../app/api/staff/moderation/reports/[reportId]/action/route";
 import { POST as reportUnban } from "../../app/api/staff/moderation/reports/[reportId]/unban/route";
-import { GET as reviewsGet } from "../../app/api/staff/moderation/reviews/route";
 import { DELETE as reviewDelete } from "../../app/api/staff/moderation/reviews/[reviewId]/route";
-import { GET as moderationStatsGet } from "../../app/api/staff/moderation/stats/route";
 import { GET as feeSchedulesGet } from "../../app/api/admin/fee-schedules/route";
 import { GET as announcementsManageGet } from "../../app/api/announcements/manage/route";
 
@@ -498,11 +496,6 @@ const routes: Array<
     404,
   ],
   [
-    "GET /api/staff/moderation/reviews",
-    "moderation.manage",
-    () => reviewsGet(get("/api/staff/moderation/reviews")),
-  ],
-  [
     "DELETE /api/staff/moderation/reviews/[id]",
     "users.moderate",
     () =>
@@ -513,11 +506,6 @@ const routes: Array<
         idParams("reviewId"),
       ),
     404,
-  ],
-  [
-    "GET /api/staff/moderation/stats",
-    "moderation.manage",
-    () => moderationStatsGet(get("/api/staff/moderation/stats")),
   ],
   [
     "GET /api/admin/fee-schedules",

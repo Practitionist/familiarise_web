@@ -131,9 +131,11 @@ describe("queue tiles", () => {
     expect(opened).toEqual(inboxViewFilters("op-1", "sla-at-risk"));
   });
 
-  it("Product reports opens Products on the products that carry an open report", () => {
+  it("Product reports opens Moderation's Products tab on the products that carry an open report", () => {
     const { page, query } = tileLink("productReports");
-    expect(page).toBe("/dashboard/admin/products");
+    expect(page).toBe("/dashboard/admin/moderation");
+    expect(query.get("tab")).toBe("products");
+    // The tab reads its list with the URL's own filters: none, so the default view.
     const filters = productFiltersSchema.parse(Object.fromEntries(query));
     expect(productsWhere(filters)).toEqual({
       AND: [{ reports: { some: OPEN_PRODUCT_REPORT_WHERE } }],

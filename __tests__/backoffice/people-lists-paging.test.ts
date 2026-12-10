@@ -136,35 +136,6 @@ const ROWS: Record<string, unknown[]> = {
       resolvedAt: null,
     },
   ],
-  expertReview: [
-    {
-      id: "rev-1",
-      rating: 2,
-      reviewDescription: "Late",
-      createdAt: AT,
-      deletedAt: null,
-      removedBy: null,
-      isAnonymous: true,
-      replyBody: null,
-      repliedAt: null,
-      replyDeletedAt: null,
-      replyRemovedBy: null,
-      editedAt: null,
-      moderationActions: [],
-      expertProfile: {
-        id: "cp-1",
-        user: {
-          name: "Aarav Anderson",
-          email: "aarav@example.test",
-          image: null,
-        },
-      },
-      learnerProfile: {
-        id: "ce-1",
-        user: { name: "Priya Anderson", image: null },
-      },
-    },
-  ],
   platformFeedback: [
     {
       id: "f-1",
@@ -247,11 +218,7 @@ jest.mock("../../lib/prisma", () => {
 });
 
 import { readListBody } from "../../lib/backoffice/money-list-schemas";
-import {
-  moderationReportsPageSchema,
-  moderationReviewsPageSchema,
-  moderationStatsBodySchema,
-} from "../../lib/backoffice/moderation-schemas";
+import { moderationReportsPageSchema } from "../../lib/backoffice/moderation-schemas";
 import {
   announcementPageSchema,
   feedbackPageSchema,
@@ -265,8 +232,6 @@ import { GET as usersGet } from "../../app/api/admin/users/route";
 import { GET as verificationsGet } from "../../app/api/admin/verification/route";
 import { GET as organizationsGet } from "../../app/api/admin/organizations/route";
 import { GET as reportsGet } from "../../app/api/staff/moderation/reports/route";
-import { GET as reviewsGet } from "../../app/api/staff/moderation/reviews/route";
-import { GET as statsGet } from "../../app/api/staff/moderation/stats/route";
 import { GET as feedbacksGet } from "../../app/api/staff/feedbacks/route";
 import { GET as newsletterGet } from "../../app/api/admin/newsletter/route";
 import { GET as announcementsGet } from "../../app/api/announcements/manage/route";
@@ -322,14 +287,6 @@ const cases: ListCase[] = [
     schema: moderationReportsPageSchema,
     maxTake: 100,
     corrupt: (b) => delete firstOf(b, "reports").reportedBy,
-  },
-  {
-    name: "moderation reviews",
-    model: "expertReview",
-    call: () => reviewsGet(req("/api/staff/moderation/reviews")),
-    schema: moderationReviewsPageSchema,
-    maxTake: 100,
-    corrupt: (b) => (firstOf(b, "reviews").isAnonymous = "yes"),
   },
   {
     name: "feedback",
@@ -397,35 +354,12 @@ describe.each(cases)("$name", (c) => {
   });
 });
 
-it("the moderation stats body parses, and a counter of the wrong type is refused", async () => {
-  const body = (await (
-    await statsGet(req("/api/staff/moderation/stats"))
-  ).json()) as {
-    stats: Record<string, unknown>;
-  };
-  expect(moderationStatsBodySchema.safeParse(body).success).toBe(true);
-  body.stats.pendingReports = "3";
-  expect(moderationStatsBodySchema.safeParse(body).success).toBe(false);
-});
-
 it("names the fee schedule's maker with one batched user read", async () => {
   const body = (await (
     await feeSchedulesGet(req("/api/admin/fee-schedules"))
   ).json()) as { schedules: { maker: unknown; checker: unknown }[] };
   expect(body.schedules[0]).toMatchObject({ maker: person, checker: null });
   expect(mockFindMany.mock.calls.filter(([m]) => m === "user")).toHaveLength(1);
-});
-
-it("sends the author of an anonymous review to staff, with the flag", async () => {
-  const body = (await (
-    await reviewsGet(req("/api/staff/moderation/reviews"))
-  ).json()) as {
-    reviews: { isAnonymous: boolean; reviewer: { name: string } }[];
-  };
-  expect(body.reviews[0]).toMatchObject({
-    isAnonymous: true,
-    reviewer: { name: "Priya Anderson" },
-  });
 });
 
 it("the verification list sends no stored document URL", async () => {

@@ -63,7 +63,7 @@ export const QUEUES: Record<QueueKey, QueueSpec> = {
     label: "Product reports",
     surfaces: ["moderation.manage"],
     badge: "moderation",
-    path: "products?reported=1",
+    path: "moderation?tab=products",
   },
   expertVerification: {
     label: "Experts to verify",

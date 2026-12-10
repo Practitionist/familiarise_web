@@ -159,7 +159,8 @@ describe("a page that is still loading", () => {
   it.each([
     "components/dashboard/backoffice/organizations/OrgVerificationQueue.tsx",
     "components/dashboard/shared/AnnouncementsPage.tsx",
-    "components/dashboard/shared/ModerationPage.tsx",
+    "components/dashboard/backoffice/moderation/ReportsTab.tsx",
+    "components/dashboard/backoffice/moderation/ProductsTab.tsx",
   ])("%s clamps only on a settled answer", (file) => {
     const src = readFileSync(join(process.cwd(), file), "utf8");
     const calls = src.split("usePageWithinTotal(").slice(1);

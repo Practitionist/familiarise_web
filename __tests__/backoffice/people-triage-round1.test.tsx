@@ -169,31 +169,6 @@ it("moves a pager back to the last page when the list shrinks under it", () => {
   expect(setPage).toHaveBeenCalledWith(1);
 });
 
-it("lets a moderation review card's text column shrink below its content on a phone", () => {
-  const src = read("components/dashboard/shared/ModerationPage.tsx");
-  const card = src.slice(src.indexOf("{reviews.map((review) => {"));
-  expect(card).toContain('<div className="flex min-w-0 items-start gap-3">');
-  expect(card).toContain('<div className="min-w-0 flex-1">');
-  expect(card).toContain(
-    '<div className="flex min-w-0 flex-wrap items-center gap-2">',
-  );
-});
-
-it("a moderation review card names the reviewer, never their profile id", () => {
-  const src = read("components/dashboard/shared/ModerationPage.tsx");
-  const card = src.slice(src.indexOf("{reviews.map((review) => {"));
-  expect(card).not.toContain("id: review.reviewer.profileId");
-  expect(card).toContain("name: review.reviewer.name");
-});
-
-it("keeps a moderation review's date on one line, whichever card it is on", () => {
-  const src = read("components/dashboard/shared/ModerationPage.tsx");
-  const card = src.slice(src.indexOf("{reviews.map((review) => {"));
-  expect(card).toMatch(
-    /<span className="[^"]*whitespace-nowrap[^"]*">\s*\{formatDate\(review\.createdAt\)\}/,
-  );
-});
-
 it("names a fee schedule written by no user System, never Removed user", () => {
   expect(makerOrSystem({ id: "system-seed", name: null, email: null })).toEqual(
     {
