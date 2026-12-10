@@ -281,7 +281,7 @@ export async function buildSupportContext(
       select: { role: true },
     });
     isOrgOperator =
-      !!membership && hasOrgPermission(membership.role, "operations.read");
+      !!membership && hasOrgPermission(membership, "operations.read");
   }
 
   // #1852 — an attendee of a group session talks to support about THEIR

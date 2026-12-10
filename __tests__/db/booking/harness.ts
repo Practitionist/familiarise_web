@@ -23,7 +23,7 @@ export function futureAt(days: number, hourUtc: number, minute = 0): Date {
 
 /** A verified expert: only a verified expert takes a new booking or payment. */
 export async function seedHost() {
-  const { userId } = await seedUser("CONSULTANT");
+  const { userId } = await seedUser("USER", "consultant");
   const domain = await prisma.expertiseDomain.create({
     data: { name: `db-tier-${randomUUID()}` },
   });
@@ -40,7 +40,7 @@ export async function seedHost() {
 export type SeededHost = Awaited<ReturnType<typeof seedHost>>;
 
 export async function seedConsultee() {
-  const { userId } = await seedUser("LEARNER");
+  const { userId } = await seedUser("USER", "learner");
   const profile = await prisma.learnerProfile.create({ data: { userId } });
   return { userId, learnerProfileId: profile.id };
 }

@@ -128,7 +128,7 @@ const AUDIT_ROWS = [
     "MEMBER",
     "MEMBER_REMOVED",
     `Removed member ${MEMBER_GONE} (soft delete)`,
-    { role: "LEARNER", previousStatus: "ACTIVE" },
+    { role: "MEMBER", persona: "LEARNER", previousStatus: "ACTIVE" },
     MEMBER_GONE,
   ),
   row(
@@ -136,7 +136,7 @@ const AUDIT_ROWS = [
     "MEMBER",
     "MEMBER_ADDED",
     `Added ${USER_KAREN} as LEARNER`,
-    { role: "LEARNER", departmentLabel: null },
+    { role: "MEMBER", persona: "LEARNER", departmentLabel: null },
     MEMBER_GONE,
   ),
   row(
@@ -144,7 +144,7 @@ const AUDIT_ROWS = [
     "MEMBER",
     "MEMBER_ADDED",
     `Added ${USER_ERASED} as LEARNER`,
-    { role: "LEARNER", departmentLabel: null },
+    { role: "MEMBER", persona: "LEARNER", departmentLabel: null },
     MEMBER_GONE,
   ),
 ];
@@ -212,7 +212,8 @@ jest.mock("../../lib/prisma", () => ({
           .filter((id) => PEOPLE.has(id))
           .map((id) => ({
             id,
-            role: "LEARNER",
+            role: "MEMBER",
+            persona: "LEARNER",
             user: { name: PEOPLE.get(id), email: `${id}@x.test` },
           }));
       },

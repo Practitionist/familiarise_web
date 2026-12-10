@@ -34,7 +34,7 @@ export function accountSettingsHref(
 ): string | null {
   if (user.role === "ADMIN") return "/dashboard/admin/settings";
   if (user.role === "STAFF") return "/dashboard/staff/settings";
-  if (user.role === "ORG_WORKSPACE") {
+  if (user.role === "ORG_OPERATOR") {
     return user.orgWorkspaceProfileId
       ? `/dashboard/org-workspace/${user.orgWorkspaceProfileId}/settings/${section}`
       : null;
@@ -65,7 +65,7 @@ export function dataConsentHref(user: AccountHrefUser): string | null {
  */
 export function supportRequestsHref(user: AccountHrefUser): string | null {
   if (user.role === "ADMIN" || user.role === "STAFF") return null;
-  if (user.role === "ORG_WORKSPACE") {
+  if (user.role === "ORG_OPERATOR") {
     return user.orgWorkspaceProfileId
       ? `/dashboard/org-workspace/${user.orgWorkspaceProfileId}/support`
       : null;

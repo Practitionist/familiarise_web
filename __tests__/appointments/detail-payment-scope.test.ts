@@ -540,7 +540,7 @@ describe("managesGroupPlanAsNamedExpert", () => {
         organizationId: "org-1",
         expertProfileId: "cp-host",
         status: "ACTIVE",
-        role: "EXPERT",
+        persona: "EXPERT",
       },
     });
 

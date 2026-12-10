@@ -77,7 +77,7 @@ describe("requireOrgAccess with a SUSPENDED membership", () => {
   it("still refuses REMOVED even with allowSuspended", async () => {
     mockMembershipFindUnique.mockResolvedValue({
       id: "m",
-      role: "LEARNER",
+      persona: "LEARNER",
       status: "REMOVED",
     });
     const res = await requireOrgAccess("o", { allowSuspended: true });
@@ -102,10 +102,10 @@ describe("where allowSuspended is used", () => {
   it("offers a suspended member only Mine — never Everyone or Unscheduled", () => {
     const src = read(`${DASH}/appointments/page.tsx`);
     expect(src).toContain(
-      'if (active && hasOrgPermission(role, "operations.read"))',
+      'if (active && hasOrgPermission({ role }, "operations.read"))',
     );
     expect(src).toContain(
-      'if (active && hasOrgPermission(role, "appointments.unscheduled.read"))',
+      'if (active && hasOrgPermission({ role }, "appointments.unscheduled.read"))',
     );
   });
 
@@ -153,6 +153,7 @@ it("the suspended nav is Overview, Appointments and the Library", () => {
     role: "OWNER",
     canSponsor: true,
     canHost: true,
+    persona: null,
     expertProfileId: null,
     suspended: true,
   });

@@ -47,11 +47,11 @@ it("organization tagging does not grant access to a member's personal correspond
   expect(
     await canCorrespondOnCase(personal, {
       userId: "subject",
-      role: "LEARNER",
+      role: "USER",
     }),
   ).toBe(false);
   expect(
-    await canCorrespondOnCase(personal, { userId: "filer", role: "LEARNER" }),
+    await canCorrespondOnCase(personal, { userId: "filer", role: "USER" }),
   ).toBe(true);
   expect(membership.findUnique).not.toHaveBeenCalled();
 });
@@ -69,13 +69,13 @@ it.each([
     expect(
       await canCorrespondOnCase(
         { ...personal, ownershipScope: "ORG_OPERATIONS" },
-        { userId: "successor", role: "ORG_WORKSPACE" },
+        { userId: "successor", role: "ORG_OPERATOR" },
       ),
     ).toBe(operations);
     expect(
       await canCorrespondOnCase(
         { ...personal, ownershipScope: "ORG_BILLING" },
-        { userId: "successor", role: "ORG_WORKSPACE" },
+        { userId: "successor", role: "ORG_OPERATOR" },
       ),
     ).toBe(billing);
   },
@@ -85,7 +85,7 @@ it("the original filer loses organization correspondence when their membership e
   expect(
     await canCorrespondOnCase(
       { ...personal, ownershipScope: "ORG_BILLING" },
-      { userId: "filer", role: "ORG_WORKSPACE" },
+      { userId: "filer", role: "ORG_OPERATOR" },
     ),
   ).toBe(false);
 });
@@ -108,17 +108,17 @@ it("external complainants cannot be mistaken for the queue custodian's personal 
   expect(
     await canCorrespondOnCase(
       { ...personal, externalRequesterEmail: "outside@example.invalid" },
-      { userId: "filer", role: "LEARNER" },
+      { userId: "filer", role: "USER" },
     ),
   ).toBe(false);
   expect(
-    await visibleCaseWhere({ userId: "filer", role: "LEARNER" }),
+    await visibleCaseWhere({ userId: "filer", role: "USER" }),
   ).toMatchObject({ externalRequesterEmail: null });
 });
 it("lists a presenter's ordinary cases through a relational predicate, not an ID list", async () => {
   const access = await visibleCaseAccess({
     userId: "presenter",
-    role: "LEARNER",
+    role: "USER",
   });
   expect(access.where.OR).toContainEqual({
     externalRequesterEmail: null,
@@ -147,7 +147,7 @@ it("lists a presenter's ordinary cases through a relational predicate, not an ID
 it("marks a row presenter only when the page lookup proves it and the case is safe", async () => {
   const access = await visibleCaseAccess({
     userId: "presenter",
-    role: "LEARNER",
+    role: "USER",
   });
   const row = {
     ownershipScope: "PERSONAL" as const,
@@ -172,7 +172,7 @@ it.each(ORG_SENSITIVE_PERSONAL_CATEGORIES)(
   async (category) => {
     const access = await visibleCaseAccess({
       userId: "presenter",
-      role: "LEARNER",
+      role: "USER",
     });
     const row = {
       ownershipScope: "PERSONAL" as const,
@@ -192,7 +192,7 @@ it.each(ORG_SENSITIVE_PERSONAL_CATEGORIES)(
 it("hides a sensitive issue type even when the category is null", async () => {
   const access = await visibleCaseAccess({
     userId: "presenter",
-    role: "LEARNER",
+    role: "USER",
   });
   const row = {
     ownershipScope: "PERSONAL" as const,
@@ -211,7 +211,7 @@ it("hides a sensitive issue type even when the category is null", async () => {
 it("never grants presenter access to an anonymous external requester's case", async () => {
   const access = await visibleCaseAccess({
     userId: "presenter",
-    role: "LEARNER",
+    role: "USER",
   });
   const row = {
     ownershipScope: "PERSONAL" as const,

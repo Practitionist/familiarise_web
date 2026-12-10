@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import type { PlatformRole } from "@prisma/client";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { needsOperatorTwoFactor } from "@/lib/auth/qa-accounts";
 import { lookupSession } from "@/lib/auth-session-lookup";
 import { SessionLookupFailedError } from "@/lib/auth/session-lookup-error";
@@ -101,7 +101,7 @@ export async function requireOnboarded(options: GuardOptions = {}) {
     await redirectWithCookieCleanup();
   }
   // Operators are provisioned by the back office; the consumer wizard refuses them.
-  if (isOperatorRole(session.user.role)) return session;
+  if (isBackofficeRole(session.user.role)) return session;
   if (!session.user.onboardingCompleted) {
     redirect(await onboardingRedirectTarget(session.user));
   }
@@ -113,7 +113,7 @@ export async function requireOnboarded(options: GuardOptions = {}) {
     );
   }
   if (
-    session.user.role === "ORG_WORKSPACE" &&
+    session.user.role === "ORG_OPERATOR" &&
     !session.user.orgWorkspaceProfileId
   ) {
     const id = await ensureOrgWorkspaceProfile(prisma, session.user.id);
@@ -188,7 +188,7 @@ export async function requireBackofficePage(
  */
 export async function requireNotOnboarded() {
   const session = await resolveGuardSession();
-  if (isOperatorRole(session.user.role)) redirect("/dashboard");
+  if (isBackofficeRole(session.user.role)) redirect("/dashboard");
   if (!session.user.onboardingCompleted && (await gateEligible(session.user))) {
     redirect(await gateRedirectFromWizard());
   }
@@ -198,7 +198,7 @@ export async function requireNotOnboarded() {
       ? current.slice(current.indexOf("?"))
       : "";
     const wantsAdd =
-      new URLSearchParams(query).get("add") === "CONSULTANT" &&
+      new URLSearchParams(query).get("add") === "EXPERT" &&
       canAddConsultantIdentity(session.user);
     if (!wantsAdd) redirect("/dashboard");
   }

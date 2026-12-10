@@ -48,6 +48,7 @@ import {
   userIdSchema,
   type EventType,
 } from "@/lib/stream/event-channel-service";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 type EventChannelActorCheck = { ok: true } | { ok: false; refusal: Refusal };
 
@@ -520,13 +521,13 @@ export async function syncUserEventChannels(userId: string): Promise<{
     }
 
     const client = getStreamChatClient();
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        expertProfileId: true,
-        learnerProfileId: true,
-      },
-    });
+    const user = await prisma.user
+      .findUnique({
+        where: { id: userId },
+        select: PERSONA_PROFILE_SELECT,
+        relationLoadStrategy: "join",
+      })
+      .then((row) => row && personaProfileIds(row));
 
     if (!user) {
       streamLogger.warn("User not found for sync", { userId });

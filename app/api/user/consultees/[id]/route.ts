@@ -12,6 +12,10 @@ import { PARTY_USER_SELECT } from "@/lib/booking/list-selects";
 import { publicProfileUserSelect } from "@/lib/data/consultant-public";
 import { checkConsulteeActiveBookings } from "../../consultants/utils/consultee-bookings";
 import { readJsonBody } from "@/lib/api/parse";
+import {
+  isMembershipRestrictError,
+  profileInMembershipResponse,
+} from "@/lib/profiles/profile-in-membership";
 
 export async function GET(
   req: NextRequest,
@@ -223,6 +227,11 @@ export async function DELETE(
       );
     }
 
+    const membershipLinks = await prisma.membership.count({
+      where: { learnerProfileId: id },
+    });
+    if (membershipLinks > 0) return profileInMembershipResponse();
+
     // A request keeps its learner profile (Restrict), paid or not; one made
     // after this count still reaches the delete, which the key then refuses.
     const requests =
@@ -233,6 +242,9 @@ export async function DELETE(
     try {
       await prisma.learnerProfile.delete({ where: { id } });
     } catch (error) {
+      // A membership made since the count also trips a key; it is named first.
+      if (isMembershipRestrictError(error))
+        return profileInMembershipResponse();
       if (isForeignKeyViolation(error)) return bookingHistoryBlocksDelete();
       throw error;
     }

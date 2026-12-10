@@ -15,7 +15,7 @@ import { ViewerZone } from "@/app/support/_components/ViewerZone";
  *
  * requireOnboarded (not just requireAuth): the operator surface assumes a
  * finished onboarding (role + linked OrgWorkspaceProfile, created at the
- * ORG_WORKSPACE handoff). A mid-wizard user who guesses this URL bounces to
+ * ORG_OPERATOR handoff). A mid-wizard user who guesses this URL bounces to
  * /form/onboarding instead of seeing an empty operator shell.
  *
  * Chrome: the shared DashboardShell via OrgWorkspaceShell (#1527), which

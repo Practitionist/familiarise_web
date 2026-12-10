@@ -144,7 +144,7 @@ export async function authorizeAppointment(
       // (readable org, and unpaid, org-funded or on its plan), not the tag alone.
       if (
         membership &&
-        hasOrgPermission(membership.role, "operations.read") &&
+        hasOrgPermission(membership, "operations.read") &&
         (await prisma.appointment.count({
           where: {
             id: appointmentId,

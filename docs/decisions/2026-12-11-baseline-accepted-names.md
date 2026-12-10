@@ -3,7 +3,7 @@
 - **Status**: Accepted. The owner accepted the entries wholesale on 8 December 2026 (`docs/prisma/03-baseline-changes-overview.md`); this record covers AC-J2 to J6, J9 and J11 to J14 of `docs/prisma/06-baseline-accepted-items.md`, which the baseline branch now carries. AC-J1 and J7 (the `Payment` and `supportCase` relation names) and AC-J8 and J10 (the instants and the flags) are separate pull requests with their own records.
 - **Date**: 2026-12-11
 - **Author**: Platform engineering
-- **Related**: `docs/prisma/06-baseline-accepted-items.md` (AC-J); `docs/decisions/2026-12-08-domain-vocabulary-rename.md` ("Vendor ids"); `docs/api/wire-change-ledger.md` section 6.8; tracker #3265
+- **Related**: `docs/prisma/06-baseline-accepted-items.md` (AC-J); `docs/decisions/2026-12-08-domain-vocabulary-rename.md` ("Vendor ids"); `docs/api/wire-change-ledger.md` section 6.9; tracker #3265
 
 ## Context
 

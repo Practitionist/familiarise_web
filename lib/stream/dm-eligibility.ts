@@ -7,6 +7,7 @@ import {
   excludeNonDmDirectBooking,
   OPENABLE_EVENT_STATUSES,
 } from "@/lib/stream/dm-eligibility-statuses";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 interface ProfilePair {
   expertProfileId: string | null;
@@ -62,14 +63,20 @@ export async function canDirectMessage(
   if (!userIdA || !userIdB || userIdA === userIdB) return false;
 
   const [a, b] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: userIdA },
-      select: { expertProfileId: true, learnerProfileId: true },
-    }),
-    prisma.user.findUnique({
-      where: { id: userIdB },
-      select: { expertProfileId: true, learnerProfileId: true },
-    }),
+    prisma.user
+      .findUnique({
+        where: { id: userIdA },
+        select: PERSONA_PROFILE_SELECT,
+        relationLoadStrategy: "join",
+      })
+      .then((row) => row && { ...row, ...personaProfileIds(row) }),
+    prisma.user
+      .findUnique({
+        where: { id: userIdB },
+        select: PERSONA_PROFILE_SELECT,
+        relationLoadStrategy: "join",
+      })
+      .then((row) => row && { ...row, ...personaProfileIds(row) }),
   ]);
 
   if (!a || !b) return false;
@@ -189,14 +196,20 @@ export async function pairBookingContexts(
   if (!userIdA || !userIdB || userIdA === userIdB) return empty;
 
   const [a, b] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: userIdA },
-      select: { expertProfileId: true, learnerProfileId: true },
-    }),
-    prisma.user.findUnique({
-      where: { id: userIdB },
-      select: { expertProfileId: true, learnerProfileId: true },
-    }),
+    prisma.user
+      .findUnique({
+        where: { id: userIdA },
+        select: PERSONA_PROFILE_SELECT,
+        relationLoadStrategy: "join",
+      })
+      .then((row) => row && { ...row, ...personaProfileIds(row) }),
+    prisma.user
+      .findUnique({
+        where: { id: userIdB },
+        select: PERSONA_PROFILE_SELECT,
+        relationLoadStrategy: "join",
+      })
+      .then((row) => row && { ...row, ...personaProfileIds(row) }),
   ]);
   if (!a || !b) return empty;
 

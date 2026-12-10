@@ -47,6 +47,8 @@ describe("canReadEventSlots", () => {
     userFindUnique.mockResolvedValue({
       expertProfileId: "consultant-1",
       learnerProfileId: null,
+      expertProfile: { id: "consultant-1" },
+      learnerProfile: null,
     });
     await expect(
       canReadEventSlots({
@@ -64,6 +66,8 @@ describe("canReadEventSlots", () => {
     userFindUnique.mockResolvedValue({
       expertProfileId: null,
       learnerProfileId: "consultee-1",
+      expertProfile: null,
+      learnerProfile: { id: "consultee-1" },
     });
     await expect(
       canReadEventSlots({
@@ -81,6 +85,8 @@ describe("canReadEventSlots", () => {
     userFindUnique.mockResolvedValue({
       expertProfileId: "consultant-9",
       learnerProfileId: "consultee-9",
+      expertProfile: { id: "consultant-9" },
+      learnerProfile: { id: "consultee-9" },
     });
     await expect(
       canReadEventSlots({
@@ -96,6 +102,8 @@ describe("canReadEventSlots", () => {
     userFindUnique.mockResolvedValue({
       expertProfileId: null,
       learnerProfileId: "consultee-1",
+      expertProfile: null,
+      learnerProfile: { id: "consultee-1" },
     });
     await expect(
       canReadEventSlots({
@@ -113,6 +121,8 @@ describe("canReadEventSlots", () => {
     userFindUnique.mockResolvedValue({
       expertProfileId: "consultant-1",
       learnerProfileId: null,
+      expertProfile: { id: "consultant-1" },
+      learnerProfile: null,
     });
     (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
       webinarPlan: {
@@ -135,7 +145,7 @@ describe("canReadEventSlots", () => {
         organizationId: "org-1",
         expertProfileId: "consultant-1",
         status: "ACTIVE",
-        role: "EXPERT",
+        persona: "EXPERT",
       },
     });
 
@@ -147,6 +157,8 @@ describe("canReadEventSlots", () => {
     userFindUnique.mockResolvedValue({
       expertProfileId: "consultant-1",
       learnerProfileId: null,
+      expertProfile: { id: "consultant-1" },
+      learnerProfile: null,
     });
     (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
       webinarPlan: {

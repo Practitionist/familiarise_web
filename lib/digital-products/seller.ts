@@ -45,8 +45,7 @@ export async function isOrgCatalogManager(
     select: { status: true, role: true },
   });
   return (
-    member?.status === "ACTIVE" &&
-    hasAnyOrgPermission(member.role, "catalog.manage")
+    member?.status === "ACTIVE" && hasAnyOrgPermission(member, "catalog.manage")
   );
 }
 

@@ -56,6 +56,7 @@ import {
   sessionRefundSpent,
 } from "./seat-session";
 import { SESSION_HOSTS_SELECT, sessionHostUserIds } from "./session-hosts";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 const TITLED_PLAN = {
   title: true,
@@ -254,10 +255,13 @@ async function readParties(
   );
   const learners = heldSeats.map((p) => p.userId);
   const ids = [...new Set([...hosts, ...learners])];
-  const users = await prisma.user.findMany({
-    where: { id: { in: ids } },
-    select: { id: true, expertProfileId: true, learnerProfileId: true },
-  });
+  const users = await prisma.user
+    .findMany({
+      where: { id: { in: ids } },
+      select: { id: true, ...PERSONA_PROFILE_SELECT },
+      relationLoadStrategy: "join",
+    })
+    .then((rows) => rows.map((row) => ({ ...row, ...personaProfileIds(row) })));
   const byId = new Map(users.map((u) => [u.id, u]));
   const seats = new Map(heldSeats.map((p) => [p.userId, p]));
   const isGroup = shape.booking === "class" || shape.booking === "webinar";

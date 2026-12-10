@@ -5,7 +5,7 @@ import {
 } from "@/utils/scheduling-engine/mergeAdjacentWeeklyRows";
 import * as Sentry from "@sentry/nextjs";
 import { Prisma } from "@prisma/client";
-import { PlatformRole, ScheduleType } from "@prisma/client";
+import { OnboardingPath, ScheduleType } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   resolveWeeklyTimezone,
@@ -16,6 +16,7 @@ import type { StagedTrigger } from "@/lib/novu";
 import { attemptBellsAfterResponse } from "@/lib/verification/notify-admins";
 import { submitVerificationRequest as submitVerificationRequestCore } from "@/lib/verification/submit-request";
 import { recomputeProfileCompletion } from "@/lib/profiles/profile-completion";
+import { refuseBackofficePersona } from "@/lib/profiles/backoffice-persona";
 import { deleteRemovedCertificateFiles } from "@/lib/profiles/certificate-file";
 import {
   assertCustomWindows,
@@ -35,7 +36,6 @@ import {
   buildUserUpdateData,
   buildConsultantScalarData,
   buildConsulteeScalarData,
-  isFullyOnboarded,
   validateProfessionalBackground,
   shouldSubmitVerification,
   isPersistableVerificationDoc,
@@ -296,12 +296,10 @@ async function upsertConsulteeProfile(
 }
 
 /**
- * Add a consultant identity to an onboarded LEARNER / ORG_WORKSPACE account.
- * Same validation, profile upsert, availability contract, professional
- * background and verification path as first-time onboarding — but the user
- * row is touched only to link the profile (and to flip a LEARNER to
- * CONSULTANT; an ORG_WORKSPACE keeps its role and reaches the consultant
- * dashboard through the switcher). Other profile links are never nulled.
+ * Add the expert persona to an onboarded account that is not a back-office
+ * account. Same validation, profile upsert, availability contract,
+ * professional background and verification path as first-time onboarding;
+ * the role is never written, and the other profiles are untouched.
  */
 export async function addConsultantIdentity(
   userId: string,
@@ -318,11 +316,10 @@ export async function addConsultantIdentity(
       );
     }
     const validatedBody = validationResult.data;
-    if (validatedBody.role !== PlatformRole.CONSULTANT) {
+    if (validatedBody.path !== OnboardingPath.EXPERT) {
       return {
         success: false,
-        error:
-          "Only a consultant identity can be added to an existing account.",
+        error: "Only an expert profile can be added to an existing account.",
       };
     }
 
@@ -331,14 +328,23 @@ export async function addConsultantIdentity(
       select: {
         role: true,
         onboardingCompleted: true,
-        expertProfileId: true,
         timezone: true,
+        expertProfile: { select: { id: true } },
+        learnerProfile: { select: { id: true } },
       },
+      relationLoadStrategy: "join",
     });
     if (!current) {
       throw new OnboardingRefusedError("USER_NOT_FOUND", "User not found");
     }
-    if (!canAddConsultantIdentity(current)) {
+    if (
+      !canAddConsultantIdentity({
+        role: current.role,
+        onboardingCompleted: current.onboardingCompleted,
+        expertProfileId: current.expertProfile?.id ?? null,
+        learnerProfileId: current.learnerProfile?.id ?? null,
+      })
+    ) {
       return {
         success: false,
         error:
@@ -349,7 +355,20 @@ export async function addConsultantIdentity(
     let removedCertificateFiles: string[] = [];
     const updatedUser = await prisma.$transaction(
       async (tx) => {
-        const profileFkData = await upsertProfileByRole(
+        // The user-row lock serialises two tabs adding at once; the loser then
+        // sees the winner's committed profile and is refused.
+        await tx.$executeRaw`SELECT 1 FROM users WHERE "id" = ${userId} FOR UPDATE`;
+        const already = await tx.expertProfile.findUnique({
+          where: { userId },
+          select: { id: true },
+        });
+        if (already) {
+          throw new OnboardingRefusedError(
+            "IDENTITY_ALREADY_ADDED",
+            "An expert profile was just added to this account elsewhere. Reload to continue.",
+          );
+        }
+        const profileFkData = await upsertProfileByPath(
           userId,
           validatedBody,
           tx,
@@ -364,26 +383,15 @@ export async function addConsultantIdentity(
           await recomputeProfileCompletion(tx, profileFkData.expertProfileId);
         }
         await recordOnboardingConsent(tx, userId, validatedBody, provenance);
-        // CAS on the empty link: two tabs adding at once cannot both win.
-        const linked = await tx.user.updateMany({
-          where: { id: userId, expertProfileId: null },
+        await tx.user.update({
+          where: { id: userId },
           data: {
-            expertProfileId: profileFkData.expertProfileId,
-            ...(current.role === PlatformRole.LEARNER
-              ? { role: PlatformRole.CONSULTANT }
-              : {}),
             ...(current.timezone ? {} : { timezone: validatedBody.timezone }),
             ...(validatedBody.linkedinUrl
               ? { linkedinUrl: validatedBody.linkedinUrl }
               : {}),
           },
         });
-        if (linked.count === 0) {
-          throw new OnboardingRefusedError(
-            "IDENTITY_ALREADY_ADDED",
-            "An expert profile was just added to this account elsewhere. Reload to continue.",
-          );
-        }
         return tx.user.findUniqueOrThrow({
           where: { id: userId },
           include: onboardingUserInclude,
@@ -413,7 +421,8 @@ export async function addConsultantIdentity(
   }
 }
 
-async function upsertProfileByRole(
+/** Creates the chosen path's profile; a STAFF or ADMIN account is refused first. */
+async function upsertProfileByPath(
   userId: string,
   validatedBody: OnboardingData,
   tx: Tx,
@@ -421,15 +430,16 @@ async function upsertProfileByRole(
   expertProfileId?: string;
   learnerProfileId?: string;
 }> {
-  switch (validatedBody.role) {
-    case PlatformRole.CONSULTANT:
+  await refuseBackofficePersona(tx, userId);
+  switch (validatedBody.path) {
+    case OnboardingPath.EXPERT:
       return upsertConsultantProfile(
         userId,
         validatedBody.expertProfile.create,
         tx,
         validatedBody.timezone,
       );
-    case PlatformRole.LEARNER:
+    case OnboardingPath.LEARNER:
       return upsertConsulteeProfile(
         userId,
         validatedBody.learnerProfile.create,
@@ -438,7 +448,7 @@ async function upsertProfileByRole(
     default: {
       const _exhaustiveCheck: never = validatedBody;
       throw new Error(
-        `Invalid role: ${String((_exhaustiveCheck as { role: string }).role)}`,
+        `Invalid onboarding path: ${String((_exhaustiveCheck as { path: string }).path)}`,
       );
     }
   }
@@ -687,8 +697,8 @@ function onboardingResultUser(
 ): NonNullable<OnboardingResult["user"]> {
   return {
     id: user.id,
-    expertProfileId: user.expertProfileId,
-    learnerProfileId: user.learnerProfileId,
+    expertProfileId: user.expertProfile?.id ?? null,
+    learnerProfileId: user.learnerProfile?.id ?? null,
   };
 }
 
@@ -717,7 +727,7 @@ async function runOnboardingTransaction(
       );
       if (!claimed) throw new OnboardingClaimLostError();
 
-      const profileFkData = await upsertProfileByRole(
+      const profileFkData = await upsertProfileByPath(
         userId,
         validatedBody,
         tx,
@@ -736,9 +746,8 @@ async function runOnboardingTransaction(
 
       await recordOnboardingConsent(tx, userId, validatedBody, provenance);
 
-      const user = await tx.user.update({
+      const user = await tx.user.findUniqueOrThrow({
         where: { id: userId },
-        data: profileFkData,
         include: onboardingUserInclude,
       });
       return { user, removedCertificateFiles };
@@ -749,12 +758,12 @@ async function runOnboardingTransaction(
 
 /**
  * Another request completed onboarding for this user. Success only when it
- * chose the same role and is fully onboarded; otherwise a typed refusal so
- * this device's answers are not silently dropped. Null means rethrow.
+ * holds the profile of the submitted path; otherwise a typed refusal so this
+ * device's answers are not silently dropped. Null means rethrow.
  */
 async function recoverIdempotentOnboarding(
   userId: string,
-  submittedRole: OnboardingData["role"],
+  submittedPath: OnboardingData["path"],
   error: unknown,
 ): Promise<OnboardingResult | null> {
   const lostRace =
@@ -768,7 +777,11 @@ async function recoverIdempotentOnboarding(
     include: onboardingUserInclude,
   });
   if (!existing?.onboardingCompleted) return null;
-  if (existing.role === submittedRole && isFullyOnboarded(existing)) {
+  const pathProfile =
+    submittedPath === OnboardingPath.EXPERT
+      ? existing.expertProfile
+      : existing.learnerProfile;
+  if (pathProfile) {
     return { success: true, user: onboardingResultUser(existing) };
   }
   return {
@@ -805,7 +818,8 @@ async function maybeSubmitConsultantVerification(
   body: unknown,
 ): Promise<{ warning?: string; deferred?: boolean } | undefined> {
   // Only an account holding an expert profile has anything to verify.
-  if (!updatedUser.expertProfileId) return undefined;
+  const expertProfileId = updatedUser.expertProfile?.id;
+  if (!expertProfileId) return undefined;
 
   const verificationBody = body as VerificationBody;
   const { hasDocuments, hasLinkedin } =
@@ -831,7 +845,7 @@ async function maybeSubmitConsultantVerification(
   try {
     const { staged } = await submitVerificationRequest(
       userId,
-      updatedUser.expertProfileId,
+      expertProfileId,
       verificationBody,
     );
     attemptBellsAfterResponse(staged);
@@ -846,7 +860,7 @@ async function maybeSubmitConsultantVerification(
         : new Error(String(verificationError)),
       {
         tags: { subsystem: "onboarding", op: "verification-submit" },
-        extra: { userId, consultantProfileId: updatedUser.expertProfileId },
+        extra: { userId, consultantProfileId: expertProfileId },
       },
     );
     return {
@@ -889,7 +903,7 @@ export async function processOnboardingData(
     } catch (error: unknown) {
       const recovered = await recoverIdempotentOnboarding(
         userId,
-        validatedBody.role,
+        validatedBody.path,
         error,
       );
       if (recovered) return recovered;

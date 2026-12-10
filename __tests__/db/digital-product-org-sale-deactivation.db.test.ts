@@ -20,6 +20,7 @@ import {
   transitionOrganization,
 } from "../../lib/enterprise/transitions";
 import { seedConsultee } from "./booking/harness";
+import { learnerSeat } from "./seed";
 
 const TX = { timeout: 20_000 } as const;
 
@@ -269,7 +270,8 @@ async function seedOrgOnlyClaim() {
     data: {
       userId: s.buyerId,
       organizationId: s.orgId,
-      role: "LEARNER",
+      role: "MEMBER",
+      ...(await learnerSeat(s.buyerId)),
       status: "ACTIVE",
     },
     select: { id: true },

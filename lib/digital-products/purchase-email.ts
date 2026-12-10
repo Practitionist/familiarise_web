@@ -10,6 +10,7 @@ import {
 import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { reportSentryError } from "@/lib/observability/report";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 /**
  * The buyer's purchase receipt: rendered before the settling or claiming
@@ -57,10 +58,13 @@ async function buildReceipt(
         organization: { select: { name: true } },
       },
     }),
-    prisma.user.findUnique({
-      where: { id: input.buyerId },
-      select: { learnerProfileId: true, expertProfileId: true },
-    }),
+    prisma.user
+      .findUnique({
+        where: { id: input.buyerId },
+        select: PERSONA_PROFILE_SELECT,
+        relationLoadStrategy: "join",
+      })
+      .then((row) => row && { ...row, ...personaProfileIds(row) }),
   ]);
   if (!product) return null;
   // The seller is the expert, or the organisation that owns the product.

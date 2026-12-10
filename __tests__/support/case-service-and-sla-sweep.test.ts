@@ -489,7 +489,7 @@ it("never exposes internal notes or assignment details to the customer", async (
   );
   const result = await readSupportCaseForViewer("case", {
     userId: "customer",
-    role: "LEARNER",
+    role: "USER",
     isStaff: false,
   });
   expect(result?.messages).toEqual([{ id: "public", isInternal: false }]);
@@ -511,7 +511,7 @@ it("hides organization-owned correspondence after membership removal", async () 
   expect(
     await readSupportCaseForViewer("case", {
       userId: "customer",
-      role: "ORG_WORKSPACE",
+      role: "ORG_OPERATOR",
       isStaff: false,
     }),
   ).toBeNull();
@@ -523,7 +523,7 @@ it("does not reveal external complainants through a personal case read", async (
   expect(
     await readSupportCaseForViewer("case", {
       userId: "customer",
-      role: "LEARNER",
+      role: "USER",
       isStaff: false,
     }),
   ).toBeNull();
@@ -573,7 +573,7 @@ it("gives a presenter the ordinary thread with the presenter marker and redactio
   );
   const view = await readSupportCaseForViewer("case", {
     userId: "presenter",
-    role: "LEARNER",
+    role: "USER",
     isStaff: false,
   });
   expect(view).toMatchObject({
@@ -597,7 +597,7 @@ it("hides a sensitive presenter case from a direct read", async () => {
   expect(
     await readSupportCaseForViewer("case", {
       userId: "presenter",
-      role: "LEARNER",
+      role: "USER",
       isStaff: false,
     }),
   ).toBeNull();

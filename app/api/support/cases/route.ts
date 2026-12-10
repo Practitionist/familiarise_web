@@ -389,10 +389,7 @@ async function validateCaseOwnershipAccess(
           select: { role: true },
         })
       : null;
-    if (
-      !staff &&
-      (!member || !hasOrgPermission(member.role, ownershipPermission))
-    )
+    if (!staff && (!member || !hasOrgPermission(member, ownershipPermission)))
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     if (!targetOrgId)
       return NextResponse.json(

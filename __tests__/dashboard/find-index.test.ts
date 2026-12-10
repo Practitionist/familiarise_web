@@ -24,6 +24,7 @@ describe("Find index", () => {
       role: "BILLING_ADMIN",
       canSponsor: true,
       canHost: true,
+      persona: null,
       expertProfileId: null,
     });
     const settings = orgSettingsGroups("org-1", "BILLING_ADMIN");
@@ -99,6 +100,7 @@ describe("Find index", () => {
       role: "OWNER",
       canSponsor: true,
       canHost: true,
+      persona: null,
       expertProfileId: null,
     });
     const index = buildFindIndex({ nav });
@@ -117,6 +119,7 @@ describe("Find index", () => {
         role: "OWNER",
         canSponsor: true,
         canHost: true,
+        persona: null,
         expertProfileId: null,
       }),
     });
