@@ -2533,8 +2533,8 @@ async function computeCreditNoteAmounts(
  * ORG INVOICE payment (the org paid an OrganizationInvoice via the gateway and
  * that payment was refunded). The booking-centric `mintRefundCreditNote` keys off
  * a Payment's invoice-accrual legs and doesn't cover this path. Idempotent on
- * `refundId` (CreditNote.refundId @unique); only issues against an ISSUED/PAID
- * invoice — never a DRAFT. Must run inside a tx.
+ * its one trigger (each a @unique CreditNote column); only issues against an
+ * ISSUED/PAID invoice — never a DRAFT. Must run inside a tx.
  */
 export async function mintInvoiceRefundCreditNote(
   tx: Tx,
@@ -2544,14 +2544,26 @@ export async function mintInvoiceRefundCreditNote(
     exactSubtotalPaise?: number;
     reason: string;
   } & (
-    | { refundId: string; overageEventId?: never; voidedInvoiceId?: never }
-    | { overageEventId: string; refundId?: never; voidedInvoiceId?: never }
-    | { voidedInvoiceId: string; refundId?: never; overageEventId?: never }
+    | {
+        gatewayRefundId: string;
+        overageEventId?: never;
+        voidedInvoiceId?: never;
+      }
+    | {
+        overageEventId: string;
+        gatewayRefundId?: never;
+        voidedInvoiceId?: never;
+      }
+    | {
+        voidedInvoiceId: string;
+        gatewayRefundId?: never;
+        overageEventId?: never;
+      }
   ),
 ): Promise<OrgCreditNoteMintResult> {
   // Idempotent on whichever trigger raised it (each is @unique).
   let trigger: Prisma.CreditNoteWhereUniqueInput = {
-    refundId: params.refundId,
+    gatewayRefundId: params.gatewayRefundId,
   };
   if (params.overageEventId) {
     trigger = { overageEventId: params.overageEventId };
@@ -2604,7 +2616,9 @@ export async function mintInvoiceRefundCreditNote(
       invoiceId: invoice.id,
       requestedPaise: params.amountPaise,
       refundId:
-        params.refundId ?? params.overageEventId ?? params.voidedInvoiceId,
+        params.gatewayRefundId ??
+        params.overageEventId ??
+        params.voidedInvoiceId,
     });
     return { creditNoteId: null, outcome: "FULLY_CREDITED" };
   }
@@ -2643,7 +2657,7 @@ export async function mintInvoiceRefundCreditNote(
       fiscalYear,
       organizationId: org.id,
       invoiceId: invoice.id,
-      refundId: params.refundId ?? null,
+      gatewayRefundId: params.gatewayRefundId ?? null,
       overageEventId: params.overageEventId ?? null,
       voidedInvoiceId: params.voidedInvoiceId ?? null,
       reason: commercial

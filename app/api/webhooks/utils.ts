@@ -830,10 +830,10 @@ export async function handleRefundCreated(
               }
 
               // #776 / PR#785 review — mint the GST credit note (Sec 34) for the
-              // refunded invoice. One per gateway refund, idempotent on refundId.
+              // refunded invoice. One per gateway refund, idempotent on gatewayRefundId.
               const { creditNoteId } = await mintInvoiceRefundCreditNote(tx, {
                 invoiceId: invoice.id,
-                refundId,
+                gatewayRefundId: refundId,
                 amountPaise: amount,
                 reason: `Invoice ${invoice.invoiceNumber} refund`,
               });
