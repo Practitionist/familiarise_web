@@ -247,7 +247,7 @@ interface BookingArgs {
   };
   select?: {
     participants?: { where: { userId: string } };
-    payment?: { where: { userId: string } };
+    payments?: { where: { userId: string } };
   };
 }
 
