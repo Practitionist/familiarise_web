@@ -106,7 +106,7 @@ function objectsIn(schema: ZodTypeAny): z.AnyZodObject[] {
 }
 
 it("every shared vendor schema with an amount reads its currency through the shared schema", () => {
-  const objects = Object.values(vendorSchemas)
+  const objects = Object.values<unknown>(vendorSchemas)
     .filter((value): value is ZodTypeAny => value instanceof z.ZodType)
     .flatMap(objectsIn);
   const withAmount = objects.filter((o) => "amount" in o.shape);
