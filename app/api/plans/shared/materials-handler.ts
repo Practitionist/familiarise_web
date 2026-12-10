@@ -56,6 +56,7 @@ import {
   lockUnerasedUserTx,
 } from "@/lib/compliance/erasure/live-owner";
 import { newId } from "@/lib/ids/new-id";
+import { isId } from "@/schemas/common/id";
 
 // Type definitions
 export interface PlanMaterialsConfig {
@@ -341,7 +342,8 @@ async function orgChangesForPlan(
     ...new Set(
       rows
         .map((r) => r.actorMembershipId)
-        .filter((id): id is string => id !== null),
+        // A platform admin's stub id is a label, not a membership.
+        .filter((id): id is string => id !== null && isId(id)),
     ),
   ];
   const actors = await prisma.membership.findMany({

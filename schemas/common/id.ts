@@ -11,6 +11,9 @@ export function isId(value: string): boolean {
   return UUID_RE.test(value);
 }
 
+/** The id no row holds: a filter on it matches nothing, where any non-uuid text would raise. */
+export const NO_ROW_ID = "00000000-0000-0000-0000-000000000000";
+
 const ID_INVALID_MESSAGE = "Must be a valid id";
 
 export const idSchema = z

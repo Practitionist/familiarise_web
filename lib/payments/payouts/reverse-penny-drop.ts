@@ -33,6 +33,7 @@ import {
   type FundAccountValidationEntity,
   type FundAccountValidationSummary,
 } from "./razorpay-payouts";
+import { isId, NO_ROW_ID } from "@/schemas/common/id";
 
 export interface ReversePennyDropStart {
   validationId: string;
@@ -377,11 +378,14 @@ export async function handleFundAccountValidationWebhook(
 ): Promise<"deferred" | void> {
   const fundAccountId = entity.fund_account?.id;
   const vpaAddress = entity.fund_account?.vpa?.address;
-  const referenceId =
+  const reference =
     entity.reference_id ||
     entity.notes?.expertProfileId ||
     entity.notes?.organizationPayoutAccountId ||
     null;
+  // A reference another system chose names no account of ours, so it must match none.
+  const referenceId =
+    reference === null || isId(reference) ? reference : NO_ROW_ID;
 
   const summary = resolveValidationSummary(eventType, entity);
   const isCompletedAndActive =

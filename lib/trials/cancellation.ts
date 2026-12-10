@@ -49,6 +49,7 @@ import {
   holdHoursFor,
   stampConsultantHolds,
 } from "@/lib/payments/payouts/earnings-hold";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 export type TrialRefundOutcome = {
   refundPct: number;
@@ -256,7 +257,7 @@ export async function quoteTrialRefund(
         ? { id: paymentId }
         : appointmentId
           ? { appointmentId }
-          : { id: "__none__" }),
+          : { id: NO_ROW_ID }),
     },
     select: {
       id: true,

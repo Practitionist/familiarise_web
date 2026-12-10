@@ -25,6 +25,7 @@ import type {
 import prisma from "@/lib/prisma";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { describeAuditRows } from "@/lib/enterprise/audit-describe";
+import { isId } from "@/schemas/common/id";
 
 /* ------------------------------------------------------------------ *
  * GET /api/organizations                                              *
@@ -398,7 +399,10 @@ export async function getWorkspaceActivity(
 
   const actorIds = Array.from(
     new Set(
-      slice.map((r) => r.actorMembershipId).filter((v): v is string => !!v),
+      slice
+        .map((r) => r.actorMembershipId)
+        // A platform admin's stub id is a label, not a membership.
+        .filter((v): v is string => !!v && isId(v)),
     ),
   );
   const actors = actorIds.length

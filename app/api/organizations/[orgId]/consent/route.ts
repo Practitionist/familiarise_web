@@ -46,6 +46,7 @@ import {
   normalizePurposeCode,
   type PurposeCode,
 } from "@/lib/compliance/purpose-codes";
+import { isId } from "@/schemas/common/id";
 
 const RequestDetailsSchema = z.object({
   purposeCode: z.string(),
@@ -209,9 +210,10 @@ export async function GET(
     take: q.limit,
   });
 
-  // Only the member themselves sees the requests addressed to them.
+  // Only the member themselves sees the requests addressed to them; a platform
+  // admin's stub id is no member's.
   const withdrawalRequests =
-    userId === selfId
+    userId === selfId && isId(access.member.id)
       ? await openWithdrawalRequests(orgId, access.member.id, selfId)
       : undefined;
 

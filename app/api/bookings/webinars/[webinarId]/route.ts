@@ -15,6 +15,7 @@ import {
   OfferingInUseError,
   UNTOUCHED_EVENT,
 } from "@/lib/booking/offering-delete";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 export async function GET(
   request: Request,
@@ -114,7 +115,7 @@ export async function PUT(
           ? {}
           : {
               webinarPlan: {
-                expertProfileId: session.user.expertProfileId ?? "__none__",
+                expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
               },
             }),
       },
@@ -178,7 +179,7 @@ export async function DELETE(
         ? {}
         : {
             webinarPlan: {
-              expertProfileId: session.user.expertProfileId ?? "__none__",
+              expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
             },
           }),
     };

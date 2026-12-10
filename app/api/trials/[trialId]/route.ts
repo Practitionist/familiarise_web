@@ -67,6 +67,7 @@ import { consultantPublicScalars } from "@/lib/data/consultant-public";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { reportSentryError } from "@/lib/observability/report";
 import { goHref } from "@/lib/dashboard/go";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 interface RouteContext {
   params: Promise<{ trialId: string }>;
@@ -111,10 +112,10 @@ export async function GET(request: NextRequest, context: RouteContext) {
           : {
               OR: [
                 {
-                  learnerProfileId: session.user.learnerProfileId ?? "__none__",
+                  learnerProfileId: session.user.learnerProfileId ?? NO_ROW_ID,
                 },
                 {
-                  expertProfileId: session.user.expertProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
                 },
               ],
             }),
@@ -246,10 +247,10 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           : {
               OR: [
                 {
-                  learnerProfileId: session.user.learnerProfileId ?? "__none__",
+                  learnerProfileId: session.user.learnerProfileId ?? NO_ROW_ID,
                 },
                 {
-                  expertProfileId: session.user.expertProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
                 },
               ],
             }),
@@ -784,10 +785,10 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
           : {
               OR: [
                 {
-                  learnerProfileId: session.user.learnerProfileId ?? "__none__",
+                  learnerProfileId: session.user.learnerProfileId ?? NO_ROW_ID,
                 },
                 {
-                  expertProfileId: session.user.expertProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
                 },
               ],
             }),

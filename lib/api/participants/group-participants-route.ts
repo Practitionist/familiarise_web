@@ -49,6 +49,7 @@ import {
   managedAsNamedExpertWhere,
   orgPlanEditRefusal,
 } from "@/lib/enterprise/membership-guards";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 export type GroupEventKind = "webinar" | "class";
 
@@ -128,7 +129,7 @@ function buildPlanAccessClauses(
             {
               collaborators: {
                 some: {
-                  expertProfileId: session.user.expertProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
                   status: "ACCEPTED" as const,
                   tier: "PRESENTER" as const,
                   expertProfile: { deletedAt: null },
@@ -485,7 +486,7 @@ async function canRemoveForConduct(
     organizationId: true,
     collaborators: {
       where: {
-        expertProfileId: profileId ?? "__none__",
+        expertProfileId: profileId ?? NO_ROW_ID,
         status: "ACCEPTED" as const,
         tier: "PRESENTER" as const,
         expertProfile: { deletedAt: null },

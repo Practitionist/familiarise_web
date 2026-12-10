@@ -3,6 +3,7 @@ import type { Db } from "@/lib/prisma";
 import { MINIMUM_BOOKING_LEAD_TIME_MS } from "@/lib/payments/constants";
 import { MAX_BOOKING_HORIZON_MS } from "@/lib/booking/lead-time";
 import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 /**
  * #1319 PR 9 — the change marker behind the availability grid's conditional GET.
@@ -110,8 +111,8 @@ export interface AvailabilityGridWindow {
  * they all re-demanded full grids at once, serialised on a pool of one. Now
  * a booking six months out leaves this week's tag alone.
  *
- * `consulteeUserId` is the empty string when absent: an index probe that
- * matches nothing, which keeps this one SQL string rather than two.
+ * An absent id is `NO_ROW_ID`: an index probe that matches nothing, which
+ * keeps this one SQL string rather than two.
  */
 export interface AvailabilityGridMarkerOptions {
   webinarId?: string | null;
@@ -125,9 +126,9 @@ export async function readAvailabilityGridMarker(
   window: AvailabilityGridWindow,
   options?: AvailabilityGridMarkerOptions,
 ): Promise<AvailabilityGridMarker | null> {
-  const consulteeKey = consulteeUserId ?? "";
-  const webinarKey = options?.webinarId ?? "";
-  const classKey = options?.classId ?? "";
+  const consulteeKey = consulteeUserId ?? NO_ROW_ID;
+  const webinarKey = options?.webinarId ?? NO_ROW_ID;
+  const classKey = options?.classId ?? NO_ROW_ID;
   const rows = await db.$queryRaw<AvailabilityGridMarker[]>`
     WITH event_cohosts AS (
       SELECT cb."consultantProfileId" AS id

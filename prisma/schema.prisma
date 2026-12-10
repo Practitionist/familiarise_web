@@ -8464,7 +8464,7 @@ model StreamRevocationOutbox {
   /// DM_REMOVE only: the other member of the pair, needed to re-check eligibility.
   counterpartUserId String? @db.Uuid
   planType          CollaboratorType?
-  planId            String @db.Uuid
+  planId            String
   status            RetryStatus          @default(PENDING)
   attempts          Int                  @default(0)
   nextRetryAt       DateTime?            @db.Timestamptz(3)

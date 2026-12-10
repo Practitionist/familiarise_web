@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { idSchema } from "@/schemas/common/id";
 
 export const razorpayNotesSchema = z
   .unknown()
@@ -490,5 +491,5 @@ export type RazorpayWebhookEnvelope = z.infer<
 
 /** The pre-written Payment id an approval order's notes carry, so a capture can find a row whose order was never recorded. */
 export const orderNotesPaymentIdSchema = z.object({
-  familiarisePaymentId: z.string().min(1).max(64).optional(),
+  familiarisePaymentId: idSchema.optional(),
 });

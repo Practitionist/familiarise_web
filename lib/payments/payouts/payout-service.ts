@@ -137,6 +137,7 @@ import {
   readGatewayPayoutFacts,
 } from "./payout-gateway-lookup";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
+import { isId } from "@/schemas/common/id";
 
 export { PayoutMakerCheckerError };
 
@@ -3088,7 +3089,7 @@ export async function handlePayoutWebhook(
     include: { earnings: true },
   });
   let stampProviderId = false;
-  if (!payout && referenceId) {
+  if (!payout && referenceId && isId(referenceId)) {
     payout = await prisma.expertPayout.findFirst({
       where: { id: referenceId, provider: _provider, providerPayoutId: null },
       include: { earnings: true },
@@ -3279,7 +3280,7 @@ export async function markConsultantPayoutReversed(
           select: selectShape,
         });
         let stampProviderId = false;
-        if (!payout && referenceId) {
+        if (!payout && referenceId && isId(referenceId)) {
           payout = await tx.expertPayout.findFirst({
             where: { id: referenceId, providerPayoutId: null },
             select: selectShape,

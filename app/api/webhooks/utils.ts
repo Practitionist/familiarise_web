@@ -124,6 +124,7 @@ import {
   attemptStaged as attemptStagedEmails,
   type StagedRecipientEmail,
 } from "@/lib/email/send-to-recipients";
+import { isId } from "@/schemas/common/id";
 
 // Re-export payment handlers from lib (architectural fix)
 export {
@@ -1119,7 +1120,7 @@ export async function handleRefundCreated(
         const mappedNewStatus = mapGatewayRefundStatus(status);
         if (
           typeof notes?.reservationId === "string" &&
-          notes.reservationId.length > 0 &&
+          isId(notes.reservationId) &&
           tx.refund.findFirst
         ) {
           const reservation = await tx.refund.findFirst({
@@ -3001,7 +3002,7 @@ export async function handleRazorpayPayoutWebhook(
     select: { id: true, status: true, organizationId: true },
   });
 
-  if (!orgPayout && payoutData.reference_id) {
+  if (!orgPayout && payoutData.reference_id && isId(payoutData.reference_id)) {
     const candidate = prismaClient.organizationPayout.findFirst
       ? await prismaClient.organizationPayout.findFirst({
           where: { id: payoutData.reference_id, gatewayPayoutId: null },

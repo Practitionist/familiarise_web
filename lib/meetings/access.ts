@@ -41,6 +41,7 @@ import {
   endAllowsHostReopen,
   endBlocksRejoin,
 } from "@/lib/meetings/end-reasons";
+import { isId } from "@/schemas/common/id";
 
 /** Server-side meeting access role granted to an authorized caller. */
 export type MeetingRole = "host" | "participant" | null;
@@ -168,11 +169,12 @@ async function loadMeeting(callId: string) {
   });
   if (direct) return direct;
 
-  const byId = await prisma.meeting.findUnique({
-    where: { id: callId },
-    include: MEETING_SESSION_INCLUDE,
-  });
-  if (byId) return byId;
+  if (isId(callId)) {
+    return prisma.meeting.findUnique({
+      where: { id: callId },
+      include: MEETING_SESSION_INCLUDE,
+    });
+  }
 
   const occurrenceId = parseOccurrenceIdFromCallId(callId);
   if (!occurrenceId) return null;
