@@ -95,7 +95,7 @@ const ABANDONABLE_TRIAL_FROM = ["AWAITING_PAYMENT"] as const;
 const NO_CAPTURED_WRAPPER = {
   OR: [
     { appointment: null },
-    { appointment: { payment: { none: { paymentStatus: "SUCCEEDED" } } } },
+    { appointment: { payments: { none: { paymentStatus: "SUCCEEDED" } } } },
   ],
 } satisfies Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput;
 

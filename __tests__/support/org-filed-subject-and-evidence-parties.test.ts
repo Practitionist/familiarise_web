@@ -124,7 +124,7 @@ describe("reading an organization-filed case", () => {
           },
         },
         class: null,
-        payment: [],
+        payments: [],
       },
     ]);
     db.expertProfile.findMany.mockResolvedValue([
@@ -190,7 +190,7 @@ describe("evidence parties", () => {
           },
         },
         class: null,
-        payment: [],
+        payments: [],
       },
     ]);
     db.expertProfile.findMany.mockResolvedValue([

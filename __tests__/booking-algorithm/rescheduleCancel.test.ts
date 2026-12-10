@@ -1850,7 +1850,7 @@ describe("cleanupTentativeOccurrences", () => {
         createdAt: new Date("2024-12-01T00:00:00.000Z"),
         updatedAt: new Date("2024-12-01T00:00:00.000Z"),
         appointment: {
-          payment: [],
+          payments: [],
           consultation: {
             id: "cons-1",
             status: "PENDING",
@@ -1889,7 +1889,7 @@ describe("cleanupTentativeOccurrences", () => {
         isTentative: true,
         createdAt: new Date("2024-12-01"),
         updatedAt: new Date("2024-12-01"),
-        appointment: { payment: [], consultation: null, mentorship: null },
+        appointment: { payments: [], consultation: null, mentorship: null },
       },
       {
         id: "slot-2",
@@ -1899,7 +1899,7 @@ describe("cleanupTentativeOccurrences", () => {
         isTentative: true,
         createdAt: new Date("2024-12-01"),
         updatedAt: new Date("2024-12-01"),
-        appointment: { payment: [], consultation: null, mentorship: null },
+        appointment: { payments: [], consultation: null, mentorship: null },
       },
       {
         id: "slot-3",
@@ -1909,7 +1909,7 @@ describe("cleanupTentativeOccurrences", () => {
         isTentative: true,
         createdAt: new Date("2024-12-01"),
         updatedAt: new Date("2024-12-01"),
-        appointment: { payment: [], consultation: null, mentorship: null },
+        appointment: { payments: [], consultation: null, mentorship: null },
       },
     ];
 
@@ -1969,7 +1969,7 @@ describe("cleanupTentativeOccurrences", () => {
         where: expect.objectContaining({
           isTentative: true,
           appointment: expect.objectContaining({
-            payment: {
+            payments: {
               none: {
                 paymentStatus: "SUCCEEDED",
               },

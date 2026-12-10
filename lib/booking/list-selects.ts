@@ -88,7 +88,7 @@ export const APPOINTMENT_LIST_SELECT = {
       },
       orderBy: { startsAt: "asc" },
     },
-    payment: {
+    payments: {
       select: {
         id: true,
         paymentStatus: true,

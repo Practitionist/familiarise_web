@@ -254,7 +254,7 @@ export async function listAppointmentsScoped(
         // org's money, so it must not be presented as a seat this org bought.
         ...(params.scope.kind === "org"
           ? {
-              payment: {
+              payments: {
                 where: {
                   organizationId: params.scope.orgId,
                   ...orgFundedLegsWhere(),

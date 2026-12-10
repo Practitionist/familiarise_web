@@ -201,7 +201,7 @@ export async function GET(
           },
         },
         ...(access.payments !== "none" && {
-          payment: {
+          payments: {
             where: access.payments === "own" ? { userId: ownId } : undefined,
             select: {
               id: true,

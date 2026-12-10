@@ -29,7 +29,7 @@ jest.mock("../../lib/email/preferences", () => ({
   loadEmailRecipients: jest.fn(async () => [
     {
       userId: "learner",
-      category: "appointments",
+      category: "APPOINTMENTS",
       email: "learner@example.com",
       name: "Asha",
       zone: "Asia/Kolkata",
@@ -120,7 +120,7 @@ const PARTIES = {
       paymentId: null,
     },
   ],
-  payment: [],
+  payments: [],
 };
 
 const slot = {

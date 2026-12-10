@@ -75,7 +75,7 @@ describe("filing a case on behalf of an organization member", () => {
       id: "appt-private",
       organizationId: null,
       participants: [{ userId: "member", organizationId: null }],
-      payment: [{ userId: "member" }],
+      payments: [{ userId: "member" }],
     });
 
     const response = await post({
@@ -94,7 +94,7 @@ describe("filing a case on behalf of an organization member", () => {
       id: "appt-org",
       organizationId: "org-1",
       participants: [{ userId: "member", organizationId: "org-1" }],
-      payment: [],
+      payments: [],
     });
 
     const response = await post({

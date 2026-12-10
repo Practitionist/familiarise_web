@@ -34,7 +34,7 @@ type Select = Record<string, unknown>;
 type ListQuery = {
   where: { AND: [{ AND?: { participants?: { some: Select } }[] }, unknown] };
   include: {
-    payment: { where: { OR: unknown[] } };
+    payments: { where: { OR: unknown[] } };
     webinar: {
       include: {
         webinarPlan: { include: { collaborators: { select: Select } } };
@@ -97,7 +97,7 @@ describe("appointments list by audience", () => {
     expect(cohost).not.toHaveProperty("revenueShareBps");
     expect(cohost).not.toHaveProperty("invitedById");
     // No buyer filter on an expert's read: a webinar or class row carries no payment.
-    expect(firstQuery().include.payment.where.OR).toEqual([
+    expect(firstQuery().include.payments.where.OR).toEqual([
       GROUP_ROWS_CARRY_NO_OTHER_BUYER,
     ]);
   });
@@ -109,7 +109,7 @@ describe("appointments list by audience", () => {
       scope: { kind: "personal" },
     });
     const query = firstQuery();
-    expect(query.include.payment.where.OR).toEqual([
+    expect(query.include.payments.where.OR).toEqual([
       GROUP_ROWS_CARRY_NO_OTHER_BUYER,
       { userId: "buyer-a" },
     ]);

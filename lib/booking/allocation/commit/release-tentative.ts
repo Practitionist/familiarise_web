@@ -68,7 +68,7 @@ export async function deleteExistingAppointments(
         participants: { where: liveLearnerSeat(), select: { userId: true } },
         occurrences: true,
         // Payment.appointment is onDelete: Restrict; the payment guard rides
-        // in the delete's own WHERE (`payment: { none: {} }`), not this read.
+        // in the delete's own WHERE (`payments: { none: {} }`), not this read.
       },
     });
 
@@ -115,7 +115,7 @@ export async function deleteExistingAppointments(
         // the orphan sweep reports it. A surviving fresh hold or confirmed
         // slot keeps the wrapper: deleting it would cascade-destroy rows
         // this reschedule did not release.
-        // `payment: { none: {} }` in the WHERE (backed by the Restrict FK) keeps
+        // `payments: { none: {} }` in the WHERE (backed by the Restrict FK) keeps
         // a wrapper whose Payment committed mid-transaction; zero rows means keep it.
         const hasRemaining = appointment.occurrences.some(
           (slot) => !isReleasedForReschedule(slot),

@@ -65,7 +65,7 @@ const user = {
   bio: null,
   workExperiences: [],
   certifications: [],
-  education: [],
+  educations: [],
 };
 
 describe("GET /api/admin/verification/[verificationId]", () => {

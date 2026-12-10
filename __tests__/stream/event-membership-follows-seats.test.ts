@@ -248,7 +248,7 @@ function arrange(kind: "WEBINAR" | "CLASS", seats: Row[]) {
         ...base,
         appointmentType: kind,
         // Every buyer's payment is still SUCCEEDED, as it is after a leave or a refund.
-        payment: seats
+        payments: seats
           .filter((s) => s.role === "LEARNER")
           .map((s) => ({ userId: s.userId })),
         participants: pick(args.select.participants.where),

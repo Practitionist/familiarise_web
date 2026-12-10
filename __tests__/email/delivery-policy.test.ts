@@ -39,7 +39,7 @@ beforeEach(() => {
 it("round-trips the policy through the typed columns", () => {
   expect(deliveryColumns(policy)).toEqual({
     deliveryUserId: "user",
-    deliveryCategory: "appointments",
+    deliveryCategory: "APPOINTMENTS",
   });
   expect(deliveryColumns(undefined)).toEqual({
     deliveryUserId: null,

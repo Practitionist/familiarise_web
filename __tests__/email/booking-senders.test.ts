@@ -70,7 +70,7 @@ it("cancelled: delivers once when one of two recipients opted out", async () => 
 
   expect(mockLoadEmailRecipients).toHaveBeenCalledWith(
     ["user_1", "user_2"],
-    "appointments",
+    "APPOINTMENTS",
     undefined,
     undefined,
   );
@@ -105,7 +105,7 @@ it("booked (staged): reads recipients and stages through tx, never attempts", as
 
   expect(mockLoadEmailRecipients).toHaveBeenCalledWith(
     ["user_1", "user_9"],
-    "appointments",
+    "APPOINTMENTS",
     tx,
     undefined,
   );

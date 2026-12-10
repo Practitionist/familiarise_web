@@ -328,7 +328,7 @@ function bookingRows(opts: {
     {
       id: APPT,
       cancellationPolicy: null,
-      payment: opts.noPayment
+      payments: opts.noPayment
         ? []
         : [
             {

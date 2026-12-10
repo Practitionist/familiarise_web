@@ -185,7 +185,7 @@ async function expireLapsedPayLink(
   id: string,
 ): Promise<boolean> {
   const unpaid = {
-    payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+    payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
   } as const;
   try {
     switch (kind) {
@@ -1073,7 +1073,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
     const lapsedWhere = lapsedApprovalRequestWhere(new Date());
     const lapsedAppointment = {
       include: {
-        payment: { where: { paymentStatus: PaymentStatus.PENDING } },
+        payments: { where: { paymentStatus: PaymentStatus.PENDING } },
         occurrences: true,
       },
     } as const;

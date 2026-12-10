@@ -62,7 +62,7 @@ jest.mock("../../lib/prisma", () => ({
         return (
           row && {
             id: "appt-trial",
-            payment: [],
+            payments: [],
             mentorship: null,
             consultation: null,
             trial: null,

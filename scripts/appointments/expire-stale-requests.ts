@@ -242,7 +242,7 @@ function stalePendingConsultationWhere(
       rescheduleRequests: {
         none: { status: { in: [...RESCHEDULE_OPEN_STATUSES] } },
       },
-      ...(payment ? { payment } : {}),
+      ...(payment ? { payments: payment } : {}),
     },
   } satisfies Prisma.ConsultationWhereInput;
 }

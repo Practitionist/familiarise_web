@@ -801,7 +801,7 @@ export async function GET(
     const LIVE_OCCUPANCY_SELECT = {
       consultation: { select: { status: true, bookingSource: true } },
       mentorship: { select: { status: true, bookingSource: true } },
-      payment: { select: { expiresAt: true, paymentStatus: true } },
+      payments: { select: { expiresAt: true, paymentStatus: true } },
     } as const;
 
     // #997 Phase 2 — two separate queries (rather than one conditionally-built

@@ -127,7 +127,7 @@ const ENGAGEMENT = {
     id: "appt-1",
     appointmentType: "MENTORSHIP",
     organizationId: null,
-    payment: [
+    payments: [
       {
         id: "pay-1",
         amountPaise: 3_600_000,

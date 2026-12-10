@@ -174,7 +174,7 @@ describe("dropped enum values", () => {
     SupportCaseEventKind: ["DUPLICATE_CLOSED"],
     NotificationOutboxKind: ["BROADCAST"],
     LedgerTransactionKind: ["GRANT"],
-    Platform: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS"],
+    MeetingProvider: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS"],
     PaymentGateway: ["DODO_PAYMENTS", "CARD"],
     ReferralStatus: ["QUALIFIED", "REWARDED", "FRAUDULENT"],
     OverageChargeStatus: ["BLOCKED"],

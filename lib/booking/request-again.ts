@@ -91,7 +91,7 @@ type TxOutcome =
 class LostToCapture extends Error {}
 
 const NO_CAPTURE = {
-  payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+  payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
 } as const;
 
 type OwnedRequest = {

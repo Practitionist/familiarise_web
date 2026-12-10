@@ -105,7 +105,7 @@ const presenterBooking = () => ({
     },
   },
   class: null,
-  payment: [],
+  payments: [],
 });
 
 const mockPresenter = () => {
