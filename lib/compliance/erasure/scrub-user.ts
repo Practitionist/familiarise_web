@@ -662,10 +662,11 @@ async function eraseStreamCallCopies(
       ...meeting.recordings.flatMap((r) => r.streamCallId ?? []),
     ]),
   );
+  if (callIds.size === 0) return [];
+  const { deleteStreamCallCopies } =
+    await import("@/lib/stream/recording-stream-delete");
   const failures: string[] = [];
   for (const callId of callIds) {
-    const { deleteStreamCallCopies } =
-      await import("@/lib/stream/recording-stream-delete");
     const { success, error } = await deleteStreamCallCopies(callId);
     if (!success) failures.push(`${callId}: ${error ?? "not confirmed"}`);
   }

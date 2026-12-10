@@ -211,6 +211,8 @@ describe("DPDP erasure Stream principal leg", () => {
             OR: [
               { storagePath: { not: null } },
               { streamRecordingId: { not: null } },
+              // Removed since the erasure: a copy then running may land late.
+              { removedAt: { gte: expect.any(Date) } },
             ],
           },
         ],

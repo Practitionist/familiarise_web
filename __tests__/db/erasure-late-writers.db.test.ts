@@ -10,6 +10,7 @@ import { fakeStorage, PDF_BYTES } from "../fixtures/fake-object-storage";
 import { retryModerationEnforcement } from "../../scripts/cleanup/retry-moderation-enforcement";
 import { transferRecording } from "../../lib/stream/recording-transfer-service";
 import { handleRecordingReady } from "../../lib/stream/recording-handlers";
+import { streamRecordingReadySchema } from "../../schemas/webhooks/stream";
 import { seedConsultationRoom } from "./stream/harness-rooms";
 import { seedUser } from "./seed";
 
@@ -283,18 +284,20 @@ it("discards a recording Stream announces for a session whose learner has been e
   await process(erasure);
   mockStream.files.set(erasure.streamCallId, ["announced.mp4"]);
 
-  await handleRecordingReady({
-    type: "call.recording_ready",
-    call_cid: `default:${erasure.streamCallId}`,
-    created_at: new Date().toISOString(),
-    call_recording: {
-      filename: "announced.mp4",
-      url: "https://stream.cloudfront.net/announced.mp4",
-      start_time: erasure.startsAt.toISOString(),
-      end_time: erasure.endsAt.toISOString(),
-      session_id: "session-1",
-    },
-  } as never);
+  await handleRecordingReady(
+    streamRecordingReadySchema.parse({
+      type: "call.recording_ready",
+      call_cid: `default:${erasure.streamCallId}`,
+      created_at: new Date().toISOString(),
+      call_recording: {
+        filename: "announced.mp4",
+        url: "https://stream.cloudfront.net/announced.mp4",
+        start_time: erasure.startsAt.toISOString(),
+        end_time: erasure.endsAt.toISOString(),
+        session_id: "session-1",
+      },
+    }),
+  );
 
   expect(mockStream.files.get(erasure.streamCallId)).toEqual([]);
   expect(
@@ -388,7 +391,7 @@ it("aborts the expert's running upload of the erased learner's session and tells
       storageKey: `recordings/${recordingId}/upload-1.mp4`,
       r2UploadId: "u-1",
       sizeBytes: 4,
-      partSizeBytes: 4,
+      partSizeBytes: 16 * 1024 * 1024,
       originalName: "session.mp4",
       uploadedById: erasure.hostId,
       occurrenceId: erasure.occurrenceId,
