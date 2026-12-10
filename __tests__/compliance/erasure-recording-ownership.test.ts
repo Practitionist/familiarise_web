@@ -71,7 +71,10 @@ jest.mock("../../lib/prisma", () => ({
     },
     recordingConsent: { updateMany: async () => ({ count: 0 }) },
     // The erasure retry finds no aborted upload sessions to release.
-    multipartUpload: { findMany: async () => [] },
+    multipartUpload: {
+      findMany: async () => [],
+      updateManyAndReturn: async () => [],
+    },
   },
 }));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));

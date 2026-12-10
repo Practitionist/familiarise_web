@@ -52,11 +52,14 @@ jest.mock("../../lib/auth-helpers", () => ({
 
 import { POST } from "../../app/api/admin/erasure-requests/[id]/process/route";
 
+/** Erased long enough ago that a clean file pass settles at once (erasure-late-writers covers the wait). */
+const longErased = () => new Date(Date.now() - 24 * 60 * 60 * 1000);
+
 async function seedErasedUserWithDeadRazorpayLeg() {
   const { userId } = await seedUser();
   await prisma.user.update({
     where: { id: userId },
-    data: { erasedAt: new Date(), pseudonymousId: `pseudo-${randomUUID()}` },
+    data: { erasedAt: longErased(), pseudonymousId: `pseudo-${randomUUID()}` },
   });
   const request = await prisma.erasureRequest.create({
     data: { userId, status: "IN_PROGRESS" },
@@ -157,7 +160,7 @@ it("names an owed Stream revocation in the 202 when every vendor step is confirm
   const { userId } = await seedUser();
   await prisma.user.update({
     where: { id: userId },
-    data: { erasedAt: new Date(), pseudonymousId: `pseudo-${randomUUID()}` },
+    data: { erasedAt: longErased(), pseudonymousId: `pseudo-${randomUUID()}` },
   });
   const request = await prisma.erasureRequest.create({
     data: { userId, status: "IN_PROGRESS" },
@@ -184,7 +187,7 @@ it("keeps a request the sweep completed closed when an older admin attempt then 
   const { userId } = await seedUser();
   await prisma.user.update({
     where: { id: userId },
-    data: { erasedAt: new Date(), pseudonymousId: `pseudo-${randomUUID()}` },
+    data: { erasedAt: longErased(), pseudonymousId: `pseudo-${randomUUID()}` },
   });
   const request = await prisma.erasureRequest.create({
     data: { userId, status: "IN_PROGRESS" },

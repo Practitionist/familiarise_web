@@ -41,6 +41,52 @@ export async function rearmDeadLetteredVendorErasure(
   return count;
 }
 
+const OWED_VENDOR_STEP = {
+  vendor: true,
+  status: true,
+  lastError: true,
+} satisfies Prisma.VendorErasureOutboxSelect;
+
+const OWED_REVOCATION = {
+  kind: true,
+  status: true,
+} satisfies Prisma.StreamRevocationOutboxSelect;
+
+/** The request's owed steps as a list read includes them, for `describeOwedSteps`. */
+export const OWED_STEPS_INCLUDE = {
+  vendorErasureRetries: {
+    where: { status: { in: [...OUTBOX_OWED] } },
+    select: OWED_VENDOR_STEP,
+    orderBy: { vendor: "asc" },
+  },
+  streamRevocationRetries: {
+    where: { status: { in: [...OUTBOX_OWED] } },
+    select: OWED_REVOCATION,
+    orderBy: { createdAt: "asc" },
+  },
+} satisfies Prisma.ErasureRequestInclude;
+
+/** One line per owed step; a waiting step also says what it is waiting for. */
+export function describeOwedSteps(
+  vendorSteps: Prisma.VendorErasureOutboxGetPayload<{
+    select: typeof OWED_VENDOR_STEP;
+  }>[],
+  revocations: Prisma.StreamRevocationOutboxGetPayload<{
+    select: typeof OWED_REVOCATION;
+  }>[],
+): string[] {
+  return [
+    ...vendorSteps.map((row) =>
+      row.status === "PENDING" && row.lastError
+        ? `${row.vendor} (${row.status}): ${row.lastError}`
+        : `${row.vendor} (${row.status})`,
+    ),
+    ...revocations.map(
+      (row) => `Stream revocation ${row.kind} (${row.status})`,
+    ),
+  ];
+}
+
 /** Every outbox step still owed, vendor erasure and Stream revocation alike, for the operator. */
 export async function owedErasureSteps(
   db: PrismaLike,
@@ -50,19 +96,14 @@ export async function owedErasureSteps(
   const [vendorSteps, revocations] = await Promise.all([
     db.vendorErasureOutbox.findMany({
       where: owed,
-      select: { vendor: true, status: true },
+      select: OWED_VENDOR_STEP,
       orderBy: { vendor: "asc" },
     }),
     db.streamRevocationOutbox.findMany({
       where: owed,
-      select: { kind: true, status: true },
+      select: OWED_REVOCATION,
       orderBy: { createdAt: "asc" },
     }),
   ]);
-  return [
-    ...vendorSteps.map((row) => `${row.vendor} (${row.status})`),
-    ...revocations.map(
-      (row) => `Stream revocation ${row.kind} (${row.status})`,
-    ),
-  ];
+  return describeOwedSteps(vendorSteps, revocations);
 }

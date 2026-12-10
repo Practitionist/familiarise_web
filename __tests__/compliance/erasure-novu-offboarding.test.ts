@@ -192,8 +192,7 @@ describe("Novu off-boarding on the admin erasure path", () => {
     const updateMany = jest.fn(async () => ({ count: 1 }));
     const db = makeDb(true) as unknown as Record<string, unknown>;
     const legs = {
-      findUnique: jest.fn(async () => ({ attempts: 6 })),
-      upsert: jest.fn(async () => ({})),
+      findUnique: jest.fn(async () => ({ status: "DEAD_LETTER", attempts: 6 })),
       updateMany,
       createMany: jest.fn(async () => ({ count: 0 })),
     };
@@ -212,7 +211,7 @@ describe("Novu off-boarding on the admin erasure path", () => {
       updateMany.mock.calls as unknown as [{ where: { vendor: string } }][]
     ).find(([args]) => args.where.vendor === "NOVU");
     expect(novu?.[0]).toMatchObject({
-      where: { status: { not: "SENT" } },
+      where: { status: "DEAD_LETTER", attempts: 6 },
       data: { status: "DEAD_LETTER", nextRetryAt: null },
     });
   });

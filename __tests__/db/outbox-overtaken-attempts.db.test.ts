@@ -51,9 +51,18 @@ jest.mock("../../lib/stream/access-revocation", () => {
 jest.mock("../../lib/compliance/erasure/profile-files", () =>
   jest.requireActual("../fixtures/profile-files-erasure-stub"),
 );
-const mockNovu = { deleted: true };
+const mockNovu = {
+  deleted: true,
+  /** Runs once inside the next delete, as another writer moving the step meanwhile. */
+  during: null as null | (() => Promise<void>),
+};
 jest.mock("../../lib/novu/subscriber", () => ({
-  deleteSubscriber: async () => mockNovu.deleted,
+  deleteSubscriber: async () => {
+    const during = mockNovu.during;
+    mockNovu.during = null;
+    await during?.();
+    return mockNovu.deleted;
+  },
 }));
 jest.mock("../../lib/novu/client", () => ({
   ...jest.requireActual("../../lib/novu/client"),
@@ -158,4 +167,106 @@ it("keeps a vendor step another scrub settled SENT when a second scrub stages th
       select: { status: true },
     }),
   ).toEqual({ status: "SENT" });
+});
+
+/** A client whose first two reads of a NOVU step both finish before either caller continues. */
+function bothReadTheStepFirst() {
+  let readers = 0;
+  let release = () => {};
+  const bothRead = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return prisma.$extends({
+    query: {
+      vendorErasureOutbox: {
+        async findUnique({ args, query }) {
+          const row = await query(args);
+          if (
+            args.where.erasureRequestId_vendor_vendorRef?.vendor !== "NOVU" ||
+            readers >= 2
+          ) {
+            return row;
+          }
+          readers += 1;
+          if (readers === 2) release();
+          await bothRead;
+          return row;
+        },
+      },
+    },
+  });
+}
+
+it("dead-letters a vendor step that two attempts fail at once on its way to the cap", async () => {
+  const { userId } = await seedUser();
+  await prisma.user.update({
+    where: { id: userId },
+    data: { erasedAt: new Date(), pseudonymousId: `pseudo-${randomUUID()}` },
+  });
+  const request = await prisma.erasureRequest.create({
+    data: { userId, status: "IN_PROGRESS" },
+  });
+  const novu = await prisma.vendorErasureOutbox.create({
+    data: {
+      erasureRequestId: request.id,
+      vendor: "NOVU",
+      vendorRef: userId,
+      status: "RETRY",
+      attempts: 4,
+      nextRetryAt: new Date(),
+    },
+  });
+  mockNovu.deleted = false;
+  try {
+    const client = bothReadTheStepFirst() as unknown as typeof prisma;
+    await Promise.all([scrubUser(client, userId), scrubUser(client, userId)]);
+  } finally {
+    mockNovu.deleted = true;
+  }
+
+  expect(
+    await prisma.vendorErasureOutbox.findUniqueOrThrow({
+      where: { id: novu.id },
+      select: { status: true, attempts: true, nextRetryAt: true },
+    }),
+  ).toEqual({ status: "DEAD_LETTER", attempts: 6, nextRetryAt: null });
+});
+
+it("keeps a step the operator re-armed in the queue when the sweep's older attempt then fails", async () => {
+  const { userId } = await seedUser();
+  const request = await prisma.erasureRequest.create({
+    data: { userId, status: "IN_PROGRESS" },
+  });
+  const novu = await prisma.vendorErasureOutbox.create({
+    data: {
+      erasureRequestId: request.id,
+      vendor: "NOVU",
+      vendorRef: userId,
+      status: "RETRY",
+      attempts: 5,
+      nextRetryAt: new Date("2000-01-01T00:00:00Z"),
+      // The oldest row, so the sweep reaches it before any other suite's.
+      createdAt: new Date("2000-01-01T00:00:00Z"),
+    },
+  });
+  mockNovu.deleted = false;
+  mockNovu.during = async () => {
+    await prisma.vendorErasureOutbox.update({
+      where: { id: novu.id },
+      data: { status: "PENDING", attempts: 0, nextRetryAt: null },
+    });
+  };
+  try {
+    await retryModerationEnforcement();
+  } finally {
+    mockNovu.deleted = true;
+    mockNovu.during = null;
+  }
+
+  expect(
+    await prisma.vendorErasureOutbox.findUniqueOrThrow({
+      where: { id: novu.id },
+      select: { status: true, attempts: true },
+    }),
+  ).toEqual({ status: "RETRY", attempts: 1 });
 });

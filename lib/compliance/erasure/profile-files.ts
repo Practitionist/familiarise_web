@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
 import type { Db, PrismaLike, Tx } from "@/lib/prisma";
+import { sessionDocumentParties } from "@/lib/documents/session-document-parties";
 import { reportSentryError } from "@/lib/observability/report";
 import { NO_LEARNER_ENTITLED } from "@/lib/plans/material-access";
 import { planMaterialFolder } from "@/lib/plans/material-folder";
@@ -271,6 +272,52 @@ async function listFolder(
   }
 }
 
+/** The sub-folder names directly in `folder`. */
+async function listSubfolders(
+  bucket: PurgeBucket,
+  folder: string,
+): Promise<string[]> {
+  const names: string[] = [];
+  for (let offset = 0; ; offset += LIST_PAGE) {
+    const { data, error } = await adminStorage()
+      .from(bucket)
+      .list(folder, { limit: LIST_PAGE, offset });
+    if (error && BUCKET_MISSING.test(error.message)) return names;
+    if (error) throw error;
+    const page = data ?? [];
+    for (const item of page) if (!item.id) names.push(item.name);
+    if (page.length < LIST_PAGE) return names;
+  }
+}
+
+/**
+ * Staged session documents the erasure covers: the whole booking where the user is the learner,
+ * their own folder where they are the expert. Read from the staging bucket, which holds a day of uploads.
+ */
+async function stagedSessionFolders(db: Db, userId: string): Promise<string[]> {
+  const staged = await listSubfolders(
+    UPLOAD_STAGING_BUCKET,
+    stagedFolder(DOCUMENTS, "appointments"),
+  );
+  if (staged.length === 0) return [];
+  const { asLearner, asExpert } = sessionDocumentParties(userId);
+  const booked = (party: Prisma.AppointmentWhereInput) =>
+    db.appointment.findMany({
+      where: { AND: [{ id: { in: staged } }, party] },
+      select: { id: true },
+    });
+  const learned = await booked(asLearner);
+  const profile = await db.expertProfile.findUnique({
+    where: { userId },
+    select: { id: true },
+  });
+  const hosted = profile ? await booked(asExpert) : [];
+  return [
+    ...learned.map(({ id }) => `appointments/${id}`),
+    ...hosted.map(({ id }) => `appointments/${id}/consultant-${profile?.id}`),
+  ].map((folder) => stagedFolder(DOCUMENTS, folder));
+}
+
 /** Delete-then-list rounds per folder before the folder is left for the next retry. */
 const EMPTY_FOLDER_PASSES = 3;
 
@@ -361,6 +408,16 @@ export async function purgeProfileFiles(
     };
     failures.push("profile_files: folders not resolved — re-run required");
   }
+  try {
+    folders[UPLOAD_STAGING_BUCKET].push(
+      ...(await stagedSessionFolders(db, userId)),
+    );
+  } catch (error) {
+    errors.push(error);
+    failures.push(
+      "profile_files: staged session documents not listed — re-run required",
+    );
+  }
   for (const bucket of PURGE_BUCKETS) {
     const keys = [
       ...new Set(
@@ -378,7 +435,8 @@ export async function purgeProfileFiles(
       const nested =
         (bucket === DOCUMENTS && folder === certificateFolder(userId)) ||
         (bucket === UPLOAD_STAGING_BUCKET &&
-          folder === stagedFolder(DOCUMENTS, certificateFolder(userId)));
+          (folder === stagedFolder(DOCUMENTS, certificateFolder(userId)) ||
+            folder.startsWith(`${stagedFolder(DOCUMENTS, "appointments")}/`)));
       try {
         if (!(await emptyFolder(bucket, folder, nested))) emptied = false;
       } catch (error) {

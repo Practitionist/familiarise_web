@@ -69,3 +69,38 @@ export async function deleteStreamRecordingCopy(recording: {
     };
   }
 }
+
+/**
+ * Deletes every recording Stream holds for a call, named by a row or not; done
+ * only once a fresh listing is empty. Failures are returned, not reported.
+ */
+export async function deleteStreamCallCopies(
+  streamCallId: string,
+): Promise<{ success: boolean; error?: string }> {
+  if (!isStreamConfigured()) {
+    return { success: false, error: "Stream is not configured" };
+  }
+  const listing =
+    await RecordingService.getCallRecordingsFromStream(streamCallId);
+  if (listing.status === "call-not-found") return { success: true };
+  if (listing.status === "unavailable") {
+    return { success: false, error: listing.error };
+  }
+  for (const { filename } of listing.recordings) {
+    const deleted = await deleteStreamRecordingCopy({
+      streamCallId,
+      streamRecordingId: filename,
+    });
+    if (!deleted.success) return deleted;
+  }
+  if (listing.recordings.length === 0) return { success: true };
+  const after =
+    await RecordingService.getCallRecordingsFromStream(streamCallId);
+  if (after.status === "call-not-found") return { success: true };
+  if (after.status === "unavailable") {
+    return { success: false, error: after.error };
+  }
+  return after.recordings.length > 0
+    ? { success: false, error: "Stream still lists a recording of the call" }
+    : { success: true };
+}
