@@ -62,7 +62,7 @@ async function seedDeliveredBooking(amount = PRICE) {
       platformFeePaise: BigInt(30_000),
       expertSharePaise: BigInt(120_000),
       status: "PENDING",
-      holdUntil: new Date(Date.now() - HOUR_MS),
+      holdUntilAt: new Date(Date.now() - HOUR_MS),
     },
   });
   return {

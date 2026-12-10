@@ -442,7 +442,7 @@ describe("the retroactive void", () => {
     expect(out.outcome).toBe("voided");
     const unreleased = {
       paymentId: { in: ["pay-1"] },
-      holdUntil: { not: null },
+      holdUntilAt: { not: null },
       OR: [
         { status: { in: ["PENDING", "PENDING_TRUST"] } },
         {
@@ -453,12 +453,12 @@ describe("the retroactive void", () => {
     };
     expect(db.expertEarnings.updateMany).toHaveBeenCalledWith({
       where: { ...unreleased, cycleOrdinal: { gt: -1 } },
-      data: { holdUntil: null },
+      data: { holdUntilAt: null },
     });
     // The plan is no longer delivered in full, so its organisation earning waits again too.
     expect(db.organizationEarnings.updateMany).toHaveBeenCalledWith({
       where: unreleased,
-      data: { holdUntil: null },
+      data: { holdUntilAt: null },
     });
   });
 

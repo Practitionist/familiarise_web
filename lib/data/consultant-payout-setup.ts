@@ -44,9 +44,9 @@ export const PAYOUT_ACCOUNT_SAFE_SELECT = {
 /** Mirrors the shape `GET /api/consultant/tax-info` answers with. */
 const TAX_INFO_SELECT = {
   panLast4: true,
-  panVerified: true,
+  isPanVerified: true,
   gstin: true,
-  gstinVerified: true,
+  isGstinVerified: true,
   country: true,
   isIndianResident: true,
   taxEntityType: true,
@@ -70,7 +70,7 @@ async function readRequirementInputs(
     where: { expertProfileId: consultantProfileId, isDefault: true },
     select: {
       isVerified: true,
-      payoutsAllowedAfter: true,
+      payoutsAllowedFromAt: true,
       payoutsFrozenAt: true,
     },
   });
@@ -143,9 +143,9 @@ export async function readConsultantPayoutSetup(consultantProfileId: string) {
     taxInfo: {
       hasTaxInfo: taxInfo !== null,
       panMasked: taxInfo?.panLast4 ? `XXXXXX${taxInfo.panLast4}` : null,
-      panVerified: taxInfo?.panVerified ?? false,
+      isPanVerified: taxInfo?.isPanVerified ?? false,
       gstin: taxInfo?.gstin ?? null,
-      gstinVerified: taxInfo?.gstinVerified ?? false,
+      isGstinVerified: taxInfo?.isGstinVerified ?? false,
       country: taxInfo?.country ?? "IN",
       isIndianResident,
       taxEntityType: taxInfo?.taxEntityType ?? null,

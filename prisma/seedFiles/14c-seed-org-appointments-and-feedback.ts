@@ -148,7 +148,7 @@ async function seedCompletedOrgConsultation(
       orgSharePaise: args.orgSharePaise,
       expertSharePaise: args.expertSharePaise,
       status: EarningStatus.READY,
-      holdUntil: new Date(args.endsAt.getTime() + dayMs),
+      holdUntilAt: new Date(args.endsAt.getTime() + dayMs),
     },
   });
 

@@ -142,7 +142,7 @@ async function seatOn(
       platformFeePaise: BigInt(seat.paise / 5),
       expertSharePaise: BigInt(seat.paise - seat.paise / 5),
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   return { userId: buyer.userId, paymentId: payment.id };

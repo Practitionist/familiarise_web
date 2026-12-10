@@ -99,7 +99,7 @@ async function seat() {
       expertSharePaise: BigInt(640_000),
       cycleOrdinal: 0,
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   return { cls, ...bought };

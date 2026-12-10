@@ -178,7 +178,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         });
         return next;
       });
-      if (stamp.payoutsAllowedAfter) {
+      if (stamp.payoutsAllowedFromAt) {
         await emailPayoutAccountChanged(
           [session.user.id],
           consultantPayoutFreezeUrl(),
@@ -291,7 +291,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       }
       return next;
     });
-    if (stamp.payoutsAllowedAfter) {
+    if (stamp.payoutsAllowedFromAt) {
       await emailPayoutAccountChanged(
         [session.user.id],
         consultantPayoutFreezeUrl(),

@@ -45,7 +45,7 @@ const requeue = () =>
     params: { webhookEventId: "we-1" },
     body: { reason: "Decoder for the new refund speed is deployed" },
   });
-const row = (error: string | null, processed = false) => ({
+const row = (error: string | null, isProcessed = false) => ({
   id: "we-1",
   eventId: "refund.processed:rfnd_1:evt_1",
   eventType: "refund.processed",
@@ -84,7 +84,7 @@ it.each([
     const result = await requeue();
 
     expect(tx.webhookEvent.updateMany).toHaveBeenCalledWith({
-      where: { id: "we-1", processed: false, error },
+      where: { id: "we-1", isProcessed: false, error },
       data: { error: null, claimedAt: null, processedAt: null },
     });
     expect(result).toMatchObject({

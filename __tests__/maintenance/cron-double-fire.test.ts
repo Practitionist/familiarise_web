@@ -41,7 +41,7 @@ const STAGED_ROW = {
   transactionId: "refund-processed:abc",
   attempts: 0,
   status: "PENDING",
-  notBefore: null,
+  notBeforeAt: null,
 };
 
 beforeEach(() => jest.clearAllMocks());

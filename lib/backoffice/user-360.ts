@@ -63,7 +63,7 @@ async function readProfile(userId: string) {
 async function readPanState(consultantProfileId: string, name: string) {
   const taxInfo = await prisma.expertTaxInfo.findUnique({
     where: { expertProfileId: consultantProfileId },
-    select: { panEncrypted: true, panLast4: true, panVerified: true },
+    select: { panEncrypted: true, panLast4: true, isPanVerified: true },
   });
   const payoutHolderName = await verifiedPayoutHolderName(
     prisma,
@@ -71,7 +71,7 @@ async function readPanState(consultantProfileId: string, name: string) {
   );
   let state: "VERIFIED" | "PENDING" | "NOT_PROVIDED" = "NOT_PROVIDED";
   if (taxInfo?.panEncrypted)
-    state = taxInfo.panVerified ? "VERIFIED" : "PENDING";
+    state = taxInfo.isPanVerified ? "VERIFIED" : "PENDING";
   return {
     state,
     panLast4: taxInfo?.panLast4 ?? null,

@@ -29,7 +29,7 @@ const recommendation: CaseResolution["recommendations"][number] = {
   reason: "Session not delivered",
   approved: null,
   decidedAt: null,
-  releaseSeat: false,
+  releasesSeat: false,
   sessionsRemoved: null,
   voidedAt: null,
   voidedById: null,
@@ -353,7 +353,7 @@ it("keeps the seat unless staff explicitly release it, and says the booking is n
     action: "RECOMMEND_REFUND",
     paymentId: "pay_1",
     amountPaise: 150_000,
-    releaseSeat: true,
+    releasesSeat: true,
   });
   client.clear();
 });

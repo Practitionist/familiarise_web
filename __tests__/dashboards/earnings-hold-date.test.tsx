@@ -1,5 +1,5 @@
 /**
- * #1675 item 4 — the consultant earnings list typed `holdUntil` but never
+ * #1675 item 4 — the consultant earnings list typed `holdUntilAt` but never
  * rendered it, so an earner could not see when a PENDING row would release.
  * Pins, through the query container, that a PENDING row renders
  * "available on <date>" from `earnings-state.ts` rather than an inline rule.
@@ -58,7 +58,7 @@ const response = {
       appointmentOccurrenceId: null,
       status: "PENDING",
       // A future hold; a matured one reads "releasing shortly".
-      holdUntil: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+      holdUntilAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
       paidAt: null,
       preHoldStatus: null,
       holds: [],

@@ -1323,7 +1323,7 @@ async function createMultiPartyConsultantEarnings(
     grossAmount: number;
     appointmentOccurrenceId: string | null;
     initialEarningStatus: EarningStatus;
-    holdUntil: Date | null;
+    holdUntilAt: Date | null;
   },
 ): Promise<string | null> {
   const {
@@ -1333,7 +1333,7 @@ async function createMultiPartyConsultantEarnings(
     grossAmount,
     appointmentOccurrenceId,
     initialEarningStatus,
-    holdUntil,
+    holdUntilAt,
   } = params;
 
   const shareBpsList = computeShareBpsList(splits, grossAmount);
@@ -1356,7 +1356,7 @@ async function createMultiPartyConsultantEarnings(
         appointmentOccurrenceId,
         status: initialEarningStatus,
         // The new-expert days follow each payee, never the owner's standing.
-        holdUntil: await withNewExpertHold(tx, p.expertProfileId, holdUntil),
+        holdUntilAt: await withNewExpertHold(tx, p.expertProfileId, holdUntilAt),
         currency: "INR",
       },
     });
@@ -1396,7 +1396,7 @@ async function createSingleOwnerConsultantEarnings(
     totalConsultantPool: number;
     appointmentOccurrenceId: string | null;
     initialEarningStatus: EarningStatus;
-    holdUntil: Date | null;
+    holdUntilAt: Date | null;
     tranches: PreplannedEarningsContext["tranches"];
   },
 ): Promise<string> {
@@ -1408,7 +1408,7 @@ async function createSingleOwnerConsultantEarnings(
     totalConsultantPool,
     appointmentOccurrenceId,
     initialEarningStatus,
-    holdUntil,
+    holdUntilAt,
     tranches,
   } = params;
 
@@ -1447,7 +1447,7 @@ async function createSingleOwnerConsultantEarnings(
       appointmentOccurrenceId,
       cycleOrdinal: k,
       status: initialEarningStatus,
-      holdUntil: null,
+      holdUntilAt: null,
       currency: "INR" as const,
     });
     const first = await tx.expertEarnings.create({
@@ -1470,7 +1470,7 @@ async function createSingleOwnerConsultantEarnings(
       expertSharePaise: totalConsultantPool,
       appointmentOccurrenceId,
       status: initialEarningStatus,
-      holdUntil: await withNewExpertHold(tx, consultantProfileId, holdUntil),
+      holdUntilAt: await withNewExpertHold(tx, consultantProfileId, holdUntilAt),
       currency: "INR",
     },
   });
@@ -1486,7 +1486,7 @@ async function createPrimaryAndCollabOrgEarnings(
     paymentId: string;
     grossAmount: number;
     initialEarningStatus: EarningStatus;
-    holdUntil: Date | null;
+    holdUntilAt: Date | null;
   },
 ): Promise<void> {
   const {
@@ -1496,7 +1496,7 @@ async function createPrimaryAndCollabOrgEarnings(
     paymentId,
     grossAmount,
     initialEarningStatus,
-    holdUntil,
+    holdUntilAt,
   } = params;
 
   if (partySettlements.length > 0) {
@@ -1520,7 +1520,7 @@ async function createPrimaryAndCollabOrgEarnings(
           expertSharePaise: p.orgSplit.expertSharePaise,
           refundedAmountPaise: 0,
           status: initialEarningStatus,
-          holdUntil,
+          holdUntilAt,
           currency: "INR",
           rateCardIdApplied: p.orgSplit.rateCardIdApplied,
           platformBpsApplied: p.orgSplit.platformBps,
@@ -1548,7 +1548,7 @@ async function createPrimaryAndCollabOrgEarnings(
         expertSharePaise: orgSplit.expertSharePaise,
         refundedAmountPaise: 0,
         status: initialEarningStatus,
-        holdUntil,
+        holdUntilAt,
         currency: "INR",
         rateCardIdApplied: orgSplit.rateCardIdApplied,
         platformBpsApplied: orgSplit.platformBps,
@@ -1948,7 +1948,7 @@ async function settleSingleOwnerEarningsInTx(
     grossAmount: number;
     appointmentOccurrenceId: string | null;
     initialEarningStatus: EarningStatus;
-    holdUntil: Date | null;
+    holdUntilAt: Date | null;
     preplanned?: PreplannedEarningsContext | null;
     splitPlan: PreplannedEarningsContext | null;
   },
@@ -1961,7 +1961,7 @@ async function settleSingleOwnerEarningsInTx(
     grossAmount,
     appointmentOccurrenceId,
     initialEarningStatus,
-    holdUntil,
+    holdUntilAt,
     preplanned,
     splitPlan,
   } = params;
@@ -2004,7 +2004,7 @@ async function settleSingleOwnerEarningsInTx(
     totalConsultantPool,
     appointmentOccurrenceId,
     initialEarningStatus,
-    holdUntil,
+    holdUntilAt,
     tranches,
   });
 
@@ -2015,7 +2015,7 @@ async function settleSingleOwnerEarningsInTx(
     paymentId: payment.id,
     grossAmount,
     initialEarningStatus,
-    holdUntil: tranches ? null : holdUntil,
+    holdUntilAt: tranches ? null : holdUntilAt,
   });
 
   await postBookingLedgerJournal(tx, {
@@ -2045,7 +2045,7 @@ async function executeEarningsCreationInTx(
       lastOccurrenceEndsAt: Date | null;
       appointmentOccurrenceId: string | null;
     };
-    holdUntil: Date | null;
+    holdUntilAt: Date | null;
     teamAt: Date;
     preplanned?: PreplannedEarningsContext | null;
   },
@@ -2059,7 +2059,7 @@ async function executeEarningsCreationInTx(
     scope,
     grossAmount,
     anchor,
-    holdUntil,
+    holdUntilAt,
     teamAt,
     preplanned,
   } = params;
@@ -2111,7 +2111,7 @@ async function executeEarningsCreationInTx(
       grossAmount,
       appointmentOccurrenceId: anchor.appointmentOccurrenceId,
       initialEarningStatus,
-      holdUntil,
+      holdUntilAt,
       preplanned,
       splitPlan,
     });
@@ -2143,7 +2143,7 @@ async function executeEarningsCreationInTx(
       grossAmount,
       appointmentOccurrenceId: anchor.appointmentOccurrenceId,
       initialEarningStatus,
-      holdUntil,
+      holdUntilAt,
     });
   }
 
@@ -2154,7 +2154,7 @@ async function executeEarningsCreationInTx(
     paymentId: payment.id,
     grossAmount,
     initialEarningStatus,
-    holdUntil,
+    holdUntilAt,
   });
 
   await postBookingLedgerJournal(tx, {
@@ -2241,7 +2241,7 @@ export async function createEarningsFromPayment(
         payment.appointmentId,
         appointmentType,
       );
-  const holdUntil = payment.appointment?.trial
+  const holdUntilAt = payment.appointment?.trial
     ? null
     : computeHoldUntil({
         capturedAt: new Date(),
@@ -2260,7 +2260,7 @@ export async function createEarningsFromPayment(
         scope,
         grossAmount,
         anchor,
-        holdUntil,
+        holdUntilAt,
         teamAt,
         preplanned,
       }),

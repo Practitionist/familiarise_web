@@ -122,7 +122,7 @@ export async function calculateAmountAndValidate(
         status?: OfferingPlanStatus | null;
         expertProfile: {
           verificationStatus: ExpertVerificationStatus;
-          acceptingRequests: boolean;
+          isAcceptingRequests: boolean;
           bookingMode: BookingMode;
         } | null;
       },

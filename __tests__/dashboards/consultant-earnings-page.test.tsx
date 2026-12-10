@@ -42,7 +42,7 @@ const earning = (
   shareBps: 10_000,
   appointmentOccurrenceId: null,
   status,
-  holdUntil: "2026-09-25T09:12:00Z",
+  holdUntilAt: "2026-09-25T09:12:00Z",
   paidAt: null,
   preHoldStatus: null,
   releasedFromPayoutId: null,
@@ -81,7 +81,7 @@ const payout = (status: Payout["status"]): Payout => ({
   processedAt: "2026-09-14T20:05:00Z",
   gatewayUtr: "UTR9",
   failureReason: null,
-  mustPayByDate: null,
+  mustPayByAt: null,
   createdAt: "2026-09-14T20:00:00Z",
 });
 

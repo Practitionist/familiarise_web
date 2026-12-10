@@ -53,17 +53,17 @@ type NewExpertDb = {
 };
 
 /**
- * `holdUntil` plus the new-expert days when the expert's first paid earning is
+ * `holdUntilAt` plus the new-expert days when the expert's first paid earning is
  * under the tenure window old (or they have none yet) or their lifetime share,
  * net of refunds, is below the threshold. A null hold stays null.
  */
 export async function withNewExpertHold(
   db: NewExpertDb,
   consultantProfileId: string | null,
-  holdUntil: Date | null,
+  holdUntilAt: Date | null,
   now = new Date(),
 ): Promise<Date | null> {
-  if (!holdUntil || !consultantProfileId) return holdUntil;
+  if (!holdUntilAt || !consultantProfileId) return holdUntilAt;
   const first = await db.expertEarnings.findFirst({
     where: {
       expertProfileId: consultantProfileId,
@@ -91,14 +91,14 @@ export async function withNewExpertHold(
   }
   return isNew
     ? new Date(
-        holdUntil.getTime() +
+        holdUntilAt.getTime() +
           PAYOUT_CONSTANTS.NEW_EXPERT_EXTRA_HOLD_DAYS * DAY_MS,
       )
-    : holdUntil;
+    : holdUntilAt;
 }
 
 /**
- * Stamps `holdUntil` on the deferred consultant earnings `where` selects,
+ * Stamps `holdUntilAt` on the deferred consultant earnings `where` selects,
  * adding the new-expert days per payee; answers the rows stamped.
  */
 export async function stampConsultantHolds(
@@ -109,7 +109,7 @@ export async function stampConsultantHolds(
     >;
   },
   where: Prisma.ExpertEarningsWhereInput,
-  holdUntil: Date,
+  holdUntilAt: Date,
 ): Promise<number> {
   const payees = await db.expertEarnings.findMany({
     where,
@@ -121,7 +121,7 @@ export async function stampConsultantHolds(
     const res = await db.expertEarnings.updateMany({
       where: { ...where, expertProfileId: consultantProfileId },
       data: {
-        holdUntil: await withNewExpertHold(db, consultantProfileId, holdUntil),
+        holdUntilAt: await withNewExpertHold(db, consultantProfileId, holdUntilAt),
       },
     });
     stamped += res.count;
@@ -184,20 +184,20 @@ export async function restoreEarningsHold(
   const where = {
     paymentId: { in: appointment.payment.map((p) => p.id) },
     ...UNRELEASED,
-    holdUntil: { not: null },
+    holdUntilAt: { not: null },
     cycleOrdinal: null,
   };
   const select = {
     id: true,
     createdAt: true,
-    holdUntil: true,
+    holdUntilAt: true,
     expertProfileId: true,
   } as const;
   const [consultantRows, orgRows] = await Promise.all([
     db.expertEarnings.findMany({ where, select }),
     db.organizationEarnings.findMany({
       where,
-      select: { id: true, createdAt: true, holdUntil: true },
+      select: { id: true, createdAt: true, holdUntilAt: true },
     }),
   ]);
   const implied = (createdAt: Date) =>
@@ -213,19 +213,19 @@ export async function restoreEarningsHold(
       row.expertProfileId,
       implied(row.createdAt),
     );
-    if (!row.holdUntil || !target || row.holdUntil <= target) continue;
+    if (!row.holdUntilAt || !target || row.holdUntilAt <= target) continue;
     const res = await db.expertEarnings.updateMany({
-      where: { id: row.id, ...UNRELEASED, holdUntil: row.holdUntil },
-      data: { holdUntil: target },
+      where: { id: row.id, ...UNRELEASED, holdUntilAt: row.holdUntilAt },
+      data: { holdUntilAt: target },
     });
     moved += res.count;
   }
   for (const row of orgRows) {
     const target = implied(row.createdAt);
-    if (!row.holdUntil || row.holdUntil <= target) continue;
+    if (!row.holdUntilAt || row.holdUntilAt <= target) continue;
     const res = await db.organizationEarnings.updateMany({
-      where: { id: row.id, ...UNRELEASED, holdUntil: row.holdUntil },
-      data: { holdUntil: target },
+      where: { id: row.id, ...UNRELEASED, holdUntilAt: row.holdUntilAt },
+      data: { holdUntilAt: target },
     });
     moved += res.count;
   }
@@ -306,7 +306,7 @@ export async function recomputeEarningsHold(
   const wherePendingHold = {
     paymentId: { in: appointment.payment.map((p) => p.id) },
     ...UNRELEASED,
-    holdUntil: { not: null },
+    holdUntilAt: { not: null },
     cycleOrdinal: null,
   };
   const [pendingConsultant, pendingOrg] = await Promise.all([
@@ -315,18 +315,18 @@ export async function recomputeEarningsHold(
       select: {
         id: true,
         createdAt: true,
-        holdUntil: true,
+        holdUntilAt: true,
         expertProfileId: true,
       },
     }),
     db.organizationEarnings?.findMany({
       where: wherePendingHold,
-      select: { id: true, createdAt: true, holdUntil: true },
+      select: { id: true, createdAt: true, holdUntilAt: true },
     }) ?? Promise.resolve([]),
   ]);
   let moved = 0;
   for (const earning of pendingConsultant) {
-    if (!earning.holdUntil) continue;
+    if (!earning.holdUntilAt) continue;
     // The new-expert days follow the payee, as at mint.
     const computed = await withNewExpertHold(
       db,
@@ -337,34 +337,34 @@ export async function recomputeEarningsHold(
         holdHours,
       }),
     );
-    if (!computed || computed.getTime() <= earning.holdUntil.getTime()) {
+    if (!computed || computed.getTime() <= earning.holdUntilAt.getTime()) {
       continue;
     }
     const res = await db.expertEarnings.updateMany({
       where: {
         id: earning.id,
         ...UNRELEASED,
-        holdUntil: { lt: computed },
+        holdUntilAt: { lt: computed },
       },
-      data: { holdUntil: computed },
+      data: { holdUntilAt: computed },
     });
     moved += res.count;
   }
   for (const earning of pendingOrg) {
-    if (!earning.holdUntil) continue;
+    if (!earning.holdUntilAt) continue;
     const computed = computeHoldUntil({
       capturedAt: earning.createdAt,
       lastOccurrenceEndsAt: lastEnd,
       holdHours,
     });
-    if (computed.getTime() <= earning.holdUntil.getTime()) continue;
+    if (computed.getTime() <= earning.holdUntilAt.getTime()) continue;
     const res = await db.organizationEarnings.updateMany({
       where: {
         id: earning.id,
         ...UNRELEASED,
-        holdUntil: { lt: computed },
+        holdUntilAt: { lt: computed },
       },
-      data: { holdUntil: computed },
+      data: { holdUntilAt: computed },
     });
     moved += res.count;
   }

@@ -20,7 +20,7 @@ type Earning = {
   paymentId: string;
   status: EarningStatus;
   preHoldStatus?: EarningStatus | null;
-  holdUntil?: Date | null;
+  holdUntilAt?: Date | null;
   payoutId?: string | null;
   orgPayoutId?: string | null;
   payout?: Payout | null;

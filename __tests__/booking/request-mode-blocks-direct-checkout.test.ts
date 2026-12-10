@@ -41,7 +41,7 @@ function planFor(bookingMode: "REQUEST" | "INSTANT", price = 100_000) {
       userId: "cons-user",
       deletedAt: null,
       verificationStatus: "VERIFIED",
-      acceptingRequests: true,
+      isAcceptingRequests: true,
       bookingMode,
       user: { id: "cons-user", timezone: "Asia/Kolkata" },
     },
@@ -118,7 +118,7 @@ it.each<[CheckoutInput["appointmentType"], "REQUEST" | "INSTANT", object]>([
 // Each switch is re-read under the lock (before any gateway order) and again in the commit.
 describe.each([
   ["review-first", "REQUEST_APPROVAL_REQUIRED", { bookingMode: "REQUEST" }],
-  ["pause", "NOT_ACCEPTING_BOOKINGS", { acceptingRequests: false }],
+  ["pause", "NOT_ACCEPTING_BOOKINGS", { isAcceptingRequests: false }],
 ])("the %s switch flipped after pricing", (_label, code, flip) => {
   function stageFlip(when: "lock" | "mint" | "never") {
     const plan = planFor("INSTANT");

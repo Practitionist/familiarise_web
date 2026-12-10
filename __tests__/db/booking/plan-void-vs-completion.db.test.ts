@@ -93,7 +93,7 @@ async function seedPlan(shape: {
         expertSharePaise: BigInt(80_000),
         cycleOrdinal: k,
         status: "PENDING",
-        holdUntil: k <= shape.stampedThrough ? STAMPED : null,
+        holdUntilAt: k <= shape.stampedThrough ? STAMPED : null,
       },
     });
   }
@@ -152,9 +152,9 @@ const datedTranches = async (paymentId: string) =>
     await prisma.expertEarnings.findMany({
       where: { paymentId },
       orderBy: { cycleOrdinal: "asc" },
-      select: { holdUntil: true },
+      select: { holdUntilAt: true },
     })
-  ).map((t) => t.holdUntil !== null);
+  ).map((t) => t.holdUntilAt !== null);
 
 describe.each([
   {

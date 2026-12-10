@@ -54,7 +54,7 @@ async function seedLiveConsultation() {
       expertSharePaise: BigInt(80_000),
       cycleOrdinal: 0,
       status: "PENDING",
-      holdUntil: new Date(Date.now() - HOUR_MS),
+      holdUntilAt: new Date(Date.now() - HOUR_MS),
     },
   });
   return { host, learner, booking, earningId: earning.id };

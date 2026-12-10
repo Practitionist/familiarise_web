@@ -304,7 +304,7 @@ it("F4: a frozen or cooling-off default account is not payable", () => {
       ...gate,
       defaultAccount: {
         isVerified: true,
-        payoutsAllowedAfter: new Date("2026-10-21T00:00:00Z"),
+        payoutsAllowedFromAt: new Date("2026-10-21T00:00:00Z"),
       },
     }),
   ).toBe("PAYOUT_ACCOUNT_COOLING_OFF");

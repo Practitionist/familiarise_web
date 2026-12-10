@@ -281,7 +281,7 @@ export async function getRazorpayDispute(
         ? entity.deduct_at_onset === false
         : !["lost", "charge_refunded"].includes(rawStatus.toLowerCase())),
     // respond_by is unix seconds, like the webhook entity.
-    dueBy: entity.respond_by ? new Date(entity.respond_by * 1000) : undefined,
+    dueAt: entity.respond_by ? new Date(entity.respond_by * 1000) : undefined,
     paymentId: entity.payment_id ?? null,
     amountDeductedPaise: entity.amount_deducted ?? null,
   };

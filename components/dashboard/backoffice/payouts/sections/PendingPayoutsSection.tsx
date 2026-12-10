@@ -146,13 +146,13 @@ const columns: ResponsiveColumn<Payout>[] = [
     ),
   },
   {
-    key: "dueBy",
+    key: "dueAt",
     header: "Due by (MSME)",
     cell: (payout) => {
-      if (!payout.mustPayByDate) {
+      if (!payout.mustPayByAt) {
         return <span className="text-sm text-muted-foreground">—</span>;
       }
-      const due = new Date(payout.mustPayByDate);
+      const due = new Date(payout.mustPayByAt);
       const daysLeft = Math.ceil((due.getTime() - Date.now()) / 86_400_000);
       // <5 days (or overdue) is the §43B(h) alert window — flag it red.
       const urgent = daysLeft < 5;

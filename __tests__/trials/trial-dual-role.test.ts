@@ -78,7 +78,7 @@ const state = {
   maxOpenRequests: null as number | null,
   /** The expert's row as the share-locked read finds it; null reads as no row. */
   lockedSettings: null as {
-    acceptingRequests: boolean;
+    isAcceptingRequests: boolean;
     maxOpenRequests: number | null;
   } | null,
   openRequests: 0,
@@ -153,7 +153,7 @@ jest.mock("../../lib/prisma", () => {
           archivedAt: null,
           expertProfile: {
             id: state.planOwner,
-            acceptingRequests: true,
+            isAcceptingRequests: true,
             verificationStatus: "VERIFIED",
             deletedAt: null,
             maxOpenRequests: state.maxOpenRequests,
@@ -284,12 +284,12 @@ it("refuses at the cap with 409 CONSULTANT_AT_CAPACITY and still releases the lo
 it("decides on the expert's settings as the locked read finds them: a cap lowered or a pause committed while the request waited refuses it", async () => {
   state.maxOpenRequests = 5;
   state.openRequests = 1;
-  state.lockedSettings = { acceptingRequests: true, maxOpenRequests: 1 };
+  state.lockedSettings = { isAcceptingRequests: true, maxOpenRequests: 1 };
   const capped = await post();
   expect(capped.status).toBe(409);
   expect((await capped.json()).code).toBe("CONSULTANT_AT_CAPACITY");
 
-  state.lockedSettings = { acceptingRequests: false, maxOpenRequests: null };
+  state.lockedSettings = { isAcceptingRequests: false, maxOpenRequests: null };
   const paused = await post();
   expect(paused.status).toBe(409);
   expect((await paused.json()).code).toBe("NOT_ACCEPTING_BOOKINGS");

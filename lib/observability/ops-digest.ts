@@ -232,11 +232,11 @@ async function deadLetterSection(db: Db, now: Date): Promise<SectionBody> {
     updatedAt: { gte: day },
   };
   const givenUp: Prisma.WebhookEventWhereInput = {
-    processed: false,
+    isProcessed: false,
     receivedAt: { lt: giveUp },
   };
   const freshGivenUp: Prisma.WebhookEventWhereInput = {
-    processed: false,
+    isProcessed: false,
     receivedAt: { lt: giveUp, gte: since(giveUp, DAY_MS) },
   };
   const sample = { select: { id: true }, take: SAMPLE_IDS };

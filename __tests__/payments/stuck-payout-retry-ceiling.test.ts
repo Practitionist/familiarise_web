@@ -360,7 +360,7 @@ beforeEach(() => {
       razorpayFundAccId: "fa_1",
       accountType: "BANK_ACCOUNT",
       isVerified: true,
-      payoutsAllowedAfter: null,
+      payoutsAllowedFromAt: null,
       payoutsFrozenAt: null,
       updatedAt: new Date(SUBMITTED_AT.getTime() - 86_400_000),
     },

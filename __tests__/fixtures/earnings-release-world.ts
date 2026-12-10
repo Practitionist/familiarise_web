@@ -52,7 +52,7 @@ export function seedEarnings(
   expertEarnings.rows.splice(0, expertEarnings.rows.length, {
     id: "ce_1",
     status,
-    holdUntil: PAST,
+    holdUntilAt: PAST,
     expertSharePaise: 80_000,
     expertProfile: { user: { name: "C", email: "c@x" } },
     payment,
@@ -60,7 +60,7 @@ export function seedEarnings(
   organizationEarnings.rows.splice(0, organizationEarnings.rows.length, {
     id: "oe_1",
     status,
-    holdUntil: PAST,
+    holdUntilAt: PAST,
     orgSharePaise: 10_000,
     organization: { name: "Host org" },
     payment,

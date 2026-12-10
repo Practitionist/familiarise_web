@@ -31,7 +31,7 @@ async function paidConsultation() {
       platformFeePaise: BigInt(10_000),
       expertSharePaise: BigInt(40_000),
       status: "PENDING",
-      holdUntil: new Date(Date.now() + 7 * 24 * HOUR_MS),
+      holdUntilAt: new Date(Date.now() + 7 * 24 * HOUR_MS),
     },
   });
   return { payment, gatewayPaymentId, earningId: earning.id };

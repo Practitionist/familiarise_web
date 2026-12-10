@@ -1015,7 +1015,7 @@ export async function scheduleClassMakeUp(
             });
             const seatUserIds = seats.map((s) => s.userId);
             // Attendees busy at the new time never block it; they, and every
-            // seat bought before the move, may leave in full until retimeBy.
+            // seat bought before the move, may leave in full until retimeDeadlineAt.
             const clashing = new Set(
               await attendeeClashes(tx, appointmentId, seatUserIds, {
                 startsAt,

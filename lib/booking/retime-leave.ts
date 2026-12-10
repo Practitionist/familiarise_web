@@ -2,7 +2,7 @@
  * The attendee side of a host moving a webinar or class session: attendees
  * who already hold another booking at the new time are flagged (never a
  * reason to refuse the move), and every seat bought before the move may leave
- * with a full refund of what is undelivered until the event's `retimeBy`.
+ * with a full refund of what is undelivered until the event's `retimeDeadlineAt`.
  */
 import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
@@ -50,15 +50,15 @@ export async function extendRetimeLeave(
 ): Promise<Date> {
   const where = {
     id: eventId,
-    OR: [{ retimeBy: null }, { retimeBy: { lt: until } }],
+    OR: [{ retimeDeadlineAt: null }, { retimeDeadlineAt: { lt: until } }],
   };
-  const stored = { where: { id: eventId }, select: { retimeBy: true } };
+  const stored = { where: { id: eventId }, select: { retimeDeadlineAt: true } };
   if (kind === "webinar") {
-    await tx.webinar.updateMany({ where, data: { retimeBy: until } });
-    return (await tx.webinar.findUnique(stored))?.retimeBy ?? until;
+    await tx.webinar.updateMany({ where, data: { retimeDeadlineAt: until } });
+    return (await tx.webinar.findUnique(stored))?.retimeDeadlineAt ?? until;
   }
-  await tx.class.updateMany({ where, data: { retimeBy: until } });
-  return (await tx.class.findUnique(stored))?.retimeBy ?? until;
+  await tx.class.updateMany({ where, data: { retimeDeadlineAt: until } });
+  return (await tx.class.findUnique(stored))?.retimeDeadlineAt ?? until;
 }
 
 /**
@@ -132,7 +132,7 @@ export async function attendeeClashes(
 
 /**
  * Whether a seat bought at `joinedAt` is inside a move's free leave: the event
- * was moved after the purchase and its `retimeBy` has not passed.
+ * was moved after the purchase and its `retimeDeadlineAt` has not passed.
  */
 export async function inRetimeFreeLeave(
   tx: Tx,
@@ -145,13 +145,13 @@ export async function inRetimeFreeLeave(
     kind === "webinar"
       ? await tx.webinar.findUnique({
           where: { id: eventId },
-          select: { retimeBy: true, appointment: { select: { id: true } } },
+          select: { retimeDeadlineAt: true, appointment: { select: { id: true } } },
         })
       : await tx.class.findUnique({
           where: { id: eventId },
-          select: { retimeBy: true, appointment: { select: { id: true } } },
+          select: { retimeDeadlineAt: true, appointment: { select: { id: true } } },
         });
-  if (!event?.retimeBy || event.retimeBy <= now || !event.appointment) {
+  if (!event?.retimeDeadlineAt || event.retimeDeadlineAt <= now || !event.appointment) {
     return false;
   }
   const moved = await tx.appointmentOccurrence.count({

@@ -593,7 +593,7 @@ export async function readEntityTrace(args: {
               status: true,
               reason: true,
               disputeId: true,
-              dueBy: true,
+              dueAt: true,
               evidenceSubmittedAt: true,
               createdAt: true,
               updatedAt: true,
@@ -608,8 +608,8 @@ export async function readEntityTrace(args: {
               detail: join([
                 d.reason,
                 `gateway ${d.disputeId}`,
-                d.dueBy &&
-                  `respond by ${formatOperatorInstant(d.dueBy, "date")}`,
+                d.dueAt &&
+                  `respond by ${formatOperatorInstant(d.dueAt, "date")}`,
               ]),
             }),
             ...makeRow("dispute", d.id, "evidence", d.evidenceSubmittedAt, {
@@ -721,7 +721,7 @@ export async function readEntityTrace(args: {
               platformFeePaise: true,
               refundedShareAmount: true,
               currency: true,
-              holdUntil: true,
+              holdUntilAt: true,
               paidAt: true,
               createdAt: true,
               updatedAt: true,
@@ -756,8 +756,8 @@ export async function readEntityTrace(args: {
               status: `Earnings now ${enumWords(e.status)}`,
               ...money,
               detail: join([
-                e.holdUntil &&
-                  `held until ${formatOperatorInstant(e.holdUntil, "date")}`,
+                e.holdUntilAt &&
+                  `held until ${formatOperatorInstant(e.holdUntilAt, "date")}`,
                 Number(e.refundedShareAmount) > 0 &&
                   `refunded share ${formatCurrencyAmount(Number(e.refundedShareAmount), e.currency)}`,
               ]),
@@ -1164,7 +1164,7 @@ export async function readEntityTrace(args: {
                   select: {
                     id: true,
                     amountPaise: true,
-                    approved: true,
+                    isApproved: true,
                     createdAt: true,
                     decidedAt: true,
                     voidedAt: true,
@@ -1207,7 +1207,7 @@ export async function readEntityTrace(args: {
                   detail: `case ${c.referenceNumber}`,
                 }),
                 ...makeRow("support", rec.id, "decided", rec.decidedAt, {
-                  status: rec.approved
+                  status: rec.isApproved
                     ? "Recommendation approved"
                     : "Recommendation declined",
                   actor: rec.decidedBy?.name ?? null,

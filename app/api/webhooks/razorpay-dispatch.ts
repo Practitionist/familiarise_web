@@ -2,7 +2,7 @@
  * Razorpay webhook event dispatch — the eventType → handler switch, extracted
  * from the route so it can be shared by (a) the live webhook route's after()
  * callback and (b) the B5 stuck-webhook sweeper (#785, task #10) which re-drives
- * WebhookEvent rows left processed=false after an after()-callback crash.
+ * WebhookEvent rows left isProcessed=false after an after()-callback crash.
  *
  * Deliberately Next-agnostic (NO `next/server` import) so the tsx sweeper can
  * import it without pulling the Next runtime. All handlers it calls are
@@ -346,7 +346,7 @@ export async function processRazorpayWebhookEvent(
   let processingError: string | undefined;
   // #813/#812 — set when a handler DEFERS (event valid but its row not yet
   // written). On a defer we skip markWebhookEventProcessed so the row stays
-  // processed=false/error=null for the stuck-event sweeper to re-drive.
+  // isProcessed=false/error=null for the stuck-event sweeper to re-drive.
   let deferred = false;
 
   try {
@@ -789,7 +789,7 @@ export async function processRazorpayWebhookEvent(
         .updateMany({
           where: {
             eventId,
-            processed: false,
+            isProcessed: false,
             ...(claim ? { claimedAt: claim.claimedAt } : {}),
           },
           data: { deferCount: { increment: 1 } },

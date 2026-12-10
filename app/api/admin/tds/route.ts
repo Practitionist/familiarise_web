@@ -41,7 +41,7 @@ const TdsFilingShape = {
   bsrCode: z.string().trim().max(32).optional(),
   ackNumber: z.string().trim().max(64).optional(),
   certificateNumber: z.string().trim().max(64).optional(),
-  reportedInForm26Q: z.boolean().optional(),
+  isReportedInForm26Q: z.boolean().optional(),
 };
 
 /** The consultants view pages on the server; its filters run before the page is cut. */
@@ -76,7 +76,7 @@ async function readConsultantsPage(
     }),
     prisma.tDSRecord.groupBy({
       by: ["expertProfileId", "organizationId"],
-      where: { financialYear: fy, reportedInForm26Q: false },
+      where: { financialYear: fy, isReportedInForm26Q: false },
       _count: true,
     }),
   ]);
@@ -159,7 +159,7 @@ async function readConsultantsPage(
             id: true,
             userId: true,
             user: { select: { id: true, name: true, email: true } },
-            taxInfo: { select: { panLast4: true, panVerified: true } },
+            taxInfo: { select: { panLast4: true, isPanVerified: true } },
           },
         })
       : [],
@@ -195,7 +195,7 @@ async function readConsultantsPage(
           profile?.user.name ?? org?.taxInfo?.legalName ?? org?.name ?? null,
         consultantEmail: showPii ? (profile?.user.email ?? null) : null,
         panLast4: profile?.taxInfo?.panLast4 ?? null,
-        panVerified: profile?.taxInfo?.panVerified ?? false,
+        isPanVerified: profile?.taxInfo?.isPanVerified ?? false,
         totalCredited: Number(g._max.cumulativeAmountCredited ?? 0),
         totalTDS: Number(g._sum.tdsDeducted ?? 0),
         recordCount: g._count,
@@ -260,7 +260,7 @@ export async function GET(req: NextRequest) {
       }
 
       const records = await prisma.tDSRecord.findMany({
-        where: { financialYear: fy, reportedInForm26Q: false },
+        where: { financialYear: fy, isReportedInForm26Q: false },
         include: {
           expertProfile: {
             select: {
@@ -322,7 +322,7 @@ export async function GET(req: NextRequest) {
         }),
         prisma.tDSRecord.groupBy({
           by: ["quarter"],
-          where: { financialYear: fy, reportedInForm26Q: false },
+          where: { financialYear: fy, isReportedInForm26Q: false },
           _count: true,
         }),
       ]);
@@ -402,10 +402,10 @@ export const POST = withOpsAction(
         bsrCode,
         ackNumber,
         certificateNumber,
-        reportedInForm26Q,
+        isReportedInForm26Q,
       } = body;
 
-      const markFiled = reportedInForm26Q ?? Boolean(ackNumber);
+      const markFiled = isReportedInForm26Q ?? Boolean(ackNumber);
 
       let effectiveFilingDate: Date | null = null;
       if (filingDate) {
@@ -433,7 +433,7 @@ export const POST = withOpsAction(
           : challanNumber || bsrCode || undefined;
 
       const unfiledBefore = await tx.tDSRecord.count({
-        where: { financialYear, quarter, reportedInForm26Q: false },
+        where: { financialYear, quarter, isReportedInForm26Q: false },
       });
 
       let recordsUpdated = 0;
@@ -443,14 +443,14 @@ export const POST = withOpsAction(
           challanNumber?: string;
           ackNumber?: string;
           certificateNumber?: string;
-          reportedInForm26Q?: boolean;
+          isReportedInForm26Q?: boolean;
           form26QFilingDate?: Date;
         } = {};
         if (formattedChallan) rowPatch.challanNumber = formattedChallan;
         if (ackNumber) rowPatch.ackNumber = ackNumber;
         if (certificateNumber) rowPatch.certificateNumber = certificateNumber;
         if (markFiled && effectiveFilingDate) {
-          rowPatch.reportedInForm26Q = true;
+          rowPatch.isReportedInForm26Q = true;
           rowPatch.form26QFilingDate = effectiveFilingDate;
         }
         const res = await tx.tDSRecord.updateMany({
@@ -460,9 +460,9 @@ export const POST = withOpsAction(
         recordsUpdated = res.count;
       } else if (markFiled && effectiveFilingDate) {
         const res = await tx.tDSRecord.updateMany({
-          where: { financialYear, quarter, reportedInForm26Q: false },
+          where: { financialYear, quarter, isReportedInForm26Q: false },
           data: {
-            reportedInForm26Q: true,
+            isReportedInForm26Q: true,
             form26QFilingDate: effectiveFilingDate,
             ...(ackNumber ? { ackNumber } : {}),
           },
@@ -482,12 +482,12 @@ export const POST = withOpsAction(
           bsrCode: recordId ? (bsrCode ?? null) : null,
           ackNumber: ackNumber ?? null,
           certificateNumber: recordId ? (certificateNumber ?? null) : null,
-          reportedInForm26Q: markFiled,
+          isReportedInForm26Q: markFiled,
         },
         before: { unfiledRecords: unfiledBefore },
         after: {
           recordsUpdated,
-          reportedInForm26Q: markFiled,
+          isReportedInForm26Q: markFiled,
           ackNumber: ackNumber ?? null,
           recordId: recordId ?? null,
         },

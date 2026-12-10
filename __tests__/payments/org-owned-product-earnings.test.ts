@@ -224,9 +224,9 @@ describe("an organisation-owned product sale", () => {
       expertBpsApplied: 0,
       status: "PENDING",
     });
-    const holdUntil = (row.holdUntil as Date).getTime();
-    expect(holdUntil).toBeGreaterThanOrEqual(before + HOLD_MS);
-    expect(holdUntil).toBeLessThanOrEqual(after + HOLD_MS);
+    const holdUntilAt = (row.holdUntilAt as Date).getTime();
+    expect(holdUntilAt).toBeGreaterThanOrEqual(before + HOLD_MS);
+    expect(holdUntilAt).toBeLessThanOrEqual(after + HOLD_MS);
 
     expect(created.ledger).toHaveLength(1);
     const journal = created.ledger[0];

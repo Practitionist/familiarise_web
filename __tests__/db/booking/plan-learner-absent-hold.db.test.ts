@@ -94,7 +94,7 @@ async function seedPlanWithLearnerAbsence() {
         expertSharePaise: BigInt(35_000),
         cycleOrdinal,
         status: "PENDING",
-        holdUntil: pastHold,
+        holdUntilAt: pastHold,
       },
     });
     trancheIds.push(tranche.id);
@@ -108,7 +108,7 @@ async function seedPlanWithLearnerAbsence() {
       orgSharePaise: BigInt(10_000),
       expertSharePaise: BigInt(70_000),
       status: "PENDING",
-      holdUntil: pastHold,
+      holdUntilAt: pastHold,
     },
   });
   return { absentId, trancheIds, orgEarningId: orgEarning.id };

@@ -48,7 +48,7 @@ jest.mock("../../../lib/payments/core/razorpay-disputes", () => ({
       status: mockGateway.status,
       evidence: {},
       isChargeRefundable: true,
-      dueBy: undefined,
+      dueAt: undefined,
       paymentId: mockGateway.chargeId,
       amountDeductedPaise: null,
     };
@@ -187,7 +187,7 @@ async function recordUnfrozenDispute(plan: {
       status: "NEEDS_RESPONSE",
       disputeId: plan.disputeId,
       paymentGateway: "RAZORPAY",
-      dueBy: new Date(Date.now() + HOUR_MS),
+      dueAt: new Date(Date.now() + HOUR_MS),
     },
     select: { id: true },
   });

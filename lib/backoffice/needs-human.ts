@@ -372,7 +372,7 @@ function planRefs(
 export async function readUnsentSupportRefunds(now = new Date()) {
   const rows = await prisma.supportFinancialRecommendation.findMany({
     where: {
-      approved: true,
+      isApproved: true,
       decidedAt: {
         lte: new Date(now.getTime() - SUPPORT_REFUND_SEND_GRACE_MS),
       },

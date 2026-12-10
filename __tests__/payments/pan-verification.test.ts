@@ -44,7 +44,7 @@ const tx = {
 };
 const db = {
   $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
-  expertTaxInfo: { upsert: jest.fn(async () => ({ panVerified: false })) },
+  expertTaxInfo: { upsert: jest.fn(async () => ({ isPanVerified: false })) },
   expertProfile: {
     update: jest.fn(),
     findUnique: jest.fn(async () => null),
@@ -70,7 +70,7 @@ const verifyPan = (body: Record<string, unknown>) =>
     { params: Promise.resolve({ userId: "u_1" }) },
   );
 
-function consultant(name: string, holder: string | null, panVerified = false) {
+function consultant(name: string, holder: string | null, isPanVerified = false) {
   tx.expertProfile.findUnique.mockResolvedValue({
     id: "cp_1",
     user: { name },
@@ -78,7 +78,7 @@ function consultant(name: string, holder: string | null, panVerified = false) {
       id: "ti_1",
       panEncrypted: PAN,
       panLast4: "234F",
-      panVerified,
+      isPanVerified,
     },
   });
   tx.payoutAccount.findFirst.mockResolvedValue(
@@ -107,7 +107,7 @@ describe("POST /api/admin/users/[userId]/tax-info/verify-pan", () => {
     expect(res.status).toBe(200);
     expect(tx.expertTaxInfo.updateMany).toHaveBeenCalledWith({
       where: { id: "ti_1", panEncrypted: { equals: PAN } },
-      data: { panVerified: true },
+      data: { isPanVerified: true },
     });
     expect(logged()).toMatchObject({
       data: {
@@ -135,7 +135,7 @@ describe("POST /api/admin/users/[userId]/tax-info/verify-pan", () => {
       });
       expect(res.status).toBe(200);
       expect(logged()).toMatchObject({
-        data: { after: { panVerified: true, overrideNameMismatch: true } },
+        data: { after: { isPanVerified: true, overrideNameMismatch: true } },
       });
     },
   );
@@ -151,7 +151,7 @@ describe("POST /api/admin/users/[userId]/tax-info/verify-pan", () => {
     const res = await verifyPan({ decision: "REJECT" });
     expect(res.status).toBe(200);
     expect(tx.expertTaxInfo.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { panVerified: false } }),
+      expect.objectContaining({ data: { isPanVerified: false } }),
     );
     expect(logged()).toMatchObject({
       data: { action: "taxInfo.pan.reject" },
@@ -177,7 +177,7 @@ it("PUT /api/consultant/tax-info never carries a verified PAN: create leaves it 
   const upsertCalls: unknown[][] = db.expertTaxInfo.upsert.mock.calls;
   expect(upsertCalls[0][0]).toMatchObject({
     create: { panEncrypted: new Uint8Array([9]) },
-    update: { panEncrypted: new Uint8Array([9]), panVerified: false },
+    update: { panEncrypted: new Uint8Array([9]), isPanVerified: false },
   });
-  expect(upsertCalls[0][0]).not.toHaveProperty("create.panVerified");
+  expect(upsertCalls[0][0]).not.toHaveProperty("create.isPanVerified");
 });

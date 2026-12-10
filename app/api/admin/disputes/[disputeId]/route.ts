@@ -56,7 +56,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         reason: true,
         paymentGateway: true,
         paymentId: true,
-        dueBy: true,
+        dueAt: true,
         isChargeRefundable: true,
         ...(canManageDisputes ? { evidence: true } : {}),
         evidenceSubmittedAt: true,

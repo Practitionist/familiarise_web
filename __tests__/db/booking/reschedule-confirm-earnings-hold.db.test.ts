@@ -97,7 +97,7 @@ async function establish(host: SeededHost) {
       platformFeePaise: BigInt(500_000),
       expertSharePaise: BigInt(2_000_000),
       status: "READY",
-      holdUntil: past,
+      holdUntilAt: past,
       createdAt: past,
     },
   });
@@ -136,7 +136,7 @@ async function paidBooking() {
       expertSharePaise: BigInt(40_000),
       appointmentOccurrenceId: booking.occurrenceId,
       status: "PENDING",
-      holdUntil: original,
+      holdUntilAt: original,
     },
   });
   const orgEarning = await prisma.organizationEarnings.create({
@@ -148,7 +148,7 @@ async function paidBooking() {
       orgSharePaise: BigInt(5_000),
       expertSharePaise: BigInt(35_000),
       status: "PENDING",
-      holdUntil: original,
+      holdUntilAt: original,
     },
   });
   const asBuyer = () => {
@@ -173,14 +173,14 @@ async function paidBooking() {
     const [ce, oe] = await Promise.all([
       prisma.expertEarnings.findUniqueOrThrow({
         where: { id: consultantEarning.id },
-        select: { holdUntil: true },
+        select: { holdUntilAt: true },
       }),
       prisma.organizationEarnings.findUniqueOrThrow({
         where: { id: orgEarning.id },
-        select: { holdUntil: true },
+        select: { holdUntilAt: true },
       }),
     ]);
-    return { consultant: ce.holdUntil, org: oe.holdUntil };
+    return { consultant: ce.holdUntilAt, org: oe.holdUntilAt };
   };
   return {
     booking,
@@ -348,16 +348,16 @@ it("a subscription's reschedule request leaves a delivered cycle's stamped tranc
       expertSharePaise: BigInt(20_000),
       cycleOrdinal: 0,
       status: "PENDING",
-      holdUntil: stamped,
+      holdUntilAt: stamped,
     },
   });
   const trancheDate = async () =>
     (
       await prisma.expertEarnings.findUniqueOrThrow({
         where: { id: tranche.id },
-        select: { holdUntil: true },
+        select: { holdUntilAt: true },
       })
-    ).holdUntil;
+    ).holdUntilAt;
   sessionUser.current = {
     id: buyer.userId,
     role: "LEARNER",

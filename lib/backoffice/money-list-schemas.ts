@@ -121,7 +121,7 @@ export const disputeListItemSchema = z.object({
   status: z.nativeEnum(DisputeStatus),
   reason: z.string().nullable(),
   paymentGateway: z.nativeEnum(PaymentGateway),
-  dueBy: z.string().nullable(),
+  dueAt: z.string().nullable(),
   createdAt: z.string(),
   payment: moneyRowPaymentSchema,
 });
@@ -167,7 +167,7 @@ export const payoutListItemSchema = z.object({
   failureReason: z.string().nullable(),
   createdAt: z.string(),
   /** The MSME statutory pay-by date; null for a vendor that is not MSME. */
-  mustPayByDate: z.string().nullable(),
+  mustPayByAt: z.string().nullable(),
 });
 export type PayoutListItem = z.infer<typeof payoutListItemSchema>;
 
@@ -244,7 +244,7 @@ export const earningListItemSchema = z.object({
   /** Paise. */
   expertSharePaise: z.number(),
   status: z.nativeEnum(EarningStatus),
-  holdUntil: z.string().nullable(),
+  holdUntilAt: z.string().nullable(),
   expertProfile: z.object({
     userId: z.string(),
     user: z.object({

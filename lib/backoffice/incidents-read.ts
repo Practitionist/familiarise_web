@@ -93,7 +93,7 @@ export async function readIncidents(
     },
     _count: { _all: true },
   });
-  const [dueBy, doneBy, rebookedBy, failedBy] = [
+  const [dueAt, doneBy, rebookedBy, failedBy] = [
     due,
     done,
     rebooked,
@@ -110,7 +110,7 @@ export async function readIncidents(
     reportedAt: i.reportedAt?.toISOString() ?? null,
     settledAt: i.settledAt?.toISOString() ?? null,
     remedies: {
-      due: dueBy.get(i.id) ?? 0,
+      due: dueAt.get(i.id) ?? 0,
       done: doneBy.get(i.id) ?? 0,
       rebooked: rebookedBy.get(i.id) ?? 0,
       failed: failedBy.get(i.id) ?? 0,

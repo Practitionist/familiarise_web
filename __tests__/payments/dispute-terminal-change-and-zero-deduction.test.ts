@@ -181,7 +181,7 @@ interface Earning extends Row {
   paymentId: string;
   status: "PENDING" | "READY" | "HELD" | "PAID" | "REFUNDED";
   preHoldStatus: null;
-  holdUntil: null;
+  holdUntilAt: null;
   expertSharePaise: number;
   refundedShareAmount: number;
   expertProfileId: string;
@@ -424,7 +424,7 @@ function earning(
     paymentId,
     status: "PENDING",
     preHoldStatus: null,
-    holdUntil: null,
+    holdUntilAt: null,
     expertSharePaise: 0,
     refundedShareAmount: 0,
     expertProfileId: "cp_1",
@@ -491,7 +491,7 @@ async function dispatch(
 /** A delivery that must end processed with no error. */
 async function deliver(...args: Parameters<typeof dispatch>): Promise<void> {
   const mark = await dispatch(...args);
-  expect(mark?.data).toMatchObject({ processed: true, error: null });
+  expect(mark?.data).toMatchObject({ isProcessed: true, error: null });
 }
 
 const errorEvents = () => world.events.filter((e) => e.severity === "ERROR");
@@ -880,7 +880,7 @@ describe("the deduction a terminal dispute records", () => {
         status,
         evidence: {},
         isChargeRefundable: false,
-        dueBy: undefined,
+        dueAt: undefined,
         paymentId: TEN.payment_id,
         amountDeductedPaise: reported,
       });
@@ -925,7 +925,7 @@ describe("the deduction a terminal dispute records", () => {
       status: "won",
       evidence: {},
       isChargeRefundable: false,
-      dueBy: undefined,
+      dueAt: undefined,
       paymentId: TEN.payment_id,
       amountDeductedPaise: 0,
     });
@@ -1314,7 +1314,7 @@ describe("the amount a lost dispute settles on, through each caller", () => {
       status,
       evidence: {},
       isChargeRefundable: false,
-      dueBy: undefined,
+      dueAt: undefined,
       paymentId: TRIAL.payment_id,
       amountDeductedPaise: amountDeducted,
     });

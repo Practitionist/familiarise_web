@@ -84,9 +84,9 @@ function setup(overrides: SetupOverrides = {}): PayoutSetup {
   const taxInfo: PayoutSetup["taxInfo"] = {
     hasTaxInfo: false,
     panMasked: null,
-    panVerified: false,
+    isPanVerified: false,
     gstin: null,
-    gstinVerified: false,
+    isGstinVerified: false,
     country: "IN",
     isIndianResident: true,
     taxEntityType: null,

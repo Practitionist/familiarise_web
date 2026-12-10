@@ -76,7 +76,7 @@ async function seedTwoReadyEarnings() {
         platformFeePaise: BigInt(10_000),
         expertSharePaise: BigInt(SHARE),
         status: "READY",
-        holdUntil: new Date(Date.now() - 60_000),
+        holdUntilAt: new Date(Date.now() - 60_000),
       },
     });
     return { paymentId: payment.id, earningId: row.id };
@@ -247,7 +247,7 @@ it("an earning written after its payment's dispute opened is neither released no
   expect(late.status).toBe("PENDING");
   await prisma.expertEarnings.update({
     where: { id: late.id },
-    data: { holdUntil: new Date(Date.now() - HOUR_MS) },
+    data: { holdUntilAt: new Date(Date.now() - HOUR_MS) },
   });
 
   await releaseEarningsFromHold();

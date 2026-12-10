@@ -92,11 +92,11 @@ export async function committedSupportPaiseByPayment(
 ): Promise<Map<string, number>> {
   const committed = await liveNonRemedyRefundPaiseByPayment(db, paymentIds);
   if (paymentIds.length === 0) return committed;
-  // A void clears `approved`, so `approved: true` is exactly the live remedies.
+  // A void clears `approved`, so `isApproved: true` is exactly the live remedies.
   const rows = await db.supportFinancialRecommendation.findMany({
     where: {
       paymentId: { in: paymentIds },
-      approved: true,
+      isApproved: true,
       ...(excludeRecommendationId
         ? { id: { not: excludeRecommendationId } }
         : {}),

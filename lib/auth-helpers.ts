@@ -561,7 +561,7 @@ export async function requireOrgAccess(
       expertProfileId: null,
       payoutRecipient: "SELF",
       rateCardOverrideId: null,
-      exclusiveEngagement: false,
+      isExclusive: false,
       createdAt: new Date(),
       updatedAt: new Date(),
     };

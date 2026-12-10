@@ -454,7 +454,7 @@ export interface OrgOverageDueEmailArgs {
   programTitle: string;
   amountPaise: Paise;
   currency: string;
-  dueBy?: Date;
+  dueAt?: Date;
   payUrl: string;
 }
 
@@ -477,7 +477,7 @@ export const sendOrgOverageDueEmail =
               orgName: args.orgName,
               programTitle: args.programTitle,
               amountText,
-              dueByText: args.dueBy ? dateText(args.dueBy, r.zone) : undefined,
+              dueByText: args.dueAt ? dateText(args.dueAt, r.zone) : undefined,
               payUrl: absolute(args.payUrl),
               unsubscribeUrl: r.unsubscribeUrl,
             }),

@@ -136,7 +136,7 @@ export {
  * returns this (rather than throwing) when an event is processable but the row
  * it needs hasn't been written yet. The Razorpay dispatcher SKIPS
  * markWebhookEventProcessed on a defer, leaving the WebhookEvent
- * processed=false/error=null so the stuck-event sweeper re-drives it; a real
+ * isProcessed=false/error=null so the stuck-event sweeper re-drives it; a real
  * throw still records the error. See handleRefundCreated.
  */
 export class DeferSignal {
@@ -950,7 +950,7 @@ export async function handleRefundCreated(
           // #813/#812 — the refund references a payment we can't find on ANY path.
           // The common cause is ordering: `refund.created` arrived before the
           // `payment.captured` that creates the Payment row. A plain return ACKs the
-          // event (processed=true/error=null) so it never re-runs; a throw stamps
+          // event (isProcessed=true/error=null) so it never re-runs; a throw stamps
           // error=true which the sweeper skips (it only re-drives error=null) — both
           // are permanent death on Razorpay (no redelivery after a 200). Instead
           // DEFER: the dispatcher skips the mark and the sweeper re-drives
@@ -1394,7 +1394,7 @@ export async function handleDisputeCreated(
   currency: string,
   reason: string,
   status: string,
-  dueBy: number | null,
+  dueAt: number | null,
   isChargeRefundable: boolean,
   options?: {
     isRedrive?: boolean;
@@ -1553,7 +1553,7 @@ export async function handleDisputeCreated(
             ...decidedStamp(createdStatus ?? "NEEDS_RESPONSE"),
             disputeId,
             paymentGateway: gateway,
-            dueBy: dueBy ? new Date(dueBy * 1000) : null,
+            dueAt: dueAt ? new Date(dueAt * 1000) : null,
             isChargeRefundable,
             paymentId: payment.id,
           },
@@ -1595,7 +1595,7 @@ export async function handleDisputeCreated(
             created.status,
             created.status,
             disputeId,
-            dueBy,
+            dueAt,
           );
           stagedNotification = outcomeNotice.notification;
           stagedDisputeEmails = outcomeNotice.emails;
@@ -1647,7 +1647,7 @@ export async function handleDisputeCreated(
             amountPaise: amount,
             currency,
             reason,
-            respondBy: dueBy ? new Date(dueBy * 1000) : null,
+            respondBy: dueAt ? new Date(dueAt * 1000) : null,
             dashboardUrl,
           });
         }
@@ -2660,7 +2660,7 @@ export async function handleDisputeUpdated(
             dispute.amountPaise,
             amountDeductedPaise,
           ),
-          ...(respondBy ? { dueBy: new Date(respondBy * 1000) } : {}),
+          ...(respondBy ? { dueAt: new Date(respondBy * 1000) } : {}),
           ...(evidence ? { evidence } : {}),
           updatedAt: new Date(),
         };

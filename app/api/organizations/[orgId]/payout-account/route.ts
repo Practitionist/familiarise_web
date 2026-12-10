@@ -235,7 +235,7 @@ export async function PUT(
       (!existing && (await orgHasAccruedEarnings(tx, orgId)));
     const coolingOff = coolsOff
       ? {
-          payoutsAllowedAfter: new Date(
+          payoutsAllowedFromAt: new Date(
             Date.now() + PAYOUT_ACCOUNT_COOLING_OFF_MS,
           ),
         }

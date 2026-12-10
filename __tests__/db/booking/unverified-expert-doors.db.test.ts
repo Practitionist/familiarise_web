@@ -224,7 +224,7 @@ async function postRequest(host: SeededHost, status: ExpertVerificationStatus) {
   await prisma.expertProfile.update({
     where: { id: host.expertProfileId },
     data: {
-      acceptingRequests: true,
+      isAcceptingRequests: true,
       bookingMode: "REQUEST",
       verificationStatus: status,
     },

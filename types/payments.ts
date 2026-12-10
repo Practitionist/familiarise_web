@@ -153,6 +153,6 @@ export interface Earning {
   platformFeePaise: number;
   expertSharePaise: number;
   status: string;
-  holdUntil: string;
+  holdUntilAt: string;
   createdAt: string;
 }

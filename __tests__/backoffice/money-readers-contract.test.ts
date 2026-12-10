@@ -63,7 +63,7 @@ jest.mock("../../lib/prisma", () => ({
           status: "WON",
           reason: "fraudulent",
           paymentGateway: "RAZORPAY",
-          dueBy: null,
+          dueAt: null,
           createdAt: mockAt,
           payment: {
             id: "pay-1",
@@ -130,7 +130,7 @@ jest.mock("../../lib/prisma", () => ({
           expertProfileId: "cp-1",
           expertSharePaise: 120_000,
           status: "HELD",
-          holdUntil: mockAt,
+          holdUntilAt: mockAt,
           expertProfile: {
             id: "cp-1",
             userId: "user-2",
@@ -180,7 +180,7 @@ jest.mock("../../lib/prisma", () => ({
       ]),
     },
     tDSRecord: {
-      groupBy: async (args: { where: { reportedInForm26Q?: boolean } }) => {
+      groupBy: async (args: { where: { isReportedInForm26Q?: boolean } }) => {
         const group = (id: string, tds: number) => ({
           expertProfileId: id,
           organizationId: null,
@@ -189,7 +189,7 @@ jest.mock("../../lib/prisma", () => ({
           _count: 2,
         });
         // cp-b has an unfiled record; cp-a and cp-c are filed.
-        return args.where.reportedInForm26Q === false
+        return args.where.isReportedInForm26Q === false
           ? [{ ...group("cp-b", 0), _count: 1 }]
           : [group("cp-a", 3_000), group("cp-b", 2_000), group("cp-c", 1_000)];
       },
@@ -200,7 +200,7 @@ jest.mock("../../lib/prisma", () => ({
           id: "cp-c",
           userId: "user-c",
           user: { id: "user-c", name: "Chitra", email: "chitra@example.test" },
-          taxInfo: { panLast4: "1234", panVerified: true },
+          taxInfo: { panLast4: "1234", isPanVerified: true },
         },
       ]),
     },
@@ -341,7 +341,7 @@ it("earnings name the buyer and booking and clamp the page", async () => {
       "expertProfile",
       "expertProfileId",
       "expertSharePaise",
-      "holdUntil",
+      "holdUntilAt",
       "id",
       "payment",
       "paymentId",
@@ -355,7 +355,7 @@ it("ties on the pay-by date and creation break by id, so payout pages never over
   expect(
     (mockCalls.consultantPayout[0] as { orderBy: unknown[] }).orderBy,
   ).toEqual([
-    { mustPayByDate: { sort: "asc", nulls: "last" } },
+    { mustPayByAt: { sort: "asc", nulls: "last" } },
     { createdAt: "desc" },
     { id: "asc" },
   ]);

@@ -539,7 +539,7 @@ describe("the approval mint is durable before the gateway call", () => {
       ...state.consultationPlan,
       expertProfile: {
         id: "cp-1",
-        acceptingRequests: false,
+        isAcceptingRequests: false,
         verificationStatus: "VERIFIED",
         deletedAt: null,
       },

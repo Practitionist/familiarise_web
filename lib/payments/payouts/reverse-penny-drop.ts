@@ -260,7 +260,7 @@ async function persistVerifiedAccount(
     });
     return { account: created, stamp: next };
   });
-  if (stamp.payoutsAllowedAfter) {
+  if (stamp.payoutsAllowedFromAt) {
     await emailPayoutAccountChanged(
       [profile.userId],
       consultantPayoutFreezeUrl(),

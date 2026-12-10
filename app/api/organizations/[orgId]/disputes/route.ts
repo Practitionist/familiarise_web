@@ -58,7 +58,7 @@ export async function GET(
           currency: true,
           reason: true,
           status: true,
-          dueBy: true,
+          dueAt: true,
           createdAt: true,
           updatedAt: true,
           payment: {

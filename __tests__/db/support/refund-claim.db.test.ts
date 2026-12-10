@@ -53,7 +53,7 @@ async function pendingRecommendation() {
     paymentId: payment.id,
     amountPaise: 40_000,
     reason: "The session dropped halfway",
-    releaseSeat: false,
+    releasesSeat: false,
   });
   return { caseId: supportCase.id, recommendationId: rowId(recommendation) };
 }

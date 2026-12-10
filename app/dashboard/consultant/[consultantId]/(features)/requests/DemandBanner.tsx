@@ -171,8 +171,8 @@ export function DemandBanner({
             onClick={() =>
               save.mutate(
                 {
-                  set: { acceptingRequests: false },
-                  expect: { acceptingRequests: true },
+                  set: { isAcceptingRequests: false },
+                  expect: { isAcceptingRequests: true },
                 },
                 { onSuccess: refresh },
               )

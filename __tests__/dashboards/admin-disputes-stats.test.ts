@@ -114,25 +114,25 @@ describe("GET /api/admin/disputes — stats", () => {
       {
         status: "NEEDS_RESPONSE",
         paymentGateway: "RAZORPAY",
-        dueBy: new Date(Date.now() + 2 * day),
+        dueAt: new Date(Date.now() + 2 * day),
       },
       // Razorpay, open, a day overdue: the door answers 410.
       {
         status: "NEEDS_RESPONSE",
         paymentGateway: "RAZORPAY",
-        dueBy: new Date(Date.now() - day),
+        dueAt: new Date(Date.now() - day),
       },
       // A Razorpay warning: the door takes evidence only on an open dispute.
       {
         status: "WARNING_NEEDS_RESPONSE",
         paymentGateway: "RAZORPAY",
-        dueBy: new Date(Date.now() + day),
+        dueAt: new Date(Date.now() + day),
       },
       // Stripe: this door contests Razorpay disputes only.
       {
         status: "NEEDS_RESPONSE",
         paymentGateway: "STRIPE",
-        dueBy: new Date(Date.now() + day),
+        dueAt: new Date(Date.now() + day),
       },
     ];
     mockedGroupBy.mockImplementation(disputeGroupBy(urgent));

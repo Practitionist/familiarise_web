@@ -181,7 +181,7 @@ it("reads a case's decisions, remedies, holds, evidence requests and recipients 
       proposedById: admin.userId,
       amountPaise: BigInt(40_000),
       reason: "The session dropped halfway",
-      approved: true,
+      isApproved: true,
       decidedAt: new Date(),
       decidedById: admin.userId,
       refundId: refund.id,

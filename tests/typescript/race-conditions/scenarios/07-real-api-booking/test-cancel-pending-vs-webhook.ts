@@ -102,22 +102,22 @@ async function pollPaymentTerminal(paymentId: string): Promise<string> {
 async function pollWebhookProcessed(
   eventId: string,
   maxAttempts = 40,
-): Promise<{ settled: boolean; processed: boolean; error: string | null }> {
+): Promise<{ settled: boolean; isProcessed: boolean; error: string | null }> {
   for (let i = 0; i < maxAttempts; i++) {
     const ev = await prisma.webhookEvent.findUnique({
       where: { eventId },
-      select: { processed: true, error: true },
+      select: { isProcessed: true, error: true },
     });
-    if (ev && (ev.processed || ev.error !== null)) {
+    if (ev && (ev.isProcessed || ev.error !== null)) {
       return {
         settled: true,
-        processed: ev.processed === true && ev.error === null,
+        processed: ev.isProcessed === true && ev.error === null,
         error: ev.error,
       };
     }
     await new Promise((r) => setTimeout(r, 200));
   }
-  return { settled: false, processed: false, error: null };
+  return { settled: false, isProcessed: false, error: null };
 }
 
 async function run() {

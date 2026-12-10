@@ -22,7 +22,7 @@ export interface DisputeDetails {
   reason: string | null;
   paymentGateway: string;
   paymentId: string;
-  dueBy: string | null;
+  dueAt: string | null;
   isChargeRefundable: boolean;
   /** Present only for viewers holding `disputes.manage`. */
   evidence?: JsonValue | null;

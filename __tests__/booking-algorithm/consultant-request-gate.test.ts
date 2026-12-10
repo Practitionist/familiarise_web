@@ -209,7 +209,7 @@ beforeEach(() => {
   // The 2030 fixtures sit a few weeks ahead, inside the booking horizon.
   freezeDateAt("2029-12-10T00:00:00.000Z");
   jest.spyOn(console, "log").mockImplementation(() => {});
-  mockProfile.acceptingRequests = true;
+  mockProfile.isAcceptingRequests = true;
   mockProfile.bookingMode = "REQUEST";
   mockProfile.maxOpenRequests = null;
   mockSponsor.org = { canSponsor: true, status: "ACTIVE" };
@@ -222,7 +222,7 @@ afterEach(() => {
 
 describe("consultant request gate", () => {
   it("paused → 409 CONSULTANT_PAUSED before any lock", async () => {
-    mockProfile.acceptingRequests = false;
+    mockProfile.isAcceptingRequests = false;
     const res = await POST(request());
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe("CONSULTANT_PAUSED");
@@ -254,7 +254,7 @@ describe("consultant request gate", () => {
 
   it("a pause committed while the request waits for its lock → 409 CONSULTANT_PAUSED, nothing written", async () => {
     mockLockRequestCap.mockImplementationOnce(async () => {
-      mockProfile.acceptingRequests = false;
+      mockProfile.isAcceptingRequests = false;
       return { key: "request-cap" };
     });
     const res = await POST(request());

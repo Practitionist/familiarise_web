@@ -40,7 +40,7 @@ export const SEGMENT_LABEL: Record<EarningBucket, string> = {
 
 export interface EarningRowInput {
   status: EarningStatus;
-  holdUntil: Date | string | null;
+  holdUntilAt: Date | string | null;
   /** The earning's active holds; a DISPUTE one names the payment review. */
   holds?: ReadonlyArray<{ reason: EarningsHoldReason }>;
   expertSharePaise: number;
@@ -164,7 +164,7 @@ export function deriveEarningPresentation(
         availableOn: null,
       };
     case "PENDING": {
-      const availableOn = toDateOrNull(e.holdUntil);
+      const availableOn = toDateOrNull(e.holdUntilAt);
       let line = "available after your sessions";
       if (availableOn) {
         line =
@@ -360,13 +360,13 @@ export function moneyWalk(p: PayoutRowInput): MoneyWalk {
 
 /** The soonest future hold among Pending rows; trust-parked rows wait on the organisation, not a date. */
 export function nextClearDate(
-  rows: ReadonlyArray<Pick<EarningRowInput, "status" | "holdUntil">>,
+  rows: ReadonlyArray<Pick<EarningRowInput, "status" | "holdUntilAt">>,
   now: Date,
 ): Date | null {
   let soonest: Date | null = null;
   for (const row of rows) {
-    if (row.status === "PENDING_TRUST" || !row.holdUntil) continue;
-    const at = toDate(row.holdUntil);
+    if (row.status === "PENDING_TRUST" || !row.holdUntilAt) continue;
+    const at = toDate(row.holdUntilAt);
     if (at > now && (!soonest || at < soonest)) soonest = at;
   }
   return soonest;

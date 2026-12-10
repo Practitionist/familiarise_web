@@ -1425,7 +1425,7 @@ export async function POST(
             };
 
       // A refunded subscription stamps its remaining tranches AFTER the refund,
-      // so allocateCycleClawback sees holdUntil: null (rank 0) on undelivered
+      // so allocateCycleClawback sees holdUntilAt: null (rank 0) on undelivered
       // cycles and a failed or pending refund does not release them for payout.
       if (
         owed &&

@@ -1354,36 +1354,36 @@ ALTER TABLE "organizations" ADD CONSTRAINT "org_stream_recording_retention_days_
   CHECK ("streamRecordingRetentionDays" IS NULL OR "streamRecordingRetentionDays" BETWEEN 7 AND 3650);
 
 -- SPLIT
--- Enforce mutual exclusivity between `processed` and `error` and require `processedAt` iff `processed`.
+-- Enforce mutual exclusivity between `isProcessed` and `error` and require `processedAt` iff `isProcessed`.
 DO $$
 BEGIN
   UPDATE "WebhookEvent"
-  SET "processed" = false, "processedAt" = NULL
-  WHERE "processed" AND "error" IS NOT NULL;
+  SET "isProcessed" = false, "processedAt" = NULL
+  WHERE "isProcessed" AND "error" IS NOT NULL;
 
   UPDATE "WebhookEvent"
-  SET "processedAt" = CASE WHEN "processed" THEN COALESCE("processedAt", "receivedAt") ELSE NULL END
-  WHERE ("processed" IS TRUE) IS DISTINCT FROM ("processedAt" IS NOT NULL);
+  SET "processedAt" = CASE WHEN "isProcessed" THEN COALESCE("processedAt", "receivedAt") ELSE NULL END
+  WHERE ("isProcessed" IS TRUE) IS DISTINCT FROM ("processedAt" IS NOT NULL);
 
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint WHERE conname = 'webhook_event_processed_error_exclusive'
   ) THEN
     ALTER TABLE "WebhookEvent" ADD CONSTRAINT "webhook_event_processed_error_exclusive"
-      CHECK (NOT ("processed" AND "error" IS NOT NULL));
+      CHECK (NOT ("isProcessed" AND "error" IS NOT NULL));
   END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint WHERE conname = 'webhook_event_processed_timestamp_consistent'
   ) THEN
     ALTER TABLE "WebhookEvent" ADD CONSTRAINT "webhook_event_processed_timestamp_consistent"
-      CHECK (("processed" IS TRUE) IS NOT DISTINCT FROM ("processedAt" IS NOT NULL));
+      CHECK (("isProcessed" IS TRUE) IS NOT DISTINCT FROM ("processedAt" IS NOT NULL));
   END IF;
 END $$;
 
 -- SPLIT
 CREATE INDEX IF NOT EXISTS "WebhookEvent_unprocessed_provider_receivedAt_idx"
   ON "WebhookEvent" ("provider", "receivedAt")
-  WHERE NOT "processed";
+  WHERE NOT "isProcessed";
 
 -- SPLIT
 -- Open cases deduplicate within their ownership, organization, subject and submitting party.
@@ -1483,7 +1483,7 @@ CREATE INDEX IF NOT EXISTS "FailedEmailBatch_active_outbox_idx"
   WHERE "status" IN ('PENDING', 'RETRY');
 -- SPLIT
 CREATE INDEX IF NOT EXISTS "NotificationOutbox_active_outbox_idx"
-  ON "NotificationOutbox" ("nextRetryAt" ASC NULLS FIRST, "notBefore")
+  ON "NotificationOutbox" ("nextRetryAt" ASC NULLS FIRST, "notBeforeAt")
   WHERE "status" IN ('PENDING', 'RETRY');
 
 -- SPLIT
@@ -1633,10 +1633,10 @@ ALTER TABLE "SupportCaseAttachment" ADD CONSTRAINT "support_case_attachment_shap
 ALTER TABLE "SupportFinancialRecommendation" DROP CONSTRAINT IF EXISTS "support_recommendation_shape";
 -- SPLIT
 ALTER TABLE "SupportFinancialRecommendation" ADD CONSTRAINT "support_recommendation_shape"
-  CHECK ("amountPaise" >= 0 AND (("decidedAt" IS NULL AND "approved" IS NULL AND "decidedById" IS NULL)
-    OR ("decidedAt" IS NOT NULL AND "approved" IS NOT NULL AND "decidedById" IS NOT NULL))
+  CHECK ("amountPaise" >= 0 AND (("decidedAt" IS NULL AND "isApproved" IS NULL AND "decidedById" IS NULL)
+    OR ("decidedAt" IS NOT NULL AND "isApproved" IS NOT NULL AND "decidedById" IS NOT NULL))
     AND (("voidedAt" IS NULL AND "voidedById" IS NULL)
-      OR ("voidedAt" IS NOT NULL AND "voidedById" IS NOT NULL AND "decidedAt" IS NOT NULL AND NOT "approved")));
+      OR ("voidedAt" IS NOT NULL AND "voidedById" IS NOT NULL AND "decidedAt" IS NOT NULL AND NOT "isApproved")));
 
 -- SPLIT
 -- One undecided support refund recommendation per payment.

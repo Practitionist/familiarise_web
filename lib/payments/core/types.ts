@@ -116,7 +116,7 @@ export interface DisputeResult {
   status: DisputeStatus;
   evidence?: Record<string, unknown>;
   isChargeRefundable: boolean;
-  dueBy?: Date;
+  dueAt?: Date;
 }
 
 // ============================================================================

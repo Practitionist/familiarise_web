@@ -121,7 +121,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
     paymentId: "pay-1",
     status: "PENDING",
     preHoldStatus: null,
-    holdUntil: null,
+    holdUntilAt: null,
   });
 
   const tx = txDouble({

@@ -15,7 +15,7 @@ async function gaugesOn(zone: string) {
   return inRolledBackTransaction(async (tx) => {
     // Other suites' rows leave these two queues, so the fixtures are their oldest.
     await tx.$executeRawUnsafe(
-      `DELETE FROM "WebhookEvent" WHERE processed = false`,
+      `DELETE FROM "WebhookEvent" WHERE isProcessed = false`,
     );
     await tx.$executeRawUnsafe(
       `UPDATE "FailedEmail" SET status = 'SENT' WHERE status IN ('PENDING', 'RETRY')`,

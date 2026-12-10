@@ -141,7 +141,7 @@ async function seedReadyEarning(consultantProfileId: string, userId: string) {
       platformFeePaise: BigInt(10_000),
       expertSharePaise: BigInt(SHARE),
       status: "READY",
-      holdUntil: new Date(Date.now() - 60_000),
+      holdUntilAt: new Date(Date.now() - 60_000),
     },
   });
   return { paymentId: payment.id, earningId: row.id };
@@ -446,7 +446,7 @@ describe("the organisation rail", () => {
         expertSharePaise: BigInt(0),
         status: over.status === "COMPLETED" ? "PAID" : "BATCHED",
         orgPayoutId: payout.id,
-        holdUntil: null,
+        holdUntilAt: null,
       },
     });
     mine.add(payout.id);
@@ -735,7 +735,7 @@ describe("the first send's destination is recorded on the payout", () => {
           orgSharePaise: BigInt(SHARE),
           expertSharePaise: BigInt(0),
           status: "READY",
-          holdUntil: null,
+          holdUntilAt: null,
         },
         select: { id: true },
       });

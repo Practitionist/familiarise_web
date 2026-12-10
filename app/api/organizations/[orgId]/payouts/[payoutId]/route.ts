@@ -268,7 +268,7 @@ export async function PATCH(
           current,
           await tx.organizationPayoutAccount.findUnique({
             where: { organizationId: orgId },
-            select: { payoutsAllowedAfter: true },
+            select: { payoutsAllowedFromAt: true },
           }),
         );
 

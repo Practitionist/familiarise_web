@@ -111,7 +111,7 @@ const earningColumns = (basePath: string): ResponsiveColumn<EarningRow>[] => [
   {
     key: "hold",
     header: "Hold until",
-    cell: (r) => <OperatorTimeStack value={r.holdUntil} fallback="Not set" />,
+    cell: (r) => <OperatorTimeStack value={r.holdUntilAt} fallback="Not set" />,
   },
 ];
 

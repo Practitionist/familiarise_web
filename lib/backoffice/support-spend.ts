@@ -46,7 +46,7 @@ const SPEND_ACTIONS = [
 ];
 
 const RefundReviewAfter = z.object({
-  approved: z.literal(true),
+  isApproved: z.literal(true),
   paymentId: z.string(),
 });
 const PlatformCancelAfter = z.object({

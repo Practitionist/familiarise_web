@@ -1,7 +1,7 @@
 import type { Tx, PrismaLike } from "@/lib/prisma";
 /**
  * Program / ProgramAssignment helpers — replaces the old seat-helpers.ts
- * (acquireSeat / releaseSeat) with program-entitlement primitives.
+ * (acquireSeat / releasesSeat) with program-entitlement primitives.
  *
  * A `ProgramAssignment` is the per-member entitlement row — one per
  * (Program, Membership, periodStart) tuple.

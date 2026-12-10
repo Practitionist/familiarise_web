@@ -84,7 +84,7 @@ const settle = (host: SeededHost, data: Record<string, unknown>) =>
 async function requestableHost() {
   const host = await seedHost();
   await publishEveryHour(host);
-  await settle(host, { acceptingRequests: true, bookingMode: "REQUEST" });
+  await settle(host, { isAcceptingRequests: true, bookingMode: "REQUEST" });
   const plan = await prisma.consultationPlan.create({
     data: {
       title: "Requestable consultation",
@@ -138,7 +138,7 @@ describe("a 1:1 request", () => {
   it("is refused when the expert pauses after the early read", async () => {
     const door = await requestableHost();
     afterCapLock.current = () =>
-      settle(door.host, { acceptingRequests: false }).then(() => undefined);
+      settle(door.host, { isAcceptingRequests: false }).then(() => undefined);
 
     const res = await postRequest(door, futureAt(6, 10));
 
@@ -252,7 +252,7 @@ describe("a trial", () => {
         name: "Buyer",
       };
       afterCapLock.current = () =>
-        settle(host, { acceptingRequests: false }).then(() => undefined);
+        settle(host, { isAcceptingRequests: false }).then(() => undefined);
       const startsAt = futureAt(3, 10);
 
       const res = await requestTrial(

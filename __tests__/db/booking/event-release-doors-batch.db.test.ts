@@ -67,7 +67,7 @@ const hostEarning = (consultantProfileId: string, paymentId: string) =>
       expertSharePaise: BigInt(640_000),
       cycleOrdinal: 0,
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
 

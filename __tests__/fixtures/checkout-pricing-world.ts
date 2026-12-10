@@ -83,7 +83,7 @@ export function arrangeMarketplaceSubscription(listPaise: number): void {
       userId: HOST.userId,
       user: { id: HOST.userId },
       verificationStatus: "VERIFIED",
-      acceptingRequests: true,
+      isAcceptingRequests: true,
       deletedAt: null,
     },
   });

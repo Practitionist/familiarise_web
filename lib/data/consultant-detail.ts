@@ -70,7 +70,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
       scheduleType: true,
       // #1703 D1/D4 — the CTA and the badge read these; not PII.
       bookingMode: true,
-      acceptingRequests: true,
+      isAcceptingRequests: true,
       userId: true,
       isIndependent: true,
       createdAt: true,

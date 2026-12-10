@@ -57,7 +57,7 @@ const ORIGINAL = {
   tdsRateBps: 1000,
   tdsSection: "194J",
   isReversal: false,
-  reportedInForm26Q: false,
+  isReportedInForm26Q: false,
 };
 
 const PARAMS = {
@@ -88,7 +88,7 @@ describe("recordTdsReversal", () => {
   });
 
   it("stamps the CURRENT IST FY+quarter when the original is already filed in 26Q", async () => {
-    const { tx, created } = makeTx({ ...ORIGINAL, reportedInForm26Q: true });
+    const { tx, created } = makeTx({ ...ORIGINAL, isReportedInForm26Q: true });
     await recordTdsReversal(tx, PARAMS);
 
     expect(created).toHaveLength(1);
@@ -175,7 +175,7 @@ describe("two reversals on one payout in one quarter", () => {
           }
           const row = {
             id: `tdsr_${rows.length + 1}`,
-            reportedInForm26Q: false,
+            isReportedInForm26Q: false,
             challanNumber: null,
             ...data,
           };
@@ -194,7 +194,7 @@ describe("two reversals on one payout in one quarter", () => {
               (r) =>
                 r.id === where.id &&
                 r.tdsDeducted === where.tdsDeducted &&
-                r.reportedInForm26Q === false,
+                r.isReportedInForm26Q === false,
             );
             if (!row) return { count: 0 };
             row.tdsDeducted =

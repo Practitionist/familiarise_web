@@ -170,7 +170,7 @@ it("keeps internal dispute ID clicks and double-clicks from opening the dispute 
           status: "NEEDS_RESPONSE",
           reason: "fraudulent",
           paymentGateway: "RAZORPAY",
-          dueBy: null,
+          dueAt: null,
           createdAt: "2026-11-01T00:00:00.000Z",
           payment: {
             id: "pay-1",
@@ -279,7 +279,7 @@ it("renders copyable short Payout IDs with full-ID titles across Payouts, Pendin
             provider: "RAZORPAY",
             earningsCount: 2,
             isInstant: false,
-            mustPayByDate: null,
+            mustPayByAt: null,
             createdAt: "2026-11-01T00:00:00.000Z",
             approvedAt: "2026-11-01T00:00:00.000Z",
             processedAt: null,
