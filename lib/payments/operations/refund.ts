@@ -2065,7 +2065,7 @@ export async function applyRefundCascade(
           });
         }
       }
-      // #812 — debit each collaborator's own CONSULTANT_PAYABLE by its reversed
+      // #812 — debit each collaborator's own EXPERT_PAYABLE by its reversed
       // share, mirroring the per-collaborator credits the booking journal posts
       // (earnings-service.ts). The old code summed every share into consRev and
       // debited it all to the OWNER's account, which balanced the transaction but
@@ -2078,7 +2078,7 @@ export async function applyRefundCascade(
         if (earningRev > 0) {
           debits.push({
             account: {
-              kind: "CONSULTANT_PAYABLE",
+              kind: "EXPERT_PAYABLE",
               expertProfileId: earning.expertProfileId,
             },
             direction: "DEBIT",

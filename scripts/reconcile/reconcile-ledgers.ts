@@ -749,7 +749,7 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
         transactionId: { in: txnIds.slice(i, i + CHUNK) },
         direction: "CREDIT",
         account: {
-          kind: { in: ["PLATFORM_FEE", "CONSULTANT_PAYABLE", "ORG_PAYABLE"] },
+          kind: { in: ["PLATFORM_FEE", "EXPERT_PAYABLE", "ORG_PAYABLE"] },
         },
       },
       _sum: { amountPaise: true },
@@ -825,7 +825,7 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
         deltaPaise: cacheEarnings - journalEarnings,
         details: {
           unit: "paise",
-          note: "Cached Earnings amounts (ConsultantEarnings.platformFee+consultantShare + OrganizationEarnings.orgShare) do not match the booking journal's PLATFORM_FEE+CONSULTANT_PAYABLE+ORG_PAYABLE credits.",
+          note: "Cached Earnings amounts (ConsultantEarnings.platformFee+consultantShare + OrganizationEarnings.orgShare) do not match the booking journal's PLATFORM_FEE+EXPERT_PAYABLE+ORG_PAYABLE credits.",
         },
       });
     }
@@ -1736,7 +1736,7 @@ const STEPS: readonly (readonly [string, (ctx: StepCtx) => Promise<void>])[] = [
           kind: {
             in: ctx.opts.organizationId
               ? ["ORG_PAYABLE"]
-              : ["CONSULTANT_RECEIVABLE", "ORG_PAYABLE"],
+              : ["EXPERT_RECEIVABLE", "ORG_PAYABLE"],
           },
           ...(ctx.opts.organizationId
             ? { organizationId: ctx.opts.organizationId }

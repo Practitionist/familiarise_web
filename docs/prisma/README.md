@@ -9,7 +9,7 @@ depends on whether you are reasoning generally or working in this repository.
 
 The numeric prefixes are reading order, following the convention used elsewhere
 under `docs/`. They run from orientation through general reference to the
-launch plan and the per-change specification of the baseline.
+launch plan, the per-change specification of the baseline and the sidecar plan.
 
 | Document                                    | What it is                                                                                                                                                                                                                                      | Read it when                                                                                                               |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -20,6 +20,7 @@ launch plan and the per-change specification of the baseline.
 | `04-baseline-drops.md`                      | Every column, model, enum and enum value the baseline deletes, with writers, readers, live counts, the exact edit, the code change, the risk and the proof.                                                                                     | You are deleting or checking a column.                                                                                     |
 | `05-baseline-adds.md`                       | The new columns (organisation address, B2B invoice snapshot, typed wallet top-up order, penny-drop validation id) with the GST invoice requirements behind them.                                                                                | You are adding or sizing those columns.                                                                                    |
 | `06-baseline-accepted-items.md`             | The accepted types, enums, nullability, keys, CHECKs, uniques, indexes and names, one entry each.                                                                                                                                               | You are writing a baseline integrity, type or naming pull request.                                                         |
+| `07-sidecars-to-migrations-plan.md`         | Where each `prisma/sql` statement lands in the twelve migrations after `0_baseline`, the rules they meet, the cutover-day render command and hand edits, and what is still unproven.                                                            | You are adding or changing a sidecar before the cutover, or generating the history on cutover day.                         |
 
 ## The one thing to know first
 

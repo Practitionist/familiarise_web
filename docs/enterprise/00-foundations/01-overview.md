@@ -95,7 +95,7 @@ sequenceDiagram
   Note over ES: bps snapshot frozen onto the rows —<br/>a later RateCard bump never rewrites this
   ES->>L: postLedgerTxn(booking:<paymentId>)
   L->>L: assert Σ DEBIT == Σ CREDIT (else throw)
-  Note over L: Dr funding leg == Cr PLATFORM_FEE +<br/>CONSULTANT_PAYABLE (+ ORG_PAYABLE if HOST) + GST_PAYABLE
+  Note over L: Dr funding leg == Cr PLATFORM_FEE +<br/>EXPERT_PAYABLE (+ ORG_PAYABLE if HOST) + GST_PAYABLE
   L-->>ES: balanced txn (idempotent on key)
   Note over ES,L: ConsultantEarnings (+OrganizationEarnings if expert is<br/>a HOST member) now PENDING — money owed, not yet sent
   ES-->>CO: earnings created

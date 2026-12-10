@@ -96,7 +96,7 @@ Each shows **setup → a booking → the leg(s) → the ledger posting → settl
 BOOKING  booking:<paymentId>
   Dr CASH(platform)                 150000   (employee card)
      Cr PLATFORM_FEE                 ...
-     Cr CONSULTANT_PAYABLE(expert)   ...
+     Cr EXPERT_PAYABLE(expert)   ...
      Cr GST_PAYABLE                  ...
 ```
 
@@ -126,7 +126,7 @@ INVOICE_PAID  invoicepaid:<invoiceId>
 BOOKING  booking:<paymentId>
   Dr ORG_RECEIVABLE(wipro)         400000
      Cr PLATFORM_FEE                40000   (10%)
-     Cr CONSULTANT_PAYABLE(expert) 360000   (90%, expert settles SELF)
+     Cr EXPERT_PAYABLE(expert) 360000   (90%, expert settles SELF)
      Cr GST_PAYABLE                 (per place-of-supply; omitted for clarity)
 ```
 
@@ -153,7 +153,7 @@ BOOKING  booking:<paymentId>
   Dr CASH(platform)                  200000   (the learner's card)
      Cr PLATFORM_FEE                  20000   (10%)
      Cr ORG_PAYABLE(learnpro)         20000   (10%)
-     Cr CONSULTANT_PAYABLE(expert)   160000   (80%)
+     Cr EXPERT_PAYABLE(expert)   160000   (80%)
 ```
 
 LearnPro's 10% → `OrganizationEarnings`; the expert's 80% → `ConsultantEarnings`. Settlement: `ORG_PAYOUT` to LearnPro, `PAYOUT` to the expert, each withholding TDS. **`PayoutRecipient = SELF`** — the expert is paid directly (contrast §5.5).
@@ -173,7 +173,7 @@ BOOKING  booking:<paymentId>
      Cr ORG_PAYABLE(acme)        850000   (85% = org 10% + consultant 75%, since payoutRecipient=ORGANIZATION)
 ```
 
-- **No `CONSULTANT_PAYABLE`** leg — the firm collects the consultant's share and pays the advisor through payroll, off-platform.
+- **No `EXPERT_PAYABLE`** leg — the firm collects the consultant's share and pays the advisor through payroll, off-platform.
 - `OrganizationEarnings` carries the full 85%; one `ORG_PAYOUT` settles it.
 
 This is the canonical agency / consulting-firm shape: the platform deals with the firm, the firm deals with its people. Set `payoutRecipient = ORGANIZATION` at expert approval ([expert-lifecycle](../30-programs-and-lifecycle/03-expert-lifecycle.md)).
@@ -201,7 +201,7 @@ BOOKING  booking:<paymentId>
   Dr WALLET(iit-madras)              500000   (₹5,000 spent from the pool)
      Cr PLATFORM_FEE                  50000   (10%)
      Cr ORG_PAYABLE(iit-madras)       50000   (10% — IIT's host earnings)
-     Cr CONSULTANT_PAYABLE(mentor)   400000   (80%)
+     Cr EXPERT_PAYABLE(mentor)   400000   (80%)
 ```
 
 The HYBRID self-deal is visible: ₹5,000 leaves IIT's wallet, ₹500 returns as `ORG_PAYABLE` (host earnings), so IIT's net cost is ₹4,500; the mentor is owed ₹4,000; the platform keeps ₹500.
@@ -215,7 +215,7 @@ ORG_PAYOUT  orgpayout:<payoutId>
      Cr TDS_PAYABLE             <withheld>
 ```
 
-The mentor's `CONSULTANT_PAYABLE` settles the same way via `payout:<id>`.
+The mentor's `EXPERT_PAYABLE` settles the same way via `payout:<id>`.
 
 **After the seed (5 debits in `14a`, then one ₹5,000 booking in `14c`):** `walletBalancePaise = 150_000_000 − 2_500_000 − 500_000 = 147_000_000` paise (₹14,70,000), exactly `-balance(WALLET account)` — `WALLET_BALANCE_DRIFT` passes.
 
@@ -227,7 +227,7 @@ sequenceDiagram
   participant L as Ledger
   S->>CO: book mentor (₹5,000), org=iit-madras (WALLET)
   CO->>CO: walletDebit ₹5,000 (cache + guard)
-  CO->>L: BOOKING — Dr WALLET / Cr PLATFORM_FEE + ORG_PAYABLE(iit) + CONSULTANT_PAYABLE(mentor)
+  CO->>L: BOOKING — Dr WALLET / Cr PLATFORM_FEE + ORG_PAYABLE(iit) + EXPERT_PAYABLE(mentor)
   Note over L: sponsor flow (wallet out) + host flow (org earns) on ONE payment
 ```
 
@@ -283,7 +283,7 @@ Integer division; any ±₹0.01 rounding remainder is absorbed in the platform l
 BOOKING  booking:<paymentId>
   Dr ORG_RECEIVABLE(acmeware)      300000   (INVOICE_ACCRUAL leg)
      Cr PLATFORM_FEE                30000   (10%)
-     Cr CONSULTANT_PAYABLE(expert) 270000   (90%, expert settles SELF)
+     Cr EXPERT_PAYABLE(expert) 270000   (90%, expert settles SELF)
 ```
 
 `recordBookingUtilization` increments `consumedPaise` (₹46,000 → ₹49,000) via the guarded conditional UPDATE (cap-check + increment can't race, [programs §schema](../30-programs-and-lifecycle/02-programs.md)) and writes the `UsageLedgerEntry(priceAtBookingPaise = 300000)` twin. Acmeware is `canHost=false`, so no `ORG_PAYABLE` leg — same collapse as §5.2.
@@ -304,7 +304,7 @@ BOOKING  booking:<paymentId>
   Dr ORG_RECEIVABLE(acmeware)      100000   (INVOICE_ACCRUAL — the ₹1,000 covered remainder)
   Dr ORG_RECEIVABLE(acmeware)      440000   (OVERAGE_INVOICE_ACCRUAL — the ₹4,400 marginal)
      Cr PLATFORM_FEE                54000    (10% of ₹5,400)
-     Cr CONSULTANT_PAYABLE(expert) 486000    (90%)
+     Cr EXPERT_PAYABLE(expert) 486000    (90%)
 ```
 
 `consumedPaise` saturates at the ₹50,000 cap; `BookingUtilization.wasOverage = true`; `OverageEvent(PENDING, basePaise=400000, surchargePaise=40000, marginalPaise=440000)`. At cycle close `settle-invoice-accruals` rolls both legs into one `OrganizationInvoice` and walks the event `PENDING → ACCRUED`; paying that invoice flips it → `CHARGED` ([§5.12](#512-overage-with-surcharge--circuit-breaker-v2) is the LICENSED_SEAT mirror of this exact mechanic).
@@ -386,7 +386,7 @@ Invariant on the `OverageEvent`: `coveredPaise + basePaise == booking price` and
 BOOKING  booking:<paymentId>
   Dr ORG_RECEIVABLE(wipro)        1177000   (OVERAGE_INVOICE_ACCRUAL leg)
      Cr PLATFORM_FEE              115000    (10%)
-     Cr CONSULTANT_PAYABLE(expert) 1035000  (90%, expert settles SELF)
+     Cr EXPERT_PAYABLE(expert) 1035000  (90%, expert settles SELF)
      Cr GST_PAYABLE                 27000   (GST on the surcharge)
 ```
 
