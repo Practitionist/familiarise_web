@@ -13,6 +13,7 @@
  * UNDER_REVIEW and then a terminal verdict. Terminal states are final.
  */
 import type { DisputeStatus, Prisma } from "@prisma/client";
+import { z } from "zod";
 
 /** Verdicts that must never transition again. */
 export const TERMINAL_DISPUTE_STATUSES: DisputeStatus[] = [
@@ -241,4 +242,17 @@ export function recordedDeductionPaise(
     default:
       return null;
   }
+}
+
+const evidenceDraftSchema = z.object({ action: z.literal("draft") });
+
+/** A Razorpay evidence draft: `evidence` parses as `{ action: "draft" }` and nothing was submitted. */
+export function isRazorpayEvidenceDraft(dispute: {
+  evidence?: unknown;
+  evidenceSubmittedAt?: string | null;
+}): boolean {
+  return (
+    !dispute.evidenceSubmittedAt &&
+    evidenceDraftSchema.safeParse(dispute.evidence).success
+  );
 }

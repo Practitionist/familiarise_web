@@ -23,7 +23,10 @@ import {
   Lock,
 } from "lucide-react";
 import { RazorpayEvidenceForm } from "./RazorpayEvidenceForm";
-import { evidenceRefusal } from "@/lib/payments/dispute-status";
+import {
+  evidenceRefusal,
+  isRazorpayEvidenceDraft,
+} from "@/lib/payments/dispute-status";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { BookingCell } from "@/components/dashboard/backoffice/BookingCell";
 import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
@@ -495,7 +498,7 @@ export function DisputeDetailPage({
         <CardContent>
           {dispute.evidence ? (
             <div className="space-y-4">
-              {isRazorpayDraft(dispute) ? (
+              {isRazorpayEvidenceDraft(dispute) ? (
                 <Alert className="border-amber-200 bg-amber-50 dark:bg-amber-950/20">
                   <Clock className="h-4 w-4 text-amber-600" />
                   <AlertTitle>

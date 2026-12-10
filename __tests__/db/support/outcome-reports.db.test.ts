@@ -83,7 +83,7 @@ async function endWithLearnerAbsent(
       streamCallId: `occurrence-${booking.occurrenceId}`,
       appointmentOccurrenceId: booking.occurrenceId,
       endedAt: endsAt,
-      endedReason: "session_timeout",
+      endedReason: "SESSION_TIMEOUT",
       attendanceSettledAt: new Date(Date.now() - 0.6 * HOUR_MS),
     },
   });

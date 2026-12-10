@@ -409,7 +409,7 @@ describe("a room closed before the start is rebuilt on the next join", () => {
       streamCallId: "occurrence-A",
       slotId: "A",
       endedAt: at("09:48"),
-      endedReason: "ended_early",
+      endedReason: "ENDED_EARLY",
     });
 
     const room = await join(rowA());
@@ -417,7 +417,7 @@ describe("a room closed before the start is rebuilt on the next join", () => {
     expect(room).toMatch(/^occurrence-A-r[0-9a-z]+$/);
     expect(mockStreamCallsCreated).toEqual([room]);
     expect(db.meeting.updateMany).toHaveBeenCalledWith({
-      where: { id: "ms-1", endedReason: "ended_early" },
+      where: { id: "ms-1", endedReason: "ENDED_EARLY" },
       data: {
         streamCallId: room,
         endedAt: null,
@@ -436,7 +436,7 @@ describe("a room closed before the start is rebuilt on the next join", () => {
       streamCallId: "occurrence-A",
       slotId: "A",
       endedAt: at("10:05"),
-      endedReason: "session_timeout",
+      endedReason: "SESSION_TIMEOUT",
     });
 
     expect(await join(rowA())).toBe("occurrence-A");

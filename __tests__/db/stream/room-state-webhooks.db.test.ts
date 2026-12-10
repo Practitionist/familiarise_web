@@ -125,7 +125,7 @@ it("a session end stamps the room and writes no attendance", async () => {
 
   expect(await room.room()).toMatchObject({
     endedAt: room.at(30),
-    endedReason: "session_timeout",
+    endedReason: "SESSION_TIMEOUT",
   });
   expect(
     await prisma.meetingPresence.count({
@@ -148,7 +148,7 @@ it("a join after a timeout reopens the room Stream resumed; a join after a host'
   await closed.join(22);
   expect(await closed.room()).toMatchObject({
     endedAt: closed.at(20),
-    endedReason: "call_ended",
+    endedReason: "CALL_ENDED",
   });
 });
 
@@ -159,7 +159,7 @@ it("a join older than the end, or to a call the room rotated away from, leaves t
   await room.join(25, `${room.streamCallId}-old`);
   expect(await room.room()).toMatchObject({
     endedAt: room.at(20),
-    endedReason: "session_timeout",
+    endedReason: "SESSION_TIMEOUT",
   });
 });
 
@@ -192,14 +192,14 @@ it("a host end that loses the room to an earlier timeout still records the host'
     (tx) =>
       tx.meeting.update({
         where: { id: room.meetingId },
-        data: { endedAt: room.at(10), endedReason: "session_timeout" },
+        data: { endedAt: room.at(10), endedReason: "SESSION_TIMEOUT" },
       }),
   );
 
   expect(results.map((r) => r.status)).toEqual(["fulfilled"]);
   expect(await room.room()).toMatchObject({
     endedAt: room.at(10, 5),
-    endedReason: "call_ended",
+    endedReason: "CALL_ENDED",
   });
 });
 
@@ -211,14 +211,14 @@ it("a host end that loses the room to a timeout with the same stamp still record
     (tx) =>
       tx.meeting.update({
         where: { id: room.meetingId },
-        data: { endedAt: room.at(10), endedReason: "session_timeout" },
+        data: { endedAt: room.at(10), endedReason: "SESSION_TIMEOUT" },
       }),
   );
 
   expect(results.map((r) => r.status)).toEqual(["fulfilled"]);
   expect(await room.room()).toMatchObject({
     endedAt: room.at(10),
-    endedReason: "call_ended",
+    endedReason: "CALL_ENDED",
   });
 });
 
@@ -232,14 +232,14 @@ it("a stale timeout never overwrites a host end that carries the same stamp as t
     (tx) =>
       tx.meeting.update({
         where: { id: room.meetingId },
-        data: { endedReason: "call_ended" },
+        data: { endedReason: "CALL_ENDED" },
       }),
   );
 
   expect(results.map((r) => r.status)).toEqual(["fulfilled"]);
   expect(await room.room()).toMatchObject({
     endedAt: room.at(10),
-    endedReason: "call_ended",
+    endedReason: "CALL_ENDED",
   });
 });
 
@@ -247,12 +247,12 @@ it("a join never reopens a room Stream sealed, which no participant may rejoin",
   const room = await seedRoom();
   await prisma.meeting.update({
     where: { id: room.meetingId },
-    data: { endedAt: room.at(20), endedReason: "stream_ended" },
+    data: { endedAt: room.at(20), endedReason: "STREAM_ENDED" },
   });
   await room.join(22);
   expect(await room.room()).toMatchObject({
     endedAt: room.at(20),
-    endedReason: "stream_ended",
+    endedReason: "STREAM_ENDED",
   });
 });
 
@@ -318,7 +318,7 @@ it("a timeout with no newer session on the call still ends the room", async () =
   await room.sessionEnded(20);
   expect(await room.room()).toMatchObject({
     endedAt: room.at(20),
-    endedReason: "session_timeout",
+    endedReason: "SESSION_TIMEOUT",
   });
 });
 
@@ -386,17 +386,17 @@ it("a host's pre-start end still rotates the call when Stream's end webhook stam
     (tx) =>
       tx.meeting.update({
         where: { id: room.meetingId },
-        data: { endedAt: room.at(-5, -1), endedReason: "ended_early" },
+        data: { endedAt: room.at(-5, -1), endedReason: "ENDED_EARLY" },
       }),
   );
 
   expect(results.map((r) => r.status)).toEqual(["fulfilled"]);
   const after = await room.room();
   expect(after.streamCallId).not.toBe(room.streamCallId);
-  expect(after.endedReason).toBe("ended_early");
+  expect(after.endedReason).toBe("ENDED_EARLY");
   expect(ended).toEqual({
     kind: "recorded",
-    endedReason: "ended_early",
+    endedReason: "ENDED_EARLY",
     streamCallId: after.streamCallId,
   });
 });

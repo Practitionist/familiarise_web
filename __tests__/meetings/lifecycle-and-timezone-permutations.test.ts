@@ -186,7 +186,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
         meeting: {
           id: "mtg-1",
           endedAt: new Date(now.getTime() - 2 * MINUTE),
-          endedReason: "call_ended",
+          endedReason: "CALL_ENDED",
         },
       };
 
@@ -240,7 +240,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
       expect(activePresentation.bookingState.state).toBe("CONFIRMED");
       expect(activePresentation.nextAction.kind).toBe("JOIN");
 
-      // Deliberate host end (`endedReason: "call_ended"`) -> immediately COMPLETED (`RATE`)
+      // Deliberate host end (`endedReason: "CALL_ENDED"`) -> immediately COMPLETED (`RATE`)
       const endedPresentation = deriveBookingPresentation(
         {
           appointmentType: "CONSULTATION",
@@ -251,7 +251,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
               ...baseOcc,
               meeting: {
                 endedAt: new Date(now.getTime() - MINUTE),
-                endedReason: "call_ended",
+                endedReason: "CALL_ENDED",
               },
             },
           ],
@@ -305,7 +305,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
               meeting: {
                 id: "mtg-ended",
                 endedAt: new Date("2026-10-10T15:02:00.000Z"),
-                endedReason: "call_ended",
+                endedReason: "CALL_ENDED",
               },
             },
           ],
@@ -364,7 +364,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
             endedReason: null,
           },
           data: expect.objectContaining({
-            endedReason: "call_ended",
+            endedReason: "CALL_ENDED",
           }),
         }),
       );
@@ -374,7 +374,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
       mockMeetingFindUnique.mockResolvedValue(
         makeMeetingRow({
           endedAt: new Date(Date.now() - MINUTE),
-          endedReason: "call_ended",
+          endedReason: "CALL_ENDED",
         }),
       );
 
@@ -416,7 +416,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
       mockMeetingFindUnique.mockResolvedValue(
         makeMeetingRow({
           endedAt: new Date(Date.now() - MINUTE),
-          endedReason: "call_ended",
+          endedReason: "CALL_ENDED",
         }),
       );
 
@@ -434,7 +434,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
       mockMeetingFindUnique.mockResolvedValue(
         makeMeetingRow({
           endedAt: new Date(Date.now() - 40 * MINUTE),
-          endedReason: "call_ended",
+          endedReason: "CALL_ENDED",
           occurrence: {
             id: "occ-perm-1",
             appointmentId: "appt-perm-1",

@@ -3,7 +3,7 @@
 - **Status**: Accepted. The owner accepted the entries wholesale on 8 December 2026 (`docs/prisma/03-baseline-changes-overview.md`); this record covers AC-J8 and AC-J10 of `docs/prisma/06-baseline-accepted-items.md`. AC-J1 and J7 and the rest of AC-J have their own records.
 - **Date**: 2026-12-11
 - **Author**: Platform engineering
-- **Related**: `docs/prisma/06-baseline-accepted-items.md` (AC-J); `docs/decisions/2026-12-11-baseline-accepted-names.md`; `docs/api/wire-change-ledger.md` section 6.11; tracker #3265
+- **Related**: `docs/prisma/06-baseline-accepted-items.md` (AC-J); `docs/decisions/2026-12-11-baseline-accepted-names.md`; `docs/api/wire-change-ledger.md` section 6.12; tracker #3265
 
 ## Context
 
@@ -33,7 +33,7 @@ A bulk rename of unambiguous words (`holdUntil`, `dueBy`, `acceptingRequests`, a
 
 ## The owner's calls
 
-The wire keys follow the columns (the audit's "Zod and wire follow"), so the dispute, earnings, payout, expert-intake, case-action and referral-config payloads change in the same pull request; section 6.11 of the ledger lists each. Compiler-atomic: the pull request passes 150 files, which the owner ruled acceptable for a rename the compiler forces; the body groups them and the CodeRabbit round ran in batches of at most 150.
+The wire keys follow the columns (the audit's "Zod and wire follow"), so the dispute, earnings, payout, expert-intake, case-action and referral-config payloads change in the same pull request; section 6.12 of the ledger lists each. Compiler-atomic: the pull request passes 150 files, which the owner ruled acceptable for a rename the compiler forces; the body groups them and the CodeRabbit round ran in batches of at most 150.
 
 ## Deprecated & Superseded Approaches
 
