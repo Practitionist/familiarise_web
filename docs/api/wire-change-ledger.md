@@ -536,7 +536,7 @@ This pull request lands on `feat/cutover-baseline` and reaches `dev` with the cu
 | PR B | at cutover | `GET /api/user/[id]`                                                                                                       | five profile-id keys from the `User` columns                  | the same five keys, read from the profile rows                                                     | res      | Unchanged on the wire.                                                                                                                                                 |
 | PR B | at cutover | `DELETE /api/user/consultants/[id]`, `DELETE /api/user/consultees/[id]`                                                    | a profile a membership linked was deleted and the link nulled | 409 `{ error, code: "PROFILE_IN_MEMBERSHIP" }` while a membership holds the profile as its persona | res      | New refusal; remove the membership persona, then delete.                                                                                                               |
 
-### 6.9 Cutover baseline relation names (cutover baseline branch)
+### 6.10 Cutover baseline relation names (cutover baseline branch)
 
 These changes are on the `feat/cutover-baseline` branch, not on `dev`. A relation field has no column, so the database and the JSON keys of every route are unchanged. The only reader that can see the change is code that spells a Prisma `include`, `select` or `where` key. The record is `docs/decisions/2026-12-11-baseline-accepted-names-relations.md`.
 
