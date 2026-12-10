@@ -186,26 +186,31 @@ export function formatPercentage(rate: number): string {
   return `${(rate * 100).toFixed(0)}%`;
 }
 
+/** A discount's basis points that make the whole price. */
+const BPS_PER_WHOLE = 10_000;
+
+/** What the code takes off at face value, in paise; null when the list price is not known. */
+function faceValuePaise(
+  discount: AppliedDiscount,
+  listPricePaise: number | undefined,
+): number | null {
+  if (discount.discountType === "FIXED_AMOUNT") return discount.amountPaise;
+  if (listPricePaise === undefined || discount.percentBps === null) return null;
+  return Math.round((listPricePaise * discount.percentBps) / BPS_PER_WHOLE);
+}
+
 /**
  * The applied-code chip text: the amount this booking actually takes off. The
  * server caps a platform code at the profitability floor, so the code's face
  * value can be larger than the discount.
  */
-/** A discount's basis points that make the whole price. */
-const BPS_PER_WHOLE = 10_000;
-
 export function appliedDiscountLabel(
   discount: AppliedDiscount,
   formatPrice: (paise: number) => string,
   listPricePaise?: number,
 ): { label: string; limited: boolean } {
   if (discount.discountAmount !== undefined) {
-    const nominal =
-      discount.discountType === "FIXED_AMOUNT"
-        ? discount.amountPaise
-        : listPricePaise === undefined || discount.percentBps === null
-          ? null
-          : Math.round((listPricePaise * discount.percentBps) / BPS_PER_WHOLE);
+    const nominal = faceValuePaise(discount, listPricePaise);
     return {
       label: `${formatPrice(discount.discountAmount)} off`,
       limited: nominal !== null && discount.discountAmount < nominal,
