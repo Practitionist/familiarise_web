@@ -142,8 +142,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   findAppointment.mockResolvedValue(consultation);
   findUsers.mockResolvedValue([
-    { id: "host", expertProfileId: "cp-1", learnerProfileId: null },
-    { id: "learner", expertProfileId: null, learnerProfileId: "ce-1" },
+    { id: "host", expertProfile: { id: "cp-1" }, learnerProfile: null },
+    { id: "learner", expertProfile: null, learnerProfile: { id: "ce-1" } },
   ]);
 });
 

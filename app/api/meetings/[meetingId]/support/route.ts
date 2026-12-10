@@ -4,6 +4,7 @@ import { guardMeetingRoute } from "@/lib/meetings/route-guard";
 import prisma from "@/lib/prisma";
 import { meetingStageLimiter } from "@/lib/rate-limit";
 import { caseKeyOf } from "@/lib/support/case-key";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 /**
  * GET /api/meetings/[meetingId]/support — this booking's support request page
@@ -26,10 +27,13 @@ export async function GET(
       { status: 404 },
     );
   }
-  const user = await prisma.user.findUnique({
-    where: { id: guard.userId },
-    select: { expertProfileId: true, learnerProfileId: true },
-  });
+  const user = await prisma.user
+    .findUnique({
+      where: { id: guard.userId },
+      select: PERSONA_PROFILE_SELECT,
+      relationLoadStrategy: "join",
+    })
+    .then((row) => row && personaProfileIds(row));
   const key = caseKeyOf({ kind: "booking", id: appointmentId });
   const tree =
     guard.access.role === "host" && user?.expertProfileId

@@ -16,6 +16,7 @@ import { usePersonalNavBadges } from "@/hooks/usePersonalNavBadges";
 import { fetchConsulteeDetails } from "@/lib/user";
 import { viewedPerson } from "@/lib/dashboard/operator-view";
 import type { TConsulteeProfile } from "@/types/consultee";
+import type { UserProfileIds } from "@/types/user";
 import { PERSONAL_SIDE_LABEL } from "@/lib/labels/personal-dashboard";
 import { UserProvider } from "./UserContext";
 import { consulteeSettingsGroups } from "./(features)/settings/settings";
@@ -24,15 +25,18 @@ const PREFETCH_SUFFIXES = ["home"];
 
 // Module-level so it is not a nested component definition: the shell must
 // not remount the provider subtree on every layout render.
-// Boundary cast: the core's structural user carries the Prisma User payload
-// at runtime; UserProvider types it as Prisma User.
+// Boundary cast: the core's structural user carries the GET /api/user/[id]
+// payload at runtime, the Prisma User plus its five profile ids.
 function wrapConsulteeShell(
   shell: React.ReactNode,
   user: PersonalDashboardUser,
   profile: TConsulteeProfile | null | undefined,
 ) {
   return (
-    <UserProvider userDetails={user as User} learner={viewedPerson(profile)}>
+    <UserProvider
+      userDetails={user as User & UserProfileIds}
+      learner={viewedPerson(profile)}
+    >
       {shell}
     </UserProvider>
   );

@@ -120,7 +120,7 @@ function storeWith(rows: Row[]) {
     ...store.db,
     user: {
       update: jest.fn(async () => ({})),
-      findUnique: jest.fn(async () => ({ expertProfileId: "cp-1" })),
+      findUnique: jest.fn(async () => ({ expertProfile: { id: "cp-1" } })),
     },
     session: { deleteMany: jest.fn(async () => ({ count: 1 })) },
     collaborator: { findMany: jest.fn(async () => []) },

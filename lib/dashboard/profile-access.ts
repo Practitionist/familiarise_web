@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import prisma from "@/lib/prisma";
 
 const consultantProfileExists = cache(async (id: string) => {
@@ -33,7 +33,7 @@ export async function viewerMayOpenProfile(
   const owned =
     kind === "consultant" ? viewer.expertProfileId : viewer.learnerProfileId;
   if (owned === profileId) return true;
-  if (!isOperatorRole(viewer.role)) return false;
+  if (!isBackofficeRole(viewer.role)) return false;
   return kind === "consultant"
     ? consultantProfileExists(profileId)
     : consulteeProfileExists(profileId);

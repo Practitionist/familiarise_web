@@ -14,7 +14,7 @@
 import { stageOrgDeactivatedNotices } from "@/lib/enterprise/org-deactivated-notice";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
+import { Prisma, type OrgRole } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   orgDetailsInclude,
@@ -179,10 +179,10 @@ export async function GET(
         : suspendedOrgDetails(org),
     membership: {
       role: access.member.role,
+      persona: access.member.persona,
       status: access.member.status,
       // Drives the Requests nav gate: delivery surfaces belong to whoever
-      // holds a consultant profile, which is not the same set as OrgRole
-      // EXPERT (an OWNER can also deliver).
+      // holds an expert profile on this membership.
       expertProfileId: access.member.expertProfileId,
     },
   });
@@ -213,16 +213,13 @@ const CONTROL_FIELDS = new Set(["expectedVersion"]);
 type PatchBody = z.infer<typeof PatchBodySchema>;
 type TxClient = Tx;
 
-function checkFieldRbac(
-  role: Parameters<typeof hasOrgPermission>[0],
-  body: PatchBody,
-): NextResponse | null {
-  if (hasOrgPermission(role, "settings.ownerFields")) return null;
+function checkFieldRbac(role: OrgRole, body: PatchBody): NextResponse | null {
+  if (hasOrgPermission({ role }, "settings.ownerFields")) return null;
   const allowed = new Set<string>();
-  if (hasOrgPermission(role, "settings.manage")) {
+  if (hasOrgPermission({ role }, "settings.manage")) {
     MAINTAINER_FIELDS.forEach((f) => allowed.add(f));
   }
-  if (hasOrgPermission(role, "billing.manage")) {
+  if (hasOrgPermission({ role }, "billing.manage")) {
     BILLING_ADMIN_FIELDS.forEach((f) => allowed.add(f));
   }
   const touched = Object.keys(body).filter((k) => !CONTROL_FIELDS.has(k));
@@ -313,7 +310,7 @@ async function verifyCanDisableHost(
     tx.membership.count({
       where: {
         organizationId: orgId,
-        role: "EXPERT",
+        persona: "EXPERT",
         status: { in: ["ACTIVE", "PENDING"] },
       },
     }),
@@ -623,7 +620,7 @@ export async function PATCH(
   // Field-level gate: settings.ownerFields passes everything; otherwise every
   // touched field must be inside the caller's remit. 403 names the offending
   // fields so the dashboard can explain instead of a silent failure.
-  const rbacError = hasOrgPermission(access.member.role, "settings.ownerFields")
+  const rbacError = hasOrgPermission(access.member, "settings.ownerFields")
     ? null
     : checkFieldRbac(access.member.role, body);
   if (rbacError) return rbacError;

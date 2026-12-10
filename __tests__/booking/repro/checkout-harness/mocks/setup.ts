@@ -149,7 +149,8 @@ export function orgMember(
     }),
     "membership.findUnique": () => ({
       id: "m-1",
-      role: "LEARNER",
+      role: "MEMBER",
+      persona: "LEARNER",
       status: membershipStatus,
     }),
     "programAssignment.findFirst": () => ({ id: "pa-1", programId: "prog-1" }),

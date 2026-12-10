@@ -14,7 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient, useSession } from "@/lib/auth-client";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { registerReauthHandler } from "@/lib/auth/reauth-client";
 
@@ -30,7 +30,7 @@ const reauthResponse = z.object({
  */
 export function ReauthProvider() {
   const { data } = useSession();
-  const operator = isOperatorRole(data?.user.role);
+  const operator = isBackofficeRole(data?.user.role);
   const [open, setOpen] = useState(false);
   const pending = useRef<{
     promise: Promise<boolean>;

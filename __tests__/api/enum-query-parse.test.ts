@@ -23,7 +23,7 @@ jest.mock("@/lib/auth-server", () => ({
 jest.mock("@/lib/auth-helpers", () => ({
   requireApiAuth: jest.fn().mockResolvedValue({
     session: {
-      user: { id: "u-1", role: "LEARNER", learnerProfileId: "ce-1" },
+      user: { id: "u-1", role: "USER", learnerProfileId: "ce-1" },
     },
   }),
   isPrivileged: () => false,
@@ -64,9 +64,9 @@ describe("GET /api/user", () => {
   );
 
   it("reads a real role", async () => {
-    expect((await usersAt("role=CONSULTANT")).status).toBe(200);
+    expect((await usersAt("role=USER")).status).toBe(200);
     expect(mockUserFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { role: "CONSULTANT" } }),
+      expect.objectContaining({ where: { role: "USER" } }),
     );
   });
 });

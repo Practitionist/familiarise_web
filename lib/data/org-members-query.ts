@@ -4,7 +4,7 @@
  * Pure (no prisma client) so it is testable on its own.
  */
 
-import type { OrgRole, Prisma } from "@prisma/client";
+import type { OrgRole, Persona, Prisma } from "@prisma/client";
 import {
   isPublicExpertProfile,
   publicProfileFacts,
@@ -36,6 +36,7 @@ export function buildOrgMembersQuery(orgId: string, query: MembersListQuery) {
   const where: Prisma.MembershipWhereInput = {
     ...scope,
     ...(query.role && { role: { in: query.role } }),
+    ...(query.persona && { persona: { in: query.persona } }),
     ...(query.q && {
       user: {
         OR: [
@@ -47,8 +48,8 @@ export function buildOrgMembersQuery(orgId: string, query: MembersListQuery) {
   };
   return {
     where,
-    // The role chips count under the status filter only, so picking a role
-    // or typing a search never hides the other chips.
+    // The role and persona chips count under the status filter only, so
+    // picking a chip or typing a search never hides the other chips.
     countsWhere: scope,
     orderBy: ORDER[query.sort](query.dir),
     skip: (query.page - 1) * query.perPage,
@@ -88,4 +89,13 @@ export function toRoleCounts(
   groups: { role: OrgRole; _count: { _all: number } }[],
 ): Partial<Record<OrgRole, number>> {
   return Object.fromEntries(groups.map((g) => [g.role, g._count._all]));
+}
+
+/** The persona chips' counts; rows with no persona are not a chip. */
+export function toPersonaCounts(
+  groups: { persona: Persona | null; _count: { _all: number } }[],
+): Partial<Record<Persona, number>> {
+  return Object.fromEntries(
+    groups.flatMap((g) => (g.persona ? [[g.persona, g._count._all]] : [])),
+  );
 }

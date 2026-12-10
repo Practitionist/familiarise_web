@@ -142,8 +142,8 @@ describe("profile sources use explicit projections", () => {
     const body = src.slice(start, src.indexOf("\n}\n", start));
     expect(start).toBeGreaterThan(-1);
     expect(body.match(/:\s*user\./g)).toHaveLength(3);
-    expect(body).toMatch(/expertProfileId: user\.expertProfileId/);
-    expect(body).toMatch(/learnerProfileId: user\.learnerProfileId/);
+    expect(body).toMatch(/expertProfileId: user\.expertProfile\?\.id/);
+    expect(body).toMatch(/learnerProfileId: user\.learnerProfile\?\.id/);
   });
 
   it("consultantPublicScalars contains no statutory PII column", () => {

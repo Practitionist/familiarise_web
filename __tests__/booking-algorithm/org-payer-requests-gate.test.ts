@@ -152,12 +152,7 @@ describe("canActForOrg (#1527 decision 8)", () => {
       expect(canActForOrg(role, "cancel")).toBe(true);
       expect(canActForOrg(role, "reschedule")).toBe(true);
     }
-    for (const role of [
-      "BILLING_ADMIN",
-      "EXPERT",
-      "LEARNER",
-      "SUPPORT",
-    ] as const) {
+    for (const role of ["BILLING_ADMIN", "MEMBER", "SUPPORT"] as const) {
       expect(canActForOrg(role, "cancel")).toBe(false);
       expect(canActForOrg(role, "reschedule")).toBe(false);
     }

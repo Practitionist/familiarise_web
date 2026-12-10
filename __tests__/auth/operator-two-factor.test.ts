@@ -25,7 +25,7 @@ jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 import { lookupSession } from "../../lib/auth-session-lookup";
 import { requireApiAuth, requireApiSession } from "../../lib/auth-helpers";
 import {
-  isOperatorRole,
+  isBackofficeRole,
   refusesOperatorAccount,
   refusesOperatorSession,
 } from "../../lib/auth/operator-session-policy";
@@ -80,10 +80,10 @@ describe("refusesOperatorSession", () => {
   });
 
   it("knows who the operators are", () => {
-    expect(isOperatorRole("STAFF")).toBe(true);
-    expect(isOperatorRole("ADMIN")).toBe(true);
-    expect(isOperatorRole("USER")).toBe(false);
-    expect(isOperatorRole(undefined)).toBe(false);
+    expect(isBackofficeRole("STAFF")).toBe(true);
+    expect(isBackofficeRole("ADMIN")).toBe(true);
+    expect(isBackofficeRole("USER")).toBe(false);
+    expect(isBackofficeRole(undefined)).toBe(false);
   });
 });
 

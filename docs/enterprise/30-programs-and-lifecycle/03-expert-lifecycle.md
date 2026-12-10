@@ -137,7 +137,7 @@ Settlement reads `payoutRecipient` at booking time:
 
 `payoutRecipient` defaults to `SELF` when a Membership is created. The accept
 handler and the direct-add path both stamp it from
-`applyMembershipRoleEffects` (`lib/api/organizations/membership-transitions.ts`),
+`applyMembershipPersonaEffects` (`lib/api/organizations/membership-transitions.ts`),
 which returns `SELF` for every role today. An operator then flips it to
 `ORGANIZATION` for an internal expert via `PATCH …/members/[memberId]`
 (MAINTAINER-editable; a role change resets it back to the `SELF` default).

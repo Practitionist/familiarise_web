@@ -191,8 +191,8 @@ defined in `lib/auth-helpers.ts:ORG_ROLE_RANK`.
 - `LEARNER` — consumes services. No admin chrome.
 - `SUPPORT` — internal ops / CX.
 
-`PlatformRole = { CONSULTEE, CONSULTANT, ORG_WORKSPACE, ADMIN }` is the
-platform-level role on `users.role`. `ORG_WORKSPACE` is the gate for
+`PlatformRole = { CONSULTEE, CONSULTANT, ORG_OPERATOR, ADMIN }` is the
+platform-level role on `users.role`. `ORG_OPERATOR` is the gate for
 `POST /api/organizations`.
 
 ### The ledgers (immutable)
@@ -306,7 +306,7 @@ For the platform-wide diagrams: `docs/prisma/schema-map.md`.
 | `OrganizationEarnings` | `"OrganizationEarnings"` | `{platform,org,consultant}BpsApplied` snapshot |
 | `OrganizationPayout` | `"OrganizationPayout"` | TDS/MSME/FEMA fields; `idempotencyKey @unique` |
 | `OrganizationPlan` | `"OrganizationPlan"` | Curated catalog |
-| `OrganizationSSOSettings` | `"OrganizationSSOSettings"` | `enforceSSO`, `defaultRoleForAutoJoin`, `version` |
+| `OrganizationSSOSettings` | `"OrganizationSSOSettings"` | `enforceSSO`, `defaultPersonaForAutoJoin`, `version` |
 | `SsoProvider` | `"ssoProvider"` | OIDC only; `domainVerified` = staff approval; `oidcConfig` encrypted |
 | `OrgDomainClaim` | `org_domain_claims` | `@@map`; verified via DNS TXT |
 | `OrgAuditLog` | `"OrgAuditLog"` | `action: String` free-form |
@@ -362,15 +362,15 @@ mcp__supabase__execute_sql({
 
 If any step fails, stop and resolve before starting cases.
 
-### Promote your test user to `PlatformRole.ORG_WORKSPACE`
-`POST /api/organizations` is gated to `ORG_WORKSPACE` and platform
+### Promote your test user to `PlatformRole.ORG_OPERATOR`
+`POST /api/organizations` is gated to `ORG_OPERATOR` and platform
 `ADMIN`. A `CONSULTEE` cannot create an org (403). Two paths:
 
 1. **UI** — walk `/form/onboarding`, pick "Organization Owner".
 2. **SQL fallback:**
    ```sql
    UPDATE users
-      SET role = 'ORG_WORKSPACE', "onboardingCompleted" = true
+      SET role = 'ORG_OPERATOR', "onboardingCompleted" = true
     WHERE email = '<test-email>';
    ```
 
@@ -393,7 +393,7 @@ cards: `4111 1111 1111 1111`, OTP `1234`.
 - **Program subtypes:** `prisma/schema.prisma model Program` (~859), `LicensedSeatConfig` (~889), `CreditPoolConfig` (~900)
 - **OrgInvoiceCounter (Round-3):** `prisma/schema.prisma model OrgInvoiceCounter`
 - **Auth helpers:** `lib/auth-helpers.ts` — `requireApiAuth`, `requireOrgAccess(orgId, minRole)`, `requireOrgOwner(orgId)`, `requireBackofficeSurface(key)`, `orgRoleSatisfies`, `ORG_ROLE_RANK`
-- **Create-org route:** `app/api/organizations/route.ts` (ORG_WORKSPACE gate at lines 129-142)
+- **Create-org route:** `app/api/organizations/route.ts` (ORG_OPERATOR gate at lines 129-142)
 - **Accept-invitation race:** `app/api/organizations/invitations/accept/route.ts` (atomic `updateMany WHERE status=pending`)
 - **Programs route (Round-3 v2 reject):** `app/api/organizations/[orgId]/programs/route.ts` — `ProgramsV2AttemptSchema`
 - **Wallet top-up:** `app/api/organizations/[orgId]/billing-account/wallet/top-ups/route.ts` (POST; idempotency + 503 branches), `[topUpId]/route.ts` (status polling)
