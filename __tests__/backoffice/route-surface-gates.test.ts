@@ -180,6 +180,7 @@ import {
   PATCH as verificationPatch,
 } from "../../app/api/admin/verification/[verificationId]/route";
 import { GET as feedbacksGet } from "../../app/api/staff/feedbacks/route";
+import { POST as feedbackBatchPost } from "../../app/api/staff/feedbacks/batch/route";
 import {
   GET as feedbackGet,
   PATCH as feedbackPatch,
@@ -439,6 +440,17 @@ const routes: Array<
         idParams("feedbackId"),
       ),
     404,
+  ],
+  [
+    "POST /api/staff/feedbacks/batch",
+    "feedback.manage",
+    () =>
+      feedbackBatchPost(
+        send("POST", "/api/staff/feedbacks/batch", {
+          ids: ["0191a1b2-0000-7000-8000-000000000001"],
+          status: "ACKNOWLEDGED",
+        }),
+      ),
   ],
   [
     "GET /api/staff/moderation/reports",

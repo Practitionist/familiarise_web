@@ -222,6 +222,48 @@ describe("StaffSupportComposeDialog", () => {
     expect(mockPush).toHaveBeenCalledWith("/dashboard/staff/support/c_case-7");
   });
 
+  it("starts from the customer and subject it is given, so only the message is left to write", async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        data: { id: "case-10", referenceNumber: "FAM-2026-000010" },
+        reused: false,
+        dedupeReason: null,
+      }),
+    });
+    global.fetch = fetchMock;
+    const onOpenChange = jest.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <StaffSupportComposeDialog
+          open
+          onOpenChange={onOpenChange}
+          initial={{
+            user: {
+              id: "u_asha",
+              name: "Asha Rao",
+              email: "asha@example.test",
+              role: "LEARNER",
+            },
+            title: "Calendar sync",
+          }}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByLabelText("Subject *")).toHaveValue("Calendar sync");
+    fireEvent.change(screen.getByLabelText("Message *"), {
+      target: { value: "Thanks for the suggestion; here is where it stands." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Create request/ }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+      requesterUserId: "u_asha",
+      title: "Calendar sync",
+      description: "Thanks for the suggestion; here is where it stands.",
+    });
+  });
+
   it("says before sending that an open case takes the message as a reply", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>

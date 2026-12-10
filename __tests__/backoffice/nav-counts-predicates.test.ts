@@ -25,6 +25,10 @@ const SHARED: Array<[string, string]> = [
   // #1527 — the Support inbox list and its badge read the same builders.
   ["inboxBadgeCountReads", "lib/support/case-read.ts"],
   ["PENDING_REPORT_WHERE", "app/api/staff/moderation/reports/route.ts"],
+  [
+    "PENDING_CONSULTANT_VERIFICATION_WHERE",
+    "app/api/admin/verification/route.ts",
+  ],
   ["ORG_AWAITING_VERIFICATION_WHERE", "app/api/admin/organizations/route.ts"],
   ["OPEN_DISPUTE_WHERE", "app/api/admin/disputes/route.ts"],
   ["payoutListWhere", "lib/api/operators/payouts.ts"],

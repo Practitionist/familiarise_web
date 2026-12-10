@@ -52,7 +52,7 @@ const verificationDb = (
 ).expertProfileVerification;
 const mockedAuth = requireBackofficeSurface as unknown as jest.Mock;
 const QUEUE_ARGS = {
-  status: "PENDING" as const,
+  where: { status: "PENDING" as const },
   paging: { page: 1, limit: 20, skip: 0 },
 };
 
@@ -156,7 +156,7 @@ describe("getVerificationQueue", () => {
     verificationDb.groupBy.mockResolvedValue([]);
   });
 
-  it("reads exactly the review-modal columns from the profile", async () => {
+  it("reads exactly the review page's columns from the profile", async () => {
     await getVerificationQueue(QUEUE_ARGS);
     const args = verificationDb.findMany.mock.calls[0][0];
     const profile = args.include.expertProfile;

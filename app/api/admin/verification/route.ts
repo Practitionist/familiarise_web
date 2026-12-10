@@ -1,6 +1,7 @@
 /**
- * GET /api/admin/verification — one page of profile verifications in one
- * status (PENDING by default), oldest submission first.
+ * GET /api/admin/verification — one page of expert verification requests,
+ * oldest submission first. Without `?status` it is the pending set the
+ * Verification badge counts; `?search` matches the applicant's name or email.
  */
 
 import * as Sentry from "@sentry/nextjs";
@@ -10,10 +11,10 @@ import { z } from "zod";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { getVerificationQueue } from "@/lib/api/operators";
 import { readPageParams } from "@/lib/backoffice/list-paging";
+import { PENDING_CONSULTANT_VERIFICATION_WHERE } from "@/lib/backoffice/queue-predicates";
 
-const statusSchema = z
-  .nativeEnum(ProfileVerificationStatus)
-  .default(ProfileVerificationStatus.PENDING);
+const statusSchema = z.nativeEnum(ProfileVerificationStatus).optional();
+const MAX_SEARCH_LENGTH = 200;
 
 export async function GET(req: NextRequest) {
   try {
@@ -32,7 +33,12 @@ export async function GET(req: NextRequest) {
     }
 
     const result = await getVerificationQueue({
-      status: status.data,
+      where: status.data
+        ? { status: status.data }
+        : PENDING_CONSULTANT_VERIFICATION_WHERE,
+      search:
+        (searchParams.get("search") ?? "").trim().slice(0, MAX_SEARCH_LENGTH) ||
+        undefined,
       paging: readPageParams(searchParams, 20),
     });
 

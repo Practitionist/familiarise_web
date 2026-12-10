@@ -53,23 +53,28 @@ export function StaffSupportComposeDialog({
   open,
   onOpenChange,
   onCreated,
+  initial,
 }: Readonly<{
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onCreated?: (ticketId: string) => void;
+  /** Who the request is for and its subject, when it starts from a record. Read once, on mount. */
+  initial?: { user: FoundUser; title: string };
 }>) {
   const intakeId = useRef<string | null>(null);
   const queryClient = useQueryClient();
   const router = useRouter();
   const { toast } = useToast();
   const { basePath } = useBackofficeCapability();
-  const [target, setTargetState] = useState<FoundUser | null>(null);
+  const [target, setTargetState] = useState<FoundUser | null>(
+    initial?.user ?? null,
+  );
   // A retry may reuse the intake key only for the same customer.
   const setTarget = (user: FoundUser | null) => {
     if (user?.id !== target?.id) intakeId.current = null;
     setTargetState(user);
   };
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState("");
   const [issueType, setIssueType] =
     useState<OutboundIssueType>("GENERAL_INQUIRY");

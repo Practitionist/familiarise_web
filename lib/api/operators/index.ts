@@ -25,5 +25,5 @@ export type { OperatorInvoice, OperatorInvoiceResult } from "./invoices";
 export { getOperatorPayouts } from "./payouts";
 export type { OperatorPayout, OperatorPayoutResult } from "./payouts";
 
-export { getVerificationQueue } from "./verification";
+export { getVerificationItem, getVerificationQueue } from "./verification";
 export type { OperatorVerificationResult } from "./verification";

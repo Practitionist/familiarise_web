@@ -144,7 +144,7 @@ const ROWS: Record<string, unknown[]> = {
       rating: 4,
       category: null,
       status: "PENDING",
-      user: { ...person, image: null },
+      user: { ...person, image: null, role: "LEARNER" },
       createdAt: AT,
       updatedAt: AT,
     },

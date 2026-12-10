@@ -5,13 +5,11 @@ import type {
   OpsActionProposalStatus,
   OrgInvoiceStatus,
   OrgStatus,
-  PlatformFeedbackStatus,
   ProfileVerificationStatus,
   SupportPriority,
   SupportCaseStatus,
 } from "@prisma/client";
 
-import { PLATFORM_FEEDBACK_STATUS_LABEL as FEEDBACK_LABEL } from "@/lib/labels/session-labels";
 import { humanizeEnum, type Tone } from "@/lib/ui/tone";
 
 /**
@@ -165,16 +163,6 @@ export const MODERATION_REPORT_STATUS: Record<
 };
 export const moderationReportStatus = (v: string | null | undefined) =>
   resolve(MODERATION_REPORT_STATUS, v);
-
-export const FEEDBACK_STATUS: Record<PlatformFeedbackStatus, ToneLabel> = {
-  PENDING: { label: FEEDBACK_LABEL.PENDING, tone: "warning" },
-  ACKNOWLEDGED: { label: FEEDBACK_LABEL.ACKNOWLEDGED, tone: "info" },
-  IN_PROGRESS: { label: FEEDBACK_LABEL.IN_PROGRESS, tone: "caution" },
-  RESOLVED: { label: FEEDBACK_LABEL.RESOLVED, tone: "success" },
-  CLOSED: { label: FEEDBACK_LABEL.CLOSED, tone: "neutral" },
-};
-export const feedbackStatus = (v: string | null | undefined) =>
-  resolve(FEEDBACK_STATUS, v);
 
 export const LEAD_STATUS: Record<LeadStatus, ToneLabel> = {
   NEW: { label: "New", tone: "warning" },

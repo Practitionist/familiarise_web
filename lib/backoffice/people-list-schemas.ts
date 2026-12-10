@@ -95,13 +95,6 @@ export type VerificationItem = z.infer<typeof verificationItemSchema>;
 
 export const verificationQueuePageSchema = z.object({
   verifications: z.array(verificationItemSchema),
-  counts: z.object({
-    total: z.number().int().nonnegative(),
-    pending: z.number().int().nonnegative(),
-    approved: z.number().int().nonnegative(),
-    rejected: z.number().int().nonnegative(),
-    needsInfo: z.number().int().nonnegative(),
-  }),
   pagination: pageMeta.extend({ hasMore: z.boolean() }),
 });
 export type VerificationQueuePage = z.infer<typeof verificationQueuePageSchema>;
@@ -246,25 +239,25 @@ export const platformFeedbackSchema = z.object({
     name: z.string().nullable(),
     email: z.string().nullable(),
     image: z.string().nullable(),
+    role: z.string(),
   }),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 export type PlatformFeedback = z.infer<typeof platformFeedbackSchema>;
 
-export const feedbackCountsSchema = z.object({
-  total: z.number(),
-  pending: z.number(),
-  acknowledged: z.number(),
-  inProgress: z.number(),
-  resolved: z.number(),
-  closed: z.number(),
+/** How many feedback each display state holds under the list's search, category and rating. */
+const feedbackCountsSchema = z.object({
+  new: z.number().int().nonnegative(),
+  seen: z.number().int().nonnegative(),
+  done: z.number().int().nonnegative(),
 });
-export type FeedbackCounts = z.infer<typeof feedbackCountsSchema>;
 
 export const feedbackPageSchema = z.object({
   feedbacks: z.array(platformFeedbackSchema),
   counts: feedbackCountsSchema,
+  /** Every category in use, for the filter. */
+  categories: z.array(z.string()),
   pagination: pageMeta,
 });
 
