@@ -5,6 +5,7 @@
  */
 
 import {
+  ExpertVerificationStatus,
   FundingSource,
   LeadStatus,
   NewsletterMailingListMemberSource,
@@ -15,6 +16,11 @@ import {
   PlatformRole,
 } from "@prisma/client";
 import { z } from "zod";
+
+import {
+  ACCOUNT_STATES,
+  type AccountState,
+} from "@/lib/backoffice/account-status";
 
 const pageMeta = z.object({
   total: z.number().int().nonnegative(),
@@ -193,17 +199,40 @@ export type LeadRow = z.infer<typeof leadPageSchema>["leads"][number];
 export const userPersonaFilterSchema = z.enum(["EXPERT", "LEARNER"]);
 export type UserPersonaFilter = z.infer<typeof userPersonaFilterSchema>;
 
+/** The Users list's role filter: a persona the account holds, or its operator role. */
+export const userRoleFilterSchema = z.enum([
+  "LEARNER",
+  "EXPERT",
+  "STAFF",
+  "ADMIN",
+]);
+export type UserRoleFilter = z.infer<typeof userRoleFilterSchema>;
+
+/** The `verified` filter of `GET /api/admin/users`: experts who are, or are not, verified. */
+export const userVerifiedFilterSchema = z.enum(["yes", "no"]);
+export type UserVerifiedFilter = z.infer<typeof userVerifiedFilterSchema>;
+
+const accountStatusSchema = z.object({
+  state: z.enum(ACCOUNT_STATES),
+  until: z.string().nullable(),
+});
+
 /** The query the user directory sends to `GET /api/admin/users`. */
 export function userListSearchParams(filters: {
   page: number;
   search: string;
-  role: string | null;
-  persona: UserPersonaFilter | null;
+  role: UserRoleFilter | null;
+  status: AccountState | null;
+  verified: UserVerifiedFilter | null;
 }): URLSearchParams {
   const params = new URLSearchParams({ page: String(filters.page) });
   if (filters.search) params.set("search", filters.search);
-  if (filters.role) params.set("role", filters.role);
-  if (filters.persona) params.set("persona", filters.persona);
+  // Expert and Learner are profiles the account holds; Staff and Admin are stored roles.
+  const persona = userPersonaFilterSchema.safeParse(filters.role);
+  if (persona.success) params.set("persona", persona.data);
+  else if (filters.role) params.set("role", filters.role);
+  if (filters.status) params.set("status", filters.status);
+  if (filters.verified) params.set("verified", filters.verified);
   return params;
 }
 
@@ -216,7 +245,13 @@ export const userListPageSchema = z.object({
       email: z.string().nullable(),
       image: z.string().nullable(),
       role: z.nativeEnum(PlatformRole).nullable(),
-      onboardingCompleted: z.boolean().nullable(),
+      expertProfileId: z.string().nullable(),
+      learnerProfileId: z.string().nullable(),
+      status: accountStatusSchema,
+      /** The expert profile's verification state; null without an expert profile. */
+      verification: z.nativeEnum(ExpertVerificationStatus).nullable(),
+      /** The latest session's last refresh; null when no session is stored. */
+      lastActiveAt: z.string().nullable(),
       createdAt: z.string(),
     }),
   ),
@@ -224,6 +259,7 @@ export const userListPageSchema = z.object({
   page: z.number().int().positive(),
   totalPages: z.number().int().nonnegative(),
 });
+export type UserListPageInput = z.input<typeof userListPageSchema>;
 export type UserListItem = z.infer<typeof userListPageSchema>["users"][number];
 
 /** Feedback about the product, as the staff feedback list sends it. */

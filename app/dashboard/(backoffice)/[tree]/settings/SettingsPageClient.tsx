@@ -1,6 +1,6 @@
 "use client";
 
-import { Shield, Bell, KeyRound } from "lucide-react";
+import { Bell, KeyRound } from "lucide-react";
 
 import {
   Card,
@@ -23,22 +23,19 @@ import {
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { TwoFactorSettings } from "@/components/auth/TwoFactorSettings";
 import { NotificationPreferencesPanel } from "@/components/notifications/NotificationPreferencesPanel";
-import { useSession } from "@/lib/auth-client";
 
+/** The operator's own account: details, sign-in security, notifications and consent. */
 export default function StaffSettingsPage() {
-  const { data: session } = useSession();
   const { basePath } = useBackofficeCapability();
 
   return (
     <>
-      <PageHeader
-        title="Settings"
-        description="Manage your account profile, IANA timezone, sign-in security, active sessions, notifications, and privacy preferences"
-      />
+      <PageHeader title="Settings" />
 
       <DashboardContent>
         <div className="max-w-3xl space-y-6">
-          <AccountDetailsSection />
+          {/* The console always shows India time, so it asks for no timezone. */}
+          <AccountDetailsSection timezone={false} />
 
           <Card id="sign-in-security">
             <CardHeader>
@@ -84,35 +81,6 @@ export default function StaffSettingsPage() {
           </Card>
 
           <ConsentSection />
-
-          <Card>
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <Shield className="h-5 w-5 text-muted-foreground" />
-                <div>
-                  <CardTitle className="text-base">Role &amp; Access</CardTitle>
-                  <CardDescription>
-                    Your backoffice permissions and capabilities
-                  </CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="rounded-lg bg-muted p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium">Current Role</span>
-                  <span className="rounded bg-blue-100 px-2 py-1 text-xs font-medium text-blue-700 dark:bg-blue-900 dark:text-blue-300">
-                    {session?.user?.role || "STAFF"}
-                  </span>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Operator capabilities are enforced per surface by the
-                  backoffice permission matrix. Contact an administrator if you
-                  require additional surface access.
-                </p>
-              </div>
-            </CardContent>
-          </Card>
         </div>
       </DashboardContent>
     </>

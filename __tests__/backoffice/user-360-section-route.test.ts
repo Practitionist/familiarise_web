@@ -1,0 +1,109 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * GET /api/admin/users/[userId]/sections/[section]: whoever opens User 360
+ * reads its tabs, the error lookup is an admin's, and an unknown section, a
+ * junk id or a missing section answers 404.
+ */
+
+import { NextRequest } from "next/server";
+
+import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
+
+jest.mock("../../lib/observability/report", () => ({
+  reportSentryError: jest.fn(),
+}));
+
+const mockViewer: { role: "ADMIN" | "STAFF" } = { role: "ADMIN" };
+const mockGate = jest.fn();
+jest.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: async (surface: BackofficeSurface) => {
+    mockGate(surface);
+    return jest
+      .requireActual<typeof import("../../lib/auth/backoffice-permissions")>(
+        "../../lib/auth/backoffice-permissions",
+      )
+      .hasBackofficePermission(mockViewer.role, surface)
+      ? { session: { user: { id: "op-1", role: mockViewer.role } } }
+      : {
+          error: jest
+            .requireActual<typeof import("next/server")>("next/server")
+            .NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
+        };
+  },
+}));
+
+const mockRead = jest.fn();
+jest.mock("../../lib/backoffice/user-360", () => ({
+  readUser360Section: (...args: unknown[]) => mockRead(...args),
+}));
+
+import { GET } from "../../app/api/admin/users/[userId]/sections/[section]/route";
+import { USER_360_SECTIONS } from "../../lib/backoffice/user-360-schemas";
+
+const USER_ID = "cm3k2j1x80000abcd1234efgh";
+
+const call = (section: string, userId = USER_ID) =>
+  GET(
+    new NextRequest(
+      `http://test/api/admin/users/${userId}/sections/${section}`,
+    ),
+    {
+      params: Promise.resolve({ userId, section }),
+    },
+  );
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockViewer.role = "ADMIN";
+  mockRead.mockResolvedValue({ rows: [] });
+});
+
+it.each(USER_360_SECTIONS.filter((section) => section !== "errors"))(
+  "%s asks for users.read and reads that section for either role",
+  async (section) => {
+    for (const role of ["ADMIN", "STAFF"] as const) {
+      mockViewer.role = role;
+      const res = await call(section);
+      expect(res.status).toBe(200);
+      expect(mockGate).toHaveBeenLastCalledWith("users.read");
+      expect(mockRead).toHaveBeenLastCalledWith(USER_ID, section);
+    }
+  },
+);
+
+it("the error lookup is an admin's: staff are refused before anything is read", async () => {
+  mockViewer.role = "STAFF";
+  const refused = await call("errors");
+  expect(mockGate).toHaveBeenLastCalledWith("users.moderate");
+  expect(refused.status).toBe(403);
+  expect(mockRead).not.toHaveBeenCalled();
+
+  mockViewer.role = "ADMIN";
+  mockRead.mockResolvedValue({ configured: true, issues: [] });
+  expect((await call("errors")).status).toBe(200);
+});
+
+it("answers 404 for a section it does not have, without reading", async () => {
+  expect((await call("notes")).status).toBe(404);
+  expect(mockRead).not.toHaveBeenCalled();
+});
+
+it("answers 404 for text that is not a user id, never comparing it to the id column", async () => {
+  expect((await call("bookings", "not an id")).status).toBe(404);
+  expect(mockRead).not.toHaveBeenCalled();
+});
+
+it("answers 404 when the person has no such section, as a learner has no Expert tab", async () => {
+  mockRead.mockResolvedValue(null);
+  expect((await call("expert")).status).toBe(404);
+});
+
+it("answers 500 with the section's own words when the read fails", async () => {
+  mockRead.mockRejectedValue(new Error("db down"));
+  const res = await call("payments");
+  expect(res.status).toBe(500);
+  expect(await res.json()).toEqual({ error: "This section could not load." });
+});

@@ -35,9 +35,8 @@ function schemaEnumValues(name: string): string[] {
 }
 
 describe("the verification badge switches on real ProfileVerificationStatus values", () => {
-  // #1527 — the badge moved with the modal into User 360.
-  const MODAL =
-    "app/dashboard/(backoffice)/[tree]/users/[userId]/User360Client.tsx";
+  // The badge sits with the Expert tab's tables on User 360.
+  const MODAL = "components/dashboard/backoffice/users/expert-tables.tsx";
 
   /** Cases inside getVerificationStatusBadge only, not the role switch below it. */
   function badgeCases(): string[] {

@@ -50,7 +50,7 @@ describe("QA wave 4 (backoffice)", () => {
       );
     }
     const user360 = read(
-      "app/dashboard/(backoffice)/[tree]/users/[userId]/User360Client.tsx",
+      "components/dashboard/backoffice/users/User360Header.tsx",
     );
     expect(user360).not.toContain("You see it read-only");
     expect(user360).toContain("Anything you do there runs as you");

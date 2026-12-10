@@ -10,16 +10,21 @@
 
 import { existsSync } from "fs";
 import { join } from "path";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import type { DashboardShellProps } from "@/components/dashboard/DashboardShell";
-import { accountSettingsLinks } from "@/components/dashboard/DashboardShellParts";
+import {
+  AccountMenu,
+  accountSettingsLinks,
+} from "@/components/dashboard/DashboardShellParts";
 import { OperatorDashboardShell } from "@/components/dashboard/OperatorDashboardShell";
 import {
   resolveBackofficeCapability,
   type BackofficeTree,
 } from "@/lib/backoffice/capability";
+import { useSession } from "@/lib/auth-client";
+import { buildFindIndex, filterFind } from "@/lib/dashboard/nav/find-index";
 import { flattenNav } from "@/lib/dashboard/nav/types";
 
 const mockShell = jest.fn();
@@ -93,6 +98,36 @@ it.each(["admin", "staff"] as const)(
       ),
     ).toBe(true);
     expect(flattenNav(nav).map((item) => item.path)).not.toContain("settings");
+  },
+);
+
+it.each(["admin", "staff"] as const)(
+  "the %s avatar menu renders a Settings link to the operator's page, and Find lists it",
+  (tree) => {
+    const { account, nav } = shellProps(tree);
+    jest.mocked(useSession).mockReturnValue({
+      data: null,
+    } as ReturnType<typeof useSession>);
+    render(<AccountMenu account={account} onSignOut={jest.fn()} />);
+    // Radix opens its trigger on Enter, the keyboard path the menu must support.
+    fireEvent.keyDown(screen.getByRole("button", { name: "Account menu" }), {
+      key: "Enter",
+    });
+    expect(screen.getByRole("menuitem", { name: "Settings" })).toHaveAttribute(
+      "href",
+      `/dashboard/${tree}/settings`,
+    );
+
+    const index = buildFindIndex({
+      nav,
+      account: accountSettingsLinks(account),
+    });
+    expect(filterFind(index, "settings")).toEqual([
+      expect.objectContaining({
+        href: `/dashboard/${tree}/settings`,
+        group: "Account",
+      }),
+    ]);
   },
 );
 

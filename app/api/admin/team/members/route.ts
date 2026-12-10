@@ -11,7 +11,9 @@ import {
   createOperator,
   sendOperatorSetupLink,
 } from "@/lib/auth/operators";
+import { istDateKey, istDayStart } from "@/lib/compliance/ist-period";
 import { reportSentryError } from "@/lib/observability/report";
+import { CASE_OPEN_WHERE } from "@/lib/support/inbox-query";
 
 /**
  * POST /api/admin/team/members — add a STAFF or ADMIN account.
@@ -78,6 +80,22 @@ export const POST = withOpsAction(
   { stepUp: true },
 );
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const ACTION_WINDOW_DAYS = 7;
+
+/** The India day the roster's action counts start from, and its first instant. */
+function actionWindow(now: Date): { day: string; start: Date } {
+  const start = istDayStart(
+    new Date(now.getTime() - ACTION_WINDOW_DAYS * DAY_MS),
+  );
+  return { day: istDateKey(start), start };
+}
+
+const countByKey = (
+  rows: { key: string | null; count: number }[],
+): Map<string, number> =>
+  new Map(rows.flatMap((row) => (row.key ? [[row.key, row.count]] : [])));
+
 /**
  * GET /api/admin/team/members — the operator roster for the Team page.
  *
@@ -90,7 +108,7 @@ export async function GET(_req: NextRequest) {
 
   const operators = await prisma.user.findMany({
     where: { role: { in: [...OPERATOR_ROLES] } },
-    orderBy: { createdAt: "asc" },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
       id: true,
       name: true,
@@ -101,28 +119,62 @@ export async function GET(_req: NextRequest) {
       createdAt: true,
     },
   });
+  const window = actionWindow(new Date());
+  if (operators.length === 0) {
+    return NextResponse.json({ members: [], actionsSince: window.day });
+  }
+  const ids = operators.map((o) => o.id);
+  // The audit log shows staff their own rows only, so a staff viewer is
+  // counted their own actions and nobody else's.
+  const viewer = auth.session.user;
+  const countedActors = viewer.role === "ADMIN" ? ids : [viewer.id];
 
-  // One row per operator. Session `updatedAt` moves on BetterAuth's daily
-  // refresh, so this is "last seen around", never "online now".
-  const latest = operators.length
-    ? await prisma.session.groupBy({
-        by: ["userId"],
-        where: { userId: { in: operators.map((o) => o.id) } },
-        _max: { updatedAt: true },
-      })
-    : [];
+  // One grouped read per figure, never one per member. Session `updatedAt`
+  // moves on BetterAuth's daily refresh, so it is "last seen around".
+  const [latest, openCases, actions] = await Promise.all([
+    prisma.session.groupBy({
+      by: ["userId"],
+      where: { userId: { in: ids } },
+      _max: { updatedAt: true },
+    }),
+    prisma.supportCase.groupBy({
+      by: ["assignedToId"],
+      where: { ...CASE_OPEN_WHERE, assignedToId: { in: ids } },
+      _count: { _all: true },
+    }),
+    prisma.opsActionLog.groupBy({
+      by: ["actorUserId"],
+      where: {
+        actorUserId: { in: countedActors },
+        createdAt: { gte: window.start },
+      },
+      _count: { _all: true },
+    }),
+  ]);
   const lastActive = new Map<string, string>();
   for (const row of latest) {
     if (row._max.updatedAt) {
       lastActive.set(row.userId, row._max.updatedAt.toISOString());
     }
   }
+  const openCasesOf = countByKey(
+    openCases.map((row) => ({ key: row.assignedToId, count: row._count._all })),
+  );
+  const actionsOf = countByKey(
+    actions.map((row) => ({ key: row.actorUserId, count: row._count._all })),
+  );
 
   return NextResponse.json({
     members: operators.map((operator) => ({
       ...operator,
       twoFactorEnabled: operator.twoFactorEnabled === true,
       lastActiveAt: lastActive.get(operator.id) ?? null,
+      openCases: openCasesOf.get(operator.id) ?? 0,
+      // Null for a member whose actions this viewer may not read.
+      recentActions: countedActors.includes(operator.id)
+        ? (actionsOf.get(operator.id) ?? 0)
+        : null,
     })),
+    actionsSince: window.day,
   });
 }

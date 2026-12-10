@@ -190,7 +190,6 @@ describe("buildBackofficeNav", () => {
       "leads",
       "appointments",
       "recordings",
-      "collaborations",
     ]);
     expect(paths("Money")).toEqual([
       "money/payments",
@@ -254,9 +253,20 @@ describe("buildBackofficeNav", () => {
     }
   });
 
-  it("counts 26 items for an admin and 17 for staff", () => {
-    expect(flatten(nav("admin"))).toHaveLength(26);
-    expect(flatten(nav("staff"))).toHaveLength(17);
+  it("counts 25 items for an admin and 16 for staff", () => {
+    expect(flatten(nav("admin"))).toHaveLength(25);
+    expect(flatten(nav("staff"))).toHaveLength(16);
+  });
+
+  it("has no Collaborations item: an expert's collaborations are on their User 360 page", () => {
+    for (const tree of ["admin", "staff"] as const) {
+      expect(flatten(nav(tree))).not.toContain("collaborations");
+    }
+    expect(
+      existsSync(
+        join(process.cwd(), "app/dashboard/(backoffice)/[tree]/collaborations"),
+      ),
+    ).toBe(false);
   });
 
   it("has one Pricing & referrals item, last in Money, and no Platform fees item", () => {

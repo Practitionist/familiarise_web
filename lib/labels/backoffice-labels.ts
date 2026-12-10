@@ -1,5 +1,6 @@
 import type {
   DisputeStatus,
+  ExpertVerificationStatus,
   LeadStatus,
   ModerationReportStatus,
   OpsActionProposalStatus,
@@ -150,6 +151,19 @@ export const VERIFICATION_STATUS: Record<ProfileVerificationStatus, ToneLabel> =
   };
 export const verificationStatus = (v: string | null | undefined) =>
   resolve(VERIFICATION_STATUS, v);
+
+/** An expert profile's own verification state, as an operator reads it. */
+export const EXPERT_VERIFICATION_STATUS: Record<
+  ExpertVerificationStatus,
+  ToneLabel
+> = {
+  PENDING_VERIFICATION: { label: "Not verified", tone: "neutral" },
+  UNDER_REVIEW: { label: "Under review", tone: "caution" },
+  VERIFIED: { label: "Verified", tone: "success" },
+  REJECTED: { label: "Rejected", tone: "critical" },
+};
+export const expertVerificationStatus = (v: string | null | undefined) =>
+  resolve(EXPERT_VERIFICATION_STATUS, v);
 
 export const MODERATION_REPORT_STATUS: Record<
   ModerationReportStatus,

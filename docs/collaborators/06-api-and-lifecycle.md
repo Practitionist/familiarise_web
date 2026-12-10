@@ -252,7 +252,7 @@ The ops digest (`lib/observability/ops-digest.ts`, section "Access revocations")
 
 ### The back-office list
 
-Staff with the `payouts.read` capability have a read-only Collaborations page in the back-office tree (`app/dashboard/(backoffice)/[tree]/collaborations/page.tsx`, read by `readCollaborations` in `lib/backoffice/collaborations-read.ts`). It lists every collaboration on the platform, most recently changed first, 50 to a page: the plan and its organisation, the expert, the role, the share, the status, when it was accepted and ended, and who ended it. Staff who may manage payouts also get a link to the earnings-holds screen. The page changes nothing.
+Operators read an expert's collaborations on the Expert tab of that person's User 360 page in the back office (`<tree>/users/<userId>?tab=expert`, `users.read`), read by `readExpertCollaborations` in `lib/backoffice/collaborations-read.ts` in one joined statement. It lists the expert's 50 most recently changed collaborations: the plan and its organisation, the role, the share, the status, when it was accepted and ended, and who ended it. The tab changes nothing about a collaboration.
 
 ### One Sentry tag
 
@@ -309,3 +309,4 @@ What the database tier covers and the mocked tier cannot: the triggers and parti
 - **The two `revenue-split` preview routes.** Removed.
 - **Participant rows and the presenter call role written at accept.** Neither is written; see [05](05-stream-video-integration.md).
 - **Host-side notices sent to whoever invited.** The host side is the owning expert or the organisation's catalogue managers.
+- **The back-office Collaborations page.** A read-only list of every collaboration on the platform at `<tree>/collaborations`, with its `readCollaborations` reader and hand-built pager. Deleted without a redirect; an expert's collaborations are on their User 360 page.

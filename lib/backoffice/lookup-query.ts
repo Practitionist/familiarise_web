@@ -67,3 +67,23 @@ export function detectLookupKind(raw: string): LookupQueryKind | null {
   if (callbackPhoneSchema.safeParse(q).success) return "phone";
   return q.length >= LOOKUP_MIN_TEXT ? "text" : null;
 }
+
+const INDIAN_E164 = /^\+91(\d{10})$/;
+
+/**
+ * The ways a typed phone number may be stored. `User.phone` keeps what its
+ * owner typed, so an Indian mobile is tried as E.164, as its ten digits and
+ * with the 0 and 91 prefixes; a stored number with spaces is not matched.
+ */
+export function storedPhoneForms(raw: string): string[] {
+  const parsed = callbackPhoneSchema.safeParse(raw);
+  if (!parsed.success) return [];
+  const forms = new Set([parsed.data, raw.trim().replace(/[\s()-]/g, "")]);
+  const national = INDIAN_E164.exec(parsed.data)?.[1];
+  if (national) {
+    forms.add(national);
+    forms.add(`0${national}`);
+    forms.add(`91${national}`);
+  }
+  return [...forms];
+}
