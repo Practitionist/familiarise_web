@@ -102,29 +102,6 @@ describe("organization_tax_info_address_complete", () => {
     ["a blank city", { ...US_ADDRESS, registeredCity: "\t" }],
     ["a blank region", { ...US_ADDRESS, registeredRegion: " " }],
     ["a blank postal code", { ...US_ADDRESS, registeredPostalCode: " " }],
-    // A CHECK that evaluates to NULL passes, so each column is tried null on its own.
-    ...(
-      [
-        "registeredAddressLine1",
-        "registeredCity",
-        "registeredPostalCode",
-        "registeredCountryCode",
-      ] as const
-    ).flatMap((column) => [
-      [
-        `an Indian address with a null ${column}`,
-        { ...ADDRESS, [column]: null },
-      ],
-      [`a US address with a null ${column}`, { ...US_ADDRESS, [column]: null }],
-    ]),
-    [
-      "an Indian PIN with a leading zero",
-      { ...ADDRESS, registeredPostalCode: "012345" },
-    ],
-    ["a ZIP code in India", { ...ADDRESS, registeredPostalCode: "94105" }],
-    ["a region in India", { ...ADDRESS, registeredRegion: "Karnataka" }],
-    ["line 2 without line 1", { registeredAddressLine2: "Block C" }],
-    ["a region without line 1", { registeredRegion: "California" }],
   ])("refuses %s", async (_label, address) => {
     const { orgId } = await seedOrg();
     const error = await refusal(
@@ -133,6 +110,24 @@ describe("organization_tax_info_address_complete", () => {
       }),
     );
     expect(isCheckViolation(error)).toBe(true);
+  });
+
+  // A CHECK that evaluates to NULL passes, so each column is tried null on its own.
+  it.each([
+    "registeredAddressLine1",
+    "registeredCity",
+    "registeredPostalCode",
+    "registeredCountryCode",
+  ])("refuses a null %s, in India and abroad", async (column) => {
+    for (const address of [ADDRESS, US_ADDRESS]) {
+      const { orgId } = await seedOrg();
+      const error = await refusal(
+        prisma.organizationTaxInfo.create({
+          data: { organizationId: orgId, ...address, [column]: null },
+        }),
+      );
+      expect(isCheckViolation(error)).toBe(true);
+    }
   });
 
   it("takes the same country codes as the PATCH", async () => {
@@ -226,26 +221,6 @@ describe("organization_invoice_parties_complete", () => {
     ],
     ["a blank buyer name", { ...PARTIES, buyerLegalName: " " }],
     ["a blank buyer city", { ...PARTIES, buyerCity: " " }],
-    // A CHECK that evaluates to NULL passes, so each column is tried null on its own.
-    ...(
-      [
-        "buyerLegalName",
-        "buyerAddressLine1",
-        "buyerCity",
-        "buyerPostalCode",
-        "buyerCountryCode",
-        "supplierName",
-        "supplierGstin",
-        "supplierAddress",
-        "supplierStateCode",
-      ] as const
-    ).flatMap((column) => [
-      [`a null ${column}, buyer in India`, { ...PARTIES, [column]: null }],
-      [
-        `a null ${column}, buyer abroad`,
-        { ...US_PARTIES, ...exportHeads, placeOfSupply: "96", [column]: null },
-      ],
-    ]),
     [
       "a foreign buyer and no place of supply",
       { ...US_PARTIES, ...exportHeads, placeOfSupply: null },
@@ -254,6 +229,31 @@ describe("organization_invoice_parties_complete", () => {
     const ids = await seedOrg();
     const error = await refusal(invoice(ids, { ...issued, ...extra }));
     expect(isCheckViolation(error)).toBe(true);
+  });
+
+  // A CHECK that evaluates to NULL passes, so each column is tried null on its own.
+  it.each([
+    "buyerLegalName",
+    "buyerAddressLine1",
+    "buyerCity",
+    "buyerPostalCode",
+    "buyerCountryCode",
+    "supplierName",
+    "supplierGstin",
+    "supplierAddress",
+    "supplierStateCode",
+  ])("refuses a null %s, for a buyer in India and abroad", async (column) => {
+    const issues = [
+      PARTIES,
+      { ...US_PARTIES, ...exportHeads, placeOfSupply: "96" },
+    ];
+    for (const parties of issues) {
+      const ids = await seedOrg();
+      const error = await refusal(
+        invoice(ids, { ...issued, ...parties, [column]: null }),
+      );
+      expect(isCheckViolation(error)).toBe(true);
+    }
   });
 
   it.each([

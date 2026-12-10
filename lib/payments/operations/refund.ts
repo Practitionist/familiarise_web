@@ -2525,11 +2525,14 @@ export async function mintRefundCreditNote(
   return { creditNoteId: cn.id };
 }
 
-/** PURE. A note's amounts inside `room`: an exact taxable base, or a gross sum at the room's own rate. */
+/** What a note is asked to credit: an exact taxable base, or a gross sum. */
+type CreditAsked = { exactSubtotalPaise: number } | { amountPaise: number };
+
+/** PURE. A note's amounts inside `room`; a gross sum carries the room's own rate. */
 function computeCreditNoteAmounts(
   interState: boolean,
   room: CreditRoom,
-  credit: { exactSubtotalPaise: number } | { amountPaise: number },
+  credit: CreditAsked,
 ): {
   cnSubtotal: number;
   cnIgst: number;
@@ -2648,7 +2651,7 @@ export async function mintInvoiceRefundCreditNote(
     params.overageEventId === undefined
       ? await invoiceCreditRoom(tx, invoice)
       : await bookingCreditRoom(tx, invoice, params.supplyPaymentId);
-  const credit =
+  const credit: CreditAsked =
     params.overageEventId === undefined
       ? { amountPaise: params.amountPaise }
       : { exactSubtotalPaise: params.exactSubtotalPaise };
