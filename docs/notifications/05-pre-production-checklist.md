@@ -190,7 +190,7 @@ Sub-hourly latency-sensitive relays run on the phase-staggered Netlify scheduled
 
 | Job Target                    | Driver          | Cadence & Offset                                      | Batch / Timeout        | Purpose                                                            |
 | ----------------------------- | --------------- | ----------------------------------------------------- | ---------------------- | ------------------------------------------------------------------ |
-| `drain-notification-outbox`   | `cron-tick.mts` | Every **10m** at offset **`:05`**                     | `limit=100`, `24s` cap | Replays due `NotificationOutbox` rows (`notBeforeAt <= now`)       |
+| `drain-notification-outbox`   | `cron-tick.mts` | Every **10m** at offset **`:05`**                     | `limit=100`, `24s` cap | Replays due `NotificationOutbox` rows (`notBeforeAt` null or `<= now`)       |
 | `drain-email-outbox`          | `cron-tick.mts` | Every **15m** at offset **`:05`**                     | `limit=20`, `20s` cap  | Replays due `EmailOutbox` & `EmailBatchOutbox` with RFC 8058 hdrs  |
 | `novu-step-failure-probe`     | `cron-tick.mts` | Every **2h** at offset **`:10`**, 4 h window          | 10 pages, `20s` cap    | Dead-letters in-app steps that failed inside Novu after acceptance |
 | `appointment-reminders`       | `cron-tick.mts` | Every **15m** at offset **`:10`**                     | `limit=25`, `20s` cap  | Dispatches pre-session email & in-app appointment reminders        |

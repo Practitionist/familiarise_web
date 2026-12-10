@@ -128,7 +128,7 @@ When a payout is refunded after TDS has been withheld and deposited, the excess 
 
 ## 3. MSME (15/45-day payment clearance)
 
-`OrganizationMsmeInfo { msmeStatus, msmeWrittenAgreementOnFile }` classifies a host org (#771 D10, also moved off the `Organization` God-Model), and `OrganizationPayout.mustPayByAt` carries the derived statutory deadline computed by `computeMsmePaymentDeadline` (`lib/compliance/msme.ts`). The consultant rail mirrors this with `msmeStatus`, `udyamNumber`, and `writtenAgreementWithFamiliarise` on the consultant model and `ConsultantPayout.mustPayByAt`.
+`OrganizationMsmeInfo { msmeStatus, msmeWrittenAgreementOnFile }` classifies a host org (#771 D10, also moved off the `Organization` God-Model), and `OrganizationPayout.mustPayByAt` carries the derived statutory deadline computed by `computeMsmePaymentDeadline` (`lib/compliance/msme.ts`). The consultant rail mirrors this with `msmeStatus`, `udyamNumber`, and `writtenAgreementWithFamiliarise` on the consultant model and `ExpertPayout.mustPayByAt`.
 
 ### The current rule
 

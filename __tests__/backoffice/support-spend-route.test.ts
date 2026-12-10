@@ -121,7 +121,7 @@ describe("GET /api/admin/support-spend", () => {
       {
         actorUserId: "staff-2",
         action: "support.refund.review",
-        after: { isApproved: true, paymentId: "pay-1", movedPaise: 90_000 },
+        after: { approved: true, paymentId: "pay-1", movedPaise: 90_000 },
         createdAt: new Date(),
       },
     ] as never);

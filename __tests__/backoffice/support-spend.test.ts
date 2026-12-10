@@ -141,7 +141,7 @@ const refund = (
   row(
     actor,
     "support.refund.review",
-    { status: "SUCCEEDED", isApproved: true, paymentId, movedPaise },
+    { status: "SUCCEEDED", approved: true, paymentId, movedPaise },
     at,
   );
 
