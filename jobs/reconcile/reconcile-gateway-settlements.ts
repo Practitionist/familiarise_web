@@ -393,10 +393,10 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
     select: { id: true, gatewayPaymentId: true, amountPaise: true },
   });
   const topUps = await prisma.walletTopUp.findMany({
-    where: { providerPaymentId: { in: providerPaymentIds } },
+    where: { gatewayPaymentId: { in: providerPaymentIds } },
     select: {
       id: true,
-      providerPaymentId: true,
+      gatewayPaymentId: true,
       amountPaise: true,
       status: true,
     },
@@ -420,8 +420,8 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
   // Same order as the refund webhook: a CONFIRMED top-up wins over an invoice.
   const refundTopUps = new Map(
     topUps.flatMap((t) =>
-      t.providerPaymentId && t.status === "CONFIRMED"
-        ? [[t.providerPaymentId, { id: t.id }] as const]
+      t.gatewayPaymentId && t.status === "CONFIRMED"
+        ? [[t.gatewayPaymentId, { id: t.id }] as const]
         : [],
     ),
   );
@@ -446,10 +446,10 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
     ),
     topUps: new Map(
       topUps.flatMap((t) =>
-        t.providerPaymentId
+        t.gatewayPaymentId
           ? [
               [
-                t.providerPaymentId,
+                t.gatewayPaymentId,
                 { id: t.id, amountPaise: t.amountPaise },
               ] as const,
             ]

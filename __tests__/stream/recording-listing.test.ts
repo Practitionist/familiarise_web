@@ -87,9 +87,11 @@ describe("Stream recording listing", () => {
   });
 
   it("deletes a listed copy by its session id", async () => {
-    mockListRecordings.mockResolvedValueOnce({
-      recordings: [{ filename: "f", session_id: "s", url: "u" }],
-    });
+    mockListRecordings
+      .mockResolvedValueOnce({
+        recordings: [{ filename: "f", session_id: "s", url: "u" }],
+      })
+      .mockResolvedValueOnce({ recordings: [] });
     mockDeleteRecording.mockResolvedValueOnce({});
 
     await expect(
@@ -99,5 +101,19 @@ describe("Stream recording listing", () => {
       session: "s",
       filename: "f",
     });
+  });
+
+  it("fails while Stream still lists the copy after the delete", async () => {
+    const listed = {
+      recordings: [{ filename: "f", session_id: "s", url: "u" }],
+    };
+    mockListRecordings
+      .mockResolvedValueOnce(listed)
+      .mockResolvedValueOnce(listed);
+    mockDeleteRecording.mockResolvedValueOnce({});
+
+    await expect(
+      deleteStreamRecordingCopy({ streamCallId: "c1", streamRecordingId: "f" }),
+    ).resolves.toMatchObject({ success: false });
   });
 });

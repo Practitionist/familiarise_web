@@ -95,6 +95,13 @@ function slugify(name: string): string {
     .slice(0, 40);
 }
 
+interface SeedAddress {
+  line1: string;
+  line2?: string;
+  city: string;
+  pincode: string;
+}
+
 async function createRootOrg(params: {
   name: string;
   slug: string;
@@ -103,6 +110,8 @@ async function createRootOrg(params: {
   status?: OrgStatus;
   gstin?: string;
   gstStateCode?: string;
+  /** The registered address every issued invoice prints; the state is gstStateCode. */
+  address: SeedAddress;
   /** Plaintext PAN. Encrypted into panEncrypted+panLast4 inside the seeder. */
   pan?: string;
   billingEmail?: string;
@@ -154,6 +163,11 @@ async function createRootOrg(params: {
         create: {
           gstin: params.gstin ?? null,
           gstStateCode: params.gstStateCode ?? null,
+          registeredAddressLine1: params.address.line1,
+          registeredAddressLine2: params.address.line2 ?? null,
+          registeredCity: params.address.city,
+          registeredPostalCode: params.address.pincode,
+          registeredCountryCode: "IN",
           ...panFields,
         },
       },
@@ -262,6 +276,11 @@ async function seedWipro(
     canHost: false,
     gstin: "29AABCW1234K1Z5",
     gstStateCode: "KA",
+    address: {
+      line1: "Doddakannelli, Sarjapur Road",
+      city: "Bengaluru",
+      pincode: "560035",
+    },
     pan: "AABCW1234K",
     billingEmail: "ap@wipro.com",
     industry: "IT Services",
@@ -411,7 +430,14 @@ async function seedWipro(
       hsnCode: "999293",
       placeOfSupply: "KA",
       reverseCharge: false,
-      gstin: "29AABCW1234K1Z5",
+      // A draft carries the parties it was created with; issuing copies them again.
+      buyerGstin: "29AABCW1234K1Z5",
+      buyerLegalName: "Wipro Limited",
+      buyerAddressLine1: "Doddakannelli, Sarjapur Road",
+      buyerCity: "Bengaluru",
+      buyerPostalCode: "560035",
+      buyerCountryCode: "IN",
+      buyerStateCode: "29",
       irn: null,
       irpStatus: IrpStatus.PENDING,
       dueDate: faker.date.soon({ days: 91 }),
@@ -461,6 +487,11 @@ async function seedLearnPro(
     slug: "learnpro-academy",
     canSponsor: false,
     canHost: true,
+    address: {
+      line1: "4th Floor, 21 Residency Road",
+      city: "Bengaluru",
+      pincode: "560025",
+    },
     industry: "Education Services",
     website: "https://learnpro.example",
     description: "Coaching agency aggregating independent experts.",
@@ -564,6 +595,12 @@ async function seedIit(params: {
     canHost: true,
     gstin: "33AAACT5678M1Z9",
     gstStateCode: "TN",
+    address: {
+      line1: "Indian Institute of Technology Madras",
+      line2: "Sardar Patel Road, Adyar",
+      city: "Chennai",
+      pincode: "600036",
+    },
     pan: "AAACT5678M",
     billingEmail: "dean-academics@iitm.ac.in",
     industry: "Higher Education",
@@ -628,12 +665,13 @@ async function seedIit(params: {
   const now = new Date();
 
   for (let i = 0; i < 3; i++) {
-    const orderId = `order_iit_topup_${i + 1}_${faker.string.alphanumeric(8)}`;
+    const topUpKey = `we_iit_topup_${i + 1}_${faker.string.alphanumeric(8)}`;
     await prisma.walletTopUp.create({
       data: {
         billingAccountId: billingAccount.id,
-        providerOrderId: orderId,
-        providerPaymentId: `pay_${faker.string.alphanumeric(14)}`,
+        clientIdempotencyKey: topUpKey,
+        gatewayOrderId: `order_${faker.string.alphanumeric(14)}`,
+        gatewayPaymentId: `pay_${faker.string.alphanumeric(14)}`,
         amountPaise: TOPUP_PAISE,
         status: "CONFIRMED",
         confirmedAt: now,
@@ -641,7 +679,7 @@ async function seedIit(params: {
       },
     });
     await postLedgerTxn(prisma, {
-      idempotencyKey: `topup:${orderId}`,
+      idempotencyKey: `topup:${topUpKey}`,
       kind: "TOPUP",
       postings: [
         {
@@ -787,6 +825,11 @@ async function seedSoloConsultant(user: UserWithProfiles) {
     canSponsor: false,
     canHost: true,
     status: OrgStatus.ACTIVE,
+    address: {
+      line1: faker.location.streetAddress(),
+      city: "Pune",
+      pincode: "411001",
+    },
     industry: "Independent Coaching",
   });
 

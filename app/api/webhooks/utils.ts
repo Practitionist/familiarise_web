@@ -180,8 +180,8 @@ export async function handleOrgPaymentSuccess(
    */
   gatewayAmountPaise?: number,
 ): Promise<void> {
-  // credit_purchase routes to WalletEntry via `confirmTopUp` from
-  // lib/api/organizations/wallet.ts (idempotent on providerOrderId).
+  // credit_purchase settles the WalletTopUp via `confirmTopUp` from
+  // lib/api/organizations/wallet.ts (idempotent on clientIdempotencyKey).
   // invoice_payment transitions OrganizationInvoice.status ISSUED → PAID.
   if (notes.type === "credit_purchase") {
     const { walletEntryOrderId, organizationId, amountPaise } = notes;
@@ -243,8 +243,8 @@ export async function handleOrgPaymentSuccess(
     }
     try {
       const result = await confirmTopUp(prisma, {
-        providerOrderId: walletEntryOrderId,
-        providerPaymentId: razorpayPaymentId,
+        clientIdempotencyKey: walletEntryOrderId,
+        gatewayPaymentId: razorpayPaymentId,
         amountPaise: paise,
       });
       console.log(
@@ -409,11 +409,9 @@ export async function handleOrgPaymentSuccess(
  * placeholder stuck in the DB forever (the cleanup cron would GC it
  * eventually, but we want to flip state immediately for a snappy UX).
  *
- * For top-ups: the placeholder WalletEntry (deltaPaise=0, status
- * expressed via notes + absence of providerPaymentId) is deleted so the
- * caller sees an immediate "payment failed — please retry" state on
- * next refresh. `confirmTopUp` is the only path that converts a
- * placeholder to a live wallet credit, so deleting here is safe.
+ * For top-ups: a PENDING row with no gatewayPaymentId is kept, so a retry of
+ * the same order can still capture; `confirmTopUp` is the only path that
+ * credits the wallet.
  *
  * For invoices: we clear `providerPaymentOrderId` so the next "Pay"
  * click at the UI creates a fresh Razorpay order (the idempotency
@@ -434,9 +432,9 @@ export async function handleOrgPaymentFailure(
     }
     const pendingTopUp = await prisma.walletTopUp.findFirst({
       where: {
-        providerOrderId: walletEntryOrderId,
+        clientIdempotencyKey: walletEntryOrderId,
         status: "PENDING",
-        providerPaymentId: null,
+        gatewayPaymentId: null,
       },
       select: { id: true },
     });
@@ -792,12 +790,12 @@ export async function handleRefundCreated(
 
           // --- Enterprise wallet top-up refund ---
           const topUp = await tx.walletTopUp.findFirst({
-            where: { providerPaymentId, status: "CONFIRMED" },
+            where: { gatewayPaymentId: providerPaymentId, status: "CONFIRMED" },
             select: {
               id: true,
               billingAccountId: true,
               amountPaise: true,
-              providerOrderId: true,
+              clientIdempotencyKey: true,
             },
           });
           if (topUp) {

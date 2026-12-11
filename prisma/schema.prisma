@@ -278,9 +278,9 @@ model PlatformFeedback {
   id          String                 @id @default(uuid())
   title       String
   description String                 @db.Text
-  rating      Int?                   @db.SmallInt
-  category    String?
-  status      PlatformFeedbackStatus @default(PENDING)
+  rating      Int?                     @db.SmallInt
+  category    PlatformFeedbackCategory
+  status      PlatformFeedbackStatus   @default(PENDING)
 
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   userId String
@@ -844,6 +844,16 @@ enum PlatformFeedbackStatus {
   IN_PROGRESS
   RESOLVED
   CLOSED
+}
+
+/// SUPPORT_FLOW is the support sheet's feedback; the rest are the product feedback page's choices.
+enum PlatformFeedbackCategory {
+  BUG_REPORT
+  FEATURE_REQUEST
+  GENERAL
+  PERFORMANCE
+  UI_UX
+  SUPPORT_FLOW
 }
 
 enum SupportPriority {
@@ -1538,9 +1548,21 @@ model OrganizationTaxInfo {
   // #1354 — the deductee name a TDS return carries has to be the name on the
   // PAN. `Organization.name` is the trade name and is user-editable, so the
   // return falls back to it only when this is unset.
-  legalName       String?
-  gstin           String?         @db.VarChar(15)
-  gstStateCode    String?         @db.VarChar(2)
+  legalName              String?
+  gstin                  String?         @db.VarChar(15)
+  /// Also the registered address's state in India: there is no second state column.
+  gstStateCode           String?         @db.VarChar(2)
+  /// The address on the GST registration, or the principal place of business when unregistered;
+  /// line 1, city, postal code and country are all-or-nothing, and an Indian postal code is a
+  /// 6-digit PIN (CHECK organization_tax_info_address_complete).
+  registeredAddressLine1 String?         @db.VarChar(100)
+  registeredAddressLine2 String?         @db.VarChar(100)
+  registeredCity         String?         @db.VarChar(50)
+  /// State or province outside India; null in India, where gstStateCode is the state.
+  registeredRegion       String?         @db.VarChar(50)
+  registeredPostalCode   String?         @db.VarChar(12)
+  /// ISO 3166-1 alpha-2.
+  registeredCountryCode  String?         @db.VarChar(2)
   gstRegStatus    GstRegStatus    @default(UNREGISTERED)
   // PAN encrypted at rest; last 4 cached for "ending XXXX" UI.
   panEncrypted    Bytes?
@@ -1716,21 +1738,28 @@ enum BillingCycle {
 
 // #772 B3 — top-up idempotency + history record. Replaces the WalletEntry
 // "deltaPaise=0 placeholder" pattern: a top-up's lifecycle (PENDING → CONFIRMED
-// / FAILED) lives here, keyed by providerOrderId @unique. The wallet *balance*
+// / FAILED) lives here, keyed by clientIdempotencyKey @unique. The wallet *balance*
 // movement is the double-entry journal (Dr CASH / Cr WALLET, posted on confirm).
 model WalletTopUp {
   id               String         @id @default(uuid())
   billingAccountId String
   billingAccount   BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
 
-  // Our idempotency key (we_<uuid>) — also the public topUpId used by
-  // GET /top-ups/{topUpId}. @unique guarantees a webhook redelivery or a
-  // double-POST can't double-credit the wallet.
-  providerOrderId   String            @unique
-  providerPaymentId String? // gateway payment id, set on confirm
-  amountPaise       BigInt
-  status            WalletTopUpStatus @default(PENDING)
-  notes             String?
+  // Our idempotency key (we_<hex> or the client's uuid), also the public topUpId:
+  // a webhook redelivery or a double-POST cannot double-credit the wallet.
+  clientIdempotencyKey String            @unique
+  /// The Razorpay order minted for this top-up; a capture finds its top-up by it.
+  gatewayOrderId       String?           @unique
+  /// The gateway payment, set on capture.
+  gatewayPaymentId     String?           @unique
+  /// The request that holds the right to mint the order; a retry may take it over
+  /// only once it is older than two minutes with no order (compare and swap on the id).
+  orderMintClaimId     String?
+  orderMintClaimedAt   DateTime?         @db.Timestamptz(3)
+  amountPaise          BigInt
+  status               WalletTopUpStatus @default(PENDING)
+  /// A human note; no code parses it.
+  notes                String?
 
   createdAt   DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
@@ -2355,7 +2384,23 @@ model OrganizationInvoice {
   placeOfSupply String? @db.VarChar(2)
   reverseCharge Boolean @default(false)
   lutNumber     String? // zero-rated exports
-  gstin         String? @db.VarChar(15)
+
+  // The parties as they stood on the day of issue; every reader prints these, never live data.
+  // CHECK organization_invoice_parties_complete: once issued, a buyer in India has a 6-digit PIN and
+  // a GST state; a buyer elsewhere has no GST state and the place of supply is "96".
+  buyerGstin        String? @db.VarChar(15)
+  buyerLegalName    String?
+  buyerAddressLine1 String?
+  buyerAddressLine2 String?
+  buyerCity         String?
+  buyerRegion       String? @db.VarChar(50)
+  buyerPostalCode   String? @db.VarChar(12)
+  buyerCountryCode  String? @db.VarChar(2)
+  buyerStateCode    String? @db.VarChar(2)
+  supplierName      String?
+  supplierGstin     String? @db.VarChar(15)
+  supplierAddress   String?
+  supplierStateCode String? @db.VarChar(2)
 
   // E-invoice (IRN) — fields final; live IRP upload stubbed in v1
   irn              String?   @unique @db.VarChar(64)
@@ -2478,9 +2523,8 @@ model InvoiceLineItem {
   description    String              @db.VarChar(500)
   quantity       Int
   unitPricePaise BigInt
-  // Per-line tax. Null when GST is computed only at invoice level
-  // (current state); cron migration will distribute totalTaxPaise across
-  // lines once per-line rates ship.
+  // The tax this line's booking accrued, set on every rollup line, so a credit note
+  // reverses that supply's own tax. Null when one rate covers the whole invoice.
   taxPaise       BigInt?
   // Per-line HSN. Falls back to invoice.hsnCode at render time.
   hsnCode        String? @db.VarChar(8)
@@ -6262,7 +6306,9 @@ model Refund {
   refundId             String         @unique // Gateway-specific refund ID
   dedupeKey            String?        @unique // #1780 — one refund per (payment, occurrence|seat|series): a DB guarantee
   paymentGateway       PaymentGateway
-  metadata             Json? // Additional gateway-specific metadata
+  metadata             Json? // Additional gateway-specific metadata; parsed through refundMetadataSchema (schemas/refund-metadata.ts)
+  /// Whether this refund ended the booking seat, decided once in the transaction that settled it SUCCEEDED; null until then, or when no booking door asked.
+  endsSeat             Boolean?
 
   payment   Payment @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   paymentId String
@@ -6679,8 +6725,10 @@ model PayoutAccount {
   upiId String?
 
   // Gateway IDs
-  razorpayContactId String?
-  razorpayFundAccId String? @unique
+  razorpayContactId       String?
+  razorpayFundAccId       String? @unique
+  /// The RazorpayX reverse-penny-drop validation (fav_…) that proved this account; one account per validation.
+  fundAccountValidationId String? @unique @db.VarChar(32)
 
   // Verification
   isVerified Boolean @default(false)
@@ -6862,7 +6910,8 @@ model CreditNote {
   // Original invoice this CN adjusts (Sec 34 requires the linkage). Nullable for
   // B2C/unregistered cases where no GST invoice was issued.
   invoiceId       String?
-  invoice         OrganizationInvoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  // Restrict: the note prints its parties from this invoice's issue-day snapshot.
+  invoice         OrganizationInvoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   // Triggering refund, when the CN arises from one. @unique (#776) makes
   // refund-driven minting idempotent: one credit note per refund, so a webhook
   // redelivery / cron retry / app re-run can't mint a duplicate or burn a
@@ -6969,7 +7018,7 @@ model TdsAdjustment {
 /// key of their own.
 ///
 /// Checkout and org wallet top-ups already carry one (`Payment.clientIdempotencyKey`,
-/// `WalletTopUp.providerOrderId`), but admin refunds, admin payout processing,
+/// `WalletTopUp.clientIdempotencyKey`), but admin refunds, admin payout processing,
 /// org payout creation and invoice payment did not: a double-clicked button, a
 /// proxy retry, or an operator refreshing a slow tab issued a second real
 /// mutation. The gateway-level keys stop a duplicate REFUND reaching the card,
@@ -7057,7 +7106,10 @@ model DiscountCode {
   code             String       @unique
   description      String
   discountType     DiscountType
-  discountValue    Int // For PERCENTAGE: whole number (10 = 10%). For FIXED_AMOUNT: in paise
+  /// PERCENTAGE only: basis points, 2100 = 21%; sidecar CHECK discount_code_value_matches_type.
+  percentBps       Int?
+  /// FIXED_AMOUNT only: paise off the base price.
+  amountPaise      BigInt?
   isActive         Boolean      @default(true)
   expiresAt        DateTime? @db.Timestamptz(3)
   maxUses          Int?
@@ -8126,8 +8178,8 @@ enum WebhookEndpointStatus {
 
 /// One row per delivery attempt cycle for a (WebhookEndpoint, eventType,
 /// payload) tuple. The worker (scripts/cleanup/dispatch-outbound-webhooks.ts)
-/// polls (status, nextRetryAt) and walks the exponential backoff schedule
-/// (1m → 5m → 30m → 2h → 8h) before marking FAILED at attempt 5. `signature`
+/// polls (status, nextRetryAt), retries after 1m → 5m → 30m → 2h and marks
+/// DEAD_LETTER on the fifth failed attempt; a permanent 4xx is FAILED at once. `signature`
 /// stores the `t=...,v1=...` envelope so re-deliveries can reproduce the
 /// same header for the receiver's idempotency key.
 model WebhookOutbox {
@@ -8137,7 +8189,7 @@ model WebhookOutbox {
   eventType         String
   payload           Json
   signature         String?
-  status            DeliveryStatus  @default(PENDING)
+  status            OutboxStatus    @default(PENDING)
   httpStatusCode    Int?
   attempts          Int             @default(0)
   nextRetryAt       DateTime? @db.Timestamptz(3)
@@ -8151,18 +8203,6 @@ model WebhookOutbox {
   @@index([webhookEndpointId, createdAt])
   @@index([status, updatedAt])
   @@map("OutboundWebhookDelivery")
-}
-
-enum DeliveryStatus {
-  PENDING
-  IN_FLIGHT
-  SUCCESS
-  RETRY
-  FAILED
-  /// All retry attempts exhausted — terminal, operator-replayable via the
-  /// redeliver route. FAILED stays for receiver-rejected (permanent 4xx /
-  /// endpoint paused) deliveries.
-  DEAD_LETTER
 }
 
 /// Transactional-email dead-letter. deliver() (lib/email/) persists the already
@@ -8183,7 +8223,7 @@ model EmailOutbox {
   htmlBody    String              @db.Text
   textBody    String?             @db.Text
   emailType   String
-  status      EmailDeliveryStatus @default(PENDING)
+  status      OutboxStatus        @default(PENDING)
   attempts    Int                 @default(0)
   nextRetryAt DateTime?           @db.Timestamptz(3)
   lastError   String?             @db.Text
@@ -8216,7 +8256,7 @@ model EmailBatchOutbox {
   idempotencyKey String              @unique
   emailType      String
   payload        Json
-  status         EmailDeliveryStatus @default(PENDING)
+  status         OutboxStatus        @default(PENDING)
   attempts       Int                 @default(0)
   nextRetryAt    DateTime?           @db.Timestamptz(3)
   lastError      String?             @db.Text
@@ -8246,7 +8286,7 @@ model NotificationOutbox {
   entityRef      String?
   // #1654 — quiet-hours / zoned deferral: the relay skips the row until this instant.
   notBefore      DateTime?              @db.Timestamptz(3)
-  status         EmailDeliveryStatus    @default(PENDING)
+  status         OutboxStatus           @default(PENDING)
   attempts       Int                    @default(0)
   nextRetryAt    DateTime?              @db.Timestamptz(3)
   lastError      String?                @db.Text
@@ -8280,15 +8320,6 @@ enum NotificationCategory {
 enum NotificationOutboxKind {
   SINGLE
   MULTI
-}
-
-/// Deliberately shared by every outbox-shaped table (EmailOutbox, EmailBatchOutbox, NotificationOutbox).
-enum EmailDeliveryStatus {
-  PENDING
-  RETRY
-  SENT
-  /// All retries exhausted — terminal, operator-replayable.
-  DEAD_LETTER
 }
 
 /// #1647 — one row per Resend webhook event (`email.delivered`, `email.bounced`, ...);
@@ -8422,7 +8453,7 @@ model StreamRevocationOutbox {
   counterpartUserId String?
   planType          CollaboratorType?
   planId            String
-  status            RetryStatus          @default(PENDING)
+  status            OutboxStatus         @default(PENDING)
   attempts          Int                  @default(0)
   nextRetryAt       DateTime?            @db.Timestamptz(3)
   lastError         String?              @db.Text
@@ -8455,6 +8486,8 @@ enum ErasureVendor {
   STREAM
   NOVU
   RAZORPAY
+  /// The erased user's stored files: Supabase Storage objects, R2 recordings and Stream's recording copies.
+  STORAGE
 }
 
 /// Durable outbox row for external vendor erasure steps (Novu subscriber,
@@ -8467,7 +8500,7 @@ model VendorErasureOutbox {
   vendor           ErasureVendor
   vendorRef        String
   payload          Json?
-  status           RetryStatus    @default(PENDING)
+  status           OutboxStatus   @default(PENDING)
   attempts         Int            @default(0)
   nextRetryAt      DateTime?      @db.Timestamptz(3)
   lastError        String?        @db.Text
@@ -8480,12 +8513,18 @@ model VendorErasureOutbox {
   @@map("VendorErasureRetry")
 }
 
-/// Declared after the model that uses it. FAILED = the last attempt failed and
-/// the next is scheduled; SUCCEEDED is terminal.
-enum RetryStatus {
+/// Deliberately shared by every outbox table. PENDING and RETRY are due work, IN_FLIGHT is a claimed
+/// row (WebhookOutbox only); SENT, FAILED and DEAD_LETTER settle it. Sets: lib/outbox/status.ts.
+enum OutboxStatus {
   PENDING
-  SUCCEEDED
+  IN_FLIGHT
+  /// Always carries a nextRetryAt (the *_retry_has_due_time sidecar CHECKs).
+  RETRY
+  SENT
+  /// The receiver permanently rejected it, or its endpoint was switched off; operator-replayable.
   FAILED
+  /// Retries ran out or a policy refused it (reason in lastError); operator-replayable.
+  DEAD_LETTER
 }
 
 enum ErasureStatus {

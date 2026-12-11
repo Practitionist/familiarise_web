@@ -277,6 +277,7 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
           paymentId: PAYMENT_ID,
           amountPaise: 0,
           status: "SUCCEEDED",
+          endsSeat: true,
           refundId: expect.stringMatching(/^credits_/),
         }),
       }),

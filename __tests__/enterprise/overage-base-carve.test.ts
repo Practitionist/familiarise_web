@@ -350,64 +350,78 @@ describe("recarveOverageBase", () => {
     );
   });
 
-  it("adjusts a DRAFT OrganizationInvoice and its line item in-place and returns recarved (#1900)", async () => {
-    const m = mockTx({
-      parent: { id: "parent1", billableToOrgInvoiceId: "inv_draft" },
-      parentUpdateManyCount: 0,
-    });
-    const invoiceUpdate = jest.fn().mockResolvedValue({});
-    const lineItemUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
-    const txWithInvoice = m.tx as unknown as Record<string, unknown>;
-    txWithInvoice.organizationInvoice = {
-      findUnique: jest.fn().mockResolvedValue({
-        id: "inv_draft",
-        status: "DRAFT",
-        subtotalPaise: 1000,
-        cgstPaise: 90,
-        sgstPaise: 90,
-        igstPaise: 0,
-        totalPaise: 1180,
-      }),
-      update: invoiceUpdate,
-    };
-    txWithInvoice.invoiceLineItem = {
-      updateMany: lineItemUpdateMany,
-    };
-    // First paymentUpdateMany (billableToOrgInvoiceId: null) returns 0;
-    // second paymentUpdateMany (billableToOrgInvoiceId: "inv_draft") returns 1.
-    m.paymentUpdateMany
-      .mockResolvedValueOnce({ count: 0 })
-      .mockResolvedValueOnce({ count: 1 });
+  it.each([
+    // A line with no tax of its own gives up the invoice's 18%.
+    [null, { cgstPaise: 63, sgstPaise: 63, totalPaise: 826 }, {}],
+    // A zero-rated line gives up no tax, though other lines on the draft paid some.
+    [
+      0,
+      { cgstPaise: 90, sgstPaise: 90, totalPaise: 880 },
+      { taxPaise: { decrement: 0 } },
+    ],
+  ])(
+    "adjusts a DRAFT invoice and its line in place, the line's tax being %s",
+    async (lineTaxPaise, heads, lineCut) => {
+      const m = mockTx({
+        parent: { id: "parent1", billableToOrgInvoiceId: "inv_draft" },
+        parentUpdateManyCount: 0,
+      });
+      const invoiceUpdate = jest.fn().mockResolvedValue({});
+      const lineItemUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
+      const txWithInvoice = m.tx as unknown as Record<string, unknown>;
+      txWithInvoice.organizationInvoice = {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "inv_draft",
+          status: "DRAFT",
+          subtotalPaise: 1000,
+          cgstPaise: 90,
+          sgstPaise: 90,
+          igstPaise: 0,
+          totalPaise: 1180,
+        }),
+        update: invoiceUpdate,
+      };
+      txWithInvoice.invoiceLineItem = {
+        findFirst: jest
+          .fn()
+          .mockResolvedValue({ unitPricePaise: 500, taxPaise: lineTaxPaise }),
+        updateMany: lineItemUpdateMany,
+      };
+      // First paymentUpdateMany (billableToOrgInvoiceId: null) returns 0;
+      // second paymentUpdateMany (billableToOrgInvoiceId: "inv_draft") returns 1.
+      m.paymentUpdateMany
+        .mockResolvedValueOnce({ count: 0 })
+        .mockResolvedValueOnce({ count: 1 });
 
-    await expect(
-      recarveOverageBase(m.tx, { overageEventId: "ov1" }),
-    ).resolves.toBe("recarved");
+      await expect(
+        recarveOverageBase(m.tx, { overageEventId: "ov1" }),
+      ).resolves.toBe("recarved");
 
-    expect(invoiceUpdate).toHaveBeenCalledWith({
-      where: { id: "inv_draft" },
-      data: {
-        subtotalPaise: 700,
-        cgstPaise: 63,
-        sgstPaise: 63,
-        igstPaise: 0,
-        totalPaise: 826,
-      },
-    });
-    expect(lineItemUpdateMany).toHaveBeenCalledWith({
-      where: { invoiceId: "inv_draft", paymentId: "parent1" },
-      data: {
-        unitPricePaise: { decrement: 300 },
-      },
-    });
-    expect(m.legUpdateMany).toHaveBeenCalledWith({
-      where: {
-        paymentId: "parent1",
-        source: "INVOICE_ACCRUAL",
-        amountPaise: { gte: 300 },
-      },
-      data: { amountPaise: { decrement: 300 } },
-    });
-  });
+      expect(invoiceUpdate).toHaveBeenCalledWith({
+        where: { id: "inv_draft" },
+        data: {
+          subtotalPaise: 700,
+          igstPaise: 0,
+          ...heads,
+        },
+      });
+      expect(lineItemUpdateMany).toHaveBeenCalledWith({
+        where: { invoiceId: "inv_draft", paymentId: "parent1" },
+        data: {
+          unitPricePaise: { decrement: 300 },
+          ...lineCut,
+        },
+      });
+      expect(m.legUpdateMany).toHaveBeenCalledWith({
+        where: {
+          paymentId: "parent1",
+          source: "INVOICE_ACCRUAL",
+          amountPaise: { gte: 300 },
+        },
+        data: { amountPaise: { decrement: 300 } },
+      });
+    },
+  );
 });
 
 describe("transitionOverage fromIn narrowing (#812)", () => {

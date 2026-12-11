@@ -57,8 +57,30 @@ jest.mock("@/lib/cron/with-cron-lock", () => ({
     fn: (ctx: { signal: AbortSignal }) => unknown,
   ) => fn({ signal: new AbortController().signal }),
 }));
+/** A buyer an invoice can be issued to: a complete address and a GST state. */
+const mockTaxInfo = {
+  legalName: "Acme Private Limited",
+  gstin: null,
+  gstStateCode: "29",
+  hsnDefault: null,
+  registeredAddressLine1: "Sarjapur Road",
+  registeredAddressLine2: null,
+  registeredCity: "Bengaluru",
+  registeredRegion: null,
+  registeredPostalCode: "560035",
+  registeredCountryCode: "IN",
+};
+const mockPartiesRead = {
+  findUniqueOrThrow: jest.fn(async () => ({
+    name: "Acme",
+    taxInfo: mockTaxInfo,
+    dataResidencyRegion: "IN",
+  })),
+};
+
 const mockSubscriptions = jest.fn();
 const mockTx = {
+  organization: mockPartiesRead,
   billingSubscription: { updateMany: jest.fn(async () => ({ count: 1 })) },
   organizationInvoice: { create: jest.fn(async () => ({ id: "inv_sub" })) },
 };
@@ -103,7 +125,7 @@ it("a manual invoice issued on creation names INR beside its total", async () =>
         id: "org_1",
         name: "Acme",
         slug: "acme",
-        taxInfo: { gstStateCode: "29", gstin: null, hsnDefault: null },
+        taxInfo: mockTaxInfo,
         dataResidencyRegion: "IN",
         billingAccountId: "ba_1",
         invoiceNumberPrefix: null,
@@ -140,17 +162,29 @@ it("a manual invoice issued on creation names INR beside its total", async () =>
 
 it("a draft issued by the platform names INR beside its total", async () => {
   const tx = {
+    organization: mockPartiesRead,
     organizationInvoice: {
       findFirst: jest.fn(async () => ({
         id: "inv_draft",
         status: "DRAFT",
         invoiceNumber: "INV-2026-0003",
+        subtotalPaise: 50_000,
+        igstPaise: 9_000,
+        cgstPaise: 0,
+        sgstPaise: 0,
         totalPaise: 59_000,
+        placeOfSupply: "29",
+        hsnCode: "999293",
+        lineItems: [],
         purchaseOrderId: null,
         dueDate: new Date("2026-12-31T00:00:00Z"),
         createdAt: new Date("2026-12-01T00:00:00Z"),
         contractId: null,
-        organization: { name: "Acme", requiresPO: false },
+        organization: {
+          name: "Acme",
+          requiresPO: false,
+          dataResidencyRegion: "IN",
+        },
       })),
     },
   } as unknown as Tx;
@@ -194,7 +228,8 @@ it("a licence invoice the subscription job issues names INR beside its total", a
           slug: "acme",
           invoiceNumberPrefix: null,
           requiresPO: false,
-          taxInfo: { gstStateCode: "29", gstin: null },
+          taxInfo: mockTaxInfo,
+          dataResidencyRegion: "IN",
         },
       },
     },

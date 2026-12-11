@@ -159,6 +159,7 @@ export const erasureSchema = z.object({
   status: z.string(),
   requestedAt: z.string(),
   reason: z.string().nullable(),
+  owedSteps: z.array(z.string()),
   user: z.object({
     id: z.string(),
     name: z.string().nullable(),
@@ -201,10 +202,19 @@ function ErasureTab() {
       key: "status",
       header: "Status",
       cell: (e) => (
-        <StatusBadge
-          label={humanizeEnum(e.status)}
-          tone={ERASURE_TONE[e.status] ?? "neutral"}
-        />
+        <div>
+          <StatusBadge
+            label={humanizeEnum(e.status)}
+            tone={ERASURE_TONE[e.status] ?? "neutral"}
+          />
+          {open(e) && e.owedSteps.length > 0 && (
+            <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+              {e.owedSteps.map((step) => (
+                <li key={step}>Waiting on {step}</li>
+              ))}
+            </ul>
+          )}
+        </div>
       ),
     },
     // No statutory erasure deadline is encoded anywhere yet, so the page

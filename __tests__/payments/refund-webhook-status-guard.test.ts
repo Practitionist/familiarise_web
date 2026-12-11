@@ -768,7 +768,7 @@ describe("a booking refund's seat is decided as its webhook settles it", () => {
     expect(store.refunds[0]).toMatchObject({
       refundId: "rfnd_1",
       status: "SUCCEEDED",
-      metadata: expect.objectContaining({ endsSeat: true }),
+      endsSeat: true,
     });
     expect(mockStampSeat).toHaveBeenCalledWith(
       used[0],
@@ -804,7 +804,7 @@ describe("a refund event that says its payment was never captured books nothing 
     id: "tu_1",
     billingAccountId: "ba_1",
     amountPaise: 5_000,
-    providerOrderId: "order_tu",
+    clientIdempotencyKey: "we_tu",
   };
   const INVOICE = {
     id: "inv_1",

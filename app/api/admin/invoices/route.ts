@@ -157,7 +157,7 @@ export async function GET(request: NextRequest) {
         OR: [
           { invoiceNumber: { contains: q, mode: "insensitive" } },
           ...(qId ? [{ id: qId }] : []),
-          { gstin: { contains: q, mode: "insensitive" } },
+          { buyerGstin: { contains: q, mode: "insensitive" } },
           { organization: { name: { contains: q, mode: "insensitive" } } },
           {
             organization: {

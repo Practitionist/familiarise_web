@@ -63,7 +63,6 @@ jest.mock("@/lib/payments/core/razorpay", () => ({
 }));
 jest.mock("@/lib/api/organizations/wallet", () => ({
   initiateTopUp: (...a: unknown[]) => mockWrite(...a),
-  parseMintedOrderId: jest.fn(),
 }));
 jest.mock("@/lib/payments/billing/invoice-numbering", () => ({
   generateOrgInvoiceNumber: (...a: unknown[]) => mockWrite(...a),

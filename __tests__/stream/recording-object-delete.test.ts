@@ -103,4 +103,26 @@ describe("deleteRecordingAssets", () => {
     expect(streamLogger.error).not.toHaveBeenCalled();
     r2Configured = false;
   });
+
+  it("fails while a fresh listing still finds an object under the prefix after the sweep", async () => {
+    r2Configured = true;
+    listR2Keys
+      .mockResolvedValueOnce({
+        keys: ["recordings/rec-1/attempt-1.mp4"],
+        truncated: false,
+      })
+      .mockResolvedValueOnce({
+        keys: ["recordings/rec-1/attempt-2.mp4"],
+        truncated: false,
+      });
+    deleteR2Object.mockResolvedValue({ success: true });
+
+    const result = await deleteRecordingAssets(
+      { id: "rec-1", storagePath: null },
+      { add: jest.fn(), flush: jest.fn() },
+    );
+
+    expect(result.success).toBe(false);
+    r2Configured = false;
+  });
 });

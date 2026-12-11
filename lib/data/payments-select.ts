@@ -27,7 +27,8 @@ export const CONSUMER_INVOICE_SUMMARY_SELECT = {
 export const DISCOUNT_CODE_SUMMARY_SELECT = {
   code: true,
   discountType: true,
-  discountValue: true,
+  percentBps: true,
+  amountPaise: true,
 } as const;
 
 /** #776 — refund visibility. Without it a cancelled-with-refund booking reads

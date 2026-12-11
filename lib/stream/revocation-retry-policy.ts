@@ -1,4 +1,5 @@
 import type { Prisma, StreamRevocationKind } from "@prisma/client";
+import { OUTBOX_DRAINABLE } from "@/lib/outbox/status";
 
 /** Attempts on the normal backoff; a capped kind gives up here. */
 export const REVOCATION_ATTEMPT_CAP = 6;
@@ -20,7 +21,7 @@ export function isUncappedRevocationKind(kind: StreamRevocationKind): boolean {
 
 /** Owed revocations still retrying past the cap: someone keeps access the database already took away. */
 export const PAST_CAP_REVOCATION_WHERE = {
-  status: { in: ["PENDING", "FAILED"] },
+  status: { in: [...OUTBOX_DRAINABLE] },
   kind: { in: [...UNCAPPED_REVOCATION_KINDS] },
   attempts: { gte: REVOCATION_ATTEMPT_CAP },
 } satisfies Prisma.StreamRevocationOutboxWhereInput;

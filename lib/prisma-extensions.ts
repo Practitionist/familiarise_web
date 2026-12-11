@@ -170,7 +170,10 @@ export const moneyResultExtensions = {
     totalPaise: f("totalPaise"),
   },
   tdsAdjustment: { amountPaise: f("amountPaise") },
-  discountCode: { maxDiscountPaise: fn("maxDiscountPaise") },
+  discountCode: {
+    maxDiscountPaise: fn("maxDiscountPaise"),
+    amountPaise: fn("amountPaise"),
+  },
   referralProgramConfig: {
     monthlyBudgetPaise: f("monthlyBudgetPaise"),
     currentMonthSpentPaise: f("currentMonthSpentPaise"),

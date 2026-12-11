@@ -437,7 +437,8 @@ export async function calculateAmountAndValidate(
 
         appliedDiscount = {
           discountType: discount.discountType,
-          discountValue: discount.discountValue,
+          percentBps: discount.percentBps,
+          amountPaise: discount.amountPaise,
           maxDiscountPaise: discount.maxDiscountPaise,
         };
 

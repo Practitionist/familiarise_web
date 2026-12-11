@@ -106,7 +106,7 @@ type TopUpInitiateResponse = z.infer<typeof topUpInitiateResponseSchema>;
 const topUpStatusResponseSchema = z.object({
   topUp: z.object({
     topUpId: z.string(),
-    providerPaymentId: z.string().nullable(),
+    gatewayPaymentId: z.string().nullable(),
     status: topUpStatusSchema,
     amountPaise: z.number(),
     // `balanceAfter` used to be required here and the route does not return it.

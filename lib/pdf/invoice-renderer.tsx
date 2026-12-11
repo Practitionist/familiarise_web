@@ -49,6 +49,15 @@ import {
   type StatutoryBuyer,
 } from "./statutory-document-frame";
 import { formatInvoiceDate, invoiceDateLabel } from "@/lib/time/invoice-date";
+import {
+  exportEndorsements,
+  EXPORT_PLACE_OF_SUPPLY,
+  GST_STANDARD_RATE_PERCENT,
+} from "@/lib/compliance/gst";
+import {
+  numericStateCode,
+  STATE_NUMERIC_TO_NAME,
+} from "@/lib/compliance/state-codes";
 
 // The Devanagari face used by statutory documents is registered once in
 // ./statutory-document-frame. Re-exported here because that is where callers
@@ -88,6 +97,10 @@ export type OrgInvoicePdfData = {
   cgstPaise: number;
   sgstPaise: number;
   totalPaise: number;
+  /** The part of the subtotal billed at 0% beside taxed lines; 0 when one rate covers it all. */
+  untaxedPaise: number;
+  /** The LUT a zero-rated export was made under, as issued. */
+  lutNumber: string | null;
   hsnCode: string;
   placeOfSupply?: string | null;
   gstin?: string | null;
@@ -102,7 +115,7 @@ export type OrgInvoicePdfData = {
     name: string;
     gstin?: string | null;
     billingEmail?: string | null;
-    /** Registered address (org-side). Today stored in org metadata; optional. */
+    /** The buyer's registered address as it stood on the day of issue. */
     address?: string | null;
   };
   supplier: {
@@ -206,6 +219,7 @@ const orgStyles = StyleSheet.create({
     borderRadius: 3,
     marginTop: 4,
   },
+  endorsement: { marginTop: 14, fontSize: 9, fontWeight: "bold" },
   irnBlock: {
     marginTop: 16,
     padding: 8,
@@ -215,6 +229,14 @@ const orgStyles = StyleSheet.create({
   irnLabel: { fontSize: 8, color: "#666" },
   irnValue: { fontSize: 9, fontFamily: "Courier" },
 });
+
+/** Rule 46(n): the place of supply as the state's name with its code, or "Other Country (96)" for an export. */
+function placeOfSupplyLabel(code: string): string {
+  if (code === EXPORT_PLACE_OF_SUPPLY) return `Other Country (${code})`;
+  const numeric = numericStateCode(null, code);
+  const name = numeric ? STATE_NUMERIC_TO_NAME[numeric] : undefined;
+  return name ? `${name} (${numeric})` : code;
+}
 
 function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
   const hasTax = data.igstPaise > 0 || data.cgstPaise > 0 || data.sgstPaise > 0;
@@ -293,12 +315,12 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
             )}
             {data.placeOfSupply && (
               <Text style={orgStyles.partyLine}>
-                Place of supply: {data.placeOfSupply}
+                Place of supply: {placeOfSupplyLabel(data.placeOfSupply)}
               </Text>
             )}
-            {data.reverseCharge && (
-              <Text style={orgStyles.partyLine}>Reverse charge: YES</Text>
-            )}
+            <Text style={orgStyles.partyLine}>
+              Reverse charge: {data.reverseCharge ? "Yes" : "No"}
+            </Text>
           </View>
         </View>
 
@@ -335,9 +357,29 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
               {formatMoneyIntl(data.subtotalPaise)}
             </Text>
           </View>
+          {data.untaxedPaise > 0 && (
+            <>
+              <View style={orgStyles.totalRow}>
+                <Text style={orgStyles.totalLabel}>
+                  Value taxed at {GST_STANDARD_RATE_PERCENT}%
+                </Text>
+                <Text style={orgStyles.totalValue}>
+                  {formatMoneyIntl(data.subtotalPaise - data.untaxedPaise)}
+                </Text>
+              </View>
+              <View style={orgStyles.totalRow}>
+                <Text style={orgStyles.totalLabel}>Value taxed at 0%</Text>
+                <Text style={orgStyles.totalValue}>
+                  {formatMoneyIntl(data.untaxedPaise)}
+                </Text>
+              </View>
+            </>
+          )}
           {hasTax && data.igstPaise > 0 && (
             <View style={orgStyles.totalRow}>
-              <Text style={orgStyles.totalLabel}>IGST</Text>
+              <Text style={orgStyles.totalLabel}>
+                IGST @ {GST_STANDARD_RATE_PERCENT}%
+              </Text>
               <Text style={orgStyles.totalValue}>
                 {formatMoneyIntl(data.igstPaise)}
               </Text>
@@ -345,7 +387,9 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
           )}
           {hasTax && data.cgstPaise > 0 && (
             <View style={orgStyles.totalRow}>
-              <Text style={orgStyles.totalLabel}>CGST</Text>
+              <Text style={orgStyles.totalLabel}>
+                CGST @ {GST_STANDARD_RATE_PERCENT / 2}%
+              </Text>
               <Text style={orgStyles.totalValue}>
                 {formatMoneyIntl(data.cgstPaise)}
               </Text>
@@ -353,7 +397,9 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
           )}
           {hasTax && data.sgstPaise > 0 && (
             <View style={orgStyles.totalRow}>
-              <Text style={orgStyles.totalLabel}>SGST</Text>
+              <Text style={orgStyles.totalLabel}>
+                SGST @ {GST_STANDARD_RATE_PERCENT / 2}%
+              </Text>
               <Text style={orgStyles.totalValue}>
                 {formatMoneyIntl(data.sgstPaise)}
               </Text>
@@ -366,6 +412,19 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
             </Text>
           </View>
         </View>
+
+        {exportEndorsements({
+          placeOfSupply: data.placeOfSupply,
+          igstPaise: data.igstPaise,
+          lutNumber: data.lutNumber,
+        }).map((endorsement) => (
+          <Text key={endorsement} style={orgStyles.endorsement}>
+            {endorsement}
+          </Text>
+        ))}
+        {data.lutNumber !== null && (
+          <Text style={orgStyles.partyLine}>LUT: {data.lutNumber}</Text>
+        )}
 
         {data.irn?.value && (
           <View style={orgStyles.irnBlock}>

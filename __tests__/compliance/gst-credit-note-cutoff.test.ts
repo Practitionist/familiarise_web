@@ -7,12 +7,10 @@
  */
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 jest.mock("../../lib/payments/billing/credit-note-numbering", () => ({
-  generateConsumerCreditNoteNumber: jest
-    .fn()
-    .mockResolvedValue({
-      creditNoteNumber: "FAM-CN-2026-0001",
-      fiscalYear: 2026,
-    }),
+  generateConsumerCreditNoteNumber: jest.fn().mockResolvedValue({
+    creditNoteNumber: "FAM-CN-2026-0001",
+    fiscalYear: 2026,
+  }),
 }));
 
 import { txDouble } from "../fixtures/tx-double";

@@ -129,8 +129,8 @@ it("books no top-up refund when the refund of a confirmed top-up arrives in USD"
   await prisma.walletTopUp.create({
     data: {
       billingAccountId,
-      providerOrderId: `order_dbtier_${randomUUID()}`,
-      providerPaymentId,
+      clientIdempotencyKey: randomUUID(),
+      gatewayPaymentId: providerPaymentId,
       amountPaise: BigInt(150_000),
       status: "CONFIRMED",
     },

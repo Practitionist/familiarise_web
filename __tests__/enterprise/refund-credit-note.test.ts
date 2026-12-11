@@ -61,8 +61,12 @@ function mockTx(opts: {
       findUnique: jest.fn().mockResolvedValue(opts.existingCreditNote ?? null),
       create: creditNoteCreate,
       // #1582 C-P0-01 — the cumulative cap reads what was already issued.
-      aggregate: jest.fn().mockResolvedValue({ _sum: { totalPaise: null } }),
+      aggregate: jest
+        .fn()
+        .mockResolvedValue({ _sum: { totalPaise: null, subtotalPaise: null } }),
     },
+    // No line of its own tax: the invoice's one rate covers every booking.
+    invoiceLineItem: { findFirst: jest.fn().mockResolvedValue(null) },
     organizationInvoice: {
       updateMany: jest.fn(
         async ({
@@ -217,7 +221,7 @@ describe("mintRefundCreditNote", () => {
 
 describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
   it("clamps the second of two ₹600 notes on a ₹1000 invoice to ₹400 and refuses a third", async () => {
-    const issued: number[] = [];
+    const issued: { totalPaise: number; subtotalPaise: number }[] = [];
     const tx = mockTx({
       payment: null,
       invoice: {
@@ -225,19 +229,23 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
         organizationId: "org1",
         status: "ISSUED",
         issuedAt: new Date("2026-05-01T00:00:00.000Z"),
+        subtotalPaise: 84_746,
         totalPaise: 100_000,
         igstPaise: 0,
         cgstPaise: 7_627,
         sgstPaise: 7_627,
       },
     });
-    tx.creditNote.aggregate.mockImplementation(async () => ({
-      _sum: {
-        totalPaise: issued.length ? issued.reduce((a, b) => a + b) : null,
-      },
+    tx.creditNote.aggregate.mockImplementation(async ({ where }) => ({
+      _sum: where.isCommercial
+        ? { subtotalPaise: null }
+        : {
+            totalPaise: issued.reduce((a, b) => a + b.totalPaise, 0),
+            subtotalPaise: issued.reduce((a, b) => a + b.subtotalPaise, 0),
+          },
     }));
     tx._creditNoteCreate.mockImplementation(async ({ data }) => {
-      issued.push(data.totalPaise);
+      issued.push(data);
       return { id: `cn-${issued.length}` };
     });
     const mint = (refundId: string) =>
@@ -254,7 +262,7 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
 
     expect(first).toEqual({ creditNoteId: "cn-1" });
     expect(second).toEqual({ creditNoteId: "cn-2" });
-    expect(issued).toEqual([60_000, 40_000]);
+    expect(issued.map((n) => n.totalPaise)).toEqual([60_000, 40_000]);
     const clamped = tx._creditNoteCreate.mock.calls[1][0].data;
     expect(clamped.subtotalPaise + clamped.cgstPaise + clamped.sgstPaise).toBe(
       40_000,
@@ -264,7 +272,7 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
   });
 
   it("mints two full 118,000p overage credit notes sequentially on a 236,000p invoice without clipping the second", async () => {
-    const issued: number[] = [];
+    const issued: { totalPaise: number; subtotalPaise: number }[] = [];
     const tx = mockTx({
       payment: null,
       invoice: {
@@ -279,32 +287,37 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
         sgstPaise: 18_000,
       },
     });
-    tx.creditNote.aggregate.mockImplementation(async () => ({
-      _sum: {
-        totalPaise: issued.length ? issued.reduce((a, b) => a + b) : null,
-      },
+    tx.creditNote.aggregate.mockImplementation(async ({ where }) => ({
+      _sum: where.isCommercial
+        ? { subtotalPaise: null }
+        : {
+            totalPaise: issued.reduce((a, b) => a + b.totalPaise, 0),
+            subtotalPaise: issued.reduce((a, b) => a + b.subtotalPaise, 0),
+          },
     }));
     tx._creditNoteCreate.mockImplementation(async ({ data }) => {
-      issued.push(data.totalPaise);
+      issued.push(data);
       return { id: `cn-${issued.length}` };
     });
 
     const first = await mintInvoiceRefundCreditNote(tx as never, {
       invoiceId: "inv1",
       overageEventId: "oe1",
-      amountPaise: 118_000,
+      supplyPaymentId: "p1",
+      exactSubtotalPaise: 100_000,
       reason: "overage 1",
     });
     const second = await mintInvoiceRefundCreditNote(tx as never, {
       invoiceId: "inv1",
       overageEventId: "oe2",
-      amountPaise: 118_000,
+      supplyPaymentId: "p2",
+      exactSubtotalPaise: 100_000,
       reason: "overage 2",
     });
 
     expect(first).toEqual({ creditNoteId: "cn-1" });
     expect(second).toEqual({ creditNoteId: "cn-2" });
-    expect(issued).toEqual([118_000, 118_000]);
+    expect(issued.map((n) => n.totalPaise)).toEqual([118_000, 118_000]);
   });
 
   it("rounds a pro-rata tax share of exactly x.5p up, as integer arithmetic does", async () => {
@@ -360,7 +373,7 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
     await mintInvoiceRefundCreditNote(tx as never, {
       invoiceId: "inv1",
       overageEventId: "oe_exact",
-      amountPaise: 122,
+      supplyPaymentId: "p1",
       exactSubtotalPaise: 103,
       reason: "exact base neutralisation",
     });

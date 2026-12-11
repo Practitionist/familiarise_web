@@ -10,6 +10,7 @@ import {
   refundNoticeOverride,
 } from "@/lib/payments/operations/refund-cause";
 import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
+import { refundMetadataObject } from "@/schemas/refund-metadata";
 import {
   compareLeastRecentlyReconciled,
   LEAST_RECENTLY_RECONCILED,
@@ -366,7 +367,7 @@ async function reconcilePendingRefundsUnlocked(
         const bound = await bindGatewayRefundToPlaceholder(
           refund.id,
           matchingRefund,
-          prismaMetadataObject(refund.metadata),
+          refundMetadataObject(refund.metadata),
           {
             paymentId,
             amountPaise: refund.amountPaise,
@@ -439,7 +440,7 @@ async function reconcilePendingRefundsUnlocked(
             data: {
               status: RefundStatus.FAILED,
               metadata: {
-                ...(refund.metadata as object),
+                ...refundMetadataObject(refund.metadata),
                 reconciliation_error:
                   "No refund carrying this reservation id found at gateway after 24 hours",
                 reconciled_at: new Date().toISOString(),
@@ -1060,12 +1061,6 @@ async function recordRedriveFailure(refund: {
   }
 }
 
-function prismaMetadataObject(metadata: unknown): Record<string, unknown> {
-  return metadata && typeof metadata === "object" && !Array.isArray(metadata)
-    ? (metadata as Record<string, unknown>)
-    : {};
-}
-
 // #779 §A — default failure reason when the gateway metadata carries none.
 const REFUND_FAILED_DEFAULT_REASON = "Gateway rejected the refund";
 
@@ -1142,7 +1137,7 @@ async function notifyFailedRefundsUnlocked(
       }
       // Prefer a gateway-supplied reason carried in metadata; fall back to the
       // existing operator `reason` only as failure context, else default copy.
-      const meta = (refund.metadata ?? {}) as Record<string, unknown>;
+      const meta = refundMetadataObject(refund.metadata);
       const gatewayReason =
         typeof meta.failure_reason === "string"
           ? meta.failure_reason

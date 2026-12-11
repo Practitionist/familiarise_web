@@ -64,14 +64,16 @@ const quarterOff = {
   maxUses: null as number | null,
   currentUses: 0,
   discountType: "PERCENTAGE",
-  discountValue: 25,
+  percentBps: 2500 as number | null,
+  amountPaise: null as number | null,
   maxDiscountPaise: null as number | null,
   currency: "INR",
 };
 type StoredCode = typeof quarterOff;
 const flat = (paise: number): Partial<StoredCode> => ({
   discountType: "FIXED_AMOUNT",
-  discountValue: paise,
+  percentBps: null,
+  amountPaise: paise,
 });
 
 /** The row every read of the code answers with; null once the code is deleted. */
@@ -156,7 +158,11 @@ describe("a code that can no longer be used at the commit", () => {
   );
 
   it("is refused when disabled even if it took nothing off the order", async () => {
-    const priced = await pricedThenChanged(flat(0), { isActive: false });
+    // A ₹0 cap is the one stored code that takes nothing: a fixed code is at least one paise.
+    const priced = await pricedThenChanged(
+      { maxDiscountPaise: 0 },
+      { isActive: false },
+    );
     expect(priced.amount).toBe(LIST_PAISE);
 
     await expectPriceChanged(priced, {
@@ -169,7 +175,7 @@ describe("a code that can no longer be used at the commit", () => {
 describe("a code edited so the buyer's total changes", () => {
   it.each<[string, Partial<StoredCode>, number]>([
     ["a flat ₹300, so ₹1,700", flat(30_000), 170_000],
-    ["10%, so ₹1,800", { discountValue: 10 }, 180_000],
+    ["10%, so ₹1,800", { percentBps: 1000 }, 180_000],
     ["a ₹50 cap, so ₹1,950", { maxDiscountPaise: 5_000 }, 195_000],
   ])(
     "is refused when 25%% becomes %s, and its use is not spent",
@@ -207,7 +213,7 @@ describe("a code edited so the buyer's total changes", () => {
     it("is refused with ₹1,700 when the dead code's ₹200 leaves room for the whole balance", async () => {
       // 10% takes ₹200 and ₹129.20 of credit fills the rest of the floor: ₹1,670.80 to pay.
       const priced = await pricedThenChanged(
-        { discountValue: 10 },
+        { percentBps: 1000 },
         { isActive: false },
         withCredits,
       );
@@ -379,7 +385,7 @@ describe("a code that gives the buyer the same total at the commit", () => {
       { currentUses: 1 },
     ],
     ["25% edited to a flat ₹500, both held to ₹329.20", {}, flat(50_000)],
-    ["25% edited to 50%, both held to ₹329.20", {}, { discountValue: 50 }],
+    ["25% edited to 50%, both held to ₹329.20", {}, { percentBps: 5000 }],
   ])(
     "commits %s and spends exactly one use",
     async (_label, atPricing, change) => {
@@ -417,7 +423,7 @@ describe("a code that gives the buyer the same total at the commit", () => {
       { remainingAmountPaise: 20_000 },
     ]);
     const priced = await pricedThenChanged(
-      { discountValue: 10 },
+      { percentBps: 1000 },
       {},
       withCredits,
     );

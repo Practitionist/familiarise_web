@@ -140,12 +140,14 @@ Only a `READY` row on `STREAM_S3` storage with a live Stream URL can be claimed 
 ```mermaid
 stateDiagram-v2
   [*] --> PENDING: Stream refused a synchronous removal
-  PENDING --> SUCCEEDED: drain sweep removes the access, or Postgres has re-granted it
-  PENDING --> FAILED: drain attempt failed, next try after backoff
-  FAILED --> SUCCEEDED: a later drain succeeds
-  FAILED --> FAILED: attempts reach 6, nextRetryAt cleared, one Sentry error
-  FAILED --> PENDING: a new revocation for the same target re-arms the row
-  SUCCEEDED --> [*]
+  PENDING --> SENT: drain sweep removes the access, or Postgres has re-granted it
+  PENDING --> RETRY: drain attempt failed, next try after backoff
+  RETRY --> SENT: a later drain succeeds
+  RETRY --> RETRY: seat, refund or erasure row past 6 attempts, retried daily
+  RETRY --> DEAD_LETTER: a capped kind fails its 6th attempt, one Sentry error
+  RETRY --> PENDING: a new revocation for the same target re-arms the row
+  DEAD_LETTER --> PENDING: a new revocation for the same target re-arms the row
+  SENT --> [*]
 ```
 
 The kinds are `COLLAB_REVOKE`, `EVENT_CHANNEL_REMOVE`, `DM_REMOVE`, `ORG_REVOKE`, `SEAT_ACCESS_REVOKE` (an ended seat's channel, DM and room access, keyed by appointment) and `REFUND_ACCESS_REVOKE` (a refund's seats, keyed by the `Refund` row), plus `ERASURE_REVOKE` for DPDP erasure, which is written by the erasure scrub rather than by `access-revocation.ts`. The attempt cap is `REVOCATION_ATTEMPT_CAP = 6` in `lib/stream/revocation-retry-policy.ts`, and the waits between attempts come from `lib/retry/backoff.ts`: 1 minute, 5 minutes, 30 minutes, 2 hours, then 8 hours. Seat, refund and erasure rows do not give up at the cap; they retry once a day, and the ops digest counts them.

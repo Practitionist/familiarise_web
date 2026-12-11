@@ -115,8 +115,18 @@ beforeEach(() => {
   mockAttemptTrigger.mockResolvedValue({ outcome: "SENT" });
 });
 
+const ADDRESS = {
+  registeredAddressLine1: "Plot 4, Sector 18",
+  registeredAddressLine2: null as string | null,
+  registeredCity: "Gurugram",
+  registeredRegion: null as string | null,
+  registeredPostalCode: "122015",
+  registeredCountryCode: "IN",
+};
+
 /** A committed-looking tx double for the issue path. */
 function issuingTx(opts: {
+  address?: typeof ADDRESS | null;
   payments?: Array<{
     id: string;
     taxAmountPaise: number;
@@ -140,6 +150,30 @@ function issuingTx(opts: {
           { id: "pay_1", taxAmountPaise: 180, legs: [{ amountPaise: 1180 }] },
         ],
       updateMany: async () => ({ count: 1 }),
+    },
+    // The organisation as the parties snapshot selects it.
+    organization: {
+      findUniqueOrThrow: async () => {
+        const org = await mockOrgFindUnique();
+        return {
+          name: org.name,
+          taxInfo: {
+            legalName: null,
+            gstin: org.taxInfo?.gstin ?? null,
+            gstStateCode: org.taxInfo?.gstStateCode ?? null,
+            ...(opts.address === null
+              ? {
+                  registeredAddressLine1: null,
+                  registeredAddressLine2: null,
+                  registeredCity: null,
+                  registeredRegion: null,
+                  registeredPostalCode: null,
+                  registeredCountryCode: null,
+                }
+              : (opts.address ?? ADDRESS)),
+          },
+        };
+      },
     },
     organizationInvoice: { create: invoiceCreate },
     invoiceLineItem: { findMany: async () => [] },
@@ -200,21 +234,8 @@ describe("rollupOrgInvoiceAccruals — supplier state", () => {
 
   it("writes the GSTIN's state", async () => {
     process.env = { ...OLD_ENV, PLATFORM_GSTIN: "06AAFCF1234Q1ZN" };
-    const invoiceCreate = jest.fn().mockResolvedValue({ id: "inv_9" });
-    mockTransaction.mockImplementation(async (fn) =>
-      fn({
-        payment: {
-          findMany: async () => [
-            { id: "pay_1", taxAmountPaise: 180, legs: [{ amountPaise: 1180 }] },
-          ],
-          updateMany: async () => ({ count: 1 }),
-        },
-        organizationInvoice: { create: invoiceCreate },
-        invoiceLineItem: { findMany: async () => [] },
-        overageEvent: { findMany: async () => [] },
-        purchaseOrder: { findMany: async () => [] },
-      }),
-    );
+    const { tx, invoiceCreate } = issuingTx({});
+    mockTransaction.mockImplementation(async (fn) => fn(tx));
 
     await rollupOrgInvoiceAccruals({ organizationId: "org_1" });
 
@@ -374,6 +395,176 @@ describe("rollupOrgInvoiceAccruals — buyer GSTIN drives the tax head", () => {
 
     expect(r).toMatchObject({ invoiceId: null, skippedNoGstState: true });
     expect(mockTransaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("rollupOrgInvoiceAccruals — registered address", () => {
+  it("copies the issue-day parties onto an issued invoice", async () => {
+    const { tx, invoiceCreate } = issuingTx({});
+    mockTransaction.mockImplementation(async (fn) => fn(tx));
+
+    await rollupOrgInvoiceAccruals({ organizationId: "org_1" });
+
+    expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
+      status: "ISSUED",
+      buyerLegalName: "Acme",
+      buyerAddressLine1: "Plot 4, Sector 18",
+      buyerCity: "Gurugram",
+      buyerPostalCode: "122015",
+      buyerCountryCode: "IN",
+      buyerStateCode: "06",
+      supplierStateCode: "06",
+    });
+  });
+
+  it("holds the invoice as an unannounced DRAFT while the address is missing", async () => {
+    const { tx, invoiceCreate } = issuingTx({ address: null });
+    mockTransaction.mockImplementation(async (fn) => fn(tx));
+
+    const r = await rollupOrgInvoiceAccruals({ organizationId: "org_1" });
+
+    expect(r.heldForAddress).toBe(true);
+    expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
+      status: "DRAFT",
+      issuedAt: null,
+      buyerAddressLine1: null,
+    });
+    expect(mockNotifyIssued).not.toHaveBeenCalled();
+    expect(mockDispatchWebhook).not.toHaveBeenCalled();
+  });
+});
+
+describe("rollupOrgInvoiceAccruals — an export organisation's LUT", () => {
+  const OLD_ENV = process.env;
+  const SF_ADDRESS = {
+    registeredAddressLine1: "500 Howard Street",
+    registeredAddressLine2: null,
+    registeredCity: "San Francisco",
+    registeredRegion: "California",
+    registeredPostalCode: "94105",
+    registeredCountryCode: "US",
+  };
+  beforeEach(() => {
+    mockOrgFindUnique.mockResolvedValue({
+      id: "org_1",
+      name: "Acme Inc",
+      slug: "acme",
+      status: "ACTIVE",
+      deletedAt: null,
+      invoiceNumberPrefix: null,
+      billingAccountId: "ba_1",
+      dataResidencyRegion: "US",
+      paymentTermsDays: 30,
+      taxInfo: { gstStateCode: null, gstin: null, hsnDefault: null },
+    });
+  });
+  afterEach(() => {
+    process.env = OLD_ENV;
+  });
+
+  it("holds bookings zero-rated under a LUT that has since lapsed as a DRAFT", async () => {
+    process.env = {
+      ...OLD_ENV,
+      PLATFORM_LUT_NUMBER: "AD0604260012345",
+      PLATFORM_LUT_VALID_TILL: "2020-03-31",
+    };
+    const { tx, invoiceCreate } = issuingTx({
+      address: SF_ADDRESS,
+      payments: [
+        { id: "pay_1", taxAmountPaise: 0, legs: [{ amountPaise: 1000 }] },
+      ],
+    });
+    mockTransaction.mockImplementation(async (fn) => fn(tx));
+
+    const r = await rollupOrgInvoiceAccruals({ organizationId: "org_1" });
+
+    expect(r.heldForLut).toBe(true);
+    expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
+      status: "DRAFT",
+      issuedAt: null,
+      igstPaise: 0,
+      lutNumber: null,
+    });
+    expect(mockNotifyIssued).not.toHaveBeenCalled();
+  });
+
+  it("holds the invoice when only some bookings were zero-rated under the lapsed LUT", async () => {
+    process.env = {
+      ...OLD_ENV,
+      PLATFORM_LUT_NUMBER: "AD0604260012345",
+      PLATFORM_LUT_VALID_TILL: "2020-03-31",
+    };
+    const { tx, invoiceCreate } = issuingTx({
+      address: SF_ADDRESS,
+      payments: [
+        { id: "pay_1", taxAmountPaise: 0, legs: [{ amountPaise: 1000 }] },
+        { id: "pay_2", taxAmountPaise: 180, legs: [{ amountPaise: 1180 }] },
+      ],
+    });
+    mockTransaction.mockImplementation(async (fn) => fn(tx));
+
+    const r = await rollupOrgInvoiceAccruals({ organizationId: "org_1" });
+
+    expect(r.heldForLut).toBe(true);
+    expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
+      status: "DRAFT",
+      issuedAt: null,
+      igstPaise: 180,
+      totalPaise: 2180,
+      lutNumber: null,
+    });
+    expect(mockNotifyIssued).not.toHaveBeenCalled();
+  });
+
+  it("quotes the LUT when only some bookings are zero-rated under it", async () => {
+    process.env = {
+      ...OLD_ENV,
+      PLATFORM_LUT_NUMBER: "AD0604270012345",
+      PLATFORM_LUT_VALID_TILL: "2099-03-31",
+    };
+    const { tx, invoiceCreate } = issuingTx({
+      address: SF_ADDRESS,
+      payments: [
+        { id: "pay_1", taxAmountPaise: 0, legs: [{ amountPaise: 1000 }] },
+        { id: "pay_2", taxAmountPaise: 180, legs: [{ amountPaise: 1180 }] },
+      ],
+    });
+    mockTransaction.mockImplementation(async (fn) => fn(tx));
+
+    const r = await rollupOrgInvoiceAccruals({ organizationId: "org_1" });
+
+    expect(r.heldForLut).toBe(false);
+    expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
+      status: "ISSUED",
+      igstPaise: 180,
+      totalPaise: 2180,
+      lutNumber: "AD0604270012345",
+    });
+  });
+
+  it("issues bookings that paid IGST before a LUT took effect with that IGST", async () => {
+    process.env = {
+      ...OLD_ENV,
+      PLATFORM_LUT_NUMBER: "AD0604270012345",
+      PLATFORM_LUT_VALID_TILL: "2099-03-31",
+    };
+    const { tx, invoiceCreate } = issuingTx({ address: SF_ADDRESS });
+    mockTransaction.mockImplementation(async (fn) => fn(tx));
+
+    await rollupOrgInvoiceAccruals({ organizationId: "org_1" });
+
+    expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
+      status: "ISSUED",
+      subtotalPaise: 1000,
+      igstPaise: 180,
+      totalPaise: 1180,
+      placeOfSupply: "96",
+      lutNumber: null,
+      buyerCountryCode: "US",
+      buyerPostalCode: "94105",
+      buyerRegion: "California",
+      buyerStateCode: null,
+    });
   });
 });
 

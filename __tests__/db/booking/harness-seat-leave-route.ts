@@ -354,7 +354,16 @@ export async function handRefundRecordedAs(
       refundId: `rfnd_dbtier_${randomUUID()}`,
       dedupeKey: `ops:hand:${randomUUID()}`,
       paymentGateway: "RAZORPAY",
-      metadata: { settledOwed: { key: settledKey, settledPaise: paise } },
+      metadata: {
+        settledOwed: {
+          key: settledKey,
+          reason: "ops",
+          owedPaise: null,
+          settledPaise: paise,
+          stillOwedPaise: 0,
+          note: "settled by hand",
+        },
+      },
     },
   });
 }

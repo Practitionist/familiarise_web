@@ -177,6 +177,9 @@ function wireTxShim() {
       organizationInvoice: mockedPrisma.organizationInvoice,
       settlementLedgerEntry: mockedPrisma.settlementLedgerEntry,
       orgAuditLog: mockedPrisma.orgAuditLog,
+      // A cancelled draft releases the bookings it billed; these drafts bill none.
+      payment: { updateMany: async () => ({ count: 0 }) },
+      overageEvent: { updateMany: async () => ({ count: 0 }) },
       // Forwarded so `dispatchWebhookEvent` running inside the route's
       // transaction lands on the same module-level stubs.
       webhookEndpoint: (

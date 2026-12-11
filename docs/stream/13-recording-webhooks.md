@@ -546,6 +546,10 @@ recording from Stream (`call.deleteRecording({ session, filename })`) and
 CAS-expire any row instead of creating a playable one
 (`lib/stream/recording-decline.ts`). Retries are no-ops.
 
+The same discard applies to a 1:1 meeting whose learner or expert has been
+erased (`recordingDiscardReason`), however late Stream announces the file. A
+discard that Stream refuses throws, so the webhook is retried.
+
 ### Retention & Pre-Expiry Stream URL Refresh
 
 `lib/stream/recording-retention.ts` holds the retention schedule and daily `expire-recordings` sweep:

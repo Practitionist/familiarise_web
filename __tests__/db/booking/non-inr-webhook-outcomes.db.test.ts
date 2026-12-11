@@ -117,10 +117,10 @@ async function pendingTopUp() {
   const topUp = await prisma.walletTopUp.create({
     data: {
       billingAccountId: account.id,
-      providerOrderId: randomUUID(),
+      clientIdempotencyKey: randomUUID(),
+      gatewayOrderId: orderId,
       amountPaise: BigInt(100_000),
       status: "PENDING",
-      notes: `razorpay_order=${orderId}`,
     },
   });
   return { orderId, topUpId: topUp.id };

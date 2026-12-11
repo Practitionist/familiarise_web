@@ -80,7 +80,9 @@ const tx = {
   erasureRequest: { findFirst: jest.fn(async () => ({ id: "er-1" })) },
   streamRevocationOutbox: { createMany: jest.fn(async () => ({ count: 1 })) },
 };
-const db = erasureClient(tx, { update: jest.fn(async () => ({})) });
+const db = erasureClient(tx, {
+  updateMany: jest.fn(async () => ({ count: 1 })),
+});
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -208,17 +210,16 @@ describe("DPDP erasure flips collaborator rows", () => {
       ],
       skipDuplicates: true,
     });
-    expect(db.streamRevocationOutbox.update).toHaveBeenCalledWith(
+    expect(db.streamRevocationOutbox.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          erasureRequestId_planType_planId: {
-            erasureRequestId: "er-1",
-            planType: "WEBINAR",
-            planId: "wp-1",
-          },
+          erasureRequestId: "er-1",
+          planType: "WEBINAR",
+          planId: "wp-1",
+          status: { not: "SENT" },
         },
         data: expect.objectContaining({
-          status: "FAILED",
+          status: "RETRY",
           attempts: 1,
           nextRetryAt: expect.any(Date),
         }),

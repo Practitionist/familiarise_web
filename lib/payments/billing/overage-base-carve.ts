@@ -435,8 +435,11 @@ export async function restoreOverageBaseCarve(
   return "restored";
 }
 
-type RecarveTx = Pick<Tx, "overageEvent" | "payment" | "paymentLeg"> &
-  Partial<Pick<Tx, "organizationInvoice" | "invoiceLineItem">>;
+type RecarveTx = Pick<
+  Tx,
+  "overageEvent" | "payment" | "paymentLeg" | "invoiceLineItem"
+> &
+  Partial<Pick<Tx, "organizationInvoice">>;
 
 function computeRecarvedDraftInvoiceTotals(
   invoice: {
@@ -446,6 +449,8 @@ function computeRecarvedDraftInvoiceTotals(
     sgstPaise?: number | bigint | null;
   },
   basePaise: number,
+  /** The tax the carved line gives up; null when the line carries no tax of its own. */
+  lineTaxCutPaise: number | null,
 ) {
   const oldSubtotal = Math.max(0, Number(invoice.subtotalPaise));
   const newSubtotal = Math.max(0, oldSubtotal - basePaise);
@@ -455,7 +460,9 @@ function computeRecarvedDraftInvoiceTotals(
   const oldTax = oldIgst + oldCgst + oldSgst;
   const standardGstRateBps = 1800;
   let newTax = 0;
-  if (oldTax > 0 && newSubtotal > 0) {
+  if (lineTaxCutPaise !== null) {
+    newTax = Math.max(0, oldTax - lineTaxCutPaise);
+  } else if (oldTax > 0 && newSubtotal > 0) {
     const matchesStandardGst =
       prorate(oldSubtotal, standardGstRateBps, 10_000, "round") === oldTax;
     newTax = matchesStandardGst
@@ -559,16 +566,28 @@ async function recarveDraftInvoiceBase(
     );
   }
 
-  if (typeof tx.invoiceLineItem?.updateMany === "function") {
-    await tx.invoiceLineItem.updateMany({
-      where: { invoiceId: invoice.id, paymentId: parentId },
-      data: { unitPricePaise: { decrement: basePaise } },
-    });
-  }
+  const line = await tx.invoiceLineItem.findFirst({
+    where: { invoiceId: invoice.id, paymentId: parentId },
+    select: { unitPricePaise: true, taxPaise: true },
+  });
+  const lineTaxCutPaise =
+    line && line.taxPaise !== null && line.unitPricePaise > 0
+      ? prorate(basePaise, line.taxPaise, line.unitPricePaise, "round")
+      : null;
+  await tx.invoiceLineItem.updateMany({
+    where: { invoiceId: invoice.id, paymentId: parentId },
+    data: {
+      unitPricePaise: { decrement: basePaise },
+      ...(lineTaxCutPaise !== null && {
+        taxPaise: { decrement: lineTaxCutPaise },
+      }),
+    },
+  });
 
   const updatedInvoiceData = computeRecarvedDraftInvoiceTotals(
     invoice,
     basePaise,
+    lineTaxCutPaise,
   );
   await persistRecarvedDraftInvoice(tx, invoice.id, updatedInvoiceData);
   return "recarved";
