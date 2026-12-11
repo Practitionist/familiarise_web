@@ -8,23 +8,42 @@ import type { VendorStepOutcome } from "./vendor-step";
 /** How long the ACCOUNT step waits before it looks again at the steps still owed. */
 const RECHECK_MS = 60 * 60 * 1000;
 
-/** The person's privacy complaints, and the reports against them that nobody has decided. Both cascade with the account row. */
-function complaintCounts(db: PrismaLike, userId: string) {
+/**
+ * Records that cascade with the account row and that other people or our staff may be writing while
+ * it is removed: complaints, undecided reports, reviews and our decisions to verify them.
+ */
+function othersRecordCounts(db: PrismaLike, userId: string) {
+  const own = { expertProfile: { userId } };
   return [
     db.dpdpGrievance.count({ where: { userId } }),
     db.moderationReport.count({
       where: {
-        targetUserId: userId,
+        OR: [{ targetUserId: userId }, { reportedById: userId }],
         status: { notIn: ["DISMISSED", "ACTION_TAKEN"] },
       },
+    }),
+    db.digitalProductReport.count({
+      where: {
+        OR: [{ product: own }, { reporterId: userId }],
+        resolvedAt: null,
+      },
+    }),
+    db.digitalProductReview.count({
+      where: { OR: [{ product: own }, { buyerId: userId }] },
+    }),
+    db.expertReview.count({
+      where: { OR: [own, { learnerProfile: { userId } }] },
+    }),
+    db.expertProfileVerification.count({
+      where: { ...own, status: { not: "PENDING" } },
     }),
   ];
 }
 
 /**
  * Whether the erased account must stay as a pseudonymous row: money, tax, support or booking
- * history or an open complaint hangs off it, or deleting it would take another record or a file's
- * only pointer with it.
+ * history hangs off it, or deleting it would take somebody else's record or a file's only pointer
+ * with it. `__tests__/fixtures/erasure-inventory.ts` lists every row this must answer for.
  */
 export async function hasRetainedHistory(
   db: PrismaLike,
@@ -38,7 +57,16 @@ export async function hasRetainedHistory(
     db.appointmentParticipant.count({
       where: { OR: [{ userId }, { removedByUserId: userId }] },
     }),
-    db.programAssignment.count({ where: { membership: { userId } } }),
+    db.appointmentFeedback.count({ where: { userId } }),
+    db.rescheduleRequest.count({ where: { initiatedById: userId } }),
+    db.rescheduleProposedTime.count({ where: { proposedById: userId } }),
+    db.membership.count({ where: { userId } }),
+    db.invitation.count({ where: { inviterId: userId } }),
+    db.collaborator.count({ where: { ...ownPlan, acceptedAt: { not: null } } }),
+    db.digitalProductPurchase.count({ where: { buyerId: userId } }),
+    db.expertCustomerRelationship.count({
+      where: { OR: [ownPlan, { buyerUserId: userId }] },
+    }),
     db.erasureRequest.count({
       where: { userId, id: { not: erasureRequestId } },
     }),
@@ -47,7 +75,7 @@ export async function hasRetainedHistory(
     db.expertPayout.count({ where: ownPlan }),
     db.tDSRecord.count({ where: ownPlan }),
     supportRetainedHistoryCount(db, userId),
-    ...complaintCounts(db, userId),
+    ...othersRecordCounts(db, userId),
     db.consultation.count({
       where: {
         OR: [{ requestedBy: { userId } }, { consultationPlan: ownPlan }],
@@ -110,9 +138,16 @@ export async function removeErasedAccount(
   }
   try {
     await db.$transaction(async (tx) => {
-      // A report insert holds a share lock on this row, so one under way commits first and is counted.
+      // A new report, review or decision needs one of these rows, so one under way commits first and is counted.
       await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
-      const kept = await Promise.all(complaintCounts(tx, userId));
+      await tx.$queryRaw`SELECT 1 FROM "ExpertProfile" WHERE "userId" = ${userId} FOR UPDATE`;
+      await tx.$queryRaw`
+        SELECT 1 FROM "DigitalProduct" p JOIN "ExpertProfile" e ON e."id" = p."expertProfileId"
+        WHERE e."userId" = ${userId} FOR UPDATE OF p`;
+      await tx.$queryRaw`
+        SELECT 1 FROM "ExpertProfileVerification" v JOIN "ExpertProfile" e ON e."id" = v."expertProfileId"
+        WHERE e."userId" = ${userId} FOR UPDATE OF v`;
+      const kept = await Promise.all(othersRecordCounts(tx, userId));
       if (kept.some((count) => count > 0)) return;
       await tx.user.deleteMany({
         where: { id: userId, erasedAt: { not: null } },

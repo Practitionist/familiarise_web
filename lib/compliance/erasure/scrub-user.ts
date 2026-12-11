@@ -1164,6 +1164,45 @@ export function purgePublicFootprint(footprint: PublicFootprint): void {
   if (footprint.orgSlugs.length > 0) purgeOrgSurfaces(...footprint.orgSlugs);
 }
 
+/** The step that removes the account row, due once no file from before the erasure can still arrive. */
+const accountStep = (now: Date) => ({
+  vendor: "ACCOUNT" as const,
+  nextRetryAt: new Date(now.getTime() + LATE_WRITE_WINDOW_MS),
+  lastError: "Removed once every other step is confirmed",
+});
+
+/**
+ * Stages the removal of the account row for a person whose own deletion another erasure overtook,
+ * on their open request or a new one. Safe to repeat. The locks are taken in the scrub's order.
+ */
+async function stageAccountRemoval(
+  prisma: Db,
+  userId: string,
+  pseudonymousId: string,
+): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const held = await tx.$queryRaw<
+      unknown[]
+    >`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+    if (held.length === 0) return;
+    const request = await openSelfServiceRequestTx(tx, userId, pseudonymousId);
+    const steps = [
+      { vendor: "NOVU" as const },
+      { vendor: "STREAM" as const },
+      { vendor: "STORAGE" as const },
+      accountStep(new Date()),
+    ];
+    await tx.vendorErasureOutbox.createMany({
+      data: steps.map((step) => ({
+        ...step,
+        erasureRequestId: request.id,
+        vendorRef: userId,
+      })),
+      skipDuplicates: true,
+    });
+  });
+}
+
 /** The scrub is dozens of statements, each a round trip to another region, so the 5 s default could cut it off. */
 const SCRUB_TRANSACTION = { timeout: 20_000 };
 
@@ -1210,6 +1249,9 @@ export async function scrubUser(
     // transient failure was permanent: re-running the erasure reported a
     // clean success and the processor kept the data forever. This is the
     // retry path for exactly that.
+    if (selfService) {
+      await stageAccountRemoval(prisma, userId, existing.pseudonymousId);
+    }
     const vendorFailures = await retryErasedUserVendorCleanup(prisma, userId, {
       image: existing.image,
       profileDisplayImage: existing.profileDisplayImage,
@@ -1297,6 +1339,8 @@ export async function scrubUser(
         description: null,
         experience: null,
         mentoringStyle: null,
+        languages: [],
+        toolsAndTechnologies: [],
         websiteUrl: null,
         twitterUrl: null,
         githubUrl: null,
@@ -1350,13 +1394,14 @@ export async function scrubUser(
     }
 
     // #1598 P4-P0-05 — the consultee's own free text: profile goals, trial
-    // notes and consultation request notes are what they wrote about themselves.
+    // notes and booking request notes are what they wrote about themselves.
     await tx.learnerProfile.updateMany({
       where: { userId },
       data: {
         aboutMe: null,
         goals: null,
         preferredLanguage: null,
+        skillsToDevelop: [],
         careerStage: null,
         budgetPreference: null,
       },
@@ -1366,6 +1411,10 @@ export async function scrubUser(
       data: { notes: null },
     });
     await tx.consultation.updateMany({
+      where: { requestedBy: { userId } },
+      data: { requestNotes: null },
+    });
+    await tx.mentorship.updateMany({
       where: { requestedBy: { userId } },
       data: { requestNotes: null },
     });
@@ -1474,11 +1523,7 @@ export async function scrubUser(
         });
       }
       if (selfService) {
-        vendorStages.push({
-          vendor: "ACCOUNT",
-          nextRetryAt: new Date(now.getTime() + LATE_WRITE_WINDOW_MS),
-          lastError: "Removed once every other step is confirmed",
-        });
+        vendorStages.push(accountStep(now));
       }
       // A step another scrub of this request already settled keeps its status.
       const requestId = erasureRequestId;

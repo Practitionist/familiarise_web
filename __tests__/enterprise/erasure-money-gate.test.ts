@@ -81,7 +81,10 @@ const tx = {
     updateMany: jest.fn(async () => ({ count: 1 })),
     count: jest.fn(async () => 0),
   },
-  mentorship: { count: jest.fn(async () => 0) },
+  mentorship: {
+    updateMany: jest.fn(async () => ({ count: 1 })),
+    count: jest.fn(async () => 0),
+  },
   appointment: { count: jest.fn(async () => 0) },
   session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   account: { deleteMany: jest.fn(async () => ({ count: 0 })) },

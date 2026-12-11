@@ -569,8 +569,63 @@ const complaint = async (userId: string) => {
   return () => prisma.dpdpGrievance.count({ where: { id } });
 };
 
+/** The person's own product on sale, and a report against it by someone else. */
+const productReport =
+  (resolvedAt: Date | null = null) =>
+  async (userId: string) => {
+    const reporter = await seedUser();
+    const domain = await prisma.expertiseDomain.create({
+      data: { name: `db-tier-${randomUUID()}` },
+    });
+    const { id } = await prisma.digitalProductReport.create({
+      data: {
+        reporter: { connect: { id: reporter.userId } },
+        reason: "Copied from my book",
+        resolvedAt,
+        product: {
+          create: {
+            title: "A product",
+            slug: `db-reported-${randomUUID()}`,
+            description: "A product somebody reported.",
+            category: "DOCUMENT",
+            pricePaise: BigInt(0),
+            expertProfile: {
+              create: {
+                userId,
+                domainId: domain.id,
+                scheduleType: "WEEKLY",
+              },
+            },
+          },
+        },
+      },
+    });
+    return () => prisma.digitalProductReport.count({ where: { id } });
+  };
+
+/** Their request to be verified as an expert, in this state. */
+const verification =
+  (status: "PENDING" | "REJECTED") => async (userId: string) => {
+    const domain = await prisma.expertiseDomain.create({
+      data: { name: `db-tier-${randomUUID()}` },
+    });
+    const { id } = await prisma.expertProfileVerification.create({
+      data: {
+        status,
+        expertProfile: {
+          create: { userId, domainId: domain.id, scheduleType: "WEEKLY" },
+        },
+      },
+    });
+    return () => prisma.expertProfileVerification.count({ where: { id } });
+  };
+
 it.each([
   ["keeps the person's privacy complaint", complaint, 1],
+  ["keeps a report against their product", productReport(), 1],
+  ["lets a settled product report go", productReport(new Date()), 0],
+  ["keeps our decision to refuse them", verification("REJECTED"), 1],
+  ["lets an undecided request go", verification("PENDING"), 0],
   ["keeps a report nobody has opened", reportAgainst("PENDING"), 1],
   ["keeps a report under review", reportAgainst("UNDER_REVIEW"), 1],
   ["keeps an escalated report", reportAgainst("ESCALATED"), 1],
@@ -589,44 +644,74 @@ it.each([
   expect(await requestOf(userId)).toMatchObject({ status: "COMPLETED" });
 });
 
-it("keeps a report that was being filed while the account row was being removed", async () => {
-  const { userId } = await seedUser();
-  await deleteOwnAccount(userId);
-  await fourHoursLater(userId);
-  const reporter = await seedUser();
-  let file!: () => void;
-  const filing = new Promise<void>((resolve) => {
-    file = resolve;
-  });
-  let written!: () => void;
-  const inserted = new Promise<void>((resolve) => {
-    written = resolve;
-  });
-  const report = prisma.$transaction(
-    async (tx) => {
-      await tx.moderationReport.create({
+it.each([
+  [
+    "them",
+    (tx: Tx, reporterId: string, userId: string) =>
+      tx.moderationReport.create({
         data: {
           type: "PROFILE",
           reason: "Impersonation",
-          reportedById: reporter.userId,
+          reportedById: reporterId,
           targetUserId: userId,
         },
+      }),
+  ],
+  [
+    "their product",
+    async (tx: Tx, reporterId: string, userId: string) => {
+      const { id } = await tx.digitalProduct.findFirstOrThrow({
+        where: { expertProfile: { userId } },
       });
-      written();
-      await filing;
+      return tx.digitalProductReport.create({
+        data: { reporterId, productId: id, reason: "Copied from my book" },
+      });
     },
-    { timeout: 20_000 },
-  );
-  await inserted;
-  // The removal runs against a report it cannot see yet; it commits moments later.
-  setTimeout(file, 1_500);
-  await retryModerationEnforcement();
-  await report;
+  ],
+])(
+  "keeps a report against %s that was being filed while the account row was being removed",
+  async (_what, file) => {
+    const { userId } = await seedUser();
+    // A settled report holds nothing; it only gives them a product.
+    await productReport(new Date())(userId);
+    await deleteOwnAccount(userId);
+    await fourHoursLater(userId);
+    const reporter = await seedUser();
+    const filing = await holdOpen((tx) => file(tx, reporter.userId, userId));
+    const removal = retryModerationEnforcement();
+    // The removal runs against a report it cannot see yet.
+    await someoneWaits();
+    await filing.release();
+    await removal;
 
-  expect(
-    await prisma.moderationReport.count({ where: { targetUserId: userId } }),
-  ).toBe(1);
-  expect(await prisma.user.count({ where: { id: userId } })).toBe(1);
+    expect(
+      (await prisma.moderationReport.count({
+        where: { targetUserId: userId },
+      })) +
+        (await prisma.digitalProductReport.count({
+          where: { reporterId: reporter.userId },
+        })),
+    ).toBe(1);
+    expect(await prisma.user.count({ where: { id: userId } })).toBe(1);
+  },
+);
+
+it("a deletion that an admin's erasure overtook still removes the account row", async () => {
+  const { userId } = await seedUser();
+  expect((await eraseAsAdmin(userId)).status).toBe(202);
+
+  const response = await deleteOwnAccount(userId);
+
+  expect(response.status).toBe(202);
+  expect((await response.json()).pending).toContain(
+    "the rest of your account record, unless the law makes us keep it",
+  );
+  expect(await prisma.erasureRequest.count({ where: { userId } })).toBe(1);
+  await fourHoursLater(userId);
+  await retryModerationEnforcement();
+  expect(await steps(userId)).toMatchObject({ ACCOUNT: "SENT" });
+  expect(await requestOf(userId)).toMatchObject({ status: "COMPLETED" });
+  expect(await prisma.user.count({ where: { id: userId } })).toBe(0);
 });
 
 /** An open transaction that holds what `take` locked until the returned `release`. */

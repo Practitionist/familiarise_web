@@ -116,9 +116,10 @@ obvious from the compliance side alone. `/finance` and `/enterprise` own it.
   its own transaction; never delete the `User` row at a door. Only the sweep's
   `ACCOUNT` step (`lib/compliance/erasure/account-removal.ts`) removes it, last,
   because the rows under it are the only index to the person's files. It stays
-  for a privacy complaint they made or an undecided report against them: both
-  cascade, so only `hasRetainedHistory` and the count under the row lock keep
-  them. Decision:
+  for any row under it that is also somebody else's record (complaints,
+  undecided reports, reviews, memberships, sales, our verification decisions):
+  they cascade, so only `hasRetainedHistory` and the count under the row locks
+  keep them. Decision:
   `docs/decisions/2026-12-11-self-service-deletion-erasure-request.md`.
 - A scrub claims its request with `claimOpenRequestTx`, never a read and then a
   write, and only a `PENDING` request can be rejected: a rejection that lands
@@ -126,8 +127,10 @@ obvious from the compliance side alone. `/finance` and `/enterprise` own it.
   self-service one open its own request. Hand a request back to `PENDING` only
   through `returnUnscrubbedRequest`.
 - A table that cascades from the account or a profile survives an erasure,
-  because the row usually stays. Add a new one to the scrub
-  (`lib/compliance/erasure/profile-records.ts`) and to the table in
+  because the row usually stays. A new one, or a new text column, fails
+  `__tests__/db/erasure-inventory.db.test.ts` until
+  `__tests__/fixtures/erasure-inventory.ts` says what becomes of it; make the
+  scrub or `hasRetainedHistory` do that, and update the table in
   `docs/compliance/02-dpdp-and-privacy.md`.
 - `ErasureRequest.userId` is null once the account row is gone, and
   `ConsentArtifact.userId` too; a reader of either must accept null.
