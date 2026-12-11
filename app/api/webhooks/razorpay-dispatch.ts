@@ -63,6 +63,7 @@ import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/captured-amount";
 import {
   GatewayCurrencyError,
   gatewayCurrencyCode,
+  requireGatewayCurrency,
   toSettlementCurrency,
 } from "@/lib/payments/validation/currency-guards";
 import {
@@ -598,10 +599,17 @@ export async function processRazorpayWebhookEvent(
         });
         if (!existingRefund) {
           // A parked capture's refund keeps no speed; its event is handled once the capture is known as parked.
-          deferred = !(await prisma.parkedCapture.findUnique({
+          const parked = await prisma.parkedCapture.findUnique({
             where: { gatewayPaymentId: speedEvent.payment_id },
-            select: { id: true },
-          }));
+            select: { currency: true },
+          });
+          if (parked) {
+            requireGatewayCurrency(speedEvent.currency, parked.currency);
+          } else {
+            // Only a real code can wait for its capture to be parked; a blank one throws.
+            gatewayCurrencyCode(speedEvent.currency);
+            deferred = true;
+          }
           break;
         }
         toSettlementCurrency(speedEvent.currency);
