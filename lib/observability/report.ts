@@ -6,11 +6,11 @@
 
 import * as Sentry from "@sentry/core";
 import type { SeverityLevel } from "@sentry/core";
+import { isCallersMalformedIdNow } from "@/lib/observability/caller-request";
 import { isExpectedError } from "@/lib/observability/expected";
 import {
   isDeadlock,
   isExclusionViolation,
-  isInvalidUuidInput,
   isPoolExhaustion,
   isUniqueViolation,
 } from "@/lib/db/pg-errors";
@@ -268,7 +268,7 @@ export function reportSentryError(error: unknown, opts: ReportOpts): string {
   if (
     !opts.expected &&
     !isExpectedError(error) &&
-    !isInvalidUuidInput(error) &&
+    !isCallersMalformedIdNow(error) &&
     opts.level !== "info"
   ) {
     console.error(

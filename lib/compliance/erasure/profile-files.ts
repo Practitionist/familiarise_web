@@ -9,6 +9,7 @@ import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
 import { profileFolder } from "@/lib/storage/profile-folders";
 import { storagePathFromPublicUrl } from "@/lib/storage/public-object-url";
 import { stagedFolder } from "@/lib/storage/upload-staging";
+import { isId } from "@/schemas/common/id";
 import { adminStorage, removeObjects } from "@/lib/supabase-storage-core";
 import type { PlanType } from "@/lib/supabase";
 
@@ -295,10 +296,13 @@ async function listSubfolders(
  * their own folder where they are the expert. Read from the staging bucket, which holds a day of uploads.
  */
 async function stagedSessionFolders(db: Db, userId: string): Promise<string[]> {
-  const staged = await listSubfolders(
-    UPLOAD_STAGING_BUCKET,
-    stagedFolder(DOCUMENTS, "appointments"),
-  );
+  // The bucket outlives the database, so a folder may name a booking no uuid column can hold.
+  const staged = (
+    await listSubfolders(
+      UPLOAD_STAGING_BUCKET,
+      stagedFolder(DOCUMENTS, "appointments"),
+    )
+  ).filter(isId);
   if (staged.length === 0) return [];
   const { asLearner, asExpert } = sessionDocumentParties(userId);
   const booked = (party: Prisma.AppointmentWhereInput) =>
