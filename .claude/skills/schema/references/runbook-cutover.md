@@ -50,7 +50,7 @@ reseeded as **dev and previews**. Nothing is marked applied by hand.
    rehearsal on every Prisma bump.
 5. **Generate `0_baseline` plus `migration_lock.toml`, and fold the sidecars into
    an idempotent migration.** Baseline with `migrate diff --from-empty --to-schema`
-   (`prisma-mechanics.md`), from the schema with the rename C `@map`s removed.
+   (`prisma-mechanics.md`), from the schema, which carries no rename `@map` or `@@map`.
    Add one migration per sidecar object group after it
    (`sidecars-as-migrations.md`), each idempotent, so a rebuilt database has the
    money invariants and the overlap constraint.

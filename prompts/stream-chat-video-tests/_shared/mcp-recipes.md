@@ -30,7 +30,7 @@ Because Netlify Deploy Previews run over HTTPS (`https://deploy-preview-<PR>--fa
 ### Step A — Insert Active Session Row in Supabase (operator-run SQL)
 ```sql
 -- Project ID: pzmbxqdgibfkhjwzeprf
-INSERT INTO "sessions" (
+INSERT INTO "Session" (
   id,
   token,
   "userId",
@@ -104,7 +104,7 @@ SET
   "isTentative" = false,
   "updatedAt" = NOW()
 WHERE id = '<OCCURRENCE_ID>'
-RETURNING id, "appointmentId", "consultantProfileId", "startsAt", "endsAt", "isTentative";
+RETURNING id, "appointmentId", "expertProfileId", "startsAt", "endsAt", "isTentative";
 ```
 
 When setting up multiple occurrences for the **same** consultant in one test run, stagger them sequentially:
@@ -135,7 +135,7 @@ ROLLBACK;
 -- Expect ERROR: 23514: new row for relation "AppointmentOccurrence" violates check constraint "occurrence_confirmed_requires_consultant_chk"
 BEGIN;
   UPDATE "AppointmentOccurrence"
-  SET "consultantProfileId" = NULL, "isTentative" = false
+  SET "expertProfileId" = NULL, "isTentative" = false
   WHERE id = 'e2ccb6d2-26b3-4860-9f27-336af511bf21';
 ROLLBACK;
 ```

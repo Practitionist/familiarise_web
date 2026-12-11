@@ -12,8 +12,8 @@ Rules under test (doc + code):
 - After every case: R-03 (the `Trial` row via the appointment), R-04, R-05 (H1), R-07, and this:
 
 ```sql
-SELECT id, status, "subscriptionPlanId", "appointmentId", "paymentId", "paymentDueAt", notes, "completedAt", "convertedToSubscriptionId"
-FROM "Trial" WHERE "consultantProfileId" = :h1Cid ORDER BY "createdAt" DESC LIMIT 5;
+SELECT id, status, "mentorshipPlanId", "appointmentId", "paymentId", "paymentDueAt", notes, "completedAt", "convertedToMentorshipId"
+FROM "Trial" WHERE "expertProfileId" = :h1Cid ORDER BY "createdAt" DESC LIMIT 5;
 ```
 
 Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTrialPriceInPaise = 0` (S-11 setup). If the floor is above 0, the free-trial cases are BLOCKED.

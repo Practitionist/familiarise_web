@@ -151,7 +151,7 @@ Strike query (run before and after each case):
 
 ```sql
 SELECT id, message, context->>'strike' AS cause, context->>'appointmentId' AS appt, "createdAt"
-FROM "system_events"
+FROM "SystemEvent"
 WHERE category = 'BOOKING' AND context ? 'strike' AND context->>'consultantProfileId' = :cid
 ORDER BY "createdAt" DESC;
 ```

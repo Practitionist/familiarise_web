@@ -91,7 +91,7 @@ approved psql session); the QA agent must not run it. Use the prefix
 ```sql
 -- operator-run in the Supabase SQL editor; project pzmbxqdgibfkhjwzeprf
 WITH new_org AS (
-  INSERT INTO "organizations"
+  INSERT INTO "Organization"
     (id, slug, name, status, "canSponsor", "canHost", "rootId", "createdAt", "updatedAt")
   VALUES (
     gen_random_uuid()::text,
@@ -106,7 +106,7 @@ WITH new_org AS (
   )
   RETURNING id, slug
 )
-UPDATE "organizations" o
+UPDATE "Organization" o
    SET "rootId" = new_org.id
   FROM new_org
  WHERE o.id = new_org.id
@@ -115,7 +115,7 @@ RETURNING o.id, o.slug;
 
 **Cleanup at case end:**
 ```sql
-DELETE FROM "organizations"
+DELETE FROM "Organization"
 WHERE slug LIKE 'test-2026-%' AND "createdAt" < NOW() - INTERVAL '2 hours';
 ```
 
@@ -369,7 +369,7 @@ If any step fails, stop and resolve before starting cases.
 1. **UI** — walk `/form/onboarding`, pick "Organization Owner".
 2. **SQL fallback:**
    ```sql
-   UPDATE users
+   UPDATE "User"
       SET role = 'ORG_OPERATOR', "onboardingCompleted" = true
     WHERE email = '<test-email>';
    ```

@@ -1854,7 +1854,7 @@ erDiagram
 
 Every enum in the schema and its values.
 
-The `LEARNER` value of `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole` is stored as `CONSULTEE` (`@map("CONSULTEE")`) until the cutover. The `EXPERT` value of `ParticipantRole`, `RescheduleInitiatorRole`, `DocumentUploadRole` and `RatingCause` is stored as `CONSULTANT` (`@map("CONSULTANT")`) until the cutover; `PlatformRole` keeps `CONSULTANT`.
+Every enum value is stored under its own name, with no `@map`, except the lowercase labels of `MeetingEndReason` and the resolutions of `VideoResolution`. `LEARNER` is a value of `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole`; `EXPERT` is a value of `ParticipantRole`, `RescheduleInitiatorRole`, `DocumentUploadRole` and `RatingCause`; `PlatformRole` keeps `CONSULTANT`.
 
 | Enum                                | Values                                                                                                                                                                     |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

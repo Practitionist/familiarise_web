@@ -32,9 +32,9 @@ SELECT "refundOwedKey", "refundOwedPaise", "refundOwedReason", "refundOwedAt", "
 
 ```sql
 BEGIN;
-UPDATE "Consultation" SET "requestStatus" = 'CANCELLED', "cancelledAt" = now() WHERE id = (SELECT "consultationId" FROM "Appointment" WHERE id = :aid);
+UPDATE "Consultation" SET "status" = 'CANCELLED', "cancelledAt" = now() WHERE id = (SELECT "consultationId" FROM "Appointment" WHERE id = :aid);
 UPDATE "AppointmentOccurrence" SET "completionStatus" = 'CANCELLED', "deletedAt" = now() WHERE "appointmentId" = :aid;
-UPDATE "Payment" SET "refundOwedKey" = 'cancel:' || :aid || ':' || id, "refundOwedPaise" = amount,
+UPDATE "Payment" SET "refundOwedKey" = 'cancel:' || :aid || ':' || id, "refundOwedPaise" = "amountPaise",
   "refundOwedReason" = 'qa-MO-56 emulated crash after commit', "refundOwedAt" = now() - interval '20 minutes', "refundOwedAttempts" = 0
 WHERE "appointmentId" = :aid AND "paymentStatus" = 'SUCCEEDED' RETURNING id;
 COMMIT;
@@ -139,7 +139,7 @@ VALUES (gen_random_uuid(), :amount, 'INR', 'PENDING', 'pending_qa-MO-59', 'cance
 
 ```sql
 SELECT (SELECT count(*) FROM "LedgerTransaction" WHERE "idempotencyKey" = 'booking:' || :pid) AS journals,
-       (SELECT count(*) FROM "ConsultantEarnings" WHERE "paymentId" = :pid) AS earnings,
+       (SELECT count(*) FROM "ExpertEarnings" WHERE "paymentId" = :pid) AS earnings,
        (SELECT count(*) FROM "PaymentLeg" WHERE "paymentId" = :pid) AS legs,
        (SELECT "paymentStatus" FROM "Payment" WHERE id = :pid) AS status;
 ```
@@ -252,7 +252,7 @@ Run MQ-1 for each, and the MO-63 count query read as journals 1, earnings N, leg
 ```sql
 SELECT array_agg("cycleOrdinal" ORDER BY "cycleOrdinal") AS ordinals,
        sum("grossAmountPaise") AS gross, count(*) FILTER (WHERE "holdUntil" IS NOT NULL) AS held
-FROM "ConsultantEarnings" WHERE "paymentId" = :pid;
+FROM "ExpertEarnings" WHERE "paymentId" = :pid;
 ```
 
 **Probe further:** on `dev` before the fix for issue #2962 the expected result is the parked state, and the report must say which of these it saw: (a) parked: the plan, its placeholder appointment and the `HELD` participant exist from checkout but look unpaid, the payment is `SUCCEEDED` with a `REQUIRES_MANUAL_RECOVERY` description, one `LedgerTransaction` with `idempotencyKey = 'unapplied:<paymentId>'`, no `booking:` journal and no earnings; (b) no booking at all (no plan or appointment for the payment); (c) no journals at all, not even the `unapplied:` receipt. Only (a) is the known parked state; (b) and (c) are separate findings. Retire the posted event ids at cleanup as in MO-63.

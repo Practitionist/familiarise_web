@@ -355,7 +355,7 @@ arbiter and the route handles its refusal. Record:
 The procedure until the cutover is short, and the ordering is what matters.
 
 Edit `prisma/schema.prisma`, keeping to the freeze: additive only, money columns
-as `BigInt` paise named with a `Paise` suffix (`*Minor` only where the currency varies; a renamed field keeps its column with `@map` until the cutover, and a rename that changes a JSON key, query parameter or enum value adds its rows to `docs/api/wire-change-ledger.md` in the same pull request), and enums declared below the models that use them. Add any
+as `BigInt` paise named with a `Paise` suffix (`*Minor` only where the currency varies; a field has no `@map`, so the column carries the field name, and a rename that changes a JSON key, query parameter or enum value adds its rows to `docs/api/wire-change-ledger.md` in the same pull request), and enums declared below the models that use them. Add any
 constraint or trigger the change needs to the appropriate file in `prisma/sql/`
 rather than assuming `db push` will carry it. Update the seed suite so it
 populates the new shape from the first day, because new tables are written from every code path rather than backfilled. Run the type-check and the affected
@@ -502,7 +502,7 @@ and a database rebuilt from that baseline would come up without the money
 invariants or the overlap constraint. The three SQL files must be appended to
 the baseline migration, or committed as a migration that immediately follows it.
 
-The renames made before launch ran against mock data as `@map` and `@@map` with no DDL. The type changes and the id change to UUIDv7 are planned for the cutover baseline and have not run; they will use a reseed. `references/live-data-playbook.md` shows how each would run on production data, and section 18 there lists the shortcuts not to copy after launch.
+The renames made before launch ran against mock data as `@map` and `@@map` with no DDL; the cutover baseline removes those maps (`docs/decisions/2026-12-11-baseline-drops-maps.md`), so every table, column and enum type carries its Prisma name and only an enum value with stored text such as `call_ended` keeps a `@map`. The type changes and the id change to UUIDv7 are planned for the cutover baseline and have not run; they will use a reseed. `references/live-data-playbook.md` shows how each would run on production data, and section 18 there lists the shortcuts not to copy after launch.
 
 The baseline pull requests land on the `feat/cutover-baseline` branch, never on
 `dev`, because an add, a rename or a CHECK cannot reach a database that lacks it

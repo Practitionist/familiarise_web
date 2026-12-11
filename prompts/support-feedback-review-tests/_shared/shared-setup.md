@@ -135,7 +135,7 @@ if (process.argv[2]) console.log(totp(process.argv[2]));
 Operators cannot disable two-factor authentication themselves, by design. `POST /api/auth/two-factor/disable` returns `403` with `{"code":"TWO_FACTOR_REQUIRED","message":"Two-factor authentication is required for staff."}`. Revert in lane 06 with SQL, after confirming the exact column names with `information_schema.columns` for `"twoFactor"` and `users`:
 
 ```sql
-delete from "twoFactor" where "userId" in ('<staff id>','<admin id>');
+delete from "TwoFactor" where "userId" in ('<staff id>','<admin id>');
 update users set "twoFactorEnabled" = false where id in ('<staff id>','<admin id>');
 ```
 
