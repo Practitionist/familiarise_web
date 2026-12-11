@@ -314,7 +314,7 @@ const data: UseCasePageData = {
       {
         question: "I'm outside India. Can I book?",
         answer:
-          "Yes. Prices are shown in your local currency and charged in rupees. Services to buyers outside India are zero-rated for GST as an export of services.",
+          "Yes. Prices are shown and charged in rupees, and your bank converts the amount. You pay the same price and tax as a buyer in India.",
       },
     ],
   },
