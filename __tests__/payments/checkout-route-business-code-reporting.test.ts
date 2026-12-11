@@ -392,7 +392,7 @@ it("a schema refusal out of handleCheckout answers 400 naming the field", async 
       {
         code: "invalid_type",
         expected: "string",
-        received: "undefined",
+        input: undefined,
         path: ["consumerStateCode"],
         message: "Select your billing state.",
       },

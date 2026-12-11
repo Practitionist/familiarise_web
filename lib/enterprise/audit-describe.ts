@@ -54,8 +54,8 @@ const DetailsSchema = z
     programId: str,
     invoiceId: str,
     effectiveTo: z.string().nullable().optional().catch(undefined),
-    from: z.unknown(),
-    to: z.unknown(),
+    from: z.unknown().optional(),
+    to: z.unknown().optional(),
     mode: str,
     reason: z.string().nullable().optional().catch(undefined),
     role: str,
@@ -69,7 +69,7 @@ const DetailsSchema = z
     selfLeave: z.boolean().optional().catch(undefined),
     fileName: str,
     planType: str,
-    patch: z.record(z.unknown()).optional().catch(undefined),
+    patch: z.record(z.string(), z.unknown()).optional().catch(undefined),
   })
   .catch({ from: undefined, to: undefined });
 

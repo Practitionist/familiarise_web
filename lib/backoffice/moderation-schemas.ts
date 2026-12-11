@@ -59,6 +59,7 @@ export type ModerationSideEffects = z.infer<typeof moderationSideEffectsSchema>;
 /** A stored side-effect summary (a JSON column): read as the schema, or null when it is not one. */
 const storedSideEffects = z
   .unknown()
+  .optional()
   .transform((v): ModerationSideEffects | null => {
     const parsed = moderationSideEffectsSchema.safeParse(v);
     return parsed.success ? parsed.data : null;
@@ -236,7 +237,7 @@ export type ModerationReview = z.infer<typeof moderationReviewItemSchema>;
 
 export const moderationReviewsPageSchema = z.object({
   reviews: z.array(moderationReviewItemSchema),
-  distribution: z.record(z.number()),
+  distribution: z.record(z.string(), z.number()),
   pagination: pageMeta,
 });
 export type ModerationReviewsPageInput = z.input<

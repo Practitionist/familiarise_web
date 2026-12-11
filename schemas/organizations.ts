@@ -270,9 +270,11 @@ export const MembersListResponseSchema = z.object({
       perPage: z.number().int().positive(),
     })
     .optional(),
-  counts: z.record(MemberRoleSchema, z.number().int().nonnegative()).optional(),
+  counts: z
+    .partialRecord(MemberRoleSchema, z.number().int().nonnegative())
+    .optional(),
   personaCounts: z
-    .record(PersonaSchema, z.number().int().nonnegative())
+    .partialRecord(PersonaSchema, z.number().int().nonnegative())
     .optional(),
 });
 

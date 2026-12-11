@@ -51,7 +51,7 @@ interface InviteResult {
  * a typed parse instead of silently `as`-casting through `unknown`.
  */
 const ZodFlattenedErrorSchema = z.object({
-  fieldErrors: z.record(z.array(z.string())).optional(),
+  fieldErrors: z.record(z.string(), z.array(z.string())).optional(),
   formErrors: z.array(z.string()).optional(),
 });
 
