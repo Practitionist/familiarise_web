@@ -43,6 +43,11 @@ jest.mock("../../lib/maintenance", () => ({
   })),
 }));
 
+const readMaintenancePhase = jest.fn(async () => "OFF");
+jest.mock("../../lib/maintenance-cron", () => ({
+  readMaintenancePhase: () => readMaintenancePhase(),
+}));
+
 jest.mock("../../lib/stream/health", () => ({
   getStreamStatus: jest.fn(async () => ({
     configured: true,
@@ -103,6 +108,12 @@ describe("GET /api/health", () => {
     expect(typeof body.platform.processUptimeMs).toBe("number");
     expect(findFirst).toHaveBeenCalledTimes(1);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("reads the maintenance phase, which rewrites a mirror Redis lost", async () => {
+    await GET(request());
+
+    expect(readMaintenancePhase).toHaveBeenCalledTimes(1);
   });
 
   it("reports a first-await stall under platform and leaves the database verdict alone", async () => {
