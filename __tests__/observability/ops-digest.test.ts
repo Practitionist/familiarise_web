@@ -210,6 +210,23 @@ describe("daily ops digest", () => {
   });
 
   it.each([
+    ["false", "All clear", "Expected until payouts go live"],
+    ["true", "0 new, 1 standing", "Live payouts are on"],
+  ])(
+    "lists a live RazorpayX key with no proxy, payouts on = %s",
+    async (livePayouts, headline, line) => {
+      process.env.RAZORPAY_KEY_ID = "rzp_live_key";
+      delete process.env.RAZORPAYX_EGRESS_PROXY_URL;
+      process.env.ENABLE_LIVE_PAYOUTS = livePayouts;
+      const result = await run();
+      expect(result.headline).toBe(headline);
+      expect(sentEmail().text).toContain(
+        `${line}: RAZORPAYX_EGRESS_PROXY_URL not configured`,
+      );
+    },
+  );
+
+  it.each([
     [
       "a refused send",
       () =>
