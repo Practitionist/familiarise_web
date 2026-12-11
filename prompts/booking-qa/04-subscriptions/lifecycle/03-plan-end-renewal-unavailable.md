@@ -51,7 +51,7 @@
 
 1. On SU-78's plan before settlement, as B2 and as H2, look for any offer of extra weeks, "extend", "keep going", or a choice between weeks and a refund.
 2. Search every subscription page you visited in this folder for "Regular time", "same time every week", "Extend the period".
-3. Run SQL: `SELECT count(*) FROM "PlanEndChoice"; SELECT count(*) FROM "RegularTime";`
+3. The `PlanEndChoice` and `RegularTime` tables no longer exist in the baseline schema, so there is no SQL count to run; confirm in the schema that neither is back (NEEDS A PERSON if this case should check something else).
 
 **Expect:**
 

@@ -72,7 +72,7 @@ update "AppointmentFeedback" set "organizationId" = '<org id>' where id in (<ids
 ## Database assertions
 
 - Session rating: `select rating, "ratingCause" from "AppointmentFeedback" where id = '<id>'` after each of SFR-04-01 to SFR-04-07.
-- Review revisions: `select "revisionNo", rating, "afterPublicReply" from "ConsultantReviewRevision" where "reviewId" = '<id>' order by "revisionNo"`.
+- Review revisions: `select "revisionNo", rating, "afterPublicReply" from "ExpertReviewRevision" where "reviewId" = '<id>' order by "revisionNo"`.
 - Score columns after the lane: equal to the recorded originals, including `ratingAggregatedAt`. Verify with a second read after the restore update.
 - Organisation summary arithmetic: compute the average in SQL from the tagged rows and compare with the API value.
 

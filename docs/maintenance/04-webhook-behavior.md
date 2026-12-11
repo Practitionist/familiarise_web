@@ -4,6 +4,8 @@
 
 All inbound webhook receivers (`/api/webhooks/*`) are **strictly exempt from edge maintenance mode (`DEGRADED` and `OFFLINE`)**. Payment confirmations, banking reversals, video recording completions, and email bounce/complaint suppressions continue ingesting even when interactive user routes are paused.
 
+One state does stop them: a Netlify password on the whole site, the fence of the production cutover. Every receiver then answers 401. Razorpay and Resend retry that; Stream does not. The steps are in "The production fence" of `.claude/skills/schema/references/runbook-cutover.md`.
+
 ---
 
 ## 1. Provider Delivery Semantics, Timeouts & Failure Modes
