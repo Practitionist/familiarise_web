@@ -39,12 +39,11 @@ reseeded as **dev and previews**. Nothing is marked applied by hand.
      (`docs/prisma/07-sidecars-to-migrations-plan.md`, section 8). After the
      hand edits in step 5, add each intended difference (the `btree_gist` move)
      to the allowlist and re-run.
-   - Atomicity test: apply a migration whose second statement fails and record
-     whether the first statement stayed committed. This settles the reported
-     per-statement commit (`prisma-mechanics.md`). Then repeat it with the two
-     statements wrapped in `BEGIN;` and `COMMIT;` and confirm the first is rolled
-     back, which is what the constraint replacements in
-     `sidecars-as-migrations.md` rely on.
+   - Atomicity test (done, rehearsal 4 in `docs/prisma/08-cutover-rehearsals.md`):
+     an unwrapped file commits each statement on its own, and the same file
+     wrapped in `BEGIN;` and `COMMIT;` commits nothing when any statement fails.
+     Re-run it on every Prisma bump with
+     `scripts/dev/cutover-rehearsals/04-failed-migration.sh`.
    - `SET` versus `SET LOCAL` test: apply a migration that sets `lock_timeout`
      each way and read the setting from a second statement in the same file.
    - Partial-index test: declare one partial unique index in the schema and see
@@ -223,21 +222,41 @@ project that already holds a table. What it checks is in
 
 ## When a migration fails
 
-`migrate deploy` stops on the first failure, records the migration as failed, and
-every later `migrate deploy` then refuses with `P3009`. If a statement failed
-partway, the error is `P3018`. Do not re-run `migrate deploy` hoping it passes.
+Rehearsed on 11 December 2026 (`docs/prisma/08-cutover-rehearsals.md`, rehearsal
+4). `migrate deploy` stops on the first failure, records the migration as failed
+(a `_prisma_migrations` row with no `finished_at`), and every later
+`migrate deploy` then refuses with `P3009`. Do not re-run `migrate deploy`
+hoping it passes.
 
 1. Run `npx prisma migrate status` and note the failed migration's name.
-2. Inspect the database to see which of its statements committed. Because of the
-   reported per-statement commit, assume some did until the rehearsal proves
-   otherwise.
-3. Choose the direction:
-   - Most of it applied: finish the rest by hand with `psql "$DIRECT_URL"`, then
-     `npx prisma migrate resolve --applied <name>`.
-   - Little of it applied: undo the committed part by hand, then
-     `npx prisma migrate resolve --rolled-back <name>`, fix the file and deploy
-     again.
-4. Run `npx prisma migrate status`, then `scripts/ci/check-db-sidecars.ts`.
+2. Find the cause. A file in the gate's shape (`BEGIN; … COMMIT;`) does **not**
+   report it: Prisma prints only
+   `Error: ERROR: current transaction is aborted, commands ignored until end of transaction block`,
+   with no `P3018` and no failing statement. Read the cause in the database's own
+   log (Supabase: Logs, Postgres). Replaying the file with
+   `psql "$DIRECT_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/<name>/migration.sql`
+   also shows it, but a replay that now succeeds commits the migration; if it
+   does, finish with `migrate resolve --applied` (step 3).
+3. See what committed.
+   - A file in the gate's shape commits **nothing** when any statement fails,
+     whatever the cause (a lock timeout included): rolled back whole.
+   - An unwrapped file (a `CONCURRENTLY` index, or one the gate never saw)
+     commits statement by statement: every statement before the failing one stays
+     committed. A failed `CREATE INDEX CONCURRENTLY` also leaves an `INVALID`
+     index (`indisvalid = false` in `pg_index`); `DROP INDEX` it first.
+4. Choose the direction.
+   - Nothing committed: `npx prisma migrate resolve --rolled-back <name>`. Then
+     edit the file if the cause was in it (Prisma accepted the edit after the
+     rollback), or leave it unchanged when the cause was transient, such as a lock
+     timeout, and run `migrate deploy`.
+   - Part committed, and most of it applied: finish the rest by hand with
+     `psql "$DIRECT_URL"`, then `npx prisma migrate resolve --applied <name>`.
+   - Part committed, and little of it applied: undo the committed part by hand
+     first, then `migrate resolve --rolled-back <name>`, fix the file and deploy.
+     Rolling back **without** the undo fails the next deploy with
+     `relation … already exists` and records a second failed row.
+5. Run `npx prisma migrate status`, then `scripts/ci/check-db-sidecars.ts`.
+   `_prisma_migrations` keeps one row per attempt; the rolled-back rows stay.
 
 A migration written idempotently with one object per file (`sidecars-as-migrations.md`)
 usually needs only the rolled-back path followed by a plain re-run. The CI job
