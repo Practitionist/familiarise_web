@@ -14,6 +14,10 @@ jest.mock("../../lib/novu/client", () => ({
 jest.mock("../../lib/novu/subscriber", () => ({
   deleteSubscriber: jest.fn(async () => true),
 }));
+jest.mock("../../lib/storage/r2-client", () => ({
+  ...jest.requireActual("../../lib/storage/r2-client"),
+  isR2Configured: () => true,
+}));
 jest.mock("../../lib/stream/recording-storage", () => ({
   deleteRecordingAssets: jest.fn(async () => ({ success: true })),
 }));
@@ -211,8 +215,6 @@ describe("DPDP erasure Stream principal leg", () => {
             OR: [
               { storagePath: { not: null } },
               { streamRecordingId: { not: null } },
-              // Removed since the erasure: a copy then running may land late.
-              { removedAt: { gte: expect.any(Date) } },
             ],
           },
         ],

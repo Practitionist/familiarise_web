@@ -899,6 +899,14 @@ export async function headR2Object(opts: {
  * One ListObjectsV2 page of keys under `prefix`, after `startAfter` when given;
  * `truncated` means more keys remain. `objects` pairs each key with its age.
  */
+/** R2 said the bucket does not exist, as opposed to failing to answer. */
+export class R2NoSuchBucketError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "R2NoSuchBucketError";
+  }
+}
+
 export async function listR2Keys(opts: {
   prefix: string;
   maxKeys: number;
@@ -927,10 +935,12 @@ export async function listR2Keys(opts: {
     signal: opts.signal,
   });
   if (!response.ok) {
-    const detail = formatR2ErrorDetail(await response.text().catch(() => ""));
-    throw new Error(
-      `R2 ListObjectsV2 failed (${response.status} ${response.statusText})${detail}`,
-    );
+    const body = await response.text().catch(() => "");
+    const message = `R2 ListObjectsV2 failed (${response.status} ${response.statusText})${formatR2ErrorDetail(body)}`;
+    if (response.status === 404 && /<Code>NoSuchBucket<\/Code>/.test(body)) {
+      throw new R2NoSuchBucketError(message);
+    }
+    throw new Error(message);
   }
   const xml = await response.text();
   const objects = Array.from(

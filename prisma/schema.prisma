@@ -1513,8 +1513,8 @@ model OrganizationTaxInfo {
   /// Also the registered address's state in India: there is no second state column.
   gstStateCode           String?         @db.VarChar(2)
   /// The address on the GST registration, or the principal place of business when unregistered;
-  /// line 1, city, postal code and country are all-or-nothing, and an Indian postal code is a
-  /// 6-digit PIN (CHECK organization_tax_info_address_complete).
+  /// line 1, city and country are all-or-nothing, and an Indian address has a 6-digit PIN as its
+  /// postal code (CHECK organization_tax_info_address_complete).
   registeredAddressLine1 String?         @db.VarChar(100)
   registeredAddressLine2 String?         @db.VarChar(100)
   registeredCity         String?         @db.VarChar(50)
@@ -6916,7 +6916,8 @@ model CreditNote {
   voidedInvoiceId String?              @unique
   voidedInvoice   OrganizationInvoice? @relation("CreditNoteVoidedInvoice", fields: [voidedInvoiceId], references: [id], onDelete: Restrict)
   reason          String?
-  /// Issued past the CGST s.34(2) cutoff: no tax reversed, so it stays out of GSTR-1.
+  /// Reverses no tax, so it stays out of GSTR-1: issued past the CGST s.34(2) cutoff, or for a
+  /// member-paid overage base, whose tax stays due on the invoice.
   isCommercial    Boolean              @default(false)
 
   // #778 §D — IRP reports credit/debit notes as their own document types for
@@ -6930,6 +6931,9 @@ model CreditNote {
   cgstPaise     BigInt @default(0)
   sgstPaise     BigInt @default(0)
   totalPaise    BigInt
+  /// Tax of the credited supply that a note past the cutoff left unreversed. The note takes it off what
+  /// the invoice can still be credited, on top of `totalPaise`.
+  unreversedTaxPaise BigInt @default(0)
 
   status   CreditNoteStatus @default(DRAFT)
   issuedAt DateTime? @db.Timestamptz(3)

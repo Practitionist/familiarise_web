@@ -222,3 +222,34 @@ it("keeps a request the sweep completed closed when an older admin attempt then 
     }),
   ).toEqual({ status: "SENT" });
 });
+
+it("leaves a scrubbed request in progress when a read after the scrub fails, so the sweep completes it", async () => {
+  mockOperator.id = (await seedUser("ADMIN")).userId;
+  const { userId } = await seedUser();
+  await prisma.user.update({
+    where: { id: userId },
+    data: { erasedAt: longErased(), pseudonymousId: `pseudo-${randomUUID()}` },
+  });
+  const request = await prisma.erasureRequest.create({
+    data: { userId, status: "PENDING" },
+  });
+  // The pass's last step fails here, so the route reads what is owed.
+  mockProfileFiles.failures = ["profile_files: listing failed"];
+  const read = jest
+    .spyOn(prisma.vendorErasureOutbox, "findMany")
+    .mockRejectedValueOnce(new Error("connection lost"));
+
+  const response = await process(request.id);
+
+  expect(read).toHaveBeenCalled();
+  read.mockRestore();
+  mockProfileFiles.failures = [];
+  expect(response.status).toBe(500);
+  expect(await requestStatus(request.id)).toBe("IN_PROGRESS");
+  await prisma.vendorErasureOutbox.updateMany({
+    where: { erasureRequestId: request.id, status: "RETRY" },
+    data: { nextRetryAt: new Date("2000-01-01T00:00:00Z") },
+  });
+  await retryModerationEnforcement();
+  expect(await requestStatus(request.id)).toBe("COMPLETED");
+});

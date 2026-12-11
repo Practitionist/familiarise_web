@@ -208,6 +208,42 @@ it("a USD speed change dead-letters and leaves its refund's metadata alone", asy
   ).toEqual({ metadata: { reservationId: "r-1" } });
 });
 
+describe("a speed change whose refund has no row", () => {
+  const speedChange = (over: Record<string, unknown>) =>
+    deliver(
+      "refund.speed_changed",
+      refundPayload({ speed_processed: "instant", ...over }),
+    );
+
+  it("of a parked capture is refused in any currency but that capture's", async () => {
+    const payment_id = `pay_${shortId()}`;
+    await prisma.parkedCapture.create({
+      data: {
+        gatewayPaymentId: payment_id,
+        reason: "NOT_INR",
+        currency: "USD",
+        amountMinor: BigInt(20_000),
+      },
+    });
+    for (const currency of ["EUR", "INR", " "]) {
+      expect(await speedChange({ payment_id, currency })).toMatchObject(
+        DEAD_LETTERED,
+      );
+    }
+    for (const currency of ["usd", undefined]) {
+      expect(await speedChange({ payment_id, currency })).toMatchObject({
+        processed: true,
+        error: null,
+      });
+    }
+  });
+
+  it("of an unknown payment waits, unless its code names no currency", async () => {
+    expect(await speedChange({ currency: "EUR" })).toMatchObject(WAITING);
+    expect(await speedChange({ currency: " " })).toMatchObject(DEAD_LETTERED);
+  });
+});
+
 describe("a USD refund whose capture may still be parked waits", () => {
   it("when no payment is recorded for it", async () => {
     expect(await deliver("refund.processed", refundPayload({}))).toMatchObject(

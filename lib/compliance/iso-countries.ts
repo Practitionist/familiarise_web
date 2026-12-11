@@ -1,6 +1,6 @@
 /**
- * The 249 country codes ISO 3166-1 alpha-2 assigns. CHECK
- * organization_tax_info_address_complete carries the same list in SQL.
+ * The 249 country codes ISO 3166-1 alpha-2 assigns. CHECKs organization_tax_info_address_complete
+ * and organization_invoice_parties_complete carry the same list in SQL.
  */
 const ASSIGNED = `
 AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ

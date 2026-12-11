@@ -31,7 +31,10 @@ import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { createRazorpayOrder } from "@/lib/payments/core/razorpay";
 import { PaymentError } from "@/lib/payments/core/types";
 import { refusalJson } from "@/lib/errors/refusal-json";
-import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import {
+  SETTLEMENT_CURRENCY,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 import {
   assertOrgBillingAvailable,
   currentGstRegime,
@@ -129,7 +132,7 @@ export async function GET(
   ]);
 
   return NextResponse.json({
-    data: topUps,
+    data: topUps.map(withSettlementCurrency),
     meta: { total, page, perPage },
   });
 }
