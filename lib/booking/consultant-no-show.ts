@@ -519,7 +519,7 @@ export async function claimNoShowTx(
     actorUserId,
     reason: "#471 consultant no-show — auto-cancelled + refunded",
     data: {
-      cancellationReason: CancellationReason.CONSULTANT_UNAVAILABLE,
+      cancellationReason: CancellationReason.EXPERT_UNAVAILABLE,
       cancellationNotes: "#471 consultant no-show — auto-cancelled + refunded",
       cancelledAt: now,
     },

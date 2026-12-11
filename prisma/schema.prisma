@@ -866,13 +866,13 @@ enum SupportPriority {
 
 enum SupportIssueType {
   // Session Issues
-  CONSULTANT_NO_SHOW
-  CONSULTANT_LATE
+  EXPERT_NO_SHOW
+  EXPERT_LATE
   SESSION_ENDED_EARLY
   SESSION_QUALITY_POOR
   COMMUNICATION_ISSUE
   TECHNICAL_ISSUES
-  WRONG_CONSULTANT
+  WRONG_EXPERT
 
   // Access & Scheduling
   ACCESS_ISSUE
@@ -2880,7 +2880,7 @@ enum LedgerAccountKind {
   PLATFORM_PROMO // contra-revenue: platform-funded grants/comps + referral credits
   REFERRAL_CREDIT_LIABILITY // vested, unredeemed referral credit owed as future discount
   DISCOUNT // contra-revenue: discount given to the buyer (#771 AF-3 booking posting)
-  CONSULTANT_PAYABLE // owed to a consultant
+  EXPERT_PAYABLE // owed to a consultant
   ORG_PAYABLE // owed to a host org
   ORG_RECEIVABLE // an INVOICE-funded org owes us (accrued, cleared on invoice payment)
   // A consultant owes us money we already disbursed to them and cannot pull
@@ -2888,7 +2888,7 @@ enum LedgerAccountKind {
   // from ORG_RECEIVABLE on purpose: that one is an org's invoice receivable,
   // and a consultant balance parked in an org-scoped kind misreports both the
   // org-receivables query and the chart of accounts. Always consultant-scoped.
-  CONSULTANT_RECEIVABLE // clawback owed BY a consultant (no inbound recovery path)
+  EXPERT_RECEIVABLE // clawback owed BY a consultant (no inbound recovery path)
   TDS_PAYABLE // TDS withheld, owed to the government
   GST_PAYABLE // GST collected, owed to the government
   UNAPPLIED_RECEIPTS // a capture staged for auto-refund, owed back to the payer
@@ -3944,15 +3944,15 @@ enum CancellationReason {
   NO_LONGER_NEEDED
 
   // Consultant-initiated
-  CONSULTANT_UNAVAILABLE
-  CONSULTANT_EMERGENCY
+  EXPERT_UNAVAILABLE
+  EXPERT_EMERGENCY
 
   // System-initiated
   PAYMENT_FAILED
   EXPIRED
 
   // Issue-related
-  CONSULTANT_ISSUE
+  EXPERT_ISSUE
   TECHNICAL_ISSUE
 
   // Moderation-initiated (#693) — staff suspend/ban bulk-cancels
@@ -6619,7 +6619,7 @@ model ExpertPayout {
 
   // W1a — clawback counterpart of OrganizationPayout.clawbackAmountPaise.
   // Raised when an earning already PAID here is later reversed (a refund or a
-  // lost dispute). The amount is booked to CONSULTANT_RECEIVABLE and netted
+  // lost dispute). The amount is booked to EXPERT_RECEIVABLE and netted
   // from the consultant's next payouts (clawback-recovery.ts). Amount is NET
   // of TDS: the transfer was net, `recordTdsReversal` owns the tax leg, and
   // clawing back gross would take back tax the platform never disbursed.

@@ -191,7 +191,7 @@ describe("a full refund of a LICENSE-funded booking", () => {
       debits.map((d) => [d.account.kind, d.amountPaise]),
     );
 
-    expect(byKind.CONSULTANT_PAYABLE).toBe(CONSULTANT_SHARE);
+    expect(byKind.EXPERT_PAYABLE).toBe(CONSULTANT_SHARE);
     expect(byKind.ORG_PAYABLE).toBe(ORG_SHARE);
     expect(byKind.GST_PAYABLE).toBeUndefined();
     // The residual is the platform's own cut, returned in full.
@@ -272,7 +272,7 @@ describe("a refund of a LICENSE-funded booking whose consultant was already paid
       postings: [
         {
           account: {
-            kind: "CONSULTANT_RECEIVABLE",
+            kind: "EXPERT_RECEIVABLE",
             expertProfileId: CONSULTANT,
           },
           direction: "DEBIT",
@@ -280,7 +280,7 @@ describe("a refund of a LICENSE-funded booking whose consultant was already paid
         },
         {
           account: {
-            kind: "CONSULTANT_PAYABLE",
+            kind: "EXPERT_PAYABLE",
             expertProfileId: CONSULTANT,
           },
           direction: "CREDIT",
@@ -308,7 +308,7 @@ describe("a half refund of a LICENSE-funded booking", () => {
         .filter((p) => p.direction === "DEBIT")
         .map((d) => [d.account.kind, d.amountPaise]),
     );
-    expect(byKind.CONSULTANT_PAYABLE).toBe(CONSULTANT_SHARE / 2);
+    expect(byKind.EXPERT_PAYABLE).toBe(CONSULTANT_SHARE / 2);
     expect(byKind.ORG_PAYABLE).toBe(ORG_SHARE / 2);
     expect(byKind.GST_PAYABLE).toBeUndefined();
   });

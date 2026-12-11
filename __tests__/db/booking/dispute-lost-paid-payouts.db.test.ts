@@ -57,7 +57,7 @@ async function seedCompletedPayout(
     postings: [
       {
         account: {
-          kind: "CONSULTANT_PAYABLE",
+          kind: "EXPERT_PAYABLE",
           expertProfileId: consultantProfileId,
         },
         direction: "DEBIT",
@@ -116,7 +116,7 @@ async function seedPlanPaidInTwoPayouts() {
       },
       {
         account: {
-          kind: "CONSULTANT_PAYABLE",
+          kind: "EXPERT_PAYABLE",
           expertProfileId: consultantProfileId,
         },
         direction: "CREDIT",
@@ -206,7 +206,7 @@ const clawbacksAgainst = (payoutId: string) =>
 
 /** Debits less credits on the expert's own ledger account of `kind`, in paise. */
 async function balancePaise(
-  kind: "CONSULTANT_PAYABLE" | "CONSULTANT_RECEIVABLE",
+  kind: "EXPERT_PAYABLE" | "EXPERT_RECEIVABLE",
   consultantProfileId: string,
 ) {
   const entries = await prisma.ledgerEntry.findMany({
@@ -250,11 +250,11 @@ async function books(plan: PaidPlan, disputeId: string) {
       reversedPaise: Number(e.refundedSharePaise),
     })),
     owedByExpertPaise: await balancePaise(
-      "CONSULTANT_RECEIVABLE",
+      "EXPERT_RECEIVABLE",
       plan.expertProfileId,
     ),
     payableToExpertPaise: await balancePaise(
-      "CONSULTANT_PAYABLE",
+      "EXPERT_PAYABLE",
       plan.expertProfileId,
     ),
   };
@@ -262,15 +262,15 @@ async function books(plan: PaidPlan, disputeId: string) {
 
 const AFTER_THE_LOSS = {
   clawbacksOnFirstPayout: [
-    ["CREDIT CONSULTANT_PAYABLE 500000", "DEBIT CONSULTANT_RECEIVABLE 500000"],
+    ["CREDIT EXPERT_PAYABLE 500000", "DEBIT EXPERT_RECEIVABLE 500000"],
   ],
   clawbacksOnSecondPayout: [
-    ["CREDIT CONSULTANT_PAYABLE 100000", "DEBIT CONSULTANT_RECEIVABLE 100000"],
+    ["CREDIT EXPERT_PAYABLE 100000", "DEBIT EXPERT_RECEIVABLE 100000"],
   ],
   saleReversals: [
     [
       "CREDIT GATEWAY_CLEARING 750000",
-      "DEBIT CONSULTANT_PAYABLE 600000",
+      "DEBIT EXPERT_PAYABLE 600000",
       "DEBIT PLATFORM_FEE 150000",
     ],
   ],

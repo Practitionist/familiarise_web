@@ -413,7 +413,7 @@ BetterStack incidents automatically appear on the status page linked to your acc
 
 ## Independent capability freshness probe
 
-`GET /api/health/jobs` (`app/api/health/jobs/route.ts`) answers one question: did every ticker job that matters run recently enough? It is read-only and uncached. It never invokes, repairs or writes anything. It returns 401 before querying when the bearer is wrong; 503 when a `paging` job is overdue, when the history cannot be read, or when the newest daily digest found a page-worthy verdict (see [Digest verdicts on the probe](#digest-verdicts-on-the-probe)); and 200 otherwise. The body's `reasons` names each cause (`JOB_OVERDUE`, `STANDING_CONFIG_SKIP`, `RELEASE_LAG_OVERDUE`) and `buildSha` names the deployed commit. Because of the 503, a plain uptime monitor can alert on the status code alone.
+`GET /api/health/jobs` (`app/api/health/jobs/route.ts`) answers one question: did every ticker job that matters run recently enough? It is read-only and uncached. It never invokes, repairs or writes anything. It returns 401 before querying when the bearer is wrong; 503 when a `paging` job is overdue, when the history cannot be read, or on a page-worthy config skip or release lag (see [Digest verdicts on the probe](#digest-verdicts-on-the-probe)); and 200 otherwise. The body's `reasons` names each cause (`JOB_OVERDUE`, `STANDING_CONFIG_SKIP`, `RELEASE_LAG_OVERDUE`) and `buildSha` names the deployed commit. Because of the 503, a plain uptime monitor can alert on the status code alone.
 
 ### Where the budgets come from
 
@@ -477,12 +477,10 @@ What the probe does not prove: that a run's vendor effects are correct, that a b
 
 ### Digest verdicts on the probe
 
-Two verdicts come from the daily ops digest rather than from the probe's own reads. The probe reads the newest `COMPLETED` production `ops-digest` run row (one indexed read) and judges its stored summary at poll time, so a poll never calls GitHub or recomputes skip streaks:
+Two verdicts go beyond plain freshness. One comes from the daily ops digest: the probe reads the newest `COMPLETED` production `ops-digest` run row (one indexed read) and judges its stored summary at poll time, so a poll never calls GitHub. The other the probe judges from the run rows it already read:
 
-- **`RELEASE_LAG_OVERDUE`** when the digest's `releaseLag.overdue` is true: an unreleased change to `lib/cron/schedule.ts` or `lib/cron/cleanup-registry.ts` is more than 3 days old, any unreleased commit on `dev` is more than 7 days old, or GitHub cut the commit list. An unknown release lag never pages.
-- **`STANDING_CONFIG_SKIP`** only when Razorpay collection keys are live (`RAZORPAY_KEY_ID` starts with `rzp_live_`) and a paging job has skipped for a missing setting for more than 7 days, counted from the first skip after its last real run. Before live keys this is a digest line only.
-
-After fixing the cause, run `ops-digest` once from the System Jobs page; the next probe poll reads the new row and answers 200.
+- **`RELEASE_LAG_OVERDUE`** when the digest's `releaseLag.overdue` is true: an unreleased change to `lib/cron/schedule.ts` or `lib/cron/cleanup-registry.ts` is more than 3 days old, any unreleased commit on `dev` is more than 7 days old, or GitHub cut the commit list. An unknown release lag never pages. After fixing the cause, run `ops-digest` once from the System Jobs page; the next probe poll reads the new row and answers 200.
+- **`STANDING_CONFIG_SKIP`** only when Razorpay collection keys are live (`RAZORPAY_KEY_ID` starts with `rzp_live_`) and a paging job's newest run is a config skip with no completed or partial run since, unless the skip is expected (`isExpectedConfigSkip`: the GST jobs while `PLATFORM_GSTIN` is unset). It pages on the first such skip; an idle skip does not clear it, and a reason that cannot be read pages. Before live keys this is a digest line only. The body lists each one under `standingConfigSkips` as `{ jobName, tier, reason, lastSeenAt }`, with `lastSeenAt` the end of the skip run. After setting the missing value, run the job once from the System Jobs page; its completed run clears the 503 on the next poll.
 
 ### Runbook: the Sentry uptime monitor (second vendor, done 2026-11-05)
 

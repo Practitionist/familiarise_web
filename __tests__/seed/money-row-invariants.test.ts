@@ -113,7 +113,7 @@ describe("seeded payouts", () => {
     );
   });
 
-  it("a COMPLETED payout's journal balances: Dr CONSULTANT_PAYABLE == Cr CASH", () => {
+  it("a COMPLETED payout's journal balances: Dr EXPERT_PAYABLE == Cr CASH", () => {
     const postings = buildSeedPayoutPostings({
       expertProfileId: "cprof_1",
       amountPaise: 250_000,
@@ -128,7 +128,7 @@ describe("seeded payouts", () => {
     expect(credits).toBe(250_000);
     expect(postings.map((p) => p.account.kind).sort()).toEqual([
       "CASH",
-      "CONSULTANT_PAYABLE",
+      "EXPERT_PAYABLE",
     ]);
   });
 

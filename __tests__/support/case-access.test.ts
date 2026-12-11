@@ -201,7 +201,7 @@ it("hides a sensitive issue type even when the category is null", async () => {
     appointmentId: "appt-presenter",
     externalRequesterEmail: null,
     category: null,
-    issueType: "WRONG_CONSULTANT" as const,
+    issueType: "WRONG_EXPERT" as const,
   };
   const page = new Set(["appt-presenter"]);
   expect(access.canCorrespond(row, page)).toBe(false);

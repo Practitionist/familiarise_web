@@ -248,13 +248,14 @@ This is only the rename. The two axes are still entangled with personas. The own
 
 Word 4 renames the `Consultant…` models to `Expert…`. The schema has eight models with the `Consultant` prefix and a ninth, `ProgramConsultantAllowlist`, which pull request 2 renames; two enums (`ConsultantFeeWaiverReason`, `ConsultantVerificationStatus`) carry the prefix too. Like word 2, it lands by Prisma surface, each pull request compiler-atomic and branched from `dev` after the one before merged.
 
-| Pull request | Surface                                                                                                                                                                     | State |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| 1            | The eight `Consultant…` models and their accessors: `ConsultantProfile` becomes `ExpertProfile` with `@@map`, and `prisma.consultantProfile` becomes `prisma.expertProfile` | Built |
-| 2            | The relation fields typed with those models: `consultantProfile` (25 fields), `consultantProfiles`, `consultantReviews` and `EarningsHold.consultantEarnings`               | Built |
-| 3            | The foreign keys `consultantProfileId` (28 fields) and `consultantEarningsId`, each with `@map`, and the query parameters that mirror them                                  | Built |
-| 3b           | The six money scalars `consultantSharePaise` (two fields), `consultantBps`, `consultantBpsApplied`, `consultantBpsAtBooking` and `consultantInitiatedBps`, each with `@map` | Built |
-| 4            | The enum values `CONSULTANT` (four enums, `PlatformRole` excepted) and the two enum names above, with `@map`                                                                | Built |
+| Pull request | Surface                                                                                                                                                                                                                     | State |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| 1            | The eight `Consultant…` models and their accessors: `ConsultantProfile` becomes `ExpertProfile` with `@@map`, and `prisma.consultantProfile` becomes `prisma.expertProfile`                                                 | Built |
+| 2            | The relation fields typed with those models: `consultantProfile` (25 fields), `consultantProfiles`, `consultantReviews` and `EarningsHold.consultantEarnings`                                                               | Built |
+| 3            | The foreign keys `consultantProfileId` (28 fields) and `consultantEarningsId`, each with `@map`, and the query parameters that mirror them                                                                                  | Built |
+| 3b           | The six money scalars `consultantSharePaise` (two fields), `consultantBps`, `consultantBpsApplied`, `consultantBpsAtBooking` and `consultantInitiatedBps`, each with `@map`                                                 | Built |
+| 4            | The enum values `CONSULTANT` (four enums, `PlatformRole` excepted) and the two enum names above, with `@map`                                                                                                                | Built |
+| 4b           | The eight compound values: `CONSULTANT_PAYABLE`, `CONSULTANT_RECEIVABLE`, `CONSULTANT_UNAVAILABLE`, `CONSULTANT_EMERGENCY`, `CONSULTANT_ISSUE`, `CONSULTANT_NO_SHOW`, `CONSULTANT_LATE` and `WRONG_CONSULTANT`, with `@map` | Built |
 
 ### Pull request 1: what changed
 
@@ -328,6 +329,20 @@ The default index and constraint names derive from the mapped column, so the sch
 Stored JSON keeps its spelling: the foreign-key rename had written `expertProfileId` and `expertEarningsId` into audit and finding JSON, so this pull request restores `consultantProfileId` and `consultantEarningsId` in the fee-waiver doors' `before` and `after` images, the catalog plan's org audit `details` and the reversed-earning ledger finding. The Prisma field is the new name and the stored key is the old one; log, Sentry and strike-context keys follow the same rule.
 
 Also unchanged on purpose, because each is a separate vocabulary and not one of the four enums: the `CONSULTANT_PAYABLE` and `CONSULTANT_RECEIVABLE` ledger account kinds, the `CONSULTANT_*` values of `CancellationReason` and `SupportIssueType`, the `by` and `side` labels in the booking-status and money-state facts, the payout `rail` and the TDS `deducteeType`. The pull request is over 150 files because the compiler fails every reader of a renamed value; it is the same atomic exception as the earlier pull requests.
+
+### Pull request 4b: the compound values
+
+| Enum                 | Old value                                                            | New value                                                |
+| -------------------- | -------------------------------------------------------------------- | -------------------------------------------------------- |
+| `LedgerAccountKind`  | `CONSULTANT_PAYABLE`, `CONSULTANT_RECEIVABLE`                        | `EXPERT_PAYABLE`, `EXPERT_RECEIVABLE`                    |
+| `CancellationReason` | `CONSULTANT_UNAVAILABLE`, `CONSULTANT_EMERGENCY`, `CONSULTANT_ISSUE` | `EXPERT_UNAVAILABLE`, `EXPERT_EMERGENCY`, `EXPERT_ISSUE` |
+| `SupportIssueType`   | `CONSULTANT_NO_SHOW`, `CONSULTANT_LATE`, `WRONG_CONSULTANT`          | `EXPERT_NO_SHOW`, `EXPERT_LATE`, `WRONG_EXPERT`          |
+
+The baseline rebuilds the database, so each new member is also the stored value: the enum has no `@map`. One derived string spells a ledger kind: `LedgerAccount.id` is `<kind>|<organization or _>|<expert profile or _>|INR`, built by `ledgerAccountId`, so a new account is `EXPERT_PAYABLE|_|<id>|INR`. No other string is derived from these values: reconcile findings are keyed by finding kind, no cache tag, lock, idempotency key or `SystemEvent.context` carries a ledger kind, a cancellation reason or an issue type, and no sidecar or raw SQL names them.
+
+`SupportCase.category` stores a ticket's issue type name, and the rebuilt database holds no row written under the old spelling, so `ORG_SENSITIVE_PERSONAL_CATEGORIES` lists the new names only.
+
+Not renamed, because they are other vocabularies that share a spelling: the expert-reliability strike cause and the session outcome `CONSULTANT_NO_SHOW` (stored in `SystemEvent.context`, read by the reliability card), and the `PROPOSED_CONSULTANT_NO_SHOW` filter. The history reason `EXPERT_UNAVAILABLE` for a lapsed approval already existed under that spelling, so the trace now words it like the cancellation reason of the same name.
 
 ## Leftover names on the cutover baseline
 

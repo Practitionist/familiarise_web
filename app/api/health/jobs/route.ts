@@ -9,21 +9,82 @@ import {
   OPS_DIGEST_JOB,
   opsDigestRunResultSchema,
 } from "@/lib/observability/ops-digest-summary";
+import { isExpectedConfigSkip } from "@/lib/cron/config-skip";
 import { collectionsAreLive } from "@/lib/payments/core/razorpay-key-mode";
 import type { Db } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 const HEADERS = { "Cache-Control": "no-store", Vary: "Authorization" };
 const skipResultSchema = z.object({ reason: z.string() });
-const DAY_MS = 24 * 60 * 60 * 1000;
-/** After launch, a paging job skipping for a missing setting this long pages. */
-const STANDING_SKIP_PAGE_MS = 7 * DAY_MS;
+
+type JobVerdict = ReturnType<
+  typeof assessOperationalCompletions
+>["jobs"][number];
+
+/** A paging job whose newest run is a config skip, with no completed or partial run since. */
+function skipCandidates(jobs: readonly JobVerdict[]) {
+  const at = (iso: string | null) => (iso === null ? 0 : Date.parse(iso));
+  return jobs.flatMap((job) =>
+    job.tier === "paging" &&
+    job.lastConfigSkipAt !== null &&
+    at(job.lastConfigSkipAt) >
+      Math.max(at(job.lastCompletedAt), at(job.lastPartialAt))
+      ? [
+          {
+            jobName: job.jobName,
+            tier: job.tier,
+            lastSeenAt: job.lastConfigSkipAt,
+            maxAgeMinutes: job.maxAgeMinutes,
+          },
+        ]
+      : [],
+  );
+}
 
 /**
- * Verdicts the daily digest stored on its newest completed run row, judged now:
- * one indexed read, so a poll never recomputes them.
+ * Once collections are live, a paging job left skipping for a missing setting pages at once, unless
+ * its reason is an expected skip; a reason that cannot be read pages.
  */
-async function readDigestVerdicts(db: Db, environment: string, now: Date) {
+async function promptConfigSkips(
+  db: Db,
+  skipWhere: Prisma.SystemJobExecutionWhereInput,
+  jobs: readonly JobVerdict[],
+  now: Date,
+) {
+  const candidates = skipCandidates(jobs);
+  if (candidates.length === 0) return [];
+  // The skip rows the verdicts were dated from, read back only as far as each job's budget.
+  const rows = await db.systemJobExecution.findMany({
+    where: {
+      ...skipWhere,
+      OR: candidates.map((job) => ({
+        jobName: job.jobName,
+        startedAt: {
+          gte: new Date(now.getTime() - job.maxAgeMinutes * 60_000),
+        },
+        endedAt: new Date(job.lastSeenAt),
+      })),
+    },
+    select: { jobName: true, result: true },
+  });
+  return candidates.flatMap((job) => {
+    const reason =
+      skipResultSchema.safeParse(
+        rows.find((row) => row.jobName === job.jobName)?.result,
+      ).data?.reason ?? null;
+    const { jobName, tier, lastSeenAt } = job;
+    return isExpectedConfigSkip(reason)
+      ? []
+      : [{ jobName, tier, reason, lastSeenAt }];
+  });
+}
+
+/**
+ * Verdicts the daily digest stored on its newest completed run row: one
+ * indexed read, so a poll never recomputes them.
+ */
+async function readDigestVerdicts(db: Db, environment: string) {
   const row = await db.systemJobExecution.findFirst({
     where: {
       jobName: OPS_DIGEST_JOB,
@@ -34,20 +95,9 @@ async function readDigestVerdicts(db: Db, environment: string, now: Date) {
     select: { result: true },
   });
   const summary = opsDigestRunResultSchema.safeParse(row?.result).data?.summary;
-  const standingConfigSkips = collectionsAreLive()
-    ? (summary?.standingSkips ?? []).filter(
-        (skip) =>
-          skip.tier === "paging" &&
-          now.getTime() - Date.parse(skip.firstSeenAt) > STANDING_SKIP_PAGE_MS,
-      )
-    : [];
   const releaseLag = summary?.releaseLag ?? null;
   return {
-    reasons: [
-      ...(standingConfigSkips.length > 0 ? ["STANDING_CONFIG_SKIP"] : []),
-      ...(releaseLag?.overdue ? ["RELEASE_LAG_OVERDUE"] : []),
-    ],
-    standingConfigSkips,
+    reasons: releaseLag?.overdue ? ["RELEASE_LAG_OVERDUE"] : [],
     releaseLag,
   };
 }
@@ -126,19 +176,29 @@ export async function GET(request: NextRequest) {
       reason: skipResultSchema.safeParse(row.result).data?.reason ?? null,
       at: row.createdAt.toISOString(),
     }));
-    const digest = await readDigestVerdicts(prisma, environment, now);
+    const standingConfigSkips = collectionsAreLive()
+      ? await promptConfigSkips(
+          prisma,
+          configSkipWhere(environment),
+          report.jobs,
+          now,
+        )
+      : [];
+    const digest = await readDigestVerdicts(prisma, environment);
     const backlog = await readBacklog(prisma, now);
-    const healthy = report.healthy && digest.reasons.length === 0;
+    const reasons = [
+      ...(report.healthy ? [] : ["JOB_OVERDUE"]),
+      ...(standingConfigSkips.length > 0 ? ["STANDING_CONFIG_SKIP"] : []),
+      ...digest.reasons,
+    ];
+    const healthy = reasons.length === 0;
     return NextResponse.json(
       {
         ...report,
         healthy,
-        reasons: [
-          ...(report.healthy ? [] : ["JOB_OVERDUE"]),
-          ...digest.reasons,
-        ],
+        reasons,
         configSkips,
-        standingConfigSkips: digest.standingConfigSkips,
+        standingConfigSkips,
         releaseLag: digest.releaseLag,
         backlog,
         buildSha: process.env.BUILD_SHA ?? null,
