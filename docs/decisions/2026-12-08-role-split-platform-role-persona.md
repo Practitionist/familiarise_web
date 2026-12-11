@@ -401,7 +401,7 @@ The posture is the repository's pre-launch rule: no backfill, no dual read and n
 
 ### 4.2 How the split reaches each database
 
-The owner runs both steps, in the order the freeze plan and `.claude/skills/schema/references/runbook-cutover.md` give.
+The owner runs both steps, in the order the freeze plan and `.claude/skills/schema/references/runbook-cutover.md` give. **Superseded in part on 2026-12-11:** production is today's project, wiped and rebuilt, and dev is `familiarise-e2e`, reset and seeded, dev first ([decision record](./2026-12-11-production-is-todays-project.md)). The two bullets below describe the plan of 8 December.
 
 - **Production (step 6).** A new company-owned Supabase project in Mumbai on the Pro plan, built by `npx prisma migrate deploy` from the history. It starts empty. It is never seeded with the synthetic seed; the reference data it needs at launch (for example the TDS rate table or the platform cancellation policy) is an owner decision recorded in the launch tracker. The role split adds no reference data of its own: production's first `ADMIN` comes from `scripts/bootstrap-admin.ts`, every other account signs up as `USER`, and personas and memberships are created by use.
 - **Dev and previews (step 7).** Today's project is rebuilt from the same history: the owner takes a manual `pg_dump` and proves it restores, resets the schema, runs `npx prisma migrate deploy`, and runs the guarded seed (`npm run db:seed` with `SEED_TARGET_CONFIRM` set to that project's host). This is the only reseed, and the seed writes the new shape (section 4.4).

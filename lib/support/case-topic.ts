@@ -63,13 +63,13 @@ const THREAD_TOPIC: Record<SupportThreadCategory, CaseTopic> = {
 };
 
 const ISSUE_TOPIC: Record<SupportIssueType, CaseTopic> = {
-  CONSULTANT_NO_SHOW: "session",
-  CONSULTANT_LATE: "session",
+  EXPERT_NO_SHOW: "session",
+  EXPERT_LATE: "session",
   SESSION_ENDED_EARLY: "session",
   SESSION_QUALITY_POOR: "session",
   COMMUNICATION_ISSUE: "technical",
   TECHNICAL_ISSUES: "technical",
-  WRONG_CONSULTANT: "session",
+  WRONG_EXPERT: "session",
   ACCESS_ISSUE: "technical",
   TIMEZONE_CONFUSION: "scheduling",
   RESCHEDULING_HELP: "scheduling",

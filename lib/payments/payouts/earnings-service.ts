@@ -1695,7 +1695,7 @@ function appendPartySettlementCredits(
     if (p.expertProfileId) {
       pushCredit(
         {
-          kind: "CONSULTANT_PAYABLE",
+          kind: "EXPERT_PAYABLE",
           expertProfileId: p.expertProfileId,
         },
         p.expertSharePaise,
@@ -1764,7 +1764,7 @@ async function resolveBookingJournalCredits(
     pushCredit({ kind: "PLATFORM_FEE" }, platformFeePaise + overageSurcharge);
     if (consultantProfileId) {
       pushCredit(
-        { kind: "CONSULTANT_PAYABLE", expertProfileId: consultantProfileId },
+        { kind: "EXPERT_PAYABLE", expertProfileId: consultantProfileId },
         totalConsultantPool,
       );
     }

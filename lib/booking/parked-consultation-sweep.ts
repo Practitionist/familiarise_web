@@ -262,7 +262,7 @@ async function cancelOneParked(
               cancelledAt: now,
               cancelledById: null,
               cancellationReason: consultantInitiated
-                ? CancellationReason.CONSULTANT_UNAVAILABLE
+                ? CancellationReason.EXPERT_UNAVAILABLE
                 : CancellationReason.OTHER,
               cancellationNotes: PARKED_CONSULTATION_REASON,
             },

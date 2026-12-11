@@ -145,6 +145,10 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
   },
   "lib/support/service.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "netlify/functions/cron-tick.mts": { count: 1, why: "claim token" },
+  "prisma/migrations/0_baseline_03_uuidv7/migration.sql": {
+    count: 1,
+    why: "the same shim, in the migration history",
+  },
   "prisma/sql/uuidv7.sql": {
     count: 1,
     why: "the uuidv7() shim takes its random bits from a v4",

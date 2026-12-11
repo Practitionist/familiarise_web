@@ -181,7 +181,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
     const tx = makeTx({
       bookingEntries: [
         dr("GATEWAY_CLEARING", 12000),
-        cr("CONSULTANT_PAYABLE", 9000, { expertProfileId: "c1" }),
+        cr("EXPERT_PAYABLE", 9000, { expertProfileId: "c1" }),
         cr("PLATFORM_FEE", 1800),
         cr("GST_PAYABLE", 1200),
       ],
@@ -202,12 +202,12 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
 
     // Exact negation of the booking: Cr GATEWAY_CLEARING; Dr each value leg.
     expect(sumBy(arg, "GATEWAY_CLEARING", "CREDIT")).toBe(12000);
-    expect(sumBy(arg, "CONSULTANT_PAYABLE", "DEBIT")).toBe(9000);
+    expect(sumBy(arg, "EXPERT_PAYABLE", "DEBIT")).toBe(9000);
     expect(sumBy(arg, "PLATFORM_FEE", "DEBIT")).toBe(1800);
     expect(sumBy(arg, "GST_PAYABLE", "DEBIT")).toBe(1200);
     // Consultant scope preserved.
     expect(
-      arg.postings.find((p) => p.account.kind === "CONSULTANT_PAYABLE")?.account
+      arg.postings.find((p) => p.account.kind === "EXPERT_PAYABLE")?.account
         .expertProfileId,
     ).toBe("c1");
 
@@ -222,7 +222,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       bookingEntries: [
         dr("GATEWAY_CLEARING", 8000),
         dr("PLATFORM_PROMO", 2000),
-        cr("CONSULTANT_PAYABLE", 8000, { expertProfileId: "c1" }),
+        cr("EXPERT_PAYABLE", 8000, { expertProfileId: "c1" }),
         cr("PLATFORM_FEE", 1000),
         cr("GST_PAYABLE", 1000),
       ],
@@ -247,7 +247,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
     const tx = makeTx({
       bookingEntries: [
         dr("GATEWAY_CLEARING", 10000),
-        cr("CONSULTANT_PAYABLE", 7500, { expertProfileId: "c1" }),
+        cr("EXPERT_PAYABLE", 7500, { expertProfileId: "c1" }),
         cr("PLATFORM_FEE", 1500),
         cr("GST_PAYABLE", 1000),
       ],
@@ -272,7 +272,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
     const tx = makeTx({
       bookingEntries: [
         dr("GATEWAY_CLEARING", 5000),
-        cr("CONSULTANT_PAYABLE", 4000, { expertProfileId: "c1" }),
+        cr("EXPERT_PAYABLE", 4000, { expertProfileId: "c1" }),
         cr("PLATFORM_FEE", 1000),
       ],
       priorRefundSum: BigInt(5000),
@@ -292,7 +292,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
     const tx = makeTx({
       bookingEntries: [
         dr("GATEWAY_CLEARING", 11800),
-        cr("CONSULTANT_PAYABLE", 9000, { expertProfileId: "c1" }),
+        cr("EXPERT_PAYABLE", 9000, { expertProfileId: "c1" }),
         cr("PLATFORM_FEE", 1000),
         cr("GST_PAYABLE", 1800),
       ],
