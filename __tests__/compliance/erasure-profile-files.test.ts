@@ -429,12 +429,13 @@ describe("scrubUser and the files a profile names", () => {
     const fileModelNames = Object.keys(fileModels);
     // Nothing reaches the global client while the transaction is open.
     expect(calls.filter((c) => c.client === "db" && c.inTx)).toEqual([]);
-    // Every file-model write goes through the transaction client.
+    // Every file-model write goes through the transaction client, except taking covers down, which each purge pass repeats.
     expect(
       calls.filter(
         (c) =>
           fileModelNames.includes(c.model) &&
           !c.method.startsWith("find") &&
+          c.method !== "updateManyAndReturn" &&
           c.client !== "tx",
       ),
     ).toEqual([]);

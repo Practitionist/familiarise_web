@@ -22,7 +22,10 @@ jest.mock(
   () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
 );
 jest.mock("@/lib/prisma", () => {
-  const none = { findMany: jest.fn(async () => []) };
+  const none = {
+    findMany: jest.fn(async () => []),
+    updateManyAndReturn: jest.fn(async () => []),
+  };
   const db: Record<string, unknown> = {
     user: {
       findUnique: jest.fn(async () => ({

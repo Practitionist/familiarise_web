@@ -8,9 +8,23 @@ import type { VendorStepOutcome } from "./vendor-step";
 /** How long the ACCOUNT step waits before it looks again at the steps still owed. */
 const RECHECK_MS = 60 * 60 * 1000;
 
+/** The person's privacy complaints, and the reports against them that nobody has decided. Both cascade with the account row. */
+function complaintCounts(db: PrismaLike, userId: string) {
+  return [
+    db.dpdpGrievance.count({ where: { userId } }),
+    db.moderationReport.count({
+      where: {
+        targetUserId: userId,
+        status: { notIn: ["DISMISSED", "ACTION_TAKEN"] },
+      },
+    }),
+  ];
+}
+
 /**
  * Whether the erased account must stay as a pseudonymous row: money, tax, support or booking
- * history hangs off it, or deleting it would take another record or a file's only pointer with it.
+ * history or an open complaint hangs off it, or deleting it would take another record or a file's
+ * only pointer with it.
  */
 export async function hasRetainedHistory(
   db: PrismaLike,
@@ -33,6 +47,7 @@ export async function hasRetainedHistory(
     db.expertPayout.count({ where: ownPlan }),
     db.tDSRecord.count({ where: ownPlan }),
     supportRetainedHistoryCount(db, userId),
+    ...complaintCounts(db, userId),
     db.consultation.count({
       where: {
         OR: [{ requestedBy: { userId } }, { consultationPlan: ownPlan }],
@@ -95,6 +110,10 @@ export async function removeErasedAccount(
   }
   try {
     await db.$transaction(async (tx) => {
+      // A report insert holds a share lock on this row, so one under way commits first and is counted.
+      await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+      const kept = await Promise.all(complaintCounts(tx, userId));
+      if (kept.some((count) => count > 0)) return;
       await tx.user.deleteMany({
         where: { id: userId, erasedAt: { not: null } },
       });
