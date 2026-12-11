@@ -23,6 +23,7 @@ import {
   type TraceSource,
   type TraceSourceReport,
 } from "./entity-trace-types";
+import { isId } from "@/schemas/common/id";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type {
@@ -303,6 +304,7 @@ interface RootPayments {
 }
 
 async function readPaymentRoot(id: string): Promise<RootPayments | null> {
+  if (!isId(id)) return null;
   const payment = await findPaymentRoot(id);
   if (!payment) return null;
   const { childPayments, ...root } = payment;
@@ -343,6 +345,7 @@ async function readRootPayments(
   if (kind === "payment") {
     return (await readPaymentRoot(id)) ?? readParkedCaptureRoot(id);
   }
+  if (!isId(id)) return null;
   const appointment = await prisma.appointment.findUnique({
     where: { id },
     select: {
@@ -1351,6 +1354,7 @@ export async function readEntityTrace(args: {
 export async function readTraceCandidates(
   userId: string,
 ): Promise<TraceCandidates | null> {
+  if (!isId(userId)) return null;
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {

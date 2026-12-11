@@ -2079,7 +2079,7 @@ DROP TRIGGER IF EXISTS parked_capture_refund_refunded_sum ON "ParkedCaptureRefun
 -- At COMMIT, a parked capture's refundedMinor equals the sum of its SUCCEEDED refunds.
 CREATE OR REPLACE FUNCTION assert_parked_capture_refunded_sum() RETURNS trigger AS $$
 DECLARE
-  capture_id text;
+  capture_id uuid;
   recorded bigint;
   succeeded bigint;
 BEGIN

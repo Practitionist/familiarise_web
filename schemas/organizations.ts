@@ -12,6 +12,7 @@
 // `components/organization/create-wizard/schemas.ts`.
 
 import { z } from "zod";
+import { idSchema } from "@/schemas/common/id";
 import { OrgOnboardingSchema } from "@/utils/onboarding";
 
 /** The credit limit's old body key: refused, so a stale client never has its limit silently dropped. */
@@ -312,6 +313,8 @@ const InvitationStatusSchema = z.enum([
 
 export const InvitationRowSchema = z.object({
   id: z.string(),
+  /** The accept link's secret; the copy-link action builds the URL from it. */
+  token: z.string(),
   email: z.string().email(),
   // A OrgRole; kept loose so a future role addition doesn't crash the table.
   role: z.string(),
@@ -542,3 +545,19 @@ export const CheckoutPreviewResponseSchema = z.object({
 export type CheckoutPreviewResponse = z.infer<
   typeof CheckoutPreviewResponseSchema
 >;
+
+/** POST /api/organizations/invitations/accept: the link's token, never the invitation id. */
+export const InvitationAcceptBodySchema = z.object({
+  token: idSchema,
+  /** The invitee agreed to the sign-up purposes on the accept page. */
+  grantConsent: z.literal(true).optional(),
+});
+export type InvitationAcceptBody = z.infer<typeof InvitationAcceptBodySchema>;
+
+/** The body the invite page sends to accept. */
+export function invitationAcceptBody(
+  token: string,
+  grantConsent: boolean,
+): InvitationAcceptBody {
+  return grantConsent ? { token, grantConsent: true } : { token };
+}

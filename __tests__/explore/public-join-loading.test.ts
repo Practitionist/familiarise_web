@@ -162,13 +162,13 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
       "consultant detail",
       "expertProfile",
       "findUnique",
-      () => getConsultantDetail("c1"),
+      () => getConsultantDetail("0190a000-0000-7000-8000-000000000001"),
     ],
     [
       "consultant reviews",
       "expertReview",
       "findMany",
-      () => getConsultantReviews("c1"),
+      () => getConsultantReviews("0190a000-0000-7000-8000-000000000001"),
     ],
     ["home experts", "expertProfile", "findMany", () => getHomeExperts()],
     ["home reviews", "expertReview", "findMany", () => getHomeReviews()],
@@ -201,7 +201,8 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
       "product cards",
       "digitalProduct",
       "findMany",
-      () => getConsultantDigitalProducts("c1"),
+      () =>
+        getConsultantDigitalProducts("0190a000-0000-7000-8000-000000000001"),
     ],
     ["product topics", "expertProfile", "findMany", () => listProductTopics()],
     [
@@ -252,7 +253,7 @@ it.each(
 const tieBreak = { id: "asc" };
 
 it("orders each list a consumer reads first or truncates", async () => {
-  await getConsultantDetail("c1");
+  await getConsultantDetail("0190a000-0000-7000-8000-000000000001");
   const detail = calls.find((c) => c.model === "expertProfile")!.args as {
     select: Record<string, { orderBy?: unknown }>;
   };
@@ -266,7 +267,7 @@ it("orders each list a consumer reads first or truncates", async () => {
   ]);
 
   calls.length = 0;
-  await getConsultantReviews("c1");
+  await getConsultantReviews("0190a000-0000-7000-8000-000000000001");
   await getHomeReviews();
   for (const call of calls) {
     expect(call.args).toEqual(

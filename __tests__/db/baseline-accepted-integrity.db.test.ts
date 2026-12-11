@@ -354,8 +354,16 @@ describe("baseline accepted indexes", () => {
   it.each([
     ["Refund", `"status" = 'PENDING'`, "Refund_status_"],
     ["Payment", `"paymentStatus" = 'PENDING'`, "Payment_paymentStatus_"],
-    ["invitations", `"organizationId" = 'x'`, "invitations_organizationId_"],
-    ["Dispute", `"paymentId" = 'x'`, "Dispute_paymentId_"],
+    [
+      "invitations",
+      `"organizationId" = '0193b2c4-0000-7000-8000-000000000001'`,
+      "invitations_organizationId_",
+    ],
+    [
+      "Dispute",
+      `"paymentId" = '0193b2c4-0000-7000-8000-000000000002'`,
+      "Dispute_paymentId_",
+    ],
   ])(
     "%s lookups on a leading column still use the composite index",
     async (table, where, prefix) => {

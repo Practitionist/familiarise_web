@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 async function email(days: number, status: "SENT" | "DEAD_LETTER" = "SENT") {
-  const id = `retention-${randomUUID()}`;
+  const id = randomUUID();
   rows.push(id);
   const age = new Date(NOW.getTime() - days * DAY);
   return prisma.emailOutbox.create({
@@ -82,7 +82,7 @@ it("preserves a dead letter requeued while retention waits for its row lock", as
 
 it("scrubs legacy payloads without changing the timestamp used by 30-day retention", async () => {
   const mail = await email(8);
-  const id = `retention-batch-${randomUUID()}`;
+  const id = randomUUID();
   rows.push(id);
   const batch = await prisma.emailBatchOutbox.create({
     data: {

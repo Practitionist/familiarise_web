@@ -64,7 +64,7 @@ import { POST as remindConsultation } from "../../app/api/bookings/consultations
 import { PAYMENT_LINK_MANUAL_REMINDER_EMAIL_TYPE } from "../../lib/booking/remind-payment";
 import { PAYMENT_LINK_REMINDER_EMAIL_TYPE } from "../../lib/email";
 
-const C_ID = "clzzzzzzz000consultation1";
+const C_ID = "0193b2c4-fe9e-747c-8bf2-c90a177ef274";
 const IN_20H = new Date(Date.now() + 20 * 3_600_000);
 
 const awaiting = (over: Record<string, unknown> = {}) => ({

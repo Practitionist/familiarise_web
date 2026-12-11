@@ -12,6 +12,7 @@ import {
   sanitisePublicReviews,
 } from "@/lib/data/review-public";
 import { publicCertificationSelect } from "@/lib/data/consultant-public";
+import { isId } from "@/schemas/common/id";
 
 /**
  * Server-side data access for the expert detail page.
@@ -19,6 +20,7 @@ import { publicCertificationSelect } from "@/lib/data/consultant-public";
  */
 
 export const getConsultantDetail = cache(async (consultantId: string) => {
+  if (!isId(consultantId)) return null;
   // Public expert detail page — explicit allowlist `select` instead of bare
   // `include` so we never leak India statutory PII (udyamNumber, MSME status,
   // etc.) onto a public route. Add new fields here only if the public profile

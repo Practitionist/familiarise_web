@@ -91,7 +91,7 @@ afterEach(() => {
 describe("logging a breach", () => {
   it("starts the clock at the time the team became aware, not the time it is logged", async () => {
     const res = await post({
-      affectedUserIds: ["u-1"],
+      affectedUserIds: ["0193b2c4-5d6e-7f80-9a1b-000000000001"],
       rootCause: "Misdirected export",
       detectedAt: AWARE,
     });
@@ -99,7 +99,7 @@ describe("logging a breach", () => {
     expect(mockBreach.create).toHaveBeenCalledWith({
       data: {
         detectedAt: new Date(AWARE),
-        affectedUserIds: ["u-1"],
+        affectedUserIds: ["0193b2c4-5d6e-7f80-9a1b-000000000001"],
         rootCause: "Misdirected export",
       },
     });
@@ -107,7 +107,7 @@ describe("logging a breach", () => {
 
   it("then accepts a notice that was sent before the breach was logged", async () => {
     await post({
-      affectedUserIds: ["u-1"],
+      affectedUserIds: ["0193b2c4-5d6e-7f80-9a1b-000000000001"],
       rootCause: "Misdirected export",
       detectedAt: AWARE,
     });
@@ -129,10 +129,13 @@ describe("logging a breach", () => {
   });
 
   it("refuses a breach with no awareness time, or one in the future", async () => {
-    const missing = await post({ affectedUserIds: ["u-1"], rootCause: "x" });
+    const missing = await post({
+      affectedUserIds: ["0193b2c4-5d6e-7f80-9a1b-000000000001"],
+      rootCause: "x",
+    });
     expect(missing.status).toBe(400);
     const future = await post({
-      affectedUserIds: ["u-1"],
+      affectedUserIds: ["0193b2c4-5d6e-7f80-9a1b-000000000001"],
       rootCause: "x",
       detectedAt: "2026-12-04T00:00:00.000Z",
     });
@@ -175,7 +178,10 @@ describe("the breach list", () => {
         dpbReference: null,
         principalsNotifiedAt: null,
         principalNotificationChannel: null,
-        affectedUserIds: ["u-1", "u-2"],
+        affectedUserIds: [
+          "0193b2c4-5d6e-7f80-9a1b-000000000001",
+          "0193b2c4-5d6e-7f80-9a1b-000000000002",
+        ],
       },
     ]);
     const body = await (

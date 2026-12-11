@@ -4,6 +4,7 @@ import prisma from "../../lib/prisma";
 import { assertDisposableDatabase } from "./guard";
 
 const PINNED = "search_path=public, pg_temp";
+const SHADOW_ID = "01a25518-8500-7000-8000-000000000001";
 
 it("every plpgsql and sql function in public pins search_path to public, pg_temp", async () => {
   const functions = await prisma.$queryRaw<
@@ -30,11 +31,11 @@ it("a session temp table cannot stand in for a table a sidecar function reads", 
   try {
     // Temp tables come first on the default path; this one claims a payment of 5 paise with no legs.
     await client.query(
-      `CREATE TEMP TABLE "Payment" ("id" text PRIMARY KEY, "amount" bigint)`,
+      `CREATE TEMP TABLE "Payment" ("id" uuid PRIMARY KEY, "amount" bigint)`,
     );
-    await client.query(`INSERT INTO "Payment" VALUES ('shadow', 5)`);
+    await client.query(`INSERT INTO "Payment" VALUES ('${SHADOW_ID}', 5)`);
     await expect(
-      client.query(`SELECT assert_payment_legs_ok('shadow')`),
+      client.query(`SELECT assert_payment_legs_ok('${SHADOW_ID}')`),
     ).resolves.toBeDefined();
   } finally {
     await client.end();

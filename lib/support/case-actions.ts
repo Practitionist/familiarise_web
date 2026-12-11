@@ -230,7 +230,9 @@ function financialPaymentScope(
 ): Prisma.PaymentWhereInput {
   if (supportCase.ownershipScope === "PERSONAL")
     return { userId: supportCase.requesterUserId };
-  const organizationId = supportCase.organizationId ?? "";
+  const organizationId = supportCase.organizationId;
+  // An organisation case with no organisation matches no payment.
+  if (!organizationId) return { OR: [] };
   if (supportCase.ownershipScope === "ORG_BILLING")
     return { billingAccount: { ownerOrgId: organizationId } };
   return {
@@ -257,16 +259,20 @@ async function linkedPayment(tx: Tx, caseId: string, paymentId: string) {
     select: { id: true },
   });
   const financialScope = financialPaymentScope(supportCase);
-  const payment = await tx.payment.findFirst({
-    relationLoadStrategy: "join",
-    where: {
-      ...financialScope,
-      id: paymentId,
-      deletedAt: null,
-      ...(!subject ? { appointmentId: supportCase.appointmentId ?? "" } : {}),
-    },
-    select: { id: true, ...REFUND_DOOR_SELECT },
-  });
+  // A payment is linked by a PAYMENT subject or by the case's own booking.
+  const payment =
+    subject || supportCase.appointmentId
+      ? await tx.payment.findFirst({
+          relationLoadStrategy: "join",
+          where: {
+            ...financialScope,
+            id: paymentId,
+            deletedAt: null,
+            ...(!subject ? { appointmentId: supportCase.appointmentId } : {}),
+          },
+          select: { id: true, ...REFUND_DOOR_SELECT },
+        })
+      : null;
   if (!payment)
     throw new CaseActionError(
       "PAYMENT_NOT_LINKED",
@@ -429,7 +435,7 @@ async function casePlanRefund(
   const basis = await planRefundBasis(prisma, payment.id);
   if (!basis) return null;
   const quote = await prisma.$transaction((tx) =>
-    quoteCaseRefund(tx, supportCase.id, { id: "", paymentId: payment.id }),
+    quoteCaseRefund(tx, supportCase.id, { paymentId: payment.id }),
   );
   return {
     paymentId: payment.id,
@@ -618,7 +624,8 @@ async function assertRemovalOrder(
 export async function quoteCaseRefund(
   tx: Tx,
   caseId: string,
-  recommendation: { id: string; paymentId: string },
+  /** No id: a quote for a remedy not yet recommended, so none is left out. */
+  recommendation: { id?: string; paymentId: string },
 ) {
   const payment = await linkedPayment(tx, caseId, recommendation.paymentId);
   const committed = await committedSupportPaiseByPayment(
@@ -631,7 +638,7 @@ export async function quoteCaseRefund(
     where: {
       paymentId: recommendation.paymentId,
       isApproved: true,
-      id: { not: recommendation.id },
+      ...(recommendation.id ? { id: { not: recommendation.id } } : {}),
     },
     select: { amountPaise: true, refund: { select: { status: true } } },
   });
@@ -1399,7 +1406,6 @@ async function assertSessionShare(
       `Only ${basis.removable} session${basis.removable === 1 ? "" : "s"} on this plan ${basis.removable === 1 ? "is" : "are"} not booked or delivered yet. Cancel booked sessions first to remove more.`,
     );
   const quote = await quoteCaseRefund(tx, caseId, {
-    id: "",
     paymentId: payment.id,
   });
   const share = Math.min(

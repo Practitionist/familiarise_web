@@ -184,7 +184,7 @@ describe("sidecar-owned unique indexes", () => {
         expect.objectContaining({ name: "uuidv7", args: [], returns: "uuid" }),
         expect.objectContaining({
           name: "assert_payment_legs_ok",
-          args: ["text"],
+          args: ["uuid"],
           returns: "void",
         }),
       ]),

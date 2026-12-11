@@ -70,7 +70,7 @@ import type { PreparedRecipientEmails } from "../../lib/email/send-to-recipients
 
 const SECRET = "my private question about dosage";
 
-function rawEvent(recipient = "u_client") {
+function rawEvent(recipient = "0190a000-0000-7000-8000-000000000002") {
   return {
     type: "user.unread_message_reminder",
     created_at: "2026-11-10T09:10:00.000Z",
@@ -82,14 +82,36 @@ function rawEvent(recipient = "u_client") {
           type: "messaging",
           cid: "messaging:dm-u_client-u_expert",
           members: [
-            { user_id: "u_client", user: { id: "u_client", name: "Client" } },
-            { user_id: "u_expert", user: { id: "u_expert", name: "Asha" } },
+            {
+              user_id: "0190a000-0000-7000-8000-000000000002",
+              user: {
+                id: "0190a000-0000-7000-8000-000000000002",
+                name: "Client",
+              },
+            },
+            {
+              user_id: "0190a000-0000-7000-8000-000000000001",
+              user: {
+                id: "0190a000-0000-7000-8000-000000000001",
+                name: "Asha",
+              },
+            },
             { user_id: SUPPORT_STREAM_USER_ID },
           ],
         },
         messages: [
-          { id: "m2", text: SECRET, type: "regular", user: { id: "u_expert" } },
-          { id: "m1", text: SECRET, type: "regular", user: { id: "u_expert" } },
+          {
+            id: "m2",
+            text: SECRET,
+            type: "regular",
+            user: { id: "0190a000-0000-7000-8000-000000000001" },
+          },
+          {
+            id: "m1",
+            text: SECRET,
+            type: "regular",
+            user: { id: "0190a000-0000-7000-8000-000000000001" },
+          },
         ],
       },
     },
@@ -114,14 +136,14 @@ beforeEach(() => {
       select.email
         ? [
             {
-              id: "u_client",
+              id: "0190a000-0000-7000-8000-000000000002",
               email: "c@example.com",
               name: "Client",
               timezone: "Asia/Kolkata",
               notificationPreferences: null,
             },
           ]
-        : [{ id: "u_expert", name: "Asha" }],
+        : [{ id: "0190a000-0000-7000-8000-000000000001", name: "Asha" }],
   );
 });
 
@@ -137,8 +159,9 @@ describe("chat unread digest", () => {
     expect(mockStageBell).toHaveBeenCalledTimes(1);
     expect(mockStagePrepared).toHaveBeenCalledTimes(1);
     expect(mockStageBell.mock.calls[0][1]).toMatchObject({
-      recipients: ["u_client"],
-      dedupeKey: "chat-digest:u_client:2026-11-10T09:00:00.000Z",
+      recipients: ["0190a000-0000-7000-8000-000000000002"],
+      dedupeKey:
+        "chat-digest:0190a000-0000-7000-8000-000000000002:2026-11-10T09:00:00.000Z",
     });
   });
 
@@ -159,8 +182,12 @@ describe("chat unread digest", () => {
 
   it("skips the support user and ids with no user row", async () => {
     await handleUnreadMessageReminder(parse(SUPPORT_STREAM_USER_ID));
-    mockFindUnique.mockResolvedValueOnce(null);
     await handleUnreadMessageReminder(parse("system-bot"));
+    expect(mockFindUnique).not.toHaveBeenCalled();
+    mockFindUnique.mockResolvedValueOnce(null);
+    await handleUnreadMessageReminder(
+      parse("0190a000-0000-7000-8000-00000000000f"),
+    );
 
     expect(mockStageBell).not.toHaveBeenCalled();
     expect(mockStagePrepared).not.toHaveBeenCalled();
@@ -181,7 +208,7 @@ describe("chat unread digest", () => {
         select.email
           ? [
               {
-                id: "u_client",
+                id: "0190a000-0000-7000-8000-000000000002",
                 email: "c@example.com",
                 name: "Client",
                 timezone: null,
@@ -191,7 +218,7 @@ describe("chat unread digest", () => {
                 },
               },
             ]
-          : [{ id: "u_expert", name: "Asha" }],
+          : [{ id: "0190a000-0000-7000-8000-000000000001", name: "Asha" }],
     );
     await handleUnreadMessageReminder(parse());
     expect(preparedEmail().messages).toHaveLength(0);

@@ -222,7 +222,7 @@ What Stuck work shows does wait for the backfill: it lists rows only, so a captu
 ```sql
 INSERT INTO "ParkedCapture" ("id","gatewayPaymentId","gatewayOrderId","paymentId","reason","currency","amountMinor","createdAt","updatedAt")
 SELECT DISTINCT ON (e."correlationId") uuidv7(), substring(e."correlationId" FROM 19),
-  COALESCE(e."context"->>'orderId',''), e."context"->>'paymentId', (e."context"->>'reason')::"ParkedCaptureReason",
+  COALESCE(e."context"->>'orderId',''), (e."context"->>'paymentId')::uuid, (e."context"->>'reason')::"ParkedCaptureReason",
   e."context"->>'currency', (e."context"->>'amount')::bigint, e."createdAt", now()
 FROM "system_events" e
 WHERE e."correlationId" LIKE 'unapplied-capture:%' AND e."context" ? 'reason'

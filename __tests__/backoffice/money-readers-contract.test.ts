@@ -26,7 +26,7 @@ jest.mock("../../lib/auth-helpers", () => ({
 
 const mockAt = new Date("2026-11-01T04:30:00Z");
 const mockAppointment = {
-  id: "appt-1",
+  id: "0190a000-0000-7000-8000-000000000006",
   appointmentType: "CONSULTATION",
   consultation: { consultationPlan: { title: "Career coaching" } },
   mentorship: null,
@@ -35,7 +35,7 @@ const mockAppointment = {
   trial: null,
 };
 const mockBuyer = {
-  id: "user-1",
+  id: "0190a000-0000-7000-8000-000000000004",
   name: "Priya Anderson",
   email: "priya@example.test",
 };
@@ -66,7 +66,7 @@ jest.mock("../../lib/prisma", () => ({
           dueAt: null,
           createdAt: mockAt,
           payment: {
-            id: "pay-1",
+            id: "0190a000-0000-7000-8000-000000000001",
             paymentIntent: "order_1",
             user: mockBuyer,
             appointment: mockAppointment,
@@ -79,7 +79,7 @@ jest.mock("../../lib/prisma", () => ({
       findMany: mockSpy("organizationPayout", () => [
         {
           id: "op-1",
-          organizationId: "org-1",
+          organizationId: "0190a000-0000-7000-8000-000000000007",
           organization: { name: "Wipro", slug: "wipro" },
           amountPaise: 6_000_000,
           netPayoutPaise: 5_880_000,
@@ -89,8 +89,8 @@ jest.mock("../../lib/prisma", () => ({
           periodStart: mockAt,
           periodEnd: mockAt,
           createdAt: mockAt,
-          createdBy: "user-9",
-          orgApprovedBy: "user-8",
+          createdBy: "0190a000-0000-7000-8000-000000000003",
+          orgApprovedBy: "0190a000-0000-7000-8000-000000000002",
           approvedBy: null,
           approvedAt: null,
           platformApprovalRequiredAt: mockAt,
@@ -110,13 +110,22 @@ jest.mock("../../lib/prisma", () => ({
           return [
             {
               ...mockBuyer,
-              payments: [{ id: "pay-1", appointment: mockAppointment }],
+              payments: [
+                {
+                  id: "0190a000-0000-7000-8000-000000000001",
+                  appointment: mockAppointment,
+                },
+              ],
             },
           ];
         }
         // Only the ids the handler asks for come back, so a wrong batch cannot pass.
         const known = [
-          { id: "user-8", name: "Olivia Brown", email: "olivia@example.test" },
+          {
+            id: "0190a000-0000-7000-8000-000000000002",
+            name: "Olivia Brown",
+            email: "olivia@example.test",
+          },
         ];
         return known.filter((u) => args.where.id?.in.includes(u.id));
       },
@@ -126,18 +135,18 @@ jest.mock("../../lib/prisma", () => ({
       findMany: mockSpy("expertEarnings", () => [
         {
           id: "e1",
-          paymentId: "pay-1",
+          paymentId: "0190a000-0000-7000-8000-000000000001",
           expertProfileId: "cp-1",
           expertSharePaise: 120_000,
           status: "HELD",
           holdUntilAt: mockAt,
           expertProfile: {
             id: "cp-1",
-            userId: "user-2",
+            userId: "0190a000-0000-7000-8000-000000000005",
             user: { name: "Aarav Anderson", email: "aarav@example.test" },
           },
           payment: {
-            id: "pay-1",
+            id: "0190a000-0000-7000-8000-000000000001",
             amountPaise: 150_000,
             currency: "INR",
             user: mockBuyer,
@@ -161,7 +170,7 @@ jest.mock("../../lib/prisma", () => ({
           action: "refund.issue",
           surface: "refunds.manage",
           targetKind: "Payment",
-          targetId: "pay-1",
+          targetId: "0190a000-0000-7000-8000-000000000001",
           amountPaise: 3_000_000,
           reason: "Host never joined",
           status: "PROPOSED",
@@ -176,7 +185,11 @@ jest.mock("../../lib/prisma", () => ({
     },
     payment: {
       findMany: mockSpy("payment", () => [
-        { id: "pay-1", user: mockBuyer, appointment: mockAppointment },
+        {
+          id: "0190a000-0000-7000-8000-000000000001",
+          user: mockBuyer,
+          appointment: mockAppointment,
+        },
       ]),
     },
     tDSRecord: {
@@ -273,12 +286,19 @@ it("org payouts name the creator and approvers in one batched read", async () =>
   );
   expect(mockCalls.user).toHaveLength(1);
   expect(mockCalls.user[0]).toMatchObject({
-    where: { id: { in: ["user-9", "user-8"] } },
+    where: {
+      id: {
+        in: [
+          "0190a000-0000-7000-8000-000000000003",
+          "0190a000-0000-7000-8000-000000000002",
+        ],
+      },
+    },
   });
   expect(page.payouts[0].orgApprovedByUser?.name).toBe("Olivia Brown");
   // A creator no longer on file keeps their id.
   expect(page.payouts[0].createdByUser).toEqual({
-    id: "user-9",
+    id: "0190a000-0000-7000-8000-000000000003",
     name: null,
     email: null,
   });
@@ -294,11 +314,18 @@ describe("D10: STAFF see the emails the money rows name, as on the payment detai
     // One batched read for the creator and both approvers, with their emails.
     expect(mockCalls.user).toHaveLength(1);
     expect(mockCalls.user[0]).toMatchObject({
-      where: { id: { in: ["user-9", "user-8"] } },
+      where: {
+        id: {
+          in: [
+            "0190a000-0000-7000-8000-000000000003",
+            "0190a000-0000-7000-8000-000000000002",
+          ],
+        },
+      },
       select: { id: true, name: true, email: true },
     });
     expect(page.payouts[0].orgApprovedByUser).toEqual({
-      id: "user-8",
+      id: "0190a000-0000-7000-8000-000000000002",
       name: "Olivia Brown",
       email: "olivia@example.test",
     });
@@ -312,10 +339,13 @@ describe("D10: STAFF see the emails the money rows name, as on the payment detai
   });
 
   it("a payment target names the buyer with their email", async () => {
-    const refs = await resolveTargets([{ kind: "Payment", id: "pay-1" }]);
-    expect(refs.get(targetKey("Payment", "pay-1"))?.person?.email).toBe(
-      "priya@example.test",
-    );
+    const refs = await resolveTargets([
+      { kind: "Payment", id: "0190a000-0000-7000-8000-000000000001" },
+    ]);
+    expect(
+      refs.get(targetKey("Payment", "0190a000-0000-7000-8000-000000000001"))
+        ?.person?.email,
+    ).toBe("priya@example.test");
   });
 });
 

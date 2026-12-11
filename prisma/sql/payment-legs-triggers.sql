@@ -27,7 +27,7 @@
 -- Every function pins `SET search_path = public, pg_temp`, so its bare names
 -- resolve in public and a session temp table can never stand in for them.
 
-CREATE OR REPLACE FUNCTION assert_payment_legs_ok(p_payment_id TEXT) RETURNS void AS $$
+CREATE OR REPLACE FUNCTION assert_payment_legs_ok(p_payment_id UUID) RETURNS void AS $$
 DECLARE
   v_amount BIGINT;
   v_funding_sum BIGINT;
@@ -152,7 +152,7 @@ CREATE CONSTRAINT TRIGGER payment_amount_vs_legs
 -- amount and CLOSED counts 0, as runtimes that store no deduction read a closure.
 -- Dispute writes are not guarded: a chargeback verdict is the provider's and must
 -- always be storable.
-CREATE OR REPLACE FUNCTION assert_payment_refunds_within_amount(p_payment_id TEXT) RETURNS void AS $$
+CREATE OR REPLACE FUNCTION assert_payment_refunds_within_amount(p_payment_id UUID) RETURNS void AS $$
 DECLARE
   v_amount BIGINT;
   v_refunded BIGINT;

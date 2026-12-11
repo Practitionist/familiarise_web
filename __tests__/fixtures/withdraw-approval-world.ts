@@ -23,7 +23,7 @@ export const mockLockRenewals: unknown[] = [];
 export const mockNotifyExpired = jest.fn().mockResolvedValue(undefined);
 
 // CUID-shaped, so `refuseMalformedEventId` lets the route past the id gate.
-export const C_ID = "clzzzzzzz000consultation1";
+export const C_ID = "0193b2c4-fe9e-747c-8bf2-c90a177ef274";
 
 jest.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
