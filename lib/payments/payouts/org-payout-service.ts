@@ -2426,24 +2426,33 @@ async function claimLocallyFailedOrgPayoutTx(
   return true;
 }
 
-/** One ERROR event for a payout the gateway confirmed after we had failed it. */
-async function reportOrgPayoutConfirmedAfterFailure(
+/** One ERROR event for a payout the gateway confirmed after we had failed it, in the completion's transaction. */
+async function recordOrgPayoutConfirmedAfterFailureInTx(
+  tx: Tx,
   payoutId: string,
   organizationId: string,
   shortfallPaise: number,
 ): Promise<void> {
-  const context = { payoutId, organizationId, shortfallPaise };
   await recordSystemEventSafe({
+    db: tx,
     organizationId,
     category: "PAYOUT",
     severity: "ERROR",
     message: `PAYOUT_COMPLETED_AFTER_LOCAL_FAILED: gateway processed organisation payout ${payoutId} already marked FAILED; ${shortfallPaise}p of it is no longer covered by its earnings`,
-    context,
+    context: { payoutId, organizationId, shortfallPaise },
   });
+}
+
+/** The Sentry page for that event, after the commit. */
+function reportOrgPayoutConfirmedAfterFailure(
+  payoutId: string,
+  organizationId: string,
+  shortfallPaise: number,
+): void {
   reportSentryMessage("PAYOUT_COMPLETED_AFTER_LOCAL_FAILED", {
     subsystem: "payments",
     level: "error",
-    extra: context,
+    extra: { payoutId, organizationId, shortfallPaise },
   });
 }
 
@@ -2509,6 +2518,15 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
           payout,
           confirmedAfterFailure,
         );
+        // Written with the completion, so the operator event cannot be lost after the commit.
+        if (confirmedAfterFailure) {
+          await recordOrgPayoutConfirmedAfterFailureInTx(
+            tx,
+            payoutId,
+            payout.organizationId,
+            completionShortfall?.shortfallPaise ?? 0,
+          );
+        }
 
         await tx.orgAuditLog.create({
           data: {
@@ -2642,7 +2660,7 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
 
   await reportOrgPayoutCompletionFollowups(payoutId, result);
   if (result.confirmedAfterFailure && result.notify) {
-    await reportOrgPayoutConfirmedAfterFailure(
+    reportOrgPayoutConfirmedAfterFailure(
       payoutId,
       result.notify.organizationId,
       result.shortfall?.shortfallPaise ?? 0,

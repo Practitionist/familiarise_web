@@ -338,6 +338,29 @@ describe("an organisation payout", () => {
     expect(await outstandingClawbackPaise(prisma, payee)).toBe(OWED);
   });
 
+  it("keeps the operator event when every write after the commit fails", async () => {
+    const { payout, payee } = await submitted();
+    await markOrgPayoutFailed(payout.id, "bank refused");
+    const afterCommit = jest
+      .spyOn(prisma.systemEvent, "create")
+      .mockRejectedValue(new Error("connection lost after commit"));
+
+    try {
+      await markOrgPayoutCompleted(payout.id);
+    } finally {
+      afterCommit.mockRestore();
+    }
+
+    expect(
+      await prisma.systemEvent.findFirst({
+        where: {
+          organizationId: payee.organizationId,
+          message: { startsWith: "PAYOUT_COMPLETED_AFTER_LOCAL_FAILED" },
+        },
+      }),
+    ).toMatchObject({ severity: "ERROR" });
+  });
+
   it("claws back what was sent twice when the earnings went into another payout", async () => {
     const { payout, earning, payee } = await submitted();
     await markOrgPayoutFailed(payout.id, "bank refused");

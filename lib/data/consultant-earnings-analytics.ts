@@ -26,7 +26,10 @@ import {
   shownToExpert,
 } from "@/lib/dashboard/earnings-state";
 import { sumPaise } from "@/lib/payments/utils/money";
-import { clawbackRecoveredByPayout } from "@/lib/payments/payouts/clawback-recovery";
+import {
+  clawbackRecoveredByPayout,
+  RECOVERY_RELEASING_STATUSES,
+} from "@/lib/payments/payouts/clawback-recovery";
 
 export interface MonthlyEarning {
   /** Calendar month bucket, "YYYY-MM". */
@@ -189,7 +192,10 @@ function toPayoutRow(
 ): ConsultantPayoutRow & { recoveredPaise: number } {
   return {
     ...shownToExpert(p),
-    recoveredPaise,
+    // As on the detail page: a released recovery shows none, even if a late completion retook it between the reads.
+    recoveredPaise: RECOVERY_RELEASING_STATUSES.includes(p.status)
+      ? 0
+      : recoveredPaise,
     failureReason: p.failureReason
       ? sanitizePayoutFailure(p.failureReason)
       : null,
