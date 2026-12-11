@@ -541,7 +541,7 @@ describe("the Overview", () => {
       "/dashboard/admin/support?view=all&q=priya%40example.test",
     );
     expect(hrefOf("3")).toBe(
-      "/dashboard/admin/appointments?tab=scheduled&q=priya%40example.test",
+      "/dashboard/admin/appointments?tab=upcoming&q=priya%40example.test",
     );
     expect(hrefOf("₹1,200.00")).toBe("/dashboard/admin/payments/pay-row-9");
   });
@@ -552,7 +552,7 @@ describe("See all", () => {
     [
       "bookings",
       "See all in Appointments",
-      "/dashboard/admin/appointments?q=priya%40example.test",
+      "/dashboard/admin/appointments?tab=all&q=priya%40example.test",
     ],
     [
       "payments",
@@ -588,7 +588,7 @@ describe("the Bookings tab", () => {
     ).findByRole("link", { name: /Career sprint/ });
     expect(title).toHaveAttribute(
       "href",
-      "/dashboard/admin/appointments?open=appt-1",
+      "/dashboard/admin/appointments/appt-1",
     );
     expect(title).toHaveTextContent("Mentorship, as learner");
     const row = within(title.closest("tr") as HTMLElement);

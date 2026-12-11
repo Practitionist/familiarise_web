@@ -4,6 +4,10 @@ import prisma from "@/lib/prisma";
 import { bookingHref } from "@/lib/backoffice/booking-href";
 import { can, type BackofficeCapability } from "@/lib/backoffice/capability";
 import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
+import {
+  TRACE_SURFACE,
+  type TraceKind,
+} from "@/lib/backoffice/entity-trace-types";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import {
   detectLookupKind,
@@ -65,6 +69,7 @@ type RefundRow = WithPaise<
 const DISPUTE_SELECT = {
   id: true,
   disputeId: true,
+  paymentId: true,
   amountPaise: true,
   currency: true,
   status: true,
@@ -75,6 +80,7 @@ type DisputeRow = WithPaise<
 
 const CASE_SELECT = {
   id: true,
+  appointmentId: true,
   referenceNumber: true,
   title: true,
   status: true,
@@ -92,12 +98,21 @@ type OrgRow = Prisma.OrganizationGetPayload<{ select: typeof ORG_SELECT }>;
 const money = (paise: number, currency: string) =>
   formatCurrencyAmount(paise, currency);
 
+/** What Trace follows for a record: its payment, its booking, or the person; nothing for a viewer who may not open Trace. */
+const traceOf = (
+  cap: Cap,
+  kind: TraceKind,
+  id: string | null,
+): Pick<LookupResult, "trace"> =>
+  id && can(cap, TRACE_SURFACE) ? { trace: { kind, id } } : {};
+
 const person = (cap: Cap, u: PersonRow): LookupResult => ({
   kind: "person",
   id: u.id,
   title: u.name || u.email,
   detail: `${u.email} · ${userRoleLabel(u.role)}`,
   href: `${cap.basePath}/users/${u.id}`,
+  ...traceOf(cap, "user", u.id),
 });
 
 const payment = (cap: Cap, p: PaymentRow): LookupResult => ({
@@ -106,6 +121,7 @@ const payment = (cap: Cap, p: PaymentRow): LookupResult => ({
   title: `Payment of ${money(p.amountPaise, p.currency)}`,
   detail: `${humanizeEnum(p.paymentStatus)} · ${p.user.name || p.user.email}`,
   href: `${cap.basePath}/payments/${p.id}`,
+  ...traceOf(cap, "payment", p.id),
 });
 
 // A refund has no page of its own: it opens on the payment it came from.
@@ -115,6 +131,7 @@ const refund = (cap: Cap, r: RefundRow): LookupResult => ({
   title: `Refund of ${money(r.amountPaise, r.currency)}`,
   detail: `${humanizeEnum(r.status)} · ${r.refundId}`,
   href: `${cap.basePath}/payments/${r.paymentId}`,
+  ...traceOf(cap, "payment", r.paymentId),
 });
 
 const dispute = (cap: Cap, d: DisputeRow): LookupResult => ({
@@ -123,6 +140,7 @@ const dispute = (cap: Cap, d: DisputeRow): LookupResult => ({
   title: `Dispute of ${money(d.amountPaise, d.currency)}`,
   detail: `${humanizeEnum(d.status)} · ${d.disputeId}`,
   href: `${cap.basePath}/disputes/${d.id}`,
+  ...traceOf(cap, "payment", d.paymentId),
 });
 
 const supportCase = (cap: Cap, c: CaseRow): LookupResult => ({
@@ -131,6 +149,7 @@ const supportCase = (cap: Cap, c: CaseRow): LookupResult => ({
   title: c.title,
   detail: `${c.referenceNumber} · ${humanizeEnum(c.status)}`,
   href: `${cap.basePath}/support/${caseKeyOf({ kind: "case", id: c.id })}`,
+  ...traceOf(cap, "appointment", c.appointmentId),
 });
 
 const organization = (cap: Cap, o: OrgRow): LookupResult => ({
@@ -255,6 +274,7 @@ function readsFor(
                     title: booking.title,
                     detail: humanizeEnum(booking.type),
                     href: bookingHref(cap.basePath, booking.id),
+                    ...traceOf(cap, "appointment", booking.id),
                   },
                 ]
               : [];

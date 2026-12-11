@@ -15,12 +15,12 @@ const withQuery = (path: string, params: Record<string, string>) =>
 
 /** Every booking the person is on, in Appointments. */
 export const bookingsListHref = (basePath: string, person: User360Person) =>
-  withQuery(`${basePath}/appointments`, { q: person.email });
+  withQuery(`${basePath}/appointments`, { tab: "all", q: person.email });
 
 /** The person's bookings with a session still to come. */
 export const upcomingBookingsHref = (basePath: string, person: User360Person) =>
   withQuery(`${basePath}/appointments`, {
-    tab: "scheduled",
+    tab: "upcoming",
     q: person.email,
   });
 

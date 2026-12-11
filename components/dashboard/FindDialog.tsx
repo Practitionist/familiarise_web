@@ -5,8 +5,8 @@
  * a row in the mobile Menu sheet) and Ctrl/⌘ K open a dialog listing every
  * page and settings section this viewer can open, grouped as in the sidebar.
  * In the back office it also looks up records: a pasted id, email or phone
- * lists the records it names ahead of the pages. Arrows move, Enter opens,
- * Esc closes.
+ * lists the records it names ahead of the pages, each with its trace. Arrows
+ * move, Enter opens, Esc closes.
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -43,6 +43,10 @@ import {
   type LookupResultKind,
 } from "@/lib/backoffice/lookup-query";
 import { filterFind, type FindEntry } from "@/lib/dashboard/nav/find-index";
+import {
+  traceOptions,
+  type FindOption,
+} from "@/components/dashboard/find-options";
 import { cn } from "@/utils/tailwind";
 
 const OpenFindContext = createContext<(() => void) | null>(null);
@@ -151,15 +155,6 @@ async function fetchLookup(
   return lookupResponseSchema.parse(await res.json()).results;
 }
 
-/** One row of the list: a record the lookup found, or a page. */
-interface FindOption {
-  key: string;
-  label: string;
-  detail?: string;
-  group: string;
-  href: string;
-}
-
 function FindList({
   entries,
   lookupTree,
@@ -205,6 +200,7 @@ function FindList({
         group: RECORD_GROUP[r.kind],
         href: r.href,
       })),
+      ...traceOptions(records, lookupTree),
       ...pages.map((e) => ({
         key: e.href,
         label: e.label,
@@ -212,7 +208,7 @@ function FindList({
         href: e.href,
       })),
     ],
-    [records, pages],
+    [records, pages, lookupTree],
   );
   const current = Math.min(active, Math.max(0, results.length - 1));
   const optionId = (i: number) => `${baseId}-option-${i}`;

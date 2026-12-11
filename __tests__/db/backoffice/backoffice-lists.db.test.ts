@@ -19,8 +19,8 @@ import {
   readProducts,
 } from "../../../lib/backoffice/products-read";
 import {
-  readRecordings,
-  recordingsWhere,
+  needsAttentionWhere,
+  readRecordingList,
 } from "../../../lib/backoffice/recordings-read";
 import { seedHost } from "../booking/harness";
 import { seedUser } from "../seed";
@@ -86,18 +86,7 @@ describe("recordings needs attention", () => {
 
     const picked = await prisma.recording.findMany({
       where: {
-        AND: [
-          { meetingId: room.meetingId },
-          recordingsWhere(
-            {
-              attention: true,
-              status: undefined,
-              storage: undefined,
-              origin: undefined,
-            },
-            now,
-          ),
-        ],
+        AND: [{ meetingId: room.meetingId }, needsAttentionWhere(now)],
       },
       select: { id: true },
     });
@@ -105,20 +94,13 @@ describe("recordings needs attention", () => {
       [failed, readyLapsing, copyingLapsing, nearCap].sort(),
     );
 
-    const { rows } = await readRecordings(
-      {
-        filters: {
-          attention: true,
-          status: "FAILED",
-          storage: "STREAM_S3",
-          origin: "STREAM",
-        },
-        page: 1,
-      },
+    const { list } = await readRecordingList(
+      { tab: "needs-attention", page: 1 },
       now,
     );
-    const mine = rows.find((r) => r.id === failed);
+    const mine = list.rows.find((r) => r.id === failed);
     expect(mine).toMatchObject({
+      kind: "recording",
       attention: "FAILED",
       session: { type: "CONSULTATION", title: "Database tier consultation" },
       host: { id: room.hostId },

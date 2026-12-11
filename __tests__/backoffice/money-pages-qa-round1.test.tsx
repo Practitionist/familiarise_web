@@ -111,7 +111,7 @@ it("Mentorships opens the booking on Appointments, never the missing /bookings p
   for (const link of ops) {
     expect(link).toHaveAttribute(
       "href",
-      `/dashboard/admin/appointments?open=${APPT}`,
+      `/dashboard/admin/appointments/${APPT}`,
     );
   }
   expect(document.querySelector('a[href*="/bookings"]')).toBeNull();
@@ -208,24 +208,14 @@ const paymentTrace = (paymentIds: string[]): EntityTrace => ({
 });
 
 it("a payment trace lists the traced payment once", () => {
-  render(
-    <EntityTraceView
-      mode="trace"
-      trace={paymentTrace(["pay_1"])}
-      seesSystemEvents={false}
-    />,
-  );
+  render(<EntityTraceView mode="trace" trace={paymentTrace(["pay_1"])} />);
   expect(screen.getAllByText("pay_1")).toHaveLength(1);
   expect(screen.queryByText("Side charges")).toBeNull();
 });
 
 it("a payment trace lists its side charges under their own label", () => {
   render(
-    <EntityTraceView
-      mode="trace"
-      trace={paymentTrace(["pay_1", "pay_2"])}
-      seesSystemEvents={false}
-    />,
+    <EntityTraceView mode="trace" trace={paymentTrace(["pay_1", "pay_2"])} />,
   );
   expect(screen.getAllByText("pay_1")).toHaveLength(1);
   expect(screen.getByText("Side charges")).toBeTruthy();

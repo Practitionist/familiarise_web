@@ -1,8 +1,7 @@
 "use client";
 
 /**
- * The booking audit trail for one appointment, rendered inside the operator
- * appointment detail modal (#1319 PR 8, #448).
+ * The booking audit trail for one appointment, on the operator's booking page.
  *
  * Metadata only, by construction: the endpoint returns status edges,
  * attribution and proposal counts and nothing else, so there is no note, no

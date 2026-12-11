@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { TRACE_KINDS } from "@/lib/backoffice/entity-trace-types";
 import { callbackPhoneSchema } from "@/lib/validation/phone";
 import { searchUserId } from "@/schemas/common/id";
 
@@ -28,6 +29,8 @@ export const lookupResponseSchema = z.object({
       /** One line that tells two results of a kind apart: amount, status, email. */
       detail: z.string(),
       href: z.string(),
+      /** What Trace opens for this record, for a viewer who may open Trace. */
+      trace: z.object({ kind: z.enum(TRACE_KINDS), id: z.string() }).optional(),
     }),
   ),
 });

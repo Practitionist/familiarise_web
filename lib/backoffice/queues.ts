@@ -79,7 +79,7 @@ export const QUEUES: Record<QueueKey, QueueSpec> = {
   sessions: {
     label: "Sessions to decide",
     surfaces: ["appointments.manage", "classSeries.support"],
-    path: "appointments",
+    path: "appointments?tab=needs-decision",
   },
   refunds: {
     label: "Refunds to finish by hand",

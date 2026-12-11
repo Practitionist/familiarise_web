@@ -42,6 +42,8 @@ jest.mock("../../lib/prisma", () => ({
       ]),
       count: jest.fn(async () => 1),
     },
+    // No session to order by: the list is read as the undated bookings.
+    appointmentOccurrence: { groupBy: jest.fn(async () => []) },
     user: { findMany: () => mockUserFindMany() },
   },
 }));

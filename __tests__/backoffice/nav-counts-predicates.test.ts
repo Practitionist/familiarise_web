@@ -20,6 +20,7 @@ import {
   inboxBadgeFilters,
   parseInboxFilters,
 } from "@/lib/support/inbox-query";
+import { QUEUES } from "@/lib/backoffice/queues";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
@@ -126,5 +127,47 @@ describe("nav badges reuse their page's predicate", () => {
   it("answers private, never-cached counts", () => {
     expect(NAV_COUNTS).toContain('"Cache-Control": "private, no-store"');
     expect(NAV_COUNTS).toContain("prisma.$transaction(");
+  });
+});
+
+describe("Sessions to decide: Home's tile and the Needs decision tab are one set", () => {
+  it("the tile opens Appointments on the Needs decision tab", () => {
+    expect(QUEUES.sessions.path).toBe("appointments?tab=needs-decision");
+    expect(
+      read(
+        "components/dashboard/backoffice/appointments/useAppointmentsList.ts",
+      ),
+    ).toContain('"needs-decision"');
+  });
+
+  it("the tile counts the predicate the tab's list and its count read", () => {
+    // Home's tile: one aggregate over `needsHumanWhere(now)`.
+    expect(NAV_COUNTS).toMatch(/const waiting = needsHumanWhere\(now\);/);
+    expect(NAV_COUNTS).toMatch(
+      /sessions: \{\s*detail: \(\) =>\s*prisma\.appointmentOccurrence\.aggregate\(\{\s*where: waiting,/,
+    );
+    // The tab: the queue's own route, whose reader lists and counts that predicate.
+    const tab = read(
+      "components/dashboard/backoffice/appointments/NeedsDecisionTab.tsx",
+    );
+    expect(tab).toContain("/api/admin/sessions/needs-human?");
+    expect(read("app/api/admin/sessions/needs-human/route.ts")).toContain(
+      "readSessionsNeedingHuman(",
+    );
+    const reader = read("lib/backoffice/session-outcomes.ts");
+    expect(reader).toMatch(
+      /const where = needsHumanWhere\(now\);\s*const \[rows, total\] = await Promise\.all\(\[\s*prisma\.appointmentOccurrence\.findMany\(\{[^}]*where,[\s\S]*?prisma\.appointmentOccurrence\.count\(\{ where \}\),/,
+    );
+    // The tab's count is that list's total, not a second definition.
+    expect(tab).toMatch(
+      /useNeedsDecisionCount[\s\S]*?return first\.data\?\.total;/,
+    );
+    expect(
+      read("components/dashboard/shared/OperatorAppointmentsClient.tsx"),
+    ).toContain("useNeedsDecisionCount(canDecide)");
+    // The queue opens longest waiting first, the order of the tile's oldest item.
+    expect(read("lib/backoffice/needs-human-queue.ts")).toMatch(
+      /NEEDS_HUMAN_DEFAULT_SORT: NeedsHumanSort = \{\s*key: "endsAt",\s*dir: "asc",/,
+    );
   });
 });

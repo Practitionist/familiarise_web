@@ -300,7 +300,7 @@ describe("links and actions", () => {
       within(fact(who, "Booking")).getByRole("link", {
         name: "Career coaching",
       }),
-    ).toHaveAttribute("href", "/dashboard/admin/appointments?open=appt-1");
+    ).toHaveAttribute("href", "/dashboard/admin/appointments/appt-1");
     expect(within(fact(who, "Payer")).getByRole("link")).toHaveAttribute(
       "href",
       "/dashboard/admin/users/user-1",

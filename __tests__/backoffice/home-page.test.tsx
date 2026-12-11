@@ -110,7 +110,10 @@ it("shows one linked tile per queue that holds work, with the oldest item's age"
   expect(hrefOf(/Product reports/)).toBe(
     "/dashboard/admin/moderation?tab=products",
   );
-  expect(hrefOf(/Sessions to decide/)).toBe("/dashboard/admin/appointments");
+  // The tile opens the tab that lists exactly the sessions it counts.
+  expect(hrefOf(/Sessions to decide/)).toBe(
+    "/dashboard/admin/appointments?tab=needs-decision",
+  );
   expect(hrefOf(/Held referrals/)).toBe(
     "/dashboard/admin/referral-credits?tab=held",
   );

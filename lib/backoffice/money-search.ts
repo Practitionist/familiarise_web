@@ -56,6 +56,20 @@ export function searchAmountPaise(search: string): number | null {
   return Number.isSafeInteger(total) ? total : null;
 }
 
+/**
+ * `pay_…` and `order_…` are complete gateway ids, each matched exactly on its
+ * unique column; null for any other text. Text with `@` is an email, whatever
+ * it begins with.
+ */
+export function gatewayIdWhere(
+  search: string,
+): Prisma.PaymentWhereInput | null {
+  if (search.includes("@")) return null;
+  if (search.startsWith("pay_")) return { gatewayPaymentId: search };
+  if (search.startsWith("order_")) return { paymentIntent: search };
+  return null;
+}
+
 export function paymentSearch(
   raw: string,
   /** False for a viewer who may not read payer emails: an email then matches nothing. */
@@ -66,8 +80,8 @@ export function paymentSearch(
   if (search.includes("@")) {
     return exact(email ? { user: emailIs(search) } : NOTHING);
   }
-  if (search.startsWith("pay_")) return exact({ gatewayPaymentId: search });
-  if (search.startsWith("order_")) return exact({ paymentIntent: search });
+  const gatewayId = gatewayIdWhere(search);
+  if (gatewayId) return exact(gatewayId);
   const amountPaise = searchAmountPaise(search);
   if (amountPaise !== null) return exact({ amountPaise });
   const id = searchId(search);

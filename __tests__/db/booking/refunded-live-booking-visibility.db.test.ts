@@ -176,7 +176,7 @@ it("lists a live booking or seat a refund made outside the app covered in full",
     state:
       "Database tier learner was refunded ₹500.00 in full outside the app for Database tier consultation, and the booking is still live. If it should end, cancel it from the booking's Ops actions; no further refund is due.",
     links: [
-      { label: "Booking", path: `appointments?open=${full.appointmentId}` },
+      { label: "Booking", path: `appointments/${full.appointmentId}` },
       { label: "Payment", path: `payments/${full.payment.id}` },
       {
         label: "Entity trace",

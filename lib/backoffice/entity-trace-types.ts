@@ -1,5 +1,10 @@
 /** The entity trace's shapes, shared by the server reader and the client view. */
 
+import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
+
+/** The surface that opens Trace: the Payments list's own. */
+export const TRACE_SURFACE: BackofficeSurface = "payments.read";
+
 export const TRACE_KINDS = ["payment", "appointment", "user"] as const;
 export type TraceKind = (typeof TRACE_KINDS)[number];
 

@@ -567,7 +567,7 @@ const SOURCES: readonly AttentionSource[] = [
               ? [
                   {
                     label: "Booking",
-                    path: `appointments?open=${encodeURIComponent(p.appointmentId)}`,
+                    path: `appointments/${encodeURIComponent(p.appointmentId)}`,
                   },
                 ]
               : []),

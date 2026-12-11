@@ -3,11 +3,48 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 /**
- * The decision queue card: what its sort headers and pager send parses
- * through the route's schema, its rows name the booking and people, and a row
- * opens its booking.
+ * The Needs decision tab: what its sort headers and pager send parses through
+ * the route's schema, its rows name the booking and people, and a row links
+ * to its booking's page.
  */
 
+// A URL store that re-renders on writes, standing in for the App Router's
+// sync of `history.replaceState` into `useSearchParams`.
+const listeners = new Set<() => void>();
+const urlStore = {
+  subscribe: (listener: () => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  snapshot: () => window.location.search,
+};
+
+jest.mock("next/navigation", () => ({
+  usePathname: () => "/dashboard/admin/appointments",
+  useRouter: () => ({ push: jest.fn() }),
+  useSearchParams: () => {
+    const search = React.useSyncExternalStore(
+      urlStore.subscribe,
+      urlStore.snapshot,
+    );
+    return React.useMemo(() => new URLSearchParams(search), [search]);
+  },
+}));
+jest.mock("@/lib/navigation/history", () => ({
+  replaceUrl: (target: string) => {
+    window.history.replaceState(null, "", target);
+    listeners.forEach((listener) => listener());
+  },
+}));
+jest.mock(
+  "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
+  () => ({
+    useBackofficeCapability: () => ({
+      basePath: "/dashboard/admin",
+      can: () => true,
+    }),
+  }),
+);
 jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
 jest.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: jest.fn() }),
@@ -17,7 +54,7 @@ jest.mock("@/lib/auth/reauth-client", () => ({
 }));
 
 import { z } from "zod";
-import { SessionOutcomesCard } from "@/components/dashboard/backoffice/money/SessionOutcomesCard";
+import { NeedsDecisionTab } from "@/components/dashboard/backoffice/appointments/NeedsDecisionTab";
 import { rereadToast } from "@/components/dashboard/backoffice/money/RereadAttendanceDialog";
 import { opsReasonSchema } from "@/lib/backoffice/ops-reason";
 import { NEGATIVE_MONEY_OUTCOMES } from "@/lib/booking/misses";
@@ -63,17 +100,16 @@ const sentQueries = () =>
     ),
   );
 
-function renderCard(
-  onOpenBooking: (id: string) => void = jest.fn(),
-  retry?: false,
-) {
+const bookingHref = (id: string) => `/dashboard/admin/appointments/${id}`;
+
+function renderCard(retry?: false) {
   const client =
     retry === false
       ? new QueryClient({ defaultOptions: { queries: { retry: false } } })
       : new QueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <SessionOutcomesCard onOpenBooking={onOpenBooking} />
+      <NeedsDecisionTab bookingHref={bookingHref} />
     </QueryClientProvider>,
   );
 }
@@ -91,14 +127,14 @@ const waitForPost = (suffix: string) =>
   );
 
 beforeEach(() => {
+  window.history.replaceState(null, "", "/dashboard/admin/appointments");
   fetchMock.mockReset();
   fetchMock.mockImplementation(onePage);
   global.fetch = fetchMock as unknown as typeof fetch;
 });
 
-it("sends whitelisted sorts and pages, names the people and the door, and opens the booking", async () => {
-  const onOpenBooking = jest.fn();
-  renderCard(onOpenBooking);
+it("sends whitelisted sorts and pages from the URL, names the people and the action, and links the booking", async () => {
+  renderCard();
 
   // The table and its small-screen cards both render the row.
   expect((await screen.findAllByText("Career chat")).length).toBeGreaterThan(0);
@@ -117,21 +153,21 @@ it("sends whitelisted sorts and pages, names the people and the door, and opens 
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   fireEvent.click(screen.getAllByRole("button", { name: /Next/ })[0]);
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
-  // The compact picker is the sort control on a phone, and reaches "Ended".
-  fireEvent.change(screen.getByRole("combobox", { name: "Sort" }), {
-    target: { value: "-endsAt" },
-  });
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+  // Page and order live in the URL, so a reload keeps the operator's place.
+  expect(window.location.search).toBe("?sort=lostMinutes&page=2");
+  // The headers are the only sort control: no second picker beside them.
+  expect(screen.queryByRole("combobox", { name: "Sort" })).toBeNull();
 
+  // Longest waiting first until a header is clicked.
   expect(sentQueries()).toEqual([
     { page: 1, sort: { key: "endsAt", dir: "asc" } },
     { page: 1, sort: { key: "lostMinutes", dir: "asc" } },
     { page: 2, sort: { key: "lostMinutes", dir: "asc" } },
-    { page: 1, sort: { key: "endsAt", dir: "desc" } },
   ]);
 
-  fireEvent.click(screen.getAllByText("Career chat")[0]);
-  expect(onOpenBooking).toHaveBeenCalledWith("apt-1");
+  expect(
+    screen.getAllByRole("link", { name: /Career chat/ })[0],
+  ).toHaveAttribute("href", "/dashboard/admin/appointments/apt-1");
 });
 
 it("the Set outcome dialog says expert absent on a 1:1 consultation refunds in full now, a completed consultation included", async () => {
@@ -155,26 +191,28 @@ it("takes the error path on a 200 whose body is not a queue page", async () => {
     ok: true,
     json: async () => ({ items: "nope", total: "many" }),
   })) as unknown as typeof fetch;
-  renderCard(jest.fn(), false);
+  renderCard(false);
   expect(
     (await screen.findAllByRole("button", { name: /retry|try again/i })).length,
   ).toBeGreaterThan(0);
-  expect(screen.queryByText("Nothing is waiting.")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("No session is waiting on a decision"),
+  ).not.toBeInTheDocument();
 });
 
-it("the re-read door posts a reason the route's schema accepts, and words what Stream's record shows", async () => {
+it("re-checking attendance posts a reason the route's schema accepts, and words what the call's record shows", async () => {
   renderCard();
   fireEvent.click(
     (
       await screen.findAllByRole("button", {
-        name: "Read from Stream again for Career chat, 1 Nov 2026, 3:30 pm IST",
+        name: "Re-check attendance for Career chat, 1 Nov 2026, 3:30 pm IST",
       })
     )[0],
   );
   fireEvent.change(screen.getByRole("textbox"), {
-    target: { value: "Stream was down for a day" },
+    target: { value: "The video provider was down for a day" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Read from Stream" }));
+  fireEvent.click(screen.getByRole("button", { name: "Re-check attendance" }));
   await waitForPost("/attendance");
   const [url, init] = postedTo("/attendance");
   expect(url).toBe("/api/admin/sessions/occ-1/attendance");
@@ -186,7 +224,7 @@ it("the re-read door posts a reason the route's schema accepts, and words what S
       .extend({ reason: opsReasonSchema })
       .strict()
       .parse(JSON.parse(String(init.body))),
-  ).toEqual({ reason: "Stream was down for a day" });
+  ).toEqual({ reason: "The video provider was down for a day" });
 
   expect(
     rereadToast({
@@ -194,13 +232,13 @@ it("the re-read door posts a reason the route's schema accepts, and words what S
       verdict: { outcome: "HELD", deliveredMinutes: 58, lostMinutes: 2 },
     }),
   ).toBe(
-    "Stream's record is stored. It reads as Held, 58 minutes delivered; set the outcome to apply it.",
+    "The call's attendance record is stored. It reads as Held, 58 minutes delivered; set the outcome to apply it.",
   );
   expect(rereadToast({ result: "unavailable", verdict: null })).toMatch(
     /did not answer/,
   );
   expect(rereadToast({ result: "out-of-time", verdict: null })).toBe(
-    "Stream took too long to answer, so nothing was stored; read it again.",
+    "The video provider took too long to answer, so nothing was stored; check again.",
   );
 });
 

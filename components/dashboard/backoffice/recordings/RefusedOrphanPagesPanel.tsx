@@ -61,14 +61,45 @@ const age = (ms: number) =>
   `${Math.floor(ms / DAY_MS)} d ${Math.floor((ms % DAY_MS) / HOUR_MS)} h`;
 const plural = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
+
+/** How many files wait for review on the batches read, whether more batches exist, and whether one could not be read. */
+function waitingFiles(review: Review | null) {
+  if (review?.state !== "ready")
+    return { count: 0, more: false, unread: false };
+  let count = 0;
+  let unread = false;
+  for (const page of review.pages) {
+    if ("error" in page) unread = true;
+    else count += page.orphans.length;
+  }
+  return { count, more: review.total > review.pages.length, unread };
+}
+
+/** "3 storage files have no recording.", or "At least 3 …" when not every batch was read. */
+export function waitingFilesLine(waiting: {
+  count: number;
+  more: boolean;
+  unread: boolean;
+}): string {
+  if (waiting.count === 0) {
+    return "Some storage files with no recording could not be checked.";
+  }
+  const files = plural(waiting.count, "storage file has", "storage files have");
+  return `${waiting.more || waiting.unread ? "At least " : ""}${files} no recording.`;
+}
 /** The offset of the last request's worth of pages that exists. */
 const lastOffset = (total: number, limit: number) =>
   total > 0 ? Math.floor((total - 1) / limit) * limit : 0;
 
-/** The recordings-bucket pages the sweep refused, each with its unnamed old files and a reviewed delete. */
+/**
+ * Storage files that no recording names, which the nightly cleanup left alone.
+ * One line while any wait, opening the review: each batch with its old files
+ * and a reviewed delete. Nothing renders when none wait.
+ */
 export function RefusedOrphanPagesPanel({
   canDelete,
 }: Readonly<{ canDelete: boolean }>) {
+  const [open, setOpen] = useState(false);
   const [offset, setOffset] = useState(0);
   const [review, setReview] = useState<Review | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -100,40 +131,58 @@ export function RefusedOrphanPagesPanel({
       setLoadError("");
     } catch {
       if (request.signal.aborted) return;
-      setLoadError("The refused pages could not be loaded. Reload to retry.");
+      setLoadError(
+        "Storage files with no recording could not be loaded. Reload to retry.",
+      );
     }
   }, [offset]);
   useEffect(() => {
     void load();
   }, [load]);
 
+  if (loadError) {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {loadError}
+      </p>
+    );
+  }
+  const waiting = waitingFiles(review);
+  if (!open) {
+    if (waiting.count === 0 && !waiting.unread) return null;
+    return (
+      <p className="flex flex-wrap items-center gap-2 text-sm">
+        {waitingFilesLine(waiting)}
+        <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+          Review
+        </Button>
+      </p>
+    );
+  }
+
   return (
     <Section
       variant="card"
-      title="Bucket pages the sweep refused"
-      description="The nightly sweep deletes nothing on a page where no row names any file, or where more than half the page would go. Check these files and delete the ones nobody needs."
-      className="mb-6"
+      title="Storage files with no recording"
+      description="The nightly cleanup deletes nothing from a batch where no recording names any file, or where more than half the files would go. Check these files and delete the ones nobody needs."
+      actions={
+        <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
+          Hide
+        </Button>
+      }
     >
-      {loadError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {loadError}
-        </p>
-      ) : null}
-      {!review && !loadError ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : null}
       {review?.state === "unconfigured" ? (
         <EmptyState
-          title="Recording storage is not configured"
-          description="This deploy has no recordings bucket, so there is nothing to review here."
+          title="Recording storage is not set up"
+          description="There is no recording storage here, so there is nothing to review."
         />
       ) : null}
       {review?.state === "ready" ? (
         <div className="space-y-6">
           {review.pages.length === 0 ? (
             <EmptyState
-              title="No refused pages"
-              description="Every page the sweep refused has since been cleared."
+              title="No files to review"
+              description="Every batch has since been cleared."
             />
           ) : null}
           {review.pages.map((page) => (
@@ -147,8 +196,7 @@ export function RefusedOrphanPagesPanel({
           {review.total > review.limit ? (
             <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
               <span>
-                Pages {review.offset + 1}–{review.offset + review.pages.length}{" "}
-                of {review.total}
+                {`Batches ${review.offset + 1}–${review.offset + review.pages.length} of ${review.total}`}
               </span>
               <span className="flex gap-2">
                 <Button
@@ -190,8 +238,8 @@ function RefusedPage({
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [outcome, setOutcome] = useState("");
   const label = page.cursor
-    ? `Page after ${page.cursor}`
-    : "First page of the bucket";
+    ? `Batch after ${page.cursor}`
+    : "First batch of files";
 
   if ("error" in page) {
     return (
@@ -236,14 +284,14 @@ function RefusedPage({
         <p className="text-sm font-medium [overflow-wrap:anywhere]">{label}</p>
         <p className="text-xs text-muted-foreground">
           {plural(page.listed, "file", "files")} listed, {page.named} named by a
-          row, {page.orphans.length} unnamed and older than 2 days.
+          recording, {page.orphans.length} named by none and older than 2 days.
         </p>
       </div>
       {outcome ? <output className="block text-sm">{outcome}</output> : null}
       {page.orphans.length === 0 ? (
         <EmptyState
-          title="Nothing left to delete on this page"
-          description="It stays on this list until the sweep lists this exact page again, which it may never do once files before it change, or until 20 newer refused pages push it off. Nothing here needs doing."
+          title="Nothing left to delete in this batch"
+          description="It stays listed until the nightly cleanup reads this exact batch again, which it may never do once files before it change, or until 20 newer batches replace it. Nothing here needs doing."
         />
       ) : (
         <>
@@ -301,7 +349,7 @@ function RefusedPage({
                 </Button>
               }
               title={`Delete ${plural(chosen.length, "file", "files")}?`}
-              description={`${plural(chosen.length, "file is", "files are")} deleted from the recordings bucket for good; this cannot be undone. Each file is checked again first and skipped if a row now names it, it is under 2 days old or it is no longer listed.`}
+              description={`${plural(chosen.length, "file is", "files are")} deleted from recording storage for good; this cannot be undone. Each file is checked again first and skipped if a recording now names it, it is under 2 days old or it is no longer listed.`}
               confirmLabel="Delete permanently"
               tone="destructive"
               requireReason={{ label: "Reason (kept in the audit log)" }}

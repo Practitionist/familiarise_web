@@ -38,7 +38,7 @@ it("the decision queue lets its times wrap on a phone and keeps one line in the 
   const src = readFileSync(
     join(
       process.cwd(),
-      "components/dashboard/backoffice/money/SessionOutcomesCard.tsx",
+      "components/dashboard/backoffice/appointments/needs-decision-columns.tsx",
     ),
     "utf8",
   );

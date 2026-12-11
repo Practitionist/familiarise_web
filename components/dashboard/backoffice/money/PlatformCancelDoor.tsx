@@ -115,6 +115,7 @@ export function PlatformCancelDoor({
         description:
           "Cancels the whole booking for everyone on it, not one session, and both parties are notified.",
         confirm: "Cancel booking",
+        success: () => "Booking cancelled",
         body: {
           cancellationReason: "OTHER",
           expectedRefundPaise: 0,

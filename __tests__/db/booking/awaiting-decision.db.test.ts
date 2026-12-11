@@ -144,7 +144,7 @@ import { deriveBookingPresentation } from "../../../lib/dashboard/money-state";
 import {
   staffStatus,
   staffStatusLine,
-} from "../../../components/dashboard/shared/OperatorAppointmentsClient";
+} from "../../../components/dashboard/shared/staff-appointment-status";
 import {
   rowStatus,
   type AppointmentRow,
@@ -787,7 +787,7 @@ describe("a plan with parked sessions", () => {
   });
 });
 
-describe("the staff list's Completed tab leaves out a booking waiting on a decision", () => {
+describe("the staff list's Completed status leaves out a booking waiting on a decision", () => {
   const staffView = async (status: string | null) => {
     const payload = await getStaffAppointments({
       scope: { kind: "all" },
@@ -802,13 +802,15 @@ describe("the staff list's Completed tab leaves out a booking waiting on a decis
 
   it("lists it under All, not under Completed, and counts it only once it is decided", async () => {
     const before = await staffView(null);
+    // Under the Completed status filter, the All tab counts the completed bookings.
+    const completedBefore = await staffView("completed");
     const b = await parkedConsultation("COMPLETED", "NOBODY_JOINED", true);
     const all = await staffView(null);
     const completed = await staffView("completed");
     expect(all.ids).toContain(b.appointmentId);
     expect(all.counts.all).toBe(before.counts.all + 1);
     expect(completed.ids).not.toContain(b.appointmentId);
-    expect(completed.counts.completed).toBe(before.counts.completed);
+    expect(completed.counts.all).toBe(completedBefore.counts.all);
 
     // Ops decide the session: the booking is Completed and counted.
     await prisma.appointmentOccurrence.updateMany({
@@ -817,6 +819,6 @@ describe("the staff list's Completed tab leaves out a booking waiting on a decis
     });
     const decided = await staffView("completed");
     expect(decided.ids).toContain(b.appointmentId);
-    expect(decided.counts.completed).toBe(before.counts.completed + 1);
+    expect(decided.counts.all).toBe(completedBefore.counts.all + 1);
   });
 });

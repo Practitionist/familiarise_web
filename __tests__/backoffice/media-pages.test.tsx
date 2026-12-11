@@ -5,7 +5,8 @@
  * a non-operator and an operator without the page's surface are sent away
  * before any loader runs; a missing product answers notFound(); each product
  * action shows only where it can act; nothing on a page is a storage location;
- * the Recordings page audits every tenant whose rows it shows before it renders.
+ * the Recordings list's route audits every tenant whose rows it answers with
+ * before it answers.
  */
 
 import { readFileSync } from "node:fs";
@@ -31,17 +32,12 @@ jest.mock("@/lib/observability/identity", () => ({
 }));
 const mockOrgAuditCreate = jest.fn();
 const mockOrgAuditCreateMany = jest.fn();
-const mockUploadFindMany = jest.fn();
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     orgAuditLog: {
       create: (...args: unknown[]) => mockOrgAuditCreate(...args),
       createMany: (...args: unknown[]) => mockOrgAuditCreateMany(...args),
-    },
-    multipartUpload: {
-      count: async () => 1,
-      findMany: (...args: unknown[]) => mockUploadFindMany(...args),
     },
   },
 }));
@@ -79,9 +75,6 @@ jest.mock("@/lib/auth/backoffice-permissions", () => {
   };
 });
 
-jest.mock("@/lib/stream/recording-retention", () => ({
-  recordingRetentionLabels: async () => new Map(),
-}));
 jest.mock("@/lib/stream/recording-transfer-service", () => ({
   MAX_TRANSFER_ATTEMPTS: 12,
 }));
@@ -91,13 +84,26 @@ jest.mock("@/lib/stream/recording-operator-access", () => ({
   ...jest.requireActual("@/lib/stream/recording-operator-access"),
   auditOperatorRecordingAccess: (...args: unknown[]) => mockAudit(...args),
 }));
-const mockReadRecordings = jest.fn();
-const mockReadUploads = jest.fn();
+const mockReadList = jest.fn();
 jest.mock("@/lib/backoffice/recordings-read", () => ({
   ...jest.requireActual("@/lib/backoffice/recordings-read"),
-  readRecordings: (...args: unknown[]) => mockReadRecordings(...args),
-  readUploadSessions: (...args: unknown[]) => mockReadUploads(...args),
+  readRecordingList: (...args: unknown[]) => mockReadList(...args),
 }));
+// The list's route is gated apart from the page; a test names who is asking.
+const mockApiAuth = jest.fn();
+jest.mock("@/lib/auth-helpers", () => ({
+  ...jest.requireActual("@/lib/auth-helpers"),
+  requireBackofficeSurface: (surface: string) => mockApiAuth(surface),
+}));
+// The page hands the client list what the server found; the stub prints it.
+jest.mock(
+  "@/components/dashboard/backoffice/recordings/RecordingsPage",
+  () => ({
+    RecordingsPage: (props: Record<string, unknown>) => (
+      <pre>{JSON.stringify(props)}</pre>
+    ),
+  }),
+);
 const mockRefusedCursors = jest.fn();
 jest.mock("@/lib/backoffice/refused-orphan-pages", () => ({
   ORPHAN_DELETE_SURFACE: "systemJobs.manage",
@@ -109,14 +115,14 @@ jest.mock("@/lib/backoffice/products-read", () => ({
   readProductDetail: (...args: unknown[]) => mockReadDetail(...args),
 }));
 
+import { NextRequest } from "next/server";
+
+import { GET as recordingsGet } from "@/app/api/admin/recordings/route";
 import RecordingsPage from "@/app/dashboard/(backoffice)/[tree]/recordings/page";
 import ProductDetailPage from "@/app/dashboard/(backoffice)/[tree]/products/[productId]/page";
 import { buildBackofficeNav } from "@/lib/dashboard/backoffice-nav";
 import { resolveBackofficeCapability } from "@/lib/backoffice/capability";
 
-const realReadUploads = jest.requireActual<
-  typeof import("@/lib/backoffice/recordings-read")
->("@/lib/backoffice/recordings-read").readUploadSessions;
 const realAudit = jest.requireActual<
   typeof import("@/lib/stream/recording-operator-access")
 >("@/lib/stream/recording-operator-access").auditOperatorRecordingAccess;
@@ -137,42 +143,24 @@ const learner = {
 };
 
 const recording = {
+  kind: "recording",
   id: "rec-1",
-  session: { id: "appt-1", type: "WEBINAR", title: "Systems design" },
-  sessionAt: NOW,
-  host: { id: "u-h", name: "Ravi", email: "ravi@example.com" },
-  organizationId: null,
-  organizationName: null,
   status: "READY",
-  storageType: "STREAM_S3",
-  origin: "UPLOAD",
-  sizeBytes: 2_000_000,
-  durationMinutes: 61,
-  transferAttempts: 10,
-  lastTransferError: "Timed out",
-  streamCopyExpiresAt: new Date("2026-12-01T06:00:00Z"),
-  keptUntil: { kind: "WHILE_ACTIVE" },
-  removedAt: null,
   removalReason: null,
+  session: { id: "appt-1", type: "WEBINAR", title: "Systems design" },
+  sessionAt: NOW.toISOString(),
+  host: { id: "u-h", name: "Ravi", email: "ravi@example.com" },
+  recordedAt: NOW.toISOString(),
   attention: "COPY_EXPIRING",
+  error: "Timed out",
 };
-const upload = {
-  id: "up-1",
-  purpose: "SESSION_RECORDING",
-  status: "OPEN",
-  sizeBytes: 500_000_000,
-  originalName: "batch-3.mp4",
-  rejectReason: null,
-  expiresAt: NOW,
-  createdAt: NOW,
-  uploader: { id: "u-h", name: "Ravi", email: "ravi@example.com" },
-  organizationId: null,
-};
-const uploadPage = (rows: unknown[], total = rows.length, page = 1) => ({
-  rows,
-  total,
-  page,
+/** What the reader answers: the page of rows and the tenants they belong to. */
+const listed = (organizationIds: string[] = []) => ({
+  list: { rows: [recording], total: 1, page: 1, pageSize: 50 },
+  organizationIds,
 });
+const listRequest = (query = "") =>
+  recordingsGet(new NextRequest(`http://x/api/admin/recordings${query}`));
 const product = {
   id: "dp-1",
   title: "Interview kit",
@@ -238,11 +226,10 @@ const detail = {
 
 const tree = (role: "ADMIN" | "STAFF") =>
   role === "ADMIN" ? "admin" : "staff";
-const recordingsPage = async (sp: Record<string, string> = {}) =>
+const recordingsPage = async () =>
   renderToStaticMarkup(
     await RecordingsPage({
       params: Promise.resolve({ tree: tree(mockSession().user.role) }),
-      searchParams: Promise.resolve(sp),
     }),
   );
 // The decision column reads the query client, as it does under the console's shell.
@@ -260,17 +247,11 @@ const detailPage = async (productId = "dp-1") =>
 
 beforeEach(() => {
   mockRevoked.clear();
-  mockReadRecordings.mockResolvedValue({
-    rows: [recording],
-    total: 1,
-    page: 1,
-  });
-  mockReadUploads.mockResolvedValue({
-    live: uploadPage([upload]),
-    settled: uploadPage([
-      { ...upload, id: "up-2", status: "DONE", originalName: "old.mp4" },
-    ]),
-  });
+  mockReadList.mockReset().mockResolvedValue(listed());
+  mockApiAuth.mockReset().mockImplementation(async () => ({
+    session: { user: { id: "u-STAFF", role: "STAFF" } },
+  }));
+  mockReportError.mockReset();
   mockAudit.mockReset();
   mockAudit.mockImplementation(realAudit);
   mockOrgAuditCreate.mockReset().mockResolvedValue({ id: "a-1" });
@@ -284,16 +265,15 @@ describe("access", () => {
   it("sends a non-operator to their dashboard before any loader runs", async () => {
     mockSession.mockReturnValue(learner);
     const params = Promise.resolve({ tree: "staff" });
-    await expect(
-      RecordingsPage({ params, searchParams: Promise.resolve({}) }),
-    ).rejects.toThrow("REDIRECT /dashboard");
+    await expect(RecordingsPage({ params })).rejects.toThrow(
+      "REDIRECT /dashboard",
+    );
     await expect(
       ProductDetailPage({
         params: Promise.resolve({ tree: "staff", productId: "dp-1" }),
       }),
     ).rejects.toThrow("REDIRECT /dashboard");
-    expect(mockReadRecordings).not.toHaveBeenCalled();
-    expect(mockReadUploads).not.toHaveBeenCalled();
+    expect(mockRefusedCursors).not.toHaveBeenCalled();
     expect(mockReadDetail).not.toHaveBeenCalled();
     expect(mockAudit).not.toHaveBeenCalled();
   });
@@ -304,8 +284,7 @@ describe("access", () => {
     await expect(recordingsPage()).rejects.toThrow(
       "REDIRECT /dashboard/staff/support",
     );
-    expect(mockReadRecordings).not.toHaveBeenCalled();
-    expect(mockReadUploads).not.toHaveBeenCalled();
+    expect(mockRefusedCursors).not.toHaveBeenCalled();
     expect(mockAudit).not.toHaveBeenCalled();
   });
 
@@ -338,31 +317,44 @@ describe("access", () => {
 });
 
 describe("Recordings page", () => {
-  it("passes the URL filters and page to the loader and audits the read once", async () => {
+  it("hands the client list what it found of storage files with no recording, and reads no list itself", async () => {
     mockSession.mockReturnValue(operator("STAFF"));
-    const html = await recordingsPage({
-      status: "READY",
-      storage: "STREAM_S3",
-      origin: "bogus",
-      attention: "1",
-      page: "2",
+    expect(await recordingsPage()).toContain(
+      JSON.stringify({ orphanFiles: "none", canDeleteOrphans: false }).replace(
+        /"/g,
+        "&quot;",
+      ),
+    );
+    mockRefusedCursors.mockResolvedValue([""]);
+    mockSession.mockReturnValue(operator("ADMIN"));
+    expect(await recordingsPage()).toContain(
+      JSON.stringify({ orphanFiles: "some", canDeleteOrphans: true }).replace(
+        /"/g,
+        "&quot;",
+      ),
+    );
+    // The list is read, and audited, by its own route.
+    expect(mockReadList).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
+  });
+
+  it("says so when the files with no recording cannot be checked, and reports it once", async () => {
+    mockSession.mockReturnValue(operator("ADMIN"));
+    mockRefusedCursors.mockRejectedValue(new Error("checkpoint unreadable"));
+    expect(await recordingsPage()).toContain("unreadable");
+    expect(mockReportError).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Recordings list route", () => {
+  it("passes the tab, search and page to the reader and audits the read once", async () => {
+    const res = await listRequest("?tab=all&q=design&page=2&status=READY");
+    expect(mockApiAuth).toHaveBeenCalledWith("recordings.read");
+    expect(mockReadList).toHaveBeenCalledWith({
+      tab: "all",
+      q: "design",
+      page: 2,
     });
-    expect(mockReadRecordings).toHaveBeenCalledWith(
-      {
-        filters: {
-          status: "READY",
-          storage: "STREAM_S3",
-          origin: undefined,
-          attention: true,
-        },
-        page: 2,
-      },
-      expect.any(Date),
-    );
-    expect(mockReadUploads).toHaveBeenCalledWith(
-      { purpose: undefined, livePage: 1, settledPage: 1 },
-      expect.any(Date),
-    );
     expect(mockAudit).toHaveBeenCalledTimes(1);
     expect(mockAudit).toHaveBeenCalledWith({
       actorUserId: "u-STAFF",
@@ -371,66 +363,27 @@ describe("Recordings page", () => {
       played: false,
       organizationIds: [],
     });
-    expect(html).toContain("Systems design");
-    expect(html).toContain("Ravi");
-    expect(html).toContain("Uploaded");
-    expect(html).toContain("Stream copy expires within 3 days");
-    expect(html).toContain("Kept while the booking is active");
-    expect(html).toContain("batch-3.mp4");
-    expect(html).toContain("Uploading");
-    expect(html).toContain("Live uploads");
-    expect(html).toContain("old.mp4");
-    // The pager keeps the filters it was given.
-    expect(html).toContain(
-      'href="/dashboard/staff/recordings?status=READY&amp;storage=STREAM_S3&amp;attention=1"',
-    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toContain("no-store");
+    expect(await res.json()).toEqual(listed().list);
   });
 
-  it("pages each upload list under its own parameter, keeping the purpose and the other lists' pages", async () => {
-    mockSession.mockReturnValue(operator("STAFF"));
-    mockReadUploads.mockResolvedValue({
-      live: uploadPage([upload], 120, 2),
-      settled: uploadPage([], 70, 1),
-    });
-    const html = await recordingsPage({
-      purpose: "SESSION_RECORDING",
-      livePage: "2",
-      page: "3",
-    });
-    expect(mockReadUploads).toHaveBeenCalledWith(
-      { purpose: "SESSION_RECORDING", livePage: 2, settledPage: 1 },
-      expect.any(Date),
-    );
-    expect(html).toContain(
-      'href="/dashboard/staff/recordings?purpose=SESSION_RECORDING&amp;page=3&amp;livePage=3"',
-    );
-    expect(html).toContain(
-      'href="/dashboard/staff/recordings?purpose=SESSION_RECORDING&amp;page=3"',
-    );
-    expect(html).toContain(
-      'href="/dashboard/staff/recordings?purpose=SESSION_RECORDING&amp;page=3&amp;livePage=2&amp;settledPage=2"',
-    );
+  it("opens on what needs attention, and reads a bad tab or page as the default", async () => {
+    await listRequest();
+    await listRequest("?tab=bogus&page=-4");
+    for (const [query] of mockReadList.mock.calls) {
+      expect(query).toMatchObject({ tab: "needs-attention", page: 1 });
+    }
   });
 
-  it("writes one tenant audit row per organisation on the page and one platform event before it renders", async () => {
-    mockSession.mockReturnValue(operator("ADMIN"));
+  it("writes one tenant audit row per organisation on the page and one platform event before it answers", async () => {
+    mockApiAuth.mockResolvedValue({
+      session: { user: { id: "u-ADMIN", role: "ADMIN" } },
+    });
     const order: string[] = [];
-    mockReadRecordings.mockImplementation(async () => {
+    mockReadList.mockImplementation(async () => {
       order.push("read");
-      return {
-        rows: [
-          { ...recording, id: "rec-a1", organizationId: "org-a" },
-          { ...recording, id: "rec-b1", organizationId: "org-b" },
-          { ...recording, id: "rec-a2", organizationId: "org-a" },
-          { ...recording, id: "rec-x" },
-        ],
-        total: 4,
-        page: 1,
-      };
-    });
-    mockReadUploads.mockResolvedValue({
-      live: uploadPage([{ ...upload, organizationId: "org-b" }]),
-      settled: uploadPage([]),
+      return listed(["org-a", "org-b", "org-a", "org-b"]);
     });
     mockOrgAuditCreateMany.mockImplementation(async () => {
       order.push("tenant audit");
@@ -441,8 +394,9 @@ describe("Recordings page", () => {
       return { id: "e-1" };
     });
 
-    await recordingsPage({ status: "READY" });
+    const res = await listRequest("?tab=all");
 
+    expect(res.status).toBe(200);
     expect(order).toEqual(["read", "tenant audit", "platform event"]);
     expect(mockOrgAuditCreate).not.toHaveBeenCalled();
     expect(mockOrgAuditCreateMany).toHaveBeenCalledTimes(1);
@@ -479,161 +433,40 @@ describe("Recordings page", () => {
     });
   });
 
-  it("audits a session recording upload's organisation even when no recording row names it", async () => {
-    mockSession.mockReturnValue(operator("STAFF"));
-    mockReadUploads.mockResolvedValue({
-      live: uploadPage([]),
-      settled: uploadPage([{ ...upload, organizationId: "org-c" }]),
-    });
-    await recordingsPage();
-    expect(
-      mockOrgAuditCreateMany.mock.calls[0][0].data.map(
-        (r: { organizationId: string }) => r.organizationId,
-      ),
-    ).toEqual(["org-c"]);
-  });
-
-  it("audits the organisation that owns a product file's product, and no tenant for a consultant's own product", async () => {
-    mockSession.mockReturnValue(operator("STAFF"));
-    mockReadUploads.mockImplementation(realReadUploads);
-    const productUpload = (id: string, organizationId: string | null) => ({
-      id,
-      purpose: "PRODUCT_ASSET",
-      status: "OPEN",
-      sizeBytes: 300_000_000,
-      originalName: `${id}.mp4`,
-      rejectReason: null,
-      expiresAt: NOW,
-      createdAt: NOW,
-      uploadedBy: upload.uploader,
-      occurrence: null,
-      productAsset: { product: { organizationId } },
-    });
-
-    mockUploadFindMany.mockImplementation(
-      async ({ where }: { where: { status: { in?: string[] } } }) =>
-        where.status.in ? [productUpload("org-file", "org-p")] : [],
-    );
-    await recordingsPage();
-    expect(mockOrgAuditCreateMany).toHaveBeenCalledTimes(1);
-    expect(
-      mockOrgAuditCreateMany.mock.calls[0][0].data.map(
-        (r: { organizationId: string }) => r.organizationId,
-      ),
-    ).toEqual(["org-p"]);
-    expect(mockSystemEvent).toHaveBeenCalledTimes(1);
-
-    mockOrgAuditCreateMany.mockClear();
-    mockSystemEvent.mockClear();
-    mockUploadFindMany.mockImplementation(
-      async ({ where }: { where: { status: { in?: string[] } } }) =>
-        where.status.in ? [productUpload("own-file", null)] : [],
-    );
-    await recordingsPage();
-    expect(mockOrgAuditCreate).not.toHaveBeenCalled();
-    expect(mockOrgAuditCreateMany).not.toHaveBeenCalled();
-    expect(mockSystemEvent).toHaveBeenCalledTimes(1);
-  });
-
   it("writes only the platform event when no row on the page belongs to an organisation", async () => {
-    mockSession.mockReturnValue(operator("STAFF"));
-    await recordingsPage();
+    await listRequest();
     expect(mockOrgAuditCreate).not.toHaveBeenCalled();
     expect(mockOrgAuditCreateMany).not.toHaveBeenCalled();
     expect(mockSystemEvent).toHaveBeenCalledTimes(1);
   });
 
-  it("renders no rows when an audit write fails", async () => {
-    mockSession.mockReturnValue(operator("STAFF"));
-    mockReadRecordings.mockResolvedValue({
-      rows: [{ ...recording, organizationId: "org-a" }],
-      total: 1,
-      page: 1,
-    });
+  it("answers no rows when an audit write fails", async () => {
+    mockReadList.mockResolvedValue(listed(["org-a"]));
     mockOrgAuditCreateMany.mockRejectedValue(new Error("audit sink down"));
-    await expect(recordingsPage()).rejects.toThrow("audit sink down");
+    const refused = await listRequest();
+    expect(refused.status).toBe(500);
+    expect(JSON.stringify(await refused.json())).not.toContain(
+      "Systems design",
+    );
     expect(mockSystemEvent).not.toHaveBeenCalled();
 
     mockOrgAuditCreateMany.mockResolvedValue({ count: 1 });
     mockSystemEvent.mockRejectedValue(new Error("event sink down"));
-    await expect(recordingsPage()).rejects.toThrow("event sink down");
+    const unlogged = await listRequest();
+    expect(unlogged.status).toBe(500);
+    expect(JSON.stringify(await unlogged.json())).not.toContain(
+      "Systems design",
+    );
   });
 
-  it("shows the refused-pages panel only while the sweep's checkpoint holds a refused page", async () => {
-    mockSession.mockReturnValue(operator("STAFF"));
-    expect(await recordingsPage()).not.toContain(
-      "Bucket pages the sweep refused",
-    );
-    mockRefusedCursors.mockResolvedValue([""]);
-    expect(await recordingsPage()).toContain("Bucket pages the sweep refused");
-  });
-
-  it("keeps the lists and their audit when the sweep's checkpoint cannot be read, and says so in the review's place", async () => {
-    mockSession.mockReturnValue(operator("ADMIN"));
-    mockRefusedCursors.mockRejectedValue(new Error("checkpoint unreadable"));
-    const html = await recordingsPage();
-    expect(mockAudit).toHaveBeenCalledTimes(1);
-    expect(html).toContain("Systems design");
-    expect(html).toContain("batch-3.mp4");
-    expect(html).toContain(
-      "The bucket pages the sweep refused could not be read. Reload to try again.",
-    );
-    expect(html).not.toContain("Bucket pages the sweep refused<");
-    expect(mockReportError).toHaveBeenCalledTimes(1);
-
-    // The audit stays fail-closed whatever the checkpoint does.
-    mockOrgAuditCreateMany.mockRejectedValue(new Error("audit sink down"));
-    mockReadRecordings.mockResolvedValue({
-      rows: [{ ...recording, organizationId: "org-a" }],
-      total: 1,
-      page: 1,
+  it("refuses a viewer without recordings.read, unread and unaudited", async () => {
+    mockApiAuth.mockResolvedValue({
+      error: new Response(null, { status: 403 }),
     });
-    await expect(recordingsPage()).rejects.toThrow("audit sink down");
-  });
-
-  it("carries the other list's filters and pages through each filter form's Apply and Clear", async () => {
-    mockSession.mockReturnValue(operator("STAFF"));
-    const html = await recordingsPage({
-      status: "FAILED",
-      attention: "1",
-      page: "2",
-      purpose: "PRODUCT_ASSET",
-      livePage: "3",
-      settledPage: "4",
-    });
-    const forms = html.split("<form").slice(1);
-    expect(forms).toHaveLength(2);
-    const [recordingForm, uploadForm] = forms;
-    const hidden = (form: string) =>
-      [...form.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)]
-        .map(([, name, value]) => `${name}=${value}`)
-        .sort();
-    // Applying the recording filters keeps the upload lists as they are and starts the recordings at page 1.
-    expect(hidden(recordingForm)).toEqual([
-      "livePage=3",
-      "purpose=PRODUCT_ASSET",
-      "settledPage=4",
-    ]);
-    expect(recordingForm).toContain(
-      'href="/dashboard/staff/recordings?purpose=PRODUCT_ASSET&amp;livePage=3&amp;settledPage=4"',
-    );
-    // Applying the upload filter keeps the recordings as they are and starts both upload lists at page 1.
-    expect(hidden(uploadForm)).toEqual([
-      "attention=1",
-      "page=2",
-      "status=FAILED",
-    ]);
-    expect(uploadForm).toContain(
-      'href="/dashboard/staff/recordings?status=FAILED&amp;attention=1&amp;page=2"',
-    );
-  });
-
-  it("offers no playback and prints no storage location", async () => {
-    mockSession.mockReturnValue(operator("ADMIN"));
-    const html = await recordingsPage();
-    expect(html).not.toMatch(/<video|Play\b/);
-    expect(html).not.toMatch(/https?:\/\/(?!www\.w3\.org)/);
-    expect(html).not.toContain("recordings/");
+    const res = await listRequest();
+    expect(res.status).toBe(403);
+    expect(mockReadList).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
   });
 });
 

@@ -124,7 +124,7 @@ it("says who was refunded what for which booking, how much outside the app, what
         attempts: null,
         lastError: null,
         links: [
-          { label: "Booking", path: "appointments?open=appt-1to1" },
+          { label: "Booking", path: "appointments/appt-1to1" },
           { label: "Payment", path: "payments/pay-1to1" },
           { label: "Entity trace", path: "trace?kind=payment&id=pay-1to1" },
         ],
@@ -137,7 +137,7 @@ it("says who was refunded what for which booking, how much outside the app, what
         attempts: null,
         lastError: null,
         links: [
-          { label: "Booking", path: "appointments?open=appt-webinar" },
+          { label: "Booking", path: "appointments/appt-webinar" },
           { label: "Payment", path: "payments/pay-seat" },
           { label: "Entity trace", path: "trace?kind=payment&id=pay-seat" },
         ],

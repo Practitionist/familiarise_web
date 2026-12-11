@@ -127,3 +127,30 @@ it("stays a page jump outside the back office", async () => {
   expect(await screen.findByRole("option", { name: "Payments" })).toBeVisible();
   await waitFor(() => expect(mockFetch).not.toHaveBeenCalled());
 });
+
+it("offers a found record's trace after the record, and opens it", async () => {
+  mockFetch.mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      results: [{ ...RECORD, trace: { kind: "payment", id: "p-1" } }],
+    }),
+  });
+  const box = open("staff");
+  fireEvent.change(box, { target: { value: "pay_Abc123" } });
+  const trace = await screen.findByRole("option", { name: /Open in Trace/ });
+  expect(trace).toHaveTextContent("Payment of ₹1,200.00");
+  const labels = screen.getAllByRole("option").map((o) => o.textContent);
+  expect(labels[0]).toContain("Payment of ₹1,200.00");
+  expect(labels[1]).toContain("Open in Trace");
+  fireEvent.click(trace);
+  expect(mockPush).toHaveBeenCalledWith(
+    "/dashboard/staff/trace?kind=payment&id=p-1",
+  );
+});
+
+it("offers no trace for a record the lookup gave none", async () => {
+  const box = open("admin");
+  fireEvent.change(box, { target: { value: "pay_Abc123" } });
+  await screen.findByRole("option", { name: /Payment of/ });
+  expect(screen.queryByRole("option", { name: /Open in Trace/ })).toBeNull();
+});

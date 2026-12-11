@@ -130,7 +130,42 @@ describe("lookupRecords", () => {
     expect(result).toMatchObject({
       kind: "refund",
       href: "/dashboard/staff/payments/p-1",
+      // Its trace is its payment's.
+      trace: { kind: "payment", id: "p-1" },
     });
+  });
+
+  it("names the trace each record opens: a payment its own, a case its booking's, a person their own", async () => {
+    mockDb.payment.findUnique.mockResolvedValue(paymentRow);
+    const [payment] = await lookupRecords(admin, "pay_Abc123");
+    expect(payment.trace).toEqual({ kind: "payment", id: "p-1" });
+
+    mockDb.supportCase.findUnique.mockResolvedValue({
+      id: "c-1",
+      appointmentId: "appt-7",
+      referenceNumber: "FAM-2026-000412",
+      title: "Refund request",
+      status: "OPEN",
+    });
+    const [linked] = await lookupRecords(staff, "FAM-2026-000412");
+    expect(linked.trace).toEqual({ kind: "appointment", id: "appt-7" });
+
+    // A case about no booking has nothing to trace.
+    mockDb.supportCase.findUnique.mockResolvedValue({
+      id: "c-2",
+      appointmentId: null,
+      referenceNumber: "FAM-2026-000413",
+      title: "Login trouble",
+      status: "OPEN",
+    });
+    const [unlinked] = await lookupRecords(staff, "FAM-2026-000413");
+    expect(unlinked).not.toHaveProperty("trace");
+
+    mockDb.user.findMany.mockResolvedValue([
+      { id: "u-1", name: "Asha K", email: "asha@example.test", role: "USER" },
+    ]);
+    const [person] = await lookupRecords(admin, "asha@example.test");
+    expect(person.trace).toEqual({ kind: "user", id: "u-1" });
   });
 
   it("finds a case by its reference, whatever the case typed", async () => {

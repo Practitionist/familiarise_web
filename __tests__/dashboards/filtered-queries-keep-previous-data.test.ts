@@ -41,7 +41,7 @@ const FILTER_DRIVEN_QUERIES = [
   "components/dashboard/backoffice/payouts/EarningsTab.tsx",
   "components/dashboard/backoffice/payouts/OrgPayoutsTab.tsx",
   "app/dashboard/organization/[orgId]/purchase-orders/PurchaseOrdersPanel.tsx",
-  "components/dashboard/shared/OperatorAppointmentsClient.tsx",
+  "components/dashboard/backoffice/appointments/useAppointmentsList.ts",
   // Already correct before this sweep — kept so they cannot regress.
   // The Payments, Mentorships, Refunds and Disputes lists share this hook.
   "components/dashboard/backoffice/money/useMoneyList.ts",
@@ -59,16 +59,15 @@ describe("filter-driven dashboard queries keep the previous page on screen", () 
     );
   });
 
-  it("the operator appointments panel is not driven by isFetching", () => {
-    // `loading = isLoading || isFetching` blanked the panel on every background
+  it("the operator appointments table is not driven by isFetching", () => {
+    // A loading state tied to isFetching blanked the table on every background
     // refetch, which keepPreviousData alone would not have fixed: the rows were
-    // present and the component threw them away anyway. isFetching still drives
-    // the refresh button, which is what it is for.
+    // present and the component threw them away anyway.
     const src = read(
       "components/dashboard/shared/OperatorAppointmentsClient.tsx",
     );
-    expect(src).not.toMatch(/const loading = isLoading \|\| isFetching/);
-    expect(src).toContain("const showLoadingPanel = isLoading && !data");
+    expect(src).not.toContain("isFetching");
+    expect(src).toContain("isLoading={isPending && !data}");
   });
 
   it("the earnings page no longer blanks the page while a tab loads", () => {

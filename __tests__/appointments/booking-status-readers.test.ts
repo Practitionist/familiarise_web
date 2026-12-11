@@ -58,7 +58,7 @@ import { readConsultantAppointmentsPage } from "@/lib/data/consultant-appointmen
 import { readConsulteeEvents } from "@/lib/data/consultee-events-read";
 import { listAppointmentsScoped } from "@/lib/api/scope/list-appointments";
 import { getStaffAppointments } from "@/lib/data/staff-appointments";
-import { staffStatus } from "@/components/dashboard/shared/OperatorAppointmentsClient";
+import { staffStatus } from "@/components/dashboard/shared/staff-appointment-status";
 import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
 import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
 import {

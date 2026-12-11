@@ -1,13 +1,20 @@
 import { z } from "zod";
 
-import { EntityTraceView } from "@/components/dashboard/backoffice/EntityTraceView";
+import {
+  EntityTraceView,
+  type TraceMatch,
+} from "@/components/dashboard/backoffice/EntityTraceView";
 import { requireBackofficePage } from "@/lib/auth-guard";
-import { can } from "@/lib/backoffice/capability";
+import { can, type BackofficeCapability } from "@/lib/backoffice/capability";
 import {
   readEntityTrace,
   readTraceCandidates,
 } from "@/lib/backoffice/entity-trace";
-import { TRACE_KINDS } from "@/lib/backoffice/entity-trace-types";
+import {
+  TRACE_KINDS,
+  TRACE_SURFACE,
+} from "@/lib/backoffice/entity-trace-types";
+import { lookupRecords } from "@/lib/backoffice/lookup";
 
 const TraceQuery = z.object({
   kind: z.enum(TRACE_KINDS),
@@ -18,8 +25,33 @@ const TraceQuery = z.object({
     .max(64)
     .regex(/^[A-Za-z0-9_-]+$/),
 });
+type TraceTarget = z.infer<typeof TraceQuery>;
+
+const TextQuery = z.string().trim().min(1).max(200);
 
 type SearchParams = Record<string, string | string[] | undefined>;
+
+/**
+ * The traces a typed text opens, read by the record lookup's own resolver: one
+ * per payment, booking or person it names. Two records that open the same
+ * trace (a refund and its payment) are one match.
+ */
+async function matchesFor(
+  cap: BackofficeCapability,
+  text: string,
+): Promise<TraceMatch[]> {
+  const seen = new Set<string>();
+  const matches: TraceMatch[] = [];
+  for (const record of await lookupRecords(cap, text)) {
+    const { trace } = record;
+    if (!trace) continue;
+    const key = `${trace.kind}:${trace.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    matches.push({ ...record, trace });
+  }
+  return matches;
+}
 
 /** Read-only entity trace, behind the same gate as the Payments money tab. */
 export default async function BackofficeTracePage({
@@ -30,7 +62,7 @@ export default async function BackofficeTracePage({
   searchParams: Promise<SearchParams>;
 }>) {
   const { session, cap } = await requireBackofficePage(
-    "payments.read",
+    TRACE_SURFACE,
     (await params).tree,
   );
   const sp = await searchParams;
@@ -38,41 +70,55 @@ export default async function BackofficeTracePage({
     const value = sp[key];
     return Array.isArray(value) ? value[0] : value;
   };
-  const parsed = TraceQuery.safeParse({ kind: first("kind"), id: first("id") });
-  if (!parsed.success) {
+  // An explicit kind and id name the trace outright; otherwise the text is looked up.
+  const explicit = TraceQuery.safeParse({
+    kind: first("kind"),
+    id: first("id"),
+  });
+  const text = TextQuery.safeParse(first("q")).data;
+  let target: TraceTarget | null = explicit.success ? explicit.data : null;
+  if (!target && text) {
+    const matches = await matchesFor(cap, text);
+    if (matches.length === 0) {
+      return <EntityTraceView mode="nothing" query={text} />;
+    }
+    if (matches.length > 1) {
+      return <EntityTraceView mode="matches" query={text} matches={matches} />;
+    }
+    target = matches[0].trace;
+  }
+  if (!target) {
     // A refused id still fills the form, so the operator can correct it.
     return (
       <EntityTraceView
         mode="lookup"
         invalid={Boolean(first("id"))}
-        kind={TraceQuery.shape.kind.safeParse(first("kind")).data}
-        id={first("id")?.slice(0, 200)}
+        query={first("id")?.slice(0, 200)}
       />
     );
   }
-  const { kind, id } = parsed.data;
+  const { kind, id } = target;
 
   if (kind === "user") {
     const candidates = await readTraceCandidates(id);
     return candidates ? (
-      <EntityTraceView mode="user" candidates={candidates} />
+      <EntityTraceView mode="user" candidates={candidates} query={text} />
     ) : (
       <EntityTraceView mode="missing" kind={kind} id={id} />
     );
   }
 
-  const seesSystemEvents = can(cap, "systemJobs.manage");
   const trace = await readEntityTrace({
     kind,
     id,
-    viewer: { userId: session.user.id, role: cap.role, seesSystemEvents },
+    viewer: {
+      userId: session.user.id,
+      role: cap.role,
+      seesSystemEvents: can(cap, "systemJobs.manage"),
+    },
   });
   return trace ? (
-    <EntityTraceView
-      mode="trace"
-      trace={trace}
-      seesSystemEvents={seesSystemEvents}
-    />
+    <EntityTraceView mode="trace" trace={trace} query={text} />
   ) : (
     <EntityTraceView mode="missing" kind={kind} id={id} />
   );

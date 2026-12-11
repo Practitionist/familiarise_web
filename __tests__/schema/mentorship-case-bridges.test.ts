@@ -7,7 +7,7 @@ import { appointmentTypeLabel } from "@/lib/novu/humanize";
 import {
   TYPE_OPTIONS,
   appointmentTypeOf,
-} from "@/components/dashboard/shared/OperatorAppointmentsClient";
+} from "@/components/dashboard/shared/staff-appointment-status";
 
 const renderPaymentSuccessEmail = jest.fn(async (args: unknown) => args);
 jest.mock("@/lib/email", () => ({
