@@ -246,6 +246,8 @@ export interface PaymentReconciliationResult {
   lateCaptures: string[];
   /** PENDING rows past the reconcile window found captured, routed through late-capture handling and paged. */
   capturedOutsideWindow: string[];
+  /** Captured PENDING rows Razorpay already refunded in part: left unconfirmed and paged. */
+  heldForRefund: string[];
   /** Rows paged this run for a failure not paged before. */
   newFailures: number;
   /** Rows failing as they failed before; counted, not paged. */
@@ -268,6 +270,8 @@ type GatewayLookup =
       notes?: Record<string, string>;
       /** Captured amount in paise, for the parity check. */
       amountPaise?: number;
+      /** Already refunded at the gateway, for example from the Razorpay dashboard. */
+      refundedPaise?: number;
       /** The captured payment's currency; the booking writer parks anything but INR. */
       currency?: string;
       /** Razorpay's `method` for the captured payment; recorded as the instrument. */
@@ -360,6 +364,12 @@ async function getRazorpayPaymentStatus(
                 ? orderNotes
                 : razorpayNotesSchema.parse(capturedPayment.notes),
             amountPaise: Number(capturedPayment.amount),
+            refundedPaise: z
+              .number()
+              .int()
+              .nonnegative()
+              .optional()
+              .parse(capturedPayment.amount_refunded),
             currency: gatewayCurrencySchema
               .optional()
               .parse(capturedPayment.currency),
@@ -616,6 +626,7 @@ async function reconcilePaymentStatusUnlocked(
   let closedOrdersRead = 0;
   const lateCaptures: string[] = [];
   const capturedOutsideWindow: string[] = [];
+  const heldForRefund: string[] = [];
   const rowFailures: RowFailure[] = [];
   let totalProcessed = 0;
   // Razorpay rows left unread for want of keys; any of them fails the run.
@@ -820,6 +831,17 @@ async function reconcilePaymentStatusUnlocked(
       }
 
       const gatewayStatus = lookup;
+
+      // Confirming would book the gross capture and release earnings on money already returned.
+      if (gatewayStatus.refundedPaise) {
+        heldForRefund.push(payment.id);
+        rowFailures.push({
+          id: payment.id,
+          error: `captured at the gateway but ${gatewayStatus.refundedPaise} of ${gatewayStatus.amountPaise} paise already refunded there; held for refund reconciliation, not confirmed`,
+        });
+        skippedCount++;
+        continue;
+      }
 
       // Nothing ages a row out of the orphan cohort, so its routing failures page but never fail the run.
       const outsideWindow =
@@ -1117,6 +1139,7 @@ async function reconcilePaymentStatusUnlocked(
     closedOrdersRead,
     lateCaptures,
     capturedOutsideWindow,
+    heldForRefund,
     newFailures: rowFailureReport.newFailures,
     repeatFailures: rowFailureReport.repeatFailures,
     heldFailures: rowFailureReport.heldFailures,
