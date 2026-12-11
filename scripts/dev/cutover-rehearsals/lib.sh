@@ -5,6 +5,7 @@
 
 REH_PG="${REH_PG:-/opt/homebrew/opt/postgresql@17/bin}"
 REH_ROOT="$(git rev-parse --show-toplevel)"
+REH_ALL=()
 REH_HEAVY_LOCK="${REH_HEAVY_LOCK:-/tmp/fw-heavy.lock}"
 export PRISMA_HIDE_UPDATE_MESSAGE=1 CHECKPOINT_DISABLE=1
 
@@ -42,9 +43,11 @@ reh_start_cluster() {
   "$REH_PG/pg_ctl" -D "$REH_DIR/data" \
     -o "-p $REH_PORT -k $REH_DIR -c listen_addresses=localhost -c timezone=UTC ${extra[*]:-}" \
     -l "$REH_DIR/log" -w start >/dev/null || { cat "$REH_DIR/log"; reh_die "pg_ctl start failed"; }
+  REH_ALL+=("$REH_DIR")
   trap reh_cleanup EXIT
   # Supabase's roles: a plain server lacks them, and the lockdown migration and the grants mention them.
-  reh_psql postgres -q -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;" >/dev/null
+  [[ "${REH_NO_ROLES:-}" == 1 ]] ||
+    reh_psql postgres -q -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;" >/dev/null
   echo "cluster: $("$REH_PG/postgres" --version), port $REH_PORT, dir $REH_DIR"
 }
 
@@ -60,17 +63,19 @@ reh_cleanup() {
 
 # reh_backup: remember the scratch history and schema.prisma so cleanup puts them back.
 reh_backup() {
-  REH_BACKUP="$REH_DIR/backup"
-  mkdir -p "$REH_BACKUP"
+  REH_BACKUP="$(mktemp -d /tmp/fw-rehearsal-backup-XXXXXX)"
   cp -R "$REH_ROOT/prisma/migrations" "$REH_BACKUP/migrations"
   cp "$REH_ROOT/prisma/schema.prisma" "$REH_BACKUP/schema.prisma"
 }
 
 reh_stop_cluster() {
-  [[ -n "${REH_DIR:-}" ]] || return 0
-  "$REH_PG/pg_ctl" -D "$REH_DIR/data" -m immediate stop >/dev/null 2>&1
-  rm -rf "$REH_DIR"
-  REH_DIR=""
+  local d
+  for d in ${REH_ALL[@]+"${REH_ALL[@]}"}; do
+    "$REH_PG/pg_ctl" -D "$d/data" -m immediate stop >/dev/null 2>&1
+    rm -rf "$d"
+  done
+  REH_ALL=(); REH_DIR=""
+  [[ -n "${REH_BACKUP:-}" ]] && rm -rf "$REH_BACKUP"
 }
 
 reh_url() { echo "postgresql://postgres:postgres@localhost:$REH_PORT/${1:-postgres}"; }
@@ -110,8 +115,18 @@ reh_case() {
 
 reh_case_header() { printf '| case | command | exit | message |\n|---|---|---|---|\n' >>"$1"; }
 
-# reh_row_counts <db>: "table count" for every public table, exact, sorted by name.
+# reh_row_counts <db> [port]: "table count md5-of-rows" for every public table, sorted by name.
+# Read in a UTC session unless REH_COUNT_TZ is set to something else (empty: the database's own default).
 reh_row_counts() {
-  reh_psql "$1" -At -c "SELECT format('SELECT %L, count(*) FROM %I.%I', relname, 'public', relname) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r' ORDER BY relname" |
-    while IFS= read -r q; do reh_psql "$1" -At -F' ' -c "$q"; done
+  local port="${2:-$REH_PORT}" db="$1" q tz="${REH_COUNT_TZ-UTC}"
+  local envtz=(); [[ -n "$tz" ]] && envtz=(PGTZ="$tz")
+  "$REH_PG/psql" -h localhost -p "$port" -U postgres -d "$db" -At -c "SELECT format('SELECT %L, count(*), coalesce(md5(string_agg(t::text, %L ORDER BY t::text)), %L) FROM %I.%I t', relname, '|', '-', 'public', relname) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r' ORDER BY relname" |
+    while IFS= read -r q; do env ${envtz[@]+"${envtz[@]}"} "$REH_PG/psql" -h localhost -p "$port" -U postgres -d "$db" -At -F' ' -c "$q"; done
+}
+
+# reh_seed <db> [mode]: the repo's seed (prisma/seed.ts) on a throwaway database; the seed's own host guard is satisfied for localhost only.
+reh_seed() {
+  reh_prisma_env "$1"
+  reh_assert_local "$DATABASE_URL"
+  (cd "$REH_ROOT" && UPSTASH_REDIS_REST_URL=http://localhost:9 UPSTASH_REDIS_REST_TOKEN=dummy PAN_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef BETTER_AUTH_SECRET=dummy-secret-for-local-rehearsal-0123456789abcdef SEED_MODE="${2:-small}" SEED_TARGET_CONFIRM=localhost node_modules/.bin/tsx prisma/seed.ts)
 }
