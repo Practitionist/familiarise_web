@@ -513,6 +513,10 @@ export async function eraseStreamPrincipalFootprint(
     if (!isExpectedStreamError(err)) throw err;
   }
 
+  const { freezeOneToOneChats } =
+    await import("@/lib/stream/erased-user-chats");
+  await freezeOneToOneChats(userId);
+
   try {
     await chat.deleteUsers([userId], { user: "hard", messages: "hard" });
   } catch (err) {
