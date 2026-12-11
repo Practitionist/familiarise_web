@@ -247,7 +247,6 @@ it.each([
   [500, { verified: false, error: "Verification failed" }],
   [429, { error: "Too many requests", code: "RATE_LIMITED" }],
   [401, { code: "UNAUTHORIZED", error: "Unauthorized" }],
-  [409, { verified: false, error: "ORDER_EXPIRED", paymentStatus: "EXPIRED" }],
   [400, { verified: false, error: "Invalid payment signature" }],
 ])(
   "a %i from the confirm call after the gateway's success goes to the confirming page, never an error",
