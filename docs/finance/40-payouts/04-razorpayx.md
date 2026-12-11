@@ -89,12 +89,19 @@ An unknown status is recorded as a system event and leaves the payout unchanged.
 
 ## Live-key guards
 
-Two guards stop money from silently going nowhere.
+Four guards stop money from silently going nowhere.
 
-- **Test key with live payouts.** `getRazorpayPayoutsService` refuses to start with a `rzp_test_` key while `ENABLE_LIVE_PAYOUTS` is on (`RAZORPAYX_TEST_KEYS_IN_LIVE_MODE`). In test mode no bank account is debited while the ledger would mark the payout COMPLETED. `isRazorpayPayoutsConfigured` rethrows that error rather than answering "not configured", so the balance guard cannot fail open on test keys.
+- **Test key with live payouts.** `getRazorpayPayoutsService` refuses to start with a `rzp_test_` key while `ENABLE_LIVE_PAYOUTS` is on (`RAZORPAYX_TEST_KEYS_IN_LIVE_MODE`). In test mode no bank account is debited while the ledger would mark the payout COMPLETED. `isRazorpayPayoutsConfigured` rethrows that error rather than answering "not configured", so no batch passes on test keys.
 - **Static egress.** Live RazorpayX answers only allowlisted IP addresses, and the hosting platform has no static address. With a live key and no `RAZORPAYX_EGRESS_PROXY_URL`, every call is refused with `RAZORPAYX_EGRESS_NOT_CONFIGURED`. With the variable set, calls go through the proxy agent.
 
-Credentials come from `resolveRazorpayXCredentials`: `RAZORPAYX_KEY_ID` and `RAZORPAYX_KEY_SECRET`, falling back to the checkout keys, so the disbursement path and the status pollers authenticate as the same merchant. The balance check (`getAccountBalance`) reads the RazorpayX account, and `assertPayoutBalance` holds a batch on a known shortfall and fails open with a warning when the balance cannot be read. RazorpayX's `queue_if_low_balance` is the gateway-side backstop.
+- **Complete settings.** While live payouts are on, nothing is borrowed from the checkout settings. `missingLivePayoutSettings` names whatever is unset out of `RAZORPAYX_KEY_ID`, `RAZORPAYX_KEY_SECRET`, `RAZORPAYX_ACCOUNT_NUMBER`, `RAZORPAYX_WEBHOOK_SECRET` and, with a live key, `RAZORPAYX_EGRESS_PROXY_URL`. It also refuses a webhook secret equal to `RAZORPAY_WEBHOOK_SECRET`. Anything missing holds every payout under `RAZORPAYX_LIVE_SETTINGS_MISSING`, with the names. While live payouts are off, the key pair still falls back to the checkout pair (`resolveRazorpayXCredentials`), so previews need no second pair.
+- **Own webhook secret.** While live payouts are on, a `payout.*` or `fund_account.*` event is accepted only under the RazorpayX secret. The checkout secret does not verify it.
+
+## The balance check
+
+Before a batch, `assertPayoutBalance` reads the balance and holds the batch unless it was read and covers the total. A held batch stays `APPROVED`, sends nothing, pages once and is tried again by the next run. `getAccountBalance` reads [`GET /v1/banking_balances`](https://razorpay.com/docs/api/x/account-validation/balance-fetch-api/), which lists every account, and takes the `available_amount` of the one named by `RAZORPAYX_ACCOUNT_NUMBER`: what can be withdrawn, less any lien. It waits at most 10 seconds.
+
+For example, a run has two approved payouts of ₹3,000 and ₹2,000. With ₹4,000 available, neither is sent, and the page says `RAZORPAYX_BALANCE_INSUFFICIENT`. If Razorpay answers 401, neither is sent either, and the page says `RAZORPAYX_BALANCE_UNKNOWN`: the read uses the same host and keys a payout would, so a payout would have failed too. RazorpayX's own `queue_if_low_balance` remains the backstop for a balance that drops after the read.
 
 ## Rules and their enforcers
 
@@ -103,7 +110,8 @@ Credentials come from `resolveRazorpayXCredentials`: `RAZORPAYX_KEY_ID` and `RAZ
 | One payout row maps to one RazorpayX idempotency slot | `boundPayoutIdempotencyKey` (pure function of the stored key)     | `__tests__/payments/razorpay-productionization.test.ts`      | None needed                                      |
 | A transient failure never fails a payout              | `isDefinitiveGatewayRejection`                                    | `__tests__/payments/org-payout-error-classification.test.ts` | The stuck-payout job asks RazorpayX by reference |
 | Live payouts never run on test keys                   | `RAZORPAYX_TEST_KEYS_IN_LIVE_MODE` in `getRazorpayPayoutsService` | `__tests__/payments/razorpay-test-key-guard.test.ts`         | Set the live keys                                |
-| A low RazorpayX balance holds the run                 | `assertPayoutBalance`                                             | `__tests__/enterprise/payout-balance-preflight.test.ts`      | Fund the RazorpayX account                       |
+| A low or unread RazorpayX balance holds the run       | `assertPayoutBalance`                                             | `__tests__/enterprise/payout-balance-preflight.test.ts`      | Fund the RazorpayX account, or fix the read      |
+| Live payouts run only on RazorpayX settings           | `missingLivePayoutSettings`, the webhook route                    | `__tests__/payments/razorpayx-live-settings.test.ts`         | Set what the page names                          |
 | A reverse penny drop settles once                     | The Redis lock `rpd:settle:<validationId>`                        | none                                                         | Re-poll the validation                           |
 
 ## Where in code
@@ -118,6 +126,7 @@ See the source file table above. The ticker jobs that repair a missed webhook ar
 
 ## Deprecated & Superseded Approaches
 
+- **A balance check that failed open.** It called `GET /v1/accounts/<number>`, which does not exist, so it was never known and every batch went ahead with a warning. It now reads the documented list and holds the batch when it cannot.
 - **Razorpay Route** (linked accounts and transfers) was considered and not built. Route needs every expert onboarded as a sub-merchant with full Razorpay KYC, and it assumes one payment funds one transfer. Bookings here can be funded by wallets, invoices and multi-leg payments, so there is no single payment to split. RazorpayX lets the platform batch many earnings into one weekly transfer and withhold TDS on the cumulative figure. If you find `LinkedAccount` or `transfers.create` code, it is dead.
 - **Stripe Connect** payouts. Stripe is removed; the `STRIPE_CONNECT` account type is a dead enum value.
 - **RTGS in the mode table.** Older text listed RTGS and IFT as selectable. The code selects only UPI, IMPS and NEFT.

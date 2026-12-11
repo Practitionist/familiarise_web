@@ -63,7 +63,7 @@ export function verifyRazorpaySignature(
 
 ### Multi-Secret Resolution Order (`route.ts` + `signature.ts`)
 
-1. **`RAZORPAY_WEBHOOK_SECRET` (`role: "current"`)**: Tried first for all inbound events.
+1. **`RAZORPAY_WEBHOOK_SECRET` (`role: "current"`)**: Tried first for all inbound events, except that with `ENABLE_LIVE_PAYOUTS=true` a `payout.*` or `fund_account.*` event is verified by the RazorpayX secret alone.
 2. **`RAZORPAY_WEBHOOK_SECRET_PREVIOUS` (`role: "previous"`)**: Tried second during secret rotation. Razorpay continues signing in-flight retries generated before a Dashboard secret change with the previous secret; matching `"previous"` emits a `WARN` `SystemEvent` so operators can retire the grace secret once traffic drains.
 3. **`RAZORPAYX_WEBHOOK_SECRET` (RazorpayX Banking & Validation Fallback)**: Tried **only** when `isPayoutEventName(body)` returns `true` (`event.startsWith("payout.") || event.startsWith("fund_account.")`). Non-RazorpayX events (`payment.captured`, `refund.processed`, etc.) are strictly rejected under `RAZORPAYX_WEBHOOK_SECRET` so the payout webhook key can never be abused to forge customer payment confirmations.
 

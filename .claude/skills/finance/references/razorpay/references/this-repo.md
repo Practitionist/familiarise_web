@@ -91,10 +91,10 @@ RAZORPAY_WEBHOOK_SECRET_PREVIOUS=...          # Optional: previous webhook secre
 RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION=false  # Pre-launch escape hatch only; must be unset/false when live money moves
 
 # RazorpayX Payouts (Contacts, Fund Accounts, Validations, Payouts)
-RAZORPAYX_KEY_ID=rzp_test_...                 # Falls back to RAZORPAY_KEY_ID via resolveRazorpayXCredentials()
-RAZORPAYX_KEY_SECRET=...                      # Falls back to RAZORPAY_SECRET via resolveRazorpayXCredentials()
+RAZORPAYX_KEY_ID=rzp_test_...                 # Falls back to RAZORPAY_KEY_ID only while ENABLE_LIVE_PAYOUTS is off
+RAZORPAYX_KEY_SECRET=...                      # Falls back to RAZORPAY_SECRET only while ENABLE_LIVE_PAYOUTS is off
 RAZORPAYX_ACCOUNT_NUMBER=...                  # RazorpayX virtual/current account number (source of payout funds)
-RAZORPAYX_WEBHOOK_SECRET=...                  # Separate webhook secret for payout.* events (if distinct from RAZORPAY_WEBHOOK_SECRET)
+RAZORPAYX_WEBHOOK_SECRET=...                  # Webhook secret for payout.* events; required and distinct from RAZORPAY_WEBHOOK_SECRET with live payouts
 
 # Feature Flags (lib/feature-flags.ts)
 ENABLE_LIVE_PAYOUTS=false                     # Gates real money-out submissions; triggers PM-10 guard if true with rzp_test_ keys
