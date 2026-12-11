@@ -2,14 +2,14 @@
 type: explanation
 audience: intern
 status: live
-last-reviewed: 2026-12-02
+last-reviewed: 2026-12-11
 ---
 
 # The environment split: what differs between local, previews, the branch deploy and production
 
 This page explains which vendor keys, flags and data each environment uses today, why some of them are deliberately shared, and what that means for the accounts you sign in with. Read it before you test anything on a deploy preview or on `dev.familiarisenow.com`, and before you change an environment variable in Netlify.
 
-The short version is this. There are four places the app runs, but there is only **one database**. Every environment reads and writes production's rows, so a preview is not a sandbox: it is new code pointed at live data. Most of the rules below follow from that one fact. The single database has to be split before the live Razorpay keys go in, because the test-mode money rows in it would otherwise be paid with real money (section 7).
+The short version is this. There are four places the app runs, but there is only **one database**. Every environment reads and writes production's rows, so a preview is not a sandbox: it is new code pointed at live data. Most of the rules below follow from that one fact. The single database has to be split before the live Razorpay keys go in, because the test-mode money rows in it would otherwise be paid with real money (section 7). The split is **(planned)**: today's project becomes production and a second project becomes dev.
 
 ## 1. The four environments
 
@@ -93,7 +93,7 @@ The live rows drifted once: three accounts had been enrolled by hand through the
 
 ## 7. What the database split unblocks
 
-The plan is written up in [the database split plan](../deployment/db-split-plan.md). By the owner decision of 2026-12-02 it uses two Supabase projects, not branching. Production moves to a **new** project that starts empty and is built with `prisma migrate deploy` from the versioned migration history, so it waits for the cutover to versioned migrations **(planned)**. Today's shared project stays where it is and becomes the dev and preview database: deploy previews, the branch deploy and local checkouts keep pointing at it, and its test rows stay there. The split is gated on the Supabase Pro upgrade and that cutover, and it must be done before the first live Razorpay key goes in (owner decision of 2026-12-01; [Gate 1 of the go-live checklist](../finance/70-operations/07-go-live-checklist.md#gate-1-a-separate-production-database-before-the-live-razorpay-keys)). The reason is money, not traffic: the shared database holds test-mode earnings and owed-refund markers that would be paid with real money once live payouts are on, so Gate 1's inventories run on the new production project and must return nothing. Once it lands:
+The plan is written up in [the database split plan](../deployment/db-split-plan.md), and the reasoning and the rejected alternatives are in [the decision record](../decisions/2026-12-11-production-is-todays-project.md). By the owner decision of 2026-12-11 it uses two Supabase projects, not branching, and **today's project, `familiarise`, becomes production**. It is backed up, wiped, upgraded from Postgres 15 to 17 while it is empty, and built with `prisma migrate deploy` from the versioned migration history, so it waits for the cutover to versioned migrations **(planned)**. A second project, `familiarise-e2e`, which already runs Postgres 17 and holds only test data, is reset, rehearsed on, renamed `familiarise-dev` and becomes the dev and preview database: deploy previews, the branch deploy, local checkouts and CI point at it. Dev switches first, and production is untouched until dev is healthy and the owner says go. Production keeps its connection strings, API keys and storage buckets; the dev contexts change instead. The split is gated on the Supabase Pro upgrade and that cutover, and it must be done before the first live Razorpay key goes in (owner decision of 2026-12-01; [Gate 1 of the go-live checklist](../finance/70-operations/07-go-live-checklist.md#gate-1-a-separate-production-database-before-the-live-razorpay-keys)). The reason is money, not traffic: today's database holds test-mode earnings and owed-refund markers that would be paid with real money once live payouts are on. Because that is the project that becomes production, the wipe must be complete, and Gate 1's inventories run on production after the wipe and the build and must return nothing. Once it lands:
 
 - A preview's back office would read only the dev project's test and seed data, never a customer's, so a leaked preview credential would no longer reach customers. Relaxing operator 2FA on previews could then be reconsidered as a product choice, not ruled out as a security hole.
 - Previews could run background jobs against their own data, instead of refusing every job.

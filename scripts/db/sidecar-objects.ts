@@ -77,7 +77,7 @@ export function stripSqlComments(sql: string): string {
   let i = 0;
 
   while (i < sql.length) {
-    const dollar = /^\$[A-Za-z_]*\$/.exec(sql.slice(i));
+    const dollar = /^\$(?:[A-Za-z_]\w*)?\$/.exec(sql.slice(i, i + 64));
     if (dollar) {
       const end = scanDollarQuoted(sql, i, dollar[0]);
       out += sql.slice(i, end);
