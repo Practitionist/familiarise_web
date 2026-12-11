@@ -42,6 +42,7 @@ jest.mock("../../lib/stream-client", () => ({
   getStreamChatClient: () => ({
     revokeUserToken: async () => ({}),
     deleteUsers: async ([id]: string[]) => mockAsk(`stream:${id}`),
+    queryChannels: async () => [],
   }),
   getStreamVideoClient: () => ({
     video: {
