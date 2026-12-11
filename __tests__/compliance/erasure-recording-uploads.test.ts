@@ -134,12 +134,25 @@ const erasedUser = jest.fn(async () => ({
   razorpayCustomerId: null,
 }));
 let abortedRows: typeof aborted = [];
+/** When the scrub aborted them: past the window a late completion could use. */
+let abortedAt = new Date(0);
 const retryUploads = {
   findMany: jest.fn(async () => abortedRows),
-  deleteMany: jest.fn(async (args: { where: { id: { in: string[] } } }) => {
-    abortedRows = abortedRows.filter((r) => !args.where.id.in.includes(r.id));
-    return { count: args.where.id.in.length };
-  }),
+  // A session opened while the scrub ran is aborted by the retry too.
+  updateManyAndReturn: jest.fn(async () => []),
+  deleteMany: jest.fn(
+    async ({
+      where,
+    }: {
+      where: { id: { in: string[] }; updatedAt: { lt: Date } };
+    }) => {
+      const gone = (r: { id: string }) =>
+        where.id.in.includes(r.id) && abortedAt < where.updatedAt.lt;
+      const before = abortedRows.length;
+      abortedRows = abortedRows.filter((r) => !gone(r));
+      return { count: before - abortedRows.length };
+    },
+  ),
 };
 const db = models({
   user: {
@@ -161,6 +174,7 @@ const db = models({
 beforeEach(() => {
   jest.clearAllMocks();
   events.length = 0;
+  abortedAt = new Date(0);
   r2.abort.mockImplementation(async () => {
     events.push("r2:abort");
     return { success: true };
@@ -171,9 +185,13 @@ it("CASes the erased user's OPEN and ASSEMBLED uploads of either purpose to ABOR
   const result = await scrubUser(db as never, "u1");
 
   expect(abortUploads).toHaveBeenCalledWith({
-    where: { uploadedById: "u1", status: { in: ["OPEN", "ASSEMBLED"] } },
+    where: {
+      // Their own uploads, and anyone's recording of a 1:1 session they were in.
+      OR: [{ uploadedById: "u1" }, { occurrence: expect.anything() }],
+      status: { in: ["OPEN", "ASSEMBLED"] },
+    },
     data: { status: "ABORTED" },
-    select: { id: true, purpose: true, storageKey: true, r2UploadId: true },
+    select: expect.objectContaining({ id: true, storageKey: true }),
   });
   const commit = events.indexOf("tx:commit");
   expect(events.indexOf("tx:abort-uploads")).toBeLessThan(commit);
@@ -238,10 +256,14 @@ it("the retry releases the erased user's ABORTED sessions and deletes their rows
 
   expect(retry.scrubbed).toBe(false);
   expect(retry.vendorFailures).toEqual([]);
-  expect(retryUploads.findMany).toHaveBeenCalledWith({
-    where: { uploadedById: "u1", status: "ABORTED" },
-    select: { id: true, purpose: true, storageKey: true, r2UploadId: true },
-  });
+  expect(retryUploads.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      // A REJECTED upload's object is deleted best-effort when it is refused.
+      where: expect.objectContaining({
+        status: { in: ["ABORTED", "REJECTED"] },
+      }),
+    }),
+  );
   expect(r2.abort).toHaveBeenCalledTimes(2);
   expect(abortedRows).toEqual([]);
 
@@ -250,6 +272,27 @@ it("the retry releases the erased user's ABORTED sessions and deletes their rows
 
   expect(again.vendorFailures).toEqual([]);
   expect(r2.abort).not.toHaveBeenCalled();
+});
+
+it("keeps the row of an upload aborted inside the late-write window, so the next pass deletes its object again", async () => {
+  erasedUser.mockResolvedValue({
+    id: "u1",
+    erasedAt: new Date(),
+    pseudonymousId: "pseudo",
+    razorpayCustomerId: null,
+  });
+  abortedRows = [aborted[0]];
+  abortedAt = new Date();
+
+  await scrubUser(db as never, "u1");
+  expect(abortedRows).toEqual([aborted[0]]);
+
+  abortedAt = new Date(Date.now() - 4 * 60 * 60 * 1000);
+  r2.remove.mockClear();
+  await scrubUser(db as never, "u1");
+
+  expect(r2.remove).toHaveBeenCalledTimes(1);
+  expect(abortedRows).toEqual([]);
 });
 
 it("the retry releases an erased creator's ABORTED product session in the digital products bucket", async () => {

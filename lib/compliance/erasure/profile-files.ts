@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
 import type { Db, PrismaLike, Tx } from "@/lib/prisma";
+import { sessionDocumentParties } from "@/lib/documents/session-document-parties";
 import { reportSentryError } from "@/lib/observability/report";
 import { NO_LEARNER_ENTITLED } from "@/lib/plans/material-access";
 import { planMaterialFolder } from "@/lib/plans/material-folder";
@@ -14,9 +15,10 @@ import type { PlanType } from "@/lib/supabase";
 /**
  * Erasure of the files a user's profile names: avatar and display image,
  * consultant cover and intro video, certificate files, verification documents,
- * and the materials of plans that leave with the user, with any staged upload
- * for the same folders. Every key carries its owner's id, so the after-commit
- * purge lists the owner's folders and needs no column the scrub has already nulled.
+ * the materials of plans that leave with the user and the files of their 1:1
+ * bookings, with any staged upload for the same folders. Every key carries its
+ * owner's or booking's id, so the after-commit purge lists those folders and needs
+ * no column the scrub has already nulled.
  */
 
 const PROFILE_IMAGES = "profile-images";
@@ -46,6 +48,7 @@ const PLAN_TYPES: readonly PlanType[] = [
   "class",
 ];
 const LIST_PAGE = 1000;
+const BUCKET_MISSING = /bucket not found/i;
 /** Keys per storage remove call. */
 const REMOVE_CHUNK = 500;
 const LIVE_COLLABORATION: Prisma.CollaboratorWhereInput = {
@@ -242,33 +245,76 @@ export async function scrubProfileFilesTx(
   };
 }
 
-/**
- * Every object in `folder`, and with `nested` every object one sub-folder down;
- * certificate files are minted in a folder per certification, every other key flat.
- */
+/** Every object under `folder`, sub-folders included. */
 async function listFolder(
   bucket: PurgeBucket,
   folder: string,
-  nested = false,
 ): Promise<string[]> {
   const paths: string[] = [];
   for (let offset = 0; ; offset += LIST_PAGE) {
     const { data, error } = await adminStorage()
       .from(bucket)
       .list(folder, { limit: LIST_PAGE, offset });
+    // A bucket is created on its first upload, so a missing one holds no object.
+    if (error && BUCKET_MISSING.test(error.message)) return paths;
     if (error) throw error;
     const page = data ?? [];
     // A sub-folder lists with a null id and is not an object.
     for (const item of page) {
       if (item.id) paths.push(`${folder}/${item.name}`);
-      else if (nested)
-        paths.push(...(await listFolder(bucket, `${folder}/${item.name}`)));
+      else paths.push(...(await listFolder(bucket, `${folder}/${item.name}`)));
     }
     if (page.length < LIST_PAGE) return paths;
   }
 }
 
-const certificateFolder = (userId: string) => `certifications/${userId}`;
+/**
+ * The session-document folders the erasure covers: the whole booking where the user is the learner,
+ * their own folder where they are the expert. Named from the bookings, so a page of the bucket's
+ * folders can hide none, and listed whole, so a copy no row names is found.
+ */
+async function sessionDocumentFolders(
+  db: Db,
+  userId: string,
+  expertProfileId: string | null,
+): Promise<string[]> {
+  const { asLearner, asExpert } = sessionDocumentParties(userId);
+  const booked = (where: Prisma.AppointmentWhereInput) =>
+    db.appointment.findMany({ where, select: { id: true } });
+  const learned = await booked(asLearner);
+  const hosted = expertProfileId ? await booked(asExpert) : [];
+  return [
+    ...learned.map(({ id }) => `appointments/${id}`),
+    ...hosted.map(
+      ({ id }) => `appointments/${id}/consultant-${expertProfileId}`,
+    ),
+  ];
+}
+
+/** Delete-then-list rounds per folder before the folder is left for the next retry. */
+const EMPTY_FOLDER_PASSES = 3;
+/** Folders emptied at once. */
+const FOLDER_CONCURRENCY = 10;
+
+/**
+ * Deletes everything under `folder` until a fresh listing finds nothing. Offset
+ * pages shift while objects go, so only a listing that comes back empty proves it.
+ */
+async function emptyFolder(
+  bucket: PurgeBucket,
+  folder: string,
+): Promise<boolean> {
+  for (let pass = 0; pass < EMPTY_FOLDER_PASSES; pass++) {
+    const keys = await listFolder(bucket, folder);
+    if (keys.length === 0) return true;
+    for (let i = 0; i < keys.length; i += REMOVE_CHUNK) {
+      if (!(await removeObjects(bucket, keys.slice(i, i + REMOVE_CHUNK)))) {
+        return false;
+      }
+    }
+  }
+  return (await listFolder(bucket, folder)).length === 0;
+}
 
 /** The owner's folders in each bucket, from the ids that name them, and the staged copy of every one. */
 async function erasedFolders(
@@ -291,9 +337,10 @@ async function erasedFolders(
     ? [profileFolder("covers", profile.id), profileFolder("intro", profile.id)]
     : [];
   const documents = [
-    certificateFolder(userId),
+    `certifications/${userId}`,
     `verification/${userId}`,
     ...planFolders,
+    ...(await sessionDocumentFolders(db, userId, profile?.id ?? null)),
   ];
   return {
     [PROFILE_IMAGES]: images,
@@ -309,9 +356,10 @@ async function erasedFolders(
 
 /**
  * After commit, and again on every erasure retry: deletes the collected paths
- * and everything listed in the owner's folders through `removeObjects`, which
- * confirms each key is gone. Every bucket is purged even when an earlier one
- * failed; answers one failure line per bucket that did not confirm and reports once per run.
+ * and empties the owner's folders through `removeObjects`; a folder counts as
+ * deleted only once a fresh listing finds it empty. Every bucket is purged even
+ * when an earlier one failed; answers one failure line per bucket that did not
+ * confirm and reports once per run.
  */
 export async function purgeProfileFiles(
   db: Db,
@@ -334,31 +382,30 @@ export async function purgeProfileFiles(
     failures.push("profile_files: folders not resolved — re-run required");
   }
   for (const bucket of PURGE_BUCKETS) {
-    const paths = new Set(
-      bucket === UPLOAD_STAGING_BUCKET ? [] : (collected?.[bucket] ?? []),
-    );
-    let listed = true;
-    for (const folder of folders[bucket]) {
-      const nested =
-        (bucket === DOCUMENTS && folder === certificateFolder(userId)) ||
-        (bucket === UPLOAD_STAGING_BUCKET &&
-          folder === stagedFolder(DOCUMENTS, certificateFolder(userId)));
-      try {
-        for (const path of await listFolder(bucket, folder, nested))
-          paths.add(path);
-      } catch (error) {
-        errors.push(error);
-        listed = false;
-      }
-    }
-    const keys = [...paths];
+    const keys = [
+      ...new Set(
+        bucket === UPLOAD_STAGING_BUCKET ? [] : (collected?.[bucket] ?? []),
+      ),
+    ];
     let removed = true;
     for (let i = 0; i < keys.length; i += REMOVE_CHUNK) {
       if (!(await removeObjects(bucket, keys.slice(i, i + REMOVE_CHUNK)))) {
         removed = false;
       }
     }
-    if (!listed || !removed) {
+    let emptied = true;
+    for (let i = 0; i < folders[bucket].length; i += FOLDER_CONCURRENCY) {
+      const settled = await Promise.allSettled(
+        folders[bucket]
+          .slice(i, i + FOLDER_CONCURRENCY)
+          .map((folder) => emptyFolder(bucket, folder)),
+      );
+      for (const result of settled) {
+        if (result.status === "rejected") errors.push(result.reason);
+        if (result.status === "rejected" || !result.value) emptied = false;
+      }
+    }
+    if (!emptied || !removed) {
       failures.push(
         `profile_files:${bucket}: objects not confirmed deleted — re-run required`,
       );

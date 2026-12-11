@@ -7,7 +7,7 @@
  *
  * Driven only by the Netlify ticker (netlify/functions/cron-tick.mts) via
  * app/api/cleanup/drain-webhook-outbox/route.ts.
- * The worker is idempotent (rows transition PENDING → IN_FLIGHT → SUCCESS
+ * The worker is idempotent (rows transition PENDING → IN_FLIGHT → SENT
  * or RETRY) so a concurrent invocation simply observes the in-flight row
  * and skips it on the next tick.
  */

@@ -295,7 +295,7 @@ it("prunes a settled access revocation 30 days after it settled, never an erasur
   const result = await pruneSystemJobExecutions();
   const settled = {
     erasureRequestId: null,
-    status: "SUCCEEDED",
+    status: "SENT",
     completedAt: { lt: sentOutboxRetentionCutoff(NOW) },
   };
   expect(findSecondary).toHaveBeenCalledWith(

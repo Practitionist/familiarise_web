@@ -68,8 +68,8 @@ jest.mock("../../lib/novu", () => ({
 }));
 
 jest.mock("../../lib/stream/recording-decline", () => ({
-  wasDeclinedDuringRecording: jest.fn().mockResolvedValue(false),
-  discardDeclinedRecording: jest.fn().mockResolvedValue(undefined),
+  recordingDiscardReason: jest.fn().mockResolvedValue(null),
+  discardRecording: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock("../../lib/stream/recording-utils", () => ({

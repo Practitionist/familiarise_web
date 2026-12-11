@@ -50,7 +50,17 @@ jest.mock("../../lib/prisma", () => ({
         status: mockRequestStatus,
       }),
       update: (...args: unknown[]) => mockErasureRequestUpdate(...args),
+      // No outbox step is owed here, so the conditional completion always matches.
+      updateMany: async (...args: unknown[]) => {
+        await mockErasureRequestUpdate(...args);
+        return { count: 1 };
+      },
     },
+    vendorErasureOutbox: {
+      updateMany: async () => ({ count: 0 }),
+      findMany: async () => [],
+    },
+    streamRevocationOutbox: { findMany: async () => [] },
     recording: {
       findMany: (...args: unknown[]) => mockFindMany(...args),
       updateMany: (...args: unknown[]) => mockUpdateMany(...args),
@@ -61,7 +71,10 @@ jest.mock("../../lib/prisma", () => ({
     },
     recordingConsent: { updateMany: async () => ({ count: 0 }) },
     // The erasure retry finds no aborted upload sessions to release.
-    multipartUpload: { findMany: async () => [] },
+    multipartUpload: {
+      findMany: async () => [],
+      updateManyAndReturn: async () => [],
+    },
   },
 }));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
@@ -96,7 +109,8 @@ jest.mock("../../lib/storage/r2-client", () => ({
   deleteR2Object: jest.fn(),
   streamMultipartToR2: jest.fn(),
   headR2Object: jest.fn(),
-  isR2Configured: () => false,
+  isR2Configured: () => true,
+  listR2Keys: jest.fn(),
 }));
 jest.mock("../../lib/stream/recording-stream-delete", () => ({
   deleteStreamRecordingCopy: (...args: unknown[]) =>
@@ -116,6 +130,7 @@ import { transferRecording } from "../../lib/stream/recording-transfer-service";
 import {
   deleteR2Object,
   headR2Object,
+  listR2Keys,
   streamMultipartToR2,
 } from "../../lib/storage/r2-client";
 
@@ -289,6 +304,11 @@ beforeEach(() => {
     objects.delete(key);
     return { success: true };
   });
+  jest.mocked(listR2Keys).mockImplementation(async ({ prefix }) => ({
+    keys: [...objects].filter((key) => key.startsWith(prefix)),
+    truncated: false,
+    objects: [],
+  }));
   jest.mocked(streamMultipartToR2).mockImplementation(async ({ key }) => {
     objects.add(key);
     return { key, size: 4, parts: 1 };

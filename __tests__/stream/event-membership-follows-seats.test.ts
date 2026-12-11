@@ -682,7 +682,7 @@ describe("event chat and call membership follows seats holding access", () => {
             data: { status?: string };
           };
           return (
-            data.status === "SUCCEEDED" &&
+            data.status === "SENT" &&
             (where.userId?.in ?? []).includes("rejoiner")
           );
         });

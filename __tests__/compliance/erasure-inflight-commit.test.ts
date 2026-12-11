@@ -46,6 +46,7 @@ jest.mock("@/lib/prisma", () => {
         return { count: 1 };
       }),
     },
+    appointment: none,
     consultationPlan: none,
     mentorshipPlan: none,
     webinarPlan: none,

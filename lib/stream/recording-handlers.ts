@@ -30,8 +30,8 @@ import {
 } from "@/lib/stream/recording-utils";
 import { parseSlotIdFromCallId, toCallId } from "@/lib/stream/call-cid";
 import {
-  discardDeclinedRecording,
-  wasDeclinedDuringRecording,
+  discardRecording,
+  recordingDiscardReason,
 } from "@/lib/stream/recording-decline";
 import { purgeExpiredRecordingAssets } from "@/lib/stream/recording-retention";
 import type {
@@ -774,11 +774,17 @@ export async function handleRecordingReady(
 
     const appointment = meeting.occurrence.appointment;
 
-    if (await wasDeclinedDuringRecording(meeting.id, appointment, endDate)) {
-      await discardDeclinedRecording({
+    const discard = await recordingDiscardReason(
+      meeting.id,
+      appointment,
+      endDate,
+    );
+    if (discard) {
+      await discardRecording({
         meetingId: meeting.id,
         streamCallId,
         filename,
+        reason: discard,
       });
       await clearRecordingFlag(meeting.id, streamCallId, endDate);
       return;

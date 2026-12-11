@@ -152,6 +152,7 @@ async function deleteRecordingAttemptObjects(
       maxKeys: MAX_ATTEMPT_KEYS,
       signal: AbortSignal.timeout(15_000),
     });
+    if (keys.length === 0) return true;
     const results = await Promise.all(
       keys.map((key) => deleteR2Object({ key })),
     );
@@ -159,7 +160,14 @@ async function deleteRecordingAttemptObjects(
     if (failed.length > 0) {
       throw new Error(failed[0]?.error ?? "R2 delete failed");
     }
-    return !truncated;
+    if (truncated) return false;
+    // Done only once a fresh listing finds nothing left under the prefix.
+    const after = await listR2Keys({
+      prefix: `recordings/${recordingId}/`,
+      maxKeys: 1,
+      signal: AbortSignal.timeout(15_000),
+    });
+    return after.keys.length === 0;
   } catch (error) {
     if (failures)
       failures.add("recording-attempt-delete", error, { recordingId });

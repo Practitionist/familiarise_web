@@ -71,7 +71,7 @@
  */
 
 import { createHash } from "node:crypto";
-import type { Prisma } from "@prisma/client";
+import type { ErasureVendor, Prisma } from "@prisma/client";
 import type { Db, PrismaLike } from "@/lib/prisma";
 import {
   purgeDigitalProductSurfaces,
@@ -101,7 +101,7 @@ import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import { nextRetryAt } from "@/lib/retry/backoff";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
-import { liveParticipant, paidParticipant } from "@/lib/booking/participants";
+import { paidParticipant } from "@/lib/booking/participants";
 import { LIVE_SLOT_WHERE } from "@/lib/booking/cancellation-scope";
 import {
   checkActiveAppointments,
@@ -113,6 +113,12 @@ import {
   scrubDigitalProductsTx,
 } from "@/lib/digital-products/erasure";
 import { scrubMailFootprintTx } from "./mail-footprint";
+import {
+  oneToOneAppointmentOf,
+  oneToOneRecordingOf,
+} from "./one-to-one-bookings";
+import { storedFilesConfirmableAt } from "./storage-hold";
+import { recordVendorStep, type VendorStepOutcome } from "./vendor-step";
 import {
   abortUserUploadsTx,
   releaseErasedUserUploads,
@@ -524,6 +530,25 @@ async function deleteStreamRecordingCopy(rec: {
   return result.success;
 }
 
+/** Deletes a recording's R2 objects. A runtime that cannot list them fails, because it cannot prove them gone. */
+async function deleteErasedRecordingAssets(
+  rec: { id: string; storagePath: string | null },
+  vendorFailures: RunFailureReporter,
+): Promise<void> {
+  const { isR2Configured } = await import("@/lib/storage/r2-client");
+  if (!isR2Configured()) {
+    throw new Error("R2 is not configured; recording files cannot be checked");
+  }
+  const { deleteRecordingAssets } =
+    await import("@/lib/stream/recording-storage");
+  const assets = await deleteRecordingAssets(rec, vendorFailures);
+  if (!assets.success) {
+    throw new Error(
+      assets.error ?? "Failed to delete recording object from storage",
+    );
+  }
+}
+
 async function purgeSingleUserRecordingOnErasure(
   db: Db,
   recordingId: string,
@@ -554,19 +579,12 @@ async function purgeSingleUserRecordingOnErasure(
       });
   if (!rec) return;
 
-  const { deleteRecordingAssets } =
-    await import("@/lib/stream/recording-storage");
   const streamCopyGone = await deleteStreamRecordingCopy(rec);
-  const assets = await deleteRecordingAssets(
+  // Any vendor failure throws with the pointers still on the row for the retry.
+  await deleteErasedRecordingAssets(
     { id: rec.id, storagePath: rec.storagePath },
     vendorFailures,
   );
-  // Any vendor failure throws with the pointers still on the row for the retry.
-  if (!assets.success) {
-    throw new Error(
-      assets.error ?? "Failed to delete recording object from storage",
-    );
-  }
   if (!streamCopyGone) {
     throw new Error("Stream copy of the recording was not confirmed deleted");
   }
@@ -619,6 +637,68 @@ async function declineRecordingConsentsOnErasure(
   }
 }
 
+/** Past Stream's 14-day copy retention, with a day to spare. */
+const STREAM_COPY_LOOKBACK_MS = 15 * 24 * 60 * 60 * 1000;
+
+/**
+ * Deletes whatever Stream still lists for the user's recent 1:1 sessions: on every call of the
+ * session, a reopened room's earlier ones included, and any file no `Recording` row names.
+ */
+async function eraseStreamCallCopies(
+  db: Db,
+  userId: string,
+  now: Date,
+): Promise<string[]> {
+  if (!db.meeting?.findMany) return [];
+  const since = { gte: new Date(now.getTime() - STREAM_COPY_LOOKBACK_MS) };
+  const meetings = await db.meeting.findMany({
+    where: {
+      occurrence: { appointment: oneToOneAppointmentOf({ id: userId }) },
+      OR: [
+        { occurrence: { endsAt: since } },
+        { endedAt: since },
+        { recordingStartedAt: since },
+        { recordings: { some: { recordedAt: since } } },
+      ],
+    },
+    select: {
+      appointmentOccurrenceId: true,
+      streamCallId: true,
+      recordings: { select: { streamCallId: true } },
+    },
+  });
+  if (!Array.isArray(meetings) || meetings.length === 0) return [];
+  const { deleteStreamCallCopies, listSessionCallIds } =
+    await import("@/lib/stream/recording-stream-delete");
+  const failures: string[] = [];
+  const callIds = new Set<string>();
+  for (const meeting of meetings) {
+    callIds.add(meeting.streamCallId);
+    for (const { streamCallId } of meeting.recordings) {
+      if (streamCallId) callIds.add(streamCallId);
+    }
+    try {
+      for (const id of await listSessionCallIds(
+        meeting.appointmentOccurrenceId,
+      )) {
+        callIds.add(id);
+      }
+    } catch (error_) {
+      failures.push(
+        `${meeting.streamCallId}: calls not listed (${error_ instanceof Error ? error_.message : String(error_)})`,
+      );
+    }
+  }
+  for (const callId of callIds) {
+    const { success, error } = await deleteStreamCallCopies(callId);
+    if (!success) failures.push(`${callId}: ${error ?? "not confirmed"}`);
+  }
+  return failures;
+}
+
+/** Recording prefixes checked in R2 at once. */
+const RECORDING_PREFIX_CONCURRENCY = 10;
+
 async function cleanupUserRecordingsOnErasure(
   db: Db,
   userId: string,
@@ -642,79 +722,57 @@ async function cleanupUserRecordingsOnErasure(
             ],
           },
         ],
-        meeting: {
-          occurrence: {
-            appointment: {
-              appointmentType: {
-                in: ["CONSULTATION", "MENTORSHIP", "TRIAL"],
-              },
-              OR: [
-                { participants: { some: liveParticipant(userId) } },
-                {
-                  consultation: {
-                    OR: [
-                      { requestedBy: { userId } },
-                      {
-                        consultationPlan: {
-                          expertProfile: { userId },
-                        },
-                      },
-                    ],
-                  },
-                },
-                {
-                  mentorship: {
-                    OR: [
-                      { requestedBy: { userId } },
-                      {
-                        mentorshipPlan: {
-                          expertProfile: { userId },
-                        },
-                      },
-                    ],
-                  },
-                },
-                {
-                  trial: {
-                    OR: [
-                      { learnerProfile: { userId } },
-                      { expertProfile: { userId } },
-                      {
-                        mentorshipPlan: {
-                          expertProfile: { userId },
-                        },
-                      },
-                    ],
-                  },
-                },
-              ],
-            },
-          },
-        },
+        ...oneToOneRecordingOf({ id: userId }),
       };
-      const oneToOneRecordings = await db.recording.findMany({
-        where: eligible,
-        select: { id: true },
+      const read = await db.recording.findMany({
+        where: oneToOneRecordingOf({ id: userId }),
+        select: {
+          id: true,
+          status: true,
+          storagePath: true,
+          streamRecordingId: true,
+        },
       });
-
-      if (Array.isArray(oneToOneRecordings)) {
-        for (const rec of oneToOneRecordings) {
-          try {
-            await purgeSingleUserRecordingOnErasure(
-              db,
-              rec.id,
-              eligible,
-              now,
-              vendorFailures,
-            );
-          } catch (error_) {
-            failures.push(
-              `recording_storage:${rec.id}: deletion not confirmed — re-run required`,
-            );
-            errors.push(error_);
-          }
-        }
+      const recordings = Array.isArray(read) ? read : [];
+      const notConfirmed = (id: string, cause: unknown) => {
+        failures.push(
+          `recording_storage:${id}: deletion not confirmed — re-run required`,
+        );
+        errors.push(cause);
+      };
+      const isCleared = (rec: (typeof recordings)[number]) =>
+        rec.status === "EXPIRED" && !rec.storagePath && !rec.streamRecordingId;
+      const cleared = recordings.filter(isCleared);
+      for (const { id } of recordings.filter((rec) => !isCleared(rec))) {
+        await purgeSingleUserRecordingOnErasure(
+          db,
+          id,
+          eligible,
+          now,
+          vendorFailures,
+        ).catch((error_) => notConfirmed(id, error_));
       }
+      // A cleared row names no file, but a copy can still have landed under its prefix.
+      for (let i = 0; i < cleared.length; i += RECORDING_PREFIX_CONCURRENCY) {
+        await Promise.all(
+          cleared
+            .slice(i, i + RECORDING_PREFIX_CONCURRENCY)
+            .map(({ id }) =>
+              deleteErasedRecordingAssets(
+                { id, storagePath: null },
+                vendorFailures,
+              ).catch((error_) => notConfirmed(id, error_)),
+            ),
+        );
+      }
+    }
+
+    const streamFailures = await eraseStreamCallCopies(db, userId, now);
+    if (streamFailures.length > 0) {
+      failures.push(
+        `recording_stream: ${streamFailures.length} call(s) not confirmed empty at Stream — re-run required`,
+      );
+      errors.push(new Error(streamFailures[0]));
     }
 
     await declineRecordingConsentsOnErasure(db, userId, now);
@@ -743,52 +801,57 @@ async function cleanupUserRecordingsOnErasure(
   return failures;
 }
 
+/** Records one vendor step's outcome on the request, when there is one; never throws. */
 async function settleVendorErasureOutbox(
   prisma: Db,
   erasureRequestId: string | null,
-  vendor: "STREAM" | "NOVU" | "RAZORPAY",
+  vendor: ErasureVendor,
   vendorRef: string,
-  error: string | null,
+  outcome: VendorStepOutcome,
   now: Date,
 ): Promise<void> {
-  if (!erasureRequestId || !prisma.vendorErasureOutbox?.update) return;
-  const whereKey = {
-    erasureRequestId_vendor_vendorRef: {
-      erasureRequestId,
-      vendor,
-      vendorRef,
-    },
-  };
-  let nextAttempt = 1;
-  if (error && prisma.vendorErasureOutbox.findUnique) {
-    const existing = await prisma.vendorErasureOutbox
-      .findUnique({ where: whereKey, select: { attempts: true } })
-      .catch(() => null);
-    nextAttempt = (existing?.attempts ?? 0) + 1;
+  if (!erasureRequestId || !prisma.vendorErasureOutbox?.findUnique) return;
+  const key = { erasureRequestId, vendor, vendorRef };
+  await recordVendorStep(prisma, key, outcome, now).catch((error_) =>
+    reportSentryError(error_, {
+      subsystem: "compliance",
+      op: "scrubUser.settleVendorErasureOutbox",
+      extra: key,
+    }),
+  );
+}
+
+function outcomeOf(failures: string[]): VendorStepOutcome {
+  return failures.length > 0
+    ? { kind: "failed", error: failures.join("; ") }
+    : { kind: "sent" };
+}
+
+/**
+ * The STORAGE step's outcome for a deletion pass that began at `startedAt`. A clean pass counts as
+ * SENT only when it began after every write older than the erasure had ended; until then it is held.
+ */
+async function storedFilesOutcome(
+  db: Db,
+  userId: string,
+  failures: string[],
+  startedAt: Date,
+): Promise<VendorStepOutcome> {
+  if (failures.length > 0) return outcomeOf(failures);
+  try {
+    const until = await storedFilesConfirmableAt(db, userId);
+    if (startedAt >= until) return { kind: "sent" };
+    return {
+      kind: "held",
+      until,
+      reason: `Stored files deleted; checked again after ${until.toISOString()}, when no upload or recording copy begun before the erasure can still arrive`,
+    };
+  } catch (error_) {
+    return {
+      kind: "failed",
+      error: `stored files: the final check could not be timed (${error_ instanceof Error ? error_.message : String(error_)})`,
+    };
   }
-  await prisma.vendorErasureOutbox
-    .update({
-      where: whereKey,
-      data: error
-        ? {
-            status: "FAILED",
-            attempts: { increment: 1 },
-            lastError: error,
-            nextRetryAt: nextRetryAt(nextAttempt, now),
-          }
-        : {
-            status: "SUCCEEDED",
-            attempts: { increment: 1 },
-            completedAt: new Date(),
-          },
-    })
-    .catch((error_) =>
-      reportSentryError(error_, {
-        subsystem: "compliance",
-        op: "scrubUser.settleVendorErasureOutbox",
-        extra: { erasureRequestId, vendor, vendorRef },
-      }),
-    );
 }
 
 async function retryErasedUserVendorCleanup(
@@ -811,7 +874,7 @@ async function retryErasedUserVendorCleanup(
       activeRequest.id,
       "NOVU",
       userId,
-      vendorFailures.length > 0 ? vendorFailures.join("; ") : null,
+      outcomeOf(vendorFailures),
       now,
     );
     let streamError: string | null = null;
@@ -828,10 +891,56 @@ async function retryErasedUserVendorCleanup(
       activeRequest.id,
       "STREAM",
       userId,
-      streamError,
+      outcomeOf(streamError === null ? [] : [streamError]),
       now,
     );
   }
+  const filesStartedAt = new Date();
+  const fileFailures = await retryErasedUserStoredFiles(prisma, userId, images);
+  if (activeRequest?.id) {
+    await settleVendorErasureOutbox(
+      prisma,
+      activeRequest.id,
+      "STORAGE",
+      userId,
+      await storedFilesOutcome(prisma, userId, fileFailures, filesStartedAt),
+      now,
+    );
+  }
+  vendorFailures.push(...fileFailures);
+  return vendorFailures;
+}
+
+/** The retry sweep's STORAGE step: one deletion pass and the outcome to record for it. */
+export async function redriveErasedUserStoredFiles(
+  prisma: Db,
+  userId: string,
+): Promise<VendorStepOutcome> {
+  const startedAt = new Date();
+  const images = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { image: true, profileDisplayImage: true },
+  });
+  const failures = await retryErasedUserStoredFiles(
+    prisma,
+    userId,
+    images ?? { image: null, profileDisplayImage: null },
+  );
+  return storedFilesOutcome(prisma, userId, failures, startedAt);
+}
+
+/**
+ * Deletes an erased user's remaining stored files (recordings, session documents,
+ * support evidence, product files, profile files, staged uploads); the failures
+ * feed the STORAGE erasure step's outcome. Safe to repeat: each pass re-reads what
+ * is left, and an object already gone counts as deleted.
+ */
+async function retryErasedUserStoredFiles(
+  prisma: Db,
+  userId: string,
+  images: { image: string | null; profileDisplayImage: string | null },
+): Promise<string[]> {
+  const now = new Date();
   const recordingFailures = await cleanupUserRecordingsOnErasure(
     prisma,
     userId,
@@ -856,15 +965,48 @@ async function retryErasedUserVendorCleanup(
   );
   const profileFileFailures = await retryProfileFiles(prisma, userId, images);
   const uploadFailures = await retryErasedUserUploads(prisma, userId);
-  vendorFailures.push(
+  return [
     ...recordingFailures,
     ...documentFailures,
     ...supportFailures,
     ...productFileFailures,
     ...profileFileFailures,
     ...uploadFailures,
-  );
-  return vendorFailures;
+  ];
+}
+
+/** Records the scrub's own attempt on one of its request's Stream revocation rows. */
+async function settleErasureRevocation(
+  prisma: Db,
+  key: {
+    erasureRequestId: string;
+    planType: "WEBINAR" | "CLASS";
+    planId: string;
+  },
+  error: string | null,
+  now: Date,
+): Promise<void> {
+  if (!prisma.streamRevocationOutbox?.updateMany) return;
+  await prisma.streamRevocationOutbox
+    .updateMany({
+      // A failure never downgrades a row the retry sweep already settled SENT.
+      where: { ...key, ...(error ? { status: { not: "SENT" } } : {}) },
+      data: error
+        ? {
+            status: "RETRY",
+            attempts: 1,
+            lastError: error,
+            nextRetryAt: nextRetryAt(1, now),
+          }
+        : { status: "SENT", attempts: 1, completedAt: new Date() },
+    })
+    .catch((error_) =>
+      reportSentryError(error_, {
+        subsystem: "compliance",
+        op: "scrubUser.settleRevocationOutbox",
+        extra: key,
+      }),
+    );
 }
 
 async function settlePrincipalStreamErasure(
@@ -890,39 +1032,18 @@ async function settlePrincipalStreamErasure(
       extra: { userId },
     });
   }
-  if (prisma.streamRevocationOutbox?.update) {
-    await prisma.streamRevocationOutbox
-      .update({
-        where: {
-          erasureRequestId_planType_planId: {
-            erasureRequestId,
-            planType: "WEBINAR",
-            planId: principalPlanId,
-          },
-        },
-        data: principalError
-          ? {
-              status: "FAILED",
-              attempts: 1,
-              lastError: principalError,
-              nextRetryAt: nextRetryAt(1, now),
-            }
-          : { status: "SUCCEEDED", attempts: 1, completedAt: new Date() },
-      })
-      .catch((error_) =>
-        reportSentryError(error_, {
-          subsystem: "compliance",
-          op: "scrubUser.settlePrincipalRevocationOutbox",
-          extra: { userId },
-        }),
-      );
-  }
+  await settleErasureRevocation(
+    prisma,
+    { erasureRequestId, planType: "WEBINAR", planId: principalPlanId },
+    principalError,
+    now,
+  );
   await settleVendorErasureOutbox(
     prisma,
     erasureRequestId,
     "STREAM",
     userId,
-    principalError,
+    outcomeOf(principalError === null ? [] : [principalError]),
     now,
   );
   if (principalError) {
@@ -1222,6 +1343,19 @@ export async function scrubUser(
     productsToPurge = await scrubDigitalProductsTx(tx, userId, now);
     // A verify that commits later loses its ABORTED session's claim, so it creates no recording and publishes no product file.
     abortedUploads = await abortUserUploadsTx(tx, userId);
+    const othersUploads = abortedUploads.filter(
+      (upload) => upload.uploadedById && upload.uploadedById !== userId,
+    );
+    if (othersUploads.length > 0) {
+      const { stageRecordingUploadClosedNotice } =
+        await import("@/lib/storage/upload-closed-notice");
+      for (const upload of othersUploads) {
+        await stageRecordingUploadClosedNotice(tx, upload, {
+          outcome: "refused",
+          code: "RECORDING_DECLINED",
+        });
+      }
+    }
     // The avatar URLs come from the read before this transaction; a later swap stays in the listed folder.
     profileFiles = await scrubProfileFilesTx(tx, userId, {
       image: existing.image,
@@ -1292,11 +1426,11 @@ export async function scrubUser(
       principalOutboxQueued = true;
     }
 
-    if (erasureRequestId && tx.vendorErasureOutbox?.upsert) {
+    if (erasureRequestId && tx.vendorErasureOutbox?.createMany) {
       const vendorStages: Array<{
-        vendor: "NOVU" | "STREAM" | "RAZORPAY";
+        vendor: ErasureVendor;
         payload?: Record<string, unknown>;
-      }> = [{ vendor: "NOVU" }, { vendor: "STREAM" }];
+      }> = [{ vendor: "NOVU" }, { vendor: "STREAM" }, { vendor: "STORAGE" }];
       if (hasRazorpayWork) {
         vendorStages.push({
           vendor: "RAZORPAY",
@@ -1310,29 +1444,17 @@ export async function scrubUser(
           },
         });
       }
-      for (const stage of vendorStages) {
-        const payloadField = stage.payload ? { payload: stage.payload } : {};
-        await tx.vendorErasureOutbox.upsert({
-          where: {
-            erasureRequestId_vendor_vendorRef: {
-              erasureRequestId,
-              vendor: stage.vendor,
-              vendorRef: userId,
-            },
-          },
-          create: {
-            erasureRequestId,
-            vendor: stage.vendor,
-            vendorRef: userId,
-            ...payloadField,
-            status: "PENDING",
-          },
-          update: {
-            ...payloadField,
-            status: "PENDING",
-          },
-        });
-      }
+      // A step another scrub of this request already settled keeps its status.
+      const requestId = erasureRequestId;
+      await tx.vendorErasureOutbox.createMany({
+        data: vendorStages.map((stage) => ({
+          erasureRequestId: requestId,
+          vendor: stage.vendor,
+          vendorRef: userId,
+          ...(stage.payload ? { payload: stage.payload } : {}),
+        })),
+        skipDuplicates: true,
+      });
     }
 
     // Hard-delete sessions + accounts so SSO and password-based logins
@@ -1410,10 +1532,8 @@ export async function scrubUser(
   // After commit, so a failed access-log write never fails the erasure.
   await stampSessionEnds(endedSessions, { forgetUser: true });
 
-  // Stream revocation is best-effort after commit, as in the moderation
-  // side-effects; the rows are REMOVED either way. #1593 — each attempt
-  // settles its outbox row: SUCCEEDED here, or FAILED with the first retry
-  // slot for the sweep to pick up.
+  // Stream revocation is best-effort after commit; the rows are REMOVED either
+  // way, and each attempt settles its outbox row SENT, or RETRY for the sweep.
   for (const { planType, planId } of collaborationsRemoved) {
     let error: string | null = null;
     try {
@@ -1436,32 +1556,17 @@ export async function scrubUser(
         extra: { planType, planId },
       });
     }
-    if (!erasureRequestId || !prisma.streamRevocationOutbox?.update) continue;
-    await prisma.streamRevocationOutbox
-      .update({
-        where: {
-          erasureRequestId_planType_planId: {
-            erasureRequestId,
-            planType: planType === "webinar" ? "WEBINAR" : "CLASS",
-            planId,
-          },
-        },
-        data: error
-          ? {
-              status: "FAILED",
-              attempts: 1,
-              lastError: error,
-              nextRetryAt: nextRetryAt(1, now),
-            }
-          : { status: "SUCCEEDED", attempts: 1, completedAt: new Date() },
-      })
-      .catch((caught) =>
-        reportSentryError(caught, {
-          subsystem: "compliance",
-          op: "scrubUser.settleRevocationOutbox",
-          extra: { planType, planId },
-        }),
-      );
+    if (!erasureRequestId) continue;
+    await settleErasureRevocation(
+      prisma,
+      {
+        erasureRequestId,
+        planType: planType === "webinar" ? "WEBINAR" : "CLASS",
+        planId,
+      },
+      error,
+      now,
+    );
   }
 
   // Without an outbox of its own the scrub drives each collaborator intent
@@ -1510,7 +1615,7 @@ export async function scrubUser(
       erasureRequestId,
       "RAZORPAY",
       userId,
-      paymentFailures.length > 0 ? paymentFailures.join("; ") : null,
+      outcomeOf(paymentFailures),
       now,
     );
   }
@@ -1535,15 +1640,29 @@ export async function scrubUser(
     profileFiles,
   );
 
-  const vendorFailures = [
-    ...paymentFailures,
-    ...principalFailures,
+  const fileFailures = [
     ...recordingFailures,
     ...documentFailures,
     ...supportFailures,
     ...productFileFailures,
     ...uploadFailures,
     ...profileFileFailures,
+  ];
+  if (erasureRequestId) {
+    // This pass began with the erasure, so a clean one is always held for the window.
+    await settleVendorErasureOutbox(
+      prisma,
+      erasureRequestId,
+      "STORAGE",
+      userId,
+      await storedFilesOutcome(prisma, userId, fileFailures, now),
+      now,
+    );
+  }
+  const vendorFailures = [
+    ...paymentFailures,
+    ...principalFailures,
+    ...fileFailures,
   ];
 
   const notificationFailures = await offboardNotificationVendor(userId);
@@ -1552,7 +1671,7 @@ export async function scrubUser(
     erasureRequestId,
     "NOVU",
     userId,
-    notificationFailures.length > 0 ? notificationFailures.join("; ") : null,
+    outcomeOf(notificationFailures),
     now,
   );
   vendorFailures.push(...notificationFailures);

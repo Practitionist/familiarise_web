@@ -281,7 +281,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     });
     expect(stub.deliveryUpdates[0]).toMatchObject({
       where: { id: "del-stale-inflight", status: "IN_FLIGHT" },
-      data: expect.objectContaining({ status: "SUCCESS" }),
+      data: expect.objectContaining({ status: "SENT" }),
     });
   });
 

@@ -13,19 +13,40 @@ let inTx = false;
 
 // The in-memory store standing in for Supabase Storage: bucket → object paths.
 const store = new Map<string, Set<string>>();
+/** A bucket's listing error, as Supabase answers it. */
+const listErrors = new Map<string, string>();
 const storage = {
   failRemove: false,
-  list: jest.fn(async (bucket: string, folder: string) => {
-    events.push(`storage:list:${bucket}`);
-    // As Supabase lists: objects directly in the folder, and each sub-folder once with a null id.
-    const entries = new Map<string, { id: string | null; name: string }>();
-    for (const p of store.get(bucket) ?? []) {
-      if (!p.startsWith(`${folder}/`)) continue;
-      const [name, ...rest] = p.slice(folder.length + 1).split("/");
-      entries.set(name, { id: rest.length > 0 ? null : name, name });
-    }
-    return { data: [...entries.values()], error: null };
-  }),
+  /** Runs before each page is read, as another writer could between two requests. */
+  beforePage: null as
+    null | ((bucket: string, folder: string, offset: number) => void),
+  list: jest.fn(
+    async (
+      bucket: string,
+      folder: string,
+      page: { limit?: number; offset?: number } = {},
+    ) => {
+      events.push(`storage:list:${bucket}`);
+      const listError = listErrors.get(bucket);
+      if (listError) return { data: null, error: new Error(listError) };
+      const offset = page.offset ?? 0;
+      storage.beforePage?.(bucket, folder, offset);
+      // As Supabase lists: objects directly in the folder, and each sub-folder once with a null id, by name.
+      const entries = new Map<string, { id: string | null; name: string }>();
+      for (const p of store.get(bucket) ?? []) {
+        if (!p.startsWith(`${folder}/`)) continue;
+        const [name, ...rest] = p.slice(folder.length + 1).split("/");
+        entries.set(name, { id: rest.length > 0 ? null : name, name });
+      }
+      const sorted = [...entries.values()].sort((a, b) =>
+        a.name.localeCompare(b.name, "en"),
+      );
+      return {
+        data: sorted.slice(offset, offset + (page.limit ?? 100)),
+        error: null,
+      };
+    },
+  ),
   remove: jest.fn(async (bucket: string, paths: string[]) => {
     events.push(`storage:remove:${bucket}`);
     if (storage.failRemove) return false;
@@ -47,7 +68,8 @@ jest.mock("../../lib/supabase-storage-core", () => ({
   supabaseAdmin: null,
   adminStorage: () => ({
     from: (bucket: string) => ({
-      list: (folder: string) => storage.list(bucket, folder),
+      list: (folder: string, page?: { limit?: number; offset?: number }) =>
+        storage.list(bucket, folder, page),
     }),
   }),
   removeObjects: (bucket: string, paths: string[]) =>
@@ -169,6 +191,8 @@ let rows: {
   certificates: { fileStoragePath: string }[];
   verificationDocuments: { id: string; storagePath: string }[];
   materials: { id: string; storagePath: string }[];
+  /** The bookings where the user is the learner. */
+  bookings: string[];
 };
 
 function reset() {
@@ -183,6 +207,7 @@ function reset() {
     certificates: [{ fileStoragePath: certificate }],
     verificationDocuments: [{ id: "vd1", storagePath: verification }],
     materials: [{ id: "m1", storagePath: material }],
+    bookings: [],
   };
   store.clear();
   store.set(
@@ -195,6 +220,13 @@ function reset() {
 }
 
 const fileModels: Impl = {
+  appointment: {
+    // The host's read is the one that goes through an expert profile.
+    findMany: ({ where }: { where: unknown }) =>
+      JSON.stringify(where).includes("expertProfile")
+        ? []
+        : rows.bookings.map((id) => ({ id })),
+  },
   expertProfile: {
     findUnique: () => ({ id: PROFILE, ...rows.profile }),
     updateMany: () => {
@@ -510,6 +542,107 @@ describe("scrubUser and the files a profile names", () => {
 });
 
 describe("the erasure retry", () => {
+  it("deletes a file that a concurrent delete shifted past the first listing page", async () => {
+    const folder = `avatars/${USER}`;
+    const files = Array.from(
+      { length: 1001 },
+      (_, i) => `${folder}/f${String(i).padStart(4, "0")}.png`,
+    );
+    store.set("profile-images", new Set(files));
+    rows.erasedAt = new Date();
+    rows.image = null;
+    rows.profileDisplayImage = null;
+    let shifted = false;
+    storage.beforePage = (bucket, listed, offset) => {
+      if (bucket !== "profile-images" || listed !== folder) return;
+      if (offset === 1000 && !shifted) {
+        shifted = true;
+        store.get(bucket)?.delete(files[0]);
+      }
+    };
+    try {
+      const retry = await scrubUser(db as never, USER);
+
+      expect(shifted).toBe(true);
+      expect([...(store.get("profile-images") ?? [])]).toEqual([]);
+      expect(retry.vendorFailures).toEqual([]);
+    } finally {
+      storage.beforePage = null;
+    }
+  });
+
+  it("empties a booking's staged folder that a shift in the bucket listing would hide", async () => {
+    const root = "documents/appointments";
+    const staged = `${root}/zz-own/consultee-x/s1.pdf`;
+    const others = Array.from(
+      { length: 1000 },
+      (_, i) => `${root}/b${String(i).padStart(4, "0")}/consultee-y/s.pdf`,
+    );
+    store.set("upload-staging", new Set([...others, staged]));
+    rows.erasedAt = new Date();
+    rows.image = null;
+    rows.profileDisplayImage = null;
+    rows.bookings = ["zz-own"];
+    storage.beforePage = (bucket, listed, offset) => {
+      // A listing of the bookings root would lose its first folder between the two pages.
+      if (bucket === "upload-staging" && listed === root && offset === 1000) {
+        store.get(bucket)?.delete(others[0]);
+      }
+    };
+    try {
+      const retry = await scrubUser(db as never, USER);
+
+      expect(retry.vendorFailures).toEqual([]);
+      expect(store.get("upload-staging")?.has(staged)).toBe(false);
+      expect(store.get("upload-staging")?.size).toBeGreaterThan(998);
+    } finally {
+      storage.beforePage = null;
+    }
+  });
+
+  it.each([
+    ["a bucket not created yet lists as empty", "Bucket not found", []],
+    [
+      "an outage still leaves the step owed",
+      "503 Service Unavailable",
+      [
+        "profile_files:upload-staging: objects not confirmed deleted — re-run required",
+      ],
+    ],
+  ])("%s", async (_case, message, failures) => {
+    rows.erasedAt = new Date();
+    rows.image = null;
+    rows.profileDisplayImage = null;
+    listErrors.set("upload-staging", message);
+    try {
+      const retry = await scrubUser(db as never, USER);
+
+      expect(retry.vendorFailures).toEqual(failures);
+    } finally {
+      listErrors.clear();
+    }
+  });
+
+  it("leaves the step owed while a fresh listing still finds a file under the prefix", async () => {
+    const stubborn = `avatars/${USER}/late.png`;
+    rows.erasedAt = new Date();
+    rows.image = null;
+    rows.profileDisplayImage = null;
+    // A writer that lands the file again before every listing.
+    storage.beforePage = (bucket) => {
+      if (bucket === "profile-images") store.get(bucket)?.add(stubborn);
+    };
+    try {
+      const retry = await scrubUser(db as never, USER);
+
+      expect(retry.vendorFailures).toContain(
+        "profile_files:profile-images: objects not confirmed deleted — re-run required",
+      );
+    } finally {
+      storage.beforePage = null;
+    }
+  });
+
   it("deletes by the owner's folders after a first pass whose deletes all failed, and a second retry deletes nothing", async () => {
     storage.failRemove = true;
     const first = await scrubUser(db as never, USER);
