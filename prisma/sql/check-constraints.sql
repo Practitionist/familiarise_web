@@ -426,7 +426,7 @@ ALTER TABLE "CreditNote" ADD CONSTRAINT "credit_note_amounts_nonnegative"
   CHECK (
     "subtotalPaise" >= 0
     AND "igstPaise" >= 0 AND "cgstPaise" >= 0 AND "sgstPaise" >= 0
-    AND "totalPaise" >= 0
+    AND "totalPaise" >= 0 AND "unreversedTaxPaise" >= 0
     AND "igstPaise" + "cgstPaise" + "sgstPaise" <= "totalPaise"
   );
 -- SPLIT
@@ -442,16 +442,16 @@ ALTER TABLE "WalletTopUp" DROP CONSTRAINT IF EXISTS "wallet_topup_amount_positiv
 ALTER TABLE "WalletTopUp" ADD CONSTRAINT "wallet_topup_amount_positive"
   CHECK ("amountPaise" > 0);
 -- SPLIT
--- A registered address is all-or-nothing and no part of it is blank, so a half-filled one never
+-- A registered address is line 1, city and country or nothing, and no part of it is blank, so a half-filled one never
 -- reaches an invoice. The country is an assigned ISO 3166-1 alpha-2 code (lib/compliance/iso-countries.ts).
--- In India the postal code is a 6-digit PIN and the state is gstStateCode; elsewhere both are free text.
+-- In India the postal code is a 6-digit PIN and the state is gstStateCode; elsewhere both are optional free text.
 ALTER TABLE "OrganizationTaxInfo" DROP CONSTRAINT IF EXISTS "organization_tax_info_address_complete";
 -- SPLIT
 ALTER TABLE "OrganizationTaxInfo" ADD CONSTRAINT "organization_tax_info_address_complete"
   CHECK (
     ("registeredAddressLine1" IS NULL) = ("registeredCity" IS NULL)
-    AND ("registeredCity" IS NULL) = ("registeredPostalCode" IS NULL)
-    AND ("registeredPostalCode" IS NULL) = ("registeredCountryCode" IS NULL)
+    AND ("registeredCity" IS NULL) = ("registeredCountryCode" IS NULL)
+    AND ("registeredPostalCode" IS NULL OR "registeredAddressLine1" IS NOT NULL)
     AND ("registeredAddressLine2" IS NULL OR "registeredAddressLine1" IS NOT NULL)
     AND ("registeredRegion" IS NULL OR "registeredAddressLine1" IS NOT NULL)
     AND COALESCE("registeredAddressLine1", 'x') ~ '\S'
@@ -461,25 +461,25 @@ ALTER TABLE "OrganizationTaxInfo" ADD CONSTRAINT "organization_tax_info_address_
     AND COALESCE("registeredPostalCode", 'x') ~ '\S'
     AND ("registeredCountryCode" IS NULL OR "registeredCountryCode" = ANY (string_to_array('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW', ' ')))
     AND ("registeredCountryCode" IS DISTINCT FROM 'IN'
-         OR ("registeredPostalCode" ~ '^[1-9][0-9]{5}$' AND "registeredRegion" IS NULL))
+         OR (COALESCE("registeredPostalCode", '') ~ '^[1-9][0-9]{5}$' AND "registeredRegion" IS NULL))
   );
 -- SPLIT
 -- An issued tax invoice carries both parties as they stood on the day of issue (CGST Rule 46). A buyer
--- in India has a 6-digit PIN and a GST state; a buyer elsewhere has no GST state, and the place of
--- supply is 96, the GST code for a recipient outside India. Every test is true or false, never NULL:
--- a CHECK that evaluates to NULL passes.
+-- in India has a 6-digit PIN and a GST state; a buyer elsewhere has an assigned country, no GST state,
+-- place of supply 96 (the GST code for a recipient outside India), and a postal code if its country
+-- has them. Every test is true or false, never NULL: a CHECK that evaluates to NULL passes.
 ALTER TABLE "OrganizationInvoice" DROP CONSTRAINT IF EXISTS "organization_invoice_parties_complete";
 -- SPLIT
 ALTER TABLE "OrganizationInvoice" ADD CONSTRAINT "organization_invoice_parties_complete"
   CHECK (
     "issuedAt" IS NULL
     OR (COALESCE("buyerLegalName", '') ~ '\S' AND COALESCE("buyerAddressLine1", '') ~ '\S'
-        AND COALESCE("buyerCity", '') ~ '\S' AND COALESCE("buyerPostalCode", '') ~ '\S'
-        AND COALESCE("buyerCountryCode", '') ~ '^[A-Z]{2}$'
+        AND COALESCE("buyerCity", '') ~ '\S' AND COALESCE("buyerPostalCode", 'x') ~ '\S'
+        AND COALESCE("buyerCountryCode", '') = ANY (string_to_array('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW', ' '))
         AND COALESCE("supplierName", '') ~ '\S' AND COALESCE("supplierGstin", '') ~ '\S'
         AND COALESCE("supplierAddress", '') ~ '\S' AND COALESCE("supplierStateCode", '') ~ '\S'
         AND CASE WHEN "buyerCountryCode" = 'IN'
-              THEN COALESCE("buyerStateCode", '') ~ '\S' AND "buyerPostalCode" ~ '^[1-9][0-9]{5}$'
+              THEN COALESCE("buyerStateCode", '') ~ '\S' AND COALESCE("buyerPostalCode", '') ~ '^[1-9][0-9]{5}$'
               ELSE "buyerStateCode" IS NULL AND COALESCE("placeOfSupply", '') = '96'
             END)
   );

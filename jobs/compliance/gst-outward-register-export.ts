@@ -402,7 +402,7 @@ export async function runGstOutwardRegisterExport(opts: {
         }));
       if (commercialNotes > 0) {
         console.warn(
-          `[gst-register] WARN ${commercialNotes} commercial credit note(s) issued past the s.34(2) cutoff were left out of the register`,
+          `[gst-register] WARN ${commercialNotes} commercial credit note(s), which reverse no tax, were left out of the register`,
         );
       }
 

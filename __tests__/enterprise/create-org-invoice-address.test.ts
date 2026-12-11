@@ -49,6 +49,7 @@ import {
   registeredAddressFitsCountry,
   registeredAddressIsWhole,
 } from "../../schemas/registered-address";
+import { printedInvoiceParties } from "../../lib/payments/billing/invoice-parties";
 import type { Tx } from "../../lib/prisma";
 
 runAsRegisteredPlatform();
@@ -165,6 +166,8 @@ function txFor(org: ReturnType<typeof wipro>) {
       })),
     },
     orgAuditLog: { create: jest.fn() },
+    // The lines that bill a booking, as the draft's own check reads them.
+    invoiceLineItem: { findMany: jest.fn(async () => []) },
   };
 }
 
@@ -234,6 +237,31 @@ describe("createOrgInvoice", () => {
         buyerStateCode: null,
       });
     });
+  });
+
+  it("issues to a Hong Kong organisation with no postal code", async () => {
+    const tx = txFor(
+      acme({
+        ...SF_ADDRESS,
+        registeredRegion: null,
+        registeredPostalCode: null,
+        registeredCountryCode: "HK",
+      }),
+    );
+    await createOrgInvoice(tx as unknown as Tx, {
+      orgId: "org-wipro",
+      actorMembershipId: "m-1",
+      input: input(true),
+    });
+    const { data } = tx.organizationInvoice.create.mock.calls[0][0];
+    expect(data).toMatchObject({
+      status: "ISSUED",
+      buyerCountryCode: "HK",
+      buyerPostalCode: null,
+    });
+    expect(printedInvoiceParties(data as never)?.buyer.address).toBe(
+      "500 Howard Street, San Francisco, Hong Kong SAR China",
+    );
   });
 
   it("refuses an export organisation whose registered address is in India", async () => {
@@ -471,6 +499,14 @@ describe("the organisation PATCH's registered address fields", () => {
         registeredCountryCode: "GB",
       },
     ],
+    [
+      "a Hong Kong address with no postal code",
+      {
+        registeredAddressLine1: "1 Queen's Road Central",
+        registeredCity: "Hong Kong",
+        registeredCountryCode: "HK",
+      },
+    ],
     ["a whole address cleared", { ...NO_ADDRESS }],
     ["no address field", {}],
   ])("accepts %s", (_label, body) => {
@@ -493,6 +529,11 @@ describe("the organisation PATCH's registered address fields", () => {
     [
       "an Indian PIN with a leading zero",
       { ...ADDRESS, registeredPostalCode: "012345" },
+    ],
+    ["no PIN in India", { ...ADDRESS, registeredPostalCode: undefined }],
+    [
+      "a postal code kept while the rest is cleared",
+      { ...NO_ADDRESS, registeredPostalCode: "560035" },
     ],
     ["a ZIP in India", { ...ADDRESS, registeredPostalCode: "94105" }],
     ["a region in India", { ...ADDRESS, registeredRegion: "Karnataka" }],

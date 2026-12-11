@@ -2200,6 +2200,8 @@ export async function applyRefundCascade(
 
 export type OrgCreditNoteMintResult = {
   creditNoteId: string | null;
+  /** The note's total; absent when there is no note. */
+  totalPaise?: number;
   /** #1582 C-P0-01 — set when the cumulative cap refused a further note. */
   outcome?: "FULLY_CREDITED";
 };
@@ -2216,31 +2218,17 @@ async function roomAfterNotes(
   billed: CreditRoom,
   where: Prisma.CreditNoteWhereInput,
 ): Promise<CreditRoom> {
-  const taxNotes = await tx.creditNote.aggregate({
-    where: { ...where, isCommercial: false },
-    _sum: { totalPaise: true, subtotalPaise: true },
+  const notes = await tx.creditNote.aggregate({
+    where,
+    _sum: { totalPaise: true, subtotalPaise: true, unreversedTaxPaise: true },
   });
-  const commercialNotes = await tx.creditNote.aggregate({
-    where: { ...where, isCommercial: true },
-    _sum: { subtotalPaise: true },
-  });
-  const creditedPaise = sumPaise(taxNotes._sum.totalPaise);
-  const commercialPaise = sumPaise(commercialNotes._sum.subtotalPaise);
-  const taxablePaise = billed.grossPaise - billed.taxPaise;
-  // A commercial note carries no tax, so it consumes its value grossed up at the billed rate.
-  const commercialTaxPaise =
-    taxablePaise > 0
-      ? prorate(commercialPaise, billed.taxPaise, taxablePaise, "round")
-      : 0;
+  const totalPaise = sumPaise(notes._sum.totalPaise);
+  const unreversedTaxPaise = sumPaise(notes._sum.unreversedTaxPaise);
+  const taxPaise =
+    totalPaise - sumPaise(notes._sum.subtotalPaise) + unreversedTaxPaise;
   return {
-    grossPaise:
-      billed.grossPaise - creditedPaise - commercialPaise - commercialTaxPaise,
-    taxPaise: Math.max(
-      0,
-      billed.taxPaise -
-        (creditedPaise - sumPaise(taxNotes._sum.subtotalPaise)) -
-        commercialTaxPaise,
-    ),
+    grossPaise: billed.grossPaise - totalPaise - unreversedTaxPaise,
+    taxPaise: Math.max(0, billed.taxPaise - taxPaise),
   };
 }
 
@@ -2466,14 +2454,13 @@ export async function mintRefundCreditNote(
     });
     return { creditNoteId: null, outcome: "FULLY_CREDITED" };
   }
-  let cnTotal = Math.min(invoicedReverse, room.grossPaise);
-  let cnTax = prorate(cnTotal, room.taxPaise, room.grossPaise, "round");
-  const cnSubtotal = cnTotal - cnTax;
+  const grossPaise = Math.min(invoicedReverse, room.grossPaise);
+  const taxPaise = prorate(grossPaise, room.taxPaise, room.grossPaise, "round");
+  const cnSubtotal = grossPaise - taxPaise;
   const commercial = isPastGstCreditNoteCutoff(invoice.issuedAt, params.now);
-  if (commercial) {
-    cnTax = 0;
-    cnTotal = cnSubtotal;
-  }
+  const cnTax = commercial ? 0 : taxPaise;
+  const cnTotal = cnSubtotal + cnTax;
+  const unreversedTaxPaise = taxPaise - cnTax;
   const interState = invoice.igstPaise > 0;
   const cnIgst = interState ? cnTax : 0;
   const cnSgst = interState ? 0 : Math.floor(cnTax / 2);
@@ -2501,6 +2488,7 @@ export async function mintRefundCreditNote(
       cgstPaise: cnCgst,
       sgstPaise: cnSgst,
       totalPaise: cnTotal,
+      unreversedTaxPaise,
       status: "ISSUED",
       issuedAt: new Date(),
       // #738-B — chargeback-minted notes link the dispute for the audit trail.
@@ -2511,52 +2499,9 @@ export async function mintRefundCreditNote(
   // Retain the order until gateway inspection; its capture webhook may be missing.
   await restorePurchaseOrderForCredit(tx, {
     invoice,
-    credit: {
-      totalPaise: cnTotal,
-      subtotalPaise: cnSubtotal,
-      isCommercial: commercial,
-    },
+    freedPaise: cnTotal + unreversedTaxPaise,
   });
-  return { creditNoteId: cn.id };
-}
-
-/** What a note is asked to credit: an exact taxable base, or a gross sum. */
-type CreditAsked = { exactSubtotalPaise: number } | { amountPaise: number };
-
-/** PURE. A note's amounts inside `room`; a gross sum carries the room's own rate. */
-function computeCreditNoteAmounts(
-  interState: boolean,
-  room: CreditRoom,
-  credit: CreditAsked,
-): {
-  cnSubtotal: number;
-  cnIgst: number;
-  cnCgst: number;
-  cnSgst: number;
-  cnTotal: number;
-} | null {
-  let cnSubtotal: number;
-  let cnTax: number;
-  if ("exactSubtotalPaise" in credit) {
-    // The base is exact, so the note equals the overage ledger reversal to the paisa.
-    const taxablePaise = room.grossPaise - room.taxPaise;
-    cnSubtotal = Math.min(credit.exactSubtotalPaise, taxablePaise);
-    if (cnSubtotal <= 0) return null;
-    cnTax = prorate(cnSubtotal, room.taxPaise, taxablePaise, "round");
-  } else {
-    const total = Math.min(credit.amountPaise, room.grossPaise);
-    if (total <= 0) return null;
-    cnTax = prorate(total, room.taxPaise, room.grossPaise, "round");
-    cnSubtotal = total - cnTax;
-  }
-  const cnSgst = interState ? 0 : Math.floor(cnTax / 2);
-  return {
-    cnSubtotal,
-    cnIgst: interState ? cnTax : 0,
-    cnCgst: interState ? 0 : cnTax - cnSgst,
-    cnSgst,
-    cnTotal: cnSubtotal + cnTax,
-  };
+  return { creditNoteId: cn.id, totalPaise: cnTotal };
 }
 
 /**
@@ -2581,9 +2526,10 @@ export async function mintInvoiceRefundCreditNote(
       }
     | {
         overageEventId: string;
-        /** The booking whose base is credited: the note reverses that line's tax, not the invoice's. */
+        /** The booking whose base is credited; the note is capped at that line. */
         supplyPaymentId: string;
-        exactSubtotalPaise: number;
+        /** The base the member paid. Its tax stays due on the invoice, so the note reverses none. */
+        untaxedPaise: number;
         gatewayRefundId?: never;
         voidedInvoiceId?: never;
       }
@@ -2606,9 +2552,11 @@ export async function mintInvoiceRefundCreditNote(
   }
   const existing = await tx.creditNote.findUnique({
     where: trigger,
-    select: { id: true },
+    select: { id: true, totalPaise: true },
   });
-  if (existing) return { creditNoteId: existing.id };
+  if (existing) {
+    return { creditNoteId: existing.id, totalPaise: existing.totalPaise };
+  }
 
   const invoice = await tx.organizationInvoice.findUnique({
     where: { id: params.invoiceId },
@@ -2646,18 +2594,14 @@ export async function mintInvoiceRefundCreditNote(
     params.overageEventId === undefined
       ? await invoiceCreditRoom(tx, invoice)
       : await bookingCreditRoom(tx, invoice, params.supplyPaymentId);
-  const credit: CreditAsked =
-    params.overageEventId === undefined
-      ? { amountPaise: params.amountPaise }
-      : { exactSubtotalPaise: params.exactSubtotalPaise };
   if (room.grossPaise <= 0) {
     await reportOrgCreditNoteFullyCredited(tx, {
       organizationId: org.id,
       invoiceId: invoice.id,
       requestedPaise:
-        "amountPaise" in credit
-          ? credit.amountPaise
-          : credit.exactSubtotalPaise,
+        params.overageEventId === undefined
+          ? params.amountPaise
+          : params.untaxedPaise,
       refundId:
         params.gatewayRefundId ??
         params.overageEventId ??
@@ -2666,21 +2610,28 @@ export async function mintInvoiceRefundCreditNote(
     return { creditNoteId: null, outcome: "FULLY_CREDITED" };
   }
 
-  const amounts = computeCreditNoteAmounts(invoice.igstPaise > 0, room, credit);
-  if (!amounts) return { creditNoteId: null };
+  let cnSubtotal: number;
+  let taxPaise = 0;
   // A cycle invoice's earliest supply is its cycle start, so the cutoff runs from there.
-  const commercial = isPastGstCreditNoteCutoff(
+  const pastCutoff = isPastGstCreditNoteCutoff(
     invoice.billingCycleStart ?? invoice.issuedAt,
   );
-  const { cnSubtotal, cnIgst, cnCgst, cnSgst, cnTotal } = commercial
-    ? {
-        ...amounts,
-        cnIgst: 0,
-        cnCgst: 0,
-        cnSgst: 0,
-        cnTotal: amounts.cnSubtotal,
-      }
-    : amounts;
+  if (params.overageEventId === undefined) {
+    const grossPaise = Math.min(params.amountPaise, room.grossPaise);
+    taxPaise = prorate(grossPaise, room.taxPaise, room.grossPaise, "round");
+    cnSubtotal = grossPaise - taxPaise;
+  } else {
+    cnSubtotal = Math.min(params.untaxedPaise, room.grossPaise - room.taxPaise);
+  }
+  if (cnSubtotal + taxPaise <= 0) return { creditNoteId: null };
+  const commercial = pastCutoff || params.overageEventId !== undefined;
+  const cnTax = commercial ? 0 : taxPaise;
+  const cnTotal = cnSubtotal + cnTax;
+  const unreversedTaxPaise = taxPaise - cnTax;
+  const interState = invoice.igstPaise > 0;
+  const cnIgst = interState ? cnTax : 0;
+  const cnSgst = interState ? 0 : Math.floor(cnTax / 2);
+  const cnCgst = interState ? 0 : cnTax - cnSgst;
 
   const { creditNoteNumber, fiscalYear } = await generateOrgCreditNoteNumber(
     tx,
@@ -2697,7 +2648,7 @@ export async function mintInvoiceRefundCreditNote(
       gatewayRefundId: params.gatewayRefundId ?? null,
       overageEventId: params.overageEventId ?? null,
       voidedInvoiceId: params.voidedInvoiceId ?? null,
-      reason: commercial
+      reason: pastCutoff
         ? `${COMMERCIAL_CREDIT_NOTE_REASON_PREFIX}${params.reason}`
         : params.reason,
       isCommercial: commercial,
@@ -2706,6 +2657,7 @@ export async function mintInvoiceRefundCreditNote(
       cgstPaise: cnCgst,
       sgstPaise: cnSgst,
       totalPaise: cnTotal,
+      unreversedTaxPaise,
       status: "ISSUED",
       issuedAt: new Date(),
     },
@@ -2713,11 +2665,7 @@ export async function mintInvoiceRefundCreditNote(
   });
   await restorePurchaseOrderForCredit(tx, {
     invoice,
-    credit: {
-      totalPaise: cnTotal,
-      subtotalPaise: cnSubtotal,
-      isCommercial: commercial,
-    },
+    freedPaise: cnTotal + unreversedTaxPaise,
   });
-  return { creditNoteId: cn.id };
+  return { creditNoteId: cn.id, totalPaise: cnTotal };
 }

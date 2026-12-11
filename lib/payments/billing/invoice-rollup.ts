@@ -35,6 +35,7 @@ import { getAppUrl } from "@/lib/url";
 import { generateOrgInvoiceNumber } from "./invoice-numbering";
 import { supplierStateCode } from "./consumer-invoice";
 import { platformSupplierForJob } from "@/lib/pdf/supplier";
+import { INVOICE_ACCRUAL_SOURCES } from "./invoice-bookings-release";
 import { transitionOverage } from "./overage-transitions";
 import { drawCoveringPurchaseOrder } from "./purchase-order-draw";
 import {
@@ -187,16 +188,7 @@ export async function rollupOrgInvoiceAccruals(params: {
             // booking, NET of refund reversal legs (#786 — refunds append
             // negative *_REVERSAL siblings instead of mutating the original).
             legs: {
-              where: {
-                source: {
-                  in: [
-                    "INVOICE_ACCRUAL",
-                    "OVERAGE_INVOICE_ACCRUAL",
-                    "INVOICE_ACCRUAL_REVERSAL",
-                    "OVERAGE_INVOICE_ACCRUAL_REVERSAL",
-                  ],
-                },
-              },
+              where: { source: { in: INVOICE_ACCRUAL_SOURCES } },
               select: { amountPaise: true },
             },
           },

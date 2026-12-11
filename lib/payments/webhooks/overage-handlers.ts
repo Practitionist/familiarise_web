@@ -510,8 +510,28 @@ async function neutraliseInvoicedOverageBase(
   } = args;
   const key = `overage-recarve-invoice:${sidePaymentId}`;
 
-  // The org was already invoiced the base, so the member's base pays down its receivable.
-  if (organizationId) {
+  const invoice = await tx.organizationInvoice.findUnique({
+    where: { id: invoiceId },
+    select: { invoiceNumber: true },
+  });
+
+  const {
+    creditNoteId,
+    totalPaise: creditedPaise = 0,
+    outcome,
+  } = await mintInvoiceRefundCreditNote(tx, {
+    invoiceId,
+    overageEventId,
+    supplyPaymentId,
+    untaxedPaise: basePaise,
+    reason:
+      `Overage base for side-payment ${sidePaymentId} was paid ` +
+      `directly by the member; credit it back against invoice ` +
+      `${invoice?.invoiceNumber ?? invoiceId}`,
+  });
+
+  // The member's base pays down the receivable by exactly what the note takes off the invoice.
+  if (organizationId && creditedPaise > 0) {
     await postLedgerTxn(tx, {
       idempotencyKey: key,
       kind: "OVERAGE_MEMBER",
@@ -522,32 +542,16 @@ async function neutraliseInvoicedOverageBase(
         {
           account: { kind: "DISCOUNT" },
           direction: "DEBIT",
-          amountPaise: basePaise,
+          amountPaise: creditedPaise,
         },
         {
           account: { kind: "ORG_RECEIVABLE", organizationId },
           direction: "CREDIT",
-          amountPaise: basePaise,
+          amountPaise: creditedPaise,
         },
       ],
     });
   }
-
-  const invoice = await tx.organizationInvoice.findUnique({
-    where: { id: invoiceId },
-    select: { invoiceNumber: true },
-  });
-
-  const { creditNoteId, outcome } = await mintInvoiceRefundCreditNote(tx, {
-    invoiceId,
-    overageEventId,
-    supplyPaymentId,
-    exactSubtotalPaise: basePaise,
-    reason:
-      `Overage base for side-payment ${sidePaymentId} was paid ` +
-      `directly by the member; credit it back against invoice ` +
-      `${invoice?.invoiceNumber ?? invoiceId}`,
-  });
 
   if (creditNoteId) {
     await tx.organizationInvoice.updateMany({
@@ -563,13 +567,14 @@ async function neutraliseInvoicedOverageBase(
       : "NO credit note (invoice not issued / not found) — manual billing adjustment still needed";
   const summary =
     `Late capture of overage side-payment ${sidePaymentId} after its ` +
-    `parent was invoiced — base ${basePaise}p moved onto ORG_RECEIVABLE by ` +
+    `parent was invoiced — ${creditedPaise}p of its ${basePaise}p base moved onto ORG_RECEIVABLE by ` +
     `reversal ${key} and credited back on the invoice by ${creditNoteLabel}`;
   const context = {
     sidePaymentId,
     paymentIntentId,
     invoiceId,
     basePaise,
+    creditedPaise,
     creditNoteId,
     creditNoteOutcome: outcome ?? null,
     ledgerReversalKey: key,
