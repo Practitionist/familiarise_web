@@ -154,6 +154,7 @@ export const moneyResultExtensions = {
     cgstPaise: f("cgstPaise"),
     sgstPaise: f("sgstPaise"),
     totalPaise: f("totalPaise"),
+    unreversedTaxPaise: f("unreversedTaxPaise"),
   },
   consumerInvoice: {
     taxableValuePaise: f("taxableValuePaise"),
