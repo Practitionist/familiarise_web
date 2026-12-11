@@ -53,12 +53,12 @@ export function verificationReviewBody(input: {
 /** Taking a public review down. */
 export const reviewRemovalBody = (reason: string) => ({ reason });
 
-/** A newsletter send: a test goes to the sender, a warm-up to the most recent N. */
+/** A newsletter send: a test goes to the sender and needs no reason, a warm-up goes to the most recent N. */
 export function broadcastSendBody(input: {
   mode: "test" | "warmup" | "all";
   subject: string;
   htmlBody: string;
-  reason: string;
+  reason?: string;
   audience: Record<string, unknown>;
   warmupLimit: number;
 }) {
@@ -66,7 +66,7 @@ export function broadcastSendBody(input: {
     mode: input.mode,
     subject: input.subject,
     htmlBody: input.htmlBody,
-    reason: input.reason,
+    ...(input.reason ? { reason: input.reason } : {}),
     ...(input.mode === "test" ? {} : { audience: input.audience }),
     ...(input.mode === "warmup" ? { limit: input.warmupLimit } : {}),
   };

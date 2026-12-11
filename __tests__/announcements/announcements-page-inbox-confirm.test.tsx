@@ -5,12 +5,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 jest.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: jest.fn() }),
 }));
+jest.mock("next/navigation", () => ({
+  usePathname: () => "/dashboard/admin/announcements",
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 import { AnnouncementsPage } from "@/components/dashboard/shared/AnnouncementsPage";
 
 /**
- * An inbox post spends one Novu run per recipient, so the create dialog shows
- * the eligible count and keeps Create disabled until the admin confirms it.
+ * An inbox post spends one notification of the monthly quota per recipient,
+ * so the create dialog shows the eligible count and keeps Create disabled
+ * until the admin confirms it.
  */
 
 // Radix Checkbox measures itself with this; jsdom has none.
@@ -20,6 +25,15 @@ beforeAll(() => {
     unobserve() {}
     disconnect() {}
   };
+  // The page's confirmation picks its layout from a media query; jsdom has none.
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+  })) as unknown as typeof window.matchMedia;
 });
 
 function mockFetch(audience: { eligible: number | null; cap: number }) {
@@ -50,7 +64,10 @@ it("asks the admin to confirm the eligible count before an inbox post", async ()
   const confirm = await screen.findByRole("checkbox", {
     name: /post to 1,234 eligible users/i,
   });
-  expect(screen.getByText(/one Novu workflow run/i)).toBeInTheDocument();
+  expect(
+    screen.getByText(/counts once against the monthly notification quota/i),
+  ).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/novu/i);
   const create = screen.getByRole("button", { name: /^create$/i });
   expect(create).toBeDisabled();
 

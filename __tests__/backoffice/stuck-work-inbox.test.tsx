@@ -2,7 +2,8 @@
  * System health's Backlog: each watched queue is read oldest first and one
  * page at a time, only a queue that holds work is shown, and a row carries the
  * action its route takes (refund a parked capture, requeue a gateway event,
- * retry an email).
+ * retry an email). Failed emails are listed only here, and the ticked ones are
+ * sent again in one request.
  */
 import * as React from "react";
 import {
@@ -32,10 +33,15 @@ const mockRows = (rows: Array<Record<string, unknown>>, field: string) =>
       skip + take,
     );
   });
+/** The second oldest carries a credential, which is never sent again; the third has a two-word type. */
+const mockEmailType = (i: number) => {
+  if (i === 1) return "PASSWORD_RESET";
+  return i === 2 ? "APPOINTMENT_RESCHEDULED" : "BOOKING";
+};
 const mockEmails = Array.from({ length: 60 }, (_, i) => ({
   id: `e${String(i).padStart(2, "0")}`,
   recipient: "learner@example.com",
-  emailType: "BOOKING",
+  emailType: mockEmailType(i),
   status: "DEAD_LETTER",
   attempts: 5,
   lastError: "bounced",
@@ -183,6 +189,10 @@ import {
   isAttentionQueueKey,
   readNeedsAttention,
 } from "@/lib/backoffice/needs-attention";
+import {
+  EMAIL_REPLAY_EXPLANATIONS,
+  EMAIL_REPLAY_MAX,
+} from "@/lib/email/replay-policy";
 
 /** What `GET /api/admin/system-jobs/backlog` answers for a URL, from the reader itself. */
 async function backlogBody(url: string) {
@@ -241,12 +251,57 @@ const statements = () =>
     mockQueryRaw.mock.calls.length,
   );
 
+beforeAll(() => {
+  // Radix Checkbox measures itself with this; jsdom has none.
+  (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  // The confirm dialog picks its layout from a media query; jsdom has none.
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+});
 beforeEach(() => {
   jest.clearAllMocks();
   mockDb = mockFull();
   window.history.replaceState(null, "", "/dashboard/admin/system-jobs");
 });
 afterEach(cleanup);
+
+/** The emails queue's table rows by email id, and the tick box of each. */
+async function emailRows() {
+  const card = await queueCard(/^Emails that failed or are overdue/);
+  const table = within(card.getByRole("table"));
+  const rowOf = (id: string) => {
+    const row = table.getByText(id).closest("tr");
+    if (!row) throw new Error(`no row for ${id}`);
+    return within(row);
+  };
+  return {
+    card,
+    table,
+    rowOf,
+    tick: (id: string) =>
+      fireEvent.click(rowOf(id).getByRole("checkbox", { name: "Select row" })),
+  };
+}
+
+/** Types the reason in the open confirmation and presses Replay. */
+function confirmReplay(reason: string) {
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText("Reason (kept in the audit log)"), {
+    target: { value: reason },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Replay" }));
+  return dialog;
+}
 
 describe("the reader", () => {
   it("reads each queue oldest first, one page at a time, with one statement for a queue that fits its first page", async () => {
@@ -293,7 +348,35 @@ describe("the reader", () => {
       kind: "emailRetry",
       emailId: "e00",
     });
-    expect(emails?.rows[0].state).toBe("Booking email, gave up");
+    expect(emails?.rows[0].state).toBe(
+      "Booking email to learner@example.com, gave up",
+    );
+  });
+
+  it("names a failed email's type in words, never as the stored value", async () => {
+    const queues = await readNeedsAttention(mockNow);
+    const emails = queues.find((q) => q.key === "emailRetries")?.items;
+    expect(emails?.rows[2].state).toBe(
+      "Appointment rescheduled email to learner@example.com, gave up",
+    );
+    expect(JSON.stringify(emails?.rows)).not.toMatch(
+      /APPOINTMENT_RESCHEDULED|DEAD_LETTER/,
+    );
+  });
+
+  it("says why an email that gave up cannot be sent again, offers it no action and links nowhere on Compliance", async () => {
+    const queues = await readNeedsAttention(mockNow);
+    const emails = queues.find((q) => q.key === "emailRetries")?.items;
+    const credential = emails?.rows[1];
+    expect(credential?.action).toBeUndefined();
+    expect(credential?.note).toBe(EMAIL_REPLAY_EXPLANATIONS.credential);
+    // An email the route would take needs no explanation.
+    expect(emails?.rows[0].note).toBeUndefined();
+    for (const row of emails?.rows ?? []) {
+      expect(row.links).toEqual([
+        { label: "All jobs", path: "system-jobs?tab=jobs" },
+      ]);
+    }
   });
 
   it("says what to do for every queue in one phrase, with no internal vocabulary", async () => {
@@ -407,6 +490,134 @@ describe("the tab", () => {
       ids: ["e00"],
       reason: "mailbox was full, now cleared",
     });
+  });
+
+  it("offers a tick box only on emails the replay route would take, and on no other queue", async () => {
+    renderBacklog();
+    const { table, rowOf } = await emailRows();
+    // 25 rows on the page; the one carrying a credential cannot be ticked.
+    expect(table.getAllByRole("checkbox", { name: "Select row" })).toHaveLength(
+      24,
+    );
+    expect(rowOf("e01").queryByRole("checkbox")).toBeNull();
+    expect(rowOf("e01").queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      rowOf("e01").getByText(EMAIL_REPLAY_EXPLANATIONS.credential),
+    ).toBeTruthy();
+
+    const webhooks = await queueCard(/^Gateway webhooks not processed/);
+    expect(webhooks.queryByRole("checkbox")).toBeNull();
+    // Nothing is ticked, so no bar is shown.
+    expect(
+      screen.queryByRole("button", { name: "Replay selected" }),
+    ).toBeNull();
+  });
+
+  it("replays the ticked emails in one request, by id and with the reason", async () => {
+    mockFetchWithReauth.mockResolvedValue({
+      ok: true,
+      json: async () => ({ requeued: 2 }),
+    });
+    renderBacklog();
+    const { tick } = await emailRows();
+    tick("e00");
+    tick("e02");
+
+    expect(screen.getByText("2 selected")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Replay selected" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("Send 2 emails again?")).toBeTruthy();
+    expect(dialog.getByRole("button", { name: "Replay" })).toBeDisabled();
+    expect(mockFetchWithReauth).not.toHaveBeenCalled();
+
+    confirmReplay("provider outage is over");
+
+    await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalledTimes(1));
+    const [url, init] = mockFetchWithReauth.mock.calls[0];
+    expect(url).toBe("/api/admin/failed-emails");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual({
+      ids: ["e00", "e02"],
+      reason: "provider outage is over",
+    });
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith({
+        title: "2 emails queued to send again",
+      }),
+    );
+    // The selection is spent and the queue is read again.
+    await waitFor(() => expect(screen.queryByText("2 selected")).toBeNull());
+    expect(requested().length).toBeGreaterThan(1);
+  });
+
+  it("ticks every email the route would take from the header box, within what one request takes", async () => {
+    renderBacklog();
+    const { table } = await emailRows();
+    fireEvent.click(table.getByRole("checkbox", { name: "Select all rows" }));
+
+    expect(screen.getByText("24 selected")).toBeTruthy();
+    expect(24).toBeLessThanOrEqual(EMAIL_REPLAY_MAX);
+  });
+
+  it("says none were sent and unticks the email the route names when it refuses the request", async () => {
+    mockFetchWithReauth.mockResolvedValue({
+      ok: false,
+      json: async () => ({
+        error:
+          "The recipient's current preferences or suppression prevent this message.",
+        code: "EMAIL_RECIPIENT_REFUSED",
+        failedEmailId: "e02",
+      }),
+    });
+    renderBacklog();
+    const { tick, rowOf } = await emailRows();
+    tick("e00");
+    tick("e02");
+    fireEvent.click(screen.getByRole("button", { name: "Replay selected" }));
+    await screen.findByRole("dialog");
+    const dialog = confirmReplay("provider outage is over");
+
+    expect(
+      await dialog.findByText(
+        "None were sent again. The recipient's current preferences or suppression prevent this message. That email (e02) is now unticked; confirm again to send the others.",
+      ),
+    ).toBeTruthy();
+    // The dialog stays open on the one email left.
+    expect(dialog.getByText("Send 1 email again?")).toBeTruthy();
+    // The page behind an open dialog is hidden from the accessibility tree.
+    expect(
+      rowOf("e02").getByRole("checkbox", { name: "Select row", hidden: true }),
+    ).not.toBeChecked();
+    expect(
+      rowOf("e00").getByRole("checkbox", { name: "Select row", hidden: true }),
+    ).toBeChecked();
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it("keeps the only ticked email ticked when the route refuses it, so the reason stays on screen", async () => {
+    mockFetchWithReauth.mockResolvedValue({
+      ok: false,
+      json: async () => ({
+        error: "Request a fresh verification, reset or invitation message.",
+        code: "EMAIL_REPLAY_REFUSED",
+        failedEmailId: "e00",
+      }),
+    });
+    renderBacklog();
+    const { tick, rowOf } = await emailRows();
+    tick("e00");
+    fireEvent.click(screen.getByRole("button", { name: "Replay selected" }));
+    await screen.findByRole("dialog");
+    const dialog = confirmReplay("provider outage is over");
+
+    expect(
+      await dialog.findByText(
+        "None were sent again. Request a fresh verification, reset or invitation message.",
+      ),
+    ).toBeTruthy();
+    expect(
+      rowOf("e00").getByRole("checkbox", { name: "Select row", hidden: true }),
+    ).toBeChecked();
   });
 
   it("keeps Refund to source on a parked capture", async () => {

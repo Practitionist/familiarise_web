@@ -20,6 +20,7 @@ const itemSchema = z.object({
   attempts: z.number().nullable(),
   lastError: z.string().nullable(),
   links: z.array(linkSchema),
+  note: z.string().optional(),
   action: actionSchema.optional(),
 });
 

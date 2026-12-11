@@ -27,6 +27,31 @@ import { useState, type ReactNode } from "react";
 jest.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: jest.fn() }),
 }));
+// A URL store that re-renders on writes, standing in for the App Router's
+// sync of `history.replaceState` into `useSearchParams`.
+const mockUrlListeners = new Set<() => void>();
+jest.mock("next/navigation", () => {
+  const React = jest.requireActual<typeof import("react")>("react");
+  return {
+    usePathname: () => "/dashboard/admin/announcements",
+    useSearchParams: () => {
+      const search = React.useSyncExternalStore(
+        (listener: () => void) => {
+          mockUrlListeners.add(listener);
+          return () => mockUrlListeners.delete(listener);
+        },
+        () => window.location.search,
+      );
+      return React.useMemo(() => new URLSearchParams(search), [search]);
+    },
+  };
+});
+jest.mock("@/lib/navigation/history", () => ({
+  replaceUrl: (target: string) => {
+    window.history.replaceState(null, "", target);
+    mockUrlListeners.forEach((listener) => listener());
+  },
+}));
 
 import { AnnouncementsPage } from "@/components/dashboard/shared/AnnouncementsPage";
 import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
@@ -78,6 +103,7 @@ const reply = (body: unknown) =>
 describe("AnnouncementsPage after the last row of a page is deleted", () => {
   let live: number[];
   beforeEach(() => {
+    window.history.replaceState(null, "", "/dashboard/admin/announcements");
     live = Array.from({ length: 21 }, (_, i) => i + 1);
     global.fetch = jest.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {

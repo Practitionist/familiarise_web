@@ -7,7 +7,10 @@ import {
 } from "@/lib/cron/pending-ages";
 import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
 import type { PendingAges } from "@/lib/observability/betterstack-telemetry";
-import { emailReplayRefusal } from "@/lib/email/replay-policy";
+import {
+  EMAIL_REPLAY_EXPLANATIONS,
+  emailReplayRefusal,
+} from "@/lib/email/replay-policy";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import { isTerminalWebhookError } from "@/lib/webhooks/event-log";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -95,6 +98,8 @@ export interface AttentionItem {
   attempts: number | null;
   lastError: string | null;
   links: AttentionLink[];
+  /** Why the row offers no action, where there is a reason to give. */
+  note?: string;
   action?: AttentionAction;
 }
 
@@ -827,24 +832,30 @@ const SOURCES: readonly AttentionSource[] = [
             updatedAt: true,
           },
         }),
-      item: (e, now) => ({
-        id: e.id,
-        state: sentence(`${words(e.emailType)} email, ${retryState(e.status)}`),
-        ageMs:
-          now.getTime() -
-          (e.status === "DEAD_LETTER"
-            ? e.updatedAt
-            : (e.nextRetryAt ?? e.createdAt)
-          ).getTime(),
-        attempts: e.attempts,
-        lastError: lastError(e.lastError),
-        links: [{ label: "Failed emails", path: "compliance?tab=emails" }],
-        // The replay route refuses the rest; Failed emails says why for each.
-        action:
-          emailReplayRefusal(e, now) === null
-            ? { kind: "emailRetry", emailId: e.id }
-            : undefined,
-      }),
+      item: (e, now) => {
+        const refusal = emailReplayRefusal(e, now);
+        const gaveUp = e.status === "DEAD_LETTER";
+        return {
+          id: e.id,
+          state: sentence(
+            `${words(e.emailType)} email to ${e.recipient}, ${retryState(e.status)}`,
+          ),
+          ageMs:
+            now.getTime() -
+            (gaveUp ? e.updatedAt : (e.nextRetryAt ?? e.createdAt)).getTime(),
+          attempts: e.attempts,
+          lastError: lastError(e.lastError),
+          links: [{ label: "All jobs", path: "system-jobs?tab=jobs" }],
+          // The replay route refuses the rest; a message that gave up says why.
+          ...(gaveUp && refusal
+            ? { note: EMAIL_REPLAY_EXPLANATIONS[refusal] }
+            : {}),
+          action:
+            refusal === null
+              ? { kind: "emailRetry", emailId: e.id }
+              : undefined,
+        };
+      },
     }),
   },
   {

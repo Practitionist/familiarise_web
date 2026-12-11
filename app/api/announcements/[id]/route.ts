@@ -9,6 +9,7 @@ import { getSession } from "@/lib/auth-server";
 import { ANNOUNCEMENTS_TAG } from "@/lib/cache-tags";
 import { assertBodySize } from "@/lib/validation/limits";
 import { UpdateAnnouncementSchema } from "@/schemas/announcements";
+import { endsAfterStart } from "@/lib/announcements/announcement-state";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -73,6 +74,23 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const { startDate, endDate, ...fields } = parsed.data;
+    // An edit that moves one end of the window is checked against the stored other end.
+    const datesEdited = startDate !== undefined || endDate !== undefined;
+    if (
+      datesEdited &&
+      !endsAfterStart(
+        startDate === undefined ? existingAnnouncement.startDate : startDate,
+        endDate === undefined ? existingAnnouncement.endDate : endDate,
+      )
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "The end time must be after the start time.",
+        },
+        { status: 400 },
+      );
+    }
     const announcement = await prisma.announcement.update({
       where: { id },
       data: {

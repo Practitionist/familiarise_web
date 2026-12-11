@@ -10,12 +10,10 @@
 
 import { z } from "zod";
 
-import {
-  breachSchema,
-  erasureSchema,
-  failedEmailSchema,
-  pageOf,
-} from "@/app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient";
+import { breachSchema } from "@/app/dashboard/(backoffice)/[tree]/compliance/BreachesTab";
+import { pageOf } from "@/app/dashboard/(backoffice)/[tree]/compliance/compliance-list";
+import { erasureSchema } from "@/app/dashboard/(backoffice)/[tree]/compliance/ErasureTab";
+import { systemBacklogSchema } from "@/schemas/backoffice/system-backlog";
 import { consultantsPageSchema } from "@/components/dashboard/backoffice/tds/year-summary-export";
 import { opsLogPageSchema } from "@/components/dashboard/backoffice/money/AuditTab";
 import { incidentsPageSchema } from "@/components/dashboard/backoffice/system-health/IncidentsTab";
@@ -42,10 +40,10 @@ const CASES: [string, z.ZodTypeAny, unknown, unknown][] = [
     { data: [], total: -1, page: 1, pageSize: 20 },
   ],
   [
-    "failed emails",
-    pageOf(failedEmailSchema),
-    { data: [], ...page },
-    { data: [{ id: "m1", replayRefusal: "WHATEVER" }], ...page },
+    "system backlog, which lists the failed emails",
+    systemBacklogSchema,
+    { queues: [], pageSize: 25 },
+    { queues: [{ key: "emailRetries", items: { rows: [{ id: "m1" }] } }] },
   ],
   [
     "TDS consultants",

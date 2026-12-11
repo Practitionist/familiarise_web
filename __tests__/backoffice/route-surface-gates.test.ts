@@ -384,6 +384,18 @@ const routes: Array<
       ),
   ],
   [
+    "POST /api/admin/newsletter/broadcast (render)",
+    "newsletter.send",
+    () =>
+      broadcastPost(
+        send("POST", "/api/admin/newsletter/broadcast", {
+          mode: "render",
+          htmlBody: "<p>Hello</p>",
+        }),
+        { params: Promise.resolve({}) },
+      ),
+  ],
+  [
     "GET /api/admin/organizations",
     "organizations.manage",
     () => organizationsGet(get("/api/admin/organizations")),

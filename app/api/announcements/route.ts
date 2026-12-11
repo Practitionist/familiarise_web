@@ -9,6 +9,7 @@ import { bellAudience, MAX_BELL_AUDIENCE } from "@/lib/novu/policy";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { NOVU_WORKFLOWS, type AnnouncementPayload } from "@/lib/novu/workflows";
 import { CreateAnnouncementSchema } from "@/schemas/announcements";
+import { announcementStateWhere } from "@/lib/announcements/announcement-state";
 import { ANNOUNCEMENTS_TAG } from "@/lib/cache-tags";
 import { isTransientDbError, reportTransient } from "@/lib/data/fail-open";
 
@@ -28,15 +29,7 @@ const getActiveAnnouncements = unstable_cache(
   async () => {
     const now = new Date();
     return prisma.announcement.findMany({
-      where: {
-        isActive: true,
-        OR: [
-          { startDate: null, endDate: null },
-          { startDate: { lte: now }, endDate: null },
-          { startDate: null, endDate: { gte: now } },
-          { startDate: { lte: now }, endDate: { gte: now } },
-        ],
-      },
+      where: announcementStateWhere("live", now),
       orderBy: { createdAt: "desc" },
       take: 5,
     });

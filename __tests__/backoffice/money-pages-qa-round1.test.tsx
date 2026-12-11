@@ -40,7 +40,6 @@ jest.mock("next/navigation", () => ({
 import { MentorshipsTab } from "../../components/dashboard/backoffice/payments/MentorshipsTab";
 import { DisputeDetailPage } from "../../components/dashboard/shared/DisputeDetailPage";
 import { EntityTraceView } from "../../components/dashboard/backoffice/EntityTraceView";
-import { CompliancePageClient } from "../../app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient";
 import { PayoutsList } from "../../components/dashboard/backoffice/payouts/PayoutsList";
 import type { EntityTrace } from "../../lib/backoffice/entity-trace-types";
 
@@ -220,35 +219,6 @@ it("a payment trace lists its side charges under their own label", () => {
   expect(screen.getAllByText("pay_1")).toHaveLength(1);
   expect(screen.getByText("Side charges")).toBeTruthy();
   expect(screen.getByText("pay_2")).toBeTruthy();
-});
-
-it("failed emails name the email type in words", async () => {
-  mockSearch = new URLSearchParams("tab=emails");
-  serve(() => ({
-    data: [
-      {
-        id: "m1",
-        recipient: "olivia@example.test",
-        subject: "Your session moved",
-        emailType: "APPOINTMENT_RESCHEDULED",
-        status: "DEAD_LETTER",
-        attempts: 3,
-        lastError: null,
-        createdAt: "2026-11-01T00:00:00Z",
-        replayRefusal: null,
-      },
-    ],
-    total: 1,
-    page: 1,
-    pageSize: 20,
-  }));
-  withQuery(<CompliancePageClient />);
-  expect(
-    await screen.findAllByText(
-      /olivia@example\.test · Appointment Rescheduled/,
-    ),
-  ).not.toHaveLength(0);
-  expect(screen.queryByText(/APPOINTMENT_RESCHEDULED/)).toBeNull();
 });
 
 it("a payout waiting for approval counts one earning in the singular", async () => {

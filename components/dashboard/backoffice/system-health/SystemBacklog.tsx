@@ -1,24 +1,21 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import { useState } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import { CopyId } from "@/components/dashboard/backoffice/CopyId";
 import { ReasonDialog } from "@/components/dashboard/backoffice/money/ReasonDialog";
 import { useOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
-import { ParkedCaptureRefundButton } from "@/components/dashboard/backoffice/ParkedCaptureRefundButton";
 import { AllCaughtUp } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { Section } from "@/components/dashboard/Section";
 import { TablePagination } from "@/components/dashboard/TablePagination";
-import { Button } from "@/components/ui/button";
 import {
   ResponsiveTable,
-  type ResponsiveColumn,
+  useRowSelection,
 } from "@/components/ui/responsive-table";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/hooks/use-toast";
 import { useListParams } from "@/hooks/useListParams";
 import {
   systemBacklogSchema,
@@ -27,22 +24,15 @@ import {
   type SystemBacklogBody,
 } from "@/schemas/backoffice/system-backlog";
 
+import {
+  backlogColumns,
+  BacklogRowAction,
+  offersAction,
+  type PendingAction,
+} from "./backlog-rows";
+import { EmailReplayBar } from "./EmailReplayBar";
+
 export const SYSTEM_BACKLOG_QUERY_KEY = ["system-backlog"] as const;
-
-const MINUTE_MS = 60_000;
-
-function age(ms: number): string {
-  const minutes = Math.max(0, Math.floor(ms / MINUTE_MS));
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours} h ${minutes % 60} min`;
-  return `${Math.floor(hours / 24)} d ${hours % 24} h`;
-}
-
-function due(ms: number, deadline: boolean): string {
-  if (!deadline) return age(ms);
-  return ms < 0 ? `due in ${age(-ms)}` : `overdue by ${age(ms)}`;
-}
 
 async function fetchBacklog(
   queue: string | null,
@@ -57,33 +47,8 @@ async function fetchBacklog(
   return systemBacklogSchema.parse(await res.json());
 }
 
-/** A row action that asks for a reason and posts to an audited route. */
-interface PendingAction {
-  title: string;
-  description: string;
-  confirmLabel: string;
-  success: string;
-  url: string;
-  body: Record<string, unknown>;
-}
-
-const requeueAction = (webhookEventId: string): PendingAction => ({
-  title: "Requeue this event",
-  description: "Puts the event back in line for the next retry run.",
-  confirmLabel: "Requeue",
-  success: "Event requeued",
-  url: `/api/admin/webhook-events/${encodeURIComponent(webhookEventId)}/requeue`,
-  body: {},
-});
-
-const emailRetryAction = (emailId: string): PendingAction => ({
-  title: "Send this email again",
-  description: "The email is sent again exactly as it was written.",
-  confirmLabel: "Retry",
-  success: "Email queued to send again",
-  url: "/api/admin/failed-emails",
-  body: { ids: [emailId] },
-});
+const replayable = (item: BacklogItem): boolean =>
+  item.action?.kind === "emailRetry";
 
 function QueueSection({
   queue,
@@ -93,6 +58,7 @@ function QueueSection({
   onPageChange,
   onAct,
   onSettled,
+  onReplayed,
 }: Readonly<{
   queue: BacklogQueue;
   pageSize: number;
@@ -101,9 +67,15 @@ function QueueSection({
   onPageChange: (page: number) => void;
   onAct: (action: PendingAction) => void;
   onSettled: () => void;
+  onReplayed: (count: number) => void;
 }>) {
   const { basePath } = useBackofficeCapability();
   const items = queue.items;
+  // Only emails the replay route would take can be ticked, and only by a viewer who may replay.
+  const replayableIds = canRetryEmail
+    ? (items?.rows ?? []).filter(replayable).map((item) => item.id)
+    : [];
+  const selection = useRowSelection(replayableIds);
   const howToFix = queue.runbookUrl && (
     <>
       {" "}
@@ -128,95 +100,10 @@ function QueueSection({
     );
   }
 
-  const actionFor = (item: BacklogItem) => {
-    const action = item.action;
-    if (!action) return null;
-    if (action.kind === "parkedCaptureRefund") {
-      return canRefund ? (
-        <ParkedCaptureRefundButton action={action} onSettled={onSettled} />
-      ) : null;
-    }
-    if (action.kind === "webhookRequeue") {
-      return (
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => onAct(requeueAction(action.webhookEventId))}
-        >
-          Requeue
-        </Button>
-      );
-    }
-    return canRetryEmail ? (
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => onAct(emailRetryAction(action.emailId))}
-      >
-        Retry
-      </Button>
-    ) : null;
-  };
-
-  const columns: ResponsiveColumn<BacklogItem>[] = [
-    {
-      key: "what",
-      header: "What",
-      primary: true,
-      cell: (item) => (
-        <div className="space-y-1">
-          <p>{item.state}</p>
-          <CopyId value={item.id} />
-        </div>
-      ),
-    },
-    {
-      key: "due",
-      header: queue.deadline ? "Deadline" : "Past due",
-      className: "whitespace-nowrap tabular-nums",
-      cell: (item) => due(item.ageMs, queue.deadline),
-    },
-    {
-      key: "attempts",
-      header: "Attempts",
-      className: "tabular-nums",
-      cell: (item) => item.attempts ?? "—",
-    },
-    {
-      key: "error",
-      header: "Last error",
-      cell: (item) =>
-        item.lastError ? (
-          <span
-            title={item.lastError}
-            className="line-clamp-2 max-w-xs text-xs text-muted-foreground"
-          >
-            {item.lastError}
-          </span>
-        ) : (
-          "—"
-        ),
-    },
-    {
-      key: "open",
-      header: "Open",
-      className: "whitespace-nowrap text-xs",
-      cell: (item) => (
-        <span className="space-x-3">
-          {item.links.map((link) => (
-            <Link
-              key={link.path}
-              href={`${basePath}/${link.path}`}
-              className="underline underline-offset-2"
-            >
-              {link.label}
-            </Link>
-          ))}
-        </span>
-      ),
-    },
-  ];
-  const hasActions = items.rows.some((item) => actionFor(item) !== null);
+  const hasActions = items.rows.some((item) =>
+    offersAction(item, canRefund, canRetryEmail),
+  );
+  const selectable = replayableIds.length > 0;
 
   return (
     <Section
@@ -230,10 +117,39 @@ function QueueSection({
       }
     >
       <ResponsiveTable<BacklogItem>
-        columns={columns}
+        columns={backlogColumns(queue.deadline, basePath)}
         rows={items.rows}
         getRowId={(item) => item.id}
-        rowActions={hasActions ? actionFor : undefined}
+        rowActions={
+          hasActions
+            ? (item) => (
+                <BacklogRowAction
+                  item={item}
+                  canRefund={canRefund}
+                  canRetryEmail={canRetryEmail}
+                  onAct={onAct}
+                  onSettled={onSettled}
+                />
+              )
+            : undefined
+        }
+        selectable={selectable}
+        isRowSelectable={replayable}
+        selectedIds={selection.selectedIds}
+        allSelected={selection.allSelected}
+        onToggle={selection.onToggle}
+        onToggleAll={selection.onToggleAll}
+        bulkBar={
+          <EmailReplayBar
+            selectedIds={[...selection.selectedIds]}
+            onClear={selection.clear}
+            onBlocked={selection.onToggle}
+            onReplayed={(count) => {
+              selection.clear();
+              onReplayed(count);
+            }}
+          />
+        }
       />
       {items.total > pageSize && (
         <TablePagination
@@ -259,6 +175,7 @@ export function SystemBacklog() {
   });
   const paged = filters.queue;
   const [acting, setActing] = useState<PendingAction | null>(null);
+  const { toast } = useToast();
   const { data, isError, refetch } = useQuery({
     queryKey: [...SYSTEM_BACKLOG_QUERY_KEY, paged, page],
     queryFn: () => fetchBacklog(paged, page),
@@ -312,6 +229,15 @@ export function SystemBacklog() {
             }
             onAct={setActing}
             onSettled={() => void refetch()}
+            onReplayed={(count) => {
+              toast({
+                title:
+                  count === 1
+                    ? "1 email queued to send again"
+                    : `${count} emails queued to send again`,
+              });
+              void refetch();
+            }}
           />
         ))
       )}

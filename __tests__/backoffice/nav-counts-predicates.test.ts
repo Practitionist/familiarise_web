@@ -99,7 +99,7 @@ describe("nav badges reuse their page's predicate", () => {
     expect(NAV_COUNTS).not.toContain("emailOutbox");
   });
 
-  it("the failed-emails tab opens on the dead-letter state", () => {
+  it("the failed-emails queue on System health lists the emails that gave up", () => {
     // Holds and policy/suppression refusals are expected outcomes, not dead letters.
     expect(DEAD_LETTER_EMAIL_WHERE).toEqual({
       status: "DEAD_LETTER",
@@ -117,11 +117,9 @@ describe("nav badges reuse their page's predicate", () => {
     expect(read("app/api/admin/failed-emails/route.ts")).toContain(
       "DEAD_LETTER_EMAIL_WHERE",
     );
-    expect(
-      read(
-        "app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient.tsx",
-      ),
-    ).toContain('useState<string | null>("DEAD_LETTER")');
+    expect(read("lib/backoffice/needs-attention.ts")).toContain(
+      "OR: [...retryDue(before(now, limitMs)), DEAD_LETTER_EMAIL_WHERE]",
+    );
   });
 
   it("answers private, never-cached counts", () => {

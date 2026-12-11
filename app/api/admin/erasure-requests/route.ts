@@ -1,27 +1,30 @@
 /**
- * GET /api/admin/erasure-requests
+ * GET /api/admin/erasure-requests[?open=1|0][&status=<status>]
  *
- * Admin review queue. Surfaces PENDING + IN_PROGRESS requests first
- * (the ones that have an SLA clock), then COMPLETED / REJECTED for
- * historical context. `?open=1` narrows to the open ones — the Compliance
- * nav badge's predicate (#1527). Gated on `compliance.manage` (admin).
+ * The admin list of erasure requests, open ones first and longest waiting
+ * first. `open=1` is the set the Compliance badge counts and `open=0` the
+ * decided requests; `status` narrows to one status and wins over `open`.
+ * Gated on `compliance.manage` (admin).
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import type { Prisma } from "@prisma/client";
+import { ErasureStatus, type Prisma } from "@prisma/client";
+import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { openFilterSchema, readPageParams } from "@/lib/backoffice/list-paging";
 import { OPEN_ERASURE_WHERE } from "@/lib/backoffice/queue-predicates";
+
+const statusFilterSchema = z.nativeEnum(ErasureStatus).nullable();
 
 export async function GET(req: NextRequest) {
   const auth = await requireBackofficeSurface("compliance.manage");
   if (auth.error) return auth.error;
 
   const searchParams = new URL(req.url).searchParams;
-  // `open=1` is the nav badge's predicate; `open=0` is the decided requests.
   const open = openFilterSchema.safeParse(searchParams.get("open"));
-  if (!open.success) {
+  const status = statusFilterSchema.safeParse(searchParams.get("status"));
+  if (!open.success || !status.success) {
     return NextResponse.json(
       { error: "Invalid query parameters", code: "INVALID_QUERY" },
       { status: 400 },
@@ -29,7 +32,8 @@ export async function GET(req: NextRequest) {
   }
   const { page, limit, skip } = readPageParams(searchParams);
   let where: Prisma.ErasureRequestWhereInput | undefined;
-  if (open.data === "1") where = OPEN_ERASURE_WHERE;
+  if (status.data) where = { status: status.data };
+  else if (open.data === "1") where = OPEN_ERASURE_WHERE;
   else if (open.data === "0") where = { NOT: OPEN_ERASURE_WHERE };
   const [requests, total] = await Promise.all([
     prisma.erasureRequest.findMany({

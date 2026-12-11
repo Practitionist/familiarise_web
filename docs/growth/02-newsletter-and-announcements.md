@@ -46,14 +46,19 @@ Every emailed link that works without a login is a signed token: newsletter conf
 
 ## Broadcasting
 
-The back-office Newsletter page (`components/dashboard/backoffice/growth/NewsletterManagement.tsx`, permission `newsletter.manage`, administrators only) posts to `POST /api/admin/newsletter/broadcast`. The body is validated by a Zod schema with four modes. **(after #2655)**
+The back-office Newsletter page (`components/dashboard/backoffice/growth/NewsletterManagement.tsx`, permission `newsletter.manage`, administrators only) posts to `POST /api/admin/newsletter/broadcast`. The body is validated by a Zod schema with five modes. **(after #2655)**
 
 | Mode      | What it does                                                                                                                    |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `preview` | Counts only: how many confirmed subscribers match, how many lack a live consent, are suppressed or held, how many are sendable. |
-| `test`    | Sends to the calling administrator's own address, through the same suppression check and guard.                                 |
+| `render`  | Returns the body with the footer every send appends, as JSON (`{ html }`). Nothing is mailed and no row is written.             |
+| `test`    | Sends to the calling administrator's own address, through the same suppression check and guard. Needs no reason.                |
 | `warmup`  | Sends to the `limit` most recently confirmed sendable subscribers, newest first.                                                |
 | `all`     | Sends to every sendable subscriber in the audience, in signup order.                                                            |
+
+**The preview.** The page's Compose tab shows the `render` answer beside the editor. The HTML is the administrator's own, sent as written, so it is isolated, not sanitized: the route answers JSON, never an HTML document; the unsubscribe link in the copy points nowhere, so a click cannot unsubscribe anyone; a Content-Security-Policy `<meta>` at its head allows images and inline styles and nothing else; and the page shows it only in an iframe whose `sandbox` attribute is empty (no scripts, no forms, no access to the page). `render` is gated on `newsletter.send` like `preview`.
+
+**The reason.** `warmup` and `all` are refused without a reason. `test` may leave it out (`reasonRequired` on the audited action); its audit row then stores "No reason given". The test address is always read from the caller's session; the body has no field for one.
 
 **Segments.** An audience filter (`broadcastAudienceSchema` in `lib/newsletter/broadcast-audience.ts`) narrows the `SUBSCRIBED` rows by `sources`, by `tags` (a match on any given tag) and by `role`: `EXPERT` is a linked account with a consultant profile, `LEARNER` is a linked account without one, and `NO_ACCOUNT` is a row with no `userId`. The page keeps every send button off until a preview of the current filters has settled, and the confirmation quotes that preview's count.
 

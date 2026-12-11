@@ -19,15 +19,16 @@ import type { JobCategory } from "@/lib/cron/job-categories";
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
 describe("QA wave 4 (backoffice)", () => {
-  it("B13 — the newsletter send form sits above the list and keeps its count", () => {
-    const src = read(
-      "components/dashboard/backoffice/growth/NewsletterManagement.tsx",
+  it("B13 — the newsletter send form is its own tab, ahead of the list, and the list keeps its count", () => {
+    const dir = "components/dashboard/backoffice/growth";
+    const page = read(`${dir}/NewsletterManagement.tsx`);
+    expect(page.indexOf("<NewsletterCompose />")).toBeGreaterThan(-1);
+    expect(page.indexOf("<NewsletterCompose />")).toBeLessThan(
+      page.indexOf("<NewsletterSubscribers />"),
     );
-    expect(src.indexOf("Send a newsletter")).toBeGreaterThan(-1);
-    expect(src.indexOf("Send a newsletter")).toBeLessThan(
-      src.indexOf("{renderMailingListMemberTable()}"),
+    expect(read(`${dir}/NewsletterSubscribers.tsx`)).toContain(
+      "placeholderData: keepPreviousData",
     );
-    expect(src).toContain("placeholderData: keepPreviousData");
   });
 
   it("B5 — every Awaiting-payment row opens something", () => {

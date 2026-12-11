@@ -11,10 +11,7 @@ export default async function BackofficeMaintenancePage({
   await requireBackofficePage("maintenance.manage", (await params).tree);
   return (
     <>
-      <PageHeader
-        title="Maintenance Mode"
-        description="Control platform maintenance windows. Users see a warning banner (degraded) or a full maintenance page (offline)."
-      />
+      <PageHeader title="Maintenance" />
       <DashboardContent>
         <MaintenanceControls />
       </DashboardContent>

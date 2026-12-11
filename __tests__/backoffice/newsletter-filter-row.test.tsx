@@ -11,6 +11,31 @@ jest.mock(
 jest.mock("@/components/ui/use-toast", () => ({
   useToast: () => ({ toast: jest.fn() }),
 }));
+// A URL store that re-renders on writes, standing in for the App Router's
+// sync of `history.replaceState` into `useSearchParams`.
+const mockUrlListeners = new Set<() => void>();
+jest.mock("next/navigation", () => {
+  const React = jest.requireActual<typeof import("react")>("react");
+  return {
+    usePathname: () => "/dashboard/admin/newsletter",
+    useSearchParams: () => {
+      const search = React.useSyncExternalStore(
+        (listener: () => void) => {
+          mockUrlListeners.add(listener);
+          return () => mockUrlListeners.delete(listener);
+        },
+        () => window.location.search,
+      );
+      return React.useMemo(() => new URLSearchParams(search), [search]);
+    },
+  };
+});
+jest.mock("@/lib/navigation/history", () => ({
+  replaceUrl: (target: string) => {
+    window.history.replaceState(null, "", target);
+    mockUrlListeners.forEach((listener) => listener());
+  },
+}));
 jest.mock("@/hooks/use-media-query", () => ({
   useMediaQuery: () => true,
   useIsDesktop: () => true,
@@ -28,6 +53,7 @@ function listSearches() {
 }
 
 beforeEach(() => {
+  window.history.replaceState(null, "", "/dashboard/admin/newsletter");
   jest.useFakeTimers();
   fetchMock.mockReset();
   fetchMock.mockResolvedValue({
