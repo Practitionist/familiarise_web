@@ -310,7 +310,6 @@ async function applyVerifiedFundAccountUpdate(params: {
     data: {
       status: "VERIFIED",
       verifiedAt: new Date(),
-      ...(vpaAddress ? { upiId: vpaAddress } : {}),
     },
   });
 }
