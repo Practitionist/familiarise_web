@@ -90,27 +90,19 @@ approved psql session); the QA agent must not run it. Use the prefix
 
 ```sql
 -- operator-run in the Supabase SQL editor; project pzmbxqdgibfkhjwzeprf
-WITH new_org AS (
-  INSERT INTO "Organization"
-    (id, slug, name, status, "canSponsor", "canHost", "rootId", "createdAt", "updatedAt")
+INSERT INTO "Organization"
+    (id, slug, name, status, "canSponsor", "canHost", "createdAt", "updatedAt")
   VALUES (
-    gen_random_uuid()::text,
+    uuidv7(),
     'test-2026-' || to_char(now(), 'YYYYMMDD') || '-acme-' || substring(gen_random_uuid()::text, 1, 8),
     'Test Acme ' || to_char(now(), 'YYYY-MM-DD'),
     'PENDING_VERIFICATION',
     true,
     false,
-    '__self__',
     now(),
     now()
   )
-  RETURNING id, slug
-)
-UPDATE "Organization" o
-   SET "rootId" = new_org.id
-  FROM new_org
- WHERE o.id = new_org.id
-RETURNING o.id, o.slug;
+RETURNING id, slug;
 ```
 
 **Cleanup at case end:**
@@ -354,8 +346,8 @@ npx prisma migrate status
 mcp__supabase__execute_sql({
   project_id: "pzmbxqdgibfkhjwzeprf",
   query: "SELECT column_name FROM information_schema.columns
-          WHERE table_name = 'organizations'
-            AND column_name IN ('msmeStatus', 'invoiceNumberPrefix', 'escalationContactEmail');"
+          WHERE (table_name = 'Organization' AND column_name IN ('invoiceNumberPrefix', 'escalationContactEmail'))
+             OR (table_name = 'OrganizationMsmeInfo' AND column_name = 'msmeStatus');"
 })
 // Expected: 3 rows returned
 ```

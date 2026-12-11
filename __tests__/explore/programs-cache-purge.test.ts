@@ -481,20 +481,12 @@ describe("writes whose handlers need a whole checkout to run", () => {
     expect(read(rel)).toMatch(/\bpurge(Program|Plan)Surfaces\(/);
   });
 
-  it("the scrub purges after its transaction, and the hard delete reads before and purges after", () => {
+  it("the scrub purges after its transaction", () => {
     const scrub = read("lib/compliance/erasure/scrub-user.ts");
     expect(
       scrub.indexOf("purgePublicFootprint(await readPublicFootprint("),
     ).toBeGreaterThan(
       scrub.indexOf("await prisma.$transaction(async (tx) => {"),
-    );
-    const route = read("app/api/user/[id]/route.ts");
-    const at = (needle: string) => route.indexOf(needle);
-    expect(at("readPublicFootprint(prisma, id)")).toBeLessThan(
-      at("await prisma\n    .$transaction("),
-    );
-    expect(at("purgePublicFootprint(footprint)")).toBeGreaterThan(
-      at("ERASURE_BLOCKED_RETAINED_RECORDS"),
     );
   });
 

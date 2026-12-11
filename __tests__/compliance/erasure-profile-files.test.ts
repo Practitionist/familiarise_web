@@ -98,6 +98,16 @@ jest.mock("../../lib/observability/report", () => ({
   ...jest.requireActual("../../lib/observability/report"),
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
 }));
+// These legs have their own suite, on Postgres.
+jest.mock("../../lib/compliance/erasure/own-words", () => ({
+  clearBookingWords: jest.fn(async () => []),
+  scrubUnbookedWordsTx: jest.fn(),
+  scrubUnbookedPlansTx: jest.fn(),
+}));
+jest.mock("../../lib/compliance/erasure/tax-and-referral", () => ({
+  scrubTaxIdentityTx: jest.fn(),
+  retireReferralCodeTx: jest.fn(),
+}));
 jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
   scrubMailFootprintTx: jest.fn(),
 }));
@@ -236,7 +246,7 @@ const fileModels: Impl = {
   },
   certification: {
     findMany: () => rows.certificates,
-    updateMany: () => {
+    deleteMany: () => {
       rows.certificates = [];
       return { count: 1 };
     },
@@ -302,7 +312,7 @@ beforeEach(() => {
 });
 
 describe("scrubUser and the files a profile names", () => {
-  it("nulls the display image with the avatar, and the cover, intro video and certificate file columns, on the scrub transaction", async () => {
+  it("nulls the display image with the avatar, and the cover and intro video columns, and deletes the certificates, on the scrub transaction", async () => {
     await scrubUser(db as never, USER);
 
     const userUpdate = calls.find(
@@ -332,17 +342,8 @@ describe("scrubUser and the files a profile names", () => {
       expect.objectContaining({
         client: "tx",
         model: "certification",
-        method: "updateMany",
-        args: [
-          expect.objectContaining({
-            data: {
-              fileStoragePath: null,
-              fileOriginalName: null,
-              fileMimeType: null,
-              fileSize: null,
-            },
-          }),
-        ],
+        method: "deleteMany",
+        args: [{ where: { userId: USER } }],
       }),
     );
   });
@@ -429,12 +430,13 @@ describe("scrubUser and the files a profile names", () => {
     const fileModelNames = Object.keys(fileModels);
     // Nothing reaches the global client while the transaction is open.
     expect(calls.filter((c) => c.client === "db" && c.inTx)).toEqual([]);
-    // Every file-model write goes through the transaction client.
+    // Every file-model write goes through the transaction client, except taking covers down, which each purge pass repeats.
     expect(
       calls.filter(
         (c) =>
           fileModelNames.includes(c.model) &&
           !c.method.startsWith("find") &&
+          c.method !== "updateManyAndReturn" &&
           c.client !== "tx",
       ),
     ).toEqual([]);

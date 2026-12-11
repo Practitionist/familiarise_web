@@ -22,7 +22,7 @@ SELECT r.id, r."caseId", r."paymentId", r."amountPaise", r."decidedAt", r."decid
        r."voidedAt", f.id AS refund_id, f.status AS refund_status
 FROM "SupportFinancialRecommendation" r
 LEFT JOIN "Refund" f ON f.id = r."refundId"
-WHERE r.approved = true AND (f.id IS NULL OR f.status IN ('FAILED', 'CANCELLED'))
+WHERE r."isApproved" = true AND (f.id IS NULL OR f.status IN ('FAILED', 'CANCELLED'))
 ORDER BY r."decidedAt";
 ```
 
@@ -50,13 +50,13 @@ Also look for a refund keyed to the recommendation that is not yet linked: `SELE
 ```sql
 SELECT e."correlationId", e.context->>'owedPaise' AS owed_paise, e."createdAt",
        p."refundOwedKey", p."refundOwedPaise"
-FROM system_events e
-JOIN "Payment" p ON p.id = e.context->>'paymentId'
+FROM "SystemEvent" e
+JOIN "Payment" p ON p.id = (e.context->>'paymentId')::uuid
 WHERE e.category = 'PAYMENT' AND e."correlationId" LIKE 'owed-already-held:%'
   AND e."createdAt" >= now() - interval '180 days'
 ORDER BY e."createdAt";
 
-SELECT "consultantEarningsId", "organizationEarningsId", "releasedAt"
+SELECT "expertEarningsId", "organizationEarningsId", "releasedAt"
 FROM "EarningsHold"
 WHERE reason = 'OPERATOR' AND "sourceRef" = '<correlationId>';
 ```
@@ -77,7 +77,7 @@ WHERE reason = 'OPERATOR' AND "sourceRef" = '<correlationId>';
 
 ```sql
 SELECT e."correlationId", e."createdAt", e.context
-FROM system_events e
+FROM "SystemEvent" e
 WHERE e."correlationId" LIKE 'owed-already-held:%'
   AND (e.context->>'owedPaise' IS NULL OR e."createdAt" < now() - interval '180 days')
 ORDER BY e."createdAt";
