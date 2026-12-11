@@ -10,20 +10,6 @@
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 
-jest.mock("../../../lib/db/utc-session", () => {
-  const actual = jest.requireActual("../../../lib/db/utc-session");
-  return {
-    ...actual,
-    // REH_ZONE unset: the application's own pool, which only ever opens a UTC session.
-    utcPoolConfig: (config: object) =>
-      process.env.REH_ZONE
-        ? {
-            ...actual.utcPoolConfig(config),
-            options: `-c timezone=${process.env.REH_ZONE}`,
-          }
-        : actual.utcPoolConfig(config),
-  };
-});
 jest.mock("../../../lib/redis", () => ({
   ...jest.requireActual("../../../lib/redis"),
   acquireLock: jest.fn(async () => "tok"),
@@ -32,14 +18,7 @@ jest.mock("../../../lib/redis", () => ({
   checkRedisHealth: jest.fn(async () => true),
 }));
 
-import prisma from "../../../lib/prisma";
-import { readPendingAges } from "../../../lib/cron/pending-ages";
-import { getConsultantMonthlyEarnings } from "../../../lib/data/consultant-earnings-analytics";
-import { getOrgAnalytics } from "../../../lib/data/org-analytics";
-import {
-  defaultMetricsEnvironment,
-  readJobRunMetrics,
-} from "../../../lib/backoffice/job-run-metrics";
+import type basePrisma from "../../../lib/prisma";
 
 const NOW = new Date("2026-12-10T20:30:00.000Z"); // 02:00 IST on the 11th: the two zones disagree on the day
 const INSTANT = new Date("2026-12-02T20:00:00.000Z");
@@ -52,7 +31,32 @@ afterAll(() => {
 });
 
 it("reads and writes the same data in this session's zone", async () => {
-  results.session = (await prisma.$queryRaw<{ tz: string }[]>`SHOW timezone`)[0].tz;
+  // The tier's setup has already built the shared client on a UTC pool, so a fresh module registry
+  // is loaded behind one swapped function: the pool config. REH_ZONE unset keeps the application's own.
+  jest.doMock("../../../lib/db/utc-session", () => {
+    const actual = jest.requireActual("../../../lib/db/utc-session");
+    return {
+      ...actual,
+      utcPoolConfig: (config: object) =>
+        process.env.REH_ZONE
+          ? {
+              ...actual.utcPoolConfig(config),
+              options: `-c timezone=${process.env.REH_ZONE}`,
+            }
+          : actual.utcPoolConfig(config),
+    };
+  });
+  // lib/prisma reuses globalThis.prisma outside production, so the shared client is dropped first.
+  delete (globalThis as { prisma?: unknown }).prisma;
+  jest.resetModules();
+  const prisma = require("../../../lib/prisma").default as typeof basePrisma;
+  const { readPendingAges } = require("../../../lib/cron/pending-ages");
+  const { getConsultantMonthlyEarnings } = require("../../../lib/data/consultant-earnings-analytics");
+  const { getOrgAnalytics } = require("../../../lib/data/org-analytics");
+  const { defaultMetricsEnvironment, readJobRunMetrics } = require("../../../lib/backoffice/job-run-metrics");
+
+  results.requestedZone = process.env.REH_ZONE ?? "(the real pool)";
+  results.session = (await prisma.$queryRaw<{ tz: string }[]>`SELECT current_setting('TimeZone') AS tz`)[0].tz;
   results.serverDefaultForThisDatabase = (
     await prisma.$queryRaw<{ s: string }[]>`SELECT coalesce((SELECT array_to_string(setconfig, ',') FROM pg_db_role_setting WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database()) AND setrole = 0), 'none') AS s`
   )[0].s;
@@ -90,7 +94,7 @@ it("reads and writes the same data in this session's zone", async () => {
   });
   const back = await prisma.user.findUniqueOrThrow({ where: { id }, select: { createdAt: true } });
   const stored = await prisma.$queryRaw<{ ep: string }[]>`
-    SELECT extract(epoch FROM "createdAt")::text AS ep FROM "User" WHERE id = ${id}`;
+    SELECT extract(epoch FROM "createdAt")::text AS ep FROM "users" WHERE id = ${id}`;
   results.writeThenReadMinusInstantSeconds = {
     viaPrisma: (back.createdAt.getTime() - INSTANT.getTime()) / 1000,
     storedEpoch: Number(stored[0].ep) - INSTANT.getTime() / 1000,
@@ -109,7 +113,7 @@ it("reads and writes the same data in this session's zone", async () => {
   );
 
   // The application's own readers, with a fixed clock where they take one.
-  results.pendingAges = json(await prisma.$transaction((tx) => readPendingAges(tx, NOW)));
+  results.pendingAges = json(await prisma.$transaction((tx: unknown) => readPendingAges(tx, NOW)));
   results.jobRunMetrics = json(await readJobRunMetrics(defaultMetricsEnvironment(), NOW));
   const earner = await prisma.expertEarnings.groupBy({ by: ["expertProfileId"], _count: true, orderBy: { _count: { expertProfileId: "desc" } }, take: 1 });
   results.monthlyEarnings = json(await getConsultantMonthlyEarnings(earner[0].expertProfileId, 6));
@@ -118,5 +122,6 @@ it("reads and writes the same data in this session's zone", async () => {
   results.demandView = json(
     await prisma.$queryRaw`SELECT kind, "planKind", status, "createdAt", "notifiedAt", "bookedAt" FROM demand ORDER BY kind, "planId", "createdAt"`,
   );
+  await prisma.$disconnect();
   expect(results.session).toBeDefined();
 });

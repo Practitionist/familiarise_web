@@ -30,12 +30,13 @@ say ""; say '```text'
 grep -E '^\s+(✓|✕)' "$JLOG" >>"$R"
 grep -o 'REHEARSAL7 .*' "$JLOG" | cut -c1-900 >>"$R"
 say '```'; say ""
+refusal() { local out; out="$("$REH_PG/psql" -h localhost -p "$REH_PORT" -U postgres -d ci -At -c "$1" 2>&1)"; grep -m1 -o "$2" <<<"$out" || echo 'NOT REFUSED'; }
 PSQL=("$REH_PG/psql" -h localhost -p "$REH_PORT" -U postgres -d ci -At)
 say "Whole-database ledger checks (SQL, after both scenarios):"; say ""
 say "- ledger transactions: $("${PSQL[@]}" -c 'SELECT count(*) FROM "LedgerTransaction"'); entries: $("${PSQL[@]}" -c 'SELECT count(*) FROM "LedgerEntry"')"
 say "- transactions whose debits differ from credits: $("${PSQL[@]}" -c "SELECT count(*) FROM (SELECT 1 FROM \"LedgerEntry\" GROUP BY \"transactionId\" HAVING SUM(CASE WHEN direction='DEBIT' THEN \"amountPaise\" ELSE -\"amountPaise\" END) <> 0) q")"
 say "- total debits minus total credits, paise: $("${PSQL[@]}" -c "SELECT coalesce(SUM(CASE WHEN direction='DEBIT' THEN \"amountPaise\" ELSE -\"amountPaise\" END),0) FROM \"LedgerEntry\"")"
-say "- the balance trigger refuses an unbalanced posting: $("$REH_PG/psql" -h localhost -p "$REH_PORT" -U postgres -d ci -At -c "BEGIN; INSERT INTO \"LedgerTransaction\"(id, \"idempotencyKey\", kind) VALUES ('reh7', 'reh7', 'BOOKING'); INSERT INTO \"LedgerEntry\"(id, \"transactionId\", \"accountId\", direction, \"amountPaise\") SELECT 'reh7e', 'reh7', id, 'DEBIT', 100 FROM \"LedgerAccount\" LIMIT 1; COMMIT;" 2>&1 | grep -m1 -o 'unbalanced by [0-9-]* paise' || echo 'NOT REFUSED')"
-say "- the ledger is append-only (an UPDATE is refused): $("$REH_PG/psql" -h localhost -p "$REH_PORT" -U postgres -d ci -At -c "UPDATE \"LedgerEntry\" SET \"amountPaise\" = \"amountPaise\"" 2>&1 | grep -m1 -o 'is immutable' || echo 'NOT REFUSED')"
+say "- the balance trigger refuses an unbalanced posting: $(refusal "BEGIN; INSERT INTO \"LedgerTransaction\"(id, \"idempotencyKey\", kind) VALUES ('reh7', 'reh7', 'BOOKING'); INSERT INTO \"LedgerEntry\"(id, \"transactionId\", \"accountId\", direction, \"amountPaise\") SELECT 'reh7e', 'reh7', id, 'DEBIT', 100 FROM \"LedgerAccount\" LIMIT 1; COMMIT;" 'unbalanced by [0-9-]* paise')"
+say "- the ledger is append-only (an UPDATE is refused): $(refusal "UPDATE \"LedgerEntry\" SET \"amountPaise\" = \"amountPaise\"" 'is immutable')"
 echo "rehearsal 7: jest exit $RC; $R"
 exit "$RC"

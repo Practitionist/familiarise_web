@@ -34,6 +34,25 @@ jest.mock("../../../lib/payments/index", () => ({
   ...jest.requireActual("../../../lib/payments/index"),
   createRefund: (p: { amount: number }) => gatewayRefund(p),
 }));
+// The booking lock is a Redis mutex; Redis is not part of the migration, so the lock is granted at once.
+jest.mock("../../../utils/appointmentlock", () => ({
+  ...jest.requireActual("../../../utils/appointmentlock"),
+  withAppointmentLock: async (
+    _appointmentId: string,
+    fn: (lock: unknown) => Promise<unknown>,
+  ) => fn({}),
+  renewAppointmentLock: async () => undefined,
+  requestLockTiers: () => ({
+    withEventCheckoutLock: async (
+      _key: unknown,
+      fn: (renew: () => Promise<void>) => Promise<unknown>,
+    ) => fn(async () => undefined),
+    withAppointmentLock: async (
+      _appointmentId: string,
+      fn: (lock: unknown) => Promise<unknown>,
+    ) => fn({}),
+  }),
+}));
 jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
   __esModule: true,
   ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
@@ -171,7 +190,7 @@ describe("rehearsal 7", () => {
       { params: Promise.resolve({ appointmentId: booking.appointmentId }) },
     );
     const body = await res.json();
-    say("cancel response", { status: res.status, refund: body.refund });
+    say("cancel response", { status: res.status, body });
     expect(res.status).toBe(200);
 
     const refunds = await prisma.refund.findMany({
