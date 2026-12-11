@@ -4,7 +4,7 @@
  * as "not found" and never as "not yours".
  */
 
-import type { Currency, PaymentStatus } from "@prisma/client";
+import type { PaymentStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
 import {
@@ -18,12 +18,13 @@ import {
 } from "@/lib/payments/tax/gst-regime";
 import { isRefusal } from "@/lib/errors/refusal";
 import { getUserCredits } from "@/lib/referrals/service";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface PendingCheckout {
   paymentId: string;
   status: PaymentStatus;
   planTitle: string;
-  currency: Currency;
+  currency: string;
   /** Plan price before discount, GST and credits. */
   basePaise: number;
   discountPaise: number;
@@ -60,7 +61,8 @@ interface QuoteFreshnessInput {
   appointmentType: Parameters<typeof appointmentTypeToServiceType>[0] | null;
   discountCode: {
     discountType: CheckoutDiscountInput["discountType"];
-    discountValue: number | bigint;
+    percentBps: number | null;
+    amountPaise: number | bigint | null;
     maxDiscountPaise: number | bigint | null;
     isActive: boolean;
     expiresAt: Date | null;
@@ -100,7 +102,9 @@ function resolveLiveCoupon(
   return {
     liveDiscount: {
       discountType: liveCode.discountType,
-      discountValue: Number(liveCode.discountValue),
+      percentBps: liveCode.percentBps,
+      amountPaise:
+        liveCode.amountPaise !== null ? Number(liveCode.amountPaise) : null,
       maxDiscountPaise:
         liveCode.maxDiscountPaise !== null
           ? Number(liveCode.maxDiscountPaise)
@@ -185,7 +189,6 @@ export async function readPendingCheckout(args: {
       amountPaise: true,
       originalAmountPaise: true,
       taxAmountPaise: true,
-      currency: true,
       buyerCountry: true,
       platformFeeBps: true,
       hostOrganizationId: true,
@@ -196,7 +199,8 @@ export async function readPendingCheckout(args: {
         select: {
           code: true,
           discountType: true,
-          discountValue: true,
+          percentBps: true,
+          amountPaise: true,
           maxDiscountPaise: true,
           isActive: true,
           expiresAt: true,
@@ -281,7 +285,7 @@ export async function readPendingCheckout(args: {
       a?.class?.classPlan?.title ??
       a?.trial?.mentorshipPlan?.title ??
       "Your booking",
-    currency: payment.currency,
+    currency: SETTLEMENT_CURRENCY,
     basePaise: payment.originalAmountPaise,
     discountPaise,
     discountCode: payment.discountCode?.code ?? null,

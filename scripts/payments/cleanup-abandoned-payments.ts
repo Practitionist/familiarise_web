@@ -62,6 +62,7 @@ import { notifyPaymentLink } from "@/lib/novu/service";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { APPROVAL_PAYMENT_REMINDER_MS } from "@/lib/payments/constants";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * Result structure for cleanup operations
@@ -1288,7 +1289,6 @@ type ReminderCandidate = {
   payment: {
     id: string;
     amountPaise: number;
-    currency: string;
     expiresAt: Date;
   };
 };
@@ -1300,7 +1300,7 @@ async function findReminderCandidates(
   const paymentWhere = reminderPaymentWindowWhere(now);
   const paymentSelect = {
     where: paymentWhere,
-    select: { id: true, amountPaise: true, currency: true, expiresAt: true },
+    select: { id: true, amountPaise: true, expiresAt: true },
     orderBy: { createdAt: "asc" },
     take: 1,
   } as const;
@@ -1449,7 +1449,7 @@ async function remindApprovalPaymentsDueUnlocked(
           consultantName: candidate.consultantName,
           appointmentType: candidate.kind,
           amount: candidate.payment.amountPaise,
-          currency: candidate.payment.currency,
+          currency: SETTLEMENT_CURRENCY,
           paymentUrl: candidate.pendingPaymentUrl,
           expiresAt: candidate.payment.expiresAt,
           paymentId: candidate.payment.id,
@@ -1465,7 +1465,7 @@ async function remindApprovalPaymentsDueUnlocked(
               paymentId: candidate.payment.id,
               appointmentId: candidate.requestId,
               amount: candidate.payment.amountPaise,
-              currency: candidate.payment.currency,
+              currency: SETTLEMENT_CURRENCY,
               consultantName: candidate.consultantName,
               appointmentType:
                 candidate.kind === "consultation"

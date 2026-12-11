@@ -9,6 +9,7 @@ import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 interface RouteParams {
   params: Promise<{
@@ -51,7 +52,6 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         id: true,
         disputeId: true,
         amountPaise: true,
-        currency: true,
         status: true,
         reason: true,
         paymentGateway: true,
@@ -70,7 +70,6 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
             paymentIntent: true,
             paymentStatus: true,
             amountPaise: true,
-            currency: true,
             paymentMethod: true,
             createdAt: true,
             // Billing contact details follow the evidence gate.
@@ -205,10 +204,10 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       : null;
 
     return NextResponse.json({
-      ...dispute,
+      ...withSettlementCurrency(dispute),
       payment: dispute.payment
         ? {
-            ...dispute.payment,
+            ...withSettlementCurrency(dispute.payment),
             appointment: sanitizedAppointment,
             booking: bookingRefOf(appt),
           }

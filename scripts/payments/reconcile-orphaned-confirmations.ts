@@ -674,7 +674,7 @@ async function healOneOrphan(
   // Wallet top-ups live in their own table; a matching order id means this
   // row belongs to that reconciler, not this one.
   const topup = await prisma.walletTopUp.findUnique({
-    where: { providerOrderId: payment.paymentIntent },
+    where: { gatewayOrderId: payment.paymentIntent },
     select: { id: true },
   });
   if (topup) {

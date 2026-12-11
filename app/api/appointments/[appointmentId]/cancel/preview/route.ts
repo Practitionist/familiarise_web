@@ -31,6 +31,7 @@ import {
 import { quoteBookingRefund } from "@/lib/payments/operations/cancellation-policy";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import prisma from "@/lib/prisma";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // A money read: never cached (repo rule for edited money GETs).
 const NO_STORE = { headers: { "Cache-Control": "no-store" } };
@@ -166,7 +167,7 @@ async function quoteIndividualBooking(
       deletedAt: null,
     },
     orderBy: { createdAt: "asc" },
-    select: { id: true, currency: true, paymentIntent: true },
+    select: { id: true, paymentIntent: true },
   });
 
   // #1319 — the notice tier, the proration and the clamp are the POST route's
@@ -218,7 +219,7 @@ async function quoteIndividualBooking(
       fundingRail === "CREDITS" &&
       (ctx.paidPayment?.amountPaise ?? 0) === 0 &&
       creditUsedPaise === 0,
-    currency: bookingPayment?.currency ?? "INR",
+    currency: SETTLEMENT_CURRENCY,
     hoursUntilNextSession: ctx.hoursUntilNextSession,
     // Only true when proration actually moves the number — an untouched
     // subscription refunds off the whole price, like every other booking.

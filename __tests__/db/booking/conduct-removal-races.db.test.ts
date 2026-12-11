@@ -197,7 +197,7 @@ async function untilOwed(appointmentId: string, userId: string) {
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline) {
     const rows = await blockRows(appointmentId, userId);
-    if (rows.some((r) => r.status !== "SUCCEEDED")) return rows;
+    if (rows.some((r) => r.status !== "SENT")) return rows;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   return blockRows(appointmentId, userId);
@@ -249,7 +249,7 @@ it("blocks the attendee in every open room, past the first page", async () => {
   ).toHaveLength(51);
   expect(
     (await blockRows(webinar.appointmentId, userId)).map((r) => r.status),
-  ).toEqual(["SUCCEEDED"]);
+  ).toEqual(["SENT"]);
 });
 
 it("leaves an intent to repair a block that lands after the overturn's unblock", async () => {
@@ -271,7 +271,7 @@ it("leaves an intent to repair a block that lands after the overturn's unblock",
   await staleBlock;
 
   const rows = await untilOwed(webinar.appointmentId, userId);
-  expect(rows.some((r) => r.status !== "SUCCEEDED")).toBe(true);
+  expect(rows.some((r) => r.status !== "SENT")).toBe(true);
 });
 
 it("leaves an intent to repair a block whose call outlived its budget and landed after the unblock", async () => {
@@ -290,7 +290,7 @@ it("leaves an intent to repair a block whose call outlived its budget and landed
   landKick();
 
   const rows = await untilOwed(webinar.appointmentId, userId);
-  expect(rows.some((r) => r.status !== "SUCCEEDED")).toBe(true);
+  expect(rows.some((r) => r.status !== "SENT")).toBe(true);
 });
 
 it("leaves an intent to repair a block that Stream applied but whose response was lost", async () => {
@@ -315,7 +315,7 @@ it("leaves an intent to repair a block that Stream applied but whose response wa
   await staleBlock;
 
   const rows = await untilOwed(webinar.appointmentId, userId);
-  expect(rows.some((r) => r.status !== "SUCCEEDED")).toBe(true);
+  expect(rows.some((r) => r.status !== "SENT")).toBe(true);
 });
 
 it("reports failed lapse refunds through the sweep's errors, never once per case", async () => {

@@ -3,20 +3,15 @@
  * POST /api/organizations/[orgId]/billing-account/wallet/top-ups
  *
  * POST mints two correlated ids:
- *   1. `topUpId` (`we_<uuid>`) — our wallet-entry idempotency key,
- *      stored as `WalletEntry.providerOrderId @unique` and used as the
- *      URL parameter for `GET /top-ups/{topUpId}` polling.
- *   2. `razorpayOrderId` (`order_<…>`) — the gateway-side order minted
- *      by `createRazorpayOrder`. The dashboard opens Razorpay checkout
- *      with this id; Razorpay echoes the order's `notes` back on
- *      capture, so the webhook handler at /api/webhooks/razorpay (see
- *      `handleOrgPaymentSuccess`) reads `notes.type ===
- *      "credit_purchase"` + `notes.walletEntryOrderId` and calls
- *      `confirmTopUp` to settle the entry into a real balance increase.
+ *   1. `topUpId` (`we_<hex>` or the client's uuid) — the top-up's
+ *      `clientIdempotencyKey @unique`, the URL parameter for
+ *      `GET /top-ups/{topUpId}` polling.
+ *   2. `razorpayOrderId` (`order_<…>`) — the gateway order, stamped on the
+ *      row as `gatewayOrderId @unique`; a capture finds its top-up by it.
  *
- * Idempotency: WalletEntry.providerOrderId @unique guarantees two
- * concurrent POSTs can't both mint an entry for the same client token,
- * and webhook redelivery can't double-credit the wallet.
+ * Idempotency: the unique key stops two POSTs minting two rows for one
+ * client token. Only the request holding `orderMintClaimId` may stamp
+ * `gatewayOrderId`, so one key ends with one order on the row.
  *
  * When RAZORPAY_KEY_ID/SECRET are missing (preview / CI / dev without
  * gateway), the route returns 503 so the client can surface a
@@ -30,15 +25,13 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
-import {
-  initiateTopUp,
-  parseMintedOrderId,
-} from "@/lib/api/organizations/wallet";
+import { initiateTopUp } from "@/lib/api/organizations/wallet";
 import { Prisma } from "@prisma/client";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { createRazorpayOrder } from "@/lib/payments/core/razorpay";
 import { PaymentError } from "@/lib/payments/core/types";
 import { refusalJson } from "@/lib/errors/refusal-json";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import {
   assertOrgBillingAvailable,
   currentGstRegime,
@@ -55,6 +48,42 @@ const TopUpBodySchema = z.object({
   // key could be pre-claimed by another org.
   clientIdempotencyKey: z.string().uuid().optional(),
 });
+
+/** A mint claim older than this with no gateway order belongs to a dead request. */
+const MINT_CLAIM_STALE_MS = 2 * 60 * 1000;
+
+const TOP_UP_REUSE_SELECT = {
+  id: true,
+  clientIdempotencyKey: true,
+  gatewayOrderId: true,
+  orderMintClaimId: true,
+  amountPaise: true,
+  status: true,
+  billingAccount: { select: { ownerOrgId: true } },
+} satisfies Prisma.WalletTopUpSelect;
+
+/** The fields a reuse answer reads, as the extended client returns them. */
+type ReusableTopUp = {
+  clientIdempotencyKey: string;
+  amountPaise: number;
+  status: string;
+};
+
+/** A replay of a key whose order is already minted answers with that order. */
+function reusedOrderResponse(topUp: ReusableTopUp, gatewayOrderId: string) {
+  return NextResponse.json(
+    {
+      topUpId: topUp.clientIdempotencyKey,
+      razorpayOrderId: gatewayOrderId,
+      keyId: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
+      amountPaise: topUp.amountPaise,
+      currency: SETTLEMENT_CURRENCY,
+      status: topUp.status.toLowerCase(),
+      reused: true,
+    },
+    { status: 200 },
+  );
+}
 
 export async function GET(
   req: NextRequest,
@@ -91,6 +120,8 @@ export async function GET(
     prisma.walletTopUp.count({ where }),
     prisma.walletTopUp.findMany({
       where,
+      // The mint claim is a server-side nonce, never a reader's business.
+      omit: { orderMintClaimId: true, orderMintClaimedAt: true },
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * perPage,
       take: perPage,
@@ -154,27 +185,20 @@ export async function POST(
     return refused;
   }
 
-  // Idempotent by client key: a replay reuses the minted order, or completes a
-  // placeholder still at `razorpay_order=pending` instead of stranding the key.
+  // Idempotent by client key: a replay reuses the minted order, or takes over
+  // a placeholder whose order was never stamped instead of stranding the key.
   let reusedPendingPlaceholder = false;
   let reusedPlaceholderId: string | undefined;
-  let reusedNotes: string | null | undefined;
+  let reusedClaimId: string | null = null;
   let effectiveAmountPaise = amountPaise;
 
   if (clientIdempotencyKey) {
     const existing = await prisma.walletTopUp.findUnique({
-      where: { providerOrderId: clientIdempotencyKey },
-      select: {
-        id: true,
-        providerOrderId: true,
-        amountPaise: true,
-        status: true,
-        notes: true,
-        billingAccount: { select: { ownerOrgId: true, currency: true } },
-      },
+      where: { clientIdempotencyKey },
+      select: TOP_UP_REUSE_SELECT,
     });
     if (existing) {
-      // Cross-tenant guard: providerOrderId is globally unique, so without
+      // Cross-tenant guard: the key is globally unique, so without
       // this check org B could probe the existence of org A's pending
       // top-up ids (reused:true vs 201) — or pre-claim a predictable key and
       // block the victim's funding POST entirely. A collision with another
@@ -194,24 +218,12 @@ export async function POST(
           { status: 409 },
         );
       }
-      const existingOrderId = parseMintedOrderId(existing.notes);
-      if (existingOrderId) {
-        return NextResponse.json(
-          {
-            topUpId: existing.providerOrderId,
-            razorpayOrderId: existingOrderId,
-            keyId: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
-            amountPaise: existing.amountPaise,
-            currency: existing.billingAccount.currency,
-            status: existing.status.toLowerCase(),
-            reused: true,
-          },
-          { status: 200 },
-        );
+      if (existing.gatewayOrderId) {
+        return reusedOrderResponse(existing, existing.gatewayOrderId);
       }
       reusedPendingPlaceholder = true;
       reusedPlaceholderId = existing.id;
-      reusedNotes = existing.notes;
+      reusedClaimId = existing.orderMintClaimId;
       effectiveAmountPaise = existing.amountPaise;
     }
   }
@@ -220,26 +232,21 @@ export async function POST(
   const walletEntryOrderId =
     clientIdempotencyKey ?? `we_${randomUUID().replace(/-/g, "")}`;
 
-  // Order of operations (fixes "orphaned gateway order" leak):
-  //   (1) Persist the pending WalletEntry placeholder FIRST — if
-  //       something later fails, we know this DB row exists and the
-  //       abandoned-top-ups cleanup cron can reap it.
-  //   (2) Mint the Razorpay order SECOND. If this fails, delete the
-  //       placeholder (no gateway side-effect to compensate).
-  //   (3) Append the `razorpay_order=<id>` to notes so operators can
-  //       trace the placeholder back to the gateway order.
-  //
-  // The previous order (create Razorpay order → persist WalletEntry)
-  // leaked orders into Razorpay whenever the DB write failed, and the
-  // gateway order would linger until its 24h TTL with no DB trace.
+  // Random v4, not newId(): a claim nonce. The holder alone may stamp the order.
+  const claimId = randomUUID();
+  const initiatedNote = `Top-up initiated by membership ${access.member.id}`;
+
+  // The row is persisted before the order is minted, so a failure after the
+  // mint leaves a row the abandoned-top-ups cleanup can reap.
   if (!reusedPendingPlaceholder) {
     try {
       await prisma.$transaction(async (tx) => {
         await initiateTopUp(tx, {
           billingAccountId: ba.id,
           amountPaise: effectiveAmountPaise,
-          providerOrderId: walletEntryOrderId,
-          notes: `Top-up initiated by membership ${access.member.id}; razorpay_order=pending`,
+          clientIdempotencyKey: walletEntryOrderId,
+          orderMintClaimId: claimId,
+          notes: initiatedNote,
         });
       });
     } catch (err) {
@@ -254,15 +261,8 @@ export async function POST(
         err.code === "P2002"
       ) {
         const winner = await prisma.walletTopUp.findUnique({
-          where: { providerOrderId: walletEntryOrderId },
-          select: {
-            id: true,
-            providerOrderId: true,
-            amountPaise: true,
-            status: true,
-            notes: true,
-            billingAccount: { select: { ownerOrgId: true, currency: true } },
-          },
+          where: { clientIdempotencyKey: walletEntryOrderId },
+          select: TOP_UP_REUSE_SELECT,
         });
         if (winner?.billingAccount.ownerOrgId === orgId) {
           if (winner.status !== "PENDING") {
@@ -274,24 +274,12 @@ export async function POST(
               { status: 409 },
             );
           }
-          const winnerOrderId = parseMintedOrderId(winner.notes);
-          if (winnerOrderId) {
-            return NextResponse.json(
-              {
-                topUpId: winner.providerOrderId,
-                razorpayOrderId: winnerOrderId,
-                keyId: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
-                amountPaise: winner.amountPaise,
-                currency: winner.billingAccount.currency,
-                status: winner.status.toLowerCase(),
-                reused: true,
-              },
-              { status: 200 },
-            );
+          if (winner.gatewayOrderId) {
+            return reusedOrderResponse(winner, winner.gatewayOrderId);
           }
           reusedPendingPlaceholder = true;
           reusedPlaceholderId = winner.id;
-          reusedNotes = winner.notes;
+          reusedClaimId = winner.orderMintClaimId;
           effectiveAmountPaise = winner.amountPaise;
         } else {
           return NextResponse.json(
@@ -321,24 +309,24 @@ export async function POST(
     }
   }
 
-  let claimNotes: string | null = null;
-  if (
-    reusedPendingPlaceholder &&
-    typeof prisma.walletTopUp?.updateMany === "function"
-  ) {
-    // Random v4, not newId(): a claim nonce.
-    claimNotes = `client_key=${clientIdempotencyKey};razorpay_order=claiming;claiming_at=${Date.now()};claim_id=${globalThis.crypto.randomUUID()}`;
+  // A released claim is free; a held one may be taken over only once it is
+  // stale, so a live mint is never raced. The compare and swap on the claim id
+  // lets exactly one of several retries win.
+  if (reusedPendingPlaceholder) {
+    const claimedAt = new Date();
     const claimed = await prisma.walletTopUp.updateMany({
       where: {
-        ...(reusedPlaceholderId
-          ? { id: reusedPlaceholderId }
-          : { providerOrderId: walletEntryOrderId }),
+        id: reusedPlaceholderId,
         status: "PENDING",
-        notes: reusedNotes ?? { contains: "razorpay_order=pending" },
+        gatewayOrderId: null,
+        orderMintClaimId: reusedClaimId,
+        ...(reusedClaimId !== null && {
+          orderMintClaimedAt: {
+            lt: new Date(claimedAt.getTime() - MINT_CLAIM_STALE_MS),
+          },
+        }),
       },
-      data: {
-        notes: claimNotes,
-      },
+      data: { orderMintClaimId: claimId, orderMintClaimedAt: claimedAt },
     });
     if (claimed.count !== 1) {
       return NextResponse.json(
@@ -355,7 +343,7 @@ export async function POST(
   try {
     const order = await createRazorpayOrder({
       amount: effectiveAmountPaise,
-      currency: ba.currency,
+      currency: SETTLEMENT_CURRENCY,
       paymentGateway: "RAZORPAY",
       // PaymentIntentParams.metadata insists on appointmentId/Type for
       // booking flows; org-level payments don't have an appointment so
@@ -375,40 +363,26 @@ export async function POST(
     });
     razorpayOrderId = order.id;
   } catch (err) {
-    // Razorpay refused — reap a freshly-created placeholder so abandoned-cleanup
-    // doesn't have to, or restore a reused placeholder back to pending so a
-    // subsequent retry can claim it.
-    if (reusedPendingPlaceholder) {
-      if (typeof prisma.walletTopUp?.updateMany === "function") {
-        await prisma.walletTopUp
-          .updateMany({
-            where: {
-              ...(reusedPlaceholderId
-                ? { id: reusedPlaceholderId }
-                : { providerOrderId: walletEntryOrderId }),
-              notes: claimNotes ?? { contains: "razorpay_order=claiming" },
-            },
-            data: {
-              notes: `Top-up initiated by membership ${access.member.id}; razorpay_order=pending`,
-            },
-          })
-          .catch((restoreErr) =>
-            console.error(
-              "[wallet/top-ups] failed to restore pending WalletTopUp notes:",
-              restoreErr,
-            ),
-          );
-      }
-    } else {
-      await prisma.walletTopUp
-        .delete({ where: { providerOrderId: walletEntryOrderId } })
-        .catch((cleanupErr) =>
-          console.error(
-            "[wallet/top-ups] failed to reap orphan WalletTopUp:",
-            cleanupErr,
-          ),
-        );
-    }
+    // Razorpay refused: reap a row this request created, or release a reused
+    // row's claim so a retry can take it. Both match only while this request
+    // still holds the claim, so a row another request took over is untouched.
+    const held = {
+      clientIdempotencyKey: walletEntryOrderId,
+      orderMintClaimId: claimId,
+      gatewayOrderId: null,
+    };
+    const release = reusedPendingPlaceholder
+      ? prisma.walletTopUp.updateMany({
+          where: held,
+          data: { orderMintClaimId: null, orderMintClaimedAt: null },
+        })
+      : prisma.walletTopUp.deleteMany({ where: held });
+    await release.catch((cleanupErr: unknown) =>
+      console.error(
+        "[wallet/top-ups] failed to release the unminted WalletTopUp:",
+        cleanupErr,
+      ),
+    );
     if (
       err instanceof PaymentError &&
       err.code === "RAZORPAY_NOT_INITIALIZED"
@@ -443,43 +417,18 @@ export async function POST(
     );
   }
 
-  const persistedNotes = `Top-up initiated by membership ${access.member.id}; razorpay_order=${razorpayOrderId}`;
-  let notesSaved = false;
+  let stamped = 0;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      if (
-        reusedPendingPlaceholder &&
-        claimNotes &&
-        typeof prisma.walletTopUp?.updateMany === "function"
-      ) {
-        const updated = await prisma.walletTopUp.updateMany({
-          where: {
-            ...(reusedPlaceholderId
-              ? { id: reusedPlaceholderId }
-              : { providerOrderId: walletEntryOrderId }),
-            notes: { in: [claimNotes, persistedNotes] },
-          },
-          data: {
-            notes: persistedNotes,
-          },
-        });
-        if (updated.count === 1) {
-          notesSaved = true;
-          break;
-        }
-        throw new Error(
-          "Concurrent caller reclaimed stale top-up placeholder before order notes were persisted",
-        );
-      } else {
-        await prisma.walletTopUp.update({
-          where: { providerOrderId: walletEntryOrderId },
-          data: {
-            notes: persistedNotes,
-          },
-        });
-        notesSaved = true;
-        break;
-      }
+      ({ count: stamped } = await prisma.walletTopUp.updateMany({
+        where: {
+          clientIdempotencyKey: walletEntryOrderId,
+          orderMintClaimId: claimId,
+          gatewayOrderId: null,
+        },
+        data: { gatewayOrderId: razorpayOrderId },
+      }));
+      break;
     } catch (err) {
       if (attempt === 3) {
         Sentry.captureException(
@@ -487,13 +436,21 @@ export async function POST(
           { tags: { subsystem: "enterprise" } },
         );
         console.error(
-          "[wallet/top-ups] notes write failed after 3 attempts:",
+          "[wallet/top-ups] order stamp failed after 3 attempts:",
           err,
         );
       }
     }
   }
-  if (!notesSaved) {
+  if (stamped !== 1) {
+    // Another request with this key took the claim over: answer with its order.
+    const winner = await prisma.walletTopUp.findUnique({
+      where: { clientIdempotencyKey: walletEntryOrderId },
+      select: TOP_UP_REUSE_SELECT,
+    });
+    if (winner?.gatewayOrderId) {
+      return reusedOrderResponse(winner, winner.gatewayOrderId);
+    }
     return NextResponse.json(
       {
         error: "Failed to persist payment order reference; please retry",
@@ -519,9 +476,8 @@ export async function POST(
       },
     });
   } catch (err) {
-    // Audit-log write failed, but the WalletEntry notes already persist
-    // razorpayOrderId and the Razorpay order is live — the top-up will still
-    // settle on webhook capture. Return 201 and log for operators.
+    // Audit-log write failed, but the row already carries gatewayOrderId and
+    // the Razorpay order is live: the top-up still settles on capture.
     Sentry.captureException(
       err instanceof Error ? err : new Error(String(err)),
       { tags: { subsystem: "enterprise" } },
@@ -534,18 +490,13 @@ export async function POST(
 
   return NextResponse.json(
     {
-      // `topUpId` is our wallet-entry idempotency key (`we_<uuid>`) —
-      // the same value used as `WalletEntry.providerOrderId` and as the
-      // URL parameter for `GET /top-ups/{topUpId}` polling.
+      // The top-up's clientIdempotencyKey, the URL parameter for polling.
       topUpId: walletEntryOrderId,
-      // `razorpayOrderId` (`order_<…>`) drives Razorpay checkout
-      // (`new Razorpay({ order_id })`); Razorpay echoes the order's
-      // `notes` back on capture so the webhook can route the
-      // confirmation without the client forwarding anything itself.
+      // Drives Razorpay checkout (`new Razorpay({ order_id })`).
       razorpayOrderId,
       keyId: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
       amountPaise: effectiveAmountPaise,
-      currency: ba.currency,
+      currency: SETTLEMENT_CURRENCY,
       status: "pending",
       reused: reusedPendingPlaceholder,
     },

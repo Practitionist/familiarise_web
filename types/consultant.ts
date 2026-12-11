@@ -89,14 +89,12 @@ export interface IConsultantCardData {
     id: string;
     title: string;
     pricePaise: number;
-    priceCurrency: string;
     durationInHours: number;
   }>;
   mentorshipPlans?: Array<{
     id: string;
     title: string;
     pricePaise: number;
-    priceCurrency: string;
     durationInMonths: number;
     sessionsPerWeek: number | null;
     emailSupport: string | null;

@@ -57,6 +57,7 @@ jest.mock("../../lib/observability/report", () => ({
 
 import { PaymentGateway } from "@prisma/client";
 import { reportSentryError } from "@/lib/observability/report";
+import { isDefinitiveRefundRefusal } from "@/lib/payments/core/types";
 import {
   createRazorpayRefund,
   getRazorpayRefund,
@@ -219,6 +220,94 @@ describe("getRazorpayRefund leaves an id the gateway does not know to the reconc
     await expect(getRazorpayRefund("rfnd_1")).rejects.toBeDefined();
 
     expect(jest.mocked(reportSentryError).mock.calls.length > 0).toBe(reported);
+  });
+});
+
+describe("a refund answered in a currency other than its capture's is never handed on", () => {
+  const answer = (currency: string) => ({
+    id: "rfnd_1",
+    amount: 1_000,
+    currency,
+    status: "processed",
+    notes: {},
+  });
+  const create = (currency: string, expectedCurrency?: string) => {
+    mockRefundResponse(answer(currency));
+    return createRazorpayRefund({
+      paymentIntentId: "pay_1",
+      amount: 1_000,
+      idempotencyKey: "clx3k2j9a0000abcd1234efgh",
+      ...(expectedCurrency ? { expectedCurrency } : {}),
+    });
+  };
+
+  it.each(["USD", "", "  "])("%j where INR is owed", async (currency) => {
+    rzp.refundsFetch.mockResolvedValue(answer(currency));
+    paymentsFetchMultipleRefund.mockResolvedValue({
+      items: [answer("INR"), answer(currency)],
+    });
+
+    const refused = {
+      name: "GatewayCurrencyError",
+      message: expect.stringContaining("Unsupported currency code"),
+    };
+    await expect(getRazorpayRefund("rfnd_1")).rejects.toMatchObject(refused);
+    await expect(listRazorpayRefunds("pay_1")).rejects.toMatchObject(refused);
+    // The gateway did create it, so the refusal must not read as proof that it did not.
+    const created = await create(currency).catch((e: unknown) => e);
+    expect(created).toMatchObject(refused);
+    expect(isDefinitiveRefundRefusal(created)).toBe(false);
+  });
+
+  it("a parked USD capture's refund is expected in USD", async () => {
+    await expect(create("usd", "USD")).resolves.toMatchObject({
+      currency: "USD",
+      status: "SUCCEEDED",
+    });
+    await expect(create("INR", "USD")).rejects.toMatchObject({
+      name: "GatewayCurrencyError",
+    });
+  });
+
+  it("a padded inr answer, and one that omits the code, are INR", async () => {
+    rzp.refundsFetch.mockResolvedValueOnce(answer(" inr "));
+    await expect(getRazorpayRefund("rfnd_1")).resolves.toMatchObject({
+      currency: "INR",
+    });
+    const { currency: _omitted, ...bare } = answer("INR");
+    rzp.refundsFetch.mockResolvedValueOnce(bare);
+    await expect(getRazorpayRefund("rfnd_1")).resolves.toMatchObject({
+      currency: "INR",
+    });
+  });
+});
+
+it("an order minted, or a capture held, in another currency is refused", async () => {
+  ordersCreate.mockResolvedValueOnce({
+    id: "order_usd",
+    amount: 1000,
+    currency: "USD",
+    status: "created",
+  });
+  await expect(
+    createRazorpayOrder({
+      amount: 1000,
+      currency: "INR",
+      metadata: {},
+      paymentGateway: PaymentGateway.RAZORPAY,
+    }),
+  ).rejects.toBeDefined();
+
+  const holds = (currency: string) =>
+    ordersFetchPayments.mockResolvedValueOnce({
+      count: 1,
+      items: [{ id: "pay_1", status: "captured", amount: 1000, currency }],
+    });
+  holds("USD");
+  await expect(readRazorpayOrderHolding("order_1")).rejects.toThrow(/USD/);
+  holds(" inr ");
+  await expect(readRazorpayOrderHolding("order_1")).resolves.toMatchObject({
+    kind: "captured",
   });
 });
 

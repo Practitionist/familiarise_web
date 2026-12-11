@@ -15,6 +15,7 @@ import {
   attemptSettledInvoiceNotices,
   recordBankTransferReceipt,
 } from "@/lib/payments/billing/org-invoice-settlement";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export const POST = withOpsAction(
   "invoices.manage",
@@ -53,6 +54,7 @@ export const POST = withOpsAction(
         response: {
           receiptId: recorded.receiptId,
           outstandingPaise: recorded.outstandingAfterPaise,
+          currency: SETTLEMENT_CURRENCY,
           invoicePaid: settled !== null,
         },
         status: 201,

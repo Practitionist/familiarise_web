@@ -38,6 +38,7 @@ import {
   systemCloseHoldRefusalTx,
 } from "./system-case-close";
 import { moneyDoorsRefusal } from "./case-service";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -727,7 +728,6 @@ type DisputeAlertPair = {
     id: string;
     disputeId: string;
     amountPaise: number;
-    currency: string;
     reason: string;
   };
   dueBy: Date;
@@ -752,7 +752,7 @@ async function stageDisputeDeadlineAlert(
       title: `Dispute ${d.disputeId} response due within ${window}h (by ${dueByIso})`,
       disputeId: d.disputeId,
       amount: d.amountPaise,
-      currency: d.currency,
+      currency: SETTLEMENT_CURRENCY,
       reason: d.reason,
       dueBy: dueByIso,
       windowHours: Number(window),

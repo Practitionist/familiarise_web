@@ -23,6 +23,10 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
+import {
+  SETTLEMENT_CURRENCY,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 const CreditSourceSchema = z.nativeEnum(CreditSource);
 
@@ -173,7 +177,7 @@ export async function GET(req: NextRequest) {
   ]);
 
   return NextResponse.json({
-    data: credits,
+    data: credits.map(withSettlementCurrency),
     total,
     page,
     limit,
@@ -202,7 +206,6 @@ function matchesIdempotentCreditReplay(
   existing: {
     userId: string;
     amountPaise: number | bigint;
-    currency: string;
     source: string;
     expiresAt?: Date | string | null;
     reason?: string | null;
@@ -210,7 +213,6 @@ function matchesIdempotentCreditReplay(
   userId: string,
   body: {
     amountPaise: number;
-    currency: string;
     source: string;
     expiresAt?: string | null;
     reason: string;
@@ -225,7 +227,6 @@ function matchesIdempotentCreditReplay(
   return (
     existing.userId === userId &&
     Number(existing.amountPaise) === body.amountPaise &&
-    existing.currency === body.currency &&
     existing.source === body.source &&
     existingExpiryMs === requestedExpiryMs &&
     (existing.reason ?? "") === body.reason
@@ -275,11 +276,14 @@ export const POST = withOpsAction(
           return {
             target: { kind: "ReferralCredit", id: existing.id },
             status: 200,
-            response: { credit: existing, replayed: true },
+            response: {
+              credit: withSettlementCurrency(existing),
+              replayed: true,
+            },
             after: {
               userId: existing.userId,
               amountPaise: Number(existing.amountPaise),
-              currency: existing.currency,
+              currency: SETTLEMENT_CURRENCY,
               source: existing.source,
               expiresAt: existing.expiresAt?.toISOString() ?? null,
               idempotencyKey,
@@ -314,7 +318,6 @@ export const POST = withOpsAction(
             amountPaise: body.amountPaise,
             usedAmountPaise: 0,
             remainingAmountPaise: body.amountPaise,
-            currency: body.currency,
             source: body.source,
             expiresAt: expiresAtDate,
             idempotencyKey,
@@ -357,11 +360,14 @@ export const POST = withOpsAction(
             return {
               target: { kind: "ReferralCredit", id: raced.id },
               status: 200,
-              response: { credit: raced, replayed: true },
+              response: {
+                credit: withSettlementCurrency(raced),
+                replayed: true,
+              },
               after: {
                 userId: raced.userId,
                 amountPaise: Number(raced.amountPaise),
-                currency: raced.currency,
+                currency: SETTLEMENT_CURRENCY,
                 source: raced.source,
                 expiresAt: raced.expiresAt?.toISOString() ?? null,
                 idempotencyKey,
@@ -399,11 +405,11 @@ export const POST = withOpsAction(
       return {
         target: { kind: "ReferralCredit", id: credit.id },
         status: 201,
-        response: { credit },
+        response: { credit: withSettlementCurrency(credit) },
         after: {
           userId: user.id,
           amountPaise: body.amountPaise,
-          currency: credit.currency,
+          currency: SETTLEMENT_CURRENCY,
           source: credit.source,
           idempotencyKey,
         },

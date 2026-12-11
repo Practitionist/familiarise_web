@@ -65,7 +65,7 @@ it("a 100% platform code is capped by the floor and the rest is charged through 
       code: `COMP-${randomUUID().slice(0, 8).toUpperCase()}`,
       description: "comp",
       discountType: "PERCENTAGE",
-      discountValue: 100,
+      percentBps: 10000,
       maxUses: 10,
     },
   });

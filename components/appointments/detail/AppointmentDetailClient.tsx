@@ -134,6 +134,7 @@ import {
 import { cn } from "@/utils/tailwind";
 import { SeatTrailNote } from "./SeatTrailNote";
 import { useAppointmentDetailQuery } from "./use-appointment-detail-query";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const PARTICIPANTS_PREVIEW = 5;
 
@@ -204,7 +205,6 @@ function Section({
 
 type MoneyRow = PaymentDisplayLike & {
   amountPaise: number | string;
-  currency: string | null;
   createdAt: string | Date;
 };
 
@@ -217,10 +217,7 @@ function MoneyLine({ payment }: { payment: MoneyRow }) {
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-muted px-3 py-2 text-sm">
       <CreditCard className="h-3.5 w-3.5 text-muted-foreground" />
       <span className="font-medium text-foreground tabular-nums">
-        {formatCurrencyAmount(
-          Number(payment.amountPaise),
-          payment.currency ?? "INR",
-        )}
+        {formatCurrencyAmount(Number(payment.amountPaise), SETTLEMENT_CURRENCY)}
       </span>
       <StatusBadge
         {...paymentStatusBadge(paymentDisplayStatus(payment))}
@@ -629,14 +626,7 @@ export function AppointmentDetailClient({
   if (operatorView) resourcesWithheld = "operator";
   else if (detail.appointment.deletedAt) resourcesWithheld = "closed";
   const seatPayments = seatPaymentsByUser(payments);
-  // The plan's settlement currency names the total, not whichever row came
-  // first.
-  const seatSummary = summarizeSeatPayments(
-    seatPayments,
-    detail.appointment.webinar?.webinarPlan?.priceCurrency ??
-      detail.appointment.class?.classPlan?.priceCurrency ??
-      "INR",
-  );
+  const seatSummary = summarizeSeatPayments(seatPayments);
   // #1163 — the read narrows to open statuses and takes one, so [0] is THE
   // live proposal; the card is the answer surface "Awaiting schedule
   // confirmation" never offered.
@@ -1089,7 +1079,6 @@ export function AppointmentDetailClient({
     ["Awaiting payment", seatSummary.pending],
     ["Lapsed", seatSummary.lapsed],
     ["Refunded", seatSummary.refunded],
-    ["In another currency", seatSummary.otherCurrency],
   ];
   const creditNotes = paidRow?.consumerInvoice?.creditNotes ?? [];
   const ownCoPays = payments
@@ -1198,7 +1187,7 @@ export function AppointmentDetailClient({
                       Paid with{" "}
                       {formatFundingBreakdown(
                         paidBreakdown,
-                        paidRow.currency ?? "INR",
+                        SETTLEMENT_CURRENCY,
                       )}
                     </p>
                   )}

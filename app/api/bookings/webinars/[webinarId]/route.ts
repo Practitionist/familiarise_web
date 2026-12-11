@@ -7,6 +7,7 @@ import {
   isPrivileged,
   authorizeEventAccess,
 } from "@/lib/auth-helpers";
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { WebinarInstanceUpdateSchema } from "@/schemas/event-instance";
 import { PROFILE_WITH_USER_SELECT } from "@/lib/booking/list-selects";
 import {
@@ -56,7 +57,10 @@ export async function GET(
       },
     });
 
-    return NextResponse.json({ data: webinarData }, { status: 200 });
+    return NextResponse.json(
+      { data: withPlanCurrency(webinarData) },
+      { status: 200 },
+    );
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -138,7 +142,10 @@ export async function PUT(
       },
     });
 
-    return NextResponse.json({ data: webinarData }, { status: 200 });
+    return NextResponse.json(
+      { data: withPlanCurrency(webinarData) },
+      { status: 200 },
+    );
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -228,7 +235,10 @@ export async function DELETE(
       return NextResponse.json({ error: "Webinar not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ data: webinarData }, { status: 200 });
+    return NextResponse.json(
+      { data: withPlanCurrency(webinarData) },
+      { status: 200 },
+    );
   } catch (error) {
     const refusal = offeringDeleteRefusal(error);
     if (refusal) {

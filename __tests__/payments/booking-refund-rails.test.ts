@@ -855,7 +855,7 @@ describe("a replayed row from before the seat intent was stored", () => {
     expect(seatEnded()).toBe(ends);
     expect(mockRefundUpdate).toHaveBeenCalledWith({
       where: { id: "refund-row-1", status: "SUCCEEDED" },
-      data: { metadata: { endsSeat: ends } },
+      data: { endsSeat: ends },
     });
     expect(mockRevokeRefundedSeatAccess).toHaveBeenCalledTimes(ends ? 1 : 0);
   });

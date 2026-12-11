@@ -5,6 +5,8 @@ import { digitalProductsBucket } from "@/lib/digital-products/storage";
 
 /** Files of one erased creator purged per call; a re-run of the erasure drains the rest. */
 const ERASURE_PURGE_BATCH = 500;
+/** A file this new is deleted again on every run: its presigned upload URL may have outlived the first delete. */
+const RECENT_UPLOAD_MS = 24 * 60 * 60 * 1000;
 
 /**
  * In the scrub transaction: take the erased creator's products off sale and
@@ -76,7 +78,14 @@ export async function purgeErasedCreatorFiles(
   now: Date,
 ): Promise<string[]> {
   const assets = await prisma.digitalProductAsset.findMany({
-    where: { product: { expertProfile: { userId } }, purgedAt: null },
+    where: {
+      product: { expertProfile: { userId } },
+      OR: [
+        { purgedAt: null },
+        { createdAt: { gte: new Date(now.getTime() - RECENT_UPLOAD_MS) } },
+      ],
+    },
+    orderBy: { createdAt: "asc" },
     take: ERASURE_PURGE_BATCH,
     select: { id: true, storageKey: true },
   });

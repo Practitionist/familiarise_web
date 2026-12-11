@@ -1070,7 +1070,8 @@ erDiagram
         string id
         string code
         DiscountType discountType
-        int discountValue
+        int percentBps
+        bigint amountPaise
         boolean isActive
         int currentUses
         int maxUses

@@ -1,4 +1,5 @@
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 /**
  * Shared Prisma SELECT fragments for the booking list endpoints (#997
@@ -93,7 +94,6 @@ export const APPOINTMENT_LIST_SELECT = {
         id: true,
         paymentStatus: true,
         amountPaise: true,
-        currency: true,
       },
     },
     // The live reschedule proposal, if the consultee named times they want.
@@ -137,3 +137,17 @@ export const APPOINTMENT_LIST_SELECT = {
     },
   },
 } as const;
+
+/** An `APPOINTMENT_LIST_SELECT` row with each payment naming the settlement currency. */
+export function withListPaymentCurrency<
+  T extends { appointment: { payments: object[] } | null },
+>(row: T): T {
+  if (!row.appointment) return row;
+  return {
+    ...row,
+    appointment: {
+      ...row.appointment,
+      payments: row.appointment.payments.map(withSettlementCurrency),
+    },
+  };
+}

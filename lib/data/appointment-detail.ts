@@ -40,6 +40,10 @@ import {
   bookingAnomalies,
   scheduleAnomalyReport,
 } from "@/lib/appointments/report-anomalies";
+import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 // `timezone` lets the detail page show the other party's wall clock for the
 // next session; it names a zone, never a location.
@@ -104,7 +108,6 @@ const paymentDisplaySelect = {
   amountPaise: true,
   // #1675 — the pay-link copy names the base and the GST on top of it.
   taxAmountPaise: true,
-  currency: true,
   paymentStatus: true,
   paymentMethod: true,
   paymentGateway: true,
@@ -368,12 +371,12 @@ async function loadAppointmentDetail(appointmentId: string) {
   const detail = toPlain({
     reminderExpiresAt: reminder?.expiresAt.toISOString() ?? null,
     expertProfileIsPublic: host ? isPublicExpertProfile(host) : false,
-    appointment: {
+    appointment: withPlanCurrency({
       ...row,
       parkedSessions: parked.occurrences,
       occurrences: row.occurrences.map((o) => markParked(o, parkedIds)),
       payments: appointment.payments.map(({ paymentIntent, ...p }) => ({
-        ...p,
+        ...withSettlementCurrency(p),
         gatewayOrderMinted: !isPreMintIntent(paymentIntent),
       })),
       consultation: consultation && {
@@ -431,7 +434,7 @@ async function loadAppointmentDetail(appointmentId: string) {
           by: historyActorSide(actorUserId, sides),
         }),
       ),
-    },
+    }),
   });
   // The read carries the live proposal, so a lost session can be judged here.
   scheduleAnomalyReport(

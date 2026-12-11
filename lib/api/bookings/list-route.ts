@@ -69,7 +69,6 @@ export const REQUEST_WITH_BUYER_AND_APPOINTMENT = {
           id: true,
           paymentStatus: true,
           amountPaise: true,
-          currency: true,
         },
       },
     },

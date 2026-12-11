@@ -148,7 +148,6 @@ it("an unpaid member overage keeps both rails' trust-parked earnings out of READ
     data: {
       organizationId: s.hostOrgId,
       accountHolderName: "Host org",
-      accountNumberEncrypted: "encrypted",
       accountNumberLast4: "1234",
       bankName: "Database tier bank",
       status: "VERIFIED",

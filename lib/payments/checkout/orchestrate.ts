@@ -107,6 +107,7 @@ import {
   withinChecks,
   type CheckoutDeadline,
 } from "@/lib/payments/checkout/request-deadline";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /** A checkout lock tier's busy answer: its key is held, or its wait ran out. */
 function isLockTierBusy(error: unknown): boolean {
@@ -499,7 +500,7 @@ export async function handleCheckout(
           client_secret: null,
         },
         amount: Number(reusableOrder.amountPaise),
-        currency: reusableOrder.currency,
+        currency: SETTLEMENT_CURRENCY,
         isMockPayment: reusableOrder.isMockPayment,
         // #1437 — PENDING reuse is always a real gateway hold (mock/zero/
         // org-sponsored payments never land in PENDING, see the comment
@@ -1062,7 +1063,6 @@ export async function handleCheckout(
           originalAmount,
           taxAmount,
           gstRegime: priced.gstRegime,
-          currency,
           reason: dbError instanceof Error ? dbError.message : String(dbError),
         });
       }

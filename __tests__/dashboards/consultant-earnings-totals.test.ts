@@ -11,6 +11,7 @@
 
 import prisma from "@/lib/prisma";
 import { buildConsultantEarningsPayload } from "@/lib/data/consultant-earnings-analytics";
+import { getConsultantEarnings } from "@/lib/payments/payouts";
 
 jest.mock("server-only", () => ({}));
 jest.mock("../../lib/prisma", () => ({
@@ -59,4 +60,42 @@ it("a COMPLETED payout with netAmount null counts as amount − tdsDeducted in t
     status: "COMPLETED",
   });
   expect(totals.paidOut).toBe(99_900 + 49_950);
+});
+
+it("names INR on each earning row and its payment, though neither stores a currency", async () => {
+  groupBy.mockResolvedValue([]);
+  findMany.mockResolvedValue([]);
+  jest.mocked(getConsultantEarnings).mockResolvedValueOnce({
+    earnings: [
+      {
+        id: "e-1",
+        expertProfileId: "cp_1",
+        paymentId: "pay-1",
+        expertSharePaise: 40_000,
+        status: "READY",
+        createdAt: new Date("2026-11-01T00:00:00Z"),
+        payment: {
+          id: "pay-1",
+          amountPaise: 50_000,
+          originalAmountPaise: 50_000,
+          createdAt: new Date("2026-11-01T00:00:00Z"),
+          paymentMethod: "CARD",
+          organizationId: null,
+          organization: null,
+          legs: [],
+          attributionSource: null,
+          platformFeeBps: 1000,
+          appointment: null,
+        },
+      },
+    ],
+    total: 1,
+    hasMore: false,
+  } as unknown as Awaited<ReturnType<typeof getConsultantEarnings>>);
+  const { earnings } = await buildConsultantEarningsPayload("cp_1");
+  const [row] = JSON.parse(JSON.stringify(earnings)) as {
+    currency: string;
+    payment: { currency: string };
+  }[];
+  expect([row.currency, row.payment.currency]).toEqual(["INR", "INR"]);
 });

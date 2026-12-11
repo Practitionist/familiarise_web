@@ -16,7 +16,8 @@ import {
   planEditRefusal,
 } from "@/lib/api/plans/plan-edit-guard";
 import { faqReplaceNested } from "@/lib/api/plans/content";
-import { findOrCreateTopics, transformTopicsToStrings } from "@/lib/topics";
+import { findOrCreateTopics } from "@/lib/topics";
+import { planJson } from "@/lib/api/plans/plan-json";
 import {
   archivedAtForArchive,
   parsePlanArchiveBody,
@@ -69,7 +70,7 @@ export async function GET(
     }
 
     return NextResponse.json(
-      { data: transformTopicsToStrings(consultationPlan) },
+      { data: planJson(consultationPlan) },
       { status: 200 },
     );
   } catch (error) {
@@ -172,7 +173,6 @@ export async function PUT(
             validatedData.pricePaise !== undefined
               ? Math.round(validatedData.pricePaise)
               : undefined,
-          priceCurrency: validatedData.priceCurrency,
           language: validatedData.language,
           level: validatedData.level,
           prerequisites: validatedData.prerequisites,
@@ -198,7 +198,7 @@ export async function PUT(
 
     return NextResponse.json(
       {
-        data: transformTopicsToStrings(consultationPlan),
+        data: planJson(consultationPlan),
         feasibilityWarnings:
           await publishedConsultationWarnings(consultationPlan),
       },
@@ -320,7 +320,7 @@ export async function DELETE(
     }
 
     return NextResponse.json(
-      { data: transformTopicsToStrings(consultationPlan) },
+      { data: planJson(consultationPlan) },
       { status: 200 },
     );
   } catch (error) {

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { unstable_cache } from "next/cache";
 import prisma from "@/lib/prisma";
 import { Prisma, type OrgPlanVisibility } from "@prisma/client";
@@ -256,7 +257,7 @@ export function planListCacheHeaders(
 }
 
 export function paginatedResponse(
-  data: unknown[],
+  data: object[],
   total: number,
   page: number,
   limit: number,
@@ -264,7 +265,8 @@ export function paginatedResponse(
 ) {
   return NextResponse.json(
     {
-      data,
+      // Every row is a webinar or class plan: its price names the settlement currency.
+      data: data.map(withSettlementCurrency),
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     },
     {

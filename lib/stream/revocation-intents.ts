@@ -5,6 +5,7 @@
 
 import type { CollaboratorType, StreamRevocationKind } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
+import { OUTBOX_OWED } from "@/lib/outbox/status";
 
 /** The revocations a mutating action owes Stream; erasure rows are written by the scrub. */
 export type AccessRevocationKind = Exclude<
@@ -37,7 +38,7 @@ export async function enqueueStreamRevocationRetries(
   await db.streamRevocationOutbox.updateMany({
     where: {
       erasureRequestId: null,
-      status: { not: "SUCCEEDED" },
+      status: { in: [...OUTBOX_OWED] },
       OR: targets.map((t) => ({
         kind: t.kind,
         planId: t.planId,

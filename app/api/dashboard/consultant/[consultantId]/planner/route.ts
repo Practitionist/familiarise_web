@@ -1,3 +1,4 @@
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
@@ -394,14 +395,14 @@ export async function GET(
     // Transform topics and annotate with roles
     const webinars: WebinarEvent[] = [
       ...ownedWebinarsRaw.map((w) => ({
-        ...transformNestedPlanTopics(w, "webinarPlan"),
+        ...withPlanCurrency(transformNestedPlanTopics(w, "webinarPlan")),
         type: "webinar" as const,
         collaboratorRole: "HOST",
         isCollaborated: false,
         waitingCount: 0,
       })),
       ...uniqueCollabWebinars.map((w) => ({
-        ...transformNestedPlanTopics(w, "webinarPlan"),
+        ...withPlanCurrency(transformNestedPlanTopics(w, "webinarPlan")),
         type: "webinar" as const,
         collaboratorRole: webinarRoleMap[w.webinarPlanId] || "COLLABORATOR",
         isCollaborated: true,
@@ -411,7 +412,7 @@ export async function GET(
 
     const classes: ClassEvent[] = [
       ...ownedClassesRaw.map((c) => ({
-        ...transformNestedPlanTopics(c, "classPlan"),
+        ...withPlanCurrency(transformNestedPlanTopics(c, "classPlan")),
         type: "class" as const,
         collaboratorRole: "HOST",
         isCollaborated: false,
@@ -419,7 +420,7 @@ export async function GET(
         waitingCount: 0,
       })),
       ...uniqueCollabClasses.map((c) => ({
-        ...transformNestedPlanTopics(c, "classPlan"),
+        ...withPlanCurrency(transformNestedPlanTopics(c, "classPlan")),
         type: "class" as const,
         collaboratorRole: classRoleMap[c.classPlanId] || "COLLABORATOR",
         isCollaborated: true,

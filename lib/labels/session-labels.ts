@@ -42,6 +42,7 @@ import type {
   OccurrenceOutcome,
   ParticipantStatus,
   NewsletterMailingListMemberStatus,
+  PlatformFeedbackCategory,
   PlatformFeedbackStatus,
   ScheduledEventStatus,
 } from "@prisma/client";
@@ -532,6 +533,19 @@ export const PLATFORM_FEEDBACK_STATUS_LABEL: Record<
   IN_PROGRESS: "In progress",
   RESOLVED: "Resolved",
   CLOSED: "Closed",
+};
+
+/** Platform feedback category; the product page offers every value but SUPPORT_FLOW. */
+export const PLATFORM_FEEDBACK_CATEGORY_LABEL: Record<
+  PlatformFeedbackCategory,
+  string
+> = {
+  BUG_REPORT: "Bug report",
+  FEATURE_REQUEST: "Feature request",
+  GENERAL: "General",
+  PERFORMANCE: "Performance",
+  UI_UX: "Design and usability",
+  SUPPORT_FLOW: "Support",
 };
 
 /**

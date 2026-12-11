@@ -137,6 +137,7 @@ import {
   readGatewayPayoutFacts,
 } from "./payout-gateway-lookup";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export { PayoutMakerCheckerError };
 
@@ -211,7 +212,7 @@ export async function getPendingPayouts(): Promise<PayoutSummary[]> {
     consultantName: p.expertProfile.user.name || "Unknown",
     consultantEmail: p.expertProfile.user.email,
     amount: p.amount,
-    currency: p.currency,
+    currency: SETTLEMENT_CURRENCY,
     status: p.status,
     method: p.method,
     provider: p.provider,
@@ -601,7 +602,6 @@ async function mintConsultantPayout(
             expertProfileId: consultantProfileId,
             provider: account.provider,
             amount,
-            currency: "INR",
             status: shouldAutoApprove
               ? PayoutStatus.APPROVED
               : PayoutStatus.PENDING,
@@ -956,7 +956,6 @@ export async function rejectPayout(
       where: { id: payoutId },
       select: {
         amount: true,
-        currency: true,
         method: true,
         expertProfile: { select: { userId: true } },
       },
@@ -967,7 +966,7 @@ export async function rejectPayout(
         payoutId,
         status: "FAILED",
         amountPaise: Number(rejected.amount),
-        currency: rejected.currency,
+        currency: SETTLEMENT_CURRENCY,
         method: rejected.method,
         reason,
       });
@@ -1674,7 +1673,6 @@ async function handleProcessSinglePayoutError(
       where: { id: payoutId },
       select: {
         amount: true,
-        currency: true,
         method: true,
         expertProfileId: true,
       },
@@ -1685,7 +1683,7 @@ async function handleProcessSinglePayoutError(
         payoutId,
         status: "FAILED",
         amountPaise: Number(row.amount),
-        currency: row.currency,
+        currency: SETTLEMENT_CURRENCY,
         method: row.method,
         reason: errorMessage.slice(0, 500),
       });
@@ -1721,7 +1719,6 @@ async function processSinglePayout(
     expertProfileId: string;
     provider: PaymentGateway;
     amount: number;
-    currency: string;
     method: PayoutMethod;
     idempotencyKey: string | null;
     retryCount?: number;
@@ -2112,7 +2109,6 @@ async function failUnsentConsultantPayoutTx(
     where: { id: payoutId },
     select: {
       amount: true,
-      currency: true,
       method: true,
       expertProfileId: true,
     },
@@ -2124,7 +2120,7 @@ async function failUnsentConsultantPayoutTx(
       payoutId,
       status: "FAILED",
       amountPaise: Number(row.amount),
-      currency: row.currency,
+      currency: SETTLEMENT_CURRENCY,
       method: row.method,
       reason: reason.slice(0, 500),
     }),
@@ -2176,7 +2172,6 @@ export async function resolveParkedConsultantPayout(
       providerPayoutId: true,
       amount: true,
       netAmount: true,
-      currency: true,
       needsReconciliationAt: true,
       sentFundAccountId: true,
       debitAccountHash: true,
@@ -2231,7 +2226,7 @@ export async function resolveParkedConsultantPayout(
     {
       payoutId,
       stagedAmountPaise: row.netAmount,
-      currency: row.currency,
+      currency: SETTLEMENT_CURRENCY,
       firstSendFundAccountId: row.sentFundAccountId,
     },
   );
@@ -2350,7 +2345,6 @@ async function parkConsultantPayoutTx(
     id: string;
     expertProfileId: string;
     amount: number;
-    currency: string;
     retryCount: number;
     failureReason: string | null;
     needsReconciliationAt: Date | null;
@@ -2403,7 +2397,7 @@ async function parkConsultantPayoutTx(
         profile.userId,
         {
           amount: Number(row.amount),
-          currency: row.currency,
+          currency: SETTLEMENT_CURRENCY,
           payoutId: row.id,
           delayed: true,
           dashboardUrl: `${getAppUrl()}${goHref("expert", "earnings")}`,
@@ -2442,7 +2436,6 @@ export async function parkConsultantPayoutForOperator(
             providerPayoutId: true,
             expertProfileId: true,
             amount: true,
-            currency: true,
             retryCount: true,
             failureReason: true,
             needsReconciliationAt: true,
@@ -2631,7 +2624,6 @@ async function processRazorpayPayout(
   payout: {
     id: string;
     amount: number;
-    currency: string;
     method: PayoutMethod;
     idempotencyKey: string | null;
   },
@@ -2647,9 +2639,9 @@ async function processRazorpayPayout(
     throw new Error("RazorpayX Payouts not configured");
   }
 
-  if (payout.currency !== "INR") {
+  if (SETTLEMENT_CURRENCY !== "INR") {
     throw new Error(
-      `Razorpay payouts only support INR. Got: ${payout.currency}. ` +
+      `Razorpay payouts only support INR. Got: ${SETTLEMENT_CURRENCY}. ` +
         `International payouts require manual processing for MVP.`,
     );
   }
@@ -2668,7 +2660,7 @@ async function processRazorpayPayout(
   const result = await razorpayPayouts.createPayout({
     fundAccountId: account.razorpayFundAccId,
     amount: payout.amount,
-    currency: payout.currency,
+    currency: SETTLEMENT_CURRENCY,
     mode,
     purpose: "payout",
     queueIfLowBalance: true,
@@ -2789,9 +2781,12 @@ async function completeZeroCashConsultantPayout(
           payoutId,
           status: "COMPLETED",
           amountPaise: row.amount,
-          currency: row.currency,
+          currency: SETTLEMENT_CURRENCY,
           method: row.method,
-          withheldText: formatNotificationMoney(row.tdsDeducted, row.currency),
+          withheldText: formatNotificationMoney(
+            row.tdsDeducted,
+            SETTLEMENT_CURRENCY,
+          ),
         });
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -3070,7 +3065,7 @@ async function completeLocallyFailedPayoutInTx(
     payoutId,
     status: "COMPLETED",
     amountPaise: row.amount,
-    currency: row.currency,
+    currency: SETTLEMENT_CURRENCY,
     method: row.method,
   });
 }
@@ -3214,13 +3209,13 @@ export async function handlePayoutWebhook(
             payoutId: matched.id,
             status: "COMPLETED",
             amountPaise: Number(matched.amount),
-            currency: matched.currency,
+            currency: SETTLEMENT_CURRENCY,
             method: matched.method,
             ...(matched.tdsDeducted > 0
               ? {
                   withheldText: formatNotificationMoney(
                     matched.tdsDeducted,
-                    matched.currency,
+                    SETTLEMENT_CURRENCY,
                   ),
                 }
               : {}),
@@ -3238,7 +3233,7 @@ export async function handlePayoutWebhook(
             payoutId: matched.id,
             status: "FAILED",
             amountPaise: Number(matched.amount),
-            currency: matched.currency,
+            currency: SETTLEMENT_CURRENCY,
             method: matched.method,
             reason: failureReason,
           });
@@ -3270,7 +3265,6 @@ export async function markConsultantPayoutReversed(
           tdsCreditPaise: true,
           tdsRateAppliedBps: true,
           tdsFinancialYear: true,
-          currency: true,
           method: true,
           payoutAccountId: true,
         } as const;
@@ -3416,7 +3410,7 @@ export async function markConsultantPayoutReversed(
             payoutId: payout.id,
             status: "REVERSED",
             amountPaise: Number(payout.amount),
-            currency: payout.currency,
+            currency: SETTLEMENT_CURRENCY,
             method: payout.method,
             reason: accountPaused
               ? PAYOUT_ACCOUNT_PAUSED_NOTICE.CONSULTANT
@@ -3452,7 +3446,7 @@ export async function markConsultantPayoutReversed(
             payoutId: payout.id,
             status: "REVERSED",
             amountPaise: Number(payout.amount),
-            currency: payout.currency,
+            currency: SETTLEMENT_CURRENCY,
             method: payout.method,
             reason,
           });

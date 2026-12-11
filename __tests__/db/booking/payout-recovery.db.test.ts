@@ -401,7 +401,6 @@ describe("the organisation rail", () => {
       data: {
         organizationId: org.id,
         accountHolderName: "Host org",
-        accountNumberEncrypted: "",
         accountNumberLast4: "4321",
         bankName: "Test Bank",
         ifscCode: "TEST0000001",
@@ -714,7 +713,6 @@ describe("the first send's destination is recorded on the payout", () => {
         data: {
           organizationId: org.id,
           accountHolderName: "Host org",
-          accountNumberEncrypted: "",
           accountNumberLast4: "4321",
           bankName: "Test Bank",
           ifscCode: "TEST0000001",

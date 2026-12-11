@@ -75,9 +75,9 @@ The Novu trigger outbox. A Novu trigger is one HTTPS call, and a function that f
 
 Every settle of a row in all three tables is a conditional `updateMany` filtered on `status` being `PENDING` or `RETRY` (`UNSETTLED` in `lib/retry/provider-window.ts` for the email tables, `ACTIVE_STATUSES` in `lib/novu/outbox.ts` for bells). A writer that lost a race to another attempt matches no row, is skipped and is not counted, so nothing can overwrite `SENT`. The email paths are `settleRow` in `lib/email/deliver.ts`, the relay in `jobs/email/retry-failed-emails.ts` and `settleBatch` in `app/api/admin/newsletter/broadcast/route.ts`; the bell path is `settleRow` in `lib/novu/outbox.ts`.
 
-## Why `EmailDeliveryStatus` is shared
+## Why `OutboxStatus` is shared
 
-`EmailOutbox`, `EmailBatchOutbox` and `NotificationOutbox` all use the one `EmailDeliveryStatus` enum (`PENDING`, `RETRY`, `SENT`, `DEAD_LETTER`) rather than one enum each. The tables are the same machine: a row is staged, attempted, retried on a backoff ladder, and either sent or dead-lettered for an operator to replay. One enum means one worker shape, one set of terminal-classification rules and one operator vocabulary across the three, and a fourth outbox-shaped table can reuse it without a migration. The name keeps its `Email` prefix because the two new tables arrived after it was named, and renaming an enum that live rows already use is a migration for no behavioural gain.
+`EmailOutbox`, `EmailBatchOutbox` and `NotificationOutbox` use the one `OutboxStatus` enum that every outbox table shares, together with `WebhookOutbox`, `StreamRevocationOutbox` and `VendorErasureOutbox`. The tables are the same machine: a row is staged, attempted, retried on a backoff ladder, and either sent or dead-lettered for an operator to replay. One enum means one worker shape, one set of terminal-classification rules and one operator vocabulary. The three tables on this page reach only `PENDING`, `RETRY`, `SENT` and `DEAD_LETTER`: `IN_FLIGHT` is the webhook worker's per-row claim, and `FAILED` is a receiver's permanent rejection, which only the webhook worker writes. A held, suppressed or single-use message stays `DEAD_LETTER`, with the reason in `lastError`. A `RETRY` row always has a `nextRetryAt`, which a sidecar CHECK on each table enforces. The named sets (drainable, delivered, parked, and "owed" derived from them) are in `lib/outbox/status.ts`, and the decision is in [the outbox status record](../decisions/2026-12-08-outbox-status-unification.md).
 
 ## Applying the schema
 
@@ -87,3 +87,7 @@ Every table and index above requires `npm run db:push` on each environment, beca
 
 - [01-architecture.md](01-architecture.md) describes the retry worker and the fast-path contract these tables serve.
 - [ADR 27](../enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md) is the outbox-plus-ticker pattern every table here follows.
+
+## Deprecated & Superseded Approaches
+
+- **`EmailDeliveryStatus`.** The four-value enum these three tables shared is replaced by `OutboxStatus`; the values the tables use did not change.

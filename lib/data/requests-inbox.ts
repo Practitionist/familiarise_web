@@ -80,6 +80,7 @@ import {
 import { BUYER_PAYMENT_DISPLAY_SELECT } from "@/lib/data/payments-select";
 import { toPlain } from "@/lib/data/serialize";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface ReadRequestsInboxArgs {
   expertProfileId: string;
@@ -162,7 +163,6 @@ const CONSULTATION_SELECT = {
       title: true,
       durationInHours: true,
       pricePaise: true,
-      priceCurrency: true,
       expertProfile: PROFILE_WITH_USER_SELECT,
     },
   },
@@ -201,7 +201,6 @@ const SUBSCRIPTION_SELECT = {
       sessionDurationInHours: true,
       totalSessions: true,
       pricePaise: true,
-      priceCurrency: true,
       expertProfile: PROFILE_WITH_USER_SELECT,
     },
   },
@@ -222,7 +221,6 @@ const TRIAL_SELECT = {
       title: true,
       trialDurationMinutes: true,
       trialPricePaise: true,
-      priceCurrency: true,
       expertProfile: PROFILE_WITH_USER_SELECT,
     },
   },
@@ -328,7 +326,7 @@ function toPaymentInput(p: PaymentRow): PaymentInput {
     refunds: p.refunds,
     amountPaise: p.amountPaise,
     taxAmountPaise: p.taxAmountPaise,
-    currency: p.currency,
+    currency: SETTLEMENT_CURRENCY,
     createdAt: p.createdAt,
     expiresAt: p.expiresAt,
     gatewayOrderMinted: !isPreMintIntent(p.paymentIntent),
@@ -526,7 +524,7 @@ function consultationRow(
       requestedAt: c.requestedAt,
       deadline,
       amountPaise: money(c.consultationPlan.pricePaise),
-      currency: c.consultationPlan.priceCurrency,
+      currency: SETTLEMENT_CURRENCY,
       presentation,
       names: presentation.names,
       hrefs: hrefsFor(
@@ -676,7 +674,7 @@ function subscriptionRow(
       requestedAt: s.requestedAt,
       deadline,
       amountPaise: money(s.mentorshipPlan.pricePaise),
-      currency: s.mentorshipPlan.priceCurrency,
+      currency: SETTLEMENT_CURRENCY,
       presentation,
       names: presentation.names,
       hrefs: hrefsFor(
@@ -739,7 +737,7 @@ function trialRow(
       requestedAt: t.requestedAt,
       deadline,
       amountPaise: price && price > 0 ? price : null,
-      currency: t.mentorshipPlan.priceCurrency,
+      currency: SETTLEMENT_CURRENCY,
       presentation,
       names: presentation.names,
       hrefs: hrefsFor(

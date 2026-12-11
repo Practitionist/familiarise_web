@@ -22,6 +22,10 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import {
+  SETTLEMENT_CURRENCY,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 const PoStatusSchema = z.enum(["ACTIVE", "CLOSED", "CANCELLED"]);
 
@@ -57,7 +61,9 @@ export async function GET(
     },
   });
 
-  return NextResponse.json({ data: purchaseOrders });
+  return NextResponse.json({
+    data: purchaseOrders.map(withSettlementCurrency),
+  });
 }
 
 export async function POST(
@@ -102,7 +108,6 @@ export async function POST(
           // that to a follow-up reconciliation pass so the 3-way match
           // can be done strictly or leniently per org policy.
           remainingAmountPaise: body.totalAmountPaise,
-          currency: body.currency,
           uploadedDocUrl: body.uploadedDocUrl ?? null,
           status: "ACTIVE",
         },
@@ -114,7 +119,7 @@ export async function POST(
           actorMembershipId: access.member.id,
           category: "INVOICE",
           action: AUDIT_ACTIONS.INVOICE.PURCHASE_ORDER_CREATED,
-          description: `PO ${body.poNumber} created (${formatCurrencyAmount(body.totalAmountPaise, body.currency)})`,
+          description: `PO ${body.poNumber} created (${formatCurrencyAmount(body.totalAmountPaise, SETTLEMENT_CURRENCY)})`,
           details: {
             purchaseOrderId: created.id,
             poNumber: body.poNumber,
@@ -126,7 +131,10 @@ export async function POST(
       return created;
     });
 
-    return NextResponse.json({ purchaseOrder: po }, { status: 201 });
+    return NextResponse.json(
+      { purchaseOrder: withSettlementCurrency(po) },
+      { status: 201 },
+    );
   } catch (err) {
     if (
       err instanceof Prisma.PrismaClientKnownRequestError &&

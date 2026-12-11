@@ -38,12 +38,12 @@ import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { isSessionRefundKey } from "@/lib/booking/class-series";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import type { HandSettledOwed } from "@/schemas/refund-metadata";
 import {
   CLEARED_MARKER,
   bumpOwedAttempt,
   countOwedDriveFailure,
   FAILED_HAND_REFUND,
-  type HandSettledOwed,
   MAX_REFUND_OWED_ATTEMPTS,
   nextAttempt,
   restoreOwedOnFailedRefund,
