@@ -14,7 +14,11 @@ jest.mock("../../lib/rate-limit", () => ({
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { mentorshipPlan: { findUnique: jest.fn() } },
+  default: {
+    mentorshipPlan: { findUnique: jest.fn() },
+    learnerProfile: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
+  },
 }));
 const mockPlanBuyBlockedFor = jest.fn(async () => false);
 jest.mock("../../lib/booking/plan-demand", () => ({
@@ -34,6 +38,8 @@ import { GET } from "@/app/api/plans/subscriptions/[subscriptionPlanId]/feasibil
 
 const db = prisma as unknown as {
   mentorshipPlan: { findUnique: jest.Mock };
+  learnerProfile: { findUnique: jest.Mock };
+  mentorship: { findUnique: jest.Mock };
 };
 
 const read = (qs = "") =>
@@ -61,6 +67,7 @@ beforeEach(() => {
     archivedAt: null,
     expertProfileId: "profile-1",
     sessionsPerWeek: 3,
+    durationInMonths: 1,
     sessionDurationInHours: 1,
     expertProfile: {
       verificationStatus: "VERIFIED",
@@ -93,6 +100,7 @@ it("tells the buyer about thin weeks, counting today's bookings", async () => {
       "This expert currently has room for about 1 of 3 sessions a week. Sessions that can't be scheduled before the plan ends are refunded.",
     fullyBooked: false,
     zone: "Asia/Kolkata",
+    renewalStartsAt: null,
   });
   expect(assessExpertFeasibility).toHaveBeenCalledWith(
     expect.anything(),
@@ -139,4 +147,56 @@ it("tells a buyer the expert's plan-client limit turns them away, before they pa
 
 it("rejects a malformed start", async () => {
   expect((await read("?startsAt=tomorrow")).status).toBe(400);
+});
+
+describe("a renewal's start", () => {
+  const PRIOR_ID = "0190f5d2-7c1a-7b3e-9a4f-2d6c8e1b5a70";
+  const DAY_MS = 86_400_000;
+  const prior = (overrides: Record<string, unknown> = {}) => ({
+    planEndsAt: new Date(Date.now() + 40 * DAY_MS),
+    schedulingPeriodStartsAt: new Date(Date.now() - 50 * DAY_MS),
+    schedulingTimezone: "Asia/Kolkata",
+    mentorshipPlan: { durationInMonths: 3 },
+    status: "APPROVED",
+    deletedAt: null,
+    requestedById: "learner-1",
+    mentorshipPlanId: "plan-1",
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    (assessExpertFeasibility as jest.Mock).mockResolvedValue({
+      verdict: "ok",
+      weeks: [week(3), week(3), week(3), week(3)],
+      longestWindowMinutes: 240,
+      bestWeekPublishedSessions: 5,
+      reasons: [],
+    });
+    db.learnerProfile.findUnique.mockResolvedValue({ id: "learner-1" });
+  });
+
+  it("is the end of the buyer's own renewed plan", async () => {
+    const owned = prior();
+    db.mentorship.findUnique.mockResolvedValue(owned);
+    const body = await (await read(`?renewsSubscriptionId=${PRIOR_ID}`)).json();
+    expect(body.renewalStartsAt).toBe(owned.planEndsAt.toISOString());
+    expect(db.mentorship.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: PRIOR_ID } }),
+    );
+  });
+
+  it("answers like no renewal for a plan someone else owns", async () => {
+    db.mentorship.findUnique.mockResolvedValue(
+      prior({ requestedById: "learner-2" }),
+    );
+    const before = Date.now();
+    const body = await (await read(`?renewsSubscriptionId=${PRIOR_ID}`)).json();
+    const startsAt = Date.parse(body.renewalStartsAt);
+    expect(startsAt).toBeGreaterThanOrEqual(before);
+    expect(startsAt).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("rejects a renewal id that is not a uuid", async () => {
+    expect((await read("?renewsSubscriptionId=abc")).status).toBe(400);
+  });
 });

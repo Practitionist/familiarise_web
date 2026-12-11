@@ -149,15 +149,22 @@ export function useSubscriptionCheckout(
       "plan-feasibility",
       planId,
       effectiveSearchParams?.schedulingPeriodStartsAt ?? null,
+      effectiveSearchParams?.renewsSubscriptionId ?? null,
     ],
     enabled: Boolean(planId && effectiveSearchParams?.schedulingPeriodStartsAt),
     staleTime: 60_000,
     retry: false,
     queryFn: async () => {
+      const query = new URLSearchParams();
       const startsAt = effectiveSearchParams?.schedulingPeriodStartsAt;
-      const qs = startsAt ? `?startsAt=${encodeURIComponent(startsAt)}` : "";
+      if (startsAt) query.set("startsAt", startsAt);
+      const renewsSubscriptionId = effectiveSearchParams?.renewsSubscriptionId;
+      if (renewsSubscriptionId) {
+        query.set("renewsSubscriptionId", renewsSubscriptionId);
+      }
+      const qs = query.toString();
       const response = await fetch(
-        `/api/plans/subscriptions/${planId}/feasibility${qs}`,
+        `/api/plans/subscriptions/${planId}/feasibility${qs ? `?${qs}` : ""}`,
       );
       if (!response.ok) return null;
       return planFeasibilitySchema.parse(await response.json());
@@ -172,13 +179,17 @@ export function useSubscriptionCheckout(
   // zone, from the feasibility read), so the buyer reads the dates it stores.
   const cycleZone = feasibility?.zone ?? null;
   const startIso = effectiveSearchParams?.schedulingPeriodStartsAt;
+  // A renewal shows the start the server stores (the renewed plan's end), never the sent one.
+  const shownStartIso = isRenewal
+    ? (feasibility?.renewalStartsAt ?? null)
+    : (startIso ?? null);
   const sessionsPerWeekTerm = plan?.sessionsPerWeek ?? 1;
   const durationInMonthsTerm = plan?.durationInMonths ?? 1;
   const firstCycle = useMemo(
     () =>
-      cycleZone && plan && startIso
+      cycleZone && plan && shownStartIso
         ? firstCycleLines(
-            startIso,
+            shownStartIso,
             {
               sessionsPerWeek: sessionsPerWeekTerm,
               durationInMonths: durationInMonthsTerm,
@@ -186,7 +197,7 @@ export function useSubscriptionCheckout(
             cycleZone,
           )
         : null,
-    [cycleZone, plan, startIso, sessionsPerWeekTerm, durationInMonthsTerm],
+    [cycleZone, plan, shownStartIso, sessionsPerWeekTerm, durationInMonthsTerm],
   );
 
   // The elapsed-start check must not wait on feasibility, so it falls back to
@@ -306,16 +317,11 @@ export function useSubscriptionCheckout(
       <>
         {/* Start + first cycle: the buyer picked a start; the consultant
             schedules one cycle at a time from it. */}
-        {typeof effectiveSearchParams?.schedulingPeriodStartsAt ===
-          "string" && (
+        {shownStartIso !== null && (
           <>
             <CheckoutDetailRow label="Starts" className="text-right text-sm">
               {firstCycle?.starts ??
-                formatInViewerZone(
-                  effectiveSearchParams.schedulingPeriodStartsAt,
-                  viewer.zone,
-                  DATE_PATTERN,
-                )}
+                formatInViewerZone(shownStartIso, viewer.zone, DATE_PATTERN)}
             </CheckoutDetailRow>
             {firstCycle && (
               <CheckoutDetailRow
