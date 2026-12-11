@@ -97,10 +97,17 @@ jest.mock("../../lib/payments/webhooks/digital-product-purchase", () => ({
 jest.mock("../../lib/payments/payouts/reverse-penny-drop", () => ({
   handleFundAccountValidationWebhook: jest.fn(),
 }));
+jest.mock("../../lib/payments/webhooks/capture-rail", () => ({
+  ...jest.requireActual("../../lib/payments/webhooks/capture-rail"),
+  resolveCaptureRail: jest.fn(async () => ({ rail: "booking" })),
+}));
 
+import * as Sentry from "@sentry/nextjs";
 import type { NextRequest } from "next/server";
+import prisma from "../../lib/prisma";
 import { POST } from "../../app/api/webhooks/razorpay/route";
 import { processRazorpayWebhookEvent } from "../../app/api/webhooks/razorpay-dispatch";
+import { CaptureLockBusyError } from "../../lib/payments/webhooks/capture-lock";
 
 const CLAIM = { claimedAt: null };
 
@@ -136,39 +143,41 @@ beforeEach(() => {
   markWebhookEventProcessed.mockResolvedValue(undefined);
 });
 
-describe("the route stores a signed event before it reads its shape", () => {
+describe("the route stores a signed event whole before it reads its shape", () => {
   it("stores and acknowledges a refund whose speed is a value the app has never seen", async () => {
-    const payload = {
-      refund: { entity: refundEntity({ speed_processed: "turbo" }) },
+    const event = {
+      event: "refund.processed",
+      payload: {
+        refund: { entity: refundEntity({ speed_processed: "turbo" }) },
+      },
     };
-    const res = await POST(
-      signed(JSON.stringify({ event: "refund.processed", payload })),
-    );
+    const res = await POST(signed(JSON.stringify(event)));
 
     expect(res.status).toBe(200);
     expect(logWebhookEvent).toHaveBeenCalledWith(
-      "razorpay",
+      "RAZORPAY",
       "refund.processed:rfnd_1:evt_1",
       "refund.processed",
-      payload,
+      event,
       "sig",
     );
   });
 
   it("stores and acknowledges a dispute whose deduct_at_onset is not a boolean", async () => {
-    const payload = {
-      dispute: { entity: { id: "disp_1", deduct_at_onset: "yes" } },
+    const event = {
+      event: "payment.dispute.created",
+      payload: {
+        dispute: { entity: { id: "disp_1", deduct_at_onset: "yes" } },
+      },
     };
-    const res = await POST(
-      signed(JSON.stringify({ event: "payment.dispute.created", payload })),
-    );
+    const res = await POST(signed(JSON.stringify(event)));
 
     expect(res.status).toBe(200);
     expect(logWebhookEvent).toHaveBeenCalledWith(
-      "razorpay",
+      "RAZORPAY",
       "payment.dispute.created:disp_1:evt_1",
       "payment.dispute.created",
-      payload,
+      event,
       "sig",
     );
   });
@@ -179,7 +188,7 @@ describe("the route stores a signed event before it reads its shape", () => {
 
     expect(res.status).toBe(200);
     expect(logWebhookEvent).toHaveBeenCalledWith(
-      "razorpay",
+      "RAZORPAY",
       expect.stringMatching(/^unreadable:body_[0-9a-f]{16}:evt_1$/),
       "unreadable",
       raw,
@@ -192,7 +201,7 @@ describe("the route stores a signed event before it reads its shape", () => {
 
     expect(res.status).toBe(200);
     expect(logWebhookEvent).toHaveBeenCalledWith(
-      "razorpay",
+      "RAZORPAY",
       expect.stringMatching(/^unreadable:body_/),
       "unreadable",
       "not json",
@@ -344,5 +353,84 @@ describe("dispatch parses each event's entity itself", () => {
 
     const [, error] = markWebhookEventProcessed.mock.calls[0];
     expect(error).toMatch(/^permanent: schema mismatch: unreadable/);
+  });
+});
+
+describe("a capture another door is confirming", () => {
+  const capturedEvent = {
+    entity: "event",
+    account_id: "acc_test",
+    event: "payment.captured",
+    contains: ["payment"],
+    payload: {
+      payment: {
+        entity: {
+          id: "pay_locked_1",
+          entity: "payment",
+          amount: 50000,
+          currency: "INR",
+          status: "captured",
+          order_id: "order_locked_1",
+          method: "upi",
+          captured: true,
+          notes: { type: "booking" },
+          created_at: 1_700_000_000,
+        },
+      },
+    },
+    created_at: 1_700_000_000,
+  };
+
+  it("defers the event for the sweeper instead of recording or reporting a failure", async () => {
+    handlePaymentSuccess.mockRejectedValueOnce(
+      new CaptureLockBusyError("order_locked_1"),
+    );
+
+    await processRazorpayWebhookEvent(
+      capturedEvent,
+      "payment.captured",
+      "evt-locked",
+      CLAIM,
+    );
+
+    expect(handlePaymentSuccess).toHaveBeenCalledTimes(1);
+    expect(markWebhookEventProcessed).not.toHaveBeenCalled();
+    expect(jest.mocked(prisma.webhookEvent.updateMany)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ eventId: "evt-locked" }),
+        data: { deferCount: { increment: 1 } },
+      }),
+    );
+    expect(jest.mocked(Sentry.captureException)).not.toHaveBeenCalled();
+    expect(reportSentryError).not.toHaveBeenCalled();
+  });
+
+  it("records and reports a lock timeout from a later statement instead of deferring it", async () => {
+    const rowLockTimeout = Object.assign(
+      new Error("canceling statement due to lock timeout"),
+      {
+        name: "DriverAdapterError",
+        cause: { kind: "postgres", code: "55P03", originalCode: "55P03" },
+      },
+    );
+    handlePaymentSuccess.mockRejectedValueOnce(rowLockTimeout);
+
+    await processRazorpayWebhookEvent(
+      capturedEvent,
+      "payment.captured",
+      "evt-row-lock",
+      CLAIM,
+    );
+
+    expect(markWebhookEventProcessed).toHaveBeenCalledWith(
+      "evt-row-lock",
+      "canceling statement due to lock timeout",
+      CLAIM,
+    );
+    expect(jest.mocked(prisma.webhookEvent.updateMany)).not.toHaveBeenCalled();
+    expect(jest.mocked(Sentry.captureException)).toHaveBeenCalledWith(
+      rowLockTimeout,
+      expect.anything(),
+    );
   });
 });

@@ -11,8 +11,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
-import { UserRole, ConsultantVerificationStatus } from "@prisma/client";
+import { ExpertVerificationStatus } from "@prisma/client";
 import { getSession } from "@/lib/auth-server";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { applyRateLimit, verificationSubmitLimiter } from "@/lib/rate-limit";
 import {
   submitVerificationRequest,
@@ -43,24 +44,19 @@ export async function POST(req: NextRequest) {
       where: { id: session.user.id },
       select: {
         role: true,
-        consultantProfile: { select: { id: true, verificationStatus: true } },
+        expertProfile: { select: { id: true, verificationStatus: true } },
       },
     });
-    if (user?.role !== UserRole.CONSULTANT) {
+    // The expert profile is the persona; a back-office account acts as no expert.
+    if (!user?.expertProfile || isBackofficeRole(user.role)) {
       return NextResponse.json(
-        { error: "Only consultants can resubmit verification" },
+        { error: "Only an expert account can resubmit verification" },
         { status: 403 },
       );
     }
-    if (!user.consultantProfile) {
-      return NextResponse.json(
-        { error: "Consultant profile not found" },
-        { status: 404 },
-      );
-    }
     if (
-      user.consultantProfile.verificationStatus !==
-      ConsultantVerificationStatus.REJECTED
+      user.expertProfile.verificationStatus !==
+      ExpertVerificationStatus.REJECTED
     ) {
       return NextResponse.json(
         { error: "Verification can only be resubmitted after rejection" },
@@ -80,7 +76,7 @@ export async function POST(req: NextRequest) {
 
     const outcome = await submitVerificationRequest({
       userId: session.user.id,
-      consultantProfileId: user.consultantProfile.id,
+      expertProfileId: user.expertProfile.id,
       notes: notes || "Resubmission after addressing feedback",
       documentIds: documentIds ?? [],
       carryOver: true,

@@ -45,7 +45,7 @@ jest.mock("../../lib/enterprise/system-events", () => {
 import { NextRequest } from "next/server";
 import { handleAllocate } from "../../lib/scheduling/allocate-route";
 
-const C_ID = "clzzzzzzz000consultation1";
+const C_ID = "0193b2c4-fe9e-747c-8bf2-c90a177ef274";
 const post = () =>
   handleAllocate(
     new NextRequest("http://localhost/x", {
@@ -164,7 +164,7 @@ describe("mintApprovalPaymentAfterCommit — a live link is reused (#1775 B-9)",
       status: "APPROVED_PENDING_PAYMENT",
       pendingPaymentUrl: "https://rzp.io/l/live",
       requestNotes: null,
-      consultationPlan: { id: "plan-1", consultantProfile: { user: {} } },
+      consultationPlan: { id: "plan-1", expertProfile: { user: {} } },
       requestedBy: { user: { id: "u-buyer", name: "Buyer", email: "b@t" } },
       appointment: { id: "a-1", organizationId: null, occurrences: [] },
     });
@@ -172,7 +172,7 @@ describe("mintApprovalPaymentAfterCommit — a live link is reused (#1775 B-9)",
       __esModule: true,
       default: {
         consultation: { findUnique, updateMany: jest.fn() },
-        subscription: { findUnique: jest.fn(), updateMany: jest.fn() },
+        mentorship: { findUnique: jest.fn(), updateMany: jest.fn() },
       },
     }));
     const createApprovalPaymentIntent = jest.fn();

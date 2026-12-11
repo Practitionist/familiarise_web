@@ -4,9 +4,10 @@
 export type WorldMembership = {
   userId: string;
   organizationId: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   status: string;
   role: string;
+  persona: string | null;
 };
 
 /** A collaborator in the shape the view select returns. */
@@ -19,7 +20,7 @@ export type WorldTeamRow = {
   createdAt: Date;
   updatedAt: Date;
   acceptedAt: Date | null;
-  consultantProfile: {
+  expertProfile: {
     id: string;
     userId: string;
     user: { name: string; image: null };
@@ -27,7 +28,7 @@ export type WorldTeamRow = {
 };
 
 type WorldPlan = {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   archivedAt: Date | null;
   organization: { status: string } | null;
@@ -35,7 +36,7 @@ type WorldPlan = {
 
 type RowWhere = {
   id?: string;
-  consultantProfileId?: string;
+  expertProfileId?: string;
   status: { in?: string[]; notIn?: string[] };
 };
 
@@ -65,7 +66,7 @@ export const teamRow = (
   createdAt: SENT_AT,
   updatedAt: SENT_AT,
   acceptedAt: status === "ACCEPTED" ? SENT_AT : null,
-  consultantProfile: {
+  expertProfile: {
     id: `cp-${who}`,
     userId: `u-${who}`,
     user: { name: who, image: null },
@@ -73,7 +74,7 @@ export const teamRow = (
 });
 
 export const personalPlan = (): WorldPlan => ({
-  consultantProfileId: "cp-owner",
+  expertProfileId: "cp-owner",
   organizationId: null,
   archivedAt: null,
   organization: null,
@@ -83,23 +84,28 @@ export const orgPlan = (
   status = "ACTIVE",
   owner: string | null = "cp-owner",
 ): WorldPlan => ({
-  consultantProfileId: owner,
+  expertProfileId: owner,
   organizationId: "org-1",
   archivedAt: null,
   organization: { status },
 });
 
+/** `role` is a rung, or EXPERT / LEARNER for a MEMBER with that persona. */
 export const member = (
   userId: string,
   role: string,
   status = "ACTIVE",
-): WorldMembership => ({
-  userId,
-  organizationId: "org-1",
-  consultantProfileId: PROFILE_OF[userId] ?? null,
-  status,
-  role,
-});
+): WorldMembership => {
+  const persona = role === "EXPERT" || role === "LEARNER" ? role : null;
+  return {
+    userId,
+    organizationId: "org-1",
+    expertProfileId: PROFILE_OF[userId] ?? null,
+    status,
+    role: persona ? "MEMBER" : role,
+    persona,
+  };
+};
 
 /**
  * Plan `plan-1`, owned by `u-owner`, with a presenter, a crew member, an
@@ -129,8 +135,8 @@ export function collaborationWorld() {
         (where.status.in === undefined || where.status.in.includes(r.status)) &&
         !where.status.notIn?.includes(r.status) &&
         (where.id === undefined || r.id === where.id) &&
-        (where.consultantProfileId === undefined ||
-          r.consultantProfile.id === where.consultantProfileId),
+        (where.expertProfileId === undefined ||
+          r.expertProfile.id === where.expertProfileId),
     );
   const findPlan = jest.fn(async ({ where }: { where: { id: string } }) =>
     where.id === "plan-1" ? world.plan : null,
@@ -138,7 +144,7 @@ export function collaborationWorld() {
   const db = {
     webinarPlan: { findUnique: findPlan },
     classPlan: { findUnique: findPlan },
-    consultantProfile: {
+    expertProfile: {
       findFirst: jest.fn(async ({ where }: { where: { userId: string } }) =>
         PROFILE_OF[where.userId] ? { id: PROFILE_OF[where.userId] } : null,
       ),

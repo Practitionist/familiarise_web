@@ -46,10 +46,10 @@ describe("recomputeEarningsHold", () => {
     earnings: {
       id: string;
       createdAt: Date;
-      holdUntil: Date;
-      consultantProfileId?: string;
+      holdUntilAt: Date;
+      expertProfileId?: string;
     }[];
-    orgEarnings?: { id: string; createdAt: Date; holdUntil: Date }[];
+    orgEarnings?: { id: string; createdAt: Date; holdUntilAt: Date }[];
     firstPaidAt?: Date;
   }) {
     const updateMany = jest.fn(async () => ({ count: 1 }));
@@ -57,8 +57,8 @@ describe("recomputeEarningsHold", () => {
     const client = {
       appointment: {
         findUnique: jest.fn(async () => ({
-          appointmentType: "SUBSCRIPTION",
-          payment: [{ id: "pay-1" }],
+          appointmentType: "MENTORSHIP",
+          payments: [{ id: "pay-1" }],
         })),
       },
       appointmentOccurrence: {
@@ -66,12 +66,12 @@ describe("recomputeEarningsHold", () => {
           opts.lastEnd ? { endsAt: opts.lastEnd } : null,
         ),
       },
-      consultantEarnings: {
+      expertEarnings: {
         findMany: jest.fn(async () => opts.earnings),
         updateMany,
         findFirst: jest.fn(async () => ({ createdAt: opts.firstPaidAt })),
         aggregate: jest.fn(async () => ({
-          _sum: { consultantSharePaise: 9e9, refundedShareAmount: 0 },
+          _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
         })),
       },
       organizationEarnings: {
@@ -97,14 +97,14 @@ describe("recomputeEarningsHold", () => {
         {
           id: "earn-1",
           createdAt: at("2026-09-01T10:00:00Z"),
-          holdUntil: at("2026-09-08T10:00:00Z"),
+          holdUntilAt: at("2026-09-08T10:00:00Z"),
         },
       ],
       orgEarnings: [
         {
           id: "org-earn-1",
           createdAt: at("2026-09-01T10:00:00Z"),
-          holdUntil: at("2026-09-08T10:00:00Z"),
+          holdUntilAt: at("2026-09-08T10:00:00Z"),
         },
       ],
     });
@@ -117,9 +117,9 @@ describe("recomputeEarningsHold", () => {
           { status: "PENDING" },
           { status: "HELD", preHoldStatus: "PENDING" },
         ],
-        holdUntil: { lt: at("2026-09-27T11:00:00Z") },
+        holdUntilAt: { lt: at("2026-09-27T11:00:00Z") },
       },
-      data: { holdUntil: at("2026-09-27T11:00:00Z") },
+      data: { holdUntilAt: at("2026-09-27T11:00:00Z") },
     });
     expect(orgUpdate).toHaveBeenCalledWith({
       where: {
@@ -128,9 +128,9 @@ describe("recomputeEarningsHold", () => {
           { status: "PENDING" },
           { status: "HELD", preHoldStatus: "PENDING" },
         ],
-        holdUntil: { lt: at("2026-09-27T11:00:00Z") },
+        holdUntilAt: { lt: at("2026-09-27T11:00:00Z") },
       },
-      data: { holdUntil: at("2026-09-27T11:00:00Z") },
+      data: { holdUntilAt: at("2026-09-27T11:00:00Z") },
     });
   });
 
@@ -142,22 +142,22 @@ describe("recomputeEarningsHold", () => {
     async (_label, firstPaidAt, consultantHold) => {
       const row = {
         createdAt: at("2026-09-01T10:00:00Z"),
-        holdUntil: at("2026-09-08T10:00:00Z"),
+        holdUntilAt: at("2026-09-08T10:00:00Z"),
       };
       const { client, update, orgUpdate } = db({
         lastEnd: at("2026-09-20T11:00:00Z"),
-        earnings: [{ id: "earn-1", consultantProfileId: "cp-1", ...row }],
+        earnings: [{ id: "earn-1", expertProfileId: "cp-1", ...row }],
         orgEarnings: [{ id: "org-earn-1", ...row }],
         firstPaidAt,
       });
 
       expect(await recomputeEarningsHold(client, "appt-1")).toBe(2);
       expect(update).toHaveBeenCalledWith(
-        expect.objectContaining({ data: { holdUntil: at(consultantHold) } }),
+        expect.objectContaining({ data: { holdUntilAt: at(consultantHold) } }),
       );
       expect(orgUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: { holdUntil: at("2026-09-27T11:00:00Z") },
+          data: { holdUntilAt: at("2026-09-27T11:00:00Z") },
         }),
       );
     },
@@ -172,9 +172,9 @@ describe("recomputeEarningsHold", () => {
     expect(await recomputeEarningsHold(client, "appt-1")).toBe(0);
     expect(update).not.toHaveBeenCalled();
     // The predicate itself excludes NULL rows, so the SQL never sees them.
-    expect(mocks.consultantEarnings.findMany).toHaveBeenCalledWith(
+    expect(mocks.expertEarnings.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ holdUntil: { not: null } }),
+        where: expect.objectContaining({ holdUntilAt: { not: null } }),
       }),
     );
   });
@@ -187,7 +187,7 @@ describe("recomputeEarningsHold", () => {
         {
           id: "earn-1",
           createdAt: at("2026-09-01T10:00:00Z"),
-          holdUntil: at("2026-09-27T11:00:00Z"),
+          holdUntilAt: at("2026-09-27T11:00:00Z"),
         },
       ],
     });
@@ -202,12 +202,12 @@ describe("withNewExpertHold", () => {
   const hold = at("2026-10-21T00:00:00Z");
   const db = (firstAt: Date | null, lifetimePaise: number, refunded = 0) =>
     ({
-      consultantEarnings: {
+      expertEarnings: {
         findFirst: jest.fn(async () => firstAt && { createdAt: firstAt }),
         aggregate: jest.fn(async () => ({
           _sum: {
-            consultantSharePaise: BigInt(lifetimePaise),
-            refundedShareAmount: BigInt(refunded),
+            expertSharePaise: BigInt(lifetimePaise),
+            refundedSharePaise: BigInt(refunded),
           },
         })),
       },

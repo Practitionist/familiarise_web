@@ -14,6 +14,7 @@ import {
   soldSessionsPerWeek,
   soldTermsOf,
   subscriptionEntitlement,
+  planTotalHours,
   subscriptionPlanTotals,
   weeksPlanEndOf,
 } from "../../lib/booking/entitlement";
@@ -131,7 +132,7 @@ describe("plan length copy", () => {
         sessionsPerWeek: 3,
         sessionDurationInHours: 1.5,
       }),
-    ).toEqual({ durationInMonths: 6, totalSessions: 78, totalHours: 117 });
+    ).toEqual({ durationInMonths: 6, totalSessions: 78 });
     expect(
       subscriptionPlanTotals({
         durationInWeeks: null,
@@ -139,7 +140,16 @@ describe("plan length copy", () => {
         sessionsPerWeek: 3,
         sessionDurationInHours: 1,
       }),
-    ).toEqual({ durationInMonths: 6, totalSessions: 72, totalHours: 72 });
+    ).toEqual({ durationInMonths: 6, totalSessions: 72 });
+  });
+
+  it("derives the hours a plan includes from its sessions and their length", () => {
+    expect(
+      planTotalHours({ totalSessions: 78, sessionDurationInHours: 1.5 }),
+    ).toBe(117);
+    expect(
+      planTotalHours({ totalSessions: 72, sessionDurationInHours: 1 }),
+    ).toBe(72);
   });
 
   it("tells the author how many live buyers keep their terms", () => {
@@ -165,7 +175,7 @@ describe("sold terms", () => {
       sessionsPerWeek: 3,
       sessionMinutes: 60,
       sessionsRefunded: 0,
-      subscriptionPlan: plan,
+      mentorshipPlan: plan,
     };
     expect(soldSessionsPerWeek(sub)).toBe(3);
     expect(soldSessionMinutes(sub)).toBe(60);
@@ -183,7 +193,7 @@ describe("sold terms", () => {
       sessionsPerWeek: null,
       sessionMinutes: null,
       sessionsRefunded: 0,
-      subscriptionPlan: plan,
+      mentorshipPlan: plan,
     };
     expect(soldSessionsPerWeek(sub)).toBe(5);
     expect(soldSessionMinutes(sub)).toBe(120);
@@ -233,7 +243,7 @@ describe("schedulableSessionsOf", () => {
       schedulableSessionsOf({
         sessionsTotal: 78,
         sessionsRefunded: 9,
-        subscriptionPlan: { totalSessions: 72 },
+        mentorshipPlan: { totalSessions: 72 },
       }),
     ).toBe(69);
   });
@@ -243,7 +253,7 @@ describe("schedulableSessionsOf", () => {
       schedulableSessionsOf({
         sessionsTotal: null,
         sessionsRefunded: 0,
-        subscriptionPlan: { totalSessions: 72 },
+        mentorshipPlan: { totalSessions: 72 },
       }),
     ).toBe(72);
   });

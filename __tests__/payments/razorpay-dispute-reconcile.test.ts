@@ -13,7 +13,7 @@
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: (_n: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 jest.mock("../../lib/payments/discovery/dispute-discovery", () =>
@@ -40,6 +40,10 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
 }));
 
 const mockSettleLostDispute = jest.fn();
+const mockEnsureFrozen = jest.fn(async (..._a: unknown[]) => undefined);
+jest.mock("../../lib/booking/dispute-freeze", () => ({
+  ensurePlanFrozenForDispute: (...a: unknown[]) => mockEnsureFrozen(...a),
+}));
 jest.mock("../../app/api/webhooks/utils", () => ({
   settleDisputeVerdict: (...a: unknown[]) =>
     (mockSettleLostDispute as jest.Mock)(...a),
@@ -53,7 +57,7 @@ jest.mock("../../lib/enterprise/system-events", () => ({
 
 interface PaymentRow {
   id: string;
-  amount: number;
+  amountPaise: number;
   gatewayPaymentId: string | null;
   paymentIntent: string;
 }
@@ -63,7 +67,7 @@ interface DisputeRow {
   disputeId: string;
   status: string;
   paymentGateway: string;
-  dueBy: Date | null;
+  dueAt: Date | null;
   updatedAt: Date;
   evidence: Record<string, unknown> | null;
   amountPaise: number;
@@ -110,7 +114,7 @@ const STALE = new Date(Date.now() - 48 * 60 * 60 * 1000);
 function seedLinkedDispute(overrides?: Partial<DisputeRow>): DisputeRow {
   const payment: PaymentRow = {
     id: "pay_1",
-    amount: 10_000,
+    amountPaise: 10_000,
     gatewayPaymentId: "pay_rzp_1",
     paymentIntent: "order_1",
   };
@@ -119,7 +123,7 @@ function seedLinkedDispute(overrides?: Partial<DisputeRow>): DisputeRow {
     disputeId: "disp_1",
     status: "NEEDS_RESPONSE",
     paymentGateway: "RAZORPAY",
-    dueBy: null,
+    dueAt: null,
     updatedAt: STALE,
     evidence: null,
     amountPaise: 10_000,
@@ -142,12 +146,12 @@ beforeEach(() => {
   store.payments = [];
   store.earnings = [];
 
-  // The deadline-window query filters `dueBy.lte`; the stale query takes the rest.
+  // The deadline-window query filters `dueAt.lte`; the stale query takes the rest.
   mockDisputeFindMany.mockImplementation(
     async (args: {
       where: {
-        dueBy?: { lte: Date };
-        OR?: [unknown, { dueBy: { gt: Date } }];
+        dueAt?: { lte: Date };
+        OR?: [unknown, { dueAt: { gt: Date } }];
       };
     }) =>
       store.disputes.filter(
@@ -158,9 +162,9 @@ beforeEach(() => {
             "UNDER_REVIEW",
             "WARNING_UNDER_REVIEW",
           ].includes(d.status) &&
-          (args.where.dueBy
-            ? d.dueBy !== null && d.dueBy <= args.where.dueBy.lte
-            : d.dueBy === null || d.dueBy > args.where.OR![1].dueBy.gt),
+          (args.where.dueAt
+            ? d.dueAt !== null && d.dueAt <= args.where.dueAt.lte
+            : d.dueAt === null || d.dueAt > args.where.OR![1].dueAt.gt),
       ),
   );
   mockDisputeUpdateMany.mockImplementation(
@@ -223,7 +227,7 @@ describe("razorpay dispute reconcile", () => {
       status: "lost",
       evidence: {},
       isChargeRefundable: false,
-      dueBy: undefined,
+      dueAt: undefined,
       paymentId: "pay_rzp_1",
       amountDeductedPaise: null,
     });
@@ -251,10 +255,90 @@ describe("razorpay dispute reconcile", () => {
     expect(second.errors).toEqual([]);
   });
 
+  it("a dispute the gateway still shows open has the freeze applied, whether or not it was frozen before", async () => {
+    seedLinkedDispute();
+    mockGetDispute.mockResolvedValue({
+      disputeId: "disp_1",
+      status: "open",
+      evidence: {},
+      isChargeRefundable: true,
+      dueAt: undefined,
+      paymentId: "pay_rzp_1",
+      amountDeductedPaise: null,
+    });
+
+    await reconcileDisputes();
+
+    expect(mockEnsureFrozen).toHaveBeenCalledTimes(1);
+    expect(mockEnsureFrozen).toHaveBeenCalledWith({
+      paymentId: "pay_1",
+      disputeRowId: "row_1",
+    });
+  });
+
+  it("a LOST via poll records what the bank took in the status write and applies no freeze", async () => {
+    seedLinkedDispute();
+    mockGetDispute.mockResolvedValue({
+      disputeId: "disp_1",
+      status: "lost",
+      evidence: {},
+      isChargeRefundable: false,
+      dueAt: undefined,
+      paymentId: "pay_rzp_1",
+      amountDeductedPaise: 14_000,
+    });
+
+    await reconcileDisputes();
+
+    expect(mockDisputeUpdateMany.mock.calls[0][0]).toMatchObject({
+      where: { disputeId: "disp_1", status: "NEEDS_RESPONSE" },
+      // Capped at the 10,000 disputed.
+      data: { status: "LOST", deductedAmountPaise: 10_000 },
+    });
+    expect(mockSettleLostDispute).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ disputeId: "disp_1" }),
+      "LOST",
+      14_000,
+    );
+    expect(mockEnsureFrozen).not.toHaveBeenCalled();
+  });
+
+  it("a verdict polled in USD adopts nothing, settles nothing and fails the dispute", async () => {
+    seedLinkedDispute();
+    const env = { ...process.env };
+    process.env.RAZORPAY_KEY_ID = "rzp_test_dummy";
+    process.env.RAZORPAY_SECRET = "dummy";
+    const { getRazorpayDispute } = jest.requireActual<
+      typeof import("../../lib/payments/core/razorpay-disputes")
+    >("../../lib/payments/core/razorpay-disputes");
+    mockGetDispute.mockImplementation(getRazorpayDispute);
+    const fetched = jest.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({
+        id: "disp_1",
+        payment_id: "pay_rzp_1",
+        status: "lost",
+        currency: "USD",
+        amount_deducted: 5_000,
+      }),
+    );
+
+    const result = await reconcileDisputes();
+    fetched.mockRestore();
+    process.env = env;
+
+    expect(store.disputes[0].status).toBe("NEEDS_RESPONSE");
+    expect(mockSettleLostDispute).not.toHaveBeenCalled();
+    expect(result.razorpayManualReviewCount).toBe(1);
+    expect(result.errors).toEqual([
+      "Dispute disp_1: Unsupported currency code from gateway: USD",
+    ]);
+  });
+
   it("an id-less row resolves through the order join", async () => {
     const payment: PaymentRow = {
       id: "pay_9",
-      amount: 5_000,
+      amountPaise: 5_000,
       gatewayPaymentId: null,
       paymentIntent: "order_9",
     };
@@ -265,7 +349,7 @@ describe("razorpay dispute reconcile", () => {
         disputeId: "disp_9",
         status: "NEEDS_RESPONSE",
         paymentGateway: "RAZORPAY",
-        dueBy: null,
+        dueAt: null,
         updatedAt: STALE,
         evidence: null,
         amountPaise: 5_000,
@@ -279,7 +363,7 @@ describe("razorpay dispute reconcile", () => {
       status: "lost",
       evidence: {},
       isChargeRefundable: false,
-      dueBy: undefined,
+      dueAt: undefined,
       paymentId: "pay_rzp_9",
       amountDeductedPaise: null,
     });
@@ -301,7 +385,7 @@ describe("razorpay dispute reconcile", () => {
   it("a gateway throw counts toward manual review without crashing the loop", async () => {
     const paymentB: PaymentRow = {
       id: "pay_b",
-      amount: 7_000,
+      amountPaise: 7_000,
       gatewayPaymentId: "pay_rzp_b",
       paymentIntent: "order_b",
     };
@@ -312,7 +396,7 @@ describe("razorpay dispute reconcile", () => {
         disputeId: "disp_a",
         status: "NEEDS_RESPONSE",
         paymentGateway: "RAZORPAY",
-        dueBy: null,
+        dueAt: null,
         updatedAt: STALE,
         evidence: null,
         amountPaise: 3_000,
@@ -325,7 +409,7 @@ describe("razorpay dispute reconcile", () => {
         disputeId: "disp_b",
         status: "NEEDS_RESPONSE",
         paymentGateway: "RAZORPAY",
-        dueBy: null,
+        dueAt: null,
         updatedAt: STALE,
         evidence: null,
         amountPaise: 7_000,
@@ -341,7 +425,7 @@ describe("razorpay dispute reconcile", () => {
         status: "under_review",
         evidence: {},
         isChargeRefundable: true,
-        dueBy: undefined,
+        dueAt: undefined,
         paymentId: "pay_rzp_b",
       };
     });

@@ -40,19 +40,36 @@ interface ValidateResponse {
   valid?: boolean;
   code?: string;
   discountType?: AppliedDiscount["discountType"];
-  discountValue?: number;
+  percentBps?: number | null;
+  amountPaise?: number | null;
   discountAmount?: number;
   message?: string;
+}
+
+/** The applied code a valid answer describes, or null when the code was refused. */
+function appliedFrom(data: ValidateResponse): AppliedDiscount | null {
+  if (!data.valid || !data.code || !data.discountType) return null;
+  return {
+    code: data.code,
+    discountType: data.discountType,
+    percentBps: data.percentBps ?? null,
+    amountPaise: data.amountPaise ?? null,
+    discountAmount: data.discountAmount,
+  };
 }
 
 /** The discount code state of one checkout page: the input, the applied code and its inline error. */
 export function useDiscountCode(params: {
   amountPaise: number;
-  consultantProfileId: string | undefined;
+  expertProfileId: string | undefined;
   /** The item being bought; the buyer's own open order for it does not use up the code. */
   checkout?: CheckoutInput | null;
 }) {
-  const { amountPaise, consultantProfileId, checkout } = params;
+  const {
+    amountPaise,
+    expertProfileId: consultantProfileId,
+    checkout,
+  } = params;
   const [input, setInputValue] = useState("");
   const [applied, setApplied] = useState<AppliedDiscount | null>(null);
   const [isApplying, setIsApplying] = useState(false);
@@ -64,6 +81,24 @@ export function useDiscountCode(params: {
     setError(null);
   }, []);
 
+  /** Asks what `code` takes off this order now. */
+  const validate = useCallback(
+    async (code: string): Promise<ValidateResponse> => {
+      const response = await fetch("/api/payments/discounts/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code,
+          amount: amountPaise,
+          expertProfileId: consultantProfileId,
+          ...(checkout ? { checkout } : {}),
+        }),
+      });
+      return response.json();
+    },
+    [amountPaise, consultantProfileId, checkout],
+  );
+
   const apply = useCallback(async () => {
     if (!input.trim()) {
       setError("Please enter a discount code");
@@ -72,24 +107,10 @@ export function useDiscountCode(params: {
     setIsApplying(true);
     setError(null);
     try {
-      const response = await fetch("/api/payments/discounts/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code: input,
-          amount: amountPaise,
-          consultantProfileId,
-          ...(checkout ? { checkout } : {}),
-        }),
-      });
-      const data: ValidateResponse = await response.json();
-      if (data.valid && data.code && data.discountType) {
-        setApplied({
-          code: data.code,
-          discountType: data.discountType,
-          discountValue: data.discountValue ?? 0,
-          discountAmount: data.discountAmount,
-        });
+      const data = await validate(input);
+      const accepted = appliedFrom(data);
+      if (accepted) {
+        setApplied(accepted);
         setInputValue("");
       } else {
         setError(data.message || "Invalid discount code");
@@ -99,7 +120,30 @@ export function useDiscountCode(params: {
     } finally {
       setIsApplying(false);
     }
-  }, [input, amountPaise, consultantProfileId, checkout]);
+  }, [input, validate]);
+
+  const appliedCode = applied?.code;
+  /**
+   * Re-reads what the applied code takes off, after checkout found it re-valued; a code
+   * refused now is dropped with the reason.
+   */
+  const requote = useCallback(async () => {
+    if (!appliedCode) return;
+    setIsApplying(true);
+    try {
+      const data = await validate(appliedCode);
+      const accepted = appliedFrom(data);
+      setApplied(accepted);
+      if (!accepted) {
+        setInputValue(appliedCode);
+        setError(data.message || "Invalid discount code");
+      }
+    } catch {
+      // The applied figures stay as shown; checkout prices the order again at the confirm.
+    } finally {
+      setIsApplying(false);
+    }
+  }, [appliedCode, validate]);
 
   const remove = useCallback(() => {
     setApplied(null);
@@ -122,6 +166,7 @@ export function useDiscountCode(params: {
     apply,
     remove,
     refuse,
+    requote,
   };
 }
 
@@ -132,11 +177,14 @@ export function DiscountCodeField({
   discount,
   formatPrice,
   listPricePaise,
+  onBuyerEdit,
 }: Readonly<{
   discount: DiscountCodeState;
   formatPrice: (paise: number) => string;
   /** The list price, so a percentage code capped below its face value says so. */
   listPricePaise?: number;
+  /** Runs when the buyer applies or removes a code themselves, before it takes effect. */
+  onBuyerEdit?: () => void;
 }>) {
   const { applied, error } = discount;
   const label = applied
@@ -160,7 +208,10 @@ export function DiscountCodeField({
         />
         <Button
           variant="outline"
-          onClick={() => void discount.apply()}
+          onClick={() => {
+            onBuyerEdit?.();
+            void discount.apply();
+          }}
           disabled={
             discount.isApplying || applied !== null || !discount.input.trim()
           }
@@ -188,7 +239,11 @@ export function DiscountCodeField({
             variant="ghost"
             size="sm"
             className="shrink-0 text-green-700 hover:text-green-800"
-            onClick={discount.remove}
+            onClick={() => {
+              onBuyerEdit?.();
+              discount.remove();
+            }}
+            disabled={discount.isApplying}
           >
             Remove
           </Button>

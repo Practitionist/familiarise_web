@@ -24,7 +24,7 @@ jest.mock("../../lib/auth-helpers", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consulteeProfile: { findUnique: jest.fn() },
+    learnerProfile: { findUnique: jest.fn() },
     membership: { findMany: jest.fn() },
   },
 }));
@@ -57,7 +57,7 @@ const expiredRow = (
   type: "consultation",
   title: "Career chat",
   consultantName: "Asha Rao",
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   expertPublic: true,
   history: [{ fromStatus, toStatus: "EXPIRED", createdAt }],
 });
@@ -113,7 +113,7 @@ describe("X-1 — the payments route keeps its ownership guard", () => {
   it("answers 403 for a foreign consulteeId without reading anything", async () => {
     (requireApiAuth as jest.Mock).mockResolvedValue({
       session: {
-        user: { id: "user-1", role: "USER", consulteeProfileId: "mine" },
+        user: { id: "user-1", role: "USER", learnerProfileId: "mine" },
       },
     });
     const res = await getPayments(new Request("http://localhost/api"), {
@@ -158,7 +158,7 @@ describe("X-4 — the Needs-you band", () => {
           type: "consultation",
           title: "Career chat",
           consultantName: "Asha Rao",
-          amount: 150_000,
+          amountPaise: 150_000,
           currency: "INR",
           paymentUrl: "https://rzp.io/l/abc",
           approvedAt: "2026-09-19T09:00:00Z",

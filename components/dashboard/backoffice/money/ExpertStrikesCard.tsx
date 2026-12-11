@@ -39,11 +39,11 @@ export function ExpertStrikesCard() {
         )}
         {items.map((row) => (
           <div
-            key={row.consultantProfileId}
+            key={row.expertProfileId}
             className="flex flex-wrap items-center justify-between gap-2"
           >
             <span>
-              {row.name ?? row.consultantProfileId} · {row.strikes} strike
+              {row.name ?? row.expertProfileId} · {row.strikes} strike
               {row.strikes === 1 ? "" : "s"}
               {row.strikes >= EXPERT_STRIKE_THRESHOLD ? " · needs review" : ""}
             </span>

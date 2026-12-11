@@ -66,9 +66,9 @@ function makeWorld() {
   const refunds: { id: string; amountPaise: number; status: string }[] = [];
   const side = {
     id: SIDE,
-    amount: AMOUNT,
-    originalAmount: BASE + SURCHARGE,
-    taxAmount: TAX,
+    amountPaise: AMOUNT,
+    originalAmountPaise: BASE + SURCHARGE,
+    taxAmountPaise: TAX,
     organizationId: "org-iitm",
     paymentStatus: "PENDING",
     parentPaymentId: "parent-1",

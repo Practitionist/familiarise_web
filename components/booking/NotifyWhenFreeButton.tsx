@@ -18,10 +18,10 @@ import { assertOk } from "./NotifyToggleButton";
 export const HELD_BY_SOMEONE_ELSE = new Set(["SLOT_TAKEN", "LOCK_CONTENTION"]);
 
 export interface BackupWindowRequest {
-  consultantProfileId: string;
+  expertProfileId: string;
   windowStart: string;
   windowEnd: string;
-  planKind: "CONSULTATION" | "SUBSCRIPTION";
+  planKind: "CONSULTATION" | "MENTORSHIP";
   planId?: string | null;
 }
 
@@ -60,7 +60,7 @@ export function NotifyWhenFreeButton({
   const startMs = Date.parse(window.windowStart);
   const entry = list.data?.find(
     (row) =>
-      row.consultantProfileId === window.consultantProfileId &&
+      row.expertProfileId === window.expertProfileId &&
       Date.parse(row.windowStart) === startMs,
   );
   // The answer lands in the list at once, so a failed re-read keeps it.

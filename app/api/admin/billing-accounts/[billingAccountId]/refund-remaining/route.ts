@@ -110,14 +110,14 @@ export const POST = withOpsAction(
       amountPaise: async (_body, { params }) => {
         const account = await prisma.billingAccount.findUnique({
           where: { id: params.billingAccountId },
-          select: { walletBalance: true, ownerOrgId: true },
+          select: { walletBalancePaise: true, ownerOrgId: true },
         });
         if (!account) return 0;
         const granted = await grantedWalletCreditPaise(
           prisma,
           account.ownerOrgId,
         );
-        return Math.max(0, (account.walletBalance ?? 0) - granted);
+        return Math.max(0, (account.walletBalancePaise ?? 0) - granted);
       },
     },
   },

@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 
-type DeliveringDb = Pick<Tx, "appointment" | "consultantProfile">;
+type DeliveringDb = Pick<Tx, "appointment" | "expertProfile">;
 
 /** A payment that makes its payer and host organization parties to a booking. */
 export const CAPTURED_PAYMENT_WHERE = {
@@ -28,30 +28,31 @@ export async function deliveringPartiesByAppointment(
 ): Promise<Map<string, BookingParties>> {
   const result = new Map<string, BookingParties>();
   if (appointmentIds.length === 0) return result;
-  const plan = { consultantProfileId: true } as const;
+  const plan = { expertProfileId: true } as const;
   const groupPlan = {
     ...plan,
     collaborators: {
       where: { status: "ACCEPTED" as const, tier: "PRESENTER" as const },
-      select: { consultantProfileId: true },
+      select: { expertProfileId: true },
     },
   };
   const bookings = await db.appointment.findMany({
+    relationLoadStrategy: "join",
     where: { id: { in: [...new Set(appointmentIds)] } },
     select: {
       id: true,
       participants: {
         where: {
-          role: "CONSULTANT",
+          role: "EXPERT",
           status: { in: ["CONFIRMED", "ATTENDED"] },
         },
         select: { userId: true },
       },
       consultation: { select: { consultationPlan: { select: plan } } },
-      subscription: { select: { subscriptionPlan: { select: plan } } },
+      mentorship: { select: { mentorshipPlan: { select: plan } } },
       webinar: { select: { webinarPlan: { select: groupPlan } } },
       class: { select: { classPlan: { select: groupPlan } } },
-      payment: {
+      payments: {
         where: CAPTURED_PAYMENT_WHERE,
         select: { hostOrganizationId: true },
       },
@@ -59,29 +60,29 @@ export async function deliveringPartiesByAppointment(
   });
   const profileIdsOf = (booking: (typeof bookings)[number]) =>
     [
-      booking.consultation?.consultationPlan.consultantProfileId,
-      booking.subscription?.subscriptionPlan.consultantProfileId,
-      booking.webinar?.webinarPlan.consultantProfileId,
-      booking.class?.classPlan.consultantProfileId,
+      booking.consultation?.consultationPlan.expertProfileId,
+      booking.mentorship?.mentorshipPlan.expertProfileId,
+      booking.webinar?.webinarPlan.expertProfileId,
+      booking.class?.classPlan.expertProfileId,
       ...(booking.webinar?.webinarPlan.collaborators ?? []).map(
-        (c) => c.consultantProfileId,
+        (c) => c.expertProfileId,
       ),
       ...(booking.class?.classPlan.collaborators ?? []).map(
-        (c) => c.consultantProfileId,
+        (c) => c.expertProfileId,
       ),
     ].filter((profileId): profileId is string => Boolean(profileId));
   const presenterProfileIdsOf = (booking: (typeof bookings)[number]) =>
     [
       ...(booking.webinar?.webinarPlan.collaborators ?? []).map(
-        (c) => c.consultantProfileId,
+        (c) => c.expertProfileId,
       ),
       ...(booking.class?.classPlan.collaborators ?? []).map(
-        (c) => c.consultantProfileId,
+        (c) => c.expertProfileId,
       ),
     ].filter((profileId): profileId is string => Boolean(profileId));
   const allProfileIds = [...new Set(bookings.flatMap(profileIdsOf))];
   const profiles = allProfileIds.length
-    ? await db.consultantProfile.findMany({
+    ? await db.expertProfile.findMany({
         where: { id: { in: allProfileIds }, deletedAt: null },
         select: { id: true, user: { select: { id: true } } },
       })
@@ -104,7 +105,7 @@ export async function deliveringPartiesByAppointment(
       deliveringIds,
       presenterIds,
       hostOrganizationIds: new Set(
-        booking.payment.flatMap((p) =>
+        booking.payments.flatMap((p) =>
           p.hostOrganizationId ? [p.hostOrganizationId] : [],
         ),
       ),
@@ -120,7 +121,7 @@ export function presenterCollaboratorWhere(
   return {
     status: "ACCEPTED",
     tier: "PRESENTER",
-    consultantProfile: { userId, deletedAt: null },
+    expertProfile: { userId, deletedAt: null },
   };
 }
 

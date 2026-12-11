@@ -30,7 +30,7 @@ The parts are separate in code but they lean on the same four things.
 
 ```mermaid
 flowchart LR
-  V["Visitor"] -->|"footer form"| NL["Newsletter<br/>NewsletterSubscriber"]
+  V["Visitor"] -->|"footer form"| NL["Newsletter<br/>NewsletterMailingListMember"]
   L["Learner"] -->|"Notify me"| WL["Appointment waitlist<br/>AppointmentWaitlist<br/>Slot backup interest<br/>WindowBackupInterest"]
   L -->|"invite a friend"| RF["Referrals<br/>Referral, ReferralCredit"]
   NL --> CL["Consent ledger<br/>ConsentArtifact<br/>MARKETING_COMMS"]
@@ -50,13 +50,13 @@ flowchart LR
 
 One word per concept, in code, on screen and in docs. The ban on the older words is in the closing section.
 
-| Concept                                                       | Term                                                   | Model                  |
-| ------------------------------------------------------------- | ------------------------------------------------------ | ---------------------- |
-| People who asked for product news and launch email            | **newsletter subscribers** (the newsletter list)       | `NewsletterSubscriber` |
-| A learner queued for a seat on a sold-out webinar or class    | **appointment waitlist** (the button says "Notify me") | `AppointmentWaitlist`  |
-| A learner asking to be told when a one-to-one window frees up | **slot backup interest**                               | `WindowBackupInterest` |
+| Concept                                                       | Term                                                      | Model                         |
+| ------------------------------------------------------------- | --------------------------------------------------------- | ----------------------------- |
+| People who asked for product news and launch email            | **newsletter mailing-list members** (the newsletter list) | `NewsletterMailingListMember` |
+| A learner queued for a seat on a sold-out webinar or class    | **appointment waitlist** (the button says "Notify me")    | `AppointmentWaitlist`         |
+| A learner asking to be told when a one-to-one window frees up | **slot backup interest**                                  | `WindowBackupInterest`        |
 
-The Postgres table is still called `"Waitlist"` until the owner runs the rename script at release (see [the roadmap](./05-roadmap.md)). Code on `dev` that refers to `NewsletterSubscriber` therefore fails against the live database for the short gap between deploying and running the script. **(after #2655)**
+The Postgres table and enums keep their old names (`"NewsletterSubscriber"`, `"NewsletterStatus"`, `"NewsletterSource"`) through `@@map` until the cutover, so the Prisma names and the database names differ for now. See [the vocabulary rename](../decisions/2026-12-08-domain-vocabulary-rename.md).
 
 ## Why the parts are built this way
 

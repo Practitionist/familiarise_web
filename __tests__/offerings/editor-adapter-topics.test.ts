@@ -38,7 +38,7 @@ describe("webinar adapter topic mapping", () => {
   it("maps mixed Topic-relation objects and plain strings to names", () => {
     const plan = OFFERING_ADAPTERS.webinar.planOf({
       webinarPlan: {
-        price: 100000,
+        pricePaise: 100000,
         topics: [{ id: "t1", name: "System Design" }, "Behavioural Interviews"],
       },
     });
@@ -49,11 +49,12 @@ describe("webinar adapter topic mapping", () => {
 
   it("yields an empty array when topics is missing or empty", () => {
     expect(
-      OFFERING_ADAPTERS.webinar.planOf({ webinarPlan: { price: 0 } })?.topics,
+      OFFERING_ADAPTERS.webinar.planOf({ webinarPlan: { pricePaise: 0 } })
+        ?.topics,
     ).toEqual([]);
     expect(
       OFFERING_ADAPTERS.webinar.planOf({
-        webinarPlan: { price: 0, topics: [] },
+        webinarPlan: { pricePaise: 0, topics: [] },
       })?.topics,
     ).toEqual([]);
   });
@@ -68,7 +69,7 @@ describe("duplicate prefill", () => {
         id: "p1",
         status: "PUBLISHED",
         title: "Basic Consultation",
-        price: 50000,
+        pricePaise: 50000,
         topics: ["Career growth"],
         faqs: [{ id: "f1", question: "Q", answer: "A" }],
       },
@@ -93,7 +94,7 @@ describe("edit save keeps the plan id", () => {
     id: "plan-1",
     title: "Existing Offering",
     description: "A long enough description for the plan schema.",
-    price: 50000,
+    pricePaise: 50000,
     topics: ["System design"],
     learningOutcomes: ["Ship it"],
   };

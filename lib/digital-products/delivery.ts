@@ -22,7 +22,7 @@ const DELIVERY_ASSET_SELECT = {
   durationSeconds: true,
   product: {
     select: {
-      consultantProfileId: true,
+      expertProfileId: true,
       organizationId: true,
       takenDownAt: true,
       allowVideoDownload: true,
@@ -140,7 +140,7 @@ export function recordBuyerAccess(input: {
         where: {
           purchaseId: entitlement.id,
           assetId,
-          streamed: true,
+          isStreamed: true,
           createdAt: {
             gt: new Date(now.getTime() - STREAMED_RECORD_WINDOW_MS),
           },
@@ -153,7 +153,7 @@ export function recordBuyerAccess(input: {
       data: {
         purchaseId: entitlement.id,
         assetId,
-        ...(streamed ? { streamed: true } : {}),
+        ...(streamed ? { isStreamed: true } : {}),
       },
     });
     return true;

@@ -29,6 +29,7 @@ import {
   toRow,
   type ConsulteePaymentRow,
 } from "@/lib/data/consultee-payments";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface PaymentTimelineStep {
   at: Date | null;
@@ -42,7 +43,7 @@ type BuyerRefundRow = Prisma.RefundGetPayload<{
 
 export type RefundDetail = Pick<
   BuyerRefundRow,
-  "id" | "currency" | "status" | "createdAt" | "updatedAt"
+  "id" | "status" | "createdAt" | "updatedAt"
 > & {
   amountPaise: number;
   /** Buyer-facing copy for a FAILED refund; the gateway's raw reason stays server-side. */
@@ -97,13 +98,13 @@ export async function readConsulteePaymentDetail(args: {
     where: {
       id: paymentId,
       userId,
-      user: { consulteeProfileId: consulteeId },
+      user: { learnerProfile: { id: consulteeId } },
       parentPaymentId: null,
       deletedAt: null,
     },
     select: {
       ...paymentRowSelect(userId),
-      creditUsages: { select: { amount: true } },
+      creditUsages: { select: { amountPaise: true } },
     },
   });
   if (!payment) return null;
@@ -127,7 +128,7 @@ export async function readConsulteePaymentDetail(args: {
   const row = toRow(payment);
   const presentation = deriveBookingPresentation(
     { ...row.presentation, refunds, occurrences: [] },
-    "CONSULTEE",
+    "LEARNER",
     { viewerZone },
   );
   // A CHARGE_ORG overage child is the organisation's charge, never the member's share.
@@ -135,8 +136,8 @@ export async function readConsulteePaymentDetail(args: {
     .filter((c) => !isSponsoredPayment(c))
     .map((c) => ({
       id: c.id,
-      amountPaise: Number(c.amount),
-      currency: c.currency,
+      amountPaise: Number(c.amountPaise),
+      currency: SETTLEMENT_CURRENCY,
     }));
 
   return toPlain({
@@ -151,7 +152,7 @@ export async function readConsulteePaymentDetail(args: {
     refunds: refunds.map((r) => ({
       id: r.id,
       amountPaise: Number(r.amountPaise),
-      currency: r.currency,
+      currency: SETTLEMENT_CURRENCY,
       status: r.status,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
@@ -182,7 +183,7 @@ export async function readConsulteePaymentDetail(args: {
     })),
     coPays,
     creditHeldPaise: payment.creditUsages.reduce(
-      (sum, usage) => sum + Number(usage.amount),
+      (sum, usage) => sum + Number(usage.amountPaise),
       0,
     ),
     gatewayOrderMinted:

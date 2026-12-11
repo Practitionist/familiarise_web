@@ -69,6 +69,8 @@ const subscriptionUpdateMany = jest.fn().mockResolvedValue({ count: 0 });
 const historyCreate = jest.fn().mockResolvedValue({});
 const txStub = {
   $executeRaw: jest.fn(async () => 0),
+  // The capture lock's setting read and the seat confirmation's locked read of the buyer's row: not erased.
+  $queryRaw: jest.fn(async () => [{ prior: "0", erasedAt: null }]),
   payment: {
     findUnique: paymentFindUnique,
     // The appointmentId link is still a plain update — only STATUS rides a CAS.
@@ -85,7 +87,9 @@ const txStub = {
     findMany: occurrenceFindMany,
   },
   // The capture recheck reads whether the payer is an expert too.
-  consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  // A gateway capture's own card leg: the seat is the buyer's, not an org's.
+  paymentLeg: { findMany: jest.fn().mockResolvedValue([{ source: "CARD" }]) },
   // #1319 A9 — the creators shadow-write participant rows in the same tx.
   appointmentParticipant: {
     createMany: participantCreateMany,
@@ -98,7 +102,7 @@ const txStub = {
         id: `part-${i}`,
         appointmentId: "appt",
         userId: "user",
-        role: "CONSULTEE",
+        role: "LEARNER",
       }));
     },
     findMany: jest.fn().mockResolvedValue([]),
@@ -111,7 +115,7 @@ const txStub = {
   },
   class: { findUnique: classFindUnique, updateMany: classUpdateMany },
   // #1583 A-P0-01 — the subscription confirm arm and its history row.
-  subscription: {
+  mentorship: {
     findUnique: subscriptionFindUnique,
     updateMany: subscriptionUpdateMany,
   },
@@ -225,10 +229,10 @@ function makeCancelledClass() {
     schedulingPeriodEndsAt: new Date("2026-03-01"),
     classPlan: {
       id: "plan-1",
-      price: 10000,
+      pricePaise: 10000,
       totalSessions: 2,
       lateJoinUntilSession: null,
-      consultantProfile: { userId: "consultant-1" },
+      expertProfile: { userId: "consultant-1" },
     },
     // #1554 — a class is ONE wrapper whose occurrences are its sittings;
     // the payer is seated on the wrapper.
@@ -261,7 +265,7 @@ beforeEach(() => {
   paymentFindUnique.mockResolvedValue({
     id: "pay1",
     paymentIntent: "order1",
-    amount: 10000,
+    amountPaise: 10000,
     paymentStatus: "PENDING",
     userId: "user-1",
     currency: "INR",
@@ -272,7 +276,7 @@ beforeEach(() => {
       id: "user-1",
       email: "b@x.com",
       name: "Buyer",
-      consulteeProfile: { id: "consultee-profile-1" },
+      learnerProfile: { id: "consultee-profile-1" },
     },
   });
   (validateWebhookMetadata as jest.Mock).mockReturnValue(VALID_METADATA);
@@ -286,7 +290,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
       id: "session-appt-1",
       class: { id: "class-1", status: "CANCELLED" },
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       occurrences: [],
     };
@@ -311,7 +315,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
           expect.objectContaining({
             appointmentId: "session-appt-1",
             userId: "user-1",
-            role: "CONSULTEE",
+            role: "LEARNER",
           }),
         ],
         skipDuplicates: true,
@@ -367,7 +371,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
       id: "session-appt-1",
       class: { id: "class-1", status: "SCHEDULED" },
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       occurrences: [],
     };
@@ -405,10 +409,10 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
 // nothing.
 describe("#1583 A-P0-01 — capture after a terminal subscription state", () => {
   const SUB_METADATA = {
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     userId: "user-1",
     planId: "plan-1",
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     schedulingPeriodStartsAt: "2026-10-01T00:00:00.000Z",
     schedulingPeriodEndsAt: "2026-11-01T00:00:00.000Z",
   };
@@ -417,7 +421,7 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "PENDING",
       userId: "user-1",
       currency: "INR",
@@ -426,12 +430,12 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
         id: "user-1",
         email: "b@x.com",
         name: "Buyer",
-        consulteeProfile: { id: "consultee-profile-1" },
+        learnerProfile: { id: "consultee-profile-1" },
       },
     });
     appointmentFindUniqueResult = {
       id: "appt-sub-1",
-      subscription: { id: "sub-1" },
+      mentorship: { id: "sub-1" },
       consultation: null,
       webinar: null,
       class: null,
@@ -495,7 +499,7 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
       id: "session-appt-1",
       class: { id: "class-1", status: "SCHEDULED" },
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       occurrences: [],
     };
@@ -506,7 +510,7 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "SUCCEEDED",
       userId: "user-1",
       currency: "INR",
@@ -515,7 +519,7 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
         id: "user-1",
         email: "b@x.com",
         name: "Buyer",
-        consulteeProfile: { id: "consultee-profile-1" },
+        learnerProfile: { id: "consultee-profile-1" },
       },
     });
     // The only Payment write a recovery makes is the link CAS: the first
@@ -559,7 +563,7 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "SUCCEEDED",
       userId: "user-1",
       currency: "INR",

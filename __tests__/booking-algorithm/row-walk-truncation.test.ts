@@ -10,71 +10,23 @@
  * calendar.
  */
 
+import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
+import "../fixtures/allocator-world";
+import "../fixtures/allocator-coverage-free";
+import {
+  mockRevalidateConflictsFn,
+  mockValidateFn,
+} from "../fixtures/allocator-world";
 import { allocationTx } from "../fixtures/allocation-tx";
 
-// The in-transaction availability re-read has its own suite; these isolate the allocator.
-jest.mock("../../lib/booking/allocation/coverage", () => ({
-  assertSlotsStillPublished: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    // The allocator counts what the event already holds to record how it was scheduled.
-    appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
-    // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
-    collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-    $transaction: jest.fn(),
-    consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
-    webinar: { findUnique: jest.fn() },
-    class: { findUnique: jest.fn() },
-    appointment: { findMany: jest.fn() },
-    rescheduleRequest: { findFirst: jest.fn() },
-  },
-  ALLOCATION_TX_MAX_WAIT_MS: 8000,
-  ALLOCATION_TX_TIMEOUT_MS: 30000,
-}));
-
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  lockAutoAllocate: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-key", value: "mock-value" }),
-  unlockAutoAllocate: jest.fn().mockResolvedValue(undefined),
-  lockConsulteeBooking: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-consultee-key", value: "mock-value" }),
-  unlockConsulteeBooking: jest.fn().mockResolvedValue(undefined),
-  tryLockSlotBatch: jest.fn().mockResolvedValue({ ok: true, grant: [] }),
-  extendSlotInterval: jest.fn().mockResolvedValue(true),
-  unlockSlotInterval: jest.fn().mockResolvedValue(undefined),
-}));
-
 const addBreadcrumb = jest.fn();
-jest.mock("@sentry/nextjs", () => ({
-  __esModule: true,
-  addBreadcrumb: (...args: unknown[]) => addBreadcrumb(...args),
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  withScope: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}));
-
-const mockValidateFn = jest.fn();
-const mockRevalidateConflictsFn = jest.fn();
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ...jest.requireActual(
-    "../../utils/scheduling-engine/ScheduleValidationService",
-  ),
-  ScheduleValidationService: jest.fn().mockImplementation(() => ({
-    validate: mockValidateFn,
-    revalidateConflicts: mockRevalidateConflictsFn,
-  })),
-}));
-
+jest.mock("@sentry/nextjs", () =>
+  jest
+    .requireActual("../fixtures/allocator-world")
+    .allocatorSentryModule(() => addBreadcrumb),
+);
 import prisma from "@/lib/prisma";
 import { allocate } from "@/lib/booking/allocation";
 import { ScheduleType } from "@prisma/client";
@@ -114,9 +66,9 @@ function consultationWithRow(
   return {
     id: "consult-1",
     consultationPlan: {
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       durationInHours: 1,
-      consultantProfile: {
+      expertProfile: {
         user: { id: "consultant-user-1", timezone: "UTC" },
         scheduleType,
         availabilityWindowsWeekly: weekly ? [longWeeklyRow(hours)] : [],
@@ -185,7 +137,7 @@ describe("#1194 — the candidate-start ceiling is no longer silent", () => {
     expect(warnings[0][1]).toMatchObject({
       cap: 50,
       consultantUserId: "consultant-user-1",
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       eventType: "consultation",
       eventId: "consult-1",
       rowStart: "2025-01-06T00:00:00.000Z",

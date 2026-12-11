@@ -10,7 +10,7 @@
  */
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
-    session: { user: { id: "u_1", consultantProfileId: "cp_1" } },
+    session: { user: { id: "u_1", expertProfileId: "cp_1" } },
   }),
 }));
 
@@ -66,7 +66,7 @@ const mockWrites: string[] = [];
 const mockTx = { open: false };
 const mockProduct = {
   id: "dp_1",
-  consultantProfileId: "cp_1",
+  expertProfileId: "cp_1",
   organizationId: null,
   organization: null,
   slug: "guide-1",
@@ -230,7 +230,7 @@ import { DELETE as removeFile } from "../../app/api/digital-products/[productId]
 
 const product = {
   id: "dp_1",
-  consultantProfileId: "cp_1",
+  expertProfileId: "cp_1",
   organizationId: null,
   organization: null,
   slug: "guide-1",

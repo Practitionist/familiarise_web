@@ -40,11 +40,11 @@ export const SEGMENT_LABEL: Record<EarningBucket, string> = {
 
 export interface EarningRowInput {
   status: EarningStatus;
-  holdUntil: Date | string | null;
+  holdUntilAt: Date | string | null;
   /** The earning's active holds; a DISPUTE one names the payment review. */
   holds?: ReadonlyArray<{ reason: EarningsHoldReason }>;
-  consultantSharePaise: number;
-  refundedShareAmount?: number;
+  expertSharePaise: number;
+  refundedSharePaise?: number;
   /** The sponsoring organisation when the booking was org-funded. */
   sponsorOrgName?: string | null;
 }
@@ -66,9 +66,9 @@ export interface DeriveEarningOptions {
 
 export interface PayoutRowInput {
   status: PayoutStatus;
-  amount: number;
-  tdsDeducted: number;
-  netAmount: number | null;
+  amountPaise: number;
+  tdsAmountPaise: number;
+  netAmountPaise: number | null;
   /** An earlier clawback netted from this payout; 0 when none stands. */
   recoveredPaise: number;
   tdsRateAppliedBps: number | null;
@@ -164,7 +164,7 @@ export function deriveEarningPresentation(
         availableOn: null,
       };
     case "PENDING": {
-      const availableOn = toDateOrNull(e.holdUntil);
+      const availableOn = toDateOrNull(e.holdUntilAt);
       let line = "available after your sessions";
       if (availableOn) {
         line =
@@ -243,14 +243,28 @@ export function sanitizePayoutFailure(reason: string | null): string {
   return FAILURE_WORDS.find(([re]) => re.test(reason))?.[1] ?? GENERIC_FAILURE;
 }
 
+/**
+ * What a payee is told when the bank returns a payout that had completed: the
+ * account it went to is paused, and how payouts to it resume.
+ */
+export const PAYOUT_ACCOUNT_PAUSED_NOTICE = {
+  CONSULTANT:
+    "the amount is back in your balance and payouts to that account are paused; check its details or choose another account, then contact support to resume",
+  ORG: "the amount is back in your balance and payouts to that account are paused; confirm or correct the bank details on the Payouts page to resume",
+} as const;
+const PAUSED_NOTICES = new Set<string>(
+  Object.values(PAYOUT_ACCOUNT_PAUSED_NOTICE),
+);
+
 /** One plain clause for a failed or returned payout in an email or bell; never the gateway text. */
 export function payoutNoticeReason(
   kind: "FAILED" | "REVERSED",
   raw: string | null | undefined,
 ): string {
-  return kind === "REVERSED"
-    ? "the amount is back in your balance"
-    : sanitizePayoutFailure(raw ?? null);
+  if (kind === "FAILED") return sanitizePayoutFailure(raw ?? null);
+  return raw && PAUSED_NOTICES.has(raw)
+    ? raw
+    : "the amount is back in your balance";
 }
 
 /** What a payout row says to the consultant it pays. */
@@ -322,22 +336,23 @@ export function nextPayoutCopy(now: Date, livePayoutsEnabled: boolean): string {
 }
 
 /**
- * What a payout row is worth to the bank. `netAmount` is nulled on the
+ * What a payout row is worth to the bank. `netAmountPaise` is nulled on the
  * failure/reversal paths (payout-service.ts) and a later COMPLETED can leave
  * it null, so the fallback is the same arithmetic the row and the tile use.
  */
 export const payoutNet = (
   p: Pick<
     PayoutRowInput,
-    "amount" | "tdsDeducted" | "netAmount" | "recoveredPaise"
+    "amountPaise" | "tdsAmountPaise" | "netAmountPaise" | "recoveredPaise"
   >,
-): number => p.netAmount ?? p.amount - p.tdsDeducted - p.recoveredPaise;
+): number =>
+  p.netAmountPaise ?? p.amountPaise - p.tdsAmountPaise - p.recoveredPaise;
 
 /** Share → TDS at the stamped rate (s.194-O) → net, for the walk sheet. */
 export function moneyWalk(p: PayoutRowInput): MoneyWalk {
   return {
-    share: p.amount,
-    tds: p.tdsDeducted,
+    share: p.amountPaise,
+    tds: p.tdsAmountPaise,
     tdsRateBps: p.tdsRateAppliedBps ?? 0,
     recovered: p.recoveredPaise,
     net: payoutNet(p),
@@ -346,13 +361,13 @@ export function moneyWalk(p: PayoutRowInput): MoneyWalk {
 
 /** The soonest future hold among Pending rows; trust-parked rows wait on the organisation, not a date. */
 export function nextClearDate(
-  rows: ReadonlyArray<Pick<EarningRowInput, "status" | "holdUntil">>,
+  rows: ReadonlyArray<Pick<EarningRowInput, "status" | "holdUntilAt">>,
   now: Date,
 ): Date | null {
   let soonest: Date | null = null;
   for (const row of rows) {
-    if (row.status === "PENDING_TRUST" || !row.holdUntil) continue;
-    const at = toDate(row.holdUntil);
+    if (row.status === "PENDING_TRUST" || !row.holdUntilAt) continue;
+    const at = toDate(row.holdUntilAt);
     if (at > now && (!soonest || at < soonest)) soonest = at;
   }
   return soonest;
@@ -360,7 +375,7 @@ export function nextClearDate(
 
 /** What the consultant will actually receive from a row: the share less what was refunded. */
 const netShare = (e: EarningRowInput) =>
-  e.consultantSharePaise - (e.refundedShareAmount ?? 0);
+  e.expertSharePaise - (e.refundedSharePaise ?? 0);
 
 /** The tile sums; Paid out is what reached the bank, after TDS. */
 export function sumEarningBuckets(

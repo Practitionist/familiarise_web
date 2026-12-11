@@ -40,7 +40,6 @@ async function material(
       originalName: "Handout.pdf",
       fileSize: 1024,
       mimeType: "application/pdf",
-      fileUrl: "",
       storagePath,
       ...plan,
     },
@@ -57,7 +56,6 @@ async function verificationDocument(data: {
       originalName: "Identity.pdf",
       fileSize: 2048,
       mimeType: "application/pdf",
-      fileUrl: "",
       storagePath: `verification/${data.uploadedByUserId}/${randomUUID()}.pdf`,
       ...data,
     },
@@ -70,18 +68,18 @@ describe("scrubProfileFilesTx", () => {
     const webinar = await seedWebinar({ capacity: 10 });
     await seedHeldSeat(webinar, { status: "SUCCEEDED", expiresAt: null });
     const host = webinar.host;
-    const owner = { consultantProfileId: host.consultantProfileId };
+    const owner = { expertProfileId: host.expertProfileId };
     const org = await prisma.organization.create({
       data: { name: "Database tier org", slug: `db-tier-${randomUUID()}` },
     });
     const [personal, orgPlan, coHosted] = await Promise.all([
       prisma.consultationPlan.create({
-        data: { title: "1:1", price: BigInt(100_000), ...owner },
+        data: { title: "1:1", pricePaise: BigInt(100_000), ...owner },
       }),
       prisma.consultationPlan.create({
         data: {
           title: "Org 1:1",
-          price: BigInt(100_000),
+          pricePaise: BigInt(100_000),
           organizationId: org.id,
           ...owner,
         },
@@ -89,7 +87,7 @@ describe("scrubProfileFilesTx", () => {
       prisma.webinarPlan.create({
         data: {
           title: `Co-hosted ${randomUUID().slice(0, 8)}`,
-          price: BigInt(50_000),
+          pricePaise: BigInt(50_000),
           maxParticipants: 20,
           ...owner,
         },
@@ -98,7 +96,7 @@ describe("scrubProfileFilesTx", () => {
     const coHost = await seedHost();
     await prisma.collaborator.create({
       data: {
-        consultantProfileId: coHost.consultantProfileId,
+        expertProfileId: coHost.expertProfileId,
         collaboratorType: "WEBINAR",
         webinarPlanId: coHosted.id,
         role: "CO_HOST",
@@ -131,12 +129,12 @@ describe("scrubProfileFilesTx", () => {
     ).toBe(3);
   });
 
-  it("nulls the profile file columns, deletes verification document rows and collects every path", async () => {
+  it("nulls the profile file columns, deletes certificate and verification document rows and collects every path", async () => {
     const host = await seedHost();
-    const cover = `covers/${host.consultantProfileId}/${randomUUID()}.jpg`;
-    const intro = `intro/${host.consultantProfileId}/${randomUUID()}.mp4`;
-    await prisma.consultantProfile.update({
-      where: { id: host.consultantProfileId },
+    const cover = `covers/${host.expertProfileId}/${randomUUID()}.jpg`;
+    const intro = `intro/${host.expertProfileId}/${randomUUID()}.mp4`;
+    await prisma.expertProfile.update({
+      where: { id: host.expertProfileId },
       data: {
         coverImagePath: publicObjectUrl(SUPABASE_URL, "profile-media", cover),
         videoIntroPath: publicObjectUrl(SUPABASE_URL, "profile-media", intro),
@@ -156,8 +154,8 @@ describe("scrubProfileFilesTx", () => {
         fileSize: 4096,
       },
     });
-    const verification = await prisma.consultantProfileVerification.create({
-      data: { consultantProfileId: host.consultantProfileId },
+    const verification = await prisma.expertProfileVerification.create({
+      data: { expertProfileId: host.expertProfileId },
     });
     const linked = await verificationDocument({
       uploadedByUserId: host.userId,
@@ -181,8 +179,8 @@ describe("scrubProfileFilesTx", () => {
       [certificatePath, linked.storagePath, unlinked.storagePath].sort(),
     );
     expect(
-      await prisma.consultantProfile.findUniqueOrThrow({
-        where: { id: host.consultantProfileId },
+      await prisma.expertProfile.findUniqueOrThrow({
+        where: { id: host.expertProfileId },
         select: {
           coverImagePath: true,
           videoIntroPath: true,
@@ -195,11 +193,8 @@ describe("scrubProfileFilesTx", () => {
       videoIntroDurationSeconds: null,
     });
     expect(
-      await prisma.certification.findUniqueOrThrow({
-        where: { id: certification.id },
-        select: { fileStoragePath: true, fileSize: true },
-      }),
-    ).toEqual({ fileStoragePath: null, fileSize: null });
+      await prisma.certification.count({ where: { id: certification.id } }),
+    ).toBe(0);
     expect(
       await prisma.profileVerificationDocument.count({
         where: { id: { in: [linked.id, unlinked.id] } },
@@ -257,15 +252,15 @@ describe("decidedDocumentWhere", () => {
   ) {
     const host = await seedHost();
     const now = Date.now();
-    const verification = await prisma.consultantProfileVerification.create({
+    const verification = await prisma.expertProfileVerification.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         status,
         reviewedAt: new Date(now - decidedDaysAgo * DAY_MS),
       },
     });
     await prisma.$executeRaw`
-      UPDATE "ConsultantProfileVerification"
+      UPDATE "ExpertProfileVerification"
       SET "updatedAt" = ${new Date(now - updatedDaysAgo * DAY_MS)}
       WHERE id = ${verification.id}`;
     return verificationDocument({

@@ -14,7 +14,7 @@
 
 import { redirect } from "next/navigation";
 
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { getSession } from "@/lib/auth-server";
 
 export type PersonalProfileKind = "consultee" | "consultant";
@@ -43,13 +43,17 @@ export async function requirePersonalProfileAccess(
   // role, ban state and profile ids need no second read.
   if (session.user.banned === true) redirect("/auth/signin");
 
-  const { role, consulteeProfileId, consultantProfileId } = session.user;
-  const owned = kind === "consultee" ? consulteeProfileId : consultantProfileId;
+  const {
+    role,
+    learnerProfileId,
+    expertProfileId: consultantProfileId,
+  } = session.user;
+  const owned = kind === "consultee" ? learnerProfileId : consultantProfileId;
 
   if (owned === profileId) {
     return { userId: session.user.id, isInspecting: false };
   }
-  if (isOperatorRole(role)) {
+  if (isBackofficeRole(role)) {
     return { userId: session.user.id, isInspecting: true };
   }
 
@@ -67,7 +71,7 @@ export async function viewerOwnsPersonalProfile(
   if (!session?.user?.id || session.user.banned === true) return false;
   const owned =
     kind === "consultee"
-      ? session.user.consulteeProfileId
-      : session.user.consultantProfileId;
+      ? session.user.learnerProfileId
+      : session.user.expertProfileId;
   return Boolean(owned) && owned === profileId;
 }

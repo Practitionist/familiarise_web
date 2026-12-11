@@ -58,10 +58,10 @@ PENDING` for any org that has since earned trust by one of two signals:
 the org has transitioned to `ACTIVE` (an admin verified it), or the org
 has paid at least one `OrganizationInvoice`. Once promoted to `PENDING`,
 the earning re-enters the ordinary release-from-hold path (the regular
-cron flips it to `READY` when `holdUntil` lapses) and pays out normally.
+cron flips it to `READY` when `holdUntilAt` lapses) and pays out normally.
 The two crons touch disjoint rows by design — the trust cron only handles
 `PENDING_TRUST`, the hold cron only handles `PENDING` with a lapsed
-`holdUntil` — so they are safe to run alongside each other.
+`holdUntilAt` — so they are safe to run alongside each other.
 
 The two trust signals are chosen because each independently demonstrates
 the org is real money, not a ghost: admin verification is a human
@@ -120,4 +120,4 @@ invoice-funded organizations can no longer ghost, the parking state stays.
 
 ## Addendum (2026-09-20, #1766 PR-Z2) — subscription earnings are escrow per cycle
 
-The hold this ADR describes assumed one earnings row per payment. A subscription is now the exception: `createEarningsFromPayment` mints one `ConsultantEarnings` row per cycle (`cycleOrdinal`), each starting in the same `PENDING` or `PENDING_TRUST` state this ADR governs but with `holdUntil` NULL, which means the cycle has not been delivered. The completion path stamps a tranche's hold when its cycle's last session completes, and a cancellation stamps whatever is still NULL so the value a refund leaves behind can still pay out. A refund claws back one proportion of the summed tranche share from the newest tranche first, so a delivered cycle is touched only after the undelivered ones are exhausted. The `PENDING_TRUST` park composes with this unchanged: a parked tranche can be stamped, and it still cannot reach `READY` until the trust cron promotes it.
+The hold this ADR describes assumed one earnings row per payment. A subscription is now the exception: `createEarningsFromPayment` mints one `ConsultantEarnings` row per cycle (`cycleOrdinal`), each starting in the same `PENDING` or `PENDING_TRUST` state this ADR governs but with `holdUntilAt` NULL, which means the cycle has not been delivered. The completion path stamps a tranche's hold when its cycle's last session completes, and a cancellation stamps whatever is still NULL so the value a refund leaves behind can still pay out. A refund claws back one proportion of the summed tranche share from the newest tranche first, so a delivered cycle is touched only after the undelivered ones are exhausted. The `PENDING_TRUST` park composes with this unchanged: a parked tranche can be stamped, and it still cannot reach `READY` until the trust cron promotes it.

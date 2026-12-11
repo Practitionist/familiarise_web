@@ -155,10 +155,10 @@ const OVERTURN_SELECT = {
       organizationId: true,
       consultation: {
         select: {
-          consultationPlan: { select: { consultantProfileId: true } },
+          consultationPlan: { select: { expertProfileId: true } },
         },
       },
-      subscription: { select: { status: true } },
+      mentorship: { select: { status: true } },
     },
   },
 } satisfies Prisma.AppointmentOccurrenceSelect;
@@ -334,7 +334,7 @@ async function moveStatus(
   // A plan's delivered session just left its cycle undelivered. Before the class branch's return, so no path skips it.
   if (
     to === "VOIDED" &&
-    occ.appointment.subscription &&
+    occ.appointment.mentorship &&
     isCompletedOccurrence(occ)
   ) {
     await unstampUndeliveredTranches(tx, {
@@ -548,12 +548,12 @@ async function decideConsultationNoShow(
     }
 > {
   const consultantProfileId =
-    occ.appointment.consultation?.consultationPlan.consultantProfileId;
+    occ.appointment.consultation?.consultationPlan.expertProfileId;
   if (!consultantProfileId) {
     throw sessionVoidRefusal({ reason: "BOOKING_MISSING" }, now);
   }
   const strike: SessionStrike = {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     organizationId: occ.appointment.organizationId,
     cause: "CONSULTANT_NO_SHOW",
     appointmentId: occ.appointmentId,
@@ -712,7 +712,7 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   }
   // A subscription's voids are settled with its plan; once the plan has ended
   // or been cancelled nothing would ever refund a new one.
-  const plan = occ.appointment.subscription;
+  const plan = occ.appointment.mentorship;
   if (
     to === "VOIDED" &&
     occ.completionStatus !== "VOIDED" &&

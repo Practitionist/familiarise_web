@@ -1,3 +1,4 @@
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { notFound } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -20,6 +21,7 @@ import {
 } from "@/lib/labels/org-labels";
 import type { Metadata } from "next";
 import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 import {
   buyerDisplayPricePaise,
   buyerPriceNote,
@@ -62,7 +64,7 @@ const PLAN_DETAIL_PATH: Record<
   string
 > = {
   CONSULTATION: "consultations",
-  SUBSCRIPTION: "subscriptions",
+  MENTORSHIP: "subscriptions",
   WEBINAR: "webinars",
   CLASS: "classes",
 };
@@ -89,7 +91,7 @@ export async function generateMetadata({
 function ExpertMiniCard({
   expert,
 }: {
-  expert: NonNullable<OrgData["memberships"][number]["consultantProfile"]>;
+  expert: NonNullable<OrgData["memberships"][number]["expertProfile"]>;
 }) {
   // A person card: the 1:1 score or nothing (#1566).
   const expertScore = displayedScore(expert);
@@ -172,9 +174,9 @@ export default async function OrgProfilePage({
     : "bg-muted text-muted-foreground border-border";
 
   const exclusiveExperts = org.memberships
-    .map((m) => m.consultantProfile)
+    .map((m) => m.expertProfile)
     .filter(Boolean) as NonNullable<
-    OrgData["memberships"][number]["consultantProfile"]
+    OrgData["memberships"][number]["expertProfile"]
   >[];
 
   return (
@@ -347,20 +349,20 @@ export default async function OrgProfilePage({
                           variant="outline"
                           className="text-[10px] px-1.5 py-0 capitalize"
                         >
-                          {plan.planType.toLowerCase()}
+                          {planTypeWord(plan.planType)}
                         </Badge>
-                        {plan.price > 0 && (
+                        {plan.pricePaise > 0 && (
                           <span className="text-xs font-semibold text-muted-foreground">
-                            ₹
-                            {(
+                            {formatCurrencyAmountDroppingZeroFraction(
                               buyerDisplayPricePaise(
-                                plan.price,
+                                plan.pricePaise,
                                 gstRegistered,
-                              ) / 100
-                            ).toLocaleString("en-IN")}
-                            {buyerPriceNote(plan.price, gstRegistered) && (
+                              ),
+                              "INR",
+                            )}
+                            {buyerPriceNote(plan.pricePaise, gstRegistered) && (
                               <span className="ml-1 font-normal">
-                                {buyerPriceNote(plan.price, gstRegistered)}
+                                {buyerPriceNote(plan.pricePaise, gstRegistered)}
                               </span>
                             )}
                           </span>

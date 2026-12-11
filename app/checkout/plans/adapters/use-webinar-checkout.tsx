@@ -7,6 +7,10 @@ import { FreeCancellationLine } from "@/components/events/FreeCancellationLine";
 import { CancellationPolicyNote } from "@/components/booking/CancellationPolicyNote";
 import { useToast } from "@/hooks/use-toast";
 import { eventCapacityFromCount } from "@/lib/events/capacity";
+import {
+  WEBINAR_STARTED_MESSAGE,
+  webinarSaleClosed,
+} from "@/lib/booking/webinar-sale";
 import { planLevelLabel } from "@/lib/labels/plan-labels";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatForViewer } from "@/lib/time/viewer-zone";
@@ -18,10 +22,10 @@ import {
 import type {
   Appointment,
   AppointmentOccurrence,
-  ConsultantProfile,
-  Domain,
-  SubDomain,
-  Tag as PrismaTag,
+  ExpertProfile,
+  ExpertiseDomain,
+  ExpertiseSubDomain,
+  ExpertiseTag as PrismaTag,
   Topic as PrismaTopic,
   User,
   Webinar as PrismaWebinar,
@@ -43,11 +47,11 @@ import {
   searchParamsKey,
 } from "./shared";
 
-// price arrives as number: extended client + JSON serialization
-export type CheckoutWebinarPlanData = Omit<WebinarPlan, "price"> & {
-  price: number;
-  consultantProfile:
-    | (ConsultantProfile & {
+// pricePaise arrives as number: extended client + JSON serialization
+export type CheckoutWebinarPlanData = Omit<WebinarPlan, "pricePaise"> & {
+  pricePaise: number;
+  expertProfile:
+    | (ExpertProfile & {
         user: User & {
           workExperiences?: Array<{
             company: string;
@@ -55,8 +59,8 @@ export type CheckoutWebinarPlanData = Omit<WebinarPlan, "price"> & {
             isCurrent: boolean;
           }>;
         };
-        domain: Domain | null;
-        subDomains: SubDomain[];
+        domain: ExpertiseDomain | null;
+        subDomains: ExpertiseSubDomain[];
         tags: PrismaTag[];
       })
     | null;
@@ -140,7 +144,7 @@ export function useWebinarCheckout(
   });
   const planData = checkoutPlanQuery.data ?? null;
   const planDetails = planData?.data;
-  const consultantDetails = planDetails?.consultantProfile;
+  const consultantDetails = planDetails?.expertProfile;
   const userDetails = consultantDetails?.user;
 
   useReportPlanLoadError(checkoutPlanQuery.error);
@@ -171,17 +175,11 @@ export function useWebinarCheckout(
         setStaleError("This webinar has already ended.");
       } else if (target.status === "CANCELLED") {
         setStaleError("This webinar has been cancelled.");
-      } else if (target.appointment?.occurrences?.[0]) {
-        const firstSlotEnd = new Date(
-          target.appointment.occurrences[
-            target.appointment.occurrences.length - 1
-          ].endsAt,
-        );
-        if (firstSlotEnd.getTime() < Date.now()) {
-          setStaleError(
-            "This webinar session has already ended. Please go back.",
-          );
-        }
+      } else if (
+        target.appointment?.occurrences?.[0] &&
+        webinarSaleClosed(target.appointment.occurrences[0].startsAt)
+      ) {
+        setStaleError(WEBINAR_STARTED_MESSAGE);
       }
     };
     checkStaleness();
@@ -239,6 +237,10 @@ export function useWebinarCheckout(
     if (target.status === "CANCELLED") {
       throw new Error("This webinar has been cancelled.");
     }
+    const session = target.appointment?.occurrences?.[0];
+    if (session && webinarSaleClosed(session.startsAt)) {
+      throw new Error(WEBINAR_STARTED_MESSAGE);
+    }
     // The server holds the real seat gate under the allocation lock; this
     // stops the buyer paying into a rejection.
     if (webinarSeats(target, planData.data.maxParticipants).isFull) {
@@ -267,7 +269,7 @@ export function useWebinarCheckout(
     missingMessage: complete
       ? null
       : "Essential webinar data is missing. Please try again later.",
-    consultantProfileId: consultantDetails?.id,
+    expertProfileId: consultantDetails?.id,
     header: {
       user: userDetails,
       headline:
@@ -324,7 +326,7 @@ export function useWebinarCheckout(
       </>
     ),
     groupDisclosure: true,
-    basePricePaise: planDetails?.price || 0,
+    basePricePaise: planDetails?.pricePaise || 0,
     pricingTitle: "Webinar Pricing",
     feeLabel: "Registration Fee",
     includes: planIncludes(planDetails?.whatsIncluded, [

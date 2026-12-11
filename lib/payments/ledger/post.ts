@@ -1,4 +1,5 @@
 import {
+  noteReportedFault,
   reportSentryError,
   reportSentryMessage,
 } from "@/lib/observability/report";
@@ -10,38 +11,34 @@ import { isWriteConflict } from "@/lib/db/pg-errors";
  * Every cash event posts ONE balanced LedgerTransaction: Σ(DEBIT) == Σ(CREDIT),
  * all amounts positive paise. Balances are DERIVED via `ledgerBalancePaise()` —
  * never stored, so postings to shared accounts (CASH, GST_PAYABLE) write no
- * common row and never serialize each other. `BillingAccount.walletBalance` survives only as a cache for the
+ * common row and never serialize each other. `BillingAccount.walletBalancePaise` survives only as a cache for the
  * atomic-debit guard, asserted against balance(WALLET) by the reconcile cron.
  *
  * Accounts resolve on demand to a DETERMINISTIC id
- * (`<kind>|<orgId|_>|<membershipId|_>|<currency>`) so concurrent posts to the
+ * (`<kind>|<orgId|_>|<profileId|_>|INR`) so concurrent posts to the
  * same scope dedupe on the primary key — sidestepping the Postgres
  * nullable-unique gotcha (a unique index does not dedupe NULLs).
  *
- * Idempotency: `LedgerTransaction.idempotencyKey` is `@unique`; a retry with the
- * same key is a no-op. Safe to call inside an existing `$transaction` (pass the
+ * Idempotency: `LedgerTransaction.idempotencyKey` is `@unique`; a replay with the
+ * same economic content is a no-op and any other replay throws
+ * `LedgerReplayConflictError`. Safe to call inside an existing `$transaction` (pass the
  * tx client). Chart of accounts + per-flow postings: see
  * `docs/finance/20-ledger/02-chart-of-accounts.md` + `docs/finance/20-ledger/04-postings.md`.
  */
 import type {
-  Currency,
   LedgerAccountKind,
   LedgerDirection,
   LedgerTransactionKind,
 } from "@prisma/client";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface AccountRef {
   kind: LedgerAccountKind;
   /** Org-scoped accounts (WALLET, ORG_PAYABLE, ORG_RECEIVABLE). */
   organizationId?: string | null;
-  /** Consultant-scoped accounts (CONSULTANT_PAYABLE, CONSULTANT_RECEIVABLE). */
-  consultantProfileId?: string | null;
-  /**
-   * Leave unset (INR): the ledger is INR paise, and the sidecar CHECK
-   * `ledger_account_currency_inr` rejects any other account currency.
-   */
-  currency?: Currency;
+  /** Consultant-scoped accounts (EXPERT_PAYABLE, EXPERT_RECEIVABLE). */
+  expertProfileId?: string | null;
 }
 
 export interface Posting {
@@ -78,8 +75,7 @@ export class LedgerImbalanceError extends Error {
 
 /** Deterministic account id for a scope; stable across calls, so inserts dedupe on the key. */
 export function ledgerAccountId(ref: AccountRef): string {
-  const currency = ref.currency ?? "INR";
-  return `${ref.kind}|${ref.organizationId ?? "_"}|${ref.consultantProfileId ?? "_"}|${currency}`;
+  return `${ref.kind}|${ref.organizationId ?? "_"}|${ref.expertProfileId ?? "_"}|${SETTLEMENT_CURRENCY}`;
 }
 
 /**
@@ -99,58 +95,179 @@ async function ensureAccounts(
         id,
         kind: ref.kind,
         organizationId: ref.organizationId ?? null,
-        consultantProfileId: ref.consultantProfileId ?? null,
-        currency: ref.currency ?? "INR",
+        expertProfileId: ref.expertProfileId ?? null,
       })),
     skipDuplicates: true,
   });
   return refs.map(ledgerAccountId);
 }
 
-/** Keys whose replay already reported a mismatch in this process; bounded. */
-const reportedReplayMismatches = new Set<string>();
-const MAX_REPORTED_REPLAY_MISMATCHES = 500;
+/** One account's total on one side of a journal, in paise. */
+export interface LedgerLineTotal {
+  accountId: string;
+  direction: LedgerDirection;
+  amountPaise: number;
+}
+
+/** What a replay must match: kind, linked references and per-account totals; never free text. */
+export interface LedgerEconomicContent {
+  kind: LedgerTransactionKind;
+  paymentId: string | null;
+  invoiceId: string | null;
+  payoutId: string | null;
+  lines: LedgerLineTotal[];
+}
 
 /**
- * A posted journal is immutable, so a replay that asks for a different debit
- * total or account set changes nothing; it is reported once per key per process.
+ * A posted key was replayed with different economic content. The posted journal
+ * stands; the caller's transaction must roll back so nothing is marked done.
  */
-function reportReplayMismatch(
-  input: PostLedgerTxnInput,
-  requested: { debitPaise: number; accountIds: readonly string[] },
-  stored: { debitPaise: number; accountIds: readonly string[] },
-): void {
-  if (reportedReplayMismatches.has(input.idempotencyKey)) return;
-  if (reportedReplayMismatches.size >= MAX_REPORTED_REPLAY_MISMATCHES) {
-    reportedReplayMismatches.clear();
+export class LedgerReplayConflictError extends Error {
+  readonly code = "LEDGER_REPLAY_CONFLICT";
+  constructor(
+    public readonly idempotencyKey: string,
+    public readonly stored: LedgerEconomicContent,
+    public readonly requested: LedgerEconomicContent,
+  ) {
+    super(
+      `Ledger replay on "${idempotencyKey}" differs from the posted journal; nothing was posted`,
+    );
+    this.name = "LedgerReplayConflictError";
   }
-  reportedReplayMismatches.add(input.idempotencyKey);
-  reportSentryMessage(
-    `Ledger replay on "${input.idempotencyKey}" differs from the posted journal; nothing was changed`,
-    {
-      subsystem: "payments",
-      op: "ledger.replay-mismatch",
-      level: "error",
-      extra: {
-        idempotencyKey: input.idempotencyKey,
-        kind: input.kind,
-        storedDebitPaise: stored.debitPaise,
-        requestedDebitPaise: requested.debitPaise,
-        storedAccountIds: stored.accountIds,
-        requestedAccountIds: requested.accountIds,
-      },
+}
+
+/** Totals grouped by (account, direction), sorted, so posting order and line splits never matter. */
+function lineTotals(
+  lines: readonly {
+    accountId: string;
+    direction: LedgerDirection;
+    amountPaise: number | bigint;
+  }[],
+): LedgerLineTotal[] {
+  const totals = new Map<string, LedgerLineTotal>();
+  for (const line of lines) {
+    const key = `${line.accountId}\n${line.direction}`;
+    const total = totals.get(key);
+    const paise = sumPaise(line.amountPaise);
+    if (total) total.amountPaise += paise;
+    else {
+      totals.set(key, {
+        accountId: line.accountId,
+        direction: line.direction,
+        amountPaise: paise,
+      });
+    }
+  }
+  return [...totals.entries()]
+    .sort(([a], [b]) => Number(a > b) - Number(a < b))
+    .map(([, total]) => total);
+}
+
+function contentKey(content: LedgerEconomicContent): string {
+  return JSON.stringify([
+    content.kind,
+    content.paymentId,
+    content.invoiceId,
+    content.payoutId,
+    content.lines.map((l) => [l.accountId, l.direction, l.amountPaise]),
+  ]);
+}
+
+const POSTED_CONTENT_SELECT = {
+  id: true,
+  kind: true,
+  paymentId: true,
+  invoiceId: true,
+  payoutId: true,
+  entries: {
+    select: { accountId: true, direction: true, amountPaise: true },
+  },
+} as const;
+
+type PostedJournal = {
+  id: string;
+  kind: LedgerTransactionKind;
+  paymentId: string | null;
+  invoiceId: string | null;
+  payoutId: string | null;
+  entries: {
+    accountId: string;
+    direction: LedgerDirection;
+    amountPaise: number | bigint;
+  }[];
+};
+
+export interface PostLedgerTxnOptions {
+  /** The caller treats a differing replay of its key as a normal outcome: still thrown, reported at info. */
+  replayConflictExpected?: boolean;
+}
+
+/** Event id of each key's reported conflict in this process ("" when reported as expected); bounded. */
+const reportedReplayConflicts = new Map<string, string>();
+const MAX_REPORTED_REPLAY_CONFLICTS = 500;
+
+/** One event per key per process; a later conflict on the key is the same fault to a caller's re-report. */
+function reportReplayConflict(
+  conflict: LedgerReplayConflictError,
+  expected: boolean,
+): void {
+  const prior = reportedReplayConflicts.get(conflict.idempotencyKey);
+  if (prior !== undefined) {
+    if (prior) noteReportedFault(conflict, prior);
+    return;
+  }
+  if (reportedReplayConflicts.size >= MAX_REPORTED_REPLAY_CONFLICTS) {
+    reportedReplayConflicts.clear();
+  }
+  const eventId = reportSentryError(conflict, {
+    subsystem: "payments",
+    op: "ledger.replay-conflict",
+    level: expected ? "info" : "error",
+    expected,
+    extra: {
+      idempotencyKey: conflict.idempotencyKey,
+      stored: conflict.stored,
+      requested: conflict.requested,
     },
-  );
+  });
+  reportedReplayConflicts.set(conflict.idempotencyKey, expected ? "" : eventId);
+}
+
+/** An identical replay returns the posted journal; any other replay throws. */
+function replayOf(
+  posted: PostedJournal,
+  input: PostLedgerTxnInput,
+  requested: LedgerEconomicContent,
+  options: PostLedgerTxnOptions,
+): { transactionId: string; created: false } {
+  const stored: LedgerEconomicContent = {
+    kind: posted.kind,
+    paymentId: posted.paymentId,
+    invoiceId: posted.invoiceId,
+    payoutId: posted.payoutId,
+    lines: lineTotals(posted.entries),
+  };
+  if (contentKey(stored) !== contentKey(requested)) {
+    const conflict = new LedgerReplayConflictError(
+      input.idempotencyKey,
+      stored,
+      requested,
+    );
+    reportReplayConflict(conflict, options.replayConflictExpected ?? false);
+    throw conflict;
+  }
+  return { transactionId: posted.id, created: false };
 }
 
 /**
  * Post a balanced double-entry transaction. Throws `LedgerImbalanceError` if
- * Σ(DEBIT) !== Σ(CREDIT). Idempotent on `idempotencyKey`: a replay returns
- * `created: false` and never throws, whatever it asked to post.
+ * Σ(DEBIT) !== Σ(CREDIT). A replay of a posted key returns `created: false` when
+ * its economic content matches, and throws `LedgerReplayConflictError` otherwise.
  */
 export async function postLedgerTxn(
   db: PrismaLike,
   input: PostLedgerTxnInput,
+  options: PostLedgerTxnOptions = {},
 ): Promise<{ transactionId: string; created: boolean }> {
   if (input.postings.length === 0) {
     const err = new Error(
@@ -178,46 +295,34 @@ export async function postLedgerTxn(
     throw err;
   }
 
-  // Idempotency fast-path. `idempotencyKey @unique` is the hard guard: if two
-  // callers race, the loser's create throws P2002 (and inside a tx aborts it —
-  // the retried tx then hits this fast-path).
+  const requested: LedgerEconomicContent = {
+    kind: input.kind,
+    paymentId: input.paymentId ?? null,
+    invoiceId: input.invoiceId ?? null,
+    payoutId: input.payoutId ?? null,
+    lines: lineTotals(
+      input.postings.map((p) => ({
+        accountId: ledgerAccountId(p.account),
+        direction: p.direction,
+        amountPaise: p.amountPaise,
+      })),
+    ),
+  };
+
+  // Fast path only: the unique index on the key is the guard, and a racing
+  // insert surfaces as P2002 below.
   const existing = await db.ledgerTransaction.findUnique({
     where: { idempotencyKey: input.idempotencyKey },
-    select: {
-      id: true,
-      entries: {
-        select: { accountId: true, direction: true, amountPaise: true },
-      },
-    },
+    select: POSTED_CONTENT_SELECT,
   });
   if (existing) {
-    const storedAccountIds = distinctSorted(
-      existing.entries.map((e) => e.accountId),
-    );
-    const requestedAccountIds = distinctSorted(
-      input.postings.map((p) => ledgerAccountId(p.account)),
-    );
-    const storedDebitPaise = existing.entries
-      .filter((e) => e.direction === "DEBIT")
-      .reduce((sum, e) => sum + sumPaise(e.amountPaise), 0);
-    if (
-      storedDebitPaise !== debit ||
-      storedAccountIds.join("\n") !== requestedAccountIds.join("\n")
-    ) {
-      reportReplayMismatch(
-        input,
-        { debitPaise: debit, accountIds: requestedAccountIds },
-        { debitPaise: storedDebitPaise, accountIds: storedAccountIds },
-      );
-    } else {
-      // A replayed caller hit an already-posted key: the system working as designed.
-      reportSentryMessage("Ledger posting idempotency short-circuit", {
-        subsystem: "payments",
-        expected: true,
-        extra: { idempotencyKey: input.idempotencyKey, kind: input.kind },
-      });
-    }
-    return { transactionId: existing.id, created: false };
+    const replay = replayOf(existing, input, requested, options);
+    reportSentryMessage("Ledger posting idempotency short-circuit", {
+      subsystem: "payments",
+      expected: true,
+      extra: { idempotencyKey: input.idempotencyKey, kind: input.kind },
+    });
+    return replay;
   }
 
   const accountIds = await ensureAccounts(
@@ -246,61 +351,36 @@ export async function postLedgerTxn(
       select: { id: true },
     });
   } catch (err) {
-    // The findUnique above is a fast path, not a guard: between it and this
-    // create, a concurrent poster with the same key can commit. The unique
-    // index is the real protection, and it surfaces as P2002.
-    //
-    // Previously this always propagated, so correctness depended on EVERY call
-    // site being wrapped in a retry — a contract no reviewer can enforce.
-    //
-    // What we can do depends on whether `db` is the base client or a
-    // transaction client, and the caller knows but we do not:
-    //
-    //   - Base client: the failed INSERT is isolated, so re-reading gives us
-    //     the winner's id and this call becomes a correct no-op.
-    //   - Inside a transaction: Postgres has already aborted it (Prisma takes
-    //     no savepoint), so the re-read below throws 25P02 too and the original
-    //     P2002 propagates.
-    //
-    // Be honest about what that second case buys: today EVERY caller passes a
-    // `tx`, and `withSerializableRetry` retries only P2034 — so nothing retries
-    // a P2002 and this rescue is unreachable in the current call graph. It is
-    // here so that the guarantee lives with the function rather than depending
-    // on each future call site being wrapped correctly, and so a base-client
-    // caller (there is no reason there won't be one) gets the right behaviour
-    // for free. It is not a claim that today's callers recover.
-    //
-    // Trying the read and falling back covers both without having to ask.
+    // A concurrent poster committed the key first. On the base client the
+    // failed insert is isolated, so the winner is re-read and compared like any
+    // replay; inside a transaction Postgres has aborted it (25P02), so the re-read
+    // fails and the original P2002 is rethrown for the caller to roll back.
     if (
       typeof err === "object" &&
       err !== null &&
       (err as { code?: string }).code === "P2002"
     ) {
+      let winner: PostedJournal | null = null;
       try {
-        const winner = await db.ledgerTransaction.findUnique({
+        winner = await db.ledgerTransaction.findUnique({
           where: { idempotencyKey: input.idempotencyKey },
-          select: { id: true },
+          select: POSTED_CONTENT_SELECT,
         });
-        if (winner) {
-          // Lost-race rescue succeeded — a concurrent poster with the same
-          // key committed first. Modelled outcome, not a fault.
-          reportSentryMessage("Ledger posting P2002 race rescued", {
-            subsystem: "payments",
-            expected: true,
-            extra: { idempotencyKey: input.idempotencyKey, kind: input.kind },
-          });
-          return { transactionId: winner.id, created: false };
-        }
       } catch (rescueErr) {
-        // Aborted transaction — fall through and rethrow the original P2002.
-        // This inner failure is itself expected inside a tx (Postgres already
-        // aborted it, so ANY further read throws 25P02) — captured for
-        // pattern visibility only, not as a new fault.
         reportSentryError(rescueErr, {
           subsystem: "payments",
           expected: true,
           extra: { idempotencyKey: input.idempotencyKey },
         });
+      }
+      if (winner) {
+        const replay = replayOf(winner, input, requested, options);
+        reportSentryMessage("Ledger posting P2002 race rescued", {
+          subsystem: "payments",
+          expected: true,
+          extra: { idempotencyKey: input.idempotencyKey, kind: input.kind },
+        });
+        return replay;
       }
     }
     // An unrecovered ledger-write failure is reported here so every caller is
@@ -314,11 +394,6 @@ export async function postLedgerTxn(
   }
 
   return { transactionId: txn.id, created: true };
-}
-
-/** Distinct values in code-unit order, so two sets compare by position. */
-function distinctSorted(values: readonly string[]): string[] {
-  return [...new Set(values)].sort((a, b) => Number(a > b) - Number(a < b));
 }
 
 /**

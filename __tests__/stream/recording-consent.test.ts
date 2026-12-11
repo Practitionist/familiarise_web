@@ -51,12 +51,12 @@ import {
 } from "../../lib/stream/recording-consent";
 
 const plan = (recordingEnabled: boolean) => ({
-  consultantProfileId: "c1",
+  expertProfileId: "c1",
   recordingEnabled,
 });
 
 const CONSULTATION = { consultation: { consultationPlan: plan(true) } };
-const SUBSCRIPTION = { subscription: { subscriptionPlan: plan(true) } };
+const MENTORSHIP = { mentorship: { mentorshipPlan: plan(true) } };
 const WEBINAR = { webinar: { webinarPlan: plan(true) } };
 const CLASS = { class: { classPlan: plan(true) } };
 
@@ -65,7 +65,7 @@ beforeEach(() => jest.clearAllMocks());
 describe("consent regime", () => {
   it("treats 1:1 as a real opt-out", () => {
     expect(consentRegimeFor(CONSULTATION)).toBe("OPT_OUT");
-    expect(consentRegimeFor(SUBSCRIPTION)).toBe("OPT_OUT");
+    expect(consentRegimeFor(MENTORSHIP)).toBe("OPT_OUT");
     // A trial carries neither relation and must not fall into the group regime.
     expect(consentRegimeFor({})).toBe("OPT_OUT");
     expect(consentRegimeFor(null)).toBe("OPT_OUT");
@@ -143,7 +143,7 @@ describe("the recording gate", () => {
 
   it("allows a 1:1 when nobody declined", async () => {
     mockConsent.count.mockResolvedValue(0);
-    expect((await getRecordingBlock("s1", SUBSCRIPTION)).blocked).toBe(false);
+    expect((await getRecordingBlock("s1", MENTORSHIP)).blocked).toBe(false);
   });
 
   it("never blocks a group session, even with a DECLINED row", async () => {

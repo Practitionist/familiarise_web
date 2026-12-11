@@ -142,7 +142,7 @@ async function deleteDocumentsWhere(
 }
 
 async function remindUnanswered(now: Date, errors: string[]): Promise<number> {
-  const rows = await prisma.consultantProfileVerification.findMany({
+  const rows = await prisma.expertProfileVerification.findMany({
     where: {
       status: "NEEDS_INFO",
       reminderSentAt: null,
@@ -155,7 +155,7 @@ async function remindUnanswered(now: Date, errors: string[]): Promise<number> {
       id: true,
       rejectionReason: true,
       feedbackDetails: true,
-      consultantProfile: { select: { id: true, userId: true } },
+      expertProfile: { select: { id: true, userId: true } },
     },
     take: BATCH,
   });
@@ -166,7 +166,7 @@ async function remindUnanswered(now: Date, errors: string[]): Promise<number> {
       // and the outbox row commit together: a stamp without a row would
       // silence the reminder for good.
       const staged = await prisma.$transaction(async (tx) => {
-        const stamped = await tx.consultantProfileVerification.updateMany({
+        const stamped = await tx.expertProfileVerification.updateMany({
           where: {
             id: row.id,
             status: "NEEDS_INFO",
@@ -176,10 +176,10 @@ async function remindUnanswered(now: Date, errors: string[]): Promise<number> {
           data: { reminderSentAt: now },
         });
         if (stamped.count === 0) return null;
-        const dashboardUrl = `/dashboard/consultant/${row.consultantProfile.id}/settings`;
+        const dashboardUrl = `/dashboard/consultant/${row.expertProfile.id}/settings`;
         const reason = row.rejectionReason || row.feedbackDetails || undefined;
         const bell = await notifyVerificationStatusChanged(
-          row.consultantProfile.userId,
+          row.expertProfile.userId,
           {
             status: "NEEDS_INFO",
             reason,
@@ -190,7 +190,7 @@ async function remindUnanswered(now: Date, errors: string[]): Promise<number> {
         );
         const email = await stageVerificationDecidedEmail(
           {
-            userId: row.consultantProfile.userId,
+            userId: row.expertProfile.userId,
             verificationId: row.id,
             status: "NEEDS_INFO_REMINDER",
             reason,
@@ -215,14 +215,14 @@ async function remindUnanswered(now: Date, errors: string[]): Promise<number> {
 }
 
 async function closeStale(now: Date, errors: string[]): Promise<number> {
-  const rows = await prisma.consultantProfileVerification.findMany({
+  const rows = await prisma.expertProfileVerification.findMany({
     where: {
       status: "NEEDS_INFO",
       reviewedAt: { lt: daysBefore(now, NEEDS_INFO_CLOSE_DAYS) },
     },
     select: {
       id: true,
-      consultantProfile: { select: { id: true, userId: true } },
+      expertProfile: { select: { id: true, userId: true } },
     },
     take: BATCH,
   });
@@ -232,12 +232,12 @@ async function closeStale(now: Date, errors: string[]): Promise<number> {
       const payload = {
         status: "REJECTED" as const,
         reason: NO_RESPONSE_REASON,
-        dashboardUrl: `/dashboard/consultant/${row.consultantProfile.id}/settings`,
+        dashboardUrl: `/dashboard/consultant/${row.expertProfile.id}/settings`,
       };
       // The close and its notices commit together (revised D1): bell +
       // email rows are staged inside the row's transaction; attempts follow.
       const done = await prisma.$transaction(async (tx) => {
-        const flipped = await tx.consultantProfileVerification.updateMany({
+        const flipped = await tx.expertProfileVerification.updateMany({
           where: { id: row.id, status: "NEEDS_INFO" },
           data: {
             status: "REJECTED",
@@ -246,18 +246,18 @@ async function closeStale(now: Date, errors: string[]): Promise<number> {
           },
         });
         if (flipped.count === 0) return null;
-        await tx.consultantProfile.update({
-          where: { id: row.consultantProfile.id },
+        await tx.expertProfile.update({
+          where: { id: row.expertProfile.id },
           data: { verificationStatus: "REJECTED", isVerified: false },
         });
         const bell = await notifyVerificationStatusChanged(
-          row.consultantProfile.userId,
+          row.expertProfile.userId,
           payload,
           { tx },
         );
         const email = await stageVerificationDecidedEmail(
           {
-            userId: row.consultantProfile.userId,
+            userId: row.expertProfile.userId,
             verificationId: row.id,
             status: "REJECTED",
             reason: NO_RESPONSE_REASON,
@@ -321,8 +321,4 @@ export async function sweepVerification(
       success: errors.length === 0,
     };
   });
-}
-
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

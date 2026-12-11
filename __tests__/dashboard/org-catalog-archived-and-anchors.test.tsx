@@ -9,6 +9,11 @@ jest.mock("next/navigation", () => ({
   }),
 }));
 
+// The products panel shares a module with the expert's share-link hook, which reads the session.
+jest.mock("../../lib/auth-client", () => ({
+  useSession: () => ({ data: null, isPending: false }),
+}));
+
 // The chips write `?status=` through replaceUrl; mirror it into the mock URL.
 jest.mock("../../lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
@@ -49,10 +54,10 @@ beforeEach(() => {
 const row = (id: string, archivedAt: string | null): CatalogRow => ({
   id,
   title: `Plan ${id}`,
-  price: "50000",
+  pricePaise: "50000",
   visibility: "PUBLIC",
   maxParticipants: 10,
-  consultantProfileId: null,
+  expertProfileId: null,
   archivedAt,
 });
 
@@ -144,9 +149,7 @@ describe("CatalogClient under ?status=archived", () => {
     <QueryClientProvider client={client}>
       <CatalogClient
         orgId="o1"
-        experts={[
-          { consultantProfileId: "cp1", name: "Expert", isVerified: true },
-        ]}
+        experts={[{ expertProfileId: "cp1", name: "Expert", isVerified: true }]}
         materials={[]}
         materialsTotal={0}
         orgPlans={[]}

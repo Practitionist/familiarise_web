@@ -46,6 +46,14 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 import { cn } from "@/utils/tailwind";
 import type { RescheduleAnswer } from "@/lib/appointments/reschedule-answer";
 import type { RescheduleAnswerControl } from "./RescheduleProposalCard";
+import type { ShownCancelQuote } from "@/lib/appointments/cancel-requote";
+import {
+  shownSeatQuote,
+  type SeatLeaveOutcome,
+} from "@/lib/appointments/seat-leave-requote";
+import { SeatRefundLine } from "@/components/appointments/consultee/CancelConfirmationDialog";
+import { useSeatLeavePreview } from "@/components/appointments/consultee/useSeatLeavePreview";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /** The consultant's answer to a request, wired to the Requests page's mutations. */
 export interface RequestDecision {
@@ -72,6 +80,12 @@ export interface AwaitingPaymentActions {
   onChanged: () => void;
 }
 
+/** The class exit right's door: the seat it quotes and the leave that confirms that quote. */
+export interface ExitSeriesControl {
+  appointmentId: string;
+  exit: (quote: ShownCancelQuote | undefined) => Promise<SeatLeaveOutcome>;
+}
+
 export interface NeedsYouCalloutProps {
   presentation: BookingPresentation;
   names: { payer: string; consultant: string };
@@ -79,13 +93,12 @@ export interface NeedsYouCalloutProps {
   awaitingPayment?: AwaitingPaymentActions;
   /** The live pay link's row, for the amount and its GST split. */
   pending: {
-    amount: number | string;
-    taxAmount: number | string | null;
-    currency: string;
+    amountPaise: number | string;
+    taxAmountPaise: number | string | null;
   } | null;
   onPay?: () => void;
-  /** #1780 E-5 — leave the class with a full refund of the remaining sessions. */
-  onExitSeries?: () => Promise<void>;
+  /** Leave the class with a full refund of the remaining sessions, bound to the quote shown. */
+  exitSeries?: ExitSeriesControl;
   decision?: RequestDecision;
   onHelp: () => void;
   /** Extra content for JOIN / RATE — the existing button or stars. */
@@ -193,11 +206,11 @@ function countdownLabel(purpose: CountdownPurpose, minutesLeft: number) {
 function gstSplit(
   pending: NonNullable<NeedsYouCalloutProps["pending"]>,
 ): string {
-  const tax = Number(pending.taxAmount ?? 0);
-  const base = Number(pending.amount) - tax;
+  const tax = Number(pending.taxAmountPaise ?? 0);
+  const base = Number(pending.amountPaise) - tax;
   if (tax <= 0 || base <= 0) return "";
   const pct = Math.round((tax / base) * 100);
-  return ` (${formatCurrencyAmount(base, pending.currency)} + ${pct}% GST)`;
+  return ` (${formatCurrencyAmount(base, SETTLEMENT_CURRENCY)} + ${pct}% GST)`;
 }
 
 const APPROVE_FAILED_TITLE = "Couldn't approve this request";
@@ -592,19 +605,24 @@ function RemindOrWithdraw({
   );
 }
 
-/** #1780 E-5 — the exit right's confirm; a 409 reads as a refusal toast. */
+/** The exit right's confirm: it shows the refund and commits only that; a re-quote stays open on the new one. */
 function ExitSeriesButton({
   label,
-  onExit,
-}: Readonly<{ label: string; onExit: () => Promise<void> }>) {
+  control,
+}: Readonly<{ label: string; control: ExitSeriesControl }>) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const {
+    data: preview,
+    isLoading,
+    isError,
+    refetch,
+  } = useSeatLeavePreview(control.appointmentId, { enabled: open, exit: true });
   const exit = async () => {
     setBusy(true);
     try {
-      await onExit();
-      toast({ title: "You left the series — the refund is on its way" });
-      setOpen(false);
+      const outcome = await control.exit(shownSeatQuote(preview));
+      if (outcome !== "requoted") setOpen(false);
     } catch (error) {
       toast({
         title: "Could not leave",
@@ -624,12 +642,43 @@ function ExitSeriesButton({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Leave this class?</AlertDialogTitle>
-            <AlertDialogDescription>{label}.</AlertDialogDescription>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2">
+                <p>{label}.</p>
+                {preview?.seated && preview.refused && (
+                  <p className="text-sm font-medium text-red-600">
+                    {preview.message}
+                  </p>
+                )}
+                {preview?.seated && !preview.refused && preview.paid && (
+                  <SeatRefundLine preview={preview} />
+                )}
+                {isError && (
+                  <p className="text-sm">
+                    We couldn&apos;t load what leaving refunds just now. You can
+                    leave once it has loaded.{" "}
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="h-auto p-0 text-sm"
+                      onClick={() => void refetch()}
+                    >
+                      Load it again
+                    </Button>
+                  </p>
+                )}
+              </div>
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Stay enrolled</AlertDialogCancel>
             <AlertDialogAction
-              disabled={busy}
+              disabled={
+                busy ||
+                isLoading ||
+                isError ||
+                (!!preview?.seated && preview.refused)
+              }
               onClick={(e) => {
                 e.preventDefault();
                 void exit();
@@ -700,14 +749,14 @@ function CalloutBody(props: Omit<NeedsYouCalloutProps, "embedded">) {
         />
       );
     case "EXIT_SERIES":
-      if (!props.onExitSeries) return null;
+      if (!props.exitSeries) return null;
       return (
         <Shell
           onHelp={onHelp}
           actions={
             <ExitSeriesButton
               label={nextAction.label}
-              onExit={props.onExitSeries}
+              control={props.exitSeries}
             />
           }
         >
@@ -742,7 +791,7 @@ function CalloutBody(props: Omit<NeedsYouCalloutProps, "embedded">) {
       );
     case "PAY": {
       const amount = pending
-        ? `${formatCurrencyAmount(Number(pending.amount), pending.currency)}${gstSplit(pending)}`
+        ? `${formatCurrencyAmount(Number(pending.amountPaise), SETTLEMENT_CURRENCY)}${gstSplit(pending)}`
         : "";
       const by = deadline ? format(deadline, "EEE d MMM HH:mm") : null;
       let line: string;

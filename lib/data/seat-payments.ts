@@ -10,13 +10,14 @@ import {
   paymentDisplayStatus,
   seatPaymentsByUser,
 } from "@/lib/appointments/seat-payments";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type SeatPaymentWire = {
   userId: string;
   /** The DISPLAY status — REFUNDED / PARTIALLY_REFUNDED are derived. */
   paymentStatus: string;
   /** Paise as a string — the row holds a BigInt. */
-  amount: string;
+  amountPaise: string;
   currency: string;
   /** Nothing was charged and nothing was owed (`isPriceFreePayment`). */
   priceFree: boolean;
@@ -38,9 +39,8 @@ export async function readSeatPayments(
       userId: true,
       paymentStatus: true,
       paymentIntent: true,
-      amount: true,
-      originalAmount: true,
-      currency: true,
+      amountPaise: true,
+      originalAmountPaise: true,
       createdAt: true,
       refunds: {
         where: { deletedAt: null, status: "SUCCEEDED" },
@@ -51,12 +51,12 @@ export async function readSeatPayments(
   return Array.from(seatPaymentsByUser(rows).values()).map((p) => ({
     userId: p.userId,
     paymentStatus: paymentDisplayStatus(p),
-    amount: p.amount.toString(),
-    currency: p.currency,
+    amountPaise: p.amountPaise.toString(),
+    currency: SETTLEMENT_CURRENCY,
     priceFree: isPriceFreePayment({
       paymentIntent: p.paymentIntent,
-      amountPaise: Number(p.amount),
-      listPricePaise: Number(p.originalAmount),
+      amountPaise: Number(p.amountPaise),
+      listPricePaise: Number(p.originalAmountPaise),
     }),
   }));
 }

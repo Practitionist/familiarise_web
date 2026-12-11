@@ -10,6 +10,7 @@ import {
 import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { reportSentryError } from "@/lib/observability/report";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 /**
  * The buyer's purchase receipt: rendered before the settling or claiming
@@ -53,19 +54,22 @@ async function buildReceipt(
       select: {
         slug: true,
         title: true,
-        consultantProfile: { select: { user: { select: { name: true } } } },
+        expertProfile: { select: { user: { select: { name: true } } } },
         organization: { select: { name: true } },
       },
     }),
-    prisma.user.findUnique({
-      where: { id: input.buyerId },
-      select: { consulteeProfileId: true, consultantProfileId: true },
-    }),
+    prisma.user
+      .findUnique({
+        where: { id: input.buyerId },
+        select: PERSONA_PROFILE_SELECT,
+        relationLoadStrategy: "join",
+      })
+      .then((row) => row && { ...row, ...personaProfileIds(row) }),
   ]);
   if (!product) return null;
   // The seller is the expert, or the organisation that owns the product.
   const creatorName =
-    product.consultantProfile?.user.name ?? product.organization?.name ?? null;
+    product.expertProfile?.user.name ?? product.organization?.name ?? null;
   if (creatorName === null) return null;
   return await prepareDigitalProductPurchaseEmail({
     purchaseId: input.purchaseId,
@@ -162,7 +166,7 @@ export async function stageOwedDigitalProductReceipts(
       });
       continue;
     }
-    // The retry-failed-emails sweep delivers what this stages.
+    // The drain-email-outbox sweep delivers what this stages.
     await prisma.$transaction((tx) => stageDigitalProductReceipt(tx, receipt));
     result.handled += 1;
   }

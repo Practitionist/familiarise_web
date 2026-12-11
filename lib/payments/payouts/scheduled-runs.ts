@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import {
@@ -25,22 +26,32 @@ export interface CreatePayoutBatchesRun {
 /**
  * The scheduled consultant and org batch, `limit` units per rail. The org
  * period ends at `windowStart` so every slice of one window reuses the same
- * idempotency key; a manual run without it ends the period now.
+ * idempotency key; a manual run without it ends the period now. Both rails
+ * stop starting payees at one deadline counted from `startedAt`, and report
+ * the payees they did not reach as `remaining`.
  */
 export async function runCreatePayoutBatches(opts: {
   limit: number;
   windowStart?: Date;
   createdBy?: string;
+  startedAt?: number;
 }): Promise<CreatePayoutBatchesRun> {
   return withCronLock(
     "create-payout-batch",
     { failMode: "closed" },
-    async () => {
-      const consultant = await createPayoutBatchSlice(opts);
+    async ({ signal }) => {
+      const pastDeadline = untilAborted(startDeadline(opts.startedAt), signal);
+      const consultant = await createPayoutBatchSlice({
+        limit: opts.limit,
+        windowStart: opts.windowStart,
+        createdBy: opts.createdBy,
+        pastDeadline,
+      });
       const org = await createOrgPayoutBatches({
         periodEnd: opts.windowStart ?? new Date(),
         limit: opts.limit,
         createdBy: opts.createdBy,
+        pastDeadline,
       });
       return {
         success: true,
@@ -99,51 +110,57 @@ export async function runProcessPayouts(opts: {
   limit: number;
   triggeredByUserId?: string;
 }): Promise<ProcessPayoutsRun> {
-  return withCronLock("process-payouts", { failMode: "closed" }, async () => {
-    const results = await processApprovedPayouts({
-      ...REQUEST_PAYOUT_RUN_BOUNDS,
-      limit: opts.limit,
-      triggeredByUserId: opts.triggeredByUserId,
-    });
-    // A row claimed by a concurrent run belongs to that run.
-    const counted = results.filter((r) => !r.skipped);
-    const succeeded = counted.filter((r) => r.success).length;
-    const errors = counted
-      .filter((r) => !r.success && r.error)
-      .map((r) => `Payout ${r.payoutId}: ${r.error}`);
+  return withCronLock(
+    "process-payouts",
+    { failMode: "closed" },
+    async ({ signal }) => {
+      const results = await processApprovedPayouts({
+        ...REQUEST_PAYOUT_RUN_BOUNDS,
+        limit: opts.limit,
+        triggeredByUserId: opts.triggeredByUserId,
+        signal,
+      });
+      // A row claimed by a concurrent run belongs to that run.
+      const counted = results.filter((r) => !r.skipped);
+      const succeeded = counted.filter((r) => r.success).length;
+      const errors = counted
+        .filter((r) => !r.success && r.error)
+        .map((r) => `Payout ${r.payoutId}: ${r.error}`);
 
-    let notice: string | null = null;
-    let lockFault = false;
-    if (results.length === 0) {
-      const waiting = await prisma.consultantPayout.count({
-        where: APPROVED_PAYOUT_WHERE,
-      });
-      const verdict = classifyEmptyRun({
-        waiting,
-        livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
-      });
-      if (verdict.kind === "parked") notice = verdict.notice;
-      if (verdict.kind === "failed") {
-        lockFault = true;
-        errors.push(verdict.error);
+      let notice: string | null = null;
+      let lockFault = false;
+      if (results.length === 0) {
+        const waiting = await prisma.expertPayout.count({
+          where: APPROVED_PAYOUT_WHERE,
+        });
+        const verdict = classifyEmptyRun({
+          waiting,
+          livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
+        });
+        if (verdict.kind === "parked") notice = verdict.notice;
+        if (verdict.kind === "failed") {
+          lockFault = true;
+          errors.push(verdict.error);
+        }
       }
-    }
 
-    const org = await processPendingOrgPayouts({
-      limit: opts.limit,
-      triggeredByUserId: opts.triggeredByUserId,
-    });
-    errors.push(...org.errors);
+      const org = await processPendingOrgPayouts({
+        limit: opts.limit,
+        triggeredByUserId: opts.triggeredByUserId,
+        signal,
+      });
+      errors.push(...org.errors);
 
-    return {
-      success: !lockFault,
-      processed: counted.length,
-      succeeded,
-      failed: counted.length - succeeded,
-      orgAdvanced: org.advanced,
-      orgErrors: org.errors.length,
-      notice,
-      errors,
-    };
-  });
+      return {
+        success: !lockFault,
+        processed: counted.length,
+        succeeded,
+        failed: counted.length - succeeded,
+        orgAdvanced: org.advanced,
+        orgErrors: org.errors.length,
+        notice,
+        errors,
+      };
+    },
+  );
 }

@@ -66,7 +66,7 @@ const db = {
   user: {
     findUnique: jest.fn(async () => ({ erasedAt: null as Date | null })),
   },
-  consultantProfile: { findUnique: jest.fn() },
+  expertProfile: { findUnique: jest.fn() },
   profileVerificationDocument: {
     aggregate: jest.fn(async () => ({
       _sum: { fileSize: counters.ownedBytes },
@@ -76,16 +76,6 @@ const db = {
     findUnique: jest.fn(),
     create: jest.fn(async (args: { data: object }) => ({
       id: "doc_1",
-      ...args.data,
-    })),
-    update: jest.fn(async (args: { data: object }) => ({
-      id: "doc_1",
-      fileName: "f.pdf",
-      originalName: "degree.pdf",
-      fileSize: 2 * MB,
-      mimeType: "application/pdf",
-      storagePath: "verification/u1/f.pdf",
-      description: null,
       ...args.data,
     })),
   },
@@ -138,7 +128,7 @@ beforeEach(() => {
   mockGetSession.mockResolvedValue({
     user: { id: "u1", role: "CONSULTANT", onboardingCompleted: false },
   });
-  db.consultantProfile.findUnique.mockResolvedValue({ id: "cp1" });
+  db.expertProfile.findUnique.mockResolvedValue({ id: "cp1" });
   db.profileVerificationDocument.findFirst.mockResolvedValue(null);
   mockVerify.mockResolvedValue({
     ok: true,
@@ -188,7 +178,7 @@ describe("POST /api/verification/documents/upload-url", () => {
   });
 
   it("refuses a caller with no expert profile outside onboarding", async () => {
-    db.consultantProfile.findUnique.mockResolvedValue(null);
+    db.expertProfile.findUnique.mockResolvedValue(null);
     const res = await post(uploadUrl, {
       ...declared,
       onboarding: false,
@@ -222,6 +212,9 @@ describe("POST /api/verification/documents/commit", () => {
         storagePath: publishedKey(),
       }),
     });
+    expect(
+      db.profileVerificationDocument.create.mock.calls[0][0].data,
+    ).not.toHaveProperty("fileUrl");
     expect((await res.json()).data).toMatchObject({
       id: "doc_1",
       fileUrl: "/api/verification/documents/doc_1/download",
@@ -272,12 +265,14 @@ describe("POST /api/verification/documents/commit", () => {
       originalName: "degree.pdf",
       fileSize: MB,
       mimeType: "application/pdf",
-      fileUrl: "/api/verification/documents/doc_0/download",
       storagePath: PATH,
       description: null,
     });
     const res = await post(commit, { ...declared, storagePath: PATH });
-    expect((await res.json()).data.id).toBe("doc_0");
+    expect((await res.json()).data).toMatchObject({
+      id: "doc_0",
+      fileUrl: "/api/verification/documents/doc_0/download",
+    });
     expect(mockVerify).not.toHaveBeenCalled();
   });
 
@@ -316,7 +311,6 @@ describe("POST /api/verification/documents/commit", () => {
         originalName: "degree.pdf",
         fileSize: MB,
         mimeType: "application/pdf",
-        fileUrl: "/api/verification/documents/doc_0/download",
         storagePath: PATH,
         description: null,
       });
@@ -352,12 +346,12 @@ describe("GET /api/verification/documents/[documentId]/download", () => {
       originalName: "degree.pdf",
       mimeType: "application/pdf",
       uploadedByUserId: "uploader",
-      verification: { consultantProfile: { userId: "consultant" } },
+      verification: { expertProfile: { userId: "consultant" } },
     });
   });
 
   it.each([
-    ["the uploader", { id: "uploader", role: "CONSULTEE" }],
+    ["the uploader", { id: "uploader", role: "LEARNER" }],
     ["the owning consultant", { id: "consultant", role: "CONSULTANT" }],
     ["ADMIN", { id: "a", role: "ADMIN" }],
     ["STAFF", { id: "s", role: "STAFF" }],

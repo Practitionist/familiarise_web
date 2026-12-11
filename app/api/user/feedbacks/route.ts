@@ -1,5 +1,5 @@
 import prisma from "lib/prisma";
-import { UserRole } from "@prisma/client";
+import { PlatformRole } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { notifyFeedbackReceived } from "@/lib/novu";
 import { stageNowAttemptAfter } from "@/lib/novu/stage-then-attempt";
@@ -11,6 +11,7 @@ import { supportError } from "@/lib/api/support-http";
 import { assertBodySize } from "@/lib/validation/limits";
 import { reportSentryError } from "@/lib/observability/report";
 import { readJsonBody } from "@/lib/api/parse";
+import { PLATFORM_FEEDBACK_CATEGORY_LABEL } from "@/lib/labels/session-labels";
 export async function GET() {
   try {
     const session = await getSession();
@@ -99,13 +100,13 @@ export async function POST(req: NextRequest) {
       const feedbackPayload = {
         feedbackId: feedback.id,
         userName: session.user.name || "Someone",
-        category: feedback.category || undefined,
+        category: PLATFORM_FEEDBACK_CATEGORY_LABEL[feedback.category],
         message: feedback.description || feedback.title || "New feedback",
       };
       const results = await Promise.all(
         adminUsers.map((u) => {
           const queue =
-            u.role === UserRole.ADMIN
+            u.role === PlatformRole.ADMIN
               ? "/dashboard/admin/feedback"
               : "/dashboard/staff/feedback";
           return notifyFeedbackReceived(

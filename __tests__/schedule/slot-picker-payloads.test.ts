@@ -12,7 +12,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findUnique: jest.fn(), count: jest.fn(async () => 0) },
-    subscription: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
     class: { findUnique: jest.fn() },
     webinar: { findUnique: jest.fn() },
   },
@@ -56,7 +56,7 @@ function pollutedSlot(id: string, startsAt: string) {
     isTentative: false,
     completionStatus: "SCHEDULED",
     completedAt: null,
-    consultantProfileId: "consultant-1",
+    expertProfileId: "consultant-1",
     deletedAt: null,
     createdAt: new Date("2026-01-01T00:00:00Z"),
     updatedAt: new Date("2026-01-01T00:00:00Z"),
@@ -94,7 +94,7 @@ describe("readManageTimingsTarget slot payload", () => {
         participants: [
           {
             userId: "user-1",
-            role: "CONSULTEE",
+            role: "LEARNER",
             user: { name: ATTENDEE_NAME },
           },
         ],
@@ -148,7 +148,7 @@ describe("readAllocationRequest slot payload", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       consultationPlan: {
         title: "Intro call",
-        consultantProfileId: "consultant-1",
+        expertProfileId: "consultant-1",
         durationInHours: 1,
       },
       appointment: {
@@ -194,7 +194,7 @@ describe("readAllocationRequest slot payload", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       consultationPlan: {
         title: "Intro call",
-        consultantProfileId: "consultant-1",
+        expertProfileId: "consultant-1",
         durationInHours: 1,
       },
       appointment: {
@@ -226,7 +226,7 @@ describe("readAllocationRequest slot payload", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       consultationPlan: {
         title: "Intro call",
-        consultantProfileId: "consultant-1",
+        expertProfileId: "consultant-1",
         durationInHours: 1,
       },
       appointment: {
@@ -252,7 +252,7 @@ describe("readAllocationRequest slot payload", () => {
     // A consultation id queried as a subscription: the page tries the named
     // table first, then the other one, redirecting to ?type=<correct> — so
     // the miss must be a null, never a throw or a wrong-typed row.
-    const subscriptionFindUnique = prisma.subscription.findUnique as jest.Mock;
+    const subscriptionFindUnique = prisma.mentorship.findUnique as jest.Mock;
     subscriptionFindUnique.mockResolvedValue(null);
 
     await expect(
@@ -270,7 +270,7 @@ describe("subscription checkout payload", () => {
   it("subscription payload carries start only", () => {
     const start = "2026-03-02T09:00:00.000Z";
     const payload = createCheckoutData({
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       planId: "plan-1",
       paymentGateway: "RAZORPAY",
       schedulingPeriodStartsAt: start,
@@ -286,7 +286,7 @@ describe("subscription checkout payload", () => {
 // reads the entitlement; the reader derives both from the row's frozen
 // `sessionsTotal`, the plan and the wrapper's rows.
 describe("readAllocationRequest subscription entitlement", () => {
-  const findUnique = prisma.subscription.findUnique as jest.Mock;
+  const findUnique = prisma.mentorship.findUnique as jest.Mock;
   const NOW = new Date("2026-03-02T09:00:00.000Z");
 
   beforeEach(() => {
@@ -301,9 +301,9 @@ describe("readAllocationRequest subscription entitlement", () => {
       sessionsTotal: 12,
       sessionsRefunded: 0,
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Intensive",
-        consultantProfileId: "consultant-1",
+        expertProfileId: "consultant-1",
         sessionsPerWeek: 4,
         sessionDurationInHours: 1,
         durationInMonths: 3,

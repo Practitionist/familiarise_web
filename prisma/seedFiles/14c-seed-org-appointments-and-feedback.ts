@@ -3,7 +3,6 @@ import {
   AppointmentFeedbackRole,
   AppointmentStatus,
   BookingSource,
-  Currency,
   EarningRole,
   EarningStatus,
   OccurrenceCompletionStatus,
@@ -14,6 +13,7 @@ import {
   ParticipantStatus,
   PaymentGateway,
   PaymentLegSource,
+  PaymentMethod,
   PaymentStatus,
 } from "@prisma/client";
 import prisma from "../../lib/prisma";
@@ -22,11 +22,11 @@ import { atGridTime } from "./host-calendar";
 
 interface SeedCompletedOrgConsultationArgs {
   planId: string;
-  consulteeProfileId: string;
+  learnerProfileId: string;
   learnerUserId: string;
   learnerOrgId: string;
   expertUserId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   hostOrgId: string;
   appointmentOrgId: string;
   billingAccountId: string | null;
@@ -34,7 +34,7 @@ interface SeedCompletedOrgConsultationArgs {
   endsAt: Date;
   requestedAt: Date;
   totalPricePaise: number;
-  paymentMethod: string;
+  paymentMethod: PaymentMethod;
   seedTag: string;
   legs: Array<{
     source: PaymentLegSource;
@@ -43,7 +43,7 @@ interface SeedCompletedOrgConsultationArgs {
   }>;
   platformFeePaise: number;
   orgSharePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   rating: number;
   comment: string;
 }
@@ -57,7 +57,7 @@ async function seedCompletedOrgConsultation(
     data: {
       consultationPlanId: args.planId,
       status: AppointmentStatus.COMPLETED,
-      requestedById: args.consulteeProfileId,
+      requestedById: args.learnerProfileId,
       requestedAt: args.requestedAt,
       bookingSource: BookingSource.DIRECT_CHECKOUT,
     },
@@ -75,7 +75,7 @@ async function seedCompletedOrgConsultation(
   const occurrence = await prisma.appointmentOccurrence.create({
     data: {
       appointmentId: appointment.id,
-      consultantProfileId: args.consultantProfileId,
+      expertProfileId: args.expertProfileId,
       ordinal: 1,
       startsAt: args.startsAt,
       endsAt: args.endsAt,
@@ -92,10 +92,9 @@ async function seedCompletedOrgConsultation(
   const shortAppointmentId = appointment.id.slice(0, 8);
   const payment = await prisma.payment.create({
     data: {
-      amount: args.totalPricePaise,
-      originalAmount: args.totalPricePaise,
-      taxAmount: 0,
-      currency: Currency.INR,
+      amountPaise: args.totalPricePaise,
+      originalAmountPaise: args.totalPricePaise,
+      taxAmountPaise: 0,
       paymentMethod: args.paymentMethod,
       paymentIntent: `pi_seed_${args.seedTag}_${shortAppointmentId}`,
       gatewayPaymentId: `pay_seed_${args.seedTag}_${shortAppointmentId}`,
@@ -120,7 +119,7 @@ async function seedCompletedOrgConsultation(
       {
         appointmentId: appointment.id,
         userId: args.learnerUserId,
-        role: ParticipantRole.CONSULTEE,
+        role: ParticipantRole.LEARNER,
         status: ParticipantStatus.ATTENDED,
         paymentId: payment.id,
         organizationId: args.learnerOrgId,
@@ -129,7 +128,7 @@ async function seedCompletedOrgConsultation(
       {
         appointmentId: appointment.id,
         userId: args.expertUserId,
-        role: ParticipantRole.CONSULTANT,
+        role: ParticipantRole.EXPERT,
         status: ParticipantStatus.ATTENDED,
         organizationId: args.hostOrgId,
       },
@@ -140,14 +139,14 @@ async function seedCompletedOrgConsultation(
     data: {
       organizationId: args.hostOrgId,
       paymentId: payment.id,
-      consultantProfileId: args.consultantProfileId,
+      expertProfileId: args.expertProfileId,
       role: EarningRole.OWNER,
       grossAmountPaise: args.totalPricePaise,
       platformFeePaise: args.platformFeePaise,
       orgSharePaise: args.orgSharePaise,
-      consultantSharePaise: args.consultantSharePaise,
+      expertSharePaise: args.expertSharePaise,
       status: EarningStatus.READY,
-      holdUntil: new Date(args.endsAt.getTime() + dayMs),
+      holdUntilAt: new Date(args.endsAt.getTime() + dayMs),
     },
   });
 
@@ -155,12 +154,12 @@ async function seedCompletedOrgConsultation(
     data: {
       appointmentId: appointment.id,
       appointmentOccurrenceId: occurrence.id,
-      consultantProfileId: args.consultantProfileId,
+      expertProfileId: args.expertProfileId,
       userId: args.learnerUserId,
       organizationId: args.appointmentOrgId,
       rating: args.rating,
       comment: args.comment,
-      raterRole: AppointmentFeedbackRole.CONSULTEE,
+      raterRole: AppointmentFeedbackRole.LEARNER,
     },
   });
 
@@ -194,7 +193,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
           include: {
             user: {
               include: {
-                consulteeProfile: true,
+                learnerProfile: true,
               },
             },
             programAssignments: {
@@ -210,13 +209,13 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       include: {
         memberships: {
           where: {
-            role: "EXPERT",
+            persona: "EXPERT",
             status: "ACTIVE",
-            consultantProfileId: { not: null },
+            expertProfileId: { not: null },
           },
           include: {
             user: true,
-            consultantProfile: {
+            expertProfile: {
               include: {
                 consultationPlans: { take: 1 },
               },
@@ -233,10 +232,10 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
           include: {
             user: {
               include: {
-                consulteeProfile: true,
+                learnerProfile: true,
               },
             },
-            consultantProfile: {
+            expertProfile: {
               include: {
                 consultationPlans: { take: 1 },
               },
@@ -268,28 +267,27 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
   ) {
     const existing = await prisma.consultationPlan.findFirst({
       where: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         organizationId: organizationId ?? null,
-        price: pricePaise,
+        pricePaise,
         archivedAt: null,
       },
-      select: { id: true, price: true },
+      select: { id: true, pricePaise: true },
     });
     if (existing) return existing;
     return await prisma.consultationPlan.create({
       data: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         organizationId: organizationId ?? null,
         title,
         description: "Enterprise coaching consultation session.",
         durationInHours: 1,
-        price: pricePaise,
-        priceCurrency: Currency.INR,
+        pricePaise,
         language: "English",
         level: "ADVANCED",
         visibility: organizationId ? "ORG_AND_PUBLIC" : "PUBLIC",
       },
-      select: { id: true, price: true },
+      select: { id: true, pricePaise: true },
     });
   }
 
@@ -306,12 +304,12 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
   // -------------------------------------------------------------------------
   const wiproLearners = wipro.memberships.filter(
     (m) =>
-      m.role === "LEARNER" &&
-      m.user.consulteeProfile &&
+      m.persona === "LEARNER" &&
+      m.user.learnerProfile &&
       m.programAssignments.length > 0,
   );
   const learnProExperts = learnPro.memberships.filter(
-    (m) => m.consultantProfile !== null,
+    (m) => m.expertProfile !== null,
   );
 
   for (
@@ -320,10 +318,10 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     i++
   ) {
     const learnerMembership = wiproLearners[i];
-    const consulteeProfile = learnerMembership.user.consulteeProfile!;
+    const learnerProfile = learnerMembership.user.learnerProfile!;
     const assignment = learnerMembership.programAssignments[0];
     const expertMembership = learnProExperts[i];
-    const consultantProfile = expertMembership.consultantProfile!;
+    const expertProfile = expertMembership.expertProfile!;
 
     const isOverage = i === 1;
     const baseCoveredPaise = 8_000 * 100;
@@ -332,7 +330,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     const coveredAccrualPaise = totalPricePaise - overagePaise;
 
     const plan = await ensureConsultationPlan(
-      consultantProfile.id,
+      expertProfile.id,
       `LearnPro Executive Advisory #${i + 1}`,
       totalPricePaise,
       learnPro.id,
@@ -349,11 +347,11 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
 
     const { appointment, payment } = await seedCompletedOrgConsultation({
       planId: plan.id,
-      consulteeProfileId: consulteeProfile.id,
+      learnerProfileId: learnerProfile.id,
       learnerUserId: learnerMembership.userId,
       learnerOrgId: wipro.id,
       expertUserId: expertMembership.userId,
-      consultantProfileId: consultantProfile.id,
+      expertProfileId: expertProfile.id,
       hostOrgId: learnPro.id,
       appointmentOrgId: wipro.id,
       billingAccountId: wipro.billingAccountId,
@@ -361,7 +359,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       endsAt,
       requestedAt: new Date(startsAt.getTime() - 3 * dayMs),
       totalPricePaise,
-      paymentMethod: "INVOICE",
+      paymentMethod: PaymentMethod.NONE,
       seedTag: `wipro_org_${i + 1}`,
       legs: isOverage
         ? [
@@ -385,7 +383,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
           ],
       platformFeePaise,
       orgSharePaise,
-      consultantSharePaise,
+      expertSharePaise: consultantSharePaise,
       rating: 5 - i,
       comment:
         i === 0
@@ -400,9 +398,6 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
         engagementsConsumed: 1,
         priceAtBookingPaise: totalPricePaise,
         wasOverage: isOverage,
-        platformBpsAtBooking: 1000,
-        orgBpsAtBooking: 1000,
-        consultantBpsAtBooking: 8000,
         appointmentIds: [appointment.id],
       },
     });
@@ -413,7 +408,6 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
         membershipId: learnerMembership.id,
         paymentId: payment.id,
         engagementsConsumed: 1,
-        minutesConsumed: 60,
         priceAtBookingPaise: totalPricePaise,
         wasOverage: isOverage,
         notes: "Seed: Wipro enterprise consultation booking",
@@ -437,7 +431,6 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
           basePaise: overagePaise,
           surchargePaise: 0,
           marginalPaise: overagePaise,
-          currency: Currency.INR,
           chargeStatus: OverageChargeStatus.ACCRUED,
           paymentId: payment.id,
         },
@@ -450,13 +443,13 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
   // -------------------------------------------------------------------------
   if (wiproLearners.length > 0 && learnProExperts.length > 0) {
     const learnerUser = wiproLearners[0].user;
-    const consulteeProfile = learnerUser.consulteeProfile!;
+    const learnerProfile = learnerUser.learnerProfile!;
     const hostExpert = learnProExperts[Math.min(2, learnProExperts.length - 1)];
-    const consultantProfile = hostExpert.consultantProfile!;
+    const expertProfile = hostExpert.expertProfile!;
     const pricePaise = 6_000 * 100;
 
     const plan = await ensureConsultationPlan(
-      consultantProfile.id,
+      expertProfile.id,
       "LearnPro Specialist Coaching",
       pricePaise,
       learnPro.id,
@@ -467,11 +460,11 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
 
     await seedCompletedOrgConsultation({
       planId: plan.id,
-      consulteeProfileId: consulteeProfile.id,
+      learnerProfileId: learnerProfile.id,
       learnerUserId: learnerUser.id,
       learnerOrgId: learnPro.id,
       expertUserId: hostExpert.userId,
-      consultantProfileId: consultantProfile.id,
+      expertProfileId: expertProfile.id,
       hostOrgId: learnPro.id,
       appointmentOrgId: learnPro.id,
       billingAccountId: null,
@@ -479,7 +472,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       endsAt,
       requestedAt: new Date(startsAt.getTime() - 2 * dayMs),
       totalPricePaise: pricePaise,
-      paymentMethod: "CARD",
+      paymentMethod: PaymentMethod.CARD,
       seedTag: "learnpro_host",
       legs: [
         {
@@ -490,7 +483,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       ],
       platformFeePaise: Math.round(pricePaise * 0.1),
       orgSharePaise: Math.round(pricePaise * 0.1),
-      consultantSharePaise: Math.round(pricePaise * 0.8),
+      expertSharePaise: Math.round(pricePaise * 0.8),
       rating: 5,
       comment: "Clear, well-structured LearnPro coaching session.",
     });
@@ -501,20 +494,20 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
   // -------------------------------------------------------------------------
   const iitStudents = iitMadras.memberships.filter(
     (m) =>
-      m.role === "LEARNER" &&
-      m.user.consulteeProfile &&
+      m.persona === "LEARNER" &&
+      m.user.learnerProfile &&
       m.programAssignments.length > 0,
   );
   const iitExperts = iitMadras.memberships.filter(
-    (m) => m.role === "EXPERT" && m.consultantProfile !== null,
+    (m) => m.persona === "EXPERT" && m.expertProfile !== null,
   );
 
   if (iitStudents.length > 0 && iitExperts.length > 0) {
     const studentMembership = iitStudents[0];
-    const consulteeProfile = studentMembership.user.consulteeProfile!;
+    const learnerProfile = studentMembership.user.learnerProfile!;
     const studentAssignment = studentMembership.programAssignments[0];
     const profMembership = iitExperts[0];
-    const profProfile = profMembership.consultantProfile!;
+    const profProfile = profMembership.expertProfile!;
     const pricePaise = 5_000 * 100; // ₹5,000 = 5,000 credits
 
     const plan = await ensureConsultationPlan(
@@ -531,11 +524,11 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
 
     const { appointment, payment } = await seedCompletedOrgConsultation({
       planId: plan.id,
-      consulteeProfileId: consulteeProfile.id,
+      learnerProfileId: learnerProfile.id,
       learnerUserId: studentMembership.userId,
       learnerOrgId: iitMadras.id,
       expertUserId: profMembership.userId,
-      consultantProfileId: profProfile.id,
+      expertProfileId: profProfile.id,
       hostOrgId: iitMadras.id,
       appointmentOrgId: iitMadras.id,
       billingAccountId: iitMadras.billingAccountId,
@@ -543,7 +536,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       endsAt,
       requestedAt: new Date(startsAt.getTime() - 2 * dayMs),
       totalPricePaise: pricePaise,
-      paymentMethod: "WALLET",
+      paymentMethod: PaymentMethod.NONE,
       seedTag: "iitm_hybrid",
       legs: [
         {
@@ -554,7 +547,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       ],
       platformFeePaise,
       orgSharePaise,
-      consultantSharePaise: 0,
+      expertSharePaise: 0,
       rating: 5,
       comment: "Invaluable faculty mentorship on our thesis methodology.",
     });
@@ -569,13 +562,12 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
             account: {
               kind: "WALLET",
               organizationId: iitMadras.id,
-              currency: "INR",
             },
             direction: "DEBIT",
             amountPaise: pricePaise,
           },
           {
-            account: { kind: "PLATFORM_FEE", currency: "INR" },
+            account: { kind: "PLATFORM_FEE" },
             direction: "CREDIT",
             amountPaise: platformFeePaise,
           },
@@ -583,7 +575,6 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
             account: {
               kind: "ORG_PAYABLE",
               organizationId: iitMadras.id,
-              currency: "INR",
             },
             direction: "CREDIT",
             amountPaise: orgSharePaise,
@@ -592,7 +583,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       });
       await prisma.billingAccount.update({
         where: { id: iitMadras.billingAccountId },
-        data: { walletBalance: { decrement: pricePaise } },
+        data: { walletBalancePaise: { decrement: pricePaise } },
       });
     }
 
@@ -603,9 +594,6 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
         engagementsConsumed: 1,
         priceAtBookingPaise: pricePaise,
         wasOverage: false,
-        platformBpsAtBooking: 1500,
-        orgBpsAtBooking: 8500,
-        consultantBpsAtBooking: 0,
         appointmentIds: [appointment.id],
       },
     });
@@ -616,7 +604,6 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
         membershipId: studentMembership.id,
         paymentId: payment.id,
         engagementsConsumed: 1,
-        minutesConsumed: 60,
         priceAtBookingPaise: pricePaise,
         wasOverage: false,
         notes: "Seed: IIT Madras credit-pool consultation booking",

@@ -14,8 +14,10 @@ import { z } from "zod";
 
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
+import { assertMoneyEffectMayRun } from "@/lib/backoffice/maintenance-gate";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import { ERASED_REPORT_TEXT } from "@/lib/support/erasure";
 import { UserRoleEnum } from "@/schemas/user";
 import {
   applyTransactionalEffects,
@@ -146,6 +148,11 @@ function applyModerationTransaction(
             "This report has already been resolved",
           );
         }
+        // An erased reporter's words were kept only for this decision.
+        await tx.moderationReport.updateMany({
+          where: { id: reportId, reportedBy: { erasedAt: { not: null } } },
+          data: ERASED_REPORT_TEXT,
+        });
 
         const action = await tx.moderationAction.create({
           data: {
@@ -190,6 +197,11 @@ function applyModerationTransaction(
   );
 }
 
+function mayModerateUsers(actorRole: string): boolean {
+  const role = UserRoleEnum.safeParse(actorRole);
+  return role.success && hasBackofficePermission(role.data, "users.moderate");
+}
+
 const ACCOUNT_DESTRUCTIVE = new Set<ModerationActionType>([
   "USER_BANNED",
   "USER_SUSPENDED",
@@ -211,9 +223,7 @@ export const POST = withOpsAction(
       const { actionType, suspensionDays, feedbackId } = body;
       const notes = body.notes ?? body.reason;
 
-      const role = UserRoleEnum.safeParse(actor.role);
-      const canModerateUsers =
-        role.success && hasBackofficePermission(role.data, "users.moderate");
+      const canModerateUsers = mayModerateUsers(actor.role);
       if (ACCOUNT_DESTRUCTIVE.has(actionType) && !canModerateUsers) {
         throw new OpsRefusal(
           "FORBIDDEN",
@@ -336,6 +346,17 @@ export const POST = withOpsAction(
           message: `Action '${actionType}' taken successfully`,
         },
       };
+    },
+  },
+  {
+    // A ban or suspension cancels the account's bookings after commit, which can refund them;
+    // a caller who may not ban is refused inside the door instead.
+    precheck: async ({ body, actor }) => {
+      if (
+        ACCOUNT_DESTRUCTIVE.has(body.actionType) &&
+        mayModerateUsers(actor.role)
+      )
+        await assertMoneyEffectMayRun("moderation-account-action");
     },
   },
 );

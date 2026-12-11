@@ -19,13 +19,13 @@ let removedSinceRead: string[] = [];
 
 const collaboratorRow = (userId: string) => ({
   role: "CO_HOST",
-  consultantProfile: { userId, user: { id: userId } },
+  expertProfile: { userId, user: { id: userId } },
 });
 const plan = {
   id: "plan-1",
   title: "Intro",
   organizationId: null,
-  consultantProfile: { user: { id: "u-host" } },
+  expertProfile: { user: { id: "u-host" } },
   collaborators: [collaboratorRow("u-kept"), collaboratorRow("u-removed")],
 };
 const mockDb = {
@@ -47,14 +47,14 @@ const mockDb = {
   collaborator: {
     findFirst: jest.fn(async (args: unknown) => {
       const { where } = args as {
-        where: { consultantProfile: { userId: string } };
+        where: { expertProfile: { userId: string } };
       };
-      return removedSinceRead.includes(where.consultantProfile.userId)
+      return removedSinceRead.includes(where.expertProfile.userId)
         ? null
         : { id: "c-1" };
     }),
   },
-  streamRevocationRetry: {
+  streamRevocationOutbox: {
     updateMany: jest.fn(async () => ({ count: 0 })),
     createMany: jest.fn(async () => ({ count: 1 })),
   },
@@ -102,8 +102,8 @@ const reChecked = () =>
     new Set(
       mockDb.collaborator.findFirst.mock.calls.map(
         ([args]) =>
-          (args as { where: { consultantProfile: { userId: string } } }).where
-            .consultantProfile.userId,
+          (args as { where: { expertProfile: { userId: string } } }).where
+            .expertProfile.userId,
       ),
     ),
   );

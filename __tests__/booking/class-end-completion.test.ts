@@ -58,7 +58,7 @@ jest.mock("../../lib/prisma", () => {
       },
       webinar: emptyTable(),
       consultation: emptyTable(),
-      subscription: emptyTable(),
+      mentorship: emptyTable(),
       trial: emptyTable(),
       appointmentOccurrence: emptyTable(),
       $transaction: (fn: (tx: unknown) => unknown, opts?: unknown) =>
@@ -68,7 +68,7 @@ jest.mock("../../lib/prisma", () => {
 });
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
-  withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/booking/session-outcome-sweep", () => ({
   __esModule: true,

@@ -129,20 +129,6 @@ export function heldOccurrence(userId: string) {
           },
         ],
       },
-      // 3. A call held before attendance came from Stream's record, with your
-      //    MeetingAttendance row and a closed room. Nothing writes those rows now,
-      //    so this keeps every session the earlier rule accepted and admits no new one.
-      {
-        AND: [
-          { attendances: { some: { userId } } },
-          {
-            OR: [
-              { meeting: { endedAt: { not: null } } },
-              { endsAt: { lt: new Date() } },
-            ],
-          },
-        ],
-      },
     ],
   };
 }
@@ -292,8 +278,8 @@ export function exclusionUnpublishesScore(
  *  type, so a new dependency here fails the build there, not an operator's
  *  pre-flight against production data. */
 export type ScoringTx = {
-  consultantReview: Pick<Tx["consultantReview"], "findMany">;
-  consultantProfile: Pick<Tx["consultantProfile"], "update">;
+  expertReview: Pick<Tx["expertReview"], "findMany">;
+  expertProfile: Pick<Tx["expertProfile"], "update">;
 };
 
 /**
@@ -314,8 +300,8 @@ async function recomputeSingleConsultantRating(
   consultantProfileId: string,
   now: Date,
 ): Promise<void> {
-  const liveRows = await tx.consultantReview.findMany({
-    where: { consultantProfileId, deletedAt: null },
+  const liveRows = await tx.expertReview.findMany({
+    where: { expertProfileId: consultantProfileId, deletedAt: null },
     select: {
       rating: true,
       track: true,
@@ -330,7 +316,7 @@ async function recomputeSingleConsultantRating(
   const one = scoreTrack(oneToOnePoints(rows), MIN_RATED_CLIENTS_ONE_TO_ONE);
   const group = scoreTrack(groupPoints(rows), MIN_RATED_EVENTS_GROUP);
 
-  await tx.consultantProfile.update({
+  await tx.expertProfile.update({
     where: { id: consultantProfileId },
     data: {
       publishedRatingOneToOne: one.published,
@@ -345,8 +331,8 @@ async function recomputeSingleConsultantRating(
 function isFullTx(tx: ScoringTx | Tx): tx is Tx {
   return (
     "appointment" in tx &&
-    "create" in tx.consultantReview &&
-    "update" in tx.consultantReview
+    "create" in tx.expertReview &&
+    "update" in tx.expertReview
   );
 }
 
@@ -355,14 +341,14 @@ function collectPresentersByAppointment(
     id: string;
     webinar: {
       webinarPlan: {
-        consultantProfileId: string | null;
-        collaborators: Array<{ consultantProfileId: string }>;
+        expertProfileId: string | null;
+        collaborators: Array<{ expertProfileId: string }>;
       };
     } | null;
     class: {
       classPlan: {
-        consultantProfileId: string | null;
-        collaborators: Array<{ consultantProfileId: string }>;
+        expertProfileId: string | null;
+        collaborators: Array<{ expertProfileId: string }>;
       };
     } | null;
   }>,
@@ -376,13 +362,13 @@ function collectPresentersByAppointment(
 
   for (const appt of appointments) {
     const plan = appt.webinar?.webinarPlan ?? appt.class?.classPlan;
-    if (plan?.consultantProfileId !== primaryConsultantProfileId) {
+    if (plan?.expertProfileId !== primaryConsultantProfileId) {
       continue;
     }
     const presenterIds = [
       ...new Set(
         plan.collaborators
-          .map((c) => c.consultantProfileId)
+          .map((c) => c.expertProfileId)
           .filter((id) => id !== primaryConsultantProfileId),
       ),
     ];
@@ -403,7 +389,7 @@ async function syncPresenterReviewCopy(
   presenterId: string,
   source: {
     appointmentId: string;
-    consulteeProfileId: string;
+    learnerProfileId: string;
     ratingUnitId: string;
     rating: number;
     reviewDescription: string | null;
@@ -427,12 +413,12 @@ async function syncPresenterReviewCopy(
 ): Promise<boolean> {
   if (!existing) {
     if (source.deletedAt !== null) return false;
-    await tx.consultantReview.create({
+    await tx.expertReview.create({
       data: {
         rating: source.rating,
         reviewDescription: source.reviewDescription,
-        consultantProfileId: presenterId,
-        consulteeProfileId: source.consulteeProfileId,
+        expertProfileId: presenterId,
+        learnerProfileId: source.learnerProfileId,
         appointmentId: source.appointmentId,
         isAnonymous: source.isAnonymous,
         track: "GROUP",
@@ -460,7 +446,7 @@ async function syncPresenterReviewCopy(
 
   if (!contentChanged && !moderationChanged) return false;
 
-  await tx.consultantReview.update({
+  await tx.expertReview.update({
     where: { id: existing.id },
     data: {
       rating: source.rating,
@@ -485,16 +471,16 @@ async function fanOutGroupSessionReviews(
   primaryConsultantProfileId: string,
   now: Date,
 ): Promise<void> {
-  const groupReviews = await tx.consultantReview.findMany({
+  const groupReviews = await tx.expertReview.findMany({
     where: {
-      consultantProfileId: primaryConsultantProfileId,
+      expertProfileId: primaryConsultantProfileId,
       track: "GROUP",
       appointmentId: { not: null },
       ratingUnitId: { not: null },
     },
     select: {
       appointmentId: true,
-      consulteeProfileId: true,
+      learnerProfileId: true,
       ratingUnitId: true,
       rating: true,
       reviewDescription: true,
@@ -522,10 +508,10 @@ async function fanOutGroupSessionReviews(
         select: {
           webinarPlan: {
             select: {
-              consultantProfileId: true,
+              expertProfileId: true,
               collaborators: {
                 where: { status: "ACCEPTED", tier: "PRESENTER" },
-                select: { consultantProfileId: true },
+                select: { expertProfileId: true },
               },
             },
           },
@@ -535,10 +521,10 @@ async function fanOutGroupSessionReviews(
         select: {
           classPlan: {
             select: {
-              consultantProfileId: true,
+              expertProfileId: true,
               collaborators: {
                 where: { status: "ACCEPTED", tier: "PRESENTER" },
-                select: { consultantProfileId: true },
+                select: { expertProfileId: true },
               },
             },
           },
@@ -552,7 +538,7 @@ async function fanOutGroupSessionReviews(
   if (targetPresenterIds.length === 0) return;
 
   const consulteeIds = [
-    ...new Set(groupReviews.map((r) => r.consulteeProfileId)),
+    ...new Set(groupReviews.map((r) => r.learnerProfileId)),
   ];
   const unitIds = [
     ...new Set(
@@ -564,17 +550,17 @@ async function fanOutGroupSessionReviews(
 
   // Query without `deletedAt: null` because `consultant_review_pair_track_event_key`
   // enforces uniqueness across all non-null track rows regardless of soft deletion.
-  const existingRows = await tx.consultantReview.findMany({
+  const existingRows = await tx.expertReview.findMany({
     where: {
-      consultantProfileId: { in: targetPresenterIds },
-      consulteeProfileId: { in: consulteeIds },
+      expertProfileId: { in: targetPresenterIds },
+      learnerProfileId: { in: consulteeIds },
       track: "GROUP",
       ratingUnitId: { in: unitIds },
     },
     select: {
       id: true,
-      consultantProfileId: true,
-      consulteeProfileId: true,
+      expertProfileId: true,
+      learnerProfileId: true,
       ratingUnitId: true,
       rating: true,
       reviewDescription: true,
@@ -591,7 +577,7 @@ async function fanOutGroupSessionReviews(
   ): string => `${consultantId}|${consulteeId}|${unitId}`;
   const existingMap = new Map(
     existingRows.map((row) => [
-      keyOf(row.consultantProfileId, row.consulteeProfileId, row.ratingUnitId!),
+      keyOf(row.expertProfileId, row.learnerProfileId, row.ratingUnitId!),
       row,
     ]),
   );
@@ -603,7 +589,7 @@ async function fanOutGroupSessionReviews(
       presentersByAppointment.get(source.appointmentId) ?? [];
     for (const presenterId of presenterIds) {
       const existing = existingMap.get(
-        keyOf(presenterId, source.consulteeProfileId, source.ratingUnitId),
+        keyOf(presenterId, source.learnerProfileId, source.ratingUnitId),
       );
       const updated = await syncPresenterReviewCopy(
         tx,
@@ -640,7 +626,7 @@ export async function recomputeConsultantRating(
 /** One session a consultee is entitled to review. */
 export interface ReviewableSession {
   appointmentId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   /** Whose profile this review lands on — the card says the name, because that
    *  is who the user thinks they are reviewing. */
   consultantName: string | null;
@@ -670,7 +656,7 @@ type AppointmentRow = Awaited<
 >[number];
 
 function loadReviewableAppointments(
-  consulteeProfileId: string,
+  learnerProfileId: string,
   userId: string,
   appointmentId?: string,
   consultantProfileId?: string,
@@ -682,8 +668,8 @@ function loadReviewableAppointments(
       ...(appointmentId ? { id: appointmentId } : {}),
       ...(unreviewedOnly
         ? {
-            consultantReviews: {
-              none: { consulteeProfileId, deletedAt: null },
+            expertReviews: {
+              none: { learnerProfileId, deletedAt: null },
             },
           }
         : {}),
@@ -692,27 +678,29 @@ function loadReviewableAppointments(
         // 1:1 arms — the wrapper IS the relationship, so ownership is the gate.
         {
           consultation: {
-            requestedById: consulteeProfileId,
+            requestedById: learnerProfileId,
             ...(consultantProfileId
-              ? { consultationPlan: { consultantProfileId } }
+              ? { consultationPlan: { expertProfileId: consultantProfileId } }
               : {}),
           },
           occurrences: { some: heldOccurrence(userId) },
         },
         {
-          subscription: {
-            requestedById: consulteeProfileId,
+          mentorship: {
+            requestedById: learnerProfileId,
             ...(consultantProfileId
-              ? { subscriptionPlan: { consultantProfileId } }
+              ? { mentorshipPlan: { expertProfileId: consultantProfileId } }
               : {}),
           },
           occurrences: { some: heldOccurrence(userId) },
         },
         {
           trial: {
-            consulteeProfileId,
+            learnerProfileId,
             status: { in: ["COMPLETED", "CONVERTED"] },
-            ...(consultantProfileId ? { consultantProfileId } : {}),
+            ...(consultantProfileId
+              ? { expertProfileId: consultantProfileId }
+              : {}),
           },
           occurrences: { some: heldOccurrence(userId) },
         },
@@ -724,38 +712,42 @@ function loadReviewableAppointments(
         {
           webinarId: { not: null },
           ...(consultantProfileId
-            ? { webinar: { webinarPlan: { consultantProfileId } } }
+            ? {
+                webinar: {
+                  webinarPlan: { expertProfileId: consultantProfileId },
+                },
+              }
             : {}),
           NOT: {
             webinar: {
               webinarPlan: {
                 collaborators: {
-                  some: { status: "ACCEPTED", consultantProfile: { userId } },
+                  some: { status: "ACCEPTED", expertProfile: { userId } },
                 },
               },
             },
           },
           occurrences: { some: heldOccurrence(userId) },
           participants: { some: liveParticipant(userId) },
-          payment: { some: { userId, paymentStatus: "SUCCEEDED" } },
+          payments: { some: { userId, paymentStatus: "SUCCEEDED" } },
         },
         {
           classId: { not: null },
           ...(consultantProfileId
-            ? { class: { classPlan: { consultantProfileId } } }
+            ? { class: { classPlan: { expertProfileId: consultantProfileId } } }
             : {}),
           NOT: {
             class: {
               classPlan: {
                 collaborators: {
-                  some: { status: "ACCEPTED", consultantProfile: { userId } },
+                  some: { status: "ACCEPTED", expertProfile: { userId } },
                 },
               },
             },
           },
           occurrences: { some: heldOccurrence(userId) },
           participants: { some: liveParticipant(userId) },
-          payment: { some: { userId, paymentStatus: "SUCCEEDED" } },
+          payments: { some: { userId, paymentStatus: "SUCCEEDED" } },
         },
       ],
     },
@@ -770,8 +762,8 @@ function loadReviewableAppointments(
           consultationPlan: {
             select: {
               title: true,
-              consultantProfileId: true,
-              consultantProfile: {
+              expertProfileId: true,
+              expertProfile: {
                 select: {
                   ...publicProfileFacts,
                   user: { select: { name: true } },
@@ -781,13 +773,13 @@ function loadReviewableAppointments(
           },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               title: true,
-              consultantProfileId: true,
-              consultantProfile: {
+              expertProfileId: true,
+              expertProfile: {
                 select: {
                   ...publicProfileFacts,
                   user: { select: { name: true } },
@@ -799,8 +791,8 @@ function loadReviewableAppointments(
       },
       trial: {
         select: {
-          consultantProfileId: true,
-          consultantProfile: {
+          expertProfileId: true,
+          expertProfile: {
             select: { ...publicProfileFacts, user: { select: { name: true } } },
           },
         },
@@ -810,8 +802,8 @@ function loadReviewableAppointments(
           webinarPlan: {
             select: {
               title: true,
-              consultantProfileId: true,
-              consultantProfile: {
+              expertProfileId: true,
+              expertProfile: {
                 select: {
                   ...publicProfileFacts,
                   user: { select: { name: true } },
@@ -826,8 +818,8 @@ function loadReviewableAppointments(
           classPlan: {
             select: {
               title: true,
-              consultantProfileId: true,
-              consultantProfile: {
+              expertProfileId: true,
+              expertProfile: {
                 select: {
                   ...publicProfileFacts,
                   user: { select: { name: true } },
@@ -866,7 +858,7 @@ type ExistingReview = {
 };
 
 /** The columns that key a review inside one (consultant, consultee) pair. */
-type ReviewKey = { track: ReviewTrack | null; ratingUnitId: string | null };
+type ReviewKey = { track: ReviewTrack; ratingUnitId: string | null };
 
 function ratingUnitForAppointment(row: {
   webinarId: string | null;
@@ -882,21 +874,21 @@ function describe(
   reviewByConsultant: Map<string, (ExistingReview & ReviewKey)[]>,
 ): ReviewableSession | null {
   const consultantProfileId =
-    row.consultation?.consultationPlan?.consultantProfileId ??
-    row.subscription?.subscriptionPlan?.consultantProfileId ??
-    row.trial?.consultantProfileId ??
-    row.webinar?.webinarPlan?.consultantProfileId ??
-    row.class?.classPlan?.consultantProfileId ??
+    row.consultation?.consultationPlan?.expertProfileId ??
+    row.mentorship?.mentorshipPlan?.expertProfileId ??
+    row.trial?.expertProfileId ??
+    row.webinar?.webinarPlan?.expertProfileId ??
+    row.class?.classPlan?.expertProfileId ??
     null;
   // Group plans may carry no consultant at all; there is nobody to review.
   if (!consultantProfileId) return null;
 
   const profile =
-    row.consultation?.consultationPlan?.consultantProfile ??
-    row.subscription?.subscriptionPlan?.consultantProfile ??
-    row.trial?.consultantProfile ??
-    row.webinar?.webinarPlan?.consultantProfile ??
-    row.class?.classPlan?.consultantProfile ??
+    row.consultation?.consultationPlan?.expertProfile ??
+    row.mentorship?.mentorshipPlan?.expertProfile ??
+    row.trial?.expertProfile ??
+    row.webinar?.webinarPlan?.expertProfile ??
+    row.class?.classPlan?.expertProfile ??
     null;
 
   const track = trackForAppointment(row);
@@ -912,14 +904,14 @@ function describe(
 
   return {
     appointmentId: row.id,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     consultantName: profile?.user?.name ?? null,
     track,
     ratingUnitId,
     appointmentType: row.appointmentType,
     title:
       row.consultation?.consultationPlan?.title ??
-      row.subscription?.subscriptionPlan?.title ??
+      row.mentorship?.mentorshipPlan?.title ??
       row.webinar?.webinarPlan?.title ??
       row.class?.classPlan?.title ??
       "Session",
@@ -931,32 +923,30 @@ function describe(
 }
 
 /**
- * #1549 — which of a consultee's reviews of one consultant is "their review" of
- * this session: the row keyed exactly on (track, event), else a NULL-track legacy
- * row, which the write path then adopts into the track. The POST route applies
- * the same rule, so the composer never shows a review the write would not update.
+ * Which of a consultee's reviews of one consultant is "their review" of this
+ * session: the row keyed exactly on (track, event). The POST route applies the
+ * same rule, so the composer never shows a review the write would not update.
  */
 export function pickExistingReview<
-  T extends { track: ReviewTrack | null; ratingUnitId: string | null },
+  T extends { track: ReviewTrack; ratingUnitId: string | null },
 >(rows: T[], track: ReviewTrack, ratingUnitId: string | null): T | null {
   return (
     rows.find((r) => r.track === track && r.ratingUnitId === ratingUnitId) ??
-    rows.find((r) => r.track === null) ??
     null
   );
 }
 
 /** This consultee's live reviews of each of the given consultants, all tracks and events. */
 async function reviewsByConsultant(
-  consulteeProfileId: string,
+  learnerProfileId: string,
   consultantProfileIds: string[],
 ): Promise<Map<string, (ExistingReview & ReviewKey)[]>> {
   if (consultantProfileIds.length === 0) return new Map();
-  const rows = await prisma.consultantReview.findMany({
+  const rows = await prisma.expertReview.findMany({
     where: {
-      consulteeProfileId,
+      learnerProfileId,
       deletedAt: null,
-      consultantProfileId: { in: consultantProfileIds },
+      expertProfileId: { in: consultantProfileIds },
     },
     select: {
       id: true,
@@ -964,13 +954,13 @@ async function reviewsByConsultant(
       reviewDescription: true,
       ratingCause: true,
       isAnonymous: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       track: true,
       ratingUnitId: true,
     },
   });
   const out = new Map<string, (ExistingReview & ReviewKey)[]>();
-  for (const { consultantProfileId, ...r } of rows) {
+  for (const { expertProfileId: consultantProfileId, ...r } of rows) {
     const acc = out.get(consultantProfileId);
     if (acc) acc.push(r);
     else out.set(consultantProfileId, [r]);
@@ -989,32 +979,30 @@ async function orgHostedAppointmentIds(
   rows: {
     id: string;
     organizationId: string | null;
-    consultantProfileId: string;
+    expertProfileId: string;
   }[],
 ): Promise<Set<string>> {
   const scoped = rows.filter((r) => r.organizationId !== null);
   if (scoped.length === 0) return new Set();
   const hosted = await prisma.membership.findMany({
     where: {
-      role: "EXPERT",
+      persona: "EXPERT",
       status: "ACTIVE",
       payoutRecipient: "ORGANIZATION",
       OR: scoped.map((r) => ({
         organizationId: r.organizationId!,
-        consultantProfileId: r.consultantProfileId,
+        expertProfileId: r.expertProfileId,
       })),
     },
-    select: { organizationId: true, consultantProfileId: true },
+    select: { organizationId: true, expertProfileId: true },
   });
   const key = (org: string, consultant: string) => `${org}:${consultant}`;
   const hostedKeys = new Set(
-    hosted.map((m) => key(m.organizationId, m.consultantProfileId!)),
+    hosted.map((m) => key(m.organizationId, m.expertProfileId!)),
   );
   return new Set(
     scoped
-      .filter((r) =>
-        hostedKeys.has(key(r.organizationId!, r.consultantProfileId)),
-      )
+      .filter((r) => hostedKeys.has(key(r.organizationId!, r.expertProfileId)))
       .map((r) => r.id),
   );
 }
@@ -1022,7 +1010,7 @@ async function orgHostedAppointmentIds(
 /** Resolve a batch of appointment rows into reviewable sessions. */
 async function describeAll(
   rows: AppointmentRow[],
-  consulteeProfileId: string,
+  learnerProfileId: string,
 ): Promise<ReviewableSession[]> {
   const described = rows
     .map((row) => ({ row, session: describe(row, new Map()) }))
@@ -1034,15 +1022,15 @@ async function describeAll(
     described.map(({ row, session }) => ({
       id: row.id,
       organizationId: row.organizationId,
-      consultantProfileId: session.consultantProfileId,
+      expertProfileId: session.expertProfileId,
     })),
   );
   const eligible = described.filter(({ row }) => !hostedIds.has(row.id));
   const consultantIds = [
-    ...new Set(eligible.map(({ session }) => session.consultantProfileId)),
+    ...new Set(eligible.map(({ session }) => session.expertProfileId)),
   ];
   const byConsultant = await reviewsByConsultant(
-    consulteeProfileId,
+    learnerProfileId,
     consultantIds,
   );
   return eligible
@@ -1052,20 +1040,20 @@ async function describeAll(
 
 /** Every session this consultee may review, newest first. */
 export async function listReviewableSessions(
-  consulteeProfileId: string,
+  learnerProfileId: string,
   userId: string,
   consultantProfileId?: string,
   options?: { unreviewedOnly?: boolean },
 ): Promise<ReviewableSession[]> {
   await settleRecentAttendance(userId);
   const rows = await loadReviewableAppointments(
-    consulteeProfileId,
+    learnerProfileId,
     userId,
     undefined,
     consultantProfileId,
     options?.unreviewedOnly,
   );
-  const sessions = await describeAll(rows, consulteeProfileId);
+  const sessions = await describeAll(rows, learnerProfileId);
   return options?.unreviewedOnly
     ? sessions.filter((session) => !session.reviewed)
     : sessions;
@@ -1077,15 +1065,15 @@ export async function listReviewableSessions(
  * would leak whether an appointment exists.
  */
 export async function resolveReviewableSession(
-  consulteeProfileId: string,
+  learnerProfileId: string,
   userId: string,
   appointmentId: string,
 ): Promise<ReviewableSession | null> {
   await settleRecentAttendance(userId, { appointmentId });
   const rows = await loadReviewableAppointments(
-    consulteeProfileId,
+    learnerProfileId,
     userId,
     appointmentId,
   );
-  return (await describeAll(rows, consulteeProfileId))[0] ?? null;
+  return (await describeAll(rows, learnerProfileId))[0] ?? null;
 }

@@ -16,14 +16,16 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payoutAccount: {
+      findUnique: jest.fn().mockResolvedValue(null),
       findFirst: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn(),
       create: jest.fn(),
     },
-    consultantPayout: { count: jest.fn().mockResolvedValue(0) },
-    consultantEarnings: { count: jest.fn().mockResolvedValue(0) },
-    consultantProfile: { findUniqueOrThrow: jest.fn() },
+    expertPayout: { count: jest.fn().mockResolvedValue(0) },
+    expertEarnings: { count: jest.fn().mockResolvedValue(0) },
+    expertProfile: { findUniqueOrThrow: jest.fn() },
+    $executeRaw: jest.fn().mockResolvedValue(1),
     $transaction: jest.fn(),
   },
 }));
@@ -83,9 +85,9 @@ function setup(overrides: SetupOverrides = {}): PayoutSetup {
   const taxInfo: PayoutSetup["taxInfo"] = {
     hasTaxInfo: false,
     panMasked: null,
-    panVerified: false,
+    isPanVerified: false,
     gstin: null,
-    gstinVerified: false,
+    isGstinVerified: false,
     country: "IN",
     isIndianResident: true,
     taxEntityType: null,
@@ -98,7 +100,7 @@ function setup(overrides: SetupOverrides = {}): PayoutSetup {
   return {
     accounts,
     requirements: payoutRequirements({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       taxInfo: taxInfo.panMasked
         ? {
             panLast4: taxInfo.panMasked.slice(-4),
@@ -204,9 +206,10 @@ describe("Y2-2 reverse penny drop persists a reference-only row", () => {
     (prisma.$transaction as jest.Mock).mockImplementation(
       (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
     );
-    (prisma.consultantProfile.findUniqueOrThrow as jest.Mock).mockResolvedValue(
-      { user: { name: "Asha", email: "a@x.in" }, payoutAccounts: [] },
-    );
+    (prisma.expertProfile.findUniqueOrThrow as jest.Mock).mockResolvedValue({
+      user: { name: "Asha", email: "a@x.in" },
+      payoutAccounts: [],
+    });
     (prisma.payoutAccount.create as jest.Mock).mockImplementation(
       async ({ data }: { data: Record<string, unknown> }) => ({
         id: "pa-new",
@@ -224,6 +227,7 @@ describe("Y2-2 reverse penny drop persists a reference-only row", () => {
       razorpayFundAccId: "fa_1",
       razorpayContactId: "cont_1",
       accountHolderName: "ASHA RAO",
+      fundAccountValidationId: "fav_1",
       isVerified: true,
       isDefault: true,
     });
@@ -262,7 +266,7 @@ describe("Y2-2 reverse penny drop persists a reference-only row", () => {
 describe("Y2-3 Home needs-you row", () => {
   const reqs = (overrides: Partial<Parameters<typeof payoutRequirements>[0]>) =>
     payoutRequirements({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       taxInfo: null,
       defaultAccount: null,
       earningsCount: 1,

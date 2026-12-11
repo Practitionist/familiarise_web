@@ -41,6 +41,10 @@ flowchart LR
     PROBE["/api/health/jobs<br/>bearer CRON_SECRET"]
     HEALTH["/api/health<br/>public"]
     DIGEST["ops-digest<br/>daily 03:50 UTC"]
+    CANARY["sentry-ingest-canary<br/>daily 00:50 UTC"]
+  end
+  subgraph GH["GitHub Actions"]
+    GHCHECK["cron-heartbeat.yml<br/>daily, scheduled 04:40 UTC"]
   end
   subgraph BS["Better Stack"]
     BSHOME["HTTP monitor: homepage"]
@@ -48,6 +52,8 @@ flowchart LR
     BSPROBE["HTTP monitor: job fleet probe"]
     BSTICK["Heartbeat: cron-tick"]
     BSDIG["Heartbeat: ops digest"]
+    BSCAN["Heartbeat: sentry-canary<br/>(to create)"]
+    BSACT["Heartbeat: actions-daily<br/>(to create)"]
   end
   subgraph SE["Sentry"]
     SECRON["Cron monitor: cron-tick"]
@@ -60,12 +66,17 @@ flowchart LR
   JOBS -- "rows read by" --> PROBE
   DIGEST -- "ping after send" --> BSDIG
   DIGEST -- "email" --> HUMAN
+  CANARY -- "ping, or /fail when rejecting" --> BSCAN
+  CANARY -- "email when unhealthy" --> HUMAN
+  GHCHECK -- "ping after a passing check" --> BSACT
   BSHOME -- "polls" --> App
   BSHEALTH -- "polls" --> HEALTH
   BSPROBE -- "polls" --> PROBE
   SEUP -- "polls" --> PROBE
   BSTICK --> HUMAN
   BSDIG --> HUMAN
+  BSCAN --> HUMAN
+  BSACT --> HUMAN
   BSPROBE --> HUMAN
   BSHOME --> HUMAN
   BSHEALTH --> HUMAN
@@ -73,24 +84,24 @@ flowchart LR
   SEUP --> HUMAN
 ```
 
-Read the diagram this way: the app pushes pings to the vendors (the ticker and the digest), and the vendors pull from the app (the HTTP monitors). A push can only be missed, which is what a heartbeat detects. A pull can only fail, which is what an HTTP monitor detects. The probe is the one place where the database facts (the run rows) are turned into an HTTP status that a vendor can alert on.
+Read the diagram this way: the app pushes pings to the vendors (the ticker, the digest and the Sentry canary), and so does the daily Actions check, and the vendors pull from the app (the HTTP monitors). A push can only be missed, which is what a heartbeat detects. A pull can only fail, which is what an HTTP monitor detects. The probe is the one place where the database facts (the run rows) are turned into an HTTP status that a vendor can alert on.
 
 ## 4. The detector matrix
 
 This table is the as-built state on 2026-11-05. The "Not covered" column is as important as the others.
 
-| Question                                      | Endpoint or signal                                                    | Vendor that watches it                                                              | Not covered                                                                                                                                                  |
-| --------------------------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Is the site up?                               | Homepage, and `/api/health`. The probe also fails if the app is down. | Better Stack (monitors 4093821 and 4093822).                                        | A correct response says nothing about whether any job ran.                                                                                                   |
-| Are the database, Redis and Stream reachable? | `/api/health`, public and cheap.                                      | Better Stack only.                                                                  | Its `cron.stale` field never changes the status by design (the status depends on the database, Redis and maintenance only), so it cannot catch a dead fleet. |
-| Is the ticker alive?                          | Heartbeat ping and cron check-in, each tick.                          | Two vendors: Better Stack heartbeat 521597 and the Sentry cron monitor `cron-tick`. | It proves the ticker fired, not that any job ran.                                                                                                            |
-| Did every scheduled job run in time?          | `/api/health/jobs`, bearer-authenticated.                             | Two vendors: Better Stack monitor 5189236 and Sentry uptime monitor 7689936.        | Only `paging`-tier jobs turn it red. Housekeeping jobs in `WATCHED_TARGETS` show in the console and the digest. It does not prove vendor effects are right.  |
-| Did the daily digest arrive?                  | Digest heartbeat, pinged only after a successful send.                | One vendor, by design: Better Stack heartbeat 523773.                               | A digest that arrives but is wrong. The email is itself the human-facing signal, so a second watcher adds little.                                            |
-| Is Sentry blind?                              | The ingest canary, daily.                                             | The canary's own email and Better Stack log line.                                   | **Known open gap:** `SENTRY_STATS_TOKEN` is unset, so the canary is currently skipped every day. Nothing says that Sentry might be blind.                    |
+| Question                                      | Endpoint or signal                                                    | Vendor that watches it                                                                                                                                                               | Not covered                                                                                                                                                                                                                           |
+| --------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Is the site up?                               | Homepage, and `/api/health`. The probe also fails if the app is down. | Better Stack (monitors 4093821 and 4093822).                                                                                                                                         | A correct response says nothing about whether any job ran.                                                                                                                                                                            |
+| Are the database, Redis and Stream reachable? | `/api/health`, public and cheap.                                      | Better Stack only.                                                                                                                                                                   | Its `cron.stale` field never changes the status by design (the status depends on the database, Redis and maintenance only), so it cannot catch a dead fleet.                                                                          |
+| Is the ticker alive?                          | Heartbeat ping and cron check-in, each tick.                          | Two vendors: Better Stack heartbeat 521597 and the Sentry cron monitor `cron-tick`.                                                                                                  | It proves the ticker fired, not that any job ran.                                                                                                                                                                                     |
+| Did every scheduled job run in time?          | `/api/health/jobs`, bearer-authenticated.                             | Two vendors: Better Stack monitor 5189236 and Sentry uptime monitor 7689936.                                                                                                         | Only `paging`-tier jobs turn it red. Housekeeping jobs in `WATCHED_TARGETS` show in the console and the digest. It does not prove vendor effects are right.                                                                           |
+| Did the daily digest arrive?                  | Digest heartbeat, pinged only after a successful send.                | One vendor, by design: Better Stack heartbeat 523773.                                                                                                                                | A digest that arrives but is wrong. The email is itself the human-facing signal, so a second watcher adds little.                                                                                                                     |
+| Is Sentry blind?                              | The ingest canary, daily.                                             | The canary's own email and Better Stack log line, and (planned) the `sentry-canary` Better Stack heartbeat, which a `rejecting` verdict marks as failed without depending on Resend. | **Known open gap:** `SENTRY_STATS_TOKEN` is unset, so the canary is currently skipped every day, and a skip sends no ping. Nothing says that Sentry might be blind. A canary that never runs is the probe's job, not the heartbeat's. |
 
 ### Why `/api/health` and `/api/health/jobs` are not redundant
 
-They answer different questions. `/api/health` asks "can the app reach its dependencies right now", is public, is cached for 30 seconds when healthy, and reads nothing from the run history. `/api/health/jobs` asks "did every scheduled job produce evidence of a run inside its freshness budget", requires the bearer secret, is never cached, and reads the run history. The probe can answer 503 for five distinct reasons, which is why a monitor on the status code alone is enough but an operator must read the body: `JOB_OVERDUE` (a paging job has no evidence in its budget), `STANDING_CONFIG_SKIP` (after live Razorpay keys, a paging job has skipped for a missing setting for more than 7 days), `RELEASE_LAG_OVERDUE` (a held release), `JOB_ENVIRONMENT_UNCONFIGURED` (the deployment has no environment label) and `JOB_HISTORY_UNAVAILABLE` (the run history could not be read). A wrong bearer is a 401 before any query.
+They answer different questions. `/api/health` asks "can the app reach its dependencies right now", is public, is cached for 30 seconds when healthy, and reads nothing from the run history. `/api/health/jobs` asks "did every scheduled job produce evidence of a run inside its freshness budget", requires the bearer secret, is never cached, and reads the run history. The probe can answer 503 for five distinct reasons, which is why a monitor on the status code alone is enough but an operator must read the body: `JOB_OVERDUE` (a paging job has no evidence in its budget), `STANDING_CONFIG_SKIP` (after live Razorpay keys, a paging job's newest run is an unexpected skip for a missing setting), `RELEASE_LAG_OVERDUE` (a held release), `JOB_ENVIRONMENT_UNCONFIGURED` (the deployment has no environment label) and `JOB_HISTORY_UNAVAILABLE` (the run history could not be read). A wrong bearer is a 401 before any query.
 
 ### Which overlap is deliberate
 
@@ -130,9 +141,9 @@ Everything here is read-only except step 6, which runs one job. Never paste the 
 
    ```sql
    SELECT "jobName", status, "startedAt", "endedAt",
-          result->>'outcome' AS outcome
+          outcome
    FROM "SystemJobExecution"
-   WHERE result->>'environment' = 'production'
+   WHERE environment = 'production'
      AND "jobName" IN ('cleanup-auth-tokens', 'ops-digest',
                        'consent-retention-sweeper', 'tds-26q-draft-export')
    ORDER BY "startedAt" DESC
@@ -184,10 +195,12 @@ Everything here is read-only except step 6, which runs one job. Never paste the 
 
 These are known gaps, not decisions.
 
-- **`SENTRY_STATS_TOKEN` is unset.** The Sentry ingest canary skips every day, a standing paging-tier configuration skip. Before launch it needs a Sentry internal integration with Organization: Read, set with `netlify env:set ... --secret`.
-- **`PLATFORM_GSTIN` is unset.** Three jobs skip. At launch, set it before the Razorpay live keys, or the probe pages `STANDING_CONFIG_SKIP`.
+- **`SENTRY_STATS_TOKEN` is unset.** The Sentry ingest canary skips every day, a standing paging-tier configuration skip that makes the probe answer 503 as soon as the Razorpay keys are live. Before launch it needs a Sentry internal integration with Organization: Read, set with `netlify env:set ... --secret`.
+- **The two newer heartbeats need the owner.** The `sentry-canary` heartbeat (24-hour period, 6-hour grace, `BETTERSTACK_CANARY_HEARTBEAT_URL` on Netlify production) is to be created paused and unpaused at go-live. The `actions-daily` heartbeat (24-hour period, 8-hour grace, the GitHub secret `BETTERSTACK_ACTIONS_HEARTBEAT_URL`) is to be created live; until the secret is set, `cron-heartbeat.yml` skips the ping. A heartbeat that has never been pinged stays Pending and opens no incident, so each needs one accepted ping and a read-back of status `up`.
+- **A checkout write-path probe is left to the owner, who has not decided.** No external pinger exercises checkout today; the facts are in the [Better Stack setup guide](../maintenance/00-betterstack-setup.md#open-decision-a-checkout-write-path-probe).
+- **`PLATFORM_GSTIN` is unset.** The GST jobs skip. While it is unset their skips are expected and never page; once a real GSTIN is set, any such skip pages `STANDING_CONFIG_SKIP` at once.
 - **Better Stack Telemetry SQL alerts were created muted.** The digest cannot read their mute state.
-- **Responder seat and phone paging** arrive at launch. Until then every alert is an e-mail.
+- **Paging stays on the free tiers** (email and Slack). Phone and SMS paging need a paid plan (Better Stack Responder, Sentry Team or Healthchecks.io Business), bought only if launch traffic needs it.
 - **The digest recipient** must be revisited when `EMAIL_DELIVERY_MODE=live`.
 
 ## Glossary
@@ -204,3 +217,4 @@ These are known gaps, not decisions.
 - **The Actions workflow `cron-heartbeat.yml` as the fleet watchdog.** It shared the failure domain of what it watched. It now watches only the Actions-scheduled workflows.
 - **A Sentry uptime monitor on the homepage.** Duplicated Better Stack; repointed to the job fleet probe.
 - **Treating `/api/health`'s `cron.stale` as a fleet alarm.** It never changes the status code by design; use the probe.
+- **Paging a config skip only after seven days.** The probe once waited for a skip to stand seven days, read from the digest's stored list; it now pages on the first unexpected skip once the keys are live.

@@ -30,7 +30,7 @@ const membership = (organizationId: string, organizationName: string) => ({
   canSponsor: true,
   canHost: false,
   fundingSource: "WALLET" as const,
-  walletBalance: 250_000,
+  walletBalancePaise: 250_000,
 });
 
 jest.mock("@/lib/auth-client", () => ({

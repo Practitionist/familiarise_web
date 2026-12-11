@@ -8,7 +8,7 @@
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    webinarPlan: { findFirst: jest.fn(async () => ({ price: 50_000 })) },
+    webinarPlan: { findFirst: jest.fn(async () => ({ pricePaise: 50_000 })) },
     billingAccount: { findUnique: jest.fn() },
     programAssignment: { findFirst: jest.fn() },
     organization: { findUnique: jest.fn() },
@@ -78,13 +78,13 @@ describe("checkout preview fundingRefusal", () => {
       billingAccount: {
         id: "ba_1",
         fundingSource: "WALLET",
-        creditLimit: null,
-        walletBalance: 100_000,
+        creditLimitPaise: null,
+        walletBalancePaise: 100_000,
       },
     } as never);
     db.membership.findUnique.mockResolvedValue({
       id: "m_1",
-      role: "LEARNER",
+      persona: "LEARNER",
       status: "ACTIVE",
     } as never);
 

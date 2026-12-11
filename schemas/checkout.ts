@@ -1,10 +1,7 @@
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { z } from "zod";
 import { AppointmentsType, PaymentGateway } from "@prisma/client";
 import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
-import {
-  SUPPORTED_CURRENCY_CODES,
-  toSupportedCurrency,
-} from "@/lib/currency-codes";
 import { GST_STATE_OPTIONS } from "@/lib/compliance/state-codes";
 
 /**
@@ -39,17 +36,14 @@ export const consumerBuyerStateSchema = z.object({
 // Base schemas for individual components
 export const appointmentTypeSchema = z.enum([
   "CONSULTATION",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
   "WEBINAR",
   "CLASS",
   "TRIAL",
 ]);
 
 // The checkout-selectable subset of PaymentGateway; unimplemented labels never validate here.
-export const paymentGatewaySchema = z.enum([
-  PaymentGateway.RAZORPAY,
-  PaymentGateway.CARD,
-]);
+export const paymentGatewaySchema = z.enum([PaymentGateway.RAZORPAY]);
 
 export type SupportedCheckoutGateway = z.infer<typeof paymentGatewaySchema>;
 
@@ -119,13 +113,6 @@ export const checkoutSchema = z
     // original response for a duplicate instead of minting a second order.
     clientIdempotencyKey: z.string().min(8).max(128).optional(),
     paymentGateway: paymentGatewaySchema.default(PaymentGateway.RAZORPAY), // Server auto-routes; client hint only
-    // #1396 — this lands in `Payment.displayCurrencyAtCheckout` and it comes
-    // from localStorage. `z.string().length(3)` let any three letters through
-    // and `Intl.NumberFormat` renders an invented code without complaint
-    // ("XYZ 1,234.50"), so junk persisted onto a money row. Allowlisted against
-    // the same codes the navbar offers; the list is shared so the two cannot
-    // drift. This is a DISPLAY currency — settlement stays INR-only (ADR 15).
-    displayCurrency: z.enum(SUPPORTED_CURRENCY_CODES).optional(),
     // #1437 — this note is forwarded verbatim into the Razorpay order's
     // `notes` payload, where a value may not exceed 256 characters. Over that
     // the gateway refuses to create the order and the buyer simply cannot pay,
@@ -178,8 +165,8 @@ export const checkoutSchema = z
       }
     }
 
-    // === SUBSCRIPTION validation ===
-    if (data.appointmentType === "SUBSCRIPTION") {
+    // === MENTORSHIP validation ===
+    if (data.appointmentType === "MENTORSHIP") {
       const hasSlotData = data.startsAt && data.endsAt;
       // #1766 — the server derives the window (first cycle) from the start;
       // `schedulingPeriodEndsAt` stays accepted for old clients and is ignored.
@@ -216,7 +203,7 @@ export const checkoutSchema = z
       if (!data.eventId) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: `${data.appointmentType.toLowerCase()} requires event ID`,
+          message: `${planTypeWord(data.appointmentType)} requires event ID`,
           path: ["eventId"],
         });
       }
@@ -225,7 +212,7 @@ export const checkoutSchema = z
         if (data[field]) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: `A ${data.appointmentType.toLowerCase()} seat takes its event's own time, so ${field} must not be sent`,
+            message: `A ${planTypeWord(data.appointmentType)} seat takes its event's own time, so ${field} must not be sent`,
             path: [field],
           });
         }
@@ -268,7 +255,7 @@ export const checkoutSchema = z
         refusal &&
         !(
           refusal.code === "SLOT_TOO_FAR" &&
-          data.appointmentType === "SUBSCRIPTION"
+          data.appointmentType === "MENTORSHIP"
         )
       ) {
         ctx.addIssue({
@@ -338,6 +325,19 @@ export const checkoutResponseSchema = z.union([
   checkoutErrorResponseSchema,
 ]);
 
+/** The 409 body of a checkout whose discount code no longer gives the quoted total. */
+export const discountPriceChangedSchema = z.object({
+  code: z.literal("DISCOUNT_PRICE_CHANGED"),
+  /** What the order costs now, in paise. */
+  newTotalPaise: z.number().int().nonnegative(),
+  currency: z.string().min(1),
+  /** True when the code can no longer be used, so the new total carries no code. */
+  discountRemoved: z.boolean(),
+  /** True when the buyer's total is the one the page showed; only the discount behind it moved. */
+  totalUnchanged: z.boolean(),
+});
+export type DiscountPriceChanged = z.infer<typeof discountPriceChangedSchema>;
+
 // Type exports for use in components
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
 export type SearchParams = z.infer<typeof searchParamsSchema>;
@@ -357,7 +357,7 @@ export const validateSearchParamsForAppointmentType = (
   switch (appointmentType) {
     case "CONSULTATION":
       return consultationSearchParamsSchema.safeParse(searchParams);
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return subscriptionSearchParamsSchema.safeParse(searchParams);
     case "WEBINAR":
       return webinarSearchParamsSchema.safeParse(searchParams);
@@ -383,7 +383,6 @@ export const createCheckoutData = (params: {
   schedulingPeriodStartsAt?: string;
   schedulingPeriodEndsAt?: string;
   discountCode?: string;
-  displayCurrency?: string;
   notes?: string;
   useReferralCredits?: boolean;
   organizationId?: string;
@@ -402,7 +401,6 @@ export const createCheckoutData = (params: {
     schedulingPeriodStartsAt: params.schedulingPeriodStartsAt,
     schedulingPeriodEndsAt: params.schedulingPeriodEndsAt,
     discountCode: params.discountCode,
-    displayCurrency: toSupportedCurrency(params.displayCurrency),
     notes: params.notes,
     useReferralCredits: params.useReferralCredits,
     organizationId: params.organizationId,

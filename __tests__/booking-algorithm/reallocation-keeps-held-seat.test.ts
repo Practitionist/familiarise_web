@@ -76,8 +76,8 @@ function classWorld(
   const payments: Row[] = opts.payments ?? [HELD_SEAT_PAYMENT];
   const participants = memTable(
     opts.seats ?? [
-      seat(HOST, "CONSULTANT"),
-      seat(LEARNER, "CONSULTEE", { status: "HELD", paymentId: "pay-held" }),
+      seat(HOST, "EXPERT"),
+      seat(LEARNER, "LEARNER", { status: "HELD", paymentId: "pay-held" }),
     ],
     "seat",
     { unique: [["appointmentId", "userId"]] },
@@ -92,7 +92,7 @@ function classWorld(
   };
 
   const tx = {
-    consultantProfile: { findFirst: async () => ({ id: "cp-1" }) },
+    expertProfile: { findFirst: async () => ({ id: "cp-1" }) },
     appointmentParticipant: participants,
     appointmentOccurrence: {
       deleteMany: async ({ where }: { where: Where }) => ({
@@ -130,7 +130,7 @@ function classWorld(
                 meeting: null,
                 _count: { incidentRemedies: 0 },
               })),
-            _count: { payment: paymentsOf(a.id).length },
+            _count: { payments: paymentsOf(a.id).length },
           })),
       findFirst: async ({ where }: { where: Where }) => {
         const hit = appointments.find((a) => matchesWhere(a, where));
@@ -277,12 +277,12 @@ describe("class reallocation keeps a HELD seat held", () => {
 
 describe("a re-plan carries learner seats only", () => {
   const staffedSeats = () => [
-    seat(HOST, "CONSULTANT"),
-    seat(LEARNER, "CONSULTEE"),
+    seat(HOST, "EXPERT"),
+    seat(LEARNER, "LEARNER"),
     seat(COLLABORATOR, "COLLABORATOR"),
   ];
   const learnerSeats = (world: ReturnType<typeof classWorld>) =>
-    world.participants.rows.filter((s) => s.role === "CONSULTEE");
+    world.participants.rows.filter((s) => s.role === "LEARNER");
 
   it("re-seats the learner and never the collaborator when the payment-free wrapper is replaced", async () => {
     const world = classWorld(

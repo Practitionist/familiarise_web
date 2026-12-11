@@ -11,7 +11,7 @@ import {
 import type { PendingOverageNotification } from "@/lib/payments/billing/overage-settlement";
 
 /**
- * For SUBSCRIPTION: debit `engagementsConsumed` per occurrence created in
+ * For MENTORSHIP: debit `engagementsConsumed` per occurrence created in
  * this allocation batch against the consultee's active org program
  * assignment. No-op when the booking isn't org-sponsored. #1554 —
  * `BookingUtilization.appointmentIds` holds the OCCURRENCE ids here: the
@@ -28,13 +28,13 @@ export async function recordSubscriptionAllocationCap(
   newOccurrenceIds: string[],
 ): Promise<PendingOverageNotification | null> {
   // Find the original signup Payment via the purchase wrapper (#1554).
-  const subscription = await tx.subscription.findUnique({
+  const subscription = await tx.mentorship.findUnique({
     where: { id: subscriptionId },
     include: {
-      subscriptionPlan: { select: { totalSessions: true, price: true } },
+      mentorshipPlan: { select: { totalSessions: true, pricePaise: true } },
       appointment: {
         include: {
-          payment: true,
+          payments: true,
           occurrences: { where: { deletedAt: null }, select: { id: true } },
         },
       },
@@ -48,7 +48,7 @@ export async function recordSubscriptionAllocationCap(
   // .find() over a retry chain debits whichever row the DB happened to
   // return first, landing utilization on the wrong ProgramAssignment cycle
   // (#1169 PR 1).
-  const orgPayment = (subscription.appointment?.payment ?? [])
+  const orgPayment = (subscription.appointment?.payments ?? [])
     .filter((p) => !!p.organizationId)
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
 
@@ -70,7 +70,7 @@ export async function recordSubscriptionAllocationCap(
   // Re-resolve the active ProgramAssignment at allocation time.
   // Mirrors the resolver in lib/payments/checkout/org-funding.ts so the
   // same coverage filters apply (assignment ACTIVE, program ACTIVE,
-  // contract ACTIVE, covers SUBSCRIPTION).
+  // contract ACTIVE, covers MENTORSHIP).
   const now = new Date();
   const assignment = await tx.programAssignment.findFirst({
     where: {
@@ -86,7 +86,7 @@ export async function recordSubscriptionAllocationCap(
         status: "ACTIVE",
         OR: [
           { coveredPlanTypes: { isEmpty: true } },
-          { coveredPlanTypes: { has: "SUBSCRIPTION" } },
+          { coveredPlanTypes: { has: "MENTORSHIP" } },
         ],
         contract: {
           organizationId: orgPayment.organizationId,
@@ -131,7 +131,7 @@ export async function recordSubscriptionAllocationCap(
   // LICENSED_SEAT row carries the plan price once, on the first allocation.
   let priceAtBookingPaise = idsToDebit.length * sessionPrice.unitPaise;
   if (assignment.program?.type !== "CREDIT_POOL") {
-    priceAtBookingPaise = existingUtil ? 0 : orgPayment.amount;
+    priceAtBookingPaise = existingUtil ? 0 : orgPayment.amountPaise;
   }
 
   // Not captured here — this only runs from createAppointments, itself only
@@ -155,7 +155,7 @@ export async function recordSubscriptionAllocationCap(
   if (!utilResult?.wasOverage) return null;
   return settleSubscriptionAllocationOverage({
     tx,
-    subscriptionId,
+    mentorshipId: subscriptionId,
     sessionPrice,
     orgPayment,
     assignment,
@@ -217,19 +217,20 @@ interface SubscriptionSessionPrice {
 function subscriptionSessionPrice(
   subscription: {
     sessionsTotal: number | null;
-    subscriptionPlan: { totalSessions: number; price: number } | null;
+    mentorshipPlan: { totalSessions: number; pricePaise: number } | null;
   },
-  orgPayment: { amount: number; originalAmount: number | null },
+  orgPayment: { amountPaise: number; originalAmountPaise: number | null },
 ): SubscriptionSessionPrice {
   const totalPlanSessions = Math.max(
     1,
     subscription.sessionsTotal ??
-      subscription.subscriptionPlan?.totalSessions ??
+      subscription.mentorshipPlan?.totalSessions ??
       1,
   );
-  const basePaymentAmount = orgPayment.originalAmount ?? orgPayment.amount;
+  const basePaymentAmount =
+    orgPayment.originalAmountPaise ?? orgPayment.amountPaise;
   let unitPaise = Math.round(basePaymentAmount / totalPlanSessions);
-  const planPricePaise = subscription.subscriptionPlan?.price ?? 0;
+  const planPricePaise = subscription.mentorshipPlan?.pricePaise ?? 0;
   if (unitPaise <= 0 && planPricePaise > 0) {
     unitPaise = Math.round(planPricePaise / totalPlanSessions);
   }
@@ -238,13 +239,12 @@ function subscriptionSessionPrice(
 
 async function settleSubscriptionAllocationOverage(params: {
   tx: Tx;
-  subscriptionId: string;
+  mentorshipId: string;
   sessionPrice: SubscriptionSessionPrice;
   orgPayment: {
     id: string;
-    amount: number;
-    originalAmount?: number | null;
-    currency?: Prisma.PaymentCreateInput["currency"] | null;
+    amountPaise: number;
+    originalAmountPaise?: number | null;
     organizationId: string | null;
     paymentGateway?: Prisma.PaymentCreateInput["paymentGateway"] | null;
   };
@@ -264,7 +264,7 @@ async function settleSubscriptionAllocationOverage(params: {
 }): Promise<PendingOverageNotification | null> {
   const {
     tx,
-    subscriptionId,
+    mentorshipId: subscriptionId,
     sessionPrice,
     orgPayment,
     assignment,
@@ -293,7 +293,7 @@ async function settleSubscriptionAllocationOverage(params: {
       ),
       db: tx,
       context: {
-        subscriptionId,
+        mentorshipId: subscriptionId,
         paymentId: orgPayment.id,
         programAssignmentId: assignment.id,
         basePaymentAmount,
@@ -320,7 +320,6 @@ async function settleSubscriptionAllocationOverage(params: {
       usageLedgerEntryId: utilResult.usageLedgerEntryId,
     },
     bookingPricePaise: overageBookingPricePaise,
-    currency: orgPayment.currency ?? "INR",
     paymentId: orgPayment.id,
     userId: consulteeUserId,
     organizationId: orgPayment.organizationId,

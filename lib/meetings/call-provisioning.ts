@@ -48,15 +48,15 @@ const occurrenceSelect = {
   isTentative: true,
   appointmentId: true,
   completionStatus: true,
-  consultantProfileId: true,
+  expertProfileId: true,
 } as const;
 
 const collaboratorsSelect = {
   where: {
     status: "ACCEPTED" as const,
-    consultantProfile: { deletedAt: null },
+    expertProfile: { deletedAt: null },
   },
-  select: { role: true, consultantProfile: ownerProfileSelect },
+  select: { role: true, expertProfile: ownerProfileSelect },
 } as const;
 
 const appointmentAccessSelect = (userId: string) =>
@@ -74,18 +74,18 @@ const appointmentAccessSelect = (userId: string) =>
           select: {
             title: true,
             organizationId: true,
-            consultantProfile: ownerProfileSelect,
+            expertProfile: ownerProfileSelect,
           },
         },
       },
     },
-    subscription: {
+    mentorship: {
       select: {
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
             organizationId: true,
-            consultantProfile: ownerProfileSelect,
+            expertProfile: ownerProfileSelect,
           },
         },
       },
@@ -98,7 +98,7 @@ const appointmentAccessSelect = (userId: string) =>
             maxParticipants: true,
             title: true,
             organizationId: true,
-            consultantProfile: ownerProfileSelect,
+            expertProfile: ownerProfileSelect,
             collaborators: collaboratorsSelect,
           },
         },
@@ -112,7 +112,7 @@ const appointmentAccessSelect = (userId: string) =>
             maxParticipants: true,
             title: true,
             organizationId: true,
-            consultantProfile: ownerProfileSelect,
+            expertProfile: ownerProfileSelect,
             collaborators: collaboratorsSelect,
           },
         },
@@ -120,11 +120,11 @@ const appointmentAccessSelect = (userId: string) =>
     },
     trial: {
       select: {
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
             organizationId: true,
-            consultantProfile: ownerProfileSelect,
+            expertProfile: ownerProfileSelect,
           },
         },
       },
@@ -147,11 +147,11 @@ export async function readSlotForCaller(slotId: string) {
   if (!row?.appointment) return null;
 
   const { appointment, ...slot } = row;
-  const consultantProfileId = session.user.consultantProfileId;
+  const consultantProfileId = session.user.expertProfileId;
   const entitled =
     appointment.participants.length > 0 ||
     (!!consultantProfileId &&
-      (slot.consultantProfileId === consultantProfileId ||
+      (slot.expertProfileId === consultantProfileId ||
         resolvePlanOwnerIds(appointment).includes(consultantProfileId))) ||
     isPrivileged(session.user.role);
 
@@ -163,7 +163,7 @@ export async function readSlotForCaller(slotId: string) {
     return null;
   }
 
-  return { slot, appointment, userId, consultantProfileId };
+  return { slot, appointment, userId, expertProfileId: consultantProfileId };
 }
 
 type SessionCallMember = { user_id: string; role: string };
@@ -211,11 +211,11 @@ function collectAppointmentProfiles(
   userToName: Map<string, string>,
 ): void {
   const planProfiles = [
-    appointment.consultation?.consultationPlan?.consultantProfile,
-    appointment.subscription?.subscriptionPlan?.consultantProfile,
-    appointment.webinar?.webinarPlan?.consultantProfile,
-    appointment.class?.classPlan?.consultantProfile,
-    appointment.trial?.subscriptionPlan?.consultantProfile,
+    appointment.consultation?.consultationPlan?.expertProfile,
+    appointment.mentorship?.mentorshipPlan?.expertProfile,
+    appointment.webinar?.webinarPlan?.expertProfile,
+    appointment.class?.classPlan?.expertProfile,
+    appointment.trial?.mentorshipPlan?.expertProfile,
   ];
   for (const profile of planProfiles) {
     rememberProfile(profile, profileToUser, userToName);
@@ -225,7 +225,7 @@ function collectAppointmentProfiles(
     ...(appointment.class?.classPlan?.collaborators ?? []),
   ];
   for (const collaborator of collaborators) {
-    rememberProfile(collaborator.consultantProfile, profileToUser, userToName);
+    rememberProfile(collaborator.expertProfile, profileToUser, userToName);
   }
 }
 
@@ -242,7 +242,7 @@ async function ensureOccurrenceProfileMapped(args: {
     profileToUser.set(occurrenceProfileId, args.callerUserId);
     return;
   }
-  const occProfile = await prisma.consultantProfile.findUnique({
+  const occProfile = await prisma.expertProfile.findUnique({
     where: { id: occurrenceProfileId },
     ...ownerProfileSelect,
   });
@@ -253,11 +253,11 @@ function resolveOwnerProfileId(
   appointment: AuthorizedAppointment,
 ): string | null {
   return (
-    appointment.consultation?.consultationPlan?.consultantProfile?.id ??
-    appointment.subscription?.subscriptionPlan?.consultantProfile?.id ??
-    appointment.webinar?.webinarPlan?.consultantProfile?.id ??
-    appointment.class?.classPlan?.consultantProfile?.id ??
-    appointment.trial?.subscriptionPlan?.consultantProfile?.id ??
+    appointment.consultation?.consultationPlan?.expertProfile?.id ??
+    appointment.mentorship?.mentorshipPlan?.expertProfile?.id ??
+    appointment.webinar?.webinarPlan?.expertProfile?.id ??
+    appointment.class?.classPlan?.expertProfile?.id ??
+    appointment.trial?.mentorshipPlan?.expertProfile?.id ??
     null
   );
 }
@@ -287,7 +287,7 @@ function resolveHostIdentitySets(
     ...(appointment.class?.classPlan?.collaborators ?? []),
   ]
     .filter((collaborator) => isPresenterRole(collaborator.role))
-    .map((collaborator) => collaborator.consultantProfile?.id);
+    .map((collaborator) => collaborator.expertProfile?.id);
   const ownerProfileId = resolveOwnerProfileId(appointment);
   const hostControlUserIds = [
     ...new Set([
@@ -325,10 +325,10 @@ function resolveOfferingTitle(
 ): string | null {
   return (
     appointment.consultation?.consultationPlan?.title ??
-    appointment.subscription?.subscriptionPlan?.title ??
+    appointment.mentorship?.mentorshipPlan?.title ??
     appointment.webinar?.webinarPlan?.title ??
     appointment.class?.classPlan?.title ??
-    appointment.trial?.subscriptionPlan?.title ??
+    appointment.trial?.mentorshipPlan?.title ??
     null
   );
 }
@@ -346,7 +346,7 @@ async function resolveSessionCallProfile(
       slot: anchor,
       appointment,
       userId: callerUserId,
-      consultantProfileId: callerConsultantProfileId,
+      expertProfileId: callerConsultantProfileId,
     } = authorized;
     if (!anchor.appointmentId || isDeadOccurrence(anchor)) return null;
 
@@ -357,7 +357,7 @@ async function resolveSessionCallProfile(
     const userToName = new Map<string, string>();
     collectAppointmentProfiles(appointment, profileToUser, userToName);
     await ensureOccurrenceProfileMapped({
-      occurrenceProfileId: anchor.consultantProfileId,
+      occurrenceProfileId: anchor.expertProfileId,
       callerConsultantProfileId,
       callerUserId,
       profileToUser,
@@ -365,7 +365,7 @@ async function resolveSessionCallProfile(
     });
 
     const { hostUserIds, hostControlUserIds } = resolveHostIdentitySets(
-      anchor.consultantProfileId,
+      anchor.expertProfileId,
       appointment,
       profileToUser,
     );
@@ -433,8 +433,8 @@ export function resolveAppointmentOrgId(
     consultation?: {
       consultationPlan?: { organizationId?: string | null } | null;
     } | null;
-    subscription?: {
-      subscriptionPlan?: { organizationId?: string | null } | null;
+    mentorship?: {
+      mentorshipPlan?: { organizationId?: string | null } | null;
     } | null;
     webinar?: {
       webinarPlan?: { organizationId?: string | null } | null;
@@ -443,7 +443,7 @@ export function resolveAppointmentOrgId(
       classPlan?: { organizationId?: string | null } | null;
     } | null;
     trial?: {
-      subscriptionPlan?: { organizationId?: string | null } | null;
+      mentorshipPlan?: { organizationId?: string | null } | null;
     } | null;
   } | null,
 ): string | null {
@@ -455,13 +455,13 @@ export function resolveAppointmentOrgId(
             appointment.consultation.consultationPlan.organizationId ?? null,
         }
       : null,
-    subscriptionPlan:
-      appointment.subscription?.subscriptionPlan ||
-      appointment.trial?.subscriptionPlan
+    mentorshipPlan:
+      appointment.mentorship?.mentorshipPlan ||
+      appointment.trial?.mentorshipPlan
         ? {
             organizationId:
-              appointment.subscription?.subscriptionPlan?.organizationId ??
-              appointment.trial?.subscriptionPlan?.organizationId ??
+              appointment.mentorship?.mentorshipPlan?.organizationId ??
+              appointment.trial?.mentorshipPlan?.organizationId ??
               null,
           }
         : null,

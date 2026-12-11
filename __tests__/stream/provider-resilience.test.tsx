@@ -17,7 +17,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const USER = { id: "u1", name: "U One", image: null, role: "CONSULTEE" };
+const USER = { id: "u1", name: "U One", image: null, role: "LEARNER" };
 const mockUserData = { current: { userDetails: { ...USER } } };
 
 const mockChat = {

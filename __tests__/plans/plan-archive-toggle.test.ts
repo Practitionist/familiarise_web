@@ -9,6 +9,12 @@
  * userId all have to hold for every family or the test for that family fails.
  */
 
+// The purge helpers revalidate the programs tag, which needs a Next request scope.
+jest.mock("next/cache", () => ({
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
+
 // jest.mock() specifiers are resolved by Jest's own resolver before SWC
 // rewrites "@/" imports, which is not aliased here (see the relative-path
 // pattern in __tests__/enterprise/consumer-org-routing.test.ts) — so these
@@ -21,7 +27,7 @@ jest.mock("../../lib/prisma", () => ({
       findUniqueOrThrow: jest.fn(),
       update: jest.fn(),
     },
-    subscriptionPlan: {
+    mentorshipPlan: {
       findUnique: jest.fn(),
       findUniqueOrThrow: jest.fn(),
       update: jest.fn(),
@@ -103,7 +109,7 @@ const families = [
   {
     name: "subscription",
     patch: subscriptionPatch,
-    delegate: prisma.subscriptionPlan as unknown as Delegate,
+    delegate: prisma.mentorshipPlan as unknown as Delegate,
     paramKey: "subscriptionPlanId",
   },
   {
@@ -138,7 +144,7 @@ describe.each(families)(
       delegate.findUnique.mockResolvedValue({
         id: "plan-1",
         archivedAt: null,
-        consultantProfile: { userId: OWNER_USER_ID },
+        expertProfile: { userId: OWNER_USER_ID },
       });
       delegate.update.mockImplementation(({ data }) =>
         Promise.resolve({ id: "plan-1", archivedAt: data.archivedAt }),
@@ -162,7 +168,7 @@ describe.each(families)(
       delegate.findUnique.mockResolvedValue({
         id: "plan-1",
         archivedAt: originalTimestamp,
-        consultantProfile: { userId: OWNER_USER_ID },
+        expertProfile: { userId: OWNER_USER_ID },
       });
       delegate.update.mockImplementation(({ data }) =>
         Promise.resolve({ id: "plan-1", archivedAt: data.archivedAt }),
@@ -179,7 +185,7 @@ describe.each(families)(
       delegate.findUnique.mockResolvedValue({
         id: "plan-1",
         archivedAt: null,
-        consultantProfile: { userId: OTHER_USER_ID },
+        expertProfile: { userId: OTHER_USER_ID },
       });
 
       const res = await callRoute({ archived: true });
@@ -193,7 +199,7 @@ describe.each(families)(
         id: "plan-1",
         archivedAt: null,
         organizationId: "org-1",
-        consultantProfile: { userId: OWNER_USER_ID },
+        expertProfile: { userId: OWNER_USER_ID },
       });
 
       const res = await callRoute({ archived: true });
@@ -208,7 +214,7 @@ describe.each(families)(
       delegate.findUnique.mockResolvedValue({
         id: "plan-1",
         archivedAt: new Date(),
-        consultantProfile: { userId: OWNER_USER_ID },
+        expertProfile: { userId: OWNER_USER_ID },
       });
       delegate.update.mockImplementation(({ data }) =>
         Promise.resolve({ id: "plan-1", archivedAt: data.archivedAt }),
@@ -228,7 +234,7 @@ describe.each(families)(
       delegate.findUnique.mockResolvedValue({
         id: "plan-1",
         archivedAt: null,
-        consultantProfile: { userId: OWNER_USER_ID },
+        expertProfile: { userId: OWNER_USER_ID },
       });
 
       const res = await callRoute({ archived: "yes" });
@@ -272,7 +278,7 @@ describe.each([
   {
     name: "subscription",
     get: subscriptionGet,
-    find: prisma.subscriptionPlan.findUniqueOrThrow as jest.Mock,
+    find: prisma.mentorshipPlan.findUniqueOrThrow as jest.Mock,
     paramKey: "subscriptionPlanId",
   },
 ])("$name plan GET of an archived plan", ({ get, find, paramKey }) => {
@@ -285,7 +291,7 @@ describe.each([
     jest.clearAllMocks();
     find.mockResolvedValue({
       id: "plan-1",
-      consultantProfileId: "cp-owner",
+      expertProfileId: "cp-owner",
       status: "PUBLISHED",
       visibility: "PUBLIC",
       organizationId: null,
@@ -308,7 +314,7 @@ describe.each([
 
   it("is visible to its owner", async () => {
     mockedGetSession.mockResolvedValue({
-      user: { id: OWNER_USER_ID, consultantProfileId: "cp-owner" },
+      user: { id: OWNER_USER_ID, expertProfileId: "cp-owner" },
     });
     expect((await read()).status).toBe(200);
   });
@@ -317,7 +323,7 @@ describe.each([
     mockedGetSession.mockResolvedValue(null);
     find.mockResolvedValue({
       id: "plan-1",
-      consultantProfileId: "cp-owner",
+      expertProfileId: "cp-owner",
       status: "PUBLISHED",
       visibility: "PUBLIC",
       organizationId: null,

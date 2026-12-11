@@ -113,8 +113,6 @@ const recordingFixture = {
   storageType: "PLATFORM",
   thumbnailUrl: "https://cdn.example/thumb.jpg",
   resolution: "1080p",
-  previewClipUrl: "https://cdn.example/clip.mp4",
-  previewClipDuration: 30,
   streamUrlExpiresAt: null,
   createdAt: new Date("2026-08-12T11:00:00Z"),
   meeting: {
@@ -135,8 +133,8 @@ const sessionFor = (role: string) => ({
     role,
     // No consultant profile and no seat: every ownership and entitlement
     // path below the operator branch must fail.
-    consultantProfileId: null,
-    consulteeProfileId: null,
+    expertProfileId: null,
+    learnerProfileId: null,
   },
 });
 
@@ -186,10 +184,10 @@ describe("the recordings permission matrix", () => {
   });
 
   it("treats every non-operator role as no grant at all", () => {
-    // Including the shapes that are not UserRole values. A session minted
+    // Including the shapes that are not PlatformRole values. A session minted
     // before a role rename must not index into the matrix and throw, and it
     // must certainly not be treated as an operator.
-    for (const role of ["CONSULTANT", "CONSULTEE", "", null, undefined]) {
+    for (const role of ["CONSULTANT", "LEARNER", "", null, undefined]) {
       expect(resolveOperatorRecordingAccess(role)).toEqual({
         canRead: false,
         canPlay: false,
@@ -207,9 +205,7 @@ describe("GET /api/stream/recordings/[recordingId] — operator access", () => {
     expect(body.recording.playbackUrl).toBeNull();
 
     // Not just the playback URL: a thumbnail is a frame of the session.
-    // The row's preview clip column is never read, so it never ships.
     expect(body.recording.thumbnailUrl).toBeNull();
-    expect(body.recording).not.toHaveProperty("previewClipUrl");
 
     // The metadata a support agent actually needs still comes back.
     expect(body.recording).toMatchObject({
@@ -239,7 +235,7 @@ describe("GET /api/stream/recordings/[recordingId] — operator access", () => {
       status: "EXPIRED",
     });
     mockViewerPlaybackAccess.mockResolvedValue({ allowed: true });
-    mockedGetSession.mockResolvedValue(sessionFor("CONSULTEE"));
+    mockedGetSession.mockResolvedValue(sessionFor("LEARNER"));
     const attendee = await GET(request(), params);
     expect(attendee.status).toBe(410);
 
@@ -257,7 +253,7 @@ describe("GET /api/stream/recordings/[recordingId] — operator access", () => {
 
   it("still refuses an unrelated consultee", async () => {
     // The guard against "fixed it by opening it to everyone".
-    const { res } = await callAs("CONSULTEE");
+    const { res } = await callAs("LEARNER");
     expect(res.status).toBe(403);
     expect(mockedBestUrl).not.toHaveBeenCalled();
   });
@@ -269,20 +265,20 @@ describe("GET /api/stream/recordings/[recordingId] — playback freshness", () =
       .mockResolvedValueOnce({ allowed: true })
       .mockResolvedValueOnce({ allowed: false, code: "FORBIDDEN" });
 
-    const first = await callAs("CONSULTEE");
+    const first = await callAs("LEARNER");
     expect(first.res.status).toBe(200);
     expect(first.body.recording.playbackUrl).toBe(
       "https://signed.example/play.mp4",
     );
 
-    const second = await callAs("CONSULTEE");
+    const second = await callAs("LEARNER");
     expect(second.res.status).toBe(403);
     expect(second.body).toMatchObject({ code: "FORBIDDEN" });
 
     expect(mockViewerPlaybackAccess).toHaveBeenCalledTimes(2);
     expect(mockViewerPlaybackAccess).toHaveBeenNthCalledWith(
       1,
-      "user-consultee",
+      "user-learner",
       expect.objectContaining({
         id: RECORDING_ID,
         appointmentId: "appt-1",
@@ -292,7 +288,7 @@ describe("GET /api/stream/recordings/[recordingId] — playback freshness", () =
     );
     expect(mockViewerPlaybackAccess).toHaveBeenNthCalledWith(
       2,
-      "user-consultee",
+      "user-learner",
       expect.objectContaining({
         id: RECORDING_ID,
         appointmentId: "appt-1",
@@ -309,8 +305,8 @@ describe("GET /api/stream/recordings/[recordingId] — playback freshness", () =
       .mockReturnValueOnce("https://signed.example/one.mp4")
       .mockReturnValueOnce("https://signed.example/two.mp4");
 
-    const first = await callAs("CONSULTEE");
-    const second = await callAs("CONSULTEE");
+    const first = await callAs("LEARNER");
+    const second = await callAs("LEARNER");
 
     expect(first.body.recording.playbackUrl).toBe(
       "https://signed.example/one.mp4",
@@ -324,7 +320,7 @@ describe("GET /api/stream/recordings/[recordingId] — playback freshness", () =
   it("marks the full playback response private and no-store", async () => {
     mockViewerPlaybackAccess.mockResolvedValue({ allowed: true });
 
-    const { res, body } = await callAs("CONSULTEE");
+    const { res, body } = await callAs("LEARNER");
 
     expect(res.status).toBe(200);
     expect(body.access.level).toBe("FULL");
@@ -422,7 +418,6 @@ describe("no route hands out a raw Stream S3 link", () => {
       "storageUrl",
       "storagePath",
       "thumbnailUrl",
-      "previewClipUrl",
       "streamRecordingId",
     ]) {
       expect({ field, selected: src.includes(`${field}: true`) }).toEqual({

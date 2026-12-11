@@ -27,12 +27,13 @@ import {
 } from "@/app/checkout/components/BillingStateSelect";
 import { useMaintenanceGuard } from "@/hooks/useMaintenanceGuard";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrency } from "@/hooks/useCurrency";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import {
   checkoutResponseSchema,
   createCheckoutData,
+  discountPriceChangedSchema,
   type CheckoutInput,
+  type DiscountPriceChanged,
   type SupportedCheckoutGateway,
 } from "@/schemas/checkout";
 
@@ -56,6 +57,7 @@ import {
   reportPaymentsError,
   useCheckoutAttemptKey,
   type CheckoutApiError,
+  type CheckoutPaymentError,
 } from "../utils";
 import { CheckoutTotals } from "./CheckoutTotals";
 import {
@@ -63,6 +65,9 @@ import {
   isDiscountRefusal,
   useDiscountCode,
 } from "./DiscountCodeField";
+
+/** Every checkout figure is the INR amount charged, to the paisa. */
+const formatInr = (paise: number) => formatCurrencyAmount(paise, "INR");
 
 export type CheckoutSearchParams = Record<
   string,
@@ -74,7 +79,6 @@ export type CheckoutPlanFields = Omit<
   Parameters<typeof createCheckoutData>[0],
   | "paymentGateway"
   | "discountCode"
-  | "displayCurrency"
   | "useReferralCredits"
   | "organizationId"
   | "consumerStateCode"
@@ -122,7 +126,7 @@ export interface CheckoutErrorRecovery {
  * state, the totals and the payment controls.
  */
 export interface CheckoutPlanAdapter {
-  appointmentType: "WEBINAR" | "CLASS" | "CONSULTATION" | "SUBSCRIPTION";
+  appointmentType: "WEBINAR" | "CLASS" | "CONSULTATION" | "MENTORSHIP";
   isLoading: boolean;
   /** A load or staleness error shown in place of the page. */
   error: string | null;
@@ -130,7 +134,7 @@ export interface CheckoutPlanAdapter {
   errorRecovery?: CheckoutErrorRecovery | null;
   /** Set when the loaded plan is incomplete; shown in place of the page. */
   missingMessage: string | null;
-  consultantProfileId: string | undefined;
+  expertProfileId: string | undefined;
   header: {
     user: CheckoutHeaderUser | undefined;
     headline: string;
@@ -291,14 +295,14 @@ function PaymentGatewayCards({
   razorpay,
   isCheckoutProcessing,
   processingGateway,
-  isMaintenanceBlocked,
+  mockPayBlocked,
   onMockPay,
 }: Readonly<{
   adapter: CheckoutPlanAdapter;
   razorpay: ReactNode;
   isCheckoutProcessing: boolean;
   processingGateway: string | null;
-  isMaintenanceBlocked: boolean;
+  mockPayBlocked: boolean;
   onMockPay: (gateway: SupportedCheckoutGateway) => void;
 }>) {
   return (
@@ -338,7 +342,7 @@ function PaymentGatewayCards({
                     <Button
                       variant="secondary"
                       onClick={() => onMockPay(gateway.gateway)}
-                      disabled={isCheckoutProcessing || isMaintenanceBlocked}
+                      disabled={isCheckoutProcessing || mockPayBlocked}
                     >
                       {isCheckoutProcessing &&
                       processingGateway === `${gateway.gateway}-mock` ? (
@@ -382,7 +386,6 @@ export function PlanCheckoutShell({
   searchParams: CheckoutSearchParams;
 }>) {
   const router = useRouter();
-  const { formatPriceExact, currency } = useCurrency();
   const checkoutTaxContext = useCheckoutTaxContext();
   const {
     availableCredits: baseAvailableCredits,
@@ -394,7 +397,7 @@ export function PlanCheckoutShell({
   );
   const adapter = useAdapter(planId, searchParams);
   const queryClient = useQueryClient();
-  const referralPricing = useReferralPricing(adapter.consultantProfileId);
+  const referralPricing = useReferralPricing(adapter.expertProfileId);
 
   const [isCheckoutProcessing, setIsCheckoutProcessing] = useState(false);
   const attemptKey = useCheckoutAttemptKey();
@@ -423,7 +426,7 @@ export function PlanCheckoutShell({
   const creditsLoadFailed = baseCreditsLoadFailed || held.loadFailed;
   const discount = useDiscountCode({
     amountPaise: adapter.basePricePaise,
-    consultantProfileId: adapter.consultantProfileId,
+    expertProfileId: adapter.expertProfileId,
     checkout: openOrderItem,
   });
   const appliedDiscount = discount.applied;
@@ -449,11 +452,50 @@ export function PlanCheckoutShell({
   } = useMaintenanceGuard();
 
   const baseHandleApiError = useHandleApiError(toast);
-  const { refuse: refuseDiscount } = discount;
+  const {
+    refuse: refuseDiscount,
+    remove: removeDiscount,
+    requote: requoteDiscount,
+  } = discount;
+  // The order's new total when its discount code stopped giving the quoted one, kept with the
+  // choices it was quoted for. Nothing is charged until the buyer confirms it.
+  const [requoted, setRequoted] = useState<
+    (DiscountPriceChanged & { quotedFor: string }) | null
+  >(null);
+  /** Shows a price-changed refusal in place; false when `body` is not one. */
+  const showPriceChange = useCallback(
+    (body: unknown): boolean => {
+      const changed = discountPriceChangedSchema.safeParse(body);
+      if (!changed.success) return false;
+      const keptCode = changed.data.discountRemoved
+        ? null
+        : (appliedDiscount?.code ?? null);
+      setRequoted({
+        ...changed.data,
+        quotedFor: JSON.stringify([
+          keptCode,
+          useReferralCredits,
+          selectedOrganizationId,
+        ]),
+      });
+      // A dead code leaves the order; a re-valued one stays and is read again for the totals.
+      if (changed.data.discountRemoved) removeDiscount();
+      else void requoteDiscount();
+      return true;
+    },
+    [
+      appliedDiscount?.code,
+      removeDiscount,
+      requoteDiscount,
+      selectedOrganizationId,
+      useReferralCredits,
+    ],
+  );
   // A refused discount code is a field problem, shown in the field; everything
   // else is a toast.
   const handleApiError = useCallback(
     (errorData: CheckoutApiError) => {
+      if (showPriceChange(errorData)) return;
       if (isDiscountRefusal(errorData)) {
         refuseDiscount(
           errorData.error ??
@@ -465,7 +507,13 @@ export function PlanCheckoutShell({
       if (adapter.onCheckoutRefusal?.(errorData)) return;
       baseHandleApiError(errorData);
     },
-    [adapter, appliedDiscount?.code, baseHandleApiError, refuseDiscount],
+    [
+      adapter,
+      appliedDiscount?.code,
+      baseHandleApiError,
+      refuseDiscount,
+      showPriceChange,
+    ],
   );
 
   const razorpayHandlers = useMemo(
@@ -474,7 +522,8 @@ export function PlanCheckoutShell({
   );
   const { paymentErrorsAsRefusals } = adapter;
   const onPaymentError = useCallback(
-    (error: Parameters<typeof razorpayHandlers.onPaymentError>[0]) => {
+    (error: CheckoutPaymentError) => {
+      if (showPriceChange(error.body)) return;
       if (isDiscountRefusal({ code: error.code })) {
         refuseDiscount(
           error.description ??
@@ -487,6 +536,7 @@ export function PlanCheckoutShell({
       if (paymentErrorsAsRefusals) {
         // The same string arrives as `code` on the body and titles a typed refusal.
         handleApiError({
+          outcome: error.outcome,
           error: error.description ?? error.message ?? error.reason,
           errorType: error.errorType ?? error.code,
           code: error.code,
@@ -501,6 +551,7 @@ export function PlanCheckoutShell({
       paymentErrorsAsRefusals,
       razorpayHandlers,
       refuseDiscount,
+      showPriceChange,
     ],
   );
 
@@ -509,14 +560,14 @@ export function PlanCheckoutShell({
     let discountPercent = 0;
     let discountAmount = 0;
     if (appliedDiscount) {
-      // The preview's own amount already includes the maxDiscount cap and the
+      // The preview's own amount already includes the maxDiscountPaise cap and the
       // profitability floor.
       if (appliedDiscount.discountAmount !== undefined) {
         discountAmount = appliedDiscount.discountAmount;
       } else if (appliedDiscount.discountType === "PERCENTAGE") {
-        discountPercent = appliedDiscount.discountValue / 100;
+        discountPercent = (appliedDiscount.percentBps ?? 0) / 10_000;
       } else if (appliedDiscount.discountType === "FIXED_AMOUNT") {
-        discountAmount = appliedDiscount.discountValue;
+        discountAmount = appliedDiscount.amountPaise ?? 0;
       }
     }
     return calculatePricing(adapter.basePricePaise, {
@@ -563,7 +614,6 @@ export function PlanCheckoutShell({
         ...adapter.checkoutPlanFields,
         paymentGateway: gateway,
         discountCode: appliedDiscount?.code,
-        displayCurrency: currency,
         useReferralCredits:
           isFree || selectedOrganizationId ? false : useReferralCredits,
         organizationId: isFree
@@ -575,7 +625,6 @@ export function PlanCheckoutShell({
     [
       adapter.checkoutPlanFields,
       appliedDiscount?.code,
-      currency,
       isFree,
       selectedOrganizationId,
       useReferralCredits,
@@ -713,10 +762,22 @@ export function PlanCheckoutShell({
     );
   }
 
+  // The notice stands only for the choices it was quoted for; another code, credits or
+  // payer is a new quote.
+  const awaitingConfirm =
+    requoted?.quotedFor ===
+    JSON.stringify([
+      appliedDiscount?.code ?? null,
+      useReferralCredits,
+      selectedOrganizationId,
+    ])
+      ? requoted
+      : null;
+
   const footerCtx: FooterContext = {
     pricing,
     taxContext: checkoutTaxContext,
-    formatPrice: formatPriceExact,
+    formatPrice: formatInr,
     purchaseFunding,
     selectedOrganizationId,
   };
@@ -751,10 +812,12 @@ export function PlanCheckoutShell({
           </>
         )}
         <Separator className="bg-border" />
+        {/* The buyer changing the code ends a standing quote, so it cannot return for that code later. */}
         <DiscountCodeField
           discount={discount}
-          formatPrice={formatPriceExact}
+          formatPrice={formatInr}
           listPricePaise={adapter.basePricePaise}
+          onBuyerEdit={() => setRequoted(null)}
         />
         {!isFree && (
           <>
@@ -765,7 +828,7 @@ export function PlanCheckoutShell({
               creditsLoadFailed={creditsLoadFailed}
               useReferralCredits={useReferralCredits}
               onCheckedChange={setUseReferralCredits}
-              formatPrice={formatPriceExact}
+              formatPrice={formatInr}
             />
           </>
         )}
@@ -781,7 +844,7 @@ export function PlanCheckoutShell({
             <div className="grid gap-2">
               <div className="flex items-center justify-between">
                 <div>{adapter.feeLabel}</div>
-                <div>{formatPriceExact(adapter.basePricePaise)}</div>
+                <div>{formatInr(adapter.basePricePaise)}</div>
               </div>
               {adapter.includes.length > 0 && (
                 <div className="flex items-center justify-between">
@@ -802,7 +865,7 @@ export function PlanCheckoutShell({
             <div className="grid gap-2">
               <div className="flex items-center justify-between">
                 <div>Subtotal</div>
-                <div>{formatPriceExact(pricing.subtotal)}</div>
+                <div>{formatInr(pricing.subtotal)}</div>
               </div>
               {pricing.discountAmount > 0 && (
                 <div className="flex items-center justify-between text-green-600">
@@ -811,7 +874,7 @@ export function PlanCheckoutShell({
                     {pricing.discountPercent > 0 &&
                       `(${formatPercentage(pricing.discountPercent)})`}
                   </div>
-                  <div>-{formatPriceExact(pricing.discountAmount)}</div>
+                  <div>-{formatInr(pricing.discountAmount)}</div>
                 </div>
               )}
               {priceChange && (
@@ -827,9 +890,51 @@ export function PlanCheckoutShell({
                   .
                 </p>
               )}
+              {awaitingConfirm && (
+                <div
+                  role="alert"
+                  className="grid gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-900"
+                >
+                  <p className="font-medium">
+                    {awaitingConfirm.totalUnchanged
+                      ? "Your discount changed. Your total is still"
+                      : "The price changed. New total"}{" "}
+                    {formatCurrencyAmount(
+                      awaitingConfirm.newTotalPaise,
+                      awaitingConfirm.currency,
+                    )}
+                    .
+                  </p>
+                  <p>
+                    {awaitingConfirm.discountRemoved
+                      ? "Your discount code can no longer be used, so it was removed. Nothing has been charged."
+                      : "Your discount code now gives a different discount. Nothing has been charged."}
+                  </p>
+                  {razorpayData && (
+                    <div className="flex justify-end">
+                      <RazorpayCheckout
+                        checkoutData={razorpayData}
+                        onPaymentSuccess={razorpayHandlers.onPaymentSuccess}
+                        onPaymentError={onPaymentError}
+                        onBeforeCheckout={onBeforeCheckout}
+                        disabled={
+                          isMaintenanceBlocked ||
+                          adapter.soldOut ||
+                          discount.isApplying
+                        }
+                        label={
+                          awaitingConfirm.newTotalPaise === 0
+                            ? "Confirm booking"
+                            : "Confirm and pay"
+                        }
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
               <CheckoutTotals
                 pricing={pricing}
-                formatPrice={formatPriceExact}
+                formatPrice={formatInr}
                 taxContext={checkoutTaxContext}
               />
               {!isFree && adapter.renderFooter(footerCtx)}
@@ -848,7 +953,7 @@ export function PlanCheckoutShell({
                 onPaymentSuccess={razorpayHandlers.onPaymentSuccess}
                 onPaymentError={onPaymentError}
                 onBeforeCheckout={onBeforeCheckout}
-                disabled={isMaintenanceBlocked}
+                disabled={isMaintenanceBlocked || awaitingConfirm !== null}
                 label="Confirm booking"
                 onPaidWhenFree={(order) => {
                   // Nothing opens: the buyer reads the new price and presses again.
@@ -865,7 +970,7 @@ export function PlanCheckoutShell({
             adapter={adapter}
             isCheckoutProcessing={isCheckoutProcessing}
             processingGateway={processingGateway}
-            isMaintenanceBlocked={isMaintenanceBlocked}
+            mockPayBlocked={isMaintenanceBlocked || awaitingConfirm !== null}
             onMockPay={(gateway) => void handleMockCheckout(gateway)}
             razorpay={
               razorpayData ? (
@@ -874,7 +979,11 @@ export function PlanCheckoutShell({
                   onPaymentSuccess={razorpayHandlers.onPaymentSuccess}
                   onPaymentError={onPaymentError}
                   onBeforeCheckout={onBeforeCheckout}
-                  disabled={isMaintenanceBlocked || adapter.soldOut}
+                  disabled={
+                    isMaintenanceBlocked ||
+                    adapter.soldOut ||
+                    awaitingConfirm !== null
+                  }
                 />
               ) : null
             }

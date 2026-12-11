@@ -79,7 +79,7 @@ const FILTER_KEYS = [
 
 const DOCUMENT_KINDS: ReadonlySet<string> = new Set([
   "CONSULTATION",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
   "TRIAL",
 ]);
 const ALL_KINDS = "all";
@@ -108,7 +108,7 @@ export interface LibraryBrowserProps {
   actions?: ReactNode;
 }
 
-function toPlayerItem(
+export function toPlayerItem(
   part: LibraryRecordingPart,
   session: Pick<LibrarySession, "title" | "kind"> | null,
   href: string | null,
@@ -119,7 +119,7 @@ function toPlayerItem(
     recordedAt: part.recordedAt,
     durationInMinutes: part.durationInMinutes,
     planTitle: session?.title ?? null,
-    planType: session ? LIBRARY_KIND_LABEL[session.kind] : null,
+    planType: session?.kind ?? null,
     appointmentHref: href,
   };
 }
@@ -131,7 +131,7 @@ function sessionLine(
 ): string {
   const kind = LIBRARY_KIND_LABEL[session.kind] ?? session.kind;
   const date =
-    session.kind === "SUBSCRIPTION" && session.startsAt
+    session.kind === "MENTORSHIP" && session.startsAt
       ? `Started ${day(session.startsAt)}`
       : day(session.startsAt);
   const count =

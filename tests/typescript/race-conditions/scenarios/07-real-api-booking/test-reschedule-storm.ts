@@ -27,9 +27,9 @@ async function run() {
   // future, so the storm never shares or consumes the seeded pool.
   const plan = await prisma.consultationPlan.findFirst({
     where: { status: "PUBLISHED" },
-    select: { id: true, consultantProfileId: true },
+    select: { id: true, expertProfileId: true },
   });
-  const consultee = await prisma.consulteeProfile.findFirst({
+  const consultee = await prisma.learnerProfile.findFirst({
     select: { id: true },
   });
   if (!plan || !consultee) {
@@ -55,7 +55,7 @@ async function run() {
               endsAt: new Date(startsAt.getTime() + 60 * 60 * 1000),
               isTentative: true,
               completionStatus: "SCHEDULED",
-              consultantProfileId: plan.consultantProfileId,
+              expertProfileId: plan.expertProfileId,
             },
           },
         },

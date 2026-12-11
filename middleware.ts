@@ -37,6 +37,8 @@ import {
   PROTECTED_PAGE_PREFIXES,
 } from "@/lib/navigation/protected-routes";
 
+const LIVENESS_PATH = "/api/health/live";
+
 const URLS = {
   SIGNIN: "/auth/signin",
 };
@@ -114,6 +116,8 @@ function handleMaintenance(
       ),
     };
   }
+  // A job twin reads the Postgres window itself, so a stale unreadable phase never holds it here.
+  if (state.unreadable && matchesPrefix(pathname, "/api/cleanup/")) return null;
   if (state.phase === "OFF" || isMaintenanceExempt(pathname)) return null;
   if (validateBypass(req, state.bypassSecret)) return null;
 
@@ -280,12 +284,33 @@ async function applyEdgeRateLimits(
   return null;
 }
 
+let isolateRequestCount = 0;
+
+/** Middleware's own time only; the downstream origin or cache fetch is not included. */
+function appendServerTiming(
+  response: NextResponse,
+  startedAt: number,
+  maintenanceMs: number,
+  coldIsolate: boolean,
+): NextResponse {
+  const totalMs = performance.now() - startedAt;
+  response.headers.append(
+    "Server-Timing",
+    `mw-maintenance;dur=${maintenanceMs.toFixed(1)}, mw-total;dur=${totalMs.toFixed(1)}, mw-isolate;desc=${coldIsolate ? "cold" : "warm"}`,
+  );
+  return response;
+}
+
 export async function middleware(req: NextRequest): Promise<NextResponse> {
+  const startedAt = performance.now();
+  const coldIsolate = isolateRequestCount++ === 0;
   const { pathname } = req.nextUrl;
   const clientIp = edgeClientIp(req.headers);
   const forwarded = forwardedHeaders(req, clientIp);
 
+  // Liveness reads no dependency, the maintenance mirror included.
   if (
+    pathname === LIVENESS_PATH ||
     pathname.startsWith("/_next/") ||
     pathname.startsWith("/favicon") ||
     HAS_FILE_EXTENSION.test(pathname)
@@ -293,14 +318,23 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
     return NextResponse.next({ request: { headers: forwarded } });
   }
 
+  const maintenanceStartedAt = performance.now();
   const maintenanceState = await getMaintenanceState();
+  const maintenanceMs = performance.now() - maintenanceStartedAt;
   const maintenance = handleMaintenance(
     req,
     pathname,
     maintenanceState,
     forwarded,
   );
-  if (maintenance?.kind === "respond") return maintenance.response;
+  if (maintenance?.kind === "respond") {
+    return appendServerTiming(
+      maintenance.response,
+      startedAt,
+      maintenanceMs,
+      coldIsolate,
+    );
+  }
 
   const response = await routeRequest(req, pathname, clientIp, forwarded);
   rememberExpertVia(req, pathname, response);
@@ -309,7 +343,7 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
       response.headers.set(key, value);
     }
   }
-  return response;
+  return appendServerTiming(response, startedAt, maintenanceMs, coldIsolate);
 }
 
 /** What every pass-through forwards: the edge-resolved client IP, never a client-sent stamp or `x-pathname`. */
@@ -322,7 +356,7 @@ function forwardedHeaders(req: NextRequest, clientIp: string): Headers {
 }
 
 export function isExpertShareAttributionPath(pathname: string): boolean {
-  return /^\/explore\/(experts|programs\/plans)\//.test(pathname);
+  return /^\/explore\/(experts|programs\/plans|products)\//.test(pathname);
 }
 
 /** An expert's signed share link: keep the token for checkout, which verifies it. */

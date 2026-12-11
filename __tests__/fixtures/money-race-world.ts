@@ -55,29 +55,29 @@ export const earningsTable = {
   groupBy: jest.fn(
     async (args: {
       where?: Where;
-      having?: { consultantSharePaise?: { _sum?: { gte?: number } } };
+      having?: { expertSharePaise?: { _sum?: { gte?: number } } };
     }) => {
       const matched = state.earnings.filter((r) => matchesWhere(r, args.where));
       const byProfile = new Map<string, Row[]>();
       for (const r of matched) {
-        const key = String(r.consultantProfileId);
+        const key = String(r.expertProfileId);
         byProfile.set(key, [...(byProfile.get(key) ?? []), r]);
       }
-      const floor = args.having?.consultantSharePaise?._sum?.gte ?? 0;
+      const floor = args.having?.expertSharePaise?._sum?.gte ?? 0;
       return [...byProfile.entries()]
         .map(([consultantProfileId, rows]) => ({
-          consultantProfileId,
-          _sum: { consultantSharePaise: sum(rows, "consultantSharePaise") },
+          expertProfileId: consultantProfileId,
+          _sum: { expertSharePaise: sum(rows, "expertSharePaise") },
         }))
-        .filter((g) => g._sum.consultantSharePaise >= floor);
+        .filter((g) => g._sum.expertSharePaise >= floor);
     },
   ),
   aggregate: jest.fn(async (args: { where?: Where }) => {
     const matched = state.earnings.filter((r) => matchesWhere(r, args.where));
     return {
       _sum: {
-        consultantSharePaise: sum(matched, "consultantSharePaise"),
-        refundedShareAmount: sum(matched, "refundedShareAmount"),
+        expertSharePaise: sum(matched, "expertSharePaise"),
+        refundedSharePaise: sum(matched, "refundedSharePaise"),
       },
     };
   }),
@@ -102,10 +102,10 @@ export const payoutsTable = {
         razorpayFundAccId: "fa_1",
         accountType: "BANK_ACCOUNT",
         isVerified: true,
-        payoutsAllowedAfter: null,
+        payoutsAllowedFromAt: null,
         payoutsFrozenAt: null,
       },
-      consultantProfile: {
+      expertProfile: {
         payoutAccounts: [],
         user: { name: "E", email: "e@x.co" },
       },
@@ -205,10 +205,10 @@ function removeRows(rows: Row[], gone: Row[]) {
 
 function buildTx(undo: Undo[]) {
   return {
-    consultantEarnings: journaled(earningsTable, state.earnings, undo),
+    expertEarnings: journaled(earningsTable, state.earnings, undo),
     organizationEarnings: memTable([], "oe"),
     earningsHold: journaled(holdsTable, state.holds, undo),
-    consultantPayout: journaled(payoutsTable, state.payouts, undo),
+    expertPayout: journaled(payoutsTable, state.payouts, undo),
     organizationPayout: noop,
     payment: paymentsTable,
     dispute: disputesTable,
@@ -237,11 +237,11 @@ export const prismaStub = {
       id: "pa-1",
       provider: "RAZORPAY",
       accountType: "BANK_ACCOUNT",
-      payoutsAllowedAfter: null,
+      payoutsAllowedFromAt: null,
       payoutsFrozenAt: null,
     })),
   },
-  consultantProfile: {
+  expertProfile: {
     findUnique: jest.fn(async () => ({
       userId: "u-expert",
       msmeStatus: "NONE",
@@ -264,7 +264,7 @@ export function seedPayment(id = "pay-1"): Row {
     userId: "u-buyer",
     paymentIntent: `order_${id}`,
     gatewayPaymentId: `gw_${id}`,
-    amount: 1_000_000,
+    amountPaise: 1_000_000,
     paymentStatus: "SUCCEEDED",
     organizationId: null,
     disputes: [] as Row[],
@@ -280,15 +280,15 @@ export function seedEarning(over: Row = {}): Row {
     seedPayment(String(over.paymentId ?? "pay-1"));
   const row: Row = {
     id: `ce-${state.earnings.length + 1}`,
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     paymentId: payment.id,
     payment,
     status: "READY",
     payoutId: null,
-    consultantSharePaise: 400_000,
-    refundedShareAmount: 0,
+    expertSharePaise: 400_000,
+    refundedSharePaise: 0,
     preHoldStatus: null,
-    holdUntil: null,
+    holdUntilAt: null,
     ...over,
   };
   // The payout relation reads live, so a relation filter sees the payout's current status.

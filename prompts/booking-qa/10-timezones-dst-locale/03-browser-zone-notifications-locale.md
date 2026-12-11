@@ -125,7 +125,7 @@ Use N-1 and N-2 from `01-cross-zone-odd-offsets-overnight.md` for bell and email
 1. As H3, change the profile zone America/New_York → Europe/London. Answer **Keep in America/New_York**.
 2. Read: the availability page notice, H3's grid (now drawn in London), the subscription's week chips, and B1's view of H3's page.
 3. Change again (still London) and this time **Convert** (repeat the zone change if the prompt only shows once). Read the toast.
-4. SQL: R-02 for H3; `SELECT "schedulingTimezone" FROM "Subscription" WHERE id = :sid;`; R-03 on the subscription.
+4. SQL: R-02 for H3; `SELECT "schedulingTimezone" FROM "Mentorship" WHERE id = :sid;`; R-03 on the subscription.
 5. Restore: profile back to America/New_York, **Convert**. R-02 must equal F-AV3.
 
 **Expect:**

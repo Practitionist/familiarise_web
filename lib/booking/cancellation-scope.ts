@@ -150,7 +150,7 @@ export type BookingRef = {
   /** Only used when no parent link is given (trials, unlinked appointments). */
   appointmentId?: string;
   consultationId?: string | null;
-  subscriptionId?: string | null;
+  mentorshipId?: string | null;
   classId?: string | null;
   webinarId?: string | null;
 };
@@ -164,7 +164,7 @@ export function bookingAppointmentFilter(
   ref: BookingRef,
 ): Prisma.AppointmentWhereInput {
   if (ref.appointmentId) return { id: ref.appointmentId };
-  if (ref.subscriptionId) return { subscriptionId: ref.subscriptionId };
+  if (ref.mentorshipId) return { mentorshipId: ref.mentorshipId };
   if (ref.classId) return { classId: ref.classId };
   if (ref.consultationId) return { consultationId: ref.consultationId };
   if (ref.webinarId) return { webinarId: ref.webinarId };
@@ -201,7 +201,7 @@ export async function resolveBookingRefundContext(
     select: {
       id: true,
       cancellationPolicy: POLICY_TERMS_INCLUDE,
-      payment: {
+      payments: {
         where: {
           // #1161 — no amount floor: a fully-credit-funded payment (amount 0,
           // free_ intent) must surface here or the cancel route's credit-
@@ -212,21 +212,21 @@ export async function resolveBookingRefundContext(
         },
         select: {
           id: true,
-          amount: true,
+          amountPaise: true,
           // #1161 — free_ detection: a fully-credit-funded payment refunds as
           // credit restoration, which the amount-based tier math cannot see.
           paymentIntent: true,
-          originalAmount: true,
+          originalAmountPaise: true,
           ...REFUNDABLE_BALANCE_SELECT,
         },
         orderBy: { createdAt: "asc" },
       },
       // #1766 — the unused-session quote measures against the plan.
-      subscription: {
+      mentorship: {
         select: {
           sessionsTotal: true,
           sessionsRefunded: true,
-          subscriptionPlan: { select: { totalSessions: true } },
+          mentorshipPlan: { select: { totalSessions: true } },
         },
       },
       occurrences: {
@@ -249,7 +249,7 @@ export async function resolveBookingRefundContext(
     },
   });
 
-  const payments = row?.payment ?? [];
+  const payments = row?.payments ?? [];
   const payment = payments[0];
   // More than one SUCCEEDED payment for one PAYER should be unreachable:
   // `@@unique([userId, appointmentId])` means one row per payer per
@@ -278,11 +278,11 @@ export async function resolveBookingRefundContext(
   const paidPayment = payment
     ? {
         id: payment.id,
-        amountPaise: Number(payment.amount),
+        amountPaise: Number(payment.amountPaise),
         paymentIntent: payment.paymentIntent,
-        listPricePaise: Number(payment.originalAmount),
+        listPricePaise: Number(payment.originalAmountPaise),
         refundablePaise: refundableBalancePaise(
-          Number(payment.amount),
+          Number(payment.amountPaise),
           payment,
         ),
       }
@@ -347,14 +347,14 @@ export async function resolveBookingRefundContext(
 
   const sessionsCompleted = slots.filter(isCompletedOccurrence).length;
   const alreadyRefundedPaise =
-    row?.subscription && payment
+    row?.mentorship && payment
       ? (await occurrenceRefundsPaise(db, payment.id)) +
         (await moneyOnlySupportRefundsPaise(db, payment.id))
       : 0;
-  const sessionsTotal = row?.subscription
-    ? sessionsTotalOf(row.subscription)
+  const sessionsTotal = row?.mentorship
+    ? sessionsTotalOf(row.mentorship)
     : null;
-  const sessionsRefunded = row?.subscription?.sessionsRefunded ?? 0;
+  const sessionsRefunded = row?.mentorship?.sessionsRefunded ?? 0;
   // Sessions a support refund removed are not unscheduled entitlement.
   const schedulable =
     sessionsTotal === null ? null : sessionsTotal - sessionsRefunded;
@@ -370,7 +370,7 @@ export async function resolveBookingRefundContext(
       .filter((s) => MAKE_UP_STATUSES.has(s.completionStatus))
       .map((s) => s.ordinal),
   );
-  const unsettledVoidIds = row?.subscription
+  const unsettledVoidIds = row?.mentorship
     ? []
     : slots
         .filter(
@@ -452,7 +452,7 @@ async function consulteeReleaseNoticeFloors(
 ): Promise<Map<number, number>> {
   const releases = await countedReleases(db, {
     appointmentId,
-    initiatorRole: "CONSULTEE",
+    initiatorRole: "LEARNER",
   });
   const floors = new Map<number, number>();
   for (const release of releases) {

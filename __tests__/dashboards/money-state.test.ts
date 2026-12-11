@@ -34,7 +34,8 @@ const pay = (
   paymentGateway: "RAZORPAY",
   receiptUrl: null,
   consumerInvoice: null,
-  amount,
+  legs: [],
+  amountPaise: amount,
   currency: "INR",
   createdAt: PAST,
   ...extra,
@@ -49,8 +50,8 @@ const slot = (isTentative: boolean, startsAt = IN_4D) => ({
 const base = (
   over: Partial<BookingPresentationInput>,
 ): BookingPresentationInput => ({
-  appointmentType: "SUBSCRIPTION",
-  request: { status: "PENDING", kind: "SUBSCRIPTION", requestedAt: PAST },
+  appointmentType: "MENTORSHIP",
+  request: { status: "PENDING", kind: "MENTORSHIP", requestedAt: PAST },
   occurrences: [slot(true)],
   payments: [],
   refunds: [],
@@ -62,7 +63,7 @@ const base = (
   ...over,
 });
 
-const req = (status: string) => ({ status, kind: "SUBSCRIPTION" });
+const req = (status: string) => ({ status, kind: "MENTORSHIP" });
 const paid = [pay("SUCCEEDED", 708_000)];
 const confirmed = [slot(false)];
 
@@ -182,11 +183,11 @@ describe("deriveBookingPresentation — the eight booking states", () => {
     "%s",
     (state, over, moneyKind, consultantNext, consulteeNext, row, label) => {
       const input = base(over);
-      const asConsultant = deriveBookingPresentation(input, "CONSULTANT", {
+      const asConsultant = deriveBookingPresentation(input, "EXPERT", {
         viewerZone: "UTC",
         now: NOW,
       });
-      const asConsultee = deriveBookingPresentation(input, "CONSULTEE", {
+      const asConsultee = deriveBookingPresentation(input, "LEARNER", {
         viewerZone: "UTC",
         now: NOW,
       });
@@ -211,7 +212,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
     const input = base({
       plan: { pricePaise: 600_000, currency: "INR", sessions: 6 },
     });
-    const c = deriveBookingPresentation(input, "CONSULTANT", {
+    const c = deriveBookingPresentation(input, "EXPERT", {
       viewerZone: "UTC",
       now: NOW,
     });
@@ -230,7 +231,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
       "○ Sessions confirmed",
       "○ Completed",
     ]);
-    const u = deriveBookingPresentation(input, "CONSULTEE", {
+    const u = deriveBookingPresentation(input, "LEARNER", {
       viewerZone: "UTC",
       now: NOW,
     });
@@ -241,7 +242,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
 
   it("consultant AWAITING_PAYMENT: REMIND_OR_WITHDRAW carries the pay order's deadline (#1775)", () => {
     const input = base(TABLE[1][1]);
-    const c = deriveBookingPresentation(input, "CONSULTANT", {
+    const c = deriveBookingPresentation(input, "EXPERT", {
       viewerZone: "UTC",
       now: NOW,
     });
@@ -263,7 +264,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
         },
       ],
     });
-    const u = deriveBookingPresentation(input, "CONSULTEE", {
+    const u = deriveBookingPresentation(input, "LEARNER", {
       viewerZone: "UTC",
       now: NOW,
     });
@@ -291,7 +292,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
       });
     const labels = (
       input: BookingPresentationInput,
-      viewer: "CONSULTEE" | "CONSULTANT",
+      viewer: "LEARNER" | "EXPERT",
     ) =>
       deriveBookingPresentation(input, viewer, {
         viewerZone: "UTC",
@@ -300,13 +301,13 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
     const awaiting = trial("AWAITING_PAYMENT", [
       pay("PENDING", 10_600, { expiresAt: IN_4D }),
     ]);
-    expect(labels(awaiting, "CONSULTEE").slice(0, 2)).toEqual([
+    expect(labels(awaiting, "LEARNER").slice(0, 2)).toEqual([
       "Booked (you)",
       expect.stringMatching(/^You pay/),
     ]);
-    expect(labels(awaiting, "CONSULTANT")[0]).toBe("Booked by Rachel");
+    expect(labels(awaiting, "EXPERT")[0]).toBe("Booked by Rachel");
     const free = trial("SCHEDULED", []);
-    for (const viewer of ["CONSULTEE", "CONSULTANT"] as const) {
+    for (const viewer of ["LEARNER", "EXPERT"] as const) {
       const all = labels({ ...free, occurrences: confirmed }, viewer);
       expect(all.some((l) => /approve|request/i.test(l))).toBe(false);
     }
@@ -319,7 +320,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
       occurrences: [slot(false)],
       payments: [
         pay("SUCCEEDED", 500_000, {
-          paymentMethod: "WALLET",
+          paymentMethod: "NONE",
           legs: [{ source: "WALLET" }],
         }),
       ],
@@ -327,7 +328,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
       sponsorOrgName: "Wipro Limited",
       holdExpiresAt: null,
     });
-    const u = deriveBookingPresentation(input, "CONSULTEE", {
+    const u = deriveBookingPresentation(input, "LEARNER", {
       viewerZone: "UTC",
       now: NOW,
     });
@@ -343,7 +344,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
       request: { status: "APPROVED", kind: "CONSULTATION" },
       payments: [pay("SUCCEEDED", 500_000)],
     });
-    const u = deriveBookingPresentation(input, "CONSULTEE", {
+    const u = deriveBookingPresentation(input, "LEARNER", {
       viewerZone: "UTC",
       now: NOW,
     });
@@ -356,7 +357,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
       occurrences: [],
       plan: { pricePaise: 14_400, currency: "INR", sessions: 12 },
     });
-    const u = deriveBookingPresentation(input, "CONSULTEE", {
+    const u = deriveBookingPresentation(input, "LEARNER", {
       viewerZone: "UTC",
       now: NOW,
     });
@@ -370,7 +371,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
       ),
       plan: { pricePaise: 14_400, currency: "INR", sessions: 12 },
     });
-    const u = deriveBookingPresentation(input, "CONSULTEE", {
+    const u = deriveBookingPresentation(input, "LEARNER", {
       viewerZone: "UTC",
       now: NOW,
     });
@@ -383,7 +384,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
 
 describe("derivePaymentPresentation — a list row's money is the detail page's", () => {
   const wallet = pay("SUCCEEDED", 500_000, {
-    paymentMethod: "WALLET",
+    paymentMethod: "NONE",
     legs: [{ source: "WALLET" }],
   });
   const refund = (amountPaise: number, status: string) => ({
@@ -445,13 +446,13 @@ describe("derivePaymentPresentation — a list row's money is the detail page's"
 
   it.each(ROWS)("%s", (kind, over) => {
     const { occurrences: _dropped, ...row } = base(over);
-    const asRow = derivePaymentPresentation(row, "CONSULTEE", {
+    const asRow = derivePaymentPresentation(row, "LEARNER", {
       viewerZone: "UTC",
       now: NOW,
     });
     const asDetail = deriveBookingPresentation(
       { ...row, occurrences: [] },
-      "CONSULTEE",
+      "LEARNER",
       { viewerZone: "UTC", now: NOW },
     );
     expect(asRow.moneyState.state).toBe(kind);
@@ -472,7 +473,7 @@ describe("ALLOCATE (#1775 C-5)", () => {
   });
 
   it("asks the consultant to schedule cycle 1 by capture + 48 h; the consultee waits", () => {
-    const consultant = deriveBookingPresentation(paidPending, "CONSULTANT", {
+    const consultant = deriveBookingPresentation(paidPending, "EXPERT", {
       viewerZone: "UTC",
       now: NOW,
     });
@@ -483,7 +484,7 @@ describe("ALLOCATE (#1775 C-5)", () => {
       deadline: new Date("2026-09-21T12:00:00Z"),
     });
     expect(
-      deriveBookingPresentation(paidPending, "CONSULTEE", {
+      deriveBookingPresentation(paidPending, "LEARNER", {
         viewerZone: "UTC",
         now: NOW,
       }).nextAction.kind,
@@ -499,7 +500,7 @@ describe("ALLOCATE (#1775 C-5)", () => {
         holdExpiresAt: null,
         entitlement: { remaining: 4, nextBatch: 4 },
       }),
-      "CONSULTANT",
+      "EXPERT",
       { viewerZone: "UTC", now: NOW },
     );
     expect(presentation.nextAction).toEqual({
@@ -516,11 +517,11 @@ describe("ALLOCATE (#1775 C-5)", () => {
       holdExpiresAt: null,
       entitlement: { remaining: 4, nextBatch: 4 },
     });
-    const why = (role: "CONSULTANT" | "CONSULTEE") =>
+    const why = (role: "EXPERT" | "LEARNER") =>
       deriveBookingPresentation(input, role, { viewerZone: "UTC", now: NOW })
         .bookingState.why;
-    expect(why("CONSULTANT")).toBe("Week done. Schedule the next 4.");
-    expect(why("CONSULTEE")).toBe("Week done. Ethan is placing the next 4.");
+    expect(why("EXPERT")).toBe("Week done. Schedule the next 4.");
+    expect(why("LEARNER")).toBe("Week done. Ethan is placing the next 4.");
   });
 });
 
@@ -548,7 +549,7 @@ describe("EXIT_SERIES (#1780 E-5)", () => {
     [15, 100, "EXIT_SERIES"],
   ])("%i misses of %i → %s", (misses, N, kind) => {
     expect(
-      deriveBookingPresentation(classSeat(misses, N), "CONSULTEE", {
+      deriveBookingPresentation(classSeat(misses, N), "LEARNER", {
         viewerZone: "UTC",
         now: NOW,
       }).nextAction.kind,
@@ -577,7 +578,7 @@ describe("a class exit waiting for a verdict", () => {
       },
     });
   const nextFor = (settlesBy: Date) =>
-    deriveBookingPresentation(waiting(settlesBy), "CONSULTEE", {
+    deriveBookingPresentation(waiting(settlesBy), "LEARNER", {
       viewerZone: "Asia/Kolkata",
       now: NOW,
     }).nextAction;
@@ -609,7 +610,7 @@ describe("the refund timeline (#1780)", () => {
   const refundStep = (r: ReturnType<typeof refund>) =>
     deriveBookingPresentation(
       base({ request: req("APPROVED"), payments: paid, refunds: [r] }),
-      "CONSULTEE",
+      "LEARNER",
       { viewerZone: "UTC", now: NOW },
     ).timeline.filter((e) => e.kind);
 
@@ -659,7 +660,7 @@ describe("a plan that ended with sessions not held", () => {
       entitlement: { remaining: 2, nextBatch: 0, notHeld: 2, planEnded: true },
     });
   const whyFor = (input: BookingPresentationInput) =>
-    (["CONSULTANT", "CONSULTEE"] as const).map(
+    (["EXPERT", "LEARNER"] as const).map(
       (role) =>
         deriveBookingPresentation(input, role, { viewerZone: "UTC", now: NOW })
           .bookingState,

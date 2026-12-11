@@ -105,6 +105,10 @@ export interface CreatePayoutRequest {
   narration?: string;
   notes?: Record<string, string>;
   idempotencyKey: string; // Required from March 2025
+  /** When the calling run must be done (ms epoch); the request is abandoned by then. */
+  deadlineAt?: number;
+  /** The calling run's lease; once it aborts the request is not started. */
+  signal?: AbortSignal;
 }
 
 export interface RazorpayPayout {
@@ -449,6 +453,8 @@ export class RazorpayPayoutsService {
     endpoint: string,
     body?: Record<string, unknown>,
     headers?: Record<string, string>,
+    deadlineAt?: number,
+    lease?: AbortSignal,
   ): Promise<T> {
     // Live RazorpayX answers only allowlisted IPs; a live key never leaves without the static-egress proxy.
     const proxyUrl = process.env.RAZORPAYX_EGRESS_PROXY_URL;
@@ -464,9 +470,22 @@ export class RazorpayPayoutsService {
       `${this.config.keyId}:${this.config.keySecret}`,
     ).toString("base64");
 
-    let response: RazorpayXResponse;
+    // AbortSignal.timeout rejects with a TimeoutError DOMException, and a
+    // DNS/socket failure rejects with a TypeError. Neither says whether the
+    // request reached RazorpayX, so both are surfaced as one retryable code
+    // rather than being flattened into an anonymous Error.
+    const didNotComplete = (cause: unknown) =>
+      new PaymentError(
+        `RazorpayX request ${method} ${endpoint} did not complete: ${
+          cause instanceof Error ? cause.message : String(cause)
+        }`,
+        "RAZORPAYX_REQUEST_FAILED",
+        "RAZORPAY",
+        cause,
+      );
+    const url = `${this.baseUrl}${endpoint}`;
+    let send: () => Promise<RazorpayXResponse>;
     try {
-      const url = `${this.baseUrl}${endpoint}`;
       const init = {
         method,
         headers: {
@@ -484,30 +503,30 @@ export class RazorpayPayoutsService {
         // `X-Payout-Idempotency`, so a timed-out request that DID reach
         // RazorpayX returns the original payout on retry rather than paying
         // twice.
-        signal: AbortSignal.timeout(RAZORPAYX_REQUEST_TIMEOUT_MS),
+        // A caller's run deadline shortens the wait; an aborted submission is an unknown outcome, as a timeout is.
+        signal: AbortSignal.timeout(
+          deadlineAt === undefined
+            ? RAZORPAYX_REQUEST_TIMEOUT_MS
+            : Math.max(
+                1_000,
+                Math.min(RAZORPAYX_REQUEST_TIMEOUT_MS, deadlineAt - Date.now()),
+              ),
+        ),
       };
-      if (proxyUrl) {
-        const egress = await razorpayXEgress(proxyUrl);
-        response = await egress.fetch(url, {
-          ...init,
-          dispatcher: egress.dispatcher,
-        });
-      } else {
-        response = await fetch(url, init);
-      }
+      const egress = proxyUrl ? await razorpayXEgress(proxyUrl) : null;
+      send = egress
+        ? () => egress.fetch(url, { ...init, dispatcher: egress.dispatcher })
+        : () => fetch(url, init);
     } catch (cause) {
-      // AbortSignal.timeout rejects with a TimeoutError DOMException, and a
-      // DNS/socket failure rejects with a TypeError. Neither says whether the
-      // request reached RazorpayX, so both are surfaced as one retryable code
-      // rather than being flattened into an anonymous Error.
-      throw new PaymentError(
-        `RazorpayX request ${method} ${endpoint} did not complete: ${
-          cause instanceof Error ? cause.message : String(cause)
-        }`,
-        "RAZORPAYX_REQUEST_FAILED",
-        "RAZORPAY",
-        cause,
-      );
+      throw didNotComplete(cause);
+    }
+    // Checked after the last await before the request: a run that lost its lease starts nothing.
+    lease?.throwIfAborted();
+    let response: RazorpayXResponse;
+    try {
+      response = await send();
+    } catch (cause) {
+      throw didNotComplete(cause);
     }
 
     if (!response.ok) {
@@ -788,6 +807,8 @@ export class RazorpayPayoutsService {
           request.idempotencyKey,
         ),
       },
+      request.deadlineAt,
+      request.signal,
     );
   }
 
@@ -988,6 +1009,21 @@ export function resolveRazorpayXCredentials(): {
     keySecret:
       process.env.RAZORPAYX_KEY_SECRET || process.env.RAZORPAY_SECRET || "",
   };
+}
+
+/**
+ * A hash of the RazorpayX debit account and the key payouts are sent under,
+ * never either value; null when no debit account is configured.
+ */
+export function debitAccountFingerprint(): string | null {
+  const account = process.env.RAZORPAYX_ACCOUNT_NUMBER;
+  if (!account) return null;
+  const { keyId } = resolveRazorpayXCredentials();
+  const digest = crypto
+    .createHash("sha256")
+    .update(`${account}\n${keyId}`)
+    .digest("hex");
+  return `debit-account:${digest.slice(0, 16)}`;
 }
 
 export function getRazorpayPayoutsService(): RazorpayPayoutsService {

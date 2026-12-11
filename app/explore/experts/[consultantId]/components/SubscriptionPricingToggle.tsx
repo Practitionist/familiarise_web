@@ -15,6 +15,11 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { motion } from "framer-motion";
 import { CheckCircle2, Gift, BookOpen } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
+import {
+  BOOKING_BLOCK_COPY,
+  bookingBlockFor,
+  readTrialEligibility,
+} from "./booking-access";
 import { formatInViewerZone, zoneDisplayLabel } from "@/lib/time/viewer-zone";
 import Link from "next/link";
 import { useState, useMemo, useEffect, useCallback } from "react";
@@ -23,8 +28,6 @@ import { PricingOption } from "../defaults";
 import { useToast } from "@/hooks/use-toast";
 import { firstCycleWindow, lastInstantBefore } from "@/lib/booking/entitlement";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
-import { buyerDisplayPricePaise } from "@/lib/payments/pricing/display-price";
-import { formatCurrencyAmount } from "@/utils/formatting";
 import { MonthGrid } from "@/components/scheduling/MonthGrid";
 import {
   calendarDateKey,
@@ -55,9 +58,8 @@ interface SubscriptionPlanDetails {
   // #780 result extension already made this a number in paise by the time it
   // crosses the RSC boundary; the fetcher `include`s it, it was simply never
   // declared here and so never rendered (#1167).
-  trialPriceInPaise?: number | null;
-  priceCurrency?: string | null;
-  subscriptionContents?: SubscriptionContentItem[] | null;
+  trialPricePaise?: number | null;
+  mentorshipContents?: SubscriptionContentItem[] | null;
   targetAudience?: string[];
   whatsIncluded?: string[];
   faqs?: { id?: string; question: string; answer: string }[];
@@ -67,7 +69,7 @@ interface ConsultantDetailsForSubscription {
   id: string;
   /** Server-derived: the expert's limit on live plan clients is reached. */
   planClientsFull?: boolean;
-  subscriptionPlans?: SubscriptionPlanDetails[];
+  mentorshipPlans?: SubscriptionPlanDetails[];
   user?: {
     name?: string | null;
   };
@@ -98,7 +100,7 @@ export default function SubscriptionPricingToggle({
     session?.user?.id,
   );
   const { toast } = useToast();
-  const { gstRegistered, noteFor } = useBuyerPrice();
+  const { formatBuyerPrice, formatBuyerPriceLabel, noteFor } = useBuyerPrice();
   // Track the active plan by id so plans that share a duration (e.g. two
   // 3-month subscriptions) remain independently selectable and bookable.
   const [activeSubscriptionOption, setActiveSubscriptionOption] =
@@ -140,23 +142,15 @@ export default function SubscriptionPricingToggle({
   // so duplicate-duration plans resolve to the exact one the user selected.
   const selectedPlanDetails = useMemo(() => {
     if (!selectedOption?.id) return null;
-    return consultantDetails?.subscriptionPlans?.find(
+    return consultantDetails?.mentorshipPlans?.find(
       (p: SubscriptionPlanDetails) => p.id === selectedOption.id,
     );
   }, [selectedOption, consultantDetails]);
 
-  // #1167 — the CTA names the price. `formatPrice` is not usable here: it takes
-  // INR paise and applies the viewer's FX rate, which would relabel a plan
-  // already denominated in another currency.
-  const trialCtaPrice = useMemo(() => {
-    const paise = selectedPlanDetails?.trialPriceInPaise ?? 0;
-    if (paise <= 0) return "Free";
-    const formatted = formatCurrencyAmount(
-      buyerDisplayPricePaise(paise, gstRegistered),
-      selectedPlanDetails?.priceCurrency ?? "INR",
-    );
-    return gstRegistered ? `${formatted} incl. GST` : formatted;
-  }, [selectedPlanDetails, gstRegistered]);
+  // The trial button names the trial's price.
+  const trialPaise = selectedPlanDetails?.trialPricePaise ?? 0;
+  const trialCtaPrice =
+    trialPaise > 0 ? formatBuyerPriceLabel(trialPaise) : "Free";
 
   // Check trial eligibility when plan changes
   useEffect(() => {
@@ -172,40 +166,12 @@ export default function SubscriptionPricingToggle({
       setTrialEligibility((prev) => ({ ...prev, isLoading: true }));
 
       try {
-        // First get consultee profile
-        const profileResponse = await fetch(
-          `/api/profiles/consultee?userId=${session.user.id}`,
-        );
-        if (!profileResponse.ok) {
-          setTrialEligibility({
-            isEligible: false,
-            reason: "Could not verify profile",
-            isLoading: false,
-          });
-          return;
-        }
-        const { data: consulteeProfile } = await profileResponse.json();
-
-        if (!consulteeProfile?.id) {
-          setTrialEligibility({ isEligible: true, isLoading: false }); // No profile yet, eligible
-          return;
-        }
-
-        // Check eligibility
-        const eligibilityResponse = await fetch(
-          `/api/trials/check-eligibility?consulteeProfileId=${consulteeProfile.id}&consultantProfileId=${consultantDetails?.id}&subscriptionPlanId=${selectedPlanDetails.id}`,
-        );
-
-        if (eligibilityResponse.ok) {
-          const { data } = await eligibilityResponse.json();
-          setTrialEligibility({
-            isEligible: data.isEligible,
-            reason: data.reason,
-            isLoading: false,
-          });
-        } else {
-          setTrialEligibility({ isEligible: true, isLoading: false });
-        }
+        const eligibility = await readTrialEligibility(fetch, {
+          userId: session.user.id,
+          expertProfileId: consultantDetails.id,
+          mentorshipPlanId: selectedPlanDetails.id,
+        });
+        setTrialEligibility({ ...eligibility, isLoading: false });
       } catch (error) {
         Sentry.captureException(
           error instanceof Error ? error : new Error(String(error)),
@@ -221,7 +187,7 @@ export default function SubscriptionPricingToggle({
     session?.user?.id,
     selectedPlanDetails?.id,
     selectedPlanDetails?.trialEnabled,
-    consultantDetails?.id,
+    consultantDetails.id,
   ]);
 
   const trialOpen =
@@ -309,18 +275,15 @@ export default function SubscriptionPricingToggle({
     );
   }
 
-  if (
-    session?.user?.role &&
-    ["consultant", "staff"].includes(session.user.role.toLowerCase())
-  ) {
+  const bookingBlock = bookingBlockFor(session?.user, consultantDetails.id);
+  if (bookingBlock) {
+    const copy = BOOKING_BLOCK_COPY[bookingBlock];
     return (
       <div className="w-full p-8 text-center space-y-3">
         <h3 className="text-2xl font-medium tracking-tight text-zinc-300">
-          Consultee Access Required
+          {copy.title}
         </h3>
-        <p className="text-zinc-500">
-          To subscribe to services, please sign in with a consultee account.
-        </p>
+        <p className="text-zinc-500">{copy.body}</p>
       </div>
     );
   }
@@ -375,21 +338,14 @@ export default function SubscriptionPricingToggle({
               </div>
 
               <div className="flex items-end gap-2 my-5">
-                {/* #1396 — this is the headline price of a plan the server will
-                  charge, so it renders in the plan's own currency, exactly as
-                  the trial price above it does for the reason given at #1167.
-                  `formatPrice` took INR paise and applied the viewer's FX rate,
-                  which relabelled the plan and disagreed with the trial line
-                  two elements away. */}
                 <span className="text-5xl font-bold tracking-tight text-white">
-                  {formatCurrencyAmount(
-                    buyerDisplayPricePaise(option.price, gstRegistered),
-                    option.priceCurrency || "INR",
-                  )}
+                  {formatBuyerPrice(option.pricePaise)}
                 </span>
                 <span className="text-zinc-500 text-sm mb-1.5">
                   for {planDurationText(option)}
-                  {noteFor(option.price) ? ` · ${noteFor(option.price)}` : ""}
+                  {noteFor(option.pricePaise)
+                    ? ` · ${noteFor(option.pricePaise)}`
+                    : ""}
                 </span>
               </div>
 
@@ -523,15 +479,14 @@ export default function SubscriptionPricingToggle({
           {step === "trial" && selectedPlanDetails ? (
             <DialogBody className="flex min-h-0 flex-col p-0">
               <MentorshipTrialStep
-                consultantProfileId={consultantDetails?.id || ""}
+                expertProfileId={consultantDetails?.id || ""}
                 consultantName={consultantDetails?.user?.name || "this expert"}
-                subscriptionPlanId={selectedPlanDetails.id}
+                mentorshipPlanId={selectedPlanDetails.id}
                 planTitle={selectedPlanDetails.title}
                 trialDurationMinutes={
                   selectedPlanDetails.trialDurationMinutes ?? 0
                 }
-                trialPriceInPaise={selectedPlanDetails.trialPriceInPaise ?? 0}
-                trialCurrency={selectedPlanDetails.priceCurrency ?? "INR"}
+                trialPricePaise={selectedPlanDetails.trialPricePaise ?? 0}
                 zone={timezone}
                 onBack={() => setStep("start")}
                 onDone={() => {

@@ -27,12 +27,12 @@ const makeTx = () => ({
     count: async () => 0,
   },
   // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-  consultantEarnings: { findMany: async () => [] },
+  expertEarnings: { findMany: async () => [] },
   organizationEarnings: { findMany: async () => [] },
   consultation: { findUnique: async () => ({ status: "SCHEDULED" }) },
   // The pending-void gate's read: no void of this booking waits on a verdict.
   appointmentOccurrence: { findMany: async () => [] },
-  streamRevocationRetry: createMockRevocationRetryTable(),
+  streamRevocationOutbox: createMockRevocationRetryTable(),
 });
 
 const appointmentRow = {
@@ -40,7 +40,7 @@ const appointmentRow = {
   organizationId: null,
   appointmentType: "CONSULTATION",
   consultationId: "cons-1",
-  subscriptionId: null,
+  mentorshipId: null,
   consultation: {
     id: "cons-1",
     requestedById: "consultee-profile",
@@ -48,12 +48,12 @@ const appointmentRow = {
       id: "plan-1",
       title: "Plan",
       organizationId: null,
-      consultantProfileId: "consultant-profile",
-      consultantProfile: { user: { id: "u-consultant", name: "C" } },
+      expertProfileId: "consultant-profile",
+      expertProfile: { user: { id: "u-consultant", name: "C" } },
     },
     requestedBy: { user: { id: "u-consultee", name: "E" } },
   },
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   occurrences: [{ startsAt: new Date("2030-01-01T10:00:00Z") }],
@@ -62,6 +62,8 @@ const appointmentRow = {
 jest.mock("../../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    // No dispute on these payments waits for its figure.
+    dispute: { findFirst: async () => null },
     appointment: { findUnique: async () => appointmentRow },
     membership: { findUnique: async () => null },
     payment: { updateMany: async () => ({ count: 1 }) },
@@ -75,9 +77,9 @@ jest.mock("../../../lib/auth-helpers", () => ({
     session: {
       user: {
         id: "u-consultee",
-        role: "CONSULTEE",
-        consulteeProfileId: "consultee-profile",
-        consultantProfileId: null,
+        role: "LEARNER",
+        learnerProfileId: "consultee-profile",
+        expertProfileId: null,
         name: "E",
       },
     },
@@ -110,7 +112,6 @@ jest.mock("../../../lib/booking/participants", () => ({
 jest.mock("../../../lib/booking/transitions", () => ({
   __esModule: true,
   CANCELLABLE_FROM: ["SCHEDULED"],
-  CLASS_EVENT_ALLOWED_FROM: { CANCELLED: [] },
   EVENT_ALLOWED_FROM: { CANCELLED: [] },
   SLOT_RESCHEDULABLE_FROM: ["SCHEDULED"],
   transitionClassEvent: jest.fn(),

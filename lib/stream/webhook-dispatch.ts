@@ -29,6 +29,8 @@ import {
 import { handleUnreadMessageReminder } from "@/lib/stream/chat/unread-digest";
 import {
   type WebhookClaim,
+  type WebhookRedrive,
+  isNewWebhookFailure,
   markWebhookEventProcessed,
   permanentFailure,
 } from "@/lib/webhooks/event-log";
@@ -164,6 +166,7 @@ async function executeValidatedStreamHandler(
   eventId: string,
   event: unknown,
   claim: WebhookClaim | undefined,
+  redrive: WebhookRedrive,
 ): Promise<void> {
   const { schema, handle } = EVENT_HANDLERS[eventType];
   const parsed = schema.safeParse(event);
@@ -196,13 +199,23 @@ async function executeValidatedStreamHandler(
     await handle(parsed.data);
   } catch (handlerError) {
     processingError = errorMessageOf(handlerError);
-    streamLogger.error(`Error processing ${eventType}`, handlerError);
-    Sentry.captureException(
-      handlerError instanceof Error
-        ? handlerError
-        : new Error(String(handlerError)),
-      { tags: { subsystem: "stream" } },
-    );
+    // A warning only: the logger's error level captures, and the paging rule is below.
+    streamLogger.warn(`Error processing ${eventType}`, {
+      eventId,
+      error: processingError,
+    });
+    // Paged once per event and failure kind; the sweeper pages its run's new failures together.
+    if (
+      !redrive.callerReports &&
+      isNewWebhookFailure(redrive.priorError, processingError)
+    ) {
+      Sentry.captureException(
+        handlerError instanceof Error
+          ? handlerError
+          : new Error(String(handlerError)),
+        { tags: { subsystem: "stream" } },
+      );
+    }
   } finally {
     if (processingError !== undefined) {
       await markWebhookEventFailed(eventId, processingError, claim);
@@ -228,6 +241,7 @@ export async function processStreamEvent(
   eventId: string,
   baseEvent: { call_cid?: string },
   claim: WebhookClaim,
+  redrive: WebhookRedrive = {},
 ): Promise<void> {
   try {
     streamLogger.info(`Processing Stream webhook: ${eventType}`, {
@@ -251,7 +265,13 @@ export async function processStreamEvent(
       return;
     }
 
-    await executeValidatedStreamHandler(eventType, eventId, event, claim);
+    await executeValidatedStreamHandler(
+      eventType,
+      eventId,
+      event,
+      claim,
+      redrive,
+    );
   } catch (error) {
     // Reaching here means the bookkeeping itself failed. That used to be the one
     // shape that could still lose an event, because the row was written on this

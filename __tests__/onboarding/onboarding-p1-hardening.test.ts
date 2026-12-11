@@ -17,7 +17,6 @@
  */
 
 import {
-  canSubmitVerification,
   canUploadVerificationDoc,
   resolveOnboardingEmailUpdate,
 } from "../../utils/onboarding-shared";
@@ -67,16 +66,16 @@ describe("resolveOnboardingEmailUpdate", () => {
 });
 
 describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
-  const onboarding = { role: "CONSULTEE", onboardingCompleted: false };
+  const onboarding = { role: "USER", onboardingCompleted: false };
   const learner = {
-    role: "CONSULTEE",
+    role: "USER",
     onboardingCompleted: true,
-    consultantProfileId: null,
+    expertProfileId: null,
   };
   const expert = {
-    role: "CONSULTANT",
+    role: "USER",
     onboardingCompleted: true,
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
   };
 
   it("normal mode requires a consultant profile", () => {
@@ -123,26 +122,6 @@ describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
         hasConsultantProfile: false,
         user: { role: "STAFF", onboardingCompleted: true },
       }),
-    ).toBe(false);
-  });
-});
-
-describe("canSubmitVerification (review comment on #1698)", () => {
-  it("requires both a consultant profile and the live CONSULTANT role", () => {
-    expect(
-      canSubmitVerification({ role: "CONSULTANT", hasConsultantProfile: true }),
-    ).toBe(true);
-    expect(
-      canSubmitVerification({ role: "CONSULTEE", hasConsultantProfile: true }),
-    ).toBe(false);
-    expect(
-      canSubmitVerification({
-        role: "CONSULTANT",
-        hasConsultantProfile: false,
-      }),
-    ).toBe(false);
-    expect(
-      canSubmitVerification({ role: null, hasConsultantProfile: true }),
     ).toBe(false);
   });
 });

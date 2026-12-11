@@ -49,7 +49,7 @@ flowchart LR
     subgraph IMPL["Enterprise model / cron that implements it"]
         GSTI["OrganizationTaxInfo + GST cols<br/>deriveGstBreakdown · irp-uploader"]
         TDSI["OrganizationPayout.tds*<br/>computeTdsForPayout · TdsAdjustment"]
-        MSMEI["OrganizationMsmeInfo.mustPayByDate<br/>msme-payment-alerts cron"]
+        MSMEI["OrganizationMsmeInfo.mustPayByAt<br/>msme-payment-alerts cron"]
         DPDPI["ConsentArtifact · ErasureRequest<br/>OrgDataExportJob · DataBreach"]
     end
     subgraph OWNS["docs/compliance/* doc that owns the rule"]
@@ -70,7 +70,7 @@ The four sections below expand each row; §5 lists the crons, and §6 is the eve
 
 ## 1. GST (output tax on bookings and invoices)
 
-Every booking credits `GST_PAYABLE` with `Payment.taxAmount` (see [ledger and postings](../../finance/20-ledger/04-postings.md) §4.2), and a refund reverses the prorated GST share (§4.7). `GST_PAYABLE` is a platform liability — tax we have collected and owe to the government until it is remitted.
+Every booking credits `GST_PAYABLE` with `Payment.taxAmountPaise` (see [ledger and postings](../../finance/20-ledger/04-postings.md) §4.2), and a refund reverses the prorated GST share (§4.7). `GST_PAYABLE` is a platform liability — tax we have collected and owe to the government until it is remitted.
 
 On the invoice side, `OrganizationInvoice` carries `igstPaise`, `cgstPaise`, `sgstPaise`, and `placeOfSupply`, derived by `deriveGstBreakdown()` (`lib/compliance/gst.ts`) from the place-of-supply comparison: an intra-state supply splits into CGST plus SGST, while an inter-state supply is a single IGST line. The organization's GST identity lives on the `OrganizationTaxInfo` carve-out (`gstin`, `gstStateCode`, `gstRegStatus`, `hsnDefault`), which #768 moved off the `Organization` God-Model.
 
@@ -122,13 +122,13 @@ When a payout is refunded after TDS has been withheld and deposited, the excess 
 
 > 🟥 **Divergence:** The compliance docs and the `tds.ts` header frame the no-PAN 5% rate as a "194-O internal special carve-out, not the 20% of 206AA." The current law places the 5% itself inside **Section 397(2)** (the consolidated no-PAN provision's e-commerce exception); old Section 206AA no longer exists. The constant value (`NO_PAN_RATE_194O = 0.05`) is economically correct, but the citation in the header docblock and `docs/compliance/01`/`11` should move from "206AA carve-out for 194O" to "§397(2) e-commerce carve-out."
 
-> 🟡 **Gap (narrowed):** `TdsAdjustment` is now written on every reversal alongside the negative `TDSRecord` (#778 §D), so the filing artifact exists at event time; its `reportedInForm26Q` flag is a legacy label (the concept maps to Form 140 for FY 2026-27+). What stays deferred is the FVU/quarterly-return export — where the §393-code translation and Form 140/144/131 naming belong (#778 §F). No live payout path withholds under `194J`: the flat-10% `calculateTDS` calculator has been deleted from `lib/payments/tax/tds-service.ts`, so the technical-2% versus professional-10% split that §393 exposes as distinct payment codes does not arise. (Tracked under #778; FVU export has no separate issue.)
+> 🟡 **Gap (narrowed):** `TdsAdjustment` is now written on every reversal alongside the negative `TDSRecord` (#778 §D), so the filing artifact exists at event time; its `isReportedInForm26Q` flag is a legacy label (the concept maps to Form 140 for FY 2026-27+). What stays deferred is the FVU/quarterly-return export — where the §393-code translation and Form 140/144/131 naming belong (#778 §F). No live payout path withholds under `194J`: the flat-10% `calculateTDS` calculator has been deleted from `lib/payments/tax/tds-service.ts`, so the technical-2% versus professional-10% split that §393 exposes as distinct payment codes does not arise. (Tracked under #778; FVU export has no separate issue.)
 
 **Authoritative:** [docs/finance/60-tax/03-tds-rules-and-returns.md](../../finance/60-tax/03-tds-rules-and-returns.md), [docs/finance/60-tax/03-tds-rules-and-returns.md](../../finance/60-tax/03-tds-rules-and-returns.md), [docs/finance/60-tax/02-gst-invoices-and-credit-notes.md](../../finance/60-tax/02-gst-invoices-and-credit-notes.md).
 
 ## 3. MSME (15/45-day payment clearance)
 
-`OrganizationMsmeInfo { msmeStatus, msmeWrittenAgreementOnFile }` classifies a host org (#771 D10, also moved off the `Organization` God-Model), and `OrganizationPayout.mustPayByDate` carries the derived statutory deadline computed by `computeMsmePaymentDeadline` (`lib/compliance/msme.ts`). The consultant rail mirrors this with `msmeStatus`, `udyamNumber`, and `writtenAgreementWithFamiliarise` on the consultant model and `ConsultantPayout.mustPayByDate`.
+`OrganizationMsmeInfo { msmeStatus, msmeWrittenAgreementOnFile }` classifies a host org (#771 D10, also moved off the `Organization` God-Model), and `OrganizationPayout.mustPayByAt` carries the derived statutory deadline computed by `computeMsmePaymentDeadline` (`lib/compliance/msme.ts`). The consultant rail mirrors this with `msmeStatus`, `udyamNumber`, and `writtenAgreementWithFamiliarise` on the consultant model and `ExpertPayout.mustPayByAt`.
 
 ### The current rule
 
@@ -162,7 +162,7 @@ The Digital Personal Data Protection Act 2023, with the **DPDP Rules 2025** noti
 
 **Breach (Rule 7).** `databreach-deadline-alerts` tracks a 72-hour clock off `DataBreach` rows.
 
-> 🟡 **Gap (breach is two-stage; the schema now models both, the cron one).** Rule 7 requires intimation _without delay_ to both the Board and the affected principals (with five content elements) on becoming aware, _plus_ a detailed report to the Board within 72 hours. The 72-hour clock attaches only to the Board's _detailed_ report. Since #781 §D the `DataBreach` model carries the principal leg too — `principalsNotifiedAt`, `principalNotificationChannel`, and `principalNotificationNote` alongside the Board-leg `reportedAt` — so both duties are now provable from the row. What remains open is operational: the `databreach-deadline-alerts` cron still tracks only the Board clock, and its email cites only "Section 8(6), DPDP Act" where the source is Act §8(6) + Rules 2025 Rule 7. (Tracked in `docs/compliance/02-dpdp-and-privacy.md`; live-impl PR to fix the cron.)
+> **Breach is two-stage, and the row models each duty.** Rule 7 requires intimation _without delay_ to both the Board and the affected principals (with five content elements) on becoming aware, _plus_ a detailed report to the Board within 72 hours. The `DataBreach` row records each once: `boardInitialNoticeAt` for the Board's first notice, `reportedAt` for its detailed report, and `principalsNotifiedAt`, `principalNotificationChannel` and `principalNotificationNote` for the principals. The 72-hour clock runs from `detectedAt`, the time of awareness entered at intake, and `databreach-deadline-alerts` follows the detailed report only. What remains open: its email cites only "Section 8(6), DPDP Act" where the source is Act §8(6) + Rules 2025 Rule 7. (Tracked in `docs/compliance/02-dpdp-and-privacy.md`.)
 
 > 🟡 **Gap (SDF is not a numeric threshold).** The `lib/compliance/dpdp.ts` comment treats "≥ 5M active users" as the Significant-Data-Fiduciary trigger. SDF has **no** numeric trigger in law — it is a Government designation under Act §10 weighing volume, sensitivity, and risk, and Familiarise is an implausible designee at any near-term scale. Keep the `isSignificantDataFiduciary` flag as cheap optionality but label the "5M" as a heuristic. (No issue filed yet.)
 
@@ -221,13 +221,14 @@ erDiagram
     }
     DataBreach {
         datetime detectedAt
+        datetime boardInitialNoticeAt
         datetime reportedAt
         string_array affectedUserIds
         string rootCause
         string dpbReference
     }
     TdsAdjustment {
-        string consultantProfileId FK
+        string expertProfileId FK
         string financialYear
         int quarter
         int amountPaise

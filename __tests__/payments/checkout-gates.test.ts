@@ -52,12 +52,12 @@ const profile = {
   userId: "cons-user",
   deletedAt: null,
   verificationStatus: "VERIFIED",
-  acceptingRequests: true,
+  isAcceptingRequests: true,
   user: { id: "cons-user", timezone: "Asia/Kolkata" },
 };
 const publishedPlan = {
   id: "plan-1",
-  price: 100_000,
+  pricePaise: 100_000,
   priceCurrency: "INR",
   durationInHours: 1,
   maxParticipants: 50,
@@ -68,8 +68,8 @@ const publishedPlan = {
   visibility: "PUBLIC",
   status: "PUBLISHED",
   organizationId: null,
-  consultantProfileId: "cons-profile",
-  consultantProfile: profile,
+  expertProfileId: "cons-profile",
+  expertProfile: profile,
 };
 const session = (id: string, hours: number) => ({
   id,
@@ -136,9 +136,9 @@ describe("published availability is a union of rows, not the named row", () => {
   const coverage = (rows: Array<[number, number]>) =>
     resetDouble({
       "availabilityWindowCustom.findUnique": () => ({
-        consultantProfile: profile,
+        expertProfile: profile,
       }),
-      "consultantProfile.findUnique": () => ({
+      "expertProfile.findUnique": () => ({
         scheduleType: "CUSTOM",
         deletedAt: null,
       }),
@@ -310,7 +310,7 @@ describe("checkout names the appointments it meters", () => {
 describe("modelled refusals answer as refusals", () => {
   it.each([
     ["CONSULTATION", "consultationPlan.findUnique"],
-    ["SUBSCRIPTION", "subscriptionPlan.findUnique"],
+    ["MENTORSHIP", "mentorshipPlan.findUnique"],
   ] as const)(
     "an unverified expert's %s is a typed 409, not a 500",
     async (appointmentType, planLookup) => {
@@ -318,7 +318,7 @@ describe("modelled refusals answer as refusals", () => {
         "user.findUnique": () => buyerRow(),
         [planLookup]: () => ({
           ...publishedPlan,
-          consultantProfile: { ...profile, verificationStatus: "PENDING" },
+          expertProfile: { ...profile, verificationStatus: "PENDING" },
         }),
       });
       const error = await refusal(

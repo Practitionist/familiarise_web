@@ -3,29 +3,29 @@ title: Razorpay gateway and currency
 type: reference
 audience: engineers and operators configuring or debugging the payment gateway
 status: live
-last-reviewed: 2026-10-23
+last-reviewed: 2026-12-06
 ---
 
 # Razorpay gateway and currency
 
-This page states which payment gateway the platform runs, what is enforced about currency, how buyer country is decided, what environment variables configure the gateway, and what the display-currency feature does and does not do. The short version is that Razorpay is the only gateway with code behind it, every charge is an INR order, and a foreign currency on screen is a client-side estimate and nothing more.
+This page states which payment gateway the platform runs, what is enforced about currency, how buyer country is decided, how prices are shown, and what environment variables configure the gateway. The short version is that Razorpay is the only gateway with code behind it, every charge is an INR order, and every price on screen is that INR amount.
 
 ## 1. One gateway, INR only
 
 `routeGateway` (`lib/payments/gateway-router.ts`) returns `RAZORPAY` and `INR` for every buyer. An overseas buyer receives the same INR order and pays it with an overseas card; their issuer converts at its own rate. The request body's gateway field is checked with `assertGatewayUsable` first, so a client cannot ask for anything else.
 
-`PaymentGateway` has four enum values (`STRIPE`, `RAZORPAY`, `DODO_PAYMENTS`, `CARD`), but `UNIMPLEMENTED_GATEWAYS` in `lib/payments/constants.ts` lists `STRIPE` and `DODO_PAYMENTS`, and every money path refuses them with `UnsupportedGatewayError`. Searching the application code for Cashfree, Tazapay or Xflow finds one comment and an unused `PayoutRailProvider.CASHFREE_PAYOUTS` value; those gateways have been researched and parked, not built.
+`PaymentGateway` has two enum values (`STRIPE`, `RAZORPAY`), but `UNIMPLEMENTED_GATEWAYS` in `lib/payments/constants.ts` lists `STRIPE`, and every money path refuses it with `UnsupportedGatewayError`. Searching the application code for Cashfree, Tazapay or Xflow finds one comment and an unused `PayoutRailProvider.CASHFREE_PAYOUTS` value; those gateways have been researched and parked, not built.
 
 Settlement being INR-only is enforced at four independent points, so no single mistake can charge in the wrong currency.
 
-| Point                 | Enforcer                                                                                                                                                                                                                                            |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Order creation        | `assertInrSettlement` (`lib/payments/validation/currency-guards.ts`) is the first statement of `createRazorpayOrder` and throws `NON_INR_SETTLEMENT` (422)                                                                                          |
-| Inbound gateway data  | `toCurrencyEnum` throws on a blank or unknown code, so such a webhook dead-letters; it accepts every `Currency` enum value (`INR`, `USD`, `EUR`, `GBP`), and the `refund_currency_inr` and `dispute_currency_inr` CHECKs below reject a non-INR row |
-| Administrative inputs | Organisation creation, the billing-account patch and purchase-order creation validate `z.literal("INR")`                                                                                                                                            |
-| Database              | `payment_currency_inr`, `refund_currency_inr`, `dispute_currency_inr`, `ledger_account_currency_inr`, `consultant_earnings_currency_inr` and `consultant_payout_currency_inr` CHECKs in `prisma/sql/check-constraints.sql`                          |
+| Point                 | Enforcer                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Order creation        | `assertInrSettlement` (`lib/payments/validation/currency-guards.ts`) is the first statement of `createRazorpayOrder` and throws `NON_INR_SETTLEMENT` (422)                                                                                                                                                                                                    |
+| Inbound gateway data  | `toSettlementCurrency` throws on a blank code or any code but `INR`, so a refund or dispute webhook in another currency dead-letters. A capture in another currency is parked instead (section 3)                                                                                                                                                             |
+| Administrative inputs | The billing-account patch accepts only `currency: "INR"` (`z.literal`) and stores nothing; organisation creation and purchase-order bodies carry no currency                                                                                                                                                                                                  |
+| Storage (convention)  | No settled money row has a currency column and every amount is named `…Paise`. Postgres cannot check a denomination, so this is a naming convention that the three points above enforce, not a database guard; the six `*_currency_inr` CHECKs went with the columns at the cutover baseline (`docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`) |
 
-A 100x charge was once possible because an organisation could be created with a USD billing currency and its INR paise were sent to Razorpay as dollars; the guards above exist so that cannot recur. The `Currency` enum stays on money columns so a future multi-currency ledger needs no column migration ([ADR 15](../../enterprise/70-design-decisions/15-currency-as-enum-with-display-fields.md)).
+A 100x charge was once possible because an organisation could be created with a USD billing currency and its INR paise were sent to Razorpay as dollars; the guards above exist so that cannot recur. The `Currency` enum is gone; a future second currency gets a `…Minor` amount column beside its own currency code (`prisma/AGENTS.md` rule 7). [ADR 15](../../enterprise/70-design-decisions/15-currency-as-enum-with-display-fields.md) records the enum it replaced.
 
 ## 2. Buyer country and tax
 
@@ -39,11 +39,22 @@ Buyer country decides GST (18 % domestic, zero-rated export only under a valid L
 
 The payment records `buyerCountry` and `isInternational`. These are tax facts, not routing inputs.
 
-## 3. Display currency is an estimate
+**(Planned)** The owner decided on 11 December 2026 to launch in India with every buyer taxed as a buyer in India, so the buyer-country signal will stop deciding tax and the export branch will be unreachable at launch. The behaviour above is what the code does today ([decision record](../../decisions/2026-12-11-launch-in-india-in-rupees.md)).
 
-A buyer can switch the site to a supported foreign currency. The conversion happens in the browser from INR paise and is shown with a note under the total: "Estimated in USD. You will be charged ₹5,000.00 in INR by the payment gateway; your card issuer's rate applies." (`app/checkout/components/FxEstimateNote.tsx`). Two fields on `Payment` record what the buyer saw for audit: `displayCurrencyAtCheckout`, validated against `SUPPORTED_CURRENCY_CODES` in `lib/currency-codes.ts`, and `exchangeRateAtCheckout`. No stored amount is ever derived from either.
+## 3. Prices read in INR
 
-Rates come from ExchangeRate-API's open endpoint, fixed in `lib/currency.ts` at `https://open.er-api.com/v6/latest/INR` with no environment override. `lib/currency.ts` keeps the last response for one hour in a per-instance variable and never serves one older than 24 hours; after that `getExchangeRates` throws, `/api/currency` answers 500, and the client falls back to INR and rupee symbols so the display degrades together. The CDN is the cache that matters: `/api/currency` sends `Cache-Control: public, s-maxage=3600, stale-while-revalidate=86400` and is limited to thirty requests a minute per IP (`currencyLimiter`), because the provider locks out abusive callers. The provider's licence requires visible attribution wherever its rates appear, which `RATE_PROVIDER_NAME` and `RATE_PROVIDER_URL` supply to every surface.
+Every price the site shows is the INR amount the buyer will be charged. There is no currency selector, no stored preference and no exchange-rate feed. Two forms of one formatter in `utils/formatting.ts` print it:
+
+- **Browse prices** (plan and product cards, buyer prices through `BuyerPriceProvider`, the expert profile price toggles, the explore filters and chips) use `formatCurrencyAmountDroppingZeroFraction`: a ₹1,500 session reads "₹1,500", and a ₹1,499.50 one reads "₹1,499.50". It never rounds.
+- **Money statements** (checkout totals, payments, refunds, invoices, emails, learner credit balances, back-office figures) use `formatCurrencyAmount` and always show paise: "₹1,500.00".
+
+The card is charged ₹1,500.00 either way. An overseas card's issuer converts the INR charge at its own rate, outside the platform.
+
+Plans are priced in INR only and store no currency. The consultation, subscription, webinar and class body schemas in `schemas/plans.ts` strip a `priceCurrency` key that an old client still sends, and `assertInrSettlement` stays as the last gate at the gateway order.
+
+The checkout body has no currency field. A stale page that still sends `displayCurrency` is not refused: `checkoutSchema` (`schemas/checkout.ts`) strips unknown keys, so the field never reaches `handleCheckout`. Neither `Payment` nor `Refund` has a display-currency or exchange-rate column; the cutover baseline dropped all four (`docs/prisma/04-baseline-drops.md`, DR-05).
+
+A capture in a foreign currency is a different matter and is still handled: the gateway can still capture a non-INR payment, and `lib/payments/webhooks/unapplied-capture.ts` parks it for an operator (reason `NOT_INR`) with its own currency and minor-unit amount (`ParkedCapture.currency`, `amountMinor`), to be refunded from there. It never confirms a booking.
 
 ## 4. Environment
 
@@ -74,7 +85,7 @@ Mock payments exist only under `next dev` (`shouldEnableMockPayments` in `lib/pa
 - **Client calls are bounded.** Every SDK call goes through `withRazorpaySdkTimeout` (30 seconds) and a circuit breaker held in Redis. Client errors (4xx other than 429) never trip the breaker; 5xx, 429 and timeouts do. Refunds use raw HTTP with an `AbortSignal` timeout and a required `X-Refund-Idempotency` header, rejected unless it is a valid key, because a repaired key could collide with another refund.
 - **Orders** carry a generated `receipt`, the sanitised notes, `customer_id` when a saved-card customer exists, and a capture window sized to the hold. A stale `customer_id` after a switch from test to live keys is cleared and the order retried without it.
 - **Saved cards** (`ENABLE_SAVED_CARDS`): `ensureRazorpayCustomer` creates the Customer once with `fail_existing: 0` so Razorpay returns the existing one for the same contact, and stores the id by CAS on the null column. Razorpay shows its own tokenisation consent, so the platform keeps no consent table.
-- **EMI** (`ENABLE_CHECKOUT_EMI`): while off, the checkout sheet hides the EMI block; while on, it is offered for gateway-paid totals of at least ₹3,000. The merchant receives the full amount either way, so `Payment.amount` does not change.
+- **EMI** (`ENABLE_CHECKOUT_EMI`): while off, the checkout sheet hides the EMI block; while on, it is offered for gateway-paid totals of at least ₹3,000. The merchant receives the full amount either way, so `Payment.amountPaise` does not change.
 
 ## 6. Vendor facts to confirm
 
@@ -85,7 +96,7 @@ Razorpay's fees, settlement cycle and international card availability are commer
 - `lib/payments/gateway-router.ts`, `lib/payments/constants.ts`, `lib/payments/validation/currency-guards.ts`, `lib/payments/validation/gateway-guards.ts`.
 - `lib/payments/core/razorpay.ts`: client, breaker, orders, customers, refunds.
 - `lib/payments/tax/buyer-country.ts`, `lib/payments/tax/tax-engine.ts`.
-- `lib/currency.ts`, `lib/currency-codes.ts`, `app/api/currency/route.ts`, `app/checkout/components/FxEstimateNote.tsx`.
+- `utils/formatting.ts`: `formatCurrencyAmount`, the one money formatter.
 
 ## Related
 
@@ -97,4 +108,5 @@ Razorpay's fees, settlement cycle and international card availability are commer
 
 Stripe was a live fallback gateway until it was removed in October 2026; its checkout-session code, webhook handler, forex-fee table and `createStripeCheckoutSession` guard call are gone, and the `STRIPE` enum value remains only as a refused label. International buyers were once described as routed to a separate rail at one percent with zero forex markup; that was a different Razorpay product the code never used. A "Future Phases" plan for multi-currency pricing, Wise payouts, EU VAT and Australian GST is not scheduled and is not code. Documents that listed `assertNoTestKeysInLiveProduction` as a function describe a guard that is now a module-load block. Delete any of these if found.
 
-- **`ENABLE_MOCK_PAYMENTS` and `EXCHANGE_RATE_API_URL`**: both env keys were removed. Mock payments follow `NODE_ENV=development` alone, and the rate source is a constant.
+- **`ENABLE_MOCK_PAYMENTS` and `EXCHANGE_RATE_API_URL`**: both env keys were removed. Mock payments follow `NODE_ENV=development` alone.
+- **Display currencies**: until December 2026 the navbar offered nine display currencies (INR, USD, EUR, GBP, AUD, CAD, SGD, AED, JPY). A choice was stored in the browser under `preferred-currency`, `useCurrency` converted INR paise with a rate from `/api/currency` (ExchangeRate-API's open endpoint, cached in `lib/currency.ts`, flushed by `/api/admin/exchange-rates`), checkout added an "Estimated in USD" note with the provider's attribution (`FxEstimateNote`), and the server recorded the shown currency and rate on the Payment and copied them to each Refund. It was removed for the India launch because the currency shown differed from the currency charged. Multi-currency may return as real charging in the gateway's international payments, which is a different feature. Delete any of `useCurrency`, `SUPPORTED_CURRENCY_CODES`, `RATE_PROVIDER_*`, `getExchangeRates`, `currencyLimiter` or a `displayCurrency` checkout field if found.

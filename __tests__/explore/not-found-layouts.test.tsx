@@ -17,6 +17,7 @@ const mockMembership = jest.fn();
 
 jest.mock("@/lib/auth-server", () => ({
   getSession: () => mockSession(),
+  getOptionalSession: () => mockSession(),
 }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,

@@ -39,7 +39,7 @@ async function ensureChannelsForBuyers(args: {
   dmOrgId: string | null;
   buyerIds: string[];
   consultationId?: string;
-  subscriptionId?: string;
+  mentorshipId?: string;
   webinarId?: string;
   classId?: string;
 }): Promise<"unmatched" | "incomplete" | "ensured"> {
@@ -50,13 +50,13 @@ async function ensureChannelsForBuyers(args: {
     dmOrgId,
     buyerIds,
     consultationId,
-    subscriptionId,
+    mentorshipId: subscriptionId,
     webinarId,
     classId,
   } = args;
   const isOneToOne =
     (eventType === "CONSULTATION" && Boolean(consultationId)) ||
-    (eventType === "SUBSCRIPTION" && Boolean(subscriptionId));
+    (eventType === "MENTORSHIP" && Boolean(subscriptionId));
   const eventChannelSpec =
     eventType === "WEBINAR" && webinarId
       ? { kind: "webinar" as const, id: webinarId }
@@ -141,14 +141,14 @@ export async function ensureChannelsForAppointment(
       id: true,
       appointmentType: true,
       organizationId: true,
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { userId: true },
         orderBy: { createdAt: "asc" },
       },
       // A payment outlives the seat it bought, so event members come from seats holding access.
       participants: {
-        where: { role: "CONSULTEE", ...paidParticipant() },
+        where: { role: "LEARNER", ...paidParticipant() },
         select: { userId: true },
         orderBy: { createdAt: "asc" },
       },
@@ -158,18 +158,18 @@ export async function ensureChannelsForAppointment(
           consultationPlan: {
             select: {
               organizationId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
             },
           },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           id: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               organizationId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
             },
           },
           appointment: { select: { organizationId: true } },
@@ -181,7 +181,7 @@ export async function ensureChannelsForAppointment(
           webinarPlan: {
             select: {
               organizationId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
             },
           },
         },
@@ -192,14 +192,14 @@ export async function ensureChannelsForAppointment(
           classPlan: {
             select: {
               organizationId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
             },
           },
         },
       },
       trial: {
         select: {
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
     },
@@ -209,12 +209,12 @@ export async function ensureChannelsForAppointment(
     return { ensured: false, reason: "appointment_not_found" };
   }
 
-  const consultantProfile =
-    appointment.consultation?.consultationPlan?.consultantProfile ||
-    appointment.subscription?.subscriptionPlan?.consultantProfile ||
-    appointment.webinar?.webinarPlan?.consultantProfile ||
-    appointment.class?.classPlan?.consultantProfile ||
-    appointment.trial?.consultantProfile;
+  const expertProfile =
+    appointment.consultation?.consultationPlan?.expertProfile ||
+    appointment.mentorship?.mentorshipPlan?.expertProfile ||
+    appointment.webinar?.webinarPlan?.expertProfile ||
+    appointment.class?.classPlan?.expertProfile ||
+    appointment.trial?.expertProfile;
 
   const eventType = appointment.appointmentType;
   if (eventType === "TRIAL" || appointment.trial) {
@@ -222,7 +222,7 @@ export async function ensureChannelsForAppointment(
     return { ensured: true, skipped: "trial_chat_blocked" };
   }
 
-  const consultantUserId = consultantProfile?.userId;
+  const consultantUserId = expertProfile?.userId;
   if (!consultantUserId) {
     return { ensured: false, reason: "consultant_not_resolved" };
   }
@@ -230,7 +230,7 @@ export async function ensureChannelsForAppointment(
   const isGroupEvent = eventType === "WEBINAR" || eventType === "CLASS";
   const paidBuyerIds = isGroupEvent
     ? appointment.participants.map((p) => p.userId)
-    : (appointment.payment?.map((p) => p.userId) ?? []);
+    : (appointment.payments?.map((p) => p.userId) ?? []);
   if (isGroupEvent && paidBuyerIds.length === 0) {
     // No seat holds access, so nothing is owed; the next registration runs its own sync.
     await stampChannelsEnsured(appointmentId);
@@ -246,7 +246,7 @@ export async function ensureChannelsForAppointment(
 
   const dmOrgId = bookingOrgId({
     consultationPlan: appointment.consultation?.consultationPlan,
-    subscriptionPlan: appointment.subscription?.subscriptionPlan,
+    mentorshipPlan: appointment.mentorship?.mentorshipPlan,
     webinarPlan: appointment.webinar?.webinarPlan,
     classPlan: appointment.class?.classPlan,
     appointment,
@@ -259,7 +259,7 @@ export async function ensureChannelsForAppointment(
     dmOrgId,
     buyerIds,
     consultationId: appointment.consultation?.id,
-    subscriptionId: appointment.subscription?.id,
+    mentorshipId: appointment.mentorship?.id,
     webinarId: appointment.webinar?.id,
     classId: appointment.class?.id,
   });

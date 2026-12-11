@@ -15,7 +15,7 @@ jest.mock("react", () => ({
 
 const mockEditorDb = {
   webinarPlan: { findUnique: jest.fn() },
-  consultantProfile: { findFirst: jest.fn() },
+  expertProfile: { findFirst: jest.fn() },
   collaborator: { findFirst: jest.fn() },
   membership: { findUnique: jest.fn(), count: jest.fn() },
 };
@@ -55,7 +55,7 @@ const STORED_COLLABORATOR = {
   status: "ACCEPTED",
   revenueShareBps: 4000,
   invitedById: "host-profile",
-  consultantProfileId: "cohost-profile",
+  expertProfileId: "cohost-profile",
 };
 
 type Select = Record<string, unknown>;
@@ -74,26 +74,26 @@ function seedPlan(organizationId: string | null = null) {
     }) =>
       args.include
         ? {
-            id: "plan-1",
+            id: "0193b2c4-cb4f-7515-87ae-f98f3b7db4ab",
             title: "Deep work",
             collaborators: [
               pick(STORED_COLLABORATOR, args.include.collaborators.select),
             ],
           }
         : {
-            consultantProfileId: "host-profile",
+            expertProfileId: "host-profile",
             organizationId,
             archivedAt: null,
             organization: organizationId ? { status: "ACTIVE" } : null,
           },
   );
-  mockEditorDb.consultantProfile.findFirst.mockImplementation(
+  mockEditorDb.expertProfile.findFirst.mockImplementation(
     async (args: { where: { userId: string } }) =>
       PROFILES[args.where.userId] ? { id: PROFILES[args.where.userId] } : null,
   );
   mockEditorDb.collaborator.findFirst.mockImplementation(
-    async (args: { where: { consultantProfileId: string } }) =>
-      TEAM[args.where.consultantProfileId] ?? null,
+    async (args: { where: { expertProfileId: string } }) =>
+      TEAM[args.where.expertProfileId] ?? null,
   );
   // The named expert holds no active membership of the owning organisation.
   mockEditorDb.membership.count.mockResolvedValue(0);
@@ -113,7 +113,9 @@ async function readAs(id: string) {
   const { GET } =
     await import("../../app/api/plans/webinars/[webinarPlanId]/editor/route");
   const res = await GET(new Request("http://x") as never, {
-    params: Promise.resolve({ webinarPlanId: "plan-1" }),
+    params: Promise.resolve({
+      webinarPlanId: "0193b2c4-cb4f-7515-87ae-f98f3b7db4ab",
+    }),
   });
   const body = (await res.json()) as {
     data?: { collaborators: Record<string, unknown>[] };

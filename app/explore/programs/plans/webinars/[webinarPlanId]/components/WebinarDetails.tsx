@@ -27,11 +27,16 @@ import {
   hasPublicExpertPage,
 } from "@/app/explore/programs/plans/components/CoHostList";
 import type { TWebinarPlanData, TSessionStatus } from "../types";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 interface WebinarDetailsProps {
   readonly plan: TWebinarPlanData;
   readonly nextSession: Date | string | undefined;
   readonly webinarId?: string;
+  /** Seats held on the registration run the page chose. */
+  readonly seatsTaken: number;
+  /** That run's own capacity, when it overrides the plan's. */
+  readonly instanceMaxParticipants: number | null;
   /** The signed-in viewer holds a seat on this webinar; read by the server. */
   readonly isRegistered: boolean;
   /** The viewer is on this webinar's notify-me list; read by the server. */
@@ -50,6 +55,8 @@ export function WebinarDetails({
   plan,
   nextSession,
   webinarId,
+  seatsTaken,
+  instanceMaxParticipants,
   isRegistered,
   isWaiting,
   viewerUserId,
@@ -135,7 +142,10 @@ export function WebinarDetails({
             </h1>
             <div className="flex items-center gap-4 text-white/80">
               <span className="text-2xl md:text-3xl font-bold text-white">
-                <BuyerPrice paise={plan.price} noteClassName="text-white/70" />
+                <BuyerPrice
+                  paise={plan.pricePaise}
+                  noteClassName="text-white/70"
+                />
               </span>
               <span className="text-white/60">•</span>
               <span>{plan.durationInHours} hours</span>
@@ -226,17 +236,17 @@ export function WebinarDetails({
                     <div className="relative h-16 w-16 rounded-full overflow-hidden ring-2 ring-border">
                       <Image
                         src={
-                          plan.consultantProfile?.user?.image ??
+                          plan.expertProfile?.user?.image ??
                           "/placeholder-user.jpg"
                         }
-                        alt={plan.consultantProfile?.user?.name ?? "Instructor"}
+                        alt={plan.expertProfile?.user?.name ?? "Instructor"}
                         fill
                         className="object-cover"
                       />
                     </div>
                     <div className="min-w-0">
                       <h3 className="font-semibold text-foreground">
-                        {plan.consultantProfile?.user?.name}
+                        {plan.expertProfile?.user?.name}
                       </h3>
                       <p className="text-sm text-muted-foreground">
                         Expert Host
@@ -247,9 +257,9 @@ export function WebinarDetails({
                     An experienced professional dedicated to sharing knowledge
                     and expertise.
                   </p>
-                  {hasPublicExpertPage(plan.consultantProfile) && (
+                  {hasPublicExpertPage(plan.expertProfile) && (
                     <Link
-                      href={`/explore/experts/${plan.consultantProfile?.id}`}
+                      href={`/explore/experts/${plan.expertProfile?.id}`}
                       className="inline-flex items-center gap-1 text-sm font-medium text-foreground hover:text-muted-foreground mt-3"
                     >
                       View Full Profile
@@ -265,8 +275,8 @@ export function WebinarDetails({
               <ClientWebinarRegistration
                 webinarPlanId={plan.id}
                 webinarId={webinarId}
-                price={plan.price}
-                currency={plan.priceCurrency}
+                pricePaise={plan.pricePaise}
+                currency={SETTLEMENT_CURRENCY}
                 nextSessionDate={
                   nextSession ? new Date(nextSession) : undefined
                 }
@@ -275,13 +285,9 @@ export function WebinarDetails({
                 isWaiting={isWaiting}
                 viewerUserId={viewerUserId}
                 waitlistEnabled={plan.waitlistEnabled}
-                seatsTaken={
-                  plan.webinars?.[0]?.appointment?._count.participants ?? 0
-                }
+                seatsTaken={seatsTaken}
                 maxParticipants={plan.maxParticipants ?? 100}
-                instanceMaxParticipants={
-                  plan.webinars?.[0]?.maxParticipants ?? null
-                }
+                instanceMaxParticipants={instanceMaxParticipants}
                 refundWindowHours={plan.refundWindowHours}
               />
             </div>

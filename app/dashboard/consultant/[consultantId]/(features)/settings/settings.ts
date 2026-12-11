@@ -5,6 +5,8 @@ import { hasWeeklyRowLocalColumns } from "@/utils/schedule/weekly-projection";
 import { isValidTimeRange } from "@/utils/scheduling-engine/interval-validation";
 import type { SlotsType } from "@/utils/schedule/types";
 import { requireJsonResponse } from "@/lib/fetch-helpers";
+import type { ConsultantSettingsSave } from "@/schemas/consultant-settings";
+import type { formatSlotsForApi } from "@/utils/schedule/formatting";
 import {
   BookingMode,
   DayOfWeek,
@@ -82,6 +84,45 @@ export const getInitialFormData = (
   offeringFormats: consultant?.offeringFormats ?? [],
 });
 
+/** The hours an Availability save sends, as the slot formatter builds them. */
+export interface HoursOnTheWire {
+  digest: string;
+  scheduleType: ScheduleType;
+  weeklyTimezone?: string;
+  availabilityWindowsWeekly?: ReturnType<typeof formatSlotsForApi>;
+  availabilityWindowsCustom?: ReturnType<typeof formatSlotsForApi>;
+}
+
+export type SettingsSaveBody = Omit<ConsultantSettingsSave, "availability"> & {
+  availability?: HoursOnTheWire;
+};
+
+/**
+ * The settings PUT body. The Profile page sends no `hours`, so its save never
+ * touches the schedule; the Availability page sends them with their digest.
+ */
+export const settingsSavePayload = (
+  formData: FormData,
+  hours?: HoursOnTheWire,
+): SettingsSaveBody => ({
+  description: formData.description,
+  experience: formData.experience,
+  domainId: formData.domainId,
+  subDomainIds: formData.subDomainIds,
+  tagIds: formData.tagIds,
+  headline: formData.headline || null,
+  websiteUrl: formData.websiteUrl || null,
+  twitterUrl: formData.twitterUrl || null,
+  githubUrl: formData.githubUrl || null,
+  linkedinUrl: formData.linkedinUrl || null,
+  videoIntroUrl: formData.videoIntroUrl || null,
+  languages: formData.languages || [],
+  toolsAndTechnologies: formData.toolsAndTechnologies || [],
+  mentoringStyle: formData.mentoringStyle || null,
+  offeringFormats: formData.offeringFormats || [],
+  ...(hours ? { availability: hours } : {}),
+});
+
 /**
  * The zone a consultant's weekly hours are kept in: the zone their rows carry,
  * else `fallback` (the profile zone) for a schedule with no rows yet.
@@ -106,7 +147,7 @@ export const getInitialWeeklySlots = (
   const formattedWeeklySlots: SlotsType = {};
   for (const slot of consultant.availabilityWindowsWeekly) {
     if (!slot || !hasWeeklyRowLocalColumns(slot)) {
-      console.warn("Weekly slot without local columns:", slot?.id);
+      console.warn("Weekly slot without usable local columns");
       continue;
     }
     const day = slot.localStartDay.toLowerCase();
@@ -233,7 +274,7 @@ export const consultantSettingsQueryKey = (consultantId: string) =>
 /** The "Booking mode" settings; a null cap means no limit. */
 export interface BookingRequestSettings {
   bookingMode: BookingMode;
-  acceptingRequests: boolean;
+  isAcceptingRequests: boolean;
   maxOpenRequests: number | null;
   /** The most live 1:1 plan clients at once; null means no limit. */
   maxActivePlanClients: number | null;
@@ -244,7 +285,7 @@ export const getInitialBookingRequestSettings = (
   consultant: TConsultantProfile,
 ): BookingRequestSettings => ({
   bookingMode: consultant?.bookingMode ?? BookingMode.INSTANT,
-  acceptingRequests: consultant?.acceptingRequests ?? true,
+  isAcceptingRequests: consultant?.isAcceptingRequests ?? true,
   maxOpenRequests: consultant?.maxOpenRequests ?? null,
   maxActivePlanClients: consultant?.maxActivePlanClients ?? null,
 });
@@ -265,9 +306,9 @@ export function bookingRequestSettingsChange(
     change.set.bookingMode = next.bookingMode;
     change.expect.bookingMode = shown.bookingMode;
   }
-  if (shown.acceptingRequests !== next.acceptingRequests) {
-    change.set.acceptingRequests = next.acceptingRequests;
-    change.expect.acceptingRequests = shown.acceptingRequests;
+  if (shown.isAcceptingRequests !== next.isAcceptingRequests) {
+    change.set.isAcceptingRequests = next.isAcceptingRequests;
+    change.expect.isAcceptingRequests = shown.isAcceptingRequests;
   }
   if (shown.maxOpenRequests !== next.maxOpenRequests) {
     change.set.maxOpenRequests = next.maxOpenRequests;

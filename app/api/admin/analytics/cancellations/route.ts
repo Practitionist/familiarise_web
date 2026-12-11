@@ -10,6 +10,7 @@ import { CancellationReason } from "@prisma/client";
 import { sumPaise } from "@/lib/payments/utils/money";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * GET /api/admin/analytics/cancellations
@@ -44,19 +45,18 @@ export async function GET(req: NextRequest) {
         id: true,
         cancellationReason: true,
         cancelledAt: true,
-        cancelledBy: true,
+        cancelledById: true,
         createdAt: true,
         consultationPlan: {
           select: {
-            price: true,
-            priceCurrency: true,
+            pricePaise: true,
           },
         },
       },
     });
 
     // Get cancelled subscriptions with reasons
-    const cancelledSubscriptions = await prisma.subscription.findMany({
+    const cancelledSubscriptions = await prisma.mentorship.findMany({
       where: {
         status: "CANCELLED",
         cancelledAt: {
@@ -68,12 +68,11 @@ export async function GET(req: NextRequest) {
         id: true,
         cancellationReason: true,
         cancelledAt: true,
-        cancelledBy: true,
+        cancelledById: true,
         createdAt: true,
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
-            price: true,
-            priceCurrency: true,
+            pricePaise: true,
           },
         },
       },
@@ -84,14 +83,14 @@ export async function GET(req: NextRequest) {
       ...cancelledConsultations.map((c) => ({
         ...c,
         type: "CONSULTATION" as const,
-        price: c.consultationPlan.price,
-        currency: c.consultationPlan.priceCurrency,
+        pricePaise: c.consultationPlan.pricePaise,
+        currency: SETTLEMENT_CURRENCY,
       })),
       ...cancelledSubscriptions.map((s) => ({
         ...s,
-        type: "SUBSCRIPTION" as const,
-        price: s.subscriptionPlan.price,
-        currency: s.subscriptionPlan.priceCurrency,
+        type: "MENTORSHIP" as const,
+        pricePaise: s.mentorshipPlan.pricePaise,
+        currency: SETTLEMENT_CURRENCY,
       })),
     ];
 
@@ -108,7 +107,7 @@ export async function GET(req: NextRequest) {
           },
         },
       }),
-      prisma.subscription.count({
+      prisma.mentorship.count({
         where: {
           createdAt: {
             gte: startDate,
@@ -146,7 +145,7 @@ export async function GET(req: NextRequest) {
     const byType = {
       CONSULTATION: allCancellations.filter((c) => c.type === "CONSULTATION")
         .length,
-      SUBSCRIPTION: allCancellations.filter((c) => c.type === "SUBSCRIPTION")
+      MENTORSHIP: allCancellations.filter((c) => c.type === "MENTORSHIP")
         .length,
     };
 
@@ -167,7 +166,7 @@ export async function GET(req: NextRequest) {
 
     // Calculate potential refund amount (sum of cancelled booking values)
     const potentialRefundAmount = allCancellations.reduce(
-      (sum, c) => sum + (c.price || 0),
+      (sum, c) => sum + (c.pricePaise || 0),
       0,
     );
 

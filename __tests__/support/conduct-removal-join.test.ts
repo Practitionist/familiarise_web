@@ -63,8 +63,8 @@ function txFor(opts: { status: string; decided: boolean; closes?: number }) {
       findUnique: async () => ({
         payment: {
           paymentIntent: "order_B",
-          amount: 100_000,
-          originalAmount: 100_000,
+          amountPaise: 100_000,
+          originalAmountPaise: 100_000,
         },
       }),
     },

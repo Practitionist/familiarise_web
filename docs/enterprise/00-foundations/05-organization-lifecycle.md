@@ -43,7 +43,7 @@ accepts `action: VERIFY | REJECT | SUSPEND | REACTIVATE | DEACTIVATE`, where a
 missing action or an empty `{}` body defaults to `VERIFY` so legacy callers keep
 their old behaviour. The route enforces the allowed-action table below; read each
 row as the set of actions permitted from a given starting status, and note that
-`DEACTIVATED` is terminal and admits none.
+`DEACTIVATED` is terminal and admits none. The route runs at the default READ COMMITTED isolation (it does not opt in to Serializable); what keeps two admins from clobbering each other is the compare-and-swap `WHERE` on the organisation's status (`transitionOrganization` in `lib/enterprise/transitions.ts`). That `WHERE` admits every source status `ORG_ALLOWED_FROM` lists for the target, not only the status the request read, so a concurrent action matches zero rows and answers 409 (`ILLEGAL_TRANSITION`) only when the action that committed first left the organisation in a status that is no longer an allowed source for its target. Two overlapping actions can therefore both succeed: a `DEACTIVATE` that commits after a `VERIFY`, `SUSPEND` or `REACTIVATE` still matches, because `ACTIVE` and `SUSPENDED` are both allowed sources of `DEACTIVATED`, and the organisation ends `DEACTIVATED`, as a serial order of the two would leave it. A `REJECT` is guarded on `PENDING_VERIFICATION` alone. A deactivation that lands before an organisation-owned digital product sale takes its product lock means that sale gets no entitlement ([Digital products](../../digital-products/01-architecture.md)).
 
 | From                   | Allowed actions                  |
 | ---------------------- | -------------------------------- |
@@ -222,7 +222,8 @@ is owner-only and runs in one Serializable transaction with three outcomes:
   digital product.
 
 A serialization conflict that outlasts the retries answers `503` with
-code `P2034`. This is not a compliance rule — it's an audit-trail
+code `P2034`; the organisation `PATCH` route does the same (it retries a
+serialization failure, then answers `503`). This is not a compliance rule — it's an audit-trail
 guarantee.
 
 ## Organization creation
@@ -232,13 +233,13 @@ single Prisma transaction that:
 
 1. Validates a unique lower-case slug.
 2. Creates the `Organization` with `status = PENDING_VERIFICATION`. The
-   id is generated upfront (`randomUUID()`) so the `BillingAccount` can
+   id is generated upfront (`newId()`, a UUIDv7) so the `BillingAccount` can
    reference it in the same tx; the group-hierarchy columns
    (`parentOrganizationId` / `rootOrganizationId`) are left `null` —
    they're schema-only and inert in v1 (see
    [hierarchy](06-hierarchy.md)).
 3. If `canSponsor=true`, creates the `BillingAccount` with the chosen
-   `fundingSource`. `walletBalance = 0` is set when the source is
+   `fundingSource`. `walletBalancePaise = 0` is set when the source is
    `WALLET`, and `null` otherwise.
 4. Creates an `OWNER` `Membership` row.
 5. Upserts an `OrgWorkspaceProfile` for the creator (one row per user who

@@ -64,25 +64,25 @@ jest.mock("../../lib/payments/ledger/post", () => ({
 // Capture every organizationEarnings.create and consultantEarnings.create payload across the suite.
 type CapturedCreate = {
   organizationId: string;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   role?: string;
   paymentId: string;
   grossAmountPaise: number;
   platformFeePaise: number;
   orgSharePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   rateCardIdApplied: string | null;
   platformBpsApplied: number | null;
   orgBpsApplied: number | null;
-  consultantBpsApplied: number | null;
+  expertBpsApplied: number | null;
 };
 
 type CapturedConsultantCreate = {
-  consultantProfileId: string;
+  expertProfileId: string;
   role: string;
-  grossAmount: number;
+  grossAmountPaise: number;
   platformFeePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
 };
 
 let capturedOrgEarnings: CapturedCreate[] = [];
@@ -92,28 +92,14 @@ let p2002Targets: Set<string> = new Set();
 // Mock prisma — must respond to $transaction with a tx object whose
 // methods proxy to the mock store.
 jest.mock("../../lib/prisma", () => {
+  const { earningsTxBase } = jest.requireActual("../fixtures/earnings-tx-base");
   const mockTx = {
-    // B2C take rate: no fee schedule row (marketplace fallback), no waiver, no stored owner.
-    platformFeeSchedule: { findFirst: jest.fn().mockResolvedValue(null) },
-    consultantFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
-    expertCustomerRelationship: {
-      findUnique: jest.fn().mockResolvedValue(null),
-    },
-    payment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-    supportCase: { findMany: jest.fn(async () => []) },
+    ...earningsTxBase(),
     ledgerTransaction: {
       findUnique: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue({ id: "ltxn-1" }),
     },
-    ledgerAccount: {
-      createMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
-    paymentLeg: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn().mockResolvedValue(null),
-    },
-    overageEvent: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-    consultantEarnings: {
+    expertEarnings: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest
         .fn()
@@ -127,14 +113,8 @@ jest.mock("../../lib/prisma", () => {
           },
         ),
     },
-    consultantProfile: {
+    expertProfile: {
       update: jest.fn().mockResolvedValue({}),
-    },
-    organization: {
-      findUnique: jest.fn().mockResolvedValue({ status: "ACTIVE" }),
-    },
-    organizationInvoice: {
-      count: jest.fn().mockResolvedValue(1),
     },
     organizationEarnings: {
       create: jest
@@ -161,27 +141,10 @@ jest.mock("../../lib/prisma", () => {
           return { id: "org-earn-" + capturedOrgEarnings.length, ...data };
         }),
     },
-    membership: {
-      findFirst: jest.fn(),
-    },
-    webinarPlan: {
-      findUnique: jest.fn().mockResolvedValue({ organizationId: null }),
-    },
-    classPlan: {
-      findUnique: jest.fn().mockResolvedValue({ organizationId: null }),
-    },
   };
-  return {
-    __esModule: true,
-    default: {
-      $transaction: jest
-        .fn()
-        .mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
-          return await fn(mockTx);
-        }),
-      __mockTx: mockTx,
-    },
-  };
+  return jest
+    .requireActual("../fixtures/earnings-tx-base")
+    .prismaOnEarningsTx(mockTx);
 });
 
 import prisma from "@/lib/prisma";
@@ -193,7 +156,7 @@ const mockedTx = (
   prisma as unknown as {
     __mockTx: {
       membership: { findFirst: jest.Mock };
-      consultantEarnings: { findFirst: jest.Mock; create: jest.Mock };
+      expertEarnings: { findFirst: jest.Mock; create: jest.Mock };
       organization: { findUnique: jest.Mock };
       organizationEarnings: { create: jest.Mock };
     };
@@ -210,11 +173,11 @@ const mockedResolveRateCard = resolveEffectiveRateCard as jest.MockedFunction<
 function makePayment(overrides: Partial<{ id: string; amount: number }> = {}) {
   return {
     id: overrides.id ?? PAYMENT_ID,
-    amount: overrides.amount ?? 100_000,
-    originalAmount: overrides.amount ?? 100_000,
+    amountPaise: overrides.amount ?? 100_000,
+    originalAmountPaise: overrides.amount ?? 100_000,
     createdAt: new Date("2026-04-01T00:00:00Z"),
     appointment: {
-      consultantProfile: { id: PRIMARY_PROFILE },
+      expertProfile: { id: PRIMARY_PROFILE },
       webinar: { webinarPlanId: PLAN_ID },
       class: null,
     },
@@ -228,11 +191,11 @@ function setMembershipMap(
   >,
 ) {
   mockedTx.membership.findFirst.mockImplementation(
-    async (args: { where: { consultantProfileId: string } }) => {
-      const cfg = map[args.where.consultantProfileId];
+    async (args: { where: { expertProfileId: string } }) => {
+      const cfg = map[args.where.expertProfileId];
       if (!cfg) return null;
       return {
-        id: `mem-${args.where.consultantProfileId}`,
+        id: `mem-${args.where.expertProfileId}`,
         rateCardOverrideId: null,
         payoutRecipient: cfg.payoutRecipient ?? "SELF",
         organization: { id: cfg.orgId },
@@ -250,7 +213,7 @@ function setStandardRateCard() {
     rateCardId: `rc-${params.orgId}`,
     platformBps: 1000,
     orgBps: 500,
-    consultantBps: 8500,
+    expertBps: 8500,
     ownerOrgId: params.orgId,
     ownerContractId: null,
   })) as unknown as typeof resolveEffectiveRateCard);
@@ -261,7 +224,7 @@ beforeEach(() => {
   capturedOrgEarnings = [];
   capturedConsultantEarnings = [];
   p2002Targets = new Set();
-  mockedTx.consultantEarnings.findFirst.mockResolvedValue(null);
+  mockedTx.expertEarnings.findFirst.mockResolvedValue(null);
   mockedTx.organization.findUnique.mockResolvedValue({ status: "ACTIVE" });
   mockedTx.organizationEarnings.create.mockImplementation(
     async ({ data }: { data: CapturedCreate }) => {
@@ -297,17 +260,17 @@ describe("per-collaborator HOST-org earnings", () => {
       [COLLAB_INDEP_PROFILE]: null, // independent, no HOST membership
     });
 
-    // Pre-fee gross slices sum to exact payment.originalAmount (100_000):
+    // Pre-fee gross slices sum to exact payment.originalAmountPaise (100_000):
     // 50_000 owner + 30_000 hosted collab + 20_000 independent collab.
     mockedCalculateSplit.mockResolvedValue([
-      { consultantProfileId: PRIMARY_PROFILE, share: 50_000, role: "OWNER" },
+      { expertProfileId: PRIMARY_PROFILE, share: 50_000, role: "OWNER" },
       {
-        consultantProfileId: COLLAB_HOST_PROFILE,
+        expertProfileId: COLLAB_HOST_PROFILE,
         share: 30_000,
         role: "CO_HOST",
       },
       {
-        consultantProfileId: COLLAB_INDEP_PROFILE,
+        expertProfileId: COLLAB_INDEP_PROFILE,
         share: 20_000,
         role: "CO_HOST",
       },
@@ -338,7 +301,7 @@ describe("per-collaborator HOST-org earnings", () => {
       grossAmountPaise: 50_000,
       platformFeePaise: 5_000,
       orgSharePaise: 2_500,
-      consultantSharePaise: 42_500,
+      expertSharePaise: 42_500,
     });
 
     // Collab org settles collaborator's pre-fee gross slice (30_000) once through its 10/5/85 rate card:
@@ -346,32 +309,32 @@ describe("per-collaborator HOST-org earnings", () => {
       grossAmountPaise: 30_000,
       platformFeePaise: 3_000,
       orgSharePaise: 1_500,
-      consultantSharePaise: 25_500,
+      expertSharePaise: 25_500,
       rateCardIdApplied: `rc-${ORG_ANOTHER}`,
     });
 
     // Verify ConsultantEarnings rows also carry single-fee slice settlements:
     expect(capturedConsultantEarnings).toEqual([
       expect.objectContaining({
-        consultantProfileId: PRIMARY_PROFILE,
+        expertProfileId: PRIMARY_PROFILE,
         role: "OWNER",
-        grossAmount: 50_000,
+        grossAmountPaise: 50_000,
         platformFeePaise: 5_000,
-        consultantSharePaise: 42_500,
+        expertSharePaise: 42_500,
       }),
       expect.objectContaining({
-        consultantProfileId: COLLAB_HOST_PROFILE,
+        expertProfileId: COLLAB_HOST_PROFILE,
         role: "COLLABORATOR",
-        grossAmount: 30_000,
+        grossAmountPaise: 30_000,
         platformFeePaise: 3_000,
-        consultantSharePaise: 25_500,
+        expertSharePaise: 25_500,
       }),
       expect.objectContaining({
-        consultantProfileId: COLLAB_INDEP_PROFILE,
+        expertProfileId: COLLAB_INDEP_PROFILE,
         role: "COLLABORATOR",
-        grossAmount: 20_000,
+        grossAmountPaise: 20_000,
         platformFeePaise: 4_000,
-        consultantSharePaise: 16_000,
+        expertSharePaise: 16_000,
       }),
     ]);
 
@@ -388,9 +351,9 @@ describe("per-collaborator HOST-org earnings", () => {
     });
 
     mockedCalculateSplit.mockResolvedValue([
-      { consultantProfileId: PRIMARY_PROFILE, share: 75_000, role: "OWNER" },
+      { expertProfileId: PRIMARY_PROFILE, share: 75_000, role: "OWNER" },
       {
-        consultantProfileId: COLLAB_SAME_ORG_PROFILE,
+        expertProfileId: COLLAB_SAME_ORG_PROFILE,
         share: 25_000,
         role: "CO_HOST",
       },
@@ -408,21 +371,21 @@ describe("per-collaborator HOST-org earnings", () => {
     expect(capturedOrgEarnings).toHaveLength(2);
     expect(capturedOrgEarnings[0]).toMatchObject({
       organizationId: ORG_LEARNPRO,
-      consultantProfileId: PRIMARY_PROFILE,
+      expertProfileId: PRIMARY_PROFILE,
       role: "OWNER",
       grossAmountPaise: 75_000,
       platformFeePaise: 7_500,
       orgSharePaise: 3_750,
-      consultantSharePaise: 63_750,
+      expertSharePaise: 63_750,
     });
     expect(capturedOrgEarnings[1]).toMatchObject({
       organizationId: ORG_LEARNPRO,
-      consultantProfileId: COLLAB_SAME_ORG_PROFILE,
+      expertProfileId: COLLAB_SAME_ORG_PROFILE,
       role: "COLLABORATOR",
       grossAmountPaise: 25_000,
       platformFeePaise: 2_500,
       orgSharePaise: 1_250,
-      consultantSharePaise: 21_250,
+      expertSharePaise: 21_250,
     });
   });
 
@@ -435,9 +398,9 @@ describe("per-collaborator HOST-org earnings", () => {
     });
 
     mockedCalculateSplit.mockResolvedValue([
-      { consultantProfileId: PRIMARY_PROFILE, share: 70_000, role: "OWNER" },
+      { expertProfileId: PRIMARY_PROFILE, share: 70_000, role: "OWNER" },
       {
-        consultantProfileId: COLLAB_HOST_PROFILE,
+        expertProfileId: COLLAB_HOST_PROFILE,
         share: 30_000,
         role: "CO_HOST",
       },
@@ -454,7 +417,7 @@ describe("per-collaborator HOST-org earnings", () => {
     expect(capturedOrgEarnings[0].grossAmountPaise).toBe(30_000);
     expect(capturedOrgEarnings[0].platformFeePaise).toBe(3_000);
     expect(capturedOrgEarnings[0].orgSharePaise).toBe(1_500);
-    expect(capturedOrgEarnings[0].consultantSharePaise).toBe(25_500);
+    expect(capturedOrgEarnings[0].expertSharePaise).toBe(25_500);
   });
 
   it("skips zero-share collaborators (defensive — no 0-paise org rows)", async () => {
@@ -464,8 +427,8 @@ describe("per-collaborator HOST-org earnings", () => {
     });
 
     mockedCalculateSplit.mockResolvedValue([
-      { consultantProfileId: PRIMARY_PROFILE, share: 100_000, role: "OWNER" },
-      { consultantProfileId: COLLAB_HOST_PROFILE, share: 0, role: "CO_HOST" }, // zeroed out
+      { expertProfileId: PRIMARY_PROFILE, share: 100_000, role: "OWNER" },
+      { expertProfileId: COLLAB_HOST_PROFILE, share: 0, role: "CO_HOST" }, // zeroed out
     ]);
 
     await createEarningsFromPayment({

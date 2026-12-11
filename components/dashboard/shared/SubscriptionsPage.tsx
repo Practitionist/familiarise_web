@@ -46,7 +46,7 @@ import type {
 
 export interface EnrichedSubscriptionItem extends SubscriptionListItem {
   appointmentId?: string | null;
-  subscriptionId?: string | null;
+  mentorshipId?: string | null;
   userId?: string;
   consultantUserId?: string | null;
   consultantEmail?: string | null;
@@ -166,8 +166,11 @@ function SubscriptionDetailSheet({
             <div className="flex items-center justify-between py-2.5">
               <span className="text-muted-foreground">Amount Paid</span>
               <span className="font-semibold tabular-nums">
-                {formatCurrency(subscription.amount, subscription.currency)} (
-                {subscription.gateway})
+                {formatCurrency(
+                  subscription.amountPaise,
+                  subscription.currency,
+                )}{" "}
+                ({subscription.gateway})
               </span>
             </div>
 
@@ -209,7 +212,7 @@ function SubscriptionDetailSheet({
           </div>
 
           {canMutate &&
-            subscription.subscriptionId &&
+            subscription.mentorshipId &&
             subscription.status !== "cancelled" && (
               <div className="rounded-lg border bg-muted/20 p-3.5 space-y-3">
                 <h4 className="text-sm font-semibold">
@@ -256,7 +259,7 @@ function SubscriptionDetailSheet({
         ) : (
           <DoorDialog
             door={
-              cancelOpen && subscription.subscriptionId
+              cancelOpen && subscription.mentorshipId
                 ? {
                     url: "/api/admin/subscriptions",
                     title: "Cancel this subscription",
@@ -264,7 +267,7 @@ function SubscriptionDetailSheet({
                       "It has no booking yet, so it is only marked cancelled and nothing is refunded.",
                     confirm: "Cancel subscription",
                     body: {
-                      subscriptionId: subscription.subscriptionId,
+                      mentorshipId: subscription.mentorshipId,
                       action: "CANCEL",
                     },
                   }
@@ -325,7 +328,7 @@ const SUBSCRIPTION_COLUMNS: ResponsiveColumn<EnrichedSubscriptionItem>[] = [
     header: "Amount",
     className: "font-medium",
     cell: (subscription) =>
-      formatCurrency(subscription.amount, subscription.currency),
+      formatCurrency(subscription.amountPaise, subscription.currency),
   },
   {
     key: "period",

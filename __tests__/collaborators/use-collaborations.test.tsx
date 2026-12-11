@@ -41,7 +41,7 @@ const TEAM_BODY = {
       createdAt: "2026-11-01T10:00:00.000Z",
       acceptedAt: null,
       expiresAt: "2026-11-15T10:00:00.000Z",
-      consultantProfile: {
+      expertProfile: {
         id: "profile-2",
         userId: "user-2",
         user: { name: "Priya", image: null },
@@ -152,7 +152,7 @@ it("an invite sends the body the route accepts and reloads every list", async ()
   const { result } = await mountScreen();
   await act(() =>
     result.current.invite.mutateAsync({
-      consultantProfileId: "profile-3",
+      expertProfileId: "profile-3",
       role: "MODERATOR",
       sharePercent: 15,
     }),
@@ -160,7 +160,7 @@ it("an invite sends the body the route accepts and reloads every list", async ()
   const sent = lastWrite();
   expect([sent.method, sent.url]).toEqual(["POST", PLAN_URL]);
   expect(inviteCollaboratorSchemas.webinar.parse(sent.body)).toEqual({
-    consultantProfileId: "profile-3",
+    expertProfileId: "profile-3",
     role: "MODERATOR",
     sharePercent: 15,
   });

@@ -9,10 +9,10 @@ const tx = {
   user: {
     findUnique: jest.fn(async () => ({
       id: "buyer",
-      consulteeProfile: { id: "ce-1", billingStateCode: null },
+      learnerProfile: { id: "ce-1", billingStateCode: null },
     })),
   },
-  subscriptionPlan: { findUnique: jest.fn() },
+  mentorshipPlan: { findUnique: jest.fn() },
   discountCode: {
     findUnique: jest.fn(),
     update: jest.fn(),
@@ -21,30 +21,26 @@ const tx = {
   platformFeeSchedule: { findFirst: jest.fn() },
   referralProgramConfig: { findUnique: jest.fn() },
   expertCustomerRelationship: { findUnique: jest.fn() },
-  consultantFeeWaiver: { findFirst: jest.fn() },
+  expertFeeWaiver: { findFirst: jest.fn() },
   membership: { findFirst: jest.fn() },
 };
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: { $transaction: (fn: (t: unknown) => unknown) => fn(tx) },
-}));
-jest.mock("../../lib/profiles/ensure-consultee-profile", () => ({
-  ensureConsulteeProfile: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/payments/checkout/occupancy-validate", () => ({
-  validateSlotAvailability: jest.fn(async () => undefined),
-}));
+jest.mock("../../lib/prisma", () =>
+  jest
+    .requireActual("../fixtures/checkout-open-order-edges")
+    .prismaOnTx(() => tx),
+);
 jest.mock("../../lib/feature-flags", () => ({
   ...jest.requireActual("../../lib/feature-flags"),
   ENABLE_HOST_ORGS: true,
 }));
 
+import "../fixtures/checkout-open-order-edges";
 import { calculateAmountAndValidate } from "@/lib/payments/checkout/pricing";
 import { classifyError } from "@/lib/errors/classification/payment-error-classification";
 import type { CheckoutInput } from "@/schemas/checkout";
 
 const input: CheckoutInput = {
-  appointmentType: "SUBSCRIPTION",
+  appointmentType: "MENTORSHIP",
   planId: "plan-1",
   paymentGateway: "RAZORPAY",
   discountCode: "save10",
@@ -52,20 +48,20 @@ const input: CheckoutInput = {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  tx.subscriptionPlan.findUnique.mockResolvedValue({
+  tx.mentorshipPlan.findUnique.mockResolvedValue({
     id: "plan-1",
-    price: 100_000,
+    pricePaise: 100_000,
     priceCurrency: "INR",
     archivedAt: null,
     visibility: "PUBLIC",
     organizationId: null,
     status: "PUBLISHED",
-    consultantProfile: {
+    expertProfile: {
       id: "cp-1",
       userId: "u-host",
       deletedAt: null,
       verificationStatus: "VERIFIED",
-      acceptingRequests: true,
+      isAcceptingRequests: true,
       user: { id: "u-host" },
     },
   });
@@ -76,8 +72,9 @@ beforeEach(() => {
     maxUses: 100,
     currentUses: 3,
     discountType: "PERCENTAGE",
-    discountValue: 10,
-    maxDiscount: null,
+    percentBps: 1000,
+    amountPaise: null,
+    maxDiscountPaise: null,
     currency: null,
   });
   tx.platformFeeSchedule.findFirst.mockResolvedValue({
@@ -87,14 +84,14 @@ beforeEach(() => {
   });
   tx.referralProgramConfig.findUnique.mockResolvedValue(null);
   tx.expertCustomerRelationship.findUnique.mockResolvedValue(null);
-  tx.consultantFeeWaiver.findFirst.mockResolvedValue(null);
+  tx.expertFeeWaiver.findFirst.mockResolvedValue(null);
   tx.membership.findFirst.mockResolvedValue(null);
 });
 
 it.each([
   [
     "a live fee waiver",
-    () => tx.consultantFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" }),
+    () => tx.expertFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" }),
   ],
   [
     "a host-organisation seller",
@@ -125,7 +122,7 @@ it("prices the same code on a marketplace order whose take funds promo", async (
 });
 
 it("does not refuse a waived order that carries no code", async () => {
-  tx.consultantFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
+  tx.expertFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
   const priced = await calculateAmountAndValidate(
     { ...input, discountCode: undefined },
     "buyer",

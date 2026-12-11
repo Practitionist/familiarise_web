@@ -22,7 +22,7 @@ export const OwnTicketCaseSchema: z.ZodType<OwnTicketCase> = z.object({
   payment: z
     .object({
       id: z.string(),
-      amount: z.number(),
+      amountPaise: z.number(),
       currency: z.string(),
       status: z.string(),
       createdAt: z.string(),

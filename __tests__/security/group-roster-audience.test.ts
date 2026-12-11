@@ -20,7 +20,7 @@ const mockRosterDb = {
   payment: { findMany: jest.fn() },
   appointmentWaitlist: { count: jest.fn(async () => 0) },
   webinarPlan: { findUnique: jest.fn() },
-  consultantProfile: { findFirst: jest.fn() },
+  expertProfile: { findFirst: jest.fn() },
   collaborator: { findFirst: jest.fn() },
   membership: { findUnique: jest.fn(), count: jest.fn() },
   // The roster also lists removed attendees and each seat's trail: none here.
@@ -78,7 +78,7 @@ const storedPlan = (
   organisationExpert?: ExpertStanding,
   roles: Record<string, string> = {},
 ) => ({
-  consultantProfileId: "host-profile",
+  expertProfileId: "host-profile",
   organizationId: organisationExpert ? "org-1" : null,
   organization: organisationExpert
     ? {
@@ -86,13 +86,13 @@ const storedPlan = (
         memberships: [
           {
             userId: "host-user",
-            consultantProfileId: "host-profile",
+            expertProfileId: "host-profile",
             status: organisationExpert,
-            role: "EXPERT",
+            persona: "EXPERT",
           },
           ...Object.entries(roles).map(([userId, role]) => ({
             userId,
-            consultantProfileId: PROFILES[userId] ?? null,
+            expertProfileId: PROFILES[userId] ?? null,
             status: "ACTIVE",
             role,
           })),
@@ -101,8 +101,8 @@ const storedPlan = (
     : null,
   collaborators: Object.entries(TEAM).map(([consultantProfileId, row]) => ({
     ...row,
-    consultantProfileId,
-    consultantProfile: { deletedAt: null },
+    expertProfileId: consultantProfileId,
+    expertProfile: { deletedAt: null },
   })),
 });
 
@@ -123,7 +123,7 @@ function seedWebinar(
               participants: [
                 {
                   status: "CONFIRMED",
-                  role: "CONSULTEE",
+                  role: "LEARNER",
                   user: {
                     id: "buyer-a",
                     name: "Asha",
@@ -141,15 +141,15 @@ function seedWebinar(
       userId: "buyer-a",
       paymentStatus: "SUCCEEDED",
       paymentIntent: "order_roster_a",
-      amount: BigInt(50000),
-      originalAmount: BigInt(50000),
+      amountPaise: BigInt(50000),
+      originalAmountPaise: BigInt(50000),
       currency: "INR",
       createdAt: new Date("2026-11-01T00:00:00Z"),
       refunds: [],
     },
   ]);
   mockRosterDb.webinarPlan.findUnique.mockResolvedValue({
-    consultantProfileId: plan.consultantProfileId,
+    expertProfileId: plan.expertProfileId,
     organizationId: plan.organizationId,
     archivedAt: null,
     organization: plan.organization && { status: plan.organization.status },
@@ -166,20 +166,20 @@ function seedWebinar(
         (m) => m.userId === args.where.userId_organizationId.userId,
       ) ?? null,
   );
-  mockRosterDb.consultantProfile.findFirst.mockImplementation(
+  mockRosterDb.expertProfile.findFirst.mockImplementation(
     async (args: { where: { userId: string } }) =>
       PROFILES[args.where.userId] ? { id: PROFILES[args.where.userId] } : null,
   );
   mockRosterDb.collaborator.findFirst.mockImplementation(
-    async (args: { where: { consultantProfileId: string } }) =>
-      TEAM[args.where.consultantProfileId] ?? null,
+    async (args: { where: { expertProfileId: string } }) =>
+      TEAM[args.where.expertProfileId] ?? null,
   );
 }
 
 async function readAs(id: string) {
   mockRosterAuth.mockResolvedValue({
     session: {
-      user: { id, role: "CONSULTANT", consultantProfileId: PROFILES[id] },
+      user: { id, role: "USER", expertProfileId: PROFILES[id] },
     },
   });
   const { GET } =

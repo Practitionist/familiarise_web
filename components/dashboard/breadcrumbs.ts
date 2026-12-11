@@ -5,6 +5,7 @@ import { useMemo } from "react";
 
 import { useBreadcrumbOverride } from "@/components/dashboard/breadcrumb-override";
 import { parseCaseKey } from "@/lib/support/case-key";
+import { isId } from "@/schemas/common/id";
 
 /**
  * One breadcrumb hook for every dashboard shell (#1527), driven by per-tree
@@ -40,12 +41,9 @@ export interface DashboardBreadcrumbsInput {
 // Opaque record IDs are replaced by the page’s human label or omitted.
 const looksLikeRecordId = (segment: string) =>
   parseCaseKey(segment) !== null ||
-  /^[a-z0-9]{20,}$/i.test(segment) ||
-  // An unscheduled class/webinar travels as `unscheduled-<kind>-<cuid>`.
-  /^unscheduled-(class|webinar)-[a-z0-9]{20,}$/i.test(segment) ||
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-    segment,
-  );
+  // An unscheduled class/webinar travels as `unscheduled-<kind>-<id>`.
+  /^unscheduled-(class|webinar)-[0-9a-f-]{36}$/i.test(segment) ||
+  isId(segment);
 
 /** Title-case a segment no label map knows ("purchase-orders" → "Purchase Orders"). */
 function prettifySegment(segment: string): string {

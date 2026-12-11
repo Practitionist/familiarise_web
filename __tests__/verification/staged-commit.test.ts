@@ -116,8 +116,8 @@ jest.mock("@/lib/prisma", () => {
     ),
   };
   const db: Record<string, unknown> = {
-    consultantProfile: { findUnique: jest.fn(async () => ({ id: "cp1" })) },
-    consultantProfileVerification: { findMany: jest.fn(async () => []) },
+    expertProfile: { findUnique: jest.fn(async () => ({ id: "cp1" })) },
+    expertProfileVerification: { findMany: jest.fn(async () => []) },
     profileVerificationDocument: table,
     user: {
       findUnique: jest.fn(async () => ({

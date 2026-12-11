@@ -212,7 +212,7 @@ export function validateDetailRequestStatusPatch(
  */
 export async function assertNotBeingMoved(
   tx: Tx,
-  where: { consultationId: string } | { subscriptionId: string },
+  where: { consultationId: string } | { mentorshipId: string },
   intent: "decline" | "approve",
 ): Promise<void> {
   const held = await tx.appointment.findFirst({
@@ -259,7 +259,7 @@ export async function assertNotBeingMoved(
 /** The status-PATCH CAS clause: never write a booking that is being moved. */
 export const NOT_BEING_MOVED = {
   NOT: { appointment: BEING_MOVED },
-} satisfies Prisma.ConsultationWhereInput & Prisma.SubscriptionWhereInput;
+} satisfies Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput;
 
 /**
  * Release any tentative appointment occurrences, participant seats, open
@@ -267,7 +267,7 @@ export const NOT_BEING_MOVED = {
  */
 export async function releaseDeclinedRequestHold(
   tx: Tx,
-  where: { consultationId: string } | { subscriptionId: string },
+  where: { consultationId: string } | { mentorshipId: string },
   actorUserId?: string | null,
 ): Promise<StagedBackupInterestNotices> {
   const held = await tx.appointment.findFirst({

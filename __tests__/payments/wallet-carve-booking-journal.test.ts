@@ -52,13 +52,13 @@ type Txn = { idempotencyKey: string; entries: { create: Entry[] } };
 function makeWorld(legPaise: number) {
   const txns: Txn[] = [];
   const leg = { source: "WALLET", amountPaise: legPaise };
-  const payment = { amount: legPaise, taxAmount: TAX };
+  const payment = { amountPaise: legPaise, taxAmountPaise: TAX };
   const holds = createEarningsHoldStore();
   const overageCreate = jest.fn().mockResolvedValue({ id: "ev-1" });
   const tx = {
     ...holds.db,
-    consultantEarnings: {
-      ...holds.db.consultantEarnings,
+    expertEarnings: {
+      ...holds.db.expertEarnings,
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn(async ({ data }: { data: { status: "PENDING" } }) => {
         const row = { id: `ce-${holds.consultant.length}`, ...data };
@@ -107,19 +107,23 @@ function makeWorld(legPaise: number) {
     payment: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       update: jest.fn(
-        async ({ data }: { data: { amount?: { decrement?: number } } }) => {
-          payment.amount -= data.amount?.decrement ?? 0;
+        async ({
+          data,
+        }: {
+          data: { amountPaise?: { decrement?: number } };
+        }) => {
+          payment.amountPaise -= data.amountPaise?.decrement ?? 0;
         },
       ),
       findUnique: jest.fn(async () => ({
-        amount: payment.amount,
+        amountPaise: payment.amountPaise,
         billingAccountId: "ba-iitm",
       })),
       create: jest.fn(async () => ({ id: "side-1" })),
     },
     supportCase: { findMany: jest.fn(async () => []) },
     platformFeeSchedule: { findFirst: jest.fn().mockResolvedValue(null) },
-    consultantFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
+    expertFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
     expertCustomerRelationship: {
       findUnique: jest.fn().mockResolvedValue(null),
     },
@@ -162,13 +166,13 @@ function makeWorld(legPaise: number) {
     createEarningsFromPayment({
       payment: {
         id: PAYMENT_ID,
-        amount: payment.amount,
-        originalAmount: ORIGINAL,
-        taxAmount: TAX,
+        amountPaise: payment.amountPaise,
+        originalAmountPaise: ORIGINAL,
+        taxAmountPaise: TAX,
         organizationId: ORG,
         billingAccountId: "ba-iitm",
         createdAt: new Date("2026-10-18T17:57:57Z"),
-        appointment: { consultantProfile: { id: "consultant-1" } },
+        appointment: { expertProfile: { id: "consultant-1" } },
       } as unknown as Parameters<
         typeof createEarningsFromPayment
       >[0]["payment"],
@@ -189,7 +193,6 @@ function makeWorld(legPaise: number) {
         usageLedgerEntryId: "ule-1",
       },
       bookingPricePaise: GROSS,
-      currency: "INR",
       paymentId: PAYMENT_ID,
       userId: "member-1",
       organizationId: ORG,

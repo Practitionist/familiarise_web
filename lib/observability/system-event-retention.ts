@@ -3,6 +3,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { startDeadline } from "@/lib/cron/run-deadline";
+import { PENDING_ROW_FAILURE_CATEGORY } from "@/lib/observability/standing-finding";
 
 const RETENTION_DAYS = 400;
 const DEFAULT_LIMIT = 100;
@@ -26,22 +27,24 @@ const STATE_BEARING_EVENT_PREFIXES = [
   "double-booking:",
   "double-booking-blocked:",
   "capture-unseated-seat:",
+  "unapplied-capture:",
 ] as const;
 
 function likePattern(prefix: string): string {
   return `${prefix.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
-/** Oldest-first ids past the cutoff, skipping each state-bearing key's newest event. */
+/** Oldest-first ids past the cutoff, skipping each state-bearing key's newest event and every row-failure report Sentry has not accepted. */
 function prunableIds(cutoff: Date, take: number): Prisma.Sql {
   const patterns = STATE_BEARING_EVENT_PREFIXES.map(likePattern);
   return Prisma.sql`
-    SELECT e."id" FROM "system_events" e
+    SELECT e."id" FROM "SystemEvent" e
     WHERE e."createdAt" < ${cutoff}
+      AND e."category" <> ${PENDING_ROW_FAILURE_CATEGORY}
       AND NOT (
         COALESCE(e."correlationId" LIKE ANY (${patterns}::text[]), false)
         AND NOT EXISTS (
-          SELECT 1 FROM "system_events" n
+          SELECT 1 FROM "SystemEvent" n
           WHERE n."correlationId" = e."correlationId"
             AND n."category" = e."category"
             AND (n."createdAt", n."id") > (e."createdAt", e."id")))
@@ -79,7 +82,7 @@ export async function pruneSystemEvents(
       const pruned =
         candidates.length > 0
           ? await prisma.$executeRaw(Prisma.sql`
-              DELETE FROM "system_events" WHERE "id" IN (
+              DELETE FROM "SystemEvent" WHERE "id" IN (
                 SELECT p."id" FROM (${prunableIds(cutoff, limit)}) p
                 WHERE p."id" IN (${Prisma.join(candidates.map((row) => row.id))}))`)
           : 0;

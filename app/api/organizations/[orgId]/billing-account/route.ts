@@ -22,11 +22,13 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { assertWalletFundingSwitchable } from "@/lib/api/organizations/wallet";
 import { recordBillingAccountUpdate } from "@/lib/enterprise/billing-account-audit";
 import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
+import { RetiredCreditLimitKeySchema } from "@/schemas/organizations";
 
 // PROJECT is reserved in the Prisma enum for v2 project-billing; the
 // API layer rejects it so callers can't quietly land a BillingAccount
@@ -38,17 +40,17 @@ const FundingSourceSchema = z.enum([
   "INVOICE",
 ]);
 
-// INR only: wallet top-ups forward `BillingAccount.currency` verbatim into
-// `createRazorpayOrder`, and every stored amount is INR paise.
+// Accepted for old clients and ignored: no row stores a currency, and every amount is INR paise.
 const CurrencySchema = z.literal("INR");
 
 // Wallet minimum balance is a notify-only floor (the cron emails finance below it).
 const PatchBodySchema = z
   .object({
-    billingEmail: z.string().email().optional(),
+    billingEmail: z.string().email().max(320).optional(),
     currency: CurrencySchema.optional(),
     fundingSource: FundingSourceSchema.optional(),
-    creditLimit: z.coerce.number().int().min(0).nullable().optional(),
+    creditLimitPaise: z.coerce.number().int().min(0).nullable().optional(),
+    creditLimit: RetiredCreditLimitKeySchema,
     minBalancePaise: z.coerce.number().int().min(0).nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, {
@@ -100,7 +102,9 @@ export async function GET(
       { status: 404 },
     );
   }
-  return NextResponse.json({ billingAccount: org.billingAccount });
+  return NextResponse.json({
+    billingAccount: withSettlementCurrency(org.billingAccount),
+  });
 }
 
 export async function PATCH(
@@ -126,7 +130,7 @@ export async function PATCH(
   const body = parsed.data;
   if (
     body.fundingSource !== undefined &&
-    !hasOrgPermission(access.member.role, "billing.fundingSource.switch")
+    !hasOrgPermission(access.member, "billing.fundingSource.switch")
   ) {
     return NextResponse.json(
       { error: "Your role cannot switch the funding source." },
@@ -149,8 +153,8 @@ export async function PATCH(
       }
 
       if (
-        body.creditLimit !== undefined &&
-        !isCreditLimitLowering(ba.creditLimit, body.creditLimit)
+        body.creditLimitPaise !== undefined &&
+        !isCreditLimitLowering(ba.creditLimitPaise, body.creditLimitPaise)
       ) {
         throw Object.assign(
           new Error(
@@ -183,7 +187,7 @@ export async function PATCH(
       // Moving away from WALLET with a balance, or away from INVOICE with
       // outstanding invoices, would orphan money in the old mode.
       if (body.fundingSource && body.fundingSource !== ba.fundingSource) {
-        if (ba.fundingSource === "WALLET" && (ba.walletBalance ?? 0) > 0) {
+        if (ba.fundingSource === "WALLET" && (ba.walletBalancePaise ?? 0) > 0) {
           throw Object.assign(
             new Error(
               "Cannot switch funding source with a non-zero wallet balance. Drain or refund the wallet first.",
@@ -217,29 +221,30 @@ export async function PATCH(
       const cas = await tx.billingAccount.updateMany({
         where: {
           id: ba.id,
-          ...(body.creditLimit !== undefined && {
-            creditLimit: ba.creditLimit,
+          ...(body.creditLimitPaise !== undefined && {
+            creditLimitPaise: ba.creditLimitPaise,
           }),
           ...(body.fundingSource !== undefined && {
             fundingSource: ba.fundingSource,
-            walletBalance: ba.walletBalance,
+            walletBalancePaise: ba.walletBalancePaise,
           }),
         },
         data: {
           ...(body.billingEmail !== undefined && {
             billingEmail: body.billingEmail,
           }),
-          ...(body.currency !== undefined && { currency: body.currency }),
           ...(body.fundingSource !== undefined && {
             fundingSource: body.fundingSource,
-            // Initialize walletBalance when moving TO wallet, clear
+            // Initialize walletBalancePaise when moving TO wallet, clear
             // when moving AWAY. Keeps the column NULL for non-wallet
             // accounts so callers can't accidentally read it.
-            walletBalance:
-              body.fundingSource === "WALLET" ? (ba.walletBalance ?? 0) : null,
+            walletBalancePaise:
+              body.fundingSource === "WALLET"
+                ? (ba.walletBalancePaise ?? 0)
+                : null,
           }),
-          ...(body.creditLimit !== undefined && {
-            creditLimit: body.creditLimit,
+          ...(body.creditLimitPaise !== undefined && {
+            creditLimitPaise: body.creditLimitPaise,
           }),
           ...(body.minBalancePaise !== undefined && {
             minBalancePaise: body.minBalancePaise,
@@ -266,7 +271,9 @@ export async function PATCH(
       return next;
     });
 
-    return NextResponse.json({ billingAccount: updated });
+    return NextResponse.json({
+      billingAccount: withSettlementCurrency(updated),
+    });
   } catch (err) {
     if (err instanceof Error && "httpStatus" in err) {
       const status = typeof err.httpStatus === "number" ? err.httpStatus : 500;

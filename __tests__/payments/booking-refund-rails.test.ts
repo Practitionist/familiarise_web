@@ -89,7 +89,7 @@ function settledRow(
     paymentId: "pay-1",
     metadata,
     payment: {
-      amount: 100_000,
+      amountPaise: 100_000,
       userId: "payer-1",
       refunds: refunds.map((amountPaise) => ({
         amountPaise,
@@ -108,7 +108,7 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...a: unknown[]) => mockRefundFindMany(...a),
       findUnique: (...a: unknown[]) => mockRefundFindUnique(...a),
     },
-    streamRevocationRetry: {
+    streamRevocationOutbox: {
       updateMany: (...a: unknown[]) => mockGlobalRetryWrite(...a),
       createMany: (...a: unknown[]) => mockGlobalRetryWrite(...a),
     },
@@ -132,7 +132,7 @@ jest.mock("../../lib/prisma", () => ({
             return { count: 1 };
           },
         },
-        streamRevocationRetry: {
+        streamRevocationOutbox: {
           updateMany: async () => ({ count: 0 }),
           createMany: async (args: { data: unknown[] }) => {
             mockTxRetryCreateMany(args);
@@ -219,12 +219,10 @@ const PAYMENT_ID = "pay-1";
 function orgFundedPayment(intent: string) {
   return {
     id: PAYMENT_ID,
-    amount: 100_000,
+    amountPaise: 100_000,
     currency: "INR",
     paymentStatus: "SUCCEEDED",
     paymentGateway: "RAZORPAY",
-    displayCurrencyAtCheckout: null,
-    exchangeRateAtCheckout: null,
     paymentIntent: intent,
   };
 }
@@ -857,7 +855,7 @@ describe("a replayed row from before the seat intent was stored", () => {
     expect(seatEnded()).toBe(ends);
     expect(mockRefundUpdate).toHaveBeenCalledWith({
       where: { id: "refund-row-1", status: "SUCCEEDED" },
-      data: { metadata: { endsSeat: ends } },
+      data: { endsSeat: ends },
     });
     expect(mockRevokeRefundedSeatAccess).toHaveBeenCalledTimes(ends ? 1 : 0);
   });

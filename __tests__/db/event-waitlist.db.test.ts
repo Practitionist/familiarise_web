@@ -3,6 +3,8 @@
  * the sidecar CHECKs on status timestamps, and the notify compare-and-set
  * flipping each waiter exactly once when two releasers race.
  */
+import { randomUUID } from "node:crypto";
+
 import prisma from "../../lib/prisma";
 import { seedUser } from "./seed";
 
@@ -20,7 +22,7 @@ async function seedWaitlist(waiters: number) {
       appointmentId: appointment.id,
       userId,
       planKind: "WEBINAR" as const,
-      planId: "db-tier-plan",
+      planId: randomUUID(),
     })),
   });
   return { appointmentId: appointment.id, userIds: users.map((u) => u.userId) };
@@ -34,7 +36,7 @@ it("keeps one row per waiter and event", async () => {
         appointmentId,
         userId: userIds[0],
         planKind: "WEBINAR",
-        planId: "db-tier-plan",
+        planId: randomUUID(),
       },
     }),
   ).rejects.toThrow(/Unique constraint/);

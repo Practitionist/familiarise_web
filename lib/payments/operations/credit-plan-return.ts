@@ -22,9 +22,9 @@ export async function creditStillUsedPaise(
 ): Promise<number> {
   const sum = await db.referralCreditUsage.aggregate({
     where: { paymentId },
-    _sum: { amount: true },
+    _sum: { amountPaise: true },
   });
-  return Number(sum._sum.amount ?? 0);
+  return Number(sum._sum.amountPaise ?? 0);
 }
 
 /** The ops answer that a credit plan's queued partial return owes nothing. */
@@ -52,11 +52,11 @@ export async function closeCreditReturnWithoutCredit(
       paymentIntent: true,
       paymentStatus: true,
       appointment: {
-        select: { subscription: { select: { id: true, status: true } } },
+        select: { mentorship: { select: { id: true, status: true } } },
       },
     },
   });
-  const plan = payment?.appointment?.subscription;
+  const plan = payment?.appointment?.mentorship;
   if (!payment || !plan) {
     throw new RefundValidationError(
       "This payment is not for a subscription.",
@@ -96,7 +96,7 @@ export async function closeCreditReturnWithoutCredit(
     message: `Credit plan payment ${input.paymentId}: no credit owed; earnings released`,
     context: {
       paymentId: input.paymentId,
-      subscriptionId: plan.id,
+      mentorshipId: plan.id,
       initiatedByUserId: input.initiatedByUserId,
       reason: input.reason,
       stamped,

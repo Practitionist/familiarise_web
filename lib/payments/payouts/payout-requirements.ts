@@ -43,7 +43,7 @@ export type PayoutAccountHoldReason =
 export const PAYOUT_ACCOUNT_COOLING_OFF_MS = 48 * 60 * 60 * 1000;
 
 export interface PayoutAccountHoldInput {
-  payoutsAllowedAfter?: Date | string | null;
+  payoutsAllowedFromAt?: Date | string | null;
   payoutsFrozenAt?: Date | string | null;
 }
 
@@ -51,8 +51,8 @@ export interface PayoutAccountHoldInput {
 export function payoutAccountChangedAt(
   account: PayoutAccountHoldInput,
 ): number | null {
-  return account.payoutsAllowedAfter
-    ? new Date(account.payoutsAllowedAfter).getTime() -
+  return account.payoutsAllowedFromAt
+    ? new Date(account.payoutsAllowedFromAt).getTime() -
         PAYOUT_ACCOUNT_COOLING_OFF_MS
     : null;
 }
@@ -83,8 +83,8 @@ export function payoutAccountHold(
 ): PayoutAccountHoldReason | null {
   if (account.payoutsFrozenAt) return "PAYOUT_ACCOUNT_FROZEN";
   if (
-    account.payoutsAllowedAfter &&
-    new Date(account.payoutsAllowedAfter).getTime() > now.getTime()
+    account.payoutsAllowedFromAt &&
+    new Date(account.payoutsAllowedFromAt).getTime() > now.getTime()
   ) {
     return "PAYOUT_ACCOUNT_COOLING_OFF";
   }
@@ -92,7 +92,7 @@ export function payoutAccountHold(
 }
 
 export interface PayoutRequirementsInput {
-  consultantProfileId: string;
+  expertProfileId: string;
   taxInfo: {
     panLast4: string | null;
     gstin: string | null;
@@ -154,7 +154,7 @@ export function payoutRequirements(
   input: PayoutRequirementsInput,
 ): PayoutRequirements {
   const {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     taxInfo,
     defaultAccount,
     earningsCount,

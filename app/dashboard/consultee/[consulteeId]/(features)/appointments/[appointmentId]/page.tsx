@@ -33,7 +33,7 @@ export default async function AppointmentDetailPage({
 
   const [detail, profile] = await Promise.all([
     readAppointmentDetail(appointmentId),
-    prisma.consulteeProfile.findUnique({
+    prisma.learnerProfile.findUnique({
       where: { id: consulteeId },
       select: { userId: true },
     }),
@@ -48,12 +48,12 @@ export default async function AppointmentDetailPage({
   const { appointment } = detail;
   const owns =
     appointment.consultation?.requestedBy?.id === consulteeId ||
-    appointment.subscription?.requestedBy?.id === consulteeId ||
-    appointment.trial?.consulteeProfile?.id === consulteeId ||
+    appointment.mentorship?.requestedBy?.id === consulteeId ||
+    appointment.trial?.learnerProfile?.id === consulteeId ||
     appointment.participants.some((seat) => seat.userId === profile.userId) ||
     // A payer whose seat was released (e.g. after a refund) still opens the
     // booking their payment links to; the rows are scoped to their own below.
-    appointment.payment.some((p) => p.userId === profile.userId);
+    appointment.payments.some((p) => p.userId === profile.userId);
   if (!owns) notFound();
   // A released seat renders its own plain state, never the event it left.
   if (viewerSeatReleased(detail, profile.userId)) {

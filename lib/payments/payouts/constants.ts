@@ -25,7 +25,7 @@ export const PAYOUT_CONSTANTS = {
   HOLD_PERIOD_HOURS: {
     CONSULTATION: 48, // covers the 48-hour scope-claim window after a 1:1
     WEBINAR: 48, // 48 hours after webinar ends
-    SUBSCRIPTION: 168, // 7 days for subscriptions
+    MENTORSHIP: 168, // 7 days for subscriptions
     CLASS: 24, // 24 hours after class ends
     DIGITAL_PRODUCT: 168, // 7 days after a digital product sale
   } as const,

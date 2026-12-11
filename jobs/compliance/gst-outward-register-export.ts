@@ -12,10 +12,10 @@
  *      read and shaped into one register, and the CSV is uploaded to the
  *      private finance bucket at a path fixed by the period, so a re-run
  *      overwrites it.
- *   3. Only after that upload succeeds, the reported documents are stamped
- *      with `gstr1ExportedAt` so a re-run does not re-stamp them. The CSV is
- *      always a full-period snapshot, so the stamp is a reporting marker,
- *      never a filter on what gets exported.
+ *   3. Only after that upload succeeds, the documents the file carries (by
+ *      id) are stamped with `gstr1ExportedAt` so a re-run does not re-stamp
+ *      them. The CSV is always a full-period snapshot, so the stamp is a
+ *      reporting marker, never a filter on what gets exported.
  *
  * The output carries no PAN, no bank detail and no buyer address — only what
  * a GSTR-1 line needs.
@@ -73,6 +73,7 @@ async function ensureConsumerInvoicesForPeriod(
   periodStart: Date,
   periodEnd: Date,
   limit: number,
+  signal: AbortSignal,
 ): Promise<{ minted: number; skipped: number }> {
   const candidates = await prisma.payment.findMany({
     where: {
@@ -90,6 +91,7 @@ async function ensureConsumerInvoicesForPeriod(
   let minted = 0;
   let skipped = 0;
   for (const candidate of candidates) {
+    if (signal.aborted) break;
     try {
       const result = await prisma.$transaction((tx) =>
         mintConsumerInvoice(tx, { paymentId: candidate.id }),
@@ -104,18 +106,27 @@ async function ensureConsumerInvoicesForPeriod(
   return { minted, skipped };
 }
 
+/** The ids of every document a register file carries, by table: the stamp writes exactly these. */
+type ReportedIds = {
+  consumerInvoices: string[];
+  orgInvoices: string[];
+  consumerCreditNotes: string[];
+  orgCreditNotes: string[];
+};
+
 async function collectRows(
   periodStart: Date,
   periodEnd: Date,
-): Promise<OutwardRegisterRow[]> {
+): Promise<{ rows: OutwardRegisterRow[]; ids: ReportedIds }> {
   const [consumerInvoices, orgInvoices, consumerCreditNotes, orgCreditNotes] =
     await Promise.all([
       prisma.consumerInvoice.findMany({
         where: { issuedAt: { gte: periodStart, lt: periodEnd } },
         select: {
+          id: true,
           invoiceNumber: true,
           issuedAt: true,
-          supplyDate: true,
+          suppliedAt: true,
           placeOfSupply: true,
           taxableValuePaise: true,
           cgstPaise: true,
@@ -134,10 +145,11 @@ async function collectRows(
           status: { notIn: [...UNISSUED_ORG_INVOICE_STATUSES] },
         },
         select: {
+          id: true,
           invoiceNumber: true,
           issuedAt: true,
           placeOfSupply: true,
-          gstin: true,
+          buyerGstin: true,
           subtotalPaise: true,
           cgstPaise: true,
           sgstPaise: true,
@@ -154,6 +166,7 @@ async function collectRows(
           isCommercial: false,
         },
         select: {
+          id: true,
           creditNoteNumber: true,
           issuedAt: true,
           taxableValuePaise: true,
@@ -164,7 +177,7 @@ async function collectRows(
           consumerInvoice: {
             select: {
               invoiceNumber: true,
-              supplyDate: true,
+              suppliedAt: true,
               placeOfSupply: true,
               sacCode: true,
               paymentId: true,
@@ -181,6 +194,7 @@ async function collectRows(
           isCommercial: false,
         },
         select: {
+          id: true,
           creditNoteNumber: true,
           issuedAt: true,
           subtotalPaise: true,
@@ -193,7 +207,7 @@ async function collectRows(
               invoiceNumber: true,
               issuedAt: true,
               placeOfSupply: true,
-              gstin: true,
+              buyerGstin: true,
               hsnCode: true,
               paymentId: true,
             },
@@ -210,7 +224,7 @@ async function collectRows(
       docType: "INVOICE",
       docNumber: inv.invoiceNumber,
       docDate: inv.issuedAt,
-      supplyDate: inv.supplyDate,
+      supplyDate: inv.suppliedAt,
       buyerType: "B2C",
       buyerGstin: null,
       placeOfSupply: inv.placeOfSupply,
@@ -235,7 +249,7 @@ async function collectRows(
       docDate: inv.issuedAt ?? new Date(0),
       supplyDate: inv.issuedAt,
       buyerType: "B2B",
-      buyerGstin: inv.gstin,
+      buyerGstin: inv.buyerGstin,
       placeOfSupply: inv.placeOfSupply,
       taxablePaise: inv.subtotalPaise,
       cgstPaise: inv.cgstPaise,
@@ -254,7 +268,7 @@ async function collectRows(
       docType: "CREDIT_NOTE",
       docNumber: note.creditNoteNumber,
       docDate: note.issuedAt,
-      supplyDate: note.consumerInvoice.supplyDate,
+      supplyDate: note.consumerInvoice.suppliedAt,
       buyerType: "B2C",
       buyerGstin: null,
       placeOfSupply: note.consumerInvoice.placeOfSupply,
@@ -277,7 +291,7 @@ async function collectRows(
       docDate: note.issuedAt ?? new Date(0),
       supplyDate: note.invoice?.issuedAt ?? null,
       buyerType: "B2B",
-      buyerGstin: note.invoice?.gstin ?? null,
+      buyerGstin: note.invoice?.buyerGstin ?? null,
       placeOfSupply: note.invoice?.placeOfSupply ?? null,
       taxablePaise: note.subtotalPaise,
       cgstPaise: note.cgstPaise,
@@ -291,7 +305,16 @@ async function collectRows(
     });
   }
 
-  return rows;
+  const idsOf = (docs: { id: string }[]) => docs.map((d) => d.id);
+  return {
+    rows,
+    ids: {
+      consumerInvoices: idsOf(consumerInvoices),
+      orgInvoices: idsOf(orgInvoices),
+      consumerCreditNotes: idsOf(consumerCreditNotes),
+      orgCreditNotes: idsOf(orgCreditNotes),
+    },
+  };
 }
 
 export interface GstOutwardRegisterExportResult {
@@ -340,14 +363,17 @@ export async function runGstOutwardRegisterExport(opts: {
   return await withCronLock(
     "gst-outward-register-export",
     { failMode: "closed" },
-    async () => {
+    async ({ signal }) => {
       const { periodStart, periodEnd } = resolvePeriod(opts.period);
 
       const healed = await ensureConsumerInvoicesForPeriod(
         periodStart,
         periodEnd,
         opts.limit,
+        signal,
       );
+      // The run that took the lease over uploads and stamps the register.
+      signal.throwIfAborted();
       if (healed.minted > 0) {
         console.warn(
           `[gst-register] WARN minted ${healed.minted} consumer invoice(s) that checkout did not — ` +
@@ -358,7 +384,7 @@ export async function runGstOutwardRegisterExport(opts: {
         });
       }
 
-      const rows = await collectRows(periodStart, periodEnd);
+      const { rows, ids } = await collectRows(periodStart, periodEnd);
       const register = buildOutwardRegister(rows, periodStart, periodEnd);
 
       // Commercial notes reverse no tax, so they are not GSTR-1 documents.
@@ -376,7 +402,7 @@ export async function runGstOutwardRegisterExport(opts: {
         }));
       if (commercialNotes > 0) {
         console.warn(
-          `[gst-register] WARN ${commercialNotes} commercial credit note(s) issued past the s.34(2) cutoff were left out of the register`,
+          `[gst-register] WARN ${commercialNotes} commercial credit note(s), which reverse no tax, were left out of the register`,
         );
       }
 
@@ -384,6 +410,7 @@ export async function runGstOutwardRegisterExport(opts: {
         periodStart,
         periodEnd,
       );
+      signal.throwIfAborted();
       await uploadPrivateFinanceObject({
         storagePath,
         body: Buffer.from(buildOutwardRegisterCsv(register.rows), "utf8"),
@@ -400,40 +427,31 @@ export async function runGstOutwardRegisterExport(opts: {
         });
       }
 
-      // Stamp what was uploaded, in one transaction, guarded on the stamp being
-      // null — so a second run in the same month reports the same documents
-      // again without moving anyone's first-reported timestamp.
+      // Stamp exactly the documents the uploaded file carries, in one
+      // transaction and only while unstamped: one issued after the read waits
+      // for the next file, and a re-run never moves a first-reported time.
       const stampedAt = new Date();
-      const periodWindow = { gte: periodStart, lt: periodEnd };
+      const unstamped = (docIds: string[]) => ({
+        id: { in: docIds },
+        gstr1ExportedAt: null,
+      });
+      const stamp = { gstr1ExportedAt: stampedAt };
       await prisma.$transaction([
         prisma.consumerInvoice.updateMany({
-          where: { issuedAt: periodWindow, gstr1ExportedAt: null },
-          data: { gstr1ExportedAt: stampedAt },
+          where: unstamped(ids.consumerInvoices),
+          data: stamp,
         }),
         prisma.organizationInvoice.updateMany({
-          where: {
-            issuedAt: periodWindow,
-            status: { notIn: [...UNISSUED_ORG_INVOICE_STATUSES] },
-            gstr1ExportedAt: null,
-          },
-          data: { gstr1ExportedAt: stampedAt },
+          where: unstamped(ids.orgInvoices),
+          data: stamp,
         }),
         prisma.consumerCreditNote.updateMany({
-          where: {
-            issuedAt: periodWindow,
-            isCommercial: false,
-            gstr1ExportedAt: null,
-          },
-          data: { gstr1ExportedAt: stampedAt },
+          where: unstamped(ids.consumerCreditNotes),
+          data: stamp,
         }),
         prisma.creditNote.updateMany({
-          where: {
-            status: "ISSUED",
-            issuedAt: periodWindow,
-            isCommercial: false,
-            gstr1ExportedAt: null,
-          },
-          data: { gstr1ExportedAt: stampedAt },
+          where: unstamped(ids.orgCreditNotes),
+          data: stamp,
         }),
       ]);
 

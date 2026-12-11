@@ -37,6 +37,7 @@ const consultationCreate = jest.fn();
 const webhookAppointmentCreate = jest.fn();
 const webhookTx = {
   $executeRaw: jest.fn(async () => 0),
+  $queryRaw: jest.fn(async () => [{ prior: "0" }]),
   payment: {
     findUnique: jest.fn(),
     update: jest.fn(),
@@ -60,7 +61,7 @@ const webhookTx = {
     update: jest.fn(),
   },
   // The capture recheck reads whether the payer is an expert too.
-  consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
   appointmentParticipant: {
     createMany: jest.fn().mockResolvedValue({ count: 2 }),
     updateMany: jest.fn().mockResolvedValue({ count: 2 }),
@@ -227,7 +228,7 @@ function primePhase1() {
   webhookTx.payment.findUnique.mockResolvedValue({
     id: "pay1",
     paymentIntent: "order1",
-    amount: 10000,
+    amountPaise: 10000,
     paymentStatus: "PENDING",
     userId: CONSULTEE_USER,
     currency: "INR",
@@ -236,14 +237,14 @@ function primePhase1() {
       id: CONSULTEE_USER,
       email: "b@x.com",
       name: "Buyer",
-      consulteeProfile: { id: "consultee-profile-1" },
+      learnerProfile: { id: "consultee-profile-1" },
     },
   });
   consultationCreate.mockResolvedValue({
     id: "cons-1",
     consultationPlan: {
-      consultantProfileId: "consultant-profile-1",
-      consultantProfile: { userId: CONSULTANT_USER },
+      expertProfileId: "consultant-profile-1",
+      expertProfile: { userId: CONSULTANT_USER },
     },
   });
   webhookAppointmentCreate.mockResolvedValue({
@@ -253,7 +254,7 @@ function primePhase1() {
   webhookTx.appointment.findUnique.mockResolvedValue({
     id: "appt-1",
     consultation: { id: "cons-1" },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
     occurrences: [],
@@ -265,10 +266,10 @@ function primePhase1() {
     consultation: {
       consultationPlan: {
         title: PLAN_TITLE,
-        consultantProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
   });
@@ -430,7 +431,7 @@ describe("the split time a capture hands to earnings", () => {
       capturedAt: new Date("2026-09-30T08:00:00.000Z"),
     },
     earningsAppointmentType: "CONSULTATION",
-    consultantProfileId: "consultant-profile-1",
+    expertProfileId: "consultant-profile-1",
   };
 
   beforeEach(() => {

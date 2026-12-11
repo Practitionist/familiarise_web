@@ -36,13 +36,13 @@ describe("refundedPaise", () => {
 
 describe("isPaymentEntitled", () => {
   it("keeps access with no refunds", () => {
-    expect(isPaymentEntitled({ amount: 1000, refunds: [] })).toBe(true);
+    expect(isPaymentEntitled({ amountPaise: 1000, refunds: [] })).toBe(true);
   });
 
   it("keeps access on a partial refund", () => {
     expect(
       isPaymentEntitled({
-        amount: 1000,
+        amountPaise: 1000,
         refunds: [{ amountPaise: 400, status: RefundStatus.SUCCEEDED }],
       }),
     ).toBe(true);
@@ -51,7 +51,7 @@ describe("isPaymentEntitled", () => {
   it("revokes access once refunds cover the full amount", () => {
     expect(
       isPaymentEntitled({
-        amount: 1000,
+        amountPaise: 1000,
         refunds: [{ amountPaise: 1000, status: RefundStatus.SUCCEEDED }],
       }),
     ).toBe(false);
@@ -60,7 +60,7 @@ describe("isPaymentEntitled", () => {
   it("revokes access when a refund is still PENDING but covers the amount", () => {
     expect(
       isPaymentEntitled({
-        amount: 1000,
+        amountPaise: 1000,
         refunds: [{ amountPaise: 1000, status: RefundStatus.PENDING }],
       }),
     ).toBe(false);
@@ -69,7 +69,7 @@ describe("isPaymentEntitled", () => {
   it("keeps access when the only refund covering the amount FAILED", () => {
     expect(
       isPaymentEntitled({
-        amount: 1000,
+        amountPaise: 1000,
         refunds: [{ amountPaise: 1000, status: RefundStatus.FAILED }],
       }),
     ).toBe(true);
@@ -88,7 +88,7 @@ describe("isFullyRefundedPurchase", () => {
     metadata: null,
   });
   const cash = (refunds: Refund[]) => ({
-    amount: 1000,
+    amountPaise: 1000,
     paymentIntent: "order_1",
     refunds,
   });
@@ -98,7 +98,7 @@ describe("isFullyRefundedPurchase", () => {
     status: RefundStatus = RefundStatus.SUCCEEDED,
   ): Refund => ({ amountPaise: 0, status, metadata: { source } });
   const credit = (...refunds: Refund[]) => ({
-    amount: 0,
+    amountPaise: 0,
     paymentIntent: "free_1",
     refunds,
   });
@@ -175,7 +175,7 @@ describe("isFullyRefundedPurchase", () => {
     expect(isFullyRefundedPurchase([])).toBe(false);
     expect(
       isFullyRefundedPurchase([
-        { amount: 0, paymentIntent: "trial_free", refunds: [] },
+        { amountPaise: 0, paymentIntent: "trial_free", refunds: [] },
       ]),
     ).toBe(false);
   });

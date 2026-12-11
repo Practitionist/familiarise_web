@@ -1,24 +1,30 @@
-/** Member-overage seeds for the database tier: a licensed seat past its cap and an unpaid side payment. */
+/** Organisation-funded member seeds for the database tier: a licensed seat past its cap, a wallet-funded credit pool and an unpaid side payment. */
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS } from "./harness";
+import { learnerSeat } from "../seed";
 
 const DAY_MS = 24 * HOUR_MS;
 
-/** An ACTIVE licence-funded organisation whose member's seat covers `cap` sessions and charges the member past it. */
-export async function seedLicensedMember(userId: string, cap: number) {
+/** An ACTIVE organisation funded by `funding`, with `userId` a LEARNER assigned to its `program` from yesterday for 30 days. */
+async function seedFundedMember(
+  userId: string,
+  funding: Pick<
+    Prisma.BillingAccountUncheckedCreateInput,
+    "fundingSource" | "walletBalancePaise"
+  > & { name: string; slug: string },
+  program: Omit<Prisma.ProgramUncheckedCreateInput, "contractId">,
+) {
+  const { name, slug, ...accountFunding } = funding;
   const org = await prisma.organization.create({
-    data: {
-      name: "Licensed org",
-      slug: `licensed-${randomUUID()}`,
-      status: "ACTIVE",
-    },
+    data: { name, slug: `${slug}-${randomUUID()}`, status: "ACTIVE" },
   });
   const account = await prisma.billingAccount.create({
     data: {
       ownerOrgId: org.id,
       billingEmail: `${randomUUID()}@db-tier.example.invalid`,
-      fundingSource: "LICENSE",
+      ...accountFunding,
     },
   });
   await prisma.organization.update({
@@ -33,9 +39,38 @@ export async function seedLicensedMember(userId: string, cap: number) {
       effectiveFrom: new Date(Date.now() - DAY_MS),
     },
   });
-  const program = await prisma.program.create({
+  const { id: programId } = await prisma.program.create({
+    data: { ...program, contractId: contract.id },
+  });
+  const membership = await prisma.membership.create({
     data: {
-      contractId: contract.id,
+      userId,
+      organizationId: org.id,
+      role: "MEMBER",
+      ...(await learnerSeat(userId)),
+    },
+  });
+  const assignment = await prisma.programAssignment.create({
+    data: {
+      programId,
+      membershipId: membership.id,
+      periodStart: new Date(Date.now() - DAY_MS),
+      periodEnd: new Date(Date.now() + 30 * DAY_MS),
+    },
+  });
+  return {
+    orgId: org.id,
+    billingAccountId: account.id,
+    assignmentId: assignment.id,
+  };
+}
+
+/** An ACTIVE licence-funded organisation whose member's seat covers `cap` sessions and charges the member past it. */
+export async function seedLicensedMember(userId: string, cap: number) {
+  const { orgId, assignmentId } = await seedFundedMember(
+    userId,
+    { name: "Licensed org", slug: "licensed", fundingSource: "LICENSE" },
+    {
       type: "LICENSED_SEAT",
       name: "Seat",
       coveredPlanTypes: ["CONSULTATION"],
@@ -48,24 +83,35 @@ export async function seedLicensedMember(userId: string, cap: number) {
         },
       },
     },
-  });
-  const membership = await prisma.membership.create({
-    data: { userId, organizationId: org.id, role: "LEARNER" },
-  });
-  const assignment = await prisma.programAssignment.create({
-    data: {
-      programId: program.id,
-      membershipId: membership.id,
-      periodStart: new Date(Date.now() - DAY_MS),
-      periodEnd: new Date(Date.now() + 30 * DAY_MS),
+  );
+  return { orgId, assignmentId };
+}
+
+/** An ACTIVE wallet-funded organisation holding `balancePaise`, whose member's credit pool covers consultations. */
+export async function seedWalletMember(userId: string, balancePaise: number) {
+  const { orgId, billingAccountId } = await seedFundedMember(
+    userId,
+    {
+      name: "Wallet org",
+      slug: "wallet",
+      fundingSource: "WALLET",
+      walletBalancePaise: BigInt(balancePaise),
     },
-  });
-  return { orgId: org.id, assignmentId: assignment.id };
+    {
+      type: "CREDIT_POOL",
+      name: "Pool",
+      coveredPlanTypes: ["CONSULTATION"],
+      creditPoolConfig: {
+        create: { cycle: "MONTHLY", creditBudgetPaise: 10_000_000 },
+      },
+    },
+  );
+  return { orgId, billingAccountId };
 }
 
 /** A card-paid parent's unpaid ₹236 member overage (₹200 surcharge and its GST), as allocation records one. */
 export async function seedUnpaidMemberOverage(
-  parent: { id: string; amount: number },
+  parent: { id: string; amountPaise: number },
   userId: string,
 ) {
   const { assignmentId } = await seedLicensedMember(userId, 0);
@@ -73,15 +119,15 @@ export async function seedUnpaidMemberOverage(
     data: {
       programAssignmentId: assignmentId,
       paymentId: parent.id,
-      priceAtBookingPaise: parent.amount,
+      priceAtBookingPaise: parent.amountPaise,
       wasOverage: true,
     },
   });
   const side = await prisma.payment.create({
     data: {
-      amount: BigInt(23_600),
-      originalAmount: BigInt(20_000),
-      taxAmount: BigInt(3_600),
+      amountPaise: BigInt(23_600),
+      originalAmountPaise: BigInt(20_000),
+      taxAmountPaise: BigInt(3_600),
       paymentMethod: "CARD",
       paymentIntent: `overage:${parent.id}`,
       paymentGateway: "RAZORPAY",
@@ -107,7 +153,7 @@ export async function seedUnpaidMemberOverage(
 
 /** The payment's expert earnings with their active holds. */
 export const earningsOf = (paymentId: string) =>
-  prisma.consultantEarnings.findMany({
+  prisma.expertEarnings.findMany({
     where: { paymentId },
     orderBy: { cycleOrdinal: "asc" },
     include: {

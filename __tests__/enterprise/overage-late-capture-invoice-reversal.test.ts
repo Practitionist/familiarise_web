@@ -106,8 +106,8 @@ const REVERSAL_KEY = "overage-recarve-invoice:side1";
 
 const side = {
   id: "side1",
-  amount: MARGINAL,
-  taxAmount: 0,
+  amountPaise: MARGINAL,
+  taxAmountPaise: 0,
   organizationId: "org1",
   // The abandoned sweep FAILed it, so the recarve edge (FAILED→CHARGED) fires.
   paymentStatus: "FAILED",
@@ -117,17 +117,10 @@ const side = {
 const invoicedParent = {
   id: "oe1",
   basePaise: BASE,
-  payment: { parentPayment: { billableToOrgInvoiceId: "inv1" } },
+  payment: { parentPayment: { id: "parent1", billableToOrgInvoiceId: "inv1" } },
 };
 
-/** An 18% GST invoice whose subtotal is the restored base. */
-const INVOICE = {
-  invoiceNumber: "ACME-2026-0001",
-  subtotalPaise: 100_000,
-  igstPaise: 0,
-  cgstPaise: 9_000,
-  sgstPaise: 9_000,
-};
+const INVOICE = { invoiceNumber: "ACME-2026-0001" };
 
 /**
  * A miniature of the real helper: append-only, and a repeated
@@ -166,7 +159,7 @@ beforeEach(() => {
   tx.payment.findUnique.mockResolvedValue(side);
   tx.overageEvent.findFirst.mockResolvedValue(invoicedParent);
   tx.organizationInvoice.findUnique.mockResolvedValue(INVOICE);
-  mockMint.mockResolvedValue({ creditNoteId: "cn1" });
+  mockMint.mockResolvedValue({ creditNoteId: "cn1", totalPaise: BASE });
   mockRecarve.mockResolvedValue("recarved");
   // PENDING/ACCRUED→CHARGED misses; the FAILED→CHARGED recovery edge fires.
   mockTransition.mockResolvedValueOnce(0).mockResolvedValue(1);
@@ -227,14 +220,13 @@ describe("late capture after the parent was invoiced", () => {
 
     expect(netPosted("ORG_PAYABLE", "org1")).toBe(0);
     expect(netPosted("ORG_RECEIVABLE", "org1")).toBe(BASE);
-    // The base is credited back on the invoice the org already received, as a
-    // tax-inclusive Sec-34 amount (base grossed up at the invoice's own 18%).
+    // The base alone is credited back on the invoice the org already received.
     expect(mockMint).toHaveBeenCalledWith(tx, {
       invoiceId: "inv1",
       // #1894 — the note names its real trigger, never a borrowed refundId.
       overageEventId: "oe1",
-      amountPaise: 118_000,
-      exactSubtotalPaise: BASE,
+      supplyPaymentId: "parent1",
+      untaxedPaise: BASE,
       reason: expect.stringContaining("side1"),
     });
   });
@@ -295,11 +287,28 @@ describe("late capture after the parent was invoiced", () => {
     expect(mockMint).toHaveBeenLastCalledWith(tx, firstMint);
   });
 
+  it.each([
+    [{ creditNoteId: "cn1", totalPaise: 40_000 }, 40_000],
+    [{ creditNoteId: null, outcome: "FULLY_CREDITED" }, 0],
+  ])(
+    "moves the receivable by exactly what the note credited: %j",
+    async (minted, movedPaise) => {
+      mockRecarve.mockResolvedValue("invoiced");
+      mockMint.mockResolvedValue(minted);
+
+      await handleOverageMemberSuccess("order_abc", MARGINAL);
+
+      expect(netPosted("ORG_RECEIVABLE", "org1")).toBe(movedPaise);
+    },
+  );
+
   it("no parent invoice link: nothing to reverse, and it says so durably", async () => {
     mockRecarve.mockResolvedValue("invoiced");
     tx.overageEvent.findFirst.mockResolvedValue({
       basePaise: BASE,
-      payment: { parentPayment: { billableToOrgInvoiceId: null } },
+      payment: {
+        parentPayment: { id: "parent1", billableToOrgInvoiceId: null },
+      },
     });
 
     await handleOverageMemberSuccess("order_abc", MARGINAL);
@@ -316,16 +325,9 @@ describe("late capture after the parent was invoiced", () => {
 
   it("neutralising two overage events sequentially on the same ISSUED invoice mints two full credit notes and clears providerPaymentOrderId", async () => {
     mockRecarve.mockResolvedValue("invoiced");
-    tx.organizationInvoice.findUnique.mockResolvedValue({
-      invoiceNumber: "ACME-2026-0001",
-      subtotalPaise: 200_000,
-      igstPaise: 0,
-      cgstPaise: 18_000,
-      sgstPaise: 18_000,
-    });
     mockMint
-      .mockResolvedValueOnce({ creditNoteId: "cn1" })
-      .mockResolvedValueOnce({ creditNoteId: "cn2" });
+      .mockResolvedValueOnce({ creditNoteId: "cn1", totalPaise: BASE })
+      .mockResolvedValueOnce({ creditNoteId: "cn2", totalPaise: BASE });
 
     // First overage event on inv1
     await handleOverageMemberSuccess("order_abc_1", MARGINAL);
@@ -339,7 +341,9 @@ describe("late capture after the parent was invoiced", () => {
     tx.overageEvent.findFirst.mockResolvedValue({
       id: "oe2",
       basePaise: BASE,
-      payment: { parentPayment: { billableToOrgInvoiceId: "inv1" } },
+      payment: {
+        parentPayment: { id: "parent2", billableToOrgInvoiceId: "inv1" },
+      },
     });
     mockTransition.mockReset().mockResolvedValueOnce(0).mockResolvedValue(1);
 
@@ -348,15 +352,15 @@ describe("late capture after the parent was invoiced", () => {
     expect(mockMint).toHaveBeenNthCalledWith(1, tx, {
       invoiceId: "inv1",
       overageEventId: "oe1",
-      amountPaise: 118_000,
-      exactSubtotalPaise: BASE,
+      supplyPaymentId: "parent1",
+      untaxedPaise: BASE,
       reason: expect.stringContaining("side1"),
     });
     expect(mockMint).toHaveBeenNthCalledWith(2, tx, {
       invoiceId: "inv1",
       overageEventId: "oe2",
-      amountPaise: 118_000,
-      exactSubtotalPaise: BASE,
+      supplyPaymentId: "parent2",
+      untaxedPaise: BASE,
       reason: expect.stringContaining("side2"),
     });
     expect(tx.organizationInvoice.updateMany).toHaveBeenCalledTimes(2);

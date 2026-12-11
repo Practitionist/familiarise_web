@@ -15,30 +15,19 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { HttpsUrlSchema } from "@/schemas/url";
+import { CreatePurchaseOrderBodySchema } from "@/schemas/purchase-orders";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import {
+  SETTLEMENT_CURRENCY,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
-// #1396 — the `Currency` enum stays on the column (ADR 15 keeps the type), but
-// this API refuses to write anything except INR. Nothing downstream compares a
-// PO's currency against what is drawn from it: the invoice route decrements
-// `remainingAmountPaise` by an INR total, and the dashboard rollup sums
-// remainders across currencies. A USD PO was therefore spent in rupees.
-const CurrencySchema = z.literal("INR");
 const PoStatusSchema = z.enum(["ACTIVE", "CLOSED", "CANCELLED"]);
-
-const CreateBodySchema = z.object({
-  poNumber: z.string().min(1).max(64),
-  poDate: z.coerce.date(),
-  validUntil: z.coerce.date().nullable().optional(),
-  totalAmountPaise: z.coerce.number().int().min(0),
-  currency: CurrencySchema.default("INR"),
-  uploadedDocUrl: HttpsUrlSchema.nullable().optional(),
-});
 
 export async function GET(
   req: NextRequest,
@@ -72,7 +61,9 @@ export async function GET(
     },
   });
 
-  return NextResponse.json({ data: purchaseOrders });
+  return NextResponse.json({
+    data: purchaseOrders.map(withSettlementCurrency),
+  });
 }
 
 export async function POST(
@@ -88,7 +79,7 @@ export async function POST(
   if (access.error) return access.error;
 
   const raw = await req.json().catch(() => null);
-  const parsed = CreateBodySchema.safeParse(raw);
+  const parsed = CreatePurchaseOrderBodySchema.safeParse(raw);
   if (!parsed.success) {
     return NextResponse.json(
       { error: "Invalid body", detail: parsed.error.flatten() },
@@ -117,7 +108,6 @@ export async function POST(
           // that to a follow-up reconciliation pass so the 3-way match
           // can be done strictly or leniently per org policy.
           remainingAmountPaise: body.totalAmountPaise,
-          currency: body.currency,
           uploadedDocUrl: body.uploadedDocUrl ?? null,
           status: "ACTIVE",
         },
@@ -129,7 +119,7 @@ export async function POST(
           actorMembershipId: access.member.id,
           category: "INVOICE",
           action: AUDIT_ACTIONS.INVOICE.PURCHASE_ORDER_CREATED,
-          description: `PO ${body.poNumber} created (${formatCurrencyAmount(body.totalAmountPaise, body.currency)})`,
+          description: `PO ${body.poNumber} created (${formatCurrencyAmount(body.totalAmountPaise, SETTLEMENT_CURRENCY)})`,
           details: {
             purchaseOrderId: created.id,
             poNumber: body.poNumber,
@@ -141,7 +131,10 @@ export async function POST(
       return created;
     });
 
-    return NextResponse.json({ purchaseOrder: po }, { status: 201 });
+    return NextResponse.json(
+      { purchaseOrder: withSettlementCurrency(po) },
+      { status: 201 },
+    );
   } catch (err) {
     if (
       err instanceof Prisma.PrismaClientKnownRequestError &&

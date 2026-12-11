@@ -5,7 +5,7 @@ export type TConsultation = Prisma.ConsultationGetPayload<{
   include: {
     consultationPlan: {
       include: {
-        consultantProfile: {
+        expertProfile: {
           include: {
             user: true;
           };
@@ -26,18 +26,18 @@ export type TConsultation = Prisma.ConsultationGetPayload<{
             };
           };
         };
-        payment: true;
+        payments: true;
       };
     };
   };
 }>;
 
 // Custom type for Subscription with specific nesting depth
-export type TSubscription = Prisma.SubscriptionGetPayload<{
+export type TSubscription = Prisma.MentorshipGetPayload<{
   include: {
-    subscriptionPlan: {
+    mentorshipPlan: {
       include: {
-        consultantProfile: {
+        expertProfile: {
           include: {
             user: true;
           };
@@ -58,7 +58,7 @@ export type TSubscription = Prisma.SubscriptionGetPayload<{
             };
           };
         };
-        payment: true;
+        payments: true;
       };
     };
   };
@@ -69,7 +69,7 @@ export type TWebinar = Prisma.WebinarGetPayload<{
   include: {
     webinarPlan: {
       include: {
-        consultantProfile: {
+        expertProfile: {
           include: {
             user: true;
           };
@@ -86,7 +86,7 @@ export type TWebinar = Prisma.WebinarGetPayload<{
             };
           };
         };
-        payment: true;
+        payments: true;
       };
     };
   };
@@ -97,7 +97,7 @@ export type TClass = Prisma.ClassGetPayload<{
   include: {
     classPlan: {
       include: {
-        consultantProfile: {
+        expertProfile: {
           include: {
             user: true;
           };
@@ -120,7 +120,7 @@ export type TClass = Prisma.ClassGetPayload<{
             };
           };
         };
-        payment: true;
+        payments: true;
       };
     };
   };
@@ -132,7 +132,7 @@ export type TAppointment = Prisma.AppointmentGetPayload<{
       include: {
         consultationPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: {
                 user: true;
               };
@@ -146,11 +146,11 @@ export type TAppointment = Prisma.AppointmentGetPayload<{
         };
       };
     };
-    subscription: {
+    mentorship: {
       include: {
-        subscriptionPlan: {
+        mentorshipPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: {
                 user: true;
               };
@@ -170,7 +170,7 @@ export type TAppointment = Prisma.AppointmentGetPayload<{
       include: {
         webinarPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: {
                 user: true;
               };
@@ -185,7 +185,7 @@ export type TAppointment = Prisma.AppointmentGetPayload<{
       include: {
         classPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: {
                 user: true;
               };
@@ -194,7 +194,7 @@ export type TAppointment = Prisma.AppointmentGetPayload<{
         };
       };
     };
-    payment: true;
+    payments: true;
     occurrences: {
       include: {
         meeting: {

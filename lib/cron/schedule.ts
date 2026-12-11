@@ -17,10 +17,10 @@ export const TARGETS = [
   "reconcile-org-invoice-payments",
   "reconcile-orphaned-confirmations",
   "sweep-orphaned-topup-captures",
-  "dispatch-outbound-webhooks",
+  "drain-webhook-outbox",
   "sync-payment-earnings",
   "release-earnings",
-  "retry-failed-emails",
+  "drain-email-outbox",
   "drain-notification-outbox",
   "novu-step-failure-probe",
   "expire-unpaid-trials",
@@ -36,13 +36,14 @@ export const TARGETS = [
   "retry-auto-refunds",
   "reconcile-standalone-purchases",
   "reconcile-digital-product-storage",
+  "remind-product-reviews",
   "alert-orphaned-payments",
   "reconcile-orphaned-payments",
   "sentry-ingest-canary",
   "handle-stuck-payouts",
   "reconcile-payout-status",
   "process-data-exports",
-  "retry-moderation-enforcement",
+  "drain-vendor-revocations",
   "reconcile-stream-memberships",
   "vest-referral-credits",
   "support-sla-sweep",
@@ -94,6 +95,20 @@ export type Target = (typeof TARGETS)[number];
 /** The ticker's per-slot claim rows; bookkeeping, not a job run, so job views exclude it. */
 export const TICK_CLAIM_JOB = "cron-tick";
 
+/** One ticker slot; every cadence and offset is a multiple of it. */
+export const SLOT_MS = 5 * 60_000;
+
+/** How early a delivery may arrive and still serve the slot it was scheduled for. */
+export const SLOT_EARLY_SKEW_MS = 60_000;
+
+/**
+ * The slot a tick delivered at `at` serves: from one minute early to four minutes
+ * late it is the scheduled boundary, so target selection and slot identity agree.
+ */
+export function slotOf(at: number): Date {
+  return new Date(Math.floor((at + SLOT_EARLY_SKEW_MS) / SLOT_MS) * SLOT_MS);
+}
+
 /** The `SystemJobExecution.jobName` a target's core writes when it differs from the target name. */
 const JOB_NAME_OVERRIDES: Partial<Record<Target, string>> = {
   "reconcile-refunds": "reconcile-pending-refunds",
@@ -127,8 +142,8 @@ const DEFAULT_LIMIT = 50;
 /** Per-invocation row limits; null preserves a job-specific non-row request. */
 const TARGET_LIMITS: Partial<Record<Target, number | null>> = {
   "abandoned-payments": 10,
-  "dispatch-outbound-webhooks": 15,
-  "retry-failed-emails": 20,
+  "drain-webhook-outbox": 15,
+  "drain-email-outbox": 20,
   "drain-notification-outbox": 100,
   // Pages are capped inside the probe; it reads a time window, not rows.
   "novu-step-failure-probe": null,
@@ -140,6 +155,7 @@ const TARGET_LIMITS: Partial<Record<Target, number | null>> = {
   "retry-auto-refunds": 10,
   "reconcile-standalone-purchases": 5,
   "reconcile-digital-product-storage": 25,
+  "remind-product-reviews": 200,
   "appointment-reminders": 25,
   "expire-stale-requests": 20,
   "reschedule-proposals": 25,
@@ -213,11 +229,11 @@ const TARGET_LIMITS: Partial<Record<Target, number | null>> = {
 export const TARGET_EVERY_MINUTES: Partial<Record<Target, number>> = {
   "sweep-stuck-webhook-events": 15,
   "sweep-orphaned-topup-captures": 15,
-  "dispatch-outbound-webhooks": 15,
+  "drain-webhook-outbox": 15,
   "drain-notification-outbox": 10,
   // No 15, 30 or 60-minute phase has room left under the tick cap's free slot.
   "novu-step-failure-probe": 120,
-  "retry-failed-emails": 15,
+  "drain-email-outbox": 15,
   "sentry-ingest-canary": 1440,
   "sync-payment-earnings": 15,
   "release-earnings": 15,
@@ -238,12 +254,14 @@ export const TARGET_EVERY_MINUTES: Partial<Record<Target, number>> = {
   // Hourly: any 15-minute phase would push the busiest tick past the free slot.
   "reconcile-standalone-purchases": 60,
   "reconcile-digital-product-storage": 360,
+  // Hourly (outside 03:xx UTC), so a backlog drains at the cap well inside the 30-day window.
+  "remind-product-reviews": 60,
   "auto-complete-appointments": 30,
   "detect-consultant-no-shows": 30,
   "alert-orphaned-payments": 15,
   "reconcile-orphaned-payments": 30,
   "process-data-exports": 10,
-  "retry-moderation-enforcement": 30,
+  "drain-vendor-revocations": 30,
   "vest-referral-credits": 30,
   "support-sla-sweep": 30,
   "purge-deleted-documents": 60,
@@ -307,8 +325,8 @@ export const TARGET_EVERY_MINUTES: Partial<Record<Target, number>> = {
 export const TARGET_OFFSET_MINUTES: Partial<Record<Target, number>> = {
   "sweep-stuck-webhook-events": 0,
   "sweep-orphaned-topup-captures": 0,
-  "dispatch-outbound-webhooks": 0,
-  "retry-failed-emails": 5,
+  "drain-webhook-outbox": 0,
+  "drain-email-outbox": 5,
   "sync-payment-earnings": 0,
   "alert-orphaned-payments": 0,
   "sentry-ingest-canary": 50,
@@ -331,11 +349,12 @@ export const TARGET_OFFSET_MINUTES: Partial<Record<Target, number>> = {
   "retry-auto-refunds": 10,
   "reconcile-standalone-purchases": 45,
   "reconcile-digital-product-storage": 125,
+  "remind-product-reviews": 50,
   "auto-complete-appointments": 15,
   "detect-consultant-no-shows": 20,
   "reconcile-orphaned-payments": 10,
   "process-data-exports": 0,
-  "retry-moderation-enforcement": 25,
+  "drain-vendor-revocations": 25,
   "vest-referral-credits": 5,
   "support-sla-sweep": 10,
   "purge-deleted-documents": 25,
@@ -466,6 +485,8 @@ export const TARGET_WINDOWS: Partial<Record<Target, CalendarWindow>> = {
     windowMinutes: 120,
   },
   "reconcile-stream-memberships": { startMinuteUtc: 0, windowMinutes: 180 },
+  // Every hour but 03:50 UTC, the one :50 tick with no free slot (the ops digest's).
+  "remind-product-reviews": { startMinuteUtc: 240, windowMinutes: 1380 },
   "stream-control-plane-drift": { startMinuteUtc: 75, windowMinutes: 60 },
   "prune-system-job-executions": DAILY_RETENTION,
   "prune-system-events": DAILY_RETENTION,
@@ -575,16 +596,29 @@ export function scheduledTargets(now: Date): Target[] {
   });
 }
 
-/** The cap on dispatched targets: the ledger report persists its cursor and yields past it. */
-export function capToTick(targets: readonly Target[]): Target[] {
+/**
+ * At most the cap is dispatched; the rest wait for their next due tick. The
+ * ledger report persists its cursor, so it yields first, then the catalog's tail.
+ */
+export function capToTick(targets: readonly Target[]): {
+  admitted: Target[];
+  deferred: Target[];
+} {
+  const ordered = [
+    ...targets.filter((name) => name !== "reconcile-ledgers"),
+    ...targets.filter((name) => name === "reconcile-ledgers"),
+  ];
   return targets.length > MAX_TARGETS_PER_TICK
-    ? targets.filter((name) => name !== "reconcile-ledgers")
-    : [...targets];
+    ? {
+        admitted: ordered.slice(0, MAX_TARGETS_PER_TICK),
+        deferred: ordered.slice(MAX_TARGETS_PER_TICK),
+      }
+    : { admitted: [...targets], deferred: [] };
 }
 
 /** The targets due on this tick with no idle skips; exported so a test can pin the cadence. */
 export function dueTargets(now: Date): Target[] {
-  return capToTick(scheduledTargets(now));
+  return capToTick(scheduledTargets(now)).admitted;
 }
 
 /** Well under the 26 s Next function ceiling and the 30 s scheduled-function cap. */
@@ -593,7 +627,7 @@ const PER_TARGET_TIMEOUT_MS = 15_000;
 /** 20 s still sits under the 30 s scheduled cap for gateway/outbox round-trip sweeps. */
 const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
   "abandoned-payments": 20_000,
-  "retry-failed-emails": 20_000,
+  "drain-email-outbox": 20_000,
   // The relay starts no wave after 12 s and an attempt makes one bulk call, so its last wave ends inside this.
   "drain-notification-outbox": 24_000,
   // No Novu page starts after 10 s and each request times out at 5 s.
@@ -607,6 +641,7 @@ const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
   "retry-auto-refunds": 20_000,
   "reconcile-standalone-purchases": 20_000,
   "reconcile-digital-product-storage": 20_000,
+  "remind-product-reviews": 20_000,
   "vest-referral-credits": 20_000,
   "reconcile-refunds": 20_000,
   "reconcile-org-invoice-payments": 24_000,
@@ -616,7 +651,7 @@ const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
   "reconcile-orphaned-payments": 20_000,
   "process-data-exports": 20_000,
   "purge-deleted-documents": 20_000,
-  "retry-moderation-enforcement": 20_000,
+  "drain-vendor-revocations": 20_000,
   "process-payouts": 24_000,
   "handle-stuck-payouts": 24_000,
   "reconcile-payout-status": 24_000,

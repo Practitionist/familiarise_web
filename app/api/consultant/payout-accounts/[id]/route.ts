@@ -19,6 +19,7 @@ import {
   consultantDefaultSwitchStamp,
   consultantPayoutFreezeUrl,
   emailPayoutAccountChanged,
+  lockExpertPayoutDefault,
 } from "@/lib/payments/payouts/payout-account-change";
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -86,6 +87,38 @@ async function handleReverify(account: PayoutAccountRecord) {
   }
 }
 
+/** The caller's expert profile and the payout account of it named by `id`: 404 for either one that is not theirs. */
+async function ownPayoutAccount(userId: string, id: string) {
+  const expertProfile = await prisma.expertProfile.findUnique({
+    where: { userId },
+  });
+
+  if (!expertProfile) {
+    return {
+      ok: false as const,
+      response: NextResponse.json(
+        { error: "Consultant profile not found" },
+        { status: 404 },
+      ),
+    };
+  }
+
+  const account = await prisma.payoutAccount.findUnique({
+    where: { id },
+  });
+
+  if (!account || account.expertProfileId !== expertProfile.id) {
+    return {
+      ok: false as const,
+      response: NextResponse.json(
+        { error: "Payout account not found" },
+        { status: 404 },
+      ),
+    };
+  }
+  return { ok: true as const, expertProfile, account };
+}
+
 /**
  * PATCH /api/consultant/payout-accounts/[id]
  * Set as default account
@@ -106,29 +139,9 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     );
     if (error) return error;
 
-    // Get consultant profile
-    const consultantProfile = await prisma.consultantProfile.findUnique({
-      where: { userId: session.user.id },
-    });
-
-    if (!consultantProfile) {
-      return NextResponse.json(
-        { error: "Consultant profile not found" },
-        { status: 404 },
-      );
-    }
-
-    // Verify account belongs to consultant
-    const account = await prisma.payoutAccount.findUnique({
-      where: { id },
-    });
-
-    if (!account || account.consultantProfileId !== consultantProfile.id) {
-      return NextResponse.json(
-        { error: "Payout account not found" },
-        { status: 404 },
-      );
-    }
+    const owned = await ownPayoutAccount(session.user.id, id);
+    if (!owned.ok) return owned.response;
+    const { expertProfile, account } = owned;
 
     if (body.action === "reverify") {
       return handleReverify(account);
@@ -137,15 +150,22 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     // Handle setting as default (use transaction for atomicity)
     if (body.isDefault === true && !account.isDefault) {
       const stamp = await prisma.$transaction(async (tx) => {
+        await lockExpertPayoutDefault(tx, expertProfile.id);
+        // A concurrent switch to this same account already committed: nothing to change.
+        const current = await tx.payoutAccount.findUnique({
+          where: { id },
+          select: { isDefault: true },
+        });
+        if (current?.isDefault) return {};
         const next = await consultantDefaultSwitchStamp(
           tx,
-          consultantProfile.id,
+          expertProfile.id,
           id,
         );
         // Unset other defaults
         await tx.payoutAccount.updateMany({
           where: {
-            consultantProfileId: consultantProfile.id,
+            expertProfileId: expertProfile.id,
             isDefault: true,
           },
           data: { isDefault: false },
@@ -158,7 +178,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         });
         return next;
       });
-      if (stamp.payoutsAllowedAfter) {
+      if (stamp.payoutsAllowedFromAt) {
         await emailPayoutAccountChanged(
           [session.user.id],
           consultantPayoutFreezeUrl(),
@@ -202,34 +222,14 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
 
     const { id } = await params;
 
-    // Get consultant profile
-    const consultantProfile = await prisma.consultantProfile.findUnique({
-      where: { userId: session.user.id },
-    });
-
-    if (!consultantProfile) {
-      return NextResponse.json(
-        { error: "Consultant profile not found" },
-        { status: 404 },
-      );
-    }
-
-    // Verify account belongs to consultant
-    const account = await prisma.payoutAccount.findUnique({
-      where: { id },
-    });
-
-    if (!account || account.consultantProfileId !== consultantProfile.id) {
-      return NextResponse.json(
-        { error: "Payout account not found" },
-        { status: 404 },
-      );
-    }
+    const owned = await ownPayoutAccount(session.user.id, id);
+    if (!owned.ok) return owned.response;
+    const { expertProfile, account } = owned;
 
     // Don't allow deletion if there are pending payouts using this account
-    const pendingPayouts = await prisma.consultantPayout.count({
+    const pendingPayouts = await prisma.expertPayout.count({
       where: {
-        consultantProfileId: consultantProfile.id,
+        expertProfileId: expertProfile.id,
         status: { in: ["PENDING", "APPROVED", "PROCESSING"] },
       },
     });
@@ -254,10 +254,16 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
 
     // Delete the account and reassign default if needed (use transaction for atomicity)
     const stamp = await prisma.$transaction(async (tx) => {
-      const anotherAccount = account.isDefault
+      await lockExpertPayoutDefault(tx, expertProfile.id);
+      // Re-read under the lock: a concurrent switch may have moved the default.
+      const deleting = await tx.payoutAccount.findUnique({
+        where: { id },
+        select: { isDefault: true },
+      });
+      const anotherAccount = deleting?.isDefault
         ? await tx.payoutAccount.findFirst({
             where: {
-              consultantProfileId: consultantProfile.id,
+              expertProfileId: expertProfile.id,
               id: { not: id },
             },
             orderBy: { createdAt: "desc" },
@@ -266,7 +272,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       const next = anotherAccount
         ? await consultantDefaultSwitchStamp(
             tx,
-            consultantProfile.id,
+            expertProfile.id,
             anotherAccount.id,
           )
         : {};
@@ -285,7 +291,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       }
       return next;
     });
-    if (stamp.payoutsAllowedAfter) {
+    if (stamp.payoutsAllowedFromAt) {
       await emailPayoutAccountChanged(
         [session.user.id],
         consultantPayoutFreezeUrl(),

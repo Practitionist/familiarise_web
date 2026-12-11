@@ -47,6 +47,15 @@ describe("GET /api/health/jobs/streaks", () => {
     expect(groupBy).not.toHaveBeenCalled();
   });
 
+  it("refuses a bearer that only the removed VERCEL_CRON_SECRET would have accepted", async () => {
+    delete process.env.CRON_SECRET;
+    process.env.VERCEL_CRON_SECRET = "legacy-secret";
+    expect(
+      (await call("abandoned-payments", "Bearer legacy-secret")).status,
+    ).toBe(401);
+    expect(groupBy).not.toHaveBeenCalled();
+  });
+
   it.each([undefined, ""])(
     "refuses unconfigured history instead of combining environments (%s)",
     async (environment) => {
@@ -74,7 +83,7 @@ describe("GET /api/health/jobs/streaks", () => {
     expect(groupBy).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          result: { path: ["environment"], equals: "production" },
+          environment: "production",
         }),
       }),
     );
@@ -96,15 +105,14 @@ describe("GET /api/health/jobs/streaks", () => {
         _max: { startedAt: now },
       },
     ];
-    groupBy.mockImplementation(
-      (query: { where: { result?: { equals: string } } }) =>
-        Promise.resolve(
-          history.filter(
-            (row) =>
-              !query.where.result ||
-              row.environment === query.where.result.equals,
-          ),
+    groupBy.mockImplementation((query: { where: { environment?: string } }) =>
+      Promise.resolve(
+        history.filter(
+          (row) =>
+            !query.where.environment ||
+            row.environment === query.where.environment,
         ),
+      ),
     );
     const res = await call("abandoned-payments", "Bearer s3cret");
     const report = streakReportSchema.parse(await res.json());
@@ -138,10 +146,7 @@ describe("GET /api/health/jobs/streaks", () => {
     expect(groupBy.mock.calls[0][0].where.jobName).toEqual({
       in: ["cleanup-abandoned-payments", "sentry-ingest-canary"],
     });
-    expect(groupBy.mock.calls[0][0].where.result).toEqual({
-      path: ["environment"],
-      equals: "production",
-    });
+    expect(groupBy.mock.calls[0][0].where.environment).toBe("production");
     expect(body).toEqual({
       "abandoned-payments": {
         lastCompletedAt: started.toISOString(),

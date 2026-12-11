@@ -22,10 +22,6 @@ import { seedWebinar } from "../booking/harness-seats";
 
 it("lists an expert's own client bookings on their Home, read-only, linked to the learner facet", async () => {
   const dual = await seedDualRole();
-  await prisma.user.update({
-    where: { id: dual.userId },
-    data: { consulteeProfileId: dual.consulteeProfileId },
-  });
   const other = await seedHost();
   const startsAt = futureAt(3, 11);
   const booked = await seedOneToOne(
@@ -46,11 +42,11 @@ it("lists an expert's own client bookings on their Home, read-only, linked to th
     { status: "APPROVED", isTentative: false },
   );
 
-  const home = await getConsultantDashboard(dual.consultantProfileId);
+  const home = await getConsultantDashboard(dual.expertProfileId);
   expect(home.clientBookings).toEqual([
     expect.objectContaining({
       appointmentId: booked.appointmentId,
-      href: `/dashboard/consultee/${dual.consulteeProfileId}/appointments/${booked.appointmentId}`,
+      href: `/dashboard/consultee/${dual.learnerProfileId}/appointments/${booked.appointmentId}`,
     }),
   ]);
 });
@@ -92,8 +88,8 @@ describe("related-party bookings", () => {
     const strangerPlan = await prisma.consultationPlan.create({
       data: {
         title: "Not related",
-        price: BigInt(100_000),
-        consultantProfileId: stranger.consultantProfileId,
+        pricePaise: BigInt(100_000),
+        expertProfileId: stranger.expertProfileId,
       },
     });
 
@@ -148,9 +144,9 @@ describe("related-party bookings", () => {
       if (funded) {
         await prisma.payment.create({
           data: {
-            amount: BigInt(100_000),
-            originalAmount: BigInt(100_000),
-            paymentMethod: "WALLET",
+            amountPaise: BigInt(100_000),
+            originalAmountPaise: BigInt(100_000),
+            paymentMethod: "NONE",
             paymentIntent: `org_dbtier_${randomUUID()}`,
             paymentGateway: "RAZORPAY",
             paymentStatus: "SUCCEEDED",
@@ -191,7 +187,7 @@ describe("related-party bookings", () => {
     // A collaboration is born an invitation; the accept is its own write.
     const invitation = await prisma.collaborator.create({
       data: {
-        consultantProfileId: coHost.consultantProfileId,
+        expertProfileId: coHost.expertProfileId,
         collaboratorType: "WEBINAR",
         webinarPlanId: webinar.planId,
         role: "CO_HOST",

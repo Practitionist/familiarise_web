@@ -14,7 +14,7 @@ depends on the invariant: the `occurrence_no_confirmed_overlap` exclusion constr
 illegal status change, and the `Serializable` transaction with its retries (§8)
 is what holds webinar and class seat capacity, counting `AppointmentParticipant`
 rows tentative-inclusive. That last one is not interchangeable with the other
-two — an attendee slot carries a null `consultantProfileId` and so falls
+two — an attendee slot carries a null `expertProfileId` and so falls
 outside the constraint's predicate, and CAS knows nothing about a seat count.
 Neither half is optional. The payment webhook adds a fourth, narrower check on
 top of the exclusion constraint: the confirm-time recheck inside its own
@@ -152,7 +152,8 @@ Postgres only), so one learner cannot be booked twice at one time by two 1:1
 writers; a webinar or class seat passes none, because seats may clash by
 design. Order inside a
 transaction: host-time try-locks, then waiting advisory locks (the per-event
-allocation lock, the per-plan tranche lock), then row locks, then
+allocation lock, the per-plan tranche lock, the request and trial doors'
+per-expert `lockRequestCapInTx`), then row locks, then
 compare-and-set writes. Writer table, atom rules and limits:
 `docs/booking/12-concurrency-and-locking.md`, "Postgres arbitrates host time".
 
@@ -210,7 +211,7 @@ defaults to 150 s. The consultee key lives one attempt plus slack
 (`CONSULTEE_LOCK_TTL_MS`, 60 s) and is re-armed ahead of each write attempt
 with `renewConsulteeBooking`, so a crashed request blocks its user for at most
 a minute. Per checkout type,
-`CHECKOUT_LOCK_TTL_MS` is `CONSULTATION` 60 s and `SUBSCRIPTION`, `WEBINAR` and
+`CHECKOUT_LOCK_TTL_MS` is `CONSULTATION` 60 s and `MENTORSHIP`, `WEBINAR` and
 `CLASS` 45 s each: one checkout attempt plus slack, renewed per attempt, because
 seat checkout holds the event key only around its commit (§11). Lifecycle doors
 under the event key (`withEventCheckoutLock`) use `EVENT_LIFECYCLE_LOCK_TTL_MS`,
@@ -243,7 +244,7 @@ applied after a schema push. The one that matters most here is
 ("consultantProfileId" IS NOT NULL AND NOT "isTentative" AND "deletedAt" IS NULL
 AND "completionStatus" NOT IN ('CANCELLED', 'RESCHEDULED'))`.
 That predicate has four consequences — tentative rows and rows with a null
-`consultantProfileId` (webinar and class attendee slots) are deliberately
+`expertProfileId` (webinar and class attendee slots) are deliberately
 outside its reach, a tombstoned row (a cancel or a hold release keeps the row
 as CANCELLED with `deletedAt` set) no longer blocks the time it used to hold
 (#1694), a CANCELLED or RESCHEDULED row never blocks even when `deletedAt` is
@@ -339,7 +340,7 @@ status intent is limited to DRAFT and SCHEDULED (`EventEditorStatusSchema` in
 owns refunds and history.
 
 A sold webinar or class is never re-planned. Once any buyer seat is live (a
-`CONSULTEE` participant that is HELD, CONFIRMED or ATTENDED; the host's own
+`LEARNER` participant that is HELD, CONFIRMED or ATTENDED; the host's own
 participant row never counts), a manual or auto allocation that would replace its
 sessions answers 409 `USE_RETIME`: `assertGroupEventUnsoldInTx`
 (`lib/booking/allocation/guards.ts`) counts the live seats with `tx` right after
@@ -348,7 +349,7 @@ commits first is always seen. A top-up that only appends sessions skips the chec
 The move for a sold event is the webinar re-time (`retimeWebinar` in
 `lib/booking/event-retime.ts`, the "Move to a new date" button) or, for a class,
 the series move (`retimeClassSeries`, "Move upcoming sessions"), which carry the
-24-hour notice and the `retimeBy` free leave. The series move reads a snapshot
+24-hour notice and the `retimeDeadlineAt` free leave. The series move reads a snapshot
 before its locks and re-reads the class status and its movable sessions inside
 the transaction, refusing with 409 `RETIME_NOT_ALLOWED` when they differ. The host's menu and the timings page apply the same rule
 through `allowsManageTimings`, but they are conveniences; the transaction is the

@@ -39,7 +39,7 @@ function ledgerVerdict(
     case "UNKNOWN":
       return "completion status unavailable";
     case "COMPLETED":
-      return report.ok ? "clean" : "found drift";
+      return report.isBalanced ? "clean" : "found drift";
   }
 }
 

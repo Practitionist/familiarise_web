@@ -5,6 +5,7 @@
 const mockRecording = {
   updateMany: jest.fn(),
   findMany: jest.fn(),
+  findUnique: jest.fn(),
   updateManyAndReturn: jest.fn(),
 };
 const mockAuditCreate = jest.fn();
@@ -17,6 +18,7 @@ jest.mock("../../lib/prisma", () => {
     recording: {
       updateMany: (...args: unknown[]) => mockRecording.updateMany(...args),
       findMany: (...args: unknown[]) => mockRecording.findMany(...args),
+      findUnique: (...args: unknown[]) => mockRecording.findUnique(...args),
       updateManyAndReturn: (...args: unknown[]) =>
         mockRecording.updateManyAndReturn(...args),
     },
@@ -39,6 +41,11 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
 }));
 jest.mock("../../lib/observability/report", () => ({
   reportSentryMessage: jest.fn(),
+}));
+const mockExpiringNotice = jest.fn(async (..._a: unknown[]) => 2);
+jest.mock("../../lib/stream/recording-expiry-notice", () => ({
+  ...jest.requireActual("../../lib/stream/recording-expiry-notice"),
+  stageRecordingExpiringNotice: (...a: unknown[]) => mockExpiringNotice(...a),
 }));
 const mockDeleteCopy = jest.fn();
 jest.mock("../../lib/stream/recording-stream-delete", () => ({
@@ -89,7 +96,7 @@ describe("recordingRetentionDeadline", () => {
       recordingRetentionDeadline(
         input({
           session: {
-            kind: "SUBSCRIPTION",
+            kind: "MENTORSHIP",
             subscriptionEndsAt: day("2027-03-01"),
           },
         }),
@@ -102,7 +109,7 @@ describe("recordingRetentionDeadline", () => {
       recordingRetentionDeadline(
         input({
           session: {
-            kind: "SUBSCRIPTION",
+            kind: "MENTORSHIP",
             subscriptionEndsAt: day("2027-09-01"),
           },
         }),
@@ -151,7 +158,7 @@ describe("recordingRetentionDeadline", () => {
       recordingRetentionDeadline(
         input({
           session: {
-            kind: "SUBSCRIPTION",
+            kind: "MENTORSHIP",
             subscriptionEndsAt: day("2027-09-01"),
           },
           orgRetentionDays: 60,
@@ -207,7 +214,7 @@ describe("expireRecordings", () => {
             consultationId: "c",
             webinarId: null,
             classId: null,
-            subscription: null,
+            mentorship: null,
             trial: null,
             occurrences: [],
           },
@@ -232,8 +239,6 @@ describe("expireRecordings", () => {
 
     const scanWhere = mockRecording.findMany.mock.calls[1][0].where;
     expect(scanWhere.status).toEqual({ in: ["READY", "AVAILABLE"] });
-    expect(scanWhere).not.toHaveProperty("listingStatus");
-    expect(scanWhere).not.toHaveProperty("purchases");
     const orgArm = scanWhere.OR.find(
       (arm: { organization?: unknown }) => arm.organization !== undefined,
     );
@@ -262,6 +267,76 @@ describe("expireRecordings", () => {
       data: { updatedAt: expect.any(Date) },
     });
     expect(result).toMatchObject({ expired: 1, failed: 1, success: false });
+  });
+
+  it("tells a recording's watchers once it is within a week of its deadline, and no earlier", async () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const oneToOne = (id: string, endedDaysAgo: number) => {
+      const ended = new Date(Date.now() - endedDaysAgo * DAY_MS);
+      return {
+        id,
+        recordedAt: ended,
+        organizationId: null,
+        organization: null,
+        meeting: {
+          endedAt: ended,
+          occurrence: {
+            endsAt: ended,
+            appointment: {
+              consultationId: "c",
+              webinarId: null,
+              classId: null,
+              mentorship: null,
+              trial: null,
+              occurrences: [],
+            },
+          },
+        },
+      };
+    };
+    // Both candidate scans read them: neither is due yet, and only "soon" is inside the week.
+    mockRecording.findMany.mockImplementation(
+      async (args: { select?: { meeting?: unknown } }) =>
+        args.select?.meeting
+          ? [oneToOne("soon", 85), oneToOne("later", 60)]
+          : [],
+    );
+    mockRecording.findUnique.mockResolvedValue({
+      title: "Career review",
+      meeting: {
+        occurrence: {
+          ordinal: 1,
+          appointment: {
+            id: "apt_1",
+            organizationId: null,
+            webinarId: null,
+            classId: null,
+          },
+        },
+      },
+    });
+
+    const result = await expireRecordings();
+
+    expect(mockExpiringNotice).toHaveBeenCalledTimes(1);
+    expect(mockExpiringNotice).toHaveBeenCalledWith({
+      recordingId: "soon",
+      recordingTitle: "Career review",
+      deadline: expect.any(Date),
+      ordinal: 1,
+      appointment: {
+        id: "apt_1",
+        organizationId: null,
+        webinar: null,
+        class: null,
+      },
+    });
+    const { deadline } = mockExpiringNotice.mock.calls[0][0] as {
+      deadline: Date;
+    };
+    expect(deadline.getTime() - Date.now()).toBeLessThanOrEqual(7 * DAY_MS);
+    expect(result.expiringNoticed).toBe(1);
+    expect(JSON.parse(result.checkpoint ?? "{}").expiring).toBe("later");
   });
 
   it("scans capped orgs from their own cap, inclusive, and skips classes with sessions still ahead", async () => {
@@ -327,7 +402,7 @@ describe("expireRecordings", () => {
             consultationId: null,
             webinarId: "w",
             classId: null,
-            subscription: null,
+            mentorship: null,
             trial: null,
             occurrences: [],
           },
@@ -483,7 +558,7 @@ describe("expireRecordings", () => {
       storageType: "PLATFORM",
       storagePath: { not: null },
       streamRecordingId: { not: null },
-      recordingUrl: { not: "" },
+      recordingUrl: { not: null },
     });
     const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
     expect(armWhere.transferredAt.lte.getTime()).toBeLessThanOrEqual(dayAgo);
@@ -494,7 +569,7 @@ describe("expireRecordings", () => {
         status: "AVAILABLE",
         recordingUrl: transferred.recordingUrl,
       },
-      data: { recordingUrl: "" },
+      data: { recordingUrl: null },
     });
     expect(first.streamCopiesDeleted).toBe(1);
 
@@ -523,7 +598,7 @@ describe("expireRecordings", () => {
     const result = await expireRecordings();
 
     expect(mockRecording.updateMany).not.toHaveBeenCalledWith(
-      expect.objectContaining({ data: { recordingUrl: "" } }),
+      expect.objectContaining({ data: { recordingUrl: null } }),
     );
     expect(result).toMatchObject({ streamCopiesDeleted: 0, failed: 1 });
   });

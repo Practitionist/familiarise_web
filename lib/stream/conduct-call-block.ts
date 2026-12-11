@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { OUTBOX_OWED } from "@/lib/outbox/status";
 import {
   getStreamVideoClient,
   isExpectedStreamError,
@@ -92,13 +93,13 @@ function openIntent(
   appointmentId: string,
   userId: string,
 ): Promise<BlockCursor | null> {
-  return prisma.streamRevocationRetry.findFirst({
+  return prisma.streamRevocationOutbox.findFirst({
     where: {
       erasureRequestId: null,
       kind: "CONDUCT_CALL_BLOCK",
       planId: appointmentId,
       userId,
-      status: { not: "SUCCEEDED" },
+      status: { in: [...OUTBOX_OWED] },
     },
     select: { id: true, resumeAfter: true, updatedAt: true },
   });
@@ -110,7 +111,7 @@ async function saveProgress(
   resumeAfter: string | null,
 ): Promise<void> {
   if (!cursor || !resumeAfter || resumeAfter === cursor.resumeAfter) return;
-  await prisma.streamRevocationRetry
+  await prisma.streamRevocationOutbox
     .updateMany({
       where: { id: cursor.id, updatedAt: cursor.updatedAt },
       data: { resumeAfter },

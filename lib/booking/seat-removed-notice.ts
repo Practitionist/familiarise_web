@@ -39,7 +39,7 @@ export async function notifySeatRemoved(args: {
   if (!appointment) return;
   const plan =
     appointment.webinar?.webinarPlan ?? appointment.class?.classPlan ?? null;
-  const consultantName = plan?.consultantProfile?.user?.name || "The organiser";
+  const consultantName = plan?.expertProfile?.user?.name || "The organiser";
   const startsAt = appointment.occurrences[0]?.startsAt ?? null;
   const dashboardUrl =
     args.removal?.href ??
@@ -98,5 +98,5 @@ export async function notifySeatRemoved(args: {
 
 const planSelect = {
   title: true,
-  consultantProfile: { select: { user: { select: { name: true } } } },
+  expertProfile: { select: { user: { select: { name: true } } } },
 } as const;

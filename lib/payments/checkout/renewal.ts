@@ -18,8 +18,8 @@ const PLAN_END_SELECT = {
   planEndsAt: true,
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
-  subscriptionPlan: { select: { durationInMonths: true } },
-} satisfies Prisma.SubscriptionSelect;
+  mentorshipPlan: { select: { durationInMonths: true } },
+} satisfies Prisma.MentorshipSelect;
 
 /**
  * The plan's start: the buyer's pick (any time today up to the horizon),
@@ -60,30 +60,30 @@ export const RENEWABLE_SUBSCRIPTION_STATUSES: ReadonlySet<AppointmentStatus> =
 export async function resolvePriorPlanEnd(
   tx: Tx,
   renewsSubscriptionId: string | undefined,
-  consulteeProfileId: string,
+  learnerProfileId: string,
   planId: string,
 ): Promise<Date | null> {
   if (
     !renewsSubscriptionId ||
-    typeof tx.subscription?.findUnique !== "function"
+    typeof tx.mentorship?.findUnique !== "function"
   ) {
     return null;
   }
-  const priorSub = await tx.subscription.findUnique({
+  const priorSub = await tx.mentorship.findUnique({
     where: { id: renewsSubscriptionId },
     select: {
       ...PLAN_END_SELECT,
       status: true,
       deletedAt: true,
       requestedById: true,
-      subscriptionPlanId: true,
+      mentorshipPlanId: true,
     },
   });
   if (
     !priorSub ||
     priorSub?.deletedAt !== null ||
-    priorSub.requestedById !== consulteeProfileId ||
-    priorSub.subscriptionPlanId !== planId ||
+    priorSub.requestedById !== learnerProfileId ||
+    priorSub.mentorshipPlanId !== planId ||
     !RENEWABLE_SUBSCRIPTION_STATUSES.has(priorSub.status)
   ) {
     return null;
@@ -94,16 +94,16 @@ export async function resolvePriorPlanEnd(
 export async function resolvePriorSubscriptionForRenewal(
   tx: Tx,
   renewsSubscriptionId: string | undefined,
-  consulteeProfileId: string,
+  learnerProfileId: string,
   planId: string,
 ) {
   if (!renewsSubscriptionId) return null;
 
-  const priorSubscription = await tx.subscription.findUnique({
+  const priorSubscription = await tx.mentorship.findUnique({
     where: { id: renewsSubscriptionId },
     select: {
       id: true,
-      subscriptionPlanId: true,
+      mentorshipPlanId: true,
       requestedById: true,
       status: true,
       ...PLAN_END_SELECT,
@@ -117,8 +117,8 @@ export async function resolvePriorSubscriptionForRenewal(
   if (
     !priorSubscription ||
     priorSubscription?.deletedAt !== null ||
-    priorSubscription.requestedById !== consulteeProfileId ||
-    priorSubscription.subscriptionPlanId !== planId ||
+    priorSubscription.requestedById !== learnerProfileId ||
+    priorSubscription.mentorshipPlanId !== planId ||
     !RENEWABLE_SUBSCRIPTION_STATUSES.has(priorSubscription.status)
   ) {
     throw Object.assign(
@@ -143,8 +143,8 @@ export async function resolvePriorSubscriptionForRenewal(
       );
     }
     // Clear unique FK on a dead/cancelled renewal attempt via CAS so a
-    // concurrent reactivation cannot lose its renewedFromSubscriptionId link.
-    const cleared = await tx.subscription.updateMany({
+    // concurrent reactivation cannot lose its renewedFromMentorshipId link.
+    const cleared = await tx.mentorship.updateMany({
       where: {
         id: child.id,
         OR: [
@@ -160,7 +160,7 @@ export async function resolvePriorSubscriptionForRenewal(
           },
         ],
       },
-      data: { renewedFromSubscriptionId: null },
+      data: { renewedFromMentorshipId: null },
     });
     if (cleared.count !== 1) {
       throw Object.assign(
@@ -185,7 +185,7 @@ export async function resolveSubscriptionCheckoutPeriod(
   input: {
     schedulingPeriodStartsAt: string | undefined;
     renewsSubscriptionId: string | undefined;
-    consulteeProfileId: string;
+    learnerProfileId: string;
     plan: EntitlementPlanShape & { id: string };
     schedulingTimezone: string;
     now?: Date;
@@ -197,7 +197,7 @@ export async function resolveSubscriptionCheckoutPeriod(
   const priorPlanEnd = await resolvePriorPlanEnd(
     tx,
     input.renewsSubscriptionId,
-    input.consulteeProfileId,
+    input.learnerProfileId,
     input.plan.id,
   );
   const effectiveStart = resolvePlanStart(

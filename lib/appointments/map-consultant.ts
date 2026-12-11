@@ -39,14 +39,14 @@ export interface ConsultantTrialLike {
   status: string;
   /** When a paid trial's held time releases unpaid. */
   paymentDueAt?: Date | string | null;
-  consulteeProfile: {
+  learnerProfile: {
     id: string;
     user: { id: string; name: string; image: string | null };
   };
-  subscriptionPlan: {
+  mentorshipPlan: {
     id: string;
     title: string;
-    trialPriceInPaise?: number | null;
+    trialPricePaise?: number | null;
   };
   appointment: {
     id: string;
@@ -75,7 +75,7 @@ export interface UnscheduledClassLike {
     sessionsPerWeek: number;
     sessionDurationInHours: number;
     totalSessions: number;
-    consultantProfile?: { user?: { name: string; image: string | null } };
+    expertProfile?: { user?: { name: string; image: string | null } };
   };
 }
 
@@ -86,7 +86,7 @@ export interface UnscheduledWebinarLike {
     id: string;
     title: string;
     durationInHours: number;
-    consultantProfile?: { user?: { name: string; image: string | null } };
+    expertProfile?: { user?: { name: string; image: string | null } };
   };
 }
 
@@ -112,8 +112,8 @@ type AppointmentWithTrial = TAppointment & {
   trial?: {
     id?: string;
     status?: string | null;
-    subscriptionPlan?: { title?: string | null } | null;
-    consulteeProfile?: {
+    mentorshipPlan?: { title?: string | null } | null;
+    learnerProfile?: {
       user?: { name?: string | null; image?: string | null } | null;
     } | null;
   } | null;
@@ -137,26 +137,25 @@ function eventFacts(
         counterpart: person(appointment.consultation?.requestedBy?.user),
         status: normalizeStatus(appointment.consultation?.status?.toString()),
       };
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return {
-        title:
-          appointment.subscription?.subscriptionPlan?.title ?? "Subscription",
-        counterpart: person(appointment.subscription?.requestedBy?.user),
-        status: normalizeStatus(appointment.subscription?.status?.toString()),
+        title: appointment.mentorship?.mentorshipPlan?.title ?? "Subscription",
+        counterpart: person(appointment.mentorship?.requestedBy?.user),
+        status: normalizeStatus(appointment.mentorship?.status?.toString()),
       };
     case "WEBINAR": {
       const plan = appointment.webinar?.webinarPlan;
       const isCollaborator =
         Boolean(consultantId) &&
-        Boolean(plan?.consultantProfileId) &&
-        plan?.consultantProfileId !== consultantId;
+        Boolean(plan?.expertProfileId) &&
+        plan?.expertProfileId !== consultantId;
       return {
         title: plan?.title ?? "Webinar",
         counterpart: isCollaborator
-          ? person(plan?.consultantProfile?.user, "Host")
+          ? person(plan?.expertProfile?.user, "Host")
           : {
               name: "Registered attendees",
-              image: plan?.consultantProfile?.user?.image ?? null,
+              image: plan?.expertProfile?.user?.image ?? null,
               audience: true,
             },
         status: normalizeStatus(appointment.webinar?.status?.toString()),
@@ -166,15 +165,15 @@ function eventFacts(
       const plan = appointment.class?.classPlan;
       const isCollaborator =
         Boolean(consultantId) &&
-        Boolean(plan?.consultantProfileId) &&
-        plan?.consultantProfileId !== consultantId;
+        Boolean(plan?.expertProfileId) &&
+        plan?.expertProfileId !== consultantId;
       return {
         title: plan?.title ?? "Class",
         counterpart: isCollaborator
-          ? person(plan?.consultantProfile?.user, "Host")
+          ? person(plan?.expertProfile?.user, "Host")
           : {
               name: "Enrolled learners",
-              image: plan?.consultantProfile?.user?.image ?? null,
+              image: plan?.expertProfile?.user?.image ?? null,
               audience: true,
             },
         status: normalizeStatus(appointment.class?.status?.toString()),
@@ -182,8 +181,8 @@ function eventFacts(
     }
     case "TRIAL":
       return {
-        title: appt.trial?.subscriptionPlan?.title ?? "Trial",
-        counterpart: person(appt.trial?.consulteeProfile?.user),
+        title: appt.trial?.mentorshipPlan?.title ?? "Trial",
+        counterpart: person(appt.trial?.learnerProfile?.user),
         status: normalizeStatus(appt.trial?.status?.toString()),
       };
     default:
@@ -216,15 +215,15 @@ export function consultantHomeStatus(
       status: getAppointmentLifecycleStatus(appointment),
       source:
         appointment.consultation?.bookingSource ??
-        appointment.subscription?.bookingSource,
+        appointment.mentorship?.bookingSource,
       reschedule: listStatusFacts(appointment, []).reschedule,
     },
-    "CONSULTANT",
+    "EXPERT",
   );
 }
 
 interface PlanCollaboratorLike {
-  consultantProfileId: string;
+  expertProfileId: string;
   role: string;
 }
 
@@ -244,14 +243,14 @@ function collaboratorRoleOf(
   if (!plan) return null;
   const collaborators = (plan as { collaborators?: PlanCollaboratorLike[] })
     .collaborators;
-  if (plan.consultantProfileId === consultantId) {
+  if (plan.expertProfileId === consultantId) {
     return Array.isArray(collaborators) && collaborators.length > 0
       ? "HOST"
       : null;
   }
   if (Array.isArray(collaborators)) {
     const collab = collaborators.find(
-      (c) => c.consultantProfileId === consultantId,
+      (c) => c.expertProfileId === consultantId,
     );
     if (collab) return collab.role;
   }
@@ -294,7 +293,7 @@ function mapSingle(
   const kind = appointment.appointmentType;
   const source =
     appointment.consultation?.bookingSource ??
-    appointment.subscription?.bookingSource ??
+    appointment.mentorship?.bookingSource ??
     null;
   const facts = listStatusFacts(appointment, occurrences, {
     side: "CONSULTANT",
@@ -303,7 +302,7 @@ function mapSingle(
   return {
     id: `appointment-${appointment.id}`,
     // Always the viewing consultant: this is their own list.
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
     appointmentId: appointment.id,
     kind: appointment.appointmentType as AppointmentVM["kind"],
     title,
@@ -325,7 +324,7 @@ function mapSingle(
     pendingPaymentUrl: null,
     bookingSource: source,
     ...facts,
-    planEnded: planEndedOf(appointment.subscription, now),
+    planEnded: planEndedOf(appointment.mentorship, now),
     collaborators: [],
     collaboratorRole: collaboratorRoleOf(appointment, consultantId),
     raw: {
@@ -354,19 +353,19 @@ function mapGroup(
     (s) => isOccurrenceOver(s, now) && !s.parked,
   ).length;
   const target = nextActionableChild(children, now);
-  const source = first.subscription?.bookingSource ?? null;
+  const source = first.mentorship?.bookingSource ?? null;
   const facts = listStatusFacts(first, occurrences, {
     side: "CONSULTANT",
     userId: viewerUserId,
   });
   const groupId =
-    first.appointmentType === "SUBSCRIPTION"
-      ? `subscription-${first.subscriptionId}`
+    first.appointmentType === "MENTORSHIP"
+      ? `subscription-${first.mentorshipId}`
       : `class-${first.classId}`;
   return {
     id: groupId,
     // Always the viewing consultant: this is their own list.
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
     appointmentId: target?.id ?? first.id,
     kind: first.appointmentType as AppointmentVM["kind"],
     title,
@@ -382,7 +381,7 @@ function mapGroup(
     ),
     bookingSource: source,
     ...facts,
-    planEnded: planEndedOf(first.subscription, now),
+    planEnded: planEndedOf(first.mentorship, now),
     parkedSessions: children.reduce((n, c) => n + (c.parkedSessions ?? 0), 0),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
@@ -432,11 +431,11 @@ function mapTrial(
     id: `trial-${t.id}`,
     trialId: t.id,
     // Always the viewing consultant: this is their own list.
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
     appointmentId: t.appointment?.id ?? null,
     kind: "TRIAL",
-    title: t.subscriptionPlan.title,
-    counterpart: person(t.consulteeProfile.user),
+    title: t.mentorshipPlan.title,
+    counterpart: person(t.learnerProfile.user),
     status,
     ...deriveBucket(
       { status, occurrences, ...bucketFactsOf({ kind: "TRIAL" }, hold, now) },
@@ -446,7 +445,7 @@ function mapTrial(
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group: null,
-    meta: trialMeta(t.subscriptionPlan.trialPriceInPaise ?? null, null),
+    meta: trialMeta(t.mentorshipPlan.trialPricePaise ?? null, null),
     organizationId: null,
     pendingPaymentUrl: null,
     collaborators: [],
@@ -468,13 +467,13 @@ function mapUnscheduledClass(
   return {
     id: `unscheduled-class-${c.id}`,
     // Always the viewing consultant: this is their own list.
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
     appointmentId: null,
     kind: "CLASS",
     title: plan.title,
     counterpart: {
       name: "Enrolled learners",
-      image: plan.consultantProfile?.user?.image ?? null,
+      image: plan.expertProfile?.user?.image ?? null,
       audience: true,
     },
     status,
@@ -503,13 +502,13 @@ function mapUnscheduledWebinar(
   return {
     id: `unscheduled-webinar-${w.id}`,
     // Always the viewing consultant: this is their own list.
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
     appointmentId: null,
     kind: "WEBINAR",
     title: w.webinarPlan.title,
     counterpart: {
       name: "Registered attendees",
-      image: w.webinarPlan.consultantProfile?.user?.image ?? null,
+      image: w.webinarPlan.expertProfile?.user?.image ?? null,
       audience: true,
     },
     status,
@@ -548,9 +547,8 @@ export function mapConsultantAppointments(
   for (const row of appointments ?? []) {
     const appointment = withLapsedMoveRestored(row, now);
     const key =
-      appointment.appointmentType === "SUBSCRIPTION" &&
-      appointment.subscriptionId
-        ? `subscription-${appointment.subscriptionId}`
+      appointment.appointmentType === "MENTORSHIP" && appointment.mentorshipId
+        ? `subscription-${appointment.mentorshipId}`
         : appointment.appointmentType === "CLASS" && appointment.classId
           ? `class-${appointment.classId}`
           : `single-${appointment.id}`;

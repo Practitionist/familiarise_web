@@ -111,7 +111,7 @@ function makeFakeTx() {
         userId: "buyer-1",
         paymentIntent: "order_OLD",
         paymentStatus: "EXPIRED",
-        amount: 250_000,
+        amountPaise: 250_000,
         refunds: [],
       }),
       updateMany: async () => ({ count: 1 }),
@@ -202,8 +202,6 @@ const REBUY = {
   isOrgLicensedPayment: false,
   isOrgSponsoredPayment: false,
   isZeroAmountPayment: false,
-  displayCurrencyAtCheckout: "INR",
-  exchangeRateAtCheckout: null,
   priced: { amount: 250_000, currency: "INR" },
 } as unknown as CheckoutCommitInput;
 

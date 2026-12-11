@@ -2,68 +2,22 @@
  * #1012 — expectedTentativeSlotCount stale-tab reschedule precondition.
  */
 
+import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
-
-// The in-transaction availability re-read has its own suite; these isolate the allocator.
-jest.mock("../../lib/booking/allocation/coverage", () => ({
-  assertSlotsStillPublished: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
-    collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-    $transaction: jest.fn(),
-    consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
-    webinar: { findUnique: jest.fn() },
-    class: { findUnique: jest.fn() },
-    appointment: { findMany: jest.fn(), findFirst: jest.fn() },
-    appointmentOccurrence: { count: jest.fn() },
-  },
-  ALLOCATION_TX_MAX_WAIT_MS: 8000,
-  ALLOCATION_TX_TIMEOUT_MS: 30000,
-}));
-
-const mockValidateFn = jest.fn();
-const mockRevalidateConflictsFn = jest.fn();
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ...jest.requireActual(
-    "../../utils/scheduling-engine/ScheduleValidationService",
-  ),
-  ScheduleValidationService: jest.fn().mockImplementation(() => ({
-    validate: mockValidateFn,
-    revalidateConflicts: mockRevalidateConflictsFn,
-  })),
-}));
-
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  lockAutoAllocate: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-key", value: "mock-value" }),
-  unlockAutoAllocate: jest.fn().mockResolvedValue(undefined),
-  lockConsulteeBooking: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-consultee-key", value: "mock-value" }),
-  unlockConsulteeBooking: jest.fn().mockResolvedValue(undefined),
-  tryLockSlotBatch: jest.fn().mockResolvedValue({ ok: true, grant: [] }),
-  extendSlotInterval: jest.fn().mockResolvedValue(true),
-  unlockSlotInterval: jest.fn().mockResolvedValue(undefined),
-  lockManualAllocate: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-manual-key", value: "mock-value" }),
-  unlockManualAllocate: jest.fn().mockResolvedValue(undefined),
-}));
+import "../fixtures/allocator-world";
+import "../fixtures/allocator-coverage-free";
+import {
+  mockRevalidateConflictsFn,
+  mockValidateFn,
+} from "../fixtures/allocator-world";
 
 import prisma from "@/lib/prisma";
 import { allocate } from "@/lib/booking/allocation";
 
 const mockPrisma = prisma as unknown as {
   $transaction: jest.Mock;
-  subscription: { findUnique: jest.Mock };
+  mentorship: { findUnique: jest.Mock };
   appointment: { findMany: jest.Mock; findFirst: jest.Mock };
   appointmentOccurrence: { count: jest.Mock };
 };
@@ -71,9 +25,9 @@ const mockPrisma = prisma as unknown as {
 const FUTURE_SLOTS = ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"];
 
 const richSubscription = {
-  subscriptionPlan: {
-    consultantProfileId: "cp-1",
-    consultantProfile: {
+  mentorshipPlan: {
+    expertProfileId: "cp-1",
+    expertProfile: {
       user: { id: "consultant-user-1" },
       scheduleType: "WEEKLY",
       availabilityWindowsWeekly: [],
@@ -95,7 +49,7 @@ const richSubscription = {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockPrisma.subscription.findUnique.mockResolvedValue(richSubscription);
+  mockPrisma.mentorship.findUnique.mockResolvedValue(richSubscription);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointmentOccurrence.count.mockResolvedValue(0);
 });

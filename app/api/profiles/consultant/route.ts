@@ -23,9 +23,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Invalid userId" }, { status: 400 });
     }
 
-    const consultantProfile = await prisma.consultantProfile.findFirst({
+    const expertProfile = await prisma.expertProfile.findFirst({
       // Public endpoint — gate to verified, non-deleted profiles (#946)
-      where: { userId: parsedUserId.data.userId, verificationStatus: "VERIFIED", deletedAt: null },
+      where: {
+        userId: parsedUserId.data.userId,
+        verificationStatus: "VERIFIED",
+        deletedAt: null,
+      },
       select: {
         ...consultantPublicScalars,
         user: {
@@ -41,7 +45,7 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json(
         { error: "Consultant profile not found" },
         { status: 404 },
@@ -52,10 +56,13 @@ export async function GET(request: NextRequest) {
       success: true,
       // Zod output contract: passes the row through, but FAILS CLOSED (throws) if
       // any statutory-PII key is ever present — defense-in-depth over the select. (#946)
-      data: consultantPublicApiSchema.parse(consultantProfile),
+      data: consultantPublicApiSchema.parse(expertProfile),
     });
   } catch (error) {
-    Sentry.captureException(error instanceof Error ? error : new Error(String(error)), { tags: { subsystem: "auth" } });
+    Sentry.captureException(
+      error instanceof Error ? error : new Error(String(error)),
+      { tags: { subsystem: "auth" } },
+    );
     console.error("Error fetching consultant profile:", error);
     return NextResponse.json(
       {

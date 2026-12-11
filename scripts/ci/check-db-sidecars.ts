@@ -11,7 +11,8 @@
  *
  * This asserts that every named object declared in the sidecars is present in
  * the live catalog. It parses the SQL rather than hard-coding a list, so adding
- * a constraint to the sidecar automatically extends the guard.
+ * a constraint to the sidecar automatically extends the guard. It also asserts
+ * the session and database time zone are UTC (scripts/db/session-time-zone.ts).
  *
  * Skips cleanly (exit 0) when DATABASE_URL is absent, so forks and PRs without
  * secrets are not punished.
@@ -33,6 +34,10 @@ import {
   stripSqlComments,
   type SidecarObject,
 } from "../db/sidecar-objects";
+import {
+  readSessionTimeZone,
+  sessionTimeZoneProblems,
+} from "../db/session-time-zone";
 
 // Re-exported so the existing comment-stripping test keeps its import path;
 // the implementation lives in scripts/db/sidecar-objects.ts (#1319).
@@ -42,6 +47,71 @@ type Expected = SidecarObject;
 
 function parseSidecars(): Expected[] {
   return parseSidecarDirectory(SQL_DIR);
+}
+
+/** The declared sidecar objects the database does not hold. */
+export async function missingSidecarObjects(
+  db: Pick<typeof prisma, "$queryRaw">,
+  expected: readonly Expected[],
+): Promise<Expected[]> {
+  const constraints = new Set(
+    (
+      await db.$queryRaw<{ conname: string }[]>`
+        SELECT c.conname FROM pg_constraint c
+        JOIN pg_namespace n ON n.oid = c.connamespace AND n.nspname = 'public'
+      `
+    ).map((r) => r.conname),
+  );
+  const indexes = new Set(
+    (
+      await db.$queryRaw<{ indexname: string }[]>`
+        SELECT indexname FROM pg_indexes WHERE schemaname = 'public'
+      `
+    ).map((r) => r.indexname),
+  );
+  const triggers = new Set(
+    (
+      await db.$queryRaw<{ tgname: string }[]>`
+        SELECT t.tgname FROM pg_trigger t
+        JOIN pg_class cl ON cl.oid = t.tgrelid
+        JOIN pg_namespace n ON n.oid = cl.relnamespace AND n.nspname = 'public'
+        WHERE NOT t.tgisinternal
+      `
+    ).map((r) => r.tgname),
+  );
+
+  const views = new Set(
+    (
+      await db.$queryRaw<{ viewname: string }[]>`
+        SELECT viewname FROM pg_views WHERE schemaname = 'public'
+      `
+    ).map((r) => r.viewname),
+  );
+
+  // Resolved by exact signature, so an overload or a different return type is not the declared function.
+  const declared = expected.filter((e) => e.kind === "function");
+  const functions = new Set(
+    (
+      await db.$queryRaw<{ name: string }[]>`
+        SELECT e.name FROM unnest(
+          ${declared.map((e) => e.name)}::text[],
+          ${declared.map((e) => `public.${e.name}(${(e.args ?? []).join(", ")})`)}::text[],
+          ${declared.map((e) => e.returns ?? "void")}::text[]
+        ) AS e(name, signature, returns)
+        JOIN pg_proc p ON p.oid = to_regprocedure(e.signature)
+        WHERE p.prorettype = to_regtype(e.returns)
+      `
+    ).map((r) => r.name),
+  );
+
+  const catalog: Record<Expected["kind"], Set<string>> = {
+    constraint: constraints,
+    index: indexes,
+    trigger: triggers,
+    view: views,
+    function: functions,
+  };
+  return expected.filter((e) => !catalog[e.kind].has(e.name));
 }
 
 async function main(): Promise<void> {
@@ -62,47 +132,13 @@ async function main(): Promise<void> {
     return;
   }
 
-  const constraints = new Set(
-    (
-      await prisma.$queryRaw<{ conname: string }[]>`
-        SELECT c.conname FROM pg_constraint c
-        JOIN pg_namespace n ON n.oid = c.connamespace AND n.nspname = 'public'
-      `
-    ).map((r) => r.conname),
+  const missing = await missingSidecarObjects(prisma, expected);
+  // Through the pooled DATABASE_URL the session zone is the database's own setting;
+  // on a direct URL lib/prisma.ts sets UTC itself, so only databaseZone proves the sidecar.
+  const timeZone = await readSessionTimeZone((sql) =>
+    prisma.$queryRawUnsafe(sql),
   );
-  const indexes = new Set(
-    (
-      await prisma.$queryRaw<{ indexname: string }[]>`
-        SELECT indexname FROM pg_indexes WHERE schemaname = 'public'
-      `
-    ).map((r) => r.indexname),
-  );
-  const triggers = new Set(
-    (
-      await prisma.$queryRaw<{ tgname: string }[]>`
-        SELECT t.tgname FROM pg_trigger t
-        JOIN pg_class cl ON cl.oid = t.tgrelid
-        JOIN pg_namespace n ON n.oid = cl.relnamespace AND n.nspname = 'public'
-        WHERE NOT t.tgisinternal
-      `
-    ).map((r) => r.tgname),
-  );
-
-  const views = new Set(
-    (
-      await prisma.$queryRaw<{ viewname: string }[]>`
-        SELECT viewname FROM pg_views WHERE schemaname = 'public'
-      `
-    ).map((r) => r.viewname),
-  );
-
-  const catalog: Record<Expected["kind"], Set<string>> = {
-    constraint: constraints,
-    index: indexes,
-    trigger: triggers,
-    view: views,
-  };
-  const missing = expected.filter((e) => !catalog[e.kind].has(e.name));
+  const timeZoneProblems = sessionTimeZoneProblems(timeZone);
 
   if (missing.length > 0) {
     console.error(
@@ -119,15 +155,21 @@ async function main(): Promise<void> {
         "the former does not reapply the trigger or the CHECK constraints.",
     );
     process.exitCode = 1;
-    return;
   }
+  for (const problem of timeZoneProblems) {
+    console.error(`check-db-sidecars: FAILED — ${problem}`);
+    process.exitCode = 1;
+  }
+  if (missing.length > 0 || timeZoneProblems.length > 0) return;
 
   console.log(
     `check-db-sidecars: ok (${expected.length} sidecar objects present — ` +
       `${expected.filter((e) => e.kind === "constraint").length} constraints, ` +
       `${expected.filter((e) => e.kind === "index").length} indexes, ` +
       `${expected.filter((e) => e.kind === "trigger").length} triggers, ` +
-      `${expected.filter((e) => e.kind === "view").length} views)`,
+      `${expected.filter((e) => e.kind === "view").length} views, ` +
+      `${expected.filter((e) => e.kind === "function").length} functions; ` +
+      `session and database time zone ${timeZone.sessionZone})`,
   );
 }
 

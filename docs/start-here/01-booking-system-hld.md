@@ -14,7 +14,7 @@ This document describes the booking system as it is on `dev` today, then marks w
 ## 1. End-to-end pipeline
 
 ```text
- EXPERT SIDE                                   CONSULTEE SIDE
+ EXPERT SIDE                                   LEARNER SIDE
  ───────────                                   ──────────────
  Publish availability                          Explore expert page
   ├ Weekly rows (local clock + IANA zone)            │
@@ -81,7 +81,7 @@ Several checks run before any gateway call or any row is written. The table list
 | A class given a start must start on the UTC half-hour grid, at least an hour ahead, and place every session                                                                                                                                                                                                                                                                                                                                                      | 400 `EVENT_TIME_INVALID`, before any write                                                                                       | `lib/booking/event-time-rules.ts`                                                                                                                                                                                                                                                                     | Current |
 | A booking holding a live, unexpired `PENDING` payment cannot be rescheduled                                                                                                                                                                                                                                                                                                                                                                                      | 409 `PAY_LINK_LIVE`                                                                                                              | `app/api/appointments/[appointmentId]/reschedule/route.ts`                                                                                                                                                                                                                                            | Current |
 | A webinar or class re-plan takes the event checkout lock first, so it waits for seat checkouts                                                                                                                                                                                                                                                                                                                                                                   | 409 `EVENT_CHECKOUT_BUSY`                                                                                                        | the event checkout lock in `utils/appointmentlock.ts`                                                                                                                                                                                                                                                 | Current |
-| A paused expert (`acceptingRequests = false`) refuses new 1:1 bookings and trials; webinars and classes keep selling                                                                                                                                                                                                                                                                                                                                             | 409 `NOT_ACCEPTING_BOOKINGS`                                                                                                     | the purchasability gate in `lib/payments/checkout/pricing.ts`                                                                                                                                                                                                                                         | Current |
+| A paused expert (`isAcceptingRequests = false`) refuses new 1:1 bookings and trials; webinars and classes keep selling                                                                                                                                                                                                                                                                                                                                           | 409 `NOT_ACCEPTING_BOOKINGS`                                                                                                     | the purchasability gate in `lib/payments/checkout/pricing.ts`                                                                                                                                                                                                                                         | Current |
 | An expert who is not verified takes no new booking or payment: checkout and its in-lock re-read, free and paid trials, 1:1 requests, the approval of an unpaid request and every approval or trial pay-link mint refuse; their plans are listed and served to the owner only; a moderation reject ends their unpaid links, requests, trial holds and group seats right after it commits, once the gateway clears each order, and bookings already paid still run | 409 `EXPERT_NOT_VERIFIED`; a plan page 404                                                                                       | `assertExpertVerified` in `lib/booking/booking-rule-error.ts`; `assertUnpaidApprovalVerified` in `lib/booking/approval-verification.ts`; `endUnpaidSalesInTx` in `lib/booking/unverified-expert-sales.ts`; `isPublicExpertProfile` and `publicExpertProfileWhere` in `lib/profiles/public-profile.ts` |         |
 | A plan checkout counts the expert's other sold plans that are paid or held in a live checkout but not yet placed: their owed weekly sessions are placed first as whole sessions, and the buyer gets only what is left of the first week, checked before the gateway order and again in the commit, under one `request-cap:` lock per expert across the count and the new hold                                                                                    | 409 `NOT_PLACEABLE` when the first week then holds none of the buyer's sessions                                                  | `readUnplacedPlanSessions` (`lib/booking/plan-demand.ts`) through `assessExpertFeasibility`, `lockExpertPlanSales` (`lib/payments/checkout/locks.ts`)                                                                                                                                                 | Current |
 | An expert may limit how many people hold one of their plans at once (`maxActivePlanClients`); a current client is never refused by it, and the storefront shows "Fully booked" from a server flag, never the number                                                                                                                                                                                                                                              | 409 `PLAN_CLIENTS_FULL`                                                                                                          | `assertPlanClientRoom` and `planClientsFull` (`lib/booking/plan-demand.ts`)                                                                                                                                                                                                                           | Current |
@@ -154,7 +154,7 @@ The allocator now takes the same 30-minute slot atoms as checkout, after its sea
 
 ### 3.1 Subscription weeks and reminders
 
-A subscription is paced in fixed plan weeks, computed by `subscriptionEntitlement()` in `lib/booking/entitlement.ts`. Week 1 starts on the plan start's calendar day in the plan's scheduling time zone, and every later week starts seven days after the one before. The consultant may place into the current plan week, or into the next one as soon as the current week is full, but never further ahead. The number they may place now is the plan's sessions per week minus the sessions already held in that week, and never more than the plan has left. Delivering sessions does not open the next week; the calendar does.
+A subscription is paced in fixed plan weeks, computed by `subscriptionEntitlement()` in `lib/booking/entitlement.ts`. Week 1 starts on the plan start's calendar day in the plan's scheduling time zone, and every later week starts seven days after the one before. Each week starts at the first instant of its first day (`dayStartInstant`), the boundary checkout, the calendar and a weeks plan's end share (a months plan ends at its start's wall time a whole number of months on, `planEndOf`), so where a clock change skips midnight the week starts at the transition ([class patterns and plan weeks](../booking/19-dst-and-timezone-posture.md#class-patterns-and-plan-weeks)). The consultant may place into the current plan week, or into the next one as soon as the current week is full, but never further ahead. The number they may place now is the plan's sessions per week minus the sessions already held in that week, and never more than the plan has left. Delivering sessions does not open the next week; the calendar does.
 
 For example, Priya buys Arjun's "3 a week for 6 months" plan starting Mon 12 Jan 2026 in Asia/Kolkata. Week 1 is Mon 12 Jan to Sun 18 Jan, and the plan ends on 12 Jul, so it has 26 plan weeks. On Wed 14 Jan, with Mon and Wed placed, the allocate heading reads "Week 1 of 26 · pick 1 for 14 Jan – 18 Jan 2026 · 2 of 72 booked". Once Fri is placed, week 2 (19–25 Jan) opens at once, and once week 2 is full too the heading reads "Week 2 of 26 is set · next opens" followed by 26 Jan. The auto search tries Mon/Wed/Fri before Mon/Tue/Wed, because it first keeps a free day between sessions and only packs them when spacing would leave a session unplaced.
 
@@ -201,7 +201,7 @@ The one database constraint that protects time is `occurrence_no_confirmed_overl
 flowchart LR
   subgraph L0["Layer 0: Postgres Triggers & Constraints"]
     T1["ledger_txn_balanced (DEFERRABLE INITIALLY DEFERRED): Sum DEBIT == Sum CREDIT"]
-    T2["payment_legs_sum_to_amount: Sum funding legs == Payment.amount"]
+    T2["payment_legs_sum_to_amount: Sum funding legs == Payment.amountPaise"]
     T3["occurrence_no_confirmed_overlap (GiST): No overlapping non-tentative slots per consultant"]
     T4["~30 CHECK constraints: wallet_nonnegative, rate_card_bps_sum_is_whole, etc."]
   end
@@ -326,25 +326,43 @@ The generated reference for every transition map is [docs/booking/18-state-machi
 
 ### 6.1 Request and group-event status
 
+A consultation and a plan (subscription) share the `AppointmentStatus` enum but not the rules. The consultation follows `REQUEST_ALLOWED_FROM` and the plan follows `SUBSCRIPTION_ALLOWED_FROM`, both in `lib/booking/transitions.ts`. A plan is paid at checkout, so it never awaits payment and has no `APPROVED_PENDING_PAYMENT` edge.
+
 ```mermaid
 stateDiagram-v2
   direction LR
-  state "Consultation & Subscription (AppointmentStatus)" as Req {
-    [*] --> PENDING : Checkout or Request created
-    PENDING --> APPROVED_PENDING_PAYMENT : Consultant approves unpaid Consultation
-    APPROVED_PENDING_PAYMENT --> APPROVED : Payment captured
-    PENDING --> APPROVED : Direct checkout captured (Consultation) or 1st plan week allocated (Subscription)
-    APPROVED --> APPROVED : Later plan week allocated (self-edge)
-    APPROVED_PENDING_PAYMENT --> PENDING : Reschedule opened from awaiting-payment
-    APPROVED --> PENDING : Whole-booking reschedule opened
-    PENDING --> REJECTED : Consultant declines a request never confirmed (refused 409 while the booking is being moved)
-    APPROVED_PENDING_PAYMENT --> REJECTED : Consultant declines
-    PENDING --> CANCELLED : Cancelled by actor
-    APPROVED_PENDING_PAYMENT --> CANCELLED : Cancelled by actor, or consultant withdraws the approval
-    APPROVED --> CANCELLED : Cancelled by actor (triggers policy refund)
-    PENDING --> EXPIRED : 48h unpaid consultation / 48h unallocated paid subscription (100% refund) / 30d unpaid sub
-    APPROVED_PENDING_PAYMENT --> EXPIRED : Pay window lapses, too close to pay, or first session started before capture
-    APPROVED --> COMPLETED : Auto-complete sweep (all sessions ended > 1h ago and remaining == 0)
+  state "Consultation (REQUEST_ALLOWED_FROM)" as Con {
+    [*] --> C_PENDING : Checkout or request created
+    C_PENDING --> C_APPROVED_PENDING_PAYMENT : Consultant approves an unpaid consultation
+    C_APPROVED_PENDING_PAYMENT --> C_APPROVED : Payment captured
+    C_PENDING --> C_APPROVED : Direct checkout captured
+    C_APPROVED --> C_APPROVED : Re-allocation of a paid booking (self-edge through fromIn)
+    C_APPROVED --> C_APPROVED_PENDING_PAYMENT : An approval finds no settled payment
+    C_APPROVED_PENDING_PAYMENT --> C_PENDING : Reschedule opened from awaiting-payment
+    C_APPROVED --> C_PENDING : Whole-booking reschedule opened
+    C_PENDING --> C_REJECTED : Consultant declines (409 while the booking is being moved)
+    C_APPROVED_PENDING_PAYMENT --> C_REJECTED : Consultant declines before payment
+    C_PENDING --> C_CANCELLED : Cancelled by actor
+    C_APPROVED_PENDING_PAYMENT --> C_CANCELLED : Cancelled by actor, or consultant withdraws the approval
+    C_APPROVED --> C_CANCELLED : Cancelled by actor (triggers policy refund)
+    C_PENDING --> C_EXPIRED : 48h unanswered or unpaid
+    C_APPROVED_PENDING_PAYMENT --> C_EXPIRED : Pay window lapses, too close to pay, or first session started before capture
+    C_APPROVED --> C_EXPIRED : Allowed by the map; the sweep that writes it is the plan's
+    C_APPROVED --> C_COMPLETED : Auto-complete sweep (all sessions ended > 1h ago)
+    C_COMPLETED --> C_APPROVED : Incident rebook reopens a voided consultation (fromIn)
+  }
+
+  state "Subscription plan (SUBSCRIPTION_ALLOWED_FROM)" as Sub {
+    [*] --> S_PENDING : Paid at checkout, nothing placed yet
+    S_PENDING --> S_APPROVED : 1st plan week allocated
+    S_APPROVED --> S_APPROVED : Later plan week allocated (self-edge)
+    S_APPROVED --> S_PENDING : Whole-plan reschedule opened (fromIn)
+    S_PENDING --> S_REJECTED : Consultant declines a plan that is not yet confirmed
+    S_PENDING --> S_CANCELLED : Cancelled by actor
+    S_APPROVED --> S_CANCELLED : Cancelled by actor (triggers policy refund)
+    S_PENDING --> S_EXPIRED : 48h unallocated after capture (100% refund), or 30 days in PENDING
+    S_APPROVED --> S_EXPIRED : Never scheduled for 30 days (refund)
+    S_APPROVED --> S_COMPLETED : Auto-complete sweep
   }
 
   state "Webinar & Class (EventStatus)" as Ev {
@@ -356,6 +374,8 @@ stateDiagram-v2
     SCHEDULED --> CANCELLED : Host cancels whole event (100% refund to undelivered seats)
   }
 ```
+
+In the diagram, a state prefixed `C_` or `S_` is the status of the same name for that product; Mermaid needs unique names across the groups. The edges that are not in the map but are legal because a caller widens the guard with `fromIn` are the self-edge on re-allocation, the whole-booking reschedule edges from `APPROVED` into `PENDING` for a consultation and a plan (`app/api/appointments/[appointmentId]/reschedule/route.ts`) and the incident rebook from `COMPLETED` back to `APPROVED` (`reopenBooking` in `lib/booking/incident-rebook.ts`). `APPROVED_PENDING_PAYMENT` to `PENDING` is in `REQUEST_ALLOWED_FROM` already, as the payment-link reset, although the reschedule route also passes `fromIn` for it.
 
 ### 6.2 Participant seat, reschedule request and session outcome
 
@@ -371,7 +391,10 @@ stateDiagram-v2
     ATTENDED --> CANCELLED : Series cancelled
     HELD --> REFUNDED : Refund cascade
     CONFIRMED --> REFUNDED : Refund cascade
+    ATTENDED --> REFUNDED : Refund cascade
     CANCELLED --> REFUNDED : Refund lands after cancel
+    CANCELLED --> HELD : Seat bought again (revive)
+    REFUNDED --> HELD : Seat bought again (revive)
   }
 
   state "RescheduleRequest" as Res {
@@ -389,11 +412,19 @@ stateDiagram-v2
     SCHEDULED --> VOIDED : Outcome CUT_SHORT, PLATFORM_OUTAGE, or HOST_ABSENT (earnings held, 14d make-up or refund)
     SCHEDULED --> UNVERIFIED : Outcome NOBODY_JOINED, INCONCLUSIVE, or OFFLINE (parked for Ops review)
     SCHEDULED --> CANCELLED : Host cancels class session (14d make-up or 1-unit refund) or whole booking cancelled
+    SCHEDULED --> RESCHEDULED : Replaced by a later session (reschedule or re-allocation)
+    RESCHEDULED --> SCHEDULED : Reschedule restored or declined
+    RESCHEDULED --> CANCELLED : Replaced by the new time, or the unanswered move went stale
     UNVERIFIED --> COMPLETED : Ops overrides via session.set-outcome (a negative outcome is confirmed at once)
     UNVERIFIED --> VOIDED : Ops overrides via session.set-outcome
+    UNVERIFIED --> CANCELLED : Consultant no-show confirmed by a strike
+    COMPLETED --> UNVERIFIED : Maintenance drain pulls back a session it cut short
+    COMPLETED --> VOIDED : Ops overturns a forfeit it judges was ours
     VOIDED --> COMPLETED : Ops overturns before settlement
   }
 ```
+
+The seat edges are `PARTICIPANT_ALLOWED_FROM` in `lib/booking/participants.ts`: `HELD` is entry-only, `CONFIRMED` comes from `HELD`, `ATTENDED` from `CONFIRMED`, `CANCELLED` from any live status, and `REFUNDED` from any live status or from `CANCELLED`. The revive edge back to `HELD` is not in the map: `recordParticipants` widens the guard with `fromIn` so a released seat that is bought again is the same row, not a duplicate. The session edges are `OCCURRENCE_COMPLETION_ALLOWED_FROM` in `lib/booking/transitions.ts`; callers narrow it with `fromIn` (for example, automated completion passes `SCHEDULED` only, so it never lifts a session held for review).
 
 The approved-but-unpaid request has two honest endings. When the window runs out (the pay-link lapses, the window is too short to open, or the session starts before the money lands) the request is `EXPIRED`. When the consultant withdraws the approval, a party with standing ended it, so it is `CANCELLED` (`lapseApprovedRequest` in `lib/booking/lapse-approved-request.ts`). A webinar or class has no "in progress" status: an event goes from `SCHEDULED` straight to `COMPLETED` or `CANCELLED`, and "under way" is read from the clock.
 
@@ -401,7 +432,7 @@ A completed trial counts as converted only once a plan with the same expert is p
 
 Cancelling is refused from 15 minutes before a confirmed session starts until it ends, and after a session was delivered with nothing still owed (409 `SESSION_IN_PROGRESS` or `SESSION_ALREADY_DELIVERED`, `lib/booking/session-window.ts`); the outcome sweep settles those sessions instead. A cancel's compare-and-swap is pinned to the status it read, and its own commit expires the live payment, so a capture that lands mid-cancel makes the cancel re-quote instead of ending a paid booking for free. A released session whose original time passed with no replacement counts as full notice when the booking is cancelled, unless the consultee released it themselves, in which case the notice they gave still caps the refund. The consultant's cancel dialog says "Priya gets a full refund of ₹1,180.00 (118,000 paise). Cancelling a paid booking counts against your reliability." with the buttons "Keep booking" and "Cancel and refund"; the consultee's confirm button reads "Cancel booking".
 
-Every party release opens a `RescheduleRequest`. With proposed times it is a proposal; with none ("any time works") it is preference-only, and the expert places the new time. Either way it holds the one-open reservation, can be withdrawn, and expires back to the original time. The release records the parent's prior status (`originStatus`) and the sessions it released (`releasedSessions`), so a restore is exact, and a restored request is stamped `restoredAt` and costs no reschedule. A consultee may move each session twice; an expert may reschedule a booking twice. A published webinar is never rescheduled: its host re-times it in one step, attendees busy at the new time are flagged rather than blocking it, and anyone who bought before the move may leave with a full refund until `retimeBy` (at most seven days, never past the new start).
+Every party release opens a `RescheduleRequest`. With proposed times it is a proposal; with none ("any time works") it is preference-only, and the expert places the new time. Either way it holds the one-open reservation, can be withdrawn, and expires back to the original time. The release records the parent's prior status (`originStatus`) and the sessions it released (`releasedSessions`), so a restore is exact, and a restored request is stamped `restoredAt` and costs no reschedule. A consultee may move each session twice; an expert may reschedule a booking twice. A published webinar is never rescheduled: its host re-times it in one step, attendees busy at the new time are flagged rather than blocking it, and anyone who bought before the move may leave with a full refund until `retimeDeadlineAt` (at most seven days, never past the new start).
 
 A reschedule confirmation is one transaction: the allocator commits the new times and, through its `inTx` hook, flips the proposal from `PENDING_REVIEW` to `ACCEPTED` (the counterparty accepted) or `AUTO_ACCEPTED` (a consultee's times landed in the expert's published hours with both calendars free) in the same commit. If the proposal is no longer open, the whole move rolls back with 409 `RESCHEDULE_NO_LONGER_OPEN`. A proposal nobody answers is never auto-accepted: the `reschedule-proposals` sweep moves it to `EXPIRED` and restores the original time.
 
@@ -425,7 +456,7 @@ The intervals are Stream's own settled record of the call, never a webhook mirro
 
 | Verdict (`SessionOutcome`)                 | Occurrence status                          | Who was present and the rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Financial and booking effect                                                                                                                                                                                                                                                      |
 | :----------------------------------------- | :----------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HELD`                                     | `COMPLETED`                                | The host side and a learner both joined, and the host-side absence was shorter than min(15 min, duration / 2).                                                                                                                                                                                                                                                                                                                                                                                                         | Normal completion. Earnings release after `holdUntil`.                                                                                                                                                                                                                            |
+| `HELD`                                     | `COMPLETED`                                | The host side and a learner both joined, and the host-side absence was shorter than min(15 min, duration / 2).                                                                                                                                                                                                                                                                                                                                                                                                         | Normal completion. Earnings release after `holdUntilAt`.                                                                                                                                                                                                                          |
 | `LEARNER_ABSENT`                           | `COMPLETED`                                | The host was present and no learner joined.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | The learner forfeits the session and nothing is refunded. The expert is paid in full once the verdict is confirmed: the earning stays pending until the 48-hour window closes on strong evidence or ops confirm (on a subscription, every tranche of the plan waits).             |
 | `HOST_ABSENT`                              | `VOIDED`, or the consultation is cancelled | A learner waited and no host-side person ever joined.                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | A consultation is proposed by `detect-consultant-no-shows` and, once confirmed, cancelled, refunded in full and struck. A confirmed class or webinar void gets a 14-day make-up window and then a one-unit refund. A subscription void returns the session to the plan allowance. |
 | `CUT_SHORT`                                | `VOIDED`                                   | The host dropped while learners stayed for at least min(15 min, duration / 2).                                                                                                                                                                                                                                                                                                                                                                                                                                         | A host-attributed miss that counts toward the class reliability flag. The remedy is the same 14-day make-up or refund.                                                                                                                                                            |
@@ -480,7 +511,7 @@ CREATE UNIQUE INDEX "SystemJobExecution_running_jobName_key"
 
 Money sweeps use `failMode: "closed"` and abort when the lease cannot be verified, because a skipped sweep is safer than a duplicate dunning, invoice or payout run. Idempotent cleanup sweeps use `failMode: "open"` and proceed with a warning.
 
-Every sweep repeats the money predicate in its compare-and-swap, so it never expires a paid booking. The two session-outcome sweeps have no GitHub Actions twin. Each run drains in rounds inside its one lease: a round of auto-complete takes at most 25 bookings per pass and 500 session outcomes (`MAX_PARENTS_PER_BITE`, `MAX_SLOT_OUTCOMES_PER_BITE` in `scripts/appointments/auto-complete-appointments.ts`), the no-show detector takes 10 candidates a bite (`MAX_CANDIDATES_PER_BITE`), and rounds repeat while a round reads a full cohort and the run's start deadline has not passed. A bite size limits a round, not a run; the run's limit is its deadline. Each auto-complete run's summary states what it left behind: the minutes since the booked end of the oldest undecided session (`oldestUndecidedSessionMinutes`), and the count and oldest wait of the sessions that need a person (`needsHumanSessions`, `oldestNeedsHumanMinutes`), so a backlog shows in the run trail. The full per-job reference is [docs/booking/13-cron-jobs-and-background-tasks.md](../booking/13-cron-jobs-and-background-tasks.md).
+Every sweep repeats the money predicate in its compare-and-swap, so it never expires a paid booking. The two session-outcome sweeps have no GitHub Actions twin. Each run drains in rounds inside its one lease: a round of auto-complete takes at most 25 bookings per pass and 500 session outcomes (`MAX_PARENTS_PER_BITE`, `MAX_SLOT_OUTCOMES_PER_BITE` in `scripts/appointments/auto-complete-appointments.ts`), the no-show detector takes 10 candidates a bite (`MAX_CANDIDATES_PER_BITE`), and rounds repeat while a round reads a full cohort and the run's start deadline has not passed. A bite size limits a round, not a run; the run's limit is its deadline. Each auto-complete run's summary states what it left behind: the minutes since the booked end of the oldest undecided session (`oldestUndecidedSessionMinutes`), and the count and oldest wait of the sessions that need a person (`needsHumanSessions`, `oldestNeedsHumanMinutes`), so a backlog shows in the run trail. Those four reads run after the drain and are optional: a run whose 16-second start budget is already spent skips them, reports the three fields as null, and returns its result with the window-close pass's `checkpoint` intact, so a saturated run never loses its cursor to the ticker's abort for the sake of a count. The full per-job reference is [docs/booking/13-cron-jobs-and-background-tasks.md](../booking/13-cron-jobs-and-background-tasks.md).
 
 ## 9. Target state (Waves 0–3)
 
@@ -555,7 +586,7 @@ These patterns existed earlier and are gone or going. Recognising them lets an e
 12. **Trial conversion at checkout start.** A trial was marked `CONVERTED` as soon as a subscription checkout began, so abandoned checkouts counted. It now converts at payment.
 13. **One 15-minute "Too soon" on every grid, and cells cut at the viewer's midnight.** Each grid now uses its writer's lead time, and cells sit on the UTC half-hour whatever the viewer's offset.
 14. **A reserved or queued event waitlist.** An ordered queue with a reservation window and a claim for the next waiter was designed and not built. The notify-only list above replaced it: nothing is held, and an ordered offer wave later is a `take` plus `orderBy createdAt` on the same compare-and-set, with no migration.
-15. **`NewsletterSource.EVENT_SOLD_OUT`.** The enum value was meant for a sold-out signup into the newsletter table. Nothing writes or reads it, and the sold-out path uses `AppointmentWaitlist`; delete any reference rather than reusing it.
+15. **`NewsletterMailingListMemberSource.EVENT_SOLD_OUT`.** The enum value was meant for a sold-out signup into the newsletter table. Nothing writes or reads it, and the sold-out path uses `AppointmentWaitlist`; delete any reference rather than reusing it.
 16. **A pending request priced and sized from the plan, published hours re-checked at approval, and a same-day rule for 1:1s.** Superseded by the agreed price and the booked session's length, the single check at the request door and one consecutive block that may cross midnight.
 17. **A job that placed sessions, and a plan-level Auto choice.** The hourly `reconcile-occurrence-availability` sweep used to re-run auto allocation for short classes and for plans first scheduled with Auto, and those plans skipped the first reminder day. It placed a second session beside an owed make-up and filled classes their hosts were scheduling by hand, so the pass and the plan-level choice are removed. See the [19 Nov decision record](../decisions/2026-11-19-booking-audit-decisions.md).
 18. **A class completed one hour after its last placed session.** That closed a class whose later sessions were not placed yet and refunded them. A class now completes only when every sold session is placed or its scheduling period has ended (`classIsFinished` in `lib/booking/class-completion.ts`).

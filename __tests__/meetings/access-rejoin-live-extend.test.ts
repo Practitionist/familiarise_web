@@ -15,7 +15,6 @@ const mockCallUpdate = jest.fn();
 
 const mockMeetingFindUnique = jest.fn();
 const mockMeetingUpdateMany = jest.fn();
-const mockAttendanceUpsert = jest.fn();
 const mockPresenceFindFirst = jest.fn();
 const mockPresenceCreate = jest.fn();
 const mockParticipantFindFirst = jest.fn();
@@ -79,17 +78,17 @@ jest.mock("../../lib/stream-client", () => ({
 jest.mock("../../lib/stream/access-revocation", () => ({
   fenceSeatGrants: jest.fn(async () => ({ verified: true, lost: [] })),
 }));
+const mockDisputeFindFirst = jest.fn(
+  async (..._a: unknown[]): Promise<{ id: string } | null> => null,
+);
 jest.mock("../../lib/prisma", () => {
   const client: Record<string, unknown> = {
+    dispute: { findFirst: (...a: unknown[]) => mockDisputeFindFirst(...a) },
     consentArtifact: { findFirst: jest.fn() },
     platformVideoConfig: { findUnique: jest.fn().mockResolvedValue(null) },
     meeting: {
       findUnique: (...a: unknown[]) => mockMeetingFindUnique(...a),
       updateMany: (...a: unknown[]) => mockMeetingUpdateMany(...a),
-    },
-    meetingAttendance: {
-      upsert: (...a: unknown[]) => mockAttendanceUpsert(...a),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     meetingPresence: {
       findFirst: (...a: unknown[]) => mockPresenceFindFirst(...a),
@@ -191,7 +190,7 @@ function makeLiveMeetingRow(opts?: {
       completionStatus: opts?.completionStatus ?? "SCHEDULED",
       outcome: opts?.outcome ?? null,
       deletedAt: null,
-      consultantProfileId: hostProfileId,
+      expertProfileId: hostProfileId,
       appointmentId: "appt-1",
       appointment: {
         id: "appt-1",
@@ -202,19 +201,19 @@ function makeLiveMeetingRow(opts?: {
             ? {
                 status: "APPROVED",
                 consultationPlan: {
-                  consultantProfileId: hostProfileId,
+                  expertProfileId: hostProfileId,
                   recordingEnabled: true,
                 },
               }
             : null,
-        subscription: null,
+        mentorship: null,
         webinar:
           appointmentType === "WEBINAR"
             ? {
                 status: "SCHEDULED",
                 webinarPlan: {
                   id: "wp-1",
-                  consultantProfileId: hostProfileId,
+                  expertProfileId: hostProfileId,
                   recordingEnabled: true,
                 },
               }
@@ -225,7 +224,7 @@ function makeLiveMeetingRow(opts?: {
                 status: "SCHEDULED",
                 classPlan: {
                   id: "cp-1",
-                  consultantProfileId: hostProfileId,
+                  expertProfileId: hostProfileId,
                   recordingEnabled: true,
                 },
               }
@@ -243,11 +242,10 @@ beforeEach(() => {
   mockGetSession.mockResolvedValue({
     user: { id: "user-host", banned: false },
   });
-  mockUserFindUnique.mockResolvedValue({ consultantProfileId: "cp-host" });
+  mockUserFindUnique.mockResolvedValue({ expertProfile: { id: "cp-host" } });
   mockParticipantFindFirst.mockResolvedValue({ id: "seat-1" });
   mockMeetingFindUnique.mockResolvedValue(makeLiveMeetingRow());
   mockMeetingUpdateMany.mockResolvedValue({ count: 1 });
-  mockAttendanceUpsert.mockResolvedValue({});
   mockPresenceFindFirst.mockResolvedValue(null);
   mockPresenceCreate.mockResolvedValue({});
   mockParticipantUpdateMany.mockResolvedValue({ count: 1 });
@@ -282,10 +280,10 @@ describe("DPDP consent gate in resolveMeetingAccess", () => {
 
   it("grants host access to an occurrence-assigned Enterprise org expert when plan owner differs", async () => {
     const row = makeLiveMeetingRow({ hostProfileId: "cp-plan-owner" });
-    row.occurrence.consultantProfileId = "cp-org-expert";
+    row.occurrence.expertProfileId = "cp-org-expert";
     mockMeetingFindUnique.mockResolvedValue(row);
     mockUserFindUnique.mockResolvedValue({
-      consultantProfileId: "cp-org-expert",
+      expertProfile: { id: "cp-org-expert" },
     });
 
     const access = await resolveMeetingAccess(
@@ -294,6 +292,33 @@ describe("DPDP consent gate in resolveMeetingAccess", () => {
     );
     expect(access.hasAccess).toBe(true);
     expect(access.role).toBe("host");
+  });
+});
+
+describe("a seat whose own payment is under a bank dispute", () => {
+  afterEach(() => mockDisputeFindFirst.mockResolvedValue(null));
+
+  it("cannot join its class or webinar until the bank decides; a 1:1 learner still can", async () => {
+    mockUserFindUnique.mockResolvedValue({ expertProfile: null });
+    mockDisputeFindFirst.mockResolvedValue({ id: "dispute-1" });
+
+    mockMeetingFindUnique.mockResolvedValue(
+      makeLiveMeetingRow({ appointmentType: "WEBINAR" }),
+    );
+    const seat = await resolveMeetingAccess("occurrence-slot-1", "user-seat");
+    expect(seat).toMatchObject({ hasAccess: false, reason: "unauthorized" });
+    expect(seat.message).toMatch(/dispute/i);
+    expect(mockDisputeFindFirst.mock.calls[0][0]).toMatchObject({
+      where: { payment: { userId: "user-seat" } },
+    });
+
+    mockDisputeFindFirst.mockClear();
+    mockMeetingFindUnique.mockResolvedValue(
+      makeLiveMeetingRow({ hostProfileId: "cp-someone-else" }),
+    );
+    const learner = await resolveMeetingAccess("occurrence-slot-1", "user-1");
+    expect(learner.hasAccess).toBe(true);
+    expect(mockDisputeFindFirst).not.toHaveBeenCalled();
   });
 });
 
@@ -343,7 +368,7 @@ describe("Dashboard 30m rejoin grace & mid-slot ended_early reopen", () => {
           endsAt,
           isTentative: false,
           completionStatus: "COMPLETED",
-          meeting: { id: "mtg-1", endedAt: endsAt, endedReason: "call_ended" },
+          meeting: { id: "mtg-1", endedAt: endsAt, endedReason: "CALL_ENDED" },
         },
         { rejoinGraceMs: REJOIN_GRACE_MS, now },
       ),
@@ -366,7 +391,7 @@ describe("Dashboard 30m rejoin grace & mid-slot ended_early reopen", () => {
           meeting: {
             id: "mtg-1",
             endedAt: new Date(now.getTime() - 2 * MINUTE),
-            endedReason: "ended_early",
+            endedReason: "ENDED_EARLY",
           },
         },
         { now },
@@ -384,7 +409,6 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
 
     expect(res.status).toBe(200);
     expect(sequence).toEqual(["upsertUsersToStream", "updateCallMembers"]);
-    expect(mockAttendanceUpsert).not.toHaveBeenCalled();
     expect(mockPresenceCreate).not.toHaveBeenCalled();
     expect(mockParticipantUpdateMany).not.toHaveBeenCalled();
     expect(mockUpdateUserPermissions).not.toHaveBeenCalled();
@@ -410,7 +434,7 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
     mockGetSession.mockResolvedValue({
       user: { id: "user-attendee", banned: false },
     });
-    mockUserFindUnique.mockResolvedValue({ consultantProfileId: null });
+    mockUserFindUnique.mockResolvedValue({ expertProfile: null });
 
     for (const appointmentType of ["WEBINAR", "CLASS"] as const) {
       mockUpdateUserPermissions.mockClear();
@@ -431,7 +455,7 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
     mockGetSession.mockResolvedValue({
       user: { id: "user-consultee", banned: false },
     });
-    mockUserFindUnique.mockResolvedValue({ consultantProfileId: null });
+    mockUserFindUnique.mockResolvedValue({ expertProfile: null });
     mockMeetingFindUnique.mockResolvedValue(
       makeLiveMeetingRow({ appointmentType: "CONSULTATION" }),
     );
@@ -460,7 +484,7 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
     expect(hostRes.status).toBe(200);
     expect(mockGoLive).toHaveBeenCalledTimes(1);
 
-    mockUserFindUnique.mockResolvedValue({ consultantProfileId: null });
+    mockUserFindUnique.mockResolvedValue({ expertProfile: null });
     const participantRes = await livePOST(req, { params });
     expect(participantRes.status).toBe(403);
   });
@@ -558,7 +582,7 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
 
   it("refuses /join for a room Stream sealed, and offers only the host a reopen", async () => {
     mockMeetingFindUnique.mockResolvedValue(
-      makeLiveMeetingRow({ endedAt: new Date(), endedReason: "stream_ended" }),
+      makeLiveMeetingRow({ endedAt: new Date(), endedReason: "STREAM_ENDED" }),
     );
 
     const hostRes = await joinPOST(req, { params });
@@ -569,7 +593,7 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
     });
     expect(mockUpdateCallMembers).not.toHaveBeenCalled();
 
-    mockUserFindUnique.mockResolvedValue({ consultantProfileId: null });
+    mockUserFindUnique.mockResolvedValue({ expertProfile: null });
     const participantRes = await joinPOST(req, { params });
     expect(participantRes.status).toBe(403);
     expect(await participantRes.json()).toMatchObject({
@@ -583,7 +607,7 @@ describe("OverrunBanner state & Trial in-call chat guard", () => {
   it("disables in-call chat for TRIAL and enables it for paid session types", () => {
     expect(isInCallChatAllowed("TRIAL")).toBe(false);
     expect(isInCallChatAllowed("CONSULTATION")).toBe(true);
-    expect(isInCallChatAllowed("SUBSCRIPTION")).toBe(true);
+    expect(isInCallChatAllowed("MENTORSHIP")).toBe(true);
     expect(isInCallChatAllowed("WEBINAR")).toBe(true);
     expect(isInCallChatAllowed("CLASS")).toBe(true);
   });
@@ -665,7 +689,7 @@ describe("OverrunBanner state & Trial in-call chat guard", () => {
       completionStatus: "COMPLETED",
       meetingId: "mtg-1",
       meetingEndedAt: new Date(Date.now() - 60 * MINUTE),
-      meetingEndedReason: "call_ended",
+      meetingEndedReason: "CALL_ENDED",
       parked: false,
     };
 

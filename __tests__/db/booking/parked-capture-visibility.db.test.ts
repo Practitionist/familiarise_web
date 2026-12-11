@@ -38,9 +38,9 @@ async function seedPayment(opts: {
     : null;
   return prisma.payment.create({
     data: {
-      amount: BigInt(PRICE_PAISE),
-      originalAmount: BigInt(PRICE_PAISE),
-      paymentMethod: "card",
+      amountPaise: BigInt(PRICE_PAISE),
+      originalAmountPaise: BigInt(PRICE_PAISE),
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: opts.status,

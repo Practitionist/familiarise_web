@@ -1,51 +1,109 @@
 /**
  * @jest-environment node
  */
+import type { PlatformRole } from "@prisma/client";
 import type { PrismaLike } from "@/lib/prisma";
 import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
+import { applyMembershipPersonaEffects } from "@/lib/api/organizations/membership-transitions";
+import { isRefusal } from "@/lib/errors/refusal";
 
-function fakeDb(
-  row: { id: string; user: { consulteeProfileId: string | null } } | null,
-) {
+function fakeDb(opts: {
+  learner?: { id: string } | null;
+  expert?: { id: string } | null;
+  role?: PlatformRole;
+}) {
   const db = {
-    consulteeProfile: {
-      findUnique: jest.fn(async () => row),
-      upsert: jest.fn(async () => ({ id: row?.id ?? "cp_new" })),
+    learnerProfile: {
+      findUnique: jest.fn(async () => opts.learner ?? null),
+      upsert: jest.fn(async () => ({ id: "lp_new" })),
     },
-    user: { updateMany: jest.fn(async () => ({ count: 1 })) },
+    expertProfile: {
+      findUnique: jest.fn(async () => opts.expert ?? null),
+      create: jest.fn(async () => ({ id: "ep_new" })),
+    },
+    expertiseDomain: { upsert: jest.fn(async () => ({ id: "dom_general" })) },
+    user: {
+      findUnique: jest.fn(async () => ({ role: opts.role ?? "USER" })),
+    },
   };
   return { db, client: db as unknown as PrismaLike };
 }
 
 describe("ensureConsulteeProfile", () => {
-  it("returns a linked profile from one joined read and writes nothing", async () => {
-    const { db, client } = fakeDb({
-      id: "cp_1",
-      user: { consulteeProfileId: "cp_1" },
-    });
-    await expect(ensureConsulteeProfile(client, "u_1")).resolves.toBe("cp_1");
-    expect(db.consulteeProfile.findUnique).toHaveBeenCalledWith({
+  it("returns an existing profile from one read and writes nothing", async () => {
+    const { db, client } = fakeDb({ learner: { id: "lp_1" } });
+    await expect(ensureConsulteeProfile(client, "u_1")).resolves.toBe("lp_1");
+    expect(db.learnerProfile.findUnique).toHaveBeenCalledWith({
       where: { userId: "u_1" },
-      relationLoadStrategy: "join",
-      select: { id: true, user: { select: { consulteeProfileId: true } } },
+      select: { id: true },
     });
-    expect(db.consulteeProfile.upsert).not.toHaveBeenCalled();
-    expect(db.user.updateMany).not.toHaveBeenCalled();
+    expect(db.user.findUnique).not.toHaveBeenCalled();
+    expect(db.learnerProfile.upsert).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["no profile yet", null],
-    [
-      "a profile the user row does not link",
-      { id: "cp_1", user: { consulteeProfileId: null } },
-    ],
-  ])("creates or links on %s", async (_case, row) => {
-    const { db, client } = fakeDb(row);
-    const id = await ensureConsulteeProfile(client, "u_1");
-    expect(db.consulteeProfile.upsert).toHaveBeenCalledTimes(1);
-    expect(db.user.updateMany).toHaveBeenCalledWith({
-      where: { id: "u_1", consulteeProfileId: null },
-      data: { consulteeProfileId: id },
+  it("creates the profile for a USER, with no mirror pointer to write", async () => {
+    const { db, client } = fakeDb({ role: "USER" });
+    await expect(ensureConsulteeProfile(client, "u_1")).resolves.toBe("lp_new");
+    expect(db.learnerProfile.upsert).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("back-office accounts hold no persona", () => {
+  it.each(["STAFF", "ADMIN"] as const)(
+    "ensureConsulteeProfile refuses a %s account before the write",
+    async (role) => {
+      const { db, client } = fakeDb({ role });
+      const error = await ensureConsulteeProfile(client, "u_1").catch(
+        (e: unknown) => e,
+      );
+      expect(isRefusal(error) && error.code).toBe(
+        "BACKOFFICE_HOLDS_NO_PERSONA",
+      );
+      expect(db.learnerProfile.upsert).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["STAFF", "ADMIN"] as const)(
+    "the membership persona effects refuse an EXPERT seat for a %s account",
+    async (role) => {
+      const { db, client } = fakeDb({ role });
+      const error = await applyMembershipPersonaEffects(client, {
+        userId: "u_1",
+        persona: "EXPERT",
+      }).catch((e: unknown) => e);
+      expect(isRefusal(error) && error.code).toBe(
+        "BACKOFFICE_HOLDS_NO_PERSONA",
+      );
+      expect(db.expertProfile.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it("the membership persona effects create the expert profile for a USER", async () => {
+    const { db, client } = fakeDb({ role: "USER" });
+    await expect(
+      applyMembershipPersonaEffects(client, {
+        userId: "u_1",
+        persona: "EXPERT",
+      }),
+    ).resolves.toEqual({
+      persona: "EXPERT",
+      learnerProfileId: null,
+      expertProfileId: "ep_new",
+      payoutRecipient: "SELF",
     });
+    expect(db.expertProfile.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("a member with no persona gets neither link and no profile", async () => {
+    const { db, client } = fakeDb({ role: "STAFF" });
+    await expect(
+      applyMembershipPersonaEffects(client, { userId: "u_1", persona: null }),
+    ).resolves.toEqual({
+      persona: null,
+      learnerProfileId: null,
+      expertProfileId: null,
+      payoutRecipient: "SELF",
+    });
+    expect(db.user.findUnique).not.toHaveBeenCalled();
   });
 });

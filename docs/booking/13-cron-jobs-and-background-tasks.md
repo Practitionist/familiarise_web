@@ -16,7 +16,7 @@ Every job follows one HTTP invocation pattern:
 
 1. **Dynamic HTTP cleanup dispatcher (`app/api/cleanup/[job]/route.ts`)** -- Every cleanup job is registered in `lib/cron/cleanup-registry.ts` and exposed at `/api/cleanup/<job>`. `netlify/functions/cron-tick.mts` runs every five minutes and POSTs latency-sensitive targets (`auto-complete-appointments`, `detect-consultant-no-shows`, `expire-unpaid-trials`, `reschedule-proposals`, `appointment-reminders`, `tentative-occurrences`, `expire-stale-requests`, `settle-cancelled-sessions`, and financial/outbox sweeps) on their configured cadence (`TARGET_EVERY_MINUTES`).
 
-No GitHub Actions workflow schedules a job: the former daily, weekly and intra-day fleet workflows are deleted, and a job is run by hand through the admin Run door or `POST /api/cleanup/<job>` with the `CRON_SECRET` bearer. Every path calls the same core function exported from `scripts/appointments/` (or `scripts/payments/`, `scripts/trials/`), wrapped in `withCronLock` and `assertNotInMaintenance` / `abortIfMaintenance`.
+No GitHub Actions workflow schedules a job: the former daily, weekly and intra-day fleet workflows are deleted, and a job is run by hand through the admin Run door or `POST /api/cleanup/<job>` with the `CRON_SECRET` bearer. Every path calls the same core function exported from `scripts/appointments/` (or `scripts/payments/`, `scripts/trials/`), wrapped in `withCronLock` and `assertNotInMaintenance`.
 
 ---
 
@@ -107,13 +107,13 @@ The deferral is bounded. The detector declines candidates it cannot decide — S
 
 **Purpose**: Releases slots marked `isTentative = true` that are associated with abandoned booking flows. These tentative slots block consultant availability; if not cleaned up, abandoned checkouts permanently reduce the consultant's bookable calendar.
 
-**Threshold**: 24 hours since slot creation (`TENTATIVE_EXPIRATION_HOURS = 24`, cut from 7 days by #833).
+**Threshold**: 24 hours since the slot's last write (`TENTATIVE_EXPIRATION_HOURS = 24`). The grace runs from `updatedAt`, so a reschedule that re-holds an old row gets the full window. This sweep is the backstop: a lapsed 1:1 hold is normally released much earlier by the abandoned-payments sweep (section h), 30 minutes after checkout plus the next tick.
 
-**Criteria**: Slot has `isTentative = true`, `createdAt` older than 24 hours, AND the associated appointment has no payment with `paymentStatus = SUCCEEDED`. The job skips a session whose booking has an open reschedule request (a session released for a move stays tentative until that request ends) and the session of a live trial (`AWAITING_PAYMENT` or `SCHEDULED`; the unpaid-trial sweep ends an unpaid hold). Users can also release their own holds immediately via `DELETE /api/checkout/pending/[paymentId]` (#849) instead of waiting for this cron.
+**Criteria**: Slot has `isTentative = true`, `deletedAt` unset, `updatedAt` older than 24 hours, AND the associated appointment has no payment with `paymentStatus = SUCCEEDED`. A parent request under review (`PENDING` or `APPROVED_PENDING_PAYMENT`) and a live webinar or class are skipped. The job skips a session whose booking has an open reschedule request (a session released for a move stays tentative until that request ends) and the session of a live trial (`AWAITING_PAYMENT` or `SCHEDULED`; the unpaid-trial sweep ends an unpaid hold). Users can also release their own holds immediately via `DELETE /api/checkout/pending/[paymentId]` instead of waiting for this cron.
 
-**Action**: Deletes the stale `AppointmentOccurrence` records using `deleteMany`. This frees the time range for new bookings.
+**Action**: Moves each stale slot to `CANCELLED` and sets `deletedAt` in the same call (`transitionSlotsInChunks`, 200 rows to a transaction), so the row survives as a tombstone. Nothing is deleted. This frees the time range for new bookings.
 
-**Safety**: Single top-level `try/catch` around the entire operation. The query and delete use the same filter criteria, preventing TOCTOU race conditions. Logs user and payment information for each affected slot before deletion.
+**Safety**: The release restates the cohort's guards under the row lock (`releasableTentativeWhere`), so a hold confirmed by a capture, a parent back under review, or a move opened since the read keeps its slot. The job runs under a fail-closed cron lock and reads at most 200 rows a run, oldest first.
 
 ---
 
@@ -154,7 +154,7 @@ This job no longer exists: the `cleanup-invalid-appointments` script, its route 
 
 **Row isolation, one deadline, one report.** Every arm that writes per row catches each row's failure on its own: the row is counted, the rows after it still run, and the arm adds one line to the run's `errors`. The run has one start deadline (`startDeadline` in `lib/cron/run-deadline.ts`, taken from the request's start): an arm that has not started when it passes waits for the next run, the expiry arms stop starting rows at it, and a row in flight still finishes. The paid-unallocated arm admits its own rows against the same deadline and still reports what it deferred. Per-row failures go through one `createRunFailureReporter` for the whole run, so a run costs one Sentry event per failing op however many rows failed. A row that fails every run stays at the head of its cohort; the rows behind it are still processed up to the arm's cap.
 
-**The parked-consultation arm.** A decline or expiry whose restore hits the overlap constraint parks the consultation at its origin (`parkParentForUnrestoredEnding` in `lib/booking/reschedule-restore.ts`), normally `APPROVED`, with its only session still released (`RESCHEDULED`, tentative). `cancelAgedParkedConsultations` (`lib/booking/parked-consultation-sweep.ts`) runs inside this job and ends a park nobody resolved. Its predicate, `agedParkedConsultationWhere`, is read by the cohort and repeated in the cancel's CAS: a `SUCCEEDED` payment, no confirmed row of any status, a released row, no open proposal, and either the declined or expired request resolved more than 7 days ago with no restore or the released session's original start more than 48 hours ago. Each cancel takes the appointment lock and runs one Serializable transaction that moves the request to `CANCELLED`, closes the released rows and tombstones them (`deletedAt`, as the cancel door does, so no `deletedAt: null` reader still sees them), moves every participant to `CANCELLED`, stamps `parked-consultation:<consultationId>:<paymentId>` for the full balance (a payment already owing another door's partial refund holds the cancel), records an `EXPERT_CANCEL` strike only when the latest unrestored request's `initiatorRole` is `CONSULTANT`, and stages the cancelled notice to both parties with the refund line for the consultee alone. After the commit the arm only persists the client's `SEAT_ACCESS_REVOKE` intent (`persistSeatRevocation`); `retry-moderation-enforcement` removes the DM and room access once the intent's two-minute grace passes, so no Stream call spends this money job's 20-second budget. Then the refund is driven; `retry-auto-refunds` re-drives a failure or a marker left once the deadline passed. The arm shares the run deadline of `expire-stale-requests`, which passes the request's start through (`startedAt`), so the arm no longer has a clock of its own: it stops starting rows at that deadline and checks it again before each post-commit refund drive. It reads at most 25 rows a run, oldest first, and reports to Sentry once per run.
+**The parked-consultation arm.** A decline or expiry whose restore hits the overlap constraint parks the consultation at its origin (`parkParentForUnrestoredEnding` in `lib/booking/reschedule-restore.ts`), normally `APPROVED`, with its only session still released (`RESCHEDULED`, tentative). `cancelAgedParkedConsultations` (`lib/booking/parked-consultation-sweep.ts`) runs inside this job and ends a park nobody resolved. Its predicate, `agedParkedConsultationWhere`, is read by the cohort and repeated in the cancel's CAS: a `SUCCEEDED` payment, no confirmed row of any status, a released row, no open proposal, and either the declined or expired request resolved more than 7 days ago with no restore or the released session's original start more than 48 hours ago. Each cancel takes the appointment lock and runs one Serializable transaction that moves the request to `CANCELLED`, closes the released rows and tombstones them (`deletedAt`, as the cancel door does, so no `deletedAt: null` reader still sees them), moves every participant to `CANCELLED`, stamps `parked-consultation:<consultationId>:<paymentId>` for the full balance (a payment already owing another door's partial refund holds the cancel), records an `EXPERT_CANCEL` strike only when the latest unrestored request's `initiatorRole` is `EXPERT`, and stages the cancelled notice to both parties with the refund line for the consultee alone. After the commit the arm only persists the client's `SEAT_ACCESS_REVOKE` intent (`persistSeatRevocation`); `drain-vendor-revocations` removes the DM and room access once the intent's two-minute grace passes, so no Stream call spends this money job's 20-second budget. Then the refund is driven; `retry-auto-refunds` re-drives a failure or a marker left once the deadline passed. The arm shares the run deadline of `expire-stale-requests`, which passes the request's start through (`startedAt`), so the arm no longer has a clock of its own: it stops starting rows at that deadline and checks it again before each post-commit refund drive. It reads at most 25 rows a run, oldest first, and reports to Sentry once per run.
 
 The paid 48-hour arm repeats the no-live-session, no-live-proposal, capture-age and no-unplaced-`RESCHEDULED`-occurrence guards in its CAS. Allocation or rescheduling that wins first stages neither expiry nor refund. Its Serializable transaction reads only eligible payment IDs, stages `Payment.refundOwedKey = sub-unalloc:<paymentId>` with null paise (full remaining balance), and stages the bell on the same transaction client. A marker persistence failure rolls everything back. Existing markers and their attempt counts remain owned by their original door.
 
@@ -240,7 +240,7 @@ The re-notice needs no job: a release path re-reads the eligible rows inside its
 
 **Purpose**: The delivered cadence comes from the Netlify ticker (ADR 22, ADR 27), which since #1686 fires this target every third tick — every 15 minutes — because each row costs a gateway round trip. No GitHub Actions workflow runs it. It cancels an abandoned direct-checkout payment and cancels a lapsed approval pay-link.
 
-**The pay-link reminder (#1703 D2, added 2026-09-18).** `remindApprovalPaymentsDue` sends one reminder email when half the 24-hour pay-link window is left (`APPROVAL_PAYMENT_EXPIRATION_HOURS = 24`, so the reminder fires with 12 hours left on the link). It is the existing pay-link email re-sent with a different heading, staged as a `FailedEmail` row of type `PAYMENT_LINK_REMINDER` keyed by the payment id, which is the once-guard: a second run against the same payment finds the row and sends nothing. The reminder never fires after a capture or after the link itself has lapsed, because both of those move the row out of the reminder's `APPROVED_PENDING_PAYMENT`-with-a-live-pay-link cohort.
+**The pay-link reminder (#1703 D2, added 2026-09-18).** `remindApprovalPaymentsDue` sends one reminder email when half the 24-hour pay-link window is left (`APPROVAL_PAYMENT_EXPIRATION_HOURS = 24`, so the reminder fires with 12 hours left on the link). It is the existing pay-link email re-sent with a different heading, staged as a `EmailOutbox` row of type `PAYMENT_LINK_REMINDER` keyed by the payment id, which is the once-guard: a second run against the same payment finds the row and sends nothing. The reminder never fires after a capture or after the link itself has lapsed, because both of those move the row out of the reminder's `APPROVED_PENDING_PAYMENT`-with-a-live-pay-link cohort.
 
 **The lapsed-link expiry, and the single-CAS rule it shares (#1703 D2, fixed 2026-09-19).** A pay-link that nobody paid before its 24-hour deadline has to move to `EXPIRED`, and two different sweeps can reach that same row first: this job's abandoned-payment cohort (it sees the row through its expired-`PENDING`-payment read) and `expireStaleRequests`' payment-pending cohort (section e). Both now call the same helper, `expireLapsedPayLink`, which transitions the request with `fromIn: [APPROVED_PENDING_PAYMENT]` and repeats the money predicate (no `SUCCEEDED` payment on the wrapper) inside the CAS `where`, exactly as doctrine rule 5 requires of any sweep that can expire a request. Preview QA on #1724 (`qa-1724.md` case 8) found that before this fix, whichever sweep claimed the row first left the consultee un-notified, because only one of the two callers fired the `PAY_LINK_LAPSED_REASON` notice; the fix ties the notice to the CAS win itself, so it fires exactly once regardless of which pass gets there first. This is pinned by running both sweeps, in their real order, over one fixture.
 
@@ -285,6 +285,64 @@ The table below lists where this job runs and how it is invoked.
 **Cadence**: The ticker runs it hourly at :30 (`TARGET_EVERY_MINUTES` is 60 and `TARGET_OFFSET_MINUTES` is 30 in `netlify/functions/cron-tick.mts`), with a bite of ten remedies on the 20-second tier. The :30 slot is the only one with room under the eight-targets-per-tick cap every hour, and the refunds wait 48 hours anyway.
 
 **Safety**: The job runs under a fail-closed cron lock and is in `FINANCIAL_JOB_NAMES` (`lib/cron/financial-jobs.ts`), so DEGRADED maintenance holds it. Every step is a compare-and-swap or a unique-key write (`@@unique([incidentId, occurrenceId, userId])` and `@@unique([occurrenceId, userId])` on `IncidentRemedy`), so a run killed mid-way converges on the next. A refund whose payment already owes another door's marker is never overwritten; it counts an attempt, rotates to the back of the queue, and after three attempts it is dead-lettered for an operator. Failures are reported to Sentry once per run.
+
+---
+
+## The tentative hold and its expiry sweep
+
+A 1:1 checkout (a consultation or a plan's placeholder) and a paid trial reserve the time before the money arrives. Checkout writes a tentative slot and a `PENDING` payment with a deadline, and exactly one of three things then happens: the capture lands inside the hold, the hold lapses and a sweep releases it, or a capture arrives after the release and is refunded. Worked example: Priya books Hannah's one-hour consultation for Mon 7 Dec 2026 at 10:00 IST and starts paying at 09:00 IST on Sun 6 Dec, for ₹1,180.00 (118,000 paise, ₹1,000 plus 18 % GST). Her hold runs to 09:30 IST.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Buyer (Priya)
+    participant C as Checkout handler
+    participant DB as Database
+    participant G as Gateway (Razorpay)
+    participant W as Webhook (handlePaymentSuccess)
+    participant S as Sweeps on the 15-minute ticker
+    participant R as Refund path
+
+    B->>C: Pay for Mon 10:00 IST (Sun 09:00 IST)
+    C->>DB: One transaction: tentative slot (isTentative = true), seat HELD, Payment PENDING with expiresAt = 09:30 IST
+    C->>G: Mint the order with the same deadline
+    C-->>B: Open the payment sheet
+
+    alt Capture inside the hold (09:12 IST)
+        B->>G: Pay by UPI
+        G->>W: payment.captured
+        W->>DB: Payment PENDING to SUCCEEDED (compare-and-set)
+        W->>DB: Slot isTentative = false, seat HELD to CONFIRMED, consultation APPROVED
+    else The hold lapses unpaid (09:30 IST passes)
+        Note over DB: By the clock the slot is free at once. Availability readers skip a dead hold (buildDeadHoldFilter), so another buyer can book 10:00.
+        S->>DB: abandoned-payments reads lapsed PENDING payments (10 a run)
+        S->>G: Ask the gateway about the order and cancel it
+        alt The gateway holds a live payment
+            S->>DB: Skip. Payment stays PENDING for reconcile-payment-status
+        else The order is empty
+            S->>DB: One transaction: Payment PENDING to EXPIRED, credits and discount use returned
+            S->>DB: Request EXPIRED, slot CANCELLED with deletedAt, seat HELD to CANCELLED, appointment tombstoned
+        end
+        S->>DB: tentative-occurrences, 24 hours after the last write, releases a slot the first sweep missed unless a section b exclusion applies
+        opt Priya pays from a stale page at 09:50 IST
+            B->>G: Pay by card
+            G->>W: payment.captured
+            W->>DB: Payment EXPIRED to SUCCEEDED, stamped "Auto-refund pending". The booking is not revived.
+            W->>R: refundLateCapture, full ₹1,180.00
+            R->>G: Refund 118,000 paise
+            Note over R: If the refund call fails, retry-auto-refunds re-drives the marker every 15 minutes. If the webhook itself was lost, reconcile-payment-status re-reads orders closed in the last 72 hours.
+        end
+    end
+```
+
+**What each step rests on.**
+
+- **The hold lengths.** `DIRECT_CHECKOUT_HOLD_MS` is 30 minutes for a 1:1 or plan checkout, a webinar or class seat holds 15 minutes (`SEAT_CHECKOUT_HOLD_MS`), and an approved request's pay link holds up to 24 hours but never past 15 minutes before the first session. For a 1:1 or plan checkout, steps 2 and 3 write the same deadline to the `Payment` row and to the gateway order, so a serialization retry cannot leave the row longer-lived than the order. A seat's gateway order closes 3 minutes before its row (`seatGatewayDeadline`, `SEAT_CAPTURE_GRACE_MS` in `lib/payments/constants.ts`), so by design the row outlives the order and a capture the gateway accepted at the end of its window still lands on a seat that counts.
+- **The slot is free by the clock, not by the sweep.** `buildDeadHoldFilter` (`utils/scheduling-engine/occupancyPolicy.ts`) removes a `PENDING` hold whose `expiresAt` has passed from every occupancy read. The sweeps only tidy the row and tell anyone waiting.
+- **A capture between the deadline and the sweep still confirms**, but only if nobody else took the time. With the hold expired, `confirmExistingAppointment` (`lib/payments/webhooks/handlers.ts`) re-checks for a confirmed overlap and, if one exists, parks the capture and refunds it in full. A capture after the first session has started is refused the same way.
+- **The sweep never expires a paid order.** `cleanupAbandonedAppointment` (`scripts/payments/cleanup-abandoned-payments.ts`) asks the gateway before the transaction and repeats the payment-status check inside it, and the `PENDING` to `EXPIRED` update carries the expected status, order and deadline in its `WHERE`. A capture that committed first wins and the sweep skips.
+- **Nothing is deleted.** A `Payment` row points at the appointment, and the database refuses to delete an appointment a payment references. A released slot is `CANCELLED` with `deletedAt`, so a late capture always finds the row it belongs to.
+- **A lapsed webinar or class seat is the same story with a seat in place of a slot.** The sweep moves the `HELD` seat to `CANCELLED` and tells the waitlist; there is no tentative occurrence to release.
 
 ---
 
@@ -362,7 +420,7 @@ flowchart TD
 
 ## Authentication
 
-All API cleanup endpoints require a bearer token matching the `CRON_SECRET` (or `VERCEL_CRON_SECRET`) environment variable.
+All API cleanup endpoints require a bearer token matching the `CRON_SECRET` environment variable. No other variable is accepted.
 
 **Request format**:
 
@@ -375,7 +433,7 @@ Authorization: Bearer <CRON_SECRET>
 
 ```typescript
 const authHeader = req.headers.get("authorization");
-const cronSecret = process.env.CRON_SECRET || process.env.VERCEL_CRON_SECRET;
+const cronSecret = process.env.CRON_SECRET;
 
 if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
   return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

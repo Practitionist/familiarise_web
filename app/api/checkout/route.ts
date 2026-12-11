@@ -36,6 +36,7 @@ import {
   isExclusionViolation,
   isQueryReadTimeout,
   isTransactionExpired,
+  isTransactionStartTimeout,
   isWriteConflict,
 } from "@/lib/db/pg-errors";
 import {
@@ -47,6 +48,11 @@ import {
   SlotTakenError,
 } from "@/lib/booking/booking-rule-error";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
+import { DiscountPriceChangedError } from "@/lib/payments/pricing/discount-price-changed-error";
+import {
+  checkoutDeadline,
+  CheckoutDeadlineError,
+} from "@/lib/payments/checkout/request-deadline";
 
 /** Contention refusals per reason; their share of checkout attempts is the slot-reservation trigger. */
 function countCheckoutConflict(reason: string): void {
@@ -78,6 +84,7 @@ function isSlotTaken(error: unknown): boolean {
 }
 
 export async function POST(req: NextRequest) {
+  const deadline = checkoutDeadline();
   // #828 — hoisted so the P2002 catch can replay without re-reading the
   // (already consumed) request body.
   let replayUserId: string | undefined;
@@ -111,6 +118,7 @@ export async function POST(req: NextRequest) {
     // as though the index covered it. Mint server-side when absent so the
     // column is never null in practice; the NOT NULL flip is staged for the
     // pre-MVP reset.
+    // Random v4, not newId(): an idempotency key.
     validatedData.clientIdempotencyKey ??= globalThis.crypto.randomUUID();
     replayFingerprint = checkoutRequestFingerprint(validatedData);
     // The key may name a paid checkout, so a failed lookup is a fault, never a not-charged answer.
@@ -123,6 +131,7 @@ export async function POST(req: NextRequest) {
     });
     if (replay === "fingerprint-mismatch") {
       // A changed price input is a new attempt; order reuse retires the stale order.
+      // Random v4, not newId(): an idempotency key.
       validatedData.clientIdempotencyKey = globalThis.crypto.randomUUID();
     } else if (replay) {
       return replay;
@@ -175,6 +184,7 @@ export async function POST(req: NextRequest) {
           {
             viaToken: parseViaToken(req.cookies.get(EXPERT_VIA_COOKIE)?.value),
           },
+          deadline,
         ).then((value) => {
           // Which gateway ran, not what was asked for: auto-routing may have
           // overridden the request above, and it is the one input that changes
@@ -405,7 +415,13 @@ export async function POST(req: NextRequest) {
 
     // Only a timeout after the replay lookup and before the booking commits arrives bare:
     // the lookup's and the booking transaction's (whose COMMIT may have landed) are wrapped.
-    if (isTransactionExpired(error) || isQueryReadTimeout(error)) {
+    // A checkout out of time holds nothing: no commit landed, and a minted order has no PENDING row.
+    if (
+      isTransactionExpired(error) ||
+      isTransactionStartTimeout(error) ||
+      isQueryReadTimeout(error) ||
+      error instanceof CheckoutDeadlineError
+    ) {
       reportSentryError(error, {
         subsystem: "checkout",
         op: "database-timeout",
@@ -466,6 +482,15 @@ export async function POST(req: NextRequest) {
               code: error.code,
               currentUses: error.currentUses,
               maxUses: error.maxUses,
+            }
+          : {}),
+        ...(error instanceof DiscountPriceChangedError
+          ? {
+              code: error.code,
+              newTotalPaise: error.newTotalPaise,
+              currency: error.currency,
+              discountRemoved: error.discountRemoved,
+              totalUnchanged: error.totalUnchanged,
             }
           : {}),
         ...(typeof retryAfter === "number" ? { retryAfter } : {}),

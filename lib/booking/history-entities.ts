@@ -7,7 +7,7 @@ import type { BookingHistoryEntity } from "@prisma/client";
  */
 export const BOOKING_HISTORY_ENTITIES = [
   "CONSULTATION",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
   "WEBINAR",
   "CLASS",
   "TRIAL",

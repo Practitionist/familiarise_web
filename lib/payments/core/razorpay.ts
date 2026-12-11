@@ -12,12 +12,20 @@ import {
   PaymentError,
   RefundError,
   GATEWAY_NOT_FOUND,
+  GatewayCallTimeoutError,
 } from "./types";
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
-import { assertInrSettlement } from "@/lib/payments/validation/currency-guards";
+import {
+  assertInrSettlement,
+  GatewayCurrencyError,
+  requireGatewayCurrency,
+  SETTLEMENT_CURRENCY,
+  toSettlementCurrency,
+} from "@/lib/payments/validation/currency-guards";
 import { normalizeRazorpayContact } from "@/lib/payments/razorpay-prefill";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import {
+  gatewayCurrencySchema,
   razorpayListedRefundPageSchema,
   razorpayListedRefundSchema,
   razorpayOrderEntitySchema,
@@ -244,8 +252,7 @@ function runWithTimeout<T>(
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
-      () =>
-        reject(new Error(`Razorpay SDK ${op} timed out after ${timeoutMs}ms`)),
+      () => reject(new GatewayCallTimeoutError(op, timeoutMs)),
       timeoutMs,
     );
     try {
@@ -341,7 +348,8 @@ export function sanitizeRazorpayNotes(
 }
 
 /**
- * Create a Razorpay Order
+ * Create a Razorpay Order. `timeoutMs` is one wait for the whole call, the
+ * stale-customer second attempt included.
  */
 export async function createRazorpayOrder(
   {
@@ -379,12 +387,20 @@ export async function createRazorpayOrder(
   }
 
   const sanitizedNotes = sanitizeRazorpayNotes(metadata);
+  const waitEndsAt = Date.now() + timeoutMs;
   const submitOrder = (resolvedCustomerId?: string) => {
+    const wait = waitEndsAt - Date.now();
+    if (wait <= 0) {
+      return Promise.reject(
+        new GatewayCallTimeoutError("orders.create", timeoutMs),
+      );
+    }
     const call = () =>
       razorpayClient.orders.create({
         amount,
         currency: settlementCurrency,
         notes: sanitizedNotes,
+        // Random v4, not newId(): the receipt keeps 8 random hex digits, and a v7 starts with the clock.
         receipt: `receipt_${Date.now()}_${globalThis.crypto.randomUUID().slice(0, 8)}`,
         ...(resolvedCustomerId ? { customer_id: resolvedCustomerId } : {}),
         ...(holdExpiresAt
@@ -393,8 +409,23 @@ export async function createRazorpayOrder(
       });
     return Sentry.startSpan(
       { op: "http.client", name: "razorpay.createOrder" },
-      () => withRazorpaySdkTimeout("orders.create", call, timeoutMs),
+      () => withRazorpaySdkTimeout("orders.create", call, wait),
     );
+  };
+
+  const untilWaitEnds = async <T>(work: Promise<T>): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cut = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new GatewayCallTimeoutError("orders.create", timeoutMs)),
+        Math.max(0, waitEndsAt - Date.now()),
+      );
+    });
+    try {
+      return await Promise.race([work, cut]);
+    } finally {
+      clearTimeout(timer);
+    }
   };
 
   try {
@@ -407,10 +438,13 @@ export async function createRazorpayOrder(
       // clear the stale customer pointer and retry order creation without customer_id.
       if (effectiveCustomerId && isUnknownOrderId(firstErr)) {
         const { default: prisma } = await import("@/lib/prisma");
-        await prisma.user.updateMany({
-          where: { razorpayCustomerId: effectiveCustomerId },
-          data: { razorpayCustomerId: null },
-        });
+        // The cleanup waits only within the order's one wait; a write still running then may finish on its own.
+        await untilWaitEnds(
+          prisma.user.updateMany({
+            where: { razorpayCustomerId: effectiveCustomerId },
+            data: { razorpayCustomerId: null },
+          }),
+        );
         effectiveCustomerId = undefined;
         order = await submitOrder(undefined);
       } else {
@@ -422,7 +456,7 @@ export async function createRazorpayOrder(
       id: order.id,
       client_secret: order.id,
       amount: Number(order.amount),
-      currency: order.currency,
+      currency: toSettlementCurrency(order.currency),
       status: order.status,
       ...(effectiveCustomerId ? { customerId: effectiveCustomerId } : {}),
     };
@@ -677,7 +711,8 @@ export async function readRazorpayOrderHolding(
     if (
       !Number.isSafeInteger(amountPaise) ||
       amountPaise <= 0 ||
-      captured.currency !== "INR"
+      gatewayCurrencySchema.safeParse(captured.currency).data !==
+        SETTLEMENT_CURRENCY
     ) {
       throw new Error(
         `Order ${orderId} captured ${String(captured.amount)} ${captured.currency}, not positive whole INR paise`,
@@ -798,9 +833,12 @@ async function postRefund({
   }
   headers["X-Refund-Idempotency"] = idempotencyKey;
 
+  // Every refund asks for normal speed, so the dashboard's default refund speed and its instant fee never apply.
+  // A request keeps this key order: a resend under a seen key must be the same bytes.
   const body = JSON.stringify({
     ...(amount ? { amount } : {}),
     ...(receipt ? { receipt } : {}),
+    speed: "normal",
     notes,
   });
   const url = `${RAZORPAY_API_BASE}/payments/${encodeURIComponent(paymentId)}/refund`;
@@ -869,6 +907,32 @@ async function postRefund({
   }
 }
 
+/**
+ * A refund as Razorpay answers it, whichever call it came from. One not in
+ * `expectedCurrency`, its capture's own, throws before any caller can read it.
+ */
+function refundResultOf(
+  refund: {
+    id: string;
+    amount?: number | string;
+    currency?: string | null;
+    status: string | null;
+    notes?: unknown;
+  },
+  expectedCurrency: string = SETTLEMENT_CURRENCY,
+): RefundResult {
+  requireGatewayCurrency(refund.currency, expectedCurrency);
+  return {
+    refundId: refund.id,
+    amount: Number(refund.amount), // already in smallest currency unit
+    currency: expectedCurrency,
+    status: mapGatewayRefundStatus(refund.status),
+    metadata: refund.notes
+      ? (refund.notes as Record<string, unknown>)
+      : undefined,
+  };
+}
+
 type RazorpaySdkClient = NonNullable<ReturnType<typeof getRazorpayClient>>;
 
 /** The order's captured payment; refusing an order with nothing captured. */
@@ -912,6 +976,7 @@ export async function createRazorpayRefund({
   metadata,
   idempotencyKey,
   receipt,
+  expectedCurrency,
   failureReportedByCaller,
 }: RefundParams): Promise<RefundResult> {
   const razorpayClient = getRazorpayClient();
@@ -953,17 +1018,11 @@ export async function createRazorpayRefund({
       receipt,
     });
 
-    return {
-      refundId: refund.id,
-      amount: Number(refund.amount), // already in smallest currency unit
-      currency: refund.currency?.toUpperCase() || "INR",
-      status: mapGatewayRefundStatus(refund.status),
-      metadata: refund.notes
-        ? (refund.notes as Record<string, unknown>)
-        : undefined,
-    };
+    return refundResultOf(refund, expectedCurrency);
   } catch (error) {
     console.error("Razorpay refund creation failed:", error);
+    // Not a refusal of the request: the gateway did create this refund.
+    if (error instanceof GatewayCurrencyError) throw error;
     // NO_PAYMENT_FOUND/etc are our own pre-gateway validation (thrown above in
     // this same try), not a gateway fault — tag by origin so the dashboard
     // doesn't conflate "Razorpay is down" with "this order has no payment".
@@ -1001,17 +1060,10 @@ export async function getRazorpayRefund(
       razorpayClient.refunds.fetch(refundId),
     );
 
-    return {
-      refundId: refund.id,
-      amount: Number(refund.amount), // already in smallest currency unit
-      currency: refund.currency?.toUpperCase() || "INR",
-      status: mapGatewayRefundStatus(refund.status),
-      metadata: refund.notes
-        ? (refund.notes as Record<string, unknown>)
-        : undefined,
-    };
+    return refundResultOf(refund);
   } catch (error) {
     console.error("Razorpay refund retrieval failed:", error);
+    if (error instanceof GatewayCurrencyError) throw error;
     const refundError = handleRazorpayRefundError(error);
     // An id the gateway has no record of, by either answer, is a modelled
     // outcome the reconciler reports once per run, not a fault per poll.
@@ -1111,15 +1163,10 @@ export async function listRazorpayRefunds(
         }),
     );
 
-    return refundsResponse.items.map((refund) => ({
-      refundId: refund.id,
-      amount: Number(refund.amount), // already in smallest currency unit
-      currency: refund.currency?.toUpperCase() || "INR",
-      status: mapGatewayRefundStatus(refund.status),
-      metadata: refund.notes || undefined,
-    }));
+    return refundsResponse.items.map((refund) => refundResultOf(refund));
   } catch (error) {
     console.error("Razorpay refunds list failed:", error);
+    if (error instanceof GatewayCurrencyError) throw error;
     const refundError = handleRazorpayRefundError(error);
     // The reconciler reports an unknown id once per run, not per row.
     if (

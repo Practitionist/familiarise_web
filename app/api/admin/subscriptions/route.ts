@@ -17,6 +17,7 @@ import {
   CANCELLABLE_FROM,
   transitionSubscriptionRequest,
 } from "@/lib/booking/transitions";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 type PlanEndBucket = "active" | "expiring_soon" | "expired";
 
@@ -30,8 +31,8 @@ const NULL_END_SELECT = {
   planEndsAt: true,
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
-  subscriptionPlan: { select: { durationInMonths: true } },
-} satisfies Prisma.SubscriptionSelect;
+  mentorshipPlan: { select: { durationInMonths: true } },
+} satisfies Prisma.MentorshipSelect;
 
 /**
  * Rows from before plan ends were stored carry none; each is bucketed by its
@@ -49,9 +50,9 @@ async function nullEndBuckets(
   };
   let cursor: string | null = null;
   for (let read = 0; read < NULL_END_CAP; read += NULL_END_PAGE) {
-    const rows: Prisma.SubscriptionGetPayload<{
+    const rows: Prisma.MentorshipGetPayload<{
       select: typeof NULL_END_SELECT;
-    }>[] = await prisma.subscription.findMany({
+    }>[] = await prisma.mentorship.findMany({
       where: {
         planEndsAt: null,
         status: { not: "CANCELLED" },
@@ -87,11 +88,11 @@ function buildSubscriptionFilter(
   now: Date,
   soonThreshold: Date,
   nullEnds: Record<PlanEndBucket, string[]>,
-): Prisma.SubscriptionWhereInput | undefined {
+): Prisma.MentorshipWhereInput | undefined {
   const byEnd = (
     bucket: PlanEndBucket,
     planEndsAt: Prisma.DateTimeNullableFilter,
-  ): Prisma.SubscriptionWhereInput => ({
+  ): Prisma.MentorshipWhereInput => ({
     status: { not: "CANCELLED" },
     OR: [{ planEndsAt }, { planEndsAt: null, id: { in: nullEnds[bucket] } }],
   });
@@ -152,8 +153,8 @@ export async function GET(req: NextRequest) {
 
     const where: Prisma.PaymentWhereInput = {
       appointment: {
-        appointmentType: "SUBSCRIPTION",
-        subscription: subscriptionFilter,
+        appointmentType: "MENTORSHIP",
+        mentorship: subscriptionFilter,
       },
     };
 
@@ -177,7 +178,7 @@ export async function GET(req: NextRequest) {
     const baseWhere = {
       paymentStatus: "SUCCEEDED" as const,
       appointment: {
-        appointmentType: "SUBSCRIPTION" as const,
+        appointmentType: "MENTORSHIP" as const,
       },
     };
 
@@ -186,8 +187,8 @@ export async function GET(req: NextRequest) {
         where: {
           ...baseWhere,
           appointment: {
-            appointmentType: "SUBSCRIPTION",
-            subscription: filterFor(bucket),
+            appointmentType: "MENTORSHIP",
+            mentorship: filterFor(bucket),
           },
         },
       });
@@ -212,11 +213,11 @@ export async function GET(req: NextRequest) {
                     completionStatus: true,
                   },
                 },
-                subscription: {
+                mentorship: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       include: {
-                        consultantProfile: PARTY_PROFILE_SELECT,
+                        expertProfile: PARTY_PROFILE_SELECT,
                       },
                     },
                   },
@@ -240,9 +241,9 @@ export async function GET(req: NextRequest) {
       ]);
 
     const formattedSubscriptions = subscriptions.map((s) => {
-      const subscription = s.appointment?.subscription;
-      const plan = subscription?.subscriptionPlan;
-      const consultantUser = plan?.consultantProfile?.user;
+      const subscription = s.appointment?.mentorship;
+      const plan = subscription?.mentorshipPlan;
+      const consultantUser = plan?.expertProfile?.user;
       const occurrences = s.appointment?.occurrences ?? [];
       const sessionsCompleted = occurrences.filter(
         (o) => o.completionStatus === "COMPLETED",
@@ -270,9 +271,9 @@ export async function GET(req: NextRequest) {
         id: s.id,
         paymentId: s.id,
         appointmentId: s.appointment?.id ?? null,
-        subscriptionId: subscription?.id ?? null,
-        amount: s.amount,
-        currency: s.currency,
+        mentorshipId: subscription?.id ?? null,
+        amountPaise: s.amountPaise,
+        currency: SETTLEMENT_CURRENCY,
         gateway: s.paymentGateway,
         userId: s.user?.id ?? s.userId,
         userName: s.user?.name || "Unknown",
@@ -328,7 +329,7 @@ export async function GET(req: NextRequest) {
 }
 
 const MutateSubscriptionShape = {
-  subscriptionId: z.string().trim().min(1),
+  mentorshipId: z.string().trim().min(1),
   action: z.literal("CANCEL"),
 };
 
@@ -338,10 +339,10 @@ export const POST = withOpsAction(
   MutateSubscriptionShape,
   {
     mode: "gateway",
-    target: ({ body }) => ({ kind: "Subscription", id: body.subscriptionId }),
+    target: ({ body }) => ({ kind: "Subscription", id: body.mentorshipId }),
     run: async ({ body, actor }) => {
-      const existing = await prisma.subscription.findUnique({
-        where: { id: body.subscriptionId },
+      const existing = await prisma.mentorship.findUnique({
+        where: { id: body.mentorshipId },
         select: {
           id: true,
           status: true,
@@ -388,7 +389,7 @@ export const POST = withOpsAction(
           to: "CANCELLED",
           data: {
             cancelledAt: new Date(),
-            cancelledBy: actor.userId,
+            cancelledById: actor.userId,
             cancellationReason: "OTHER",
             cancellationNotes: body.reason,
           },
@@ -400,7 +401,7 @@ export const POST = withOpsAction(
         target: { kind: "Subscription", id: existing.id },
         status: 200,
         response: {
-          subscriptionId: existing.id,
+          mentorshipId: existing.id,
           previousStatus: existing.status,
           status: "CANCELLED",
         },

@@ -22,6 +22,12 @@ import {
   MAX_REMINDERS,
   REMINDER_INTERVAL_MS,
 } from "@/lib/payments/billing/dunning-policy";
+import { capturedAmountText } from "@/lib/payments/captured-amount";
+import {
+  consoleRefundStep,
+  type ConsoleRefundStep,
+} from "@/lib/payments/parked-capture-retry";
+import { UNAPPLIED_CAPTURE_STATE } from "@/lib/payments/webhooks/unapplied-capture";
 
 /** Oldest rows shown per queue, and newest rows when the queue holds more. */
 export const ATTENTION_ROW_CAP = 25;
@@ -31,6 +37,7 @@ const LAST_ERROR_MAX_CHARS = 200;
 const UNGAUGED_LIMITS_MS = {
   refundedLiveBookings: 0,
   stuckAutoRefunds: 0,
+  unappliedCaptures: 0,
 } as const;
 
 export type AttentionQueueKey =
@@ -47,6 +54,16 @@ export interface AttentionLink {
   path: string;
 }
 
+/** The one action a row offers in place: a parked capture's refund to source. */
+export interface ParkedCaptureRefundAction {
+  kind: "parkedCaptureRefund";
+  gatewayPaymentId: string;
+  /** What a click would send, in the capture's own currency, e.g. "₹500.00": the reserved amount for a resend. */
+  heldText: string;
+  /** What a click does, by the rule the refund door decides with; "waiting" disables the button. */
+  step: Exclude<ConsoleRefundStep, "refunded">;
+}
+
 export interface AttentionItem {
   id: string;
   state: string;
@@ -55,6 +72,7 @@ export interface AttentionItem {
   attempts: number | null;
   lastError: string | null;
   links: AttentionLink[];
+  action?: ParkedCaptureRefundAction;
 }
 
 export interface AttentionItems {
@@ -137,6 +155,66 @@ function splitWindow(rows: KeyedItem[], total: number): AttentionItems {
 const before = (now: Date, ms: number) => new Date(now.getTime() - ms);
 const lastError = (text: string | null): string | null =>
   text ? scrubStringValue(text).slice(0, LAST_ERROR_MAX_CHARS) : null;
+interface ParkedCaptureListed {
+  gatewayPaymentId: string;
+  gatewayOrderId: string | null;
+  reason: keyof typeof UNAPPLIED_CAPTURE_STATE;
+  currency: string;
+  amountMinor: number;
+  refundedMinor: number;
+  status: "OPEN" | "REFUND_PENDING" | "REFUNDED";
+  claimAmountMinor: number | null;
+  claimedAt: Date | null;
+  /** The capture's refunds pending at the gateway. */
+  refunds: { amountMinor: number }[];
+}
+
+/** The row's action and what it says, from the rule the refund door decides with; no gateway read. */
+function parkedCaptureAction(
+  c: ParkedCaptureListed,
+  now: Date,
+): { state: string; action: ParkedCaptureRefundAction } {
+  const step = consoleRefundStep(c, c.refunds.length, now);
+  const held = c.amountMinor - c.refundedMinor;
+  const action = (
+    actionStep: ParkedCaptureRefundAction["step"],
+    minor: number,
+  ): ParkedCaptureRefundAction => ({
+    kind: "parkedCaptureRefund",
+    gatewayPaymentId: c.gatewayPaymentId,
+    heldText: capturedAmountText(minor, c.currency),
+    step: actionStep,
+  });
+  if (step === "first_attempt" || step === "refunded") {
+    return {
+      state: UNAPPLIED_CAPTURE_STATE[c.reason],
+      action: action("first_attempt", held),
+    };
+  }
+  const reservedMinor = c.claimAmountMinor ?? held;
+  if (step === "resend_attempt") {
+    return {
+      state: `Refund of ${capturedAmountText(reservedMinor, c.currency)} got no answer from the gateway; sending it again cannot refund twice`,
+      action: action("resend_attempt", reservedMinor),
+    };
+  }
+  // A refund the database holds as pending, else the reservation still waiting for the gateway's answer.
+  const pendingMinor =
+    c.refunds.reduce((sum, r) => sum + r.amountMinor, 0) || reservedMinor;
+  return {
+    state: `Refund of ${capturedAmountText(pendingMinor, c.currency)} pending at the gateway`,
+    action: action("waiting", pendingMinor),
+  };
+}
+
+/** What was captured on which order, and what already went back. */
+function parkedCaptureLine(c: ParkedCaptureListed): string {
+  const captured = `${capturedAmountText(c.amountMinor, c.currency)} captured on order ${c.gatewayOrderId || "(none)"}`;
+  return c.refundedMinor > 0
+    ? `${captured}; ${capturedAmountText(c.refundedMinor, c.currency)} already refunded`
+    : captured;
+}
+
 const tracePayment = (id: string): AttentionLink => ({
   label: "Entity trace",
   path: `trace?kind=payment&id=${encodeURIComponent(id)}`,
@@ -159,7 +237,7 @@ const REFUNDED_LIVE_BOOKINGS = Prisma.sql`
   FROM "Payment" p
   JOIN "Refund" r ON r."paymentId" = p.id
     AND r.status = 'SUCCEEDED' AND r."deletedAt" IS NULL
-  WHERE p."paymentStatus" = 'SUCCEEDED' AND p."deletedAt" IS NULL AND p.amount > 0
+  WHERE p."paymentStatus" = 'SUCCEEDED' AND p."deletedAt" IS NULL AND p."amountPaise" > 0
     AND p.id IN (
       SELECT i."paymentId" FROM "Refund" i
       WHERE i.status = 'SUCCEEDED' AND i."deletedAt" IS NULL
@@ -174,7 +252,7 @@ const REFUNDED_LIVE_BOOKINGS = Prisma.sql`
       WHERE s."appointmentId" = p."appointmentId" AND s."userId" = p."userId"
         AND s.status IN ('CANCELLED', 'REFUNDED'))
   GROUP BY p.id
-  HAVING sum(r."amountPaise") >= p.amount`;
+  HAVING sum(r."amountPaise") >= p."amountPaise"`;
 
 const refundedLiveRowsSchema = z.array(
   z.object({
@@ -191,7 +269,7 @@ const findRefundedLivePayments = (ids: string[]) =>
     where: { id: { in: ids } },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       appointmentId: true,
       user: { select: { name: true } },
       appointment: { select: BOOKING_TITLE_SELECT },
@@ -240,9 +318,9 @@ function refundedLiveSentence(
 ): string {
   const who = p.user.name?.trim() || "A buyer";
   const booking = p.appointment ? bookingTitleOf(p.appointment) : "a booking";
-  const total = formatCurrencyAmount(p.amount, "INR");
+  const total = formatCurrencyAmount(p.amountPaise, "INR");
   const refunded =
-    outsidePaise >= p.amount
+    outsidePaise >= p.amountPaise
       ? `${who} was refunded ${total} in full outside the app for ${booking}`
       : `${who} was refunded ${total} in full for ${booking}, ${formatCurrencyAmount(outsidePaise, "INR")} of it outside the app`;
   return p.appointment && SEAT_TYPES.has(p.appointment.appointmentType)
@@ -342,6 +420,72 @@ const SOURCES: readonly AttentionSource[] = [
             ],
           },
         })),
+        total,
+      );
+    },
+  },
+  {
+    key: "unappliedCaptures",
+    label: "Captures no booking can take",
+    money: true,
+    note: "Parked once per gateway payment and never refunded on their own. Refund to source returns what is still held to the card or UPI it came from; a row leaves when the gateway says its refund is processed.",
+    read: async (now) => {
+      const where: Prisma.ParkedCaptureWhereInput = {
+        status: { in: ["OPEN", "REFUND_PENDING"] },
+      };
+      const { rows, total } = await windowOf(
+        (order, take) =>
+          prisma.parkedCapture.findMany({
+            where,
+            orderBy: [{ createdAt: order }, { id: order }],
+            take,
+            select: {
+              gatewayPaymentId: true,
+              gatewayOrderId: true,
+              paymentId: true,
+              reason: true,
+              currency: true,
+              amountMinor: true,
+              refundedMinor: true,
+              status: true,
+              claimAmountMinor: true,
+              claimedAt: true,
+              createdAt: true,
+              refunds: {
+                where: { status: "PENDING" },
+                select: { amountMinor: true },
+              },
+            },
+          }),
+        () => prisma.parkedCapture.count({ where }),
+      );
+      return splitWindow(
+        rows.map((c) => {
+          const { state, action } = parkedCaptureAction(c, now);
+          return {
+            key: c.createdAt.getTime(),
+            item: {
+              id: c.gatewayPaymentId,
+              state,
+              ageMs: now.getTime() - c.createdAt.getTime(),
+              attempts: null,
+              lastError: parkedCaptureLine(c),
+              // The trace opens by the gateway payment id, which every parked capture has.
+              links: [
+                ...(c.paymentId
+                  ? [
+                      {
+                        label: "Payment",
+                        path: `payments/${encodeURIComponent(c.paymentId)}`,
+                      },
+                    ]
+                  : []),
+                tracePayment(c.gatewayPaymentId),
+              ],
+              action,
+            },
+          };
+        }),
         total,
       );
     },
@@ -454,7 +598,7 @@ const SOURCES: readonly AttentionSource[] = [
       };
       const consultant = await windowOf(
         (order, take) =>
-          prisma.consultantPayout.findMany({
+          prisma.expertPayout.findMany({
             where,
             orderBy: [{ updatedAt: order }, { id: order }],
             take,
@@ -466,7 +610,7 @@ const SOURCES: readonly AttentionSource[] = [
               failureReason: true,
             },
           }),
-        () => prisma.consultantPayout.count({ where }),
+        () => prisma.expertPayout.count({ where }),
       );
       const org = await windowOf(
         (order, take) =>
@@ -591,28 +735,28 @@ const SOURCES: readonly AttentionSource[] = [
     read: async (now) => {
       const where: Prisma.DisputeWhereInput = {
         status: { in: [...RESPONSE_DUE_DISPUTE_STATUSES] },
-        dueBy: { lte: new Date(now.getTime() + DISPUTE_RESPONSE_LEAD_MS) },
+        dueAt: { lte: new Date(now.getTime() + DISPUTE_RESPONSE_LEAD_MS) },
       };
       const { rows, total } = await windowOf(
         (order, take) =>
           prisma.dispute.findMany({
             where,
-            orderBy: [{ dueBy: order }, { id: order }],
+            orderBy: [{ dueAt: order }, { id: order }],
             take,
-            select: { id: true, paymentId: true, status: true, dueBy: true },
+            select: { id: true, paymentId: true, status: true, dueAt: true },
           }),
         () => prisma.dispute.count({ where }),
       );
       // Measured from the deadline itself; only the listing opens 48 h early.
       return splitWindow(
         rows.map((d) => {
-          const dueBy = (d.dueBy ?? now).getTime();
+          const dueAt = (d.dueAt ?? now).getTime();
           return {
-            key: dueBy,
+            key: dueAt,
             item: {
               id: d.id,
               state: d.status,
-              ageMs: now.getTime() - dueBy,
+              ageMs: now.getTime() - dueAt,
               attempts: null,
               lastError: null,
               links: [
@@ -633,7 +777,7 @@ const SOURCES: readonly AttentionSource[] = [
     note: "Events the sweep gave up on after 7 days, or marked permanent, stay listed until the audited requeue door puts them back in the queue.",
     read: async (now, limitMs) => {
       const where: Prisma.WebhookEventWhereInput = {
-        processed: false,
+        isProcessed: false,
         receivedAt: { lte: before(now, limitMs) },
       };
       const { rows, total } = await windowOf(
@@ -675,7 +819,7 @@ const SOURCES: readonly AttentionSource[] = [
     note: "Dead letters are listed at any age; holds and recipient refusals are not.",
     read: async (now, limitMs) => {
       const cutoff = before(now, limitMs);
-      const where: Prisma.FailedEmailWhereInput = {
+      const where: Prisma.EmailOutboxWhereInput = {
         OR: [
           { status: { in: [...RETRYING] }, nextRetryAt: { lte: cutoff } },
           {
@@ -688,7 +832,7 @@ const SOURCES: readonly AttentionSource[] = [
       };
       const { rows, total } = await windowOf(
         (order, take) =>
-          prisma.failedEmail.findMany({
+          prisma.emailOutbox.findMany({
             where,
             orderBy: [{ updatedAt: order }, { id: order }],
             take,
@@ -703,7 +847,7 @@ const SOURCES: readonly AttentionSource[] = [
               updatedAt: true,
             },
           }),
-        () => prisma.failedEmail.count({ where }),
+        () => prisma.emailOutbox.count({ where }),
       );
       return splitWindow(
         rows.map((e) => ({
@@ -788,7 +932,7 @@ const SOURCES: readonly AttentionSource[] = [
 
 /**
  * The stuck items of every watched queue, read-only and in sequence for
- * `PG_POOL_MAX=1`: ten statements while each table fits the cap, two more
+ * `PG_POOL_MAX=1`: eleven statements while each table fits the cap, two more
  * (newest rows and a count) for each table that overflows it, and one more for
  * each window of refunded live bookings that names a payment.
  */

@@ -91,9 +91,9 @@ describe("sold group events", () => {
 
     const event = await prisma.class.findUniqueOrThrow({
       where: { id: cls.classId },
-      select: { retimeBy: true },
+      select: { retimeDeadlineAt: true },
     });
-    expect(event.retimeBy).not.toBeNull();
+    expect(event.retimeDeadlineAt).not.toBeNull();
     // A move is not a cancel: nothing is marked host-cancelled.
     const cancelled = await prisma.appointmentOccurrence.count({
       where: {

@@ -155,9 +155,13 @@ export async function recordSystemEvent(
   }
 
   // Not awaited: this runs on the webhook critical path, and the row above is the truth.
-  // Fixed fields only; the context stays in Postgres and only its entity id leaves.
+  emitEventTelemetry(params);
+}
+
+/** The telemetry line of a recorded event: fixed fields only; the context stays in Postgres and only its entity id leaves. */
+function emitEventTelemetry(params: RecordSystemEventParams): void {
   void emitTelemetryLog({
-    level: severityToTelemetryLevel(severity),
+    level: severityToTelemetryLevel(params.severity ?? "INFO"),
     message: params.message,
     category: params.category,
     ...(params.organizationId
@@ -167,6 +171,57 @@ export async function recordSystemEvent(
     ...jobRunField(),
     ...entityField(params.context),
   });
+}
+
+/** One event for {@link insertSystemEventsTx}. */
+export type SystemEventTxRow = Omit<
+  RecordSystemEventParams,
+  "db" | "strict"
+> & {
+  /** Set by a caller that later compare-and-sets on the row's `createdAt`. */
+  createdAt?: Date;
+};
+
+/**
+ * Inserts several events on the caller's transaction in one statement, with no
+ * telemetry; a failed insert is rethrown. Emit {@link emitSystemEventsTelemetry}
+ * after the commit, so no vendor request starts inside the transaction.
+ */
+export async function insertSystemEventsTx(
+  tx: Tx,
+  events: readonly SystemEventTxRow[],
+): Promise<void> {
+  if (events.length === 0) return;
+  await tx.systemEvent.createMany({
+    data: events.map((e) => ({
+      organizationId: e.organizationId ?? null,
+      category: e.category,
+      severity: e.severity ?? "INFO",
+      message: e.message,
+      context: withJobRunId(e.context) as Prisma.InputJsonValue,
+      correlationId: e.correlationId ?? null,
+      ...(e.createdAt ? { createdAt: e.createdAt } : {}),
+    })),
+  });
+}
+
+/** The telemetry line of each event, for events whose insert has committed. */
+export function emitSystemEventsTelemetry(
+  events: readonly SystemEventTxRow[],
+): void {
+  for (const e of events) emitEventTelemetry(e);
+}
+
+/**
+ * {@link recordSystemEvent} for several events on the caller's transaction, in
+ * one insert, each with its telemetry line; a failed insert is rethrown.
+ */
+export async function recordSystemEventsTx(
+  tx: Tx,
+  events: readonly SystemEventTxRow[],
+): Promise<void> {
+  await insertSystemEventsTx(tx, events);
+  emitSystemEventsTelemetry(events);
 }
 
 /**

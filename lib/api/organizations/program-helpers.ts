@@ -1,7 +1,7 @@
 import type { Tx, PrismaLike } from "@/lib/prisma";
 /**
  * Program / ProgramAssignment helpers — replaces the old seat-helpers.ts
- * (acquireSeat / releaseSeat) with program-entitlement primitives.
+ * (acquireSeat / releasesSeat) with program-entitlement primitives.
  *
  * A `ProgramAssignment` is the per-member entitlement row — one per
  * (Program, Membership, periodStart) tuple.
@@ -14,7 +14,7 @@ import type { Tx, PrismaLike } from "@/lib/prisma";
  *     *engagement* units (one engagement = one Appointment row = one
  *     calendar occurrence). null = unlimited (was PREPAID_UNLIMITED).
  *     CONSULTATION/WEBINAR debit 1 at checkout; CLASS debits N at
- *     enrolment (one per class day); SUBSCRIPTION debits 1 per
+ *     enrolment (one per class day); MENTORSHIP debits 1 per
  *     consultant allocation. Per-engagement *price* is governed by
  *     `priceCapPerEngagementPaise` (separate concern).
  *
@@ -200,10 +200,10 @@ export async function claimProgramAssignment(
  *   - CLASS: pass at checkout, equal to the count of distinct
  *     Appointments the learner is being enrolled in (slots are
  *     pre-allocated by the consultant; all appointments are known then).
- *   - SUBSCRIPTION: pass at slot-allocation time
+ *   - MENTORSHIP: pass at slot-allocation time
  *     (`createAppointments` in lib/booking/allocation/commit), 1 per consultant
  *     allocation — checkout creates only a placeholder appointment for
- *     SUBSCRIPTION and does NOT call this helper.
+ *     MENTORSHIP and does NOT call this helper.
  *
  * Returns the utilization snapshot. Throws `ProgramAssignmentLimitError`
  * if cap hit and overageBehavior=BLOCK.
@@ -224,7 +224,7 @@ export async function recordBookingUtilization(
      *
      * For CONSULTATION/WEBINAR/CLASS the caller knows all appointments
      * up front, so passing them here turns the upsert into a true
-     * idempotent operation. For SUBSCRIPTION the caller passes whatever
+     * idempotent operation. For MENTORSHIP the caller passes whatever
      * appointment ids are being added in this allocation batch.
      *
      * If omitted (legacy callers), behavior is unchanged: every call
@@ -280,7 +280,7 @@ export async function recordBookingUtilization(
           },
           creditPoolConfig: {
             select: {
-              creditBudgetPerCycle: true,
+              creditBudgetPaise: true,
               priceCapPerEngagementPaise: true,
               overageBehavior: true,
             },
@@ -334,7 +334,7 @@ export async function recordBookingUtilization(
 
   // LICENSED_SEAT meters by engagement COUNT against
   // `coveredEngagementsPerCycle`; CREDIT_POOL meters by PAISE against
-  // `creditBudgetPerCycle × 100` (1 credit = ₹1). Pick the unit + behavior source.
+  // `creditBudgetPaise`. Pick the unit + behavior source.
   const programType: ProgramType = assignment.program.type ?? "LICENSED_SEAT";
   const isCredit = programType === "CREDIT_POOL";
   const cap = isCredit
@@ -342,7 +342,7 @@ export async function recordBookingUtilization(
     : (assignment.program.licensedSeatConfig?.coveredEngagementsPerCycle ??
       null);
   const creditBudgetPaise = isCredit
-    ? (assignment.program.creditPoolConfig?.creditBudgetPerCycle ?? 0) * 100
+    ? (assignment.program.creditPoolConfig?.creditBudgetPaise ?? 0)
     : null;
   const behavior = isCredit
     ? (assignment.program.creditPoolConfig?.overageBehavior ?? "BLOCK")

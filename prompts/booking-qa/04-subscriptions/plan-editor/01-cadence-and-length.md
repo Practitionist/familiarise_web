@@ -123,7 +123,7 @@ Every case: run `list_console_messages` after each save, and R-02 for H1 (or H2)
 
 - Does the 400 carry a `code`? (It returns `error` + `details` only.) Note it for 13-copy.
 - `POST` with `sessionsPerWeek` missing entirely: 400, or a plan with a default? Report the outcome.
-- As B1 (no consultant profile), POST with H1's `consultantProfileId` → expect 403 "You do not have permission to create plans for this consultant profile".
+- As B1 (no consultant profile), POST with H1's `expertProfileId` → expect 403 "You do not have permission to create plans for this consultant profile".
 
 ## SU-06 — Months plan (sold in months) shows months and keeps months × 4 maths
 

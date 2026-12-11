@@ -45,7 +45,7 @@ const APPOINTMENT = {
   id: "appt-1",
   appointmentType: "CONSULTATION",
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
 };
@@ -145,7 +145,7 @@ describe("POST /api/staff/moderation/reports/[reportId]/case — authz", () => {
     expect(res.status).toBe(201);
   });
 
-  it.each(["CONSULTANT", "CONSULTEE"])("refuses %s with 403", async (role) => {
+  it.each(["CONSULTANT", "LEARNER"])("refuses %s with 403", async (role) => {
     mockSession.user = { id: "u-1", role, twoFactorEnabled: true };
     const res = await post();
     expect(res.status).toBe(403);
@@ -448,7 +448,7 @@ describe("GET /api/staff/moderation/reports/[reportId]/case", () => {
   });
 
   it("refuses a non-operator", async () => {
-    mockSession.user = { id: "u-1", role: "CONSULTEE", twoFactorEnabled: true };
+    mockSession.user = { id: "u-1", role: "LEARNER", twoFactorEnabled: true };
     expect((await get()).status).toBe(403);
   });
 

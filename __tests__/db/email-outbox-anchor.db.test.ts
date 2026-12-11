@@ -13,7 +13,7 @@ import { HELD_PRE_LAUNCH } from "../../lib/email/held";
 import { stampFirstAttempt } from "../../lib/retry/provider-window";
 
 function emailRow(entityRef: string, lastError: string | null = null) {
-  return prisma.failedEmail.create({
+  return prisma.emailOutbox.create({
     data: {
       recipient: `${randomUUID()}@example.test`,
       subject: "First attempt",
@@ -35,7 +35,7 @@ describe("first-attempt anchor", () => {
 
     const counts = await Promise.all(
       [early, late].map((at) =>
-        prisma.failedEmail.updateMany({
+        prisma.emailOutbox.updateMany({
           where: { id, firstAttemptAt: null },
           data: { firstAttemptAt: at },
         }),
@@ -43,7 +43,7 @@ describe("first-attempt anchor", () => {
     );
     expect(counts.map((c) => c.count).sort()).toEqual([0, 1]);
     const won = (
-      await prisma.failedEmail.findUniqueOrThrow({
+      await prisma.emailOutbox.findUniqueOrThrow({
         where: { id },
         select: { firstAttemptAt: true },
       })
@@ -51,11 +51,11 @@ describe("first-attempt anchor", () => {
     expect([early.getTime(), late.getTime()]).toContain(won?.getTime());
 
     await stampFirstAttempt(
-      prisma.failedEmail,
+      prisma.emailOutbox,
       id,
       new Date("2026-11-07T10:00:00Z"),
     );
-    const after = await prisma.failedEmail.findUniqueOrThrow({
+    const after = await prisma.emailOutbox.findUniqueOrThrow({
       where: { id },
       select: { firstAttemptAt: true },
     });
@@ -63,7 +63,7 @@ describe("first-attempt anchor", () => {
   });
 
   it("stamps a batch row once", async () => {
-    const batch = await prisma.failedEmailBatch.create({
+    const batch = await prisma.emailBatchOutbox.create({
       data: {
         idempotencyKey: `DB_TIER_TEST/${randomUUID()}`,
         emailType: "DB_TIER_TEST",
@@ -72,13 +72,13 @@ describe("first-attempt anchor", () => {
       select: { id: true },
     });
     const first = new Date("2026-11-06T10:00:00Z");
-    await stampFirstAttempt(prisma.failedEmailBatch, batch.id, first);
+    await stampFirstAttempt(prisma.emailBatchOutbox, batch.id, first);
     await stampFirstAttempt(
-      prisma.failedEmailBatch,
+      prisma.emailBatchOutbox,
       batch.id,
       new Date("2026-11-06T12:00:00Z"),
     );
-    const row = await prisma.failedEmailBatch.findUniqueOrThrow({
+    const row = await prisma.emailBatchOutbox.findUniqueOrThrow({
       where: { id: batch.id },
       select: { firstAttemptAt: true },
     });
@@ -93,7 +93,7 @@ describe("DEAD_LETTER_EMAIL_WHERE", () => {
       await emailRow(entityRef, "Resend 503"),
       await emailRow(entityRef, "review:provider_acceptance_unknown"),
     ];
-    const nullReason = await prisma.failedEmail.create({
+    const nullReason = await prisma.emailOutbox.create({
       data: {
         recipient: `${randomUUID()}@example.test`,
         subject: "No reason",
@@ -108,7 +108,7 @@ describe("DEAD_LETTER_EMAIL_WHERE", () => {
     await emailRow(entityRef, "policy:preference_changed");
     await emailRow(entityRef, "suppressed:COMPLAINT");
 
-    const rows = await prisma.failedEmail.findMany({
+    const rows = await prisma.emailOutbox.findMany({
       where: { AND: [DEAD_LETTER_EMAIL_WHERE, { entityRef }] },
       select: { id: true },
     });

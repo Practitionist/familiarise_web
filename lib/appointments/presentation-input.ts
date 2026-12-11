@@ -21,9 +21,10 @@ import {
   type BookingPresentationInput,
   type PaymentInput,
 } from "@/lib/dashboard/money-state";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 type Detail = TAppointmentDetail["appointment"];
-type PaymentRow = Detail["payment"][number];
+type PaymentRow = Detail["payments"][number];
 
 function toPaymentInput(
   p: PaymentRow | PaymentRow["childPayments"][number],
@@ -35,11 +36,11 @@ function toPaymentInput(
     paymentGateway: p.paymentGateway,
     receiptUrl: p.receiptUrl,
     consumerInvoice: p.consumerInvoice,
-    legs: "legs" in p ? p.legs : undefined,
+    legs: p.legs,
     refunds: p.refunds,
-    amount: p.amount,
-    taxAmount: p.taxAmount,
-    currency: p.currency,
+    amountPaise: p.amountPaise,
+    taxAmountPaise: p.taxAmountPaise,
+    currency: SETTLEMENT_CURRENCY,
     createdAt: p.createdAt,
     expiresAt: "expiresAt" in p ? p.expiresAt : null,
     capturedAt: "capturedAt" in p ? p.capturedAt : null,
@@ -57,10 +58,10 @@ export function detailEntitlement(
   a: Detail,
   now = new Date(),
 ): SubscriptionEntitlement | null {
-  const sub = a.subscription;
-  const plan = sub?.subscriptionPlan;
+  const sub = a.mentorship;
+  const plan = sub?.mentorshipPlan;
   if (
-    a.appointmentType !== "SUBSCRIPTION" ||
+    a.appointmentType !== "MENTORSHIP" ||
     !sub ||
     !plan ||
     typeof plan.sessionsPerWeek !== "number" ||
@@ -70,7 +71,7 @@ export function detailEntitlement(
     return null;
   }
   return subscriptionEntitlement({
-    ...soldTermsOf({ ...sub, subscriptionPlan: plan }),
+    ...soldTermsOf({ ...sub, mentorshipPlan: plan }),
     occurrences: normalizeOccurrences(a.occurrences).map((o) => ({
       ...o,
       endsAt: o.endsAt ?? o.startsAt,
@@ -83,7 +84,7 @@ export function detailEntitlement(
 }
 
 type Money = bigint | number | string;
-type Priced = { price: Money; priceCurrency: string };
+type Priced = { pricePaise: Money };
 type Requested = {
   status: string;
   requestedAt?: Date | string | null;
@@ -99,18 +100,17 @@ type Requested = {
 export type LifecycleRows = {
   trial?:
     | (Requested & {
-        subscriptionPlan?: {
-          trialPriceInPaise: Money;
-          priceCurrency: string;
+        mentorshipPlan?: {
+          trialPricePaise: Money;
         } | null;
       })
     | null;
   consultation?: (Requested & { consultationPlan?: Priced | null }) | null;
-  subscription?:
+  mentorship?:
     | (Requested & {
         /** #1766 — the frozen entitlement; a read without it falls back to the plan. */
         sessionsTotal?: number | null;
-        subscriptionPlan?: (Priced & { totalSessions: number }) | null;
+        mentorshipPlan?: (Priced & { totalSessions: number }) | null;
       })
     | null;
   webinar?: { status: string; webinarPlan?: Priced | null } | null;
@@ -129,11 +129,11 @@ export function lifecycleOf(
       bookedAt: a.trial.createdAt,
     };
   }
-  const request = a.consultation ?? a.subscription;
+  const request = a.consultation ?? a.mentorship;
   if (request) {
     return {
       status: request.status,
-      kind: a.consultation ? "CONSULTATION" : "SUBSCRIPTION",
+      kind: a.consultation ? "CONSULTATION" : "MENTORSHIP",
       requestedAt: request.requestedAt,
       bookedAt: request.createdAt,
     };
@@ -146,7 +146,7 @@ export function lifecycleOf(
 
 /** How a consultation or subscription began; null for a trial or an event seat. */
 export function bookingSourceOf(a: LifecycleRows): string | null {
-  return a.consultation?.bookingSource ?? a.subscription?.bookingSource ?? null;
+  return a.consultation?.bookingSource ?? a.mentorship?.bookingSource ?? null;
 }
 
 /**
@@ -177,24 +177,24 @@ export function holdDeadlineOf(args: {
 
 export function planOf(a: LifecycleRows): BookingPresentationInput["plan"] {
   if (a.trial) {
-    const p = a.trial.subscriptionPlan;
+    const p = a.trial.mentorshipPlan;
     return p
       ? {
-          pricePaise: p.trialPriceInPaise ?? 0,
-          currency: p.priceCurrency,
+          pricePaise: p.trialPricePaise ?? 0,
+          currency: SETTLEMENT_CURRENCY,
           sessions: 1,
         }
       : null;
   }
-  if (a.subscription?.subscriptionPlan) {
-    const p = a.subscription.subscriptionPlan;
+  if (a.mentorship?.mentorshipPlan) {
+    const p = a.mentorship.mentorshipPlan;
     return {
-      pricePaise: p.price,
-      currency: p.priceCurrency,
+      pricePaise: p.pricePaise,
+      currency: SETTLEMENT_CURRENCY,
       // #1766 — the entitlement frozen at purchase, not today's plan.
       sessions: sessionsTotalOf({
-        sessionsTotal: a.subscription.sessionsTotal ?? null,
-        subscriptionPlan: p,
+        sessionsTotal: a.mentorship.sessionsTotal ?? null,
+        mentorshipPlan: p,
       }),
     };
   }
@@ -203,7 +203,7 @@ export function planOf(a: LifecycleRows): BookingPresentationInput["plan"] {
     a.webinar?.webinarPlan ??
     a.class?.classPlan;
   return p
-    ? { pricePaise: p.price, currency: p.priceCurrency, sessions: 1 }
+    ? { pricePaise: p.pricePaise, currency: SETTLEMENT_CURRENCY, sessions: 1 }
     : null;
 }
 
@@ -218,23 +218,23 @@ export function toPresentationInput(
 ): BookingPresentationInput {
   const a = detail.appointment;
   const request = lifecycleOf(a);
-  const payments = a.payment.map(toPaymentInput);
+  const payments = a.payments.map(toPaymentInput);
   const source = bookingSourceOf(a);
   const holdExpiresAt = holdDeadlineOf({
-    payments: a.payment,
+    payments: a.payments,
     trialDueAt: a.trial?.paymentDueAt,
     request,
     source,
   });
-  const sponsored = a.payment.some(isSponsoredPayment);
+  const sponsored = a.payments.some(isSponsoredPayment);
   return {
     appointmentType: a.appointmentType,
     request,
     occurrences: normalizeOccurrences(a.occurrences),
     payments,
-    refunds: a.payment.flatMap((p) => p.refunds),
-    disputes: a.payment.flatMap((p) => p.disputes),
-    childPayments: a.payment.flatMap((p) =>
+    refunds: a.payments.flatMap((p) => p.refunds),
+    disputes: a.payments.flatMap((p) => p.disputes),
+    childPayments: a.payments.flatMap((p) =>
       p.childPayments
         .filter((c) => c.userId === args.viewerId)
         .map(toPaymentInput),
@@ -248,7 +248,7 @@ export function toPresentationInput(
     seatStatus:
       a.webinar || a.class
         ? (a.participants.find(
-            (p) => p.userId === args.viewerId && p.role === "CONSULTEE",
+            (p) => p.userId === args.viewerId && p.role === "LEARNER",
           )?.status ?? null)
         : null,
     plan: planOf(a),
@@ -269,7 +269,7 @@ function openReschedule(
     (o) => !o.deletedAt && isReleasedForReschedule(o),
   );
   return {
-    by: open.initiatorRole === "CONSULTANT" ? "CONSULTANT" : "REQUESTER",
+    by: open.initiatorRole === "EXPERT" ? "CONSULTANT" : "REQUESTER",
     // Unknown until the session loads; the page's own side decides meanwhile.
     mine: viewerId ? open.initiatedById === viewerId : undefined,
     proposedStartsAt: open.proposedTimes[0]?.startsAt ?? null,
@@ -337,15 +337,15 @@ export function presentationNames(
   const a = detail.appointment;
   const plan =
     a.consultation?.consultationPlan ??
-    a.subscription?.subscriptionPlan ??
-    a.trial?.subscriptionPlan ??
+    a.mentorship?.mentorshipPlan ??
+    a.trial?.mentorshipPlan ??
     a.webinar?.webinarPlan ??
     a.class?.classPlan;
-  const consultant = plan?.consultantProfile?.user?.name ?? "The consultant";
+  const consultant = plan?.expertProfile?.user?.name ?? "The consultant";
   const requester =
     a.consultation?.requestedBy?.user?.name ??
-    a.subscription?.requestedBy?.user?.name ??
-    a.trial?.consulteeProfile?.user?.name ??
+    a.mentorship?.requestedBy?.user?.name ??
+    a.trial?.learnerProfile?.user?.name ??
     null;
   // A group event has no single requester: the attendee viewing is the payer.
   const payer =
@@ -368,7 +368,7 @@ export function viewerSeatReleased(
   if (!a.webinar && !a.class) return false;
   const live = a.participants.some((p) => p.userId === userId);
   const host = a.participants.some(
-    (p) => p.userId === userId && p.role !== "CONSULTEE",
+    (p) => p.userId === userId && p.role !== "LEARNER",
   );
-  return !live && !host && a.payment.some((p) => p.userId === userId);
+  return !live && !host && a.payments.some((p) => p.userId === userId);
 }

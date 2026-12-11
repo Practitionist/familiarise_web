@@ -23,10 +23,10 @@ import { notificationScope } from "@/lib/novu/workflows";
 import { notificationHref } from "@/lib/novu/resolve-href";
 import {
   EMAIL_BUDGET_MS,
-  refundOnItsWay,
   sendAppointmentCancelledEmail,
   sendRefundProcessedEmail,
 } from "@/lib/email";
+import { refundNoticeText } from "@/lib/notifications/refund-wording";
 import {
   driveRefundOwed,
   stampOwedOrHeld,
@@ -43,6 +43,7 @@ import {
 } from "./transitions";
 import { recordExpertStrike } from "./expert-reliability";
 import { readOverlappingOutages } from "./outage-windows";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // A decided, held or parked sibling makes the booking ops-owned. A settled incident void is history, not a decision on its rebook.
 export const DECIDED_OR_PARKED = {
@@ -139,8 +140,8 @@ const CLAIM_SELECT = {
   consultationPlan: {
     select: {
       title: true,
-      consultantProfileId: true,
-      consultantProfile: {
+      expertProfileId: true,
+      expertProfile: {
         select: { userId: true, user: { select: { name: true } } },
       },
     },
@@ -150,10 +151,10 @@ const CLAIM_SELECT = {
     select: {
       id: true,
       organizationId: true,
-      payment: {
+      payments: {
         where: PAID,
         orderBy: { createdAt: "asc" },
-        select: { id: true, currency: true },
+        select: { id: true },
       },
       occurrences: {
         orderBy: { startsAt: "asc" },
@@ -190,14 +191,14 @@ export interface NoShowClaim {
   occurrenceIds: string[];
   /** Their booked times, which an outage declared since the verdict must not overlap. */
   windows: { startsAt: Date; endsAt: Date }[];
-  consultantProfileId: string;
+  expertProfileId: string;
   consultantUserId: string;
   consulteeUserId: string;
   consultantName: string;
   consulteeName: string;
   planTitle: string;
   startsAt: Date;
-  payment: { id: string; currency: string };
+  payment: { id: string };
 }
 
 /** A session of the booking as a refusal names it. */
@@ -250,13 +251,13 @@ export function judgeNoShowClaim(
   strikeOccurrenceId: string,
   by: "evidence" | "operator",
 ): NoShowJudgement {
-  const consultantUserId = row.consultationPlan?.consultantProfile?.userId;
+  const consultantUserId = row.consultationPlan?.expertProfile?.userId;
   const consulteeUserId = row.requestedBy?.userId;
   const appointment = row.appointment;
   if (!consultantUserId || !consulteeUserId || !appointment) {
     return { bar: { reason: "BOOKING_MISSING" } };
   }
-  const payment = appointment.payment[0];
+  const payment = appointment.payments[0];
   if (row.status !== AppointmentStatus.APPROVED) {
     return {
       bar: {
@@ -321,11 +322,11 @@ export function judgeNoShowClaim(
         startsAt: o.startsAt,
         endsAt: o.endsAt,
       })),
-      consultantProfileId: row.consultationPlan.consultantProfileId,
+      expertProfileId: row.consultationPlan.expertProfileId,
       consultantUserId,
       consulteeUserId,
       consultantName:
-        row.consultationPlan.consultantProfile.user?.name ?? "Consultant",
+        row.consultationPlan.expertProfile.user?.name ?? "Consultant",
       consulteeName: row.requestedBy.user?.name ?? "Consultee",
       planTitle: row.consultationPlan.title ?? "Consultation",
       startsAt: proposal[0].startsAt,
@@ -380,7 +381,7 @@ export interface SessionNoShowRefund {
   consulteeUserId: string;
   consultantName: string;
   planTitle: string;
-  payment: { id: string; currency: string };
+  payment: { id: string };
 }
 
 /**
@@ -402,7 +403,7 @@ export async function readSessionNoShow(
   const appointment = row?.appointment;
   const consulteeUserId = row?.requestedBy?.userId;
   if (!row || !appointment || !consulteeUserId) return null;
-  const payment = appointment.payment[0];
+  const payment = appointment.payments[0];
   return {
     status: row.status,
     otherSessions: appointment.occurrences.filter(
@@ -415,7 +416,7 @@ export async function readSessionNoShow(
           organizationId: appointment.organizationId,
           consulteeUserId,
           consultantName:
-            row.consultationPlan?.consultantProfile?.user?.name ?? "Consultant",
+            row.consultationPlan?.expertProfile?.user?.name ?? "Consultant",
           planTitle: row.consultationPlan?.title ?? "Consultation",
           payment,
         }
@@ -451,12 +452,12 @@ export async function settleSessionNoShowRefund(
   report: { errors: string[]; failures: RunFailureReporter },
 ): Promise<{ refunded: boolean }> {
   if (held) return { refunded: false };
-  const { refundedPaise, succeeded } = await driveNoShowRefund(
+  const { succeeded, unannouncedPaise } = await driveNoShowRefund(
     sessionNoShowRefundOwed(refund),
     refund.consultationId,
     report,
   );
-  await notifyNoShowRefund(refund, refundedPaise);
+  await notifyNoShowRefund(refund, unannouncedPaise);
   return { refunded: succeeded };
 }
 
@@ -509,7 +510,7 @@ export async function claimNoShowTx(
     where: {
       id: claim.consultationId,
       appointment: {
-        payment: { some: PAID },
+        payments: { some: PAID },
         occurrences: { some: strike, none: CLAIM_VETO },
       },
     },
@@ -518,7 +519,7 @@ export async function claimNoShowTx(
     actorUserId,
     reason: "#471 consultant no-show — auto-cancelled + refunded",
     data: {
-      cancellationReason: CancellationReason.CONSULTANT_UNAVAILABLE,
+      cancellationReason: CancellationReason.EXPERT_UNAVAILABLE,
       cancellationNotes: "#471 consultant no-show — auto-cancelled + refunded",
       cancelledAt: now,
     },
@@ -564,7 +565,7 @@ export async function claimNoShowTx(
   // One another door already owes is reported instead (first writer wins).
   const held = await stampOwedOrHeld(tx, noShowRefundOwed(claim.payment.id));
   await recordExpertStrike(tx, {
-    consultantProfileId: claim.consultantProfileId,
+    expertProfileId: claim.expertProfileId,
     organizationId: claim.organizationId,
     cause: "CONSULTANT_NO_SHOW",
     appointmentId: claim.appointmentId,
@@ -572,6 +573,21 @@ export async function claimNoShowTx(
   });
   return { held };
 }
+
+/** What the learner is told of the no-show refund the drive just made. */
+type NoShowRefundNotice = {
+  refundedPaise: number;
+  /** Still settling at the gateway: the cancellation says it started, and its settlement announces it. */
+  pending: boolean;
+  /** What no settle path announces: a gateway refund answered with no settlement status. */
+  unannouncedPaise: number;
+};
+
+const NO_REFUND: NoShowRefundNotice = {
+  refundedPaise: 0,
+  pending: false,
+  unannouncedPaise: 0,
+};
 
 /**
  * Drives a full refund a no-show stamped, through the booking front door so
@@ -583,16 +599,22 @@ async function driveNoShowRefund(
   marker: RefundOwedMarker,
   consultationId: string,
   report: { errors: string[]; failures: RunFailureReporter },
-): Promise<{ refundedPaise: number; succeeded: boolean }> {
+): Promise<{ succeeded: boolean } & NoShowRefundNotice> {
   const claim = { consultationId, payment: { id: marker.paymentId } };
   const outcome = await driveRefundOwed(marker);
   if (outcome.kind === "refunded" || outcome.kind === "replayed") {
+    const { amountRefundedPaise, rail, status } = outcome.refund;
+    // A settled refund was announced by its settle; a PENDING one is announced when it settles.
+    const unannounced =
+      outcome.kind === "refunded" && rail === "GATEWAY" && !status;
     return {
-      refundedPaise: outcome.refund.amountRefundedPaise,
       succeeded: true,
+      refundedPaise: amountRefundedPaise,
+      pending: status === "PENDING",
+      unannouncedPaise: unannounced ? amountRefundedPaise : 0,
     };
   }
-  if (outcome.kind === "settled") return { refundedPaise: 0, succeeded: true };
+  if (outcome.kind === "settled") return { succeeded: true, ...NO_REFUND };
   const refundErr =
     outcome.kind === "failed"
       ? outcome.error
@@ -615,14 +637,15 @@ async function driveNoShowRefund(
     context: { paymentId: claim.payment.id },
     skipSentry: true,
   });
-  return { refundedPaise: 0, succeeded: false };
+  return { succeeded: false, ...NO_REFUND };
 }
 
-/** Awaited notifications (staged, then attempted): the cancellation to both, the refund to the learner. */
+/** Awaited notifications (staged, then attempted): the cancellation to both, an unannounced refund to the learner. */
 async function notifyNoShowParties(
   claim: NoShowClaim,
-  refundedPaise: number,
+  refund: NoShowRefundNotice,
 ): Promise<void> {
+  const { refundedPaise } = refund;
   const dashboardUrl = notificationHref(claim.organizationId, "appointments");
   const recipients = [claim.consultantUserId, claim.consulteeUserId];
   await notifyAppointmentCancelled(recipients, {
@@ -647,7 +670,7 @@ async function notifyNoShowParties(
       reason: "Consultant did not attend the scheduled session.",
       refundText:
         refundedPaise > 0
-          ? refundOnItsWay(refundedPaise, claim.payment.currency)
+          ? refundNoticeText(refundedPaise, SETTLEMENT_CURRENCY, refund.pending)
           : undefined,
       refundUserIds: [claim.consulteeUserId],
       dashboardUrl,
@@ -655,10 +678,10 @@ async function notifyNoShowParties(
     EMAIL_BUDGET_MS.JOB,
   ).catch((e) => console.error(`[no-show] cancellation email failed:`, e));
 
-  await notifyNoShowRefund(claim, refundedPaise);
+  await notifyNoShowRefund(claim, refund.unannouncedPaise);
 }
 
-/** The refund's bell and email to the learner, once money went back. */
+/** The refund's bell and email to the learner, for a refund no settle path announces. */
 async function notifyNoShowRefund(
   party: Pick<
     SessionNoShowRefund,
@@ -674,7 +697,7 @@ async function notifyNoShowRefund(
   await notifyRefundProcessed(party.consulteeUserId, {
     ...notificationScope(party.organizationId),
     amount: refundedPaise,
-    currency: party.payment.currency,
+    currency: SETTLEMENT_CURRENCY,
     reason: "consultant no-show",
     appointmentType: "consultation",
     consultantName: party.consultantName,
@@ -685,7 +708,7 @@ async function notifyNoShowRefund(
       userId: party.consulteeUserId,
       paymentId: party.payment.id,
       amountPaise: refundedPaise,
-      currency: party.payment.currency,
+      currency: SETTLEMENT_CURRENCY,
       planTitle: party.planTitle,
     },
     { budgetMs: EMAIL_BUDGET_MS.JOB },
@@ -699,15 +722,15 @@ export async function settleClaimedNoShow(
   report: { errors: string[]; failures: RunFailureReporter },
 ): Promise<{ refunded: boolean }> {
   if (held) {
-    await notifyNoShowParties(claim, 0);
+    await notifyNoShowParties(claim, NO_REFUND);
     return { refunded: false };
   }
-  const { refundedPaise, succeeded } = await driveNoShowRefund(
+  const { succeeded, ...refund } = await driveNoShowRefund(
     noShowRefundOwed(claim.payment.id),
     claim.consultationId,
     report,
   );
-  await notifyNoShowParties(claim, refundedPaise);
+  await notifyNoShowParties(claim, refund);
   return { refunded: succeeded };
 }
 

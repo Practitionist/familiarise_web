@@ -30,7 +30,7 @@
  */
 
 import type {
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   DocumentReviewStatus,
   EarningStatus,
   PaymentStatus,
@@ -41,9 +41,10 @@ import type {
   OccurrenceCompletionStatus,
   OccurrenceOutcome,
   ParticipantStatus,
-  NewsletterStatus,
+  NewsletterMailingListMemberStatus,
+  PlatformFeedbackCategory,
   PlatformFeedbackStatus,
-  WebinarStatus,
+  ScheduledEventStatus,
 } from "@prisma/client";
 import { humanizeEnum } from "@/lib/ui/tone";
 
@@ -75,9 +76,12 @@ function resolve<K extends string>(
 
 // ───────────────────────────── Webinar / Class status ─────────────────────────────
 // A host's own event words; bookings and seats read `bookingStatus`
-// (lib/appointments/booking-status.ts). WebinarStatus and ClassStatus are enum-identical.
+// (lib/appointments/booking-status.ts). One enum serves the webinar and class lifecycles.
 
-export const EVENT_STATUS_BADGE: Record<WebinarStatus, StatusBadgeStyle> = {
+export const EVENT_STATUS_BADGE: Record<
+  ScheduledEventStatus,
+  StatusBadgeStyle
+> = {
   DRAFT: {
     label: "Draft",
     className: "bg-amber-100 text-amber-900 border-amber-200",
@@ -101,7 +105,7 @@ export const EVENT_STATUS_BADGE: Record<WebinarStatus, StatusBadgeStyle> = {
 };
 
 export const eventStatusBadge = (
-  status: WebinarStatus | string | null | undefined,
+  status: ScheduledEventStatus | string | null | undefined,
 ): StatusBadgeStyle => resolve(EVENT_STATUS_BADGE, status);
 
 // ───────────────────────────── OccurrenceCompletionStatus ─────────────────────────────
@@ -153,11 +157,11 @@ export const slotStatusBadge = (
   status: OccurrenceCompletionStatus | string | null | undefined,
 ): StatusBadgeStyle => resolve(SLOT_STATUS_BADGE, status);
 
-// ───────────────────────────── NewsletterStatus ─────────────────────────────
+// ───────────────────────────── NewsletterMailingListMemberStatus ─────────────────────────────
 // Newsletter subscription lifecycle, not event capacity.
 
 export const NEWSLETTER_STATUS_BADGE: Record<
-  NewsletterStatus,
+  NewsletterMailingListMemberStatus,
   StatusBadgeStyle
 > = {
   PENDING: {
@@ -182,8 +186,8 @@ export const NEWSLETTER_STATUS_BADGE: Record<
   },
 };
 
-export const newsletterStatusBadge = (
-  status: NewsletterStatus | string | null | undefined,
+export const mailingListMemberStatusBadge = (
+  status: NewsletterMailingListMemberStatus | string | null | undefined,
 ): StatusBadgeStyle => resolve(NEWSLETTER_STATUS_BADGE, status);
 
 // ───────────────────────────── DocumentReviewStatus ─────────────────────────────
@@ -460,21 +464,9 @@ export const REFERRAL_STATUS_BADGE: Record<ReferralStatus, StatusBadgeStyle> = {
     label: "Signed up",
     className: "bg-blue-100 text-blue-900 border-blue-200",
   },
-  QUALIFIED: {
-    label: "Qualified",
-    className: "bg-emerald-100 text-emerald-900 border-emerald-200",
-  },
-  REWARDED: {
-    label: "Rewarded",
-    className: "bg-green-100 text-green-900 border-green-200",
-  },
   EXPIRED: {
     label: "Expired",
     className: "bg-zinc-100 text-zinc-600 border-zinc-200",
-  },
-  FRAUDULENT: {
-    label: "Flagged",
-    className: "bg-red-100 text-red-900 border-red-200",
   },
   QUALIFYING: {
     label: "Waiting for first session",
@@ -498,13 +490,13 @@ export const referralStatusBadge = (
   status: ReferralStatus | string | null | undefined,
 ): StatusBadgeStyle => resolve(REFERRAL_STATUS_BADGE, status);
 
-// ───────────────────────────── ConsultantVerificationStatus ─────────────────────────────
+// ───────────────────────────── ExpertVerificationStatus ─────────────────────────────
 // PENDING_VERIFICATION is ACTIONABLE (the consultant must complete/submit
 // their verification from Settings) — the old overlay's passive "Awaiting
 // Verification" copy contradicted SettingsTab and stranded new consultants.
 
 export const VERIFICATION_STATUS_BADGE: Record<
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   StatusBadgeStyle
 > = {
   PENDING_VERIFICATION: {
@@ -526,7 +518,7 @@ export const VERIFICATION_STATUS_BADGE: Record<
 };
 
 export const verificationStatusBadge = (
-  status: ConsultantVerificationStatus | string | null | undefined,
+  status: ExpertVerificationStatus | string | null | undefined,
 ): StatusBadgeStyle => resolve(VERIFICATION_STATUS_BADGE, status);
 
 // ───────────────────────────── Sponsoring-org helper ─────────────────────────────
@@ -541,6 +533,19 @@ export const PLATFORM_FEEDBACK_STATUS_LABEL: Record<
   IN_PROGRESS: "In progress",
   RESOLVED: "Resolved",
   CLOSED: "Closed",
+};
+
+/** Platform feedback category; the product page offers every value but SUPPORT_FLOW. */
+export const PLATFORM_FEEDBACK_CATEGORY_LABEL: Record<
+  PlatformFeedbackCategory,
+  string
+> = {
+  BUG_REPORT: "Bug report",
+  FEATURE_REQUEST: "Feature request",
+  GENERAL: "General",
+  PERFORMANCE: "Performance",
+  UI_UX: "Design and usability",
+  SUPPORT_FLOW: "Support",
 };
 
 /**

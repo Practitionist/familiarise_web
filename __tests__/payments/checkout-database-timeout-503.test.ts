@@ -10,7 +10,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...a: unknown[]) => $transaction(...a),
-    consultantProfile: { findUnique: jest.fn(async () => null) },
+    expertProfile: { findUnique: jest.fn(async () => null) },
   },
 }));
 const PRICED = {
@@ -19,7 +19,7 @@ const PRICED = {
   taxAmount: 0,
   currency: "INR",
   creditsApplied: 0,
-  consulteeProfileId: "cp-1",
+  learnerProfileId: "cp-1",
   gstRegime: "UNREGISTERED",
 };
 // The real price derivation unless a case resolves it, so its own transaction can expire.
@@ -77,6 +77,7 @@ import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { DriverAdapterError } from "@prisma/driver-adapter-utils";
 import { POST } from "../../app/api/checkout/route";
+import { CHECKOUT_REQUEST_DEADLINE_MS } from "../../lib/payments/checkout/request-deadline";
 import {
   busyRetryToast,
   fetchCheckoutWithBusyRetry,
@@ -155,6 +156,8 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks());
 
+const PRE_COMMIT_TX_OPTIONS = { maxWait: 2_000, timeout: 8_000 };
+
 const DATABASE_BUSY_BODY = {
   errorType: "DATABASE_BUSY",
   retryAfter: 5,
@@ -162,13 +165,12 @@ const DATABASE_BUSY_BODY = {
 };
 
 describe("a database timeout before the booking commits answers a typed 503", () => {
-  it("the pricing transaction past its 5 s timeout", async () => {
-    $transaction.mockRejectedValueOnce(expiredTransaction(5000, 5610));
+  it("the pricing transaction past its 8 s timeout", async () => {
+    $transaction.mockRejectedValueOnce(expiredTransaction(8000, 8610));
 
     const res = await POST(webinarCheckout());
 
-    // The pricing transaction passes no options, so Prisma's 5 s default applies.
-    expect($transaction.mock.calls[0]).toHaveLength(1);
+    expect($transaction.mock.calls[0][1]).toEqual(PRE_COMMIT_TX_OPTIONS);
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject(DATABASE_BUSY_BODY);
     const context = soleCapture();
@@ -176,12 +178,13 @@ describe("a database timeout before the booking commits answers a typed 503", ()
     expect(context.tags?.expected).toBe("true");
   });
 
-  it("the in-lock revalidation past its 5 s timeout", async () => {
+  it("the in-lock revalidation past its 8 s timeout", async () => {
     calculateAmountAndValidate.mockResolvedValueOnce(PRICED);
-    $transaction.mockRejectedValueOnce(expiredTransaction(5000, 5085));
+    $transaction.mockRejectedValueOnce(expiredTransaction(8000, 8085));
 
     const res = await POST(webinarCheckout());
 
+    expect($transaction.mock.calls[0][1]).toEqual(PRE_COMMIT_TX_OPTIONS);
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject(DATABASE_BUSY_BODY);
     expect(soleCapture().level).toBe("warning");
@@ -213,13 +216,17 @@ describe("a database timeout before the booking commits answers a typed 503", ()
   it("the booking transaction past its timeout: rolled back, the minted order retired", async () => {
     calculateAmountAndValidate.mockResolvedValueOnce(PRICED);
     revalidateInsideLock.mockResolvedValueOnce(null);
-    $transaction.mockRejectedValueOnce(expiredTransaction(25_000, 25_040));
+    $transaction.mockRejectedValueOnce(expiredTransaction(9_000, 9_040));
 
     const res = await POST(consultationCheckout());
 
-    expect($transaction).toHaveBeenCalledWith(
-      expect.any(Function),
-      expect.objectContaining({ timeout: 25_000 }),
+    // The commit's connection wait and run end by the request deadline.
+    const limits = $transaction.mock.calls[0][1] as {
+      maxWait: number;
+      timeout: number;
+    };
+    expect(limits.maxWait + limits.timeout).toBeLessThanOrEqual(
+      CHECKOUT_REQUEST_DEADLINE_MS,
     );
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject(DATABASE_BUSY_BODY);

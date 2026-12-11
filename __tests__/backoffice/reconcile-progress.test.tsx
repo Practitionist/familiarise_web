@@ -29,7 +29,7 @@ beforeEach(() => {
     ledgerReport: {
       id: "report-1",
       runAt: "2026-10-23T00:00:00Z",
-      ok: false,
+      isBalanced: false,
       scope: "full",
       status: "RUNNING",
     },

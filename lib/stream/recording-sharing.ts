@@ -23,6 +23,7 @@ import {
   type RecordingSourceOption,
   type RecordingSourceView,
 } from "@/lib/stream/recording-sharing-contract";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 /**
  * A class batch's or webinar run's pinned recording source: another run of the
@@ -32,14 +33,14 @@ import {
 
 interface Actor {
   role: string | null | undefined;
-  consultantProfileId: string | null | undefined;
+  expertProfileId: string | null | undefined;
 }
 
 /** The plan predicate the batch and run update routes use: the owner, or ADMIN/STAFF. */
 function managedPlan(actor: Actor) {
   return isPrivileged(actor.role)
     ? {}
-    : { consultantProfileId: actor.consultantProfileId ?? "__none__" };
+    : { expertProfileId: actor.expertProfileId ?? NO_ROW_ID };
 }
 
 /** A run that has started a session that was not cancelled or moved. */

@@ -24,6 +24,7 @@ import {
 import type { CheckoutInput } from "@/schemas/checkout";
 import { returnDiscountUse } from "@/lib/payments/checkout/discount-use";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
+import { CHECKOUT_PRE_COMMIT_TX_OPTIONS } from "@/lib/payments/checkout/request-deadline";
 
 /** Why a superseded open order's booking was cancelled (#1463). */
 export const SUPERSEDED_HOLD_NOTE =
@@ -58,8 +59,7 @@ export const SUPERSEDED_HOLD_NOTE =
 export interface ReusableOrder {
   id: string;
   paymentIntent: string;
-  amount: number;
-  currency: string;
+  amountPaise: number;
   isMockPayment: boolean;
   /** #1861 L1 — the hold's end, echoed so Checkout can time out before it. */
   expiresAt?: Date | null;
@@ -92,7 +92,7 @@ export function slotRunWindow(
 /** The buyer's checkout target: the same item is the same buyer, scope, gateway and booking. */
 export interface OpenOrderTarget {
   userId: string;
-  appointmentType: "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS";
+  appointmentType: "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
   planId: string;
   eventId?: string;
   organizationId: string | null;
@@ -113,10 +113,10 @@ const START_NOW_SKEW_MS = 60_000;
 function startedNow(sub: {
   schedulingPeriodStartsAt: Date;
   createdAt: Date;
-  renewedFromSubscriptionId: string | null;
+  renewedFromMentorshipId: string | null;
 }): boolean {
   return (
-    sub.renewedFromSubscriptionId === null &&
+    sub.renewedFromMentorshipId === null &&
     sub.schedulingPeriodStartsAt.getTime() <=
       sub.createdAt.getTime() + START_NOW_SKEW_MS
   );
@@ -152,7 +152,7 @@ export async function findReusablePendingOrderPayment(
       continue;
     }
     // A changed coupon, credit choice or tax profile prices differently: expire and mint fresh.
-    if (entry.order.amount !== params.expectedAmountPaise) {
+    if (entry.order.amountPaise !== params.expectedAmountPaise) {
       supersede.push({ id: entry.order.id, reason: "amount-mismatch" });
       continue;
     }
@@ -210,7 +210,7 @@ export function openOrderTargetOf(
           },
         }
       : {}),
-    ...(appointmentType === "SUBSCRIPTION"
+    ...(appointmentType === "MENTORSHIP"
       ? {
           schedulingPeriod: resolvedSchedulingPeriod ?? requestedPeriod,
           // No start, or one already past, is clamped by resolvePlanStart to the request's clock.
@@ -263,8 +263,8 @@ async function classifyOpenOrders(
     case "CONSULTATION":
       planScope = { consultation: { consultationPlanId: params.planId } };
       break;
-    case "SUBSCRIPTION":
-      planScope = { subscription: { subscriptionPlanId: params.planId } };
+    case "MENTORSHIP":
+      planScope = { mentorship: { mentorshipPlanId: params.planId } };
       break;
     case "WEBINAR":
       planScope = params.eventId ? { webinarId: params.eventId } : null;
@@ -295,8 +295,7 @@ async function classifyOpenOrders(
     select: {
       id: true,
       paymentIntent: true,
-      amount: true,
-      currency: true,
+      amountPaise: true,
       isMockPayment: true,
       expiresAt: true,
       discountCodeId: true,
@@ -309,16 +308,16 @@ async function classifyOpenOrders(
             // single bookable window so a pathological row cannot widen the read.
             take: 48,
           },
-          subscription: {
+          mentorship: {
             select: {
               schedulingPeriodStartsAt: true,
               schedulingPeriodEndsAt: true,
               createdAt: true,
-              renewedFromSubscriptionId: true,
+              renewedFromMentorshipId: true,
             },
           },
           participants: {
-            where: { userId: params.userId, role: "CONSULTEE" },
+            where: { userId: params.userId, role: "LEARNER" },
             select: { status: true },
           },
         },
@@ -379,12 +378,12 @@ async function classifyOpenOrders(
         continue;
       }
     }
-    if (params.appointmentType === "SUBSCRIPTION") {
+    if (params.appointmentType === "MENTORSHIP") {
       const reqPeriod = params.schedulingPeriod ?? null;
       // Subscription windows ride the SAME slot rows as consultations when
       // direct-slot booked, or live on `appointment.subscription` when minted
       // as a scheduling-period placeholder (which has no occurrences yet).
-      const subRow = appt?.subscription;
+      const subRow = appt?.mentorship;
       const rowPeriod =
         slotRunWindow(appt?.occurrences) ??
         (subRow?.schedulingPeriodStartsAt && subRow?.schedulingPeriodEndsAt
@@ -448,6 +447,8 @@ async function classifyOpenOrders(
 export async function releaseSupersededHolds(params: {
   paymentIds: string[];
   userId: string;
+  /** The release transaction's limits; checkout shrinks them to the request's time left. */
+  txOptions?: { maxWait: number; timeout: number };
 }): Promise<void> {
   const holdNotices = await prisma.$transaction(async (tx: Tx) => {
     const claimWhere = {
@@ -486,7 +487,7 @@ export async function releaseSupersededHolds(params: {
         webinarId: true,
         classId: true,
         consultation: { select: { id: true } },
-        subscription: { select: { id: true } },
+        mentorship: { select: { id: true } },
       },
     });
 
@@ -537,9 +538,9 @@ export async function releaseSupersededHolds(params: {
             },
           });
         }
-        if (appointment.subscription) {
+        if (appointment.mentorship) {
           await transitionSubscriptionRequest(tx, {
-            where: { id: appointment.subscription.id },
+            where: { id: appointment.mentorship.id },
             to: "CANCELLED",
             fromIn: ["PENDING"],
             actorUserId: params.userId,
@@ -564,6 +565,6 @@ export async function releaseSupersededHolds(params: {
       }
     }
     return notices;
-  });
+  }, params.txOptions ?? CHECKOUT_PRE_COMMIT_TX_OPTIONS);
   await flushBackupInterestNotices(holdNotices);
 }

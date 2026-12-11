@@ -2,7 +2,7 @@
 
 import type { TConsultantProfile } from "types/consultant";
 import { Card, CardContent } from "@/components/ui/card";
-import { SettingsSkeleton } from "@/components/dashboard/DashboardSkeletons";
+import { SettingsBodySkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { AvailabilitySection } from "../settings/sections/AvailabilitySection";
 import { SettingsFormActions } from "../settings/SettingsFormActions";
 import { AvailabilitySaveConfirm } from "../settings/AvailabilitySaveConfirm";
@@ -15,9 +15,12 @@ import { useConsultantSettingsForm } from "../settings/use-consultant-settings-f
 export function AvailabilityForm({
   consultant,
 }: Readonly<{ consultant: TConsultantProfile }>) {
-  const form = useConsultantSettingsForm(consultant, { scheduleSwitch: true });
+  const form = useConsultantSettingsForm(consultant, {
+    scheduleSwitch: true,
+    hours: true,
+  });
 
-  if (form.timezoneLoading) return <SettingsSkeleton />;
+  if (form.timezoneLoading) return <SettingsBodySkeleton />;
 
   return (
     <>
@@ -51,6 +54,7 @@ export function AvailabilityForm({
         <SettingsFormActions
           isSaving={form.isSaving}
           onReset={form.reset}
+          resetLabel={form.resetLabel}
           saveBlockedReason={form.saveBlockedReason}
         />
       </form>
@@ -59,6 +63,7 @@ export function AvailabilityForm({
         consultantId={consultant.id}
         preview={form.pendingSave?.preview ?? null}
         saved={form.pendingSave?.saved ?? false}
+        reloadFailed={form.hoursReloadFailed}
         onConfirm={form.confirmPendingSave}
         onClose={form.cancelPendingSave}
       />

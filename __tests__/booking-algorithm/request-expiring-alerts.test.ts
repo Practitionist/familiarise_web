@@ -20,7 +20,7 @@ const expiringRow = (id: string) => ({
   requestedBy: { user: { name: "Olivia" } },
   consultationPlan: {
     title: "Mentorship",
-    consultantProfile: { id: `cp_${id}`, user: { id: `u_${id}` } },
+    expertProfile: { id: `cp_${id}`, user: { id: `u_${id}` } },
   },
   appointment: { organizationId: null },
 });
@@ -35,7 +35,7 @@ jest.mock("../../lib/prisma", () => {
       findFirst: jest.fn(async () => null),
       updateMany: jest.fn(),
     },
-    subscription: {
+    mentorship: {
       findMany: jest.fn(async () => []),
       findFirst: jest.fn(async () => null),
       updateMany: jest.fn(),
@@ -59,7 +59,7 @@ jest.mock("../../lib/prisma", () => {
         throw new Error("outbox insert timed out");
       }),
     },
-    failedEmail: { findMany: jest.fn(async () => []) },
+    emailOutbox: { findMany: jest.fn(async () => []) },
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
   };
   return { __esModule: true, default: db };
@@ -67,8 +67,13 @@ jest.mock("../../lib/prisma", () => {
 jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: jest.fn(),
 }));
+const mockLease = { controller: new AbortController() };
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: mockLease.controller.signal }),
 }));
 jest.mock("../../lib/booking/expiry-notices", () => ({
   UNANSWERED_REQUEST_REASON: "unanswered",
@@ -98,4 +103,23 @@ it("a bell write failure is reported once per run, never per request", async () 
   expect(result.errors.filter((e) => e.includes("bell"))).toEqual([
     "2 request-expiring bell(s) failed to stage; retried next run",
   ]);
+});
+
+it("a lease lost while one request's alert stages starts no alert for the next", async () => {
+  jest.spyOn(console, "log").mockImplementation(() => {});
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  const db = jest.requireMock("../../lib/prisma").default as {
+    notificationOutbox: { upsert: jest.Mock };
+  };
+  db.notificationOutbox.upsert.mockClear();
+  db.notificationOutbox.upsert.mockImplementationOnce(async () => {
+    mockLease.controller.abort();
+    throw new Error("outbox insert timed out");
+  });
+
+  await expireStaleRequests().finally(() => {
+    mockLease.controller = new AbortController();
+  });
+
+  expect(db.notificationOutbox.upsert).toHaveBeenCalledTimes(1);
 });

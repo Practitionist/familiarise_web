@@ -58,7 +58,7 @@ gated on `Boolean(process.env.NEXT_PUBLIC_SENTRY_DSN)`, so a missing value
 disables Sentry by design and without an error; set the DSN on the context you
 are testing and do not go looking at whether it is valid.
 
-**A2 — Does the code path report at all?** Read it. If it has no `reportSentryError`/`reportSentryMessage` call, or swallows the error in a `catch` that only logs, the event was never intended. The canonical shape of this bug is on the `maintenance` skill's list: a post-commit `scheduleAfter` failure or a `recordSystemError` whose rejection was unhandled. Both are fixed; grep for `.catch(() => {})` near any error you expected to be reported.
+**A2 — Does the code path report at all?** Read it. If it has no `reportSentryError`/`reportSentryMessage` call, or swallows the error in a `catch` that only logs, the event was never intended. The canonical shape of this bug is on the `jobs` skill's list: a post-commit `scheduleAfter` failure or a `recordSystemError` whose rejection was unhandled. Both are fixed; grep for `.catch(() => {})` near any error you expected to be reported.
 
 **A3 — Is the SDK initialised in this runtime?** Three runtimes call `initSentry()` from `sentry.shared.config.ts`: server, edge, and client via `instrumentation-client.ts`. A runtime added later does not call it, and `instrumentation.ts` must register the server hooks. A bare-Node job needs `initJobSentry()` from `lib/observability/job-sentry.ts` and a `flushJobSentry()` with a budget before exit — a job missing either is invisible however loudly it fails.
 

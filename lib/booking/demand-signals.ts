@@ -31,7 +31,7 @@ const HOUR_MS = 3_600_000;
 
 /** The signals that fire for this read; none for a paused expert, who sees the paused notice. */
 export function demandSignals(d: ExpertDemand, now: Date): DemandSignal[] {
-  if (!d.acceptingRequests) return [];
+  if (!d.isAcceptingRequests) return [];
   const fired: DemandSignal[] = [];
   const openLimit =
     d.maxOpenRequests === null

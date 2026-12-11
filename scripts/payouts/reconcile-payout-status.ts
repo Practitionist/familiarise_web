@@ -25,11 +25,13 @@ import {
 import { resolveRazorpayXCredentials } from "@/lib/payments/payouts/razorpay-payouts";
 import {
   type PayoutLookup,
-  WEBHOOK_STATUS_MAP,
   getRazorpayPayoutStatus,
-  mapGatewayStatus,
-  retireUnknownGatewayPayout,
 } from "@/lib/payments/payouts/payout-gateway-lookup";
+import {
+  CONSULTANT_STATUS_FOR_READ,
+  classifyPayoutStatusRead,
+  type PayoutStatusRead,
+} from "@/lib/payments/payouts/shared-lifecycle";
 import {
   DEFAULT_RECONCILE_LIMIT,
   LEAST_RECENTLY_RECONCILED,
@@ -37,8 +39,16 @@ import {
   stampConsultantPayoutsReconciled,
   stampOrgPayoutsReconciled,
 } from "@/lib/payments/payouts/reconcile-cursor";
-import { startDeadline } from "@/lib/cron/run-deadline";
-import { reportSentryMessage } from "@/lib/observability/report";
+import {
+  startDeadline,
+  startDeadlineShare,
+  untilAborted,
+} from "@/lib/cron/run-deadline";
+import {
+  createRunFailureReporter,
+  type RunFailureReporter,
+} from "@/lib/observability/run-failures";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // Only reconcile payouts older than 48 hours (give webhooks time)
 const MIN_AGE_HOURS = 48;
@@ -53,9 +63,8 @@ export interface PayoutReconciliationResult {
   completedCount: number;
   failedCount: number;
   skippedCount: number;
-  /** #1757 — rows retired FAILED because the gateway does not know their id. */
-  retiredCount: number;
-  retired: string[];
+  /** Payouts left as they were because the gateway does not know their id. */
+  held: string[];
   discrepancies: string[];
   errors: string[];
   timestamp: string;
@@ -68,7 +77,7 @@ const COMPLETED_REVERSAL_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 function stalePayoutWhere(
   minAge: Date,
   maxAge: Date,
-): Prisma.ConsultantPayoutWhereInput {
+): Prisma.ExpertPayoutWhereInput {
   return {
     status: { in: [PayoutStatus.PENDING, PayoutStatus.PROCESSING] },
     updatedAt: {
@@ -81,7 +90,7 @@ function stalePayoutWhere(
 
 function recentCompletedPayoutWhere(
   cutoff: Date,
-): Prisma.ConsultantPayoutWhereInput {
+): Prisma.ExpertPayoutWhereInput {
   return {
     status: PayoutStatus.COMPLETED,
     providerPayoutId: { not: null },
@@ -109,7 +118,7 @@ export async function hasPayoutStatusReconcileWork(
   const t = now.getTime();
   const reversalCutoff = new Date(t - COMPLETED_REVERSAL_WINDOW_MS);
   if (outOfTime()) return true;
-  const consultant = await db.consultantPayout.findFirst({
+  const consultant = await db.expertPayout.findFirst({
     where: {
       OR: [
         stalePayoutWhere(
@@ -138,35 +147,86 @@ export async function reconcilePayoutStatus(
   opts: { limit?: number; startedAt?: number } = {},
 ): Promise<PayoutReconciliationResult> {
   const limit = opts.limit ?? DEFAULT_RECONCILE_LIMIT;
-  const pastDeadline = startDeadline(opts.startedAt);
+  const startedAt = opts.startedAt ?? Date.now();
   return withCronLock(
     "reconcile-payout-status",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => reconcilePayoutStatusUnlocked(limit, pastDeadline),
+    ({ signal }) => reconcilePayoutStatusUnlocked(limit, startedAt, signal),
+  );
+}
+
+/** A completed payout whose reversal check could not run is left as it is and surfaced, never silently skipped. */
+function noteUncheckedCompletedPayout(
+  read: PayoutStatusRead,
+  payoutId: string,
+  out: { held: string[]; errors: string[]; failures: RunFailureReporter },
+): void {
+  if (read.kind !== "HOLD") return;
+  if (read.why === "OTHER_DEBIT_ACCOUNT") {
+    noteOtherDebitAccount(payoutId, read.detail, out);
+    return;
+  }
+  if (read.why !== "UNKNOWN_ID") {
+    out.errors.push(
+      `Completed payout check could not read ${payoutId}: ${read.detail}`,
+    );
+    return;
+  }
+  out.held.push(payoutId);
+  out.failures.add(
+    "payout.status-read-held",
+    new Error("A payout's gateway id is unknown to the gateway; held"),
+    { payoutId, detail: read.detail, completed: true },
+    { level: "error" },
+  );
+}
+
+/** A payout sent under another debit account, or one that recorded none, is not read here: it is held and reported once per run. */
+function noteOtherDebitAccount(
+  payoutId: string,
+  detail: string,
+  out: { held: string[]; failures: RunFailureReporter },
+): void {
+  out.held.push(payoutId);
+  out.failures.add(
+    "payout.read-under-other-debit-account",
+    new Error(
+      "A payout's status is not read under a debit account other than the one its first send recorded; held",
+    ),
+    { payoutId, detail },
+    { level: "error" },
   );
 }
 
 async function reconcilePayoutStatusUnlocked(
   limit: number,
-  pastDeadline: () => boolean,
+  startedAt: number,
+  signal: AbortSignal,
 ): Promise<PayoutReconciliationResult> {
+  // Held payouts stay in the stale cohort, so it stops starting rows at half the run's budget:
+  // the completed-payout reversal checks always get the rest.
+  const staleDeadline = untilAborted(
+    startDeadlineShare(0.5, startedAt),
+    signal,
+  );
+  const pastDeadline = untilAborted(startDeadline(startedAt), signal);
   const errors: string[] = [];
   const discrepancies: string[] = [];
   let reconciledCount = 0;
   let completedCount = 0;
   let failedCount = 0;
   let skippedCount = 0;
-  let retiredCount = 0;
-  const retired: string[] = [];
+  const held: string[] = [];
+  const failures = createRunFailureReporter("payments");
 
   const minAge = new Date(Date.now() - MIN_AGE_HOURS * 60 * 60 * 1000);
   const maxAge = new Date(Date.now() - MAX_AGE_DAYS * 24 * 60 * 60 * 1000);
 
   // Find stale PENDING or PROCESSING payouts
-  const stalePayouts = await prisma.consultantPayout.findMany({
+  const stalePayouts = await prisma.expertPayout.findMany({
     where: stalePayoutWhere(minAge, maxAge),
     include: {
-      consultantProfile: {
+      expertProfile: {
         include: {
           user: { select: { email: true, name: true } },
         },
@@ -195,7 +255,7 @@ async function reconcilePayoutStatusUnlocked(
   const staleStarted = await pollInRotation(
     stalePayouts,
     stampConsultantPayoutsReconciled,
-    pastDeadline,
+    staleDeadline,
     (payout, err) =>
       errors.push(
         `Payout ${payout.id}: ${err instanceof Error ? err.message : String(err)}`,
@@ -206,10 +266,10 @@ async function reconcilePayoutStatusUnlocked(
       console.log(`   Provider Payout ID: ${payout.providerPayoutId}`);
       console.log(`   Current Status: ${payout.status}`);
       console.log(
-        `   Consultant: ${payout.consultantProfile.user.name || "Unknown"}`,
+        `   Consultant: ${payout.expertProfile.user.name || "Unknown"}`,
       );
       console.log(
-        `   Amount: ${payout.currency} ${(payout.amount / 100).toFixed(2)}`,
+        `   Amount: ${SETTLEMENT_CURRENCY} ${(payout.amountPaise / 100).toFixed(2)}`,
       );
       console.log(`   Last updated: ${payout.updatedAt.toISOString()}`);
 
@@ -229,91 +289,71 @@ async function reconcilePayoutStatusUnlocked(
           skippedCount++;
           return;
         }
-        lookup = await getRazorpayPayoutStatus(payout.providerPayoutId);
+        lookup = await getRazorpayPayoutStatus(payout.providerPayoutId, payout);
       } else {
         console.log(`   Skipping - unsupported gateway: ${payout.provider}`);
         skippedCount++;
         return;
       }
 
-      // #1757 — an id the gateway has no record of is terminal for this row, not
-      // a run failure: FAILED via the canonical handler (releases earnings, TDS).
-      if (lookup?.kind === "unknown_id") {
-        await retireUnknownGatewayPayout(
+      if (lookup?.kind === "other_debit_account") {
+        noteOtherDebitAccount(payout.id, lookup.detail, { held, failures });
+        skippedCount++;
+        return;
+      }
+      // An id the gateway does not know proves nothing about the money: the row stays as it is.
+      const read = lookup ? classifyPayoutStatusRead(lookup) : null;
+      if (read?.kind === "HOLD" && read.why === "UNKNOWN_ID") {
+        console.warn(
+          `   Gateway does not know ${payout.providerPayoutId} (${read.detail}) - holding`,
+        );
+        held.push(payout.id);
+        failures.add(
+          "payout.status-read-held",
+          new Error("A payout's gateway id is unknown to the gateway; held"),
           {
-            provider: payout.provider,
+            payoutId: payout.id,
             providerPayoutId: payout.providerPayoutId,
+            detail: read.detail,
           },
-          lookup.detail,
+          { level: "error" },
         );
-        retiredCount++;
-        retired.push(payout.id);
         return;
       }
 
-      if (!lookup || lookup.kind === "gateway_error") {
-        console.log(`   Could not get status from gateway - skipping`);
-        const detailSuffix = lookup ? ` (${lookup.detail})` : "";
-        errors.push(
-          `Payout ${payout.id}: Could not query gateway status${detailSuffix}`,
-        );
+      if (!read || read.kind === "HOLD") {
+        console.log(`   The status read proved nothing - skipping`);
+        if (read?.why !== "UNKNOWN_STATUS") {
+          errors.push(
+            `Payout ${payout.id}: Could not query gateway status${read ? ` (${read.detail})` : ""}`,
+          );
+        }
         skippedCount++;
         return;
       }
 
-      const gatewayStatus = lookup;
-
-      console.log(`   Gateway status: ${gatewayStatus.status}`);
-
-      // Map gateway status to our status
-      const mappedStatus = mapGatewayStatus(
-        payout.provider,
-        gatewayStatus.status,
-      );
-
-      if (!mappedStatus) {
-        console.log(`   Unknown gateway status - skipping`);
-        skippedCount++;
-        return;
-      }
+      const mappedStatus = CONSULTANT_STATUS_FOR_READ[read.kind];
+      console.log(`   Gateway status: ${read.gatewayStatus}`);
 
       // Update if status changed
       if (mappedStatus !== payout.status) {
-        const discrepancy = `Payout ${payout.id}: DB shows ${payout.status}, gateway shows ${gatewayStatus.status} (${mappedStatus})`;
+        const discrepancy = `Payout ${payout.id}: DB shows ${payout.status}, gateway shows ${read.gatewayStatus} (${mappedStatus})`;
         discrepancies.push(discrepancy);
         console.log(`   ⚠️ DISCREPANCY: ${discrepancy}`);
 
-        // #677 PM-15 — the old inline `status=COMPLETED` + `earnings PAID` flip
-        // bypassed the canonical webhook handler, so on this reconcile path TDS
-        // was never recorded, the payout ledger postings (revenue/payable
-        // counters) never ran, and the gateway UTR was dropped. Delegate the
-        // full money recording to handlePayoutWebhook, the same engine the live
-        // webhook uses. It claims `status notIn [COMPLETED, CANCELLED]`, so it is
-        // idempotent against a live webhook racing this reconcile — whichever
-        // fires first wins and the other no-ops.
-        const webhookStatus = WEBHOOK_STATUS_MAP[mappedStatus];
-        if (!webhookStatus) {
-          // mapGatewayStatus only yields COMPLETED/PROCESSING/FAILED/CANCELLED,
-          // so this is unreachable; keep it explicit rather than silently drop.
-          console.log(`   No webhook mapping for ${mappedStatus} - skipping`);
-          skippedCount++;
-          return;
+        // The webhook engine records the money for every transition and is idempotent against a live webhook.
+        let failureReason: string | undefined;
+        if (read.kind === "FAILED") {
+          failureReason = read.gatewayReason || read.gatewayStatus;
+        } else if (read.kind === "REVERSED") {
+          failureReason = `gateway reversed pre-completion (net-zero round trip): ${read.gatewayReason || read.gatewayStatus}`;
         }
-
         await handlePayoutWebhook(
           payout.provider,
           payout.providerPayoutId,
-          webhookStatus,
-          mappedStatus === PayoutStatus.FAILED
-            ? (gatewayStatus.status.toLowerCase() === "reversed"
-                ? "gateway reversed pre-completion (net-zero round trip): "
-                : "") +
-                (gatewayStatus.failureMessage ||
-                  gatewayStatus.failureReason ||
-                  gatewayStatus.status)
-            : undefined,
-          // UTR persists only on the COMPLETED branch inside the handler.
-          gatewayStatus.utr,
+          mappedStatus,
+          failureReason,
+          read.kind === "COMPLETED" ? read.utr : undefined,
         );
 
         console.log(
@@ -338,12 +378,13 @@ async function reconcilePayoutStatusUnlocked(
   const completedReversalCutoff = new Date(
     Date.now() - COMPLETED_REVERSAL_WINDOW_MS,
   );
-  const recentCompletedPayouts = await prisma.consultantPayout.findMany({
+  const recentCompletedPayouts = await prisma.expertPayout.findMany({
     where: recentCompletedPayoutWhere(completedReversalCutoff),
     select: {
       id: true,
       providerPayoutId: true,
       provider: true,
+      debitAccountHash: true,
     },
     orderBy: [LEAST_RECENTLY_RECONCILED, { processedAt: "desc" }],
     take: limit,
@@ -365,17 +406,18 @@ async function reconcilePayoutStatusUnlocked(
         return;
       }
       try {
-        const gatewayStatus = await getRazorpayPayoutStatus(
-          completed.providerPayoutId,
+        const read = classifyPayoutStatusRead(
+          await getRazorpayPayoutStatus(completed.providerPayoutId, completed),
         );
-        if (
-          gatewayStatus.kind === "status" &&
-          gatewayStatus.status.toLowerCase() === "reversed"
-        ) {
+        noteUncheckedCompletedPayout(read, completed.id, {
+          held,
+          errors,
+          failures,
+        });
+        if (read.kind === "REVERSED") {
           const rev = await markConsultantPayoutReversed(
             completed.providerPayoutId,
-            gatewayStatus.failureReason ||
-              gatewayStatus.failureMessage ||
+            read.gatewayReason ||
               "Bank reversal detected during payout reconciliation",
           );
           if (!rev.wasNoOp) {
@@ -399,6 +441,7 @@ async function reconcilePayoutStatusUnlocked(
     select: {
       id: true,
       gatewayPayoutId: true,
+      debitAccountHash: true,
     },
     orderBy: [LEAST_RECENTLY_RECONCILED, { processedAt: "desc" }],
     take: limit,
@@ -415,17 +458,21 @@ async function reconcilePayoutStatusUnlocked(
     async (orgCompleted) => {
       if (!orgCompleted.gatewayPayoutId) return;
       try {
-        const gatewayStatus = await getRazorpayPayoutStatus(
-          orgCompleted.gatewayPayoutId,
+        const read = classifyPayoutStatusRead(
+          await getRazorpayPayoutStatus(
+            orgCompleted.gatewayPayoutId,
+            orgCompleted,
+          ),
         );
-        if (
-          gatewayStatus.kind === "status" &&
-          gatewayStatus.status.toLowerCase() === "reversed"
-        ) {
+        noteUncheckedCompletedPayout(read, orgCompleted.id, {
+          held,
+          errors,
+          failures,
+        });
+        if (read.kind === "REVERSED") {
           const rev = await markOrgPayoutReversed(
             orgCompleted.id,
-            gatewayStatus.failureReason ||
-              gatewayStatus.failureMessage ||
+            read.gatewayReason ||
               "Bank reversal detected during payout reconciliation",
           );
           if (!rev.wasNoOp) {
@@ -458,21 +505,8 @@ async function reconcilePayoutStatusUnlocked(
     discrepancies.forEach((d) => console.log(`   - ${d}`));
   }
 
-  console.log(`   Retired (gateway does not know the id): ${retiredCount}`);
-
-  // One expected warning per run, never one per row per tick (#1757).
-  if (retiredCount > 0) {
-    reportSentryMessage(
-      `reconcile-payout-status: retired ${retiredCount} payout(s) whose gateway id the gateway does not know`,
-      {
-        subsystem: "payments",
-        op: "reconcile-payout-status",
-        expected: true,
-        level: "warning",
-        extra: { retired },
-      },
-    );
-  }
+  console.log(`   Held (gateway does not know the id): ${held.length}`);
+  failures.flush();
 
   return {
     success: errors.length === 0,
@@ -482,8 +516,7 @@ async function reconcilePayoutStatusUnlocked(
     failedCount,
     skippedCount,
     discrepancies,
-    retiredCount,
-    retired,
+    held,
     errors,
     timestamp: new Date().toISOString(),
   };

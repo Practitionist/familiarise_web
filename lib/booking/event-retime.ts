@@ -3,7 +3,7 @@
  * session row moves in place (its Meeting and recordings stay attached) and is
  * stamped `movedAt`; the host and ACCEPTED co-hosts must be free at the new
  * time, attendees busy then are flagged but never block it, and every seat
- * bought before the move may leave with a full refund until `retimeBy`.
+ * bought before the move may leave with a full refund until `retimeDeadlineAt`.
  *
  * Lock order: event checkout → appointment → host + co-host slot batch, then
  * the plan row as the transaction's first row lock.
@@ -51,7 +51,7 @@ export type RetimeResult = {
   occurrenceId: string;
   startsAt: Date;
   endsAt: Date;
-  retimeBy: Date;
+  retimeDeadlineAt: Date;
   /** Attendees who already hold another booking at the new time. */
   attendeesWithClash: number;
 };
@@ -82,8 +82,8 @@ export async function retimeWebinar(args: {
             select: {
               id: true,
               title: true,
-              consultantProfileId: true,
-              consultantProfile: {
+              expertProfileId: true,
+              expertProfile: {
                 select: { user: { select: { id: true, name: true } } },
               },
             },
@@ -101,7 +101,7 @@ export async function retimeWebinar(args: {
           id: true,
           startsAt: true,
           endsAt: true,
-          consultantProfileId: true,
+          expertProfileId: true,
         },
       },
     },
@@ -135,7 +135,7 @@ export async function retimeWebinar(args: {
       (session.endsAt.getTime() - session.startsAt.getTime()),
   );
   const plan = webinar.webinarPlan;
-  const hostProfileId = session.consultantProfileId ?? plan.consultantProfileId;
+  const hostProfileId = session.expertProfileId ?? plan.expertProfileId;
   const profiles = [
     ...(hostProfileId ? [hostProfileId] : []),
     ...(await acceptedCohostProfileIds("WEBINAR", plan.id)),
@@ -167,8 +167,8 @@ export async function retimeWebinar(args: {
               );
               if (hostProfileId) {
                 await verifyHostFreeForMove(tx, {
-                  consultantProfileId: hostProfileId,
-                  consultantUserId: plan.consultantProfile?.user.id ?? "",
+                  expertProfileId: hostProfileId,
+                  consultantUserId: plan.expertProfile?.user.id ?? "",
                   startsAt,
                   endsAt,
                   appointmentId,
@@ -224,7 +224,7 @@ export async function retimeWebinar(args: {
                   "This webinar changed while you were re-timing it. Refresh and try again.",
                 );
               }
-              const retimeBy = await extendRetimeLeave(
+              const retimeDeadlineAt = await extendRetimeLeave(
                 tx,
                 "webinar",
                 webinar.id,
@@ -242,8 +242,7 @@ export async function retimeWebinar(args: {
                 oldDateTime: session.startsAt.toISOString(),
                 newDateTime: startsAt.toISOString(),
                 appointmentType: "webinar" as const,
-                consultantName:
-                  plan.consultantProfile?.user.name ?? "Your host",
+                consultantName: plan.expertProfile?.user.name ?? "Your host",
                 consulteeName: "Participant",
                 planTitle: planTitleOrSessionLabel(plan.title, "webinar"),
                 dashboardUrl,
@@ -254,7 +253,7 @@ export async function retimeWebinar(args: {
                   group.userIds,
                   {
                     ...movedNotice,
-                    leaveBy: retimeBy.toISOString(),
+                    leaveBy: retimeDeadlineAt.toISOString(),
                     clash: group.clash,
                   },
                   {
@@ -289,7 +288,7 @@ export async function retimeWebinar(args: {
                 groups,
                 bells,
                 attendeesWithClash: clashing.size,
-                retimeBy,
+                retimeDeadlineAt,
               };
             }, RETIME_TX_OPTIONS),
         ),
@@ -306,9 +305,9 @@ export async function retimeWebinar(args: {
         appointmentType: "webinar",
         oldStartsAt: session.startsAt,
         newStartsAt: startsAt,
-        leaveBy: result.retimeBy,
+        leaveBy: result.retimeDeadlineAt,
         clash: group.clash,
-        proposedBy: plan.consultantProfile?.user.name ?? undefined,
+        proposedBy: plan.expertProfile?.user.name ?? undefined,
         requiredFor: group.userIds,
         dashboardUrl,
       }).catch(() => []),
@@ -326,7 +325,7 @@ export async function retimeWebinar(args: {
     occurrenceId: session.id,
     startsAt,
     endsAt,
-    retimeBy: result.retimeBy,
+    retimeDeadlineAt: result.retimeDeadlineAt,
     attendeesWithClash: result.attendeesWithClash,
   };
 }

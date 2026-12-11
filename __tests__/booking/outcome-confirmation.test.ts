@@ -121,29 +121,32 @@ function verdict(id: string, overrides: Row = {}, meeting: Row = {}): Row {
     outcomeConfirmedAt: null,
     meeting: {
       endedAt: at(62),
-      endedReason: "session_timeout",
+      endedReason: "SESSION_TIMEOUT",
       attendanceSettledAt: hoursAgo(51),
       attendanceCorroboratedSessionIds: [],
       presences: [{ userId: "hannah", joinedAt: at(0), leftAt: at(60) }],
       ...meeting,
     },
-    supportCases: [],
     appointment: {
-      subscriptionId: null,
-      participants: [{ userId: "priya" }],
+      mentorshipId: null,
+      participants: [{ userId: "priya", createdAt: at(-600) }],
       organizationId: null,
       consultation: {
         consultationPlan: {
-          consultantProfileId: "cp-hannah",
-          consultantProfile: { userId: "hannah" },
+          expertProfileId: "cp-hannah",
+          expertProfile: { userId: "hannah" },
         },
       },
-      subscription: null,
+      mentorship: null,
       trial: null,
       webinar: null,
       class: null,
     },
     ...overrides,
+    // A case's requester holds a live seat on the booking from before its sessions unless the case says otherwise.
+    supportCases: ((overrides.supportCases as Row[] | undefined) ?? []).map(
+      (c) => ({ requester: seatOn(`apt-${id}`), ...c }),
+    ),
   };
 }
 
@@ -177,7 +180,7 @@ describe("the predicates", () => {
     ).toBe(false);
     expect(
       matchesWhere(
-        { ...open, appointment: { subscriptionId: "sub-1" } },
+        { ...open, appointment: { mentorshipId: "sub-1" } },
         UNCONFIRMED_LEARNER_ABSENT,
       ),
     ).toBe(true);
@@ -205,24 +208,27 @@ describe("who may report on each side", () => {
       status: endedAt ? ("REMOVED" as const) : ("ACCEPTED" as const),
       acceptedAt,
       endedAt,
-      consultantProfile: { userId, deletedAt: null },
+      expertProfile: { userId, deletedAt: null },
     });
     const parties = reportParties(
       {
         consultation: null,
-        subscription: null,
+        mentorship: null,
         trial: null,
         webinar: null,
         class: {
           classPlan: {
-            consultantProfile: { userId: "hannah" },
+            expertProfile: { userId: "hannah" },
             collaborators: [
               period("cohost-then", at(-600), at(600)),
               period("priya", at(600), null),
             ],
           },
         },
-        participants: [{ userId: "priya" }, { userId: "omar" }],
+        participants: [
+          { userId: "priya", ...seatTimes(at(-600)) },
+          { userId: "omar", ...seatTimes(at(-600)) },
+        ],
       },
       { startsAt: at(0), endsAt: at(60) },
     );
@@ -230,6 +236,35 @@ describe("who may report on each side", () => {
       hostUserIds: ["hannah", "cohost-then"],
       learnerUserIds: ["priya", "omar"],
     });
+  });
+});
+
+describe("which learner seats count for a session", () => {
+  const seats = (
+    ...participants: (ReturnType<typeof seatTimes> & { userId: string })[]
+  ) => ({
+    consultation: null,
+    mentorship: null,
+    trial: null,
+    webinar: null,
+    class: {
+      classPlan: { expertProfile: { userId: "hannah" }, collaborators: [] },
+    },
+    participants,
+  });
+
+  it("only a seat that held it: one taken at or after its start is left out", () => {
+    const parties = reportParties(
+      seats(
+        { userId: "priya", ...seatTimes(at(-600)) },
+        { userId: "at-the-bell", ...seatTimes(at(0)) },
+        { userId: "lena", ...seatTimes(at(30)) },
+        // Her first hold lapsed before the start; the hold she paid began 20 minutes in.
+        { userId: "rebought", ...seatTimes(at(-600), at(20)) },
+      ),
+      { startsAt: at(0), endsAt: at(60) },
+    );
+    expect(parties.learnerUserIds).toEqual(["priya"]);
   });
 });
 
@@ -264,7 +299,7 @@ describe("the window-close pass", () => {
         status: "ACCEPTED",
         acceptedAt: at(600),
         endedAt: null,
-        consultantProfile: { userId: "priya", deletedAt: null },
+        expertProfile: { userId: "priya", deletedAt: null },
       },
     ];
     occurrences.rows.push(
@@ -274,15 +309,15 @@ describe("the window-close pass", () => {
           completionStatus: "VOIDED",
           outcome: "HOST_ABSENT",
           appointment: {
-            subscriptionId: null,
-            participants: [{ userId: "priya" }],
+            mentorshipId: null,
+            participants: [{ userId: "priya", createdAt: at(-600) }],
             consultation: null,
-            subscription: null,
+            mentorship: null,
             trial: null,
             webinar: null,
             class: {
               classPlan: {
-                consultantProfile: { userId: "hannah" },
+                expertProfile: { userId: "hannah" },
                 collaborators,
               },
             },
@@ -358,12 +393,82 @@ describe("the window-close pass", () => {
       const rows = (await read(args)) as Row[];
       // A fresh array, so the page the pass judges still shows no report.
       const pageRows = rows.map((r) => ({ ...r, supportCases: [] }));
-      row("strong").supportCases = [filed("attendee_attended", "priya")];
+      row("strong").supportCases = [
+        {
+          ...filed("attendee_attended", "priya"),
+          requester: seatOn("apt-strong"),
+        },
+      ];
       return pageRows;
     });
     const run = await confirmClosedOutcomes(NOW, () => false);
     expect(run.confirmed).toBe(0);
     expect(row("strong").outcomeConfirmedAt).toBeNull();
+  });
+
+  it("stamps early only while an agreement from a seat live at the write still stands", async () => {
+    // Both windows are open; each rests on Priya's agreement alone.
+    const agreed = (id: string) =>
+      hostAbsent(id, {
+        outcomeAt: hoursAgo(10),
+        supportCases: [
+          {
+            ...filed("provider_no_show", "priya"),
+            flowReasonAt: hoursAgo(9),
+            requester: seatOn(`apt-${id}`),
+          },
+        ],
+      });
+    occurrences.rows.push(agreed("kept"), agreed("removed"));
+    const read = occurrences.findMany.getMockImplementation()!;
+    occurrences.findMany.mockImplementationOnce(async (args) => {
+      const rows = (await read(args)) as Row[];
+      const pageRows = rows.map((r) => ({ ...r }));
+      // The host removes Priya from "removed" after the page was judged.
+      const [agreement] = row("removed").supportCases as Row[];
+      agreement.requester = {
+        appointmentParticipations: [
+          {
+            appointmentId: "apt-removed",
+            role: "LEARNER",
+            status: "CANCELLED",
+            createdAt: at(-600),
+          },
+        ],
+      };
+      return pageRows;
+    });
+    const run = await confirmClosedOutcomes(NOW, () => false);
+    expect(run.confirmed).toBe(1);
+    expect(row("kept").outcomeConfirmedAt).toEqual(NOW);
+    expect(row("removed").outcomeConfirmedAt).toBeNull();
+  });
+
+  it("rechecks a dispute filed since the read against the seats live at the write, not the read's", async () => {
+    // Omar's seat was released at the read and is live again, from before the start; Lena's was taken after it.
+    occurrences.rows.push(verdict("omar-held"), verdict("lena-late"));
+    const read = occurrences.findMany.getMockImplementation()!;
+    occurrences.findMany.mockImplementationOnce(async (args) => {
+      const rows = (await read(args)) as Row[];
+      const pageRows = rows.map((r) => ({ ...r, supportCases: [] }));
+      row("omar-held").supportCases = [
+        {
+          ...filed("attendee_attended", "omar"),
+          requester: seatOn("apt-omar-held"),
+        },
+      ];
+      row("lena-late").supportCases = [
+        {
+          ...filed("attendee_attended", "lena"),
+          requester: seatOn("apt-lena-late", at(30)),
+        },
+      ];
+      return pageRows;
+    });
+    const run = await confirmClosedOutcomes(NOW, () => false);
+    expect(run.confirmed).toBe(1);
+    expect(row("omar-held").outcomeConfirmedAt).toBeNull();
+    expect(row("lena-late").outcomeConfirmedAt).toEqual(NOW);
   });
 
   it("holds each row only on a dispute inside its own window, even when the rows are stamped together", async () => {
@@ -379,7 +484,11 @@ describe("the window-close pass", () => {
       // Both answered 5 hours ago, after the read: late for A, inside B's window.
       for (const id of ["a", "b"]) {
         row(id).supportCases = [
-          { ...filed("attendee_attended", "priya"), flowReasonAt: hoursAgo(5) },
+          {
+            ...filed("attendee_attended", "priya"),
+            flowReasonAt: hoursAgo(5),
+            requester: seatOn(`apt-${id}`),
+          },
         ];
       }
       return pageRows;
@@ -513,6 +622,18 @@ const filed = (flowReason: string, requesterUserId: string): Row => ({
   deletedAt: null,
 });
 
+/** A seat's times as `SEAT_HELD_SESSION_SELECT` reads them, its order created with it. */
+function seatTimes(createdAt: Date, holdStartedAt: Date | null = null) {
+  return { createdAt, holdStartedAt, payment: { createdAt } };
+}
+
+/** A requester's live learner seat on the booking, as the confirmation CAS reads it. */
+const seatOn = (appointmentId: string, createdAt = at(-600)): Row => ({
+  appointmentParticipations: [
+    { appointmentId, role: "LEARNER", status: "CONFIRMED", createdAt },
+  ],
+});
+
 /** Priya waited the hour and Hannah never came: a strong host absence. */
 const hostAbsent = (id: string, overrides: Row = {}, meeting: Row = {}) =>
   verdict(
@@ -622,6 +743,46 @@ describe("participant reports", () => {
     expect(row("a").outcomeConfirmedAt).toBeNull();
   });
 
+  it("a seat taken after the session started can neither apply its verdict early nor hold it", async () => {
+    // Lena joined the class half an hour into session one; Priya held that session.
+    const withLena = {
+      ...(verdict("x").appointment as Row),
+      participants: [
+        { userId: "priya", createdAt: at(-600) },
+        { userId: "lena", createdAt: at(30) },
+      ],
+    };
+    const agreedBy = (id: string, userId: string) =>
+      hostAbsent(id, {
+        outcomeAt: hoursAgo(10),
+        appointment: withLena,
+        supportCases: [
+          { ...filed("provider_no_show", userId), flowReasonAt: hoursAgo(9) },
+        ],
+      });
+    occurrences.rows.push(
+      agreedBy("early-by-lena", "lena"),
+      agreedBy("early-by-priya", "priya"),
+      // A closed, strong learner absence that only Lena disputes.
+      verdict("held-by-lena", {
+        appointment: withLena,
+        supportCases: [
+          {
+            ...filed("attendee_attended", "lena"),
+            requester: seatOn("apt-held-by-lena", at(30)),
+          },
+        ],
+      }),
+    );
+
+    const run = await confirmClosedOutcomes(NOW, () => false);
+
+    expect(run).toMatchObject({ confirmed: 2, disputed: 0 });
+    expect(row("early-by-lena").outcomeConfirmedAt).toBeNull();
+    expect(row("early-by-priya").outcomeConfirmedAt).toEqual(NOW);
+    expect(row("held-by-lena").outcomeConfirmedAt).toEqual(NOW);
+  });
+
   it("does not stamp a weak verdict the harmed party agrees with", async () => {
     occurrences.rows.push(
       hostAbsent(
@@ -728,7 +889,7 @@ describe("set-outcome", () => {
     verdict("a", {
       ordinal: 1,
       seatsSettledAt: null,
-      appointment: { classId: null, subscription: null },
+      appointment: { classId: null, mentorship: null },
       ...overrides,
     });
 
@@ -933,7 +1094,7 @@ describe("a host-attributed class void", () => {
         consultation: null,
         class: {
           classPlan: {
-            consultantProfile: { userId: "hannah" },
+            expertProfile: { userId: "hannah" },
             collaborators: [],
           },
         },

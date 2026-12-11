@@ -42,7 +42,7 @@ export interface AllocateOrgBookingDialogProps {
   /** The learner, so their own busy times read as taken. */
   learnerUserId?: string | null;
   /** The delivering expert, whose open hours the times come from. */
-  consultantProfileId: string;
+  expertProfileId: string;
   sessionMinutes: number;
   trigger?: React.ReactNode;
   onAllocated?: () => void;
@@ -55,7 +55,7 @@ export function AllocateOrgBookingDialog({
   expertName,
   learnerName,
   learnerUserId,
-  consultantProfileId,
+  expertProfileId: consultantProfileId,
   sessionMinutes,
   trigger,
   onAllocated,

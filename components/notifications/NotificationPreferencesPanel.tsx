@@ -69,7 +69,7 @@ const CATEGORY_FIELDS: ToggleField<EmailCategoryColumn>[] = [
     key: "appointmentReminders",
     label: "Bookings & sessions",
     description:
-      "Bookings, reminders, unread chat, recordings, documents, schedule changes on plans you co-host and the reminder before a co-hosting invitation lapses. Changes someone else makes to your booking or your co-hosting are always sent",
+      "Bookings, reminders, unread chat, recordings, documents, notices about recording and product file uploads, schedule changes on plans you co-host and the reminder before a co-hosting invitation lapses. Changes someone else makes to your booking or your co-hosting are always sent",
   },
   {
     key: "paymentNotifications",
@@ -93,7 +93,7 @@ const CATEGORY_FIELDS: ToggleField<EmailCategoryColumn>[] = [
     description: "Trial session requests and updates",
   },
   {
-    key: "subscriptionAlerts",
+    key: "mentorshipAlerts",
     label: "Subscriptions",
     description: "Subscription starts, renewals and cancellations",
   },
@@ -265,7 +265,7 @@ export function NotificationPreferencesPanel() {
     .filter((name): name is string => !!name);
   const viewer = {
     role: user?.role,
-    consultantProfileId: user?.consultantProfileId,
+    expertProfileId: user?.expertProfileId,
     email: user?.email,
     hasOrgMembership: memberships.length > 0,
   };

@@ -38,12 +38,12 @@ export function consultationCheckoutHref(
 }
 
 export function requestForApprovalBody(args: {
-  consultantProfileId: string;
+  expertProfileId: string;
   consultationPlanId: string;
   pick: PickedTime;
 }) {
   return {
-    consultantProfileId: args.consultantProfileId,
+    expertProfileId: args.expertProfileId,
     consultationPlanId: args.consultationPlanId,
     startsAt: args.pick.startsAt,
     endsAt: args.pick.endsAt,
@@ -52,16 +52,17 @@ export function requestForApprovalBody(args: {
 }
 
 export function trialCreateBody(args: {
-  consulteeProfileId: string;
-  consultantProfileId: string;
-  subscriptionPlanId: string;
+  /** Omitted before the buyer has one: the route creates it. */
+  learnerProfileId?: string;
+  expertProfileId: string;
+  mentorshipPlanId: string;
   notes?: string;
   pick: PickedTime;
 }) {
   return {
-    consulteeProfileId: args.consulteeProfileId,
-    consultantProfileId: args.consultantProfileId,
-    subscriptionPlanId: args.subscriptionPlanId,
+    learnerProfileId: args.learnerProfileId,
+    expertProfileId: args.expertProfileId,
+    mentorshipPlanId: args.mentorshipPlanId,
     notes: args.notes,
     slot: { startsAt: args.pick.startsAt, endsAt: args.pick.endsAt },
   };

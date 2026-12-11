@@ -111,7 +111,7 @@ The `checkoutSchema` enforces per-type requirements via `superRefine`:
 | Appointment Type | Required Fields                                                                          | Notes                                                |
 | ---------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | CONSULTATION     | `startsAt`, `endsAt`, one of `slotOfAvailabilityWeeklyId` / `slotOfAvailabilityCustomId` | Slot timing validated against minimum lead time      |
-| SUBSCRIPTION     | Either slot data OR `schedulingPeriodStartsAt` + `schedulingPeriodEndsAt`                | If slots provided, availability ID also required     |
+| MENTORSHIP       | Either slot data OR `schedulingPeriodStartsAt` + `schedulingPeriodEndsAt`                | If slots provided, availability ID also required     |
 | WEBINAR          | `eventId`                                                                                | No slot times needed (uses master slot from webinar) |
 | CLASS            | `eventId`                                                                                | No slot times needed (uses session slots from class) |
 | TRIAL            | (handled separately)                                                                     | Included in `appointmentTypeSchema`                  |
@@ -127,12 +127,12 @@ Cross-field validations:
 
 Each type has a dedicated handler in `lib/payments/checkout/handlers/` (`consultation.ts`, `subscription.ts`, `webinar.ts`, `class.ts`), called from `commitCheckout()` inside the Serializable transaction:
 
-| Type         | Handler                        | What It Creates                                                                                                                                                                          |
-| ------------ | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CONSULTATION | `handleConsultationCheckout()` | Consultation (PENDING) + Appointment + AppointmentOccurrence (`isTentative: !skipPayment`)                                                                                               |
-| SUBSCRIPTION | `handleSubscriptionCheckout()` | Subscription (PENDING) + placeholder Appointment (no slots). Slots allocated later by consultant via Requests tab. Links completed trial sessions for conversion tracking.               |
-| WEBINAR      | `handleWebinarCheckout()`      | Seats the buyer with a `HELD` `AppointmentParticipant` on the existing shared appointment (no new occurrences). Validates: not full, not ended, user not already registered.             |
-| CLASS        | `handleClassCheckout()`        | Seats the buyer with a `HELD` `AppointmentParticipant` on the class wrapper, which covers every session (no new occurrences). Validates: not full, not ended, user not already enrolled. |
+| Type         | Handler                        | What It Creates                                                                                                                                                                                                                                                                                                                                            |
+| ------------ | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CONSULTATION | `handleConsultationCheckout()` | Consultation (PENDING) + Appointment + AppointmentOccurrence (`isTentative: !skipPayment`)                                                                                                                                                                                                                                                                 |
+| MENTORSHIP   | `handleSubscriptionCheckout()` | Subscription (PENDING) + placeholder Appointment (no slots). Slots allocated later by consultant via Requests tab. Links completed trial sessions for conversion tracking.                                                                                                                                                                                 |
+| WEBINAR      | `handleWebinarCheckout()`      | Seats the buyer with a `HELD` `AppointmentParticipant` on the existing shared appointment (no new occurrences). Validates: not full, not started (sales close at the session start: 409 `WEBINAR_STARTED`, "This webinar has started."), user not already registered. A seat held before the start and paid inside its hold is still confirmed at capture. |
+| CLASS        | `handleClassCheckout()`        | Seats the buyer with a `HELD` `AppointmentParticipant` on the class wrapper, which covers every session (no new occurrences). Validates: not full, not ended, user not already enrolled.                                                                                                                                                                   |
 
 ### Seat re-buy and rejoin
 
@@ -190,7 +190,7 @@ Example: Charlotte Brown opens Hannah Anderson's free 30-minute consultation for
 | -------------------------------- | ------------------- | -------------------------------------------- | ----------- |
 | Consultation                     | `lockSlotBooking`   | `slot-booking:{consultantUserId}:{startsAt}` | 60s         |
 | Subscription (with slots)        | `lockSlotBooking`   | `slot-booking:{consultantUserId}:{startsAt}` | 60s         |
-| Subscription (scheduling period) | `lockEventCheckout` | `event-checkout:SUBSCRIPTION:{planId}`       | 60s         |
+| Subscription (scheduling period) | `lockEventCheckout` | `event-checkout:MENTORSHIP:{planId}`         | 60s         |
 | Webinar                          | `lockEventCheckout` | `event-checkout:WEBINAR:{eventId}`           | 60s         |
 | Class                            | `lockEventCheckout` | `event-checkout:CLASS:{eventId}`             | 60s         |
 

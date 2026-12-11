@@ -61,11 +61,11 @@ type Row = Record<string, unknown>;
 
 const PAYOUT: Row = {
   id: "po_1",
-  consultantProfileId: "cprof_1",
-  amount: 100000,
+  expertProfileId: "cprof_1",
+  amountPaise: 100000,
   currency: "INR",
   status: "PROCESSING",
-  tdsDeducted: 1000,
+  tdsAmountPaise: 1000,
   tdsRateAppliedBps: 100,
   tdsFinancialYear: "2026-27",
   // #993 — a PROCESSING payout's earnings were staged READY→BATCHED at batch
@@ -79,21 +79,21 @@ let payoutRow: Row;
 // `const` below is initialised) and read back through jest.requireMock after
 // the imports, so no `var` hoisting trick is needed.
 type PrismaStub = {
-  consultantPayout: {
+  expertPayout: {
     findFirst: jest.Mock;
     updateMany: jest.Mock;
     aggregate: jest.Mock;
   };
-  consultantEarnings: { updateMany: jest.Mock };
+  expertEarnings: { updateMany: jest.Mock };
   tDSRecord: { deleteMany: jest.Mock };
   ledgerTransaction: { findMany: jest.Mock };
-  consultantProfile: { findUnique: jest.Mock };
+  expertProfile: { findUnique: jest.Mock };
   $transaction: (fn: (tx: unknown) => unknown) => unknown;
 };
 
 jest.mock("../../lib/prisma", () => {
   const prismaStub: PrismaStub = {
-    consultantPayout: {
+    expertPayout: {
       findFirst: jest.fn(async () => payoutRow),
       updateMany: jest.fn(
         async ({ where, data }: { where: Row; data: Row }) => {
@@ -105,12 +105,12 @@ jest.mock("../../lib/prisma", () => {
           return { count: 1 };
         },
       ),
-      aggregate: jest.fn(async () => ({ _sum: { amount: 0 } })),
+      aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
     },
-    consultantEarnings: { updateMany: jest.fn(async () => ({ count: 1 })) },
+    expertEarnings: { updateMany: jest.fn(async () => ({ count: 1 })) },
     tDSRecord: { deleteMany: jest.fn(async () => ({ count: 0 })) },
     ledgerTransaction: { findMany: jest.fn(async () => []) },
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async () => ({ userId: "user_1" })),
     },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(prismaStub),
@@ -141,7 +141,7 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
     expect(recordTDSDeduction.mock.calls[0][0]).toMatchObject({
       payoutId: "po_1",
       tdsSection: "194O",
-      tdsDeducted: 1000,
+      tdsAmountPaise: 1000,
     });
 
     // Payout ledger transaction posted — the revenue/payable counters that
@@ -156,7 +156,7 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
     // flip is CAS-guarded on the BATCHED from-state (staged at batch creation),
     // so only genuinely-batched earnings settle at completion.
     expect(payoutRow.status).toBe("COMPLETED");
-    expect(prismaStub.consultantEarnings.updateMany).toHaveBeenCalledWith(
+    expect(prismaStub.expertEarnings.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { payoutId: "po_1", status: "BATCHED" },
         data: expect.objectContaining({ status: "PAID" }),
@@ -164,7 +164,7 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
     );
   });
 
-  it("dates the TDS period at the completion instant, not the batch stamp (#1582 E-P0-02)", async () => {
+  it("a payout with no submission stamp dates the TDS period at the completion instant", async () => {
     // Batched in late March (FY 2025-26), settled on 5 April: the record must
     // file FY 2026-27 Q1, and both halves must come from the same instant.
     payoutRow.tdsFinancialYear = "2025-26";
@@ -187,6 +187,68 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
     expect(payoutRow.tdsFinancialYear).toBe("2025-26");
   });
 
+  it("files the TDS record under the first submission's year and quarter, not the completion clock", async () => {
+    // Submitted on 31 March (FY 2025-26, Q4), confirmed by the bank on 1 April.
+    payoutRow.tdsDeductedAt = new Date("2026-03-31T10:00:00.000Z");
+    jest.useFakeTimers({ now: new Date("2026-04-01T06:00:00.000Z") });
+    try {
+      await handlePayoutWebhook("RAZORPAY", "pout_live_1", "COMPLETED");
+    } finally {
+      jest.useRealTimers();
+    }
+
+    expect(recordTDSDeduction).toHaveBeenCalledTimes(1);
+    expect(recordTDSDeduction.mock.calls[0][0]).toMatchObject({
+      financialYear: "2025-26",
+      quarter: 4,
+    });
+  });
+
+  it("counts an earlier payout toward the year its TDS was deducted in, not the year the bank confirmed it", async () => {
+    // An earlier payout was submitted on 31 March (FY 2025-26) and confirmed on 1 April.
+    const earlier = {
+      amountPaise: 70_000,
+      tdsDeductedAt: new Date("2026-03-31T10:00:00.000Z"),
+      processedAt: new Date("2026-04-01T06:00:00.000Z"),
+    };
+    type Window = { gte: Date; lt: Date };
+    type Where = {
+      OR?: Where[];
+      tdsDeductedAt?: Window | null;
+      processedAt?: Window;
+    };
+    const within = (d: Date, w: Window) => d >= w.gte && d < w.lt;
+    const counts = (where: Where): boolean => {
+      if (where.OR) return where.OR.some(counts);
+      if (where.tdsDeductedAt === null) return false;
+      if (where.tdsDeductedAt) {
+        return within(earlier.tdsDeductedAt, where.tdsDeductedAt);
+      }
+      return (
+        !where.processedAt || within(earlier.processedAt, where.processedAt)
+      );
+    };
+    prismaStub.expertPayout.aggregate.mockImplementationOnce(
+      async ({ where }: { where: Where }) => ({
+        _sum: { amountPaise: counts(where) ? earlier.amountPaise : 0 },
+      }),
+    );
+    // This payout is submitted and confirmed in April (FY 2026-27).
+    payoutRow.tdsDeductedAt = new Date("2026-04-02T10:00:00.000Z");
+    jest.useFakeTimers({ now: new Date("2026-04-03T06:00:00.000Z") });
+    try {
+      await handlePayoutWebhook("RAZORPAY", "pout_live_1", "COMPLETED");
+    } finally {
+      jest.useRealTimers();
+    }
+
+    expect(recordTDSDeduction).toHaveBeenCalledTimes(1);
+    expect(recordTDSDeduction.mock.calls[0][0]).toMatchObject({
+      financialYear: "2026-27",
+      cumulativeAmountCreditedPaise: payoutRow.amountPaise,
+    });
+  });
+
   it("idempotent: an already-COMPLETED payout records no new TDS/ledger", async () => {
     payoutRow.status = "COMPLETED";
 
@@ -203,18 +265,18 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
         id: "ce_1",
         payoutId: "po_1",
         status: "BATCHED",
-        consultantSharePaise: 100000,
-        refundedShareAmount: 0,
+        expertSharePaise: 100000,
+        refundedSharePaise: 0,
       },
     ];
-    const completionEarnings = prismaStub.consultantEarnings as Record<
+    const completionEarnings = prismaStub.expertEarnings as Record<
       string,
       unknown
     >;
     completionEarnings.findMany = jest
       .fn()
       .mockResolvedValue([
-        { consultantSharePaise: 100000, refundedShareAmount: 25000 },
+        { expertSharePaise: 100000, refundedSharePaise: 25000 },
       ]);
     const systemEventCreate = jest.fn().mockResolvedValue({ id: "se_1898" });
     (prismaStub as Record<string, unknown>).systemEvent = {
@@ -226,9 +288,9 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
 
       expect(completionEarnings.findMany).toHaveBeenCalledWith({
         where: { payoutId: "po_1" },
-        select: { consultantSharePaise: true, refundedShareAmount: true },
+        select: { expertSharePaise: true, refundedSharePaise: true },
       });
-      expect(prismaStub.consultantPayout.updateMany).toHaveBeenCalledWith({
+      expect(prismaStub.expertPayout.updateMany).toHaveBeenCalledWith({
         where: { id: "po_1" },
         data: { clawbackAmountPaise: { increment: 25000 } },
       });

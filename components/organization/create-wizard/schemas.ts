@@ -37,9 +37,9 @@ export const revenueRatesSchema = z
       .min(1000, "Platform commission is at least 10%")
       .max(10000),
     orgBps: z.coerce.number().int().min(0).max(10000),
-    consultantBps: z.coerce.number().int().min(0).max(10000),
+    expertBps: z.coerce.number().int().min(0).max(10000),
   })
-  .refine((d) => d.platformBps + d.orgBps + d.consultantBps === 10000, {
+  .refine((d) => d.platformBps + d.orgBps + d.expertBps === 10000, {
     message: "Basis points must sum to exactly 10000 (100%)",
   });
 

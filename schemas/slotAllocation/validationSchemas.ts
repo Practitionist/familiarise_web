@@ -17,6 +17,7 @@
  */
 
 import { z } from "zod";
+import { isId } from "@/schemas/common/id";
 
 /**
  * The most 30-minute atoms one allocation can need: the largest plan the plan
@@ -177,36 +178,9 @@ export const validationRequestSchema = z.object({
   }),
 });
 
-/**
- * EVENT ID SCHEMA
- *
- * Used by: All API routes for validating URL path parameters
- *
- * Validates:
- * - ID is a valid UUID or CUID format
- *
- * UUID format: xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx
- * CUID format: cxxxxxxxxxxxxxxxxxxxxxxxxx
- *
- * COMPATIBILITY FIX:
- * Different Prisma models use different ID formats based on schema.prisma:
- * - UUID events: Consultation (@default(uuid()))
- * - CUID events: Subscription, Webinar, Class (all @default(cuid()))
- * - CUID plans: ConsultationPlan, SubscriptionPlan, WebinarPlan, ClassPlan
- *
- * Keep `isEventIdFormat` in sync — SSR timings gates and the allocate client
- * reuse that helper so a bad mock PK fails closed before the Zod 400 toast.
- */
-/** UUID format: 8-4-4-4-12 hexadecimal characters */
-const EVENT_ID_UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** CUIDv1 (Prisma <5): 'c' + 24 chars = 25 total; CUIDv2: letter + 23 = 24 */
-const EVENT_ID_CUID_RE = /^[a-z][a-z0-9]{23,24}$/;
-
-/** Same rule as `eventIdSchema`, for SSR/client guards without throwing. */
+/** An event or plan id in a URL path: the shared id rule from `schemas/common/id.ts`. */
 export function isEventIdFormat(id: string | null | undefined): boolean {
-  if (!id) return false;
-  return EVENT_ID_UUID_RE.test(id) || EVENT_ID_CUID_RE.test(id);
+  return !!id && isId(id);
 }
 
 export const EVENT_ID_INVALID_MESSAGE =

@@ -34,6 +34,8 @@ interface MockOpts {
   legUpdateManyCount?: number;
   parentUpdateManyCount?: number;
   unpaidSiblings?: number;
+  /** Rows the DRAFT-guarded invoice write matches; 0 once the invoice is issued. */
+  draftCount?: number;
 }
 
 function mockTx(opts: MockOpts = {}) {
@@ -58,6 +60,9 @@ function mockTx(opts: MockOpts = {}) {
   const paymentUpdateMany = jest
     .fn()
     .mockResolvedValue({ count: opts.parentUpdateManyCount ?? 1 });
+  const invoiceUpdateMany = jest
+    .fn()
+    .mockResolvedValue({ count: opts.draftCount ?? 0 });
   const eventCount = jest.fn().mockResolvedValue(opts.unpaidSiblings ?? 0);
   // The parent's one consultant earning, held by its member overage.
   const holds = createEarningsHoldStore();
@@ -66,11 +71,11 @@ function mockTx(opts: MockOpts = {}) {
     paymentId: "parent1",
     status: "HELD",
     preHoldStatus: "PENDING",
-    holdUntil: null,
+    holdUntilAt: null,
   });
   holds.holds.push({
     id: "h1",
-    consultantEarningsId: "ce1",
+    expertEarningsId: "ce1",
     organizationEarningsId: null,
     reason: "OVERAGE",
     sourceRef: "parent1",
@@ -79,13 +84,14 @@ function mockTx(opts: MockOpts = {}) {
     releasedById: null,
     note: null,
   });
-  const earningsUpdateMany = jest.fn(holds.db.consultantEarnings.updateMany);
+  const earningsUpdateMany = jest.fn(holds.db.expertEarnings.updateMany);
   return {
     holds,
     legUpdate,
     legUpdateMany,
     paymentUpdate,
     paymentUpdateMany,
+    invoiceUpdateMany,
     eventCount,
     earningsUpdateMany,
     tx: {
@@ -95,8 +101,8 @@ function mockTx(opts: MockOpts = {}) {
         count: eventCount,
       },
       ...holds.db,
-      consultantEarnings: {
-        ...holds.db.consultantEarnings,
+      expertEarnings: {
+        ...holds.db.expertEarnings,
         updateMany: earningsUpdateMany,
       },
       payment: {
@@ -109,6 +115,7 @@ function mockTx(opts: MockOpts = {}) {
         update: legUpdate,
         updateMany: legUpdateMany,
       },
+      organizationInvoice: { updateMany: invoiceUpdateMany },
     } as never,
   };
 }
@@ -122,7 +129,7 @@ describe("restoreOverageBaseCarve", () => {
     // TOCTOU guard: the invoiced check rides the parent UPDATE's WHERE.
     expect(m.paymentUpdateMany).toHaveBeenCalledWith({
       where: { id: "parent1", billableToOrgInvoiceId: null },
-      data: { amount: { increment: 300 } },
+      data: { amountPaise: { increment: 300 } },
     });
     expect(m.legUpdate).toHaveBeenCalledWith({
       where: {
@@ -137,8 +144,17 @@ describe("restoreOverageBaseCarve", () => {
     await restoreOverageBaseCarve(held.tx, { overageEventId: "ov1" });
     expect(held.eventCount).toHaveBeenCalledWith({
       where: {
+        // Owed: a member overage still PENDING, or FAILED on a licence-funded parent.
         overageBehavior: "CHARGE_MEMBER",
-        chargeStatus: { in: ["PENDING"] },
+        OR: [
+          { chargeStatus: "PENDING" },
+          {
+            chargeStatus: "FAILED",
+            payment: {
+              parentPayment: { legs: { some: { source: "LICENSE" } } },
+            },
+          },
+        ],
         paymentId: { not: "side1" },
         payment: { parentPaymentId: "parent1" },
       },
@@ -227,7 +243,7 @@ describe("recarveOverageBase", () => {
     ).resolves.toBe("recarved");
     expect(m.paymentUpdateMany).toHaveBeenCalledWith({
       where: { id: "parent1", billableToOrgInvoiceId: null },
-      data: { amount: { decrement: 300 } },
+      data: { amountPaise: { decrement: 300 } },
     });
     expect(m.legUpdateMany).toHaveBeenCalledWith({
       where: {
@@ -306,7 +322,7 @@ describe("recarveOverageBase", () => {
     // The account row is locked before the open shortfall is read.
     expect(accountLock).toHaveBeenCalledWith({
       where: { id: "ba1" },
-      data: { walletBalance: { increment: 0 } },
+      data: { walletBalancePaise: { increment: 0 } },
       select: { ownerOrgId: true },
     });
     expect(accountLock.mock.invocationCallOrder[0]).toBeLessThan(
@@ -341,55 +357,25 @@ describe("recarveOverageBase", () => {
     );
   });
 
-  it("adjusts a DRAFT OrganizationInvoice and its line item in-place and returns recarved (#1900)", async () => {
+  it("carves the booking on a draft, and leaves the draft's amounts for its issue to refuse", async () => {
     const m = mockTx({
       parent: { id: "parent1", billableToOrgInvoiceId: "inv_draft" },
       parentUpdateManyCount: 0,
+      draftCount: 1,
     });
-    const invoiceUpdate = jest.fn().mockResolvedValue({});
-    const lineItemUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
-    const txWithInvoice = m.tx as unknown as Record<string, unknown>;
-    txWithInvoice.organizationInvoice = {
-      findUnique: jest.fn().mockResolvedValue({
-        id: "inv_draft",
-        status: "DRAFT",
-        subtotalPaise: 1000,
-        cgstPaise: 90,
-        sgstPaise: 90,
-        igstPaise: 0,
-        totalPaise: 1180,
-      }),
-      update: invoiceUpdate,
-    };
-    txWithInvoice.invoiceLineItem = {
-      updateMany: lineItemUpdateMany,
-    };
-    // First paymentUpdateMany (billableToOrgInvoiceId: null) returns 0;
-    // second paymentUpdateMany (billableToOrgInvoiceId: "inv_draft") returns 1.
-    m.paymentUpdateMany
-      .mockResolvedValueOnce({ count: 0 })
-      .mockResolvedValueOnce({ count: 1 });
 
     await expect(
       recarveOverageBase(m.tx, { overageEventId: "ov1" }),
     ).resolves.toBe("recarved");
 
-    expect(invoiceUpdate).toHaveBeenCalledWith({
-      where: { id: "inv_draft" },
-      data: {
-        subtotalPaise: 700,
-        cgstPaise: 63,
-        sgstPaise: 63,
-        igstPaise: 0,
-        totalPaise: 826,
-        inrEquivalentPaise: 826,
-      },
+    expect(m.invoiceUpdateMany).toHaveBeenCalledTimes(1);
+    expect(m.invoiceUpdateMany).toHaveBeenCalledWith({
+      where: { id: "inv_draft", status: "DRAFT" },
+      data: { totalPaise: { increment: 0 } },
     });
-    expect(lineItemUpdateMany).toHaveBeenCalledWith({
-      where: { invoiceId: "inv_draft", paymentId: "parent1" },
-      data: {
-        unitPricePaise: { decrement: 300 },
-      },
+    expect(m.paymentUpdate).toHaveBeenCalledWith({
+      where: { id: "parent1" },
+      data: { amountPaise: { decrement: 300 } },
     });
     expect(m.legUpdateMany).toHaveBeenCalledWith({
       where: {

@@ -3,7 +3,7 @@
  */
 
 /**
- * A first-time ORG_WORKSPACE owner is onboarded inside the org-create
+ * A first-time ORG_OPERATOR owner is onboarded inside the org-create
  * transaction: the CAS claim (role, DOB, consent, onboardingCompleted) runs
  * first, and a lost claim creates no organization.
  */
@@ -36,7 +36,7 @@ const tx = {
     }),
     findUniqueOrThrow: jest.fn(async () => ({ email: "owner@example.com" })),
   },
-  newsletterSubscriber: { upsert: jest.fn() },
+  newsletterMailingListMember: { upsert: jest.fn() },
   organization: {
     findUnique: jest.fn(async () => null),
     create: jest.fn(async (args: { data: { id: string; name: string } }) => {
@@ -70,7 +70,7 @@ const mockEnsureConsent = ensureConsentPurposes as unknown as jest.Mock;
 
 const newUser = {
   id: "user-1",
-  role: "CONSULTEE",
+  role: "USER",
   onboardingCompleted: false,
 };
 
@@ -102,7 +102,7 @@ beforeEach(() => {
 });
 
 describe("POST /api/organizations onboarding a first-time owner", () => {
-  it("claims onboarding first, then creates org, membership and profile link in the same tx", async () => {
+  it("claims onboarding first, then creates org and membership in the same tx", async () => {
     const res = await POST(
       createRequest({
         canSponsor: true,
@@ -113,7 +113,7 @@ describe("POST /api/organizations onboarding a first-time owner", () => {
     );
     expect(res.status).toBe(201);
     expect(mockTransaction).toHaveBeenCalledTimes(1);
-    expect(calls).toEqual(["claim", "org", "membership", "link"]);
+    expect(calls).toEqual(["claim", "org", "membership"]);
 
     const claim = tx.user.updateMany.mock.calls[0][0] as unknown as {
       where: Record<string, unknown>;
@@ -124,7 +124,7 @@ describe("POST /api/organizations onboarding a first-time owner", () => {
       onboardingCompleted: { not: true },
     });
     expect(claim.data).toMatchObject({
-      role: "ORG_WORKSPACE",
+      role: "ORG_OPERATOR",
       onboardingCompleted: true,
       name: "Ada Owner",
     });
@@ -183,7 +183,7 @@ describe("POST /api/organizations onboarding a first-time owner", () => {
     expect(res.status).toBe(400);
   });
 
-  it("a not-yet-onboarded CONSULTEE without the onboarding block cannot create an org", async () => {
+  it("a not-yet-onboarded LEARNER without the onboarding block cannot create an org", async () => {
     const res = await POST(
       createRequest({ canSponsor: true, canHost: false, gstStateCode: "29" }),
     );
@@ -193,7 +193,7 @@ describe("POST /api/organizations onboarding a first-time owner", () => {
   it("an onboarded CONSULTANT cannot turn into an org owner", async () => {
     mockRequireApiAuth.mockResolvedValue({
       session: {
-        user: { id: "user-2", role: "CONSULTANT", onboardingCompleted: true },
+        user: { id: "user-2", role: "USER", onboardingCompleted: true },
       },
     });
     const res = await POST(

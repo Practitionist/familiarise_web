@@ -4,8 +4,8 @@
  * through the product session routes and is verified by the commit route, an
  * HEVC file is refused in the browser before any request, a resume takes only
  * the bytes the session was opened with, and the buyer's
- * Play control reads the play route's answer and hides Download unless the
- * expert allows it.
+ * Play control reads the play route's answer, hides Download unless the
+ * expert allows it, and points a paid buyer whose video won't play to support.
  */
 import { webcrypto } from "node:crypto";
 
@@ -138,6 +138,7 @@ const renderManager = (allowVideoDownload = false) =>
         allowVideoDownload={allowVideoDownload}
         isPublished={false}
         buyerCount={0}
+        sections={[]}
         assets={[]}
         onChanged={onChanged}
       />
@@ -164,6 +165,7 @@ const pendingVideo = (sizeBytes: number) => ({
   sizeBytes,
   durationSeconds: null,
   order: 0,
+  sectionId: null,
   version: 1,
   status: "PENDING" as const,
   rejectReason: null,
@@ -323,6 +325,7 @@ it("shows a video left uploading as paused after a reload, and cancels it throug
         allowVideoDownload={false}
         isPublished={false}
         buyerCount={0}
+        sections={[]}
         assets={[pendingVideo(64 * 1024 * 1024)]}
         onChanged={onChanged}
       />
@@ -351,6 +354,7 @@ it("refuses to resume a same-name, same-size file with other bytes, then resumes
         allowVideoDownload={false}
         isPublished={false}
         buyerCount={0}
+        sections={[]}
         assets={[pendingVideo(original.size)]}
         onChanged={onChanged}
       />
@@ -397,6 +401,7 @@ describe("buyer Play control", () => {
     downloadable: false,
     badge: null,
     updatedAt: null,
+    sectionId: null,
   };
 
   it("plays from the play route's answer and offers no Download unless allowed", async () => {
@@ -406,7 +411,9 @@ describe("buyer Play control", () => {
         productId="dp_1"
         files={[file]}
         removed={[]}
+        sections={[]}
         free={false}
+        refundable={false}
       />,
     );
     expect(screen.getByText("12 min")).toBeTruthy();
@@ -427,9 +434,60 @@ describe("buyer Play control", () => {
         productId="dp_1"
         files={[{ ...file, downloadable: true }]}
         removed={[]}
+        sections={[]}
         free={false}
+        refundable={false}
       />,
     );
     expect(screen.getByLabelText("Download Lesson 1.mp4")).toBeTruthy();
+  });
+
+  it("points a paid buyer whose video won't play to support for a refund, and a free claim not", async () => {
+    /** Plays the video, fails it twice (the player retries once), and reads the dialog. */
+    const unplayable = async (free: boolean) => {
+      mockApi(0);
+      const { unmount } = render(
+        <BuyerFileList
+          productId="dp_1"
+          files={[file]}
+          removed={[]}
+          sections={[]}
+          free={free}
+          refundable={false}
+        />,
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Play Lesson 1.mp4" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      await waitFor(() =>
+        expect(within(dialog).getByLabelText("Lesson 1.mp4")).toBeTruthy(),
+      );
+      fireEvent.error(within(dialog).getByLabelText("Lesson 1.mp4"));
+      await waitFor(() => expect(sent).toHaveLength(2));
+      fireEvent.error(within(dialog).getByLabelText("Lesson 1.mp4"));
+      await within(dialog).findByText(
+        "The video couldn't load. Try again, or open it in a new tab.",
+      );
+      const support = within(dialog).queryByRole("link", {
+        name: "contact support",
+      });
+      const seen = {
+        text: dialog.textContent,
+        href: support?.getAttribute("href") ?? null,
+      };
+      unmount();
+      return seen;
+    };
+
+    const paid = await unplayable(false);
+    expect(paid.text).toContain(
+      "If it still won't play, contact support: a video you bought and can't play can be refunded.",
+    );
+    expect(paid.href).toBe("/support");
+
+    const free = await unplayable(true);
+    expect(free.text).not.toContain("contact support");
+    expect(free.href).toBeNull();
   });
 });

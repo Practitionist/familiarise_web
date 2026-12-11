@@ -102,7 +102,7 @@ describe("the buyer's GST state at checkout", () => {
       ...buyerPaidWebinar,
       "webinar.findUnique": () => ({
         ...webinar,
-        webinarPlan: { ...webinar.webinarPlan, price: 0 },
+        webinarPlan: { ...webinar.webinarPlan, pricePaise: 0 },
       }),
     });
     const result = await handleCheckout(webinarInput(), "buyer");
@@ -133,7 +133,7 @@ it("a free 1:1 marks the booker's overlapping wait BOOKED and leaves another lea
   };
   resetDouble({
     "appointmentOccurrence.findMany": () => [
-      { consultantProfileId: "cons-profile", startsAt: at(9), endsAt: at(10) },
+      { expertProfileId: "cons-profile", startsAt: at(9), endsAt: at(10) },
     ],
     "windowBackupInterest.updateMany": (args) => {
       const { where, data } = args as {
@@ -166,8 +166,6 @@ it("a free 1:1 marks the booker's overlapping wait BOOKED and leaves another lea
       isOrgLicensedPayment: false,
       isOrgSponsoredPayment: false,
       isZeroAmountPayment: true,
-      displayCurrencyAtCheckout: "INR",
-      exchangeRateAtCheckout: null,
       priced: { amount: 0, originalAmount: 0, currency: "INR" },
     } as never,
     {

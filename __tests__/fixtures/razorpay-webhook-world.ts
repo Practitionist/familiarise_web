@@ -8,6 +8,7 @@
 import { Prisma } from "@prisma/client";
 import { createEarningsHoldStore } from "./earnings-hold-store";
 import { applyData, matchesWhere, type Row, type Where } from "./mem-db";
+import { priorLockTimeout } from "./capture-order-lock";
 
 export type { Row };
 
@@ -28,7 +29,7 @@ export function earning(id: string) {
     paymentId: "pay-row-1",
     status: "READY" as never,
     preHoldStatus: null,
-    holdUntil: null,
+    holdUntilAt: null,
   };
 }
 
@@ -99,7 +100,7 @@ export const disputeApi = {
     return hit
       ? {
           ...hit,
-          payment: { id: hit.paymentId, amount: 50_000 },
+          payment: { id: hit.paymentId, amountPaise: 50_000 },
         }
       : null;
   }),
@@ -112,13 +113,18 @@ export const disputeApi = {
 
 const noPayouts = { updateMany: jest.fn(async () => ({ count: 0 })) };
 const txStub = {
+  // The capture's lock timeout and order lock; one test client never waits on them.
+  $executeRaw: async () => 1,
+  $queryRaw: priorLockTimeout,
   payment: paymentApi,
   refund: refundApi,
   dispute: disputeApi,
-  consultantEarnings: holdStore.db.consultantEarnings,
+  // This world parks no capture.
+  parkedCapture: { findUnique: async () => null },
+  expertEarnings: holdStore.db.expertEarnings,
   organizationEarnings: holdStore.db.organizationEarnings,
   earningsHold: holdStore.db.earningsHold,
-  consultantPayout: noPayouts,
+  expertPayout: noPayouts,
   organizationPayout: noPayouts,
 };
 
@@ -165,7 +171,7 @@ export const prismaStub = {
       }
       const row = {
         id: `evt-row-${world.events.size + 1}`,
-        processed: false,
+        isProcessed: false,
         error: null,
         claimedAt: null,
         receivedAt: new Date(),

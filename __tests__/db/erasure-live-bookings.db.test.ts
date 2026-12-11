@@ -43,22 +43,49 @@ describe("a learner's class or webinar seat and erasure", () => {
   });
 });
 
+describe("a class or webinar seat checkout in progress and erasure", () => {
+  /** What blocks a buyer whose seat is HELD by an unpaid order that lapses `lapsesInMs` from now. */
+  async function seatOrder(lapsesInMs: number) {
+    const webinar = await seedWebinar({ capacity: 10 });
+    const { buyer } = await seedHeldSeat(webinar, {
+      status: "PENDING",
+      expiresAt: new Date(Date.now() + lapsesInMs),
+    });
+    const held = await liveBookingsForUser(prisma, buyer.userId);
+    return {
+      paid: held.activeEventSeats,
+      awaitingPayment: held.openSeatOrders,
+    };
+  }
+
+  it("blocks while the order can still be paid", async () => {
+    expect(await seatOrder(10 * 60_000)).toEqual({
+      paid: 0,
+      awaitingPayment: 1,
+    });
+  });
+
+  it("stops blocking once the payment window has passed", async () => {
+    expect(await seatOrder(-60_000)).toEqual({ paid: 0, awaitingPayment: 0 });
+  });
+});
+
 describe("an expert's hosted bookings and erasure", () => {
   it("counts a scheduled free trial the expert hosts", async () => {
     const host = await seedHost();
     const buyer = await seedConsultee();
-    const plan = await prisma.subscriptionPlan.create({
+    const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Free trial plan",
-        price: BigInt(100_000),
-        consultantProfileId: host.consultantProfileId,
+        pricePaise: BigInt(100_000),
+        expertProfileId: host.expertProfileId,
       },
     });
     await prisma.trial.create({
       data: {
-        consulteeProfileId: buyer.consulteeProfileId,
-        consultantProfileId: host.consultantProfileId,
-        subscriptionPlanId: plan.id,
+        learnerProfileId: buyer.learnerProfileId,
+        expertProfileId: host.expertProfileId,
+        mentorshipPlanId: plan.id,
         status: "SCHEDULED",
       },
     });
@@ -93,7 +120,7 @@ describe("a session the expert hosts or co-hosts and erasure", () => {
     const invite = await prisma.collaborator.create({
       data: {
         ...plan,
-        consultantProfileId: cohost.consultantProfileId,
+        expertProfileId: cohost.expertProfileId,
         collaboratorType: isWebinar ? "WEBINAR" : "CLASS",
         role: isWebinar ? "CO_HOST" : "CO_INSTRUCTOR",
         tier: "PRESENTER",

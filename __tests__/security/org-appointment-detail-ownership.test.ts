@@ -43,7 +43,7 @@ describe("org appointment detail binds both ids", () => {
     // Requester, trial consultee, or a live seat holder (#1554) — the same
     // test the consultee detail page applies.
     expect(src).toContain("requestedBy?.id === profile.id");
-    expect(src).toContain("trial?.consulteeProfile?.id === profile.id");
+    expect(src).toContain("trial?.learnerProfile?.id === profile.id");
     expect(src).toContain("participants.some");
   });
 
@@ -59,7 +59,7 @@ describe("org appointment detail binds both ids", () => {
     for (const c of checks) expect(src).toContain(c);
     // #1527 — no act-for-org grant and no operations.read → 404.
     expect(src).toMatch(
-      /!mayCancel &&\s*!mayReschedule &&\s*!hasOrgPermission\(role, "operations\.read"\)\s*\)\s*\{\s*notFound\(\);/,
+      /!mayCancel &&\s*!mayReschedule &&\s*!hasOrgPermission\(\{ role \}, "operations\.read"\)\s*\)\s*\{\s*notFound\(\);/,
     );
   });
 
@@ -76,9 +76,7 @@ describe("org appointment detail binds both ids", () => {
     expect(src).toContain(
       'const mayReschedule = canActForOrg(role, "reschedule")',
     );
-    expect(src).toContain(
-      "appointment.consultation ?? appointment.subscription",
-    );
+    expect(src).toContain("appointment.consultation ?? appointment.mentorship");
     expect(src).toMatch(
       /canCancel=\{\s*mayCancel &&\s*status !== null &&\s*fundedByOrg &&/,
     );

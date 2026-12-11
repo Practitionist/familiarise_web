@@ -10,7 +10,6 @@
  * and settles that same row afterwards.
  */
 
-import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -36,6 +35,7 @@ import {
   openProposal,
   requiresSecondApprover,
 } from "./ops-proposals";
+import { newId } from "@/lib/ids/new-id";
 
 export interface OpsActionInput {
   id?: string;
@@ -156,10 +156,19 @@ interface OpsActionOptions<B> {
   /** IAM and money doors also need a session re-authenticated within 15 minutes. */
   stepUp?: boolean;
   secondApprover?: SecondApprover<B>;
+  /** Refuses a body naming a key the door does not take; otherwise the key is dropped. */
+  strictBody?: boolean;
   /** A tx door whose reads decide its write runs Serializable, retried on a conflict. */
   serializable?: boolean;
   /** A tx door on an event's seats runs under that appointment's seat lock, as removals do. */
   eventSeatLock?: (params: Record<string, string>) => string;
+  /** Runs after the body parses, before any audit row or transaction; a refusal it throws is the answer. */
+  precheck?: (ctx: {
+    body: B & { reason: string };
+    actor: OpsActor;
+  }) => Promise<void>;
+  /** Old body key → current key, applied only to a stored proposal's body before its replay re-parses it. */
+  renamedBodyKeys?: Readonly<Record<string, keyof B & string>>;
 }
 
 const SERIALIZABLE_TX = {
@@ -219,7 +228,8 @@ export function withOpsAction<S extends z.ZodRawShape>(
   door: Door<Body<S>>,
   options: OpsActionOptions<Body<S>> = {},
 ): OpsRouteHandler | (OpsRouteHandler & ProposableOpsDoor) {
-  const schema = z.object(shape).extend({ reason: opsReasonSchema });
+  const base = z.object(shape).extend({ reason: opsReasonSchema });
+  const schema = options.strictBody ? base.strict() : base;
   type Ctx = OpsDoorContext<Body<S>>;
   const actionFor = (body: Body<S>) =>
     typeof actionOf === "string" ? actionOf : actionOf(body);
@@ -328,10 +338,11 @@ export function withOpsAction<S extends z.ZodRawShape>(
       actor: opsActorOf(auth.session),
       params:
         ((await route?.params) as Record<string, string> | undefined) ?? {},
-      opsActionId: randomUUID(),
+      opsActionId: newId(),
     };
     const action = actionFor(ctx.body);
     try {
+      await options.precheck?.(ctx);
       if (options.secondApprover) {
         const held = await proposeIfRequired(
           options.secondApprover,
@@ -376,7 +387,9 @@ export function withOpsAction<S extends z.ZodRawShape>(
         403,
       );
     }
-    const body = schema.safeParse(proposal.requestBody);
+    const body = schema.safeParse(
+      withRenamedKeys(proposal.requestBody, options.renamedBodyKeys),
+    );
     const params = routeParamsSchema.safeParse(proposal.routeParams);
     if (!body.success || !params.success) {
       throw new OpsRefusal(
@@ -388,9 +401,10 @@ export function withOpsAction<S extends z.ZodRawShape>(
       body: body.data as Body<S> & { reason: string },
       actor,
       params: params.data,
-      opsActionId: randomUUID(),
+      opsActionId: newId(),
     };
     const action = actionFor(ctx.body);
+    await options.precheck?.(ctx);
     if (action !== proposal.action) {
       throw new OpsRefusal(
         "PROPOSAL_INVALID",
@@ -521,6 +535,21 @@ async function runGatewayDoor<B>(
     reportSentryError(logErr, { subsystem: "admin", op: "ops-log" }),
   );
   return result;
+}
+
+/** Moves each old key's value (null included) to its current key unless the body already names it. */
+function withRenamedKeys(
+  stored: Prisma.JsonValue,
+  renames: Readonly<Record<string, string>> | undefined,
+): unknown {
+  if (!renames || !isJsonObject(stored)) return stored;
+  const body: Record<string, unknown> = { ...stored };
+  for (const [oldKey, newKey] of Object.entries(renames)) {
+    if (!(oldKey in body)) continue;
+    if (!(newKey in body)) body[newKey] = body[oldKey];
+    delete body[oldKey];
+  }
+  return body;
 }
 
 function isJsonObject(v: unknown): v is Prisma.InputJsonObject {

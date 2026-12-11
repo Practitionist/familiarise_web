@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Currency, OfferingPlanStatus, PlanLevel } from "@prisma/client";
+import { OfferingPlanStatus, PlanLevel } from "@prisma/client";
 import {
   hasDuplicates,
   isMeaningfulText,
@@ -89,13 +89,21 @@ const requiredDescriptionSchema = z
     "Description contains inappropriate language",
   );
 
-// Optional free text (prerequisites, materials). Empty/absent is fine; what
-// IS present must be meaningful and profanity-free.
+/** Trimmed blank text, or a plain "None", is the absence the column stores as null. */
+const NOTHING_TO_SAY = /^(none\.?)?$/i;
+
+// Optional free text (prerequisites, materials). Blank or "none" is stored as null;
+// absent stays absent so an edit leaves the column alone; text must be meaningful and clean.
 const optionalFreeText = (label: string) =>
   z
     .string()
     .optional()
     .nullable()
+    .transform((val) =>
+      val === undefined || !NOTHING_TO_SAY.test((val ?? "").trim())
+        ? val
+        : null,
+    )
     .refine(
       (val) => !val || meaningfulContentRefinement(val),
       `${label} contain nonsensical text or gibberish`,
@@ -132,12 +140,20 @@ const topicsSchema = z
     "Topics contain inappropriate language",
   );
 
-// Paise at the API edge (#780): the form edits rupees and the services
-// multiply by 100 before sending. Cap is ₹10,00,000.
+// The editor form edits rupees under `price` / `trialPrice`; the services multiply
+// by 100 into `pricePaise` / `trialPricePaise` (the *BodySchema exports below).
+// Cap is ₹10,00,000.
 const priceSchema = z
   .number()
   .min(0, "Price must be non-negative")
   .max(100000000, "Price cannot exceed ₹10,00,000");
+
+// ₹0 stays allowed; the same bounds apply to the form's rupees and the wire's paise.
+const trialPriceSchema = z
+  .number()
+  .int("Trial price must be a whole paise amount")
+  .min(0, "Trial price must be non-negative")
+  .optional();
 
 // Recording is an explicit per-plan opt-in on all four types, defaulting off.
 const recordingShape = {
@@ -289,7 +305,7 @@ export const ClassContentSchema = z.object({
 export const SubscriptionContentSchema = ClassContentSchema.omit({
   classPlanId: true,
 }).extend({
-  subscriptionPlanId: z.string().optional(),
+  mentorshipPlanId: z.string().optional(),
 });
 
 /** One sitting (a 1:1 call or a webinar) on the 30-minute booking grid, 30 min to 8 h. */
@@ -314,7 +330,6 @@ export const ConsultationPlanSchema = z.object({
   description: requiredDescriptionSchema,
   durationInHours: sittingDurationInHoursSchema,
   price: priceSchema,
-  priceCurrency: z.nativeEnum(Currency).default(Currency.INR),
   language: z.string().min(1, "Language is required"),
   level: planLevelSchema,
   prerequisites: optionalFreeText("Prerequisites"),
@@ -370,7 +385,6 @@ export const SubscriptionPlanSchema = z.object({
     .nullable()
     .optional(),
   price: priceSchema,
-  priceCurrency: z.nativeEnum(Currency).default(Currency.INR),
   trialEnabled: z.boolean().optional(),
   // Checked on write only: a stored length outside the two keeps booking as it is.
   trialDurationMinutes: z
@@ -380,11 +394,7 @@ export const SubscriptionPlanSchema = z.object({
     })
     .optional(),
   // ₹0 stays allowed — the plan form adds deliberate friction instead.
-  trialPriceInPaise: z
-    .number()
-    .int("Trial price must be a whole paise amount")
-    .min(0, "Trial price must be non-negative")
-    .optional(),
+  trialPrice: trialPriceSchema,
   sessionsPerWeek: sessionsPerWeekSchema,
   // Sessions are booked as 30-minute atoms; any other length would be sold as
   // one length and booked as the next.
@@ -399,7 +409,7 @@ export const SubscriptionPlanSchema = z.object({
   // The session roadmap the editor's roadmap slot authors. Absent here, the
   // resolver stripped it and every save sent an empty list, which the PUT
   // treats as "replace with nothing" — wiping the roadmap.
-  subscriptionContents: z
+  mentorshipContents: z
     .array(SubscriptionContentSchema)
     .default([])
     .refine((contents: z.infer<typeof SubscriptionContentSchema>[]) => {
@@ -427,7 +437,6 @@ const BaseEventPlanSchema = z.object({
   title: planTitleSchema,
   description: requiredDescriptionSchema,
   price: priceSchema,
-  priceCurrency: z.nativeEnum(Currency).default(Currency.INR),
   maxParticipants: maxParticipantsSchema,
   language: z
     .string()
@@ -448,8 +457,8 @@ const BaseEventPlanSchema = z.object({
   topics: topicsSchema,
 
   // Make consultant fields optional and nullable
-  consultantProfileId: z.string().optional().nullable(),
-  consultantProfile: z.any().optional().nullable(),
+  expertProfileId: z.string().optional().nullable(),
+  expertProfile: z.any().optional().nullable(),
 
   ...planPositioningShape,
 });
@@ -539,10 +548,29 @@ export const ClassPlanSchema = BaseEventPlanSchema.extend({
   lateJoinersGetPastRecordings: z.boolean().default(false),
 });
 
+// Request bodies carry paise: the form schemas above with their rupee fields
+// swapped for the wire names.
+export const ConsultationPlanBodySchema = ConsultationPlanSchema.omit({
+  price: true,
+}).extend({ pricePaise: priceSchema });
+
+export const SubscriptionPlanBodySchema = SubscriptionPlanSchema.omit({
+  price: true,
+  trialPrice: true,
+}).extend({ pricePaise: priceSchema, trialPricePaise: trialPriceSchema });
+
+export const WebinarPlanBodySchema = WebinarPlanSchema.omit({
+  price: true,
+}).extend({ pricePaise: priceSchema });
+
+export const ClassPlanBodySchema = ClassPlanSchema.omit({
+  price: true,
+}).extend({ pricePaise: priceSchema });
+
 // Add ConsultantPlans schema
 export const ConsultantPlansSchema = z.object({
   consultationPlans: z.array(ConsultationPlanSchema),
-  subscriptionPlans: z.array(SubscriptionPlanSchema),
+  mentorshipPlans: z.array(SubscriptionPlanSchema),
   webinarPlans: z.array(WebinarPlanSchema),
   classPlans: z.array(ClassPlanSchema),
 });

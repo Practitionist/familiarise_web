@@ -17,7 +17,8 @@ jest.mock("@sentry/nextjs", () => ({
 jest.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: jest.fn(async () => ({
     error: null,
-    member: { id: "mem_1", role: "OWNER" },
+    member: { id: "mem_1", role: "OWNER", userId: "owner_1" },
+    session: { user: { id: "owner_1", name: "Asha Rao", email: null } },
   })),
 }));
 // Records whether the delete had committed when the purge ran.
@@ -25,12 +26,23 @@ const mockPurgeOrgSurfaces = jest.fn((..._slugs: unknown[]) => world.committed);
 jest.mock("../../lib/data/public-cache", () => ({
   purgeOrgSurfaces: (...slugs: unknown[]) => mockPurgeOrgSurfaces(...slugs),
 }));
+const mockStageBell = jest.fn(async (_tx: unknown, _args: unknown) => null);
+jest.mock("../../lib/novu/stage-bell", () => ({
+  stageBell: (tx: unknown, args: unknown) => mockStageBell(tx, args),
+}));
+const mockStageEmail = jest.fn(async (_args: unknown, _tx: unknown) => ({
+  list: [],
+}));
+jest.mock("../../lib/email/senders/onboarding", () => ({
+  stageOrgMembershipChangedEmail: (args: unknown, tx: unknown) =>
+    mockStageEmail(args, tx),
+}));
 
 type Org = { id: string; slug: string; status: string; deletedAt: Date | null };
 type Product = {
   id: string;
   organizationId: string | null;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   status: string;
   pricePaise: number;
 };
@@ -59,18 +71,46 @@ const zeroCounts = {
   payouts: 0,
 };
 
+const managers = [
+  { id: "mem_1", userId: "owner_1", role: "OWNER" },
+  { id: "mem_2", userId: "manager_2", role: "MANAGER" },
+  { id: "mem_3", userId: "maintainer_3", role: "MAINTAINER" },
+];
 const mockDb = {
+  membership: {
+    findMany: jest.fn(
+      async ({
+        where,
+      }: {
+        where: { role: { in: string[] }; userId: { not: string } };
+      }) =>
+        managers.filter(
+          (m) =>
+            where.role.in.includes(m.role) && m.userId !== where.userId.not,
+        ),
+    ),
+  },
   organization: {
     findUnique: async ({ where }: { where: { id: string } }) => {
       const org = world.orgs.find((o) => o.id === where.id);
       return org
-        ? { deletedAt: org.deletedAt, billingAccount: null, _count: zeroCounts }
+        ? {
+            name: "Acme Learning",
+            deletedAt: org.deletedAt,
+            billingAccount: null,
+            _count: zeroCounts,
+          }
         : null;
     },
     findUniqueOrThrow: async ({ where }: { where: { id: string } }) => {
       const org = world.orgs.find((o) => o.id === where.id);
       if (!org) throw new Error("none");
-      return { _count: zeroCounts, billingAccountId: null, slug: org.slug };
+      return {
+        _count: zeroCounts,
+        billingAccountId: null,
+        name: "Acme Learning",
+        slug: org.slug,
+      };
     },
     updateMany: async ({
       where,
@@ -88,7 +128,7 @@ const mockDb = {
     // The foreign key sets the product's organisation to NULL; the owner CHECK then refuses an ownerless row.
     delete: async ({ where }: { where: { id: string } }) => {
       for (const p of world.products) {
-        if (p.organizationId === where.id && p.consultantProfileId === null) {
+        if (p.organizationId === where.id && p.expertProfileId === null) {
           throw new Error(
             'new row for relation "DigitalProduct" violates check constraint "digital_product_one_owner"',
           );
@@ -119,6 +159,7 @@ const mockDb = {
   payment: { count: async () => 0 },
   overageEvent: { count: async () => 0 },
   meeting: { findMany: async () => [] },
+  $executeRaw: jest.fn(async (..._args: unknown[]) => 0),
   orgAuditLog: {
     create: jest.fn(async () => ({})),
     deleteMany: jest.fn(async () => ({ count: 0 })),
@@ -164,7 +205,7 @@ function product(overrides: Partial<Product>): Product {
   return {
     id: "dp_1",
     organizationId: "org_1",
-    consultantProfileId: null,
+    expertProfileId: null,
     status: "DRAFT",
     pricePaise: 50_000,
     ...overrides,
@@ -192,6 +233,36 @@ describe("DELETE /api/organizations/[orgId] for an organisation that owns produc
     expect(world.orgs[0]).toMatchObject({ status: "DEACTIVATED" });
     expect(world.orgs[0].deletedAt).toBeInstanceOf(Date);
     expect(world.products[0].organizationId).toBe("org_1");
+  });
+
+  it("tells the other catalogue managers, once each, that it was deactivated", async () => {
+    world.products = [product({ status: "PUBLISHED" })];
+
+    expect((await del()).status).toBe(200);
+
+    expect(mockStageBell).toHaveBeenCalledTimes(1);
+    expect(mockStageBell).toHaveBeenCalledWith(
+      mockDb,
+      expect.objectContaining({
+        workflowId: "org-deactivated",
+        recipients: ["manager_2", "maintainer_3"],
+        payload: expect.objectContaining({
+          orgName: "Acme Learning",
+          deactivatedByName: "Asha Rao",
+        }),
+        dedupeKey: "org-deactivated:org_1",
+      }),
+    );
+    expect(mockStageEmail.mock.calls.map(([args]) => args)).toEqual([
+      expect.objectContaining({ userId: "manager_2", kind: "ORG_DEACTIVATED" }),
+      expect.objectContaining({
+        userId: "maintainer_3",
+        kind: "ORG_DEACTIVATED",
+      }),
+    ]);
+    // A second DELETE is refused by the status CAS, so nothing is told twice.
+    await del();
+    expect(mockStageBell).toHaveBeenCalledTimes(1);
   });
 
   it("soft-deactivates an organisation whose free product was claimed, and the buyer keeps it", async () => {
@@ -250,5 +321,17 @@ describe("DELETE /api/organizations/[orgId] for an organisation that owns produc
 
     expect(res.status).toBe(204);
     expect(world.orgs).toHaveLength(0);
+  });
+
+  it("opens the audit-log purge flag in the transaction before it deletes the shell's audit rows", async () => {
+    await del();
+
+    const [strings] = mockDb.$executeRaw.mock.calls[0] as unknown as [string[]];
+    expect(strings.join("?")).toContain(
+      "set_config('familiarise.org_audit_purge', 'on', true)",
+    );
+    expect(mockDb.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      mockDb.orgAuditLog.deleteMany.mock.invocationCallOrder[0],
+    );
   });
 });

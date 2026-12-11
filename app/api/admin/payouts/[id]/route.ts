@@ -3,6 +3,7 @@
  * Approve, reject, or get details of specific payouts
  */
 
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
@@ -14,8 +15,13 @@ import {
   getPayoutById,
   approvePayout,
   rejectPayout,
+  resolveParkedConsultantPayout,
+  GatewayPayoutAlreadyBoundError,
+  ParkedPayoutGatewayCheckError,
   PayoutMakerCheckerError,
+  PayoutNotParkedError,
 } from "@/lib/payments/payouts";
+import { gatewayPayoutIdSchema } from "@/schemas/payouts";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -37,7 +43,15 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Payout not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ payout });
+    return NextResponse.json({
+      payout: {
+        ...withSettlementCurrency(payout),
+        earnings: payout.earnings.map((earning) => ({
+          ...withSettlementCurrency(earning),
+          payment: withSettlementCurrency(earning.payment),
+        })),
+      },
+    });
   } catch (error) {
     console.error("Error fetching payout:", error);
     Sentry.captureException(
@@ -57,21 +71,58 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
  * waiting for approval (#1771 row 6). `approvePayout()` moves real money, so
  * this is `payouts.manage` (ADMIN); both decisions need a reason and write one
  * OpsActionLog row after the service call (#1771 K-4).
+ *
+ * `resolve-not-paid` and `resolve-paid` settle a payout parked for
+ * reconciliation, including one held on a gateway id the gateway does not
+ * know: the first fails it and returns its earnings, the second binds a
+ * gateway payout the gateway knows (`gatewayPayoutId`) that is this payout by
+ * amount, currency, reference and fund account and is bound to no other payout,
+ * so the status jobs settle it. Same permission, step-up, reason and audit row; maker-checker as approval.
  */
 export const POST = withOpsAction(
   "payouts.manage",
   (body) => `payout.${body.action}`,
-  { action: z.enum(["approve", "reject"]) },
+  {
+    action: z.enum(["approve", "reject", "resolve-not-paid", "resolve-paid"]),
+    gatewayPayoutId: gatewayPayoutIdSchema.optional(),
+  },
   {
     mode: "gateway",
     target: ({ params }) => ({ kind: "ConsultantPayout", id: params.id }),
     run: async ({ params, body, actor }) => {
-      const payout = await prisma.consultantPayout.findUnique({
+      const payout = await prisma.expertPayout.findUnique({
         where: { id: params.id },
-        select: { status: true, kind: true, amount: true },
+        select: { status: true, isInstant: true, amountPaise: true },
       });
       if (!payout) {
         throw new OpsRefusal("PAYOUT_NOT_FOUND", "Payout not found.", 404);
+      }
+      if (
+        body.action === "resolve-not-paid" ||
+        body.action === "resolve-paid"
+      ) {
+        const resolved = await resolveParked(() =>
+          resolveParkedConsultantPayout(
+            params.id,
+            actor.userId,
+            parkedResolution(body),
+          ),
+        );
+        return {
+          target: { kind: "ConsultantPayout", id: params.id },
+          before: {
+            status: payout.status,
+            needsReconciliation: true,
+            amountPaise: resolved.amountPaise,
+          },
+          after: {
+            payoutStatus: resolved.status,
+            ...(body.action === "resolve-paid"
+              ? { gatewayPayoutId: body.gatewayPayoutId }
+              : {}),
+          },
+          response: { success: true, status: resolved.status },
+        };
       }
       if (payout.status !== "PENDING") {
         throw notPending(payout.status);
@@ -105,8 +156,8 @@ export const POST = withOpsAction(
         target: { kind: "ConsultantPayout", id: params.id },
         before: {
           status: payout.status,
-          kind: payout.kind,
-          amountPaise: Number(payout.amount),
+          isInstant: payout.isInstant,
+          amountPaise: Number(payout.amountPaise),
         },
         after: { payoutStatus: status },
         response: {
@@ -121,6 +172,48 @@ export const POST = withOpsAction(
   },
   { stepUp: true },
 );
+
+/** The operator's finding as the service takes it; binding needs the gateway's payout id. */
+function parkedResolution(body: {
+  action: string;
+  reason: string;
+  gatewayPayoutId?: string;
+}) {
+  if (body.action === "resolve-not-paid") {
+    return { outcome: "NOT_PAID" as const, reason: body.reason };
+  }
+  if (!body.gatewayPayoutId) {
+    throw new OpsRefusal(
+      "GATEWAY_PAYOUT_ID_REQUIRED",
+      "Give the RazorpayX payout id this payout was paid under.",
+      400,
+    );
+  }
+  return {
+    outcome: "PAID" as const,
+    gatewayPayoutId: body.gatewayPayoutId,
+    reason: body.reason,
+  };
+}
+
+/** Runs a parked-payout resolution, answering its refusals as states, not faults. */
+async function resolveParked<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (err) {
+    if (err instanceof PayoutMakerCheckerError) {
+      throw new OpsRefusal("PAYOUT_MAKER_CHECKER_VIOLATION", err.message, 403);
+    }
+    if (
+      err instanceof PayoutNotParkedError ||
+      err instanceof GatewayPayoutAlreadyBoundError ||
+      err instanceof ParkedPayoutGatewayCheckError
+    ) {
+      throw new OpsRefusal(err.code, err.message, 409);
+    }
+    throw err;
+  }
+}
 
 function notPending(status: string | null) {
   return new OpsRefusal(

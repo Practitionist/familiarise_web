@@ -119,8 +119,8 @@ Lighthouse identified four deterministic Accessibility and SEO audit failures in
 
 1. **Missing `alt` Attributes on `<AvatarImage>` (`image-alt`, failing in both Accessibility [weight 10] and SEO [weight 1] on `/`)**:
    - [`components/home/SuccessStoriesSection.tsx`](../../components/home/SuccessStoriesSection.tsx) (line 29): `<AvatarImage src={story.image} />` — missing `alt={story.name}`.
-   - [`components/home/TestimonialsSection.tsx`](../../components/home/TestimonialsSection.tsx) (line 32): `<AvatarImage src={review.consulteeProfile?.user?.image ?? ""} />` — missing `alt={review.consulteeProfile?.user?.name || "Consultee"}`.
-   - [`components/home/UpcomingEventsSection.tsx`](../../components/home/UpcomingEventsSection.tsx) (line 123): `<AvatarImage src={review.consulteeProfile?.user?.image ?? ""} />` — missing `alt={review.consulteeProfile?.user?.name || "Reviewer"}`.
+   - [`components/home/TestimonialsSection.tsx`](../../components/home/TestimonialsSection.tsx) (line 32): `<AvatarImage src={review.learnerProfile?.user?.image ?? ""} />` — missing `alt={review.learnerProfile?.user?.name || "Consultee"}`.
+   - [`components/home/UpcomingEventsSection.tsx`](../../components/home/UpcomingEventsSection.tsx) (line 123): `<AvatarImage src={review.learnerProfile?.user?.image ?? ""} />` — missing `alt={review.learnerProfile?.user?.name || "Reviewer"}`.
 2. **Non-Sequential Heading Hierarchy (`heading-order`, failing in Accessibility [weight 3] on `/`)**:
    - Seven home-page sections jump directly from section `<h2>` to card `<h4>` (skipping `<h3>`):
      - [`components/home/CategoriesSection.tsx`](../../components/home/CategoriesSection.tsx) (`<h4 className="font-semibold text-foreground truncate">`)

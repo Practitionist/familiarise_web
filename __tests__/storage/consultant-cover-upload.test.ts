@@ -113,7 +113,7 @@ jest.mock("@/lib/prisma", () => {
 });
 function mockModels() {
   return {
-    consultantProfile: {
+    expertProfile: {
       findFirst: (args: never) => mockProfileFindFirst(args),
       findUnique: jest.fn(async () => ({
         coverImagePath: profile.coverImagePath,
@@ -162,7 +162,7 @@ const KEY = "11111111-2222-4333-8444-555555555555";
 const OTHER = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const cover: ImageOwner = {
   target: "CONSULTANT_COVER",
-  consultantProfileId: "cp1",
+  expertProfileId: "cp1",
   userId: "u1",
 };
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]);
@@ -197,7 +197,7 @@ describe("authorizeImageSubject", () => {
   it("admits the profile's own user for its cover", async () => {
     await expect(
       authorizeImageSubject(
-        { target: "CONSULTANT_COVER", consultantProfileId: "cp1" },
+        { target: "CONSULTANT_COVER", expertProfileId: "cp1" },
         "u1",
       ),
     ).resolves.toEqual({ ok: true, owner: cover });
@@ -209,7 +209,7 @@ describe("authorizeImageSubject", () => {
 
   it("refuses another user's profile with 403", async () => {
     const result = await authorizeImageSubject(
-      { target: "CONSULTANT_COVER", consultantProfileId: "cp1" },
+      { target: "CONSULTANT_COVER", expertProfileId: "cp1" },
       "u2",
     );
     expect(result).toMatchObject({
@@ -244,7 +244,7 @@ describe("authorizeImageSubject", () => {
     expect(
       ImageCommitRequestSchema.safeParse({
         ...base,
-        consultantProfileId: "cp1",
+        expertProfileId: "cp1",
         path: "covers/cp1/x.png",
       }).success,
     ).toBe(true);

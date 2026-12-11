@@ -194,7 +194,7 @@ Chat text-only is a separate script: run `npx tsx scripts/stream/ensure-chat-tex
 
 ### 2. Cloudflare R2 Recording Storage
 
-Every READY recording is copied server-side from Stream's signed recording URL into Cloudflare R2 by the `transfer-recordings` job (S3-compatible multipart streaming via `lib/storage/r2-client.ts` and `lib/stream/recording-transfer-service.ts`, HEAD-verified after upload). R2 is the only destination; preview clips and thumbnails stay in the public Supabase `recordings-previews` bucket.
+Every READY recording is copied server-side from Stream's signed recording URL into Cloudflare R2 by the `transfer-recordings` job (S3-compatible multipart streaming via `lib/storage/r2-client.ts` and `lib/stream/recording-transfer-service.ts`, HEAD-verified after upload). R2 is the only destination.
 
 Set `R2_S3_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` on the active application host and on the standby Netlify site (playback presigning, deletes, and the `transfer-recordings` and `expire-recordings` jobs, which run on the Netlify ticker). No GitHub Actions secret is needed.
 
@@ -330,7 +330,7 @@ Every account, platform `ADMIN` and `STAFF` included, receives the standard Stre
 | `ADMIN`      | `user`             | —                                        | Read and send messages in joined threads |
 | `STAFF`      | `user`             | —                                        | Read and send messages in joined threads |
 | `CONSULTANT` | `user`             | `channel_moderator`                      | Moderate own group channels; standard DM |
-| `CONSULTEE`  | `user`             | —                                        | Read and send messages in joined threads |
+| `LEARNER`    | `user`             | —                                        | Read and send messages in joined threads |
 | `USER`       | `user`             | —                                        | Standard permissions                     |
 
 Operators (`ADMIN`, `STAFF`) hold no extra Stream permission in the browser. Their moderation and support powers (report actions, bans, message removal) run in server routes that use the API-secret clients in `lib/stream-client.ts`, which bypass Stream's permission checks and are audited on our side. See `docs/stream/07-user-management.md` for the rollout step that downgrades operators who still hold `admin`.
@@ -848,7 +848,7 @@ Error: User not found
 2. **Verify user exists in database:**
 
    ```sql
-   SELECT id, name FROM "User" WHERE id = 'user_id';
+   SELECT id, name FROM "User" WHERE id = '<user-uuid>';
    ```
 
 3. **Check Prisma connection:**

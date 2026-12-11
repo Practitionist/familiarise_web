@@ -21,12 +21,12 @@ export async function GET(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     const { id } = await params;
-    const profile = await prisma.consultantProfile.findUnique({
+    const profile = await prisma.expertProfile.findUnique({
       where: { id },
       select: {
         id: true,
         userId: true,
-        acceptingRequests: true,
+        isAcceptingRequests: true,
         bookingMode: true,
         maxOpenRequests: true,
       },

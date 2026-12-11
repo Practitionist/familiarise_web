@@ -18,8 +18,9 @@
 
 ## 2. Core Runtime, Database & Multi-Host Portability Invariants
 
-1. **Serverless Single-Connection Pool (`PG_POOL_MAX=1` on Lambda/Netlify — Never Global Prisma Reads Inside `$transaction`)**:
-   - Single-invocation serverless runtimes (`NETLIFY=true`) run with `PG_POOL_MAX=1`, while multi-request runtimes (`Cloud Run` / `Vercel Fluid` / `Fly`) share a bounded pool (`PG_POOL_MAX=5..10`). Inside `prisma.$transaction(async (tx) => ...)`, **every** helper call must receive and query `tx`, never the global `prisma` client (which deadlocks under `PG_POOL_MAX=1`).
+1. **Pool Size Follows the Runtime (Never Global Prisma Reads Inside `$transaction`)**:
+   - `lib/db/pool-size.ts` derives the `pg` pool size at module load and throws on a value outside the host's range, never clamping: Netlify (`onNetlify()`) is exactly 1, so `PG_POOL_MAX` there is redundant; Vercel (`VERCEL === "1"`, pool attached with `attachDatabasePool`, 5 s idle) and containers (`K_SERVICE` / `FLY_APP_NAME`) default to 5 with an override of 2–10; any other production host must set `PG_POOL_MAX` (1–10) or fails closed. Every host uses the one `DATABASE_URL` on the 6543 transaction pooler. Decision: `docs/decisions/2026-12-08-pg-pool-runtime-contract.md`.
+   - Inside `prisma.$transaction(async (tx) => ...)`, **every** helper call must receive and query `tx`, never the global `prisma` client. First for correctness: a global-client query runs on another connection outside the transaction, so it cannot see the transaction's uncommitted writes and is not rolled back with it. Then for liveness: it needs a second connection, which at pool 1 never frees, so it fails at the 3 s connect timeout; at pool N the same happens once N such transactions run at once, so a larger pool only hides the bug until load.
 2. **Money & State Transitions**:
    - All money columns are `BigInt` paise in Postgres (mapped to `number` at the Prisma client boundary in `lib/prisma.ts`). Settlement is INR-only.
    - Every status transition on `Payment`, `Appointment`, `Refund`, or `Payout` must use conditional `updateMany` with the expected prior status in `WHERE` (CAS-in-WHERE), never read-then-update. Payment confirmation rules: `lib/payments/AGENTS.md`.
@@ -33,6 +34,9 @@
 5. **Dual-Boot Multi-Host Portability (`Platform X <-> Hot-Standby Netlify`)**:
    - Keep `netlify.toml` and `netlify/functions/cron-tick.mts` intact alongside any container (`Dockerfile`) or platform (`vercel.json`) config so every `prod`/`dev` SHA builds cleanly on both active compute and hot-standby Netlify (`< 90s` failback; see `docs/deployment/README.md`).
    - Resolve the client IP once in edge middleware by runtime (the rightmost `x-forwarded-for` hop on Netlify's edge and generic proxies, `x-vercel-forwarded-for` **only** when `process.env.VERCEL === "1"`, `fly-client-ip` **only** on Fly) and stamp it as `x-familiarise-client-ip`; route handlers, Better Auth and the sign-in throttle trust **only** that middleware-stamped header (`lib/request-ip.ts`), so every path that reads the IP must stay inside the middleware matcher. Netlify sets `NETLIFY` on the build machine only, so `next.config.mjs` inlines it and runtime code must read it as a literal `process.env.NETLIFY`. Include standard `Vary: Cookie` alongside `Netlify-Vary` on public cookie-aware routes; exclude `sharp`/`@img` in `next.config.mjs` **only** on `NETLIFY === "true" || VERCEL === "1"`; and use direct Supabase Storage presigned URLs (`createSignedUploadUrl`) for any binary upload or download `> 4 MB`.
+6. **One Statement per Nested Read (Join Loading)**:
+   - Every statement crosses from the Singapore functions to the Mumbai database (about 63 ms). A request-path Prisma read with three or more relation levels, or any `_count`, passes `relationLoadStrategy: "join"`, and a nested list read by index (`[0]`) has an explicit `orderBy`. Details and the converted-reader table: `docs/performance/06-database-round-trips-and-join-loading.md`.
+7. **Row Ids Are UUIDv7**: mint a row id with `newId()` (`lib/ids/new-id.ts`) or, in raw SQL, `uuidv7()`; `crypto.randomUUID()` only for a secret, token, nonce or idempotency key, listed in `scripts/ci/check-uuid-v4-mints.ts`.
 
 ## 3. Cloudtop Worktree & Dependency Hygiene
 

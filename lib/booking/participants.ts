@@ -60,12 +60,16 @@ export async function recordParticipants(
     status?: ParticipantStatus;
     /** Set by the event checkouts only: a 1:1 booking writes no seat history. */
     seatRegistration?: SeatRegistration;
+    /** The instant the checkout decided the sale on; the hold this write opens starts there. */
+    holdStartedAt?: Date;
   } = {},
 ): Promise<void> {
   if (entries.length === 0) return;
   // Dedupe on userId: a consultant booking their own slot as consultee is
   // rejected upstream, but the join accepts one user once and so must we.
   const seen = new Set<string>();
+  // The hold this write starts: a new seat, a staff row taken over, or a released seat bought again.
+  const holdStartedAt = opts.holdStartedAt ?? new Date();
   const data = entries
     .filter((e) => (seen.has(e.userId) ? false : (seen.add(e.userId), true)))
     .map((e) => ({
@@ -75,6 +79,7 @@ export async function recordParticipants(
       status: e.status ?? opts.status ?? "HELD",
       paymentId: e.paymentId ?? null,
       organizationId: opts.organizationId ?? null,
+      holdStartedAt,
     }));
   // A HELD seat is a checkout, not a registration: its capture records it.
   const registration = data.some((row) => row.status !== "HELD")
@@ -91,7 +96,7 @@ export async function recordParticipants(
     await appendSeatHistory(
       tx,
       rows
-        .filter((row) => row.role === "CONSULTEE" && row.status !== "HELD")
+        .filter((row) => row.role === "LEARNER" && row.status !== "HELD")
         .map((row) => ({
           participantId: row.id,
           appointmentId,
@@ -105,7 +110,6 @@ export async function recordParticipants(
   }
   // A staff row is not a seat. A seat or host entry written for its user takes
   // the row over in any status and starts it again as a new row would be.
-  const takenOverAt = new Date();
   for (const row of data) {
     if (row.role === "COLLABORATOR" || inserted?.has(row.userId)) continue;
     const takenOver = await transitionParticipant(
@@ -123,12 +127,13 @@ export async function recordParticipants(
           organizationId: row.organizationId,
           refundWindowHours: null,
           sessionsPurchased: null,
-          createdAt: takenOverAt,
+          createdAt: holdStartedAt,
+          holdStartedAt,
         },
       },
     );
     // A learner seat that took over a staff row starts its history as a new seat would.
-    if (takenOver > 0 && registration && row.role === "CONSULTEE") {
+    if (takenOver > 0 && registration && row.role === "LEARNER") {
       inserted?.add(row.userId);
       await recordTakeoverRegistration(tx, appointmentId, row, registration);
     }
@@ -147,10 +152,12 @@ export async function recordParticipants(
       row.status,
       {
         fromIn: registration?.reviveFromIn ?? RELEASED_PARTICIPANT_STATUSES,
+        // The first attempt's createdAt stays for audit; the paid hold dates the seat from here.
         data: {
           role: row.role,
           paymentId: row.paymentId,
           organizationId: row.organizationId,
+          holdStartedAt,
         },
         ...(registration && row.status !== "HELD"
           ? {
@@ -261,7 +268,7 @@ export function liveParticipant(
 
 /** A live learner seat. The host's row and a staff row are never one. */
 export function liveLearnerSeat(): Prisma.AppointmentParticipantWhereInput {
-  return { ...liveParticipant(), role: "CONSULTEE" };
+  return { ...liveParticipant(), role: "LEARNER" };
 }
 
 /**
@@ -342,18 +349,20 @@ export async function transitionParticipant(
     });
     return res.count;
   }
-  return moveSeatsWithHistory(
-    tx,
-    casWhere,
-    to,
-    fromIn,
-    opts.data,
-    opts.history,
-  );
+  return (
+    await moveSeatsWithHistory(
+      tx,
+      casWhere,
+      to,
+      fromIn,
+      opts.data,
+      opts.history,
+    )
+  ).count;
 }
 
 const EVENT_LEARNER_SEAT = {
-  role: "CONSULTEE",
+  role: "LEARNER",
   appointment: { appointmentType: { in: ["WEBINAR", "CLASS"] } },
 } satisfies Prisma.AppointmentParticipantWhereInput;
 
@@ -369,7 +378,7 @@ async function moveSeatsWithHistory(
   fromIn: ParticipantStatus[],
   data: TransitionOptions["data"],
   note: SeatHistoryNote,
-): Promise<number> {
+): Promise<{ count: number; seats: { userId: string; role: string }[] }> {
   const pinnedFrom = fromIn.length === 1 ? fromIn[0] : null;
   const before =
     fromIn.length === 1
@@ -387,7 +396,7 @@ async function moveSeatsWithHistory(
       where: casWhere,
       data: { status: to, ...data },
     });
-    return res.count;
+    return { count: res.count, seats: [] };
   }
   const moved = await tx.appointmentParticipant.updateManyAndReturn({
     where: casWhere,
@@ -397,7 +406,7 @@ async function moveSeatsWithHistory(
   await appendSeatHistory(
     tx,
     moved
-      .filter((row) => (before ? before.has(row.id) : row.role === "CONSULTEE"))
+      .filter((row) => (before ? before.has(row.id) : row.role === "LEARNER"))
       .map((row) => ({
         participantId: row.id,
         appointmentId: row.appointmentId,
@@ -406,22 +415,38 @@ async function moveSeatsWithHistory(
         toStatus: to,
       })),
     note,
+    note.at,
   );
-  return moved.length;
+  return { count: moved.length, seats: moved };
 }
 
 /** `transitionParticipant` that returns the client seats it moved, for a caller that acts on exactly those. */
 export async function transitionParticipantSeats(
-  tx: ParticipantTx,
+  tx: SeatTx,
   where: Prisma.AppointmentParticipantWhereInput,
   to: ParticipantStatus,
+  history?: SeatHistoryNote,
 ): Promise<string[]> {
-  const moved = await tx.appointmentParticipant.updateManyAndReturn({
-    where: { AND: [where, { status: { in: PARTICIPANT_ALLOWED_FROM[to] } }] },
-    data: { status: to },
-    select: { userId: true, role: true },
-  });
-  return moved.filter((p) => p.role === "CONSULTEE").map((p) => p.userId);
+  const casWhere = {
+    AND: [where, { status: { in: PARTICIPANT_ALLOWED_FROM[to] } }],
+  };
+  const moved = history
+    ? (
+        await moveSeatsWithHistory(
+          tx,
+          casWhere,
+          to,
+          PARTICIPANT_ALLOWED_FROM[to],
+          undefined,
+          history,
+        )
+      ).seats
+    : await tx.appointmentParticipant.updateManyAndReturn({
+        where: casWhere,
+        data: { status: to },
+        select: { userId: true, role: true },
+      });
+  return moved.filter((p) => p.role === "LEARNER").map((p) => p.userId);
 }
 
 /** Stamp the Payment that funded every participant row of one appointment. */
@@ -466,7 +491,7 @@ export async function seatOrganizationId(
     where: { appointmentId_userId: { appointmentId: appointment.id, userId } },
     select: { role: true, organizationId: true },
   });
-  return seat?.role === "CONSULTEE"
+  return seat?.role === "LEARNER"
     ? seat.organizationId
     : appointment.organizationId;
 }

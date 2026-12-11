@@ -6,7 +6,11 @@
  * outcome columns in one CAS. The Stream webhooks and the orphan reconciler only close the room.
  */
 
-import { OccurrenceCompletionStatus, type Prisma } from "@prisma/client";
+import {
+  OccurrenceCompletionStatus,
+  type MeetingEndReason,
+  type Prisma,
+} from "@prisma/client";
 import { z } from "zod";
 
 import { readJobCheckpoint } from "@/lib/cron/with-cron-lock";
@@ -29,6 +33,7 @@ import { personalHref } from "@/lib/novu/resolve-href";
 import { getAppUrl } from "@/lib/url";
 import { REJOIN_GRACE_MS } from "@/lib/appointments/occurrences";
 import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
+import { endReasonFromStored } from "@/lib/meetings/end-reasons";
 import {
   ATTENDANCE_SETTLE_WAIT_MS,
   attendanceReadableAt,
@@ -48,6 +53,11 @@ import {
   type PresenceInterval,
   type SessionOutcomeVerdict,
 } from "./session-outcome";
+import {
+  SEAT_HELD_SESSION_SELECT,
+  seatHeldSession,
+  seatHeldSessionWhere,
+} from "./seat-session";
 import { SESSION_HOSTS_SELECT, sessionHostUserIds } from "./session-hosts";
 import { transitionOccurrenceCompletion } from "./transitions";
 import {
@@ -94,6 +104,7 @@ import {
   stageOutcomeNotices,
   type PreparedOutcomeNotices,
 } from "./outcome-notices";
+import { isId } from "@/schemas/common/id";
 
 export const OUTCOME_SLOT_SELECT = {
   id: true,
@@ -106,7 +117,7 @@ export const OUTCOME_SLOT_SELECT = {
   appointment: {
     select: {
       organizationId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       consultationId: true,
       classId: true,
       webinarId: true,
@@ -193,7 +204,7 @@ export async function readOutageWindows(
 
 type RoomEnd = {
   endedAt: Date | null;
-  endedReason: string | null;
+  endedReason: MeetingEndReason | null;
   attendanceSettledAt: Date | null;
 };
 
@@ -308,7 +319,7 @@ async function roomChangedSinceRead(
   if (!current) return true;
   return (
     (current.endedAt?.getTime() ?? null) !== (end.endedAt?.getTime() ?? null) ||
-    current.endedReason !== end.endedReason ||
+    endReasonFromStored(current.endedReason) !== end.endedReason ||
     current.streamCallId !== settledCallId ||
     (requireUnsettled && current.settledAt !== null)
   );
@@ -364,13 +375,16 @@ async function writeSlotOutcomeTransaction(
         allowZero: true,
       });
       // A learner seen in a completed session has attended: their seat moves CONFIRMED -> ATTENDED.
-      const presentUserIds = [...new Set(presences.map((p) => p.userId))];
+      // Stream's own users (a recording egress) appear in a call and hold no seat.
+      const presentUserIds = [
+        ...new Set(presences.map((p) => p.userId).filter(isId)),
+      ];
       if (count > 0 && to === "COMPLETED" && presentUserIds.length > 0) {
         await transitionParticipant(
           tx,
           {
             appointmentId: slot.appointmentId,
-            role: "CONSULTEE",
+            role: "LEARNER",
             userId: { in: presentUserIds },
           },
           "ATTENDED",
@@ -642,13 +656,13 @@ async function buildSeatMissedRecordingBell(
   tx: Tx,
   args: {
     slot: BellSlot;
-    seat: { userId: string; user: { consulteeProfileId: string | null } };
+    seat: { userId: string; user: { learnerProfile: { id: string } | null } };
     planTitle: string;
     zone?: string;
   },
 ): Promise<StagedTrigger | null> {
   const { slot, seat, planTitle, zone } = args;
-  const profileId = seat.user.consulteeProfileId;
+  const profileId = seat.user.learnerProfile?.id ?? null;
   const recordingUrl = profileId
     ? personalHref("consultee", profileId, "recordings")
     : `${getAppUrl()}/dashboard`;
@@ -684,10 +698,10 @@ async function stageMissedRecordingBells(
       webinar: { select: { webinarPlan: PLAN_BELL } },
       class: { select: { classPlan: PLAN_BELL } },
       participants: {
-        where: { role: "CONSULTEE", ...liveParticipant() },
+        where: { role: "LEARNER", ...liveParticipant() },
         select: {
           userId: true,
-          user: { select: { consulteeProfileId: true } },
+          user: { select: { learnerProfile: { select: { id: true } } } },
         },
       },
     },
@@ -802,7 +816,7 @@ export async function escalateAgedNeedsHuman(
     where: {
       AND: [
         where,
-        { appointment: { subscription: { planEndsAt: { lte: now } } } },
+        { appointment: { mentorship: { planEndsAt: { lte: now } } } },
       ],
     },
   });
@@ -923,14 +937,21 @@ export function confirmableVerdictWhere(
 /** Select on `Appointment`: who may report on each side of its sessions. */
 export const REPORT_PARTIES_SELECT = {
   ...SESSION_HOSTS_SELECT,
-  participants: { where: liveLearnerSeat(), select: { userId: true } },
+  participants: {
+    where: liveLearnerSeat(),
+    select: { userId: true, ...SEAT_HELD_SESSION_SELECT },
+  },
 } satisfies Prisma.AppointmentSelect;
 
 type ReportPartiesRow = Prisma.AppointmentGetPayload<{
   select: typeof REPORT_PARTIES_SELECT;
 }>;
 
-/** The host side the session had, and the learner seat holders who are not on it. */
+/**
+ * The host side the session had, and the learner seats that held it and are
+ * not on that side. A seat taken after the session started is no party to it:
+ * its report neither applies the verdict early nor holds it.
+ */
 export function reportParties(
   row: ReportPartiesRow,
   booked: { startsAt: Date; endsAt: Date },
@@ -939,6 +960,7 @@ export function reportParties(
   return {
     hostUserIds,
     learnerUserIds: row.participants
+      .filter((p) => seatHeldSession(p, booked))
       .map((p) => p.userId)
       .filter((id) => !hostUserIds.includes(id)),
   };
@@ -1072,46 +1094,98 @@ function judgeRowReports(
   row: ConfirmRow,
   outcome: NegativeMoneyOutcome,
   outcomeAt: Date,
+  parties: ReturnType<typeof reportParties>,
 ) {
   return judgeReports(row.supportCases, {
     outcome,
     endsAt: row.endsAt,
     windowClosesAt: reportWindowClosesAt(outcomeAt),
-    ...reportParties(row.appointment, row),
+    ...parties,
   });
 }
 
 /**
- * A dispute that may count against this verdict: its outcome's reason, outside an org operator's case, answered in its window.
+ * A dispute that may count against this verdict: its outcome's reason, from a party of the session, outside an org operator's case, answered in its window.
+ * Learner seats are read at the write, as `reportParties` counts them, so a seat live again since the read is a party here too.
  * Whether the reporter is on the reason's side stays with the per-row judgement, so the recheck only errs toward ops.
  */
 function disputeSinceReadWhere(
   outcome: NegativeMoneyOutcome,
-  row: { endsAt: Date; outcomeAt: Date },
+  row: JudgedVerdict,
 ): Prisma.SupportCaseWhereInput {
   return {
     deletedAt: null,
     ownershipScope: { not: "ORG_OPERATIONS" },
+    OR: [
+      { requesterUserId: { in: [...row.hostUserIds] } },
+      heldSeatRequesterWhere(row),
+    ],
     flowReason: { in: [...REPORT_EFFECT[outcome].dispute] },
     flowReasonAt: { gte: row.endsAt, lte: reportWindowClosesAt(row.outcomeAt) },
   };
 }
 
-/** The CAS that confirms one judged row: still a candidate, the verdict it judged (outcome and time), and no dispute in that verdict's window. */
+/** A report whose requester holds, at the write, a live learner seat that held the session. */
+function heldSeatRequesterWhere(
+  row: JudgedVerdict,
+): Prisma.SupportCaseWhereInput {
+  return {
+    requester: {
+      appointmentParticipations: {
+        some: {
+          ...liveLearnerSeat(),
+          appointmentId: row.appointmentId,
+          ...seatHeldSessionWhere(row),
+        },
+      },
+    },
+  };
+}
+
+/** The agreement an early stamp rests on, re-decided at the write: a counted learner's, answered in the verdict's window. */
+function agreementStandsWhere(
+  outcome: NegativeMoneyOutcome,
+  row: JudgedVerdict,
+): Prisma.SupportCaseWhereInput {
+  return {
+    ...heldSeatRequesterWhere(row),
+    deletedAt: null,
+    ownershipScope: { not: "ORG_OPERATIONS" },
+    flowReason: { in: [...REPORT_EFFECT[outcome].agree] },
+    flowReasonAt: { gte: row.endsAt, lte: reportWindowClosesAt(row.outcomeAt) },
+  };
+}
+
+/** A row the page judged, as its confirmation CAS reads it. */
+interface JudgedVerdict {
+  id: string;
+  appointmentId: string;
+  outcome: NegativeMoneyOutcome;
+  startsAt: Date;
+  endsAt: Date;
+  outcomeAt: Date;
+  /** The host side the session had. */
+  hostUserIds: readonly string[];
+  /** Judged before its report window closed, on an agreeing report. */
+  early: boolean;
+}
+
+/**
+ * The CAS that confirms one judged row: still a candidate, the verdict it judged (outcome and time), no dispute in that
+ * verdict's window and, for an early stamp, an agreement that still counts; without one the row waits for its window.
+ */
 function confirmGuard(
   where: Prisma.AppointmentOccurrenceWhereInput,
-  row: {
-    id: string;
-    outcome: NegativeMoneyOutcome;
-    endsAt: Date;
-    outcomeAt: Date;
-  },
+  row: JudgedVerdict,
 ): Prisma.AppointmentOccurrenceWhereInput {
   return {
     AND: [
       where,
       { id: row.id, outcome: row.outcome, outcomeAt: row.outcomeAt },
       { supportCases: { none: disputeSinceReadWhere(row.outcome, row) } },
+      ...(row.early
+        ? [{ supportCases: { some: agreementStandsWhere(row.outcome, row) } }]
+        : []),
     ],
   };
 }
@@ -1129,7 +1203,7 @@ const isClassVoid = (row: ConfirmRow) =>
 /** Stamps a class void and re-checks its series in the same transaction; the notices go after the commit. */
 async function confirmClassVoid(
   where: Prisma.AppointmentOccurrenceWhereInput,
-  row: Parameters<typeof confirmGuard>[1] & { appointmentId: string },
+  row: JudgedVerdict,
   now: Date,
 ): Promise<boolean> {
   const voided = await prisma.$transaction(async (tx) => {
@@ -1174,33 +1248,28 @@ async function confirmPage(
   // Every window overlapping a row's booked time, however many the history holds.
   const outages = await readOverlappingOutages(prisma, rows);
   const closedBefore = now.getTime() - OUTCOME_REPORT_WINDOW_HOURS * 3_600_000;
-  const strong: {
-    id: string;
-    appointmentId: string;
-    outcome: NegativeMoneyOutcome;
-    endsAt: Date;
-    outcomeAt: Date;
-    claim: boolean;
-    classVoid: boolean;
-  }[] = [];
+  const strong: (JudgedVerdict & { claim: boolean; classVoid: boolean })[] = [];
   for (const row of rows) {
     if (!isNegativeMoneyOutcome(row.outcome) || !row.outcomeAt) continue;
-    const reports = judgeRowReports(row, row.outcome, row.outcomeAt);
+    const parties = reportParties(row.appointment, row);
+    const reports = judgeRowReports(row, row.outcome, row.outcomeAt, parties);
     if (reports === "disputed") {
       run.disputed++;
       continue;
     }
     // An open window applies early only on an agreeing report.
-    if (row.outcomeAt.getTime() >= closedBefore && reports !== "agreed") {
-      continue;
-    }
+    const early = row.outcomeAt.getTime() >= closedBefore;
+    if (early && reports !== "agreed") continue;
     if (isStrongVerdict(row, row.outcome, outages)) {
       strong.push({
         id: row.id,
         appointmentId: row.appointmentId,
         outcome: row.outcome,
+        startsAt: row.startsAt,
         endsAt: row.endsAt,
         outcomeAt: row.outcomeAt,
+        hostUserIds: parties.hostUserIds,
+        early,
         claim: isNoShowProposal(row),
         classVoid: isClassVoid(row),
       });

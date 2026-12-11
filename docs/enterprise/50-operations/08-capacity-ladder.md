@@ -62,9 +62,10 @@ swap stays mechanical.
 
 ## Queue and broker posture
 
-Standardize on Inngest or QStash for new async work if a queue is needed
-before the persistent-compute move — introducing a second paradigm alongside
-the existing GitHub-Actions cron fleet would be pure carrying cost. BullMQ becomes the
+No hosted queue (Inngest, QStash) is planned before the persistent-compute move:
+background work is the Netlify ticker plus the state-as-outbox tables, and the
+decided next step is a Postgres `Job` table claimed with `SKIP LOCKED`
+(`docs/decisions/2026-12-08-no-message-broker.md`). BullMQ becomes the
 default at the persistent-compute rung. Kafka is not a conversation worth
 having for this product before sustained six-figure events per second with
 multiple independent consumer groups; revisit thresholds live in ADR 13.

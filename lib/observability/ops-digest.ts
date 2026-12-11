@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { Db } from "@/lib/prisma";
+import { OUTBOX_OWED } from "@/lib/outbox/status";
 import {
   DEAD_LETTER_BELL_WHERE,
   DEAD_LETTER_EMAIL_WHERE,
@@ -26,6 +27,7 @@ import { EMAIL_BUDGET_MS, SENDERS } from "@/lib/email/config";
 import { deliver } from "@/lib/email/deliver";
 import { HELD_PRE_LAUNCH } from "@/lib/email/held";
 import type { PendingAges } from "@/lib/observability/betterstack-telemetry";
+import { pingBetterStackHeartbeat } from "@/lib/observability/heartbeat";
 import {
   canaryAlertRecipient,
   escapeHtml,
@@ -59,7 +61,6 @@ const IDLE_ONLY_MS = 7 * DAY_MS;
 const RUN_HISTORY_MS = 180 * DAY_MS;
 /** Each vendor read; they run beside the database reads, inside the 24 s target timeout. */
 const HTTP_TIMEOUT_MS = 4_000;
-const HEARTBEAT_TIMEOUT_MS = 3_000;
 const VENDOR_PAGE_LIMIT = 5;
 const UPSTASH_WARN_PCT = 70;
 const CANARY_JOB = "sentry-ingest-canary";
@@ -106,7 +107,7 @@ async function jobsSection(
   const items: DigestItem[] = report.jobs
     .filter((job) => job.overdue)
     .map((job) => {
-      const last = job.lastCompletedAt ? new Date(job.lastCompletedAt) : null;
+      const last = job.lastActivityAt ? new Date(job.lastActivityAt) : null;
       const overdueFor = last
         ? now.getTime() - last.getTime() - job.maxAgeMinutes * MINUTE_MS
         : null;
@@ -122,7 +123,7 @@ async function jobsSection(
       where: {
         jobName: { in: idle.map((job) => job.jobName) },
         status: { in: ["COMPLETED", "FAILED"] },
-        result: { path: ["environment"], equals: environment },
+        environment,
         startedAt: { gte: since(now, RUN_HISTORY_MS) },
       },
       _max: { endedAt: true },
@@ -192,7 +193,7 @@ function emailDeliveryMode(): "live" | "allowlist" {
 }
 
 async function heldEmailSection(db: Db, now: Date): Promise<SectionBody> {
-  const held = await db.failedEmail.groupBy({
+  const held = await db.emailOutbox.groupBy({
     by: ["emailType"],
     where: {
       status: "DEAD_LETTER",
@@ -227,25 +228,25 @@ async function deadLetterSection(db: Db, now: Date): Promise<SectionBody> {
   const giveUp = since(now, WEBHOOK_GIVE_UP_MS);
   const freshEmail = { ...DEAD_LETTER_EMAIL_WHERE, updatedAt: { gte: day } };
   const freshOutbox = { ...DEAD_LETTER_BELL_WHERE, updatedAt: { gte: day } };
-  const freshDelivery: Prisma.OutboundWebhookDeliveryWhereInput = {
+  const freshDelivery: Prisma.WebhookOutboxWhereInput = {
     status: "DEAD_LETTER",
     updatedAt: { gte: day },
   };
   const givenUp: Prisma.WebhookEventWhereInput = {
-    processed: false,
+    isProcessed: false,
     receivedAt: { lt: giveUp },
   };
   const freshGivenUp: Prisma.WebhookEventWhereInput = {
-    processed: false,
+    isProcessed: false,
     receivedAt: { lt: giveUp, gte: since(giveUp, DAY_MS) },
   };
   const sample = { select: { id: true }, take: SAMPLE_IDS };
   const sources: DeadLetterSource[] = [
     {
       label: "email",
-      total: () => db.failedEmail.count({ where: DEAD_LETTER_EMAIL_WHERE }),
-      fresh: () => db.failedEmail.count({ where: freshEmail }),
-      sample: () => db.failedEmail.findMany({ where: freshEmail, ...sample }),
+      total: () => db.emailOutbox.count({ where: DEAD_LETTER_EMAIL_WHERE }),
+      fresh: () => db.emailOutbox.count({ where: freshEmail }),
+      sample: () => db.emailOutbox.findMany({ where: freshEmail, ...sample }),
     },
     {
       label: "notification",
@@ -257,11 +258,10 @@ async function deadLetterSection(db: Db, now: Date): Promise<SectionBody> {
     },
     {
       label: "outbound webhook",
-      total: () =>
-        db.outboundWebhookDelivery.count({ where: { status: "DEAD_LETTER" } }),
-      fresh: () => db.outboundWebhookDelivery.count({ where: freshDelivery }),
+      total: () => db.webhookOutbox.count({ where: { status: "DEAD_LETTER" } }),
+      fresh: () => db.webhookOutbox.count({ where: freshDelivery }),
       sample: () =>
-        db.outboundWebhookDelivery.findMany({
+        db.webhookOutbox.findMany({
           where: freshDelivery,
           ...sample,
         }),
@@ -336,8 +336,8 @@ async function queueSection(db: Db, now: Date): Promise<SectionBody> {
  */
 async function revocationSection(db: Db, now: Date): Promise<SectionBody> {
   const items: DigestItem[] = [];
-  const collaborators = await db.streamRevocationRetry.aggregate({
-    where: { kind: "COLLAB_REVOKE", status: { in: ["PENDING", "FAILED"] } },
+  const collaborators = await db.streamRevocationOutbox.aggregate({
+    where: { kind: "COLLAB_REVOKE", status: { in: [...OUTBOX_OWED] } },
     _count: { _all: true },
     _min: { createdAt: true },
   });
@@ -349,7 +349,7 @@ async function revocationSection(db: Db, now: Date): Promise<SectionBody> {
       isNew: ageMs < DAY_MS,
     });
   }
-  const total = await db.streamRevocationRetry.count({
+  const total = await db.streamRevocationOutbox.count({
     where: PAST_CAP_REVOCATION_WHERE,
   });
   if (total === 0) {
@@ -363,11 +363,11 @@ async function revocationSection(db: Db, now: Date): Promise<SectionBody> {
     ...PAST_CAP_REVOCATION_WHERE,
     attempts: REVOCATION_ATTEMPT_CAP,
   };
-  const fresh = await db.streamRevocationRetry.count({ where: crossed });
+  const fresh = await db.streamRevocationOutbox.count({ where: crossed });
   const ids =
     fresh > 0
       ? (
-          await db.streamRevocationRetry.findMany({
+          await db.streamRevocationOutbox.findMany({
             where: crossed,
             select: { id: true },
             take: SAMPLE_IDS,
@@ -390,7 +390,7 @@ async function webhookSection(db: Db, now: Date): Promise<SectionBody> {
   const resend = await db.emailEvent.aggregate({ _max: { receivedAt: true } });
   const lines = [
     ...providers.map((row) => ({
-      provider: row.provider,
+      provider: row.provider.toLowerCase(),
       at: row._max.receivedAt,
     })),
     { provider: "resend (email events)", at: resend._max.receivedAt },
@@ -428,7 +428,7 @@ async function telemetrySection(
     FROM "SystemJobExecution" s
     CROSS JOIN LATERAL (SELECT s."result"->'telemetry' AS t) x
     WHERE s."startedAt" >= ${since(now, DAY_MS)}
-      AND s."result"->>'environment' = ${environment}
+      AND s."environment" = ${environment}
       AND jsonb_typeof(t) = 'object'`);
   const [totals] = z.tuple([telemetryRowSchema]).parse(rows);
   const rejected =
@@ -467,7 +467,7 @@ async function canarySection(
     where: {
       jobName: CANARY_JOB,
       status: { in: ["COMPLETED", "FAILED", "CANCELLED"] },
-      result: { path: ["environment"], equals: environment },
+      environment,
     },
     orderBy: { startedAt: "desc" },
     select: { startedAt: true, result: true },
@@ -788,21 +788,11 @@ function renderOpsDigest(
 }
 
 /** Pings the digest heartbeat; `/fail` marks an explicit failure. */
-async function pingHeartbeat(
-  ok: boolean,
-): Promise<OpsDigestSummary["heartbeat"]> {
-  const url = process.env.BETTERSTACK_DIGEST_HEARTBEAT_URL?.trim();
-  if (!url) return "not-configured";
-  try {
-    const res = await fetch(ok ? url : `${url.replace(/\/+$/, "")}/fail`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(HEARTBEAT_TIMEOUT_MS),
-    });
-    if (!res.ok) return "ping-failed";
-    return ok ? "pinged" : "pinged-fail";
-  } catch {
-    return "ping-failed";
-  }
+function pingHeartbeat(ok: boolean): Promise<OpsDigestSummary["heartbeat"]> {
+  return pingBetterStackHeartbeat(
+    process.env.BETTERSTACK_DIGEST_HEARTBEAT_URL,
+    ok,
+  );
 }
 
 /**
@@ -820,7 +810,6 @@ export async function runOpsDigest(
     process.env.SENTRY_ENVIRONMENT ??
     "unknown";
   const unavailableSections: string[] = [];
-  let standingSkips: StandingConfigSkip[] = [];
   let releaseLag = unknownReleaseLag("digest failed before the GitHub read");
   try {
     const { default: db } = await import("@/lib/prisma");
@@ -857,12 +846,8 @@ export async function runOpsDigest(
         OPERATIONAL_COMPLETION_REQUIREMENTS,
         now,
       );
-      // The stored summary feeds /api/health/jobs, so an expected skip never pages.
-      standingSkips = skips.filter(
-        (skip) => !isExpectedConfigSkip(skip.reason),
-      );
       return skipsSection(
-        standingSkips,
+        skips.filter((skip) => !isExpectedConfigSkip(skip.reason)),
         skips.filter((skip) => isExpectedConfigSkip(skip.reason)),
         now,
       );
@@ -903,7 +888,6 @@ export async function runOpsDigest(
       heartbeat: await pingHeartbeat(sent.success),
       ...counts,
       unavailableSections,
-      standingSkips: standingSkips.map(summaryOfSkip),
       releaseLag,
     };
   } catch (error) {
@@ -920,19 +904,7 @@ export async function runOpsDigest(
       newItems: 0,
       standingItems: 0,
       unavailableSections,
-      standingSkips: standingSkips.map(summaryOfSkip),
       releaseLag,
     };
   }
-}
-
-function summaryOfSkip(
-  skip: StandingConfigSkip,
-): OpsDigestSummary["standingSkips"][number] {
-  return {
-    jobName: skip.jobName,
-    tier: skip.tier,
-    reason: skip.reason,
-    firstSeenAt: skip.firstSeenAt.toISOString(),
-  };
 }

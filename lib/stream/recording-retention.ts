@@ -4,6 +4,11 @@
  * owns abandoned upload sessions and unnamed objects in the recordings bucket.
  */
 
+import { stageRecordingUploadClosedNotice } from "@/lib/storage/upload-closed-notice";
+import {
+  RECORDING_EXPIRY_NOTICE_DAYS,
+  stageRecordingExpiringNotice,
+} from "@/lib/stream/recording-expiry-notice";
 import {
   MultipartUploadStatus,
   OrgAuditCategory,
@@ -17,11 +22,13 @@ import {
   createRunFailureReporter,
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
+import { isId } from "@/schemas/common/id";
 export const retentionProgressSchema = z.object({
   due: z.string().nullable(),
   lapsed: z.string().nullable(),
   copies: z.string().nullable(),
   orphans: z.string().nullable().default(null),
+  expiring: z.string().nullable().default(null),
   /** The `startAfter` of each bucket page the guards refused ("" for the first page), oldest first, for staff review. */
   refusedOrphanPages: z.array(z.string()).default([]),
 });
@@ -100,7 +107,7 @@ const retainableWhere = {
 type RetentionSession =
   | { kind: "CONSULTATION"; sessionEndedAt: Date }
   | { kind: "TRIAL"; sessionEndedAt: Date }
-  | { kind: "SUBSCRIPTION"; subscriptionEndsAt: Date }
+  | { kind: "MENTORSHIP"; subscriptionEndsAt: Date }
   | { kind: "WEBINAR"; sessionEndedAt: Date }
   | { kind: "CLASS"; lastSessionEndsAt: Date };
 
@@ -123,7 +130,7 @@ function platformDeadline(input: RetentionInput): Date | null {
     case "CONSULTATION":
     case "TRIAL":
       return addDays(session.sessionEndedAt, ONE_TO_ONE_RETENTION_DAYS);
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return session.subscriptionEndsAt > now
         ? null
         : addDays(session.subscriptionEndsAt, SUBSCRIPTION_RETENTION_DAYS);
@@ -152,11 +159,11 @@ const subscriptionEndSelect = {
   planEndsAt: true,
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
-  subscriptionPlan: { select: { durationInMonths: true } },
+  mentorshipPlan: { select: { durationInMonths: true } },
   cancelledAt: true,
-} satisfies Prisma.SubscriptionSelect;
+} satisfies Prisma.MentorshipSelect;
 
-type SubscriptionEnd = Prisma.SubscriptionGetPayload<{
+type SubscriptionEnd = Prisma.MentorshipGetPayload<{
   select: typeof subscriptionEndSelect;
 }>;
 
@@ -177,8 +184,8 @@ async function subscriptionChainEnd(
   for (let hop = 0; hop < 60; hop++) {
     if (Date.now() >= deadline)
       throw new Error("Retention resolution time budget exhausted");
-    const next = await db.subscription.findUnique({
-      where: { renewedFromSubscriptionId: current.id },
+    const next = await db.mentorship.findUnique({
+      where: { renewedFromMentorshipId: current.id },
       select: subscriptionEndSelect,
     });
     if (!next) return endOf(current);
@@ -211,7 +218,7 @@ const candidateSelect = {
               consultationId: true,
               webinarId: true,
               classId: true,
-              subscription: { select: subscriptionEndSelect },
+              mentorship: { select: subscriptionEndSelect },
               trial: { select: { id: true } },
               occurrences: {
                 where: liveOccurrenceWhere,
@@ -261,11 +268,11 @@ async function resolveSession(
       lastSessionEndsAt: appointment.occurrences[0]?.endsAt ?? sessionEndedAt,
     };
   }
-  if (appointment.subscription) {
+  if (appointment.mentorship) {
     return {
-      kind: "SUBSCRIPTION",
+      kind: "MENTORSHIP",
       subscriptionEndsAt: await cachedChainEnd(
-        appointment.subscription,
+        appointment.mentorship,
         chainEnds,
         deadline,
         db,
@@ -334,6 +341,7 @@ export async function recordingRetentionLabels(
   const labels = new Map<string, RecordingRetentionLabel>();
   if (recordingIds.length === 0) return labels;
   const rows = await prisma.recording.findMany({
+    relationLoadStrategy: "join",
     where: { id: { in: [...recordingIds] } },
     select: candidateSelect,
   });
@@ -369,6 +377,8 @@ interface ExpireRecordingsResult {
   uploadRowsDeleted: number;
   orphanKeysListed: number;
   orphansDeleted: number;
+  /** Recordings within the expiry notice window this run told their watchers about (or found already told). */
+  expiringNoticed: number;
   /** Why this run's bucket page deleted nothing although it held unnamed old objects. */
   orphanPageRefused: string | null;
   /** The upload and bucket arms did not run; retention still did. */
@@ -485,7 +495,7 @@ async function expireLapsedCopies(
     where: { ...lapsedWhere, id: { in: absentIds } },
     data: {
       status: RecordingStatus.EXPIRED,
-      recordingUrl: "",
+      recordingUrl: null,
       removedAt: now,
       removalReason: "COPY_LAPSED",
     },
@@ -570,6 +580,95 @@ async function isDue(
   return deadline !== null && deadline <= now;
 }
 
+/**
+ * One page per run of recordings whose retention ends within
+ * RECORDING_EXPIRY_NOTICE_DAYS, at most `limit` told; the notice claims each
+ * recording and deadline, so the cursor passing it again tells nobody twice.
+ */
+async function warnExpiringRecordings(
+  now: Date,
+  limit: number,
+  result: ExpireRecordingsResult,
+  progress: RetentionProgress,
+  failedIds: string[],
+): Promise<void> {
+  const warnBy = addDays(now, RECORDING_EXPIRY_NOTICE_DAYS);
+  const where = await dueScanWhere(warnBy);
+  const readPage = (after: string | null) =>
+    prisma.recording.findMany({
+      where: { ...where, ...(after ? { id: { gt: after } } : {}) },
+      select: candidateSelect,
+      orderBy: { id: "asc" },
+      take: SCAN_PAGE_SIZE,
+    });
+  let page = await readPage(progress.expiring);
+  if (!page.length && progress.expiring) page = await readPage(null);
+  if (!page.length) progress.expiring = null;
+  const resolutionDeadline = Date.now() + 60_000;
+  for (const candidate of page) {
+    if (result.expiringNoticed >= limit || Date.now() >= resolutionDeadline) {
+      return;
+    }
+    progress.expiring = candidate.id;
+    try {
+      const deadline = recordingRetentionDeadline({
+        now,
+        recordedAt: candidate.recordedAt,
+        session: await resolveSession(candidate, undefined, resolutionDeadline),
+        orgRetentionDays: candidate.organizationId
+          ? (candidate.organization?.streamRecordingRetentionDays ?? null)
+          : null,
+      });
+      if (!deadline || deadline <= now || deadline > warnBy) continue;
+      const row = await prisma.recording.findUnique({
+        where: { id: candidate.id },
+        select: {
+          title: true,
+          meeting: {
+            select: {
+              occurrence: {
+                select: {
+                  ordinal: true,
+                  appointment: {
+                    select: {
+                      id: true,
+                      organizationId: true,
+                      webinarId: true,
+                      classId: true,
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      const occurrence = row?.meeting?.occurrence;
+      const appointment = occurrence?.appointment;
+      if (!row || !occurrence || !appointment) continue;
+      await stageRecordingExpiringNotice({
+        recordingId: candidate.id,
+        recordingTitle: row.title,
+        deadline,
+        ordinal: occurrence.ordinal,
+        appointment: {
+          id: appointment.id,
+          organizationId: appointment.organizationId,
+          webinar: appointment.webinarId ? { id: appointment.webinarId } : null,
+          class: appointment.classId ? { id: appointment.classId } : null,
+        },
+      });
+      result.expiringNoticed++;
+    } catch (error) {
+      result.failed++;
+      failedIds.push(candidate.id);
+      result.errors.push(
+        `expiry notice recording=${candidate.id}: ${errorText(error)}`,
+      );
+    }
+  }
+}
+
 /** A persistent ID bound rotates past active subscriptions and failed rows. */
 async function findDueRecordings(
   now: Date,
@@ -641,7 +740,7 @@ async function expireGroup(
   };
   const data = {
     status: RecordingStatus.EXPIRED,
-    recordingUrl: "",
+    recordingUrl: null,
     removedAt: new Date(),
     removalReason: "RETENTION" as const,
   };
@@ -784,7 +883,7 @@ async function deleteTransferredStreamCopies(
         },
         streamCallId: { not: null },
         streamRecordingId: { not: null },
-        recordingUrl: { not: "" },
+        recordingUrl: { not: null },
       },
       orderBy: { id: "asc" },
       take: Math.min(limit, STREAM_COPY_DELETE_LIMIT),
@@ -814,7 +913,7 @@ async function deleteTransferredStreamCopies(
             status: RecordingStatus.AVAILABLE,
             recordingUrl: row.recordingUrl,
           },
-          data: { recordingUrl: "" },
+          data: { recordingUrl: null },
         });
         return { marked: marked.count };
       } catch (error) {
@@ -898,6 +997,8 @@ async function reapExpiredUploads(run: StorageRun): Promise<void> {
         session,
         run.now,
         run.deadline,
+        (tx) =>
+          stageRecordingUploadClosedNotice(tx, session, { outcome: "expired" }),
       );
       settled++;
       if (aborted) run.result.uploadsAborted++;
@@ -949,7 +1050,9 @@ async function verifyAbandonedUpload(
   const { verifyRecordingUpload } =
     await import("@/lib/stream/recording-upload");
   try {
-    const outcome = await verifyRecordingUpload(session, session.uploadedById);
+    const outcome = await verifyRecordingUpload(session, session.uploadedById, {
+      notifyUploader: true,
+    });
     if (outcome.kind === "done") run.result.uploadsVerified++;
     if (outcome.kind === "rejected") run.result.uploadsRejected++;
     if (outcome.kind === "refused") run.result.uploadsAborted++;
@@ -1010,7 +1113,9 @@ async function deleteSettledUploads(run: StorageRun): Promise<void> {
  */
 export async function namedRecordingKeys(keys: string[]): Promise<Set<string>> {
   const attemptIds = [
-    ...new Set(keys.flatMap((key) => ATTEMPT_KEY.exec(key)?.[1] ?? [])),
+    ...new Set(
+      keys.flatMap((key) => ATTEMPT_KEY.exec(key)?.[1] ?? []).filter(isId),
+    ),
   ];
   const [recordings, uploads, transferring] = await prisma.$transaction(
     async (tx) => {
@@ -1188,6 +1293,7 @@ async function expireRecordingsUnlocked(
     uploadRowsDeleted: 0,
     orphanKeysListed: 0,
     orphansDeleted: 0,
+    expiringNoticed: 0,
     orphanPageRefused: null,
     failed: 0,
     errors: [],
@@ -1201,6 +1307,7 @@ async function expireRecordingsUnlocked(
         lapsed: null,
         copies: null,
         orphans: null,
+        expiring: null,
         refusedOrphanPages: [],
       };
   const failedIds: string[] = [];
@@ -1247,6 +1354,7 @@ async function expireRecordingsUnlocked(
   );
   result.failed += storageFailures.length;
   result.errors.push(...storageFailures);
+  await warnExpiringRecordings(now, limit, result, progress, failedIds);
   result.checkpoint = JSON.stringify(progress);
 
   const unfinished = [
@@ -1286,6 +1394,7 @@ async function expireRecordingsUnlocked(
     uploadsRejected: result.uploadsRejected,
     uploadRowsDeleted: result.uploadRowsDeleted,
     orphansDeleted: result.orphansDeleted,
+    expiringNoticed: result.expiringNoticed,
     orphanPageRefused: result.orphanPageRefused,
     failed: result.failed,
   });

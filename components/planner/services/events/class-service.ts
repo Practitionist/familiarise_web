@@ -25,7 +25,7 @@ export class ClassService {
     try {
       const params = new URLSearchParams({
         title,
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
       });
       if (excludeId) {
         params.append("excludeId", excludeId);
@@ -60,7 +60,7 @@ export class ClassService {
   ): Promise<ClassEvent[]> {
     try {
       const params = new URLSearchParams({
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
       });
 
       if (startDate && endDate) {
@@ -210,9 +210,8 @@ export class ClassService {
     const basePayload = {
       title: plan?.title ?? "",
       description: plan?.description ?? "",
-      // The form edits rupees; the DB stores paise (#780 money model).
-      price: priceToPaise(plan?.price),
-      priceCurrency: plan?.priceCurrency,
+      // The form edits rupees; the API takes paise.
+      pricePaise: priceToPaise(plan?.price),
       durationInMonths: plan?.durationInMonths ?? 1,
       sessionsPerWeek: plan?.sessionsPerWeek ?? 1,
       sessionDurationInHours: plan?.sessionDurationInHours,
@@ -238,7 +237,7 @@ export class ClassService {
         order: content.order,
         hoursAllotted: content.hoursAllotted,
       })),
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       startDate: startDate,
       lateJoinUntilSession: plan?.lateJoinUntilSession ?? null,
       lateJoinersGetPastRecordings: plan?.lateJoinersGetPastRecordings ?? false,

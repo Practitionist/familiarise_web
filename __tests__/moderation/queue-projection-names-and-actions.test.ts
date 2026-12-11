@@ -61,14 +61,14 @@ const reviewReportRow = () => ({
     name: "Reporter",
     email: "r@x.com",
     image: null,
-    role: "CONSULTEE",
+    role: "LEARNER",
   },
   targetUser: {
     id: "u1",
     name: "The author",
     email: "t@x.com",
     image: null,
-    role: "CONSULTEE",
+    role: "LEARNER",
     banned: false,
     banExpires: null,
   },
@@ -76,7 +76,7 @@ const reviewReportRow = () => ({
     id: "rev-1",
     rating: 1,
     reviewDescription: "Terrible, would not recommend at all.",
-    consultantProfile: { user: { name: "Consultant Kay" } },
+    expertProfile: { user: { name: "Consultant Kay" } },
   },
   actions: [
     {
@@ -108,7 +108,7 @@ describe("GET /api/staff/moderation/reports — naming the subject and the actor
       id: true,
       rating: true,
       reviewDescription: true,
-      consultantProfile: {
+      expertProfile: {
         select: { user: { select: { name: true } } },
       },
     });
@@ -126,7 +126,7 @@ describe("GET /api/staff/moderation/reports — naming the subject and the actor
 
     expect(report.review).toMatchObject({
       rating: 1,
-      consultantProfile: { user: { name: "Consultant Kay" } },
+      expertProfile: { user: { name: "Consultant Kay" } },
     });
     expect(report.latestAction).toMatchObject({
       actionType: "REVIEW_REMOVED",
@@ -135,7 +135,7 @@ describe("GET /api/staff/moderation/reports — naming the subject and the actor
     });
     // The reporter's role is selected and passed through (the card prints it).
     expect(findMany.mock.calls[0][0].include.reportedBy.select.role).toBe(true);
-    expect(report.reportedBy.role).toBe("CONSULTEE");
+    expect(report.reportedBy.role).toBe("LEARNER");
   });
 
   it("reports no review subject for a non-REVIEW report", async () => {

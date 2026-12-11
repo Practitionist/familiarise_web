@@ -12,7 +12,7 @@ const mockAttendanceDb = {
   appointment: { findUnique: jest.fn() },
   appointmentOccurrence: { findFirst: jest.fn() },
   webinarPlan: { findUnique: jest.fn() },
-  consultantProfile: { findFirst: jest.fn() },
+  expertProfile: { findFirst: jest.fn() },
   collaborator: { findFirst: jest.fn() },
   membership: { findUnique: jest.fn(), count: jest.fn() },
 };
@@ -39,7 +39,7 @@ const TEAM: Record<string, { id: string; status: string; tier: string }> = {
   "cohost-profile": { id: "collab-1", status: "ACCEPTED", tier: "PRESENTER" },
   "crew-profile": { id: "collab-2", status: "ACCEPTED", tier: "CREW" },
 };
-const owner = (userId: string) => ({ consultantProfile: { userId } });
+const owner = (userId: string) => ({ expertProfile: { userId } });
 
 function seedWebinar(organizationId: string | null = null) {
   mockAttendanceDb.appointment.findUnique.mockResolvedValue({
@@ -47,18 +47,18 @@ function seedWebinar(organizationId: string | null = null) {
     class: null,
   });
   mockAttendanceDb.webinarPlan.findUnique.mockResolvedValue({
-    consultantProfileId: "host-profile",
+    expertProfileId: "host-profile",
     organizationId,
     archivedAt: null,
     organization: organizationId ? { status: "ACTIVE" } : null,
   });
-  mockAttendanceDb.consultantProfile.findFirst.mockImplementation(
+  mockAttendanceDb.expertProfile.findFirst.mockImplementation(
     async (args: { where: { userId: string } }) =>
       PROFILES[args.where.userId] ? { id: PROFILES[args.where.userId] } : null,
   );
   mockAttendanceDb.collaborator.findFirst.mockImplementation(
-    async (args: { where: { consultantProfileId: string } }) =>
-      TEAM[args.where.consultantProfileId] ?? null,
+    async (args: { where: { expertProfileId: string } }) =>
+      TEAM[args.where.expertProfileId] ?? null,
   );
   mockAttendanceDb.membership.count.mockResolvedValue(1);
   mockAttendanceDb.membership.findUnique.mockImplementation(
@@ -76,7 +76,7 @@ function seedWebinar(organizationId: string | null = null) {
     presences: [],
     appointment: {
       consultation: null,
-      subscription: null,
+      mentorship: null,
       trial: null,
       webinar: {
         webinarPlan: {

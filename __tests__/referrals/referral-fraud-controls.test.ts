@@ -45,7 +45,7 @@ const tx = {
   },
   user: { findUnique: jest.fn() },
   payment: { count: jest.fn(), findFirst: jest.fn(), updateMany: jest.fn() },
-  consultantFeeWaiver: { updateMany: jest.fn() },
+  expertFeeWaiver: { updateMany: jest.fn() },
   referralCreditUsage: { findMany: jest.fn(), delete: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
@@ -78,7 +78,7 @@ beforeAll(async () => {
 const config = (over: Record<string, unknown> = {}) => ({
   id: "singleton",
   isActive: true,
-  paused: false,
+  isPaused: false,
   monthlyBudgetPaise: 100_000,
   currentPeriod: "2026-11",
   currentMonthSpentPaise: 0,
@@ -113,8 +113,8 @@ const qualifying = (over: Record<string, unknown> = {}) => ({
   ipHash: "ip-a",
   userAgent: "UA",
   reviewReleasedAt: null,
-  referralCode: { userId: "referrer", user: { consultantProfile: null } },
-  referredUser: { name: "Friend", consultantProfile: null },
+  referralCode: { userId: "referrer", user: { expertProfile: null } },
+  referredUser: { name: "Friend", expertProfile: null },
   qualifyingPayment: {
     id: "pay-1",
     userId: "buyer",
@@ -124,7 +124,7 @@ const qualifying = (over: Record<string, unknown> = {}) => ({
     appointment: { appointmentType: "CONSULTATION" },
     refunds: [],
     disputes: [],
-    earnings: [{ consultantProfile: { userId: "expert" } }],
+    earnings: [{ expertProfile: { userId: "expert" } }],
   },
   qualifyingOccurrence: {
     id: "occ-1",
@@ -142,10 +142,13 @@ beforeEach(() => {
   tx.referral.updateMany.mockResolvedValue({ count: 1 });
   tx.referral.count.mockResolvedValue(0);
   tx.referralCode.updateMany.mockResolvedValue({ count: 1 });
-  tx.referralCredit.findFirst.mockResolvedValue({ id: "cr-1", amount: 30_000 });
+  tx.referralCredit.findFirst.mockResolvedValue({
+    id: "cr-1",
+    amountPaise: 30_000,
+  });
   tx.referralCredit.updateMany.mockResolvedValue({ count: 1 });
   tx.payment.findFirst.mockResolvedValue(null);
-  tx.consultantFeeWaiver.updateMany.mockResolvedValue({ count: 0 });
+  tx.expertFeeWaiver.updateMany.mockResolvedValue({ count: 0 });
 });
 
 describe("apply-time email checks", () => {
@@ -270,9 +273,9 @@ describe("lost chargeback after vest", () => {
     id: string;
     referralId: string | null;
     sourceCreditId: string | null;
-    amount: number;
-    usedAmount: number;
-    remainingAmount: number;
+    amountPaise: number;
+    usedAmountPaise: number;
+    remainingAmountPaise: number;
     state: string;
     vestedAt: Date | null;
     reversedAt: Date | null;
@@ -303,22 +306,22 @@ describe("lost chargeback after vest", () => {
         !!row &&
         row.reversedAt === where.reversedAt &&
         row.state === where.state &&
-        row.remainingAmount === where.remainingAmount;
+        row.remainingAmountPaise === where.remainingAmountPaise;
       if (row && match) Object.assign(row, data);
       return { count: match ? 1 : 0 };
     });
     return rows;
   };
   /** One vested bonus credit. */
-  const arrangeCredit = (usedAmount: number) =>
+  const arrangeCredit = (usedAmountPaise: number) =>
     arrangeCredits([
       {
         id: "cr-1",
         referralId: "ref-1",
         sourceCreditId: null,
-        amount: 30_000,
-        usedAmount,
-        remainingAmount: 30_000 - usedAmount,
+        amountPaise: 30_000,
+        usedAmountPaise,
+        remainingAmountPaise: 30_000 - usedAmountPaise,
         state: "VESTED",
         vestedAt: new Date(NOW.getTime() - 5 * DAY),
         reversedAt: null,
@@ -344,9 +347,9 @@ describe("lost chargeback after vest", () => {
       });
       expect(row).toMatchObject({
         state: "VOID",
-        amount: used,
-        usedAmount: used,
-        remainingAmount: 0,
+        amountPaise: used,
+        usedAmountPaise: used,
+        remainingAmountPaise: 0,
       });
       expect(mockPostLedgerTxn).toHaveBeenCalledTimes(1);
       const [, txn] = mockPostLedgerTxn.mock.calls[0];
@@ -376,22 +379,22 @@ describe("lost chargeback after vest", () => {
       {
         id: "use-1",
         creditId: "cr-1",
-        amount: 30_000,
-        originalAmount: 30_000,
-        restoredAmount: 0,
+        amountPaise: 30_000,
+        originalAmountPaise: 30_000,
+        restoredAmountPaise: 0,
         credit: { ...row, expiresAt: null },
       },
     ]);
     tx.referralCredit.updateMany.mockImplementation(async ({ where, data }) => {
       const match = row.reversedAt !== null && row.state === where.state;
       if (match) {
-        row.usedAmount -= data.usedAmount.decrement;
-        row.remainingAmount += data.remainingAmount.increment;
+        row.usedAmountPaise -= data.usedAmountPaise.decrement;
+        row.remainingAmountPaise += data.remainingAmountPaise.increment;
       }
       return { count: match ? 1 : 0 };
     });
     expect(await reverseCreditsForPayment("pay-unpaid", T)).toBe(30_000);
-    expect(row).toMatchObject({ state: "VOID", remainingAmount: 30_000 });
+    expect(row).toMatchObject({ state: "VOID", remainingAmountPaise: 30_000 });
     expect(mockPostLedgerTxn).not.toHaveBeenCalled();
   });
 
@@ -401,9 +404,9 @@ describe("lost chargeback after vest", () => {
         id: "cr-1",
         referralId: "ref-1",
         sourceCreditId: null,
-        amount: 10_000,
-        usedAmount: 10_000,
-        remainingAmount: 0,
+        amountPaise: 10_000,
+        usedAmountPaise: 10_000,
+        remainingAmountPaise: 0,
         state: "EXPIRED",
         vestedAt: new Date(NOW.getTime() - 120 * DAY),
         reversedAt: null,
@@ -412,9 +415,9 @@ describe("lost chargeback after vest", () => {
         id: "cr-2",
         referralId: null,
         sourceCreditId: "cr-1",
-        amount: 20_000,
-        usedAmount: 0,
-        remainingAmount: 20_000,
+        amountPaise: 20_000,
+        usedAmountPaise: 0,
+        remainingAmountPaise: 20_000,
         state: "VESTED",
         vestedAt: new Date(NOW.getTime() - DAY),
         reversedAt: null,
@@ -425,7 +428,7 @@ describe("lost chargeback after vest", () => {
       waiversRevoked: 0,
     });
     expect(root).toMatchObject({ state: "EXPIRED", reversedAt: NOW });
-    expect(child).toMatchObject({ state: "VOID", remainingAmount: 0 });
+    expect(child).toMatchObject({ state: "VOID", remainingAmountPaise: 0 });
     expect(mockPostLedgerTxn).toHaveBeenCalledTimes(1);
     expect(mockPostLedgerTxn.mock.calls[0][1].idempotencyKey).toBe(
       "referral-reverse:cr-2",
@@ -444,7 +447,7 @@ describe("lost chargeback after vest", () => {
     tx.referral.findMany.mockResolvedValue([]);
     expect(await settle()).toEqual({ reversedPaise: 0, waiversRevoked: 0 });
     expect(tx.referralCredit.findMany).not.toHaveBeenCalled();
-    expect(tx.consultantFeeWaiver.updateMany).not.toHaveBeenCalled();
+    expect(tx.expertFeeWaiver.updateMany).not.toHaveBeenCalled();
     expect(mockPostLedgerTxn).not.toHaveBeenCalled();
   });
 
@@ -454,13 +457,13 @@ describe("lost chargeback after vest", () => {
       { id: "ref-1", referralCode: { userId: "referrer" } },
       { id: "ref-x", referralCode: { userId: "expert-a" } },
     ]);
-    tx.consultantFeeWaiver.updateMany.mockResolvedValue({ count: 2 });
+    tx.expertFeeWaiver.updateMany.mockResolvedValue({ count: 2 });
     expect(await settle()).toEqual({
       reversedPaise: 30_000,
       waiversRevoked: 2,
     });
     expect(row.state).toBe("VOID");
-    expect(tx.consultantFeeWaiver.updateMany).toHaveBeenCalledWith({
+    expect(tx.expertFeeWaiver.updateMany).toHaveBeenCalledWith({
       where: {
         referralId: { in: ["ref-1", "ref-x"] },
         sessionsRemaining: { gt: 0 },

@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
   const { session } = authResult;
 
   const { searchParams } = new URL(request.url);
-  const consultantProfileId = searchParams.get("consultantProfileId");
+  const consultantProfileId = searchParams.get("expertProfileId");
 
   if (!consultantProfileId) {
     return NextResponse.json(
@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
   // Non-privileged users can only view their own trial stats
   if (
     !isPrivileged(session.user.role) &&
-    session.user.consultantProfileId !== consultantProfileId
+    session.user.expertProfileId !== consultantProfileId
   ) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
   try {
     const counts = await prisma.trial.groupBy({
       by: ["status"],
-      where: { consultantProfileId },
+      where: { expertProfileId: consultantProfileId },
       _count: { status: true },
     });
 
@@ -43,7 +43,10 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ data });
   } catch (error) {
-    Sentry.captureException(error instanceof Error ? error : new Error(String(error)), { tags: { subsystem: "trials" } });
+    Sentry.captureException(
+      error instanceof Error ? error : new Error(String(error)),
+      { tags: { subsystem: "trials" } },
+    );
     console.error("Error fetching trial stats:", error);
     return NextResponse.json(
       { error: "An error occurred while fetching trial stats" },

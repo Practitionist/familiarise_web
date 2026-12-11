@@ -49,7 +49,7 @@ interface UseConsultantEventActionsOptions {
 
 const RetimeAnswerSchema = z.object({
   attendeesWithClash: z.number(),
-  retimeBy: z.string(),
+  retimeDeadlineAt: z.string(),
 });
 
 /** Shape of `/api/appointments/[id]/cancel`'s `refund` field (1:1 bookings). */
@@ -165,7 +165,7 @@ export function useConsultantEventActions({
     try {
       const url =
         type === "Subscription"
-          ? `/api/appointments/${appointmentId}/reschedule?type=SUBSCRIPTION`
+          ? `/api/appointments/${appointmentId}/reschedule?type=MENTORSHIP`
           : `/api/appointments/${appointmentId}/reschedule`;
 
       const payload: Record<string, unknown> = {};
@@ -272,7 +272,7 @@ export function useConsultantEventActions({
       toast({
         title: "Webinar moved",
         description:
-          `"${title}" has a new date. Attendees were offered a full refund until ${formatZoned(data.retimeBy, "EEE, d MMM · h:mm a")}.` +
+          `"${title}" has a new date. Attendees were offered a full refund until ${formatZoned(data.retimeDeadlineAt, "EEE, d MMM · h:mm a")}.` +
           (data.attendeesWithClash > 0
             ? ` ${data.attendeesWithClash} already have another session then.`
             : ""),

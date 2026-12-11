@@ -15,7 +15,7 @@ import { documentDates, type DocumentDates } from "./document-dates";
 
 export type DocumentPartyRole = "learner" | "expert";
 
-export type DocumentBookingKind = "CONSULTATION" | "SUBSCRIPTION" | "TRIAL";
+export type DocumentBookingKind = "CONSULTATION" | "MENTORSHIP" | "TRIAL";
 
 interface PartyPerson {
   userId: string;
@@ -80,11 +80,11 @@ export const documentBookingSelect = {
       updatedAt: true,
       requestedBy: personSelect,
       consultationPlan: {
-        select: { title: true, consultantProfile: personSelect },
+        select: { title: true, expertProfile: personSelect },
       },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
       status: true,
       cancelledAt: true,
@@ -93,11 +93,11 @@ export const documentBookingSelect = {
       schedulingPeriodStartsAt: true,
       schedulingTimezone: true,
       requestedBy: personSelect,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
           durationInMonths: true,
-          consultantProfile: personSelect,
+          expertProfile: personSelect,
         },
       },
     },
@@ -106,9 +106,9 @@ export const documentBookingSelect = {
     select: {
       status: true,
       updatedAt: true,
-      consulteeProfile: personSelect,
-      consultantProfile: personSelect,
-      subscriptionPlan: { select: { title: true } },
+      learnerProfile: personSelect,
+      expertProfile: personSelect,
+      mentorshipPlan: { select: { title: true } },
     },
   },
   occurrences: {
@@ -152,7 +152,7 @@ export function toDocumentBooking(
   if (row.consultation) {
     const c = row.consultation;
     const learner = person(c.requestedBy);
-    const expert = person(c.consultationPlan.consultantProfile);
+    const expert = person(c.consultationPlan.expertProfile);
     if (!learner || !expert) return null;
     const terminal = TERMINAL_REQUEST_STATUSES.includes(c.status);
     core = {
@@ -167,15 +167,15 @@ export function toDocumentBooking(
       expert,
       activeUntil: null,
     };
-  } else if (row.subscription) {
-    const s = row.subscription;
+  } else if (row.mentorship) {
+    const s = row.mentorship;
     const learner = person(s.requestedBy);
-    const expert = person(s.subscriptionPlan.consultantProfile);
+    const expert = person(s.mentorshipPlan.expertProfile);
     if (!learner || !expert) return null;
     const terminal = TERMINAL_REQUEST_STATUSES.includes(s.status);
     core = {
-      kind: "SUBSCRIPTION",
-      title: s.subscriptionPlan.title,
+      kind: "MENTORSHIP",
+      title: s.mentorshipPlan.title,
       terminal,
       terminalAt: terminal
         ? (s.cancelledAt ?? terminalHistoryAt ?? s.updatedAt)
@@ -187,13 +187,13 @@ export function toDocumentBooking(
     };
   } else if (row.trial) {
     const t = row.trial;
-    const learner = person(t.consulteeProfile);
-    const expert = person(t.consultantProfile);
+    const learner = person(t.learnerProfile);
+    const expert = person(t.expertProfile);
     if (!learner || !expert) return null;
     const terminal = TERMINAL_TRIAL_STATUSES.includes(t.status);
     core = {
       kind: "TRIAL",
-      title: t.subscriptionPlan.title,
+      title: t.mentorshipPlan.title,
       terminal,
       terminalAt: terminal ? (terminalHistoryAt ?? t.updatedAt) : null,
       confirmed: CONFIRMED_TRIAL_STATUSES.includes(t.status),
@@ -233,14 +233,14 @@ export function documentPartyWhere(
     OR: [
       { consultation: { requestedBy: ownsProfile } },
       {
-        consultation: { consultationPlan: { consultantProfile: ownsProfile } },
+        consultation: { consultationPlan: { expertProfile: ownsProfile } },
       },
-      { subscription: { requestedBy: ownsProfile } },
+      { mentorship: { requestedBy: ownsProfile } },
       {
-        subscription: { subscriptionPlan: { consultantProfile: ownsProfile } },
+        mentorship: { mentorshipPlan: { expertProfile: ownsProfile } },
       },
-      { trial: { consulteeProfile: ownsProfile } },
-      { trial: { consultantProfile: ownsProfile } },
+      { trial: { learnerProfile: ownsProfile } },
+      { trial: { expertProfile: ownsProfile } },
     ],
   };
 }

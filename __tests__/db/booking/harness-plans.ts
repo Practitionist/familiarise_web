@@ -13,9 +13,9 @@ export function seedCardPayment(
   const amount = BigInt(pricePaise);
   return prisma.payment.create({
     data: {
-      amount,
-      originalAmount: amount,
-      paymentMethod: "card",
+      amountPaise: amount,
+      originalAmountPaise: amount,
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",

@@ -37,7 +37,7 @@ const mockTrial = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consulteeProfile: { findMany: (...a: unknown[]) => mockFindMany(...a) },
+    learnerProfile: { findMany: (...a: unknown[]) => mockFindMany(...a) },
     trial: { findUnique: (...a: unknown[]) => mockTrial(...a) },
   },
 }));
@@ -66,8 +66,8 @@ const as = (role: string, profiles: Record<string, string | null> = {}) => {
   caller.current = {
     id: "u-caller",
     role,
-    consultantProfileId: null,
-    consulteeProfileId: null,
+    expertProfileId: null,
+    learnerProfileId: null,
     ...profiles,
   };
 };
@@ -77,9 +77,9 @@ beforeEach(() => {
   mockFindMany.mockResolvedValue([]);
   mockTrial.mockResolvedValue({
     id: "trial-1",
-    consulteeProfileId: "cee-1",
-    consultantProfileId: "cp-1",
-    consulteeProfile: requester(),
+    learnerProfileId: "cee-1",
+    expertProfileId: "cp-1",
+    learnerProfile: requester(),
   });
 });
 
@@ -117,7 +117,7 @@ describe("the trial detail read", () => {
           },
         )
       ).json()
-    ).data.consulteeProfile;
+    ).data.learnerProfile;
 
   it("shows a non-party STAFF user the public shape", async () => {
     as("STAFF");
@@ -128,9 +128,9 @@ describe("the trial detail read", () => {
     ["ADMIN", () => as("ADMIN")],
     [
       "STAFF who is the learner",
-      () => as("STAFF", { consulteeProfileId: "cee-1" }),
+      () => as("STAFF", { learnerProfileId: "cee-1" }),
     ],
-    ["the expert", () => as("CONSULTANT", { consultantProfileId: "cp-1" })],
+    ["the expert", () => as("CONSULTANT", { expertProfileId: "cp-1" })],
   ])("shows %s the whole requester", async (_who, become) => {
     become();
     expect(await trial()).toMatchObject(LEARNER_ONLY);
@@ -140,10 +140,10 @@ describe("the trial detail read", () => {
 describe("the consultant appointments rows", () => {
   const row = {
     consultation: {
-      consultationPlan: { consultantProfile: { id: "cp-1" } },
+      consultationPlan: { expertProfile: { id: "cp-1" } },
       requestedBy: requester(),
     },
-    subscription: null,
+    mentorship: null,
   } as unknown as ConsultantListAppointment;
 
   it("narrow the requester for STAFF who are not a party", () => {
@@ -155,7 +155,7 @@ describe("the consultant appointments rows", () => {
     expect(
       withPublicRequesterForStaff(row, {
         role: "STAFF",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       }),
     ).toBe(row);
     expect(withPublicRequesterForStaff(row, { role: "ADMIN" })).toBe(row);

@@ -8,7 +8,7 @@ export const REFERRAL_CONFIG_ID = "singleton";
 const configSelect = {
   id: true,
   isActive: true,
-  paused: true,
+  isPaused: true,
   monthlyBudgetPaise: true,
   currentPeriod: true,
   currentMonthSpentPaise: true,
@@ -50,7 +50,7 @@ export type ReferralProgramConfigRow = NonNullable<
 
 /** The economics as plain JSON, for the ops audit row. */
 export function configSnapshot(cfg: {
-  paused: boolean;
+  isPaused: boolean;
   monthlyBudgetPaise: number;
   referrerRewardPaise: number;
   discountBps: number;
@@ -75,7 +75,7 @@ export function configSnapshot(cfg: {
   version: number;
 }) {
   return {
-    paused: cfg.paused,
+    isPaused: cfg.isPaused,
     monthlyBudgetPaise: cfg.monthlyBudgetPaise,
     referrerRewardPaise: cfg.referrerRewardPaise,
     discountBps: cfg.discountBps,
@@ -105,7 +105,7 @@ export function configSnapshot(cfg: {
 export function isProgramLive(
   cfg: ReferralProgramConfigRow | null,
 ): cfg is ReferralProgramConfigRow {
-  return !!cfg && cfg.isActive && !cfg.paused && cfg.monthlyBudgetPaise > 0;
+  return !!cfg && cfg.isActive && !cfg.isPaused && cfg.monthlyBudgetPaise > 0;
 }
 
 /** "YYYY-MM" in UTC, the budget window key. */
@@ -171,7 +171,7 @@ const bps = z.number().int().min(0).max(10_000);
 /** ADMIN edit body; every field optional, at least one present. */
 export const referralProgramConfigPatchSchema = z
   .object({
-    paused: z.boolean(),
+    isPaused: z.boolean(),
     monthlyBudgetPaise: paise,
     referrerRewardPaise: paise,
     discountBps: bps,

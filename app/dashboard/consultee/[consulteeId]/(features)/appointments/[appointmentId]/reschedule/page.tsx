@@ -41,7 +41,7 @@ type PageProps = {
 // React.cache so generateMetadata() and the page body share one query per request.
 const loadDetail = cache(readAppointmentDetail);
 const loadConsulteeUserId = cache(async (consulteeId: string) =>
-  prisma.consulteeProfile.findUnique({
+  prisma.learnerProfile.findUnique({
     where: { id: consulteeId },
     select: { userId: true },
   }),
@@ -64,8 +64,8 @@ function consulteeOwns(
 ): boolean {
   return (
     appointment.consultation?.requestedBy?.id === consulteeId ||
-    appointment.subscription?.requestedBy?.id === consulteeId ||
-    appointment.trial?.consulteeProfile?.id === consulteeId ||
+    appointment.mentorship?.requestedBy?.id === consulteeId ||
+    appointment.trial?.learnerProfile?.id === consulteeId ||
     appointment.participants.some((seat) => seat.userId === userId)
   );
 }
@@ -138,7 +138,7 @@ export default async function RescheduleAppointmentPage({
   // A trial is one session: the buyer's slot list picks its one new window.
   const trial = detail.appointment.trial;
   if (detail.appointment.appointmentType === "TRIAL" && trial) {
-    const consultantName = trial.subscriptionPlan.consultantProfile?.user?.name;
+    const consultantName = trial.mentorshipPlan.expertProfile?.user?.name;
     return (
       <DashboardViewportFill className="gap-4">
         <div className="shrink-0">
@@ -155,12 +155,12 @@ export default async function RescheduleAppointmentPage({
         ) : (
           <TrialRescheduleClient
             appointmentId={appointmentId}
-            consultantId={trial.subscriptionPlan.consultantProfileId}
+            consultantId={trial.mentorshipPlan.expertProfileId}
             trialDurationMinutes={
               bookedSessionMinutes(detail.appointment.occurrences) ??
-              trial.subscriptionPlan.trialDurationMinutes
+              trial.mentorshipPlan.trialDurationMinutes
             }
-            title={trial.subscriptionPlan.title}
+            title={trial.mentorshipPlan.title}
             backHref={backHref}
           />
         )}
@@ -201,7 +201,7 @@ export default async function RescheduleAppointmentPage({
           backHref={backHref}
           settled={await bookingSettled(prisma, {
             consultationId: detail.appointment.consultation?.id,
-            subscriptionId: detail.appointment.subscription?.id,
+            mentorshipId: detail.appointment.mentorship?.id,
           })}
         />
       )}

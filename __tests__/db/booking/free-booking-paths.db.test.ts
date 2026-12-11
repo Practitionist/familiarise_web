@@ -67,10 +67,10 @@ it("a free webinar seat is confirmed on the no-gateway rail with no invoice", as
 
   const payment = await prisma.payment.findFirstOrThrow({
     where: { userId: buyer.userId },
-    select: { id: true, paymentStatus: true, amount: true },
+    select: { id: true, paymentStatus: true, amountPaise: true },
   });
   expect(payment.paymentStatus).toBe("SUCCEEDED");
-  expect(Number(payment.amount)).toBe(0);
+  expect(Number(payment.amountPaise)).toBe(0);
   const seat = await prisma.appointmentParticipant.findFirstOrThrow({
     where: { appointmentId: webinar.appointmentId, userId: buyer.userId },
     select: { status: true, paymentId: true },
@@ -89,11 +89,7 @@ it("a free webinar seat is confirmed on the no-gateway rail with no invoice", as
   });
   expect(booked).toHaveLength(1);
 
-  // The joined earnings read returns what the per-relation read does, Decimal included.
-  await prisma.payment.update({
-    where: { id: payment.id },
-    data: { exchangeRateAtCheckout: "0.012345" },
-  });
+  // The joined earnings read returns what the per-relation read does.
   const earningsRead = (relationLoadStrategy: "join" | "query") =>
     prisma.payment.findUniqueOrThrow({
       where: { id: payment.id },
@@ -102,8 +98,8 @@ it("a free webinar seat is confirmed on the no-gateway rail with no invoice", as
     });
   const joined = toPlain(await earningsRead("join"));
   expect(joined).toEqual(toPlain(await earningsRead("query")));
-  expect(joined.appointment?.webinar?.webinarPlan.consultantProfile?.id).toBe(
-    webinar.host.consultantProfileId,
+  expect(joined.appointment?.webinar?.webinarPlan.expertProfile?.id).toBe(
+    webinar.host.expertProfileId,
   );
 });
 
@@ -116,7 +112,7 @@ it("a free checkout takes over the HELD seat a lapsed card order left, and recor
   });
   await prisma.webinarPlan.update({
     where: { id: webinar.planId },
-    data: { price: BigInt(0) },
+    data: { pricePaise: BigInt(0) },
   });
 
   await handleCheckout(
@@ -162,7 +158,7 @@ it("a moved webinar sells against its live session, not the replaced one", async
       startsAt: webinar.startsAt,
       endsAt: webinar.endsAt,
       isTentative: false,
-      consultantProfileId: webinar.host.consultantProfileId,
+      expertProfileId: webinar.host.expertProfileId,
     },
   });
   const buyer = await seedSeatBuyer();
@@ -182,26 +178,26 @@ it("a moved webinar sells against its live session, not the replaced one", async
 it("a free trial request commits its trial with both bells and both emails", async () => {
   const host = await seedHost();
   await publishEveryHour(host);
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Free trial plan",
-      price: BigInt(400_000),
-      consultantProfileId: host.consultantProfileId,
+      pricePaise: BigInt(400_000),
+      expertProfileId: host.expertProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,
       totalSessions: 4,
       trialEnabled: true,
       trialDurationMinutes: 30,
-      trialPriceInPaise: BigInt(0),
+      trialPricePaise: BigInt(0),
     },
   });
   const buyer = await seedBuyer();
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
-    consultantProfileId: null,
+    role: "LEARNER",
+    learnerProfileId: buyer.learnerProfileId,
+    expertProfileId: null,
     name: "Buyer",
   };
   const startsAt = futureAt(3, 10);
@@ -211,9 +207,9 @@ it("a free trial request commits its trial with both bells and both emails", asy
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        consulteeProfileId: buyer.consulteeProfileId,
-        consultantProfileId: host.consultantProfileId,
-        subscriptionPlanId: plan.id,
+        learnerProfileId: buyer.learnerProfileId,
+        expertProfileId: host.expertProfileId,
+        mentorshipPlanId: plan.id,
         slot: {
           startsAt: startsAt.toISOString(),
           endsAt: new Date(startsAt.getTime() + 30 * 60_000).toISOString(),
@@ -241,7 +237,7 @@ it("a free trial request commits its trial with both bells and both emails", asy
   );
   expect(bells.every((b) => b.kind === "SINGLE")).toBe(true);
   expect(
-    await prisma.failedEmail.count({
+    await prisma.emailOutbox.count({
       where: { entityRef: `trial:${data.id}` },
     }),
   ).toBe(2);

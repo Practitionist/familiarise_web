@@ -9,13 +9,19 @@ depends on whether you are reasoning generally or working in this repository.
 
 The numeric prefixes are reading order, following the convention used elsewhere
 under `docs/`. They run from orientation through general reference to the
-launch plan.
+launch plan, the per-change specification of the baseline, the sidecar plan and the rehearsals.
 
-| Document                                    | What it is                                                                                                                                                                                                                                      | Read it when                                                                                                               |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `00-schema-map.md`                          | Twenty-four domain diagrams of the Prisma schema, plus the enum reference table.                                                                                                                                                                | Orienting in an unfamiliar part of the schema, or tracing how two models relate.                                           |
-| `01-migrations-guide.md`                    | The general-purpose reference for Prisma Migrate — every command, safe and dangerous operations, expand and contract, drift, rollback, troubleshooting. Written against a fictional schema so it stays portable.                                | You need to know what a Prisma command does, or how a class of change is handled in general.                               |
-| `02-schema-freeze-and-migration-cutover.md` | The pre-launch plan: freeze the schema shape, baseline the live database, fold the SQL sidecars into migrations, split dev from prod, the CI drift gate, post-launch expand and contract, and the table of freeze candidates the owner decides. | You are planning or running the cutover, deciding whether a column survives the freeze, or asking why `db push` is banned. |
+| Document                                    | What it is                                                                                                                                                                                                                                                                               | Read it when                                                                                                                                  |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `00-schema-map.md`                          | Twenty-four domain diagrams of the Prisma schema, plus the enum reference table.                                                                                                                                                                                                         | Orienting in an unfamiliar part of the schema, or tracing how two models relate.                                                              |
+| `01-migrations-guide.md`                    | The general-purpose reference for Prisma Migrate — every command, safe and dangerous operations, expand and contract, drift, rollback, troubleshooting. Written against a fictional schema so it stays portable.                                                                         | You need to know what a Prisma command does, or how a class of change is handled in general.                                                  |
+| `02-schema-freeze-and-migration-cutover.md` | The pre-launch plan: freeze the schema shape, baseline the live database, fold the SQL sidecars into migrations, split dev from prod, the CI drift gate, post-launch expand and contract, and the table of freeze candidates the owner decides.                                          | You are planning or running the cutover, deciding whether a column survives the freeze, or asking why `db push` is banned.                    |
+| `03-baseline-changes-overview.md`           | The owner-accepted schema audit changes that land in the cutover baseline: decisions, live-data findings, corrections, rename interplay, delivery order and open calls.                                                                                                                  | You are planning or reviewing the baseline pull requests, or asking why a column is dropped, added or retyped.                                |
+| `04-baseline-drops.md`                      | Every column, model, enum and enum value the baseline deletes, with writers, readers, live counts, the exact edit, the code change, the risk and the proof.                                                                                                                              | You are deleting or checking a column.                                                                                                        |
+| `05-baseline-adds.md`                       | The new columns (organisation address, B2B invoice snapshot, typed wallet top-up order, penny-drop validation id) with the GST invoice requirements behind them.                                                                                                                         | You are adding or sizing those columns.                                                                                                       |
+| `06-baseline-accepted-items.md`             | The accepted types, enums, nullability, keys, CHECKs, uniques, indexes and names, one entry each.                                                                                                                                                                                        | You are writing a baseline integrity, type or naming pull request.                                                                            |
+| `07-sidecars-to-migrations-plan.md`         | Where each `prisma/sql` statement lands in the twelve migrations after `0_baseline`, the rules they meet, the command that generates the history, and what is still unproven.                                                                                                            | You are adding or changing a sidecar before the cutover, or generating the history on cutover day.                                            |
+| `08-cutover-rehearsals.md`                  | Rehearsals 3 to 8 on a throwaway local Postgres 17: the migration gate, a migration that fails halfway, dump and restore, the database tier, a booking refund and a payout, and Asia/Kolkata against UTC. What each proves, how to run it again, the result, and what is still unproven. | You are running or repeating a rehearsal, recovering from a failed migration, or asking what the cutover has and has not been tested against. |
 
 ## The one thing to know first
 
@@ -52,6 +58,84 @@ constraint that catches people out: a preview runs the _branch's_ code against
 the _live_ database, so a branch whose schema declares a column the database
 does not have deploys a preview that 500s on every read of that model. Nothing
 in the build sees it, because the build only generates the Prisma client.
+
+## The database time zone is UTC
+
+Every database session must run in UTC. The Prisma driver adapter
+(`@prisma/adapter-pg`) rewrites the offset of every `timestamptz` it reads to
+`+00:00` (its `normalize_timestamptz`) and writes instants without an offset,
+so on a session in another zone each instant moves by that zone's offset. On an
+`Asia/Kolkata` session a webinar starting at 10:00 UTC is read as 15:30 UTC and
+its sales cutoff and refund clock run 5.5 hours late, while a time the
+application writes is stored 5.5 hours early.
+
+Every instant column is `@db.Timestamptz(3)`, to the millisecond as a
+JavaScript `Date` is, and the nine calendar days are `@db.Date`;
+`__tests__/schema/datetime-columns.test.ts` refuses any other `DateTime`. The
+record, with the in-place conversion recipe, is
+[`docs/decisions/2026-12-08-instants-timestamptz-3-calendar-days-date.md`](../decisions/2026-12-08-instants-timestamptz-3-calendar-days-date.md).
+
+The sidecar `prisma/sql/database-settings.sql` sets it once per database:
+`ALTER DATABASE <current database> SET timezone TO 'UTC'`, written as a `DO`
+block that names the current database, so the same file serves CI's `ci`, a
+local database and Supabase's `postgres`. `npm run db:sidecars` applies it with
+the other sidecars (`scripts/db/apply-sidecars.ts --database-settings` applies
+it alone). It reaches new backend sessions only. A backend that was open before the
+statement keeps the zone it started with, and the transaction pooler keeps
+backends open and hands them to later clients, so reconnecting or restarting
+the application does not retire them: restart the pooler (or the project) from
+the Supabase dashboard, or wait for its backends to recycle.
+
+A pass of the check through the pooled URL is a sample: it reads the one
+backend that query landed on, so it does not show that every backend has
+recycled. Verify recycling separately. Take the cutoff after the sidecar's
+transaction has committed (`SELECT now()` on a new connection once
+`db:sidecars` has returned): a backend opened between the statement and the
+commit started before the setting was visible, and a cutoff taken at the start
+would miss it. Then confirm that no client backend on the database is older:
+`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND backend_start < '<cutoff>'`
+returns 0. Run it as a role that sees every backend's details, such as a
+superuser or a member of `pg_read_all_stats`, or the role those backends log in
+as (owning the database is not enough). Another
+role still sees the rows of other roles' backends but with `backend_start` and
+`backend_type` hidden, so the count reads 0 whatever is open. Only then does
+the sampled pass stand for every pooled session. On a
+new project, apply the sidecar before any traffic so no older backend exists. A wiped project is not new: its pooler still holds backends from before the setting, so restart the pooler and check backend age (Part 7 of the go-live checklist) rather than trusting one `SHOW timezone`. Where every session already ran
+in UTC, as on today's shared database, an older backend is already correct and
+the statement only pins that. The
+check is `scripts/ci/check-db-sidecars.ts`, which fails unless the session's
+zone and the database's own setting are both UTC and the connecting role sets
+no other zone of its own, and names the fix for each.
+
+`lib/prisma.ts` also asks for UTC in the connection's start-up options, which a
+direct connection (local Postgres, CI) honours. The driver lets a URL's own
+`options` replace the configured one, and where a key repeats it takes the last
+value. So `utcPoolConfig` (`lib/db/utc-session.ts`) parses `DATABASE_URL` with
+the driver's own parser and hands the pool a fixed allowlist of its fields,
+never the URL: `host`, `port`, `user`, `password`, `database`, the SSL fields
+(`ssl`, which the parser derives from `sslmode`, and `sslcert`, `sslkey`,
+`sslrootcert`), `application_name` and `options`, with UTC put last in the
+options. Every other key is dropped. Supabase's `pgbouncer=true` and
+`connection_limit=1` were never read by the driver and still are not; a URL's
+`statement_timeout`, `query_timeout` and the driver's other client settings,
+which the driver used to take from the URL, now come from `lib/prisma.ts` only;
+and a nested `connectionString`, `connection` or `stream` can no longer reach
+the driver. It refuses to start when the options name another zone, or when
+any of those fields holds a NUL byte, which the driver would treat as the end
+of that start-up field and send the rest as another setting.
+
+The threat model: `DATABASE_URL` is the owner's own configuration, like an API
+key. A finding that needs a deliberately malformed value is a follow-up; a
+documented Supabase URL that opens a non-UTC session is a blocking bug. The
+primary guard is the database-level setting above (Supabase documents
+`alter database postgres set timezone to …`), and the start-up option protects
+direct connections. Supabase's transaction pooler
+drops it, as read from Supavisor's source (not yet observed on a deploy), so the
+database setting is what covers production. Code never runs
+`SET TIME ZONE`: through the transaction pooler a session-level setting stays on
+the shared server connection and leaks to other clients. The mechanism in full
+is in `.claude/skills/schema/references/this-repo.md`, section "Session time
+zone".
 
 ## Pushing schema to the shared database: lessons from the catch-up push
 
@@ -214,13 +298,13 @@ before the column existed:
 
 | Column                               | Type          | Written by                                          | Reader fallback when `NULL`                                                                                                                      |
 | ------------------------------------ | ------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Subscription.planEndsAt`            | `timestamptz` | Subscription creation (the fixed plan end)          | `subscriptionPlanEnd` (`lib/booking/entitlement.ts`) derives it from `schedulingPeriodStartsAt` plus `durationInMonths` in `schedulingTimezone`. |
+| `Mentorship.planEndsAt`              | `timestamptz` | Subscription creation (the fixed plan end)          | `subscriptionPlanEnd` (`lib/booking/entitlement.ts`) derives it from `schedulingPeriodStartsAt` plus `durationInMonths` in `schedulingTimezone`. |
 | `Payment.requestFingerprint`         | `varchar(64)` | Checkout's payment row (the priced inputs' hash)    | An idempotent replay skips the fingerprint comparison and replays as before (`lib/payments/operations/checkout-replay.ts`).                      |
 | `RescheduleRequest.releasedSessions` | `jsonb`       | The reschedule release (ordinal and start per slot) | `countedReleases` (`lib/booking/released-sessions.ts`) skips the row, so it neither costs a reschedule nor floors a refund notice.               |
 | `RescheduleRequest.originStatus`     | `varchar(32)` | The reschedule release (the parent's prior status)  | The restore reads the release's `PENDING` history row instead (`lib/booking/reschedule-restore.ts`).                                             |
 | `RescheduleRequest.restoredAt`       | `timestamptz` | A withdraw, decline or expiry that restored         | Read as "not restored"; a legacy row has no release record, so it is not counted anyway.                                                         |
-| `Webinar.retimeBy`                   | `timestamptz` | A webinar re-time (the end of the free leave)       | No free leave is open; seat leave applies its normal refund window (`lib/booking/retime-leave.ts`, `lib/booking/seat-leave.ts`).                 |
-| `Class.retimeBy`                     | `timestamptz` | A class make-up (the end of the free leave)         | The same as `Webinar.retimeBy`.                                                                                                                  |
+| `Webinar.retimeDeadlineAt`           | `timestamptz` | A webinar re-time (the end of the free leave)       | No free leave is open; seat leave applies its normal refund window (`lib/booking/retime-leave.ts`, `lib/booking/seat-leave.ts`).                 |
+| `Class.retimeDeadlineAt`             | `timestamptz` | A class make-up (the end of the free leave)         | The same as `Webinar.retimeDeadlineAt`.                                                                                                          |
 | `Consultation.requestFingerprint`    | `varchar(64)` | The request door (the submitted request's hash)     | A same-key retry compares the held times, as before (`app/api/scheduling/request-for-approval/route.ts`).                                        |
 
 `Consultation.requestFingerprint` (the allocation and reschedule branch) cannot wait for a push: the four enum swaps above keep `db:push` refused, so it is applied alone with the statement `scripts/ci/check-db-schema-required.ts` prints, `ALTER TABLE "Consultation" ADD COLUMN "requestFingerprint" VARCHAR(64);`, before the branch's deploy reads it; then re-run that check and open one consultation detail page.
@@ -237,7 +321,7 @@ skill in `.claude/skills/schema/`. Its `references/this-repo.md` is the short
 version of this page for an agent that is about to edit the schema.
 
 Keeping the seed suite in sync with a schema change is covered by the
-`/maintenance` skill. The money invariants that the sidecars enforce, and why
+`/jobs` skill. The money invariants that the sidecars enforce, and why
 they cannot live in the Prisma schema, are covered by `/finance`.
 
 ---

@@ -31,6 +31,15 @@ export type NovuPayload = Record<
   string | number | boolean | null | undefined
 >;
 
+/** A stored payload as JSON returns it: flat, with no `undefined`. */
+const novuPayloadSchema = z.record(
+  z.string(),
+  z.union([z.string(), z.number(), z.boolean(), z.null()]),
+);
+
+/** The dead-letter reason for a row whose stored payload does not parse. */
+const INVALID_PAYLOAD = "payload:invalid";
+
 export interface TriggerResult {
   success: boolean;
   error?: Error | string;
@@ -57,7 +66,7 @@ export interface StagedTrigger {
   attempts: number;
   status: string;
   /** Scheduled floor; inline attempts before it leave the row for the drain. */
-  notBefore: Date | null;
+  notBeforeAt: Date | null;
   /** Stamped just before a generation's first provider call; null while none is outstanding. */
   firstAttemptAt?: Date | null;
   entityRef?: string | null;
@@ -74,7 +83,7 @@ export interface StageTriggerArgs {
   dedupeKey?: string;
   entityRef?: string;
   /** The earliest instant the relay may send; null means as soon as possible. */
-  notBefore?: Date;
+  notBeforeAt?: Date;
   /** Stage inside the caller's transaction so a rollback takes the row too. */
   tx?: Pick<Tx, "notificationOutbox">;
 }
@@ -186,7 +195,7 @@ const STAGED_SELECT = {
   transactionId: true,
   attempts: true,
   status: true,
-  notBefore: true,
+  notBeforeAt: true,
   firstAttemptAt: true,
   entityRef: true,
   lastError: true,
@@ -206,10 +215,10 @@ function stagedRowData(args: Omit<StageTriggerArgs, "tx">) {
       args.dedupeKey,
     ),
     entityRef: args.entityRef ?? deriveEntityRef(args.payload) ?? null,
-    notBefore: args.notBefore ?? null,
+    notBeforeAt: args.notBeforeAt ?? null,
     status: "PENDING" as const,
     nextRetryAt:
-      args.notBefore ?? new Date(Date.now() + INLINE_ATTEMPT_LEASE_MS),
+      args.notBeforeAt ?? new Date(Date.now() + INLINE_ATTEMPT_LEASE_MS),
   };
 }
 
@@ -357,10 +366,20 @@ function describeNovuFailure(error: unknown): {
   };
 }
 
+/** Novu's answer for a workflow id it does not know; "Subscriber not found" is not one. */
+function isWorkflowNotFound(message: string): boolean {
+  return /workflow_not_found|workflow.*not found/i.test(message);
+}
+
+/** A rejected API key (401) or a key without access (403). */
+function isAuthRejection(statusCode: number | undefined): boolean {
+  return statusCode === 401 || statusCode === 403;
+}
+
 /**
  * The slug a terminal failure is fingerprinted on, or null when a retry may
  * help. Terminal is a 4xx Novu will answer the same way every time: an
- * unknown workflow, a rejected body, a bad key. 408, 409 and 429 are
+ * unknown workflow or a rejected body. 401, 403, 408, 409 and 429 are
  * transient, as is anything without a status (timeout, connection reset, 5xx).
  */
 export function terminalTriggerReason(
@@ -373,7 +392,9 @@ export function terminalTriggerReason(
   if (statusCode === 408 || statusCode === 409 || statusCode === 429) {
     return null;
   }
-  if (novuMessage && /workflow_not_found|not found/i.test(novuMessage)) {
+  // A missing or revoked key is fixed by an operator, so the row waits instead of dead-lettering.
+  if (isAuthRejection(statusCode)) return null;
+  if (novuMessage && isWorkflowNotFound(novuMessage)) {
     return "workflow_not_found";
   }
   return `http_${statusCode}`;
@@ -417,6 +438,7 @@ function reportTriggerFailure(
   opts?: {
     exhaustedRetries?: boolean;
     suppressSentry?: boolean;
+    relay?: boolean;
     /** Set when the terminal cause came back in a bulk response body. */
     terminalReason?: string | null;
   },
@@ -435,7 +457,9 @@ function reportTriggerFailure(
     recipientCount,
     accepted,
   });
-  if (!opts?.suppressSentry) {
+  // An inline auth rejection leaves the row PENDING; the relay's exhausted dead letter reports it once.
+  const quietAuth = !opts?.relay && isAuthRejection(statusCode);
+  if (!opts?.suppressSentry && !quietAuth) {
     Sentry.captureException(
       sanitizeNovuErrorForSentry(error, statusCode, novuMessage),
       {
@@ -571,9 +595,9 @@ function eventOutcome(
     return { terminal: `novu_${result.status}` };
   }
   if (result.status !== "error") return "retry";
-  const message = (result.error ?? []).join("; ");
-  if (isDuplicateTransaction(message)) return "accepted";
-  if (/workflow_not_found|not found/i.test(message)) {
+  const messages = result.error ?? [];
+  if (isDuplicateTransaction(messages.join("; "))) return "accepted";
+  if (messages.some(isWorkflowNotFound)) {
     return { terminal: "workflow_not_found" };
   }
   return "retry";
@@ -676,13 +700,11 @@ async function triggerMany(
  */
 async function sendChunk(
   row: StagedTrigger,
+  payload: NovuPayload,
   anchor: Date,
   chunk: string[],
 ): Promise<ChunkOutcome> {
-  const wire = toWire(
-    row.workflowId as NovuWorkflowId,
-    row.payload as NovuPayload,
-  );
+  const wire = toWire(row.workflowId as NovuWorkflowId, payload);
   const transactionId = row.transactionId || row.id;
   const idempotencyKey = triggerIdempotencyKey(
     transactionId,
@@ -784,8 +806,8 @@ export async function attemptTrigger(
   const now = new Date(opts.now?.() ?? Date.now());
   if (
     !opts.relay &&
-    row.notBefore &&
-    new Date(row.notBefore).getTime() > now.getTime()
+    row.notBeforeAt &&
+    new Date(row.notBeforeAt).getTime() > now.getTime()
   ) {
     return { success: true, staged: row, outcome: "PENDING" };
   }
@@ -827,6 +849,8 @@ export async function attemptTrigger(
   if (pastReplayWindow(row.firstAttemptAt)) {
     return deadLetter(PROVIDER_WINDOW_EXPIRED, row.attempts);
   }
+  const payload = novuPayloadSchema.safeParse(row.payload);
+  if (!payload.success) return deadLetter(INVALID_PAYLOAD, row.attempts);
 
   let recipients = row.recipients;
   let anchor = row.firstAttemptAt ? new Date(row.firstAttemptAt) : null;
@@ -902,7 +926,11 @@ export async function attemptTrigger(
 
   const attempts = opts.relay ? row.attempts + 1 : row.attempts;
   const exhaustedRetries = Boolean(opts.relay && attempts >= MAX_ATTEMPTS);
-  const reportOpts = { exhaustedRetries, suppressSentry: opts.suppressSentry };
+  const reportOpts = {
+    exhaustedRetries,
+    suppressSentry: opts.suppressSentry,
+    relay: opts.relay,
+  };
   // Nobody accepted these under the sent key, so the next attempt starts a
   // new generation: policy recheck, new anchor, new key.
   const freshGeneration = (remaining: string[]) => ({
@@ -990,7 +1018,7 @@ export async function attemptTrigger(
   const unsent = recipients.slice(NOVU_BULK_LIMIT);
   let sent: ChunkOutcome;
   try {
-    sent = await sendChunk(row, sentAnchor, chunk);
+    sent = await sendChunk(row, payload.data, sentAnchor, chunk);
   } catch (error) {
     // Unknown outcome: the next attempt resends the same body under the same key.
     const reported = reportTriggerFailure(

@@ -56,7 +56,7 @@ jest.mock("../../lib/prisma", () => {
       })),
     },
     refund: { findUnique: jest.fn(async () => null) },
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async ({ where }: { where: { userId?: string } }) =>
         where.userId
           ? state.buyerProfileId && { id: state.buyerProfileId }
@@ -75,7 +75,7 @@ jest.mock("../../lib/prisma", () => {
     consultation: {
       findUnique: jest.fn(async () => ({ status: state.parentStatus })),
     },
-    consultantEarnings: {
+    expertEarnings: {
       updateMany: jest.fn(async () => ({ count: 1 })),
       create: jest.fn(),
       createMany: jest.fn(),
@@ -121,6 +121,7 @@ jest.mock("../../lib/email/senders/booking", () => ({
     stageEmail(...(a as [])),
 }));
 
+import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import prisma from "../../lib/prisma";
 import {
@@ -135,7 +136,7 @@ import { incidentRemedyText } from "../../lib/email/senders/incident";
 
 const db = prisma as unknown as {
   appointmentOccurrence: { create: jest.Mock };
-  consultantEarnings: {
+  expertEarnings: {
     create: jest.Mock;
     createMany: jest.Mock;
     updateMany: jest.Mock;
@@ -167,7 +168,7 @@ function seed(parent: Parent, overrides: Record<string, unknown> = {}) {
       ordinal: 1,
       startsAt: voidedStart,
       endsAt: new Date(voidedStart.getTime() + HOUR),
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       appointment: {
         organizationId: null,
         consultation:
@@ -178,8 +179,8 @@ function seed(parent: Parent, overrides: Record<string, unknown> = {}) {
                 requestedBy: person("learner", "Ravi"),
                 consultationPlan: {
                   title: "Career chat",
-                  consultantProfileId: "cp-1",
-                  consultantProfile: person("expert-user", "Asha"),
+                  expertProfileId: "cp-1",
+                  expertProfile: person("expert-user", "Asha"),
                 },
               }
             : null,
@@ -189,10 +190,10 @@ function seed(parent: Parent, overrides: Record<string, unknown> = {}) {
                 id: "trial-1",
                 status: "SCHEDULED",
                 paymentId: "pay-1",
-                consultantProfileId: "cp-1",
-                consulteeProfile: person("learner", "Ravi"),
-                consultantProfile: person("expert-user", "Asha"),
-                subscriptionPlan: { title: "Trial" },
+                expertProfileId: "cp-1",
+                learnerProfile: person("learner", "Ravi"),
+                expertProfile: person("expert-user", "Asha"),
+                mentorshipPlan: { title: "Trial" },
               }
             : null,
       },
@@ -256,7 +257,7 @@ describe("the rebook door", () => {
       }),
       { durationInHours: 1 },
       undefined,
-      { consulteeUserId: "learner", consultantProfileId: "cp-1" },
+      { consulteeUserId: "learner", expertProfileId: "cp-1" },
     );
     seed("consultation");
     await expect(
@@ -286,6 +287,41 @@ describe("the rebook door", () => {
   });
 });
 
+describe("a rebook racing a payment dispute", () => {
+  const frozen = () =>
+    jest.requireMock("../../lib/payments/dispute-guard")
+      .bookingIsFrozen as jest.Mock;
+  afterEach(() => frozen().mockResolvedValue(false));
+
+  it("is refused while the booking's payment is disputed, and places nothing", async () => {
+    seed("consultation");
+    frozen().mockResolvedValue(true);
+
+    await expect(rebook()).rejects.toMatchObject({ code: "DISPUTE_ACTIVE" });
+    expect(db.appointmentOccurrence.create).not.toHaveBeenCalled();
+  });
+
+  it("checks at Serializable and runs again when the dispute commits under it", async () => {
+    seed("consultation");
+    const transaction = prisma.$transaction as jest.Mock;
+    const run = transaction.getMockImplementation()!;
+    // The dispute's transaction commits first: this attempt fails to serialise.
+    transaction.mockImplementationOnce(async () => {
+      throw Object.assign(new Error("could not serialize"), { code: "P2034" });
+    });
+    frozen().mockResolvedValue(true);
+
+    await expect(rebook()).rejects.toMatchObject({ code: "DISPUTE_ACTIVE" });
+
+    expect(transaction).toHaveBeenCalledTimes(2);
+    expect(transaction.mock.calls[1][1]).toMatchObject({
+      isolationLevel: "Serializable",
+    });
+    expect(db.appointmentOccurrence.create).not.toHaveBeenCalled();
+    transaction.mockImplementation(run);
+  });
+});
+
 describe("a committed rebook", () => {
   it("places the session on the same appointment, settles the void and mints no earning", async () => {
     seed("consultation");
@@ -297,7 +333,7 @@ describe("a committed rebook", () => {
           appointmentId: "appt-1",
           ordinal: 1,
           isTentative: false,
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
         }),
       }),
     );
@@ -307,8 +343,8 @@ describe("a committed rebook", () => {
     });
     expect(state.occ.seatsSettledAt).toBeInstanceOf(Date);
     expect(recomputeEarningsHold).toHaveBeenCalledWith(prisma, "appt-1");
-    expect(db.consultantEarnings.create).not.toHaveBeenCalled();
-    expect(db.consultantEarnings.createMany).not.toHaveBeenCalled();
+    expect(db.expertEarnings.create).not.toHaveBeenCalled();
+    expect(db.expertEarnings.createMany).not.toHaveBeenCalled();
     expect(transitionConsultationRequest).not.toHaveBeenCalled();
   });
 
@@ -337,8 +373,8 @@ describe("a committed rebook", () => {
     await rebook();
     expect(lockSlotBatch).toHaveBeenCalledTimes(1);
     expect(lockSlotBatch.mock.calls[0][0]).toEqual([
-      expect.objectContaining({ consultantProfileId: "cp-1" }),
-      expect.objectContaining({ consultantProfileId: "cp-buyer" }),
+      expect.objectContaining({ expertProfileId: "cp-1" }),
+      expect.objectContaining({ expertProfileId: "cp-buyer" }),
     ]);
   });
 
@@ -355,13 +391,13 @@ describe("a committed rebook", () => {
         data: { completedAt: null },
       }),
     );
-    expect(db.consultantEarnings.updateMany).toHaveBeenCalledWith({
+    expect(db.expertEarnings.updateMany).toHaveBeenCalledWith({
       where: {
         paymentId: "pay-1",
         status: "PENDING",
-        holdUntil: { not: null },
+        holdUntilAt: { not: null },
       },
-      data: { holdUntil: null },
+      data: { holdUntilAt: null },
     });
   });
 });

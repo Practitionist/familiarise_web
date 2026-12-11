@@ -35,7 +35,7 @@ import { readRequestsInbox } from "@/lib/data/requests-inbox";
 
 /** The inbox's own keys; page/limit ride the shared list-query contract. */
 const InboxQuerySchema = z.object({
-  consultantProfileId: z.string().min(1),
+  expertProfileId: z.string().min(1),
   type: z.enum(INBOX_TYPES).default(INBOX_DEFAULT_TYPE),
   chip: z.enum(INBOX_CHIPS).optional(),
   sort: z.enum(INBOX_SORTS).default(INBOX_DEFAULT_SORT),
@@ -63,7 +63,7 @@ function parseInboxQuery(
   | { data: null; response: NextResponse } {
   const raw: Record<string, string> = {};
   for (const key of [
-    "consultantProfileId",
+    "expertProfileId",
     "type",
     "chip",
     "sort",
@@ -142,12 +142,18 @@ export async function GET(request: NextRequest) {
     if (listQuery.response) return listQuery.response;
     const inboxQuery = parseInboxQuery(searchParams);
     if (inboxQuery.response) return inboxQuery.response;
-    const { consultantProfileId, type, chip, sort, after, focus } =
-      inboxQuery.data;
+    const {
+      expertProfileId: consultantProfileId,
+      type,
+      chip,
+      sort,
+      after,
+      focus,
+    } = inboxQuery.data;
 
     if (
       !isPrivileged(session.user.role) &&
-      consultantProfileId !== session.user.consultantProfileId
+      consultantProfileId !== session.user.expertProfileId
     ) {
       return forbiddenResponse("Access denied");
     }
@@ -161,7 +167,7 @@ export async function GET(request: NextRequest) {
 
     if (searchParams.get("countsOnly") === "1") {
       const toAnswer = await countRequestsToAnswer({
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         orgScope,
       });
       return NextResponse.json(
@@ -171,7 +177,7 @@ export async function GET(request: NextRequest) {
     }
 
     const payload = await readRequestsInbox({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       orgScope,
       type,
       chip,

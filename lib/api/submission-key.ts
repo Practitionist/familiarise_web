@@ -7,6 +7,7 @@ export function createSubmissionKeys(): (payload: unknown) => string {
   let last: { body: string; key: string } | null = null;
   return (payload) => {
     const body = JSON.stringify(payload ?? null);
+    // Random v4, not newId(): an idempotency key.
     if (last?.body !== body) last = { body, key: crypto.randomUUID() };
     return last.key;
   };

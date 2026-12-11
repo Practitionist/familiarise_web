@@ -33,7 +33,7 @@ describe("the atoms a window maps to", () => {
     expect(
       slotBatchKeys([
         {
-          consultantProfileId: HOST,
+          expertProfileId: HOST,
           startsAt: "2027-03-01T10:00:00.000Z",
           endsAt: "2027-03-01T10:45:00.000Z",
         },
@@ -45,7 +45,7 @@ describe("the atoms a window maps to", () => {
     expect(
       slotBatchKeys([
         {
-          consultantProfileId: HOST,
+          expertProfileId: HOST,
           startsAt: "2027-03-01T10:00:00.000Z",
           endsAt: "2027-03-01T11:30:00.000Z",
         },
@@ -56,7 +56,7 @@ describe("the atoms a window maps to", () => {
   it("collides an off-grid window with the aligned sessions on either side of it", () => {
     const offGrid = slotBatchKeys([
       {
-        consultantProfileId: HOST,
+        expertProfileId: HOST,
         startsAt: "2027-03-01T10:15:00.000Z",
         endsAt: "2027-03-01T10:45:00.000Z",
       },
@@ -70,14 +70,14 @@ describe("the atoms a window maps to", () => {
   it("derives atoms from instants: one session written in two zones, across midnight, is one key set", () => {
     const utc = slotBatchKeys([
       {
-        consultantProfileId: HOST,
+        expertProfileId: HOST,
         startsAt: "2027-03-01T18:15:00.000Z",
         endsAt: "2027-03-01T19:15:00.000Z",
       },
     ]);
     const kolkataAcrossMidnight = slotBatchKeys([
       {
-        consultantProfileId: HOST,
+        expertProfileId: HOST,
         startsAt: "2027-03-01T23:45:00+05:30",
         endsAt: "2027-03-02T00:45:00+05:30",
       },
@@ -93,9 +93,9 @@ describe("the atoms a window maps to", () => {
     };
     expect(
       slotBatchKeys([
-        { consultantProfileId: HOST, ...window },
-        { consultantProfileId: COHOST, ...window },
-        { consultantProfileId: HOST, ...window },
+        { expertProfileId: HOST, ...window },
+        { expertProfileId: COHOST, ...window },
+        { expertProfileId: HOST, ...window },
       ]),
     ).toEqual([
       `slot-booking:${COHOST}:2027-03-01T10:00:00.000Z`,
@@ -107,7 +107,7 @@ describe("the atoms a window maps to", () => {
 describe("lockHostTimeInTx", () => {
   const entries = [
     {
-      consultantProfileId: HOST,
+      expertProfileId: HOST,
       startsAt: "2027-03-01T10:00:00.000Z",
       endsAt: "2027-03-01T11:00:00.000Z",
     },
@@ -129,7 +129,7 @@ describe("lockHostTimeInTx", () => {
     await expect(lockHostTimeInTx(tx, entries, refusal)).rejects.toMatchObject({
       message: "taken",
       held: {
-        consultantProfileId: HOST,
+        expertProfileId: HOST,
         startsAt: new Date("2027-03-01T10:30:00.000Z"),
         endsAt: new Date("2027-03-01T11:00:00.000Z"),
       },
@@ -147,7 +147,7 @@ describe("a learner's own time in a 1:1", () => {
   const LEARNER = "user_learner";
   const hostEntries = [
     {
-      consultantProfileId: HOST,
+      expertProfileId: HOST,
       startsAt: "2027-03-01T10:15:00.000Z",
       endsAt: "2027-03-01T10:45:00.000Z",
     },
@@ -184,7 +184,7 @@ describe("a learner's own time in a 1:1", () => {
     ).rejects.toMatchObject({
       held: {
         learnerUserId: LEARNER,
-        consultantProfileId: null,
+        expertProfileId: null,
         startsAt: new Date("2027-03-01T10:00:00.000Z"),
       },
     });

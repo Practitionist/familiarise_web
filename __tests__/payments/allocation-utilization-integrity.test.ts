@@ -1,7 +1,7 @@
 /**
  * Allocation-time org metering must resolve the same assignment checkout does.
  *
- * SUBSCRIPTION is the only event type whose engagements are debited lazily, at
+ * MENTORSHIP is the only event type whose engagements are debited lazily, at
  * allocation rather than at checkout, so `recordSubscriptionAllocationCap`
  * re-resolves the ProgramAssignment itself. It re-implemented checkout's
  * resolver but dropped `status: "ACTIVE"` (#1132), so a ROLLED / CLOSED /
@@ -9,51 +9,15 @@
  * debited by a session booked months later.
  */
 
+import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "../booking-algorithm/setup";
-
-// The in-transaction availability re-read has its own suite; this isolates the allocator.
-jest.mock("../../lib/booking/allocation/coverage", () => ({
-  assertSlotsStillPublished: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
-    collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-    $transaction: jest.fn(),
-    consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
-    webinar: { findUnique: jest.fn() },
-    class: { findUnique: jest.fn() },
-    appointment: { findMany: jest.fn(), findFirst: jest.fn() },
-    rescheduleRequest: { findFirst: jest.fn() },
-    // The allocator counts what the plan already holds to record how it was scheduled.
-    appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
-  },
-  ALLOCATION_TX_MAX_WAIT_MS: 8000,
-  ALLOCATION_TX_TIMEOUT_MS: 30000,
-}));
-
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  // allocate() takes an existing booking's appointment lock first.
-  withAppointmentLock: (_id: string, fn: (lock: unknown) => unknown) =>
-    fn({ key: "appointment-lock" }),
-  renewAppointmentLock: async () => true,
-  lockAutoAllocate: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-key", value: "mock-value" }),
-  unlockAutoAllocate: jest.fn().mockResolvedValue(undefined),
-  lockConsulteeBooking: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-consultee-key", value: "mock-value" }),
-  unlockConsulteeBooking: jest.fn().mockResolvedValue(undefined),
-  tryLockSlotBatch: jest.fn().mockResolvedValue({ ok: true, grant: [] }),
-  extendSlotInterval: jest.fn().mockResolvedValue(true),
-  unlockSlotInterval: jest.fn().mockResolvedValue(undefined),
-}));
+import "../fixtures/allocator-world";
+import "../fixtures/allocator-coverage-free";
+import {
+  mockRevalidateConflictsFn,
+  mockValidateFn,
+} from "../fixtures/allocator-world";
 
 const recordBookingUtilization = jest.fn().mockResolvedValue({
   wasOverage: false,
@@ -92,18 +56,6 @@ jest.mock("../../lib/payments/billing/overage-settlement", () => ({
     mockNotifyOverageDue(...args),
 }));
 
-const mockValidateFn = jest.fn();
-const mockRevalidateConflictsFn = jest.fn();
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ...jest.requireActual(
-    "../../utils/scheduling-engine/ScheduleValidationService",
-  ),
-  ScheduleValidationService: jest.fn().mockImplementation(() => ({
-    validate: mockValidateFn,
-    revalidateConflicts: mockRevalidateConflictsFn,
-  })),
-}));
-
 import prisma from "@/lib/prisma";
 import { allocate } from "@/lib/booking/allocation";
 import { ScheduleType, DayOfWeek } from "@prisma/client";
@@ -116,7 +68,7 @@ const MON_0930 = "2025-01-06T09:30:00.000Z";
 const ORG_PAYMENT = {
   id: "pay-1",
   organizationId: "org-1",
-  amount: 500_000,
+  amountPaise: 500_000,
   createdAt: new Date("2024-12-01T00:00:00Z"),
 };
 
@@ -134,13 +86,13 @@ function subscriptionFixture(
 ) {
   return {
     id: "sub-1",
-    subscriptionPlan: {
-      consultantProfileId: "consultant-profile-1",
+    mentorshipPlan: {
+      expertProfileId: "consultant-profile-1",
       durationInMonths: 1,
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
       totalSessions: 1,
-      consultantProfile: {
+      expertProfile: {
         user: { id: "consultant-user-1", timezone: "UTC" },
         scheduleType: ScheduleType.WEEKLY,
         availabilityWindowsWeekly: [
@@ -163,18 +115,18 @@ function subscriptionFixture(
       id: "placeholder-apt",
       organizationId: "org-1",
       occurrences,
-      payment: [ORG_PAYMENT],
+      payments: [ORG_PAYMENT],
     },
   };
 }
 
 const mockTx = {
-  subscription: {
+  mentorship: {
     findUnique: jest.fn(),
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     update: jest.fn(),
   },
-  consultantProfile: {
+  expertProfile: {
     findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
   },
   collaborator: { findMany: jest.fn().mockResolvedValue([]) },
@@ -223,10 +175,10 @@ beforeEach(() => {
     async (callback: (tx: unknown) => unknown) => callback(mockTx),
   );
   base.appointment = mockTx.appointment;
-  base.subscription.findUnique = mockTx.subscription.findUnique;
+  base.mentorship.findUnique = mockTx.mentorship.findUnique;
   base.rescheduleRequest.findFirst.mockResolvedValue(null);
 
-  mockTx.subscription.findUnique.mockResolvedValue(subscriptionFixture());
+  mockTx.mentorship.findUnique.mockResolvedValue(subscriptionFixture());
   mockTx.appointment.findMany.mockResolvedValue([]);
   // The wrapper comes back with the row this batch attached (ordinal 1).
   mockTx.appointment.update.mockResolvedValue({
@@ -276,7 +228,7 @@ async function allocateOneSession() {
  * post-write utilization read sees the state the scenario describes.
  */
 function wrapperAfterWrite(occurrences: ReturnType<typeof occurrence>[]) {
-  mockTx.subscription.findUnique.mockImplementation(async () =>
+  mockTx.mentorship.findUnique.mockImplementation(async () =>
     mockTx.appointment.update.mock.calls.length > 0
       ? subscriptionFixture(occurrences)
       : subscriptionFixture(),

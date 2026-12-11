@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ErrorState } from "@/components/dashboard/ErrorState";
-import { SettingsSkeleton } from "@/components/dashboard/DashboardSkeletons";
+import { SettingsBodySkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { Section } from "@/components/dashboard/Section";
 import { SettingsSaveBar } from "@/components/dashboard/SettingsLayout";
 import { useToast } from "@/hooks/use-toast";
@@ -110,8 +110,8 @@ export function ExperienceForm() {
   // viewer silently saw and could overwrite THEIR OWN experience under
   // someone else's settings URL.
   const isOwnDashboard =
-    (session?.user as { consultantProfileId?: string } | undefined)
-      ?.consultantProfileId === consultantId;
+    (session?.user as { expertProfileId?: string } | undefined)
+      ?.expertProfileId === consultantId;
 
   const query = useQuery({
     queryKey: experienceKey,
@@ -129,7 +129,7 @@ export function ExperienceForm() {
   >({});
 
   if (isSessionPending || (isOwnDashboard && query.isLoading)) {
-    return <SettingsSkeleton />;
+    return <SettingsBodySkeleton />;
   }
   if (!isOwnDashboard) {
     return (

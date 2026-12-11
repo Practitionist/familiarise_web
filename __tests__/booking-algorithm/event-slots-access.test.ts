@@ -17,7 +17,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     user: { findUnique: jest.fn() },
     consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
     webinar: { findUnique: jest.fn() },
     class: { findUnique: jest.fn() },
     membership: { count: jest.fn() },
@@ -25,11 +25,11 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 const userFindUnique = prisma.user.findUnique as jest.Mock;
-const subscriptionFindUnique = prisma.subscription.findUnique as jest.Mock;
+const subscriptionFindUnique = prisma.mentorship.findUnique as jest.Mock;
 
 const noEvent = {
   consultationId: null,
-  subscriptionId: null,
+  mentorshipId: null,
   webinarId: null,
   classId: null,
 };
@@ -39,21 +39,23 @@ describe("canReadEventSlots", () => {
     jest.clearAllMocks();
     subscriptionFindUnique.mockResolvedValue({
       requestedById: "consultee-1",
-      subscriptionPlan: { consultantProfileId: "consultant-1" },
+      mentorshipPlan: { expertProfileId: "consultant-1" },
     });
   });
 
   it("admits the consultant whose fresh profile id matches the filter", async () => {
     userFindUnique.mockResolvedValue({
-      consultantProfileId: "consultant-1",
-      consulteeProfileId: null,
+      expertProfileId: "consultant-1",
+      learnerProfileId: null,
+      expertProfile: { id: "consultant-1" },
+      learnerProfile: null,
     });
     await expect(
       canReadEventSlots({
         userId: "u1",
         filter: {
-          consultantProfileId: "consultant-1",
-          consulteeProfileId: null,
+          expertProfileId: "consultant-1",
+          learnerProfileId: null,
         },
         eventIds: noEvent,
       }),
@@ -62,47 +64,53 @@ describe("canReadEventSlots", () => {
 
   it("admits the requesting consultee of a named subscription", async () => {
     userFindUnique.mockResolvedValue({
-      consultantProfileId: null,
-      consulteeProfileId: "consultee-1",
+      expertProfileId: null,
+      learnerProfileId: "consultee-1",
+      expertProfile: null,
+      learnerProfile: { id: "consultee-1" },
     });
     await expect(
       canReadEventSlots({
         userId: "u2",
         filter: {
-          consultantProfileId: "consultant-1",
-          consulteeProfileId: null,
+          expertProfileId: "consultant-1",
+          learnerProfileId: null,
         },
-        eventIds: { ...noEvent, subscriptionId: "sub-1" },
+        eventIds: { ...noEvent, mentorshipId: "sub-1" },
       }),
     ).resolves.toBe(true);
   });
 
   it("refuses a stranger, and refuses the consultee without an event id", async () => {
     userFindUnique.mockResolvedValue({
-      consultantProfileId: "consultant-9",
-      consulteeProfileId: "consultee-9",
+      expertProfileId: "consultant-9",
+      learnerProfileId: "consultee-9",
+      expertProfile: { id: "consultant-9" },
+      learnerProfile: { id: "consultee-9" },
     });
     await expect(
       canReadEventSlots({
         userId: "u3",
         filter: {
-          consultantProfileId: "consultant-1",
-          consulteeProfileId: null,
+          expertProfileId: "consultant-1",
+          learnerProfileId: null,
         },
-        eventIds: { ...noEvent, subscriptionId: "sub-1" },
+        eventIds: { ...noEvent, mentorshipId: "sub-1" },
       }),
     ).resolves.toBe(false);
 
     userFindUnique.mockResolvedValue({
-      consultantProfileId: null,
-      consulteeProfileId: "consultee-1",
+      expertProfileId: null,
+      learnerProfileId: "consultee-1",
+      expertProfile: null,
+      learnerProfile: { id: "consultee-1" },
     });
     await expect(
       canReadEventSlots({
         userId: "u2",
         filter: {
-          consultantProfileId: "consultant-1",
-          consulteeProfileId: null,
+          expertProfileId: "consultant-1",
+          learnerProfileId: null,
         },
         eventIds: noEvent,
       }),
@@ -111,12 +119,14 @@ describe("canReadEventSlots", () => {
 
   it("admits the named expert of an organisation's webinar only while an active expert of that organisation", async () => {
     userFindUnique.mockResolvedValue({
-      consultantProfileId: "consultant-1",
-      consulteeProfileId: null,
+      expertProfileId: "consultant-1",
+      learnerProfileId: null,
+      expertProfile: { id: "consultant-1" },
+      learnerProfile: null,
     });
     (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
       webinarPlan: {
-        consultantProfileId: "consultant-1",
+        expertProfileId: "consultant-1",
         organizationId: "org-1",
       },
     });
@@ -124,7 +134,7 @@ describe("canReadEventSlots", () => {
     const read = () =>
       canReadEventSlots({
         userId: "u1",
-        filter: { consultantProfileId: null, consulteeProfileId: null },
+        filter: { expertProfileId: null, learnerProfileId: null },
         eventIds: { ...noEvent, webinarId: "web-1" },
       });
 
@@ -133,9 +143,9 @@ describe("canReadEventSlots", () => {
     expect(membershipCount).toHaveBeenCalledWith({
       where: {
         organizationId: "org-1",
-        consultantProfileId: "consultant-1",
+        expertProfileId: "consultant-1",
         status: "ACTIVE",
-        role: "EXPERT",
+        persona: "EXPERT",
       },
     });
 
@@ -145,19 +155,21 @@ describe("canReadEventSlots", () => {
 
   it("reads no membership for a personal plan's expert", async () => {
     userFindUnique.mockResolvedValue({
-      consultantProfileId: "consultant-1",
-      consulteeProfileId: null,
+      expertProfileId: "consultant-1",
+      learnerProfileId: null,
+      expertProfile: { id: "consultant-1" },
+      learnerProfile: null,
     });
     (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
       webinarPlan: {
-        consultantProfileId: "consultant-1",
+        expertProfileId: "consultant-1",
         organizationId: null,
       },
     });
     await expect(
       canReadEventSlots({
         userId: "u1",
-        filter: { consultantProfileId: null, consulteeProfileId: null },
+        filter: { expertProfileId: null, learnerProfileId: null },
         eventIds: { ...noEvent, webinarId: "web-1" },
       }),
     ).resolves.toBe(true);

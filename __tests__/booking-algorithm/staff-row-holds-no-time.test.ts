@@ -16,10 +16,8 @@ const cohostedWebinar = (collaboratorStatus: string): Row => ({
   webinar: {
     status: "SCHEDULED",
     webinarPlan: {
-      consultantProfileId: "host-profile",
-      collaborators: [
-        { consultantProfileId: PROFILE, status: collaboratorStatus },
-      ],
+      expertProfileId: "host-profile",
+      collaborators: [{ expertProfileId: PROFILE, status: collaboratorStatus }],
     },
   },
   participants: [
@@ -28,7 +26,7 @@ const cohostedWebinar = (collaboratorStatus: string): Row => ({
   occurrences: [
     { deletedAt: null, hostCancelledAt: null, completionStatus: "SCHEDULED" },
   ],
-  payment: [],
+  payments: [],
 });
 
 const busy = (appointment: Row) =>
@@ -49,7 +47,7 @@ describe("a staff participant row holds no time", () => {
   it("still holds the time of a learner seat", () => {
     const seated = cohostedWebinar("REMOVED");
     seated.participants = [
-      { userId: USER, role: "CONSULTEE", status: "CONFIRMED", payment: null },
+      { userId: USER, role: "LEARNER", status: "CONFIRMED", payment: null },
     ];
     expect(busy(seated)).toBe(true);
   });

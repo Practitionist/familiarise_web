@@ -27,12 +27,7 @@ import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 
 import fs from "fs";
 import path from "path";
-import {
-  AppointmentStatus,
-  Currency,
-  PaymentStatus,
-  TrialStatus,
-} from "@prisma/client";
+import { AppointmentStatus, PaymentStatus, TrialStatus } from "@prisma/client";
 
 const CUID = "clw0000000000000000000000";
 const PLAN_CUID = "clw1111111111111111111111";
@@ -51,6 +46,8 @@ interface State {
   /** What findExistingLivePayment's trial arm reads off Trial.payment. */
   trialPayment?: Record<string, unknown> | null;
   trialStatus?: string;
+  /** The pay deadline the trial's booking stamped; null on a row with none. */
+  trialDueAt?: Date | null;
   /** What the re-mint CAS matches (1 = the row was still ours). */
   remintCasCount: number;
   /** What the lost-CAS re-read returns. */
@@ -90,7 +87,7 @@ jest.mock("../../lib/prisma", () => ({
         status: state.consultationStatus,
         agreedPricePaise: state.agreedPricePaise ?? null,
         consultationPlan: state.consultationPlan,
-        appointment: { id: APPT_CUID, payment: state.appointmentPayments },
+        appointment: { id: APPT_CUID, payments: state.appointmentPayments },
       })),
     },
     payment: {
@@ -142,15 +139,15 @@ jest.mock("../../lib/prisma", () => ({
         id: "trial-1",
         status: state.trialStatus,
         payment: state.trialPayment,
+        paymentDueAt: state.trialDueAt ?? null,
         // A row from before the column: the price falls back to the parent plan's.
         agreedPricePaise: null,
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Trial Plan",
-          price: 500_000,
-          priceCurrency: Currency.INR,
+          pricePaise: 500_000,
           trialEnabled: true,
-          trialPriceInPaise: 250_000,
-          consultantProfile: {
+          trialPricePaise: 250_000,
+          expertProfile: {
             id: "cp-1",
             verificationStatus: "VERIFIED",
             deletedAt: null,
@@ -234,6 +231,7 @@ import {
   ApprovalAlreadyPaidError,
   ApprovalPaymentExistsError,
   ApprovalWindowLapsedError,
+  ApprovalTooCloseToStartError,
   createApprovalPaymentIntent,
 } from "../../lib/payments/operations/approval-payment";
 import { deriveCheckoutAmount } from "../../lib/payments/pricing/derive-checkout-amount";
@@ -246,12 +244,11 @@ prismaMockRef.paymentLeg.updateMany = mockedLegUpdate;
 
 function freshState(): State {
   return {
-    user: { id: CUID, consulteeProfile: { id: "consultee-1" } },
+    user: { id: CUID, learnerProfile: { id: "consultee-1" } },
     consultationPlan: {
       title: "Career Clarity",
-      price: 500_000,
-      priceCurrency: Currency.INR,
-      consultantProfile: {
+      pricePaise: 500_000,
+      expertProfile: {
         id: "cp-1",
         verificationStatus: "VERIFIED",
         deletedAt: null,
@@ -270,12 +267,11 @@ function taxedRow(extra: Record<string, unknown> = {}) {
   return {
     paymentStatus: PaymentStatus.PENDING,
     paymentIntent: "order_existing",
-    amount: TAXED_PLAN_PAISE,
-    originalAmount: 500_000,
-    taxAmount: 90_000,
+    amountPaise: TAXED_PLAN_PAISE,
+    originalAmountPaise: 500_000,
+    taxAmountPaise: 90_000,
     isInternational: false,
     buyerCountry: "IN",
-    currency: Currency.INR,
     ...extra,
   };
 }
@@ -290,7 +286,7 @@ beforeEach(() => {
   mockCreatePaymentIntent.mockResolvedValue({
     id: "order_new",
     client_secret: "order_new",
-    amount: TAXED_PLAN_PAISE,
+    amountPaise: TAXED_PLAN_PAISE,
     currency: "INR",
     status: "created",
   });
@@ -326,7 +322,7 @@ describe("approval mint threads appointmentId (#1181)", () => {
     const created = mockedPaymentCreate.mock.calls[0][0].data;
     expect(created.appointmentId).toBe(APPT_CUID);
     expect(created.paymentStatus).toBe(PaymentStatus.PENDING);
-    expect(created.amount).toBe(TAXED_PLAN_PAISE);
+    expect(created.amountPaise).toBe(TAXED_PLAN_PAISE);
   });
 
   it("omits the metadata key entirely when there is no appointment yet", async () => {
@@ -350,6 +346,57 @@ it("an approved request's pay link mints without direct checkout's review-first 
   expect(mockCreatePaymentIntent).toHaveBeenCalledTimes(1);
 });
 
+describe("a trial's pay link runs to the trial's own deadline", () => {
+  const HOUR = 3_600_000;
+  const trialMint = () =>
+    createApprovalPaymentIntent({
+      ...mintParams(),
+      appointmentType: "TRIAL" as never,
+      consultationId: undefined,
+      trialId: "trial-1",
+    } as never);
+
+  it("an order minted after the booking ends at the booking's deadline, on the row and in the answer", async () => {
+    // Booked two hours ago with 24 hours to pay: 22 hours are left, not a fresh 24.
+    const dueAt = new Date(Date.now() + 22 * HOUR);
+    state.trialDueAt = dueAt;
+
+    const result = await trialMint();
+
+    expect(result.expiresAt.toISOString()).toBe(dueAt.toISOString());
+    const created = mockedPaymentCreate.mock.calls[0][0].data;
+    expect(created.expiresAt.toISOString()).toBe(dueAt.toISOString());
+  });
+
+  it("a deadline less than the shortest pay window away mints no order", async () => {
+    state.trialDueAt = new Date(Date.now() + 10 * 60_000);
+
+    await expect(trialMint()).rejects.toBeInstanceOf(
+      ApprovalTooCloseToStartError,
+    );
+    expect(mockCreatePaymentIntent).not.toHaveBeenCalled();
+    expect(mockedPaymentCreate).not.toHaveBeenCalled();
+  });
+
+  it("a trial with no stamped deadline keeps the plain pay window", async () => {
+    state.trialDueAt = null;
+
+    const result = await trialMint();
+
+    const left = result.expiresAt.getTime() - Date.now();
+    expect(left).toBeGreaterThan(23 * HOUR);
+    expect(left).toBeLessThanOrEqual(24 * HOUR);
+  });
+
+  it("a consultation's pay window is not read from any trial", async () => {
+    state.trialDueAt = new Date(Date.now() + 10 * 60_000);
+
+    const result = await createApprovalPaymentIntent(mintParams());
+
+    expect(result.expiresAt.getTime() - Date.now()).toBeGreaterThan(23 * HOUR);
+  });
+});
+
 describe("a request is charged its agreed price", () => {
   it("a frozen consultation price is what the approval mint charges", async () => {
     state.agreedPricePaise = 400_000;
@@ -357,7 +404,7 @@ describe("a request is charged its agreed price", () => {
     await createApprovalPaymentIntent(mintParams());
 
     // ₹4,000 agreed plus 18% GST, while the plan now lists ₹5,000.
-    expect(mockedPaymentCreate.mock.calls[0][0].data.amount).toBe(472_000);
+    expect(mockedPaymentCreate.mock.calls[0][0].data.amountPaise).toBe(472_000);
   });
 });
 
@@ -384,6 +431,14 @@ describe("the approval mint is durable before the gateway call", () => {
     const notes = mockCreatePaymentIntent.mock.calls[0][0].metadata;
     expect(Object.keys(notes)[0]).toBe("familiarisePaymentId");
     expect(notes.familiarisePaymentId).toBe("pay-new");
+  });
+
+  it("records the gateway charge as CARD, the value every other writer stores", async () => {
+    await createApprovalPaymentIntent(mintParams());
+
+    expect(mockedPaymentCreate.mock.calls[0][0].data.paymentMethod).toBe(
+      "CARD",
+    );
   });
 
   it("a gateway failure after the row write expires the pre-mint row", async () => {
@@ -474,9 +529,9 @@ describe("the approval mint is durable before the gateway call", () => {
   it("still mints for a paused expert: an approved request stays payable", async () => {
     state.consultationPlan = {
       ...state.consultationPlan,
-      consultantProfile: {
+      expertProfile: {
         id: "cp-1",
-        acceptingRequests: false,
+        isAcceptingRequests: false,
         verificationStatus: "VERIFIED",
         deletedAt: null,
       },
@@ -499,8 +554,7 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
     expect(result).toMatchObject({
       paymentIntentId: "order_existing",
       checkoutUrl: "order_existing",
-      amount: TAXED_PLAN_PAISE,
-      currency: Currency.INR,
+      amountPaise: TAXED_PLAN_PAISE,
       // The row's own window end: what the client is told it has to pay.
       expiresAt: expect.any(Date),
     });
@@ -516,8 +570,7 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
         id: "pay-pretax",
         paymentStatus: PaymentStatus.PENDING,
         paymentIntent: "order_pretax",
-        amount: 500_000,
-        currency: Currency.INR,
+        amountPaise: 500_000,
         expiresAt: new Date(Date.now() + 60_000),
       },
     ];
@@ -525,7 +578,7 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
     const result = await createApprovalPaymentIntent(mintParams());
 
     expect(result.paymentIntentId).toBe("order_new");
-    expect(result.amount).toBe(TAXED_PLAN_PAISE);
+    expect(result.amountPaise).toBe(TAXED_PLAN_PAISE);
     expect(mockedPaymentCreate).not.toHaveBeenCalled();
     const [{ where, data }] = mockedPaymentUpdate.mock.calls[0];
     // CodeRabbit r2 — the pre-read's status and intent ride the WHERE.
@@ -535,9 +588,9 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
       paymentIntent: "order_pretax",
     });
     expect(data).toMatchObject({
-      amount: TAXED_PLAN_PAISE,
-      originalAmount: 500_000,
-      taxAmount: 90_000,
+      amountPaise: TAXED_PLAN_PAISE,
+      originalAmountPaise: 500_000,
+      taxAmountPaise: 90_000,
     });
     // The replaced order keeps a row: an EXPIRED, appointment-less tombstone.
     const tombstone = mockTx.paymentCreate.mock.calls[0][0].data;
@@ -585,8 +638,8 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
     state.appointmentPayments = [
       taxedRow({
         id: "pay-igst",
-        originalAmount: 500_000,
-        taxAmount: 90_000,
+        originalAmountPaise: 500_000,
+        taxAmountPaise: 90_000,
         isInternational: true, // a fail-closed export at the same 18%
         expiresAt: new Date(Date.now() + 60_000),
       }),
@@ -609,8 +662,7 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
         id: "pay-racing",
         paymentStatus: PaymentStatus.PENDING,
         paymentIntent: "order_racing",
-        amount: 500_000,
-        currency: Currency.INR,
+        amountPaise: 500_000,
         expiresAt: new Date(Date.now() + 60_000),
       },
     ];
@@ -618,8 +670,7 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
     state.remintFreshRow = {
       paymentStatus: PaymentStatus.SUCCEEDED,
       paymentIntent: "order_racing",
-      amount: 500_000,
-      currency: Currency.INR,
+      amountPaise: 500_000,
     };
 
     await expect(createApprovalPaymentIntent(mintParams())).rejects.toThrow(
@@ -636,8 +687,7 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
         id: "pay-racing",
         paymentStatus: PaymentStatus.PENDING,
         paymentIntent: "order_racing",
-        amount: 500_000,
-        currency: Currency.INR,
+        amountPaise: 500_000,
         expiresAt: new Date(Date.now() + 60_000),
       },
     ];
@@ -645,8 +695,7 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
     state.remintFreshRow = {
       paymentStatus: PaymentStatus.PENDING,
       paymentIntent: "order_theirs",
-      amount: TAXED_PLAN_PAISE,
-      currency: Currency.INR,
+      amountPaise: TAXED_PLAN_PAISE,
     };
 
     const result = await createApprovalPaymentIntent(mintParams());
@@ -654,8 +703,7 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
     expect(result).toMatchObject({
       paymentIntentId: "order_theirs",
       checkoutUrl: "order_theirs",
-      amount: TAXED_PLAN_PAISE,
-      currency: Currency.INR,
+      amountPaise: TAXED_PLAN_PAISE,
       // The row's own window end: what the client is told it has to pay.
       expiresAt: expect.any(Date),
     });
@@ -668,8 +716,7 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
       {
         paymentStatus: PaymentStatus.SUCCEEDED,
         paymentIntent: "order_paid",
-        amount: 500_000,
-        currency: Currency.INR,
+        amountPaise: 500_000,
       },
     ];
 
@@ -688,8 +735,7 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
         id: "pay-dead",
         paymentStatus: PaymentStatus.EXPIRED,
         paymentIntent: "order_dead",
-        amount: 500_000,
-        currency: Currency.INR,
+        amountPaise: 500_000,
         expiresAt: null,
       },
     ];
@@ -729,8 +775,7 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
         id: "pay-lapsed",
         paymentStatus: PaymentStatus.PENDING,
         paymentIntent: "order_lapsed",
-        amount: 500_000,
-        currency: Currency.INR,
+        amountPaise: 500_000,
         expiresAt: new Date(Date.now() - 60_000),
       },
     ];
@@ -749,8 +794,7 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
         id: "pay-dead",
         paymentStatus: PaymentStatus.EXPIRED,
         paymentIntent: "order_dead",
-        amount: 500_000,
-        currency: Currency.INR,
+        amountPaise: 500_000,
         expiresAt: null,
       },
     ];
@@ -772,8 +816,7 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
       id: "pay-trial-dead",
       paymentStatus: PaymentStatus.EXPIRED,
       paymentIntent: "order_trial_dead",
-      amount: 250_000,
-      currency: Currency.INR,
+      amountPaise: 250_000,
       expiresAt: null,
     };
 
@@ -795,12 +838,11 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
     state.trialPayment = {
       paymentStatus: PaymentStatus.PENDING,
       paymentIntent: "order_trial_live",
-      amount: 295_000, // ₹2,500 trial plus 18% GST
-      originalAmount: 250_000,
-      taxAmount: 45_000,
+      amountPaise: 295_000, // ₹2,500 trial plus 18% GST
+      originalAmountPaise: 250_000,
+      taxAmountPaise: 45_000,
       isInternational: false,
       buyerCountry: "IN",
-      currency: Currency.INR,
     };
 
     const result = await createApprovalPaymentIntent({
@@ -823,9 +865,8 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
   beforeEach(() => {
     state.consultationPlan = {
       title: "Career Clarity",
-      price: 100_000,
-      priceCurrency: Currency.INR,
-      consultantProfile: {
+      pricePaise: 100_000,
+      expertProfile: {
         id: "cp-1",
         verificationStatus: "VERIFIED",
         deletedAt: null,
@@ -837,17 +878,17 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
     state.user = {
       id: CUID,
       country: "IN",
-      consulteeProfile: { id: "consultee-1" },
+      learnerProfile: { id: "consultee-1" },
     };
 
     const result = await createApprovalPaymentIntent(mintParams());
 
-    expect(result.amount).toBe(118_000);
+    expect(result.amountPaise).toBe(118_000);
     const created = mockedPaymentCreate.mock.calls[0][0].data;
     expect(created).toMatchObject({
-      amount: 118_000,
-      originalAmount: 100_000,
-      taxAmount: 18_000,
+      amountPaise: 118_000,
+      originalAmountPaise: 100_000,
+      taxAmountPaise: 18_000,
       isInternational: false,
       buyerCountry: "IN",
     });
@@ -863,15 +904,15 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
     state.user = {
       id: CUID,
       country: "GB",
-      consulteeProfile: { id: "consultee-1" },
+      learnerProfile: { id: "consultee-1" },
     };
 
     await createApprovalPaymentIntent(mintParams());
 
     expect(mockedPaymentCreate.mock.calls[0][0].data).toMatchObject({
-      amount: 100_000,
-      originalAmount: 100_000,
-      taxAmount: 0,
+      amountPaise: 100_000,
+      originalAmountPaise: 100_000,
+      taxAmountPaise: 0,
       isInternational: true,
       buyerCountry: "GB",
     });
@@ -916,9 +957,8 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
   it("refuses a plan price outside the safe-integer range", async () => {
     state.consultationPlan = {
       title: "Career Clarity",
-      price: BigInt("9007199254740993"),
-      priceCurrency: Currency.INR,
-      consultantProfile: {
+      pricePaise: BigInt("9007199254740993"),
+      expertProfile: {
         id: "cp-1",
         verificationStatus: "VERIFIED",
         deletedAt: null,
@@ -948,7 +988,7 @@ describe("the approval mint snapshots the buyer's saved GST state", () => {
   const buyer = (country: string, billingStateCode: string | null) => ({
     id: CUID,
     country,
-    consulteeProfile: { id: "consultee-1", billingStateCode },
+    learnerProfile: { id: "consultee-1", billingStateCode },
   });
 
   it.each([
@@ -1049,8 +1089,7 @@ describe("a re-mint returns the credit the replaced order used", () => {
     id: "pay-pretax",
     paymentStatus: PaymentStatus.PENDING,
     paymentIntent: "order_pretax",
-    amount: 500_000,
-    currency: Currency.INR,
+    amountPaise: 500_000,
     expiresAt: new Date(Date.now() + 60_000),
   });
 
@@ -1077,8 +1116,7 @@ describe("a re-mint returns the credit the replaced order used", () => {
     state.remintFreshRow = {
       paymentStatus: PaymentStatus.SUCCEEDED,
       paymentIntent: "order_pretax",
-      amount: 500_000,
-      currency: Currency.INR,
+      amountPaise: 500_000,
     };
 
     await expect(createApprovalPaymentIntent(mintParams())).rejects.toThrow(
@@ -1093,8 +1131,7 @@ describe("a full-price re-mint drops the old order's discount code", () => {
     id: "pay-coded",
     paymentStatus,
     paymentIntent: "order_coded",
-    amount: 450_000,
-    currency: Currency.INR,
+    amountPaise: 450_000,
     discountCodeId: "code-1",
     expiresAt:
       paymentStatus === PaymentStatus.PENDING
@@ -1145,8 +1182,7 @@ describe("a full-price re-mint drops the old order's discount code", () => {
     state.remintFreshRow = {
       paymentStatus: PaymentStatus.SUCCEEDED,
       paymentIntent: "order_coded",
-      amount: 450_000,
-      currency: Currency.INR,
+      amountPaise: 450_000,
     };
 
     await expect(createApprovalPaymentIntent(mintParams())).rejects.toThrow(
@@ -1166,8 +1202,7 @@ describe("a full-price re-mint drops the old order's welcome discount", () => {
           id: "pay-welcome",
           paymentStatus,
           paymentIntent: "order_welcome",
-          amount: 450_000,
-          currency: Currency.INR,
+          amountPaise: 450_000,
           welcomeDiscountPaise: 50_000,
           expiresAt:
             paymentStatus === PaymentStatus.PENDING

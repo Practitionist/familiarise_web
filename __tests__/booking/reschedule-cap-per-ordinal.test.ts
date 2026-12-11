@@ -52,7 +52,7 @@ describe("reschedule caps per session", () => {
   it("counts each session on its own: two moves of session 1 leave session 2 free", async () => {
     const prior = await priorReschedules(
       fakeTx([row("a", "ACCEPTED", 1), row("b", "AUTO_ACCEPTED", 1)]),
-      { appointmentId: "appt", role: "CONSULTEE" },
+      { appointmentId: "appt", role: "LEARNER" },
     );
     expect(prior.byOrdinal.get(1)).toBe(MAX_CONSULTEE_RESCHEDULES);
     expect(consulteeCapReached(prior, [1])).toBe(true);
@@ -66,7 +66,7 @@ describe("reschedule caps per session", () => {
         row("e", "EXPIRED", 1, RESTORED),
         row("d", "DECLINED", 1, RESTORED),
       ]),
-      { appointmentId: "appt", role: "CONSULTEE" },
+      { appointmentId: "appt", role: "LEARNER" },
     );
     expect(prior.total).toBe(0);
     expect(consulteeCapReached(prior, [1])).toBe(false);
@@ -81,7 +81,7 @@ describe("reschedule caps per session", () => {
         row("d2", "EXPIRED", 2, RESTORED),
         row("a", "ACCEPTED", 1),
       ]),
-      { appointmentId: "appt", role: "CONSULTANT" },
+      { appointmentId: "appt", role: "EXPERT" },
     );
     expect(prior.total).toBe(1);
   });
@@ -89,7 +89,7 @@ describe("reschedule caps per session", () => {
   it("charges a declined request whose original time was lost (no restore)", async () => {
     const prior = await priorReschedules(
       fakeTx([row("d", "DECLINED", 1), row("a", "ACCEPTED", 1)]),
-      { appointmentId: "appt", role: "CONSULTEE" },
+      { appointmentId: "appt", role: "LEARNER" },
     );
     expect(prior.total).toBe(2);
     expect(consulteeCapReached(prior, [1])).toBe(true);

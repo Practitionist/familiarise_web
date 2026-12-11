@@ -9,6 +9,7 @@
  * a non-party STAFF user the requester in the public shape only.
  */
 
+import "../fixtures/booking-patch-edges";
 import { NextRequest } from "next/server";
 
 const ID = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
@@ -18,7 +19,7 @@ const mockTransaction = jest.fn(async () => {
 });
 const LEARNER_ONLY = { aboutMe: "Private", goals: "Private" };
 const party = {
-  consultantProfile: { id: "cp-1", user: { id: "u-expert" } },
+  expertProfile: { id: "cp-1", user: { id: "u-expert" } },
 };
 const requestRow = () => ({
   id: ID,
@@ -30,7 +31,7 @@ const requestRow = () => ({
     user: { id: "u-learner", name: "Priya", email: "p@x.test", image: null },
   },
   consultationPlan: party,
-  subscriptionPlan: party,
+  mentorshipPlan: party,
 });
 
 jest.mock("../../lib/prisma", () => ({
@@ -40,7 +41,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn(async () => requestRow()),
       findUniqueOrThrow: jest.fn(async () => requestRow()),
     },
-    subscription: { findUnique: jest.fn(async () => requestRow()) },
+    mentorship: { findUnique: jest.fn(async () => requestRow()) },
     $transaction: (...a: unknown[]) => mockTransaction(...(a as [])),
   },
 }));
@@ -49,15 +50,6 @@ jest.mock("../../lib/auth-helpers", () =>
     .requireActual("../fixtures/route-auth-mock")
     .routeAuthMock(() => user.current),
 );
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
-  eventMutationLimiter: {},
-}));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createDirectMessageChannel: jest.fn(),
-}));
-jest.mock("../../lib/stream-logger", () => ({ streamLogger: {} }));
-jest.mock("../../lib/stream-utils", () => ({ bookingOrgId: jest.fn() }));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
 import {
@@ -106,8 +98,8 @@ const routes = (status: "REJECTED" | "APPROVED") => ({
 const operator = (role: string, consultantProfileId: string | null = null) => ({
   id: "u-ops",
   role,
-  consultantProfileId,
-  consulteeProfileId: null,
+  expertProfileId: consultantProfileId,
+  learnerProfileId: null,
 });
 
 beforeEach(() => jest.clearAllMocks());

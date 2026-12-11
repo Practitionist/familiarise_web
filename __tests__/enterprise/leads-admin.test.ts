@@ -17,7 +17,7 @@ jest.mock("../../lib/observability/report", () => ({
 }));
 jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
 
-const mockViewer: { role: "ADMIN" | "STAFF" | "CONSULTANT" } = {
+const mockViewer: { role: "ADMIN" | "STAFF" | "USER" } = {
   role: "ADMIN",
 };
 const mockGate = jest.fn();
@@ -96,7 +96,7 @@ describe("leads routes on leads.manage", () => {
   it.each([
     ["ADMIN", 200],
     ["STAFF", 403],
-    ["CONSULTANT", 403],
+    ["USER", 403],
   ] as const)("GET as %s answers %i", async (role, status) => {
     mockViewer.role = role;
     const res = await GET(new NextRequest("http://localhost/api/admin/leads"));
@@ -115,7 +115,7 @@ describe("leads routes on leads.manage", () => {
   it.each([
     ["ADMIN", 200],
     ["STAFF", 403],
-    ["CONSULTANT", 403],
+    ["USER", 403],
   ] as const)("PATCH as %s answers %i", async (role, status) => {
     mockViewer.role = role;
     const res = await drive({ from: "NEW", status: "CONTACTED", reason });

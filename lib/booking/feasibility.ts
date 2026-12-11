@@ -105,6 +105,18 @@ export interface FeasibilityReport {
 const ceilAtom = (ms: number) => Math.ceil(ms / ATOM_MS) * ATOM_MS;
 const floorAtom = (ms: number) => Math.floor(ms / ATOM_MS) * ATOM_MS;
 
+/** The longest whole run of half-hour atoms in `spans`, in minutes. */
+function longestSpanMinutes(spans: readonly TimeSpan[]): number {
+  return spans.reduce(
+    (longest, span) =>
+      Math.max(
+        longest,
+        (floorAtom(span.endMs) - ceilAtom(span.startMs)) / 60_000,
+      ),
+    0,
+  );
+}
+
 /** Merge overlapping or touching spans; input order does not matter. */
 export function mergeSpans(spans: readonly TimeSpan[]): TimeSpan[] {
   const sorted = spans
@@ -275,14 +287,7 @@ export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
     input.weeks * 7,
   );
 
-  const longestWindowMinutes = windows.reduce(
-    (longest, span) =>
-      Math.max(
-        longest,
-        (floorAtom(span.endMs) - ceilAtom(span.startMs)) / 60_000,
-      ),
-    0,
-  );
+  const longestWindowMinutes = longestSpanMinutes(windows);
 
   const publishedByDay = sessionsByStartDay(
     windows,
@@ -397,14 +402,14 @@ export function buyerFeasibilityNotice(
 
 /** The published rows and held time for one expert over a range, as spans. */
 export async function readFeasibilitySpans(
-  db: Pick<Tx, "consultantProfile" | "appointmentOccurrence">,
+  db: Pick<Tx, "expertProfile" | "appointmentOccurrence">,
   consultantProfileId: string,
   range: { fromMs: number; toMs: number },
   now: Date = new Date(),
 ): Promise<{ windows: TimeSpan[]; busy: TimeSpan[] }> {
   const from = new Date(range.fromMs);
   const to = new Date(range.toMs);
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       scheduleType: true,
@@ -423,7 +428,7 @@ export async function readFeasibilitySpans(
     const weekly = partitionWeeklyRows(profile.availabilityWindowsWeekly);
     reportIncompleteWeeklyRows(weekly.refused, {
       op: "feasibility",
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
     });
     for (const row of weekly.usable) {
       for (const interval of weeklyRowIntervalsInRange(row, from, to)) {
@@ -443,7 +448,7 @@ export async function readFeasibilitySpans(
 
   const held = await db.appointmentOccurrence.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       ...OCCUPYING_OCCURRENCE_WHERE,
       endsAt: { gt: from },
       startsAt: { lt: to },
@@ -458,11 +463,17 @@ export async function readFeasibilitySpans(
   return { windows: clip(windows, range.fromMs, range.toMs), busy };
 }
 
+/** The client a feasibility read needs: the hours, the held time and the sold plans. */
+type FeasibilityDb = Pick<
+  Tx,
+  "expertProfile" | "appointmentOccurrence" | "mentorship"
+>;
+
 /** Read and assess in one call: the shape every caller (editor, checkout, tray) uses. */
 export async function assessExpertFeasibility(
-  db: Pick<Tx, "consultantProfile" | "appointmentOccurrence" | "subscription">,
+  db: FeasibilityDb,
   params: Omit<FeasibilityInput, "windows" | "busy" | "reservedSessions"> & {
-    consultantProfileId: string;
+    expertProfileId: string;
     /** Plan editing ignores today's bookings; a buyer's checkout counts them. */
     countBookings: boolean;
     /** A buyer's checkout also counts other sold plans' unplaced sessions, except these. */
@@ -475,14 +486,14 @@ export async function assessExpertFeasibility(
   const toMs = weeksFromMs + (params.weeks * 7 + 1) * DAY_MS;
   const spans = await readFeasibilitySpans(
     db,
-    params.consultantProfileId,
+    params.expertProfileId,
     { fromMs: fromMs - DAY_MS, toMs },
     now,
   );
   const reservedSessions =
     params.countBookings && params.planDemand
       ? await readUnplacedPlanSessions(db, {
-          consultantProfileId: params.consultantProfileId,
+          expertProfileId: params.expertProfileId,
           weekStarts: zoneDayBoundaries(
             weeksFromMs,
             params.zone,
@@ -527,9 +538,9 @@ export interface PlanFeasibilityOutcome {
  * week to week, while the published hours are what the plan is sold against.
  */
 export async function planPublishFeasibility(
-  db: Pick<Tx, "consultantProfile" | "appointmentOccurrence" | "subscription">,
+  db: FeasibilityDb,
   params: {
-    consultantProfileId: string;
+    expertProfileId: string;
     sessionsPerWeek: number;
     sessionMinutes: number;
     perDayCap: number;
@@ -537,14 +548,14 @@ export async function planPublishFeasibility(
   },
   now: Date = new Date(),
 ): Promise<PlanFeasibilityOutcome> {
-  const owner = await db.consultantProfile.findUnique({
-    where: { id: params.consultantProfileId },
+  const owner = await db.expertProfile.findUnique({
+    where: { id: params.expertProfileId },
     select: { user: { select: { timezone: true } } },
   });
   const report = await assessExpertFeasibility(
     db,
     {
-      consultantProfileId: params.consultantProfileId,
+      expertProfileId: params.expertProfileId,
       zone: resolveSchedulingTimezone(owner?.user?.timezone),
       sessionMinutes: params.sessionMinutes,
       sessionsPerWeek: params.sessionsPerWeek,
@@ -596,4 +607,53 @@ export function hostFeasibilityWarnings(
   return [
     `${short} of the next ${report.weeks.length} weeks can't fit ${sessionsPerWeek} sessions around your other bookings. Open more hours, or sessions that never get a time are refunded to the client when the plan ends.`,
   ];
+}
+
+const durationWords = (minutes: number) => {
+  if (minutes % 60 !== 0) return `${minutes} minutes`;
+  return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
+};
+
+/**
+ * The expert's warning when no open window holds one whole session: a session
+ * cannot span a gap in the open hours, so no learner can book it until a longer window opens.
+ */
+export function sessionLongerThanWindowsWarning(
+  sessionMinutes: number,
+  longestWindowMinutes: number,
+): FeasibilityReason | null {
+  if (longestWindowMinutes >= sessionMinutes) return null;
+  const hours =
+    longestWindowMinutes > 0
+      ? `your longest open window in the next ${PLAN_FEASIBILITY_WEEKS} weeks is ${longestWindowMinutes} minutes`
+      : `you have no open hours in the next ${PLAN_FEASIBILITY_WEEKS} weeks`;
+  return {
+    code: "SESSION_LONGER_THAN_WINDOWS",
+    message: `Learners can't book this yet: each session is ${durationWords(sessionMinutes)}, but ${hours}. Add a window of at least ${durationWords(sessionMinutes)} on your Availability page.`,
+  };
+}
+
+/**
+ * A published consultation is checked against the expert's open hours and
+ * saved either way: hours change after publishing, so this warns, never refuses.
+ */
+export async function consultationPublishWarnings(
+  db: FeasibilityDb,
+  params: { expertProfileId: string; sessionMinutes: number },
+  now: Date = new Date(),
+): Promise<FeasibilityReason[]> {
+  const nowMs = now.getTime();
+  const toMs = nowMs + (PLAN_FEASIBILITY_WEEKS * 7 + 1) * DAY_MS;
+  const { windows } = await readFeasibilitySpans(
+    db,
+    params.expertProfileId,
+    { fromMs: nowMs - DAY_MS, toMs },
+    now,
+  );
+  // Only the open time still ahead can be booked: a window already under way counts from now.
+  const warning = sessionLongerThanWindowsWarning(
+    params.sessionMinutes,
+    longestSpanMinutes(clip(mergeSpans(windows), nowMs, toMs)),
+  );
+  return warning ? [warning] : [];
 }

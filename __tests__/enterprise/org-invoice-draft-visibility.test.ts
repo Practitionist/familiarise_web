@@ -10,7 +10,7 @@
  */
 
 import { NextRequest } from "next/server";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 
 type Row = { id: string; organizationId: string; status: string };
 const ROWS: Row[] = [
@@ -37,7 +37,6 @@ const select = (args: { where: Record<string, unknown> }) =>
   ROWS.filter((r) => matches(r, args.where)).map((r) => ({
     ...r,
     invoiceNumber: r.id,
-    displayCurrency: "INR",
     subtotalPaise: 0,
     igstPaise: 0,
     cgstPaise: 0,
@@ -51,6 +50,9 @@ const select = (args: { where: Record<string, unknown> }) =>
     createdAt: new Date("2026-11-01T00:00:00Z"),
     organization: { name: "Wipro", billingEmail: null, taxInfo: null },
     lineItems: [],
+    creditNotes: [],
+    billedPayments: [],
+    payment: null,
   }));
 
 jest.mock("../../lib/prisma", () => ({
@@ -100,7 +102,7 @@ jest.mock("../../lib/prisma", () => ({
 function linkedInvoices(entry: true | { where?: Record<string, unknown> }) {
   return ROWS.filter((r) => entry === true || matches(r, entry.where ?? {}));
 }
-let mockRole: MemberRole = "MANAGER";
+let mockRole: OrgRole = "MANAGER";
 jest.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: jest.fn(async () => ({
     member: { id: "m-1", role: mockRole },
@@ -144,7 +146,7 @@ async function listedIds(path: string): Promise<string[]> {
   return body.data.map((i) => i.id);
 }
 
-describe.each<[MemberRole, boolean]>([
+describe.each<[OrgRole, boolean]>([
   ["OWNER", true],
   ["BILLING_ADMIN", true],
   ["MANAGER", false],

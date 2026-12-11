@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Search } from "lucide-react";
 import type { IConsultantCardData } from "@/types/consultant";
-import { useCurrency } from "@/hooks/useCurrency";
 import { pushUrl } from "@/lib/navigation/history";
 import SectionHeader from "@/app/explore/components/SectionHeader";
 import {
@@ -34,7 +33,6 @@ export default function ExpertsInteractiveContent({
 }: Readonly<ExpertsInteractiveContentProps>) {
   const { filters, updateFilters, clearFilters } = useExpertsFilters();
   const resultsRef = useRef<HTMLDivElement>(null);
-  const { formatPrice } = useCurrency();
 
   useEffect(() => {
     if (!metadata) return;
@@ -68,7 +66,6 @@ export default function ExpertsInteractiveContent({
     metadata,
     updateFilters,
     clearFilters,
-    formatPrice,
   );
 
   // Details drawer: selected expert id synced to ?expert=<id> (shareable,

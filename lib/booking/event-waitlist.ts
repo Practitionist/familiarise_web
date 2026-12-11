@@ -11,7 +11,7 @@ import {
   BackupInterestStatus,
   Prisma,
   type CollaboratorStatus,
-  type ConsultantVerificationStatus,
+  type ExpertVerificationStatus,
   type OccurrenceCompletionStatus,
   type OrgPlanVisibility,
 } from "@prisma/client";
@@ -72,23 +72,23 @@ const HOST_COLLABORATOR: CollaboratorStatus[] = ["PENDING", "ACCEPTED"];
 const PLAN_SELECT = {
   id: true,
   title: true,
-  consultantProfileId: true,
+  expertProfileId: true,
   organizationId: true,
   visibility: true,
   archivedAt: true,
   maxParticipants: true,
   waitlistEnabled: true,
   waitlistMax: true,
-  consultantProfile: { select: { userId: true, ...publicProfileFacts } },
+  expertProfile: { select: { userId: true, ...publicProfileFacts } },
   collaborators: {
     where: { status: { in: HOST_COLLABORATOR } },
-    select: { consultantProfileId: true },
+    select: { expertProfileId: true },
   },
 } satisfies Prisma.WebinarPlanSelect;
 
 const CLASS_PLAN_SELECT = {
   ...PLAN_SELECT,
-  price: true,
+  pricePaise: true,
   totalSessions: true,
   lateJoinUntilSession: true,
 } satisfies Prisma.ClassPlanSelect;
@@ -130,23 +130,23 @@ interface Roster {
 interface EventPlan {
   id: string;
   title: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   visibility: OrgPlanVisibility;
   archivedAt: Date | null;
   maxParticipants: number;
   waitlistEnabled: boolean;
   waitlistMax: number | null;
-  consultantProfile: {
+  expertProfile: {
     userId: string;
-    verificationStatus: ConsultantVerificationStatus;
+    verificationStatus: ExpertVerificationStatus;
     deletedAt: Date | null;
   } | null;
-  collaborators: { consultantProfileId: string }[];
+  collaborators: { expertProfileId: string }[];
 }
 
 interface ClassEventPlan extends EventPlan {
-  price: number | bigint;
+  pricePaise: number | bigint;
   totalSessions: number;
   lateJoinUntilSession: number | null;
 }
@@ -290,7 +290,7 @@ function classEnrolmentOpen(view: EventView, now: Date): boolean {
   if (view.kind !== "CLASS" || !("totalSessions" in view.plan)) return true;
   return (
     classEnrolmentFrom({
-      pricePaise: view.plan.price,
+      pricePaise: view.plan.pricePaise,
       N: view.plan.totalSessions,
       lateJoinUntilSession: view.plan.lateJoinUntilSession,
       sessions: view.appointment?.occurrences ?? [],
@@ -300,7 +300,7 @@ function classEnrolmentOpen(view: EventView, now: Date): boolean {
 }
 
 function seatsRemaining(view: EventView): number {
-  const hostUserId = view.plan.consultantProfile?.userId;
+  const hostUserId = view.plan.expertProfile?.userId;
   const params = {
     plan: view.plan,
     excludeUserIds: hostUserId ? [hostUserId] : [],
@@ -318,7 +318,7 @@ const CLASS_SELLABLE = new Set(["SCHEDULED"]);
 
 /** The event, its plan and its verified, live host are live; nothing about timing yet. */
 function eventLive(view: EventView): boolean {
-  const host = view.plan.consultantProfile;
+  const host = view.plan.expertProfile;
   return (
     !view.deleted &&
     !view.appointment?.deletedAt &&
@@ -384,9 +384,9 @@ function assertJoinable(
     );
   }
   assertNotSelfBooking(caller.viewerConsultantProfileId, {
-    consultantProfileId: view.plan.consultantProfileId,
+    expertProfileId: view.plan.expertProfileId,
     collaboratorProfileIds: view.plan.collaborators.map(
-      (c) => c.consultantProfileId,
+      (c) => c.expertProfileId,
     ),
   });
   if (!view.plan.waitlistEnabled) {
@@ -574,9 +574,9 @@ function notifiableWhere(
 /**
  * A seat on this event may have freed: inside the releasing transaction, flip
  * every eligible waiter to NOTIFIED in one compare-and-set and stage their
- * bells. The query count is the same for one waiter or two hundred. Pass a
- * `now` captured outside any retry so a retried transaction re-stages the
- * same keys.
+ * bells. The query count is the same for one waiter or two hundred. Pass the
+ * releasing transaction's own instant: an aborted attempt's writes roll back
+ * with it, so only the committed attempt's bells and keys remain.
  */
 export async function stageSeatOpenedNotices(
   tx: Tx,
@@ -624,7 +624,7 @@ export async function stageSeatOpenedNotices(
   const paidSeats = await tx.appointmentParticipant.findMany({
     where: {
       appointmentId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       userId: { in: userIds },
       ...paidParticipant(),
     },
@@ -633,7 +633,7 @@ export async function stageSeatOpenedNotices(
   const liveSeats = await tx.appointmentParticipant.findMany({
     where: {
       appointmentId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       userId: { in: userIds },
       ...liveParticipant(),
     },

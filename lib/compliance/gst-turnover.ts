@@ -26,16 +26,13 @@ export interface GstTurnoverCheck {
 }
 
 /**
- * Checkout flags these real sales as mock too; a flagged CARD row is a development mock.
- * LICENSE is absent: the alarm runs only while unregistered, when checkout refuses every org rail.
- */
-const CHECKOUT_CONFIRMED_SALE_METHODS = ["WALLET", "INVOICE", "CREDITS"];
-
-/**
  * Succeeded sales in the current financial year: by capture time, else creation
- * time for rails confirmed at checkout. A re-mint resets capturedAt.
+ * time for rails confirmed at checkout. A re-mint resets capturedAt. Checkout flags
+ * its no-instrument sales (wallet, invoice, credits) as mock too; a flagged gateway
+ * row is a development mock. A licensed seat is billed by its licence invoice, so
+ * its booking payment, which keeps the list price, is not a sale here.
  */
-function financialYearPaymentWhere(financialYearStart: Date) {
+export function financialYearPaymentWhere(financialYearStart: Date) {
   return {
     paymentStatus: "SUCCEEDED",
     deletedAt: null,
@@ -43,7 +40,7 @@ function financialYearPaymentWhere(financialYearStart: Date) {
       {
         OR: [
           { isMockPayment: false },
-          { paymentMethod: { in: CHECKOUT_CONFIRMED_SALE_METHODS } },
+          { paymentMethod: "NONE", legs: { none: { source: "LICENSE" } } },
         ],
       },
     ],
@@ -64,21 +61,21 @@ export async function checkGstRegistrationTurnover(
   // PG_POOL_MAX=1: one statement at a time.
   const charged = await db.payment.aggregate({
     where: paymentWhere,
-    _sum: { amount: true, taxAmount: true },
+    _sum: { amountPaise: true, taxAmountPaise: true },
   });
   // Usage rows shrink, or go, as a refund restores credit; the credit leg does not.
   const credits = await db.referralCreditUsage.aggregate({
     where: { payment: paymentWhere },
-    _sum: { amount: true },
+    _sum: { amountPaise: true },
   });
   const refunded = await db.refund.aggregate({
     where: { status: "SUCCEEDED", payment: paymentWhere },
     _sum: { amountPaise: true },
   });
   const turnoverPaise =
-    sumPaise(charged._sum.amount) -
-    sumPaise(charged._sum.taxAmount) +
-    sumPaise(credits._sum.amount) -
+    sumPaise(charged._sum.amountPaise) -
+    sumPaise(charged._sum.taxAmountPaise) +
+    sumPaise(credits._sum.amountPaise) -
     sumPaise(refunded._sum.amountPaise);
   const alarmed = turnoverPaise >= GST_TURNOVER_ALARM_PAISE;
   if (alarmed) {

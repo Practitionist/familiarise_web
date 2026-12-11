@@ -117,6 +117,22 @@ const mockSettleSeat = jest.fn(async (..._a: unknown[]) => ({
 jest.mock("../../lib/payments/operations/refund-seat", () => ({
   settleRefundSeatTx: (...a: unknown[]) => mockSettleSeat(...a),
 }));
+// The placeholder retirement runs for real; its arguments and the late settle are recorded.
+const mockRetire = jest.fn();
+const mockSettleLate = jest.fn(async (..._a: unknown[]) => undefined);
+jest.mock("../../lib/payments/operations/refund-placeholder", () => {
+  const actual = jest.requireActual(
+    "../../lib/payments/operations/refund-placeholder",
+  );
+  return {
+    ...actual,
+    retireSupersededPlaceholderTx: (...a: unknown[]) => {
+      mockRetire(...a);
+      return actual.retireSupersededPlaceholderTx(...a);
+    },
+    settleAdoptedLateSuccess: (...a: unknown[]) => mockSettleLate(...a),
+  };
+});
 // The discovery pass has its own suite; here it is a quiet pass unless a test says otherwise.
 const mockDiscover = jest.fn();
 jest.mock("../../lib/payments/discovery/refund-discovery", () => ({
@@ -125,8 +141,7 @@ jest.mock("../../lib/payments/discovery/refund-discovery", () => ({
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   // Passthrough — the lock machinery has its own suite; these tests own the
   // matcher semantics.
-  withCronLock: (_key: string, _opts: unknown, fn: () => Promise<unknown>) =>
-    fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
   LONG_JOB_TTL_MS: 35 * 60_000,
 }));
 
@@ -148,6 +163,7 @@ import { quietRefundDiscovery } from "../fixtures/quiet-discovery";
 interface ReconcileRefundMock {
   findMany: jest.Mock;
   findUnique: jest.Mock;
+  findUniqueOrThrow: jest.Mock;
   update: jest.Mock;
   updateMany: jest.Mock;
   deleteMany: jest.Mock;
@@ -914,7 +930,7 @@ describe("reconcilePendingRefunds — stranded-refund backstop", () => {
           amountPaise: 4_000,
           reason: null,
           metadata: null,
-          payment: { amount: 10_000 },
+          payment: { amountPaise: 10_000 },
         },
         {
           id: "ref_broken",
@@ -922,7 +938,7 @@ describe("reconcilePendingRefunds — stranded-refund backstop", () => {
           amountPaise: 1_000,
           reason: null,
           metadata: { cascadeRedriveAttempts: 2 },
-          payment: { amount: 1_000 },
+          payment: { amountPaise: 1_000 },
         },
       ]);
     mockApplyRefundCascade
@@ -1115,6 +1131,56 @@ describe("reconcilePendingRefunds — placeholder superseded by a webhook row", 
       db.supportFinancialRecommendation.updateMany.mock.invocationCallOrder[0],
     ).toBeLessThan(refundTable.deleteMany.mock.invocationCallOrder[0]);
   });
+
+  test.each([
+    ["SUCCEEDED", "processed", true],
+    ["PENDING", "pending", false],
+    ["FAILED", "failed", false],
+  ] as const)(
+    "a webhook row stored FAILED, the gateway answering %s: the retirement hears %s, and the late settle runs: %s",
+    async (gatewayStatus, answer, settlesLate) => {
+      const db = prisma as unknown as ReconcilePrismaMock;
+      refundTable.findMany
+        .mockResolvedValueOnce([placeholderRow()])
+        .mockResolvedValueOnce([]);
+      mockList.mockResolvedValueOnce([
+        {
+          refundId: "rfnd_won",
+          amount: 10_000,
+          currency: "INR",
+          status: gatewayStatus,
+          metadata: { reservationId: "res_1" },
+        },
+      ]);
+      db.$transaction.mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError("dup", {
+          code: "P2002",
+          clientVersion: "test",
+        }),
+      );
+      refundTable.findUnique
+        .mockResolvedValueOnce({ id: "row_webhook", paymentId: "pay_1" })
+        .mockResolvedValueOnce({
+          id: "res_1",
+          paymentId: "pay_1",
+          dedupeKey: null,
+          metadata: {},
+        });
+      // The failure effects have their own suites; a failed answer adopts a row already settled.
+      refundTable.findUniqueOrThrow.mockResolvedValueOnce({
+        metadata: {},
+        status: answer === "failed" ? "SUCCEEDED" : "FAILED",
+      });
+
+      const result = await reconcilePendingRefunds();
+
+      expect(result.errors).toEqual([]);
+      expect(mockRetire.mock.calls.map((call) => call[3])).toEqual([answer]);
+      expect(mockSettleLate.mock.calls).toEqual(
+        settlesLate ? [["row_webhook", "rfnd_won"]] : [],
+      );
+    },
+  );
 });
 
 test("notice staging failure preserves completed polling counters and returns an unsuccessful summary", async () => {

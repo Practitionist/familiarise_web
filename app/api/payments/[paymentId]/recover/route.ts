@@ -10,7 +10,8 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { PaymentGateway, PaymentStatus, UserRole } from "@prisma/client";
+import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
+import { PaymentGateway, PaymentStatus, PlatformRole } from "@prisma/client";
 import { validateWebhookMetadata } from "@/schemas/webhooks/metadata";
 import { z, ZodError } from "zod";
 
@@ -20,6 +21,7 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { fetchRazorpayOrder } from "@/lib/payments/core/razorpay";
 import { isMockPaymentId } from "@/lib/payments/operations/mock";
 import { unreturnedCaptureWhere } from "@/lib/payments/webhooks/auto-refund-marker";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 // ============================================================================
 // GET - Fetch payment details for recovery
 // ============================================================================
@@ -33,8 +35,8 @@ export async function GET(
     const session = await getSession();
     if (
       !session?.user?.id ||
-      (session.user.role !== UserRole.ADMIN &&
-        session.user.role !== UserRole.STAFF)
+      (session.user.role !== PlatformRole.ADMIN &&
+        session.user.role !== PlatformRole.STAFF)
     ) {
       return NextResponse.json(
         { error: "Unauthorized - Admin access required" },
@@ -50,13 +52,13 @@ export async function GET(
       include: {
         user: {
           include: {
-            consulteeProfile: true,
+            learnerProfile: true,
           },
         },
         appointment: {
           include: {
             consultation: true,
-            subscription: true,
+            mentorship: true,
             webinar: true,
             class: true,
           },
@@ -71,8 +73,8 @@ export async function GET(
     return NextResponse.json({
       payment: {
         id: payment.id,
-        amount: payment.amount,
-        currency: payment.currency,
+        amountPaise: payment.amountPaise,
+        currency: SETTLEMENT_CURRENCY,
         paymentIntent: payment.paymentIntent,
         paymentStatus: payment.paymentStatus,
         description: payment.description,
@@ -161,6 +163,12 @@ const paymentReturned = () =>
     "This payment has a refund, an owed-refund marker or an open or lost dispute, so it cannot be booked.",
   );
 
+const captureInProgress = () =>
+  new OpsRefusal(
+    "CAPTURE_IN_PROGRESS",
+    "This payment's capture is still being confirmed: another door holds it, or Razorpay's signed capture event has not arrived. Retry in a few minutes.",
+  );
+
 const alreadyRecovered = () =>
   new OpsRefusal(
     "ALREADY_RECOVERED",
@@ -183,6 +191,7 @@ export const POST = withOpsAction(
           paymentGateway: true,
           paymentStatus: true,
           appointmentId: true,
+          createdAt: true,
         },
       });
       if (!payment) {
@@ -248,7 +257,11 @@ export const POST = withOpsAction(
           body.metadata,
           undefined,
           undefined,
-          { recover: true },
+          // This door reads no gateway time; it decides late on the same evidence wait as reconcile.
+          {
+            recover: true,
+            captureTime: { kind: "payment_started", decidesLate: true },
+          },
         );
       } catch (recoveryError) {
         if (
@@ -260,6 +273,9 @@ export const POST = withOpsAction(
             recoveryError.message,
             recoveryError.httpStatus,
           );
+        }
+        if (isCaptureDeferred(recoveryError)) {
+          throw captureInProgress();
         }
         throw recoveryError;
       }
@@ -274,7 +290,7 @@ export const POST = withOpsAction(
           appointment: {
             include: {
               consultation: true,
-              subscription: true,
+              mentorship: true,
               webinar: true,
               class: true,
             },

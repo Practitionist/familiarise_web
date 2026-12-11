@@ -24,9 +24,7 @@ jest.mock("@sentry/nextjs", () => ({
 jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
 
 const failingRead = jest.fn(async () => {
-  throw new Error(
-    "Invalid `prisma.consultantProfile.findMany()` invocation: boom",
-  );
+  throw new Error("Invalid `prisma.expertProfile.findMany()` invocation: boom");
 });
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
@@ -68,6 +66,6 @@ it("captures an unrecognised failure once and shows that event's id as the refer
   // The failure is the route's own Prisma read, not a harness error before it.
   expect(failingRead).toHaveBeenCalled();
   expect(captureException.mock.calls[0][0]).toMatchObject({
-    message: expect.stringContaining("prisma.consultantProfile.findMany"),
+    message: expect.stringContaining("prisma.expertProfile.findMany"),
   });
 });

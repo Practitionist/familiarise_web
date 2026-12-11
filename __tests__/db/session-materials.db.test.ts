@@ -92,7 +92,7 @@ async function seedBatch(
         startsAt: at,
         endsAt: new Date(at.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
   }
@@ -103,10 +103,10 @@ async function seat(
   appointmentId: string,
   status: ParticipantStatus = "CONFIRMED",
 ) {
-  const { userId } = await seedUser("CONSULTEE");
-  await prisma.consulteeProfile.create({ data: { userId } });
+  const { userId } = await seedUser("USER", "learner");
+  await prisma.learnerProfile.create({ data: { userId } });
   await prisma.appointmentParticipant.create({
-    data: { appointmentId, userId, role: "CONSULTEE", status },
+    data: { appointmentId, userId, role: "LEARNER", status },
   });
   return userId;
 }
@@ -124,7 +124,6 @@ function material(
       originalName: `${id}.pdf`,
       fileSize: 1024,
       mimeType: "application/pdf",
-      fileUrl: `/files/materials/${id}`,
       storagePath: `plans/class-plans/${classPlanId}/${id}.pdf`,
       classPlanId,
       organizationId,
@@ -142,9 +141,9 @@ async function seedMatrix() {
   const plan = await prisma.classPlan.create({
     data: {
       title: "Database tier class",
-      price: BigInt(50_000),
+      pricePaise: BigInt(50_000),
       totalSessions: 4,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       organizationId: org.id,
       classContents: {
         create: [1, 2, 3, 4].map((order) => ({
@@ -160,8 +159,9 @@ async function seedMatrix() {
     data: {
       userId: host.userId,
       organizationId: org.id,
-      role: "EXPERT",
-      consultantProfileId: host.consultantProfileId,
+      role: "MEMBER",
+      persona: "EXPERT",
+      expertProfileId: host.expertProfileId,
     },
   });
   const a = await seedBatch(host, plan.id, 3);
@@ -169,7 +169,7 @@ async function seedMatrix() {
   const cohost = await seedHost();
   const invite = await prisma.collaborator.create({
     data: {
-      consultantProfileId: cohost.consultantProfileId,
+      expertProfileId: cohost.expertProfileId,
       collaboratorType: "CLASS",
       classPlanId: plan.id,
       role: "CO_INSTRUCTOR",
@@ -181,7 +181,7 @@ async function seedMatrix() {
     where: { id: invite.id },
     data: { status: "ACCEPTED" },
   });
-  const { userId: orgManager } = await seedUser("CONSULTEE");
+  const { userId: orgManager } = await seedUser("USER", "learner");
   await prisma.membership.create({
     data: { userId: orgManager, organizationId: org.id, role: "MANAGER" },
   });
@@ -193,7 +193,7 @@ async function seedMatrix() {
     learnerB: await seat(b.appointmentId),
     releasedA: await seat(a.appointmentId, "CANCELLED"),
     refundedA: await seat(a.appointmentId, "REFUNDED"),
-    stranger: (await seedUser("CONSULTEE")).userId,
+    stranger: (await seedUser("USER", "learner")).userId,
   };
   const files = {
     whole: await material(plan.id, org.id),
@@ -269,7 +269,7 @@ describe("per-session material access", () => {
     });
     await prisma.planMaterial.update({
       where: { id: gone.id },
-      data: { isStorageMissing: true, missingDetectedAt: new Date() },
+      data: { isStorageMissing: true },
     });
     const as = async (userId: string) => {
       sessionUser.current = { id: userId };

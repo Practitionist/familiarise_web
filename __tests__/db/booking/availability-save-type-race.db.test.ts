@@ -3,42 +3,26 @@
  * its transaction. A switch that commits in between must make that save refuse,
  * so the switched hours survive.
  */
+import "./harness-settings-save";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { futureAt, HOUR_MS, seedHost } from "./harness";
+import { nextTransactionHook, sessionUser } from "./harness-edges";
+import { GET, PUT } from "../../../app/api/user/consultants/[id]/route";
 
-const sessionUser = { current: { id: "" } as Record<string, unknown> };
-jest.mock("../../../lib/auth-server", () => ({
-  getSession: async () => ({ user: sessionUser.current }),
-}));
-jest.mock("../../../lib/data/public-cache", () => ({
-  purgeExpertSurfaces: () => undefined,
-}));
-
-// The route's seam between its profile read and its transaction: a one-shot
-// hook runs there, standing in for a second request that commits first.
-const beforeNextTransaction: { current: (() => Promise<void>) | null } = {
-  current: null,
-};
-jest.mock("../../../lib/db/serializable-retry", () => {
-  const actual = jest.requireActual<
-    typeof import("../../../lib/db/serializable-retry")
-  >("../../../lib/db/serializable-retry");
-  return {
-    ...actual,
-    withSerializableRetry: async <T>(
-      fn: () => Promise<T>,
-      maxRetries?: number,
-    ) => {
-      const hook = beforeNextTransaction.current;
-      beforeNextTransaction.current = null;
-      if (hook) await hook();
-      return actual.withSerializableRetry(fn, maxRetries);
-    },
+/** The digest the settings page loads with the hours it shows. */
+async function loadedDigest(consultantProfileId: string): Promise<string> {
+  const res = await GET(
+    new NextRequest(
+      `http://localhost/api/user/consultants/${consultantProfileId}`,
+    ),
+    { params: Promise.resolve({ id: consultantProfileId }) },
+  );
+  const { data } = (await res.json()) as {
+    data: { availabilityDigest: string };
   };
-});
-
-import { PUT } from "../../../app/api/user/consultants/[id]/route";
+  return data.availabilityDigest;
+}
 
 async function save(
   consultantProfileId: string,
@@ -46,6 +30,7 @@ async function save(
   hours:
     | { scheduleType: "WEEKLY"; availabilityWindowsWeekly: object[] }
     | { scheduleType: "CUSTOM"; availabilityWindowsCustom: object[] },
+  digest: string,
 ) {
   const res = await PUT(
     new NextRequest(
@@ -56,8 +41,13 @@ async function save(
           domainId,
           subDomainIds: [],
           tagIds: [],
-          weeklyTimezone: "Asia/Kolkata",
-          ...hours,
+          availability: {
+            digest,
+            ...(hours.scheduleType === "WEEKLY"
+              ? { weeklyTimezone: "Asia/Kolkata" }
+              : {}),
+            ...hours,
+          },
         }),
       },
     ),
@@ -69,8 +59,8 @@ async function save(
 it("refuses a Weekly save whose type read predates a committed switch to Custom", async () => {
   const host = await seedHost();
   sessionUser.current = { id: host.userId };
-  const { domainId } = await prisma.consultantProfile.findUniqueOrThrow({
-    where: { id: host.consultantProfileId },
+  const { domainId } = await prisma.expertProfile.findUniqueOrThrow({
+    where: { id: host.expertProfileId },
     select: { domainId: true },
   });
   const customStart = futureAt(5, 9);
@@ -83,33 +73,40 @@ it("refuses a Weekly save whose type read predates a committed switch to Custom"
       },
     ],
   };
-  beforeNextTransaction.current = async () => {
+  const digest = await loadedDigest(host.expertProfileId);
+  nextTransactionHook.current = async () => {
     const switched = await save(
-      host.consultantProfileId,
+      host.expertProfileId,
       domainId,
       switchToCustom,
+      await loadedDigest(host.expertProfileId),
     );
     expect(switched.status).toBe(200);
   };
 
-  const weekly = await save(host.consultantProfileId, domainId, {
-    scheduleType: "WEEKLY",
-    availabilityWindowsWeekly: [
-      {
-        dayOfWeekforStartTimeInUTC: "MONDAY",
-        dayOfWeekforEndTimeInUTC: "MONDAY",
-        startsAt: "2026-01-05T04:30:00.000Z",
-        endsAt: "2026-01-05T06:30:00.000Z",
-      },
-    ],
-  });
+  const weekly = await save(
+    host.expertProfileId,
+    domainId,
+    {
+      scheduleType: "WEEKLY",
+      availabilityWindowsWeekly: [
+        {
+          dayOfWeekforStartTimeInUTC: "MONDAY",
+          dayOfWeekforEndTimeInUTC: "MONDAY",
+          startsAt: "2026-01-05T04:30:00.000Z",
+          endsAt: "2026-01-05T06:30:00.000Z",
+        },
+      ],
+    },
+    digest,
+  );
 
   expect(weekly).toEqual({
     status: 409,
     body: expect.objectContaining({ code: "SCHEDULE_SWITCH_CONFLICT" }),
   });
-  const profile = await prisma.consultantProfile.findUniqueOrThrow({
-    where: { id: host.consultantProfileId },
+  const profile = await prisma.expertProfile.findUniqueOrThrow({
+    where: { id: host.expertProfileId },
     select: {
       scheduleType: true,
       _count: {

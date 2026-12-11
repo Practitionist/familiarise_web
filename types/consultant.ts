@@ -9,12 +9,12 @@ import { Prisma } from "@prisma/client";
  * @property {Object[]} availabilityWindowWeekly - Weekly availability slots for recurring schedules.
  * @property {Object[]} availabilityWindowCustom - Custom availability slots for flexible scheduling.
  * @property {Object[]} consultationPlans - Consultation plans offered by the consultant.
- * @property {Object[]} subscriptionPlans - Subscription plans offered by the consultant.
+ * @property {Object[]} mentorshipPlans - Subscription plans offered by the consultant.
  * @property {Object[]} webinarPlans - Webinar plans offered by the consultant.
  * @property {Object[]} classPlans - Class plans offered by the consultant.
  * @property {Object[]} reviews - Reviews received by the consultant.
  */
-export type TConsultantProfile = Prisma.ConsultantProfileGetPayload<{
+export type TConsultantProfile = Prisma.ExpertProfileGetPayload<{
   include: {
     user: true;
     domain: true;
@@ -23,16 +23,19 @@ export type TConsultantProfile = Prisma.ConsultantProfileGetPayload<{
     availabilityWindowsWeekly: true;
     availabilityWindowsCustom: true;
     consultationPlans: true;
-    subscriptionPlans: {
+    mentorshipPlans: {
       include: {
-        subscriptionContents: true;
+        mentorshipContents: true;
       };
     };
     webinarPlans: true;
     classPlans: true;
     reviews: true;
   };
-}>;
+}> & {
+  /** Owner reads only: names the hours shown, sent back with an hours save. */
+  availabilityDigest?: string;
+};
 
 /**
  * Data shape for consultant cards in public listings.
@@ -85,15 +88,13 @@ export interface IConsultantCardData {
   consultationPlans?: Array<{
     id: string;
     title: string;
-    price: number;
-    priceCurrency: string;
+    pricePaise: number;
     durationInHours: number;
   }>;
-  subscriptionPlans?: Array<{
+  mentorshipPlans?: Array<{
     id: string;
     title: string;
-    price: number;
-    priceCurrency: string;
+    pricePaise: number;
     durationInMonths: number;
     sessionsPerWeek: number | null;
     emailSupport: string | null;
@@ -101,6 +102,6 @@ export interface IConsultantCardData {
     /** Whether this plan offers a trial at all. */
     trialEnabled: boolean;
     /** 0 = free intro call; >0 = paid trial. Drives the card's Trial CTA. */
-    trialPriceInPaise: number;
+    trialPricePaise: number;
   }>;
 }

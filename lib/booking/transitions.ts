@@ -15,13 +15,12 @@ import type { Tx } from "@/lib/prisma";
  */
 import type {
   BookingHistoryEntity,
-  ClassStatus,
   Prisma,
   AppointmentStatus,
   RescheduleRequestStatus,
   OccurrenceCompletionStatus,
   TrialStatus,
-  WebinarStatus,
+  ScheduledEventStatus,
 } from "@prisma/client";
 
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
@@ -269,27 +268,27 @@ export const SUBSCRIPTION_ALLOWED_FROM: Record<
 };
 
 export async function transitionSubscriptionRequest(
-  tx: Pick<Tx, "subscription" | "bookingStatusHistory">,
+  tx: Pick<Tx, "mentorship" | "bookingStatusHistory">,
   args: HistoryMeta & {
     /** Same idiom as the consultation helper: extra predicates that must still
      * hold at write time belong in this WHERE, not in a read ahead of it. */
-    where: Prisma.SubscriptionWhereInput & { id: string };
+    where: Prisma.MentorshipWhereInput & { id: string };
     to: AppointmentStatus;
-    data?: Omit<Prisma.SubscriptionUncheckedUpdateManyInput, "status">;
+    data?: Omit<Prisma.MentorshipUncheckedUpdateManyInput, "status">;
     /** Narrow or widen the from-set for flow-specific edges (overage-transitions idiom). */
     fromIn?: AppointmentStatus[];
   },
 ): Promise<void> {
   // #1333 — `take: 2` is the whole question: one live appointment resolves, two
   // #1554 — one wrapper per purchase, so its id is the history's anchor.
-  const before = await tx.subscription.findUnique({
+  const before = await tx.mentorship.findUnique({
     where: { id: args.where.id },
     select: {
       status: true,
       appointment: { select: { id: true, deletedAt: true } },
     },
   });
-  const res = await tx.subscription.updateMany({
+  const res = await tx.mentorship.updateMany({
     where: {
       ...args.where,
       status: { in: args.fromIn ?? SUBSCRIPTION_ALLOWED_FROM[args.to] },
@@ -305,7 +304,7 @@ export async function transitionSubscriptionRequest(
   }
   await appendHistory(
     tx,
-    "SUBSCRIPTION",
+    "MENTORSHIP",
     args.where.id,
     before?.status,
     args.to,
@@ -318,9 +317,12 @@ export async function transitionSubscriptionRequest(
 
 //////////////////////////////////////////////// Webinar / Class ////////////////////////////////////////////////
 
-// WebinarStatus and ClassStatus are enum-identical; one map serves both.
+// One map serves both the webinar and the class lifecycle.
 // SCHEDULED←SCHEDULED is the re-time re-entry; a live event stays SCHEDULED until it completes.
-export const EVENT_ALLOWED_FROM: Record<WebinarStatus, WebinarStatus[]> = {
+export const EVENT_ALLOWED_FROM: Record<
+  ScheduledEventStatus,
+  ScheduledEventStatus[]
+> = {
   // Nothing returns to DRAFT: publishing is one-way. Unpublishing is what
   // archivedAt is for, so an offering that has ever been buyable keeps a stable
   // public identity.
@@ -333,22 +335,19 @@ export const EVENT_ALLOWED_FROM: Record<WebinarStatus, WebinarStatus[]> = {
   // A draft with placed sessions is cancellable, so its host is never stuck with it.
   CANCELLED: ["DRAFT", "SCHEDULED"],
 };
-// Type-level proof the two enums stay in lockstep.
-export const CLASS_EVENT_ALLOWED_FROM: Record<ClassStatus, ClassStatus[]> =
-  EVENT_ALLOWED_FROM;
 
 // Publishing is the only way out of DRAFT, and it is one-way: withdrawing a
 // published offering is `archivedAt`, not a trip back to DRAFT, so anything
 // that was ever buyable keeps a stable public identity.
-export const EVENT_PUBLISHABLE_FROM: WebinarStatus[] = ["DRAFT"];
+export const EVENT_PUBLISHABLE_FROM: ScheduledEventStatus[] = ["DRAFT"];
 
 export async function transitionWebinarEvent(
   tx: Pick<Tx, "webinar" | "bookingStatusHistory">,
   args: HistoryMeta & {
     where: { id: string };
-    to: WebinarStatus;
+    to: ScheduledEventStatus;
     data?: Omit<Prisma.WebinarUncheckedUpdateManyInput, "status">;
-    fromIn?: WebinarStatus[];
+    fromIn?: ScheduledEventStatus[];
     /** Extra predicates for the CAS UPDATE only, as on `transitionTrial`. */
     whereAnd?: Prisma.WebinarWhereInput;
   },
@@ -382,9 +381,9 @@ export async function transitionClassEvent(
   tx: Pick<Tx, "class" | "bookingStatusHistory">,
   args: HistoryMeta & {
     where: { id: string };
-    to: ClassStatus;
+    to: ScheduledEventStatus;
     data?: Omit<Prisma.ClassUncheckedUpdateManyInput, "status">;
-    fromIn?: ClassStatus[];
+    fromIn?: ScheduledEventStatus[];
     /** Extra predicates for the CAS UPDATE only, as on `transitionTrial`. */
     whereAnd?: Prisma.ClassWhereInput;
   },
@@ -402,7 +401,7 @@ export async function transitionClassEvent(
     where: {
       ...args.where,
       ...(args.whereAnd ? { AND: [args.whereAnd] } : {}),
-      status: { in: args.fromIn ?? CLASS_EVENT_ALLOWED_FROM[args.to] },
+      status: { in: args.fromIn ?? EVENT_ALLOWED_FROM[args.to] },
     },
     data: { status: args.to, ...args.data },
   });

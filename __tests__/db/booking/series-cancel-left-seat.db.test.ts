@@ -10,7 +10,7 @@ import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedHost, type SeededHost } from "./harness";
 
 import { occurrenceRefundsPaise } from "../../../lib/booking/class-series";
-import { leaveEventSeat } from "../../../lib/booking/seat-leave";
+import { leaveAsShown } from "./harness-seat-leave";
 import {
   CLASS_UNDER_WAY as SHAPE,
   hostCancels as cancelAsHost,
@@ -28,13 +28,7 @@ const seatBuyer = (cls: { appointmentId: string }) =>
   seatClassBuyer(cls, SHAPE);
 
 const leave = (classId: string, userId: string) =>
-  leaveEventSeat({
-    kind: "class",
-    eventId: classId,
-    userId,
-    actorUserId: userId,
-    isSelfLeave: true,
-  });
+  leaveAsShown({ kind: "class", eventId: classId, userId });
 
 async function hostCancels(host: SeededHost, appointmentId: string) {
   expect((await cancelAsHost(host, appointmentId)).status).toBe(200);
@@ -89,7 +83,7 @@ describe("series cancel after a seat already left", () => {
     });
     await prisma.class.update({
       where: { id: cls.classId },
-      data: { retimeBy: new Date(Date.now() + 2 * DAY_MS) },
+      data: { retimeDeadlineAt: new Date(Date.now() + 2 * DAY_MS) },
     });
 
     await leave(cls.classId, leaver.userId);

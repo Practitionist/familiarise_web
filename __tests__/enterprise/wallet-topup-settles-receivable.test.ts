@@ -20,6 +20,10 @@ jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
   reportSentryMessage: jest.fn(),
 }));
+const mockRefundTopUpCapture = jest.fn();
+jest.mock("../../lib/payments/operations/wallet-refund", () => ({
+  refundTopUpCapture: (...a: unknown[]) => mockRefundTopUpCapture(...a),
+}));
 
 const ORG = "org-iitm";
 const RECEIVABLE = `ORG_RECEIVABLE|${ORG}|_|INR`;
@@ -38,7 +42,7 @@ type EntryWhere = {
 
 async function makeWorld(topUpPaise: number) {
   const txns: Txn[] = [];
-  const account = { walletBalance: 0 as number | null, ownerOrgId: ORG };
+  const account = { walletBalancePaise: 0 as number | null, ownerOrgId: ORG };
   const tx = {
     ...memLedgerJournals(txns),
     ledgerEntry: {
@@ -55,9 +59,13 @@ async function makeWorld(topUpPaise: number) {
     },
     walletTopUp: {
       updateMany: jest.fn(async () => ({ count: 1 })),
+      update: jest.fn(async () => ({})),
+      findUnique: jest.fn(async () => ({ billingAccountId: "ba-iitm" })),
       findUniqueOrThrow: jest.fn(async () => ({
+        id: "topup-1",
         billingAccountId: "ba-iitm",
         amountPaise: topUpPaise,
+        notes: null,
       })),
     },
     billingAccount: {
@@ -66,10 +74,11 @@ async function makeWorld(topUpPaise: number) {
         async ({
           data,
         }: {
-          data: { walletBalance: { increment: number } };
+          data: { walletBalancePaise: { increment: number } };
         }) => {
-          account.walletBalance =
-            (account.walletBalance ?? 0) + data.walletBalance.increment;
+          account.walletBalancePaise =
+            (account.walletBalancePaise ?? 0) +
+            data.walletBalancePaise.increment;
           return { ...account, currency: "INR" };
         },
       ),
@@ -111,8 +120,8 @@ async function makeWorld(topUpPaise: number) {
   } as unknown as Db;
   const confirm = () =>
     confirmTopUp(db, {
-      providerOrderId: "we_1",
-      providerPaymentId: "pay_1",
+      clientIdempotencyKey: "we_1",
+      gatewayPaymentId: "pay_1",
       amountPaise: topUpPaise,
     });
   const net = (accountId: string) =>
@@ -138,7 +147,7 @@ describe("a top-up settles the org's open receivable first", () => {
       balanceAfter: 75_000,
       receivableSettledPaise: 25_000,
     });
-    expect(world.account.walletBalance).toBe(75_000);
+    expect(world.account.walletBalancePaise).toBe(75_000);
     expect(world.net(WALLET)).toBe(75_000);
     expect(world.net(RECEIVABLE)).toBe(-40_000);
   });
@@ -153,7 +162,7 @@ describe("a top-up settles the org's open receivable first", () => {
 
     expect(world.tx.walletTopUp.updateMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        where: { providerOrderId: "we_1", status: "FAILED" },
+        where: { clientIdempotencyKey: "we_1", status: "FAILED" },
       }),
     );
     expect(result).toEqual({
@@ -170,8 +179,39 @@ describe("a top-up settles the org's open receivable first", () => {
     const result = await world.confirm();
 
     expect(result.receivableSettledPaise).toBe(20_000);
-    expect(world.account.walletBalance).toBe(0);
+    expect(world.account.walletBalancePaise).toBe(0);
     expect(world.net(WALLET)).toBe(0);
     expect(world.net(RECEIVABLE)).toBe(-45_000);
+  });
+});
+
+describe("a late capture's card refund", () => {
+  it("is asked for once: a redelivered confirm after its booking failed sends nothing", async () => {
+    const world = await makeWorld(100_000);
+    world.tx.organization.findUnique.mockResolvedValue({
+      status: "DEACTIVATED",
+      deletedAt: null,
+    });
+    // The FAILED top-up is claimed once; every later confirm finds it CONFIRMED.
+    world.tx.walletTopUp.updateMany
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValue({ count: 0 });
+    // The gateway made the refund, but booking it here failed.
+    mockRefundTopUpCapture.mockRejectedValueOnce(new Error("booking failed"));
+
+    const first = await world.confirm();
+    const again = await world.confirm();
+
+    expect(first.lateCaptureRefund).toEqual({
+      reason: "ACCOUNT_CLOSED",
+      refundIssued: false,
+    });
+    expect(again).toMatchObject({ confirmed: false });
+    expect(mockRefundTopUpCapture).toHaveBeenCalledTimes(1);
+    expect(mockRefundTopUpCapture).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "topup-1", gatewayPaymentId: "pay_1" }),
+      "Late top-up capture: ACCOUNT_CLOSED",
+    );
   });
 });

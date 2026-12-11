@@ -19,14 +19,14 @@
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
   withCronLock: jest.fn(
-    async (_key: string, _opts: unknown, fn: () => Promise<unknown>) => fn(),
+    jest.requireActual("../fixtures/lock-mocks").runWithLease,
   ),
 }));
 
 interface OrgEarningRow {
   id: string;
   status: string;
-  holdUntil: Date;
+  holdUntilAt: Date;
   orgSharePaise: number;
   organization: { name: string };
 }
@@ -35,7 +35,7 @@ const ORG_ROWS: OrgEarningRow[] = [
   {
     id: "oe_past_hold",
     status: "PENDING",
-    holdUntil: new Date("2026-06-01T00:00:00.000Z"),
+    holdUntilAt: new Date("2026-06-01T00:00:00.000Z"),
     orgSharePaise: 80_000,
     organization: { name: "Host Org" },
   },
@@ -43,14 +43,14 @@ const ORG_ROWS: OrgEarningRow[] = [
     id: "oe_inside_hold",
     status: "PENDING",
     // Far enough out that the job's `new Date()` can never pass it.
-    holdUntil: new Date("2099-01-01T00:00:00.000Z"),
+    holdUntilAt: new Date("2099-01-01T00:00:00.000Z"),
     orgSharePaise: 90_000,
     organization: { name: "Host Org" },
   },
   {
     id: "oe_already_ready",
     status: "READY",
-    holdUntil: new Date("2026-06-01T00:00:00.000Z"),
+    holdUntilAt: new Date("2026-06-01T00:00:00.000Z"),
     orgSharePaise: 70_000,
     organization: { name: "Host Org" },
   },
@@ -61,7 +61,7 @@ const releasedIds: string[] = [];
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantEarnings: {
+    expertEarnings: {
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       aggregate: jest.fn().mockResolvedValue({ _count: 0, _sum: {} }),
@@ -81,7 +81,7 @@ import prisma from "@/lib/prisma";
 import { releaseEarningsFromHold } from "@/scripts/earnings/release-earnings";
 
 const mockedPrisma = prisma as unknown as {
-  consultantEarnings: { findMany: jest.Mock; updateMany: jest.Mock };
+  expertEarnings: { findMany: jest.Mock; updateMany: jest.Mock };
   organizationEarnings: { findMany: jest.Mock; updateMany: jest.Mock };
   $transaction: jest.Mock;
 };
@@ -90,8 +90,8 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
   afterEach(() => {
     // The consultant arm is a stubbed empty table except where a case
     // installs its own; restore it whether or not that case passed.
-    mockedPrisma.consultantEarnings.findMany.mockResolvedValue([]);
-    mockedPrisma.consultantEarnings.updateMany.mockResolvedValue({ count: 0 });
+    mockedPrisma.expertEarnings.findMany.mockResolvedValue([]);
+    mockedPrisma.expertEarnings.updateMany.mockResolvedValue({ count: 0 });
   });
 
   beforeEach(() => {
@@ -105,11 +105,11 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
     // Apply the real predicate against the fixture table rather than trusting
     // a hand-written expectation of the `where` object.
     mockedPrisma.organizationEarnings.findMany.mockImplementation(
-      async (args: { where: { status: string; holdUntil: { lte: Date } } }) =>
+      async (args: { where: { status: string; holdUntilAt: { lte: Date } } }) =>
         ORG_ROWS.filter(
           (r) =>
             r.status === args.where.status &&
-            r.holdUntil.getTime() <= args.where.holdUntil.lte.getTime(),
+            r.holdUntilAt.getTime() <= args.where.holdUntilAt.lte.getTime(),
         ),
     );
     mockedPrisma.organizationEarnings.updateMany.mockImplementation(
@@ -149,36 +149,36 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
   });
 
   it("never claims a null-hold row (#1766 — an undelivered subscription tranche)", async () => {
-    // `holdUntil <= now` is NULL-safe in SQL: a NULL never compares true. The
+    // `holdUntilAt <= now` is NULL-safe in SQL: a NULL never compares true. The
     // table stub applies the same three-valued rule so the pin fails the day
     // the predicate is rewritten in a way that matches an unstamped tranche.
     const consultantRows = [
       {
         id: "ce_stamped_past",
         status: "PENDING",
-        holdUntil: new Date("2026-06-01T00:00:00.000Z"),
-        consultantSharePaise: 40_000,
-        consultantProfile: { user: { name: "Asha", email: "a@x" } },
-        payment: { id: "pay-1", amount: 100_000 },
+        holdUntilAt: new Date("2026-06-01T00:00:00.000Z"),
+        expertSharePaise: 40_000,
+        expertProfile: { user: { name: "Asha", email: "a@x" } },
+        payment: { id: "pay-1", amountPaise: 100_000 },
       },
       {
         id: "ce_unstamped_tranche",
         status: "PENDING",
-        holdUntil: null,
-        consultantSharePaise: 40_000,
-        consultantProfile: { user: { name: "Asha", email: "a@x" } },
-        payment: { id: "pay-1", amount: 100_000 },
+        holdUntilAt: null,
+        expertSharePaise: 40_000,
+        expertProfile: { user: { name: "Asha", email: "a@x" } },
+        payment: { id: "pay-1", amountPaise: 100_000 },
       },
     ];
     const claimed: string[] = [];
-    const consultantMocks = mockedPrisma.consultantEarnings;
+    const consultantMocks = mockedPrisma.expertEarnings;
     consultantMocks.findMany.mockImplementation(
-      async (args: { where: { status: string; holdUntil: { lte: Date } } }) =>
+      async (args: { where: { status: string; holdUntilAt: { lte: Date } } }) =>
         consultantRows.filter(
           (r) =>
             r.status === args.where.status &&
-            r.holdUntil !== null &&
-            r.holdUntil.getTime() <= args.where.holdUntil.lte.getTime(),
+            r.holdUntilAt !== null &&
+            r.holdUntilAt.getTime() <= args.where.holdUntilAt.lte.getTime(),
         ),
     );
     consultantMocks.updateMany.mockImplementation(
@@ -198,7 +198,7 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
     await releaseEarningsFromHold({ limit: 25 });
 
     expect(mockedPrisma.organizationEarnings.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ take: 25, orderBy: { holdUntil: "asc" } }),
+      expect.objectContaining({ take: 25, orderBy: { holdUntilAt: "asc" } }),
     );
   });
 });

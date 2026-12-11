@@ -52,6 +52,7 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
   createRazorpayRefund: jest.fn(),
 }));
 jest.mock("../../lib/payments/ledger/post", () => ({
+  ...jest.requireActual("../../lib/payments/ledger/post"),
   postLedgerTxn: jest.fn(),
 }));
 
@@ -69,7 +70,10 @@ import {
   createRazorpayRefund,
   listRazorpayRefunds,
 } from "../../lib/payments/core/razorpay";
-import { postLedgerTxn } from "../../lib/payments/ledger/post";
+import {
+  LedgerReplayConflictError,
+  postLedgerTxn,
+} from "../../lib/payments/ledger/post";
 
 type MockDb = {
   billingAccount: {
@@ -121,7 +125,7 @@ beforeEach(() => {
   db.billingAccount.findUnique.mockResolvedValue({
     id: "ba_1",
     ownerOrgId: "org_1",
-    walletBalance: 4_000,
+    walletBalancePaise: 4_000,
   });
   db.user.count.mockResolvedValue(2);
   jest.mocked(isWalletFrozen).mockResolvedValue(false);
@@ -159,7 +163,7 @@ describe("refund-remaining", () => {
 
   it("holds a balance above ₹25,000 for a second admin with 202", async () => {
     db.billingAccount.findUnique.mockResolvedValue({
-      walletBalance: 2_500_001,
+      walletBalancePaise: 2_500_001,
     });
     db.opsActionProposal.create.mockResolvedValue({
       id: "prop_1",
@@ -186,8 +190,8 @@ describe("refund-remaining", () => {
         id: "t1",
         billingAccountId: "ba_1",
         amountPaise: 10_000,
-        providerOrderId: "order_t1",
-        providerPaymentId: "pay_t1",
+        clientIdempotencyKey: "we_t1",
+        gatewayPaymentId: "pay_t1",
       },
     ]);
     jest.mocked(listRazorpayRefunds).mockResolvedValue([
@@ -200,9 +204,9 @@ describe("refund-remaining", () => {
       },
     ]);
     db.billingAccount.findUniqueOrThrow
-      .mockResolvedValueOnce({ walletBalance: 4_000 })
-      .mockResolvedValueOnce({ walletBalance: 4_000, ownerOrgId: "org_1" })
-      .mockResolvedValueOnce({ walletBalance: 0 });
+      .mockResolvedValueOnce({ walletBalancePaise: 4_000 })
+      .mockResolvedValueOnce({ walletBalancePaise: 4_000, ownerOrgId: "org_1" })
+      .mockResolvedValueOnce({ walletBalancePaise: 0 });
     db.billingAccount.updateMany.mockResolvedValue({ count: 1 });
     jest
       .mocked(postLedgerTxn)
@@ -219,7 +223,7 @@ describe("refund-remaining", () => {
     });
     expect(createRazorpayRefund).not.toHaveBeenCalled();
     expect(db.billingAccount.updateMany.mock.calls[0][0].data).toEqual({
-      walletBalance: { decrement: 4_000 },
+      walletBalancePaise: { decrement: 4_000 },
     });
     expect(jest.mocked(postLedgerTxn).mock.calls[1][1]).toMatchObject({
       idempotencyKey: "topup-refund-shortfall:rfnd_1",
@@ -248,18 +252,23 @@ describe("wallet-adjustment", () => {
   beforeEach(() => {
     db.billingAccount.findUniqueOrThrow.mockResolvedValue({
       ownerOrgId: "org_1",
-      walletBalance: 100,
+      walletBalancePaise: 100,
     });
   });
 
   it("answers 409 IDEMPOTENCY_KEY_REUSED for a key already used for another amount", async () => {
+    const content = {
+      kind: "WALLET_ADJUSTMENT" as const,
+      paymentId: null,
+      invoiceId: null,
+      payoutId: null,
+      lines: [],
+    };
     jest
       .mocked(postLedgerTxn)
-      .mockResolvedValue({ transactionId: "txn", created: false });
-    db.ledgerEntry.findFirst.mockResolvedValue({
-      direction: "CREDIT",
-      amountPaise: 700,
-    });
+      .mockRejectedValue(
+        new LedgerReplayConflictError("walletadj:ba_1:k", content, content),
+      );
 
     const res = await call(adjust, body(-500));
 

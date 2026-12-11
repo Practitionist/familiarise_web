@@ -9,14 +9,14 @@ last-reviewed: 2026-10-20
 
 # Roles and permissions
 
-Every membership row carries a typed `MemberRole`. How the membership role combines with the platform identity (`User.role`) and the organisation's capabilities — which pairs the invite and accept routes allow, refuse, or route through the wizard's add mode — is the matrix in [docs/onboarding/02-identity-and-org-permutations.md](../../onboarding/02-identity-and-org-permutations.md). The enum is unified —
+Every membership row carries a typed `OrgRole`. How the membership role combines with the platform identity (`User.role`) and the organisation's capabilities — which pairs the invite and accept routes allow, refuse, or route through the wizard's add mode — is the matrix in [docs/onboarding/02-identity-and-org-permutations.md](../../onboarding/02-identity-and-org-permutations.md). The enum is unified —
 there is exactly one role namespace, with values chosen to avoid any
-collision with the platform-level `UserRole` enum.
+collision with the platform-level `PlatformRole` enum.
 
-## `MemberRole` (schema.prisma)
+## `OrgRole` (schema.prisma)
 
 ```prisma
-enum MemberRole {
+enum OrgRole {
   OWNER
   MAINTAINER
   BILLING_ADMIN
@@ -31,14 +31,14 @@ Prisma comments on the enum call out why the names differ from the
 intuitive ones:
 
 - `MAINTAINER` was `ADMIN`. Renamed to avoid collision with
-  `UserRole.ADMIN` (platform admin).
+  `PlatformRole.ADMIN` (platform admin).
 - `BILLING_ADMIN` is the finance-team role added by PR #655 (May 2026).
   It sits between `MAINTAINER` and `MANAGER` in the display order, and it
   reaches the finance surfaces because the finance matrix keys (such as
   `billing.manage` and `payouts.manage`) list it, not because of its rank
   (see below).
 - `EXPERT` was `CONSULTANT`. Renamed to avoid collision with
-  `UserRole.CONSULTANT` (platform consultant user).
+  `PlatformRole.CONSULTANT` (platform consultant user).
 - `LEARNER` chosen over `MEMBER` for an explicit "receives sessions"
   semantic.
 
@@ -48,7 +48,7 @@ Every org route under `app/api/organizations/**` names one key from the permissi
 
 A matrix replaced the rank ladder because privilege in an organization is not one-dimensional. An organization has an operations track (MANAGER and SUPPORT), a finance track (BILLING_ADMIN) and member roles (EXPERT and LEARNER), so BILLING_ADMIN sits above MANAGER numerically yet must see less of the operations surfaces, and SUPPORT sits below EXPERT yet sees more of them. `ORG_ROLE_RANK` in `lib/auth/role-ranks.ts` still exists, but only as a display order; it picks the most operator-like organization to land on and chooses one role when a SCIM user sits in several mapped groups, and nothing reads it to decide what a role may do.
 
-Platform admins (`UserRole.ADMIN`) have read-only access to organisations. On a gate marked `readOnly`, `requireOrgAccess` returns a synthetic OWNER membership whose id is `__admin_stub_<userId>`; on every other gate it answers 403 `ADMIN_READ_ONLY`, and admin writes go through the audited `/api/admin/*` doors. Capability gates such as `canSponsor`, `canHost`, `requiresPO` and `fundingSource` describe the organization's shape rather than the member's role, so they stay outside the matrix and are checked separately at each route.
+Platform admins (`PlatformRole.ADMIN`) have read-only access to organisations. On a gate marked `readOnly`, `requireOrgAccess` returns a synthetic OWNER membership whose id is `__admin_stub_<userId>`; on every other gate it answers 403 `ADMIN_READ_ONLY`, and admin writes go through the audited `/api/admin/*` doors. Capability gates such as `canSponsor`, `canHost`, `requiresPO` and `fundingSource` describe the organization's shape rather than the member's role, so they stay outside the matrix and are checked separately at each route.
 
 The next section mirrors the `ORG_PERMISSIONS` map in `lib/auth/org-permissions.ts` key for key. No generator script exists in the repository today, so when a grant changes in that file, update the matching row here in the same pull request.
 
@@ -417,7 +417,7 @@ Organization roles never touch money that the platform controls. Extending credi
 
 ## Role narrowing at the API boundary
 
-`MemberRole` is the single vocabulary — no aliases, no back-compat
+`OrgRole` is the single vocabulary — no aliases, no back-compat
 mapping. Strings crossing the API boundary (BetterAuth `Invitation.role`,
 query params) are narrowed via `MemberRoleSchema` from
 `lib/labels/org-labels.ts`:
@@ -429,7 +429,7 @@ const parsed = MemberRoleSchema.safeParse(invitation.role);
 if (!parsed.success) {
   return NextResponse.json({ error: "Unknown role" }, { status: 400 });
 }
-// parsed.data is typed as MemberRole here.
+// parsed.data is typed as OrgRole here.
 ```
 
 No legacy `ORG_*` aliases are accepted. The DB is pre-MVP and will be
@@ -487,7 +487,7 @@ Learner and Expert roles. Remove the member and re-invite them with
 the new role instead."_
 
 The two roles wire the user up to different profile models
-(`ConsulteeProfile` vs `ConsultantProfile`) and different earnings
+(`LearnerProfile` vs `ConsultantProfile`) and different earnings
 flows, so flipping them in place would leave stale FKs. Removing +
 re-inviting forces a fresh Membership row with the right profile
 links and a clean audit trail. The pre-Arch-4 "apply to deliver"
@@ -499,10 +499,10 @@ rule; those columns are gone (see `expert-lifecycle`).
 
 Confusion recurs here because three layers share vocabulary, so this
 section records the model and the decision explicitly. The platform
-profiles (`ConsultantProfile`, `ConsulteeProfile`) are global, per-User
+profiles (`ConsultantProfile`, `LearnerProfile`) are global, per-User
 identities and are **not** mutually exclusive: one person can both
 deliver and consume on the platform, and each profile is unique per
-user. The workspace roles are the `MemberRole` enum on `Membership`,
+user. The workspace roles are the `OrgRole` enum on `Membership`,
 and EXPERT/LEARNER are the two enum values that bridge a workspace
 membership to one of those global profiles; the operator roles (OWNER,
 MAINTAINER, BILLING_ADMIN, MANAGER, SUPPORT) carry no profile linkage
@@ -515,9 +515,9 @@ at all. The following table states what is allowed across those layers.
 | EXPERT and LEARNER inside the same org                   | No — by decision (2026-06-07) | `@@unique([userId, organizationId])` allows one role per org, and the LEARNER↔EXPERT transition is blocked. Allowing a dual-side membership would make `ProgramAssignment` attribution ambiguous and open self-dealing (an expert consuming their own org's sponsored budget). The remediation is remove + re-invite, or a second org for genuinely separate capacities. |
 | Operator role plus sponsored consumption in the same org | No                            | Same single-role constraint; operators have no consumer profile linkage. An operator who needs sponsored sessions takes a LEARNER membership in a different org or books personally funded sessions.                                                                                                                                                                     |
 
-A fourth layer is easy to mistake for a gate on the three above, so it is worth stating plainly that it is not one. `UserRole` is a single nullable scalar on `User` holding one of CONSULTANT, CONSULTEE, ADMIN, STAFF or ORG_WORKSPACE, and it decides two things only: which dashboard a newly onboarded user lands on, and which back-office surfaces they reach through `lib/auth/backoffice-permissions.ts`. No code anywhere reads it when assigning a `MemberRole`. Identity on this platform is driven by which profiles exist, not by that field, which is why the dashboard switcher offers every facet a user holds rather than the single one `UserRole` names. A user whose `UserRole` is CONSULTANT can therefore hold a LEARNER membership without contradiction, and does so routinely.
+A fourth layer is easy to mistake for a gate on the three above, so it is worth stating plainly that it is not one. `PlatformRole` is a single nullable scalar on `User` holding one of CONSULTANT, LEARNER, ADMIN, STAFF or ORG_OPERATOR, and it decides two things only: which dashboard a newly onboarded user lands on, and which back-office surfaces they reach through `lib/auth/backoffice-permissions.ts`. No code anywhere reads it when assigning a `OrgRole`. Identity on this platform is driven by which profiles exist, not by that field, which is why the dashboard switcher offers every facet a user holds rather than the single one `PlatformRole` names. A user whose `PlatformRole` is CONSULTANT can therefore hold a LEARNER membership without contradiction, and does so routinely.
 
-Acquiring the two profiles is deliberately asymmetric, and the asymmetry is the safeguard rather than an inconsistency. Consuming is cheap to grant, so accepting a LEARNER invitation lazy-creates a `ConsulteeProfile` on the spot — the click is the user's own consenting action and the profile carries nothing that needs verifying. Delivering is not, so accepting an EXPERT invitation refuses to lazy-create a `ConsultantProfile` and fails with `NOT_A_CONSULTANT`; a consultant identity carries domain, rates, verification state and payout prerequisites that no invitation click can substitute for. The practical effect is that a consultant can become a learner in a single step, while a consultee becomes an expert only by building the delivering identity first.
+Acquiring the two profiles is deliberately asymmetric, and the asymmetry is the safeguard rather than an inconsistency. Consuming is cheap to grant, so accepting a LEARNER invitation lazy-creates a `LearnerProfile` on the spot — the click is the user's own consenting action and the profile carries nothing that needs verifying. Delivering is not, so accepting an EXPERT invitation refuses to lazy-create a `ConsultantProfile` and fails with `NOT_A_CONSULTANT`; a consultant identity carries domain, rates, verification state and payout prerequisites that no invitation click can substitute for. The practical effect is that a consultant can become a learner in a single step, while a consultee becomes an expert only by building the delivering identity first.
 
 One consequence of that openness needed its own guard. Because the two profiles are independent, a member can hold a `ConsultantProfile` with plans of their own while holding a LEARNER membership in a sponsoring organization, and nothing about that combination is blocked or should be. What must be blocked is the specific act it enables: booking one's own plan. The same-org EXPERT/LEARNER rule in the table above does not reach it, because that rule governs a single `Membership` row and this needs no EXPERT membership at all — only a consultee profile and a plan. Left unguarded, a sponsored member could book their own session against the organization's credit pool and route the sponsor's money into their own payout account. `revalidateInsideLock` in `lib/payments/checkout/revalidate.ts` therefore refuses any checkout where the plan's owning `ConsultantProfile` is the booking user's own, under the same distributed lock that enforces the ADR 18 panel and exclusivity checks, and for every funding path rather than only the sponsored ones.
 
@@ -532,7 +532,7 @@ change into EXPERT through the members PATCH refuses with
 `NOT_A_CONSULTANT` when the person has no expert profile yet, because an
 org admin's click must never mint a platform identity for somebody else.
 Invitation accept is the user's own consenting click, so it lazy-creates
-the lightweight `ConsulteeProfile` for LEARNER (this is one of the
+the lightweight `LearnerProfile` for LEARNER (this is one of the
 sanctioned creation points named in `lib/auth.ts`) but still refuses
 EXPERT when no `ConsultantProfile` exists, because a consultant identity
 carries domain, rate, verification, and payout prerequisites that no
@@ -585,7 +585,7 @@ page it lands on and the reason for that choice.
 Both `/my-program` and `/compensation` are read-only in v1. A LEARNER
 cannot self-assign to a Program; an EXPERT cannot flip their own
 `payoutRecipient`. Mutations remain on operator pages. Membership also
-carries an `exclusiveEngagement` boolean (ADR 18) recording an
+carries an `isExclusive` boolean (ADR 18) recording an
 org-declared exclusivity arrangement for internal consultants. This was
 an unenforced schema stub when it landed, but it is no longer: as of
 2026-07-11 checkout rejects a booking of the consultant's independent
@@ -631,6 +631,6 @@ membership looks like in each org status, and the
 [expert-lifecycle](../30-programs-and-lifecycle/03-expert-lifecycle.md) doc explains
 how the EXPERT role gets populated. The
 [sso-and-authentication](../20-iam-and-security/01-sso-and-authentication.md) doc
-covers `defaultRoleForAutoJoin` on `OrganizationSSOSettings`, and the
+covers `defaultPersonaForAutoJoin` on `OrganizationSSOSettings`, and the
 [API reference](../50-operations/01-api-reference.md)
 carries the exhaustive table of the audit actions each route emits.

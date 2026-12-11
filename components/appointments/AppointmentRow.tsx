@@ -24,7 +24,7 @@ import { CounterpartAvatar } from "./CounterpartAvatar";
 
 export const KIND_LABEL: Record<AppointmentVM["kind"], string> = {
   CONSULTATION: "Consultation",
-  SUBSCRIPTION: "Subscription",
+  MENTORSHIP: "Subscription",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",

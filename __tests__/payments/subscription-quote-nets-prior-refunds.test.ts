@@ -82,18 +82,18 @@ describe("subscription quote nets per-session refunds already paid", () => {
         findFirst: jest.fn(async () => ({
           id: "appt-sub",
           cancellationPolicy: null,
-          payment: [
+          payments: [
             {
               id: "pay-sub",
-              amount: GROSS,
+              amountPaise: GROSS,
               paymentIntent: "order_sub",
               refunds: [{ amountPaise: 100_000, status: "SUCCEEDED" }],
               disputes: [],
             },
           ],
-          subscription: {
+          mentorship: {
             sessionsTotal: 10,
-            subscriptionPlan: { totalSessions: 10 },
+            mentorshipPlan: { totalSessions: 10 },
             requestedBy: { userId: "user-buyer" },
           },
           consultation: null,
@@ -113,7 +113,7 @@ describe("subscription quote nets per-session refunds already paid", () => {
     } as unknown as Tx;
 
     const ctx = await resolveBookingRefundContext(
-      { subscriptionId: "sub-1" },
+      { mentorshipId: "sub-1" },
       undefined,
       db,
     );

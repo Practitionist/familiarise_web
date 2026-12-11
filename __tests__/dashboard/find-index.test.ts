@@ -24,7 +24,8 @@ describe("Find index", () => {
       role: "BILLING_ADMIN",
       canSponsor: true,
       canHost: true,
-      consultantProfileId: null,
+      persona: null,
+      expertProfileId: null,
     });
     const settings = orgSettingsGroups("org-1", "BILLING_ADMIN");
     const index = buildFindIndex({ nav, settings });
@@ -99,7 +100,8 @@ describe("Find index", () => {
       role: "OWNER",
       canSponsor: true,
       canHost: true,
-      consultantProfileId: null,
+      persona: null,
+      expertProfileId: null,
     });
     const index = buildFindIndex({ nav });
     expect(filterFind(index, "recordings").map((e) => e.label)).toContain(
@@ -117,7 +119,8 @@ describe("Find index", () => {
         role: "OWNER",
         canSponsor: true,
         canHost: true,
-        consultantProfileId: null,
+        persona: null,
+        expertProfileId: null,
       }),
     });
     const orgHits = (q: string) => filterFind(org, q).map((e) => e.href);

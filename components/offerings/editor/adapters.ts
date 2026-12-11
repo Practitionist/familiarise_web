@@ -35,7 +35,6 @@ const sharedDefaults = {
   description: "",
   imageUrl: null as string | null,
   price: 0,
-  priceCurrency: "INR",
   language: "English",
   level: PlanLevel.BEGINNER,
   prerequisites: "",
@@ -134,8 +133,7 @@ const topicNames = (value: unknown): string[] => {
 };
 
 /**
- * The API returns `price` in paise (#780 money model) while the form edits
- * rupees — same convention as every other price field in the product. Each
+ * The API returns `pricePaise` while the form edits rupees under `price`. Each
  * adapter's `planOf` divides on the way IN; the services multiply on the way
  * OUT. Everything else passes through untouched.
  */
@@ -165,7 +163,10 @@ const toFormValues = (
     targetAudience: Array.isArray(plan.targetAudience)
       ? plan.targetAudience
       : [],
-    price: typeof plan.price === "number" ? plan.price / 100 : plan.price,
+    price:
+      typeof plan.pricePaise === "number"
+        ? plan.pricePaise / 100
+        : plan.pricePaise,
     topics: topicNames(plan.topics),
   };
 };
@@ -228,7 +229,7 @@ export function duplicateFormValues(
     title: `Copy of ${String(plan.title ?? "")}`.trim(),
     faqs: withoutIds(plan.faqs),
     classContents: withoutIds(plan.classContents),
-    subscriptionContents: withoutIds(plan.subscriptionContents),
+    mentorshipContents: withoutIds(plan.mentorshipContents),
   };
 }
 
@@ -273,18 +274,18 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
       emailSupport: "GENERAL",
-      subscriptionContents: [],
+      mentorshipContents: [],
       recordingEnabled: false,
       trialEnabled: false,
       trialDurationMinutes: 30,
-      trialPriceInPaise: 0,
+      trialPrice: 0,
     },
     planOf: (event) => {
       const plan = (event as { subscriptionPlan?: Record<string, unknown> })
         ?.subscriptionPlan;
       if (!plan) return undefined;
       // The trial price is edited in rupees like `price`; the service converts back.
-      const trialPaise = plan.trialPriceInPaise;
+      const trialPaise = plan.trialPricePaise;
       let sessionsPerWeek = 1;
       if (typeof plan.sessionsPerWeek === "number") {
         sessionsPerWeek = plan.sessionsPerWeek;
@@ -300,7 +301,7 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
         ...toFormValues(plan),
         sessionsPerWeek,
         sessionDurationInHours,
-        trialPriceInPaise:
+        trialPrice:
           typeof trialPaise === "number" ? trialPaise / 100 : trialPaise,
       };
     },
@@ -412,7 +413,6 @@ export const digitalProductFormSchema = z.object({
         Math.round(rupees * 100) >= DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE,
       DIGITAL_PRODUCT_PRICE_RULE,
     ),
-  priceCurrency: z.literal("INR"),
   // Written by the cover-image route, never by the form's save.
   coverImagePath: z.string().nullable().optional(),
 });
@@ -424,7 +424,6 @@ export const DIGITAL_PRODUCT_DEFAULTS: DigitalProductFormValues = {
   description: "",
   category: DigitalProductCategory.DOCUMENT,
   price: 0,
-  priceCurrency: "INR",
   coverImagePath: null,
 };
 

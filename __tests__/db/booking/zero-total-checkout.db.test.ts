@@ -65,7 +65,7 @@ it("a 100% platform code is capped by the floor and the rest is charged through 
       code: `COMP-${randomUUID().slice(0, 8).toUpperCase()}`,
       description: "comp",
       discountType: "PERCENTAGE",
-      discountValue: 100,
+      percentBps: 10000,
       maxUses: 10,
     },
   });
@@ -86,15 +86,17 @@ it("a 100% platform code is capped by the floor and the rest is charged through 
     platformFeeBps: (await readActiveFeeSchedule(prisma)).marketplaceBps,
     gstRegistered: currentGstRegime() === "REGISTERED",
   });
-  const charged = Number(payment.amount);
+  const charged = Number(payment.amountPaise);
   expect(cap).toBeGreaterThan(0);
   expect(
-    Number(payment.originalAmount) - (charged - Number(payment.taxAmount)),
+    Number(payment.originalAmountPaise) -
+      (charged - Number(payment.taxAmountPaise)),
   ).toBe(cap);
   expect(charged).toBeGreaterThan(0);
   expect(payment.paymentStatus).toBe("PENDING");
   expect(gateway().createPaymentIntent).toHaveBeenCalledWith(
     expect.objectContaining({ amount: charged }),
+    expect.any(Number),
   );
   expect(
     (await prisma.discountCode.findUniqueOrThrow({ where: { id: code.id } }))
@@ -108,8 +110,8 @@ it("a ₹0 plan books on the no-gateway rail and cancels cleanly", async () => {
   const plan = await prisma.consultationPlan.create({
     data: {
       title: "Free consultation",
-      price: BigInt(0),
-      consultantProfileId: host.consultantProfileId,
+      pricePaise: BigInt(0),
+      expertProfileId: host.expertProfileId,
       durationInHours: 1,
     },
   });
@@ -125,14 +127,14 @@ it("a ₹0 plan books on the no-gateway rail and cancels cleanly", async () => {
     where: { userId: buyer.userId },
   });
   expect(payment.paymentStatus).toBe("SUCCEEDED");
-  expect(Number(payment.amount)).toBe(0);
+  expect(Number(payment.amountPaise)).toBe(0);
   expect(payment.paymentIntent.startsWith("free_")).toBe(true);
 
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
-    consultantProfileId: null,
+    role: "LEARNER",
+    learnerProfileId: buyer.learnerProfileId,
+    expertProfileId: null,
     name: "Buyer",
   };
   const res = await cancel(

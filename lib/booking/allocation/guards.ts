@@ -10,6 +10,10 @@ import {
   SCHEDULING_INTERVAL_MS,
 } from "@/lib/appointments/occurrences";
 import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
+import {
+  bookingIsFrozen,
+  DISPUTE_FREEZE_REFUSAL,
+} from "@/lib/payments/dispute-guard";
 import { getEventRelationField } from "@/lib/booking/allocation/identity";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 import { tentativeSlotCountOf } from "@/lib/booking/allocation/counts";
@@ -50,6 +54,16 @@ export async function guardAllocationInTx(
     tx,
   );
   if (lockedReplay) return lockedReplay;
+  // A 1:1 booking under a payment dispute takes no session; a class or a
+  // webinar is placed for every seat, so one seat's dispute does not stop it.
+  if (
+    (eventType === "consultation" || eventType === "subscription") &&
+    (await bookingIsFrozen(tx, {
+      appointment: { [`${getEventRelationField(eventType)}Id`]: eventId },
+    }))
+  ) {
+    throw new AllocationConflictError(DISPUTE_FREEZE_REFUSAL, "DISPUTE_ACTIVE");
+  }
   if (fresh) await assertNoConfirmedSlots(tx, eventType, eventId);
   return null;
 }
@@ -118,7 +132,7 @@ export async function assertGroupEventUnsoldInTx(
   const liveSeats = await tx.appointmentParticipant.count({
     where: {
       ...liveParticipant(),
-      role: "CONSULTEE",
+      role: "LEARNER",
       appointment: {
         [`${relationField}Id`]: eventId,
         deletedAt: null,
@@ -267,7 +281,7 @@ export async function probeConfirmedOverlap(
   try {
     taken = await prisma.appointmentOccurrence.findFirst({
       where: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         isTentative: false,
         deletedAt: null,
         completionStatus: {

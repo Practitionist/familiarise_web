@@ -6,7 +6,6 @@
     "build": "npm run cron:coverage && npm run db:generate && next build --turbopack",
     "build:analyze": "npm run db:generate && ANALYZE=true next build",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev --name init",
     "db:pull": "prisma db pull",
     "db:push": "npm run db:push:schema && npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts",
     "db:push:schema": "npm run db:preflight && prisma db push && npm run db:sidecars",
@@ -37,8 +36,6 @@
     "postinstall": "prisma generate",
     "scripts:analyze": "npm run build:analyze && npx tsx scripts/utils/analyze-bundle.ts",
     "scripts:test-bucket": "npx tsx tests/typescript/test-bucket-creation.ts",
-    "scripts:cleanup-abandoned-payments": "npx tsx scripts/payments/cleanup-abandoned-payments.ts",
-    "scripts:release-earnings": "npx tsx scripts/earnings/release-earnings.ts",
     "test:race": "npx tsx tests/typescript/race-conditions/master-runner.ts",
     "test:race:parallel": "npx tsx tests/typescript/race-conditions/master-runner.ts parallel",
     "start": "next start",
@@ -86,6 +83,7 @@
     "@tanstack/react-query": "^5.105.0",
     "@upstash/ratelimit": "^2.2.0",
     "@upstash/redis": "^1.39.0",
+    "@vercel/functions": "3.12.1",
     "bad-words": "^4.1.5",
     "bcrypt": "^6.0.0",
     "better-auth": "1.7.18",
@@ -99,13 +97,16 @@
     "next": "^15.5.29",
     "next-nprogress-bar": "^2.4.7",
     "pg": "^8.23.1",
+    "pg-connection-string": "^2.14.1",
     "qrcode.react": "4.2.0",
     "razorpay": "^2.9.8",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-email": "6.11.6",
     "react-hook-form": "^7.90.0",
+    "react-markdown": "^10.1.0",
     "recharts": "^2.15.4",
+    "rehype-sanitize": "^6.0.0",
     "resend": "^6.35.0",
     "server-only": "^0.0.1",
     "sharp": "^0.35.5",
@@ -149,6 +150,7 @@
     "postcss": "^8.5.32",
     "prettier": "^3.9.9",
     "prisma": "7.10.1",
+    "squawk-cli": "2.75.0",
     "tailwindcss": "^3.4.19",
     "tailwindcss-animate": "^1.0.7",
     "tsx": "4.23.15",
@@ -166,6 +168,9 @@
     "deepmerge-ts": "^8.0.2",
     "seroval": "^1.6.8",
     "source-map-js": "^1.2.2",
-    "effect": "^3.22.5"
+    "effect": "^3.22.5",
+    "engine.io-client": {
+      "ws": "^8.23.0"
+    }
   }
 }

@@ -1,0 +1,35 @@
+-- The read-only demand view, off the Data API.
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+CREATE OR REPLACE VIEW "demand" WITH (security_invoker = true) AS
+SELECT
+  'EVENT'::text AS "kind",
+  w."planKind",
+  w."planId",
+  COALESCE(wp."expertProfileId", cp."expertProfileId") AS "expertProfileId",
+  w."status",
+  w."createdAt",
+  w."notifiedAt",
+  w."bookedAt"
+FROM "AppointmentWaitlist" w
+LEFT JOIN "WebinarPlan" wp ON w."planKind" = 'WEBINAR' AND wp."id" = w."planId"
+LEFT JOIN "ClassPlan" cp ON w."planKind" = 'CLASS' AND cp."id" = w."planId"
+UNION ALL
+SELECT
+  'WINDOW'::text,
+  b."planKind",
+  b."planId",
+  b."expertProfileId",
+  b."status",
+  b."createdAt",
+  b."notifiedAt",
+  b."bookedAt"
+FROM "WindowBackupInterest" b;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon')
+     AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    REVOKE ALL ON "demand" FROM anon, authenticated;
+  END IF;
+END $$;
+COMMIT;

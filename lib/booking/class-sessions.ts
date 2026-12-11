@@ -9,6 +9,7 @@
  * all) give the learners the right to leave with every undelivered session refunded.
  */
 
+import { seatJoinedAt } from "@/lib/booking/seat-session";
 import {
   OccurrenceCompletionStatus,
   Prisma,
@@ -92,6 +93,7 @@ import {
   type ViewerZone,
 } from "@/lib/time/viewer-zone";
 import { eventTimeRefusal } from "./event-time-rules";
+import { isReliabilityClear } from "./reliability-flag";
 import { pendingVoidRefusal } from "./pending-void-gate";
 import {
   reliabilityThresholdMet,
@@ -118,7 +120,7 @@ const isMiss = (o: {
   (o.completionStatus === OccurrenceCompletionStatus.VOIDED && !!o.voidedAt);
 
 const SEATED: Prisma.AppointmentParticipantWhereInput = {
-  role: "CONSULTEE",
+  role: "LEARNER",
   status: { in: ["CONFIRMED", "ATTENDED"] },
 };
 
@@ -171,7 +173,7 @@ async function teamToTell(
 
 export interface ClassActor {
   userId: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
 }
 
 const HOSTED_CLASS_SELECT = {
@@ -184,8 +186,8 @@ const HOSTED_CLASS_SELECT = {
         select: {
           id: true,
           title: true,
-          consultantProfileId: true,
-          consultantProfile: {
+          expertProfileId: true,
+          expertProfile: {
             select: { user: { select: { id: true, name: true } } },
           },
         },
@@ -220,9 +222,7 @@ export function reliabilityFlagDue(
   lastMissAt: Date,
 ): boolean {
   if (!latest) return true;
-  const cleared =
-    (latest.context as { cleared?: unknown } | null)?.cleared === true;
-  return cleared && lastMissAt > latest.createdAt;
+  return isReliabilityClear(latest.context) && lastMissAt > latest.createdAt;
 }
 
 /**
@@ -254,7 +254,7 @@ async function onExitRightTripped(
         summary: `Class ${hosted.cls.id} reached the learner exit right`,
         err: new Error("CLASS_RELIABILITY"),
         context: {
-          consultantProfileId: hosted.cls.classPlan.consultantProfileId,
+          consultantProfileId: hosted.cls.classPlan.expertProfileId,
           misses: ledger.hostMisses,
           N: ledger.N,
         },
@@ -339,7 +339,7 @@ export async function cancelClassSession(
       });
       const seatUserIds = seats.map((s) => s.userId);
       const hostName =
-        hosted.cls.classPlan.consultantProfile?.user.name ?? "Your host";
+        hosted.cls.classPlan.expertProfile?.user.name ?? "Your host";
       const dashboardUrl = goHref("client", "appointments");
       const bells: StagedTrigger[] = [];
       let cancelEmailArgs: AppointmentCancelledEmailArgs | null = null;
@@ -594,7 +594,7 @@ export async function onClassSessionVoided(
       windowStart: (voided && makeUpWindowStart(voided)) ?? args.voidedAt,
       seatUserIds,
       planTitle: cls.classPlan.title,
-      hostName: cls.classPlan.consultantProfile?.user.name ?? "Your host",
+      hostName: cls.classPlan.expertProfile?.user.name ?? "Your host",
     });
     bells.push(...notice.bells);
     cancelEmailArgs = notice.cancelEmailArgs;
@@ -705,7 +705,7 @@ export async function onClassVoidConfirmed(
         windowStart: args.confirmedAt,
         seatUserIds,
         planTitle: cls.classPlan.title,
-        hostName: cls.classPlan.consultantProfile?.user.name ?? "Your host",
+        hostName: cls.classPlan.expertProfile?.user.name ?? "Your host",
       })
     : { bells: [], cancelEmailArgs: null };
   const exit = await exitRightAfterMiss(
@@ -763,7 +763,7 @@ export async function verifyCohostsFreeForMove(
 export async function verifyHostFreeForMove(
   tx: Tx,
   args: {
-    consultantProfileId: string;
+    expertProfileId: string;
     consultantUserId: string;
     startsAt: Date;
     endsAt: Date;
@@ -784,7 +784,7 @@ export async function verifyHostFreeForMove(
     [args.appointmentId],
     undefined,
     undefined,
-    args.consultantProfileId,
+    args.expertProfileId,
   );
   if (!check.isValid) {
     throw new BookingRuleError(
@@ -806,7 +806,7 @@ export async function createMakeUpOccurrence(
     ordinal: number;
     startsAt: Date;
     endsAt: Date;
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     movedAt: Date | null;
   },
 ): Promise<{ id: string }> {
@@ -919,7 +919,7 @@ export async function scheduleClassMakeUp(
       withAppointmentLock(appointmentId, async () => {
         const span = await prisma.appointmentOccurrence.findFirst({
           where: { id: sourceOccurrenceId, appointmentId },
-          select: { startsAt: true, endsAt: true, consultantProfileId: true },
+          select: { startsAt: true, endsAt: true, expertProfileId: true },
         });
         const lockWindows = span
           ? [
@@ -933,8 +933,7 @@ export async function scheduleClassMakeUp(
             ]
           : [];
         // The host the make-up is written under: the source row's, else the plan's.
-        const hostProfileId =
-          span?.consultantProfileId ?? plan.consultantProfileId;
+        const hostProfileId = span?.expertProfileId ?? plan.expertProfileId;
         const profiles = [
           ...(hostProfileId ? [hostProfileId] : []),
           ...(await acceptedCohostProfileIds("CLASS", plan.id)),
@@ -959,7 +958,7 @@ export async function scheduleClassMakeUp(
                 outcome: true,
                 outcomeConfirmedAt: true,
                 seatsSettledAt: true,
-                consultantProfileId: true,
+                expertProfileId: true,
               },
             });
             const refusal = makeUpWindowRefusal({
@@ -980,8 +979,7 @@ export async function scheduleClassMakeUp(
                 (source.endsAt.getTime() - source.startsAt.getTime()),
             );
             const consultantProfileId =
-              source.consultantProfileId ??
-              hosted.cls.classPlan.consultantProfileId;
+              source.expertProfileId ?? hosted.cls.classPlan.expertProfileId;
             await verifyCohostsFreeForMove(
               tx,
               "CLASS",
@@ -992,8 +990,8 @@ export async function scheduleClassMakeUp(
             );
             if (consultantProfileId) {
               await verifyHostFreeForMove(tx, {
-                consultantProfileId,
-                consultantUserId: plan.consultantProfile?.user.id ?? "",
+                expertProfileId: consultantProfileId,
+                consultantUserId: plan.expertProfile?.user.id ?? "",
                 startsAt,
                 endsAt,
                 appointmentId,
@@ -1004,7 +1002,7 @@ export async function scheduleClassMakeUp(
               ordinal: source.ordinal,
               startsAt,
               endsAt,
-              consultantProfileId,
+              expertProfileId: consultantProfileId,
               movedAt: now,
             });
             // #1569 — the hold anchors on the last live session's end.
@@ -1016,7 +1014,7 @@ export async function scheduleClassMakeUp(
             });
             const seatUserIds = seats.map((s) => s.userId);
             // Attendees busy at the new time never block it; they, and every
-            // seat bought before the move, may leave in full until retimeBy.
+            // seat bought before the move, may leave in full until retimeDeadlineAt.
             const clashing = new Set(
               await attendeeClashes(tx, appointmentId, seatUserIds, {
                 startsAt,
@@ -1077,8 +1075,7 @@ export async function scheduleClassMakeUp(
                 leaveBy,
                 clash: group.clash,
                 proposedBy:
-                  hosted.cls.classPlan.consultantProfile?.user.name ??
-                  "Your host",
+                  hosted.cls.classPlan.expertProfile?.user.name ?? "Your host",
                 dashboardUrl,
               }));
             return {
@@ -1171,7 +1168,7 @@ export async function cancelUnstartedMakeUp(
     select: { userId: true },
   });
   const seatUserIds = seats.map((x) => x.userId);
-  const hostUserId = cls.classPlan.consultantProfile?.user.id ?? null;
+  const hostUserId = cls.classPlan.expertProfile?.user.id ?? null;
   const team = await teamToTell(tx, cls.classPlan.id, [
     ...seatUserIds,
     hostUserId,
@@ -1249,7 +1246,12 @@ async function skipUnderLock(args: {
       userId: args.userId,
       ...SEATED,
     },
-    select: { createdAt: true, paymentId: true, sessionsPurchased: true },
+    select: {
+      createdAt: true,
+      holdStartedAt: true,
+      paymentId: true,
+      sessionsPurchased: true,
+    },
   });
   // The live seat's own order: an earlier purchase may be a left-and-refunded seat.
   const payment = seat
@@ -1264,16 +1266,14 @@ async function skipUnderLock(args: {
         orderBy: { createdAt: "desc" },
         select: {
           id: true,
-          amount: true,
+          amountPaise: true,
           createdAt: true,
           paymentIntent: true,
         },
       })
     : null;
   if (!source || !seat || !payment) throw notSkippable();
-  const joinedAt = new Date(
-    Math.max(payment.createdAt.getTime(), seat.createdAt.getTime()),
-  );
+  const joinedAt = seatJoinedAt(seat, payment);
   if (source.startsAt <= joinedAt) {
     throw new BookingRuleError(
       "MAKEUP_NOT_SKIPPABLE",
@@ -1287,7 +1287,7 @@ async function skipUnderLock(args: {
       createdAt: joinedAt,
       sessionsPurchased: seat.sessionsPurchased,
     },
-    payment.amount,
+    payment.amountPaise,
   );
   const pending = await pendingVoidRefusal(prisma, {
     appointmentId: args.appointmentId,

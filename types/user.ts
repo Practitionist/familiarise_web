@@ -6,13 +6,23 @@ import { Prisma } from "@prisma/client";
  *
  * @typedef {Object} TUserWithProfessionalBackground
  * @property {Object[]} workExperiences - Work experience entries for the user.
- * @property {Object[]} education - Education entries for the user.
+ * @property {Object[]} educations - Education entries for the user.
  * @property {Object[]} certifications - Certification entries for the user.
  */
 export type TUserWithProfessionalBackground = Prisma.UserGetPayload<{
   include: {
     workExperiences: true;
-    education: true;
+    educations: true;
     certifications: true;
   };
-}>;
+}> &
+  UserProfileIds;
+
+/** The five profile ids GET /api/user/[id] reads from the profile rows. */
+export interface UserProfileIds {
+  expertProfileId: string | null;
+  learnerProfileId: string | null;
+  staffProfileId: string | null;
+  adminProfileId: string | null;
+  orgWorkspaceProfileId: string | null;
+}

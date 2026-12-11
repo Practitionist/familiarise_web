@@ -6,12 +6,13 @@
  * costs no move; the second move by the same side is refused with the cap
  * codes.
  */
-import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
-import { bookTrialInTx } from "../../../lib/trials/book-trial";
 import { trialProposalAtoms } from "../../../lib/trials/proposal-atoms";
-import { HOUR_MS, seedHost, type SeededHost } from "./harness";
-import { publishEveryHour, seedBuyer } from "./harness-host";
+import {
+  hoursAhead,
+  postToAppointment as post,
+  seedScheduledFreeTrial,
+} from "./harness-host";
 
 const sessionUser = { current: null as null | Record<string, unknown> };
 jest.mock("../../../lib/auth-helpers", () => ({
@@ -33,27 +34,6 @@ jest.mock("../../../lib/novu/service", () =>
 import { POST as reschedule } from "../../../app/api/appointments/[appointmentId]/reschedule/route";
 import { POST as respond } from "../../../app/api/appointments/[appointmentId]/reschedule/respond/route";
 
-const hoursAhead = (hours: number) =>
-  new Date(Math.ceil((Date.now() + hours * HOUR_MS) / HOUR_MS) * HOUR_MS);
-
-const post = (
-  handler: typeof reschedule,
-  path: string,
-  appointmentId: string,
-  body: unknown,
-) =>
-  handler(
-    new NextRequest(
-      `http://localhost/api/appointments/${appointmentId}${path}`,
-      {
-        method: "POST",
-        body: JSON.stringify(body),
-        headers: { "Content-Type": "application/json" },
-      },
-    ),
-    { params: Promise.resolve({ appointmentId }) },
-  );
-
 const proposal = (startsAt: Date) => ({
   proposedSlots: trialProposalAtoms(
     startsAt,
@@ -62,43 +42,15 @@ const proposal = (startsAt: Date) => ({
 });
 
 async function scheduledTrial() {
-  const host: SeededHost = await seedHost();
-  await publishEveryHour(host);
-  const buyer = await seedBuyer();
-  const plan = await prisma.subscriptionPlan.create({
-    data: {
-      title: "Trial reschedule plan",
-      price: BigInt(400_000),
-      consultantProfileId: host.consultantProfileId,
-      sessionsPerWeek: 1,
-      durationInMonths: 1,
-      sessionDurationInHours: 1,
-      totalSessions: 4,
-      trialEnabled: true,
-      trialDurationMinutes: 30,
-    },
-  });
-  const startsAt = hoursAhead(24 * 5);
-  const trial = await prisma.$transaction((tx) =>
-    bookTrialInTx(tx, {
-      consulteeProfileId: buyer.consulteeProfileId,
-      consultantProfileId: host.consultantProfileId,
-      subscriptionPlanId: plan.id,
-      organizationId: null,
-      consulteeUserId: buyer.userId,
-      consultantUserId: host.userId,
-      paid: false,
-      agreedPricePaise: 0,
-      startsAt,
-      endsAt: new Date(startsAt.getTime() + 30 * 60_000),
-    }),
+  const { host, buyer, trial, startsAt } = await seedScheduledFreeTrial(
+    "Trial reschedule plan",
   );
   const asLearner = () => {
     sessionUser.current = {
       id: buyer.userId,
-      role: "CONSULTEE",
-      consulteeProfileId: buyer.consulteeProfileId,
-      consultantProfileId: null,
+      role: "LEARNER",
+      learnerProfileId: buyer.learnerProfileId,
+      expertProfileId: null,
       name: "Learner",
     };
   };
@@ -106,8 +58,8 @@ async function scheduledTrial() {
     sessionUser.current = {
       id: host.userId,
       role: "CONSULTANT",
-      consulteeProfileId: null,
-      consultantProfileId: host.consultantProfileId,
+      learnerProfileId: null,
+      expertProfileId: host.expertProfileId,
       name: "Expert",
     };
   };

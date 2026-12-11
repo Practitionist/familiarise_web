@@ -22,7 +22,7 @@ jest.mock("../../lib/trials/pay-link", () => ({
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: {
-      user: { id: "u-buyer", role: "CONSULTEE", consulteeProfileId: "cp-b" },
+      user: { id: "u-buyer", role: "LEARNER", learnerProfileId: "cp-b" },
     },
   }),
 }));
@@ -50,8 +50,8 @@ const bookTrial = jest.fn(async (_tx: unknown, args: { paid: boolean }) => ({
   id: "trial-1",
   status: args.paid ? "AWAITING_PAYMENT" : "SCHEDULED",
   appointmentId: "apt-1",
-  consulteeProfile: { user: { name: "B" } },
-  consultantProfile: { user: { id: "u-expert", name: "E" } },
+  learnerProfile: { user: { name: "B" } },
+  expertProfile: { user: { id: "u-expert", name: "E" } },
 }));
 class MockTrialDailyLimitError extends Error {
   constructor(readonly retryAt: Date) {
@@ -70,25 +70,32 @@ jest.mock("../../lib/trials/book-trial", () => ({
   },
 }));
 
-const plan = { trialPriceInPaise: 0, acceptingRequests: true };
+const plan = { trialPricePaise: 0, isAcceptingRequests: true };
+/** The buyer's ACTIVE learner membership in the tagged organisation, as each read finds it. */
+const sponsor = { learnerMembership: true };
+const membershipFindFirst = jest.fn(async (..._args: unknown[]) =>
+  sponsor.learnerMembership ? { id: "m-1" } : null,
+);
+const executeRaw = jest.fn(async (..._statement: unknown[]) => 0);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     trial: { findFirst: jest.fn(async () => null) },
-    consultantProfile: { findUnique: jest.fn(async () => null) },
-    subscriptionPlan: {
+    membership: { findFirst: (...a: unknown[]) => membershipFindFirst(...a) },
+    expertProfile: { findUnique: jest.fn(async () => null) },
+    mentorshipPlan: {
       findUnique: jest.fn(async () => ({
         id: "plan-1",
         title: "Mentorship",
-        consultantProfileId: "cp-e",
+        expertProfileId: "cp-e",
         trialEnabled: true,
         trialDurationMinutes: 30,
-        trialPriceInPaise: plan.trialPriceInPaise,
+        trialPricePaise: plan.trialPricePaise,
         visibility: "PUBLIC",
         organizationId: null,
         archivedAt: null,
-        consultantProfile: {
-          acceptingRequests: plan.acceptingRequests,
+        expertProfile: {
+          isAcceptingRequests: plan.isAcceptingRequests,
           verificationStatus: "VERIFIED",
           deletedAt: null,
           maxOpenRequests: null,
@@ -96,20 +103,52 @@ jest.mock("../../lib/prisma", () => ({
         },
       })),
     },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: jest.fn(async () => ({
         user: { id: "u-buyer", name: "B", image: null },
       })),
     },
-    // The standing read under a share lock is the only tx call this suite meets.
+    // The locks, the standing read under a share lock and the membership re-read.
     $transaction: jest.fn(async (fn: (t: unknown) => unknown) =>
-      fn({ $queryRaw: jest.fn(async () => []) }),
+      fn({
+        $queryRaw: jest.fn(async () => []),
+        $executeRaw: (...a: unknown[]) => executeRaw(...a),
+        membership: {
+          findFirst: (...a: unknown[]) => membershipFindFirst(...a),
+        },
+      }),
     ),
   },
 }));
 
+/** The arguments each lead check and cap count received, in order. */
+const mockLeadCalls: unknown[][] = [];
+const mockCapCalls: unknown[][] = [];
+jest.mock("../../lib/booking/lead-time", () => {
+  const actual = jest.requireActual("../../lib/booking/lead-time");
+  return {
+    ...actual,
+    assertRequestLeadFits: (...a: unknown[]) => {
+      mockLeadCalls.push(a);
+      return actual.assertRequestLeadFits(...a);
+    },
+  };
+});
+jest.mock("../../lib/booking/request-caps", () => {
+  const actual = jest.requireActual("../../lib/booking/request-caps");
+  return {
+    ...actual,
+    capacityRefusal: (...a: unknown[]) => {
+      mockCapCalls.push(a);
+      return actual.capacityRefusal(...a);
+    },
+  };
+});
+
 import { NextRequest } from "next/server";
 import { POST } from "../../app/api/trials/route";
+import { freezeDateAt } from "../fixtures/frozen-date";
+import { isOrganisationRowLock } from "../fixtures/organisation-row-lock";
 
 const DAY_MS = 86_400_000;
 const start = new Date(
@@ -124,9 +163,9 @@ const post = (body: Record<string, unknown> = {}) =>
     new NextRequest("http://localhost/api/trials", {
       method: "POST",
       body: JSON.stringify({
-        consulteeProfileId: "cp-b",
-        consultantProfileId: "cp-e",
-        subscriptionPlanId: "plan-1",
+        learnerProfileId: "cp-b",
+        expertProfileId: "cp-e",
+        mentorshipPlanId: "plan-1",
         slot: slot(),
         ...body,
       }),
@@ -135,12 +174,13 @@ const post = (body: Record<string, unknown> = {}) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  plan.acceptingRequests = true;
+  plan.isAcceptingRequests = true;
+  sponsor.learnerMembership = true;
 });
 
 it("a paused expert takes no paid trial request: 409 NOT_ACCEPTING_BOOKINGS, nothing written", async () => {
-  plan.acceptingRequests = false;
-  plan.trialPriceInPaise = 50_000;
+  plan.isAcceptingRequests = false;
+  plan.trialPricePaise = 50_000;
   const res = await post();
   expect(res.status).toBe(409);
   expect((await res.json()).code).toBe("NOT_ACCEPTING_BOOKINGS");
@@ -155,7 +195,7 @@ it("a request with no picked time is refused before anything is read or locked",
 });
 
 it("a window that is not the trial's length answers 400 WINDOW_DURATION_MISMATCH", async () => {
-  plan.trialPriceInPaise = 0;
+  plan.trialPricePaise = 0;
   const res = await post({ slot: slot(60) });
   expect(res.status).toBe(400);
   expect((await res.json()).code).toBe("WINDOW_DURATION_MISMATCH");
@@ -163,7 +203,7 @@ it("a window that is not the trial's length answers 400 WINDOW_DURATION_MISMATCH
 });
 
 it("a learner past today's trial limit is told so, and when to try again: 429, nothing minted", async () => {
-  plan.trialPriceInPaise = 50_000;
+  plan.trialPricePaise = 50_000;
   const retryAt = new Date(Date.now() + 90 * 60_000);
   bookTrial.mockRejectedValueOnce(new MockTrialDailyLimitError(retryAt));
   const res = await post();
@@ -189,7 +229,7 @@ it("the daily limit has one mechanism: the request limiter pair is gone", () => 
 });
 
 it("a paid pick inside the unpaid lead time answers 409 REQUEST_TOO_SOON", async () => {
-  plan.trialPriceInPaise = 50_000;
+  plan.trialPricePaise = 50_000;
   const soon = new Date(Date.now() + 60 * 60_000);
   const res = await post({
     slot: {
@@ -203,7 +243,7 @@ it("a paid pick inside the unpaid lead time answers 409 REQUEST_TOO_SOON", async
 });
 
 it("a paid trial holds the picked time and mints the order against its appointment", async () => {
-  plan.trialPriceInPaise = 50_000;
+  plan.trialPricePaise = 50_000;
   const res = await post();
   expect(res.status).toBe(201);
   expect(bookTrial).toHaveBeenCalledWith(
@@ -224,7 +264,7 @@ it("a paid trial holds the picked time and mints the order against its appointme
 });
 
 it("a free trial is confirmed with the request: notices staged, nothing minted", async () => {
-  plan.trialPriceInPaise = 0;
+  plan.trialPricePaise = 0;
   const res = await post();
   expect(res.status).toBe(201);
   expect(bookTrial).toHaveBeenCalledWith(
@@ -277,4 +317,104 @@ it("the trial PATCH has no accept or decline door", () => {
   expect(route).not.toContain("TRIAL_UNPAID");
   expect(route).not.toContain("REJECTED");
   expect(route).not.toContain("createApprovalPaymentIntent");
+});
+
+it("a paid trial's cap count reads the open requests at the time its lead was decided", async () => {
+  mockLeadCalls.length = 0;
+  mockCapCalls.length = 0;
+  plan.trialPricePaise = 50_000;
+
+  const res = await post();
+
+  expect(res.status).toBe(201);
+  // The early check, then the one inside the transaction.
+  expect(mockLeadCalls).toHaveLength(2);
+  const decidedAt = mockLeadCalls[1][2];
+  expect(decidedAt).toBeInstanceOf(Date);
+  expect(mockCapCalls).toHaveLength(1);
+  expect(mockCapCalls[0][2]).toBe(decidedAt);
+});
+
+it("a paid trial's pay deadline is derived from the time its lead was decided", async () => {
+  mockLeadCalls.length = 0;
+  plan.trialPricePaise = 50_000;
+
+  const res = await post();
+
+  expect(res.status).toBe(201);
+  const decidedAt = mockLeadCalls[1][2];
+  expect(decidedAt).toBeInstanceOf(Date);
+  expect((bookTrial.mock.calls[0][1] as { now?: Date }).now).toBe(decidedAt);
+});
+
+describe("a trial tagged with an organisation", () => {
+  const LEAD_EDGE_MS = start.getTime() - 2 * 3_600_000;
+
+  /** Runs `onGranted` when the organisation's row lock is granted, as a wait behind a settings save ends. */
+  function whenOrganisationRowIsGranted(onGranted: () => void) {
+    executeRaw.mockImplementation(async (...statement: unknown[]) => {
+      if (isOrganisationRowLock(statement, "org-1")) onGranted();
+      return 0;
+    });
+  }
+
+  afterEach(() => {
+    executeRaw.mockImplementation(async () => 0);
+    jest.useRealTimers();
+  });
+
+  it("a paid trial that waits for its organisation's row past the lead is refused as too soon: nothing booked, no order minted", async () => {
+    plan.trialPricePaise = 50_000;
+    freezeDateAt(new Date(LEAD_EDGE_MS - 1_000).toISOString());
+    // The settings save holding the row commits two seconds later.
+    whenOrganisationRowIsGranted(() =>
+      jest.setSystemTime(LEAD_EDGE_MS + 1_000),
+    );
+
+    const res = await post({ organizationId: "org-1" });
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("REQUEST_TOO_SOON");
+    expect(bookTrial).not.toHaveBeenCalled();
+    expect(createIntent).not.toHaveBeenCalled();
+  });
+
+  it("a learner membership that ended while the trial waited for the organisation's row tags nothing: 403, nothing booked", async () => {
+    plan.trialPricePaise = 50_000;
+    whenOrganisationRowIsGranted(() => {
+      sponsor.learnerMembership = false;
+    });
+
+    const res = await post({ organizationId: "org-1" });
+
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe("ORG_LEARNER_REQUIRED");
+    expect(bookTrial).not.toHaveBeenCalled();
+    expect(createIntent).not.toHaveBeenCalled();
+  });
+
+  it("a trial whose membership is unchanged is booked with the organisation", async () => {
+    plan.trialPricePaise = 50_000;
+
+    const res = await post({ organizationId: "org-1" });
+
+    expect(res.status).toBe(201);
+    expect(bookTrial).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ organizationId: "org-1" }),
+    );
+  });
+
+  it("a trial tagged with no organisation locks no organisation row", async () => {
+    plan.trialPricePaise = 50_000;
+
+    const res = await post();
+
+    expect(res.status).toBe(201);
+    expect(
+      executeRaw.mock.calls.some(([pieces]) =>
+        (pieces as string[]).join("").includes("organizations"),
+      ),
+    ).toBe(false);
+  });
 });

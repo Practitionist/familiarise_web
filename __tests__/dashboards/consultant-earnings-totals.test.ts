@@ -4,20 +4,21 @@
 
 /**
  * #1675 PR-Y review round — the Paid-out tile is Σ over COMPLETED payouts of
- * `netAmount ?? amount − tdsDeducted`, never `_sum(netAmount)`: the failure
- * and reversal paths null `netAmount`, and a payout completed after a failed
+ * `netAmountPaise ?? amount − tdsAmountPaise`, never `_sum(netAmountPaise)`: the failure
+ * and reversal paths null `netAmountPaise`, and a payout completed after a failed
  * attempt would otherwise vanish from the tile while its row shows the net.
  */
 
 import prisma from "@/lib/prisma";
 import { buildConsultantEarningsPayload } from "@/lib/data/consultant-earnings-analytics";
+import { getConsultantEarnings } from "@/lib/payments/payouts";
 
 jest.mock("server-only", () => ({}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantEarnings: { groupBy: jest.fn() },
-    consultantPayout: { findMany: jest.fn() },
+    expertEarnings: { groupBy: jest.fn() },
+    expertPayout: { findMany: jest.fn() },
     ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
   },
 }));
@@ -32,31 +33,69 @@ jest.mock("../../lib/payments/payouts/payout-service", () => ({
   getConsultantPayouts: jest.fn().mockResolvedValue([]),
 }));
 
-const groupBy = prisma.consultantEarnings.groupBy as jest.Mock;
-const findMany = prisma.consultantPayout.findMany as jest.Mock;
+const groupBy = prisma.expertEarnings.groupBy as jest.Mock;
+const findMany = prisma.expertPayout.findMany as jest.Mock;
 
-it("a COMPLETED payout with netAmount null counts as amount − tdsDeducted in the tile", async () => {
+it("a COMPLETED payout with netAmountPaise null counts as amount − tdsAmountPaise in the tile", async () => {
   groupBy.mockResolvedValue([]);
   findMany.mockResolvedValue([
     {
       id: "po_1",
-      amount: BigInt(100_000),
-      tdsDeducted: BigInt(100),
-      netAmount: BigInt(99_900),
+      amountPaise: BigInt(100_000),
+      tdsAmountPaise: BigInt(100),
+      netAmountPaise: BigInt(99_900),
     },
     {
       id: "po_2",
-      amount: BigInt(50_000),
-      tdsDeducted: BigInt(50),
-      netAmount: null,
+      amountPaise: BigInt(50_000),
+      tdsAmountPaise: BigInt(50),
+      netAmountPaise: null,
     },
   ]);
 
   const { totals } = await buildConsultantEarningsPayload("cp_1");
 
   expect(findMany.mock.calls[0][0].where).toEqual({
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
     status: "COMPLETED",
   });
   expect(totals.paidOut).toBe(99_900 + 49_950);
+});
+
+it("names INR on each earning row and its payment, though neither stores a currency", async () => {
+  groupBy.mockResolvedValue([]);
+  findMany.mockResolvedValue([]);
+  jest.mocked(getConsultantEarnings).mockResolvedValueOnce({
+    earnings: [
+      {
+        id: "e-1",
+        expertProfileId: "cp_1",
+        paymentId: "pay-1",
+        expertSharePaise: 40_000,
+        status: "READY",
+        createdAt: new Date("2026-11-01T00:00:00Z"),
+        payment: {
+          id: "pay-1",
+          amountPaise: 50_000,
+          originalAmountPaise: 50_000,
+          createdAt: new Date("2026-11-01T00:00:00Z"),
+          paymentMethod: "CARD",
+          organizationId: null,
+          organization: null,
+          legs: [],
+          attributionSource: null,
+          platformFeeBps: 1000,
+          appointment: null,
+        },
+      },
+    ],
+    total: 1,
+    hasMore: false,
+  } as unknown as Awaited<ReturnType<typeof getConsultantEarnings>>);
+  const { earnings } = await buildConsultantEarningsPayload("cp_1");
+  const [row] = JSON.parse(JSON.stringify(earnings)) as {
+    currency: string;
+    payment: { currency: string };
+  }[];
+  expect([row.currency, row.payment.currency]).toEqual(["INR", "INR"]);
 });

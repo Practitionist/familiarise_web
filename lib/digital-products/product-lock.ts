@@ -28,10 +28,10 @@ export async function lockDeliverableDigitalProduct(
       takenDownAt: null,
       assets: { some: { status: "VERIFIED" } },
     },
-    select: { consultantProfileId: true, organizationId: true },
+    select: { expertProfileId: true, organizationId: true },
   });
   if (!product) return "NO_DELIVERABLE";
-  if (product.consultantProfileId) return "DELIVERABLE";
+  if (product.expertProfileId) return "DELIVERABLE";
   if (!product.organizationId || !isHostOrgsEnabled()) return "NOT_SELLING";
   return (await holdSellingOrganizationTx(tx, product.organizationId))
     ? "DELIVERABLE"

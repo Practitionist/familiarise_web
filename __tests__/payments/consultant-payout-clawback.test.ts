@@ -9,7 +9,7 @@
  * Pins the four properties the gap report calls out:
  *
  *   1. it posts exactly ONE balanced journal, and the journal is a receivable
- *      (`Dr CONSULTANT_RECEIVABLE / Cr CONSULTANT_PAYABLE`) rather than the org
+ *      (`Dr EXPERT_RECEIVABLE / Cr EXPERT_PAYABLE`) rather than the org
  *      rail's `Dr CASH / Cr ORG_PAYABLE` — the consultant rail has no
  *      reverse-transfer, so a CASH debit would assert money the platform does
  *      not hold;
@@ -88,7 +88,7 @@ function makeTx(overrides: { alreadyPosted?: boolean; payout?: unknown } = {}) {
         .fn()
         .mockResolvedValue(overrides.alreadyPosted ? { id: "ltx-1" } : null),
     },
-    consultantPayout: {
+    expertPayout: {
       findUnique: jest
         .fn()
         .mockResolvedValue(
@@ -120,7 +120,7 @@ const asTx = (tx: TxStub) =>
 const SOURCE = {
   kind: "CONSULTANT_CLAWBACK",
   consultantPayoutId: "cpay-1",
-  consultantProfileId: "cp_xyz",
+  expertProfileId: "cp_xyz",
 } as const;
 
 beforeEach(() => {
@@ -154,7 +154,7 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the posting itself", () => {
     // The cash never came back, so CASH must not move.
     expect(arg.postings.map((p) => p.account.kind)).not.toContain("CASH");
     expect(debit).toEqual({
-      account: { kind: "CONSULTANT_RECEIVABLE", consultantProfileId: "cp_xyz" },
+      account: { kind: "EXPERT_RECEIVABLE", expertProfileId: "cp_xyz" },
       direction: "DEBIT",
       amountPaise: 50_000,
     });
@@ -163,7 +163,7 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the posting itself", () => {
       "PLATFORM_FEE",
     );
     expect(credit).toEqual({
-      account: { kind: "CONSULTANT_PAYABLE", consultantProfileId: "cp_xyz" },
+      account: { kind: "EXPERT_PAYABLE", expertProfileId: "cp_xyz" },
       direction: "CREDIT",
       amountPaise: 50_000,
     });
@@ -172,7 +172,7 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the posting itself", () => {
     // consultant, and NOT to the org-scoped id `getOrgReceivables` reads — so
     // the receivable never leaks into an org's receivables page.
     expect(ledgerAccountId(debit.account)).toBe(
-      "CONSULTANT_RECEIVABLE|_|cp_xyz|INR",
+      "EXPERT_RECEIVABLE|_|cp_xyz|INR",
     );
     expect(
       ledgerAccountId({ kind: "ORG_RECEIVABLE", organizationId: "org-1" }),
@@ -204,7 +204,7 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the posting itself", () => {
       reason: "r",
       refundId: "dispute:disp_1",
     });
-    const update = tx.consultantPayout.update;
+    const update = tx.expertPayout.update;
     expect(update).toHaveBeenCalledTimes(1);
     const arg = update.mock.calls[0][0];
     expect(arg.where).toEqual({ id: "cpay-1" });
@@ -226,7 +226,7 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the posting itself", () => {
       reason: "r",
       refundId: "dispute:disp_2",
     });
-    const arg = tx.consultantPayout.update.mock.calls[0][0];
+    const arg = tx.expertPayout.update.mock.calls[0][0];
     expect(arg.data.clawbackAmountPaise).toEqual({ increment: 1_000 });
     expect(arg.data.clawbackInitiatedAt).toBeUndefined();
   });
@@ -242,7 +242,7 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the posting itself", () => {
       refundId: "dispute:disp_1",
     });
     expect(res.clawbackPosted).toBe(false);
-    expect(tx.consultantPayout.update).not.toHaveBeenCalled();
+    expect(tx.expertPayout.update).not.toHaveBeenCalled();
     expect(mockedPost).not.toHaveBeenCalled();
   });
 });

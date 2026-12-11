@@ -46,11 +46,11 @@ describe("refundRailLine for a free booking", () => {
 const payment = (over: Partial<PaymentInput>): PaymentInput => ({
   id: "p1",
   paymentStatus: "SUCCEEDED",
-  paymentMethod: "CREDITS",
+  paymentMethod: "NONE",
   paymentGateway: "RAZORPAY",
   receiptUrl: null,
   consumerInvoice: null,
-  amount: 0,
+  amountPaise: 0,
   currency: "INR",
   createdAt: NOW,
   legs: [],
@@ -65,9 +65,11 @@ describe("isFreePayment", () => {
         payment({ legs: [{ source: "REFERRAL_CREDIT", amountPaise: 50_000 }] }),
       ),
     ).toBe(false);
-    expect(isFreePayment(payment({ amount: 50_000 }))).toBe(false);
+    expect(isFreePayment(payment({ amountPaise: 50_000 }))).toBe(false);
     expect(isFreePayment(payment({ legs: undefined }))).toBe(false);
-    expect(isFreePayment(payment({ paymentMethod: "WALLET" }))).toBe(false);
+    expect(
+      isFreePayment(payment({ legs: [{ source: "LICENSE", amountPaise: 0 }] })),
+    ).toBe(false);
   });
 });
 
@@ -93,7 +95,7 @@ describe("the refund step on a ₹0 booking", () => {
         holdExpiresAt: null,
         names: { payer: "Rachel", consultant: "Ethan" },
       } as BookingPresentationInput,
-      "CONSULTEE",
+      "LEARNER",
       { viewerZone: "UTC", now: NOW },
     ).timeline.filter((e) => e.kind === "refund-completed");
 

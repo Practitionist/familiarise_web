@@ -2,7 +2,7 @@
  * Netlify sets `NETLIFY=true` on the build machine only; functions see just
  * URL, SITE_NAME and SITE_ID at runtime. Next bundles see the inlined literal
  * `process.env.NETLIFY`; `netlify/functions/*` are not Next-compiled, so the
- * lease cap and pool guard also accept the runtime `SITE_ID`. Read as source:
+ * pool guard also accepts the runtime `SITE_ID`. Read as source:
  * the config wraps its export in withSentryConfig and cannot be imported here.
  */
 import { readFileSync } from "node:fs";
@@ -27,9 +27,14 @@ it("detects Netlify from the inlined NETLIFY or the runtime SITE_ID, both litera
   expect(host).toMatch(/process\.env\.SITE_ID\b/);
 });
 
-it.each(["lib/cron/with-cron-lock.ts", "lib/prisma.ts"])(
-  "%s keys its Netlify behaviour on onNetlify()",
-  (file) => {
-    expect(read(file)).toMatch(/onNetlify\(\)/);
-  },
-);
+it("the pool contract keys Netlify on onNetlify() and Vercel on the literal VERCEL", () => {
+  const poolSize = read("lib/db/pool-size.ts");
+  expect(poolSize).toMatch(/onNetlify\(\)/);
+  expect(poolSize).toMatch(/process\.env\.VERCEL === "1"/);
+});
+
+it("lib/cron/with-cron-lock.ts gives every host the same lease, with no host test", () => {
+  expect(read("lib/cron/with-cron-lock.ts")).not.toMatch(
+    /onNetlify|process\.env\.(NETLIFY|SITE_ID|VERCEL)/,
+  );
+});

@@ -27,7 +27,7 @@ const updateTaxInfoSchema = z.object({
     .optional(),
   // MSME declaration — #1230 intake writer. The payout deadline engine reads
   // msmeStatus/writtenAgreementWithFamiliarise on ConsultantProfile to stamp
-  // mustPayByDate (MSMED 15/45-day terms + §16 interest exposure); nothing
+  // mustPayByAt (MSMED 15/45-day terms + §16 interest exposure); nothing
   // wrote them before, so every consultant defaulted to NONE. Udyam format is
   // validated server-side (UDYAM-XX-00-0000000).
   msmeStatus: z.enum(["NONE", "MICRO", "SMALL", "MEDIUM"]).optional(),
@@ -71,7 +71,7 @@ async function applyMsmeDeclaration(
     }),
   };
   if (Object.keys(msmeProfileUpdate).length === 0) return;
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: consultantProfileId },
     data: msmeProfileUpdate,
   });
@@ -84,31 +84,31 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       include: { taxInfo: true },
     });
 
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json(
         { error: "Consultant profile not found" },
         { status: 404 },
       );
     }
 
-    const taxInfo = consultantProfile.taxInfo;
+    const taxInfo = expertProfile.taxInfo;
     return NextResponse.json({
       hasTaxInfo: !!taxInfo,
       panMasked: taxInfo?.panLast4 ? `XXXXXX${taxInfo.panLast4}` : null,
-      panVerified: taxInfo?.panVerified ?? false,
+      isPanVerified: taxInfo?.isPanVerified ?? false,
       gstin: taxInfo?.gstin ?? null,
-      gstinVerified: taxInfo?.gstinVerified ?? false,
+      isGstinVerified: taxInfo?.isGstinVerified ?? false,
       country: taxInfo?.country ?? "IN",
       isIndianResident: taxInfo?.isIndianResident ?? true,
       taxEntityType: taxInfo?.taxEntityType ?? null,
-      msmeStatus: consultantProfile.msmeStatus,
-      udyamNumber: consultantProfile.udyamNumber,
-      msmeWrittenAgreement: consultantProfile.writtenAgreementWithFamiliarise,
+      msmeStatus: expertProfile.msmeStatus,
+      udyamNumber: expertProfile.udyamNumber,
+      msmeWrittenAgreement: expertProfile.writtenAgreementWithFamiliarise,
     });
   } catch (error) {
     reportSentryError(error, {
@@ -157,10 +157,10 @@ export async function PUT(req: NextRequest) {
     // Encrypt PAN if provided
     const panFields = buildPanFields(validated.panNumber);
 
-    const taxInfo = await prisma.consultantTaxInfo.upsert({
-      where: { consultantProfileId: consultantProfileId },
+    const taxInfo = await prisma.expertTaxInfo.upsert({
+      where: { expertProfileId: consultantProfileId },
       create: {
-        consultantProfileId: consultantProfileId,
+        expertProfileId: consultantProfileId,
         panEncrypted: panFields?.panEncrypted ?? null,
         panLast4: panFields?.panLast4 ?? null,
         gstin: validated.gstin,
@@ -174,11 +174,11 @@ export async function PUT(req: NextRequest) {
         ...(validated.panNumber !== undefined && {
           panEncrypted: panFields?.panEncrypted ?? null,
           panLast4: panFields?.panLast4 ?? null,
-          panVerified: false, // Reset verification on change
+          isPanVerified: false, // Reset verification on change
         }),
         ...(validated.gstin !== undefined && {
           gstin: validated.gstin,
-          gstinVerified: false,
+          isGstinVerified: false,
         }),
         ...(validated.country !== undefined && {
           country: validated.country,
@@ -197,7 +197,7 @@ export async function PUT(req: NextRequest) {
     // Echo the PERSISTED declaration, not the request body (CR #1234): a
     // taxEntityType-only PUT previously answered null for MSME fields that
     // were in fact set, and the agreement flag was never returned.
-    const profileAfter = await prisma.consultantProfile.findUnique({
+    const profileAfter = await prisma.expertProfile.findUnique({
       where: { id: consultantProfileId },
       select: {
         msmeStatus: true,
@@ -209,9 +209,9 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({
       message: "Tax info updated",
       panMasked: taxInfo.panLast4 ? `XXXXXX${taxInfo.panLast4}` : null,
-      panVerified: taxInfo.panVerified,
+      isPanVerified: taxInfo.isPanVerified,
       gstin: taxInfo.gstin,
-      gstinVerified: taxInfo.gstinVerified,
+      isGstinVerified: taxInfo.isGstinVerified,
       country: taxInfo.country,
       taxEntityType: taxInfo.taxEntityType ?? null,
       msmeStatus: profileAfter?.msmeStatus ?? null,

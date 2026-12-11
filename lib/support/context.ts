@@ -12,7 +12,14 @@ import {
 } from "@/lib/payments/operations/cancellation-policy-store";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { liveOccurrencesOf } from "@/lib/appointments/occurrences";
-import { seatOrganizationId } from "@/lib/booking/participants";
+import {
+  liveLearnerSeat,
+  seatOrganizationId,
+} from "@/lib/booking/participants";
+import {
+  SEAT_HELD_SESSION_SELECT,
+  seatHeldSession,
+} from "@/lib/booking/seat-session";
 import {
   currentSessionHostUserIds,
   SESSION_HOSTS_SELECT,
@@ -96,29 +103,35 @@ export async function buildSupportContext(
           completionStatus: true,
         },
       },
-      payment: {
-        where: { paymentStatus: "SUCCEEDED", amount: { gt: 0 } },
-        select: { id: true, amount: true },
+      payments: {
+        where: { paymentStatus: "SUCCEEDED", amountPaise: { gt: 0 } },
+        select: { id: true, amountPaise: true },
+        orderBy: { createdAt: "asc" },
         take: 1,
+      },
+      // The caller's own live learner seat: it decides which ended sessions they may report on.
+      participants: {
+        where: { ...liveLearnerSeat(), userId },
+        select: SEAT_HELD_SESSION_SELECT,
       },
       consultation: {
         select: {
           consultationPlan: {
-            select: { title: true, consultantProfile: USER_ID },
+            select: { title: true, expertProfile: USER_ID },
           },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
-          subscriptionPlan: {
-            select: { title: true, consultantProfile: USER_ID },
+          mentorshipPlan: {
+            select: { title: true, expertProfile: USER_ID },
           },
         },
       },
       // A paid trial's expert is its plan's author, as `sessionHostUserIds` reads it.
       trial: {
         select: {
-          subscriptionPlan: { select: { consultantProfile: USER_ID } },
+          mentorshipPlan: { select: { expertProfile: USER_ID } },
         },
       },
       // #1580 C-P1-3 — an ACCEPTED collaborator is on the provider side too,
@@ -128,7 +141,7 @@ export async function buildSupportContext(
           webinarPlan: {
             select: {
               title: true,
-              consultantProfile: USER_ID,
+              expertProfile: USER_ID,
               collaborators: HOST_PERIODS,
             },
           },
@@ -139,7 +152,7 @@ export async function buildSupportContext(
           classPlan: {
             select: {
               title: true,
-              consultantProfile: USER_ID,
+              expertProfile: USER_ID,
               collaborators: HOST_PERIODS,
             },
           },
@@ -167,9 +180,19 @@ export async function buildSupportContext(
   const namedEnded = occurrenceId
     ? (endedRuns.find((run) => run.id === occurrenceId) ?? null)
     : null;
-  // A named session is reportable only once it has ended; otherwise every ended one is.
-  let reportSessions = endedRuns;
-  if (occurrenceId) reportSessions = namedEnded ? [namedEnded] : [];
+  // A learner reports only on a session their seat held, as the verdict's judgement counts it
+  // (`reportParties`); a host of the session, and anyone with no live learner seat, on any ended one.
+  const learnerSeat = appt.participants[0] ?? null;
+  const reportable = endedRuns.filter(
+    (run) =>
+      !learnerSeat ||
+      sessionHostUserIds(appt, run).includes(userId) ||
+      seatHeldSession(learnerSeat, run),
+  );
+  // A named session is reportable only once it has ended; otherwise every reportable one is.
+  const reportSessions = occurrenceId
+    ? reportable.filter((run) => run.id === occurrenceId)
+    : reportable;
 
   // A retrospective intent is ABOUT the finished call, so that is the session
   // the whole context describes. Everything else keeps the current-or-next
@@ -258,7 +281,7 @@ export async function buildSupportContext(
       select: { role: true },
     });
     isOrgOperator =
-      !!membership && hasOrgPermission(membership.role, "operations.read");
+      !!membership && hasOrgPermission(membership, "operations.read");
   }
 
   // #1852 — an attendee of a group session talks to support about THEIR
@@ -282,13 +305,13 @@ export async function buildSupportContext(
     reportOccurrenceId:
       reportSessions.length === 1 ? reportSessions[0].id : null,
     refundPctIfCancelledNow,
-    paymentId: appt.payment[0]?.id ?? null,
+    paymentId: appt.payments[0]?.id ?? null,
     // moneyResultExtensions has already converted the BigInt column → number paise.
-    paymentAmountPaise: appt.payment[0]?.amount ?? null,
+    paymentAmountPaise: appt.payments[0]?.amountPaise ?? null,
     hasRecording: !!recording,
     planTitle:
       appt.consultation?.consultationPlan?.title ??
-      appt.subscription?.subscriptionPlan?.title ??
+      appt.mentorship?.mentorshipPlan?.title ??
       appt.webinar?.webinarPlan?.title ??
       appt.class?.classPlan?.title ??
       null,

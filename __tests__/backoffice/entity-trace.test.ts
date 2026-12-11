@@ -13,7 +13,6 @@ const mockAt = new Date("2026-10-01T10:00:00Z");
 const mockRefundRow = (i: number) => ({
   id: `r${i}`,
   amountPaise: 100,
-  currency: "INR",
   status: "SUCCEEDED",
   reason: null,
   refundId: `rfnd_${i}`,
@@ -27,8 +26,7 @@ const mockRefundRow = (i: number) => ({
 
 const mockPayment = (id: string, over: Record<string, unknown> = {}) => ({
   id,
-  amount: 50000,
-  currency: "INR",
+  amountPaise: 50000,
   paymentStatus: "SUCCEEDED",
   paymentGateway: "RAZORPAY",
   paymentIntent: `order_${id}`,
@@ -58,7 +56,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     payment: {
       findUnique: jest.fn(async () => ({
-        ...mockPayment("pay_1", mockRoot),
+        ...mockPayment("0190a000-0000-7000-8000-000000000001", mockRoot),
         childPayments: mockChildren,
       })),
     },
@@ -76,13 +74,14 @@ jest.mock("../../lib/prisma", () => ({
     ledgerTransaction: {
       findMany: mockFindMany("ledgerTransaction", () => []),
     },
-    consultantEarnings: {
-      findMany: mockFindMany("consultantEarnings", () => []),
+    expertEarnings: {
+      findMany: mockFindMany("expertEarnings", () => []),
     },
     consumerInvoice: { findMany: mockFindMany("consumerInvoice", () => []) },
     supportCase: { findMany: mockFindMany("supportCase", () => []) },
     opsActionLog: { findMany: mockFindMany("opsActionLog", () => []) },
     systemEvent: { findMany: mockFindMany("systemEvent", () => []) },
+    parkedCapture: { findMany: mockFindMany("parkedCapture", () => []) },
   },
 }));
 
@@ -141,14 +140,14 @@ it("caps every source, reports the cut and a failure, and scopes staff reads", a
   jest.spyOn(console, "warn").mockImplementation(() => undefined);
   const trace = await readEntityTrace({
     kind: "payment",
-    id: "pay_1",
+    id: "0190a000-0000-7000-8000-000000000001",
     viewer: { userId: "staff_1", role: "STAFF", seesSystemEvents: false },
   });
   for (const model of [
     "paymentLeg",
     "refund",
     "ledgerTransaction",
-    "consultantEarnings",
+    "expertEarnings",
     "consumerInvoice",
     "opsActionLog",
   ]) {
@@ -169,11 +168,13 @@ it("reports the payment source as cut past the child-payment cap and keeps a zer
   jest.spyOn(console, "warn").mockImplementation(() => undefined);
   mockRoot = { refundOwedPaise: 0, refundOwedAt: mockAt };
   mockChildren = Array.from({ length: TRACE_PAYMENT_CAP + 1 }, (_, i) =>
-    mockPayment(`child_${i}`, { parentPaymentId: "pay_1" }),
+    mockPayment(`child_${i}`, {
+      parentPaymentId: "0190a000-0000-7000-8000-000000000001",
+    }),
   );
   const trace = await readEntityTrace({
     kind: "payment",
-    id: "pay_1",
+    id: "0190a000-0000-7000-8000-000000000001",
     viewer: { userId: "admin_1", role: "ADMIN", seesSystemEvents: false },
   });
   const report = trace?.sources.find((r) => r.source === "payment");
@@ -183,8 +184,26 @@ it("reports the payment source as cut past the child-payment cap and keeps a zer
   );
   expect(ids.size).toBe(TRACE_PAYMENT_CAP + 1);
   expect(
-    trace?.rows.find((r) => r.key === "payment:pay_1:refund-owed")?.amountPaise,
+    trace?.rows.find(
+      (r) =>
+        r.key === "payment:0190a000-0000-7000-8000-000000000001:refund-owed",
+    )?.amountPaise,
   ).toBe(0);
+});
+
+it("names the settlement currency on every row with an amount, though no row stores one", async () => {
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  mockRoot = { refundOwedPaise: 2500, refundOwedAt: mockAt };
+  const trace = await readEntityTrace({
+    kind: "payment",
+    id: "0190a000-0000-7000-8000-000000000001",
+    viewer: { userId: "admin_1", role: "ADMIN", seesSystemEvents: false },
+  });
+  const priced = trace?.rows.filter((r) => r.amountPaise !== null) ?? [];
+  expect(new Set(priced.map((r) => r.source))).toEqual(
+    new Set(["payment", "refund"]),
+  );
+  expect(priced.filter((r) => r.currency !== "INR")).toEqual([]);
 });
 
 it("gates the page on the Payments tab's surface", async () => {

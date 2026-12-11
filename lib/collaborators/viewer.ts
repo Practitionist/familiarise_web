@@ -1,4 +1,4 @@
-import type { MemberRole, Prisma } from "@prisma/client";
+import type { OrgRole, Prisma } from "@prisma/client";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { isActiveOrgExpert } from "@/lib/enterprise/membership-guards";
 import type { PrismaLike } from "@/lib/prisma";
@@ -28,7 +28,7 @@ export type CollaborationAccess = {
 };
 
 const PLAN_SELECT = {
-  consultantProfileId: true,
+  expertProfileId: true,
   organizationId: true,
   archivedAt: true,
   organization: { select: { status: true } },
@@ -51,7 +51,7 @@ export async function activeOrgRole(
   db: PrismaLike,
   organizationId: string | null,
   userId: string,
-): Promise<MemberRole | null> {
+): Promise<OrgRole | null> {
   if (!organizationId) return null;
   const membership = await db.membership.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
@@ -68,7 +68,7 @@ export async function resolveCollaborationViewer(
 ): Promise<CollaborationAccess> {
   const [row, profile] = await Promise.all([
     findPlan(db, ref),
-    db.consultantProfile.findFirst({
+    db.expertProfile.findFirst({
       where: { userId, deletedAt: null },
       select: { id: true },
     }),
@@ -77,7 +77,7 @@ export async function resolveCollaborationViewer(
   if (!row) return { plan: null, viewer: { kind: "none" }, callerProfileId };
 
   const plan: CollaborationPlan = {
-    ownerProfileId: row.consultantProfileId,
+    ownerProfileId: row.expertProfileId,
     organizationId: row.organizationId,
     archivedAt: row.archivedAt,
   };
@@ -88,7 +88,7 @@ export async function resolveCollaborationViewer(
   if (orgReadable) {
     const ownsPlan =
       callerProfileId !== null &&
-      row.consultantProfileId === callerProfileId &&
+      row.expertProfileId === callerProfileId &&
       (!row.organizationId ||
         (await isActiveOrgExpert(db, row.organizationId, callerProfileId)));
     if (ownsPlan) {
@@ -100,7 +100,7 @@ export async function resolveCollaborationViewer(
     }
     if (row.organizationId) {
       const orgRole = await activeOrgRole(db, row.organizationId, userId);
-      if (orgRole && hasOrgPermission(orgRole, "catalog.manage")) {
+      if (orgRole && hasOrgPermission({ role: orgRole }, "catalog.manage")) {
         return {
           plan,
           viewer: { kind: "manager", via: "org", canWrite },
@@ -114,7 +114,7 @@ export async function resolveCollaborationViewer(
     const own = await db.collaborator.findFirst({
       where: {
         ...planWhere(ref),
-        consultantProfileId: callerProfileId,
+        expertProfileId: callerProfileId,
         status: { in: ["PENDING", "ACCEPTED"] },
       },
       select: { id: true, status: true, tier: true },
@@ -146,10 +146,10 @@ export const seesAttendees = (viewer: CollaborationViewer): boolean =>
  */
 export const seesAttendeePayments = (
   viewer: CollaborationViewer,
-  orgRole: MemberRole | null = null,
+  orgRole: OrgRole | null = null,
 ): boolean =>
   viewer.kind === "manager" ||
-  (orgRole !== null && hasOrgPermission(orgRole, "audit.read.money"));
+  (orgRole !== null && hasOrgPermission({ role: orgRole }, "audit.read.money"));
 
 /** The plan behind a webinar or class booking; null for any other booking. */
 export async function appointmentPlanRef(
@@ -180,7 +180,7 @@ export const COLLABORATOR_VIEW_SELECT = {
   createdAt: true,
   updatedAt: true,
   acceptedAt: true,
-  consultantProfile: {
+  expertProfile: {
     select: {
       id: true,
       userId: true,

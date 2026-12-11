@@ -53,8 +53,8 @@ const future = (minutes: number) =>
 const plan = {
   id: "plan1",
   title: "Career strategy",
-  price: 99950,
-  consultantProfile: {
+  pricePaise: 99950,
+  expertProfile: {
     id: "cp1",
     headline: "Career coach",
     domain: null,

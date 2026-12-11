@@ -51,7 +51,7 @@ const webinarPlan: WebinarPlanSchedule = {
 
 /** A batch whose one session runs 20:30 to 21:30 UTC on Wednesday 15 January 2031. */
 const classPlan: ClassPlanSchedule = {
-  price: 500_000,
+  pricePaise: 500_000,
   sessionDurationInHours: 1,
   maxParticipants: 20,
   sessionsPerWeek: 1,

@@ -7,7 +7,7 @@
  * session first (requirePersonalProfileAccess).
  */
 
-import type { Currency, PayoutMethod, PayoutStatus } from "@prisma/client";
+import type { PayoutMethod, PayoutStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
 import { sanitizePayoutFailure } from "@/lib/dashboard/earnings-state";
@@ -15,6 +15,7 @@ import {
   RECOVERY_RELEASING_STATUSES,
   clawbackRecoveredPaise,
 } from "@/lib/payments/payouts/clawback-recovery";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface PayoutTimelineStep {
   label: string;
@@ -25,7 +26,7 @@ export interface ConsultantPayoutDetail {
   id: string;
   status: PayoutStatus;
   method: PayoutMethod;
-  currency: Currency;
+  currency: string;
   amountPaise: number;
   tdsPaise: number;
   tdsRateBps: number | null;
@@ -61,19 +62,18 @@ const FINAL_STEP: Partial<Record<PayoutStatus, string>> = {
 
 export async function readConsultantPayoutDetail(args: {
   payoutId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
 }): Promise<ConsultantPayoutDetail | null> {
-  const { payoutId, consultantProfileId } = args;
-  const payout = await prisma.consultantPayout.findFirst({
-    where: { id: payoutId, consultantProfileId },
+  const { payoutId, expertProfileId: consultantProfileId } = args;
+  const payout = await prisma.expertPayout.findFirst({
+    where: { id: payoutId, expertProfileId: consultantProfileId },
     select: {
       id: true,
       status: true,
       method: true,
-      currency: true,
-      amount: true,
-      tdsDeducted: true,
-      netAmount: true,
+      amountPaise: true,
+      tdsAmountPaise: true,
+      netAmountPaise: true,
       tdsRateAppliedBps: true,
       tdsFinancialYear: true,
       gatewayUtr: true,
@@ -83,12 +83,12 @@ export async function readConsultantPayoutDetail(args: {
       processedAt: true,
       updatedAt: true,
       earnings: {
-        where: { consultantProfileId },
+        where: { expertProfileId: consultantProfileId },
         orderBy: { createdAt: "asc" },
         select: {
           id: true,
-          grossAmount: true,
-          consultantSharePaise: true,
+          grossAmountPaise: true,
+          expertSharePaise: true,
           payment: {
             select: {
               createdAt: true,
@@ -99,12 +99,12 @@ export async function readConsultantPayoutDetail(args: {
                   consultation: {
                     select: { consultationPlan: planTitle },
                   },
-                  subscription: {
-                    select: { subscriptionPlan: planTitle },
+                  mentorship: {
+                    select: { mentorshipPlan: planTitle },
                   },
                   webinar: { select: { webinarPlan: planTitle } },
                   class: { select: { classPlan: planTitle } },
-                  trial: { select: { subscriptionPlan: planTitle } },
+                  trial: { select: { mentorshipPlan: planTitle } },
                 },
               },
             },
@@ -136,14 +136,15 @@ export async function readConsultantPayoutDetail(args: {
     id: payout.id,
     status: payout.status,
     method: payout.method,
-    currency: payout.currency,
-    amountPaise: payout.amount,
-    tdsPaise: payout.tdsDeducted,
+    currency: SETTLEMENT_CURRENCY,
+    amountPaise: payout.amountPaise,
+    tdsPaise: payout.tdsAmountPaise,
     tdsRateBps: payout.tdsRateAppliedBps,
     tdsFinancialYear: payout.tdsFinancialYear,
     recoveredPaise,
     netPaise:
-      payout.netAmount ?? payout.amount - payout.tdsDeducted - recoveredPaise,
+      payout.netAmountPaise ??
+      payout.amountPaise - payout.tdsAmountPaise - recoveredPaise,
     utr: payout.status === "COMPLETED" ? payout.gatewayUtr : null,
     failure:
       payout.status === "FAILED"
@@ -159,14 +160,14 @@ export async function readConsultantPayoutDetail(args: {
         paymentDate: e.payment.capturedAt ?? e.payment.createdAt,
         offering:
           a?.consultation?.consultationPlan?.title ??
-          a?.subscription?.subscriptionPlan?.title ??
+          a?.mentorship?.mentorshipPlan?.title ??
           a?.webinar?.webinarPlan?.title ??
           a?.class?.classPlan?.title ??
-          a?.trial?.subscriptionPlan?.title ??
+          a?.trial?.mentorshipPlan?.title ??
           e.payment.description ??
           "Payment",
-        grossPaise: e.grossAmount,
-        sharePaise: e.consultantSharePaise,
+        grossPaise: e.grossAmountPaise,
+        sharePaise: e.expertSharePaise,
       };
     }),
   });

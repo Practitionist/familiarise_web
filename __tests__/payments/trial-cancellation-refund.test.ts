@@ -31,6 +31,8 @@ const mockCaptureException = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    // No dispute on these payments waits for its figure.
+    dispute: { findFirst: async () => null },
     $transaction: (fn: (tx: unknown) => unknown) =>
       fn({
         appointmentOccurrence: {
@@ -60,8 +62,8 @@ jest.mock("../../lib/prisma", () => ({
         return (
           row && {
             id: "appt-trial",
-            payment: [],
-            subscription: null,
+            payments: [],
+            mentorship: null,
             consultation: null,
             trial: null,
             ...row,
@@ -87,7 +89,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn().mockResolvedValue({
         id: "pay-1",
         paymentIntent: "pi_test",
-        amount: BigInt(100000),
+        amountPaise: BigInt(100000),
         paymentStatus: "SUCCEEDED",
         deletedAt: null,
       }),
@@ -149,7 +151,7 @@ const USER_ID = "user-1";
 /** ₹1,000 trial, sitting well outside any cancellation window. */
 const paidTrial = {
   id: PAYMENT_ID,
-  amount: BigInt(100_000),
+  amountPaise: BigInt(100_000),
   refunds: [],
   disputes: [],
 };

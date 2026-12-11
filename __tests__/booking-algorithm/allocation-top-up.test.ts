@@ -11,73 +11,19 @@
  * `deleteExistingAppointments` throws instead of quietly passing.
  */
 
+import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
-
-// Mock prisma (relative path required — @/ aliases fail in jest.mock)
-// The in-transaction availability re-read has its own suite; these isolate the allocator.
-jest.mock("../../lib/booking/allocation/coverage", () => ({
-  assertSlotsStillPublished: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    // The allocator counts what the event already holds to record how it was scheduled.
-    appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
-    // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
-    collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-    $transaction: jest.fn(),
-    consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
-    webinar: { findUnique: jest.fn() },
-    class: { findUnique: jest.fn() },
-    appointment: {
-      findMany: jest.fn(),
-      findUnique: jest.fn(),
-      findFirst: jest.fn(),
-    },
-    rescheduleRequest: { findFirst: jest.fn() },
-  },
-  ALLOCATION_TX_MAX_WAIT_MS: 8000,
-  ALLOCATION_TX_TIMEOUT_MS: 30000,
-}));
-
-// Mock appointmentlock to avoid the @upstash/redis ESM import under Jest.
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  // allocate() takes an existing booking's appointment lock first.
-  withAppointmentLock: (_id: string, fn: (lock: unknown) => unknown) =>
-    fn({ key: "appointment-lock" }),
-  renewAppointmentLock: async () => true,
-  lockAutoAllocate: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-key", value: "mock-value" }),
-  unlockAutoAllocate: jest.fn().mockResolvedValue(undefined),
-  lockConsulteeBooking: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-consultee-key", value: "mock-value" }),
-  unlockConsulteeBooking: jest.fn().mockResolvedValue(undefined),
-  tryLockSlotBatch: jest.fn().mockResolvedValue({ ok: true, grant: [] }),
-  extendSlotInterval: jest.fn().mockResolvedValue(true),
-  unlockSlotInterval: jest.fn().mockResolvedValue(undefined),
-}));
+import "../fixtures/allocator-world";
+import "../fixtures/allocator-coverage-free";
+import {
+  mockRevalidateConflictsFn,
+  mockValidateFn,
+} from "../fixtures/allocator-world";
 
 // Slot discovery stays REAL — the weekly-cap seeding and the booked-slot set
 // are exactly what must keep the fixed sessions out of the search. Only the
 // validators are stubbed, as elsewhere in this folder.
-const mockValidateFn = jest.fn();
-const mockRevalidateConflictsFn = jest.fn();
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ...jest.requireActual(
-    "../../utils/scheduling-engine/ScheduleValidationService",
-  ),
-  ScheduleValidationService: jest.fn().mockImplementation(() => ({
-    validate: mockValidateFn,
-    revalidateConflicts: mockRevalidateConflictsFn,
-  })),
-}));
-
 import prisma from "@/lib/prisma";
 import { attemptTrigger, notifyAppointmentBooked } from "@/lib/novu";
 import { allocate } from "@/lib/booking/allocation";
@@ -103,7 +49,7 @@ function morningOn(day: DayOfWeek) {
 
 const mockPrisma = prisma as unknown as {
   $transaction: jest.Mock;
-  subscription: { findUnique: jest.Mock };
+  mentorship: { findUnique: jest.Mock };
   appointment: { findMany: jest.Mock; findUnique: jest.Mock };
 };
 
@@ -131,7 +77,7 @@ function wrapperWith(occurrences: ReturnType<typeof confirmedOccurrence>[]) {
     id: WRAPPER_ID,
     organizationId: null,
     cancellationPolicyId: null,
-    payment: [],
+    payments: [],
     // #1554 — the roster the delete branches harvest for the re-seat.
     participants: [{ userId: "consultee-1" }],
     occurrences,
@@ -156,14 +102,14 @@ function makeSubscription(
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
     schedulingPeriodEndsAt: new Date("2025-01-12T23:59:59Z"),
     schedulingTimezone: "UTC",
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: "Weekly coaching",
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       durationInMonths: 1,
       sessionsPerWeek: 2,
       sessionDurationInHours: 1,
       totalSessions: 4,
-      consultantProfile: {
+      expertProfile: {
         user: { id: "consultant-1", name: "Consultant", timezone: "UTC" },
         scheduleType: ScheduleType.WEEKLY,
         availabilityWindowsWeekly: [
@@ -187,11 +133,11 @@ function makeNoDeleteTx() {
   return {
     // The expert-standing read under a share lock; no row reads as standing.
     $queryRaw: jest.fn(async () => []),
-    subscription: {
+    mentorship: {
       findUnique: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    consultantProfile: {
+    expertProfile: {
       findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
     },
     appointment: {
@@ -268,9 +214,9 @@ beforeEach(() => {
     (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
   );
   notifyBooked.mockResolvedValue([{ success: true, staged: STAGED_ROW }]);
-  mockTx.subscription.findUnique.mockResolvedValue(makeSubscription([WEEK_1]));
-  mockPrisma.subscription.findUnique.mockImplementation(() =>
-    mockTx.subscription.findUnique(),
+  mockTx.mentorship.findUnique.mockResolvedValue(makeSubscription([WEEK_1]));
+  mockPrisma.mentorship.findUnique.mockImplementation(() =>
+    mockTx.mentorship.findUnique(),
   );
   // One array answers all three reads: the event's own wrapper, the
   // consultant's occupancy scan and the consultee's. The confirmed session
@@ -332,9 +278,7 @@ describe("#1206 top-up allocation", () => {
   it("returns noChange and notifies nobody once the plan is complete", async () => {
     // Both cycles placed: all four sessions confirmed.
     const complete = [WEEK_1, WEEK_2, WEEK_3, WEEK_4];
-    mockTx.subscription.findUnique.mockResolvedValue(
-      makeSubscription(complete),
-    );
+    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscription(complete));
     mockPrisma.appointment.findMany.mockResolvedValue([wrapperWith(complete)]);
 
     const result = await allocate({

@@ -5,6 +5,7 @@
 
 import { convertCompletedTrial } from "@/lib/trials/conversion";
 import { casMiss } from "@/lib/cron/run-counters";
+import { addBreadcrumb } from "@sentry/core";
 import {
   reportSentryError,
   reportSentryMessage,
@@ -27,6 +28,7 @@ import {
   OccurrenceCompletionStatus,
   TrialStatus,
 } from "@prisma/client";
+import { capturedInstrument } from "@/lib/payments/webhooks/gateway-instrument";
 import {
   buildCohostCommitmentFilter,
   buildDeadHoldFilter,
@@ -46,13 +48,27 @@ import {
   transitionWebinarEvent,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
-import { isExclusionViolation, isWriteConflict } from "@/lib/db/pg-errors";
+import {
+  isExclusionViolation,
+  isLockTimeout,
+  isWriteConflict,
+} from "@/lib/db/pg-errors";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import { takeCaptureLock } from "@/lib/payments/webhooks/capture-lock";
+import { isUserErasedForShare } from "@/lib/compliance/erasure/erased-user";
+import { webinarSaleClosed } from "@/lib/booking/webinar-sale";
+import {
+  captureClock,
+  type CaptureTimeEvidence,
+} from "@/lib/payments/webhooks/capture-time";
 import {
   isDeadOccurrence,
   liveOccurrenceWhere,
 } from "@/lib/appointments/occurrences";
-import { classEnrolmentFrom } from "@/lib/booking/class-enrolment";
+import {
+  classEnrolmentClosesAt,
+  classEnrolmentFrom,
+} from "@/lib/booking/class-enrolment";
 import { consulteeHasOverlappingSession } from "@/lib/payments/checkout/occupancy-validate";
 import {
   recordSystemError,
@@ -62,6 +78,7 @@ import { refundPayment } from "@/lib/payments/operations/refund";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import {
   AUTO_REFUND_PENDING_PREFIX,
+  HOLD_RELEASED_NOTE,
   DOUBLE_BOOKING_BLOCKED_NOTE,
   autoRefundPendingDescription,
   settledAutoRefundDescription,
@@ -72,6 +89,14 @@ import {
   postUnappliedReceipt,
   releaseUnappliedReceipt,
 } from "@/lib/payments/ledger/unapplied-receipts";
+import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/captured-amount";
+import {
+  isCaptureParked,
+  isParkedNotInrCapture,
+  materialiseParkedCaptures,
+  notInrMarkerPayment,
+  parkUnappliedCapture,
+} from "@/lib/payments/webhooks/unapplied-capture";
 import {
   normalizeLegacySlotKeys,
   validateWebhookMetadata,
@@ -152,6 +177,8 @@ import {
   type RequestExpiredNotice,
   type StagedRequestExpiredNotice,
 } from "@/lib/booking/expiry-notices";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { gatewayCurrencyCode } from "@/lib/payments/validation/currency-guards";
 
 export {
   createAppointmentFromWebhook,
@@ -160,6 +187,8 @@ export {
 };
 
 type PaymentSuccessTxResult =
+  | { outcome: "parked_unapplied" }
+  | { outcome: "parked_not_inr" }
   | {
       outcome: "amount_mismatch";
       paymentId: string;
@@ -296,13 +325,13 @@ async function adoptPreMintRow(
 ): Promise<boolean> {
   const row = await tx.payment.findUnique({
     where: { id: adoption.paymentId },
-    select: { paymentIntent: true, amount: true, currency: true },
+    select: { paymentIntent: true, amountPaise: true },
   });
   if (
     !row ||
     !isPreMintIntent(row.paymentIntent) ||
-    row.amount !== adoption.amount ||
-    row.currency !== adoption.currency.toUpperCase()
+    row.amountPaise !== adoption.amount ||
+    SETTLEMENT_CURRENCY !== adoption.currency.toUpperCase()
   ) {
     return false;
   }
@@ -310,7 +339,7 @@ async function adoptPreMintRow(
     where: {
       id: adoption.paymentId,
       paymentIntent: row.paymentIntent,
-      amount: adoption.amount,
+      amountPaise: adoption.amount,
     },
     data: { paymentIntent: adoption.orderId },
   });
@@ -342,9 +371,9 @@ export function lateCaptureRefundKeys(gatewayPaymentId: string): {
 }
 
 /**
- * Refunds a capture that landed after its hold was released, keyed on the gateway payment, and marks the
- * payment Auto-refunded unless the gateway still holds the refund. Throws when the refund fails; the
- * `Auto-refund pending:` marker then stays for `retry-auto-refunds`.
+ * Refunds a capture that landed after its hold was released, keyed on the gateway payment, and settles the
+ * marker to Auto-refunded, keeping its reason, unless the gateway still holds the refund. Throws when the
+ * refund fails; the `Auto-refund pending:` marker then stays for `retry-auto-refunds`.
  */
 export async function refundLateCapture(input: {
   paymentId: string;
@@ -368,11 +397,7 @@ export async function refundLateCapture(input: {
       : {}),
   });
   if (outcome?.status !== "PENDING") {
-    await replacePendingAutoRefundMarker(
-      input.paymentId,
-      () =>
-        `Auto-refunded: capture landed after the hold was released (${input.releasedBy}). Booking NOT confirmed.`,
-    );
+    await settleAutoRefundMarker(input.paymentId);
   }
 }
 
@@ -384,13 +409,23 @@ export async function handlePaymentSuccess(
   options?: {
     recover?: boolean;
     deferLateCaptureRefund?: boolean;
-    /** The gateway's own time for the payment; absent, the processing time decides. */
-    gatewayCapturedAt?: Date;
+    /** What the door knows of when the gateway took the money; absent, the processing time decides. */
+    captureTime?: CaptureTimeEvidence;
+    /** The captured payment's currency as the gateway reported it; anything but INR is parked, never booked. */
+    currency?: string;
+    /** Razorpay's `method` for the capture; absent, the row keeps the instrument checkout wrote. */
+    method?: string;
   },
 ): Promise<PaymentSuccessTxResult["outcome"] | null> {
   const recovering = options?.recover === true;
+  const captureCurrency = gatewayCurrencyCode(options?.currency);
+  const notInr = captureCurrency !== BOOKING_CAPTURE_CURRENCY;
   const metadata = { ...normalizeLegacySlotKeys(rawMetadata) };
-  const capturedGatewayId = gatewayPaymentId ? { gatewayPaymentId } : {};
+  // Every capture write stamps what the gateway named: its payment id and the instrument.
+  const capturedGatewayId = {
+    ...(gatewayPaymentId ? { gatewayPaymentId } : {}),
+    ...capturedInstrument(options?.method),
+  };
 
   let preMintAdoption: PreMintAdoption | null = null;
   if (!recovering && prisma.payment?.findUnique) {
@@ -399,7 +434,7 @@ export async function handlePaymentSuccess(
       select: {
         id: true,
         paymentStatus: true,
-        amount: true,
+        amountPaise: true,
         gatewayPaymentId: true,
         appointment: { select: { appointmentType: true } },
       },
@@ -413,8 +448,9 @@ export async function handlePaymentSuccess(
     }
     if (
       existing?.paymentStatus === PaymentStatus.SUCCEEDED &&
+      !notInr &&
       (gatewayAmountPaise === undefined ||
-        gatewayAmountPaise === existing.amount) &&
+        gatewayAmountPaise === existing.amountPaise) &&
       (!gatewayPaymentId ||
         !existing.gatewayPaymentId ||
         existing.gatewayPaymentId === gatewayPaymentId)
@@ -422,7 +458,7 @@ export async function handlePaymentSuccess(
       if (gatewayPaymentId && !existing.gatewayPaymentId) {
         await prisma.payment.updateMany({
           where: { id: existing.id, gatewayPaymentId: null },
-          data: { gatewayPaymentId },
+          data: capturedGatewayId,
         });
       }
       return "confirmed";
@@ -456,7 +492,7 @@ export async function handlePaymentSuccess(
   try {
     const prePayment = await prisma.payment.findUnique({
       where: { paymentIntent: paymentIntentId },
-      include: { user: { include: { consulteeProfile: true } } },
+      include: { user: { include: { learnerProfile: true } } },
     });
     if (
       noticeCredits &&
@@ -520,10 +556,12 @@ export async function handlePaymentSuccess(
     txResult = await withSerializableRetry(() =>
       prisma.$transaction(
         async (tx): Promise<PaymentSuccessTxResult | null> => {
+          // Doors confirming one order take turns; a wait past the timeout throws CaptureLockBusyError.
+          await takeCaptureLock(tx, paymentIntentId);
           const readPayment = () =>
             tx.payment.findUnique({
               where: { paymentIntent: paymentIntentId },
-              include: { user: { include: { consulteeProfile: true } } },
+              include: { user: { include: { learnerProfile: true } } },
             });
           const payment =
             (await readPayment()) ??
@@ -531,12 +569,49 @@ export async function handlePaymentSuccess(
               ? await readPayment()
               : null);
 
+          // A row parked for a capture not in INR stays parked, whatever currency a later delivery of it names.
+          if (
+            payment &&
+            !recovering &&
+            isParkedNotInrCapture(payment.description)
+          ) {
+            if (!gatewayPaymentId) return { outcome: "parked_not_inr" };
+            const named = notInrMarkerPayment(payment.description);
+            // A capture parked before its table existed has only its finding: its row is written before deciding.
+            await materialiseParkedCaptures(tx, [
+              gatewayPaymentId,
+              ...(named ? [named] : []),
+            ]);
+            if (
+              named === gatewayPaymentId ||
+              (await isCaptureParked(tx, gatewayPaymentId))
+            ) {
+              return { outcome: "parked_not_inr" };
+            }
+          }
+          // A capture on an order no row names, or not in INR, is parked once and left; it never books.
+          if ((!payment || notInr) && !recovering) {
+            if (gatewayPaymentId && gatewayAmountPaise !== undefined) {
+              return {
+                outcome: await parkUnappliedCapture(tx, {
+                  gatewayPaymentId,
+                  orderId: paymentIntentId,
+                  amount: gatewayAmountPaise,
+                  currency: captureCurrency,
+                  order: payment
+                    ? { id: payment.id, description: payment.description }
+                    : null,
+                }),
+              };
+            }
+            // Not keyed yet: the delivery that names the gateway payment parks it.
+            if (notInr) return null;
+          }
           if (!payment) {
-            const err = new Error(
+            // Thrown unreported: the door pages it, once per event and failure kind.
+            throw new Error(
               `Payment record not found for intent: ${paymentIntentId}`,
             );
-            reportSentryError(err, { subsystem: "payments" });
-            throw err;
           }
 
           // Settle only on gateway truth; without a captured amount stay PENDING.
@@ -554,7 +629,7 @@ export async function handlePaymentSuccess(
           const parkCapture = () =>
             postUnappliedReceipt(tx, {
               paymentId: payment.id,
-              capturedPaise: gatewayAmountPaise ?? payment.amount,
+              capturedPaise: gatewayAmountPaise ?? payment.amountPaise,
             });
 
           const recoverable =
@@ -586,7 +661,7 @@ export async function handlePaymentSuccess(
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 ...capturedGatewayId,
                 capturedAt: new Date(),
-                description: `Auto-refund pending: capture landed on a ${payment.paymentStatus} payment whose hold was already released. Booking NOT confirmed.`,
+                description: `Auto-refund pending: capture landed on a ${payment.paymentStatus} payment ${HOLD_RELEASED_NOTE}. Booking NOT confirmed.`,
               },
             });
             if (claimed.count === 0) {
@@ -614,11 +689,11 @@ export async function handlePaymentSuccess(
           // still caught; remediation stays behind `!alreadyProcessed` so it never refunds twice.
           if (
             gatewayAmountPaise !== undefined &&
-            gatewayAmountPaise !== payment.amount
+            gatewayAmountPaise !== payment.amountPaise
           ) {
             reportSentryError(
               new Error(
-                `Capture amount mismatch for ${paymentIntentId}: gateway=${gatewayAmountPaise} expected=${payment.amount}`,
+                `Capture amount mismatch for ${paymentIntentId}: gateway=${gatewayAmountPaise} expected=${payment.amountPaise}`,
               ),
               {
                 subsystem: "payments",
@@ -644,7 +719,7 @@ export async function handlePaymentSuccess(
                   payment_intent: paymentIntentId,
                   user_id: payment.userId,
                   gateway_amount_paise: gatewayAmountPaise,
-                  expected_amount_paise: payment.amount,
+                  expected_amount_paise: payment.amountPaise,
                   action_required:
                     "already auto-refunded by the first delivery; re-verify no second refund is owed",
                   timestamp: new Date().toISOString(),
@@ -666,9 +741,9 @@ export async function handlePaymentSuccess(
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 ...capturedGatewayId,
                 description: autoRefundPendingDescription(
-                  gatewayAmountPaise > payment.amount
-                    ? `Over-capture surplus of ${gatewayAmountPaise - payment.amount}p on ${paymentIntentId} (capture amount ${gatewayAmountPaise}p ≠ expected ${payment.amount}p)`
-                    : `capture amount ${gatewayAmountPaise}p ≠ expected ${payment.amount}p`,
+                  gatewayAmountPaise > payment.amountPaise
+                    ? `Over-capture surplus of ${gatewayAmountPaise - payment.amountPaise}p on ${paymentIntentId} (capture amount ${gatewayAmountPaise}p ≠ expected ${payment.amountPaise}p)`
+                    : `capture amount ${gatewayAmountPaise}p ≠ expected ${payment.amountPaise}p`,
                 ),
               },
             });
@@ -678,7 +753,7 @@ export async function handlePaymentSuccess(
                 paymentId: payment.id,
                 orderId: paymentIntentId,
                 observedStatus: payment.paymentStatus,
-                reason: `capture amount ${gatewayAmountPaise}p ≠ expected ${payment.amount}p`,
+                reason: `capture amount ${gatewayAmountPaise}p ≠ expected ${payment.amountPaise}p`,
               });
             } else {
               await parkCapture();
@@ -691,7 +766,7 @@ export async function handlePaymentSuccess(
                 payment_intent: paymentIntentId,
                 user_id: payment.userId,
                 gateway_amount_paise: gatewayAmountPaise,
-                expected_amount_paise: payment.amount,
+                expected_amount_paise: payment.amountPaise,
                 action_required:
                   "auto-refund attempted; reconcile only if it failed",
                 timestamp: new Date().toISOString(),
@@ -701,7 +776,7 @@ export async function handlePaymentSuccess(
               outcome: "amount_mismatch",
               paymentId: payment.id,
               gatewayAmountPaise,
-              expectedAmount: payment.amount,
+              expectedAmount: payment.amountPaise,
             };
           }
 
@@ -819,7 +894,7 @@ export async function handlePaymentSuccess(
                   appointmentId: payment.appointmentId,
                   paymentIntent: paymentIntentId,
                   gatewayPaymentId: gatewayPaymentId ?? null,
-                  amountPaise: gatewayAmountPaise ?? payment.amount,
+                  amountPaise: gatewayAmountPaise ?? payment.amountPaise,
                   reason: refusal.reason,
                 },
                 correlationId: `parked-capture:${payment.id}`,
@@ -840,8 +915,8 @@ export async function handlePaymentSuccess(
                 payment_intent: paymentIntentId,
                 user_id: payment.userId,
                 user_email: payment.user.email,
-                amount: payment.amount,
-                currency: payment.currency,
+                amount: payment.amountPaise,
+                currency: SETTLEMENT_CURRENCY,
                 error: refusal.reason,
                 action_required: payment.appointmentId
                   ? "IMMEDIATE: confirm the existing booking by hand or refund in full"
@@ -1068,16 +1143,25 @@ export async function handlePaymentSuccess(
             payment.expiresAt < confirmNow;
 
           // A seat hold still live when the gateway took the money is honoured.
-          const paidInsideHold =
-            payment.expiresAt !== null &&
-            options?.gatewayCapturedAt !== undefined &&
-            options.gatewayCapturedAt <= payment.expiresAt;
+          const capture = await captureClock(tx, {
+            evidence: options?.captureTime,
+            expiresAt: payment.expiresAt,
+            now: confirmNow,
+            orderId: paymentIntentId,
+            gatewayPaymentId: gatewayPaymentId ?? payment.gatewayPaymentId,
+            paymentCreatedAt: payment.createdAt,
+          });
 
           const confirmResult = await confirmExistingAppointment(
             tx,
             appointment.id,
             payment.userId,
-            { holdExpired, now: confirmNow, paidInsideHold },
+            {
+              holdExpired,
+              now: confirmNow,
+              paidInsideHold: capture.paidInsideHold,
+              paidAt: capture.paidAt,
+            },
           );
 
           console.log(
@@ -1140,7 +1224,7 @@ export async function handlePaymentSuccess(
                 });
                 earningsCreatedInPhase1 = true;
                 console.log(
-                  `💰 Earnings record created atomically in Phase 1 for payment ${payment.id}, consultant ${resolvedInTx.consultantProfileId}`,
+                  `💰 Earnings record created atomically in Phase 1 for payment ${payment.id}, consultant ${resolvedInTx.expertProfileId}`,
                 );
               }
               await tx.$executeRaw`RELEASE SAVEPOINT sp_phase1_earnings`;
@@ -1152,7 +1236,11 @@ export async function handlePaymentSuccess(
                 phase1EarningsErr instanceof
                   Prisma.PrismaClientKnownRequestError &&
                 phase1EarningsErr.code === "P2034";
-              if (isRetryableSerialization) {
+              // A lock timeout fails the whole capture, so its door retries it later.
+              if (
+                isRetryableSerialization ||
+                isLockTimeout(phase1EarningsErr)
+              ) {
                 throw phase1EarningsErr;
               }
               console.warn(
@@ -1163,15 +1251,15 @@ export async function handlePaymentSuccess(
             }
             await recordReferralCaptureInSavepoint(tx, {
               paymentId: payment.id,
-              consultantProfileId: async () =>
-                preplanned?.resolvedPayment.consultantProfileId ??
+              expertProfileId: async () =>
+                preplanned?.resolvedPayment.expertProfileId ??
                 (
                   await resolvePaymentForEarnings(
                     { id: payment.id },
                     metadata.appointmentType,
                     tx,
                   )
-                )?.consultantProfileId,
+                )?.expertProfileId,
             });
           }
           const appointmentForEmails = blocked
@@ -1229,8 +1317,8 @@ export async function handlePaymentSuccess(
             appointmentType: metadata.appointmentType,
             userId: payment.userId,
             userName: payment.user.name,
-            amount: payment.amount,
-            currency: payment.currency,
+            amount: payment.amountPaise,
+            currency: SETTLEMENT_CURRENCY,
             capturedAfterTerminal: confirmResult.capturedAfterTerminal,
             doubleBookingBlocked: confirmResult.doubleBookingBlocked ?? false,
             seatReleased: confirmResult.seatReleased ?? false,
@@ -1257,7 +1345,7 @@ export async function handlePaymentSuccess(
     if (!isExclusionViolation(err)) throw err;
     const loser = await prisma.payment.findUnique({
       where: { paymentIntent: paymentIntentId },
-      select: { id: true, paymentStatus: true, amount: true },
+      select: { id: true, paymentStatus: true, amountPaise: true },
     });
     if (!loser) throw err;
     const restamped = await prisma.$transaction(async (tx) => {
@@ -1275,7 +1363,7 @@ export async function handlePaymentSuccess(
       if (stamped.count === 1) {
         await postUnappliedReceipt(tx, {
           paymentId: loser.id,
-          capturedPaise: gatewayAmountPaise ?? loser.amount,
+          capturedPaise: gatewayAmountPaise ?? loser.amountPaise,
         });
       }
       return stamped;
@@ -1322,6 +1410,12 @@ export async function handlePaymentSuccess(
   }
 
   if (!txResult) return null;
+  if (
+    txResult.outcome === "parked_unapplied" ||
+    txResult.outcome === "parked_not_inr"
+  ) {
+    return txResult.outcome;
+  }
 
   if (txResult.outcome === "amount_mismatch") {
     const refundablePaise = Math.min(
@@ -1523,7 +1617,7 @@ export async function handlePaymentSuccess(
         });
 
         console.log(
-          `💰 Earnings record created for payment ${paymentId}, consultant ${resolved.consultantProfileId}`,
+          `💰 Earnings record created for payment ${paymentId}, consultant ${resolved.expertProfileId}`,
         );
       }
     } catch (earningsError) {
@@ -1560,13 +1654,11 @@ export async function handlePaymentSuccess(
       );
 
       const consultantProfileData =
-        appointmentForNotif?.consultation?.consultationPlan
-          ?.consultantProfile ||
-        appointmentForNotif?.subscription?.subscriptionPlan
-          ?.consultantProfile ||
-        appointmentForNotif?.webinar?.webinarPlan?.consultantProfile ||
-        appointmentForNotif?.class?.classPlan?.consultantProfile ||
-        appointmentForNotif?.trial?.subscriptionPlan?.consultantProfile;
+        appointmentForNotif?.consultation?.consultationPlan?.expertProfile ||
+        appointmentForNotif?.mentorship?.mentorshipPlan?.expertProfile ||
+        appointmentForNotif?.webinar?.webinarPlan?.expertProfile ||
+        appointmentForNotif?.class?.classPlan?.expertProfile ||
+        appointmentForNotif?.trial?.mentorshipPlan?.expertProfile;
 
       const consultantNameForNotif =
         consultantProfileData?.user?.name || "Consultant";
@@ -1577,10 +1669,10 @@ export async function handlePaymentSuccess(
           ? "Trial session"
           : planTitleOrSessionLabel(
               appointmentForNotif?.consultation?.consultationPlan?.title ??
-                appointmentForNotif?.subscription?.subscriptionPlan?.title ??
+                appointmentForNotif?.mentorship?.mentorshipPlan?.title ??
                 appointmentForNotif?.webinar?.webinarPlan?.title ??
                 appointmentForNotif?.class?.classPlan?.title ??
-                appointmentForNotif?.trial?.subscriptionPlan?.title ??
+                appointmentForNotif?.trial?.mentorshipPlan?.title ??
                 null,
               metadata.appointmentType,
             );
@@ -1724,8 +1816,7 @@ export async function handlePaymentFailure(
         id: true,
         paymentStatus: true,
         appointmentId: true,
-        amount: true,
-        currency: true,
+        amountPaise: true,
         expiresAt: true,
         user: { select: { email: true, name: true } },
       },
@@ -1737,7 +1828,7 @@ export async function handlePaymentFailure(
       prePayment.appointmentId
     ) {
       preRenderedFailedEmail = await preparePaymentFailedEmail(
-        { ...prePayment, failureReason },
+        { ...prePayment, failureReason, currency: SETTLEMENT_CURRENCY },
         prisma,
       );
     }
@@ -1748,7 +1839,7 @@ export async function handlePaymentFailure(
   const staged = await prisma.$transaction(async (tx) => {
     const consultantUserSelect = {
       select: {
-        consultantProfile: {
+        expertProfile: {
           select: { user: { select: { id: true, name: true } } },
         },
       },
@@ -1760,8 +1851,7 @@ export async function handlePaymentFailure(
         paymentStatus: true,
         userId: true,
         appointmentId: true,
-        amount: true,
-        currency: true,
+        amountPaise: true,
         expiresAt: true,
         user: { select: { email: true, name: true } },
         appointment: {
@@ -1771,8 +1861,8 @@ export async function handlePaymentFailure(
             consultation: {
               select: { consultationPlan: consultantUserSelect },
             },
-            subscription: {
-              select: { subscriptionPlan: consultantUserSelect },
+            mentorship: {
+              select: { mentorshipPlan: consultantUserSelect },
             },
           },
         },
@@ -1878,15 +1968,14 @@ export async function handlePaymentFailure(
 
     const failedEmail = await stagePaymentFailedEmail(
       tx,
-      { ...payment, failureReason },
+      { ...payment, failureReason, currency: SETTLEMENT_CURRENCY },
       preRenderedFailedEmail,
     );
 
     const consultantUser =
-      payment.appointment?.consultation?.consultationPlan?.consultantProfile
+      payment.appointment?.consultation?.consultationPlan?.expertProfile
         ?.user ||
-      payment.appointment?.subscription?.subscriptionPlan?.consultantProfile
-        ?.user;
+      payment.appointment?.mentorship?.mentorshipPlan?.expertProfile?.user;
 
     const consultantName = consultantUser?.name || "Consultant";
     const appointmentType =
@@ -1895,8 +1984,8 @@ export async function handlePaymentFailure(
     const bell = await notifyPaymentFailed(
       payment.userId,
       {
-        amount: payment.amount,
-        currency: payment.currency,
+        amount: payment.amountPaise,
+        currency: SETTLEMENT_CURRENCY,
         consultantName,
         appointmentType,
         failureReason: failureReason ?? "",
@@ -1991,6 +2080,8 @@ async function confirmSeatAfterCapture(
     holdExpired: boolean;
     /** The gateway took the money while the hold was live: only an ended event or a busy buyer refuses. */
     paidInsideHold: boolean;
+    /** When the gateway took the money, read against a sale close; absent, the processing time. */
+    paidAt?: (closesAt: Date) => Date;
   },
 ): Promise<SeatCaptureOutcome> {
   // A HELD seat is promoted only while checkout would still sell it to this
@@ -2056,11 +2147,12 @@ async function confirmSeatAfterCapture(
 }
 
 /**
- * Why checkout would not sell this seat to this buyer now, or null: the sale
- * rule of the webinar and class checkout handlers (a session ahead, enrolment
- * open), room for a seat whose hold lapsed, then the buyer's own calendar.
- * A seat paid for inside its hold skips the enrolment rule: it is refused only
- * when the event is over, has no place left, or the buyer is busy.
+ * Why checkout would not sell this seat to this buyer now, or null: a buyer
+ * whose account is erased, then the sale rule of the webinar and class checkout
+ * handlers (a session ahead, enrolment open), room for a seat whose hold
+ * lapsed, then the buyer's own calendar. A seat paid for inside its hold skips
+ * the enrolment rule: it is refused only when the buyer is erased, the event is
+ * over, it has no place left, or the buyer is busy.
  */
 async function heldSeatRefusal(
   tx: Tx,
@@ -2072,9 +2164,15 @@ async function heldSeatRefusal(
     now: Date;
     holdExpired: boolean;
     paidInsideHold: boolean;
+    paidAt?: (closesAt: Date) => Date;
   },
 ): Promise<string | null> {
   const { kind, eventId, now } = args;
+  // First, under a lock on the buyer's row: an erasure either waits for this
+  // confirmation and then sees the paid seat, or has committed and is seen here.
+  if (await isUserErasedForShare(tx, args.userId)) {
+    return "the buyer's account has been erased";
+  }
   const sessions = await tx.appointmentOccurrence.findMany({
     where: {
       appointment:
@@ -2100,13 +2198,23 @@ async function heldSeatRefusal(
     const first = sessions.find((s) => !isDeadOccurrence(s));
     if (!first) return "the webinar has no live session";
     if (first.endsAt < now) return "the webinar has ended";
+    // Checkout's own sale rule, judged when the gateway took the money; a seat paid inside its hold skips it.
+    if (
+      !args.paidInsideHold &&
+      webinarSaleClosed(
+        first.startsAt,
+        args.paidAt ? args.paidAt(first.startsAt) : now,
+      )
+    ) {
+      return "the webinar has started";
+    }
   } else {
     const batch = await tx.class.findUnique({
       where: { id: eventId },
       select: {
         classPlan: {
           select: {
-            price: true,
+            pricePaise: true,
             totalSessions: true,
             lateJoinUntilSession: true,
           },
@@ -2119,12 +2227,17 @@ async function heldSeatRefusal(
     if (args.paidInsideHold) {
       if (!last) return "the class has no session ahead";
     } else {
-      const enrolment = classEnrolmentFrom({
-        pricePaise: batch.classPlan.price,
+      const plan = {
+        pricePaise: batch.classPlan.pricePaise,
         N: batch.classPlan.totalSessions,
         lateJoinUntilSession: batch.classPlan.lateJoinUntilSession,
         sessions,
-        now,
+      };
+      // Checkout's own enrolment rule, judged when the gateway took the money.
+      const closesAt = classEnrolmentClosesAt(plan);
+      const enrolment = classEnrolmentFrom({
+        ...plan,
+        now: closesAt && args.paidAt ? args.paidAt(closesAt) : now,
       });
       if (enrolment.state !== "open") {
         return `enrolment for the class is ${enrolment.state}`;
@@ -2319,7 +2432,7 @@ async function confirmApprovalStatus(
       }
     }
   } else {
-    const subscription = await tx.subscription.findUnique({
+    const subscription = await tx.mentorship.findUnique({
       where: { id: entityId },
       select: { status: true },
     });
@@ -2363,6 +2476,8 @@ export async function confirmExistingAppointment(
     now?: Date;
     /** The gateway took the money at or before the seat's hold deadline. */
     paidInsideHold?: boolean;
+    /** When the gateway took the money, read against a sale close; absent, the processing time decides. */
+    paidAt?: (closesAt: Date) => Date;
   },
 ): Promise<{
   capturedAfterTerminal: boolean;
@@ -2377,22 +2492,22 @@ export async function confirmExistingAppointment(
     include: {
       consultation: {
         include: {
-          consultationPlan: { select: { consultantProfileId: true } },
+          consultationPlan: { select: { expertProfileId: true } },
         },
       },
-      subscription: {
+      mentorship: {
         include: {
-          subscriptionPlan: { select: { consultantProfileId: true } },
+          mentorshipPlan: { select: { expertProfileId: true } },
         },
       },
       webinar: {
         include: {
-          webinarPlan: { select: { consultantProfileId: true } },
+          webinarPlan: { select: { expertProfileId: true } },
         },
       },
       class: {
         include: {
-          classPlan: { select: { consultantProfileId: true } },
+          classPlan: { select: { expertProfileId: true } },
         },
       },
     },
@@ -2404,7 +2519,7 @@ export async function confirmExistingAppointment(
   }
 
   // First-confirmed-wins overlap check for exclusive 1:1 booking types.
-  if (appointment.consultation || appointment.subscription) {
+  if (appointment.consultation || appointment.mentorship) {
     const mySlots = await tx.appointmentOccurrence.findMany({
       where: { appointmentId, isTentative: true, ...liveOccurrenceWhere },
       select: { id: true, startsAt: true, endsAt: true },
@@ -2419,13 +2534,13 @@ export async function confirmExistingAppointment(
       })
     ).map((p) => p.userId);
     const consultantProfileId =
-      appointment.consultation?.consultationPlan?.consultantProfileId ??
-      appointment.subscription?.subscriptionPlan?.consultantProfileId ??
-      appointment.webinar?.webinarPlan?.consultantProfileId ??
-      appointment.class?.classPlan?.consultantProfileId;
+      appointment.consultation?.consultationPlan?.expertProfileId ??
+      appointment.mentorship?.mentorshipPlan?.expertProfileId ??
+      appointment.webinar?.webinarPlan?.expertProfileId ??
+      appointment.class?.classPlan?.expertProfileId;
     // Co-host seats of the host, and of the payer when the payer is an expert too.
     const payerProfile = userId
-      ? await tx.consultantProfile.findUnique({
+      ? await tx.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
         })
@@ -2513,19 +2628,11 @@ export async function confirmExistingAppointment(
         select: { id: true, appointmentId: true },
       });
       if (conflict) {
-        reportSentryError(new Error("CONFIRMATION_BLOCKED_DOUBLE_BOOKING"), {
-          subsystem: "payments",
-          expected: true,
-          level: "warning",
-          tags: { expiredHold: String(holdExpired) },
-          contexts: {
-            booking: {
-              appointmentId,
-              conflictingAppointmentId: conflict.appointmentId,
-              slotId: slot.id,
-              expiredHold: holdExpired,
-            },
-          },
+        const correlationId = `double-booking-blocked:${appointmentId}`;
+        // The finding row is the once-only guard: a sweep re-drive of a blocked loser pages nothing new.
+        const alreadyRecorded = await tx.systemEvent.findFirst({
+          where: { correlationId, category: "PAYMENT" },
+          select: { id: true },
         });
         console.error(
           JSON.stringify({
@@ -2537,12 +2644,19 @@ export async function confirmExistingAppointment(
             timestamp: new Date().toISOString(),
           }),
         );
-        const correlationId = `double-booking-blocked:${appointmentId}`;
-        const alreadyRecorded = await tx.systemEvent.findFirst({
-          where: { correlationId, category: "PAYMENT" },
-          select: { id: true },
-        });
         if (!alreadyRecorded) {
+          // The finding's own error is the one event; the conflict rides on it as a breadcrumb.
+          addBreadcrumb({
+            category: "payments",
+            level: "warning",
+            message: "CONFIRMATION_BLOCKED_DOUBLE_BOOKING",
+            data: {
+              appointmentId,
+              conflictingAppointmentId: conflict.appointmentId,
+              slotId: slot.id,
+              expiredHold: holdExpired,
+            },
+          });
           await recordSystemErrorSafe({
             organizationId: null,
             category: "PAYMENT",
@@ -2603,6 +2717,7 @@ export async function confirmExistingAppointment(
       now: opts?.now ?? new Date(),
       holdExpired: opts?.holdExpired === true,
       paidInsideHold: opts?.paidInsideHold === true,
+      paidAt: opts?.paidAt,
     });
     if (seat.kind === "released" || seat.kind === "missing") {
       return { capturedAfterTerminal: true, seatReleased: true };
@@ -2646,6 +2761,7 @@ export async function confirmExistingAppointment(
       now: opts?.now ?? new Date(),
       holdExpired: opts?.holdExpired === true,
       paidInsideHold: opts?.paidInsideHold === true,
+      paidAt: opts?.paidAt,
     });
     if (seat.kind === "released" || seat.kind === "missing") {
       return { capturedAfterTerminal: true, seatReleased: true };
@@ -2682,11 +2798,11 @@ export async function confirmExistingAppointment(
     capturedAfterTerminal = capturedAfterTerminal || r.capturedAfterTerminal;
   }
 
-  if (appointment.subscription) {
+  if (appointment.mentorship) {
     const r = await confirmApprovalStatus(
       tx,
       "subscription",
-      appointment.subscription.id,
+      appointment.mentorship.id,
       appointmentId,
     );
     capturedAfterTerminal = capturedAfterTerminal || r.capturedAfterTerminal;
@@ -2741,7 +2857,7 @@ async function cleanupFailedPaymentAppointment(tx: Tx, appointmentId: string) {
     include: {
       occurrences: true,
       consultation: true,
-      subscription: true,
+      mentorship: true,
     },
   });
 
@@ -2759,7 +2875,7 @@ async function cleanupFailedPaymentAppointment(tx: Tx, appointmentId: string) {
       allowZero: true,
     });
 
-    if (appointment.consultation || appointment.subscription) {
+    if (appointment.consultation || appointment.mentorship) {
       const remainingSlots = await tx.appointmentOccurrence.count({
         where: { appointmentId, deletedAt: null },
       });
@@ -2785,15 +2901,15 @@ async function cleanupFailedPaymentAppointment(tx: Tx, appointmentId: string) {
             alreadyMovedOn("Consultation", appointment.consultation.id);
           }
         }
-        if (appointment.subscription) {
+        if (appointment.mentorship) {
           try {
             await transitionSubscriptionRequest(tx, {
-              where: { id: appointment.subscription.id },
+              where: { id: appointment.mentorship.id },
               ...expireArgs,
             });
           } catch (err) {
             if (!(err instanceof IllegalTransitionError)) throw err;
-            alreadyMovedOn("Subscription", appointment.subscription.id);
+            alreadyMovedOn("Subscription", appointment.mentorship.id);
           }
         }
       }
@@ -2815,7 +2931,7 @@ async function closeStartedBeforePayment(
   appointment: {
     id: string;
     consultation: { id: string } | null;
-    subscription: { id: string } | null;
+    mentorship: { id: string } | null;
   },
 ): Promise<void> {
   const meta = {
@@ -2834,10 +2950,10 @@ async function closeStartedBeforePayment(
         ...meta,
         where: { id: appointment.consultation.id },
       });
-    } else if (appointment.subscription) {
+    } else if (appointment.mentorship) {
       await transitionSubscriptionRequest(tx, {
         ...meta,
-        where: { id: appointment.subscription.id },
+        where: { id: appointment.mentorship.id },
       });
     }
   } catch (error) {
@@ -2880,22 +2996,22 @@ async function loadStartedBeforePaymentNotice(
           consultationPlan: {
             select: {
               title: true,
-              consultantProfile: {
+              expertProfile: {
                 select: { user: { select: { name: true } } },
               },
             },
           },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           requestedBy: {
             select: { user: { select: { id: true, name: true } } },
           },
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               title: true,
-              consultantProfile: {
+              expertProfile: {
                 select: { user: { select: { name: true } } },
               },
             },
@@ -2904,22 +3020,22 @@ async function loadStartedBeforePaymentNotice(
       },
     },
   });
-  const request = row?.consultation ?? row?.subscription;
+  const request = row?.consultation ?? row?.mentorship;
   const consultee = request?.requestedBy?.user;
   if (!row || !request || !consultee) return null;
   const plan =
     "consultationPlan" in request
       ? request.consultationPlan
-      : request.subscriptionPlan;
+      : request.mentorshipPlan;
   return {
     appointmentId,
     organizationId: row.organizationId,
     consulteeUserId: consultee.id,
     consulteeName: consultee.name ?? "Consultee",
-    consultantName: plan?.consultantProfile?.user?.name ?? "Consultant",
+    consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
     planTitle:
       plan?.title ?? (row.consultation ? "Consultation" : "Subscription"),
-    appointmentType: row.consultation ? "CONSULTATION" : "SUBSCRIPTION",
+    appointmentType: row.consultation ? "CONSULTATION" : "MENTORSHIP",
     startsAt: row.occurrences[0]?.startsAt ?? null,
     reason: STARTED_BEFORE_PAYMENT_REASON,
   };
@@ -2945,7 +3061,7 @@ async function stageStartedBeforePaymentNotice(
     return staged;
   } catch (error) {
     await tx.$executeRaw`ROLLBACK TO SAVEPOINT sp_started_notice`;
-    if (isWriteConflict(error)) throw error;
+    if (isWriteConflict(error) || isLockTimeout(error)) throw error;
     reportSentryError(error, {
       subsystem: "payments",
       op: "capture.started-before-payment-notice.stage",
@@ -2968,11 +3084,11 @@ async function stageTrialPaidAfterStartNotice(
     const trial = await tx.trial.findUnique({
       where: { id: trialId },
       select: {
-        subscriptionPlan: { select: { title: true } },
-        consultantProfile: {
+        mentorshipPlan: { select: { title: true } },
+        expertProfile: {
           select: { user: { select: { id: true, name: true } } },
         },
-        consulteeProfile: {
+        learnerProfile: {
           select: { user: { select: { id: true, name: true } } },
         },
       },
@@ -2981,8 +3097,8 @@ async function stageTrialPaidAfterStartNotice(
       await tx.$executeRaw`RELEASE SAVEPOINT sp_trial_started_notice`;
       return null;
     }
-    const consultant = trial.consultantProfile.user;
-    const consultee = trial.consulteeProfile.user;
+    const consultant = trial.expertProfile.user;
+    const consultee = trial.learnerProfile.user;
     const userIds = [consultant.id, consultee.id];
     const consultantName = consultant.name || "Consultant";
     const consulteeName = consultee.name || "User";
@@ -2992,7 +3108,7 @@ async function stageTrialPaidAfterStartNotice(
       {
         consultantName,
         consulteeName,
-        planTitle: trial.subscriptionPlan.title,
+        planTitle: trial.mentorshipPlan.title,
         status: TrialStatus.CANCELLED,
         dashboardUrl,
       },
@@ -3003,7 +3119,7 @@ async function stageTrialPaidAfterStartNotice(
       trialId,
       userIds,
       kind: "TRIAL_CANCELLED",
-      planTitle: trial.subscriptionPlan.title,
+      planTitle: trial.mentorshipPlan.title,
       consultantUserId: consultant.id,
       consulteeUserId: consultee.id,
       consultantName,
@@ -3017,7 +3133,7 @@ async function stageTrialPaidAfterStartNotice(
     };
   } catch (error) {
     await tx.$executeRaw`ROLLBACK TO SAVEPOINT sp_trial_started_notice`;
-    if (isWriteConflict(error)) throw error;
+    if (isWriteConflict(error) || isLockTimeout(error)) throw error;
     reportSentryError(error, {
       subsystem: "payments",
       op: "capture.trial-paid-after-start-notice.stage",

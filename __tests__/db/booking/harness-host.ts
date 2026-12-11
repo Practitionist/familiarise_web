@@ -1,23 +1,25 @@
 /** 1:1 seeds for the database tier: published hosts, plans, buyers and requests. */
 import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
   seedConsultee,
+  seedHost,
   type SeededConsultee,
   type SeededHost,
 } from "./harness";
 
 /** One custom row covering the next 30 days, so coverage checks pass for any future hour. */
 export async function publishEveryHour(host: SeededHost) {
-  await prisma.consultantProfile.update({
-    where: { id: host.consultantProfileId },
+  await prisma.expertProfile.update({
+    where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED", scheduleType: "CUSTOM" },
   });
   await prisma.availabilityWindowCustom.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       startsAt: new Date(Date.now() - HOUR_MS),
       endsAt: new Date(Date.now() + 30 * 24 * HOUR_MS),
     },
@@ -29,15 +31,15 @@ export async function publishOnly(
   host: SeededHost,
   window: { startsAt: Date; endsAt: Date },
 ) {
-  await prisma.consultantProfile.update({
-    where: { id: host.consultantProfileId },
+  await prisma.expertProfile.update({
+    where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED", scheduleType: "CUSTOM" },
   });
   await prisma.availabilityWindowCustom.deleteMany({
-    where: { consultantProfileId: host.consultantProfileId },
+    where: { expertProfileId: host.expertProfileId },
   });
   await prisma.availabilityWindowCustom.create({
-    data: { consultantProfileId: host.consultantProfileId, ...window },
+    data: { expertProfileId: host.expertProfileId, ...window },
   });
 }
 
@@ -45,8 +47,8 @@ export async function seedConsultationPlan(host: SeededHost, title: string) {
   return prisma.consultationPlan.create({
     data: {
       title,
-      price: BigInt(100_000),
-      consultantProfileId: host.consultantProfileId,
+      pricePaise: BigInt(100_000),
+      expertProfileId: host.expertProfileId,
       durationInHours: 1,
     },
   });
@@ -55,8 +57,8 @@ export async function seedConsultationPlan(host: SeededHost, title: string) {
 /** A consultee who can check out (billing state recorded). */
 export async function seedBuyer(): Promise<SeededConsultee> {
   const buyer = await seedConsultee();
-  await prisma.consulteeProfile.update({
-    where: { id: buyer.consulteeProfileId },
+  await prisma.learnerProfile.update({
+    where: { id: buyer.learnerProfileId },
     data: { billingStateCode: "29" },
   });
   return buyer;
@@ -74,9 +76,9 @@ export async function seedPaidTrialHold(
   const startsAt = futureAt(5, 10);
   const trial = await prisma.$transaction((tx) =>
     bookTrialInTx(tx, {
-      consulteeProfileId: buyer.consulteeProfileId,
-      consultantProfileId: host.consultantProfileId,
-      subscriptionPlanId,
+      learnerProfileId: buyer.learnerProfileId,
+      expertProfileId: host.expertProfileId,
+      mentorshipPlanId: subscriptionPlanId,
       organizationId: null,
       consulteeUserId: buyer.userId,
       consultantUserId: host.userId,
@@ -88,9 +90,9 @@ export async function seedPaidTrialHold(
   );
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(20_000),
-      originalAmount: BigInt(20_000),
-      paymentMethod: "card",
+      amountPaise: BigInt(20_000),
+      originalAmountPaise: BigInt(20_000),
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "PENDING",
@@ -104,6 +106,71 @@ export async function seedPaidTrialHold(
   return { buyer, trial, payment, startsAt };
 }
 
+/** The first whole hour at least `hours` from now. */
+export const hoursAhead = (hours: number) =>
+  new Date(Math.ceil((Date.now() + hours * HOUR_MS) / HOUR_MS) * HOUR_MS);
+
+/** POST a JSON body to one of an appointment's doors. */
+export function postToAppointment<R>(
+  handler: (
+    request: NextRequest,
+    context: { params: Promise<{ appointmentId: string }> },
+  ) => R,
+  path: string,
+  appointmentId: string,
+  body: unknown,
+): R {
+  return handler(
+    new NextRequest(
+      `http://localhost/api/appointments/${appointmentId}${path}`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      },
+    ),
+    { params: Promise.resolve({ appointmentId }) },
+  );
+}
+
+/** A free trial scheduled five days out, on a host who publishes every hour. */
+export async function seedScheduledFreeTrial(planTitle: string) {
+  // Lazy: the trial booking graph loads only for suites that seed one.
+  const { bookTrialInTx } = await import("../../../lib/trials/book-trial");
+  const host = await seedHost();
+  await publishEveryHour(host);
+  const buyer = await seedBuyer();
+  const plan = await prisma.mentorshipPlan.create({
+    data: {
+      title: planTitle,
+      pricePaise: BigInt(400_000),
+      expertProfileId: host.expertProfileId,
+      sessionsPerWeek: 1,
+      durationInMonths: 1,
+      sessionDurationInHours: 1,
+      totalSessions: 4,
+      trialEnabled: true,
+      trialDurationMinutes: 30,
+    },
+  });
+  const startsAt = hoursAhead(24 * 5);
+  const trial = await prisma.$transaction((tx) =>
+    bookTrialInTx(tx, {
+      learnerProfileId: buyer.learnerProfileId,
+      expertProfileId: host.expertProfileId,
+      mentorshipPlanId: plan.id,
+      organizationId: null,
+      consulteeUserId: buyer.userId,
+      consultantUserId: host.userId,
+      paid: false,
+      agreedPricePaise: 0,
+      startsAt,
+      endsAt: new Date(startsAt.getTime() + 30 * 60_000),
+    }),
+  );
+  return { host, buyer, trial, startsAt };
+}
+
 /** A consultation request awaiting its times (no appointment yet). */
 export async function seedRequest(
   host: SeededHost,
@@ -113,7 +180,7 @@ export async function seedRequest(
   const consultation = await prisma.consultation.create({
     data: {
       consultationPlanId: plan.id,
-      requestedById: consultee.consulteeProfileId,
+      requestedById: consultee.learnerProfileId,
       status: "PENDING",
       bookingSource: "REQUEST_SUBMITTED",
     },

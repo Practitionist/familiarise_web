@@ -161,7 +161,7 @@ describe("re-buying a webinar seat after an EXPIRED payment on the same appointm
         {
           appointmentId: APPT,
           userId: BUYER,
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: "HELD",
         },
       ],
@@ -183,7 +183,7 @@ describe("the other prior-row shapes on the same seat", () => {
   it("refuses a fully refunded seat with a typed 409 before any gateway order", async () => {
     Object.assign(payments[0], {
       paymentStatus: "SUCCEEDED",
-      amount: 100_000,
+      amountPaise: 100_000,
       refunds: [{ amountPaise: 100_000 }],
     });
     const { error } = await run();
@@ -258,7 +258,7 @@ describe("rejoining a free webinar seat its holder left", () => {
   it("answers with the earlier payment and its own stored intent, writing no new payment", async () => {
     const freeWebinar = {
       ...webinar,
-      webinarPlan: { ...webinar.webinarPlan, price: 0 },
+      webinarPlan: { ...webinar.webinarPlan, pricePaise: 0 },
     };
     overrides["webinar.findUnique"] = () => freeWebinar;
     payments = [
@@ -268,8 +268,8 @@ describe("rejoining a free webinar seat its holder left", () => {
         appointmentId: APPT,
         paymentIntent: "free_first_registration",
         paymentStatus: "SUCCEEDED",
-        amount: 0,
-        originalAmount: 0,
+        amountPaise: 0,
+        originalAmountPaise: 0,
         refunds: [],
         appointmentParticipants: [
           { id: "part-1", status: "CANCELLED", removedByUserId: null },
@@ -296,7 +296,7 @@ describe("rejoining a free webinar seat its holder left", () => {
   it("hands the booked notice the join this commit wrote, read in the commit", async () => {
     overrides["webinar.findUnique"] = () => ({
       ...webinar,
-      webinarPlan: { ...webinar.webinarPlan, price: 0 },
+      webinarPlan: { ...webinar.webinarPlan, pricePaise: 0 },
     });
     payments = [
       {
@@ -305,8 +305,8 @@ describe("rejoining a free webinar seat its holder left", () => {
         appointmentId: APPT,
         paymentIntent: "free_first_registration",
         paymentStatus: "SUCCEEDED",
-        amount: 0,
-        originalAmount: 0,
+        amountPaise: 0,
+        originalAmountPaise: 0,
         refunds: [],
         appointmentParticipants: [
           { id: "part-1", status: "CANCELLED", removedByUserId: null },
@@ -359,7 +359,7 @@ describe("a removal outlasts the removed seat's lapsed checkout", () => {
     async (status) => {
       Object.assign(payments[0], {
         paymentStatus: status,
-        amount: 100_000,
+        amountPaise: 100_000,
         refunds: [],
         appointmentParticipants: [removedSeat],
       });
@@ -379,7 +379,7 @@ describe("a removal outlasts the removed seat's lapsed checkout", () => {
 
   it("refuses an EXPIRED order on an unmarked seat whose conduct removal still stands", async () => {
     Object.assign(payments[0], {
-      amount: 100_000,
+      amountPaise: 100_000,
       refunds: [],
       appointmentParticipants: [{ ...removedSeat, removedByUserId: null }],
     });
@@ -429,7 +429,7 @@ describe("a rejoin reads the event's price under the checkout lock", () => {
       ...webinar,
       webinarPlan: {
         ...webinar.webinarPlan,
-        price: reads++ === 0 ? 0 : 50_000,
+        pricePaise: reads++ === 0 ? 0 : 50_000,
       },
     });
     payments = [
@@ -439,8 +439,8 @@ describe("a rejoin reads the event's price under the checkout lock", () => {
         appointmentId: APPT,
         paymentIntent: "free_first_registration",
         paymentStatus: "SUCCEEDED",
-        amount: 0,
-        originalAmount: 0,
+        amountPaise: 0,
+        originalAmountPaise: 0,
         refunds: [],
         appointmentParticipants: [
           { id: "part-1", status: "CANCELLED", removedByUserId: null },

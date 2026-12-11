@@ -38,6 +38,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { istDateKey, istMonthStart } from "@/lib/compliance/ist-period";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { isWalletFrozen } from "@/lib/payments/wallet-freeze";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
@@ -58,13 +59,12 @@ export async function GET(
 
   const billingAccount = await prisma.billingAccount.findFirst({
     where: { ownerOrgId: orgId },
-    // #777 §B — creditLimit drives the INVOICE credit-limit visibility line.
-    select: { id: true, fundingSource: true, creditLimit: true },
+    // creditLimitPaise drives the INVOICE credit-limit visibility line.
+    select: { id: true, fundingSource: true, creditLimitPaise: true },
   });
 
-  const startOfMonth = new Date();
-  startOfMonth.setUTCDate(1);
-  startOfMonth.setUTCHours(0, 0, 0, 0);
+  // Month-to-date is the IST calendar month.
+  const startOfMonth = istMonthStart(istDateKey().slice(0, 7));
 
   const monthOrgSpend = {
     ...orgFundedPaymentWhere(orgId),
@@ -82,7 +82,7 @@ export async function GET(
   ] = await Promise.all([
     prisma.payment.aggregate({
       where: monthOrgSpend,
-      _sum: { amount: true },
+      _sum: { amountPaise: true },
       _count: { _all: true },
     }),
     prisma.refund.aggregate({
@@ -139,7 +139,7 @@ export async function GET(
                 flatFeePaise: true,
                 currentCycleStart: true,
                 currentCycleEnd: true,
-                nextInvoiceDate: true,
+                nextInvoiceAt: true,
               },
             },
           },
@@ -182,10 +182,10 @@ export async function GET(
     dunningSuspendedInvoiceNumber: suspendingInvoice?.invoiceNumber ?? null,
     fundingSource: billingAccount?.fundingSource ?? null,
     // null = unlimited (#777 §B credit-limit visibility).
-    creditLimitPaise: billingAccount?.creditLimit ?? null,
+    creditLimitPaise: billingAccount?.creditLimitPaise ?? null,
     monthToDate: {
       net:
-        sumPaise(monthAgg._sum.amount) -
+        sumPaise(monthAgg._sum.amountPaise) -
         sumPaise(monthRefundAgg._sum.amountPaise),
       paymentCount: monthAgg._count._all,
     },
@@ -215,8 +215,8 @@ export async function GET(
                   licenseContract.subscription.currentCycleStart.toISOString(),
                 currentCycleEnd:
                   licenseContract.subscription.currentCycleEnd.toISOString(),
-                nextInvoiceDate:
-                  licenseContract.subscription.nextInvoiceDate.toISOString(),
+                nextInvoiceAt:
+                  licenseContract.subscription.nextInvoiceAt.toISOString(),
               }
             : null,
         }

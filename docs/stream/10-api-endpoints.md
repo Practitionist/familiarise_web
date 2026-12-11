@@ -506,7 +506,7 @@ console.log(result);
       "name": "Johnny Smith",
       "email": "johnny@example.com",
       "image": null,
-      "role": "CONSULTEE"
+      "role": "LEARNER"
     }
   ]
 }
@@ -541,7 +541,7 @@ const result = await response.json();
       "name": "Janet Brown",
       "email": "janet@example.com",
       "image": null,
-      "role": "CONSULTEE",
+      "role": "LEARNER",
       "hasRelationship": false
     }
   ]
@@ -616,8 +616,8 @@ Provides comprehensive debugging information about a user's Stream Chat connecti
     name: string | null,
     email: string,
     role: string,
-    consultantProfileId: string | null,
-    consulteeProfileId: string | null
+    expertProfileId: string | null,
+    learnerProfileId: string | null
   },
   channels: Array<{
     id: string,
@@ -704,8 +704,8 @@ console.log(result);
     "name": "John Doe",
     "email": "john@example.com",
     "role": "CONSULTANT",
-    "consultantProfileId": "consultant-456",
-    "consulteeProfileId": null
+    "expertProfileId": "consultant-456",
+    "learnerProfileId": null
   },
   "channels": [
     {

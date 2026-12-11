@@ -21,6 +21,7 @@ import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import type { UpsertRefusal } from "@/lib/stream/connect-failure";
 import * as Sentry from "@sentry/nextjs";
 import { getSession } from "@/lib/auth-server";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 // Input validation schemas
 const userIdSchema = z.string().min(1, "User ID is required");
@@ -57,6 +58,13 @@ type StreamActorContext = {
   userId: string | null;
   role: string | null;
 };
+
+const REQUESTER_USER_SELECT = {
+  requestedBy: { select: { user: { select: { id: true } } } },
+} as const;
+const PLAN_HOST_USER_SELECT = {
+  select: { expertProfile: { select: { user: { select: { id: true } } } } },
+} as const;
 
 async function requireAuthenticatedStreamActor(
   targetIds: string[],
@@ -385,40 +393,42 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
   try {
     // Fetch current user's profile IDs once
     const [currentUser, users] = await Promise.all([
-      prisma.user.findUnique({
-        where: { id: validatedUserId },
-        select: { consultantProfileId: true, consulteeProfileId: true },
-      }),
-      prisma.user.findMany({
-        where: {
-          AND: [
-            { id: { not: validatedUserId } },
-            {
-              NOT: [
-                { id: { startsWith: "recording-egress-" } },
-                { id: { startsWith: "system-" } },
-              ],
-            },
-            {
-              OR: [
-                { name: { contains: validatedTerm, mode: "insensitive" } },
-                { email: { contains: validatedTerm, mode: "insensitive" } },
-              ],
-            },
-          ],
-        },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          image: true,
-          role: true,
-          consultantProfileId: true,
-          consulteeProfileId: true,
-        },
-        take: SEARCH_CANDIDATE_LIMIT,
-        orderBy: [{ name: "asc" }],
-      }),
+      prisma.user
+        .findUnique({
+          where: { id: validatedUserId },
+          select: PERSONA_PROFILE_SELECT,
+          relationLoadStrategy: "join",
+        })
+        .then((row) => row && personaProfileIds(row)),
+      prisma.user
+        .findMany({
+          where: {
+            AND: [
+              // Stream's system and recording users live only in Stream, never in this table.
+              { id: { not: validatedUserId } },
+              {
+                OR: [
+                  { name: { contains: validatedTerm, mode: "insensitive" } },
+                  { email: { contains: validatedTerm, mode: "insensitive" } },
+                ],
+              },
+            ],
+          },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            image: true,
+            role: true,
+            ...PERSONA_PROFILE_SELECT,
+          },
+          take: SEARCH_CANDIDATE_LIMIT,
+          orderBy: [{ name: "asc" }],
+          relationLoadStrategy: "join",
+        })
+        .then((rows) =>
+          rows.map((row) => ({ ...row, ...personaProfileIds(row) })),
+        ),
     ]);
 
     // No caller profile means no relationship is derivable, so nothing is
@@ -432,133 +442,98 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
 
     // Batch: find all related user IDs in a few queries instead of N+1
     const resultConsultantProfileIds = users
-      .map((u) => u.consultantProfileId)
+      .map((u) => u.expertProfileId)
       .filter((id): id is string => !!id);
-    const resultConsulteeProfileIds = users
-      .map((u) => u.consulteeProfileId)
+    const resultLearnerProfileIds = users
+      .map((u) => u.learnerProfileId)
       .filter((id): id is string => !!id);
 
     const relatedUserIds = new Set<string>();
+    const addRequesterIds = (
+      rows: { requestedBy?: { user?: { id: string } | null } | null }[],
+    ) =>
+      rows.forEach((r) => {
+        if (r.requestedBy?.user?.id) relatedUserIds.add(r.requestedBy.user.id);
+      });
+    const addHostIds = (
+      plans: ({
+        expertProfile?: { user?: { id: string } | null } | null;
+      } | null)[],
+    ) =>
+      plans.forEach((plan) => {
+        if (plan?.expertProfile?.user?.id)
+          relatedUserIds.add(plan.expertProfile.user.id);
+      });
 
     // Build parallel batched relationship queries
     const relationshipQueries: Promise<void>[] = [];
 
     // Current user is consultant → find consultees among results
-    if (
-      currentUser.consultantProfileId &&
-      resultConsulteeProfileIds.length > 0
-    ) {
+    if (currentUser.expertProfileId && resultLearnerProfileIds.length > 0) {
       relationshipQueries.push(
         prisma.consultation
           .findMany({
             where: {
               consultationPlan: {
-                consultantProfileId: currentUser.consultantProfileId,
+                expertProfileId: currentUser.expertProfileId,
               },
-              requestedById: { in: resultConsulteeProfileIds },
+              requestedById: { in: resultLearnerProfileIds },
               status: dmEligibleStatusFilter(),
               ...excludeNonDmDirectBooking(),
             },
-            select: {
-              requestedBy: { select: { user: { select: { id: true } } } },
-            },
+            select: REQUESTER_USER_SELECT,
           })
-          .then((rows) =>
-            rows.forEach((r) => {
-              if (r.requestedBy?.user?.id)
-                relatedUserIds.add(r.requestedBy.user.id);
-            }),
-          ),
+          .then(addRequesterIds),
         // No `schedulingPeriodEndsAt` bound: under the ever-transacted rule a
         // lapsed subscription is still a relationship that happened, and the
         // window used to make this disagree with the search routes about who
         // counts as connected. Same set everywhere now — see
         // lib/stream/dm-eligibility.ts.
-        prisma.subscription
+        prisma.mentorship
           .findMany({
             where: {
-              subscriptionPlan: {
-                consultantProfileId: currentUser.consultantProfileId,
+              mentorshipPlan: {
+                expertProfileId: currentUser.expertProfileId,
               },
-              requestedById: { in: resultConsulteeProfileIds },
+              requestedById: { in: resultLearnerProfileIds },
               status: dmEligibleStatusFilter(),
               ...excludeNonDmDirectBooking(),
             },
-            select: {
-              requestedBy: { select: { user: { select: { id: true } } } },
-            },
+            select: REQUESTER_USER_SELECT,
           })
-          .then((rows) =>
-            rows.forEach((r) => {
-              if (r.requestedBy?.user?.id)
-                relatedUserIds.add(r.requestedBy.user.id);
-            }),
-          ),
+          .then(addRequesterIds),
       );
     }
 
     // Current user is consultee → find consultants among results
-    if (
-      currentUser.consulteeProfileId &&
-      resultConsultantProfileIds.length > 0
-    ) {
+    if (currentUser.learnerProfileId && resultConsultantProfileIds.length > 0) {
       relationshipQueries.push(
         prisma.consultation
           .findMany({
             where: {
               consultationPlan: {
-                consultantProfileId: { in: resultConsultantProfileIds },
+                expertProfileId: { in: resultConsultantProfileIds },
               },
-              requestedById: currentUser.consulteeProfileId,
+              requestedById: currentUser.learnerProfileId,
               status: dmEligibleStatusFilter(),
               ...excludeNonDmDirectBooking(),
             },
-            select: {
-              consultationPlan: {
-                select: {
-                  consultantProfile: {
-                    select: { user: { select: { id: true } } },
-                  },
-                },
-              },
-            },
+            select: { consultationPlan: PLAN_HOST_USER_SELECT },
           })
-          .then((rows) =>
-            rows.forEach((r) => {
-              if (r.consultationPlan?.consultantProfile?.user?.id)
-                relatedUserIds.add(
-                  r.consultationPlan.consultantProfile.user.id,
-                );
-            }),
-          ),
-        prisma.subscription
+          .then((rows) => addHostIds(rows.map((r) => r.consultationPlan))),
+        prisma.mentorship
           .findMany({
             where: {
-              subscriptionPlan: {
-                consultantProfileId: { in: resultConsultantProfileIds },
+              mentorshipPlan: {
+                expertProfileId: { in: resultConsultantProfileIds },
               },
-              requestedById: currentUser.consulteeProfileId,
+              requestedById: currentUser.learnerProfileId,
               status: dmEligibleStatusFilter(),
               ...excludeNonDmDirectBooking(),
             },
-            select: {
-              subscriptionPlan: {
-                select: {
-                  consultantProfile: {
-                    select: { user: { select: { id: true } } },
-                  },
-                },
-              },
-            },
+            select: { mentorshipPlan: PLAN_HOST_USER_SELECT },
           })
-          .then((rows) =>
-            rows.forEach((r) => {
-              if (r.subscriptionPlan?.consultantProfile?.user?.id)
-                relatedUserIds.add(
-                  r.subscriptionPlan.consultantProfile.user.id,
-                );
-            }),
-          ),
+          .then((rows) => addHostIds(rows.map((r) => r.mentorshipPlan))),
       );
     }
 

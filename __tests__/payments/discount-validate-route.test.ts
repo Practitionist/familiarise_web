@@ -3,11 +3,9 @@
  */
 
 /**
- * #1584 P1-FX04c — POST /api/payments/discounts/validate re-implemented the
- * discount arithmetic and skipped the currency guard, so the preview could
- * disagree with checkout and a FIXED_AMOUNT non-INR code previewed as valid
- * and then failed at charge. The route now calls `computeDiscountPaise` and
- * `validateDiscountCurrency`, the same pair checkout uses.
+ * POST /api/payments/discounts/validate prices the discount with
+ * `computeDiscountPaise`, the arithmetic checkout uses, so the preview and the
+ * charge agree.
  */
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
@@ -24,7 +22,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     discountCode: { findUnique: (...a: unknown[]) => findUnique(...a) },
-    consultantProfile: {
+    expertProfile: {
       findUnique: async () => ({ id: "cp_1", userId: "expert_1" }),
     },
   },
@@ -56,6 +54,10 @@ const base = {
   maxUses: null,
   currentUses: 0,
   currency: "INR",
+  discountType: "PERCENTAGE",
+  percentBps: 2500,
+  amountPaise: null,
+  maxDiscountPaise: null,
 };
 
 beforeEach(() => jest.clearAllMocks());
@@ -67,27 +69,32 @@ describe("discount preview shares checkout's arithmetic and guard", () => {
     const code = {
       ...base,
       discountType: "PERCENTAGE",
-      discountValue: 25,
-      maxDiscount: 20_000,
+      percentBps: 2500,
+      amountPaise: null,
+      maxDiscountPaise: 20_000,
     };
     findUnique.mockResolvedValue(code);
 
     const res = await post({
       code: "save25",
       amount: 118_000,
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
     });
     const body = await res.json();
 
     expect(res.status).toBe(200);
     expect(body.valid).toBe(true);
+    // The wire names the value its type reads; there is no dual-unit discountValue.
+    expect(body).toMatchObject({ percentBps: 2500, amountPaise: null });
+    expect(body).not.toHaveProperty("discountValue");
     // The code's own 20,000 cap is above the floor checkout applies (unregistered, 10 % take):
     // 10 % of 118,000 less ceil(3.54 % of 118,000) = 11,800 − 4,178.
     expect(
       computeDiscountPaise(118_000, {
         discountType: "PERCENTAGE",
-        discountValue: 25,
-        maxDiscount: 20_000,
+        percentBps: 2500,
+        amountPaise: null,
+        maxDiscountPaise: 20_000,
       }),
     ).toBe(20_000);
     expect(body.discountAmount).toBe(
@@ -104,8 +111,9 @@ describe("discount preview shares checkout's arithmetic and guard", () => {
     findUnique.mockResolvedValue({
       ...base,
       discountType: "FIXED_AMOUNT",
-      discountValue: 5_000,
-      maxDiscount: null,
+      percentBps: null,
+      amountPaise: 5_000,
+      maxDiscountPaise: null,
       currency: "USD",
     });
 

@@ -220,7 +220,7 @@ export function UnpaidRequestedBookingControls({
 function deriveConsulteeActionMeta(vm: AppointmentVM) {
   // Both next steps open the expert's public profile, which 404s until it is served.
   const profileLinkable =
-    Boolean(vm.consultantProfileId) && vm.expertProfileIsPublic === true;
+    Boolean(vm.expertProfileId) && vm.expertProfileIsPublic === true;
   const canRebook =
     profileLinkable && (vm.bucket === "past" || vm.bucket === "cancelled");
   const seatGone = seatLapsedOrReleased(vm);
@@ -228,17 +228,17 @@ function deriveConsulteeActionMeta(vm: AppointmentVM) {
   const expertName = vm.counterpart.name || "Expert";
 
   const rawAppt = vm.raw.appointment;
-  const rawSub = rawAppt?.subscription ?? undefined;
+  const rawSub = rawAppt?.mentorship ?? undefined;
   const rawConsultation = rawAppt?.consultation ?? undefined;
 
   const expertUserId = seatGone ? null : consultantUserIdOf(vm);
 
   const subscriptionPlanId =
-    rawSub?.subscriptionPlan?.id ?? rawSub?.subscriptionPlanId ?? null;
+    rawSub?.mentorshipPlan?.id ?? rawSub?.mentorshipPlanId ?? null;
   const subscriptionId = rawSub?.id ?? null;
 
   const canRenewSubscription =
-    vm.kind === "SUBSCRIPTION" &&
+    vm.kind === "MENTORSHIP" &&
     (vm.status === "APPROVED" || vm.status === "COMPLETED") &&
     !hasLiveRenewal(readSubscriptionRenewal(rawSub)) &&
     Boolean(subscriptionPlanId) &&
@@ -268,11 +268,11 @@ function deriveConsulteeActionMeta(vm: AppointmentVM) {
   const isPendingRequestEntity =
     rawConsultation?.status === "PENDING" || rawSub?.status === "PENDING";
   const isVerifiedUnpaid =
-    Array.isArray(rawAppt?.payment) &&
-    rawAppt.payment.every((p) => p.paymentStatus !== "SUCCEEDED");
+    Array.isArray(rawAppt?.payments) &&
+    rawAppt.payments.every((p) => p.paymentStatus !== "SUCCEEDED");
   // A submitted request only: a pay-first hold has no expert answer to wait for.
   const isUnpaidRequested =
-    (vm.kind === "CONSULTATION" || vm.kind === "SUBSCRIPTION") &&
+    (vm.kind === "CONSULTATION" || vm.kind === "MENTORSHIP") &&
     vm.bookingSource !== "DIRECT_CHECKOUT" &&
     isPendingRequestEntity &&
     isVerifiedUnpaid;
@@ -280,15 +280,15 @@ function deriveConsulteeActionMeta(vm: AppointmentVM) {
   const initialRequestNotes =
     rawConsultation?.requestNotes ?? rawSub?.requestNotes ?? "";
   // A late capture could still confirm this booking, so rebooking may close its order first.
-  const rebookPayments = rawAppt?.payment ?? [];
+  const rebookPayments = rawAppt?.payments ?? [];
 
   return {
     canRebook,
     canAddToCalendar,
     expertName,
     expertUserId,
-    subscriptionPlanId,
-    subscriptionId,
+    mentorshipPlanId: subscriptionPlanId,
+    mentorshipId: subscriptionId,
     canRenewSubscription,
     remainingSessions,
     showLowSessionRenewalNudge,
@@ -317,8 +317,8 @@ export function ConsulteeExtraActions({
     canAddToCalendar,
     expertName,
     expertUserId,
-    subscriptionPlanId,
-    subscriptionId,
+    mentorshipPlanId: subscriptionPlanId,
+    mentorshipId: subscriptionId,
     canRenewSubscription,
     showLowSessionRenewalNudge,
     isCompletedOneOnOne,
@@ -363,7 +363,7 @@ export function ConsulteeExtraActions({
       )}
       {isCompletedOneOnOne && (
         <Button variant="default" size="sm" asChild>
-          <Link href={`/explore/experts/${vm.consultantProfileId}`}>
+          <Link href={`/explore/experts/${vm.expertProfileId}`}>
             <ArrowRight className="mr-1.5 h-4 w-4" />
             Continue with {expertName}
           </Link>
@@ -372,7 +372,7 @@ export function ConsulteeExtraActions({
       {canRebook && (
         <RequestAgainButton
           appointmentId={vm.appointmentId}
-          href={`/explore/experts/${vm.consultantProfileId}`}
+          href={`/explore/experts/${vm.expertProfileId}`}
           payments={rebookPayments}
           seat={isGroupKind(vm.kind)}
         >
@@ -390,7 +390,7 @@ export function TrialContinueCard({ vm }: Readonly<{ vm: AppointmentVM }>) {
   const completed = vm.status === "COMPLETED";
   if (
     vm.kind !== "TRIAL" ||
-    !vm.consultantProfileId ||
+    !vm.expertProfileId ||
     vm.expertProfileIsPublic !== true ||
     !(live || completed)
   ) {
@@ -419,7 +419,7 @@ export function TrialContinueCard({ vm }: Readonly<{ vm: AppointmentVM }>) {
         </p>
       </div>
       <Button size="sm" variant={completed ? "default" : "outline"} asChild>
-        <Link href={`/explore/experts/${vm.consultantProfileId}`}>
+        <Link href={`/explore/experts/${vm.expertProfileId}`}>
           <ArrowRight className="mr-1.5 h-4 w-4" />
           Continue with {expertName}
         </Link>
@@ -437,8 +437,8 @@ function ConsulteeNotices({
 }>) {
   const {
     expertName,
-    subscriptionPlanId,
-    subscriptionId,
+    mentorshipPlanId: subscriptionPlanId,
+    mentorshipId: subscriptionId,
     remainingSessions,
     showLowSessionRenewalNudge,
     isUnpaidRequested,

@@ -162,11 +162,11 @@ export async function POST(req: NextRequest) {
   const eventId = `${eventType}:${entityId}:${razorpayEventId}`;
 
   // Idempotency check (synchronous — must complete before returning 200)
-  const { isNew, claim, receivedAt } = await logWebhookEvent(
-    "razorpay",
+  const { isNew, claim, receivedAt, priorError } = await logWebhookEvent(
+    "RAZORPAY",
     eventId,
     eventType,
-    ingress.stored,
+    rawEvent,
     signature || undefined,
   );
 
@@ -187,6 +187,7 @@ export async function POST(req: NextRequest) {
       eventId,
       claim,
       receivedAt,
+      { priorError },
     );
   });
 

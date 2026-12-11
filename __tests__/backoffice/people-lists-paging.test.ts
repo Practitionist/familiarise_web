@@ -35,12 +35,12 @@ const ROWS: Record<string, unknown[]> = {
     {
       ...person,
       image: null,
-      role: "CONSULTEE",
+      role: "USER",
       onboardingCompleted: true,
       createdAt: AT,
     },
   ],
-  consultantProfileVerification: [
+  expertProfileVerification: [
     {
       id: "v-1",
       status: "PENDING",
@@ -51,7 +51,7 @@ const ROWS: Record<string, unknown[]> = {
       reviewedAt: null,
       reviewedById: null,
       reviewNotes: null,
-      consultantProfile: {
+      expertProfile: {
         id: "cp-1",
         userId: "u-2",
         description: null,
@@ -66,7 +66,7 @@ const ROWS: Record<string, unknown[]> = {
           bio: null,
           workExperiences: [],
           certifications: [],
-          education: [],
+          educations: [],
         },
         domain: { id: "d-1", name: "Careers" },
         subDomains: [],
@@ -109,13 +109,13 @@ const ROWS: Record<string, unknown[]> = {
       streamMessageId: null,
       streamChannelCid: null,
       reportCount: 1,
-      reportedBy: { ...person, image: null, role: "CONSULTEE" },
+      reportedBy: { ...person, image: null, role: "USER" },
       targetUser: {
         id: "u-2",
         name: "Aarav Anderson",
         email: "aarav@example.test",
         image: null,
-        role: "CONSULTANT",
+        role: "USER",
         banned: false,
         banExpires: null,
       },
@@ -125,7 +125,7 @@ const ROWS: Record<string, unknown[]> = {
         rating: 2,
         reviewDescription: "Late",
         appointmentId: null,
-        consultantProfile: { user: { name: "Aarav Anderson" } },
+        expertProfile: { user: { name: "Aarav Anderson" } },
       },
       organizationId: null,
       assignedToId: null,
@@ -136,7 +136,7 @@ const ROWS: Record<string, unknown[]> = {
       resolvedAt: null,
     },
   ],
-  consultantReview: [
+  expertReview: [
     {
       id: "rev-1",
       rating: 2,
@@ -151,7 +151,7 @@ const ROWS: Record<string, unknown[]> = {
       replyRemovedBy: null,
       editedAt: null,
       moderationActions: [],
-      consultantProfile: {
+      expertProfile: {
         id: "cp-1",
         user: {
           name: "Aarav Anderson",
@@ -159,7 +159,7 @@ const ROWS: Record<string, unknown[]> = {
           image: null,
         },
       },
-      consulteeProfile: {
+      learnerProfile: {
         id: "ce-1",
         user: { name: "Priya Anderson", image: null },
       },
@@ -178,7 +178,7 @@ const ROWS: Record<string, unknown[]> = {
       updatedAt: AT,
     },
   ],
-  newsletterSubscriber: [
+  newsletterMailingListMember: [
     {
       id: "s-1",
       email: "priya@example.test",
@@ -257,7 +257,7 @@ import {
   feedbackPageSchema,
   feeSchedulePageSchema,
   organizationListPageSchema,
-  subscriberPageSchema,
+  mailingListMemberPageSchema,
   userListPageSchema,
   verificationQueuePageSchema,
 } from "../../lib/backoffice/people-list-schemas";
@@ -301,7 +301,7 @@ const cases: ListCase[] = [
   },
   {
     name: "verification queue",
-    model: "consultantProfileVerification",
+    model: "expertProfileVerification",
     call: () => verificationsGet(req("/api/admin/verification")),
     schema: verificationQueuePageSchema,
     maxTake: 100,
@@ -325,7 +325,7 @@ const cases: ListCase[] = [
   },
   {
     name: "moderation reviews",
-    model: "consultantReview",
+    model: "expertReview",
     call: () => reviewsGet(req("/api/staff/moderation/reviews")),
     schema: moderationReviewsPageSchema,
     maxTake: 100,
@@ -340,10 +340,10 @@ const cases: ListCase[] = [
     corrupt: (b) => delete firstOf(b, "feedbacks").user,
   },
   {
-    name: "newsletter subscribers",
-    model: "newsletterSubscriber",
+    name: "newsletter mailing-list members",
+    model: "newsletterMailingListMember",
     call: () => newsletterGet(req("/api/admin/newsletter")),
-    schema: subscriberPageSchema,
+    schema: mailingListMemberPageSchema,
     maxTake: 100,
     corrupt: (b) => delete firstOf(b, "items").email,
   },
@@ -434,7 +434,7 @@ it("the verification list sends no stored document URL", async () => {
   ).json()) as { verifications: { documents: Record<string, unknown>[] }[] };
   expect(body.verifications[0].documents[0]).not.toHaveProperty("fileUrl");
   const [, args] = mockFindMany.mock.calls.find(
-    ([m]) => m === "consultantProfileVerification",
+    ([m]) => m === "expertProfileVerification",
   ) as [
     string,
     { include: { documents: { select: Record<string, boolean> } } },

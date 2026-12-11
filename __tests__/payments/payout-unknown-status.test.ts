@@ -8,7 +8,7 @@ const mockTransaction = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantPayout: {
+    expertPayout: {
       findFirst: jest.fn(async () => ({ id: "po_1", earnings: [] })),
     },
     $transaction: (...a: unknown[]) => mockTransaction(...a),

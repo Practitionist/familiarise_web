@@ -376,11 +376,11 @@ export function OrgPayerSelector({
  */
 function renderSubtitle(m: {
   fundingSource: import("@prisma/client").FundingSource | null;
-  walletBalance: number | null;
+  walletBalancePaise: number | null;
 }): React.ReactNode {
   switch (m.fundingSource) {
     case "WALLET": {
-      const paise = m.walletBalance ?? 0;
+      const paise = m.walletBalancePaise ?? 0;
       return (
         <span
           className={paise === 0 ? "text-red-500" : "text-muted-foreground"}

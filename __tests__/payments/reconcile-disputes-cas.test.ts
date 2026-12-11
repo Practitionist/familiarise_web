@@ -12,12 +12,16 @@
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: (_n: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 // The discovery pass has its own suite; here it is a quiet pass unless a test says otherwise.
 const mockDiscover = jest.fn();
 jest.mock("../../lib/payments/discovery/dispute-discovery", () => ({
   discoverGatewayDisputes: (...a: unknown[]) => mockDiscover(...a),
+}));
+// The freeze a live dispute gets from the poll has its own suites.
+jest.mock("../../lib/booking/dispute-freeze", () => ({
+  ensurePlanFrozenForDispute: jest.fn(async () => undefined),
 }));
 const mockGetRazorpayDispute = jest.fn();
 jest.mock("../../lib/payments/core/razorpay-disputes", () => ({
@@ -35,9 +39,9 @@ const row = (disputeId: string, status = "UNDER_REVIEW") => ({
   disputeId,
   status,
   paymentGateway: "RAZORPAY",
-  dueBy: null,
+  dueAt: null,
   evidence: null,
-  payment: { id: "p1", amount: 1000, gatewayPaymentId: "pay_1" },
+  payment: { id: "p1", amountPaise: 1000, gatewayPaymentId: "pay_1" },
 });
 // The second (stale-rotation) query carries the `OR`; the deadline-window query does not.
 const findMany = jest.fn(async (args: FindArgs) =>
@@ -87,7 +91,7 @@ describe("the poll leaves discovery its share of the run", () => {
         status: "under_review",
         evidence: {},
         isChargeRefundable: true,
-        dueBy: null,
+        dueAt: null,
       };
     });
 
@@ -130,7 +134,7 @@ describe("the poll's cutoff leaves neither cohort unstarted", () => {
         status: "under_review",
         evidence: {},
         isChargeRefundable: true,
-        dueBy: null,
+        dueAt: null,
       };
     });
 
@@ -208,7 +212,7 @@ describe("dispute reconciliation is a CAS on the status it read", () => {
       status: "needs_response",
       evidence: {},
       isChargeRefundable: true,
-      dueBy: null,
+      dueAt: null,
     });
 
     const result = await reconcileDisputes();
@@ -232,7 +236,7 @@ describe("dispute reconciliation honours the ticker's limit", () => {
       status: "needs_response",
       evidence: {},
       isChargeRefundable: true,
-      dueBy: null,
+      dueAt: null,
     }),
   );
 
@@ -243,8 +247,8 @@ describe("dispute reconciliation honours the ticker's limit", () => {
 
     const [due, stale] = findMany.mock.calls.map((c) => c[0]);
     expect(due).toMatchObject({
-      where: { paymentGateway: "RAZORPAY", dueBy: { lte: expect.any(Date) } },
-      orderBy: [{ updatedAt: "asc" }, { dueBy: "asc" }],
+      where: { paymentGateway: "RAZORPAY", dueAt: { lte: expect.any(Date) } },
+      orderBy: [{ updatedAt: "asc" }, { dueAt: "asc" }],
       take: 10,
     });
     expect(stale).toMatchObject({
@@ -264,7 +268,7 @@ describe("dispute reconciliation honours the ticker's limit", () => {
     expect(findMany).toHaveBeenCalledTimes(1);
   });
 
-  it("reserves room for a null-dueBy row when deadline-window rows exceed the limit", async () => {
+  it("reserves room for a null-dueAt row when deadline-window rows exceed the limit", async () => {
     findMany
       .mockImplementationOnce(async (args: FindArgs) =>
         Array.from({ length: args.take ?? 0 }, (_, i) => row(`dp_due${i}`)),

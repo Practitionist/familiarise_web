@@ -1,6 +1,7 @@
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import { isStaffNonParty, publicRequester } from "@/lib/booking/list-selects";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import {
   blockingTrialWhere,
   TRIAL_PAIR_BLOCKING_INDEX,
@@ -27,12 +28,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { CreateTrialSchema } from "@/schemas/trials";
+import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
 import { requireApiAuth } from "@/lib/auth-helpers";
-import {
-  resolveOrgScope,
-  scopeToPlanHostWhere,
-  scopeToWhereOrgId,
-} from "@/lib/api/scope/parse";
+import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
+import { scopeToPlanHostWhere, scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
@@ -48,7 +47,11 @@ import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
 import { assertWindowMatchesPlanDuration } from "@/lib/booking/slot-validation";
 import { assertNotSelfBooking } from "@/lib/booking/self-booking";
 import { assertExpertStandsInTx } from "@/lib/booking/expert-standing";
-import { capacityRefusal } from "@/lib/booking/request-caps";
+import { lockRequestParentsInTx } from "@/lib/booking/request-parents";
+import {
+  capacityRefusal,
+  lockRequestCapInTx,
+} from "@/lib/booking/request-caps";
 import { apiError } from "@/lib/errors/api-error";
 import { isRefusal, Refusal } from "@/lib/errors/refusal";
 import {
@@ -74,9 +77,9 @@ import { SlotLockError } from "@/utils/errors/SlotLockError";
  */
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const consultantProfileId = searchParams.get("consultantProfileId");
-  const consulteeProfileId = searchParams.get("consulteeProfileId");
-  const subscriptionPlanId = searchParams.get("subscriptionPlanId");
+  const consultantProfileId = searchParams.get("expertProfileId");
+  const learnerProfileId = searchParams.get("learnerProfileId");
+  const subscriptionPlanId = searchParams.get("mentorshipPlanId");
   // An unknown or removed status is the caller's error, never a Prisma one.
   const statusParse = z
     .nativeEnum(TrialStatus)
@@ -106,17 +109,14 @@ export async function GET(request: NextRequest) {
 
     // #org-appts — profile ids are carried independently of the singular
     // platform role, so a dual-profile user (e.g. a host EXPERT whose
-    // marketplace role is CONSULTEE) must see a trial whether they are its
+    // marketplace role is LEARNER) must see a trial whether they are its
     // consultee OR its delivering consultant. Trials stay B2C: this is a pure
     // ownership union, never org-scoped. When neither side is requested via an
-    // explicit `?consultant/consulteeProfileId=`, we fall back to the union of
+    // explicit `?consultant/learnerProfileId=`, we fall back to the union of
     // whichever profiles the caller holds (built below as an OR).
     let applyOwnershipOr = false;
     if (!isPrivileged) {
-      if (
-        !session.user.consultantProfileId &&
-        !session.user.consulteeProfileId
-      ) {
+      if (!session.user.expertProfileId && !session.user.learnerProfileId) {
         return NextResponse.json(
           {
             error:
@@ -128,58 +128,38 @@ export async function GET(request: NextRequest) {
       // Explicit profile-id filters stay locked to the caller's own ids.
       if (
         consultantProfileId &&
-        consultantProfileId !== session.user.consultantProfileId
+        consultantProfileId !== session.user.expertProfileId
       ) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
       if (
-        consulteeProfileId &&
-        consulteeProfileId !== session.user.consulteeProfileId
+        learnerProfileId &&
+        learnerProfileId !== session.user.learnerProfileId
       ) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
       // No explicit side requested → union both identities the caller holds.
-      applyOwnershipOr = !consultantProfileId && !consulteeProfileId;
+      applyOwnershipOr = !consultantProfileId && !learnerProfileId;
     }
 
     // #674 org-scope filter. Trial.organizationId is populated by
     // the backfill — keeps Acme-context views from leaking Zeta trial
     // bookings into the consultant's "Trials" tab.
-    const callerMemberships = await prisma.membership.findMany({
-      where: { userId: session.user.id, status: "ACTIVE" },
-      select: {
-        organizationId: true,
-        status: true,
-        role: true,
-        organization: { select: { status: true } },
-      },
+    const scopeResolution = await resolveCallerScope({
+      rawOrgScope: searchParams.get("orgScope"),
+      user: session.user,
     });
-    const scopeResolution = resolveOrgScope({
-      raw: searchParams.get("orgScope"),
-      memberships: callerMemberships,
-      userRole: session.user.role,
-      userId: session.user.id,
-      // Non-admin callers are already locked to their own
-      // consultant/consulteeProfileId (lines 50-73), so `?orgScope=all`
-      // means "all of MY trials" — safe for any role.
-      allowAllForOwner: true,
-    });
-    if (!scopeResolution.ok) {
-      return NextResponse.json(
-        { error: scopeResolution.message, code: scopeResolution.code },
-        { status: scopeResolution.status },
-      );
-    }
+    if (!scopeResolution.ok) return scopeResolution.response;
 
     // The delivering side splits on the subscription plan's host org, like
     // every request; the learner side on the trial's own org tag.
     const scope = scopeResolution.scope;
     const delivered = (cp: string): Prisma.TrialWhereInput => ({
-      consultantProfileId: cp,
-      subscriptionPlan: { ...scopeToPlanHostWhere(scope) },
+      expertProfileId: cp,
+      mentorshipPlan: { ...scopeToPlanHostWhere(scope) },
     });
     const booked = (ce: string): Prisma.TrialWhereInput => ({
-      consulteeProfileId: ce,
+      learnerProfileId: ce,
       ...scopeToWhereOrgId(scope),
     });
     const whereClause: Prisma.TrialWhereInput = {};
@@ -188,24 +168,24 @@ export async function GET(request: NextRequest) {
       // #org-appts — dual-identity union; AND-nested so it composes with the
       // search OR below without clobbering it.
       const ownershipArms: Prisma.TrialWhereInput[] = [];
-      if (session.user.consultantProfileId) {
-        ownershipArms.push(delivered(session.user.consultantProfileId));
+      if (session.user.expertProfileId) {
+        ownershipArms.push(delivered(session.user.expertProfileId));
       }
-      if (session.user.consulteeProfileId) {
-        ownershipArms.push(booked(session.user.consulteeProfileId));
+      if (session.user.learnerProfileId) {
+        ownershipArms.push(booked(session.user.learnerProfileId));
       }
       whereClause.AND = [{ OR: ownershipArms }];
     } else {
       const sides: Prisma.TrialWhereInput[] = [
         ...(consultantProfileId ? [delivered(consultantProfileId)] : []),
-        ...(consulteeProfileId ? [booked(consulteeProfileId)] : []),
+        ...(learnerProfileId ? [booked(learnerProfileId)] : []),
       ];
       whereClause.AND =
         sides.length > 0 ? sides : [{ ...scopeToWhereOrgId(scope) }];
     }
 
     if (subscriptionPlanId) {
-      whereClause.subscriptionPlanId = subscriptionPlanId;
+      whereClause.mentorshipPlanId = subscriptionPlanId;
     }
 
     if (status) {
@@ -215,12 +195,12 @@ export async function GET(request: NextRequest) {
     if (search) {
       whereClause.OR = [
         {
-          consulteeProfile: {
+          learnerProfile: {
             user: { name: { contains: search, mode: "insensitive" } },
           },
         },
         {
-          consulteeProfile: {
+          learnerProfile: {
             user: { email: { contains: search, mode: "insensitive" } },
           },
         },
@@ -232,9 +212,9 @@ export async function GET(request: NextRequest) {
       requestedAt: { requestedAt: sortOrder as "asc" | "desc" },
       status: { status: sortOrder as "asc" | "desc" },
       name: {
-        consulteeProfile: { user: { name: sortOrder as "asc" | "desc" } },
+        learnerProfile: { user: { name: sortOrder as "asc" | "desc" } },
       },
-      plan: { subscriptionPlan: { title: sortOrder as "asc" | "desc" } },
+      plan: { mentorshipPlan: { title: sortOrder as "asc" | "desc" } },
     };
     const orderBy = orderByMap[sortBy] || orderByMap.requestedAt;
 
@@ -242,7 +222,7 @@ export async function GET(request: NextRequest) {
       prisma.trial.findMany({
         where: whereClause,
         include: {
-          consulteeProfile: {
+          learnerProfile: {
             include: {
               user: {
                 select: {
@@ -254,7 +234,7 @@ export async function GET(request: NextRequest) {
               },
             },
           },
-          consultantProfile: {
+          expertProfile: {
             select: {
               ...consultantPublicScalars,
               user: {
@@ -267,14 +247,14 @@ export async function GET(request: NextRequest) {
               },
             },
           },
-          subscriptionPlan: true,
+          mentorshipPlan: true,
           appointment: {
             include: {
               occurrences: true,
               _count: { select: PARKED_SESSIONS_COUNT },
             },
           },
-          convertedToSubscription: true,
+          convertedToMentorship: true,
         },
         orderBy,
         skip: (page - 1) * limit,
@@ -309,17 +289,17 @@ export async function GET(request: NextRequest) {
       .map((trial) =>
         isStaffNonParty(
           session.user.role,
-          trial.consulteeProfileId === session.user.consulteeProfileId ||
-            trial.consultantProfileId === session.user.consultantProfileId,
+          trial.learnerProfileId === session.user.learnerProfileId ||
+            trial.expertProfileId === session.user.expertProfileId,
         )
           ? {
               ...trial,
-              consulteeProfile: publicRequester(trial.consulteeProfile),
+              learnerProfile: publicRequester(trial.learnerProfile),
             }
           : trial,
       );
     return NextResponse.json({
-      data,
+      data: data.map(withPlanCurrency),
       meta: {
         total,
         page,
@@ -351,6 +331,22 @@ const expertPausedError = () =>
     "This expert is not taking new 1:1 bookings or trials right now. Pick another expert, or try again later.",
   );
 
+const ORG_LEARNER_REQUIRED_MESSAGE =
+  "Only learners in an organisation can link a trial to it. Request the trial without the organisation.";
+
+/** Whether `userId` is an ACTIVE learner of the organisation: the only membership that tags a trial with it. */
+async function isActiveOrgLearner(
+  db: Pick<Tx, "membership">,
+  organizationId: string,
+  userId: string,
+): Promise<boolean> {
+  const membership = await db.membership.findFirst({
+    where: { organizationId, userId, status: "ACTIVE", persona: "LEARNER" },
+    select: { id: true },
+  });
+  return Boolean(membership);
+}
+
 export async function POST(request: NextRequest) {
   try {
     const authResult = await requireApiAuth();
@@ -372,9 +368,9 @@ export async function POST(request: NextRequest) {
       );
     }
     const {
-      consulteeProfileId,
-      consultantProfileId,
-      subscriptionPlanId,
+      learnerProfileId: namedLearnerProfileId,
+      expertProfileId: consultantProfileId,
+      mentorshipPlanId: subscriptionPlanId,
       notes,
       organizationId,
       slot,
@@ -382,21 +378,29 @@ export async function POST(request: NextRequest) {
 
     const isPrivileged =
       session.user.role === "ADMIN" || session.user.role === "STAFF";
-    // Any role may take a trial as a learner, with their own learner profile.
+    // A back-office account holds no learner profile, so it names the learner.
+    if (isPrivileged && namedLearnerProfileId === undefined) {
+      return NextResponse.json(
+        { error: "Name the learner profile", code: "VALIDATION_FAILED" },
+        { status: 400 },
+      );
+    }
+    // Any other account takes a trial as a learner, with its own learner profile.
     if (
       !isPrivileged &&
-      session.user.consulteeProfileId !== consulteeProfileId
+      namedLearnerProfileId !== undefined &&
+      session.user.learnerProfileId !== namedLearnerProfileId
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const subscriptionPlan = await prisma.subscriptionPlan.findUnique({
+    const subscriptionPlan = await prisma.mentorshipPlan.findUnique({
       where: { id: subscriptionPlanId },
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
-            acceptingRequests: true,
+            isAcceptingRequests: true,
             maxOpenRequests: true,
             verificationStatus: true,
             deletedAt: true,
@@ -407,14 +411,14 @@ export async function POST(request: NextRequest) {
     });
 
     // A soft-deleted expert's plan answers as missing, as checkout does.
-    if (!subscriptionPlan || subscriptionPlan.consultantProfile.deletedAt) {
+    if (!subscriptionPlan || subscriptionPlan.expertProfile.deletedAt) {
       return NextResponse.json(
         { error: "Subscription plan not found" },
         { status: 404 },
       );
     }
 
-    if (subscriptionPlan.consultantProfileId !== consultantProfileId) {
+    if (subscriptionPlan.expertProfileId !== consultantProfileId) {
       return NextResponse.json(
         { error: "Subscription plan does not belong to this consultant" },
         { status: 400 },
@@ -422,7 +426,7 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-      assertNotSelfBooking(session.user.consultantProfileId, subscriptionPlan);
+      assertNotSelfBooking(session.user.expertProfileId, subscriptionPlan);
     } catch (error) {
       return apiError({ tag: "[trials.POST]", error });
     }
@@ -440,7 +444,7 @@ export async function POST(request: NextRequest) {
 
     // Checkout's sale gates: a verified expert, a plan on sale to this buyer.
     try {
-      assertExpertVerified(subscriptionPlan.consultantProfile, "This trial");
+      assertExpertVerified(subscriptionPlan.expertProfile, "This trial");
       assertPlanOnSale(subscriptionPlan, "This trial", organizationId);
     } catch (error) {
       if (error instanceof BookingRuleError) return bookingRuleResponse(error);
@@ -449,7 +453,7 @@ export async function POST(request: NextRequest) {
     }
 
     // A paused expert takes no new booking, a trial included.
-    if (subscriptionPlan.consultantProfile.acceptingRequests === false) {
+    if (subscriptionPlan.expertProfile.isAcceptingRequests === false) {
       return bookingRuleResponse(expertPausedError());
     }
 
@@ -462,7 +466,7 @@ export async function POST(request: NextRequest) {
 
     // A paid trial holds its time until the capture confirms it; a free one
     // is confirmed with this request.
-    const isPaidTrial = Number(subscriptionPlan.trialPriceInPaise ?? 0) > 0;
+    const isPaidTrial = Number(subscriptionPlan.trialPricePaise ?? 0) > 0;
     const startsAt = new Date(slot.startsAt);
     const endsAt = new Date(slot.endsAt);
     try {
@@ -471,7 +475,7 @@ export async function POST(request: NextRequest) {
         startsAt,
         endsAt,
       );
-      assertRequestLeadFits(subscriptionPlan.trialPriceInPaise ?? 0, startsAt);
+      assertRequestLeadFits(subscriptionPlan.trialPricePaise ?? 0, startsAt);
     } catch (error) {
       if (error instanceof BookingRuleError) return bookingRuleResponse(error);
       throw error;
@@ -485,9 +489,38 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Enterprise: if the caller passed `organizationId`, verify they're
+    // an ACTIVE LEARNER member of that org before any profile is created or
+    // attribution stamped. This is org-tagging for analytics (conversion-rate
+    // per org) — never a payment claim. Silently
+    // dropping the field on membership mismatch would let a curious
+    // user forge org-tagged trial attribution; we return 403 instead so
+    // the client bug becomes obvious. `findFirst` with `userId`
+    // resolves against the BetterAuth User id on the session.
+    let resolvedOrgId: string | null = null;
+    if (organizationId) {
+      if (
+        !(await isActiveOrgLearner(prisma, organizationId, session.user.id))
+      ) {
+        return NextResponse.json(
+          { error: ORG_LEARNER_REQUIRED_MESSAGE, code: "ORG_LEARNER_REQUIRED" },
+          { status: 403 },
+        );
+      }
+      resolvedOrgId = organizationId;
+    }
+
+    // Every plan gate has passed: a first booking creates the caller's learner profile.
+    const learnerProfileId =
+      namedLearnerProfileId ??
+      (await ensureConsulteeProfile(prisma, session.user.id));
+
     // An earlier ended trial stays as it is; only one that holds the pair refuses.
     const blockingTrial = await prisma.trial.findFirst({
-      where: blockingTrialWhere({ consulteeProfileId, consultantProfileId }),
+      where: blockingTrialWhere({
+        learnerProfileId,
+        expertProfileId: consultantProfileId,
+      }),
       orderBy: { requestedAt: "desc" },
       select: { id: true },
     });
@@ -502,8 +535,8 @@ export async function POST(request: NextRequest) {
     }
 
     // Get consultee info for activity log
-    const consulteeProfile = await prisma.consulteeProfile.findUnique({
-      where: { id: consulteeProfileId },
+    const learnerProfile = await prisma.learnerProfile.findUnique({
+      where: { id: learnerProfileId },
       include: {
         user: {
           select: {
@@ -515,49 +548,17 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    if (!consulteeProfile) {
+    if (!learnerProfile) {
       return NextResponse.json(
         { error: "Consultee profile not found" },
         { status: 404 },
       );
     }
 
-    // Enterprise: if the caller passed `organizationId`, verify they're
-    // an ACTIVE LEARNER member of that org before we stamp
-    // attribution. This is org-tagging for analytics (conversion-rate
-    // per org) — never a payment claim. Silently
-    // dropping the field on membership mismatch would let a curious
-    // user forge org-tagged trial attribution; we return 403 instead so
-    // the client bug becomes obvious. `findFirst` with `userId`
-    // resolves against the BetterAuth User id on the session.
-    let resolvedOrgId: string | null = null;
-    if (organizationId) {
-      const membership = await prisma.membership.findFirst({
-        where: {
-          organizationId,
-          userId: session.user.id,
-          status: "ACTIVE",
-          role: "LEARNER",
-        },
-        select: { id: true },
-      });
-      if (!membership) {
-        return NextResponse.json(
-          {
-            error:
-              "Only learners in an organisation can link a trial to it. Request the trial without the organisation.",
-            code: "ORG_LEARNER_REQUIRED",
-          },
-          { status: 403 },
-        );
-      }
-      resolvedOrgId = organizationId;
-    }
-
-    const consulteeUserId = consulteeProfile.user.id;
-    const consultantUserId = subscriptionPlan.consultantProfile.user.id;
+    const consulteeUserId = learnerProfile.user.id;
+    const consultantUserId = subscriptionPlan.expertProfile.user.id;
     // An expert taking a trial with another expert is busy on their own calendar too.
-    const buyerConsultantProfile = await prisma.consultantProfile.findUnique({
+    const buyerConsultantProfile = await prisma.expertProfile.findUnique({
       where: { userId: consulteeUserId },
       select: { id: true },
     });
@@ -599,7 +600,7 @@ export async function POST(request: NextRequest) {
     try {
       const release = await lockTrialPick({
         consulteeUserId,
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         buyerConsultantProfileId: buyerConsultantProfile?.id,
         startsAt,
         endsAt,
@@ -612,9 +613,9 @@ export async function POST(request: NextRequest) {
           : await prepareTrialScheduledNotices({
               consulteeUserId,
               consultantUserId,
-              consulteeName: consulteeProfile.user.name || "User",
+              consulteeName: learnerProfile.user.name || "User",
               consultantName:
-                subscriptionPlan.consultantProfile.user.name || "Consultant",
+                subscriptionPlan.expertProfile.user.name || "Consultant",
               planTitle: subscriptionPlan.title,
               startsAt,
             });
@@ -625,10 +626,19 @@ export async function POST(request: NextRequest) {
             async (tx) => {
               await lockTrialPickInTx(tx, {
                 consulteeUserId,
-                consultantProfileId,
+                expertProfileId: consultantProfileId,
                 buyerConsultantProfileId: buyerConsultantProfile?.id,
                 startsAt,
                 endsAt,
+              });
+              // Waits for any other request to this expert to commit its count.
+              await lockRequestCapInTx(tx, consultantProfileId);
+              // The rows the inserts reference, so no foreign-key wait comes after the decision time.
+              await lockRequestParentsInTx(tx, {
+                userIds: [consulteeUserId, consultantUserId],
+                learnerProfileId,
+                organizationId: resolvedOrgId,
+                plan: { kind: "MENTORSHIP", id: subscriptionPlanId },
               });
               // Read under a share lock, so a reject that lands meanwhile waits for this write.
               const standing = await assertExpertStandsInTx(
@@ -638,14 +648,36 @@ export async function POST(request: NextRequest) {
               );
               // The pause and the cap are the locked row's: a change committed
               // while this request waited for its locks decides.
-              const settings = standing ?? subscriptionPlan.consultantProfile;
-              if (settings.acceptingRequests === false) {
+              const settings = standing ?? subscriptionPlan.expertProfile;
+              if (settings.isAcceptingRequests === false) {
                 throw expertPausedError();
               }
-              const atCapacity = await capacityRefusal(tx, {
-                id: consultantProfileId,
-                maxOpenRequests: settings.maxOpenRequests,
-              });
+              // The membership as it stands with the organisation's row held and every lock wait over.
+              if (
+                resolvedOrgId &&
+                !(await isActiveOrgLearner(tx, resolvedOrgId, session.user.id))
+              ) {
+                throw new Refusal({
+                  code: "ORG_LEARNER_REQUIRED",
+                  httpStatus: 403,
+                  userMessage: ORG_LEARNER_REQUIRED_MESSAGE,
+                });
+              }
+              // The lead, the cap and the pay deadline are decided at one time, once every lock wait is over.
+              const decidedAt = new Date();
+              assertRequestLeadFits(
+                subscriptionPlan.trialPricePaise ?? 0,
+                startsAt,
+                decidedAt,
+              );
+              const atCapacity = await capacityRefusal(
+                tx,
+                {
+                  id: consultantProfileId,
+                  maxOpenRequests: settings.maxOpenRequests,
+                },
+                decidedAt,
+              );
               if (atCapacity) {
                 throw new Refusal({
                   code: atCapacity.code,
@@ -653,17 +685,18 @@ export async function POST(request: NextRequest) {
                 });
               }
               const created = await bookTrialInTx(tx, {
-                consulteeProfileId,
-                consultantProfileId,
-                subscriptionPlanId,
+                learnerProfileId,
+                expertProfileId: consultantProfileId,
+                mentorshipPlanId: subscriptionPlanId,
                 notes,
                 organizationId: resolvedOrgId,
                 consulteeUserId,
                 consultantUserId,
                 paid: isPaidTrial,
-                agreedPricePaise: subscriptionPlan.trialPriceInPaise,
+                agreedPricePaise: subscriptionPlan.trialPricePaise,
                 startsAt,
                 endsAt,
+                now: decidedAt,
               });
               // The confirmation notices commit with the booking.
               const notices = prepared
@@ -794,7 +827,10 @@ export async function POST(request: NextRequest) {
         })
       : null;
 
-    return NextResponse.json({ data: trial, checkoutUrl }, { status: 201 });
+    return NextResponse.json(
+      { data: withPlanCurrency(trial), checkoutUrl },
+      { status: 201 },
+    );
   } catch (error) {
     reportSentryError(error, {
       subsystem: "trials",

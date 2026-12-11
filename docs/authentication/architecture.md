@@ -27,7 +27,7 @@ refresh hook ended (§3.3). A page guard that finds a cookie but no live session
 `/api/auth/clear-stale-session`, because only a route handler can delete
 cookies.
 
-Expired sessions and verification tokens are rejected by their runtime expiry checks. Housekeeping is separate: `cleanupAuthTokens` removes at most 100 expired verification and idempotency rows per arm by default, and examines at most 100 lapsed invitations. Expired session rows are deleted at expiry, in 100-row pages until a page comes back short or the budget is spent; each page is first stamped `EXPIRED` into the CERT-In access log (§3.4), and a failed stamp keeps the page for the next run. The same run deletes access-log rows 180 days after their session ended. The maximum explicit limit is 500 per arm. Deletion repeats expiry after selection, so a refreshed row survives. Invitation expiry still conditionally claims PENDING and commits its audit row in the same transaction. A shared 16-second start budget and `hasMore` describe continuation; neither cleanup nor a successful batch establishes that the entire backlog is drained. See [housekeeping bounds](../maintenance/housekeeping-bounds.md).
+Expired sessions and verification tokens are rejected by their runtime expiry checks. Housekeeping is separate: `cleanupAuthTokens` removes at most 100 expired verification and idempotency rows per arm by default, and examines at most 100 lapsed invitations. Expired session rows are deleted at expiry, in 100-row pages until a page comes back short or the budget is spent; each page is first stamped `EXPIRED` into the CERT-In access log (§3.4), and a failed stamp keeps the page for the next run. The same run deletes access-log rows 180 days after their session ended. The maximum explicit limit is 500 per arm. Deletion repeats expiry after selection, so a refreshed row survives. Invitation expiry still conditionally claims PENDING and commits its audit row in the same transaction. A shared 16-second start budget and `hasMore` describe continuation; neither cleanup nor a successful batch establishes that the entire backlog is drained. See [housekeeping bounds](../jobs/housekeeping-bounds.md).
 
 ## 2. Server composition (`lib/auth.ts`)
 
@@ -255,7 +255,7 @@ are in the
 | `requireApiAuth({ expectUser? })`          | API routes  | 503 lookup failed, 401 no session, 403 suspended, **428 `TWO_FACTOR_REQUIRED`** for an operator without 2FA, 409 `IDENTITY_CHANGED` |
 | `requireApiSession`                        | API routes  | Same minus the 2FA check. Only for `/api/user/sessions/current`                                                                     |
 | `requireBackofficeSurface`                 | API routes  | `requireApiAuth`, then 403 `FORBIDDEN` when the role does not hold the back-office surface                                          |
-| `requireOrgAccess(orgId, { expectUser? })` | API routes  | Org membership and `MemberRole` permission, see [authorization](../authorization/01-authorization-matrices.md)                      |
+| `requireOrgAccess(orgId, { expectUser? })` | API routes  | Org membership and `OrgRole` permission, see [authorization](../authorization/01-authorization-matrices.md)                         |
 | `requireFreshSession`                      | API routes  | 403 `REAUTH_REQUIRED` when the session is older than 15 minutes since its last proof (§5.5)                                         |
 | `requireAuth`, `requireOnboarded`          | Pages       | Redirect to sign-in, to `/form/onboarding`, or to `/onboarding/gate` for a user with an active org membership                       |
 | `requireOperator`                          | Pages       | Redirect to `/auth/two-factor/setup` until 2FA is enrolled                                                                          |
@@ -750,7 +750,7 @@ erDiagram
   OrganizationSSOSettings {
     string organizationId UK
     boolean enforceSSO
-    enum defaultRoleForAutoJoin
+    enum defaultPersonaForAutoJoin
   }
   OrgDomainClaim {
     string domain UK

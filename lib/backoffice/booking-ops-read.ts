@@ -20,6 +20,7 @@ import {
   PARKED_SESSIONS_COUNT,
   parkedSessionIds,
 } from "@/lib/booking/awaiting-decision";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type { BookingOpsView };
 
@@ -34,10 +35,10 @@ export async function readBookingOps(
       id: true,
       appointmentType: true,
       classId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       _count: { select: PARKED_SESSIONS_COUNT },
-      webinar: { select: { webinarPlan: { select: { price: true } } } },
-      class: { select: { classPlan: { select: { price: true } } } },
+      webinar: { select: { webinarPlan: { select: { pricePaise: true } } } },
+      class: { select: { classPlan: { select: { pricePaise: true } } } },
       occurrences: {
         where: { deletedAt: null, isTentative: false },
         orderBy: { startsAt: "asc" },
@@ -50,15 +51,15 @@ export async function readBookingOps(
           outcome: true,
         },
       },
-      payment: {
+      payments: {
         where: { deletedAt: null },
         orderBy: { createdAt: "desc" },
         take: PAYMENTS_SHOWN,
-        select: { id: true, currency: true, ...REFUND_DOOR_SELECT },
+        select: { id: true, ...REFUND_DOOR_SELECT },
       },
       participants: {
         where: {
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: { in: RELEASED_PARTICIPANT_STATUSES },
         },
         select: {
@@ -66,7 +67,11 @@ export async function readBookingOps(
           user: { select: { id: true, name: true } },
           removedByUserId: true,
           payment: {
-            select: { paymentIntent: true, amount: true, originalAmount: true },
+            select: {
+              paymentIntent: true,
+              amountPaise: true,
+              originalAmountPaise: true,
+            },
           },
         },
       },
@@ -89,7 +94,9 @@ export async function readBookingOps(
   // Checkout revives a free seat only on an event still free.
   const eventPriced =
     Number(
-      appt.webinar?.webinarPlan.price ?? appt.class?.classPlan.price ?? 0,
+      appt.webinar?.webinarPlan.pricePaise ??
+        appt.class?.classPlan.pricePaise ??
+        0,
     ) > 0;
   const decidedCases = await decidedRemovalCases(
     appt.id,
@@ -104,7 +111,7 @@ export async function readBookingOps(
     appointmentId: appt.id,
     type: appt.appointmentType,
     classId: appt.classId,
-    subscriptionId: appt.subscriptionId,
+    mentorshipId: appt.mentorshipId,
     sessions: appt.occurrences.map((o) => ({
       id: o.id,
       ordinal: o.ordinal,
@@ -114,11 +121,11 @@ export async function readBookingOps(
       outcome: o.outcome,
       parked: parkedIds.has(o.id),
     })),
-    payments: appt.payment.map((p) => ({
+    payments: appt.payments.map((p) => ({
       id: p.id,
       status: p.paymentStatus,
-      amountPaise: Number(p.amount),
-      currency: p.currency,
+      amountPaise: Number(p.amountPaise),
+      currency: SETTLEMENT_CURRENCY,
       // Only settled refunds read as refunded; PENDING is still in flight.
       refundedPaise: sumRefunds(p.refunds, "SUCCEEDED"),
       pendingRefundPaise: sumRefunds(p.refunds, "PENDING"),
@@ -130,8 +137,8 @@ export async function readBookingOps(
         !!seat.payment &&
         isPriceFreePayment({
           paymentIntent: seat.payment.paymentIntent,
-          amountPaise: Number(seat.payment.amount),
-          listPricePaise: Number(seat.payment.originalAmount),
+          amountPaise: Number(seat.payment.amountPaise),
+          listPricePaise: Number(seat.payment.originalAmountPaise),
         });
       const conduct = conductStanding.has(seat.user.id);
       if (!seat.removedByUserId && !conduct) {

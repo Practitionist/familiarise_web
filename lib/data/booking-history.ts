@@ -158,7 +158,7 @@ export async function getBookingTimeline(
     select: {
       id: true,
       consultationId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       webinarId: true,
       classId: true,
       trial: { select: { id: true } },
@@ -192,7 +192,7 @@ export async function getBookingTimeline(
     ids: (string | null | undefined)[];
   }[] = [
     { entity: "CONSULTATION", ids: [appointment.consultationId] },
-    { entity: "SUBSCRIPTION", ids: [appointment.subscriptionId] },
+    { entity: "MENTORSHIP", ids: [appointment.mentorshipId] },
     { entity: "WEBINAR", ids: [appointment.webinarId] },
     { entity: "CLASS", ids: [appointment.classId] },
     { entity: "TRIAL", ids: [appointment.trial?.id] },
@@ -345,6 +345,9 @@ const SEAT_REASON_COPY: Record<SeatHistoryReason, string> = {
   block_lifted: "Allowed back: may register again",
   rejoined: "Rejoined",
   refunded: "Seat refunded",
+  payment_dispute_lost: "Seat ended: payment dispute lost",
+  banned: "Seat ended: account suspended",
+  event_cancelled: "Seat ended: the event was cancelled",
 };
 
 function seatReasonCopy(reason: string | null): string | null {

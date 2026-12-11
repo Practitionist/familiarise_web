@@ -8,7 +8,7 @@
  */
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole, Persona } from "@prisma/client";
 import { Users } from "lucide-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -17,7 +17,11 @@ import { ErrorState } from "@/components/dashboard/ErrorState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import { useListParams } from "@/hooks/useListParams";
-import { MEMBER_ROLE_LABEL, MemberRoleSchema } from "@/lib/labels/org-labels";
+import {
+  MEMBER_ROLE_LABEL,
+  MemberRoleSchema,
+  memberRoleLabel,
+} from "@/lib/labels/org-labels";
 import { getInitials } from "@/utils/formatting";
 
 const PER_PAGE = 50;
@@ -25,7 +29,7 @@ const ALL_ROLES = "ALL";
 const FILTER_KEYS = ["role"] as const;
 const ROLE_OPTIONS = [
   { value: ALL_ROLES, label: "All roles" },
-  ...MemberRoleSchema.options.map((value) => ({
+  ...Object.values(MemberRoleSchema.enum).map((value) => ({
     value,
     label: MEMBER_ROLE_LABEL[value],
   })),
@@ -33,7 +37,8 @@ const ROLE_OPTIONS = [
 
 interface DirectoryEntry {
   id: string;
-  role: MemberRole;
+  role: OrgRole;
+  persona: Persona | null;
   name: string | null;
   image: string | null;
 }
@@ -46,7 +51,7 @@ interface DirectoryPage {
 async function fetchDirectory(
   orgId: string,
   q: string,
-  role: MemberRole | undefined,
+  role: OrgRole | undefined,
   page: number,
 ): Promise<DirectoryPage> {
   const params = new URLSearchParams({
@@ -111,7 +116,7 @@ export function MemberDirectoryPanel({ orgId }: Readonly<{ orgId: string }>) {
                   {name}
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  {MEMBER_ROLE_LABEL[m.role]}
+                  {memberRoleLabel(m.role, m.persona)}
                 </span>
               </li>
             );

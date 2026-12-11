@@ -34,7 +34,7 @@ jest.mock("../../lib/prisma", () => ({
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
       fn({
         payment: { updateMany: paymentUpdateMany, findUnique: txFindPayment },
-        consulteeProfile: { updateMany: profileUpdateMany },
+        learnerProfile: { updateMany: profileUpdateMany },
       }),
     ),
   },
@@ -54,7 +54,7 @@ function pendingOrder(extra: Record<string, unknown> = {}) {
     paymentStatus: "PENDING",
     buyerCountry: "IN",
     consumerStateCode: null,
-    user: { consulteeProfile: { billingStateCode: null } },
+    user: { learnerProfile: { billingStateCode: null } },
     ...extra,
   };
 }

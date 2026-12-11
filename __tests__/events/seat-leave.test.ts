@@ -35,6 +35,8 @@ jest.mock("@/lib/booking/seat-removed-notice", () => ({
 }));
 jest.mock("../../lib/payments/operations/event-refunds", () => ({
   refundRemovedAttendeeSeat: (...a: unknown[]) => refundSeat(...(a as [])),
+  // The paid ₹1,000 webinar seat's share: nothing delivered, so the balance.
+  releasedSeatShareTx: async () => ({ kind: "owe", amountPaise: 100_000 }),
 }));
 
 const stampRefundOwed = jest.fn(async () => true);
@@ -59,11 +61,13 @@ const joinedAt = new Date("2026-09-01T00:00:00Z");
 const slot = { startsAt: new Date(), movedAt: null as Date | null };
 // The CAS returns the moved seat, so its SEAT history row can be written.
 const release = jest.fn(async (_args?: unknown) => [
-  { id: "part-1", appointmentId: "apt-1", userId: "u-1", role: "CONSULTEE" },
+  { id: "part-1", appointmentId: "apt-1", userId: "u-1", role: "LEARNER" },
 ]);
 const seatHistory = jest.fn(async (_args?: unknown) => ({ count: 1 }));
 jest.mock("../../lib/prisma", () => {
   const tx = {
+    // The seat and payment row locks the leave holds before its clock.
+    $queryRaw: jest.fn(async () => []),
     appointmentParticipant: {
       findFirst: jest.fn(async () => ({
         id: "part-1",
@@ -84,8 +88,8 @@ jest.mock("../../lib/prisma", () => {
     payment: {
       findFirst: jest.fn(async () => ({
         id: "pay-1",
-        amount: 100_000,
-        originalAmount: 100_000,
+        amountPaise: 100_000,
+        originalAmountPaise: 100_000,
         paymentIntent: "order_1",
         currency: "INR",
         createdAt: joinedAt,
@@ -107,18 +111,30 @@ jest.mock("../../lib/prisma", () => {
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { isHostMove } from "@/lib/booking/class-series";
 import { leaveEventSeat } from "@/lib/booking/seat-leave";
+import type { SeatLeaveClick } from "@/schemas/seat-leave";
 import {
   finishSeatOpenedNotices,
   stageSeatOpenedNotices,
 } from "@/lib/booking/event-waitlist";
 
-const leave = (isSelfLeave = true) =>
+/** The terms the leave dialog shows for the paid ₹1,000 seat below. */
+const SHOWN = {
+  expectedRefundPaise: 100_000,
+  expectedCreditRestoresInFull: false,
+  expectedPaid: true,
+};
+const leave = (
+  isSelfLeave = true,
+  /** Null sends no quote. */
+  expected: SeatLeaveClick | null = isSelfLeave ? SHOWN : null,
+) =>
   leaveEventSeat({
     kind: "webinar",
     eventId: "web-1",
     userId: "u-1",
     actorUserId: isSelfLeave ? "u-1" : "u-host",
     isSelfLeave,
+    ...(expected ? { expected } : {}),
   });
 const inHours = (h: number) => new Date(Date.now() + h * 3_600_000);
 
@@ -138,12 +154,15 @@ it("refuses 20 h before a 24 h window and never releases the seat", async () => 
   expect(stageSeatOpenedNotices).not.toHaveBeenCalled();
 });
 
-it("releases and refunds in full 30 h before, keyed on the seat", async () => {
+it("releases and refunds the balance 30 h before, keyed on the seat", async () => {
   slot.startsAt = inHours(30);
   await leave();
   expect(release).toHaveBeenCalledTimes(1);
   expect(refundSeat).toHaveBeenCalledWith(
-    expect.objectContaining({ mode: "full", dedupeKey: "seat-leave:part-1" }),
+    expect.objectContaining({
+      amountPaise: 100_000,
+      dedupeKey: "seat-leave:part-1",
+    }),
   );
 });
 
@@ -158,7 +177,7 @@ it.each([
     expect(release).toHaveBeenCalledWith({
       where: {
         AND: [
-          { id: "part-1", role: "CONSULTEE" },
+          { id: "part-1", role: "LEARNER" },
           { status: { in: ["CONFIRMED"] } },
         ],
       },
@@ -206,7 +225,7 @@ it("stamps the refund owed in the release commit, so a crash after it is re-driv
     expect.anything(),
     expect.objectContaining({
       paymentId: "pay-1",
-      amountPaise: null,
+      amountPaise: 100_000,
       key: "seat-leave:part-1:pay:pay-1",
     }),
   );
@@ -266,15 +285,18 @@ it("waives the window for a session the host moved after the purchase", async ()
   slot.movedAt = new Date();
   await leave();
   expect(refundSeat).toHaveBeenCalledWith(
-    expect.objectContaining({ mode: "full" }),
+    expect.objectContaining({ amountPaise: 100_000 }),
   );
 });
 
-it("leaves an organiser removal untouched (full, organiser-initiated)", async () => {
+it("an organiser removal from a webinar refunds the balance, organiser-initiated", async () => {
   slot.startsAt = inHours(1);
   await leave(false);
   expect(refundSeat).toHaveBeenCalledWith(
-    expect.objectContaining({ mode: "full", initiatedBy: "organiser" }),
+    expect.objectContaining({
+      amountPaise: 100_000,
+      initiatedBy: "organiser",
+    }),
   );
 });
 
@@ -292,8 +314,8 @@ it("tells an attendee removed from a free seat, who gets no refund notice", asyn
   };
   tx.payment.findFirst.mockResolvedValueOnce({
     id: "pay-free",
-    amount: 0,
-    originalAmount: 0,
+    amountPaise: 0,
+    originalAmountPaise: 0,
     paymentIntent: "free_1",
     currency: "INR",
     createdAt: joinedAt,
@@ -349,6 +371,7 @@ it("refuses a class exit without the exit right (#1780 E-5)", async () => {
   mocked.default.$transaction.mockImplementationOnce(
     async (fn: (t: unknown) => unknown) =>
       fn({
+        $queryRaw: async () => [],
         appointmentParticipant: {
           findFirst: async () => ({
             id: "part-1",
@@ -364,7 +387,10 @@ it("refuses a class exit without the exit right (#1780 E-5)", async () => {
             class: { classPlan: { totalSessions: 12 } },
           }),
         },
-        appointmentOccurrence: { findMany: async () => [] },
+        appointmentOccurrence: {
+          findMany: async () => [],
+          findFirst: async () => null,
+        },
         // The leave reads the seat's payment once, before the rule runs.
         payment: { findFirst: async () => null },
       }),
@@ -380,4 +406,81 @@ it("refuses a class exit without the exit right (#1780 E-5)", async () => {
     }),
   ).rejects.toMatchObject({ code: "EXIT_NOT_AVAILABLE" });
   expect(release).not.toHaveBeenCalled();
+});
+
+describe("a learner's leave commits only the refund the dialog showed", () => {
+  const seatTx = async () => {
+    const { default: db } = jest.requireMock("../../lib/prisma") as {
+      default: {
+        $transaction: (fn: (t: unknown) => unknown) => Promise<unknown>;
+      };
+    };
+    return (await db.$transaction((t) => t)) as {
+      payment: { findFirst: jest.Mock };
+    };
+  };
+  // The seat's CAS runs inside the transaction the refusal rolls back (pinned on Postgres); nothing after it runs.
+  const nothingWritten = () => {
+    expect(persistSeatRevocationInTx).not.toHaveBeenCalled();
+    expect(stampRefundOwed).not.toHaveBeenCalled();
+    expect(stageSeatOpenedNotices).not.toHaveBeenCalled();
+    expect(refundSeat).not.toHaveBeenCalled();
+  };
+
+  it("refuses a paid leave that carries no quote, answering the current one", async () => {
+    slot.startsAt = inHours(30);
+    await expect(leave(true, null)).rejects.toMatchObject({
+      httpStatus: 409,
+      code: "REFUND_QUOTE_REQUIRED",
+      terms: { refundPaise: 100_000, creditRestoresInFull: false, paid: true },
+    });
+    nothingWritten();
+  });
+
+  it("refuses a quote the commit no longer matches, with the new amount", async () => {
+    slot.startsAt = inHours(30);
+    await expect(
+      leave(true, { ...SHOWN, expectedRefundPaise: 75_000 }),
+    ).rejects.toMatchObject({
+      httpStatus: 409,
+      code: "REFUND_QUOTE_CHANGED",
+      terms: { refundPaise: 100_000, paid: true },
+    });
+    nothingWritten();
+  });
+
+  it("refuses a click made on the unpaid seat once its payment has landed", async () => {
+    slot.startsAt = inHours(30);
+    await expect(
+      leave(true, { expectedRefundPaise: 0, expectedPaid: false }),
+    ).rejects.toMatchObject({
+      code: "REFUND_QUOTE_CHANGED",
+      message: expect.stringContaining("payment just went through"),
+      terms: { refundPaise: 100_000, paid: true },
+    });
+    nothingWritten();
+  });
+
+  it.each([
+    [
+      "a free seat",
+      {
+        id: "pay-free",
+        amountPaise: 0,
+        originalAmountPaise: 0,
+        paymentIntent: "free_1",
+        currency: "INR",
+        createdAt: joinedAt,
+        refunds: [],
+        disputes: [],
+        appointment: { cancellationPolicy: null },
+      },
+    ],
+    ["an unpaid seat", null],
+  ])("%s leaves without a quote", async (_label, payment) => {
+    slot.startsAt = inHours(30);
+    (await seatTx()).payment.findFirst.mockResolvedValueOnce(payment);
+    await leave(true, null);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
 });

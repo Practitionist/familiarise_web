@@ -62,6 +62,7 @@ jest.mock("../../lib/observability/report", () => ({
 }));
 
 import prisma from "../../lib/prisma";
+import { GatewayCurrencyError } from "../../lib/payments/validation/currency-guards";
 import { discoverGatewayDisputes } from "../../lib/payments/discovery/dispute-discovery";
 
 interface DiscoveryPrismaMock {
@@ -233,6 +234,51 @@ describe("a dispute the database holds", () => {
     expect(run).toMatchObject({ listed: 2, alreadyKnown: 2 });
   });
 
+  it("a decided dispute whose row never recorded what the bank took goes to handleDisputeUpdated with the listed figure; one that holds a figure, or lists none to record, is left alone", async () => {
+    mockList.mockResolvedValue([
+      listed("disp_unrecorded", { status: "closed", amount_deducted: 20_000 }),
+      listed("disp_recorded", { status: "closed", amount_deducted: 20_000 }),
+      listed("disp_lost_unknown", { status: "lost", amount_deducted: 0 }),
+      listed("disp_open"),
+    ]);
+    const rows: Record<string, [string, number | null]> = {
+      disp_unrecorded: ["CLOSED", null],
+      disp_recorded: ["CLOSED", 20_000],
+      disp_lost_unknown: ["LOST", null],
+      disp_open: ["NEEDS_RESPONSE", null],
+    };
+    db.dispute.findMany.mockImplementation(
+      async (args: { where: { disputeId: { in: string[] } } }) =>
+        args.where.disputeId.in.map((disputeId) => ({
+          disputeId,
+          status: rows[disputeId][0],
+          deductedAmountPaise: rows[disputeId][1],
+        })),
+    );
+
+    const run = await discoverGatewayDisputes(never);
+
+    expect(mockCalls).toEqual(["updated"]);
+    expect(mockHandleDisputeUpdated).toHaveBeenCalledWith(
+      "disp_unrecorded",
+      "closed",
+      null,
+      1_800_000_000,
+      20_000,
+      "chargeback",
+      "dispute-discovery:disp_unrecorded:closed:chargeback",
+      "INR",
+    );
+    // The row already holds the listed status: known, not a move the handler refused.
+    expect(run).toMatchObject({
+      listed: 4,
+      alreadyKnown: 4,
+      updated: 0,
+      notAdopted: 0,
+      errors: [],
+    });
+  });
+
   it("goes through handleDisputeUpdated when the listed status differs, carrying the deduction", async () => {
     mockList.mockResolvedValue([
       listed("disp_review", { status: "lost", amount_deducted: 30_000 }),
@@ -251,8 +297,19 @@ describe("a dispute the database holds", () => {
       30_000,
       "chargeback",
       "dispute-discovery:disp_review:lost:chargeback",
+      "INR",
     );
     expect(run).toMatchObject({ updated: 1, notAdopted: 0 });
+  });
+
+  it("hands a listed dispute's blank currency to the handler blank, so it is refused rather than read as INR", async () => {
+    mockList.mockResolvedValue([listed("disp_blank", { currency: "" })]);
+    held({});
+    mockHandleDisputeCreated.mockResolvedValue(undefined);
+
+    await discoverGatewayDisputes(never);
+
+    expect(mockHandleDisputeCreated.mock.calls[0][3]).toBe("");
   });
 
   it("never moves a dispute under review back to needing a response from the list, and still applies a forward move", async () => {
@@ -636,6 +693,21 @@ describe("the place in the list", () => {
     expect(mockHandleDisputeCreated).toHaveBeenCalledTimes(1);
     expect(second).toMatchObject({ imported: 1, errors: [] });
     expect(positionOf(second).deferred).toEqual([]);
+  });
+
+  it("gives up at once on a dispute refused for its currency", async () => {
+    mockList.mockResolvedValue([listed("disp_usd", { currency: "USD" })]);
+    mockHandleDisputeCreated.mockRejectedValue(
+      new GatewayCurrencyError("Unsupported currency code from gateway: USD"),
+    );
+
+    const first = await discoverGatewayDisputes(never, NOW);
+
+    expect(first).toMatchObject({ failing: 1, imported: 0 });
+    mockReadCheckpoint.mockResolvedValue(first.checkpoint);
+    const second = await discoverGatewayDisputes(never, hoursLater(1));
+    expect(second).toMatchObject({ failing: 1, errors: [] });
+    expect(mockHandleDisputeCreated).toHaveBeenCalledTimes(1);
   });
 
   it("remembers a failed settlement of a dispute it already holds, and stops after three failures with the id reported", async () => {

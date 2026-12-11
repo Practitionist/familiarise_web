@@ -7,12 +7,12 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: async (
     name: string,
     _options: unknown,
-    run: () => Promise<unknown>,
+    run: (lease: { signal: AbortSignal }) => Promise<unknown>,
   ) => {
     if (held.has(name)) throw new Error("lock held");
     held.add(name);
     try {
-      return await run();
+      return await run({ signal: new AbortController().signal });
     } finally {
       held.delete(name);
     }
@@ -31,9 +31,9 @@ const models = [
   "program",
   "bookingUtilization",
   "ledgerTransaction",
-  "consultantEarnings",
+  "expertEarnings",
   "organizationEarnings",
-  "consultantPayout",
+  "expertPayout",
   "payment",
   "creditNote",
   "refund",
@@ -48,7 +48,7 @@ const reads = Object.fromEntries(
       findMany: jest.fn(async (_args: unknown): Promise<unknown[]> => []),
       groupBy: jest.fn(async (_args: unknown): Promise<unknown[]> => []),
       aggregate: jest.fn(async (_args: unknown) => ({
-        _sum: { remainingAmount: 0 },
+        _sum: { remainingAmountPaise: 0 },
       })),
     },
   ]),
@@ -71,7 +71,7 @@ type StoredReport = {
   id: string;
   runAt: Date;
   scope: string;
-  ok: boolean;
+  isBalanced: boolean;
   durationMs: number;
   summary: unknown;
   findings: unknown;
@@ -125,7 +125,7 @@ test("resumes all missing-journal payment pages and only completes after every c
     { length: 105 },
     (_, index) => `payment-${String(index).padStart(3, "0")}`,
   );
-  reads.consultantEarnings.groupBy.mockImplementation(async (args: unknown) => {
+  reads.expertEarnings.groupBy.mockImplementation(async (args: unknown) => {
     const { _sum, where } = querySchema.parse(args);
     if (_sum) return [];
     jest.advanceTimersByTime(7_000);
@@ -240,7 +240,7 @@ test("a failed wallet freeze retries the same page without duplicating drift evi
       id: "account-1",
       ownerOrgId: "org-1",
       currency: "INR",
-      walletBalance: 100,
+      walletBalancePaise: 100,
     },
   ]);
   const onWalletDrift = jest
@@ -317,7 +317,9 @@ test("wallet surcharge GST pages whole payments without splitting one payment's 
         ]
       : [];
   });
-  reads.payment.findMany.mockResolvedValue([{ id: "pay-1", taxAmount: 1800 }]);
+  reads.payment.findMany.mockResolvedValue([
+    { id: "pay-1", taxAmountPaise: 1800 },
+  ]);
   const report = await runReconcileLedgers({ scope: "full" });
   expect(report.summary.status).toBe("COMPLETED");
   expect(report.findings).toEqual([
@@ -528,7 +530,7 @@ test("an exception expiring during a multi-day audit cannot excuse its final ver
           id: "account-1",
           ownerOrgId: "org-1",
           currency: "INR",
-          walletBalance: 100,
+          walletBalancePaise: 100,
         },
       ];
     });
@@ -545,7 +547,7 @@ test("an exception expiring during a multi-day audit cannot excuse its final ver
       unbaselinedCount: 1,
       baselineExpiredCount: 1,
     });
-    expect(final.ok).toBe(false);
+    expect(final.isBalanced).toBe(false);
   } finally {
     LEDGER_FINDINGS_BASELINE.splice(
       0,

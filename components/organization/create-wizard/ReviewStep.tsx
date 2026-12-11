@@ -194,14 +194,14 @@ export function ReviewStep({
         canHost &&
         ((initialData.platformBps ?? null) !== null ||
           (initialData.orgBps ?? null) !== null ||
-          (initialData.consultantBps ?? null) !== null);
+          (initialData.expertBps ?? null) !== null);
       if (hasRateCard) {
         const rateCardPayload = validateOutboundPayload(
           CreateRateCardPayloadSchema,
           {
             platformBps: initialData.platformBps ?? 1000,
             orgBps: initialData.orgBps ?? 1000,
-            consultantBps: initialData.consultantBps ?? 8000,
+            expertBps: initialData.expertBps ?? 8000,
           },
         );
         const rcRes = await fetch(`/api/organizations/${orgId}/rate-cards`, {
@@ -226,7 +226,12 @@ export function ReviewStep({
           emails.map(async (email) => {
             const invitePayload = validateOutboundPayload(
               CreateInvitationPayloadSchema,
-              { email, role: inviteRoleNarrowed },
+              // A MEMBER invited from the wizard joins as a learner.
+              {
+                email,
+                role: inviteRoleNarrowed,
+                persona: inviteRoleNarrowed === "MEMBER" ? "LEARNER" : null,
+              },
             );
             const res = await fetchWithIdentity(
               `/api/organizations/${orgId}/invitations`,
@@ -383,7 +388,7 @@ export function ReviewStep({
           </p>
           <p>
             <strong>Consultant:</strong>{" "}
-            {((initialData.consultantBps ?? 8000) / 100).toFixed(2)}%
+            {((initialData.expertBps ?? 8000) / 100).toFixed(2)}%
           </p>
           <p className="text-xs text-zinc-500 mt-2">
             Stored as basis points (integer math). Rate changes create a new

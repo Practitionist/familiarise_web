@@ -12,7 +12,7 @@
  * The state is reachable: reconcile-pending-refunds.ts settles a refund at the
  * 1h RECONCILIATION_THRESHOLD_MS without running the cascade, so until the
  * 15-minute cascade-refund-earnings backstop stamps `cascadedAt` the earning
- * reads READY with refundedShareAmount = 0 on an already-refunded booking.
+ * reads READY with refundedSharePaise = 0 on an already-refunded booking.
  *
  * Unlike dispute-payout-block.test.ts, the two guards share one
  * `consultantEarnings.findFirst` mock, so this file dispatches on the predicate
@@ -23,107 +23,61 @@
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantPayout: {
+    expertPayout: {
       findMany: jest.fn(),
+      // The send boundary and the failed-payout notice read the payout again.
+      findUnique: jest.fn(),
       updateMany: jest.fn(),
       update: jest.fn(),
       groupBy: async () => [],
     },
-    consultantEarnings: {
+    expertEarnings: {
       updateMany: jest.fn(),
       findFirst: jest.fn(),
       aggregate: jest.fn().mockResolvedValue({
         _sum: {
-          consultantSharePaise: 500000,
-          grossAmount: null,
-          refundedShareAmount: null,
+          expertSharePaise: 500000,
+          grossAmountPaise: null,
+          refundedSharePaise: null,
         },
       }),
     },
-    consultantTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
     ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
+    overageEvent: { updateMany: jest.fn() },
+    $transaction: jest.fn(),
   },
 }));
-jest.mock("../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../lib/feature-flags"),
-  ENABLE_LIVE_PAYOUTS: true,
-}));
-jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
-  assertPayoutBalance: jest.fn().mockResolvedValue({ ok: true }),
-}));
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn().mockResolvedValue("tok"),
-  releaseLock: jest.fn().mockResolvedValue(undefined),
-  isMockRedis: jest.fn().mockReturnValue(false),
-  checkRedisHealth: jest.fn().mockResolvedValue(true),
-  isRedisCircuitOpen: jest.fn().mockReturnValue(false),
-}));
-jest.mock("../../lib/payments/tax/tds-service", () => ({
-  getCurrentFYCumulativePayments: jest.fn().mockResolvedValue(0),
-  getFYDateRange: jest.fn().mockReturnValue({
-    start: new Date("2026-04-01T00:00:00+05:30"),
-    end: new Date("2027-04-01T00:00:00+05:30"),
-  }),
-  getIndianFinancialYear: jest.fn().mockReturnValue("2026-27"),
-  recordTDSDeduction: jest.fn(),
-  TDS_THRESHOLD_PAISE: 5_000_000,
-}));
-jest.mock("../../lib/novu/service", () => ({
-  notifyPayoutProcessed: jest.fn(),
-}));
-
 import { RefundStatus } from "@prisma/client";
+import "../fixtures/payout-tds-stub";
+import {
+  APPROVED,
+  stubRazorpayXGateway,
+} from "../fixtures/payout-service-edges";
 import prisma from "../../lib/prisma";
 import { processApprovedPayouts } from "../../lib/payments/payouts/payout-service";
 import { matchesWhere } from "../fixtures/mem-db";
 
 /** The Prisma surface processApprovedPayouts touches in these tests. */
 interface PayoutPrismaMock {
-  consultantPayout: {
+  expertPayout: {
     findMany: jest.Mock;
+    findUnique: jest.Mock;
     updateMany: jest.Mock;
     update: jest.Mock;
   };
-  consultantEarnings: {
+  $transaction: jest.Mock;
+  expertEarnings: {
     updateMany: jest.Mock;
     findFirst: jest.Mock;
     aggregate: jest.Mock;
   };
-  consultantTaxInfo: { findUnique: jest.Mock };
+  expertTaxInfo: { findUnique: jest.Mock };
 }
 
 // One seam over the generated client (repo-wide mock idiom): everything
 // downstream reads the fully-typed PayoutPrismaMock.
 const mocks = prisma as unknown as PayoutPrismaMock;
-
-/** Swap the global fetch for a mock WITHOUT any-casting through globals. */
-function stubGlobalFetch(mock: jest.Mock): void {
-  Object.defineProperty(globalThis, "fetch", {
-    value: mock,
-    configurable: true,
-    writable: true,
-  });
-}
-
-const APPROVED = {
-  id: "po_1",
-  consultantProfileId: "cprof_1",
-  amount: 500000,
-  currency: "INR",
-  provider: "RAZORPAY",
-  method: "BANK_TRANSFER",
-  idempotencyKey: null,
-  retryCount: 0,
-  payoutAccount: {
-    razorpayFundAccId: "fa_x",
-    accountType: "BANK_ACCOUNT",
-    isVerified: true,
-    payoutsFrozenAt: null,
-  },
-  consultantProfile: {
-    user: { name: "Priya", email: "p@x.com" },
-  },
-};
 
 type RefundRow = {
   status: RefundStatus;
@@ -146,7 +100,7 @@ function stubEarnings(
     disputes: [], // no live dispute in any case here
     refundOwedKey,
   };
-  mocks.consultantEarnings.findFirst.mockImplementation(
+  mocks.expertEarnings.findFirst.mockImplementation(
     (args: { where: { payment?: Record<string, unknown> } }) =>
       args?.where?.payment && matchesWhere(payment, args.where.payment)
         ? { id: "ce_refund_blocked" }
@@ -165,7 +119,7 @@ type GuardCall = {
 
 /** The guard call that carries a `refunds.some` filter, alone or inside an `OR`. */
 function refundGuardCall(): GuardCall | undefined {
-  return mocks.consultantEarnings.findFirst.mock.calls
+  return mocks.expertEarnings.findFirst.mock.calls
     .map(([arg]: [GuardCall]) => arg)
     .find((arg: GuardCall) => refundClauseOf(arg) !== undefined);
 }
@@ -185,27 +139,22 @@ let gatewayFetch: jest.Mock;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  process.env.RAZORPAY_KEY_ID = "k";
-  process.env.RAZORPAY_SECRET = "s";
-  process.env.RAZORPAYX_KEY_SECRET = "x";
-  process.env.RAZORPAYX_ACCOUNT_NUMBER = "acc";
-  // Same env + fetch stub as dispute-payout-block.test.ts: the RazorpayX
-  // client goes through global fetch.
-  gatewayFetch = jest
-    .fn()
-    .mockResolvedValue({ ok: true, json: async () => ({ id: "pout_x" }) });
-  stubGlobalFetch(gatewayFetch);
-  mocks.consultantTaxInfo.findUnique.mockResolvedValue(null);
-  mocks.consultantPayout.updateMany.mockResolvedValue({ count: 1 });
-  mocks.consultantEarnings.updateMany.mockResolvedValue({ count: 0 });
-  mocks.consultantEarnings.aggregate.mockResolvedValue({
+  gatewayFetch = stubRazorpayXGateway();
+  mocks.expertTaxInfo.findUnique.mockResolvedValue(null);
+  mocks.expertPayout.updateMany.mockResolvedValue({ count: 1 });
+  mocks.expertEarnings.updateMany.mockResolvedValue({ count: 0 });
+  mocks.expertEarnings.aggregate.mockResolvedValue({
     _sum: {
-      consultantSharePaise: 500000,
-      grossAmount: null,
-      refundedShareAmount: null,
+      expertSharePaise: 500000,
+      grossAmountPaise: null,
+      refundedSharePaise: null,
     },
   });
-  mocks.consultantPayout.findMany.mockResolvedValue([APPROVED]);
+  mocks.expertPayout.findMany.mockResolvedValue([APPROVED]);
+  mocks.expertPayout.findUnique.mockResolvedValue(APPROVED);
+  mocks.$transaction.mockImplementation((fn: (tx: unknown) => unknown) =>
+    fn(mocks),
+  );
 });
 
 describe("consultant rail — uncascaded-refund disbursement block", () => {
@@ -215,12 +164,12 @@ describe("consultant rail — uncascaded-refund disbursement block", () => {
     const results = await processApprovedPayouts();
 
     // Guard fires pre-claim: no APPROVED→PROCESSING write, no gateway fetch.
-    expect(mocks.consultantPayout.updateMany).not.toHaveBeenCalled();
+    expect(mocks.expertPayout.updateMany).not.toHaveBeenCalled();
     expect(gatewayFetch).not.toHaveBeenCalled();
     expect(results[0]).toMatchObject({ success: false, skipped: true });
     // Earnings stay linked + BATCHED — the cascade lands, then the normal
     // batch/release flow resumes.
-    expect(mocks.consultantEarnings.updateMany).not.toHaveBeenCalled();
+    expect(mocks.expertEarnings.updateMany).not.toHaveBeenCalled();
   });
 
   it("a SUCCEEDED refund whose cascade has NOT run blocks the same way", async () => {
@@ -230,7 +179,7 @@ describe("consultant rail — uncascaded-refund disbursement block", () => {
 
     const results = await processApprovedPayouts();
 
-    expect(mocks.consultantPayout.updateMany).not.toHaveBeenCalled();
+    expect(mocks.expertPayout.updateMany).not.toHaveBeenCalled();
     expect(gatewayFetch).not.toHaveBeenCalled();
     expect(results[0]).toMatchObject({ success: false, skipped: true });
   });
@@ -240,7 +189,7 @@ describe("consultant rail — uncascaded-refund disbursement block", () => {
 
     await processApprovedPayouts();
 
-    expect(mocks.consultantPayout.updateMany).toHaveBeenCalled();
+    expect(mocks.expertPayout.updateMany).toHaveBeenCalled();
     expect(gatewayFetch).toHaveBeenCalled();
   });
 
@@ -249,7 +198,7 @@ describe("consultant rail — uncascaded-refund disbursement block", () => {
 
     await processApprovedPayouts();
 
-    expect(mocks.consultantPayout.updateMany).toHaveBeenCalled();
+    expect(mocks.expertPayout.updateMany).toHaveBeenCalled();
     expect(gatewayFetch).toHaveBeenCalled();
   });
 
@@ -261,7 +210,7 @@ describe("consultant rail — uncascaded-refund disbursement block", () => {
 
     await processApprovedPayouts();
 
-    expect(mocks.consultantPayout.updateMany).toHaveBeenCalled();
+    expect(mocks.expertPayout.updateMany).toHaveBeenCalled();
     expect(gatewayFetch).toHaveBeenCalled();
   });
 
@@ -272,7 +221,7 @@ describe("consultant rail — uncascaded-refund disbursement block", () => {
 
     await processApprovedPayouts();
 
-    expect(mocks.consultantPayout.updateMany).toHaveBeenCalled();
+    expect(mocks.expertPayout.updateMany).toHaveBeenCalled();
     expect(gatewayFetch).toHaveBeenCalled();
   });
 
@@ -285,7 +234,7 @@ describe("consultant rail — uncascaded-refund disbursement block", () => {
 
     const results = await processApprovedPayouts();
 
-    expect(mocks.consultantPayout.updateMany).not.toHaveBeenCalled();
+    expect(mocks.expertPayout.updateMany).not.toHaveBeenCalled();
     expect(gatewayFetch).not.toHaveBeenCalled();
     expect(results[0]).toMatchObject({ success: false, skipped: true });
   });
@@ -295,7 +244,7 @@ describe("consultant rail — uncascaded-refund disbursement block", () => {
 
     await processApprovedPayouts();
 
-    expect(mocks.consultantPayout.updateMany).toHaveBeenCalled();
+    expect(mocks.expertPayout.updateMany).toHaveBeenCalled();
     expect(gatewayFetch).toHaveBeenCalled();
   });
 
@@ -304,10 +253,10 @@ describe("consultant rail — uncascaded-refund disbursement block", () => {
 
     const results = await processApprovedPayouts();
 
-    expect(mocks.consultantPayout.updateMany).not.toHaveBeenCalled();
+    expect(mocks.expertPayout.updateMany).not.toHaveBeenCalled();
     expect(gatewayFetch).not.toHaveBeenCalled();
     expect(results[0]).toMatchObject({ success: false, skipped: true });
-    expect(mocks.consultantEarnings.updateMany).not.toHaveBeenCalled();
+    expect(mocks.expertEarnings.updateMany).not.toHaveBeenCalled();
   });
 });
 
@@ -317,25 +266,25 @@ describe("consultant rail — payout.amount vs what its earnings still owe", () 
       { status: RefundStatus.SUCCEEDED, cascadedAt: new Date("2026-09-01") },
     ]);
     // Batched at 500000; a post-batch cascade lowered the owed amount by 1000.
-    mocks.consultantEarnings.aggregate.mockResolvedValue({
-      _sum: { consultantSharePaise: 500000, refundedShareAmount: 1000 },
+    mocks.expertEarnings.aggregate.mockResolvedValue({
+      _sum: { expertSharePaise: 500000, refundedSharePaise: 1000 },
     });
 
     const results = await processApprovedPayouts();
 
     expect(gatewayFetch).not.toHaveBeenCalled();
-    expect(mocks.consultantPayout.updateMany).toHaveBeenCalledWith({
+    expect(mocks.expertPayout.updateMany).toHaveBeenCalledWith({
       where: { id: "po_1", status: "APPROVED" },
       data: expect.objectContaining({
         status: "FAILED",
         failureReason: expect.stringContaining(
           "SHORTFALL_BEFORE_DISBURSEMENT:",
         ),
-        tdsDeducted: 0,
-        netAmount: null,
+        tdsAmountPaise: 0,
+        netAmountPaise: null,
       }),
     });
-    expect(mocks.consultantEarnings.updateMany).toHaveBeenCalledWith({
+    expect(mocks.expertEarnings.updateMany).toHaveBeenCalledWith({
       where: { payoutId: "po_1", status: "BATCHED" },
       data: {
         payoutId: null,
@@ -358,7 +307,7 @@ describe("the guard's predicate is scoped to the earnings in this payout", () =>
   it("scopes the lookup to the earnings already linked to this payout", async () => {
     await processApprovedPayouts();
 
-    const call = mocks.consultantEarnings.findFirst.mock.calls.find(
+    const call = mocks.expertEarnings.findFirst.mock.calls.find(
       ([arg]: [{ where: { payoutId?: string } }]) =>
         arg.where.payoutId === "po_1",
     );

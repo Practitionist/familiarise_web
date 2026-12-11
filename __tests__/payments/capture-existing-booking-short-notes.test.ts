@@ -22,6 +22,7 @@ jest.mock("@sentry/nextjs", () => ({
 
 const tx = {
   $executeRaw: jest.fn(async () => 0),
+  $queryRaw: jest.fn(async () => [{ prior: "0" }]),
   payment: {
     findUnique: jest.fn(),
     update: jest.fn(async () => ({})),
@@ -35,9 +36,9 @@ const tx = {
     updateMany: jest.fn(async () => ({ count: 1 })),
   },
   appointmentParticipant: { findMany: jest.fn(async () => []) },
-  consultantProfile: { findUnique: jest.fn(async () => null) },
+  expertProfile: { findUnique: jest.fn(async () => null) },
   consultation: { findUnique: jest.fn() },
-  subscription: { findUnique: jest.fn() },
+  mentorship: { findUnique: jest.fn() },
   trial: { findUnique: jest.fn() },
 };
 
@@ -76,8 +77,8 @@ const planEarningsForPayment = jest.fn(
 );
 const resolvePaymentForEarnings = jest.fn(async (..._a: unknown[]) => ({
   paymentForEarnings: { id: "pay1" },
-  earningsAppointmentType: "SUBSCRIPTION",
-  consultantProfileId: "consultant-profile-1",
+  earningsAppointmentType: "MENTORSHIP",
+  expertProfileId: "consultant-profile-1",
 }));
 jest.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
@@ -119,9 +120,16 @@ jest.mock("../../lib/trials/conversion", () => ({
   __esModule: true,
   convertCompletedTrial: jest.fn(async () => undefined),
 }));
+// The real savepoint runs only where a pin asks for it.
+const referralSavepoint = { real: false };
 jest.mock("../../lib/referrals/capture", () => ({
   __esModule: true,
-  recordReferralCaptureInSavepoint: jest.fn(async () => undefined),
+  recordReferralCaptureInSavepoint: (...a: unknown[]) =>
+    referralSavepoint.real
+      ? jest
+          .requireActual("../../lib/referrals/capture")
+          .recordReferralCaptureInSavepoint(...a)
+      : Promise.resolve(undefined),
 }));
 jest.mock("../../lib/referrals/referral-notify", () => ({
   __esModule: true,
@@ -190,6 +198,7 @@ jest.mock("../../lib/enterprise/system-events", () => ({
 import { AppointmentsType, TrialStatus } from "@prisma/client";
 
 import { handlePaymentSuccess } from "../../lib/payments/webhooks/handlers";
+import { isLockTimeout } from "../../lib/db/pg-errors";
 import { buildPaymentMetadata } from "../../lib/payments/checkout/schema";
 import { buildApprovalMetadata } from "../../lib/payments/operations/approval-payment";
 import { sanitizeRazorpayNotes } from "../../lib/payments/core/razorpay";
@@ -203,7 +212,7 @@ const RENEWED = "clw3333333333333333333333";
 const HOUR_MS = 60 * 60 * 1000;
 const FUTURE = new Date(Date.now() + 72 * HOUR_MS);
 
-type BookedType = "SUBSCRIPTION" | "CONSULTATION" | "TRIAL";
+type BookedType = "MENTORSHIP" | "CONSULTATION" | "TRIAL";
 
 /** The gateway notes the checkout mint sends for this client payload. */
 function checkoutNotes(
@@ -218,7 +227,7 @@ function checkoutNotes(
 /** The subscription hook's payload: the period start, and a renewal source when renewing. */
 const subscriptionNotes = (extra: { renewsSubscriptionId?: string } = {}) =>
   checkoutNotes({
-    appointmentType: AppointmentsType.SUBSCRIPTION,
+    appointmentType: AppointmentsType.MENTORSHIP,
     planId: PLAN,
     paymentGateway: "RAZORPAY",
     schedulingPeriodStartsAt: FUTURE.toISOString(),
@@ -250,7 +259,7 @@ function primePayment(booked: BookedType | null) {
   const row = {
     id: "pay1",
     paymentIntent: "order_1",
-    amount: 599400,
+    amountPaise: 599400,
     currency: "INR",
     paymentStatus: "PENDING",
     gatewayPaymentId: null,
@@ -264,7 +273,7 @@ function primePayment(booked: BookedType | null) {
       id: BUYER,
       email: "b@x.com",
       name: "Buyer",
-      consulteeProfile: null,
+      learnerProfile: null,
     },
   };
   globalPaymentFindUnique.mockResolvedValue(row);
@@ -281,14 +290,14 @@ function primeAppointment(kind: BookedType, opts: { trial?: boolean } = {}) {
       kind === "CONSULTATION"
         ? {
             id: "cons-1",
-            consultationPlan: { consultantProfileId: "consultant-profile-1" },
+            consultationPlan: { expertProfileId: "consultant-profile-1" },
           }
         : null,
-    subscription:
-      kind === "SUBSCRIPTION"
+    mentorship:
+      kind === "MENTORSHIP"
         ? {
             id: "sub-1",
-            subscriptionPlan: { consultantProfileId: "consultant-profile-1" },
+            mentorshipPlan: { expertProfileId: "consultant-profile-1" },
           }
         : null,
     webinar: null,
@@ -376,21 +385,63 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
-  tx.subscription.findUnique.mockResolvedValue({ status: "PENDING" });
+  tx.mentorship.findUnique.mockResolvedValue({ status: "PENDING" });
   tx.consultation.findUnique.mockResolvedValue({
     id: "cons-1",
     status: "PENDING",
   });
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  referralSavepoint.real = false;
+  jest.restoreAllMocks();
+});
+
+describe("a lock timeout inside a Phase 1 savepoint fails the whole capture", () => {
+  const lockTimeout = () =>
+    Object.assign(new Error("canceling statement due to lock timeout"), {
+      name: "DriverAdapterError",
+      cause: { kind: "postgres", code: "55P03", originalCode: "55P03" },
+    });
+
+  it("from the referral capture, instead of confirming without the referral", async () => {
+    primeBooking("CONSULTATION");
+    referralSavepoint.real = true;
+    const bookingRead = tx.payment.findUnique.getMockImplementation()!;
+    // The referral's first read is the payment by id.
+    tx.payment.findUnique.mockImplementation(((args: {
+      where: { id?: string };
+    }) =>
+      args.where.id
+        ? Promise.reject(lockTimeout())
+        : bookingRead(args)) as never);
+
+    const failure = await handlePaymentSuccess("order_1", {}, 599400, "pay_1")
+      .then(() => null)
+      .catch((err: unknown) => err);
+
+    expect(isLockTimeout(failure)).toBe(true);
+  });
+
+  it("from the earnings, instead of deferring them outside the capture", async () => {
+    primeBooking("CONSULTATION");
+    createEarningsFromPayment.mockRejectedValueOnce(lockTimeout());
+
+    const failure = await handlePaymentSuccess("order_1", {}, 599400, "pay_1")
+      .then(() => null)
+      .catch((err: unknown) => err);
+
+    expect(isLockTimeout(failure)).toBe(true);
+    expect(createEarningsFromPayment).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("a capture on a booking that already exists", () => {
   it("confirms a subscription whose minted notes carry the period start and no end", async () => {
     const notes = subscriptionNotes();
     expect(notes.schedulingPeriodStartsAt).toBeDefined();
     expect(notes).not.toHaveProperty("schedulingPeriodEndsAt");
-    primeBooking("SUBSCRIPTION");
+    primeBooking("MENTORSHIP");
 
     expectConfirmed(
       await handlePaymentSuccess("order_1", notes, 599400, "pay_1"),
@@ -422,7 +473,7 @@ describe("a capture on a booking that already exists", () => {
   ])("confirms a renewal whose notes carry %s", async (_shape, build) => {
     const notes = build();
     expect(notes).not.toHaveProperty("schedulingPeriodEndsAt");
-    primeBooking("SUBSCRIPTION");
+    primeBooking("MENTORSHIP");
 
     expectConfirmed(
       await handlePaymentSuccess("order_1", notes, 599400, "pay_1"),
@@ -440,7 +491,7 @@ describe("a capture on a booking that already exists", () => {
     expectTrialScheduled(TRIAL);
   });
 
-  it.each<BookedType>(["SUBSCRIPTION", "CONSULTATION"])(
+  it.each<BookedType>(["MENTORSHIP", "CONSULTATION"])(
     "confirms a %s capture whose notes are empty",
     async (kind) => {
       primeBooking(kind);
@@ -498,7 +549,7 @@ describe("a capture on a booking that already exists", () => {
   });
 
   it("moves no trial for a subscription whose notes name one", async () => {
-    primeBooking("SUBSCRIPTION");
+    primeBooking("MENTORSHIP");
 
     expectConfirmed(
       await handlePaymentSuccess(
@@ -513,7 +564,7 @@ describe("a capture on a booking that already exists", () => {
 
   it("drops an earnings forecast made for another type than the booking's", async () => {
     // The pre-transaction read saw no booking, so the forecast followed the notes.
-    primeBooking("SUBSCRIPTION");
+    primeBooking("MENTORSHIP");
     globalPaymentFindUnique.mockResolvedValue({
       ...(await tx.payment.findUnique()),
       appointment: null,
@@ -522,7 +573,7 @@ describe("a capture on a booking that already exists", () => {
       resolvedPayment: {
         paymentForEarnings: { id: "pay1" },
         earningsAppointmentType: "CONSULTATION",
-        consultantProfileId: "consultant-profile-1",
+        expertProfileId: "consultant-profile-1",
       },
     });
 
@@ -536,7 +587,7 @@ describe("a capture on a booking that already exists", () => {
     );
     expect(resolvePaymentForEarnings).toHaveBeenCalledWith(
       { id: "pay1" },
-      "SUBSCRIPTION",
+      "MENTORSHIP",
       tx,
     );
     expect(createEarningsFromPayment).toHaveBeenCalledWith(

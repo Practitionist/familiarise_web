@@ -28,7 +28,7 @@ const CoveredPlanTypeSchema = z.enum([
   "CONSULTATION",
   "CLASS",
   "WEBINAR",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
 ]);
 
 const OverageBehaviorSchema = z.enum(["BLOCK", "CHARGE_MEMBER", "CHARGE_ORG"]);
@@ -39,7 +39,6 @@ const SupersedeProgramBodySchema = z
   .object({
     name: z.string().min(2).max(120).optional(),
     coveredPlanTypes: z.array(CoveredPlanTypeSchema).min(1).optional(),
-    allowedCategories: z.array(z.string()).optional(),
     cycle: BillingCycleSchema.optional(),
     ratePerSeatPaise: z.coerce.number().int().min(0).optional(),
     coveredEngagementsPerCycle: z.coerce
@@ -48,7 +47,17 @@ const SupersedeProgramBodySchema = z
       .min(1)
       .nullable()
       .optional(),
-    creditBudgetPerCycle: z.coerce.number().int().min(1).optional(),
+    creditBudgetPaise: z.coerce
+      .number()
+      .int()
+      .min(100)
+      .multipleOf(100)
+      .optional(),
+    creditBudgetPerCycle: z
+      .never({
+        message: "creditBudgetPerCycle is now creditBudgetPaise, in paise",
+      })
+      .optional(),
     overageBehavior: OverageBehaviorSchema.optional(),
     overageSurchargeBps: z.coerce.number().int().min(0).nullable().optional(),
     priceCapPerEngagementPaise: z.coerce
@@ -130,7 +139,7 @@ async function createSuccessorProgramConfig(args: {
       priceCapPerEngagementPaise: bigint | number | null;
     } | null;
     creditPoolConfig: {
-      creditBudgetPerCycle: number;
+      creditBudgetPaise: number;
       priceCapPerEngagementPaise: bigint | number | null;
     } | null;
   };
@@ -189,8 +198,8 @@ async function createSuccessorProgramConfig(args: {
     data: {
       programId: successorId,
       cycle: nextCycle,
-      creditBudgetPerCycle:
-        body.creditBudgetPerCycle ?? oldPool?.creditBudgetPerCycle ?? 1,
+      creditBudgetPaise:
+        body.creditBudgetPaise ?? oldPool?.creditBudgetPaise ?? 100,
       overageBehavior: mergedOverage.overageBehavior,
       overageSurchargeBps: mergedOverage.overageSurchargeBps,
       priceCapPerEngagementPaise: resolvePriceCapBigInt(
@@ -293,27 +302,27 @@ async function copyConsultantAllowlistToSuccessor(
   tx: TxClient,
   old: {
     id: string;
-    consultantAllowlist?: Array<{ consultantProfileId: string }>;
+    expertAllowlist?: Array<{ expertProfileId: string }>;
   },
   successorId: string,
 ): Promise<void> {
-  let allowlistRows: Array<{ consultantProfileId: string }> = [];
-  if (Array.isArray(old.consultantAllowlist)) {
-    allowlistRows = old.consultantAllowlist;
-  } else if (typeof tx.programConsultantAllowlist?.findMany === "function") {
-    allowlistRows = await tx.programConsultantAllowlist.findMany({
+  let allowlistRows: Array<{ expertProfileId: string }> = [];
+  if (Array.isArray(old.expertAllowlist)) {
+    allowlistRows = old.expertAllowlist;
+  } else if (typeof tx.programExpertAllowlist?.findMany === "function") {
+    allowlistRows = await tx.programExpertAllowlist.findMany({
       where: { programId: old.id },
     });
   }
 
   if (
     allowlistRows.length > 0 &&
-    typeof tx.programConsultantAllowlist?.createMany === "function"
+    typeof tx.programExpertAllowlist?.createMany === "function"
   ) {
-    await tx.programConsultantAllowlist.createMany({
+    await tx.programExpertAllowlist.createMany({
       data: allowlistRows.map((entry) => ({
         programId: successorId,
-        consultantProfileId: entry.consultantProfileId,
+        expertProfileId: entry.expertProfileId,
       })),
       skipDuplicates: true,
     });
@@ -383,7 +392,7 @@ async function executeProgramSupersedeTx(
     include: {
       licensedSeatConfig: true,
       creditPoolConfig: true,
-      consultantAllowlist: true,
+      expertAllowlist: true,
       assignments: {
         where: { status: "ACTIVE", periodEnd: { gte: now } },
         include: { membership: { select: { userId: true } } },
@@ -473,7 +482,6 @@ async function executeProgramSupersedeTx(
       name: body.name ?? old.name,
       status: "ACTIVE",
       coveredPlanTypes: body.coveredPlanTypes ?? old.coveredPlanTypes,
-      allowedCategories: body.allowedCategories ?? old.allowedCategories,
       configLockedAt: migratedAssignmentCount > 0 ? now : null,
     },
   });

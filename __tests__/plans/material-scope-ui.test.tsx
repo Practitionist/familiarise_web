@@ -349,6 +349,10 @@ describe("the booking hub", () => {
     expect(text).toContain("Session 2 · Pricing basics");
     expect(text).toContain("This batch only");
     expect(text).toContain("File missing");
+    // The learner reads why as text, not only in a hover tooltip.
+    expect(text).toContain(
+      "File missing. It can't be opened until the host uploads it again.",
+    );
     expect(text).toContain("2 files for this session");
     expect(
       container.querySelectorAll('[aria-label^="Files for"]'),

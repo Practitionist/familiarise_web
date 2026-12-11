@@ -9,10 +9,12 @@
  *
  * Prisma-free on purpose — client components import it.
  */
-import { fromZonedTime, toZonedTime } from "date-fns-tz";
-
 import { formatDateLabel, formatDateRangeLabel } from "@/lib/time/display";
-import { dayStartInstant } from "@/lib/time/grid-zone";
+import {
+  calendarDayOf,
+  cellInstant,
+  dayStartInstant,
+} from "@/lib/time/grid-zone";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
 /** Plans are paced in plan weeks; `sessionsPerWeek` is a whole number ≥ 1 at every door. */
@@ -113,21 +115,26 @@ function cycleCapacity(plan: EntitlementPlanShape): number {
   return Math.max(1, plan.sessionsPerWeek);
 }
 
-/** Midnight of the calendar day that holds `instant`, read in `tz`, as a
- * local-field Date (only its year/month/day are meaningful). */
+/** The calendar day that holds `instant` in `tz`, as a local-noon Date (only
+ * its fields are read); an unreadable instant names no day. */
 function zoneDayOf(instant: Date, tz: string): Date {
-  const wall = toZonedTime(instant, tz);
-  return new Date(wall.getFullYear(), wall.getMonth(), wall.getDate());
+  return Number.isFinite(instant.getTime())
+    ? calendarDayOf(instant, tz)
+    : new Date(Number.NaN);
 }
 
-/** Exclusive end of the plan week that starts on `start`'s zone-day: midnight
- * after its seventh zone-day. */
-function cycleEnd(start: Date, tz: string): Date {
-  const day = zoneDayOf(start, tz);
-  return fromZonedTime(
-    new Date(day.getFullYear(), day.getMonth(), day.getDate() + 7),
+/** The first instant of zone-day `day` + `days`; a midnight the clocks skip is the transition. */
+function zoneDayStart(day: Date, days: number, tz: string): Date {
+  return dayStartInstant(
+    new Date(day.getFullYear(), day.getMonth(), day.getDate() + days, 12),
     tz,
   );
+}
+
+/** Exclusive end of the plan week that starts on `start`'s zone-day: the
+ * first instant after its seventh zone-day. */
+function cycleEnd(start: Date, tz: string): Date {
+  return zoneDayStart(zoneDayOf(start, tz), 7, tz);
 }
 
 /** The last instant inside a half-open window ending at `end`, for labels. */
@@ -137,7 +144,11 @@ export function lastInstantBefore(end: Date): Date {
 
 type WallDate = { y: number; m: number; d: number };
 
-/** `start` moved to another calendar date at the same wall time in `tz`. */
+/**
+ * `start` moved to another calendar date at the same wall time in `tz`. A
+ * time the clocks skip there moves forward by the gap, so the plan is never
+ * shortened; a repeated time means its first occurrence.
+ */
 function shiftWallDate(
   start: Date,
   tz: string,
@@ -145,18 +156,17 @@ function shiftWallDate(
 ): Date {
   // An unreadable start has no end; callers treat an invalid Date as "open".
   if (!Number.isFinite(start.getTime())) return new Date(Number.NaN);
-  const wall = formatInViewerZone(start, tz, "yyyy-MM-dd'T'HH:mm:ss.SSS");
+  const wall = formatInViewerZone(start, tz, "yyyy-MM-dd HH mm ss SSS");
   const [y, m, d] = wall.slice(0, 10).split("-").map(Number);
+  const [hour, minute, second, ms] = wall.slice(11).split(" ").map(Number);
   const to = shift({ y, m, d });
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const target = `${to.y}-${pad(to.m)}-${pad(to.d)}${wall.slice(10)}`;
-  const end = fromZonedTime(target, tz);
-  if (!Number.isFinite(end.getTime())) return end;
-  // A wall time inside a spring-forward gap resolves before the gap; move it
-  // past the gap instead so the plan is never shortened.
-  const landed = formatInViewerZone(end, tz, "yyyy-MM-dd'T'HH:mm:ss.SSS");
-  const gapMs = Date.parse(`${target}Z`) - Date.parse(`${landed}Z`);
-  return gapMs > 0 ? new Date(end.getTime() + gapMs) : end;
+  const atMinute = cellInstant(
+    new Date(to.y, to.m - 1, to.d, 12),
+    hour,
+    minute,
+    tz,
+  );
+  return new Date(atMinute.getTime() + second * 1000 + ms);
 }
 
 /** Fixed plan end: `start` plus `months` on the consultant's wall clock,
@@ -194,7 +204,7 @@ export interface PlanEndShape {
   planEndsAt: Date | string | null;
   schedulingPeriodStartsAt: Date | string;
   schedulingTimezone: string;
-  subscriptionPlan: { durationInMonths: number };
+  mentorshipPlan: { durationInMonths: number };
 }
 
 /** The one plan-end reader for sweeps, admin, documents, incidents and
@@ -204,7 +214,7 @@ export function subscriptionPlanEnd(sub: PlanEndShape): Date {
   if (sub.planEndsAt) return toDate(sub.planEndsAt);
   return planEndOf(
     toDate(sub.schedulingPeriodStartsAt),
-    sub.subscriptionPlan.durationInMonths,
+    sub.mentorshipPlan.durationInMonths,
     sub.schedulingTimezone,
   );
 }
@@ -294,6 +304,14 @@ export interface PurchasePlanShape extends SubscriptionPlanLength {
   sessionDurationInHours: number;
 }
 
+/** Hours a plan includes: sessions × the length of one; derived, never stored. */
+export function planTotalHours(plan: {
+  totalSessions: number;
+  sessionDurationInHours: number;
+}): number {
+  return plan.totalSessions * plan.sessionDurationInHours;
+}
+
 /**
  * The derived columns a plan row stores: a weeks plan derives its months
  * label, and both store sessions = weeks × sessions a week.
@@ -301,18 +319,13 @@ export interface PurchasePlanShape extends SubscriptionPlanLength {
 export function subscriptionPlanTotals(plan: PurchasePlanShape): {
   durationInMonths: number;
   totalSessions: number;
-  totalHours: number;
 } {
   const durationInMonths =
     plan.durationInWeeks !== null
       ? monthsForWeeks(plan.durationInWeeks)
       : plan.durationInMonths;
   const totalSessions = planWeeksOf(plan) * plan.sessionsPerWeek;
-  return {
-    durationInMonths,
-    totalSessions,
-    totalHours: totalSessions * plan.sessionDurationInHours,
-  };
+  return { durationInMonths, totalSessions };
 }
 
 /**
@@ -347,9 +360,9 @@ export function purchaseTermsOf(
 export function schedulableSessionsOf(sub: {
   sessionsTotal?: number | null;
   sessionsRefunded?: number | null;
-  subscriptionPlan?: { totalSessions?: number | null } | null;
+  mentorshipPlan?: { totalSessions?: number | null } | null;
 }): number | null {
-  const sold = sub.sessionsTotal ?? sub.subscriptionPlan?.totalSessions ?? null;
+  const sold = sub.sessionsTotal ?? sub.mentorshipPlan?.totalSessions ?? null;
   return sold === null ? null : Math.max(0, sold - (sub.sessionsRefunded ?? 0));
 }
 
@@ -376,19 +389,19 @@ export function activeClientsNotice(count: number): string | null {
 /** The weekly cap a sold subscription runs on: frozen at purchase, else the plan's. */
 export function soldSessionsPerWeek(sub: {
   sessionsPerWeek: number | null;
-  subscriptionPlan: { sessionsPerWeek: number };
+  mentorshipPlan: { sessionsPerWeek: number };
 }): number {
-  return sub.sessionsPerWeek ?? sub.subscriptionPlan.sessionsPerWeek;
+  return sub.sessionsPerWeek ?? sub.mentorshipPlan.sessionsPerWeek;
 }
 
 /** The session length a sold subscription runs on, in minutes. */
 export function soldSessionMinutes(sub: {
   sessionMinutes: number | null;
-  subscriptionPlan: { sessionDurationInHours: number };
+  mentorshipPlan: { sessionDurationInHours: number };
 }): number {
   return (
     sub.sessionMinutes ??
-    Math.round(sub.subscriptionPlan.sessionDurationInHours * 60)
+    Math.round(sub.mentorshipPlan.sessionDurationInHours * 60)
   );
 }
 
@@ -396,7 +409,7 @@ export interface SoldTermsShape {
   sessionsTotal: number | null;
   sessionsPerWeek: number | null;
   sessionsRefunded: number;
-  subscriptionPlan: {
+  mentorshipPlan: {
     totalSessions: number;
     sessionsPerWeek: number;
     durationInMonths: number;
@@ -414,7 +427,7 @@ export function soldTermsOf(
     sessionsTotal: sessionsTotalOf(sub),
     sessionsRefunded: sub.sessionsRefunded,
     sessionsPerWeek: soldSessionsPerWeek(sub),
-    durationInMonths: sub.subscriptionPlan.durationInMonths,
+    durationInMonths: sub.mentorshipPlan.durationInMonths,
   };
 }
 
@@ -430,21 +443,18 @@ export function firstCycleWindow(
 /** The frozen entitlement, or the plan's total for a pre-#1766 row. */
 export function sessionsTotalOf(sub: {
   sessionsTotal: number | null;
-  subscriptionPlan: { totalSessions: number };
+  mentorshipPlan: { totalSessions: number };
 }): number {
-  return sub.sessionsTotal ?? sub.subscriptionPlan.totalSessions;
+  return sub.sessionsTotal ?? sub.mentorshipPlan.totalSessions;
 }
 
 /**
- * The start of plan week `k`: the plan's first zone-day plus k weeks, at
- * zone-midnight. Plan weeks are fixed calendar weeks anchored on the plan
+ * The start of plan week `k`: the first instant of the plan's first zone-day
+ * plus k weeks. Plan weeks are fixed calendar weeks anchored on the plan
  * start, never a window that floats with delivery.
  */
 function planCycleStart(day0: Date, k: number, tz: string): Date {
-  return fromZonedTime(
-    new Date(day0.getFullYear(), day0.getMonth(), day0.getDate() + 7 * k),
-    tz,
-  );
+  return zoneDayStart(day0, 7 * k, tz);
 }
 
 /** Zero-based plan week holding `instant` (negative before the plan starts). */
@@ -474,7 +484,7 @@ export function planWeekNumber(
   return Math.max(0, planCycleIndex(day0, instant, tz)) + 1;
 }
 
-/** When plan week (or month) `k` (zero-based) starts, at zone-midnight. */
+/** When plan week (or month) `k` (zero-based) starts: the first instant of its first zone-day. */
 export function planWeekStartsAt(
   input: Pick<
     SubscriptionEntitlementInput,
@@ -512,7 +522,7 @@ export function subscriptionEntitlement(
     planEndsAt: input.planEndsAt ?? null,
     schedulingPeriodStartsAt: input.schedulingPeriodStartsAt,
     schedulingTimezone: tz,
-    subscriptionPlan: { durationInMonths: input.durationInMonths },
+    mentorshipPlan: { durationInMonths: input.durationInMonths },
   });
   const planEndMs = planEndsAt.getTime();
 

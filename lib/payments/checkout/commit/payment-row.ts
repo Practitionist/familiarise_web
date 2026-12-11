@@ -6,7 +6,7 @@ import {
   linkParticipantsToPayment,
   transitionParticipant,
 } from "@/lib/booking/participants";
-import { PaymentStatus } from "@prisma/client";
+import { PaymentMethod, PaymentStatus } from "@prisma/client";
 import { ENABLE_HOST_ORGS } from "@/lib/feature-flags";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { markEventWaitlistBooked } from "@/lib/booking/event-waitlist";
@@ -24,7 +24,7 @@ import { checkoutRequestFingerprint } from "@/lib/payments/operations/checkout-r
 /** The checkout's payment; `rejoined` when a left free seat revived on its earlier payment. */
 export type CheckoutPaymentRow = {
   id: string;
-  amount: number;
+  amountPaise: number;
   expiresAt: Date | null;
 } & (
   | { rejoined: false }
@@ -38,12 +38,14 @@ export async function writeCheckoutPayment(
   carried: {
     createdAppointment: { id: string } | null | undefined;
     bookedPlan: {
-      consultantProfileId?: string | null;
+      expertProfileId?: string | null;
       organizationId?: string | null;
     } | null;
     skipPayment: boolean;
     /** The buyer's earlier payment on this event, read by the handler before its revive; null otherwise. */
     priorSeat: PriorSeatPayment | null;
+    /** The instant the handler decided the seat sale on; a re-mint's hold starts there too. */
+    seatHeldAt?: Date | null;
     /** The event's price as the handler read it under the checkout lock; null for a 1:1 booking. */
     eventPricePaise: number | null;
   },
@@ -56,19 +58,14 @@ export async function writeCheckoutPayment(
     holdExpiresAt,
     organizationId,
     billingAccountId,
-    isOrgWalletPayment,
-    isOrgInvoicedPayment,
     isOrgLicensedPayment,
     isOrgSponsoredPayment,
     isZeroAmountPayment,
-    displayCurrencyAtCheckout,
-    exchangeRateAtCheckout,
   } = input;
   const {
     amount,
     originalAmount,
     taxAmount,
-    currency,
     discountCodeId,
     consulteeBillingStateCode,
     buyerCountry: detectedBuyerCountry,
@@ -86,14 +83,14 @@ export async function writeCheckoutPayment(
   if (ENABLE_HOST_ORGS) {
     const planOwnerOrgId = bookedPlan?.organizationId ?? null;
     if (
-      bookedPlan?.consultantProfileId &&
+      bookedPlan?.expertProfileId &&
       typeof tx.membership?.findFirst === "function"
     ) {
       const ownerMembership = planOwnerOrgId
         ? await tx.membership.findFirst({
             where: {
-              consultantProfileId: bookedPlan.consultantProfileId,
-              role: "EXPERT",
+              expertProfileId: bookedPlan.expertProfileId,
+              persona: "EXPERT",
               status: "ACTIVE",
               organizationId: planOwnerOrgId,
               organization: { canHost: true, status: "ACTIVE" },
@@ -105,8 +102,8 @@ export async function writeCheckoutPayment(
         ownerMembership ??
         (await tx.membership.findFirst({
           where: {
-            consultantProfileId: bookedPlan.consultantProfileId,
-            role: "EXPERT",
+            expertProfileId: bookedPlan.expertProfileId,
+            persona: "EXPERT",
             status: "ACTIVE",
             organization: { canHost: true, status: "ACTIVE" },
           },
@@ -120,21 +117,17 @@ export async function writeCheckoutPayment(
   }
 
   const paymentData = {
-    amount,
-    originalAmount,
+    amountPaise: amount,
+    originalAmountPaise: originalAmount,
     // The licence invoice books the GST; a licensed booking books none.
-    taxAmount: isOrgLicensedPayment ? 0 : taxAmount,
-    currency,
-    paymentMethod: isOrgWalletPayment
-      ? "WALLET"
-      : isOrgInvoicedPayment
-        ? "INVOICE"
-        : isOrgLicensedPayment
-          ? "LICENSE"
-          : isZeroAmountPayment
-            ? "CREDITS"
-            : "CARD",
+    taxAmountPaise: isOrgLicensedPayment ? 0 : taxAmount,
+    // No instrument when the org or a credit pays; the rail is the payment's leg.
+    paymentMethod:
+      isOrgSponsoredPayment || isZeroAmountPayment
+        ? PaymentMethod.NONE
+        : PaymentMethod.CARD,
     paymentIntent: mintedOrder.id,
+    // Random v4, not newId(): an idempotency key.
     clientIdempotencyKey:
       validatedData.clientIdempotencyKey ?? globalThis.crypto.randomUUID(),
     requestFingerprint: checkoutRequestFingerprint(validatedData),
@@ -148,8 +141,6 @@ export async function writeCheckoutPayment(
     expiresAt: skipPayment ? null : holdExpiresAt,
     buyerCountry: detectedBuyerCountry,
     isInternational,
-    displayCurrencyAtCheckout,
-    exchangeRateAtCheckout,
     consumerStateCode:
       validatedData.consumerStateCode ?? consulteeBillingStateCode ?? null,
     organizationId,
@@ -190,7 +181,7 @@ export async function writeCheckoutPayment(
     }
     payment = {
       id: priorSeatPayment.id,
-      amount: priorSeatPayment.amount,
+      amountPaise: priorSeatPayment.amountPaise,
       expiresAt: null,
       rejoined: true,
       reusedPaymentIntent: priorSeatPayment.paymentIntent,
@@ -223,6 +214,11 @@ export async function writeCheckoutPayment(
         SEAT_CHECKOUT_OPEN_MESSAGE,
       );
     }
+    // A new hold on the seat this order funds: the seat is dated from it, not from the lapsed attempt.
+    await tx.appointmentParticipant.updateMany({
+      where: { paymentId: priorSeatPayment.id, role: "LEARNER" },
+      data: { holdStartedAt: carried.seatHeldAt ?? new Date() },
+    });
     await tombstonePriorIntent(
       tx,
       retiringIntent,
@@ -244,7 +240,7 @@ export async function writeCheckoutPayment(
     }
     payment = {
       id: priorSeatPayment.id,
-      amount,
+      amountPaise: amount,
       expiresAt: paymentData.expiresAt,
       rejoined: false,
     };
@@ -255,7 +251,7 @@ export async function writeCheckoutPayment(
         userId: userId,
         appointmentId: createdAppointment?.id || null,
       },
-      select: { id: true, amount: true, expiresAt: true },
+      select: { id: true, amountPaise: true, expiresAt: true },
     });
     payment = { ...created, rejoined: false };
   }
@@ -264,7 +260,7 @@ export async function writeCheckoutPayment(
     validatedData.consumerStateCode &&
     validatedData.consumerStateCode !== consulteeBillingStateCode
   ) {
-    await tx.consulteeProfile.updateMany({
+    await tx.learnerProfile.updateMany({
       where: { userId },
       data: { billingStateCode: validatedData.consumerStateCode },
     });

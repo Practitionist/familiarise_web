@@ -10,8 +10,8 @@ jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type { Tx } from "@/lib/prisma";
 import {
+  releasedSeatRefundPaise,
   seatLedgerFrom,
-  seriesCancelRefundPaise,
   type LedgerOccurrence,
 } from "@/lib/booking/class-series";
 import { planSelfLeave } from "@/lib/booking/seat-leave";
@@ -37,12 +37,15 @@ function weekly(firstStartMs: number): LedgerOccurrence[] {
   });
 }
 
-function fakeTx(occurrences: LedgerOccurrence[], retimeBy: Date | null = null) {
+function fakeTx(
+  occurrences: LedgerOccurrence[],
+  retimeDeadlineAt: Date | null = null,
+) {
   return {
     class: {
       findUnique: jest.fn(async () => ({
         classPlan: { refundWindowHours: 24 },
-        retimeBy,
+        retimeDeadlineAt,
         appointment: { id: "appt-class" },
       })),
     },
@@ -62,8 +65,8 @@ function fakeTx(occurrences: LedgerOccurrence[], retimeBy: Date | null = null) {
 /** The seat's order as `seatPayment` selects it, read once by the leave. */
 const payment = {
   id: "pay-seat",
-  amount: SEAT_PAISE,
-  originalAmount: SEAT_PAISE,
+  amountPaise: SEAT_PAISE,
+  originalAmountPaise: SEAT_PAISE,
   paymentIntent: "order_seat",
   currency: "INR" as const,
   createdAt: JOINED,
@@ -76,6 +79,7 @@ const seat = {
   id: "part-1",
   appointmentId: "appt-class",
   createdAt: JOINED,
+  holdStartedAt: null,
   refundWindowHours: null,
   sessionsPurchased: 8,
 };
@@ -92,7 +96,12 @@ describe("leaving a class while a session is under way", () => {
       "u-1",
       NOW,
     );
-    expect(plan).toEqual({ amountPaise: 700_000, sessions: 7 });
+    expect(plan).toEqual({
+      amountPaise: 700_000,
+      sessions: 7,
+      // The session under way is forfeited, so the share is told it is delivered.
+      deliveredHeld: 1,
+    });
   });
 
   it("forfeits the session under way mid-series too", async () => {
@@ -106,7 +115,11 @@ describe("leaving a class while a session is under way", () => {
       "u-1",
       NOW,
     );
-    expect(plan).toEqual({ amountPaise: 300_000, sessions: 3 });
+    expect(plan).toEqual({
+      amountPaise: 300_000,
+      sessions: 3,
+      deliveredHeld: 5,
+    });
   });
 });
 
@@ -116,9 +129,9 @@ describe("a next session the host moved inside the window", () => {
     weekly(12 * HOUR).map((o, i) =>
       i === 0 ? { ...o, movedAt: new Date(NOW.getTime() - DAY) } : o,
     );
-  const leave = (retimeBy: Date | null) =>
+  const leave = (retimeDeadlineAt: Date | null) =>
     planSelfLeave(
-      fakeTx(movedSoon(), retimeBy),
+      fakeTx(movedSoon(), retimeDeadlineAt),
       "class",
       "cls-1",
       seat,
@@ -155,14 +168,14 @@ describe("the ledger names the session under way", () => {
   });
 
   it("a host cancelling the series mid-session refunds that session too", () => {
-    const ledger = seatLedgerFrom({
+    const { refundPaise } = releasedSeatRefundPaise({
       N: 8,
       amountPaise: SEAT_PAISE,
       joinedAt: JOINED,
       occurrences: weekly(-3 * 7 * DAY - 20 * 60_000),
-      now: NOW,
+      releasedAt: NOW,
       sessionsPurchased: 8,
     });
-    expect(seriesCancelRefundPaise(ledger, SEAT_PAISE)).toBe(BigInt(500_000));
+    expect(refundPaise).toBe(BigInt(500_000));
   });
 });

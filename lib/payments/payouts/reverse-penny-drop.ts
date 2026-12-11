@@ -24,6 +24,7 @@ import {
   consultantDefaultSwitchStamp,
   consultantPayoutFreezeUrl,
   emailPayoutAccountChanged,
+  lockExpertPayoutDefault,
 } from "./payout-account-change";
 import {
   getRazorpayPayoutsService,
@@ -32,6 +33,7 @@ import {
   type FundAccountValidationEntity,
   type FundAccountValidationSummary,
 } from "./razorpay-payouts";
+import { isId, NO_ROW_ID } from "@/schemas/common/id";
 
 export interface ReversePennyDropStart {
   validationId: string;
@@ -115,10 +117,9 @@ const SETTLE_LOCK_TTL_MS = 30_000;
 
 /**
  * One poll: pending until the ₹1 lands; on completion the account is created
- * at RazorpayX and persisted. Re-polling after completion finds the row by
- * its masked tail + IFSC and returns it instead of creating a second one, and
- * overlapping polls for one validation are serialised by a Redis lock — the
- * schema has no column for the validation id, so the lock is the claim.
+ * at RazorpayX and persisted with the validation id. A re-poll finds the row by
+ * that id and returns it instead of creating a second one. The Redis lock only
+ * serialises overlapping polls; the unique validation id is the durable claim.
  */
 export async function settleReversePennyDrop(
   consultantProfileId: string,
@@ -170,9 +171,16 @@ async function persistVerifiedAccount(
   const { accountNumber, ifsc, bankName } = validation.bankAccount;
   const accountNumberLast4 = accountNumber.slice(-4);
 
+  const settled = await accountForValidation(
+    consultantProfileId,
+    validation.id,
+  );
+  if (settled) return settled;
+
+  // The same bank account proved by an earlier validation.
   const existing = await prisma.payoutAccount.findFirst({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       provider: PaymentGateway.RAZORPAY,
       accountNumberLast4,
       ifscCode: ifsc,
@@ -182,7 +190,7 @@ async function persistVerifiedAccount(
   });
   if (existing) return { status: "verified", account: existing };
 
-  const profile = await prisma.consultantProfile.findUniqueOrThrow({
+  const profile = await prisma.expertProfile.findUniqueOrThrow({
     where: { id: consultantProfileId },
     select: {
       userId: true,
@@ -217,12 +225,12 @@ async function persistVerifiedAccount(
   // already holds it — otherwise a pending manual entry would keep payouts
   // blocked after the consultant had just proved a working account.
   const currentDefault = await prisma.payoutAccount.findFirst({
-    where: { consultantProfileId, isDefault: true },
+    where: { expertProfileId: consultantProfileId, isDefault: true },
     select: { isVerified: true },
   });
   const becomesDefault = !currentDefault?.isVerified;
   const data = {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     provider: PaymentGateway.RAZORPAY,
     accountType: PayoutAccountType.BANK_ACCOUNT,
     accountHolderName: holderName,
@@ -231,10 +239,55 @@ async function persistVerifiedAccount(
     ifscCode: ifsc,
     razorpayContactId: contactId,
     razorpayFundAccId: fundAccount.id,
+    fundAccountValidationId: validation.id,
     isVerified: true,
     isDefault: becomesDefault,
   };
-  if (!becomesDefault) {
+  try {
+    return await createVerifiedAccount(
+      consultantProfileId,
+      data,
+      profile.userId,
+    );
+  } catch (error) {
+    // A poll whose lock expired lost the race on the validation id: answer with the winner's row.
+    if (isUniqueViolation(error, "fundAccountValidationId")) {
+      const winner = await accountForValidation(
+        consultantProfileId,
+        validation.id,
+      );
+      if (winner) return winner;
+    }
+    throw error;
+  }
+}
+
+async function accountForValidation(
+  consultantProfileId: string,
+  validationId: string,
+): Promise<ReversePennyDropOutcome | null> {
+  const account = await prisma.payoutAccount.findUnique({
+    where: {
+      fundAccountValidationId: validationId,
+      expertProfileId: consultantProfileId,
+    },
+    select: PAYOUT_ACCOUNT_SAFE_SELECT,
+  });
+  return account ? { status: "verified", account } : null;
+}
+
+function isUniqueViolation(error: unknown, field: string): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  if (error.code !== "P2002") return false;
+  return JSON.stringify(error.meta ?? {}).includes(field);
+}
+
+async function createVerifiedAccount(
+  consultantProfileId: string,
+  data: Prisma.PayoutAccountUncheckedCreateInput,
+  payeeUserId: string,
+): Promise<ReversePennyDropOutcome> {
+  if (!data.isDefault) {
     const account = await prisma.payoutAccount.create({
       data,
       select: PAYOUT_ACCOUNT_SAFE_SELECT,
@@ -243,13 +296,14 @@ async function persistVerifiedAccount(
   }
   // Two writes on the tx client only (PG_POOL_MAX=1): one default at a time.
   const { account, stamp } = await prisma.$transaction(async (tx) => {
+    await lockExpertPayoutDefault(tx, consultantProfileId);
     const next = await consultantDefaultSwitchStamp(
       tx,
       consultantProfileId,
       null,
     );
     await tx.payoutAccount.updateMany({
-      where: { consultantProfileId, isDefault: true },
+      where: { expertProfileId: consultantProfileId, isDefault: true },
       data: { isDefault: false },
     });
     const created = await tx.payoutAccount.create({
@@ -258,11 +312,8 @@ async function persistVerifiedAccount(
     });
     return { account: created, stamp: next };
   });
-  if (stamp.payoutsAllowedAfter) {
-    await emailPayoutAccountChanged(
-      [profile.userId],
-      consultantPayoutFreezeUrl(),
-    );
+  if (stamp.payoutsAllowedFromAt) {
+    await emailPayoutAccountChanged([payeeUserId], consultantPayoutFreezeUrl());
   }
   return { status: "verified", account };
 }
@@ -306,21 +357,20 @@ function resolveValidationSummary(
 async function applyVerifiedFundAccountUpdate(params: {
   fundAccountId: string;
   referenceId: string | null;
-  registeredName: string | null;
   vpaAddress?: string;
 }): Promise<void> {
-  const { fundAccountId, referenceId, registeredName, vpaAddress } = params;
+  const { fundAccountId, referenceId, vpaAddress } = params;
   const consultantWhere: Prisma.PayoutAccountWhereInput = {
     isVerified: false,
     razorpayFundAccId: fundAccountId,
-    ...(referenceId ? { consultantProfileId: referenceId } : {}),
+    ...(referenceId ? { expertProfileId: referenceId } : {}),
   };
 
+  // Verification keeps the holder name the payee typed; the bank's registered name is never written over it.
   await prisma.payoutAccount.updateMany({
     where: consultantWhere,
     data: {
       isVerified: true,
-      ...(registeredName ? { accountHolderName: registeredName } : {}),
       ...(vpaAddress ? { upiId: vpaAddress } : {}),
     },
   });
@@ -376,11 +426,14 @@ export async function handleFundAccountValidationWebhook(
 ): Promise<"deferred" | void> {
   const fundAccountId = entity.fund_account?.id;
   const vpaAddress = entity.fund_account?.vpa?.address;
-  const referenceId =
+  const reference =
     entity.reference_id ||
-    entity.notes?.consultantProfileId ||
+    entity.notes?.expertProfileId ||
     entity.notes?.organizationPayoutAccountId ||
     null;
+  // A reference another system chose names no account of ours, so it must match none.
+  const referenceId =
+    reference === null || isId(reference) ? reference : NO_ROW_ID;
 
   const summary = resolveValidationSummary(eventType, entity);
   const isCompletedAndActive =
@@ -392,7 +445,6 @@ export async function handleFundAccountValidationWebhook(
       await applyVerifiedFundAccountUpdate({
         fundAccountId,
         referenceId,
-        registeredName: summary.registeredName,
         vpaAddress,
       });
     } else if (

@@ -47,17 +47,17 @@ export const SLA_SELECT = {
   statutoryDueAt: true,
   resolvedAt: true,
   reopenedAt: true,
-  awaitingUserSince: true,
+  awaitingUserSinceAt: true,
   pausedSeconds: true,
 } as const;
 
 export const PLAN_TITLE_SELECT = {
   appointmentType: true,
   consultation: { select: { consultationPlan: { select: { title: true } } } },
-  subscription: { select: { subscriptionPlan: { select: { title: true } } } },
+  mentorship: { select: { mentorshipPlan: { select: { title: true } } } },
   webinar: { select: { webinarPlan: { select: { title: true } } } },
   class: { select: { classPlan: { select: { title: true } } } },
-  trial: { select: { subscriptionPlan: { select: { title: true } } } },
+  trial: { select: { mentorshipPlan: { select: { title: true } } } },
 } as const;
 
 type PlanTitled = Prisma.AppointmentGetPayload<{
@@ -67,10 +67,10 @@ type PlanTitled = Prisma.AppointmentGetPayload<{
 export function planTitle(a: PlanTitled): string {
   return (
     a.consultation?.consultationPlan?.title ??
-    a.subscription?.subscriptionPlan?.title ??
+    a.mentorship?.mentorshipPlan?.title ??
     a.webinar?.webinarPlan?.title ??
     a.class?.classPlan?.title ??
-    a.trial?.subscriptionPlan?.title ??
+    a.trial?.mentorshipPlan?.title ??
     "Session"
   );
 }

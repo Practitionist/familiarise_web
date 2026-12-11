@@ -37,6 +37,10 @@ jest.mock("../../lib/redis", () => ({
   checkRedisHealth: jest.fn().mockResolvedValue(true),
   isRedisCircuitOpen: jest.fn().mockReturnValue(false),
 }));
+// The dispute verdict's seat ending reaches the Stream client, which this suite never drives.
+jest.mock("../../lib/stream/access-revocation", () => ({
+  persistSeatRevocationInTx: jest.fn(async () => null),
+}));
 jest.mock("../../lib/feature-flags", () => ({
   ...jest.requireActual("../../lib/feature-flags"),
   ENABLE_LIVE_PAYOUTS: true,
@@ -155,7 +159,7 @@ const openDispute = () =>
 
 const activeHolds = (earningId: unknown) =>
   state.holds.filter(
-    (h) => h.consultantEarningsId === earningId && h.releasedAt === undefined,
+    (h) => h.expertEarningsId === earningId && h.releasedAt === undefined,
   );
 
 /** An earning is HELD or BATCHED, never both, and each state carries its own link. */
@@ -203,7 +207,12 @@ describe("a dispute opening against a payout batching the same earning", () => {
     await openDispute();
 
     expect(payoutsTable.updateMany).toHaveBeenCalledWith({
-      where: { id: "po-1", status: { in: ["PENDING", "APPROVED"] } },
+      where: {
+        id: "po-1",
+        status: { in: ["PENDING", "APPROVED"] },
+        retryCount: 0,
+        providerPayoutId: null,
+      },
       data: expect.objectContaining({ status: "CANCELLED" }),
     });
     expect(state.payouts[0].status).toBe("CANCELLED");
@@ -308,6 +317,8 @@ describe("a dispute opening against a payout batching the same earning", () => {
     expect(payoutsTable.updateMany.mock.calls[cancel][0].where).toEqual({
       id: "po-1",
       status: { in: ["PENDING", "APPROVED"] },
+      retryCount: 0,
+      providerPayoutId: null,
     });
     await expect(
       payoutsTable.updateMany.mock.results[cancel].value,
@@ -323,14 +334,14 @@ describe("a dispute opening against a payout batching the same earning", () => {
 });
 
 describe("a refund against a payout of the same earning", () => {
-  const request = { id: "ce-1", consultantSharePaise: 400_000 };
+  const request = { id: "ce-1", expertSharePaise: 400_000 };
 
   it("the refund reverses the whole share between batching's read and its claim: the claim matches nothing and no payout is minted", async () => {
     seedEarning();
     hooks.afterReadyEarningsRead = async () => {
       await applyCappedEarningReversal(
-        { consultantEarnings: earningsTable } as never,
-        { ...request, refundedShareAmount: 0, status: "READY" },
+        { expertEarnings: earningsTable } as never,
+        { ...request, refundedSharePaise: 0, status: "READY" },
         400_000,
       );
     };
@@ -341,7 +352,7 @@ describe("a refund against a payout of the same earning", () => {
     expect(state.payouts).toHaveLength(0);
     expect(state.earnings[0]).toMatchObject({
       status: "REFUNDED",
-      refundedShareAmount: 400_000,
+      refundedSharePaise: 400_000,
       payoutId: null,
     });
   });
@@ -350,33 +361,33 @@ describe("a refund against a payout of the same earning", () => {
     seedEarning();
     const stale = {
       ...request,
-      refundedShareAmount: 0,
+      refundedSharePaise: 0,
       status: "READY" as const,
     };
     await createPayoutBatch();
 
     const outcome = await applyCappedEarningReversal(
-      { consultantEarnings: earningsTable } as never,
+      { expertEarnings: earningsTable } as never,
       stale,
       150_000,
     );
 
     const reversalCalls = earningsTable.updateMany.mock.calls
       .map(([args]) => args)
-      .filter((a) => (a.data as Row).refundedShareAmount !== undefined);
+      .filter((a) => (a.data as Row).refundedSharePaise !== undefined);
     expect(reversalCalls.map((a) => a.where)).toEqual([
-      { id: "ce-1", status: "READY", refundedShareAmount: 0 },
-      { id: "ce-1", status: "BATCHED", refundedShareAmount: 0 },
+      { id: "ce-1", status: "READY", refundedSharePaise: 0 },
+      { id: "ce-1", status: "BATCHED", refundedSharePaise: 0 },
     ]);
     expect(outcome).toMatchObject({
       reversedPaise: 150_000,
-      refundedShareAmount: 150_000,
+      refundedSharePaise: 150_000,
       lostRace: true,
     });
     expect(state.earnings[0]).toMatchObject({
       status: "BATCHED",
       payoutId: "po-1",
-      refundedShareAmount: 150_000,
+      refundedSharePaise: 150_000,
     });
   });
 
@@ -384,8 +395,8 @@ describe("a refund against a payout of the same earning", () => {
     seedEarning();
     await createPayoutBatch();
     await applyCappedEarningReversal(
-      { consultantEarnings: earningsTable } as never,
-      { ...request, refundedShareAmount: 0, status: "BATCHED" },
+      { expertEarnings: earningsTable } as never,
+      { ...request, refundedSharePaise: 0, status: "BATCHED" },
       150_000,
     );
 
@@ -401,11 +412,11 @@ describe("a refund against a payout of the same earning", () => {
     expect(state.earnings[0]).toMatchObject({
       status: "READY",
       payoutId: null,
-      refundedShareAmount: 150_000,
+      refundedSharePaise: 150_000,
     });
 
     await createPayoutBatch();
-    expect(state.payouts[1].amount).toBe(250_000);
+    expect(state.payouts[1].amountPaise).toBe(250_000);
   });
 
   it("a refund that appears after the payout was read as approved blocks the claim before any CAS or gateway call", async () => {
@@ -458,12 +469,12 @@ describe("two concurrent wallet debits", () => {
         billingAccount: {
           ...billingTable,
           updateMany: async (args: {
-            where?: { walletBalance?: unknown };
+            where?: { walletBalancePaise?: unknown };
             data: Row;
           }) => {
             const isDebitGuard =
-              typeof args.where?.walletBalance === "object" &&
-              args.where?.walletBalance !== null;
+              typeof args.where?.walletBalancePaise === "object" &&
+              args.where?.walletBalancePaise !== null;
             if (isDebitGuard) {
               for (let i = 0; i < (delays[mine] ?? 0); i++)
                 await Promise.resolve();
@@ -479,7 +490,11 @@ describe("two concurrent wallet debits", () => {
   }
 
   beforeEach(() => {
-    state.billing.push({ id: ACCOUNT, walletBalance: 1_000, currency: "INR" });
+    state.billing.push({
+      id: ACCOUNT,
+      walletBalancePaise: 1_000,
+      currency: "INR",
+    });
   });
 
   it("when the sum exceeds the balance exactly one succeeds, and the loser is refused on count 0", async () => {
@@ -500,24 +515,24 @@ describe("two concurrent wallet debits", () => {
     expect((lost[0] as PromiseRejectedResult).reason).toBeInstanceOf(
       WalletInsufficientFundsError,
     );
-    expect(state.billing[0].walletBalance).toBe(300);
+    expect(state.billing[0].walletBalancePaise).toBe(300);
 
     const guards = billingTable.updateMany.mock.calls
       .map(([args]) => args)
       .filter(
         (a) =>
-          typeof a.where?.walletBalance === "object" &&
-          a.where?.walletBalance !== null,
+          typeof a.where?.walletBalancePaise === "object" &&
+          a.where?.walletBalancePaise !== null,
       );
     expect(guards.map((a) => a.where)).toEqual([
-      { id: ACCOUNT, walletBalance: { gte: 700 } },
-      { id: ACCOUNT, walletBalance: { gte: 700 } },
+      { id: ACCOUNT, walletBalancePaise: { gte: 700 } },
+      { id: ACCOUNT, walletBalancePaise: { gte: 700 } },
     ]);
     const outcomes = await Promise.all(
       billingTable.updateMany.mock.results
         .filter((_, i) => {
           const w =
-            billingTable.updateMany.mock.calls[i][0].where?.walletBalance;
+            billingTable.updateMany.mock.calls[i][0].where?.walletBalancePaise;
           return typeof w === "object" && w !== null;
         })
         .map((r) => r.value as Promise<{ count: number }>),
@@ -526,7 +541,7 @@ describe("two concurrent wallet debits", () => {
   });
 
   it("a debit equal to the whole balance and one more paisa: exactly one wins, the balance never goes negative", async () => {
-    state.billing[0].walletBalance = 500;
+    state.billing[0].walletBalancePaise = 500;
     const txFor = contendedTx(2);
 
     const settled = await Promise.allSettled(
@@ -540,11 +555,13 @@ describe("two concurrent wallet debits", () => {
     );
 
     expect(settled.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-    expect(Number(state.billing[0].walletBalance)).toBeGreaterThanOrEqual(0);
+    expect(Number(state.billing[0].walletBalancePaise)).toBeGreaterThanOrEqual(
+      0,
+    );
   });
 
   it("an account whose cached balance is NULL is seeded to zero and refuses both debits", async () => {
-    state.billing[0].walletBalance = null;
+    state.billing[0].walletBalancePaise = null;
     const txFor = contendedTx(2);
 
     const settled = await Promise.allSettled(
@@ -558,7 +575,7 @@ describe("two concurrent wallet debits", () => {
     );
 
     expect(settled.every((r) => r.status === "rejected")).toBe(true);
-    expect(state.billing[0].walletBalance).toBe(0);
+    expect(state.billing[0].walletBalancePaise).toBe(0);
   });
 
   it("for any balance, amounts and scheduling, the accepted debits never exceed the balance and the cache matches them", async () => {
@@ -574,7 +591,7 @@ describe("two concurrent wallet debits", () => {
           maxLength: 6,
         }),
         async (initial, amounts, delays) => {
-          state.billing[0].walletBalance = initial;
+          state.billing[0].walletBalancePaise = initial;
           const txFor = contendedTx(amounts.length, delays);
 
           const settled = await Promise.allSettled(
@@ -592,7 +609,9 @@ describe("two concurrent wallet debits", () => {
           );
           const acceptedSum = accepted.reduce((a, b) => a + b, 0);
           expect(acceptedSum).toBeLessThanOrEqual(initial);
-          expect(state.billing[0].walletBalance).toBe(initial - acceptedSum);
+          expect(state.billing[0].walletBalancePaise).toBe(
+            initial - acceptedSum,
+          );
           const refusals = settled.flatMap((r) =>
             r.status === "rejected" ? [r.reason] : [],
           );

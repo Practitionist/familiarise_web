@@ -86,8 +86,8 @@ const opsLog = jest.fn(async (_a: unknown) => ({ id: "ops_1" }));
 const doorPayment = jest.fn(async (_a: unknown): Promise<unknown> => ({
   paymentStatus: "SUCCEEDED",
   paymentIntent: "order_card_1",
-  amount: 250_000,
-  originalAmount: 250_000,
+  amountPaise: 250_000,
+  originalAmountPaise: 250_000,
   refunds: [],
   disputes: [],
   creditUsages: [],
@@ -201,8 +201,8 @@ describe("the door's own guards", () => {
     doorPayment.mockResolvedValueOnce({
       paymentStatus: "SUCCEEDED",
       paymentIntent: "free_seat_1",
-      amount: 0,
-      originalAmount: 0,
+      amountPaise: 0,
+      originalAmountPaise: 0,
       refunds: [],
       disputes: [],
       creditUsages: [],
@@ -220,8 +220,8 @@ describe("the door's own guards", () => {
     doorPayment.mockResolvedValueOnce({
       paymentStatus: "SUCCEEDED",
       paymentIntent: "free_discount_1",
-      amount: 0,
-      originalAmount: 250_000,
+      amountPaise: 0,
+      originalAmountPaise: 250_000,
       refunds: [],
       disputes: [],
       creditUsages: [],
@@ -395,11 +395,11 @@ describe("the credits rail's door rule", () => {
   const credit = (over: Record<string, unknown>) => ({
     paymentStatus: "SUCCEEDED" as const,
     paymentIntent: "free_1",
-    amount: 0,
-    originalAmount: 50_000,
+    amountPaise: 0,
+    originalAmountPaise: 50_000,
     refunds: [] as { amountPaise: number; status: string }[],
     disputes: [],
-    creditUsages: [] as { amount: number }[],
+    creditUsages: [] as { amountPaise: number }[],
     ...over,
   });
 
@@ -414,16 +414,18 @@ describe("the credits rail's door rule", () => {
       message: "This booking was already ended, so nothing is left to refund.",
     });
     expect(
-      refundDoorRefusal(credit({ creditUsages: [{ amount: 50_000 }] })),
+      refundDoorRefusal(credit({ creditUsages: [{ amountPaise: 50_000 }] })),
     ).toBeNull();
     expect(
-      refundDoorRefusal(credit({ creditUsages: [{ amount: 0 }] })),
+      refundDoorRefusal(credit({ creditUsages: [{ amountPaise: 0 }] })),
     ).toEqual({
       code: "ALREADY_FULLY_REFUNDED",
       message: "The credits behind this booking were already returned.",
     });
-    expect(refundDoorRefusal(credit({ originalAmount: 0 }))).toMatchObject({
-      code: "PRICE_FREE_PAYMENT",
-    });
+    expect(refundDoorRefusal(credit({ originalAmountPaise: 0 }))).toMatchObject(
+      {
+        code: "PRICE_FREE_PAYMENT",
+      },
+    );
   });
 });

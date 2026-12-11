@@ -15,19 +15,25 @@ import { creditLimitRaisePaise } from "@/lib/backoffice/ops-proposal-amounts";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { assertWalletFundingSwitchable } from "@/lib/api/organizations/wallet";
 import { recordBillingAccountUpdate } from "@/lib/enterprise/billing-account-audit";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { assertVerifiedDomainOrThrow } from "@/lib/enterprise/governance";
+import { RetiredCreditLimitKeySchema } from "@/schemas/organizations";
 
 export const PATCH = withOpsAction(
   "invoices.manage",
   "billing-account.update",
   {
-    creditLimit: z.number().int().min(0).nullable().optional(),
+    creditLimitPaise: z.number().int().min(0).nullable().optional(),
+    creditLimit: RetiredCreditLimitKeySchema,
     fundingSource: z.literal("INVOICE").optional(),
   },
   {
     mode: "tx",
     run: async (tx, { params, body, actor }) => {
-      if (body.creditLimit === undefined && body.fundingSource === undefined) {
+      if (
+        body.creditLimitPaise === undefined &&
+        body.fundingSource === undefined
+      ) {
         throw new OpsRefusal(
           "NOTHING_TO_CHANGE",
           "Set a credit limit or switch the funding source.",
@@ -48,7 +54,7 @@ export const PATCH = withOpsAction(
       const switching =
         body.fundingSource === "INVOICE" && ba.fundingSource !== "INVOICE";
       if (switching) {
-        if (ba.fundingSource === "WALLET" && (ba.walletBalance ?? 0) > 0) {
+        if (ba.fundingSource === "WALLET" && (ba.walletBalancePaise ?? 0) > 0) {
           throw new OpsRefusal(
             "WALLET_BALANCE_NOT_EMPTY",
             "Cannot switch funding source with a non-zero wallet balance. Drain or refund the wallet first.",
@@ -65,13 +71,16 @@ export const PATCH = withOpsAction(
         where: {
           id: ba.id,
           fundingSource: ba.fundingSource,
-          walletBalance: ba.walletBalance,
-          creditLimit: ba.creditLimit,
+          walletBalancePaise: ba.walletBalancePaise,
+          creditLimitPaise: ba.creditLimitPaise,
         },
         data: {
-          ...(switching && { fundingSource: "INVOICE", walletBalance: null }),
-          ...(body.creditLimit !== undefined && {
-            creditLimit: body.creditLimit,
+          ...(switching && {
+            fundingSource: "INVOICE",
+            walletBalancePaise: null,
+          }),
+          ...(body.creditLimitPaise !== undefined && {
+            creditLimitPaise: body.creditLimitPaise,
           }),
         },
       });
@@ -96,18 +105,20 @@ export const PATCH = withOpsAction(
         target: { kind: "BillingAccount", id: ba.id },
         before: {
           fundingSource: ba.fundingSource,
-          creditLimit: ba.creditLimit,
+          creditLimitPaise: ba.creditLimitPaise,
         },
         after: {
           fundingSource: next.fundingSource,
-          creditLimit: next.creditLimit,
+          creditLimitPaise: next.creditLimitPaise,
         },
-        response: { billingAccount: next },
+        response: { billingAccount: withSettlementCurrency(next) },
       };
     },
   },
   {
     stepUp: true,
+    // A proposal held under the old key replays its limit; null (unlimited) and absence carry over.
+    renamedBodyKeys: { creditLimit: "creditLimitPaise" },
     secondApprover: {
       route: "/api/admin/organizations/[orgId]/billing-account",
       target: ({ params }) => ({ kind: "Organization", id: params.orgId }),

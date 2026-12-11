@@ -5,7 +5,7 @@
  * attached) and is stamped `movedAt`; sessions inside 24 hours keep their
  * time. The host and ACCEPTED co-hosts must be free at every new time;
  * attendees busy then are flagged, never blocking; every seat may leave with
- * a full refund until `retimeBy`. A move is not a cancel, so it is never a
+ * a full refund until `retimeDeadlineAt`. A move is not a cancel, so it is never a
  * host miss and never counts toward a learner's exit right.
  *
  * Lock order: event checkout → appointment → host + co-host slot batch, then
@@ -60,7 +60,7 @@ type MovableSession = {
   id: string;
   startsAt: Date;
   endsAt: Date;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
 };
 type SeriesWindow = { session: MovableSession; startsAt: Date; endsAt: Date };
 
@@ -69,7 +69,7 @@ const CHANGED_MEANWHILE =
 
 export type ClassSeriesRetimeResult = {
   moved: number;
-  retimeBy: Date;
+  retimeDeadlineAt: Date;
   attendeesWithClash: number;
 };
 
@@ -247,7 +247,7 @@ export async function retimeClassSeries(args: {
         id: true,
         startsAt: true,
         endsAt: true,
-        consultantProfileId: true,
+        expertProfileId: true,
       },
     },
   );
@@ -280,8 +280,7 @@ export async function retimeClassSeries(args: {
     }
   }
 
-  const hostProfileId =
-    movable[0].consultantProfileId ?? plan.consultantProfileId;
+  const hostProfileId = movable[0].expertProfileId ?? plan.expertProfileId;
   const cohostProfileIds = await acceptedCohostProfileIds("CLASS", plan.id);
   const profiles = [
     ...(hostProfileId ? [hostProfileId] : []),
@@ -333,8 +332,8 @@ export async function retimeClassSeries(args: {
                 );
                 if (hostProfileId) {
                   await verifyHostFreeForMove(tx, {
-                    consultantProfileId: hostProfileId,
-                    consultantUserId: plan.consultantProfile?.user.id ?? "",
+                    expertProfileId: hostProfileId,
+                    consultantUserId: plan.expertProfile?.user.id ?? "",
                     startsAt,
                     endsAt,
                     appointmentId,
@@ -369,7 +368,7 @@ export async function retimeClassSeries(args: {
                   clashing.add(userId);
                 }
               }
-              const retimeBy = await extendRetimeLeave(
+              const retimeDeadlineAt = await extendRetimeLeave(
                 tx,
                 "class",
                 hosted.cls.id,
@@ -387,8 +386,7 @@ export async function retimeClassSeries(args: {
                 oldDateTime: firstOld.toISOString(),
                 newDateTime: firstNew.toISOString(),
                 appointmentType: "class" as const,
-                consultantName:
-                  plan.consultantProfile?.user.name ?? "Your host",
+                consultantName: plan.expertProfile?.user.name ?? "Your host",
                 consulteeName: "Participant",
                 planTitle: planTitleOrSessionLabel(plan.title, "class"),
                 dashboardUrl,
@@ -404,7 +402,7 @@ export async function retimeClassSeries(args: {
                       from: m.from.toISOString(),
                       to: m.to.toISOString(),
                     })),
-                    leaveBy: retimeBy.toISOString(),
+                    leaveBy: retimeDeadlineAt.toISOString(),
                     clash: group.clash,
                   },
                   {
@@ -420,7 +418,7 @@ export async function retimeClassSeries(args: {
               }
               // The host and the plan's team hear of a move someone else made.
               const hostSide = [
-                plan.consultantProfile?.user.id,
+                plan.expertProfile?.user.id,
                 ...(await collaboratorUserIds("class", plan.id, tx)),
               ].filter(
                 (id): id is string =>
@@ -438,7 +436,7 @@ export async function retimeClassSeries(args: {
                 groups,
                 bells,
                 attendeesWithClash: clashing.size,
-                retimeBy,
+                retimeDeadlineAt,
               };
             }, RETIME_TX_OPTIONS),
         ),
@@ -455,9 +453,9 @@ export async function retimeClassSeries(args: {
         oldStartsAt: firstOld,
         newStartsAt: firstNew,
         moves,
-        leaveBy: result.retimeBy,
+        leaveBy: result.retimeDeadlineAt,
         clash: group.clash,
-        proposedBy: plan.consultantProfile?.user.name ?? undefined,
+        proposedBy: plan.expertProfile?.user.name ?? undefined,
         requiredFor: group.userIds,
         dashboardUrl: bookingUrl,
       }).catch(() => []),
@@ -473,7 +471,7 @@ export async function retimeClassSeries(args: {
 
   return {
     moved: windows.length,
-    retimeBy: result.retimeBy,
+    retimeDeadlineAt: result.retimeDeadlineAt,
     attendeesWithClash: result.attendeesWithClash,
   };
 }

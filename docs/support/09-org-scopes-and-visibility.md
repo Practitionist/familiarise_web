@@ -87,7 +87,7 @@ Staff file a PERSONAL case for a customer with the customer as submitter, so it 
 | Org-workspace Support pages                                             | Workspace member      | The viewer's personal and workspace requests only; organization-owned cases stay in the organization dashboard.                                                                                              |
 | Back-office inbox and workspace                                         | `tickets.manage`      | Every case; contact details need `users.read`, payment subjects need `payments.read`, recommendations and holds need `payments.read`.                                                                        |
 
-`ORG_SENSITIVE_PERSONAL_CATEGORIES` lists the personal categories an organization may count but not see: ORG_ADMIN_DISPUTE, QUALITY_COMPLAINT, GRIEVANCE, CONSULTANT_NO_SHOW, CONSULTANT_LATE, SESSION_ENDED_EARLY, SESSION_QUALITY_POOR and WRONG_CONSULTANT and SAFETY_CONCERN. Non-sensitive personal cases on the organization's bookings do appear in the activity feed as metadata, including the requester's name.
+`ORG_SENSITIVE_PERSONAL_CATEGORIES` lists the personal categories an organization may count but not see: ORG_ADMIN_DISPUTE, QUALITY_COMPLAINT, GRIEVANCE, EXPERT_NO_SHOW, EXPERT_LATE, SESSION_ENDED_EARLY, SESSION_QUALITY_POOR and WRONG_EXPERT and SAFETY_CONCERN. Non-sensitive personal cases on the organization's bookings do appear in the activity feed as metadata, including the requester's name.
 
 ## Evidence parties
 
@@ -112,7 +112,6 @@ Three sibling rails hang off a booking, and each answers a different question. A
 | Public review             | `ConsultantReview`, `ConsultantReviewRevision` | Public on the expert's profile; staff moderate through `ModerationAction`.                                             | [reviews](../reviews/README.md)             |
 | Support case              | `SupportCase` and related rows                 | As in the scopes above.                                                                                                | This folder                                 |
 | Support CSAT              | `SupportCase.csatRating`                       | Staff reporting only.                                                                                                  | [case lifecycle](02-case-lifecycle.md#csat) |
-| Self-service helpfulness  | `SupportFlowOutcome.helpfulRating`             | Staff analytics only.                                                                                                  | [intake and flows](01-intake-and-flows.md)  |
 
 A moderation action on a review or a rating can be appealed through a support case (`MODERATION_APPEAL`), reviewed by a different operator; see [decisions and appeals](03-decisions-appeals-and-supersede.md#appeals).
 

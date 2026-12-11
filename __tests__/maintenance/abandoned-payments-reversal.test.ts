@@ -35,7 +35,7 @@ jest.mock("../../lib/prisma", () => {
       updateMany: jest.fn().mockResolvedValue({ count: 2 }),
     },
     consultation: { findUnique: jest.fn(), updateMany: jest.fn() },
-    subscription: { findUnique: jest.fn(), updateMany: jest.fn() },
+    mentorship: { findUnique: jest.fn(), updateMany: jest.fn() },
     // #1319 A12 — every CAS helper appends its history row in the same tx.
     bookingStatusHistory: { create: jest.fn() },
     bookingUtilization: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -61,8 +61,8 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
 }));
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn((_job: string, _opts: unknown, fn: () => unknown) =>
-    fn(),
+  withCronLock: jest.fn(
+    jest.requireActual("../fixtures/lock-mocks").runWithLease,
   ),
   CronLockHeldError: class CronLockHeldError extends Error {},
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},
@@ -97,7 +97,7 @@ const db = prisma as unknown as {
     appointment: { updateMany: jest.Mock };
     appointmentParticipant: { updateMany: jest.Mock };
     consultation: { findUnique: jest.Mock; updateMany: jest.Mock };
-    subscription: { findUnique: jest.Mock; updateMany: jest.Mock };
+    mentorship: { findUnique: jest.Mock; updateMany: jest.Mock };
     bookingStatusHistory: { create: jest.Mock };
   };
 };
@@ -121,7 +121,7 @@ const EXPIRE_WHAT_WAS_READ = {
 function abandonedConsultation() {
   return {
     id: "apt_1",
-    payment: [
+    payments: [
       {
         id: "pay_1",
         userId: "user_1",
@@ -132,7 +132,7 @@ function abandonedConsultation() {
       },
     ],
     consultation: { id: "cons_1" },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
     occurrences: [{ id: "slot_1", isTentative: true }],
@@ -180,9 +180,9 @@ beforeEach(() => {
       return Promise.resolve({ count: 1 });
     },
   );
-  tx.subscription.updateMany.mockResolvedValue({ count: 1 });
+  tx.mentorship.updateMany.mockResolvedValue({ count: 1 });
   tx.consultation.findUnique.mockResolvedValue({ status: "PENDING" });
-  tx.subscription.findUnique.mockResolvedValue({ status: "PENDING" });
+  tx.mentorship.findUnique.mockResolvedValue({ status: "PENDING" });
   tx.bookingStatusHistory.create.mockResolvedValue({});
   mockReverse.mockImplementation(() => {
     order.push("reverseCredits");
@@ -214,7 +214,7 @@ describe("cleanupAbandonedPayments — soft-cancel + credit reversal (#1319)", (
     expect(tx.consultation.updateMany).toHaveBeenCalledWith({
       where: {
         id: "cons_1",
-        appointment: { payment: { none: { paymentStatus: "SUCCEEDED" } } },
+        appointment: { payments: { none: { paymentStatus: "SUCCEEDED" } } },
         status: { in: REQUEST_ALLOWED_FROM.EXPIRED },
       },
       data: { status: "EXPIRED" },
@@ -463,7 +463,7 @@ describe("cleanupAbandonedPayments — a failed gateway cancel (#1464)", () => {
 
   it("expires a legacy STRIPE row without a gateway call", async () => {
     const appointment = abandonedConsultation();
-    appointment.payment[0].paymentGateway = "STRIPE";
+    appointment.payments[0].paymentGateway = "STRIPE";
     db.appointment.findMany.mockResolvedValue([appointment]);
 
     const result = await cleanupAbandonedPayments();
@@ -483,7 +483,7 @@ describe("cleanupAbandonedPayments — a failed gateway cancel (#1464)", () => {
 describe("retireOrphanPendingPayment — multi-payment appointments (#1761)", () => {
   it("skips retirement when the appointment has more than one payment", async () => {
     const appointment = abandonedConsultation();
-    appointment.payment.push({
+    appointment.payments.push({
       id: "pay_2",
       userId: "user_1",
       paymentIntent: "order_def",
@@ -493,7 +493,7 @@ describe("retireOrphanPendingPayment — multi-payment appointments (#1761)", ()
     });
     db.appointment.findFirst.mockResolvedValue({
       ...appointment,
-      _count: { payment: 2 },
+      _count: { payments: 2 },
     });
 
     const result = await retireOrphanPendingPayment("pay_1", "order_abc");

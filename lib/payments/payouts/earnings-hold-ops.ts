@@ -19,12 +19,12 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import {
   EarningsHoldRaceError,
-  OWED_ALREADY_HELD_PREFIX,
   placeEarningsHolds,
   releaseEarningsHolds,
   type EarningsHoldDb,
   type EarningsSide,
 } from "./earnings-holds";
+import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
 
 const HOLDABLE_FROM = new Set<EarningStatus>([
   EarningStatus.PENDING,
@@ -63,7 +63,7 @@ function requireReason(reason: string) {
 /** The earning and the table it lives in; consultant ids are tried first. */
 async function readEarning(db: EarningsHoldDb, id: string) {
   const select = { id: true, status: true, payment: OPEN_CLAIMS } as const;
-  const consultant = await db.consultantEarnings.findUnique({
+  const consultant = await db.expertEarnings.findUnique({
     where: { id },
     select,
   });
@@ -151,7 +151,7 @@ export async function releaseHeldEarnings(
     const topUp = await db.earningsHold.findMany({
       where: {
         ...(row.side === "consultant"
-          ? { consultantEarningsId: id }
+          ? { expertEarningsId: id }
           : { organizationEarningsId: id }),
         reason: EarningsHoldReason.OPERATOR,
         sourceRef: { startsWith: OWED_ALREADY_HELD_PREFIX },

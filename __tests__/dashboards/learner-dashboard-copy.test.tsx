@@ -46,7 +46,7 @@ describe("Billing: Needs you rows", () => {
     type: "consultation",
     title: "Career chat",
     consultantName: "Asha Rao",
-    amount: 279_050,
+    amountPaise: 279_050,
     currency: "INR",
     paymentUrl: "",
     approvedAt: new Date().toISOString(),
@@ -160,7 +160,7 @@ describe("Referrals: a programme taking no new referrals", () => {
         customCode: null,
         totalReferrals: 0,
         successfulReferrals: 0,
-        totalEarned: 0,
+        totalEarnedPaise: 0,
         isActive: true,
         maxReferrals: 50,
       },
@@ -173,7 +173,7 @@ describe("Referrals: a programme taking no new referrals", () => {
     });
     render(
       <QueryClientProvider client={client}>
-        <ReferralsPage role="CONSULTEE" />
+        <ReferralsPage persona="LEARNER" />
       </QueryClientProvider>,
     );
     const text = document.body.textContent ?? "";

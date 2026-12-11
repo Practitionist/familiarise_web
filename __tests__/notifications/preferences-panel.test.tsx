@@ -17,12 +17,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 type SessionUser = {
   id: string;
   role?: string;
-  consultantProfileId?: string;
-  consulteeProfileId?: string;
+  expertProfileId?: string;
+  learnerProfileId?: string;
   organizationMemberships?: { organizationName: string }[];
 };
 
-let mockUser: SessionUser = { id: "u1", role: "CONSULTEE" };
+let mockUser: SessionUser = { id: "u1", role: "LEARNER" };
 const mockToast = jest.fn();
 jest.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: mockUser } }),
@@ -37,7 +37,7 @@ let putResponse: () => Promise<Partial<Response>>;
 let stored: Record<string, unknown>;
 
 beforeEach(() => {
-  mockUser = { id: "u1", role: "CONSULTEE" };
+  mockUser = { id: "u1", role: "LEARNER" };
   stored = {};
   putResponse = async () => ({ ok: true, json: async () => stored });
   global.fetch = jest.fn((_url: string, init?: RequestInit) =>
@@ -99,20 +99,20 @@ it("saves optimistically, locks only the pending switch, and rolls back on a 500
 it.each([
   [
     "consultee",
-    { role: "CONSULTEE" },
+    { role: "LEARNER" },
     ["Bookings & sessions"],
     ["Hold planning reminders", "Billing & payouts"],
   ],
   [
     "consultant",
-    { role: "CONSULTANT", consultantProfileId: "cp1" },
+    { role: "USER", expertProfileId: "cp1" },
     ["Bookings & sessions", "Hold planning reminders"],
     ["Billing & payouts"],
   ],
   [
     "org operator",
     {
-      role: "ORG_WORKSPACE",
+      role: "ORG_OPERATOR",
       organizationMemberships: [{ organizationName: "Acme" }],
     },
     ["Support Cases", "Billing & payouts"],
@@ -133,7 +133,7 @@ it.each([
 );
 
 it("has no marketing switch and points marketing to the consent section", async () => {
-  mockUser = { id: "u1", role: "CONSULTEE", consulteeProfileId: "ce1" };
+  mockUser = { id: "u1", role: "LEARNER", learnerProfileId: "ce1" };
   renderPanel();
   await screen.findByRole("switch", { name: "Optional notifications" });
   expect(screen.queryByRole("switch", { name: /marketing/i })).toBeNull();
@@ -146,7 +146,7 @@ it("has no marketing switch and points marketing to the consent section", async 
 });
 
 it("lists every notice that still arrives as short items for the viewer's role", async () => {
-  mockUser = { id: "u1", role: "CONSULTANT", consultantProfileId: "cp1" };
+  mockUser = { id: "u1", role: "USER", expertProfileId: "cp1" };
   renderPanel();
   await screen.findByRole("switch", { name: "Optional notifications" });
   const block = screen.getByTestId("notification-always-sent");
@@ -164,4 +164,16 @@ it("lists every notice that still arrives as short items for the viewer's role",
     "notification-allNotifications-description",
   )?.textContent;
   expect(master).not.toContain("account, security");
+});
+
+it("says the bookings switch also covers notices about recording and product file uploads", async () => {
+  mockUser = { id: "u1", role: "USER", expertProfileId: "cp1" };
+  renderPanel();
+  const bookings = await screen.findByRole("switch", {
+    name: "Bookings & sessions",
+  });
+  const described = document.getElementById(
+    bookings.getAttribute("aria-describedby") ?? "",
+  )?.textContent;
+  expect(described).toContain("recording and product file uploads");
 });

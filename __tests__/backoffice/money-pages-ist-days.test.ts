@@ -38,7 +38,7 @@ const mockPayouts = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantPayout: { findMany: (...a: unknown[]) => mockPayouts(...a) },
+    expertPayout: { findMany: (...a: unknown[]) => mockPayouts(...a) },
   },
 }));
 
@@ -72,7 +72,7 @@ describe("TDS", () => {
     expect(istDateKey(EARLY_APRIL_FIRST)).toBe("2026-04-01");
   });
 
-  it("records a filing dated today in India as 00:00 IST, in its first 5.5 hours", async () => {
+  it("records a filing dated today in India as that calendar day, in its first 5.5 hours", async () => {
     jest.useFakeTimers().setSystemTime(EARLY_APRIL_FIRST);
     const updateMany = jest.fn(async (_args: unknown) => ({ count: 3 }));
     const tx = { tDSRecord: { count: async () => 3, updateMany } };
@@ -81,15 +81,15 @@ describe("TDS", () => {
         financialYear: "2025-26",
         quarter: 4,
         filingDate: "2026-04-01",
-        reportedInForm26Q: true,
+        isReportedInForm26Q: true,
         reason: "Filed the Q4 return on TRACES",
       },
       actor: { userId: "admin-1", role: "ADMIN" },
     });
     expect(updateMany.mock.calls[0][0]).toMatchObject({
       data: {
-        reportedInForm26Q: true,
-        form26QFilingDate: new Date("2026-03-31T18:30:00.000Z"),
+        isReportedInForm26Q: true,
+        form26QFilingDate: new Date("2026-04-01T00:00:00.000Z"),
       },
     });
   });
@@ -99,7 +99,7 @@ describe("TDS", () => {
     expect(istFilingDate("2026-02-30", EARLY_APRIL_FIRST)).toBeNull();
     expect(istFilingDate("2026-04-01T00:00", EARLY_APRIL_FIRST)).toBeNull();
     expect(istFilingDate("2026-03-15", EARLY_APRIL_FIRST)?.toISOString()).toBe(
-      "2026-03-14T18:30:00.000Z",
+      "2026-03-15T00:00:00.000Z",
     );
   });
 });
@@ -109,9 +109,9 @@ describe("payouts", () => {
     jest.useFakeTimers().setSystemTime(new Date("2026-11-16T20:00:00.000Z"));
     mockPayouts.mockResolvedValue([
       // 01:30 IST on 17 November.
-      { createdAt: new Date("2026-11-16T20:00:00.000Z"), amount: 50_000 },
+      { createdAt: new Date("2026-11-16T20:00:00.000Z"), amountPaise: 50_000 },
       // 23:30 IST on 16 November.
-      { createdAt: new Date("2026-11-16T18:00:00.000Z"), amount: 20_000 },
+      { createdAt: new Date("2026-11-16T18:00:00.000Z"), amountPaise: 20_000 },
     ]);
     const { series } = (await (await trendGet()).json()) as {
       series: { day: string; label: string; totalPaise: number }[];

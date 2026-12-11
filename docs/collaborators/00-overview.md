@@ -13,19 +13,19 @@ Only `WebinarPlan` and `ClassPlan` carry collaborators. The plan may belong to a
 
 ## Glossary
 
-| Term            | Meaning                                                                                                                                                                    |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Host            | The plan's own expert (`consultantProfileId` on the plan). An organisation plan may have none.                                                                             |
-| Manager         | Whoever may change a plan's team: the host, or an operator of the plan's organisation who holds `catalog.manage`.                                                          |
-| Presenter       | The one co-presenter a plan may carry: `CO_HOST` on a webinar, `CO_INSTRUCTOR` on a class.                                                                                 |
-| Crew            | Every other role. Speaking crew (`GUEST_SPEAKER`, `GUEST_LECTURER`, `TEACHING_ASSISTANT`) and support crew (`MODERATOR`, `TECHNICAL_SUPPORT`, `CONTENT_CREATOR`).          |
-| Live row        | A `Collaborator` row that is `PENDING` (invited) or `ACCEPTED` (on the team).                                                                                              |
-| Period          | The time one row was on the team: from `acceptedAt` until `endedAt`.                                                                                                       |
-| Basis points    | How a share is stored (`revenueShareBps`). 100 basis points are one percent, so 2,000 is 20%.                                                                              |
-| Compare-and-set | An update that names the status it expects in its `WHERE`, so two racing requests cannot both apply. Written "CAS" in code comments.                                       |
-| Intent          | A row written in a transaction that records work owed outside the database. Here: a `StreamRevocationRetry` row of kind `COLLAB_REVOKE`, "take this person's access back". |
-| Fence           | A re-check after a grant: read the row again and take the grant back if the collaboration has ended meanwhile.                                                             |
-| Sweep           | A scheduled job that finishes what a request left undone.                                                                                                                  |
+| Term            | Meaning                                                                                                                                                                     |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Host            | The plan's own expert (`expertProfileId` on the plan). An organisation plan may have none.                                                                                  |
+| Manager         | Whoever may change a plan's team: the host, or an operator of the plan's organisation who holds `catalog.manage`.                                                           |
+| Presenter       | The one co-presenter a plan may carry: `CO_HOST` on a webinar, `CO_INSTRUCTOR` on a class.                                                                                  |
+| Crew            | Every other role. Speaking crew (`GUEST_SPEAKER`, `GUEST_LECTURER`, `TEACHING_ASSISTANT`) and support crew (`MODERATOR`, `TECHNICAL_SUPPORT`, `CONTENT_CREATOR`).           |
+| Live row        | A `Collaborator` row that is `PENDING` (invited) or `ACCEPTED` (on the team).                                                                                               |
+| Period          | The time one row was on the team: from `acceptedAt` until `endedAt`.                                                                                                        |
+| Basis points    | How a share is stored (`revenueShareBps`). 100 basis points are one percent, so 2,000 is 20%.                                                                               |
+| Compare-and-set | An update that names the status it expects in its `WHERE`, so two racing requests cannot both apply. Written "CAS" in code comments.                                        |
+| Intent          | A row written in a transaction that records work owed outside the database. Here: a `StreamRevocationOutbox` row of kind `COLLAB_REVOKE`, "take this person's access back". |
+| Fence           | A re-check after a grant: read the row again and take the grant back if the collaboration has ended meanwhile.                                                              |
+| Sweep           | A scheduled job that finishes what a request left undone.                                                                                                                   |
 
 ## The design in five sentences
 
@@ -83,20 +83,20 @@ Two Stream modules do the vendor work so the service holds no Stream client: `li
 
 Each rule names what makes it true. The tests are described in [06 — API, lifecycle and testing](06-api-and-lifecycle.md#testing).
 
-| Rule                                                                                 | Enforcer                                                                                                                          | Repair                                                            |
-| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| An expert holds at most one live row on a plan; ended rows are kept.                 | Database: `collaborator_one_active_webinar`, `collaborator_one_active_class`.                                                     | None needed.                                                      |
-| A row starts `PENDING`, follows the legal transitions, and never changes once ended. | Database: trigger `collaborator_transition_guard`. App: compare-and-set writes in `service.ts` and `ending.ts`.                   | None needed.                                                      |
-| Accepted terms never change.                                                         | Database: the same trigger. App: `updatePendingTerms` answers `TERMS_LOCKED`.                                                     | None needed.                                                      |
-| `acceptedAt` and `endedAt` are the database's own clock.                             | Database: the same trigger overwrites whatever a writer sends; `collaborator_period_is_coherent` ties them to the status.         | None needed.                                                      |
-| A plan has at most three live collaborators, sharing at most 90%.                    | Database: trigger `collaborator_plan_caps` behind a lock on the plan row. App: `assertTeamHasRoom` answers first with a sentence. | None needed.                                                      |
-| A plan has at most one live presenter.                                               | Database: `collaborator_one_presenter_webinar`, `collaborator_one_presenter_class`.                                               | None needed.                                                      |
-| Every ending of an accepted collaborator owes a Stream revocation.                   | `endCollaboration` writes the `COLLAB_REVOKE` intent in the ending transaction (`persistCollaboratorRevocationInTx`).             | The `retry-moderation-enforcement` job retries it until it lands. |
-| A Stream grant never outlives the row.                                               | `fenceCollaboratorGrant` after every grant: at accept, at channel sync, at team-chat open, at join.                               | The same job, when the fence could not read the row.              |
-| A sale is split among the team as of one stored instant.                             | `calculateRevenueSplit` requires `at`; `CreateEarningsParams.teamAt` is required.                                                 | The earnings sweep passes the payment's stored capture time.      |
-| A share is visible to its two parties only.                                          | `projectTeamForViewer` and the projections in `viewer.ts`; public selects use `planCollaboratorScalars`.                          | None needed.                                                      |
-| A collaborator is never counted or admitted as a learner.                            | Seat readers select `role: "CONSULTEE"`; gates spread `NOT_COLLABORATOR_ROW` (`lib/booking/participants.ts`).                     | None needed.                                                      |
-| A collaborator cannot also hold a learner's seat on the plan they share in.          | `assertHoldsNoSeat` at invite and at accept; the split leaves a buyer out of their own seat (`excludeBuyerUserId`).               | None needed.                                                      |
+| Rule                                                                                 | Enforcer                                                                                                                          | Repair                                                        |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| An expert holds at most one live row on a plan; ended rows are kept.                 | Database: `collaborator_one_active_webinar`, `collaborator_one_active_class`.                                                     | None needed.                                                  |
+| A row starts `PENDING`, follows the legal transitions, and never changes once ended. | Database: trigger `collaborator_transition_guard`. App: compare-and-set writes in `service.ts` and `ending.ts`.                   | None needed.                                                  |
+| Accepted terms never change.                                                         | Database: the same trigger. App: `updatePendingTerms` answers `TERMS_LOCKED`.                                                     | None needed.                                                  |
+| `acceptedAt` and `endedAt` are the database's own clock.                             | Database: the same trigger overwrites whatever a writer sends; `collaborator_period_is_coherent` ties them to the status.         | None needed.                                                  |
+| A plan has at most three live collaborators, sharing at most 90%.                    | Database: trigger `collaborator_plan_caps` behind a lock on the plan row. App: `assertTeamHasRoom` answers first with a sentence. | None needed.                                                  |
+| A plan has at most one live presenter.                                               | Database: `collaborator_one_presenter_webinar`, `collaborator_one_presenter_class`.                                               | None needed.                                                  |
+| Every ending of an accepted collaborator owes a Stream revocation.                   | `endCollaboration` writes the `COLLAB_REVOKE` intent in the ending transaction (`persistCollaboratorRevocationInTx`).             | The `drain-vendor-revocations` job retries it until it lands. |
+| A Stream grant never outlives the row.                                               | `fenceCollaboratorGrant` after every grant: at accept, at channel sync, at team-chat open, at join.                               | The same job, when the fence could not read the row.          |
+| A sale is split among the team as of one stored instant.                             | `calculateRevenueSplit` requires `at`; `CreateEarningsParams.teamAt` is required.                                                 | The earnings sweep passes the payment's stored capture time.  |
+| A share is visible to its two parties only.                                          | `projectTeamForViewer` and the projections in `viewer.ts`; public selects use `planCollaboratorScalars`.                          | None needed.                                                  |
+| A collaborator is never counted or admitted as a learner.                            | Seat readers select `role: "LEARNER"`; gates spread `NOT_COLLABORATOR_ROW` (`lib/booking/participants.ts`).                       | None needed.                                                  |
+| A collaborator cannot also hold a learner's seat on the plan they share in.          | `assertHoldsNoSeat` at invite and at accept; the split leaves a buyer out of their own seat (`excludeBuyerUserId`).               | None needed.                                                  |
 
 ## The pages
 

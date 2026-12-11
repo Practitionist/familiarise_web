@@ -9,6 +9,7 @@
  */
 
 import {
+  buildTdsReturnCsv,
   buildTdsReturnDraft,
   closedIndianFyQuarterOf,
   indianFyQuarterOf,
@@ -228,39 +229,39 @@ describe("buildTdsReturnDraft", () => {
     // Direct COMPLETED payout sum gives 1_000_000 + 400_000 - 500_000 = 900_000p.
     const byDeductee = accumulateByDeductee([
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
-        cumulativeAmountCredited: 7_000_000,
-        tdsDeducted: 1_000,
+        cumulativeAmountCreditedPaise: 7_000_000,
+        tdsAmountPaise: 1_000,
         isReversal: false,
-        reportedInForm26Q: false,
-        payout: { id: "po_1", amount: 1_000_000, status: "COMPLETED" },
+        isReportedInForm26Q: false,
+        payout: { id: "po_1", amountPaise: 1_000_000, status: "COMPLETED" },
         orgPayout: null,
       },
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
-        cumulativeAmountCredited: 6_500_000,
-        tdsDeducted: -500,
+        cumulativeAmountCreditedPaise: 6_500_000,
+        tdsAmountPaise: -500,
         isReversal: true,
-        reportedInForm26Q: false,
-        payout: { id: "po_1", amount: 1_000_000, status: "COMPLETED" },
+        isReportedInForm26Q: false,
+        payout: { id: "po_1", amountPaise: 1_000_000, status: "COMPLETED" },
         orgPayout: null,
       },
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
-        cumulativeAmountCredited: 6_900_000,
-        tdsDeducted: 400,
+        cumulativeAmountCreditedPaise: 6_900_000,
+        tdsAmountPaise: 400,
         isReversal: false,
-        reportedInForm26Q: false,
-        payout: { id: "po_2", amount: 400_000, status: "COMPLETED" },
+        isReportedInForm26Q: false,
+        payout: { id: "po_2", amountPaise: 400_000, status: "COMPLETED" },
         orgPayout: null,
       },
     ]);
@@ -280,39 +281,39 @@ describe("buildTdsReturnDraft", () => {
   it("retains unlinked positive base alongside linked COMPLETED payouts and ignores non-COMPLETED payout reversals", () => {
     const byDeductee = accumulateByDeductee([
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
-        cumulativeAmountCredited: 1_000_000,
-        tdsDeducted: 1_000,
+        cumulativeAmountCreditedPaise: 1_000_000,
+        tdsAmountPaise: 1_000,
         isReversal: false,
-        reportedInForm26Q: false,
-        payout: { id: "po_1", amount: 1_000_000, status: "COMPLETED" },
+        isReportedInForm26Q: false,
+        payout: { id: "po_1", amountPaise: 1_000_000, status: "COMPLETED" },
         orgPayout: null,
       },
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
-        cumulativeAmountCredited: 1_300_000,
-        tdsDeducted: 300,
+        cumulativeAmountCreditedPaise: 1_300_000,
+        tdsAmountPaise: 300,
         isReversal: false,
-        reportedInForm26Q: false,
+        isReportedInForm26Q: false,
         payout: null,
         orgPayout: null,
       },
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
-        cumulativeAmountCredited: 1_100_000,
-        tdsDeducted: -200,
+        cumulativeAmountCreditedPaise: 1_100_000,
+        tdsAmountPaise: -200,
         isReversal: true,
-        reportedInForm26Q: false,
-        payout: { id: "po_failed", amount: 200_000, status: "FAILED" },
+        isReportedInForm26Q: false,
+        payout: { id: "po_failed", amountPaise: 200_000, status: "FAILED" },
         orgPayout: null,
       },
     ]);
@@ -328,30 +329,149 @@ describe("buildTdsReturnDraft", () => {
     expect(primaryRow?.tdsDeductedPaise).toBe(1_300);
   });
 
+  it("keeps each record's section: one PAN withheld under 194O and 194J files a line per section, a reversal against its own", () => {
+    const record = (
+      tdsSection: string,
+      payoutId: string,
+      over: { tdsAmountPaise?: number; isReversal?: boolean; cum: number },
+    ) => ({
+      expertProfileId: "c1",
+      organizationId: null,
+      tdsSection,
+      tdsRateBps: tdsSection === "194J" ? 1_000 : 10,
+      cumulativeAmountCreditedPaise: over.cum,
+      tdsAmountPaise: over.tdsAmountPaise ?? 100,
+      isReversal: over.isReversal ?? false,
+      isReportedInForm26Q: false,
+      payout: {
+        id: payoutId,
+        amountPaise: tdsSection === "194J" ? 1_000 : 100_000,
+        status: "COMPLETED",
+      },
+      orgPayout: null,
+    });
+    const byDeductee = accumulateByDeductee([
+      record("194O", "po_o", { cum: 100_000 }),
+      record("194J", "po_j", { cum: 101_000 }),
+      record("194J", "po_j", {
+        cum: 100_500,
+        tdsAmountPaise: -50,
+        isReversal: true,
+      }),
+    ]);
+
+    const rows = buildSourceRows(
+      byDeductee,
+      new Map(),
+      new Map([
+        [
+          tdsDeducteeKey("CONSULTANT", "c1"),
+          { name: "C One", panEncrypted: null, panLast4: "1234", gstin: null },
+        ],
+      ]),
+      new Map([
+        ["194O", "1035"],
+        ["194J", "1027"],
+      ]),
+    );
+    const draft = buildTdsReturnDraft(rows, "2026-27", 2);
+
+    const line = (section: string) =>
+      draft.deductees.find((d) => d.tdsSection === section);
+    expect(draft.deductees).toHaveLength(2);
+    expect(line("194O")).toMatchObject({
+      paymentCode: "1035",
+      deducteePanLast4: "1234",
+      amountCreditedPaise: 100_000,
+      deductionsPaise: 100,
+      reversalsPaise: 0,
+    });
+    expect(line("194J")).toMatchObject({
+      paymentCode: "1027",
+      deducteePanLast4: "1234",
+      amountCreditedPaise: 500,
+      deductionsPaise: 100,
+      reversalsPaise: -50,
+    });
+  });
+
+  it("a reversal, which copies its original's cumulative, does not rewind the cumulative a later legacy record's credit is measured from", () => {
+    const legacy = (
+      tdsSection: string,
+      cum: number,
+      tdsAmountPaise: number,
+      over: { isReversal?: boolean; isReportedInForm26Q?: boolean } = {},
+    ) => ({
+      expertProfileId: "c1",
+      organizationId: null,
+      tdsSection,
+      tdsRateBps: tdsSection === "194J" ? 1_000 : 10,
+      cumulativeAmountCreditedPaise: cum,
+      tdsAmountPaise,
+      isReversal: over.isReversal ?? false,
+      isReportedInForm26Q: over.isReportedInForm26Q ?? false,
+      payout: null,
+      orgPayout: null,
+    });
+    // An earlier, already reported ₹1,200 credit; then ₹300 under 194-O, ₹10
+    // under 194J, a ₹100 194-O reversal stamped with the 194-O record's ₹1,500
+    // cumulative, and ₹5 more under 194J at ₹1,515.
+    const byDeductee = accumulateByDeductee([
+      legacy("194O", 120_000, 120, { isReportedInForm26Q: true }),
+      legacy("194O", 150_000, 30),
+      legacy("194J", 151_000, 100),
+      legacy("194O", 150_000, -10, { isReversal: true }),
+      legacy("194J", 151_500, 50),
+    ]);
+    const rows = buildSourceRows(
+      byDeductee,
+      new Map([[tdsDeducteeKey("CONSULTANT", "c1"), 50_000]]),
+      new Map(),
+      new Map([
+        ["194O", "1035"],
+        ["194J", "1027"],
+      ]),
+    );
+    const csv = buildTdsReturnCsv(
+      buildTdsReturnDraft(rows, "2026-27", 2),
+      new Map([[tdsDeducteeKey("CONSULTANT", "c1"), "ABCDE1234F"]]),
+    );
+
+    const credited = (section: string) =>
+      csv
+        .split("\n")
+        .find(
+          (line) => line.split(",")[3] === section && line.endsWith(",false"),
+        )
+        ?.split(",")[5];
+    expect(credited("194O")).toBe("20000");
+    expect(credited("194J")).toBe("1500");
+  });
+
   it("clamps negative rawCreditedPaise to 0 when reversal base exceeds quarter payouts", () => {
     const byDeductee = accumulateByDeductee([
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
-        cumulativeAmountCredited: 500_000,
-        tdsDeducted: 500,
+        cumulativeAmountCreditedPaise: 500_000,
+        tdsAmountPaise: 500,
         isReversal: false,
-        reportedInForm26Q: false,
-        payout: { id: "po_1", amount: 500_000, status: "COMPLETED" },
+        isReportedInForm26Q: false,
+        payout: { id: "po_1", amountPaise: 500_000, status: "COMPLETED" },
         orgPayout: null,
       },
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
-        cumulativeAmountCredited: 0,
-        tdsDeducted: -800,
+        cumulativeAmountCreditedPaise: 0,
+        tdsAmountPaise: -800,
         isReversal: true,
-        reportedInForm26Q: false,
-        payout: { id: "po_1", amount: 500_000, status: "COMPLETED" },
+        isReportedInForm26Q: false,
+        payout: { id: "po_1", amountPaise: 500_000, status: "COMPLETED" },
         orgPayout: null,
       },
     ]);
@@ -371,15 +491,15 @@ describe("loadPaymentCodesBySection", () => {
   const draftFor = async (financialYear: string, quarter: number) => {
     const byDeductee = accumulateByDeductee([
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
-        cumulativeAmountCredited: 1_000_000,
-        tdsDeducted: 1_000,
+        cumulativeAmountCreditedPaise: 1_000_000,
+        tdsAmountPaise: 1_000,
         isReversal: false,
-        reportedInForm26Q: false,
-        payout: { id: "po_1", amount: 1_000_000, status: "COMPLETED" },
+        isReportedInForm26Q: false,
+        payout: { id: "po_1", amountPaise: 1_000_000, status: "COMPLETED" },
         orgPayout: null,
       },
     ]);

@@ -49,7 +49,7 @@ const DYNAMIC_KEYS = [
   "PLATFORM_GSTIN",
 ];
 
-// Set by Netlify, Vercel, Fly, GitHub Actions, Next.js or Node, never by us.
+// Set by Netlify, Vercel, Fly, Cloud Run, GitHub Actions, Next.js or Node, never by us.
 const PLATFORM_KEYS = [
   "NODE_ENV",
   "NETLIFY",
@@ -70,8 +70,8 @@ const PLATFORM_KEYS = [
   "VERCEL",
   "VERCEL_URL",
   "VERCEL_GIT_COMMIT_SHA",
-  "VERCEL_CRON_SECRET",
   "FLY_APP_NAME",
+  "K_SERVICE",
 ];
 
 const KEY = "[A-Z][A-Z0-9_]*";

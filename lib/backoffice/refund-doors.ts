@@ -3,7 +3,7 @@
  * goes through `refundBookingPayment`; this only prices a ladder override.
  */
 
-import { z } from "zod";
+import { seatJoinedAt } from "@/lib/booking/seat-session";
 
 import prisma from "@/lib/prisma";
 import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
@@ -15,7 +15,7 @@ import {
   RefundGatewayError,
   type RefundReplayRequest,
 } from "@/lib/payments/operations/refund";
-import { handSettledOwedSchema } from "@/lib/payments/operations/refund-owed";
+import { refundMetadataSchema } from "@/schemas/refund-metadata";
 import { OpsRefusal } from "./ops-refusal-error";
 import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
 import {
@@ -42,7 +42,7 @@ export async function ladderOverrideAmount(
         select: {
           id: true,
           consultationId: true,
-          subscriptionId: true,
+          mentorshipId: true,
           classId: true,
           webinarId: true,
         },
@@ -68,7 +68,7 @@ export async function ladderOverrideAmount(
   const ctx = await resolveBookingRefundContext({
     appointmentId: appointment.id,
     consultationId: appointment.consultationId,
-    subscriptionId: appointment.subscriptionId,
+    mentorshipId: appointment.mentorshipId,
   });
   if (ctx.paidPayment?.id !== paymentId) {
     throw new OpsRefusal(
@@ -87,7 +87,7 @@ export async function ladderOverrideAmount(
     scheduledStarts: ctx.scheduledStarts,
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
-    isSubscription: !!appointment.subscriptionId,
+    isSubscription: !!appointment.mentorshipId,
     isConsultantInitiated: true,
     isFreeCreditFunded: false,
     grossPaise: ctx.paidPayment.amountPaise,
@@ -99,7 +99,9 @@ export async function ladderOverrideAmount(
   };
 }
 
-const SETTLED_OWED_METADATA = z.object({ settledOwed: handSettledOwedSchema });
+const SETTLED_OWED_METADATA = refundMetadataSchema
+  .pick({ settledOwed: true })
+  .required();
 
 /**
  * A gateway refund whose call threw after its keyed row was reserved is in
@@ -141,7 +143,7 @@ async function assertSessionOnPayment(paymentId: string, occurrenceId: string) {
     select: {
       appointmentId: true,
       userId: true,
-      amount: true,
+      amountPaise: true,
       createdAt: true,
       ...REFUNDABLE_BALANCE_SELECT,
     },
@@ -160,7 +162,7 @@ async function assertSessionOnPayment(paymentId: string, occurrenceId: string) {
             status: { in: LIVE_PARTICIPANT_STATUSES },
             OR: [{ paymentId }, { paymentId: null }],
           },
-          select: { createdAt: true },
+          select: { createdAt: true, holdStartedAt: true },
         })
       : null;
   if (!seat || !payment || !occurrence) {
@@ -169,12 +171,8 @@ async function assertSessionOnPayment(paymentId: string, occurrenceId: string) {
       "That session is not part of this payment's booking, or the payment holds no live seat for it.",
     );
   }
-  // The ledger's join time: the later of the seat row and its payment.
-  const joinedAt = Math.max(
-    seat.createdAt.getTime(),
-    payment.createdAt.getTime(),
-  );
-  if (occurrence.startsAt.getTime() <= joinedAt) {
+  // The ledger's join time: the paid hold, or the later of the seat and payment rows on an unstamped seat.
+  if (occurrence.startsAt <= seatJoinedAt(seat, payment)) {
     throw new OpsRefusal(
       "SESSION_BEFORE_SEAT",
       "That session started before this seat was bought, so the seat was never owed it.",
@@ -214,9 +212,11 @@ export async function refundablePaymentPaise(
 ): Promise<number> {
   const payment = await prisma.payment.findUnique({
     where: { id: paymentId, deletedAt: null },
-    select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
-  return payment ? refundableBalancePaise(Number(payment.amount), payment) : 0;
+  return payment
+    ? refundableBalancePaise(Number(payment.amountPaise), payment)
+    : 0;
 }
 
 /** An upper bound on a whole-event refund: every SUCCEEDED seat's refundable balance. */
@@ -231,10 +231,10 @@ export async function refundableEventPaise(
       paymentStatus: "SUCCEEDED",
       deletedAt: null,
     },
-    select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
   return payments.reduce(
-    (sum, p) => sum + refundableBalancePaise(Number(p.amount), p),
+    (sum, p) => sum + refundableBalancePaise(Number(p.amountPaise), p),
     0,
   );
 }

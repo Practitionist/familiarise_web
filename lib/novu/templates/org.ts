@@ -14,7 +14,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_INVOICE_ISSUED,
     name: "Org invoice issued",
     description: "Billing admins, when an invoice is raised.",
-    category: "orgBilling",
+    category: "ORG_BILLING",
     inApp: {
       subject: "Invoice issued",
       body: "Invoice {{payload.invoiceNumber}} for {{payload.total}} is due on {{payload.dueDate}}.",
@@ -25,7 +25,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_INVOICE_PAID,
     name: "Org invoice paid",
     description: "Billing admins, when payment settles an invoice.",
-    category: "orgBilling",
+    category: "ORG_BILLING",
     inApp: {
       subject: "Invoice paid",
       body: "Invoice {{payload.invoiceNumber}} for {{payload.total}} was paid on {{payload.paidAt}}.",
@@ -36,7 +36,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_INVOICE_OVERDUE,
     name: "Org invoice overdue",
     description: "Billing admins. `reminderStage` counts the dunning notices.",
-    category: "orgBilling",
+    category: "ORG_BILLING",
     inApp: {
       subject:
         "{% if payload.reminderStage > 3 %}Sponsored bookings paused{% else %}Invoice overdue{% endif %}",
@@ -48,7 +48,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_WALLET_TOPUP_CONFIRMED,
     name: "Org wallet topped up",
     description: "Billing admins, when a top-up is captured.",
-    category: "orgBilling",
+    category: "ORG_BILLING",
     inApp: {
       subject: "Wallet topped up",
       body: "{{payload.amount}} was added to {{payload.orgName}}'s wallet. New balance: {{payload.newBalance}}.",
@@ -60,7 +60,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     name: "Org wallet low",
     description:
       "Billing admins, when the balance drops below the floor (#777).",
-    category: "orgBilling",
+    category: "ORG_BILLING",
     inApp: {
       subject: "Wallet running low",
       body: "{{payload.orgName}}'s wallet is down to {{payload.balance}}, below the {{payload.minimum}} minimum. Top up to keep bookings flowing.",
@@ -72,7 +72,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     name: "Org payout sent",
     description:
       "Billing admins, when a payout leaves for the org's bank. `amount` is the received (post-TDS) figure; `withheld` names the TDS slice (#1474).",
-    category: "orgBilling",
+    category: "ORG_BILLING",
     inApp: {
       subject: "Payout sent",
       body: "A payout of {{payload.amount}} to {{payload.orgName}} has been sent.{% if payload.withheld %} {{payload.withheld}} was withheld as TDS.{% endif %}",
@@ -83,10 +83,11 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_PAYOUT_FAILED,
     name: "Org payout failed",
     description: "Billing admins. `reason` is the gateway's sentence.",
-    category: "orgBilling",
+    category: "ORG_BILLING",
     inApp: {
-      subject: "Payout failed",
-      body: "A payout of {{payload.amount}} to {{payload.orgName}} failed{% if payload.reason %}: {{payload.reason}}{% endif %}.",
+      subject:
+        "{% if payload.delayed %}Payout delayed{% else %}Payout failed{% endif %}",
+      body: "{% if payload.delayed %}A payout of {{payload.amount}} to {{payload.orgName}} is delayed while we check it with the bank. Nothing is needed from you; we will confirm once it is settled.{% else %}A payout of {{payload.amount}} to {{payload.orgName}} failed{% if payload.reason %}: {{payload.reason}}{% endif %}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -95,7 +96,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     name: "Org payout reversed",
     description:
       "Billing admins, when the bank returns a payout. `amount` is the cash that went out and came back (post-TDS, #1474).",
-    category: "orgBilling",
+    category: "ORG_BILLING",
     inApp: {
       subject: "Payout reversed",
       body: "A payout of {{payload.amount}} to {{payload.orgName}} was reversed{% if payload.reason %}: {{payload.reason}}{% endif %}{% if payload.withheld %} (includes {{payload.withheld}} withheld as TDS, netted on the return){% endif %}.",
@@ -107,7 +108,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     name: "Org payout adjustment",
     description:
       "Billing admins, when a refund or chargeback after a payout raises what the organisation owes back, or a payout deducts, releases or cancels it.",
-    category: "orgBilling",
+    category: "ORG_BILLING",
     inApp: {
       subject:
         "{% if payload.eventKind == 'RAISED' %}Payout adjustment{% elsif payload.eventKind == 'OFFSET_RESERVED' %}Adjustment deducted{% elsif payload.eventKind == 'OFFSET_RELEASED' %}Deduction released{% else %}Adjustment cancelled{% endif %}",
@@ -119,7 +120,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_MEMBER_OVERAGE_TIMED_OUT,
     name: "Member overage lapsed",
     description: "The member, when their side-charge window closes (#779).",
-    category: "orgBilling",
+    category: "ORG_BILLING",
     inApp: {
       subject: "Payment window closed",
       body: "The payment window for your {{payload.programName}} overage of {{payload.amount}} at {{payload.orgName}} has closed. Contact your programme administrator to continue.",
@@ -130,7 +131,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_PROGRAM_OVERAGE_DUE,
     name: "Member overage due",
     description: "The member, when an over-cap booking creates a side-charge.",
-    category: "orgBilling",
+    category: "ORG_BILLING",
     inApp: {
       subject: "Payment due",
       body: "Your booking went over the {{payload.programName}} allowance at {{payload.orgName}}. {{payload.amount}} is due from you to keep it.",
@@ -142,7 +143,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     name: "Enterprise contract updated",
     description:
       "Org owners and operators, when an enterprise contract activates, renews or ends.",
-    category: "orgBilling",
+    category: "ORG_BILLING",
     inApp: {
       subject: "Contract status updated",
       body: "{{payload.orgName}}'s enterprise contract is now {{payload.status | downcase | replace: '_', ' '}}{% if payload.effectiveDate %} ({{payload.effectiveDate}}){% endif %}.",
@@ -155,7 +156,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_CREATED,
     name: "Organisation created",
     description: "The organisation owner upon workspace creation.",
-    category: "orgMembership",
+    category: "ORG_MEMBERSHIP",
     inApp: {
       subject: "Organisation ready",
       body: "{{payload.orgName}} has been created. Open your workspace settings to invite your team.",
@@ -166,7 +167,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_INVITE_SENT,
     name: "Org invite",
     description: "The invitee.",
-    category: "orgMembership",
+    category: "ORG_MEMBERSHIP",
     inApp: {
       subject: "You're invited",
       body: "{{payload.inviterName}} invited you to join {{payload.orgName}} as {{payload.role | downcase | replace: '_', ' '}}. The invitation expires on {{payload.expiresAt}}.",
@@ -177,7 +178,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_INVITE_ACCEPTED,
     name: "Org invite accepted",
     description: "Org admins, when an invitee joins.",
-    category: "orgMembership",
+    category: "ORG_MEMBERSHIP",
     inApp: {
       subject: "New member",
       body: "{{payload.accepteeName}} ({{payload.accepteeEmail}}) joined {{payload.orgName}} as {{payload.role | downcase | replace: '_', ' '}}.",
@@ -188,7 +189,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_ROLE_CHANGED,
     name: "Member role changed",
     description: "The affected organisation member when their role changes.",
-    category: "orgMembership",
+    category: "ORG_MEMBERSHIP",
     inApp: {
       subject: "Role updated",
       body: "Your role in {{payload.orgName}} was updated{% if payload.newRole %} to {{payload.newRole | downcase | replace: '_', ' '}}{% endif %}{% if payload.changedByName %} by {{payload.changedByName}}{% endif %}.",
@@ -199,7 +200,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_MEMBER_REMOVED,
     name: "Removed from organisation",
     description: "The removed non-expert member of an organisation.",
-    category: "orgMembership",
+    category: "ORG_MEMBERSHIP",
     inApp: {
       subject: "Removed from organisation",
       body: "You are no longer a member of {{payload.orgName}}{% if payload.removedByName %} (removed by {{payload.removedByName}}){% endif %}{% if payload.reason %}: {{payload.reason}}{% endif %}.",
@@ -207,10 +208,22 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     },
   },
   {
+    workflowId: W.ORG_DEACTIVATED,
+    name: "Organisation deactivated",
+    description:
+      "The organisation's other catalogue managers, when an owner closes an organisation that is kept as deactivated.",
+    category: "ORG_MEMBERSHIP",
+    inApp: {
+      subject: "Organisation deactivated",
+      body: "{{payload.deactivatedByName}} closed {{payload.orgName}}. It is deactivated rather than deleted, so its records stay, its products stop selling and buyers keep what they bought.",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
     workflowId: W.ORG_EXPERT_REMOVED,
     name: "Removed from org",
     description: "The consultant whose EXPERT membership was removed.",
-    category: "orgMembership",
+    category: "ORG_MEMBERSHIP",
     inApp: {
       subject: "Membership ended",
       body: "You were removed from {{payload.orgName}} by {{payload.removedByName}}{% if payload.reason %}: {{payload.reason}}{% endif %}.",
@@ -222,7 +235,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     name: "SSO provider submitted",
     description:
       "Platform admins when an organisation submits an OIDC/SSO provider.",
-    category: "orgMembership",
+    category: "ORG_MEMBERSHIP",
     inApp: {
       subject: "SSO provider submitted",
       body: "{{payload.orgName}} registered SSO provider {{payload.providerId}} for review.",
@@ -234,7 +247,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     name: "SSO provider reviewed",
     description:
       "Org owners when staff approve, reject or revoke their SSO provider.",
-    category: "orgMembership",
+    category: "ORG_MEMBERSHIP",
     inApp: {
       subject:
         "{% if payload.decision == 'APPROVED' %}SSO provider approved{% elsif payload.decision == 'REJECTED' %}SSO provider not approved{% else %}SSO provider revoked{% endif %}",
@@ -246,7 +259,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_SSO_PROVIDER_DELETED,
     name: "SSO provider removed",
     description: "Org admins.",
-    category: "orgMembership",
+    category: "ORG_MEMBERSHIP",
     inApp: {
       subject: "SSO removed",
       body: "{{payload.deletedByName}} removed the SSO provider {{payload.providerId}} from {{payload.orgName}}. Members now sign in with email.",
@@ -259,7 +272,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_SEAT_ASSIGNED,
     name: "Programme seat assigned",
     description: "The member assigned a seat in an enterprise programme.",
-    category: "orgProgram",
+    category: "ORG_PROGRAM",
     inApp: {
       subject: "Programme seat assigned",
       body: "You have been assigned a seat in {{payload.programName}} at {{payload.orgName}}.",
@@ -271,7 +284,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     name: "Programme seat removed",
     description:
       "The member whose seat in an enterprise programme was removed.",
-    category: "orgProgram",
+    category: "ORG_PROGRAM",
     inApp: {
       subject: "Programme seat removed",
       body: "Your seat in {{payload.programName}} at {{payload.orgName}} has ended{% if payload.reason %}: {{payload.reason}}{% endif %}.",
@@ -282,7 +295,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_PROGRAM_EXHAUSTED,
     name: "Programme cap reached",
     description: "Org admins, when an assignee hits 100% of their cap.",
-    category: "orgProgram",
+    category: "ORG_PROGRAM",
     inApp: {
       subject: "Programme cap reached",
       body: "{{payload.assigneeName}} has used every engagement in {{payload.programName}} at {{payload.orgName}}. Further bookings will be refused until the cap is raised.",
@@ -293,7 +306,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_PROGRAM_CAP_NEAR,
     name: "Programme cap near",
     description: "Org admins, on the 80% crossing.",
-    category: "orgProgram",
+    category: "ORG_PROGRAM",
     inApp: {
       subject: "Programme nearly used up",
       body: "{{payload.assigneeName}} has used {{payload.engagementsUsed}} of {{payload.cap}} engagement{% if payload.cap != 1 %}s{% endif %} ({{payload.usedPct}}%) in {{payload.programName}} at {{payload.orgName}}.",
@@ -304,7 +317,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_LICENSE_RENEWAL_UPCOMING,
     name: "Licence renewal upcoming",
     description: "Billing admins, ahead of a licence cycle renewing.",
-    category: "orgProgram",
+    category: "ORG_PROGRAM",
     inApp: {
       subject: "Licence renews soon",
       body: "{{payload.orgName}}'s {{payload.cycle}} licence renews on {{payload.renewalDate}} — {{payload.daysUntilRenewal}} day{% if payload.daysUntilRenewal != 1 %}s{% endif %} away — for about {{payload.expectedTotal}}.",
@@ -315,7 +328,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.ORG_DATA_EXPORT_READY,
     name: "Data export ready",
     description: "The admin who requested the export.",
-    category: "orgProgram",
+    category: "ORG_PROGRAM",
     inApp: {
       subject: "Export ready",
       body: "The data export for {{payload.orgName}} is ready to download. The link expires on {{payload.expiresAt}}.",

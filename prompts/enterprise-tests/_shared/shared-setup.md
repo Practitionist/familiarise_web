@@ -90,32 +90,24 @@ approved psql session); the QA agent must not run it. Use the prefix
 
 ```sql
 -- operator-run in the Supabase SQL editor; project pzmbxqdgibfkhjwzeprf
-WITH new_org AS (
-  INSERT INTO "organizations"
-    (id, slug, name, status, "canSponsor", "canHost", "rootId", "createdAt", "updatedAt")
+INSERT INTO "Organization"
+    (id, slug, name, status, "canSponsor", "canHost", "createdAt", "updatedAt")
   VALUES (
-    gen_random_uuid()::text,
+    uuidv7(),
     'test-2026-' || to_char(now(), 'YYYYMMDD') || '-acme-' || substring(gen_random_uuid()::text, 1, 8),
     'Test Acme ' || to_char(now(), 'YYYY-MM-DD'),
     'PENDING_VERIFICATION',
     true,
     false,
-    '__self__',
     now(),
     now()
   )
-  RETURNING id, slug
-)
-UPDATE "organizations" o
-   SET "rootId" = new_org.id
-  FROM new_org
- WHERE o.id = new_org.id
-RETURNING o.id, o.slug;
+RETURNING id, slug;
 ```
 
 **Cleanup at case end:**
 ```sql
-DELETE FROM "organizations"
+DELETE FROM "Organization"
 WHERE slug LIKE 'test-2026-%' AND "createdAt" < NOW() - INTERVAL '2 hours';
 ```
 
@@ -180,19 +172,19 @@ One `BillingAccount` per org when `canSponsor=true`. Host-only orgs have no Bill
 Per-member entitlement: `ProgramAssignment` (unique on `(programId, membershipId, periodStart)`).
 Per-booking usage: `BookingUtilization`.
 
-### MemberRole (disjoint from UserRole)
+### OrgRole (disjoint from PlatformRole)
 `{ OWNER, MAINTAINER, MANAGER, EXPERT, LEARNER, SUPPORT }`. Rank order
 defined in `lib/auth-helpers.ts:ORG_ROLE_RANK`.
 
 - `OWNER` — full org control (contracts, rate cards, funding flips, payouts, branding).
-- `MAINTAINER` — admin below OWNER. (Renamed from `ADMIN` to avoid `UserRole.ADMIN` collision.)
+- `MAINTAINER` — admin below OWNER. (Renamed from `ADMIN` to avoid `PlatformRole.ADMIN` collision.)
 - `MANAGER` — read-heavy admin (invoices, earnings, audit log).
 - `EXPERT` — delivers services. (Renamed from `CONSULTANT`; use "expert" for org members.)
 - `LEARNER` — consumes services. No admin chrome.
 - `SUPPORT` — internal ops / CX.
 
-`UserRole = { CONSULTEE, CONSULTANT, ORG_WORKSPACE, ADMIN }` is the
-platform-level role on `users.role`. `ORG_WORKSPACE` is the gate for
+`PlatformRole = { CONSULTEE, CONSULTANT, ORG_OPERATOR, ADMIN }` is the
+platform-level role on `users.role`. `ORG_OPERATOR` is the gate for
 `POST /api/organizations`.
 
 ### The ledgers (immutable)
@@ -270,7 +262,7 @@ endpoint. Terminal outcomes:
 - **`pending`** — popup `handler` fired but webhook slow; balance catches up on next page load.
 - **`not_paid`** — popup dismissed or `payment.failed` fired.
 
-Webhook handling is idempotent on `WalletTopUp.providerOrderId @unique`
+Webhook handling is idempotent on `WalletTopUp.clientIdempotencyKey @unique`
 (#772 removed `WalletEntry`): confirmation is an atomic conditional
 PENDING → CONFIRMED claim, so a redelivery is a no-op.
 
@@ -292,7 +284,7 @@ For the platform-wide diagrams: `docs/prisma/schema-map.md`.
 | `BillingAccount` | `"BillingAccount"` | `fundingSource` + `walletBalance` + `creditLimit` |
 | `Contract` | `"Contract"` | status: `DRAFT/ACTIVE/EXPIRED/TERMINATED` |
 | `BillingSubscription` | `"BillingSubscription"` | `PER_SEAT` or `FLAT_FEE` |
-| `WalletTopUp` | `"WalletTopUp"` | Top-up intents; `providerOrderId @unique` (replaced `WalletEntry`, #772) |
+| `WalletTopUp` | `"WalletTopUp"` | Top-up intents; `clientIdempotencyKey @unique` (replaced `WalletEntry`, #772) |
 | `OrganizationInvoice` | `"OrganizationInvoice"` | `invoiceNumber` + `fiscalYear`, per-org unique |
 | `OrgInvoiceCounter` | `org_invoice_counters` | Atomic seq allocator |
 | `PurchaseOrder` | `"PurchaseOrder"` | `@@unique([organizationId, poNumber])` |
@@ -306,7 +298,7 @@ For the platform-wide diagrams: `docs/prisma/schema-map.md`.
 | `OrganizationEarnings` | `"OrganizationEarnings"` | `{platform,org,consultant}BpsApplied` snapshot |
 | `OrganizationPayout` | `"OrganizationPayout"` | TDS/MSME/FEMA fields; `idempotencyKey @unique` |
 | `OrganizationPlan` | `"OrganizationPlan"` | Curated catalog |
-| `OrganizationSSOSettings` | `"OrganizationSSOSettings"` | `enforceSSO`, `defaultRoleForAutoJoin`, `version` |
+| `OrganizationSSOSettings` | `"OrganizationSSOSettings"` | `enforceSSO`, `defaultPersonaForAutoJoin`, `version` |
 | `SsoProvider` | `"ssoProvider"` | OIDC only; `domainVerified` = staff approval; `oidcConfig` encrypted |
 | `OrgDomainClaim` | `org_domain_claims` | `@@map`; verified via DNS TXT |
 | `OrgAuditLog` | `"OrgAuditLog"` | `action: String` free-form |
@@ -354,23 +346,23 @@ npx prisma migrate status
 mcp__supabase__execute_sql({
   project_id: "pzmbxqdgibfkhjwzeprf",
   query: "SELECT column_name FROM information_schema.columns
-          WHERE table_name = 'organizations'
-            AND column_name IN ('msmeStatus', 'invoiceNumberPrefix', 'billingContactEmail');"
+          WHERE (table_name = 'Organization' AND column_name IN ('invoiceNumberPrefix', 'escalationContactEmail'))
+             OR (table_name = 'OrganizationMsmeInfo' AND column_name = 'msmeStatus');"
 })
 // Expected: 3 rows returned
 ```
 
 If any step fails, stop and resolve before starting cases.
 
-### Promote your test user to `UserRole.ORG_WORKSPACE`
-`POST /api/organizations` is gated to `ORG_WORKSPACE` and platform
+### Promote your test user to `PlatformRole.ORG_OPERATOR`
+`POST /api/organizations` is gated to `ORG_OPERATOR` and platform
 `ADMIN`. A `CONSULTEE` cannot create an org (403). Two paths:
 
 1. **UI** — walk `/form/onboarding`, pick "Organization Owner".
 2. **SQL fallback:**
    ```sql
-   UPDATE users
-      SET role = 'ORG_WORKSPACE', "onboardingCompleted" = true
+   UPDATE "User"
+      SET role = 'ORG_OPERATOR', "onboardingCompleted" = true
     WHERE email = '<test-email>';
    ```
 
@@ -388,12 +380,12 @@ cards: `4111 1111 1111 1111`, OTP `1234`.
 ## §8 — Key code anchors (jump here when stuck)
 
 - **Capability model + Round-3 fields:** `prisma/schema.prisma model Organization` (~line 421)
-- **MemberRole enum:** `prisma/schema.prisma enum MemberRole` (~643)
+- **OrgRole enum:** `prisma/schema.prisma enum OrgRole` (~643)
 - **FundingSource enum:** `prisma/schema.prisma enum FundingSource` (~737)
 - **Program subtypes:** `prisma/schema.prisma model Program` (~859), `LicensedSeatConfig` (~889), `CreditPoolConfig` (~900)
 - **OrgInvoiceCounter (Round-3):** `prisma/schema.prisma model OrgInvoiceCounter`
 - **Auth helpers:** `lib/auth-helpers.ts` — `requireApiAuth`, `requireOrgAccess(orgId, minRole)`, `requireOrgOwner(orgId)`, `requireBackofficeSurface(key)`, `orgRoleSatisfies`, `ORG_ROLE_RANK`
-- **Create-org route:** `app/api/organizations/route.ts` (ORG_WORKSPACE gate at lines 129-142)
+- **Create-org route:** `app/api/organizations/route.ts` (ORG_OPERATOR gate at lines 129-142)
 - **Accept-invitation race:** `app/api/organizations/invitations/accept/route.ts` (atomic `updateMany WHERE status=pending`)
 - **Programs route (Round-3 v2 reject):** `app/api/organizations/[orgId]/programs/route.ts` — `ProgramsV2AttemptSchema`
 - **Wallet top-up:** `app/api/organizations/[orgId]/billing-account/wallet/top-ups/route.ts` (POST; idempotency + 503 branches), `[topUpId]/route.ts` (status polling)

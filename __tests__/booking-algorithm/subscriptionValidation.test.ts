@@ -209,7 +209,7 @@ describe("an open reschedule keeps the allocator's cycle anchor", () => {
         occurrence("occ-10", 10, "SCHEDULED"),
       ],
       {
-        subscriptionPlan: makeSubscriptionPlan({
+        mentorshipPlan: makeSubscriptionPlan({
           sessionsPerWeek: 3,
           totalSessions: 12,
         }),
@@ -333,7 +333,7 @@ describe("the plan total and call counting", () => {
 
   it("counts an overnight call as one", async () => {
     const result = await createService({
-      subscriptionPlan: makeSubscriptionPlan({ sessionDurationInHours: 1 }),
+      mentorshipPlan: makeSubscriptionPlan({ sessionDurationInHours: 1 }),
     }).validateSubscriptionSlots("sub-1", [
       "2025-01-07T23:30:00.000Z",
       "2025-01-08T00:00:00.000Z",

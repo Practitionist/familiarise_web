@@ -15,12 +15,6 @@ jest.mock("../../lib/db/serializable-retry", () => ({
   __esModule: true,
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({
-  __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  startSpan: (_o: unknown, fn: () => unknown) => fn(),
-}));
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 // The first-week room check reads published hours; one free session by default.
 const firstWeekRoom = { placeable: 2 };
@@ -42,62 +36,13 @@ jest.mock("../../lib/booking/feasibility", () => ({
   firstWeekPlaceable: (report: { weeks: { placeable: number }[] }) =>
     report.weeks[0]?.placeable ?? 0,
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
-  __esModule: true,
-  refundPayment: jest.fn(),
-}));
-jest.mock("../../lib/payments/payouts", () => ({
-  __esModule: true,
-  createEarningsFromPayment: jest.fn(),
-  reverseEarningsForPayment: jest.fn(),
-}));
-jest.mock("../../lib/email", () => ({
-  __esModule: true,
-  sendPaymentSuccessEmail: jest.fn(),
-  sendPaymentFailedEmail: jest.fn(),
-}));
-jest.mock("../../lib/novu", () => ({
-  __esModule: true,
-  notifyPaymentSuccess: jest.fn(),
-  notifyPaymentFailed: jest.fn(),
-  notifyAppointmentBooked: jest.fn(),
-}));
-jest.mock("../../lib/referrals/service", () => ({
-  __esModule: true,
-}));
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  __esModule: true,
-  addUserToEventChannel: jest.fn(),
-}));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  __esModule: true,
-  createDirectMessageChannel: jest.fn(),
-}));
-jest.mock("../../lib/stream-logger", () => ({
-  __esModule: true,
-  streamLogger: { info: jest.fn(), error: jest.fn() },
-}));
-jest.mock("../../lib/enterprise/system-events", () => {
-  return {
-    __esModule: true,
-    recordSystemError: () => Promise.resolve(),
-    recordSystemErrorSafe: () => Promise.resolve(),
-  };
-});
-jest.mock("../../lib/compliance/dpdp", () => ({
-  __esModule: true,
-  checkConsent: jest.fn().mockResolvedValue(true),
-}));
-jest.mock("../../lib/payments/utils/slot-validation", () => ({
-  __esModule: true,
-  validateSlotTiming: jest.fn().mockReturnValue(null),
-}));
 jest.mock("../../lib/events/capacity", () => ({
   __esModule: true,
   getWebinarCapacity: jest.fn(),
   getClassCapacity: jest.fn(),
 }));
 
+import "../fixtures/class-checkout-edges";
 import { assessExpertFeasibility } from "../../lib/booking/feasibility";
 import { handleSubscriptionCheckout } from "../../lib/payments/checkout/handlers/subscription";
 import {
@@ -129,7 +74,7 @@ function heldRow(completed: number) {
     sessionsRefunded: 0,
     schedulingPeriodStartsAt: new Date("2026-02-02T00:00:00.000Z"),
     schedulingTimezone: "Asia/Kolkata",
-    subscriptionPlan: {
+    mentorshipPlan: {
       totalSessions: 24,
       sessionsPerWeek: 2,
       durationInMonths: 3,
@@ -148,30 +93,30 @@ function heldRow(completed: number) {
 
 function makeTx(liveRows: ReturnType<typeof heldRow>[] = []) {
   const tx = {
-    subscriptionPlan: {
+    mentorshipPlan: {
       findUnique: jest.fn().mockResolvedValue({
         id: "plan-1",
-        price: 240_000,
+        pricePaise: 240_000,
         durationInMonths: 3,
         durationInWeeks: null,
         sessionsPerWeek: 2,
         sessionDurationInHours: 1,
         totalSessions: 24,
-        consultantProfileId: "cp-1",
-        consultantProfile: { user: { timezone: "Asia/Kolkata" } },
+        expertProfileId: "cp-1",
+        expertProfile: { user: { timezone: "Asia/Kolkata" } },
       }),
     },
-    subscription: {
+    mentorship: {
       findMany: jest.fn().mockResolvedValue(liveRows),
       create: jest.fn().mockResolvedValue({ id: "sub-1" }),
     },
     trial: { findFirst: jest.fn().mockResolvedValue(null) },
     // No limit on live plan clients unless a test sets one.
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn().mockResolvedValue({ maxActivePlanClients: null }),
     },
     appointment: { create: jest.fn().mockResolvedValue({ id: "apt-1" }) },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: jest.fn().mockResolvedValue({ userId: "buyer-user" }),
     },
     appointmentParticipant: {
@@ -188,7 +133,7 @@ it("persists end = start + 7 zone-days and sessionsTotal = 24 despite a 90-day c
   await handleSubscriptionCheckout(
     tx,
     {
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       planId: "plan-1",
       schedulingPeriodStartsAt: START.toISOString(),
       schedulingPeriodEndsAt: new Date(
@@ -201,7 +146,7 @@ it("persists end = start + 7 zone-days and sessionsTotal = 24 despite a 90-day c
     "policy-1",
   );
 
-  const { data } = (tx.subscription.create as jest.Mock).mock.calls[0][0];
+  const { data } = (tx.mentorship.create as jest.Mock).mock.calls[0][0];
   expect(data.schedulingPeriodStartsAt).toEqual(START);
   // 02 Mar IST is day one; the window ends (exclusive) at 09 Mar 00:00 IST.
   expect(data.schedulingPeriodEndsAt.toISOString()).toBe(
@@ -226,7 +171,7 @@ it("persists end = start + 7 zone-days and sessionsTotal = 24 despite a 90-day c
     expect.objectContaining({
       appointmentId: "apt-1",
       userId: "buyer-user",
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "HELD",
     }),
   ]);
@@ -244,10 +189,10 @@ function trialTx() {
     update: jest.fn(),
   };
   Object.assign(tx, { trial });
-  Object.assign(tx.subscription, {
+  Object.assign(tx.mentorship, {
     findUnique: jest.fn().mockResolvedValue({
       requestedById: "consultee-profile-1",
-      subscriptionPlan: { consultantProfileId: "cp-1" },
+      mentorshipPlan: { expertProfileId: "cp-1" },
     }),
   });
   return { tx, trial };
@@ -257,7 +202,7 @@ const checkout = (tx: ReturnType<typeof makeTx>, skipPayment: boolean) =>
   handleSubscriptionCheckout(
     tx,
     {
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       planId: "plan-1",
       schedulingPeriodStartsAt: START.toISOString(),
     } as unknown as CheckoutInput,
@@ -280,12 +225,12 @@ it("a checkout paid on the spot converts the pair's trial through the CAS helper
   expect(trial.update).not.toHaveBeenCalled();
   expect(trial.updateMany).toHaveBeenCalledWith({
     where: { id: "trial-1", status: { in: ["COMPLETED"] } },
-    data: { status: "CONVERTED", convertedToSubscriptionId: "sub-1" },
+    data: { status: "CONVERTED", convertedToMentorshipId: "sub-1" },
   });
 });
 
 it("the Zod edge accepts a start alone and still refuses a reversed pair", () => {
-  const base = { appointmentType: "SUBSCRIPTION", planId: "plan-1" };
+  const base = { appointmentType: "MENTORSHIP", planId: "plan-1" };
   expect(
     checkoutSchema.safeParse({
       ...base,
@@ -307,7 +252,7 @@ describe("double-buy guard", () => {
     handleSubscriptionCheckout(
       tx,
       {
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         planId: "plan-1",
         schedulingPeriodStartsAt: START.toISOString(),
       } as unknown as CheckoutInput,
@@ -323,7 +268,7 @@ describe("double-buy guard", () => {
       const tx = makeTx();
       const error = await checkout(tx).catch((e: unknown) => e);
       expect(error).toMatchObject({ httpStatus: 409, code: "NOT_PLACEABLE" });
-      expect(tx.subscription.create).not.toHaveBeenCalled();
+      expect(tx.mentorship.create).not.toHaveBeenCalled();
       expect(isBusinessErrorCode("NOT_PLACEABLE")).toBe(true);
       expect(classifyError(error)).toMatchObject({
         httpStatus: 409,
@@ -344,7 +289,7 @@ describe("double-buy guard", () => {
       message:
         "You already have this plan with 20 sessions left to schedule. Your expert schedules them, and you can buy it again once they are all scheduled.",
     });
-    expect(tx.subscription.create).not.toHaveBeenCalled();
+    expect(tx.mentorship.create).not.toHaveBeenCalled();
     // The tx catch rethrows any registered code unchanged and the route
     // classifies it to its own status, type and the thrown sentence.
     expect(isBusinessErrorCode("SUBSCRIPTION_ALREADY_ACTIVE")).toBe(true);
@@ -355,7 +300,7 @@ describe("double-buy guard", () => {
         "You already have this plan with 20 sessions left to schedule. Your expert schedules them, and you can buy it again once they are all scheduled.",
     });
     // The read drops the window terms: status + plan + buyer only.
-    const { where } = (tx.subscription.findMany as jest.Mock).mock.calls[0][0];
+    const { where } = (tx.mentorship.findMany as jest.Mock).mock.calls[0][0];
     expect(where.schedulingPeriodStartsAt).toBeUndefined();
     expect(where.OR).toBeUndefined();
     expect(where.status.in).toEqual(["PENDING", "APPROVED"]);
@@ -364,6 +309,6 @@ describe("double-buy guard", () => {
   it("lets a spent plan be bought again (renewal as repurchase)", async () => {
     const tx = makeTx([heldRow(24)]);
     await checkout(tx);
-    expect(tx.subscription.create).toHaveBeenCalledTimes(1);
+    expect(tx.mentorship.create).toHaveBeenCalledTimes(1);
   });
 });

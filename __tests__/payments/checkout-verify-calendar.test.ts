@@ -28,16 +28,30 @@ const seatFindFirst = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    payment: { findUnique: (...a: unknown[]) => paymentFindUnique(...a) },
-    refund: { findMany: (...a: unknown[]) => refundFindMany(...a) },
+    payment: {
+      findUnique: (...a: unknown[]) => paymentFindUnique(...a),
+      // The verify route reads a paid row's refunds and legs in one statement.
+      findUniqueOrThrow: async (...a: unknown[]) => ({
+        refunds: await refundFindMany(...a),
+        legs: [{ source: "CARD", amountPaise: 118_000 }],
+      }),
+    },
     appointmentParticipant: {
       findFirst: (...a: unknown[]) => seatFindFirst(...a),
     },
   },
 }));
+jest.mock("@sentry/nextjs", () => ({
+  ...jest.requireActual("@sentry/nextjs"),
+  captureException: jest.fn(),
+}));
 
+import * as Sentry from "@sentry/nextjs";
 import { NextRequest } from "next/server";
 import { GET } from "../../app/api/checkout/verify/route";
+import { routeCapturedPayment } from "../../app/api/webhooks/razorpay-dispatch";
+import { withRazorpaySdkTimeout } from "../../lib/payments/core/razorpay";
+import { CaptureLockBusyError } from "../../lib/payments/webhooks/capture-lock";
 import { calendarSeatWhere } from "../../lib/appointments/calendar-links";
 
 const startsAt = new Date(Date.now() + 3 * 24 * 3600_000);
@@ -50,11 +64,11 @@ beforeEach(() => {
     userId: "buyer",
     paymentIntent: "order_1",
     paymentStatus: "SUCCEEDED",
-    paymentMethod: "card",
+    paymentMethod: "CARD",
     paymentGateway: "RAZORPAY",
     receiptUrl: null,
-    amount: 118_000,
-    taxAmount: 18_000,
+    amountPaise: 118_000,
+    taxAmountPaise: 18_000,
     currency: "INR",
     createdAt,
     expiresAt: null,
@@ -62,7 +76,7 @@ beforeEach(() => {
       id: "appt-web",
       appointmentType: "WEBINAR",
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: { webinarPlan: { title: "Deep work" } },
       class: null,
       occurrences: [
@@ -118,7 +132,7 @@ it("sends none while the buyer's money is coming back", async () => {
 
 const requestedAt = new Date(Date.now() - 24 * 3600_000);
 
-type Kind = "TRIAL" | "CONSULTATION" | "SUBSCRIPTION";
+type Kind = "TRIAL" | "CONSULTATION" | "MENTORSHIP";
 
 /** The verify read's shape for each booking the pay page serves; a trial has no request row. */
 function payPageOrder(kind: Kind, paymentStatus: string, captured: boolean) {
@@ -131,11 +145,11 @@ function payPageOrder(kind: Kind, paymentStatus: string, captured: boolean) {
     userId: "buyer",
     paymentIntent: "order_1",
     paymentStatus,
-    paymentMethod: "netbanking",
+    paymentMethod: "NETBANKING",
     paymentGateway: "RAZORPAY",
     receiptUrl: null,
-    amount: 11_300,
-    taxAmount: 1_724,
+    amountPaise: 11_300,
+    taxAmountPaise: 1_724,
     currency: "INR",
     createdAt: new Date(Date.now() - 600_000),
     expiresAt: new Date(Date.now() + 23 * 3600_000),
@@ -146,9 +160,9 @@ function payPageOrder(kind: Kind, paymentStatus: string, captured: boolean) {
         kind === "CONSULTATION"
           ? { ...request, consultationPlan: { title: "Career call" } }
           : null,
-      subscription:
-        kind === "SUBSCRIPTION"
-          ? { ...request, subscriptionPlan: { title: "Six weeks" } }
+      mentorship:
+        kind === "MENTORSHIP"
+          ? { ...request, mentorshipPlan: { title: "Six weeks" } }
           : null,
       webinar: null,
       class: null,
@@ -175,7 +189,7 @@ const verifyWithStatus = async () => {
   return { status: res.status, body: await res.json() };
 };
 
-const KINDS: Kind[] = ["TRIAL", "CONSULTATION", "SUBSCRIPTION"];
+const KINDS: Kind[] = ["TRIAL", "CONSULTATION", "MENTORSHIP"];
 
 it.each(KINDS)(
   "%s: keeps the poll waiting while the capture has not landed",
@@ -209,3 +223,62 @@ it.each(KINDS)(
     });
   },
 );
+
+it("keeps the poll waiting, unreported, while another door holds the order's capture lock", async () => {
+  paymentFindUnique.mockResolvedValue(
+    payPageOrder("CONSULTATION", "PENDING", false),
+  );
+  jest
+    .mocked(withRazorpaySdkTimeout)
+    .mockResolvedValueOnce({ status: "paid", notes: {} } as never)
+    .mockResolvedValueOnce({
+      items: [{ id: "pay_1", status: "captured", amount: 11_300, notes: {} }],
+    } as never);
+  jest
+    .mocked(routeCapturedPayment)
+    .mockRejectedValueOnce(new CaptureLockBusyError("order_1"));
+
+  const res = await GET(
+    new NextRequest(
+      "https://x.test/api/checkout/verify?payment_intent=order_1&sync=true",
+    ),
+  );
+
+  expect(routeCapturedPayment).toHaveBeenCalledTimes(1);
+  expect(res.status).toBe(400);
+  expect((await res.json()).status).toBe("PENDING");
+  expect(Sentry.captureException).not.toHaveBeenCalled();
+});
+
+it("reports a lock timeout from a later statement and keeps the poll waiting", async () => {
+  paymentFindUnique.mockResolvedValue(
+    payPageOrder("CONSULTATION", "PENDING", false),
+  );
+  jest
+    .mocked(withRazorpaySdkTimeout)
+    .mockResolvedValueOnce({ status: "paid", notes: {} } as never)
+    .mockResolvedValueOnce({
+      items: [{ id: "pay_1", status: "captured", amount: 11_300, notes: {} }],
+    } as never);
+  const rowLockTimeout = Object.assign(
+    new Error("canceling statement due to lock timeout"),
+    {
+      name: "DriverAdapterError",
+      cause: { kind: "postgres", code: "55P03", originalCode: "55P03" },
+    },
+  );
+  jest.mocked(routeCapturedPayment).mockRejectedValueOnce(rowLockTimeout);
+
+  const res = await GET(
+    new NextRequest(
+      "https://x.test/api/checkout/verify?payment_intent=order_1&sync=true",
+    ),
+  );
+
+  expect(res.status).toBe(400);
+  expect((await res.json()).status).toBe("PENDING");
+  expect(Sentry.captureException).toHaveBeenCalledWith(
+    rowLockTimeout,
+    expect.anything(),
+  );
+});

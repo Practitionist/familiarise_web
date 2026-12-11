@@ -2,11 +2,11 @@ import { z } from "zod";
 import {
   Prisma,
   SupportCaseStatus,
-  type UserRole,
+  type PlatformRole,
   type SupportCase,
 } from "@prisma/client";
 import { SupportIssueTypeEnum } from "@/schemas/enums";
-import { callbackPhoneSchema } from "@/lib/validation/phone";
+import { e164PhoneSchema } from "@/schemas/phone";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import { supportRequestHref } from "@/lib/novu/resolve-href";
@@ -60,6 +60,9 @@ import {
   tightenDeadlinesForPriorityRaise,
   userRepliedPatch,
 } from "./sla";
+
+/** What a repeated, word-for-word intake adds to the open case it lands on. */
+export const REPEATED_INTAKE_NOTE = "Customer sent the same request again.";
 
 const IST_OFFSET_MS = 330 * 60_000;
 const TWENTY_EIGHT_DAYS_MS = 28 * 24 * 3_600_000;
@@ -202,7 +205,7 @@ export const CreateSupportCaseObjectSchema = z.object({
     .optional(),
   appointmentId: z.string().min(1).max(64).nullable().optional(),
   appointmentOccurrenceId: z.string().min(1).max(64).nullable().optional(),
-  callbackPhone: callbackPhoneSchema.nullish(),
+  callbackPhone: e164PhoneSchema.nullish(),
   callbackWindow: CallbackWindowSchema.nullish(),
   clientIntakeId: z.string().trim().min(1).max(128).nullable().optional(),
   subjects: z
@@ -383,13 +386,26 @@ async function appendOpenScopeTurn(
   input: CreateSupportCaseInput,
   now: Date,
 ) {
+  const authorUserId = input.initialAuthorUserId ?? input.submitterUserId;
+  const sender = input.initialSender ?? "USER";
+  // A repeated intake the case already holds word for word lands as a one-line note, not a second copy.
+  const repeated = await tx.supportCaseMessage.findFirst({
+    where: {
+      caseId: existingOpen.id,
+      authorUserId,
+      sender,
+      isInternal: false,
+      body: input.description,
+    },
+    select: { id: true },
+  });
   const result = await executeAppendTurnTx(
     tx,
     {
       caseId: existingOpen.id,
-      authorUserId: input.initialAuthorUserId ?? input.submitterUserId,
-      sender: input.initialSender ?? "USER",
-      body: input.description,
+      authorUserId,
+      sender,
+      body: repeated ? REPEATED_INTAKE_NOTE : input.description,
       isInternal: false,
       clientTurnId: input.clientIntakeId,
     },
@@ -496,6 +512,24 @@ async function validateProblemCaseTargetTx(
   );
 }
 
+/**
+ * A subject is an id with no foreign key, so its booking is locked as one would: an erasure that is
+ * clearing the booking's words finishes first, and one that starts later leaves them as evidence.
+ */
+async function holdSubjectBookingsTx(
+  tx: Tx,
+  subjects: { subjectId: string }[],
+): Promise<void> {
+  if (subjects.length === 0) return;
+  const ids = Prisma.sql`${subjects.map((s) => s.subjectId)}::uuid[]`;
+  await tx.$queryRaw`
+    SELECT 1 FROM "Appointment" a WHERE a."id" IN (
+      SELECT unnest(${ids})
+      UNION SELECT "appointmentId" FROM "AppointmentOccurrence" WHERE "id" = ANY(${ids})
+      UNION SELECT "appointmentId" FROM "Payment" WHERE "id" = ANY(${ids})
+    ) ORDER BY a."id" FOR KEY SHARE OF a`;
+}
+
 async function executeCreateOrReuseCaseTx(
   tx: Tx,
   input: CreateSupportCaseInput,
@@ -549,6 +583,7 @@ async function executeCreateOrReuseCaseTx(
   });
   if (existingOpen) return appendOpenScopeTurn(tx, existingOpen, input, now);
 
+  await holdSubjectBookingsTx(tx, input.subjects ?? []);
   const priority = input.priority ?? "MEDIUM";
   const referenceNumber = await allocateTicketReference(tx, now);
   const { ackDueAt, resolutionDueAt } =
@@ -582,7 +617,7 @@ async function executeCreateOrReuseCaseTx(
             assignedToId: input.initialAuthorUserId,
             acknowledgedAt: now,
             firstAgentReplyAt: now,
-            awaitingUserSince: now,
+            awaitingUserSinceAt: now,
           }
         : {}),
       caseKind,
@@ -861,7 +896,7 @@ async function advanceUserTurnState(
     where: {
       id: input.caseId,
       status: existingCase.status,
-      awaitingUserSince: existingCase.awaitingUserSince,
+      awaitingUserSinceAt: existingCase.awaitingUserSinceAt,
       pausedSeconds: existingCase.pausedSeconds,
       // A reopen dates its new deadline from the priority it read.
       ...(reopening
@@ -923,7 +958,7 @@ async function advanceAgentPublicTurnState(
       id: input.caseId,
       status: existingCase.status,
       updatedAt: existingCase.updatedAt,
-      awaitingUserSince: existingCase.awaitingUserSince,
+      awaitingUserSinceAt: existingCase.awaitingUserSinceAt,
       ...(expectedDate
         ? {
             OR: [
@@ -938,7 +973,7 @@ async function advanceAgentPublicTurnState(
       lastMessageAt: now,
       acknowledgedAt: existingCase.acknowledgedAt ?? now,
       firstAgentReplyAt: existingCase.firstAgentReplyAt ?? now,
-      awaitingUserSince: now,
+      awaitingUserSinceAt: now,
       pausedSeconds: existingCase.pausedSeconds + waitDelta,
       ...openTransitionPatch,
     },
@@ -1350,19 +1385,21 @@ function buildStatusDatesPatch(
   status: z.infer<typeof SupportCaseStatusSchema> | undefined,
   existing: {
     resolvedAt: Date | null;
-    awaitingUserSince: Date | null;
+    awaitingUserSinceAt: Date | null;
     pausedSeconds: number;
   },
   now: Date,
 ): {
   resolvedAt?: Date | null;
   closedAt?: Date | null;
-  awaitingUserSince?: null;
+  awaitingUserSinceAt?: null;
   pausedSeconds?: number;
 } {
   if (!status) return {};
   const bankedPause =
-    existing.awaitingUserSince !== null ? userRepliedPatch(existing, now) : {};
+    existing.awaitingUserSinceAt !== null
+      ? userRepliedPatch(existing, now)
+      : {};
   if (status === "RESOLVED") {
     return { resolvedAt: now, closedAt: null, ...bankedPause };
   }
@@ -1551,7 +1588,7 @@ export async function stageCaseResolutionCsatPromptTx(
     },
     dedupeKey,
     entityRef: dedupeKey,
-    notBefore: new Date(resolvedAt.getTime() + TWENTY_FOUR_HOURS_MS),
+    notBeforeAt: new Date(resolvedAt.getTime() + TWENTY_FOUR_HOURS_MS),
   };
   await stageBell(tx, bellArgs);
 }
@@ -1972,7 +2009,7 @@ export async function readSupportCaseForViewer(
   viewer: {
     userId: string;
     isStaff: boolean;
-    role?: UserRole | null;
+    role?: PlatformRole | null;
     canReadPayments?: boolean;
     canReadContact?: boolean;
   },
@@ -1991,7 +2028,7 @@ export async function readSupportCaseForViewer(
     viewer.isStaff ||
     (await canCorrespondOnCase(supportCase, {
       userId: viewer.userId,
-      role: viewer.role ?? "CONSULTEE",
+      role: viewer.role ?? "USER",
     }));
   const isPresenter =
     !canCorrespond && (await isPresenterOnCase(supportCase, viewer.userId));
@@ -2118,7 +2155,7 @@ async function executeSubmitCsatTx(
   if (
     !(await canCorrespondOnCase(
       existing,
-      { userId: input.userId, role: "CONSULTEE" },
+      { userId: input.userId, role: "USER" },
       tx,
     ))
   ) {

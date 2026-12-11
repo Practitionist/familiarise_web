@@ -8,6 +8,10 @@ import {
 } from "@/lib/booking/participants";
 import type { PlanRef } from "@/lib/collaborators/team";
 import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
+import {
   resolveCollaborationViewer,
   seesAttendeePayments,
   seesAttendees,
@@ -34,7 +38,7 @@ const EVERY_ROW: AppointmentAccess = { seats: "all", payments: "all" };
 async function appointmentAccess(
   userId: string,
   consultantProfileId: string | null | undefined,
-  consulteeProfileId: string | null | undefined,
+  learnerProfileId: string | null | undefined,
   appointmentId: string,
 ): Promise<AppointmentAccess | null> {
   const appointment = await prisma.appointment.findUnique({
@@ -48,13 +52,13 @@ async function appointmentAccess(
       consultation: {
         select: {
           requestedById: true,
-          consultationPlan: { select: { consultantProfileId: true } },
+          consultationPlan: { select: { expertProfileId: true } },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           requestedById: true,
-          subscriptionPlan: { select: { consultantProfileId: true } },
+          mentorshipPlan: { select: { expertProfileId: true } },
         },
       },
       webinar: { select: { webinarPlanId: true } },
@@ -84,15 +88,15 @@ async function appointmentAccess(
   }
 
   if (appointment.participants.length > 0) return EVERY_ROW;
-  const request = appointment.consultation ?? appointment.subscription;
+  const request = appointment.consultation ?? appointment.mentorship;
   const requestPlanConsultantId =
-    appointment.consultation?.consultationPlan.consultantProfileId ??
-    appointment.subscription?.subscriptionPlan.consultantProfileId;
+    appointment.consultation?.consultationPlan.expertProfileId ??
+    appointment.mentorship?.mentorshipPlan.expertProfileId;
   if (
     request &&
     ((!!consultantProfileId &&
       requestPlanConsultantId === consultantProfileId) ||
-      (!!consulteeProfileId && request.requestedById === consulteeProfileId))
+      (!!learnerProfileId && request.requestedById === learnerProfileId))
   )
     return EVERY_ROW;
   return null;
@@ -113,8 +117,8 @@ export async function GET(
       ? EVERY_ROW
       : await appointmentAccess(
           session.user.id,
-          session.user.consultantProfileId,
-          session.user.consulteeProfileId,
+          session.user.expertProfileId,
+          session.user.learnerProfileId,
           appointmentId,
         );
     if (!access) {
@@ -144,7 +148,7 @@ export async function GET(
           include: {
             consultationPlan: {
               include: {
-                consultantProfile: PARTY_PROFILE_SELECT,
+                expertProfile: PARTY_PROFILE_SELECT,
               },
             },
             requestedBy: {
@@ -161,11 +165,11 @@ export async function GET(
             },
           },
         },
-        subscription: {
+        mentorship: {
           include: {
-            subscriptionPlan: {
+            mentorshipPlan: {
               include: {
-                consultantProfile: PARTY_PROFILE_SELECT,
+                expertProfile: PARTY_PROFILE_SELECT,
               },
             },
             requestedBy: {
@@ -186,7 +190,7 @@ export async function GET(
           include: {
             webinarPlan: {
               include: {
-                consultantProfile: HOST_PROFILE_SELECT,
+                expertProfile: HOST_PROFILE_SELECT,
               },
             },
           },
@@ -195,19 +199,18 @@ export async function GET(
           include: {
             classPlan: {
               include: {
-                consultantProfile: HOST_PROFILE_SELECT,
+                expertProfile: HOST_PROFILE_SELECT,
               },
             },
           },
         },
         ...(access.payments !== "none" && {
-          payment: {
+          payments: {
             where: access.payments === "own" ? { userId: ownId } : undefined,
             select: {
               id: true,
-              amount: true,
-              taxAmount: true,
-              currency: true,
+              amountPaise: true,
+              taxAmountPaise: true,
               paymentStatus: true,
               paymentMethod: true,
               createdAt: true,
@@ -226,28 +229,33 @@ export async function GET(
       );
     }
 
-    const request = appointment.consultation ?? appointment.subscription;
+    const request = appointment.consultation ?? appointment.mentorship;
     const hostProfileId =
-      appointment.consultation?.consultationPlan.consultantProfileId ??
-      appointment.subscription?.subscriptionPlan.consultantProfileId;
+      appointment.consultation?.consultationPlan.expertProfileId ??
+      appointment.mentorship?.mentorshipPlan.expertProfileId;
     const isParty =
-      (!!request &&
-        request.requestedById === session.user.consulteeProfileId) ||
-      (!!hostProfileId && hostProfileId === session.user.consultantProfileId);
+      (!!request && request.requestedById === session.user.learnerProfileId) ||
+      (!!hostProfileId && hostProfileId === session.user.expertProfileId);
+    const priced = {
+      ...appointment,
+      ...("payments" in appointment && {
+        payments: appointment.payments.map(withSettlementCurrency),
+      }),
+    };
     const data = isStaffNonParty(session.user.role, isParty)
       ? {
-          ...appointment,
+          ...priced,
           consultation: appointment.consultation && {
             ...appointment.consultation,
             requestedBy: publicRequester(appointment.consultation.requestedBy),
           },
-          subscription: appointment.subscription && {
-            ...appointment.subscription,
-            requestedBy: publicRequester(appointment.subscription.requestedBy),
+          mentorship: appointment.mentorship && {
+            ...appointment.mentorship,
+            requestedBy: publicRequester(appointment.mentorship.requestedBy),
           },
         }
-      : appointment;
-    return NextResponse.json({ data }, { status: 200 });
+      : priced;
+    return NextResponse.json({ data: withPlanCurrency(data) }, { status: 200 });
   } catch (error) {
     console.error("Error fetching appointment:", error);
     Sentry.captureException(

@@ -21,7 +21,7 @@ const mockCase = {
   ackDueAt: new Date("2026-10-20T12:00:00Z"),
   updatedAt: new Date("2026-10-19T12:00:00Z"),
   messageSeq: 1,
-  awaitingUserSince: null,
+  awaitingUserSinceAt: null,
   pausedSeconds: 0,
 };
 const mockDb = {

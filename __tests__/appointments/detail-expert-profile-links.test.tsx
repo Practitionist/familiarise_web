@@ -64,11 +64,11 @@ const base = {
   webinarId: null,
   classId: null,
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,
-  payment: [],
+  payments: [],
   rescheduleRequests: [],
   occurrences: [heldOccurrence],
   statusHistory: [],
@@ -84,7 +84,7 @@ const consultationRow = (profile: ReturnType<typeof expert>) => ({
     pendingPaymentUrl: null,
     consultationPlan: {
       title: "Career consultation",
-      consultantProfile: profile,
+      expertProfile: profile,
     },
     requestedBy: {
       id: "ce_daniel",
@@ -99,13 +99,13 @@ const trialRow = (profile: ReturnType<typeof expert>) => ({
   trial: {
     id: "t_1",
     status: "COMPLETED",
-    consulteeProfile: {
+    learnerProfile: {
       id: "ce_daniel",
       userId: "u_daniel",
       user: user("u_daniel", "Daniel Brown"),
     },
-    consultantProfile: profile,
-    subscriptionPlan: { title: "Trial", consultantProfile: profile },
+    expertProfile: profile,
+    mentorshipPlan: { title: "Trial", expertProfile: profile },
   },
 });
 
@@ -164,12 +164,12 @@ it("carries the refund a cancelled booking's own payment received, for the Resou
   const { vm } = await vmFor({
     ...row,
     consultation: { ...row.consultation, status: "CANCELLED" },
-    payment: [
+    payments: [
       {
         id: "pay_1",
         userId: "u_daniel",
         paymentIntent: "order_1",
-        amount: 50_000,
+        amountPaise: 50_000,
         currency: "INR",
         paymentStatus: "SUCCEEDED",
         expiresAt: null,

@@ -128,6 +128,12 @@ export function PaymentDetailPage({
 
   const canRefund =
     can("refunds.manage") && payment.paymentStatus === "SUCCEEDED";
+  // A staff refund is sent from a support case, within the staff limits.
+  const refundThroughCase =
+    !can("refunds.manage") &&
+    can("supportRefunds.executeBounded") &&
+    payment.paymentStatus === "SUCCEEDED";
+  const payerCasesHref = `${basePath}/support?view=all&q=${encodeURIComponent(payment.user.email)}`;
   const discounts = paymentDiscountBreakdown({
     ...payment,
     hasDiscountCode: payment.discountCode !== null,
@@ -148,6 +154,11 @@ export function PaymentDetailPage({
             {canRefund && (
               <Button variant="outline" onClick={() => setRefundOpen(true)}>
                 Issue refund
+              </Button>
+            )}
+            {refundThroughCase && (
+              <Button variant="outline" asChild>
+                <Link href={payerCasesHref}>Refund through a case</Link>
               </Button>
             )}
           </div>
@@ -172,15 +183,23 @@ export function PaymentDetailPage({
           </CardHeader>
           <CardContent className="space-y-4">
             <div>
-              <Label className="text-muted-foreground">Payment Intent ID</Label>
+              <Label className="text-muted-foreground">Order ID</Label>
               <p className="font-mono text-sm text-foreground break-all">
                 {payment.paymentIntent}
               </p>
             </div>
+            {payment.gatewayPaymentId && (
+              <div>
+                <Label className="text-muted-foreground">Payment ID</Label>
+                <p className="font-mono text-sm text-foreground break-all">
+                  {payment.gatewayPaymentId}
+                </p>
+              </div>
+            )}
             <div>
               <Label className="text-muted-foreground">Amount</Label>
               <p className="text-2xl font-bold text-foreground">
-                {formatCurrencyAmount(payment.amount, payment.currency)}
+                {formatCurrencyAmount(payment.amountPaise, payment.currency)}
               </p>
             </div>
             <div>

@@ -33,7 +33,7 @@ function trialDetail(paid: boolean): TScopedAppointmentDetail {
       organization: null,
       deletedAt: null,
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
       trial: {
@@ -42,18 +42,20 @@ function trialDetail(paid: boolean): TScopedAppointmentDetail {
         requestedAt: new Date(NOW - 600_000),
         createdAt: new Date(NOW - 600_000),
         paymentDueAt: paid ? null : new Date(NOW + 23 * 3600_000),
-        subscriptionPlan: { trialPriceInPaise: 11_300, priceCurrency: "INR" },
+        mentorshipPlan: { trialPricePaise: 11_300, priceCurrency: "INR" },
       },
-      payment: [
+      payments: [
         {
           id: "pay-1",
           userId: "u-buyer",
           paymentStatus: paid ? "SUCCEEDED" : "PENDING",
-          amount: 11_300,
-          taxAmount: 1_724,
+          amountPaise: 11_300,
+          taxAmountPaise: 1_724,
           currency: "INR",
           createdAt: new Date(NOW - 600_000),
           expiresAt: new Date(NOW + 23 * 3600_000),
+          paymentMethod: "CARD",
+          legs: [{ source: "CARD", amountPaise: 11_300 }],
           refunds: [],
           disputes: [],
           childPayments: [],

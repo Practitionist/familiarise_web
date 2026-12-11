@@ -17,8 +17,6 @@ import { formatStatusLabel } from "./session-labels";
 export const PAYMENT_GATEWAY_LABEL: Record<PaymentGateway, string> = {
   STRIPE: "Stripe",
   RAZORPAY: "Razorpay",
-  DODO_PAYMENTS: "Dodo Payments",
-  CARD: "Card",
 };
 
 export const PAYOUT_METHOD_LABEL: Record<PayoutMethod, string> = {
@@ -123,10 +121,10 @@ export const LEDGER_ACCOUNT_LABEL: Record<LedgerAccountKind, string> = {
   PLATFORM_PROMO: "Platform promotions",
   REFERRAL_CREDIT_LIABILITY: "Referral credit owed",
   DISCOUNT: "Discounts",
-  CONSULTANT_PAYABLE: "Owed to expert",
+  EXPERT_PAYABLE: "Owed to expert",
   ORG_PAYABLE: "Owed to organisation",
   ORG_RECEIVABLE: "Owed by organisation",
-  CONSULTANT_RECEIVABLE: "Owed by expert",
+  EXPERT_RECEIVABLE: "Owed by expert",
   TDS_PAYABLE: "TDS owed",
   GST_PAYABLE: "GST owed",
   UNAPPLIED_RECEIPTS: "Unapplied receipts",

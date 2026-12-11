@@ -59,10 +59,8 @@ jest.mock("../../lib/prisma", () => ({
 const mockNotifyRemoved = jest.fn(async (..._args: unknown[]) => undefined);
 // The write rule has its own suite; here the fixtures' plan owner is the only writer.
 jest.mock("../../lib/stream/recording-write-access", () => ({
-  resolveRecordingWriteAccess: async (user: {
-    consultantProfileId?: string;
-  }) =>
-    user.consultantProfileId === "consultant-profile-1"
+  resolveRecordingWriteAccess: async (user: { expertProfileId?: string }) =>
+    user.expertProfileId === "consultant-profile-1"
       ? { allowed: true, via: "host" }
       : { allowed: false },
 }));
@@ -112,7 +110,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
         user: {
           id: "consultant-user-1",
           role: "CONSULTANT",
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -123,10 +121,10 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  consultantProfileId: "consultant-profile-1",
+                  expertProfileId: "consultant-profile-1",
                 },
               },
-              subscription: null,
+              mentorship: null,
               webinar: null,
               class: null,
             },
@@ -138,7 +136,6 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
         title: "New Session Title",
         recordingUrl: "https://internal.example/raw.mp4",
         storagePath: "recordings/rec-1.mp4",
-        previewClipStoragePath: "previews/rec-1.mp4",
         updatedAt: new Date("2026-03-10T10:00:00Z"),
       });
 
@@ -159,7 +156,6 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
       expect(data.recording.title).toBe("New Session Title");
       expect(data.recording.storagePath).toBeUndefined();
       expect(data.recording.recordingUrl).toBeUndefined();
-      expect(data.recording.previewClipStoragePath).toBeUndefined();
     });
 
     it("rejects non-owners with 403", async () => {
@@ -167,7 +163,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
         user: {
           id: "other-user",
           role: "CONSULTANT",
-          consultantProfileId: "other-consultant-profile",
+          expertProfileId: "other-consultant-profile",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -178,10 +174,10 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  consultantProfileId: "consultant-profile-1",
+                  expertProfileId: "consultant-profile-1",
                 },
               },
-              subscription: null,
+              mentorship: null,
               webinar: null,
               class: null,
             },
@@ -211,23 +207,22 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
         user: {
           id: "consultant-user-1",
           role: "CONSULTANT",
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
         },
       });
       mockGetRecordingById.mockResolvedValue({
         id: "rec-del",
         status: "AVAILABLE",
         storagePath: "recordings/rec-del.mp4",
-        previewClipStoragePath: "previews/rec-del.mp4",
         meeting: {
           occurrence: {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  consultantProfileId: "consultant-profile-1",
+                  expertProfileId: "consultant-profile-1",
                 },
               },
-              subscription: null,
+              mentorship: null,
               webinar: null,
               class: null,
             },
@@ -256,7 +251,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
           where: { id: "rec-del", status: "AVAILABLE" },
           data: {
             status: "EXPIRED",
-            recordingUrl: "",
+            recordingUrl: null,
             removedAt: expect.any(Date),
             removalReason: "EXPERT_DELETED",
           },
@@ -286,7 +281,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
         user: {
           id: "consultant-user-1",
           role: "CONSULTANT",
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -298,10 +293,10 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  consultantProfileId: "consultant-profile-1",
+                  expertProfileId: "consultant-profile-1",
                 },
               },
-              subscription: null,
+              mentorship: null,
               webinar: null,
               class: null,
             },
@@ -328,7 +323,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
         user: {
           id: "consultant-user-1",
           role: "CONSULTANT",
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -340,10 +335,10 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  consultantProfileId: "consultant-profile-1",
+                  expertProfileId: "consultant-profile-1",
                 },
               },
-              subscription: null,
+              mentorship: null,
               webinar: null,
               class: null,
             },
@@ -377,7 +372,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
   describe("POST /api/meetings/[meetingId]/recording-consent", () => {
     it("immediately stops an active recording when a 1:1 participant withdraws consent", async () => {
       mockGetSession.mockResolvedValue({
-        user: { id: "consultee-user-1", role: "CONSULTEE" },
+        user: { id: "consultee-user-1", role: "LEARNER" },
       });
       mockResolveMeetingAccess.mockResolvedValue({
         hasAccess: true,

@@ -12,6 +12,7 @@ import { payPagePath } from "@/lib/payments/pay-link-href";
 import { RequestAgainButton } from "@/components/booking/RequestAgainButton";
 import type { PendingCheckout } from "@/lib/data/pending-checkout";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // The expiry sweep may lag the hold's clock; re-ask the server a bounded number of times.
 const STATUS_CHECK_INTERVAL_MS = 15_000;
@@ -60,7 +61,7 @@ export function PendingCheckoutClient({
   const [checks, setChecks] = useState(0);
 
   const money = (paise: number) =>
-    formatCurrencyAmount(paise, pending.currency);
+    formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
   const lapsed = pending.status === "EXPIRED" || pending.status === "FAILED";
 
   useEffect(() => {
@@ -101,8 +102,8 @@ export function PendingCheckoutClient({
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [lapsed, router]);
 
-  const detailsHref = pending.consulteeProfileId
-    ? `/dashboard/consultee/${pending.consulteeProfileId}/payments`
+  const detailsHref = pending.learnerProfileId
+    ? `/dashboard/consultee/${pending.learnerProfileId}/payments`
     : "/dashboard";
 
   async function cancelBooking() {

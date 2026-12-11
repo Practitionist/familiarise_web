@@ -17,6 +17,7 @@ import {
   INVOICE_VOID_MODE_LABEL,
   MEMBER_ROLE_LABEL,
   ORG_STATUS_LABEL,
+  PERSONA_LABEL,
   PROGRAM_STATUS_LABEL,
   PROGRAM_TYPE_LABEL,
 } from "@/lib/labels/org-labels";
@@ -58,6 +59,7 @@ const DetailsSchema = z
     mode: str,
     reason: z.string().nullable().optional().catch(undefined),
     role: str,
+    persona: str,
     type: str,
     contractStatus: str,
     utr: str,
@@ -75,22 +77,37 @@ type Details = z.infer<typeof DetailsSchema>;
 
 const RoleSnapshotSchema = z.object({
   role: z.string().optional().catch(undefined),
+  persona: z.string().nullable().optional().catch(undefined),
 });
 
-const BillingSnapshotSchema = z.object({
-  fundingSource: z.string().optional().catch(undefined),
-  currency: z.string().optional().catch(undefined),
-  creditLimit: z.number().nullable().optional().catch(undefined),
-  minBalancePaise: z.number().nullable().optional().catch(undefined),
-});
+/** Rows written before the paise rename name the limit `creditLimit`; undefined is missing, null is unlimited. */
+const BillingSnapshotSchema = z
+  .object({
+    fundingSource: z.string().optional().catch(undefined),
+    currency: z.string().optional().catch(undefined),
+    creditLimitPaise: z.number().nullable().optional().catch(undefined),
+    creditLimit: z.number().nullable().optional().catch(undefined),
+    minBalancePaise: z.number().nullable().optional().catch(undefined),
+  })
+  .transform(({ creditLimit, ...snapshot }) => ({
+    ...snapshot,
+    creditLimitPaise:
+      snapshot.creditLimitPaise === undefined
+        ? creditLimit
+        : snapshot.creditLimitPaise,
+  }));
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const ID_PATTERN = new RegExp(String.raw`\b(?:${UUID}|c[a-z0-9]{24})\b`, "g");
+const ID_PATTERN = new RegExp(String.raw`\b${UUID}\b`, "g");
 const ISO_PATTERN = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\b/g;
 const PAISE_PATTERN = /\b(\d+) paise\b/g;
 const SNAKE_ENUM_PATTERN = /\b[A-Z]{2,}(?:_[A-Z]+)+\b/g;
+const ROLE_WORDS: Readonly<Record<string, string>> = {
+  ...MEMBER_ROLE_LABEL,
+  ...PERSONA_LABEL,
+};
 const ROLE_WORD_PATTERN = new RegExp(
-  String.raw`\b(?:${Object.keys(MEMBER_ROLE_LABEL).join("|")})\b`,
+  String.raw`\b(?:${Object.keys(ROLE_WORDS).join("|")})\b`,
   "g",
 );
 
@@ -119,7 +136,6 @@ const SETTING_LABEL: Readonly<Record<string, string>> = {
   msmeStatus: "MSME status",
   msmeWrittenAgreementOnFile: "MSME agreement",
   defaultCancellationPolicy: "cancellation policy",
-  defaultRefundPolicy: "refund policy",
   isPublic: "public listing",
   streamRecordingRetentionDays: "recording retention",
 };
@@ -159,6 +175,15 @@ const MATERIAL_VERB: Readonly<Record<string, string>> = {
 };
 
 /** A label from a closed map, or null when the value is not one of its keys. */
+/** A membership's rung with its persona, as people read it ("Owner · Expert", "Learner"). */
+function grantLabel(role: unknown, persona: unknown): string | null {
+  const rung = labelOf(MEMBER_ROLE_LABEL, role);
+  if (!rung) return null;
+  const side = labelOf(PERSONA_LABEL, persona);
+  if (!side) return rung;
+  return role === "MEMBER" ? side : `${rung} · ${side}`;
+}
+
 function labelOf(
   map: Readonly<Record<string, string>>,
   value: unknown,
@@ -326,7 +351,7 @@ function composeFromDetails(
   const invoice = (id: string | undefined) =>
     (id && book.invoices.get(id)) || null;
   const subject = member(d.membershipId ?? row.targetMembershipId);
-  const role = labelOf(MEMBER_ROLE_LABEL, d.role);
+  const role = grantLabel(d.role, d.persona);
 
   switch (row.action) {
     case "CONSENT_GRANTED":
@@ -351,14 +376,10 @@ function composeFromDetails(
         : `${who} was removed from the organisation`;
     }
     case "ROLE_CHANGE": {
-      const from = labelOf(
-        MEMBER_ROLE_LABEL,
-        RoleSnapshotSchema.safeParse(d.from).data?.role,
-      );
-      const to = labelOf(
-        MEMBER_ROLE_LABEL,
-        RoleSnapshotSchema.safeParse(d.to).data?.role,
-      );
+      const before = RoleSnapshotSchema.safeParse(d.from).data;
+      const after = RoleSnapshotSchema.safeParse(d.to).data;
+      const from = grantLabel(before?.role, before?.persona);
+      const to = grantLabel(after?.role, after?.persona);
       if (!from || !to) return null;
       return `${subject ?? "A member"}'s role changed: ${from} → ${to}`;
     }
@@ -486,9 +507,11 @@ function describeBillingChange(d: Details): string | null {
       `funding ${labelOf(FUNDING_SOURCE_LABEL, a.fundingSource) ?? "none"} → ${labelOf(FUNDING_SOURCE_LABEL, b.fundingSource) ?? "none"}`,
     );
   }
-  if (a.creditLimit !== b.creditLimit) {
+  const limitKnown =
+    a.creditLimitPaise !== undefined && b.creditLimitPaise !== undefined;
+  if (limitKnown && a.creditLimitPaise !== b.creditLimitPaise) {
     changes.push(
-      `credit limit ${money(a.creditLimit, "no limit")} → ${money(b.creditLimit, "no limit")}`,
+      `credit limit ${money(a.creditLimitPaise, "unlimited")} → ${money(b.creditLimitPaise, "unlimited")}`,
     );
   }
   if (a.minBalancePaise !== b.minBalancePaise) {
@@ -537,8 +560,5 @@ function scrubStoredDescription(
       return namesPerson ? "a removed member" : id;
     })
     .replace(SNAKE_ENUM_PATTERN, (code) => humanizeEnum(code).toLowerCase())
-    .replace(
-      ROLE_WORD_PATTERN,
-      (code) => labelOf(MEMBER_ROLE_LABEL, code) ?? code,
-    );
+    .replace(ROLE_WORD_PATTERN, (code) => labelOf(ROLE_WORDS, code) ?? code);
 }

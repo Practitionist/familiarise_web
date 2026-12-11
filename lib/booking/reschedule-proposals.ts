@@ -62,7 +62,7 @@ export function rescheduleReleasable(
 
 /** The 1:1 kinds whose parties may agree a move inside 24 hours. */
 export function allowsAgreedShortNotice(kind: string): boolean {
-  return kind === "CONSULTATION" || kind === "SUBSCRIPTION";
+  return kind === "CONSULTATION" || kind === "MENTORSHIP";
 }
 
 /** A published webinar moves to a new date only while its session is confirmed and the lead time out. */
@@ -144,7 +144,7 @@ export function needsOtherSideAcceptance(
 export function mayAutoConfirm(
   initiatorRole: RescheduleInitiatorRole,
 ): boolean {
-  return initiatorRole === "CONSULTEE";
+  return initiatorRole === "LEARNER";
 }
 
 /**
@@ -158,9 +158,7 @@ export function supportsProposals(
   // from the row and may not find one.
   appointmentType: AppointmentsType | null | undefined,
 ): boolean {
-  return (
-    appointmentType === "CONSULTATION" || appointmentType === "SUBSCRIPTION"
-  );
+  return appointmentType === "CONSULTATION" || appointmentType === "MENTORSHIP";
 }
 
 /**
@@ -428,7 +426,7 @@ export function rescheduleProposeOutcome(args: {
     };
   }
   // The one AWAITING_ANSWER case whose next actor is not the consultant.
-  // Auto-confirm is asymmetric on purpose — `mayAutoConfirm` takes a CONSULTEE
+  // Auto-confirm is asymmetric on purpose — `mayAutoConfirm` takes a LEARNER
   // initiator only — so a CONSULTANT_INITIATED refusal means the caller reading
   // this response IS the consultant, and the shared sentence below told them
   // their own request had been "sent to the consultant". The code is unchanged

@@ -15,7 +15,6 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
-import { parseMintedOrderId } from "@/lib/api/organizations/wallet";
 import {
   getRazorpayClient,
   withRazorpaySdkTimeout,
@@ -62,13 +61,16 @@ export async function POST(
   } = parsed.data;
 
   const topUp = await prisma.walletTopUp.findFirst({
-    where: { providerOrderId: topUpId, billingAccount: { ownerOrgId: orgId } },
-    select: { status: true, notes: true },
+    where: {
+      clientIdempotencyKey: topUpId,
+      billingAccount: { ownerOrgId: orgId },
+    },
+    select: { status: true, gatewayOrderId: true },
   });
   if (!topUp) {
     return NextResponse.json({ error: "Top-up not found" }, { status: 404 });
   }
-  if (parseMintedOrderId(topUp.notes) !== orderId) {
+  if (topUp.gatewayOrderId !== orderId) {
     return NextResponse.json(
       { error: "This payment does not belong to this top-up" },
       { status: 400 },
@@ -99,6 +101,7 @@ export async function POST(
   // Any doubt answers "pending" and leaves the webhook to it.
   let notes: Record<string, string>;
   let capturedAmountPaise: number;
+  let capturedCurrency: string;
   try {
     const client = getRazorpayClient();
     if (!client) throw new Error("RAZORPAY_NOT_INITIALIZED");
@@ -116,6 +119,7 @@ export async function POST(
     }
     notes = gatewayPayment.notes;
     capturedAmountPaise = gatewayPayment.amount;
+    capturedCurrency = gatewayPayment.currency;
   } catch (fetchError) {
     Sentry.captureException(fetchError, {
       tags: { subsystem: "enterprise" },
@@ -129,6 +133,7 @@ export async function POST(
       orderId,
       notes,
       amountPaise: capturedAmountPaise,
+      currency: capturedCurrency,
       gatewayPaymentId: paymentId,
     });
   } catch (err) {
@@ -141,7 +146,10 @@ export async function POST(
   }
 
   const settled = await prisma.walletTopUp.findFirst({
-    where: { providerOrderId: topUpId, billingAccount: { ownerOrgId: orgId } },
+    where: {
+      clientIdempotencyKey: topUpId,
+      billingAccount: { ownerOrgId: orgId },
+    },
     select: { status: true },
   });
   return NextResponse.json({

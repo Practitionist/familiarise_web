@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { idSchema } from "@/schemas/common/id";
 
 export const razorpayNotesSchema = z
   .unknown()
@@ -21,6 +22,11 @@ export const razorpayNotesSchema = z
     return normalized;
   });
 
+/** A vendor currency code, trimmed and upper-cased. Every vendor schema with an `amount` carries it. */
+export const gatewayCurrencySchema = z
+  .string()
+  .transform((code) => code.trim().toUpperCase());
+
 /** Payer instrument fields; a malformed one reads as absent and never fails the event. */
 const payerInstrumentShape = {
   vpa: z.string().nullable().optional().catch(undefined),
@@ -37,7 +43,7 @@ export const razorpayPaymentEntitySchema = z
   .object({
     id: z.string(),
     amount: z.number().int().positive(),
-    currency: z.string(),
+    currency: gatewayCurrencySchema,
     status: z.string(),
     order_id: z.string().nullable().optional(),
     notes: razorpayNotesSchema,
@@ -68,7 +74,7 @@ export const razorpayOrderEntitySchema = z
   .object({
     id: z.string(),
     amount: z.number(),
-    currency: z.string(),
+    currency: gatewayCurrencySchema,
     status: z.string(),
     notes: razorpayNotesSchema,
   })
@@ -84,8 +90,9 @@ export const razorpayFetchedPaymentSchema = z
     order_id: z.string(),
     status: z.string(),
     amount: z.number().int().positive(),
-    currency: z.string(),
+    currency: gatewayCurrencySchema,
     notes: razorpayNotesSchema,
+    method: z.string().optional().catch(undefined),
     /** When the gateway created the payment, in Unix seconds; the only time the entity carries. */
     created_at: z.number().int().positive().optional().catch(undefined),
   })
@@ -190,6 +197,7 @@ export const disputeUpdateEntitySchema = z
     respond_by: z.number().nullable().optional(),
     phase: z.string().nullable().optional(),
     amount: z.number().optional(),
+    currency: gatewayCurrencySchema.optional(),
     /** Paise Razorpay pulled from the balance; 0 until the dispute is lost. */
     amount_deducted: z.number().nullable().optional(),
     reason_code: z.string().nullable().optional(),
@@ -206,7 +214,7 @@ export const razorpayListedRefundSchema = z.object({
   id: z.string().min(1),
   payment_id: z.string().min(1),
   amount: z.number().int().positive(),
-  currency: z.string().optional(),
+  currency: gatewayCurrencySchema.optional(),
   status: z.string(),
   notes: razorpayNotesSchema,
   created_at: z.number().int().positive(),
@@ -223,7 +231,7 @@ const razorpayListedDisputeSchema = z.object({
   id: z.string().min(1),
   payment_id: z.string().min(1),
   amount: z.number().int().positive(),
-  currency: z.string().optional(),
+  currency: gatewayCurrencySchema.optional(),
   status: z.string(),
   phase: z.string().nullable().optional(),
   reason_code: z.string().nullable().optional(),
@@ -257,6 +265,7 @@ const orderEventPayloadSchema = z.object({
         .object({
           id: z.string(),
           amount: z.number().int().optional(),
+          currency: gatewayCurrencySchema.optional(),
           notes: razorpayNotesSchema,
           method: z.string().optional().catch(undefined),
           fee: z.number().int().nonnegative().nullable().optional(),
@@ -270,6 +279,25 @@ const orderEventPayloadSchema = z.object({
     .catch(undefined),
 });
 
+/** The signed envelope's own time in Unix seconds; absent or unreadable, the event is handled with no signed time. */
+const signedEventTimeSchema = z
+  .number()
+  .int()
+  .positive()
+  .optional()
+  .catch(undefined);
+
+/** The capture time a stored or delivered `payment.captured` / `order.paid` envelope was signed with. */
+export function signedCaptureEventTime(event: unknown): Date | undefined {
+  const parsed = z
+    .object({
+      event: z.enum(["payment.captured", "order.paid"]),
+      created_at: z.number().int().positive(),
+    })
+    .safeParse(event);
+  return parsed.success ? new Date(parsed.data.created_at * 1000) : undefined;
+}
+
 // Combined event schemas
 export const razorpayPaymentCapturedEventSchema = z.object({
   entity: z.literal("event"),
@@ -277,7 +305,7 @@ export const razorpayPaymentCapturedEventSchema = z.object({
   event: z.literal("payment.captured"),
   contains: z.array(z.string()),
   payload: paymentEventPayloadSchema,
-  created_at: z.number(),
+  created_at: signedEventTimeSchema,
 });
 
 export const razorpayOrderPaidEventSchema = z.object({
@@ -286,7 +314,7 @@ export const razorpayOrderPaidEventSchema = z.object({
   event: z.literal("order.paid"),
   contains: z.array(z.string()),
   payload: orderEventPayloadSchema,
-  created_at: z.number(),
+  created_at: signedEventTimeSchema,
 });
 
 export const razorpayPaymentFailedEventSchema = z.object({
@@ -295,7 +323,7 @@ export const razorpayPaymentFailedEventSchema = z.object({
   event: z.literal("payment.failed"),
   contains: z.array(z.string()),
   payload: paymentEventPayloadSchema,
-  created_at: z.number(),
+  created_at: signedEventTimeSchema,
 });
 
 // A generic schema to parse the event type first
@@ -318,8 +346,6 @@ const ingressEntitySchema = z.object({
 export function readRazorpayIngress(raw: unknown): {
   eventType: string;
   accountId: string | undefined;
-  /** What the inbox row stores: the payload member, or the whole body when it names no event. */
-  stored: unknown;
   entityId: (member: string) => string | undefined;
 } {
   const envelope = z
@@ -333,7 +359,6 @@ export function readRazorpayIngress(raw: unknown): {
     return {
       eventType: UNREADABLE_RAZORPAY_EVENT,
       accountId: undefined,
-      stored: raw,
       entityId: () => undefined,
     };
   }
@@ -344,7 +369,6 @@ export function readRazorpayIngress(raw: unknown): {
   return {
     eventType: envelope.data.event,
     accountId: envelope.data.account_id,
-    stored: envelope.data.payload ?? {},
     entityId: (member) => {
       const entity = ingressEntitySchema.safeParse(members[member]);
       return entity.success ? entity.data.entity.id : undefined;
@@ -391,7 +415,7 @@ export const razorpayWebhookEnvelopeSchema = z
                 id: z.string().optional(),
                 payment_id: z.string().optional(),
                 amount: z.number().optional(),
-                currency: z.string().optional(),
+                currency: gatewayCurrencySchema.optional(),
                 status: z.string().optional(),
                 speed_requested: z.string().nullable().optional(),
                 speed_processed: z.string().nullable().optional(),
@@ -409,7 +433,7 @@ export const razorpayWebhookEnvelopeSchema = z
                 id: z.string().optional(),
                 payment_id: z.string().optional(),
                 amount: z.number().optional(),
-                currency: z.string().optional(),
+                currency: gatewayCurrencySchema.optional(),
                 reason_code: z.string().nullable().optional(),
                 reason_description: z.string().nullable().optional(),
                 status: z.string().optional(),
@@ -450,7 +474,6 @@ export const razorpayWebhookEnvelopeSchema = z
             entity: z
               .object({
                 id: z.string().optional(),
-                amount: z.number().optional(),
                 status: z.string().optional(),
                 fees: z.number().optional(),
                 tax: z.number().optional(),
@@ -473,5 +496,5 @@ export type RazorpayWebhookEnvelope = z.infer<
 
 /** The pre-written Payment id an approval order's notes carry, so a capture can find a row whose order was never recorded. */
 export const orderNotesPaymentIdSchema = z.object({
-  familiarisePaymentId: z.string().min(1).max(64).optional(),
+  familiarisePaymentId: idSchema.optional(),
 });

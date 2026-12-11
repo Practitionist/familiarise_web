@@ -10,6 +10,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET(
   _req: NextRequest,
@@ -45,7 +46,10 @@ export async function GET(
         }),
         prisma.billingAccount.findFirst({
           where: { ownerOrgId: orgId },
-          select: { fundingSource: true, currency: true, creditLimit: true },
+          select: {
+            fundingSource: true,
+            creditLimitPaise: true,
+          },
         }),
         prisma.organizationTaxInfo.findUnique({
           where: { organizationId: orgId },
@@ -79,7 +83,8 @@ export async function GET(
         : null,
       profile: {
         ...access.org,
-        billingAccount,
+        billingAccount:
+          billingAccount && withSettlementCurrency(billingAccount),
         taxInfo,
         msmeInfo,
       },

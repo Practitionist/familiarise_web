@@ -82,7 +82,7 @@ function vm(
     kind: "CONSULTATION",
     title: "Career chat",
     counterpart: { name: "Priya", image: null },
-    consultantProfileId: "ca-expert",
+    expertProfileId: "ca-expert",
     status: "APPROVED",
     bucket: "upcoming",
     needsActionReason: null,
@@ -98,7 +98,7 @@ function vm(
       rawOccurrences: rows,
       source: {
         requestedBy: { user: { id: "u-learner" } },
-        consultationPlan: { consultantProfile: { user: { id: "u-expert" } } },
+        consultationPlan: { expertProfile: { user: { id: "u-expert" } } },
       },
     },
     ...overrides,
@@ -160,7 +160,7 @@ describe("newTimeDoor", () => {
       newTimeDoor({
         consultantId: "ca-expert",
         status: "APPROVED",
-        subscriptionId: "sub-1",
+        mentorshipId: "sub-1",
       }).href,
     ).toBe(
       "/dashboard/consultant/ca-expert/requests/sub-1/allocate?type=subscription",
@@ -183,7 +183,7 @@ describe("consultee overflow", () => {
     mockSession = {
       id: "u-learner",
       role: "USER",
-      consulteeProfileId: "ce-learner",
+      learnerProfileId: "ce-learner",
     };
   });
 
@@ -212,7 +212,7 @@ describe("consultant overflow", () => {
     mockSession = {
       id: "u-expert",
       role: "USER",
-      consultantProfileId: "ca-expert",
+      expertProfileId: "ca-expert",
     };
   });
 

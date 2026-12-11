@@ -11,7 +11,7 @@ type PayoutRow = {
   status: string;
   tdsFinancialYear: string;
   tdsRateAppliedBps: number;
-  tdsDeducted: number;
+  tdsAmountPaise: number;
   tdsCarryPaise: number;
   tdsCreditPaise: number;
   tdsCatchUpFy: string | null;
@@ -31,7 +31,7 @@ const mockTaxInfo = jest.fn().mockResolvedValue({
   isIndianResident: true,
   taxEntityType: "INDIVIDUAL",
   panEncrypted: Buffer.from("pan"),
-  panVerified: true,
+  isPanVerified: true,
 });
 let mockTable: PayoutRow[] = [];
 let mockBasePriorGross: Record<string, number> = {};
@@ -44,18 +44,20 @@ const live = (r: PayoutRow, where: Where) =>
   ["PROCESSING", "COMPLETED"].includes(r.status) && r.id !== where.id?.not;
 const sums = (gross: number) => ({
   _sum: {
-    grossAmount: gross,
-    consultantSharePaise: (gross * 4) / 5,
-    refundedShareAmount: 0,
+    grossAmountPaise: gross,
+    expertSharePaise: (gross * 4) / 5,
+    refundedSharePaise: 0,
   },
 });
 
 jest.mock("../../lib/prisma", () => {
   const db = {
     $transaction: (fn: (tx: unknown) => unknown) => fn(db),
-    consultantPayout: {
+    overageEvent: { updateMany: async () => ({ count: 0 }) },
+    expertPayout: {
       findMany: (...a: unknown[]) => mockPayoutFindMany(...a),
-      findUnique: async () => null,
+      // The send boundary reads again the payout the run loaded.
+      findUnique: async () => (await mockPayoutFindMany())?.[0] ?? null,
       findUniqueOrThrow: async () => {
         mockZeroCashCompletion();
         throw new Error("zero-cash completion reached");
@@ -83,16 +85,16 @@ jest.mock("../../lib/prisma", () => {
             tdsFinancialYear: r.tdsFinancialYear,
             tdsRateAppliedBps: r.tdsRateAppliedBps,
             _sum: {
-              tdsDeducted: r.tdsDeducted,
+              tdsAmountPaise: r.tdsAmountPaise,
               tdsCarryPaise: r.tdsCarryPaise,
               tdsCreditPaise: r.tdsCreditPaise,
             },
           })),
     },
     tDSRecord: {
-      aggregate: async () => ({ _sum: { tdsDeducted: mockReversalsPaise } }),
+      aggregate: async () => ({ _sum: { tdsAmountPaise: mockReversalsPaise } }),
     },
-    consultantEarnings: {
+    expertEarnings: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       findFirst: jest.fn().mockResolvedValue(null),
       aggregate: async ({ where }: { where: Where }) => {
@@ -110,7 +112,7 @@ jest.mock("../../lib/prisma", () => {
         return sums((mockBasePriorGross[fy] ?? 0) + fromTable);
       },
     },
-    consultantTaxInfo: { findUnique: (...a: unknown[]) => mockTaxInfo(...a) },
+    expertTaxInfo: { findUnique: (...a: unknown[]) => mockTaxInfo(...a) },
     payoutAccount: {
       findFirst: async () => ({
         id: "pa_1",
@@ -122,23 +124,9 @@ jest.mock("../../lib/prisma", () => {
   };
   return { __esModule: true, default: db };
 });
-jest.mock("../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../lib/feature-flags"),
-  ENABLE_LIVE_PAYOUTS: true,
-}));
-jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
-  assertPayoutBalance: jest.fn().mockResolvedValue({ ok: true }),
-}));
 jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
   ...jest.requireActual("../../lib/payments/payouts/clawback-recovery"),
   outstandingClawbackPaise: async () => 0,
-}));
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn().mockResolvedValue("tok"),
-  releaseLock: jest.fn().mockResolvedValue(undefined),
-  isMockRedis: jest.fn().mockReturnValue(false),
-  checkRedisHealth: jest.fn().mockResolvedValue(true),
-  isRedisCircuitOpen: jest.fn().mockReturnValue(false),
 }));
 jest.mock("../../lib/payments/tax/tds-service", () => ({
   getCurrentFYCumulativePayments: jest.fn().mockResolvedValue(0),
@@ -148,10 +136,7 @@ jest.mock("../../lib/payments/tax/tds-service", () => ({
   recordTDSDeduction: jest.fn(),
   TDS_THRESHOLD_PAISE: 5_000_000,
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyPayoutProcessed: jest.fn(),
-}));
-
+import "../fixtures/payout-service-edges";
 import {
   previewInstantPayout,
   processApprovedPayouts,
@@ -159,8 +144,8 @@ import {
 
 const payout = (id: string, amount: number) => ({
   id,
-  consultantProfileId: "cprof_1",
-  amount,
+  expertProfileId: "cprof_1",
+  amountPaise: amount,
   currency: "INR",
   provider: "RAZORPAY",
   method: "BANK_TRANSFER",
@@ -172,14 +157,14 @@ const payout = (id: string, amount: number) => ({
     isVerified: true,
     payoutsFrozenAt: null,
   },
-  consultantProfile: {
+  expertProfile: {
     user: { name: "Priya", email: "p@x.com" },
   },
 });
 
 type Staged = {
-  tdsDeducted: number;
-  netAmount: number;
+  tdsAmountPaise: number;
+  netAmountPaise: number;
   tdsCarryPaise: number;
   tdsCreditPaise: number;
   tdsCatchUpFy: string | null;
@@ -204,7 +189,7 @@ const row = (over: Partial<PayoutRow>): PayoutRow => ({
   status: "COMPLETED",
   tdsFinancialYear: "2026-27",
   tdsRateAppliedBps: 10,
-  tdsDeducted: 51_000,
+  tdsAmountPaise: 51_000,
   tdsCarryPaise: 0,
   tdsCreditPaise: 0,
   tdsCatchUpFy: "2026-27",
@@ -238,27 +223,27 @@ beforeEach(() => {
 
 it("withholds nothing while the year stays at or below ₹5L", async () => {
   mockBasePriorGross["2026-27"] = 48_000_000;
-  expect((await stage("po_next")).tdsDeducted).toBe(0);
+  expect((await stage("po_next")).tdsAmountPaise).toBe(0);
 });
 
 // ₹4,90,000 + ₹20,000: 0.1 % × ₹5,10,000 = ₹510 (excess-only gave ₹10).
 it("withholds on the whole YTD gross when crossing, and marks the FY catch-up", async () => {
   const s = await stage("po_cross");
-  expect(s).toMatchObject({ tdsDeducted: 51_000, tdsCatchUpFy: "2026-27" });
-  expect(s.netAmount).toBe(1_549_000);
+  expect(s).toMatchObject({ tdsAmountPaise: 51_000, tdsCatchUpFy: "2026-27" });
+  expect(s.netAmountPaise).toBe(1_549_000);
 });
 
 it("withholds on its own gross after the crossing", async () => {
   mockTable = [row({})];
   expect(await stage("po_next")).toMatchObject({
-    tdsDeducted: 2_000,
+    tdsAmountPaise: 2_000,
     tdsCatchUpFy: null,
   });
 });
 
 it.each([
-  ["unverified", { panEncrypted: Buffer.from("pan"), panVerified: false }],
-  ["absent", { panEncrypted: null, panVerified: false }],
+  ["unverified", { panEncrypted: Buffer.from("pan"), isPanVerified: false }],
+  ["absent", { panEncrypted: null, isPanVerified: false }],
 ])("a %s PAN takes the no-PAN rate", async (_label, pan) => {
   mockTaxInfo.mockResolvedValueOnce({
     isIndianResident: true,
@@ -266,19 +251,19 @@ it.each([
     ...pan,
   });
   mockTable = [row({})];
-  expect((await stage("po_next")).tdsDeducted).toBe(100_000);
+  expect((await stage("po_next")).tdsAmountPaise).toBe(100_000);
 });
 
 it("recomputes the same catch-up when the crossing payout is retried", async () => {
-  expect((await stage("po_cross")).tdsDeducted).toBe(51_000);
+  expect((await stage("po_cross")).tdsAmountPaise).toBe(51_000);
   mockTable = [row({ status: "PROCESSING" })];
-  expect((await stage("po_cross")).tdsDeducted).toBe(51_000);
+  expect((await stage("po_cross")).tdsAmountPaise).toBe(51_000);
 });
 
 it("loses the one-catch-up race and pays only the increment the winner left", async () => {
   mockRaceWinner = row({ id: "po_winner", status: "PROCESSING" });
   expect(await stage("po_loser")).toMatchObject({
-    tdsDeducted: 2_000,
+    tdsAmountPaise: 2_000,
     tdsCatchUpFy: null,
   });
 });
@@ -286,7 +271,7 @@ it("loses the one-catch-up race and pays only the increment the winner left", as
 it("starts 1 April afresh after a 31 March crossing", async () => {
   mockTable = [row({})];
   mockCurrentFy = "2027-28";
-  expect((await stage("po_april")).tdsDeducted).toBe(0);
+  expect((await stage("po_april")).tdsAmountPaise).toBe(0);
 });
 
 it("credits back the year's TDS when refunds pull the year to ₹5L or below", async () => {
@@ -295,36 +280,36 @@ it("credits back the year's TDS when refunds pull the year to ₹5L or below", a
   mockTable = [row({})];
   mockReversalsPaise = -2_000;
   expect(await stage("po_next")).toMatchObject({
-    tdsDeducted: 0,
+    tdsAmountPaise: 0,
     tdsCreditPaise: 49_000,
-    netAmount: 1_649_000,
+    netAmountPaise: 1_649_000,
   });
 });
 
 it("withholds what fits, carries the rest, and collects it on the next payout", async () => {
   const first = await stage("po_small", 30_000);
   expect(first).toMatchObject({
-    tdsDeducted: 30_000,
+    tdsAmountPaise: 30_000,
     tdsCarryPaise: 21_000,
-    netAmount: 0,
+    netAmountPaise: 0,
   });
   expect(mockZeroCashCompletion).toHaveBeenCalled();
 
   mockTable = [
-    row({ id: "po_small", tdsDeducted: 30_000, tdsCarryPaise: 21_000 }),
+    row({ id: "po_small", tdsAmountPaise: 30_000, tdsCarryPaise: 21_000 }),
   ];
   expect(await stage("po_next")).toMatchObject({
-    tdsDeducted: 23_000,
+    tdsAmountPaise: 23_000,
     tdsCarryPaise: -21_000,
   });
 });
 
 it("still deducts an unpaid carry after the financial year rolls over", async () => {
   mockTable = [
-    row({ id: "po_small", tdsDeducted: 30_000, tdsCarryPaise: 21_000 }),
+    row({ id: "po_small", tdsAmountPaise: 30_000, tdsCarryPaise: 21_000 }),
   ];
   mockCurrentFy = "2027-28";
-  expect((await stage("po_april")).tdsDeducted).toBe(21_000);
+  expect((await stage("po_april")).tdsAmountPaise).toBe(21_000);
 });
 
 it("previews exactly what the instant payout then withholds", async () => {
@@ -333,7 +318,7 @@ it("previews exactly what the instant payout then withholds", async () => {
     new Date("2026-10-17T06:00:00Z"),
   );
   expect(preview.tdsEstimatePaise).toBe(51_000);
-  expect((await stage("po_instant")).tdsDeducted).toBe(
+  expect((await stage("po_instant")).tdsAmountPaise).toBe(
     preview.tdsEstimatePaise,
   );
 });

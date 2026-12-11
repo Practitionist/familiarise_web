@@ -32,8 +32,9 @@ const convertWeeklyZoneSchema = z
 /**
  * Moves every weekly row of the caller's schedule into their profile zone,
  * keeping each row's local clock times; only the UTC writer columns change.
- * The zone must equal the saved profile zone, so a stale prompt cannot convert
- * into a zone the consultant has since left.
+ * The zone must equal the saved profile zone, read again inside the write
+ * transaction, so neither a stale prompt nor a zone change that lands
+ * meanwhile converts into a zone the consultant has since left.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -55,8 +56,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const profile = await prisma.consultantProfile.findFirst({
-      where: { userId: session.user.id, deletedAt: null },
+    const userId = session.user.id;
+    const profile = await prisma.expertProfile.findFirst({
+      where: { userId, deletedAt: null },
       select: { id: true, user: { select: { timezone: true } } },
     });
     if (!profile) {
@@ -67,14 +69,16 @@ export async function POST(req: NextRequest) {
     }
 
     const zone = resolveWeeklyTimezone(parsed.data.timezone);
-    if (zone !== resolveWeeklyTimezone(profile.user?.timezone)) {
-      return NextResponse.json(
+    const notProfileZone = () =>
+      NextResponse.json(
         {
           error: "Save this timezone on your profile before converting to it",
           code: "ZONE_NOT_PROFILE_ZONE",
         },
         { status: 409 },
       );
+    if (zone !== resolveWeeklyTimezone(profile.user?.timezone)) {
+      return notProfileZone();
     }
     const refusal = weeklyZoneRefusal(zone);
     if (refusal) {
@@ -92,8 +96,16 @@ export async function POST(req: NextRequest) {
     return await withSerializableRetry(() =>
       prisma.$transaction(
         async (tx) => {
+          // A profile-zone save that landed after the read above decides.
+          const owner = await tx.user.findUnique({
+            where: { id: userId },
+            select: { timezone: true },
+          });
+          if (zone !== resolveWeeklyTimezone(owner?.timezone)) {
+            return notProfileZone();
+          }
           const rows = await tx.availabilityWindowWeekly.findMany({
-            where: { consultantProfileId: profile.id },
+            where: { expertProfileId: profile.id },
             select: {
               id: true,
               timezone: true,
@@ -106,7 +118,7 @@ export async function POST(req: NextRequest) {
           const { usable, refused } = partitionWeeklyRows(rows);
           reportIncompleteWeeklyRows(refused, {
             op: "convert-weekly-zone",
-            consultantProfileId: profile.id,
+            expertProfileId: profile.id,
           });
           const toConvert = usable.filter(
             (row) => !sameTimeZone(row.timezone, zone),

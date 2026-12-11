@@ -13,14 +13,14 @@ const slotFindMany = jest.fn(async (..._args: unknown[]) => [
       organizationId: null,
       participants: [{ userId: "u-attendee" }],
       consultation: null,
-      subscription: null,
+      mentorship: null,
       class: null,
       webinar: {
         id: "web-1",
         webinarPlanId: "wp-1",
         webinarPlan: {
           title: "W",
-          consultantProfile: { userId: "u-host", user: { name: "Host" } },
+          expertProfile: { userId: "u-host", user: { name: "Host" } },
         },
       },
     },
@@ -35,14 +35,14 @@ jest.mock("../../lib/prisma", () => ({
     },
     collaborator: {
       findMany: jest.fn(async () => [
-        { consultantProfile: { userId: "u-cohost" } },
+        { expertProfile: { userId: "u-cohost" } },
       ]),
     },
     // The staged-email set the sweep reads back before it sends anything. It is
     // read INSIDE the per-window scan, ahead of the bell, so a mock without
     // this model throws there and no recipient is ever reached — which is how
     // this file failed while the sweep was being reordered.
-    failedEmail: { findMany: jest.fn(async () => []) },
+    emailOutbox: { findMany: jest.fn(async () => []) },
     $disconnect: jest.fn(),
   },
 }));
@@ -100,15 +100,19 @@ const bell = notifyAppointmentReminder as jest.Mock;
 const redisSet = (redis as unknown as { set: jest.Mock }).set;
 const redisDel = (redis as unknown as { del: jest.Mock }).del;
 const stagedEmails = (
-  prisma as unknown as { failedEmail: { findMany: jest.Mock } }
-).failedEmail;
+  prisma as unknown as { emailOutbox: { findMany: jest.Mock } }
+).emailOutbox;
 
 beforeEach(() => {
   // `clearMocks` clears call RECORDS, not implementations, so a resolved value
   // set inside one case is inherited by the next case in this file. The empty
   // staged-set is therefore re-pinned here rather than left in the factory.
   stagedEmails.findMany.mockResolvedValue([]);
-  jest.mocked(withCronLock).mockImplementation((_name, _opts, fn) => fn());
+  jest
+    .mocked(withCronLock)
+    .mockImplementation((_name, _opts, fn) =>
+      fn({ signal: new AbortController().signal }),
+    );
 });
 
 it("reminds the attendee, the host and the accepted collaborator of a webinar", async () => {
@@ -187,7 +191,7 @@ it("refuses overlapping runs without a database lease and retries after recovery
     .mockImplementation((name, opts, fn) =>
       opts.failMode === "closed"
         ? Promise.reject(new CronLockUnavailableError(name))
-        : fn(),
+        : fn({ signal: new AbortController().signal }),
     );
 
   const results = await Promise.allSettled([
@@ -202,7 +206,11 @@ it("refuses overlapping runs without a database lease and retries after recovery
   expect(bell).not.toHaveBeenCalled();
   expect(sendAppointmentReminderEmail).not.toHaveBeenCalled();
 
-  jest.mocked(withCronLock).mockImplementation((_name, _opts, fn) => fn());
+  jest
+    .mocked(withCronLock)
+    .mockImplementation((_name, _opts, fn) =>
+      fn({ signal: new AbortController().signal }),
+    );
   await expect(sendAppointmentReminders()).resolves.toMatchObject({
     success: true,
     reminders1h: 1,

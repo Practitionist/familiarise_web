@@ -28,13 +28,13 @@ jest.mock("../../lib/prisma", () => ({
         },
         program: { updateMany: jest.fn() },
         webhookEndpoint: { findMany: jest.fn().mockResolvedValue([]) },
-        outboundWebhookDelivery: { createMany: jest.fn() },
+        webhookOutbox: { createMany: jest.fn() },
         orgAuditLog: { create: (...a: unknown[]) => mockAuditCreate(...a) },
         notificationOutbox: {
           upsert: jest.fn().mockResolvedValue({ id: "outbox-1" }),
         },
         user: { findMany: jest.fn().mockResolvedValue([]) },
-        failedEmail: { create: jest.fn().mockResolvedValue({ id: "fe-1" }) },
+        emailOutbox: { create: jest.fn().mockResolvedValue({ id: "fe-1" }) },
         emailSuppression: { findMany: jest.fn().mockResolvedValue([]) },
       }),
   },
@@ -96,7 +96,7 @@ describe("sponsored seats are for learners only", () => {
     mockMembershipFindFirst.mockResolvedValue({
       id: MEMBERSHIP,
       status: "ACTIVE",
-      role: "LEARNER",
+      persona: "LEARNER",
     });
     const res = await POST(request(), params());
     expect(res.status).toBe(201);

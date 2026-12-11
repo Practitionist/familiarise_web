@@ -1,3 +1,5 @@
+import { DISPUTE_FREEZE_REASON } from "@/lib/booking/released-sessions";
+import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
 import type { Tx } from "@/lib/prisma";
 import { AppointmentStatus } from "@prisma/client";
 import { z } from "zod";
@@ -46,7 +48,7 @@ export interface RestorableRequest {
   releasedOccurrenceIds: string[];
   appointment: {
     consultationId: string | null;
-    subscriptionId: string | null;
+    mentorshipId: string | null;
   } | null;
 }
 
@@ -66,7 +68,7 @@ type RestoreTx = Tx;
  */
 async function readRescheduleOrigin(
   tx: Pick<Tx, "bookingStatusHistory">,
-  entity: "CONSULTATION" | "SUBSCRIPTION",
+  entity: "CONSULTATION" | "MENTORSHIP",
   entityId: string,
   request: Pick<RestorableRequest, "createdAt" | "originStatus">,
 ): Promise<string | undefined> {
@@ -127,7 +129,7 @@ function restoreTargetFor(
  * answered a reschedule would otherwise be refunded for a decision a human
  * made. See {@link parkParentForUnrestoredEnding}.
  */
-async function settleParentAfterReschedule(
+export async function settleParentAfterReschedule(
   tx: RestoreTx,
   request: RestorableRequest,
   meta: RestoreMeta,
@@ -137,7 +139,7 @@ async function settleParentAfterReschedule(
     appointmentId: request.appointmentId,
     reason: meta.reason,
   };
-  const reportMissingOrigin = (entity: "CONSULTATION" | "SUBSCRIPTION") =>
+  const reportMissingOrigin = (entity: "CONSULTATION" | "MENTORSHIP") =>
     reportSentryMessage("Reschedule restore found no origin history row", {
       subsystem: "bookings",
       op: `${meta.op}-origin`,
@@ -187,20 +189,20 @@ async function settleParentAfterReschedule(
   // parent actually sits in PENDING — i.e., this proposal was a whole-booking
   // flip; partial proposals left the parent APPROVED and must not be touched
   // (#448). The CAS keeps the concurrent-answer race modelled.
-  const subscriptionId = request.appointment?.subscriptionId;
+  const subscriptionId = request.appointment?.mentorshipId;
   if (subscriptionId) {
-    const sub = await tx.subscription.findUnique({
+    const sub = await tx.mentorship.findUnique({
       where: { id: subscriptionId },
       select: { status: true },
     });
     if (sub?.status === "PENDING") {
       const origin = await readRescheduleOrigin(
         tx,
-        "SUBSCRIPTION",
+        "MENTORSHIP",
         subscriptionId,
         request,
       );
-      if (origin === undefined) reportMissingOrigin("SUBSCRIPTION");
+      if (origin === undefined) reportMissingOrigin("MENTORSHIP");
       // No origin row and the parent sits in PENDING: the request row cannot
       // tell a whole-booking flip from a PARTIAL proposal on a never-approved
       // subscription (#448 leaves that parent untouched), so the safe
@@ -269,6 +271,24 @@ export async function restoreRescheduledBooking(
   // actually sits on, not to the one the proposal was opened against.
   // Each row goes back as the release found it: firm, or an unpaid hold.
   const held = await heldAtRelease(tx, request);
+  // A frozen booking takes no session back: the released rows return to the
+  // plan, and the ending costs neither side a reschedule.
+  if (await bookingIsFrozen(tx, { appointmentId: request.appointmentId })) {
+    await transitionOccurrenceCompletion(tx, {
+      actorUserId: meta.actorUserId,
+      reason: meta.reason,
+      where: { id: { in: request.releasedOccurrenceIds } },
+      to: "CANCELLED",
+      fromIn: ["RESCHEDULED"],
+      allowZero: true,
+    });
+    await settleParentAfterReschedule(tx, request, meta);
+    await tx.rescheduleRequest.updateMany({
+      where: { id: request.id, resolutionNote: null },
+      data: { resolutionNote: DISPUTE_FREEZE_REASON },
+    });
+    return 0;
+  }
   let restored = 0;
   for (const isTentative of [false, true]) {
     const ids = request.releasedOccurrenceIds.filter(
@@ -336,9 +356,9 @@ export async function parkParentForUnrestoredEnding(
         where: { id: request.appointment.consultationId },
         select: { status: true },
       })
-    : request.appointment?.subscriptionId
-      ? await tx.subscription.findUnique({
-          where: { id: request.appointment.subscriptionId },
+    : request.appointment?.mentorshipId
+      ? await tx.mentorship.findUnique({
+          where: { id: request.appointment.mentorshipId },
           select: { status: true },
         })
       : null;

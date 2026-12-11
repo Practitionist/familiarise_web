@@ -118,16 +118,16 @@ jest.mock("../../lib/prisma", () => {
     appointment: {
       findUnique: async () => ({
         consultationId: "consultation-1",
-        subscriptionId: null,
+        mentorshipId: null,
         webinarId: null,
         classId: null,
       }),
     },
     supportFinancialRecommendation: { findMany: async () => [] },
     refund: { findMany: async () => [] },
-    consultantEarnings: {
+    expertEarnings: {
       findMany: async () => [
-        { consultantSharePaise: 80_000, refundedShareAmount: 20_000 },
+        { expertSharePaise: 80_000, refundedSharePaise: 20_000 },
       ],
     },
     organizationEarnings: {

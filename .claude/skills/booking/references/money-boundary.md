@@ -94,12 +94,12 @@ second production call site: `createApprovalPaymentIntent`
 (`lib/payments/operations/approval-payment.ts`) mints an approval pay-link
 through the same function, so a consultant-minted pay-link charges the same
 GST a direct checkout would, instead of the plan's raw pre-tax price with
-`taxAmount` frozen at 0. `buyerCountry` comes from `detectBuyerCountry({
+`taxAmountPaise` frozen at 0. `buyerCountry` comes from `detectBuyerCountry({
 userCountry: buyer.country })` rather than a request header, because the mint
 runs inside the consultant's approval action, not the buyer's own request; no
 `discount` and no `useReferralCredits` are passed, so a pay-link is tax-only —
 discount codes and referral credits on the approval rail are a deliberate
-follow-up, not an oversight. `originalAmount` stays the pre-tax list price
+follow-up, not an oversight. `originalAmountPaise` stays the pre-tax list price
 (what earnings read as the consultant's base) and the CARD leg carries the
 taxed `amount`, matching the leg-sum identity checkout already keeps. A
 re-mint always re-derives; it never copies a prior mint's frozen figure.
@@ -126,8 +126,9 @@ tax-inclusive total. It returns `originalAmount`, `discountPaise`,
 `discountedAmount`, `taxAmount`, `taxRate`, `isZeroRated`, `taxedAmount`,
 `creditsApplied`, `amount`, `isInternational` and `tax`. Its helpers
 `computeDiscountPaise` (which multiplies before dividing, and throws outright on
-a negative `discountValue` or `maxDiscount`, since either would raise the price
-above list) and `isCreditRedemptionEligible` are exported only so the parity
+a negative `maxDiscountPaise`, or a code whose `percentBps` or `amountPaise` does not
+match its type (`isWellFormedDiscount`), since either would raise the price
+above list or price in the wrong unit) and `isCreditRedemptionEligible` are exported only so the parity
 suite can drive them; neither has a production call site outside the module, and
 neither should be reimplemented.
 
@@ -296,7 +297,7 @@ gate a concurrent writer walked through:
   refuses a window whose length differs from the plan's duration with 400
   `WINDOW_DURATION_MISMATCH`. Request-for-approval, direct checkout and the trial
   route all call it, so a 6-hour window can no longer be sold at a 1-hour price.
-- A paused expert (`acceptingRequests = false`) refuses direct checkout and
+- A paused expert (`isAcceptingRequests = false`) refuses direct checkout and
   trials with 409 `NOT_ACCEPTING_BOOKINGS`; existing bookings are unaffected.
 - An expert who is not verified refuses direct checkout (pricing and the
   in-lock re-read), trials, requests and every approval or trial pay-link mint
@@ -358,7 +359,7 @@ takes the late-capture path and is refunded in full
 
 **A trial converts only when the plan is paid.** `convertCompletedTrial`
 (`lib/trials/conversion.ts`) moves the consultee's COMPLETED trial with the same
-expert (any plan) to CONVERTED and stamps `convertedToSubscriptionId`, by CAS,
+expert (any plan) to CONVERTED and stamps `convertedToMentorshipId`, by CAS,
 only when the plan is paid within 30 days of `Trial.completedAt`
 (`TRIAL_CONVERSION_WINDOW_MS`); a later purchase is not its conversion.
 It runs in `confirmApprovalStatus` at capture (`lib/payments/webhooks/handlers.ts`)
@@ -612,10 +613,10 @@ A published webinar is never rescheduled; its host re-times it
 hour (409 `RETIME_TOO_SOON`). The host and every ACCEPTED co-host must be free;
 an attendee already busy then is flagged and notified, never a reason to refuse.
 The move opens a free leave: every seat bought before it may leave with a full
-refund of what is undelivered until `Webinar.retimeBy`, which is the earlier of 7
+refund of what is undelivered until `Webinar.retimeDeadlineAt`, which is the earlier of 7
 days after the move and the new start, and is only ever lengthened
 (`retimeLeaveUntil` and `extendRetimeLeave` in `lib/booking/retime-leave.ts`). A
-class make-up opens the same leave on `Class.retimeBy`. Seat leave reads it
+class make-up opens the same leave on `Class.retimeDeadlineAt`. Seat leave reads it
 through `inRetimeFreeLeave`.
 
 An operator of the plan's host org who cancels is recorded as the actor and

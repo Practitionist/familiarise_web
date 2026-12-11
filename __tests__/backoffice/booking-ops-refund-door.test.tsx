@@ -57,7 +57,7 @@ async function renderWith(payment: Pay) {
     appointmentId: APPT,
     type: "CONSULTATION",
     classId: null,
-    subscriptionId: null,
+    mentorshipId: null,
     sessions: [],
     payments: [payment],
     removedSeats: [],

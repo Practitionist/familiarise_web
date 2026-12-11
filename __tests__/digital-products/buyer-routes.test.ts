@@ -8,8 +8,11 @@
  * in its transaction, a second one or one with nothing deliverable is
  * refused, and a download locks the
  * live purchase in its transaction, refusing one a refund revoked first.
+ * A paid purchase of an expert's product stores the fee source the order was
+ * minted under: the buyer's stored relationship, else the expert's own link.
  */
 
+import { NextRequest } from "next/server";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 
 jest.mock("@sentry/nextjs", () => ({
@@ -43,7 +46,7 @@ jest.mock("../../lib/redis", () => {
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: jest.fn(async () => ({
     session: {
-      user: { id: "buyer_1", consultantProfileId: null, role: "USER" },
+      user: { id: "buyer_1", expertProfileId: null, role: "USER" },
     },
   })),
   isPrivileged: () => false,
@@ -52,6 +55,17 @@ jest.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   checkoutLimiter: {},
   digitalProductDownloadLimiter: {},
+  getClientIp: () => "203.0.113.1",
+  isBypassableIp: () => false,
+}));
+jest.mock("../../lib/maintenance-edge", () => ({
+  ...jest.requireActual("../../lib/maintenance-edge"),
+  getMaintenanceState: async () => ({
+    phase: "OFF",
+    reason: null,
+    estimatedEnd: null,
+    bypassSecret: null,
+  }),
 }));
 const stageReceipt = jest.fn(async (_tx: unknown, _receipt: unknown) => [
   { staged: { id: "fe_1" } },
@@ -92,13 +106,20 @@ interface Row {
   gatewayOrderId?: string;
   amountPaise: number;
   status: string;
+  refundWindowAcknowledgedAt?: Date;
+  attributionSource?: string | null;
 }
 const rows: Row[] = [];
+const relationshipFind = jest.fn(
+  async (_args: unknown): Promise<{ source: string } | null> => null,
+);
+const referralFind = jest.fn(async () => null);
+const referralUpdate = jest.fn(async () => ({ count: 0 }));
 const stamp = jest.fn(async () => ({ count: 1 }));
 const downloadCreate = jest.fn(async () => ({}));
 const product = {
   id: "dp_1",
-  consultantProfileId: "cp_owner" as string | null,
+  expertProfileId: "cp_owner" as string | null,
   organizationId: null as string | null,
   visibility: "PUBLIC",
   status: "PUBLISHED",
@@ -114,7 +135,7 @@ const asset = (version: number, status: string) => ({
   storageKey: `products/dp_1/lin_1/as_${version}.pdf`,
   originalName: version === 1 ? "Guide.pdf" : `Guide v${version}.pdf`,
   mimeType: "application/pdf",
-  product: { consultantProfileId: "cp_owner", takenDownAt: null },
+  product: { expertProfileId: "cp_owner", takenDownAt: null },
 });
 const assetFindFirst = jest.fn();
 const purchaseModel = {
@@ -156,7 +177,7 @@ const tx = {
       deliverable.ok
         ? {
             id: "dp_1",
-            consultantProfileId: product.consultantProfileId,
+            expertProfileId: product.expertProfileId,
             organizationId: product.organizationId,
           }
         : null,
@@ -193,6 +214,14 @@ jest.mock("../../lib/prisma", () => ({
     get digitalProductPurchase() {
       return purchaseModel;
     },
+    expertCustomerRelationship: {
+      findUnique: (args: unknown) => relationshipFind(args),
+    },
+    referral: {
+      findFirst: () => referralFind(),
+      updateMany: () => referralUpdate(),
+    },
+    payment: { count: async () => 0 },
     $transaction: (cb: (t: typeof tx) => Promise<unknown>) => cb(tx),
   },
 }));
@@ -203,9 +232,21 @@ import { POST as claim } from "../../app/api/digital-products/[productId]/claim/
 import { GET as download } from "../../app/api/digital-products/[productId]/assets/[assetId]/download/route";
 import { quoteDigitalProductForBuyer } from "../../lib/payments/pricing/digital-product-price";
 import { attachmentDisposition } from "../../lib/digital-products/storage";
+import { expertShareHref } from "../../lib/referrals/attribution-token";
+import { EXPERT_VIA_COOKIE } from "../../lib/referrals/attribution-token-shape";
+import { middleware } from "../../middleware";
+import { struckPricePaise } from "../../lib/digital-products/sale-price";
 
 const params = { params: Promise.resolve({ productId: "dp_1" }) };
-const req = () => new Request("http://localhost/x", { method: "POST" });
+const req = (viaToken?: string) =>
+  new NextRequest("http://localhost/x", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(viaToken ? { cookie: `fam_via=${viaToken}` } : {}),
+    },
+    body: JSON.stringify({ refundWindowAcknowledged: true }),
+  });
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -215,7 +256,7 @@ beforeEach(() => {
   selling.ok = true;
   memberRole.role = null;
   product.pricePaise = 50_000;
-  product.consultantProfileId = "cp_owner";
+  product.expertProfileId = "cp_owner";
   product.organizationId = null;
   assetFindFirst.mockResolvedValue(asset(1, "VERIFIED"));
   process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
@@ -291,10 +332,55 @@ it("mints one order at the quoted amount for overlapping purchases and refuses a
   expect(rows).toHaveLength(0);
 });
 
+it("records when the buyer acknowledged the refund window on a paid purchase, keeps the first on a resumed order and records none on a free claim", async () => {
+  const before = Date.now();
+  expect((await purchase(req(), params)).status).toBe(201);
+  const acknowledgedAt = rows[0].refundWindowAcknowledgedAt;
+  expect(acknowledgedAt).toBeInstanceOf(Date);
+  expect(acknowledgedAt?.getTime()).toBeGreaterThanOrEqual(before);
+  expect(acknowledgedAt?.getTime()).toBeLessThanOrEqual(Date.now());
+
+  // A resumed order writes nothing, so the first acknowledgement stands.
+  expect((await purchase(req(), params)).status).toBe(200);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].refundWindowAcknowledgedAt).toBe(acknowledgedAt);
+
+  rows.length = 0;
+  product.pricePaise = 0;
+  expect((await claim(req(), params)).status).toBe(201);
+  expect(rows[0].refundWindowAcknowledgedAt).toBeUndefined();
+});
+
+it("refuses a paid purchase whose buyer did not acknowledge the refund window, before any order", async () => {
+  const bare = await purchase(
+    new NextRequest("http://localhost/x", { method: "POST" }),
+    params,
+  );
+  expect(bare.status).toBe(400);
+  expect((await bare.json()).code).toBe("REFUND_ACK_REQUIRED");
+  const unticked = await purchase(
+    new NextRequest("http://localhost/x", {
+      method: "POST",
+      body: JSON.stringify({ refundWindowAcknowledged: false }),
+    }),
+    params,
+  );
+  expect(unticked.status).toBe(400);
+  expect(createRazorpayOrder).not.toHaveBeenCalled();
+  expect(rows).toHaveLength(0);
+  // A free product needs no acknowledgement: it is pointed at the claim instead.
+  product.pricePaise = 0;
+  const free = await purchase(
+    new NextRequest("http://localhost/x", { method: "POST" }),
+    params,
+  );
+  expect((await free.json()).code).toBe("FREE_PRODUCT");
+});
+
 it("answers the owner's own purchase and claim with OWN_PRODUCT and the owner copy", async () => {
   const asOwner = {
     session: {
-      user: { id: "owner_1", consultantProfileId: "cp_owner", role: "USER" },
+      user: { id: "owner_1", expertProfileId: "cp_owner", role: "USER" },
     },
   } as Awaited<ReturnType<typeof requireApiAuth>>;
   jest.mocked(requireApiAuth).mockResolvedValueOnce(asOwner);
@@ -317,6 +403,32 @@ const downloadOnce = () =>
   download(new Request("http://localhost/x"), {
     params: Promise.resolve({ productId: "dp_1", assetId: "as_1" }),
   });
+
+it("sends a browser refused a download back with a notice instead of raw JSON", async () => {
+  const browserDownload = () =>
+    download(
+      new Request("http://localhost/x", { headers: { accept: "text/html" } }),
+      { params: Promise.resolve({ productId: "dp_1", assetId: "as_1" }) },
+    );
+  // Refunded: no live purchase to lock.
+  lockPurchase.mockResolvedValueOnce([]);
+  const refunded = await browserDownload();
+  expect(refunded.status).toBe(303);
+  expect(refunded.headers.get("location")).toBe(
+    "http://localhost/explore/products/guide-1?notice=not-entitled",
+  );
+  // Taken down: the product page is gone for buyers, so the Library explains it.
+  assetFindFirst.mockResolvedValueOnce({
+    ...asset(1, "VERIFIED"),
+    product: { expertProfileId: "cp_owner", takenDownAt: new Date() },
+  });
+  const takenDown = await browserDownload();
+  expect(takenDown.status).toBe(303);
+  expect(takenDown.headers.get("location")).toBe(
+    "http://localhost/dashboard/go/library?tab=purchases",
+  );
+  expect(downloadCreate).not.toHaveBeenCalled();
+});
 
 it("locks the live purchase in the download transaction: revoked first, download first, repeat", async () => {
   // A refund committed first: no SUCCEEDED row to lock, no URL, no download row.
@@ -422,7 +534,7 @@ runAsRegisteredPlatform();
 
 it("sells an organisation's product to a member but never to its catalog manager, and refuses a claim once it stops selling", async () => {
   process.env.ENABLE_HOST_ORGS = "true";
-  product.consultantProfileId = null;
+  product.expertProfileId = null;
   product.organizationId = "org_a";
 
   memberRole.role = "MANAGER";
@@ -444,4 +556,142 @@ it("sells an organisation's product to a member but never to its catalog manager
   expect((await stopped.json()).code).toBe("NOT_FOR_SALE");
   expect(rows).toHaveLength(0);
   expect(stageReceipt).not.toHaveBeenCalled();
+});
+
+describe("the fee source a paid purchase of an expert's product stores", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const via = (consultantProfileId: string, at = new Date()) =>
+    decodeURIComponent(
+      expertShareHref(consultantProfileId, at).split("via=")[1],
+    );
+  const mintedSource = async (viaToken?: string) => {
+    rows.length = 0;
+    expect((await purchase(req(viaToken), params)).status).toBe(201);
+    return rows[0].attributionSource;
+  };
+
+  beforeAll(() => {
+    process.env.BETTER_AUTH_SECRET = "a-test-secret-of-sufficient-length";
+  });
+  afterAll(() => {
+    delete process.env.BETTER_AUTH_SECRET;
+  });
+
+  it("stores OWN_LINK for this expert's signed link, and MARKETPLACE for a forged, expired or other expert's token or none", async () => {
+    const own = via("cp_owner");
+    const forged = `${own.slice(0, -1)}${own.endsWith("A") ? "B" : "A"}`;
+    expect(await mintedSource(own)).toBe("OWN_LINK");
+    expect(await mintedSource(forged)).toBe("MARKETPLACE");
+    expect(
+      await mintedSource(via("cp_owner", new Date(Date.now() - 31 * DAY_MS))),
+    ).toBe("MARKETPLACE");
+    expect(await mintedSource(via("cp_other"))).toBe("MARKETPLACE");
+    expect(await mintedSource()).toBe("MARKETPLACE");
+    expect(relationshipFind).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          expertProfileId_buyerUserId: {
+            expertProfileId: "cp_owner",
+            buyerUserId: "buyer_1",
+          },
+        },
+      }),
+    );
+  });
+
+  it("keeps the buyer's stored relationship over the cookie either way", async () => {
+    relationshipFind.mockResolvedValueOnce({ source: "MARKETPLACE" });
+    expect(await mintedSource(via("cp_owner"))).toBe("MARKETPLACE");
+    relationshipFind.mockResolvedValueOnce({ source: "OWN_LINK" });
+    expect(await mintedSource()).toBe("OWN_LINK");
+  });
+
+  it("stores MARKETPLACE for a live referee and never reads or moves a referral", async () => {
+    referralFind.mockResolvedValue({
+      id: "ref_1",
+      referralCode: { userId: "referrer_1" },
+    } as never);
+    expect(await mintedSource()).toBe("MARKETPLACE");
+    expect(referralFind).not.toHaveBeenCalled();
+    expect(referralUpdate).not.toHaveBeenCalled();
+    referralFind.mockResolvedValue(null);
+  });
+
+  it("keeps the first source on a resumed order, and resolves afresh when the price moved", async () => {
+    expect(await mintedSource(via("cp_owner"))).toBe("OWN_LINK");
+    expect((await purchase(req(), params)).status).toBe(200);
+    expect((await purchase(req(via("cp_other")), params)).status).toBe(200);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].attributionSource).toBe("OWN_LINK");
+
+    rows[0].amountPaise = 61_000;
+    expect((await purchase(req(), params)).status).toBe(201);
+    expect(rows.map((r) => [r.status, r.attributionSource])).toEqual([
+      ["FAILED", "OWN_LINK"],
+      ["PENDING", "MARKETPLACE"],
+    ]);
+  });
+
+  it("prices from a token the middleware kept from a product URL: OWN_LINK on that expert's product, MARKETPLACE on another's, nothing on an organisation's", async () => {
+    const visited = await middleware(
+      new NextRequest(
+        `http://localhost/explore/products/guide-1?via=${via("cp_owner")}`,
+      ),
+    );
+    const carried = visited.cookies.get(EXPERT_VIA_COOKIE)?.value;
+    expect(carried).toBeDefined();
+    expect(await mintedSource(carried)).toBe("OWN_LINK");
+
+    product.expertProfileId = "cp_other";
+    expect(await mintedSource(carried)).toBe("MARKETPLACE");
+
+    process.env.ENABLE_HOST_ORGS = "true";
+    product.expertProfileId = null;
+    product.organizationId = "org_a";
+    memberRole.role = "LEARNER";
+    expect(await mintedSource(carried)).toBeNull();
+  });
+
+  it("stores no source for an organisation's product and never reads the cookie", async () => {
+    process.env.ENABLE_HOST_ORGS = "true";
+    product.expertProfileId = null;
+    product.organizationId = "org_a";
+    memberRole.role = "LEARNER";
+    const request = req(via("cp_owner"));
+    const readCookie = jest.spyOn(request.cookies, "get");
+    expect((await purchase(request, params)).status).toBe(201);
+    expect(rows[0].attributionSource).toBeNull();
+    expect(readCookie).not.toHaveBeenCalled();
+    expect(relationshipFind).not.toHaveBeenCalled();
+  });
+});
+
+it("charges the current price of a product whose page strikes through an earlier one", async () => {
+  // Published at ₹800 on 1 October, cut to ₹500 on 5 November: the page strikes ₹800.
+  const recorded = [
+    { pricePaise: 80_000, effectiveFrom: new Date("2026-10-01T00:00:00Z") },
+    { pricePaise: 50_000, effectiveFrom: new Date("2026-11-05T00:00:00Z") },
+  ];
+  expect(
+    struckPricePaise({
+      publishedAt: recorded[0].effectiveFrom,
+      currentPricePaise: product.pricePaise,
+      changes: recorded,
+      now: new Date("2026-11-10T00:00:00Z"),
+    }),
+  ).toBe(80_000);
+  const history = { findMany: jest.fn(async () => recorded) };
+  Object.assign(jest.requireMock("../../lib/prisma").default, {
+    digitalProductPriceChange: history,
+  });
+  Object.assign(tx, { digitalProductPriceChange: history });
+
+  expect((await purchase(req(), params)).status).toBe(201);
+  expect(createRazorpayOrder).toHaveBeenCalledWith(
+    expect.objectContaining({
+      amount: 59_000,
+      metadata: expect.objectContaining({ originalAmountPaise: "50000" }),
+    }),
+  );
+  expect(history.findMany).not.toHaveBeenCalled();
 });

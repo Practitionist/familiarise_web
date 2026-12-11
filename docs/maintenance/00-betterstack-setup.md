@@ -69,6 +69,8 @@ Monitors check your URLs on a schedule and alert you when they go down.
    - **Alert via**: Email
 3. Click **"Create monitor"**
 
+> **What this monitor pages on.** `/api/health` is the readiness route: it answers **503** when the database probe fails, so this monitor pages on a database outage. A Redis-only fault answers 200 with `"status": "degraded"` and `redis.status` in the body, because jobs and the edge fall back without Redis; it does not page. The container `HEALTHCHECK` probes the separate liveness route `/api/health/live`, which reads no dependency. A healthy answer is cached for 30 seconds and never served stale, so a check made more than 30 seconds after the database fails gets the 503. Paging takes longer than that: the monitor checks every 3 minutes and waits its 1-minute confirmation period, so an outage can page a few minutes after it starts. See [the decision record](../decisions/2026-12-07-readiness-redis-fallback-fleet-switch.md).
+
 > **Why 60s / 1 minute on this monitor (#1557).** This route runs in the
 > Next.js server handler, and a brand-new instance of that handler blocks its
 > event loop for 24–39 s before doing any work (#1124, platform-side, open).
@@ -242,6 +244,8 @@ Expected response:
 }
 ```
 
+The status code is 200 while the database answers and 503 when it does not; the body is the same shape either way. `curl -s -o /dev/null -w '%{http_code}' https://familiarisenow.com/api/health/live` should print 200 whenever the process runs, whatever the database does.
+
 If `betterstack.configured` is `false`, the `BETTERSTACK_API_KEY` env var is missing.
 If `betterstack.reachable` is `false`, the API key is wrong or BetterStack is unreachable.
 
@@ -278,21 +282,21 @@ This tests the full OFFLINE → incident created → maintenance ended → incid
 
 ## Account Details (Current Setup)
 
-| Item                   | Value                                                                             |
-| ---------------------- | --------------------------------------------------------------------------------- |
-| **BetterStack URL**    | https://uptime.betterstack.com/team/t332379                                       |
-| **Email**              | teetangh@gmail.com                                                                |
-| **Plan**               | Free                                                                              |
-| **Monitor 1**          | `https://familiarisenow.com` (public: "Website")                                  |
-| **Monitor 2**          | `https://familiarisenow.com/api/health` (public: "API Health")                    |
-| **Monitor 3**          | `familiarise job fleet probe (prod)` (5189236), on `/api/health/jobs`             |
-| **Heartbeats**         | `familiarise cron-tick (prod)` (521597), `familiarise ops digest (prod)` (523773) |
-| **Check frequency**    | 3 minutes (free plan minimum) for monitors 1 and 2; 5 minutes for monitor 3       |
-| **API Health timeout** | 60 s request timeout, 1 min confirmation (see Step 3, #1557)                      |
-| **Alert type**         | Email only (push/SMS require paid plan)                                           |
-| **Status page**        | https://familiarise.betteruptime.com                                              |
-| **API token name**     | "Familiarise Production"                                                          |
-| **API base URL**       | `https://uptime.betterstack.com/api/v2`                                           |
+| Item                   | Value                                                                                                                                                                                                          |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **BetterStack URL**    | https://uptime.betterstack.com/team/t332379                                                                                                                                                                    |
+| **Email**              | teetangh@gmail.com                                                                                                                                                                                             |
+| **Plan**               | Free                                                                                                                                                                                                           |
+| **Monitor 1**          | `https://familiarisenow.com` (public: "Website")                                                                                                                                                               |
+| **Monitor 2**          | `https://familiarisenow.com/api/health` (public: "API Health")                                                                                                                                                 |
+| **Monitor 3**          | `familiarise job fleet probe (prod)` (5189236), on `/api/health/jobs`                                                                                                                                          |
+| **Heartbeats**         | `familiarise cron-tick (prod)` (521597), `familiarise ops digest (prod)` (523773); to create: `sentry-canary` and `actions-daily` ([what each alert means](#what-each-alert-means-and-the-first-three-checks)) |
+| **Check frequency**    | 3 minutes (free plan minimum) for monitors 1 and 2; 5 minutes for monitor 3                                                                                                                                    |
+| **API Health timeout** | 60 s request timeout, 1 min confirmation (see Step 3, #1557)                                                                                                                                                   |
+| **Alert type**         | Email only (push/SMS require paid plan)                                                                                                                                                                        |
+| **Status page**        | https://familiarise.betteruptime.com                                                                                                                                                                           |
+| **API token name**     | "Familiarise Production"                                                                                                                                                                                       |
+| **API base URL**       | `https://uptime.betterstack.com/api/v2`                                                                                                                                                                        |
 
 ---
 
@@ -311,8 +315,8 @@ Both functions fail gracefully: if `BETTERSTACK_API_KEY` is missing or the API c
 
 ### `app/api/admin/maintenance/route.ts`
 
-- **POST** (start maintenance): If phase is `OFFLINE`, calls `createIncident()`. Stores the returned `incidentId` in Redis as part of the maintenance config JSON (`maintenance:config`).
-- **DELETE** (end maintenance): Reads `betterstackIncidentId` from the current state and calls `resolveIncident()`.
+- **POST** (start maintenance) and **PATCH** into OFFLINE: once the transition commits, call `createIncident()` and record the returned id on the platform window (`MaintenanceWindow.betterstackIncidentId`, set only while it is still null). A transition that rolls back opens no incident; one that committed but failed to publish its Redis mirror still opens it.
+- **DELETE** (end maintenance) and **PATCH** out of OFFLINE: once the transition commits, read `betterstackIncidentId` from the state read before it and call `resolveIncident()`. A rolled-back transition leaves the incident open.
 - **GET** (read state and history): the route is gated on the matrix key `maintenance.manage` (ADMIN only) through `requireBackofficeSurface`. `state` is the active window, so it carries the active window's `bypassSecret` and `betterstackIncidentId` (the controls panel needs both), with a signed `bypassCookieToken`. `history` is the last 20 platform windows through an explicit `select` (`historySelect`) that leaves out `bypassSecret` and `betterstackIncidentId`, so an ended window's secret never leaves the server. A window that is still active appears in `history` without its secret too. The shape:
 
 ```json
@@ -350,14 +354,13 @@ Every mutation of the route passes the signed-in operator as the required `actor
 
 ### `lib/maintenance.ts`
 
-`MaintenanceState` interface includes `betterstackIncidentId: string | null`. The Redis config JSON (`maintenance:config`) includes it:
+`MaintenanceState` interface includes `betterstackIncidentId: string | null`, read from the window row. The Redis config JSON (`maintenance:config`) carries only what the edge reads, so it leaves the incident id out:
 
 ```json
 {
   "reason": "...",
   "estimatedEnd": "...",
-  "bypassSecret": "...",
-  "betterstackIncidentId": "12345"
+  "bypassSecret": "..."
 }
 ```
 
@@ -410,7 +413,7 @@ BetterStack incidents automatically appear on the status page linked to your acc
 
 ## Independent capability freshness probe
 
-`GET /api/health/jobs` (`app/api/health/jobs/route.ts`) answers one question: did every ticker job that matters run recently enough? It is read-only and uncached. It never invokes, repairs or writes anything. It returns 401 before querying when the bearer is wrong; 503 when a `paging` job is overdue, when the history cannot be read, or when the newest daily digest found a page-worthy verdict (see [Digest verdicts on the probe](#digest-verdicts-on-the-probe)); and 200 otherwise. The body's `reasons` names each cause (`JOB_OVERDUE`, `STANDING_CONFIG_SKIP`, `RELEASE_LAG_OVERDUE`) and `buildSha` names the deployed commit. Because of the 503, a plain uptime monitor can alert on the status code alone.
+`GET /api/health/jobs` (`app/api/health/jobs/route.ts`) answers one question: did every ticker job that matters run recently enough? It is read-only and uncached. It never invokes, repairs or writes anything. It returns 401 before querying when the bearer is wrong; 503 when a `paging` job is overdue, when the history cannot be read, or on a page-worthy config skip or release lag (see [Digest verdicts on the probe](#digest-verdicts-on-the-probe)); and 200 otherwise. The body's `reasons` names each cause (`JOB_OVERDUE`, `STANDING_CONFIG_SKIP`, `RELEASE_LAG_OVERDUE`) and `buildSha` names the deployed commit. Because of the 503, a plain uptime monitor can alert on the status code alone.
 
 ### Where the budgets come from
 
@@ -433,9 +436,9 @@ The second term tolerates one missed slot, but never more than six hours of one.
 | `settle-invoice-accruals`        | hourly on the 1st, 04:45 to 19:45 UTC                 | 30 d 9 h (the longest month) | 30 d 15 h 30 min             |
 | `tds-return-draft`               | hourly 01:55 and 02:55 UTC on 5 Jan, Apr, Jul and Oct | 91 d 23 h (5 Jul to 5 Oct)   | 92 d 5 h 30 min              |
 
-The generated [cron jobs reference](04-cron-jobs-reference.md) prints every target's budget and tier on its "Freshness" line. The shortest budget is 50 minutes (the 10-minute outbox and export drains) and the longest is the quarterly TDS draft.
+The generated [cron jobs reference](../jobs/01-cron-jobs-reference.md) prints every target's budget and tier on its "Freshness" line. The shortest budget is 50 minutes (the 10-minute outbox and export drains) and the longest is the quarterly TDS draft.
 
-Every target is judged, including `sentry-ingest-canary` and `stream-control-plane-drift`, which take a fail-open lease so each run writes a row. An unhealthy canary verdict is a 207 `attention` run, which counts as having run, so a Sentry outage stays on the canary's own email and the probe pages only when the canary stops running. `checkJobCoverage` (`lib/cron/job-coverage.ts`) proves at the start of every `npm run build` that each target has exactly one requirement under its live run-row name, so a rename or a dropped target fails the deploy even when GitHub Actions is not running.
+Every target is judged, including `sentry-ingest-canary` and `stream-control-plane-drift`, which take a fail-open lease so each run writes a row. An unhealthy canary verdict is a 207 `ATTENTION` run, which counts as having run, so a Sentry outage stays on the canary's own email and the probe pages only when the canary stops running. `checkJobCoverage` (`lib/cron/job-coverage.ts`) proves at the start of every `npm run build` that each target has exactly one requirement under its live run-row name, so a rename or a dropped target fails the deploy even when GitHub Actions is not running.
 
 ### Tiers
 
@@ -447,7 +450,7 @@ The probe reads, for each paging job and only as far back as that job's own budg
 
 - a `COMPLETED` row, or a `FAILED` row whose outcome is `partial` (the run reached its end with some items failing);
 - an idle skip on a tick claim row (`lib/cron/idle-skips.ts`), because the probe found no work;
-- a config skip (a `CANCELLED` row with outcome `skipped` and a reason ending " not configured"). The job was scheduled and reached, and only a setting is missing; the missing setting is a configuration finding, not an absence. Each job row carries `lastConfigSkipAt`, and `configSkips` lists the last day's reasons.
+- a config skip (a `CANCELLED` row with outcome `SKIPPED` and a reason ending " not configured"). The job was scheduled and reached, and only a setting is missing; the missing setting is a configuration finding, not an absence. Each job row carries `lastConfigSkipAt`, and `configSkips` lists the last day's reasons.
 
 A `RUNNING` attempt, a held or refused run, a plain `FAILED` run and the shared heartbeat do not count. The probe uses `endedAt` and the job's actual run-row name, so `reconcile-refunds` is judged as `reconcile-pending-refunds` and `appointment-reminders` as `send-appointment-reminders`.
 
@@ -468,18 +471,16 @@ The owner creates this monitor; the code never creates vendor monitors. It is th
 
 During an approved maintenance window, pause the monitor or use Better Stack's maintenance window; do not turn a blocked completion into success. As prior successes age out the probe returns 503 even during maintenance, by design.
 
-The shared database also holds preview and development runs. The probe counts only rows whose `result.environment` matches the serving deployment's `NEXT_PUBLIC_SENTRY_ENVIRONMENT` (or `SENTRY_ENVIRONMENT`); an unset label returns 503 `JOB_ENVIRONMENT_UNCONFIGURED`, and an explicitly empty public label fails instead of falling back. Untagged historical rows never establish production freshness.
+The shared database also holds preview and development runs until the split ([the database split plan](../deployment/db-split-plan.md)); afterwards previews and `dev` write to the dev project, and this filter stays as a second guard. The probe counts only rows whose the `environment` column matches the serving deployment's `NEXT_PUBLIC_SENTRY_ENVIRONMENT` (or `SENTRY_ENVIRONMENT`); an unset label returns 503 `JOB_ENVIRONMENT_UNCONFIGURED`, and an explicitly empty public label fails instead of falling back. Untagged historical rows never establish production freshness.
 
 What the probe does not prove: that a run's vendor effects are correct, that a backlog is draining (the oldest-pending-age alerts below cover that), or that the alert reaches a human (prove that once with a controlled failure). See [Better Stack HTTP monitor configuration](https://betterstack.com/docs/uptime/api/create-a-new-monitor/) for protected request headers and expected-status monitoring.
 
 ### Digest verdicts on the probe
 
-Two verdicts come from the daily ops digest rather than from the probe's own reads. The probe reads the newest `COMPLETED` production `ops-digest` run row (one indexed read) and judges its stored summary at poll time, so a poll never calls GitHub or recomputes skip streaks:
+Two verdicts go beyond plain freshness. One comes from the daily ops digest: the probe reads the newest `COMPLETED` production `ops-digest` run row (one indexed read) and judges its stored summary at poll time, so a poll never calls GitHub. The other the probe judges from the run rows it already read:
 
-- **`RELEASE_LAG_OVERDUE`** when the digest's `releaseLag.overdue` is true: an unreleased change to `lib/cron/schedule.ts` or `lib/cron/cleanup-registry.ts` is more than 3 days old, any unreleased commit on `dev` is more than 7 days old, or GitHub cut the commit list. An unknown release lag never pages.
-- **`STANDING_CONFIG_SKIP`** only when Razorpay collection keys are live (`RAZORPAY_KEY_ID` starts with `rzp_live_`) and a paging job has skipped for a missing setting for more than 7 days, counted from the first skip after its last real run. Before live keys this is a digest line only.
-
-After fixing the cause, run `ops-digest` once from the System Jobs page; the next probe poll reads the new row and answers 200.
+- **`RELEASE_LAG_OVERDUE`** when the digest's `releaseLag.overdue` is true: an unreleased change to `lib/cron/schedule.ts` or `lib/cron/cleanup-registry.ts` is more than 3 days old, any unreleased commit on `dev` is more than 7 days old, or GitHub cut the commit list. An unknown release lag never pages. After fixing the cause, run `ops-digest` once from the System Jobs page; the next probe poll reads the new row and answers 200.
+- **`STANDING_CONFIG_SKIP`** only when Razorpay collection keys are live (`RAZORPAY_KEY_ID` starts with `rzp_live_`) and a paging job's newest run is a config skip with no completed or partial run since, unless the skip is expected (`isExpectedConfigSkip`: the GST jobs while `PLATFORM_GSTIN` is unset). It pages on the first such skip; an idle skip does not clear it, and a reason that cannot be read pages. Before live keys this is a digest line only. The body lists each one under `standingConfigSkips` as `{ jobName, tier, reason, lastSeenAt }`, with `lastSeenAt` the end of the skip run. After setting the missing value, run the job once from the System Jobs page; its completed run clears the 503 on the next poll.
 
 ### Runbook: the Sentry uptime monitor (second vendor, done 2026-11-05)
 
@@ -518,6 +519,84 @@ The digest pings the URL only after `deliver()` accepted the email. After a fail
 
 - **`GITHUB_RELEASE_LAG_TOKEN`:** a fine-grained GitHub token with **Contents: read** on this repository only, in the Netlify production environment. The digest calls the compare API (`BUILD_SHA...dev`) once a day; without the token, release lag reads "unknown" and never pages.
 - **Upstash usage:** copy `UPSTASH_MANAGEMENT_API_KEY`, `UPSTASH_EMAIL`, `UPSTASH_DATABASE_ID` and `UPSTASH_MONTHLY_COMMAND_CAP` into the production environment. The usage line used to run in `cron-heartbeat.yml`; at 70% of the cap it becomes a standing digest item.
+
+## What each alert means and the first three checks
+
+Two heartbeats exist and two are to create. A heartbeat watches for silence: Better Stack raises an incident when no ping arrives inside the period plus the grace window. A `/fail` ping reports an explicit failure and marks the heartbeat as failed. **A heartbeat that has never been pinged stays Pending and opens no incident** ([vendor page](https://betterstack.com/docs/uptime/cron-and-heartbeat-monitor/)), so an unset URL or token on a new heartbeat pages nobody. Silence means something only after one accepted ping and a read-back of status `up`. The table gives what each heartbeat watches and its timing; the subsections give the first three checks when it pages.
+
+| Heartbeat                                | Pinged by                                                                                                                           | Period and grace      | State                                          |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ---------------------------------------------- |
+| `familiarise cron-tick (prod)` (521597)  | `pingHeartbeat` in `netlify/functions/cron-tick.mts`, once per completed tick, from `BETTERSTACK_HEARTBEAT_URL`                     | 5 minutes, 10 minutes | Paused with the fleet                          |
+| `familiarise ops digest (prod)` (523773) | `runOpsDigest` in `lib/observability/ops-digest.ts`, after `deliver()` accepted the digest, from `BETTERSTACK_DIGEST_HEARTBEAT_URL` | 24 hours, 3 hours     | Paused with the fleet                          |
+| `sentry-canary`                          | the `sentry-ingest-canary` registry job, from `BETTERSTACK_CANARY_HEARTBEAT_URL`                                                    | 24 hours, 6 hours     | To create (paused); unpaused at go-live step 1 |
+| `actions-daily`                          | the last step of `.github/workflows/cron-heartbeat.yml`, from the GitHub secret `BETTERSTACK_ACTIONS_HEARTBEAT_URL`                 | 24 hours, 8 hours     | To create (not paused); the secret is not set  |
+
+The digest and canary pings both go through `pingBetterStackHeartbeat` (`lib/observability/heartbeat.ts`), which never throws and records `pinged`, `pinged-fail`, `ping-failed` or `not-configured` on the run row. The Actions heartbeat is not paused with the fleet, because the Actions-scheduled workflows keep running while the ticker is stood down.
+
+### The ticker heartbeat
+
+Silence means no production tick completed for 15 minutes.
+
+1. Read the newest production `cron-tick` row in `SystemJobExecution`, and the Sentry `cron-tick` cron monitor. Both missing points at the scheduled function; a fresh row with no ping points at the URL or Better Stack.
+2. Read `ops:active_cron_platform` in Upstash. Any value other than `netlify` stands the tick down before it pings, which is the intended state while the fleet is paused.
+3. Open the Netlify function log for `cron-tick` and look for the `cron-tick` summary line, or for `heartbeat-rejected` and `heartbeat-unavailable`.
+
+### The digest heartbeat
+
+A `/fail` means the digest ran and its email was refused, held or thrown. Silence means the digest did not run, its ping failed, or the URL is unset.
+
+1. Read the newest `ops-digest` run row: `result.summary.success` and `result.summary.heartbeat`.
+2. For a `/fail`, check the email: the effective `EMAIL_DELIVERY_MODE`, an own-domain `OBSERVABILITY_ALERT_EMAIL`, and any `EmailOutbox` row for the digest.
+3. For silence, check the ticker heartbeat and `/api/health/jobs`; a dead fleet stops the digest with it.
+
+### The canary heartbeat
+
+The canary heartbeat's value is a signal on a `rejecting` verdict that does not depend on Resend or on the telemetry source. A canary that never runs is already caught by the freshness probe (`/api/health/jobs`), so it is not the reason this heartbeat exists.
+
+- A `/fail` means Sentry is dropping errors (`rejecting`).
+- Silence on a heartbeat that has been pinged before means the stats read failed (`stats-unreadable`, which sends no ping), the ping itself failed (`ping-failed`), the URL or the token was unset (`not-configured`, or the config skip), or the canary did not run.
+- A heartbeat that was never pinged stays Pending and pages for none of these.
+
+1. Read the newest `sentry-ingest-canary` run row: `result.summary.verdict`, `detail`, `rejections` and `heartbeat`.
+2. For `rejecting`, follow the remedy in the alert email: a spent allowance needs triage or a higher plan, a throttle clears on its own ([the canary](../observability/sentry/06-ingest-canary.md)).
+3. For `stats-unreadable` or no row, prove `SENTRY_STATS_TOKEN` with the stats call in the canary doc, then re-run the canary by hand (`POST /api/cleanup/sentry-ingest-canary`); an `accepted` re-run pings the heartbeat, so confirm in Better Stack that the incident resolved.
+
+### The Actions heartbeat
+
+Silence on a heartbeat that has been pinged before means GitHub Actions did not run the daily check, a watched workflow stalled, the check failed, the ping failed, or the secret was removed. The step pings only after `scripts/ci/check-cron-heartbeat.ts` passes. It skips while the secret is unset, and a failed `curl` is a warning that never fails the job. The scheduled 04:40 UTC run starts late: runs from 2026-11-14 to 2026-11-30 started between 11:44 and 16:10 UTC, and the largest gap between two starts was 26 h 29 m. The 24-hour period and 8-hour grace allow 32 hours, which covers that window. It would not have covered every gap: the run of 2026-08-27 started 34 h 14 m after the one before it. A single failed check also leaves about 47 hours between passing runs, so it pages, as intended.
+
+1. List the recent runs: `gh run list --workflow cron-heartbeat.yml --limit 5`. No run at all means Actions is refusing the schedule; check the Actions budget and that the workflow is still enabled (`gh workflow list --all`).
+2. For a failed run, read its log (`gh run view <id> --log-failed`); `check-cron-heartbeat.ts` names the watched workflow that stopped.
+3. For a passing run with no ping, look for the `::warning::` line in the ping step, and confirm the secret exists with `gh secret list`.
+
+### Owner step: create the two heartbeats
+
+Create both heartbeats through the API, with the token read from the password manager into the shell and passed to `curl` on stdin, so it reaches neither the shell history nor the process list. Confirm the body fields against the current vendor API reference first:
+
+```bash
+read -rs BETTERSTACK_API_KEY
+printf "Authorization: Bearer %s" "$BETTERSTACK_API_KEY" | curl -sS -X POST -H @- -H 'Content-Type: application/json' \
+  https://uptime.betterstack.com/api/v2/heartbeats \
+  -d '{"name":"sentry-canary","period":86400,"grace":21600,"email":true,"paused":true}' \
+  | jq '{id: .data.id, paused: .data.attributes.paused}'
+printf "Authorization: Bearer %s" "$BETTERSTACK_API_KEY" | curl -sS -X POST -H @- -H 'Content-Type: application/json' \
+  https://uptime.betterstack.com/api/v2/heartbeats \
+  -d '{"name":"actions-daily","period":86400,"grace":28800,"email":true,"paused":false}' \
+  | jq '{id: .data.id, paused: .data.attributes.paused}'
+```
+
+Copy each heartbeat's URL from the dashboard. Set `BETTERSTACK_CANARY_HEARTBEAT_URL` in the Netlify production context (Functions scope) and redeploy. Set the GitHub secret with `gh secret set BETTERSTACK_ACTIONS_HEARTBEAT_URL`, which reads the value from stdin, then run `gh workflow run cron-heartbeat.yml`. A new heartbeat stays Pending until its first ping, so do not call the Actions heartbeat done until that run has passed and the heartbeat reads `paused: false` and status `up`. The canary heartbeat is unpaused with the fleet, at go-live step 1, and needs one `accepted` run by hand after the unpause, then the same read-back ([how to resume](../decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md#how-to-resume-go-live-or-any-time)).
+
+### Open decision: a checkout write-path probe
+
+No monitor exercises the checkout write path today. Whether to add one is left to the owner, who has not decided. The billing guardrails say never to re-introduce an external pinger (`.claude/skills/billing-guardrails/references/netlify.md`). The [pause decision](../decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md) records that function invocations crossed the 125,000 free tier in the September and October cycles. The facts for the decision:
+
+- An anonymous `POST /api/checkout` with `{}` answers 401, because `requireApiAuth` runs before the body is parsed. A probe would prove routing and auth, not the write path.
+- The route is not rate-limited for that request.
+- It answers 503 during the DEGRADED and OFFLINE maintenance phases, so it would page during planned maintenance.
+- At a 10-minute cadence it adds about 4,320 function invocations a month.
+
+The order in which to unpause every monitor and alert at launch is in [the go-live alerting runbook](../observability/03-go-live-alerting-runbook.md).
 
 ## Lessons from the 2026-11-05 rollout
 
@@ -728,7 +807,7 @@ and [monitor update semantics](https://github.com/getsentry/sentry/blob/master/s
 
 ### Per-tick summary line and lease ceiling
 
-When `ENABLE_BETTERSTACK_TELEMETRY` is `true` and the Better Stack source token and ingest URL are set, each tick posts one `cron-tick summary` log line (category `CRON`, level `error` when any target failed, else `info`) carrying the duration, the ok and accepted counts, the held target names, the failed targets with their statuses and the `oldestPendingAgeS` gauges. It goes through the same emitter as every other event, `emitTelemetryLog` in `lib/observability/betterstack-telemetry.ts`, which validates a fixed set of fields with Zod and never throws. A 402, 403, 5xx, other non-2xx or network failure is logged as `betterstack-ingest-rejected` or `betterstack-ingest-unreachable` with the status and never reaches Sentry; a send never affects the tick. Inside a job run the same outcomes are counted on the run row as `result.telemetry`. The ticker reads `SENTRY_DSN` and falls back to `NEXT_PUBLIC_SENTRY_DSN`.
+When `ENABLE_BETTERSTACK_TELEMETRY` is `true` and the Better Stack source token and ingest URL are set, each tick posts one `cron-tick summary` log line (category `CRON`, level `error` when any target failed, else `info`) carrying the duration, the slot's `claim` answer (`owned`, `duplicate` or `uncertain`) and `skewMs`, the ok and accepted counts, the held target names, the failed targets with their statuses, the targets `capToTick` deferred and the `oldestPendingAgeS` gauges (with `pendingAgesSampledAt`), or `pendingAgesUnknown: true` (added with #3273) when there is no fresh sample. It goes through the same emitter as every other event, `emitTelemetryLog` in `lib/observability/betterstack-telemetry.ts`, which validates a fixed set of fields with Zod and never throws. A 402, 403, 5xx, other non-2xx or network failure is logged as `betterstack-ingest-rejected` or `betterstack-ingest-unreachable` with the status and never reaches Sentry; a send never affects the tick. Inside a job run the same outcomes are counted on the run row as `result.telemetry`. The ticker reads `SENTRY_DSN` and falls back to `NEXT_PUBLIC_SENTRY_DSN`.
 
 On Netlify (`onNetlify()` in `lib/runtime-host.ts`: the build-inlined `NETLIFY=true`, or the runtime `SITE_ID` that functions see) `withCronLock` caps every lease at 90 seconds. A synchronous Netlify function stops at 60 seconds, but a background function (such as the recording transfer) may run for 15 minutes, so the cap is safe only because `startLeaseRenewal` refreshes a live run's lease every third of the TTL (30 seconds). The cap therefore never expires a run that is still alive; it only bounds how long a killed run's `RUNNING` row blocks the next ticks, so a killed run recovers within one 90-second lease window. Other hosts keep the per-job TTL. The ticker still files a 409 under `lockHeld`, a distinct field in the tick body and summary line, never under `ok`.
 
@@ -769,8 +848,22 @@ A Better Stack alert must say what an absent value means. The rule: a money queu
 | Email retries                         | `oldestPendingAgeS.emailRetries`               | Do not start an incident                  | Covered by the freshness alert.                                                             |
 | Notification (bell) retries           | `oldestPendingAgeS.notificationRetries`        | Do not start an incident                  | Covered by the freshness alert.                                                             |
 | Ingest rejections inside job runs     | `SystemJobExecution.result.telemetry.rejected` | Not alerted                               | Postgres evidence for diagnosis; a rejected tick summary already trips the freshness alert. |
+| Gauge sample unknown                  | `pendingAgesUnknown` (true)                    | Do not start an incident                  | The summary arrived, so the freshness alert stays quiet; the threshold alert below decides. |
 
 The gauges themselves, their thresholds and the alert query for each are in the next section, [the oldest-pending-age alerts](#owner-step-the-oldest-pending-age-alerts).
+
+**Unknown is not zero (from #3273).** A tick whose gauge sample failed or ran out of time still sends its `cron-tick summary`, so the freshness alert above stays quiet. The summary then carries `pendingAgesUnknown: true` and no `oldestPendingAgeS`, where an older summary would simply have been missing the gauges. Gauge alerts key "unknown" on that field, never on an absent or zero value. Add one alert, `Backlog gauges unknown`, on the `Jobs` dashboard:
+
+```sql
+SELECT {{time}} AS time,
+  countIf(JSONExtractBool(raw, 'pendingAgesUnknown') = 1) AS value
+FROM {{source}}
+WHERE time BETWEEN {{start_time}} AND {{end_time}}
+  AND JSONExtract(raw, 'message', 'Nullable(String)') = 'cron-tick summary'
+GROUP BY time
+```
+
+Trigger it when `value` is above 2 over the last 15 minutes (every tick of the window had no sample), run it every 5 minutes, and set **If data is missing** to **Do not start an incident**, because the freshness alert already covers a missing summary. Route it to email and the ops Slack channel, like the gauge alerts. Not yet verified on Better Stack: that `JSONExtractBool` is accepted in an alert query and that a money gauge alert's `max()` over only-null values counts as "data is missing". Prove the query by plotting it in the explorer (it must draw a series of zeros while samples work). Prove the incident path at the first unpause by lowering the alert's threshold to below zero for one window, confirming that an incident opens and reaches email and Slack, and then restoring the threshold; the ticker runs only on the production deploy, so a failed sample cannot be forced on a branch.
 
 ### Owner step: the oldest-pending-age alerts
 
@@ -790,19 +883,19 @@ The gauges themselves, their thresholds and the alert query for each are in the 
 
 Unpause an alert only after the go-live data reset, and only once every money gauge in the latest `cron-tick summary` event reads zero. To unpause it, send `PATCH https://telemetry.betterstack.com/api/v2/alerts/<alert id>` with `{"paused": false}`. Then list `GET /api/v2/alerts` and require `paused: false`. Whether the backlog gauges arrive in the summary events is not yet proven: before unpausing, open each exploration and confirm it plots values rather than nothing.
 
-Every tick's `cron-tick summary` event carries `oldestPendingAgeS`, an object of eight gauges. Each gauge is the number of seconds the oldest item in one queue has waited past its due point, and 0 means nothing is waiting. The tick's slot claim (`POST /api/health/jobs/tick`) reads seven in one SQL statement and `parkedCaptures` in a second, through the Stuck work queue's own `where` (`readPendingAges` in `lib/cron/pending-ages.ts`), inside the transaction that already runs the idle probes, and only while the probes' 2-second budget lasts, so the claim's worst case stays 2.75 s (the transaction's own timeout) and costs two extra round trips of about 62 ms each from Netlify Singapore; each of the two statements starts only inside the budget, so a probe or a first gauge statement that spends it leaves the gauges out of that tick. A gauge fault never changes which targets run; the event then simply has no `oldestPendingAgeS`, which the missing-data policy above handles. There is no new ticker target and no new job.
+Every tick's `cron-tick summary` event carries `oldestPendingAgeS`, an object of eight gauges. Each gauge is the number of seconds the oldest item in one queue has waited past its due point, and 0 means nothing is waiting. The ticker reads them when it sends its finish report after fan-out (`PATCH /api/health/jobs/tick`). The route samples them in a transaction of their own (`samplePendingAges` in `lib/cron/pending-ages.ts`): seven in one SQL statement and `parkedCaptures` in a second, through the Stuck work queue's own `where`, inside a 2-second budget with a 750 ms limit per statement. They are sampled outside slot admission, so they cannot delay which targets run, and a gauge fault never changes which targets run. When the sample fails or runs out of time, the summary has no `oldestPendingAgeS` and carries `pendingAgesUnknown: true` instead of a value that could be read as zero. There is no new ticker target and no new job.
 
-The thresholds live in one place in code, `PENDING_AGE_LIMITS_MS` in `lib/cron/pending-ages.ts`, which the Stuck work page also uses. Each is set from the cadence of the job that drains the queue in `lib/cron/schedule.ts`.
+The thresholds live in one place in code, `PENDING_AGE_LIMITS_MS` in `lib/cron/pending-ages.ts`, which the Stuck work page also uses. The gauge statement compares epoch seconds (`epochOf` and `epochParam` in `lib/db/sql-instants.ts`), so each gauge reads the same age on a plain or a timestamptz column and on any session zone. Each is set from the cadence of the job that drains the queue in `lib/cron/schedule.ts`.
 
 | Gauge (`oldestPendingAgeS.*`) | Due point                                                                                                                   | Alert when over | Draining job and cadence                                                                                                                            | Why this threshold                                                                                                                                                                                                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `refundsOwed`                 | `Payment.refundOwedAt`                                                                                                      | 3,600 s (1 h)   | `retry-auto-refunds`, every 15 min at :10, after a 15-minute grace                                                                                  | A healthy owed refund is first tried within 30 minutes (grace plus one slot). After one failed attempt the marker backs off for 1 h, so a marker older than 1 h has failed at least once or its sweep has stopped.                    |
 | `payoutsStuck`                | `updatedAt` of an `APPROVED` or `PROCESSING` expert or organisation payout                                                  | 14,400 s (4 h)  | `process-payouts` hourly at :00; `reconcile-payout-status` every 2 h (01:40, 03:40 UTC and so on); `handle-stuck-payouts` every 2 h, acting at 24 h | Four hours is four send slots for an approved payout and two status polls for one in flight. Instant transfer modes usually settle within minutes, so this pages long before the 24-hour stuck sweep acts.                            |
 | `dunningNotices`              | `dueDate` for an `ISSUED` invoice not yet marked overdue; the last reminder (or the overdue stamp) plus 7 days for the next | 93,600 s (26 h) | `dunning`, in the 23:30–02:30 UTC window at 00:10, 01:10 and 02:10                                                                                  | The job uses the window's start as its cut-off, so a notice that falls due just after 23:30 UTC waits about 24 h 40 min for the next night's first slot. Twenty-six hours means a whole nightly window has passed without the notice. |
-| `disputesDue`                 | 48 hours before `Dispute.dueBy`, for `NEEDS_RESPONSE` and `WARNING_NEEDS_RESPONSE`                                          | 0 s             | `reconcile-disputes` hourly                                                                                                                         | Evidence is submitted by a person. Any dispute inside 48 hours of its deadline needs one now, which matches the 48-hour line in the job machinery catalog.                                                                            |
+| `disputesDue`                 | 48 hours before `Dispute.dueAt`, for `NEEDS_RESPONSE` and `WARNING_NEEDS_RESPONSE`                                          | 0 s             | `reconcile-disputes` hourly                                                                                                                         | Evidence is submitted by a person. Any dispute inside 48 hours of its deadline needs one now, which matches the 48-hour line in the job machinery catalog.                                                                            |
 | `webhookEvents`               | `WebhookEvent.receivedAt` of an unprocessed event younger than the sweep's 7-day give-up                                    | 3,600 s (1 h)   | `sweep-stuck-webhook-events`, every 15 min, re-driving events stale for 6 minutes                                                                   | Four sweep slots, and the sweep's own alert age (`ALERT_AGE_HOURS = 1`).                                                                                                                                                              |
-| `emailRetries`                | `FailedEmail.nextRetryAt` (or `createdAt`) of a `PENDING` or `RETRY` row                                                    | 3,600 s (1 h)   | `retry-failed-emails`, every 15 min at :05                                                                                                          | Four relay slots past the row's own retry time.                                                                                                                                                                                       |
-| `notificationRetries`         | The later of `nextRetryAt` (or `createdAt`) and `notBefore`, for a `PENDING` or `RETRY` outbox row                          | 3,600 s (1 h)   | `drain-notification-outbox`, every 10 min at :05                                                                                                    | Six relay slots past the row's own retry time.                                                                                                                                                                                        |
+| `emailRetries`                | `EmailOutbox.nextRetryAt` (or `createdAt`) of a `PENDING` or `RETRY` row                                                    | 3,600 s (1 h)   | `drain-email-outbox`, every 15 min at :05                                                                                                           | Four relay slots past the row's own retry time.                                                                                                                                                                                       |
+| `notificationRetries`         | The later of `nextRetryAt` (or `createdAt`) and `notBeforeAt`, for a `PENDING` or `RETRY` outbox row                        | 3,600 s (1 h)   | `drain-notification-outbox`, every 10 min at :05                                                                                                    | Six relay slots past the row's own retry time.                                                                                                                                                                                        |
 | `parkedCaptures`              | `capturedAt` (or `createdAt`) of the oldest `SUCCEEDED` payment parked as `REQUIRES_MANUAL_RECOVERY:` and not returned      | 0 s             | None: an operator confirms the booking or refunds                                                                                                   | No sweep clears a parked capture, so any one needs a person now.                                                                                                                                                                      |
 
 Create one chart and one Threshold alert per gauge on the `Jobs` dashboard. The query is the same for each; replace `refundsOwed` with the gauge name:
@@ -818,7 +911,7 @@ GROUP BY time
 
 Name each alert `Backlog: <gauge>`, trigger it when `value` is above the threshold in the table, run it every 5 minutes on data from the last 15 minutes, and set **If data is missing** from the missing-data policy table above. Route every alert to email and the ops Slack channel now. At launch, once the responder seat is bought, add phone and SMS to the five money gauges (`refundsOwed`, `payoutsStuck`, `dunningNotices`, `disputesDue`, `parkedCaptures`) through an escalation policy; the other three stay on email and Slack.
 
-On the shared development and production database the money gauges are not zero today: seeded and QA rows (an owed refund about 15 days old, payouts approved or in flight for days, two disputes past their deadline) would fire the money alerts as soon as they are created. The owner decided on 2026-11-01 to create the alerts muted and unmute them after the go-live data reset, rather than deleting rows on the shared database; the [money go-live checklist](../finance/70-operations/07-go-live-checklist.md) carries the unmute step. The **Stuck work** page in the console lists the same items, plus `FAILED` payouts, which need a person but are not part of `payoutsStuck` (that gauge covers only `APPROVED` and `PROCESSING` payouts). The page ages disputes from `dueBy` itself ("overdue by 42 d"), while the `disputesDue` gauge counts from 48 hours before it (44 days for the same row) so the alert fires early; the two numbers differ by design.
+On the shared development and production database the money gauges are not zero today: seeded and QA rows (an owed refund about 15 days old, payouts approved or in flight for days, two disputes past their deadline) would fire the money alerts as soon as they are created. The owner decided on 2026-11-01 to create the alerts muted and unmute them after the go-live data reset, rather than deleting rows on the shared database; the [money go-live checklist](../finance/70-operations/07-go-live-checklist.md) carries the unmute step. **(Planned)** Under the database plan of 2026-12-11 the go-live data reset is the production wipe ([the database split plan](../deployment/db-split-plan.md)): today's project becomes production and is wiped and rebuilt, so its gauges read zero once Gate 1 has passed, and the seeded and QA rows stay on the dev project, where no alert reads them. The **Stuck work** page in the console lists the same items, plus `FAILED` payouts, which need a person but are not part of `payoutsStuck` (that gauge covers only `APPROVED` and `PROCESSING` payouts). The page ages disputes from `dueAt` itself ("overdue by 42 d"), while the `disputesDue` gauge counts from 48 hours before it (44 days for the same row) so the alert fires early; the two numbers differ by design.
 
 ### Failure escalation
 

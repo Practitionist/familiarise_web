@@ -14,7 +14,9 @@ import vm from "node:vm";
 import ts from "typescript";
 
 import {
+  capToTick,
   dueTargets,
+  TARGETS,
   targetRequest,
   windowStartFor,
   isFirstDueTickOfHour,
@@ -60,6 +62,7 @@ function loadTicker(): Ticker {
     setTimeout,
     clearTimeout,
     AbortController,
+    console,
   });
   return mod.exports;
 }
@@ -196,12 +199,12 @@ describe("cron-tick dueTargets cadence", () => {
     const offset0Targets = [
       "sweep-stuck-webhook-events",
       "sweep-orphaned-topup-captures",
-      "dispatch-outbound-webhooks",
+      "drain-webhook-outbox",
       "sync-payment-earnings",
       "alert-orphaned-payments",
     ];
     const offset5Targets = [
-      "retry-failed-emails",
+      "drain-email-outbox",
       "release-earnings",
       "reconcile-refunds",
       "abandoned-payments",
@@ -371,6 +374,23 @@ describe("cron-tick dueTargets cadence", () => {
 // #1686 — Netlify re-invokes a scheduled function that answers 5xx, up to
 // three attempts within ~10 s, each re-firing every due target. The failed
 // list in the logged body is the operator's signal; the status must stay 200.
+describe("cron-tick admission", () => {
+  it("defers the ledger report first, then the catalog's tail, and dispatches at most the cap", () => {
+    const overflow = [
+      "reconcile-ledgers",
+      ...TARGETS.filter((name) => name !== "reconcile-ledgers").slice(0, 13),
+    ] as Target[];
+    const { admitted, deferred } = capToTick(overflow);
+    expect(admitted).toHaveLength(MAX_TARGETS_PER_TICK);
+    expect(admitted).not.toContain("reconcile-ledgers");
+    expect(deferred).toEqual([overflow[13], "reconcile-ledgers"]);
+    expect(capToTick(overflow.slice(0, 5))).toEqual({
+      admitted: overflow.slice(0, 5),
+      deferred: [],
+    });
+  });
+});
+
 describe("cron-tick statusFor", () => {
   const { statusFor } = loadTicker();
 
@@ -597,14 +617,14 @@ describe("cron-tick failed-target reporting", () => {
 describe("cron-tick drain targets and failure reporting", () => {
   const at = (m: number) => new Date(Date.UTC(2026, 9, 4, 12, m, 0));
 
-  it("runs process-data-exports every 10 minutes and retry-moderation-enforcement every 30", () => {
+  it("runs process-data-exports every 10 minutes and drain-vendor-revocations every 30", () => {
     const exportsMinutes = [
       0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55,
     ].filter((m) => dueTargets(at(m)).includes("process-data-exports"));
     expect(exportsMinutes).toEqual([0, 10, 20, 30, 40, 50]);
     const moderationMinutes = [
       0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55,
-    ].filter((m) => dueTargets(at(m)).includes("retry-moderation-enforcement"));
+    ].filter((m) => dueTargets(at(m)).includes("drain-vendor-revocations"));
     expect(moderationMinutes).toEqual([25, 55]);
   });
 
@@ -615,7 +635,7 @@ describe("cron-tick drain targets and failure reporting", () => {
       );
     expect(reportMinutes("sweep-stuck-webhook-events")).toEqual([0]);
     expect(reportMinutes("release-earnings")).toEqual([5]);
-    expect(reportMinutes("retry-moderation-enforcement")).toEqual([25]);
+    expect(reportMinutes("drain-vendor-revocations")).toEqual([25]);
     expect(reportMinutes("reconcile-payout-status")).toEqual([40]);
     expect(reportMinutes("sentry-ingest-canary")).toEqual([50]);
   });
@@ -632,41 +652,88 @@ describe("cron-tick fleet gate (ops:active_cron_platform)", () => {
       async (_url: string | URL | Request, _init?: RequestInit) =>
         new Response(JSON.stringify(body), { status }),
     );
+  let warn: jest.SpyInstance;
+  beforeEach(() => {
+    warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => warn.mockRestore());
+  const unreadableLines = () =>
+    warn.mock.calls.map(([line]) => JSON.parse(String(line)));
 
-  it("runs when the key is absent", async () => {
+  it("runs when the key is absent, and says so", async () => {
     const fetchImpl = replying({ result: null });
-    await expect(otherActivePlatform(env, fetchImpl)).resolves.toBeNull();
+    await expect(otherActivePlatform(env, fetchImpl)).resolves.toEqual({
+      platform: null,
+      fleetSwitch: "absent",
+    });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(fetchImpl.mock.calls[0][0]).toBe(
       "https://redis.test/get/ops%3Aactive_cron_platform",
     );
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("runs when the key says netlify", async () => {
     await expect(
       otherActivePlatform(env, replying({ result: "netlify" })),
-    ).resolves.toBeNull();
+    ).resolves.toEqual({ platform: null, fleetSwitch: "read" });
   });
 
-  it("skips and names the platform when the key says another host", async () => {
+  it("skips and names the platform when the key says another value", async () => {
     await expect(
-      otherActivePlatform(env, replying({ result: "vercel" })),
-    ).resolves.toBe("vercel");
+      otherActivePlatform(env, replying({ result: "paused-prelaunch" })),
+    ).resolves.toEqual({ platform: "paused-prelaunch", fleetSwitch: "read" });
   });
 
-  it("fails open on a fetch error, an error status, a malformed reply and missing credentials", async () => {
+  it("fails open on every unreadable read and logs one line naming why", async () => {
+    const unreadable = { platform: null, fleetSwitch: "unreadable" };
     const rejecting = jest.fn(async () => {
       throw new Error("network down");
     });
-    await expect(otherActivePlatform(env, rejecting)).resolves.toBeNull();
+    await expect(otherActivePlatform(env, rejecting)).resolves.toEqual(
+      unreadable,
+    );
     await expect(
       otherActivePlatform(env, replying({ error: "ERR" }, 500)),
-    ).resolves.toBeNull();
+    ).resolves.toEqual(unreadable);
     await expect(
       otherActivePlatform(env, replying({ result: 7 })),
-    ).resolves.toBeNull();
+    ).resolves.toEqual(unreadable);
     const unused = replying({ result: "vercel" });
-    await expect(otherActivePlatform({}, unused)).resolves.toBeNull();
+    await expect(otherActivePlatform({}, unused)).resolves.toEqual(unreadable);
     expect(unused).not.toHaveBeenCalled();
+
+    expect(unreadableLines()).toEqual([
+      { event: "cron-tick-fleet-switch-unreadable", reason: "unreadable" },
+      {
+        event: "cron-tick-fleet-switch-unreadable",
+        reason: "http",
+        status: 500,
+      },
+      { event: "cron-tick-fleet-switch-unreadable", reason: "unreadable" },
+      {
+        event: "cron-tick-fleet-switch-unreadable",
+        reason: "missing-credentials",
+      },
+    ]);
+  });
+
+  it("names a read that outlives its one-second budget a timeout", async () => {
+    // The ticker holds the real timer functions it was loaded with.
+    const hanging = jest.fn(
+      (_url: string | URL | Request, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new Error("aborted")),
+          );
+        }),
+    );
+    await expect(otherActivePlatform(env, hanging)).resolves.toEqual({
+      platform: null,
+      fleetSwitch: "unreadable",
+    });
+    expect(unreadableLines()).toEqual([
+      { event: "cron-tick-fleet-switch-unreadable", reason: "timeout" },
+    ]);
   });
 });

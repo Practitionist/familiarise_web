@@ -8,7 +8,11 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 
-import { REDIS_KEYS } from "./maintenance-keys";
+import {
+  MAINTENANCE_CACHE_MS,
+  REDIS_KEYS,
+  mirrorBehindIntent,
+} from "./maintenance-keys";
 
 const EXEMPT_PREFIXES = [
   "/api/webhooks/",
@@ -21,12 +25,15 @@ const EXEMPT_PREFIXES = [
   "/favicon",
 ];
 
+// Exact paths only: the audited fleet control must stay reachable in OFFLINE; its route checks ADMIN and production.
+const EXEMPT_PATHS = new Set(["/api/admin/system-jobs/fleet-switch"]);
+
 export interface MaintenanceState {
   phase: "OFF" | "DEGRADED" | "OFFLINE";
   reason: string | null;
   estimatedEnd: string | null;
   bypassSecret: string | null;
-  /** The Redis read failed; booking and money writes fail closed on this. */
+  /** The Redis read failed; the DEGRADED money and booking writes fail closed on this. */
   unreadable?: true;
 }
 
@@ -41,8 +48,8 @@ const UNREADABLE_STATE: MaintenanceState = { ...OFF_STATE, unreadable: true };
 
 let cachedState: MaintenanceState | null = null;
 let cacheTimestamp = 0;
-const CACHE_TTL_MS = 180_000;
-const FAILURE_CACHE_MS = 30_000;
+const CACHE_TTL_MS = MAINTENANCE_CACHE_MS;
+const FAILURE_CACHE_MS = MAINTENANCE_CACHE_MS;
 // Retain the last confirmed page presentation; failed refreshes still deny mutations.
 const STALE_IF_ERROR_MS = 15 * 60_000;
 let lastGoodState: MaintenanceState | null = null;
@@ -50,32 +57,39 @@ let lastGoodAt = 0;
 
 const REDIS_FETCH_TIMEOUT_MS = 500;
 
-async function redisGet(key: string): Promise<string | null> {
+// Phase and config in one command, so a refresh never pairs one write's phase with another's config.
+async function redisMget(keys: string[]): Promise<(string | null)[]> {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error("Maintenance Redis is not configured");
 
-  const res = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
+  const path = keys.map((key) => encodeURIComponent(key)).join("/");
+  const res = await fetch(`${url}/mget/${path}`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
     signal: AbortSignal.timeout(REDIS_FETCH_TIMEOUT_MS),
   });
 
-  if (!res.ok) throw new Error(`Upstash GET ${res.status}`);
+  if (!res.ok) throw new Error(`Upstash MGET ${res.status}`);
   const data = z
-    .object({ result: z.string().nullable() })
+    .object({ result: z.array(z.string().nullable()).length(keys.length) })
     .parse(await res.json());
   return data.result;
 }
 
 async function readMaintenanceState(): Promise<MaintenanceState> {
-  const [phase, configRaw] = await Promise.all([
-    redisGet(REDIS_KEYS.PHASE),
-    redisGet(REDIS_KEYS.CONFIG),
+  const [phase, configRaw, revision, intent] = await redisMget([
+    REDIS_KEYS.PHASE,
+    REDIS_KEYS.CONFIG,
+    REDIS_KEYS.REVISION,
+    REDIS_KEYS.INTENT,
   ]);
 
   const parsedPhase = z.enum(["OFF", "DEGRADED", "OFFLINE"]).parse(phase);
-  if (parsedPhase === "OFF") return OFF_STATE;
+  // A transition committed but its publish has not landed: the phase shown may be stale,
+  // so money and booking writes stay closed until a publish catches the mirror up.
+  const behind = mirrorBehindIntent(revision, intent);
+  if (parsedPhase === "OFF") return behind ? UNREADABLE_STATE : OFF_STATE;
 
   const config = configRaw
     ? z
@@ -92,6 +106,7 @@ async function readMaintenanceState(): Promise<MaintenanceState> {
     reason: config.reason ?? null,
     estimatedEnd: config.estimatedEnd ?? null,
     bypassSecret: config.bypassSecret ?? null,
+    ...(behind ? { unreadable: true as const } : {}),
   };
 }
 
@@ -131,7 +146,8 @@ export async function getMaintenanceState(): Promise<MaintenanceState> {
 export const HAS_FILE_EXTENSION = /\.\w{2,10}$/;
 
 export function isMaintenanceExempt(pathname: string): boolean {
-  if (HAS_FILE_EXTENSION.test(pathname)) return true;
+  if (HAS_FILE_EXTENSION.test(pathname) || EXEMPT_PATHS.has(pathname))
+    return true;
   return EXEMPT_PREFIXES.some((prefix) => {
     const base = prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
     return pathname === base || pathname.startsWith(`${base}/`);
@@ -152,6 +168,7 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/bookings/classes",
   "/api/bookings/*/allocate",
   "/api/bookings/*/abandon",
+  "/api/bookings/*/request-again",
   "/api/trials",
   "/api/plans/*/materials",
   "/api/stream/meetings",
@@ -168,6 +185,10 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/payments/disputes",
   "/api/admin/payouts",
   "/api/consultant/payouts/instant",
+  "/api/consultant/payout-accounts",
+  "/api/digital-products/*/purchase",
+  "/api/digital-products/*/claim",
+  "/api/digital-products/purchases/*/verify",
   "/api/admin/refunds",
   "/api/admin/ops-proposals",
   "/api/admin/tds",
@@ -186,6 +207,9 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/admin/class-series/*/make-up",
   "/api/admin/class-series/*/skip-make-up",
   "/api/admin/class-series/sweeps",
+  "/api/admin/sessions/*/confirm",
+  "/api/admin/sessions/*/outcome",
+  "/api/incidents/remedies/*/rebook",
   "/api/payments/*/recover",
   "/api/overage/*/order",
   "/api/participants",
@@ -194,16 +218,22 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/meetings/*/extend",
   "/api/appointments/*/occurrences",
   "/api/organizations/*/appointments/*/allocate",
-  "/api/organizations/*/billing-account/wallet/top-ups",
-  "/api/organizations/*/billing-account/invoices",
-  "/api/organizations/*/billing-account/purchase-orders",
+  "/api/organizations/*/billing-account",
   "/api/organizations/*/programs",
   "/api/organizations/*/contracts",
   "/api/organizations/*/rate-cards",
   "/api/organizations/*/payouts",
   "/api/organizations/*/payout-account",
+  "/api/organizations/*/expert-payout-routing",
   "/api/organizations/*/members",
   "/api/organizations/*/invitations",
+];
+
+// Trust-and-safety removals stay open under a blocked prefix: they release a seat and
+// hold earnings and move no money out; a refund waits for the gated support decision.
+const OPEN_IN_DEGRADED = [
+  "/api/participants/*/*/remove",
+  "/api/meetings/*/remove",
 ];
 
 const READ_ONLY_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -231,27 +261,26 @@ export function isWriteBlockedInDegraded(
     return true;
   }
   if (READ_ONLY_METHODS.has(method.toUpperCase())) return false;
+  if (
+    OPEN_IN_DEGRADED.some((pattern) => matchesBlockedPattern(pathname, pattern))
+  )
+    return false;
 
   return WRITE_BLOCKED_IN_DEGRADED.some((pattern) =>
     matchesBlockedPattern(pathname, pattern),
   );
 }
 
-// Every non-exempt mutation requires readable maintenance state.
+// Only the money and booking writes DEGRADED blocks need readable state; every
+// other write, the cleanup twins included, proceeds through a Redis outage.
 export function isFailClosedWhenUnreadable(
   pathname: string,
   method: string,
   searchParams?: URLSearchParams,
 ): boolean {
-  if (
-    pathname === "/api/checkout/verify" &&
-    method.toUpperCase() === "GET" &&
-    searchParams?.get("sync") === "true"
-  )
-    return true;
   return (
-    !READ_ONLY_METHODS.has(method.toUpperCase()) &&
-    !isMaintenanceExempt(pathname)
+    !isMaintenanceExempt(pathname) &&
+    isWriteBlockedInDegraded(pathname, method, searchParams)
   );
 }
 

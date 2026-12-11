@@ -115,13 +115,15 @@ export async function removeAttendeeForConduct(
           const seatWhere = {
             appointmentId: input.appointmentId,
             ...liveParticipant(input.targetUserId),
-            role: "CONSULTEE" as const,
+            role: "LEARNER" as const,
           };
           const released = await releaseParticipant(tx, seatWhere, {
             data: { removedByUserId: input.actorUserId },
+            // The case's review starts at `now`, the instant its lapse prices the share at.
             history: {
               reason: "conduct_removal",
               actorUserId: input.actorUserId,
+              at: now,
             },
           });
           if (released === 0) return null;

@@ -22,7 +22,7 @@ SELECT r.id, r."caseId", r."paymentId", r."amountPaise", r."decidedAt", r."decid
        r."voidedAt", f.id AS refund_id, f.status AS refund_status
 FROM "SupportFinancialRecommendation" r
 LEFT JOIN "Refund" f ON f.id = r."refundId"
-WHERE r.approved = true AND (f.id IS NULL OR f.status IN ('FAILED', 'CANCELLED'))
+WHERE r."isApproved" = true AND (f.id IS NULL OR f.status IN ('FAILED', 'CANCELLED'))
 ORDER BY r."decidedAt";
 ```
 
@@ -50,13 +50,13 @@ Also look for a refund keyed to the recommendation that is not yet linked: `SELE
 ```sql
 SELECT e."correlationId", e.context->>'owedPaise' AS owed_paise, e."createdAt",
        p."refundOwedKey", p."refundOwedPaise"
-FROM system_events e
-JOIN "Payment" p ON p.id = e.context->>'paymentId'
+FROM "SystemEvent" e
+JOIN "Payment" p ON p.id = (e.context->>'paymentId')::uuid
 WHERE e.category = 'PAYMENT' AND e."correlationId" LIKE 'owed-already-held:%'
   AND e."createdAt" >= now() - interval '180 days'
 ORDER BY e."createdAt";
 
-SELECT "consultantEarningsId", "organizationEarningsId", "releasedAt"
+SELECT "expertEarningsId", "organizationEarningsId", "releasedAt"
 FROM "EarningsHold"
 WHERE reason = 'OPERATOR' AND "sourceRef" = '<correlationId>';
 ```
@@ -77,7 +77,7 @@ WHERE reason = 'OPERATOR' AND "sourceRef" = '<correlationId>';
 
 ```sql
 SELECT e."correlationId", e."createdAt", e.context
-FROM system_events e
+FROM "SystemEvent" e
 WHERE e."correlationId" LIKE 'owed-already-held:%'
   AND (e.context->>'owedPaise' IS NULL OR e."createdAt" < now() - interval '180 days')
 ORDER BY e."createdAt";
@@ -262,7 +262,7 @@ curl -X POST -H "Authorization: Bearer $CRON_SECRET" "https://<host>/api/cleanup
 Expect 200 when clean, 500 when a row failed (the body lists `errors`), 409 when a run is in flight, and 503 in OFFLINE maintenance. Re-running is safe: every arm is idempotent per row and bounded. Recent runs:
 
 ```sql
-SELECT id, status, "startedAt", "endedAt", "durationMs", "triggeredBy", left("errorLog", 300)
+SELECT id, status, "startedAt", "endedAt", "durationMs", "trigger", "triggeredByUserId", left("errorLog", 300)
 FROM "SystemJobExecution" WHERE "jobName" = 'support-sla-sweep'
 ORDER BY "startedAt" DESC LIMIT 50;
 ```
@@ -275,7 +275,7 @@ The support PRs left schema and sidecar changes for the owner to apply at the en
 
 1. **Stop the bleeding first.** Confirm production no longer queries the dropped legacy support tables (the stop-gap or promotion tracked in #2271). A failing `support-sla-sweep` with "table SupportTicket does not exist" means this step is not done.
 2. **Drift check, read-only.** `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`. Review every statement; nothing should drop a sidecar index.
-3. **Apply the schema** for the support columns and tables: recommendation `releaseSeat`, `voidedAt`, `voidedById`; `EarningsHoldReason.SUPPORT_CASE`; `SupportCase.legalHoldAt`; `SupportCaseDecision.supersedesDecisionId`; the event kinds `CHANNEL_CHANGED`, `LEGAL_HOLD_CHANGED`, `EVIDENCE_PURGED`; the tax issue types; and, from #2343, `SupportCaseChatAccess`, its enums, the four chat event kinds, `SAFETY_CONCERN` and `SupportCase.moderationReportId`. Use the exact SQL listed in each PR body.
+3. **Apply the schema** for the support columns and tables: recommendation `releasesSeat`, `voidedAt`, `voidedById`; `EarningsHoldReason.SUPPORT_CASE`; `SupportCase.legalHoldAt`; `SupportCaseDecision.supersedesDecisionId`; the event kinds `CHANNEL_CHANGED`, `LEGAL_HOLD_CHANGED`, `EVIDENCE_PURGED`; the tax issue types; and, from #2343, `SupportCaseChatAccess`, its enums, the four chat event kinds, `SAFETY_CONCERN` and `SupportCase.moderationReportId`. Use the exact SQL listed in each PR body.
 4. **Apply the sidecar** (`npm run db:sidecars`, which runs `scripts/db/apply-sidecars.ts --all` over `prisma/sql/*.sql`): the support constraints, indexes and triggers in [the schema reference](11-schema-and-invariants.md#sidecar-objects).
 5. **Verify the sidecar.** `npx tsx scripts/ci/check-db-sidecars.ts` with `DATABASE_URL` pointing at the target (it checks that every named sidecar object is in the live catalog), then rerun the drift check and expect no support statements.
 6. **Bucket check.** The private `support-attachments` bucket exists with the 20 MiB limit and the allowed types (`ensureSupportEvidenceBucket()` in `lib/support/case-attachments.ts` re-applies them).

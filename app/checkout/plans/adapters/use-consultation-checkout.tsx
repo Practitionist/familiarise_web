@@ -33,7 +33,7 @@ import {
   type ConsultationSearchParams,
 } from "@/schemas/checkout";
 
-import type { ConsultantProfile, ConsultationPlan } from "@prisma/client";
+import type { ExpertProfile, ConsultationPlan } from "@prisma/client";
 
 import {
   CheckoutDetailRow,
@@ -49,10 +49,10 @@ import {
   searchParamsKey,
 } from "./shared";
 
-// price arrives as number: extended client + JSON serialization
-type ConsultationPlanWithConsultant = Omit<ConsultationPlan, "price"> & {
-  price: number;
-  consultantProfile: ConsultantProfile & {
+// pricePaise arrives as number: extended client + JSON serialization
+type ConsultationPlanWithConsultant = Omit<ConsultationPlan, "pricePaise"> & {
+  pricePaise: number;
+  expertProfile: ExpertProfile & {
     user: {
       id: string;
       name: string;
@@ -198,7 +198,7 @@ export function useConsultationCheckout(
         throw planLoadError(planRes.status);
       }
       const data = await planRes.json();
-      if (!data.data.consultantProfile?.user) {
+      if (!data.data.expertProfile?.user) {
         throw new Error("Consultant details not found");
       }
 
@@ -220,9 +220,9 @@ export function useConsultationCheckout(
     },
   });
   const eventData = checkoutPlanQuery.data?.plan ?? null;
-  const consultantDetails = eventData?.data.consultantProfile;
+  const consultantDetails = eventData?.data.expertProfile;
   const userDetails = consultantDetails?.user;
-  const consultantProfileId = eventData?.data?.consultantProfile?.id;
+  const consultantProfileId = eventData?.data?.expertProfile?.id;
   // Undefined until the plan loads; the live checks below run only for a bookable time.
   const slotTooSoon = checkoutPlanQuery.data?.slotTooSoon;
 
@@ -374,7 +374,7 @@ export function useConsultationCheckout(
           }
         : null,
     missingMessage: null,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     header: {
       user: userDetails,
       headline: consultantDetails?.headline || "Consultant",
@@ -416,7 +416,7 @@ export function useConsultationCheckout(
       </>
     ),
     groupDisclosure: false,
-    basePricePaise: eventData?.data?.price || 0,
+    basePricePaise: eventData?.data?.pricePaise || 0,
     pricingTitle: "Consultation Pricing",
     feeLabel: "Session Fee",
     includes: planIncludes(eventData?.data?.whatsIncluded, [

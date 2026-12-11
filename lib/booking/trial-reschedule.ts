@@ -8,6 +8,8 @@
  * expiry restore the original time through `restoreRescheduledBooking`, like
  * every other booking.
  */
+import { Prisma, RescheduleRequestStatus } from "@prisma/client";
+import { z } from "zod";
 import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
 import {
   AppointmentBusyError,
@@ -75,6 +77,34 @@ class TrialMoveRefused extends Error {
   }
 }
 
+const LockedProposalRowsSchema = z.array(
+  z.object({
+    status: z.nativeEnum(RescheduleRequestStatus),
+    expiresAt: z.date(),
+  }),
+);
+
+/**
+ * Row-locks the proposal, then the released sessions the move rewrites, and
+ * returns the proposal as the lock holds it: every wait a later write could
+ * meet on these rows is over before the move is decided. The proposal comes
+ * first, the order every ending of a proposal writes the two in.
+ */
+async function lockProposalAndSessionsInTx(
+  tx: Pick<Tx, "$queryRaw" | "$executeRaw">,
+  request: { id: string; releasedOccurrenceIds: string[] },
+): Promise<z.infer<typeof LockedProposalRowsSchema>[number] | null> {
+  const [proposal] = LockedProposalRowsSchema.parse(
+    await tx.$queryRaw(
+      Prisma.sql`SELECT "status", "expiresAt" FROM "RescheduleRequest" WHERE "id" = ${request.id} FOR NO KEY UPDATE`,
+    ),
+  );
+  if (request.releasedOccurrenceIds.length > 0) {
+    await tx.$executeRaw`SELECT 1 FROM "AppointmentOccurrence" WHERE "id" IN (${Prisma.join(request.releasedOccurrenceIds)}) ORDER BY "id" FOR NO KEY UPDATE`;
+  }
+  return proposal ?? null;
+}
+
 /**
  * Move the released trial session onto the proposal's window and close the
  * proposal (`AUTO_ACCEPTED` or `ACCEPTED`) in one transaction, under the
@@ -93,6 +123,7 @@ export async function confirmTrialProposal(args: {
   now?: Date;
 }): Promise<TrialConfirmOutcome> {
   const now = args.now ?? new Date();
+  const enteredAtMs = Date.now();
   const request = await prisma.rescheduleRequest.findUnique({
     where: { id: args.rescheduleRequestId },
     select: {
@@ -116,10 +147,10 @@ export async function confirmTrialProposal(args: {
           },
           trial: {
             select: {
-              consultantProfileId: true,
-              consultantProfile: { select: { userId: true } },
-              consulteeProfile: { select: { userId: true } },
-              subscriptionPlan: { select: { trialDurationMinutes: true } },
+              expertProfileId: true,
+              expertProfile: { select: { userId: true } },
+              learnerProfile: { select: { userId: true } },
+              mentorshipPlan: { select: { trialDurationMinutes: true } },
             },
           },
         },
@@ -143,7 +174,7 @@ export async function confirmTrialProposal(args: {
   const window = proposedTrialWindow(request.proposedTimes);
   const trialMinutes = trial
     ? (bookedSessionMinutes(request.appointment?.occurrences ?? []) ??
-      trial.subscriptionPlan.trialDurationMinutes)
+      trial.mentorshipPlan.trialDurationMinutes)
     : 0;
   if (
     !trial ||
@@ -165,15 +196,15 @@ export async function confirmTrialProposal(args: {
     return { confirmed: false, reason: "TOO_CLOSE_TO_START" };
   }
 
-  const consulteeUserId = trial.consulteeProfile.userId;
+  const consulteeUserId = trial.learnerProfile.userId;
   const move = async (): Promise<MoveOutcome> => {
-    const buyerProfile = await prisma.consultantProfile.findUnique({
+    const buyerProfile = await prisma.expertProfile.findUnique({
       where: { userId: consulteeUserId },
       select: { id: true },
     });
     const release = await lockTrialPick({
       consulteeUserId,
-      consultantProfileId: trial.consultantProfileId,
+      expertProfileId: trial.expertProfileId,
       buyerConsultantProfileId: buyerProfile?.id,
       startsAt: window.startsAt,
       endsAt: window.endsAt,
@@ -184,26 +215,45 @@ export async function confirmTrialProposal(args: {
           tx,
           {
             consulteeUserId,
-            consultantProfileId: trial.consultantProfileId,
+            expertProfileId: trial.expertProfileId,
             buyerConsultantProfileId: buyerProfile?.id,
             startsAt: window.startsAt,
             endsAt: window.endsAt,
           },
           () => new TrialMoveRefused("TIMES_TAKEN"),
         );
+        // Row locks follow the host-time try-locks.
+        const proposal = await lockProposalAndSessionsInTx(tx, request);
+        // Every lock wait is over: this one instant decides the proposal's
+        // deadline and the lead, and is the deadline the closing write carries.
+        const decidedAt = new Date(now.getTime() + (Date.now() - enteredAtMs));
+        if (proposal?.status !== "PENDING_REVIEW") {
+          throw new TrialMoveRefused("RESCHEDULE_NO_LONGER_OPEN");
+        }
+        if (proposal.expiresAt.getTime() <= decidedAt.getTime()) {
+          throw new TrialMoveRefused("PROPOSAL_EXPIRED");
+        }
+        if (
+          isTooSoonFor(
+            "reschedule",
+            { settled: true },
+            window.startsAt.getTime(),
+            decidedAt.getTime(),
+          )
+        ) {
+          throw new TrialMoveRefused("TOO_CLOSE_TO_START");
+        }
         await closeConfirmedProposal(tx, {
           where: { id: request.id },
           to: args.to,
           ...(args.resolvedById
             ? { data: { resolvedById: args.resolvedById } }
             : {}),
-          // The deadline is part of the write: a confirmation that reaches
-          // its commit after the proposal lapsed moves nothing.
-          whereAnd: { expiresAt: { gt: new Date() } },
+          whereAnd: { expiresAt: { gt: decidedAt } },
         });
         const refusal = await trialWindowRefusal(tx, {
-          consultantProfileId: trial.consultantProfileId,
-          consultantUserId: trial.consultantProfile.userId,
+          expertProfileId: trial.expertProfileId,
+          consultantUserId: trial.expertProfile.userId,
           consulteeUserId,
           startsAt: window.startsAt,
           endsAt: window.endsAt,
@@ -272,19 +322,6 @@ export async function confirmTrialProposal(args: {
       };
     }
     if (error instanceof AllocationConflictError) {
-      if (error.errorCode === "RESCHEDULE_NO_LONGER_OPEN") {
-        const after = await prisma.rescheduleRequest.findUnique({
-          where: { id: request.id },
-          select: { status: true, expiresAt: true },
-        });
-        // Still unanswered, so the write missed on its deadline.
-        if (
-          after?.status === "PENDING_REVIEW" &&
-          after.expiresAt.getTime() <= Date.now()
-        ) {
-          return { confirmed: false, reason: "PROPOSAL_EXPIRED" };
-        }
-      }
       return { confirmed: false, reason: error.errorCode };
     }
     if (

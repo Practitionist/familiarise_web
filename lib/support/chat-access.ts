@@ -47,7 +47,7 @@ export type ChatCase = Prisma.SupportCaseGetPayload<{
 
 type ChatDb = Pick<
   Tx,
-  "appointment" | "appointmentParticipant" | "consultantProfile"
+  "appointment" | "appointmentParticipant" | "expertProfile"
 >;
 
 export interface CaseChat {
@@ -106,17 +106,17 @@ const APPOINTMENT_CHAT_SELECT = {
       consultationPlan: {
         select: {
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
     },
@@ -136,6 +136,7 @@ export async function resolveCaseChat(
 ): Promise<CaseChat> {
   const appointment = supportCase.appointmentId
     ? await db.appointment.findFirst({
+        relationLoadStrategy: "join",
         where: { id: supportCase.appointmentId, deletedAt: null },
         select: APPOINTMENT_CHAT_SELECT,
       })
@@ -153,7 +154,7 @@ export async function resolveCaseChat(
     db.appointmentParticipant.findMany({
       where: {
         appointmentId: appointment.id,
-        role: "CONSULTEE",
+        role: "LEARNER",
         ...liveParticipant(),
       },
       select: { userId: true },
@@ -165,7 +166,7 @@ export async function resolveCaseChat(
       [
         appointment.organizationId,
         appointment.consultation?.consultationPlan.organizationId,
-        appointment.subscription?.subscriptionPlan.organizationId,
+        appointment.mentorship?.mentorshipPlan.organizationId,
         appointment.webinar?.webinarPlan.organizationId,
         appointment.class?.classPlan.organizationId,
         ...(booking?.hostOrganizationIds ?? []),

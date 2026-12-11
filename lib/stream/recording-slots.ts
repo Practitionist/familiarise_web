@@ -1,3 +1,4 @@
+import { seatJoinedAt, type SeatTimes } from "@/lib/booking/seat-session";
 import "server-only";
 
 import {
@@ -163,9 +164,13 @@ const sessionSelect = {
   meeting: {
     select: {
       endedAt: true,
-      recordings: { select: recordingSelect, orderBy: { recordedAt: "asc" } },
+      recordings: {
+        select: recordingSelect,
+        orderBy: [{ recordedAt: "asc" }, { id: "asc" }],
+      },
       recordingConsents: {
         where: { decision: "DECLINED" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: { id: true, userId: true },
         take: 1,
       },
@@ -182,7 +187,7 @@ type RecordingRow = Prisma.RecordingGetPayload<{
 
 const presenters = {
   where: { status: "ACCEPTED" as const, tier: "PRESENTER" as const },
-  select: { consultantProfileId: true },
+  select: { expertProfileId: true },
 } as const;
 
 /** Parties are compared by profile id, so the read stops at the plan. */
@@ -192,27 +197,27 @@ const bookingSelect = {
   consultation: {
     select: {
       requestedById: true,
-      consultationPlan: { select: { title: true, consultantProfileId: true } },
+      consultationPlan: { select: { title: true, expertProfileId: true } },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
       requestedById: true,
       schedulingPeriodStartsAt: true,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
-          consultantProfileId: true,
-          subscriptionContents: { select: { order: true, title: true } },
+          expertProfileId: true,
+          mentorshipContents: { select: { order: true, title: true } },
         },
       },
     },
   },
   trial: {
     select: {
-      consulteeProfileId: true,
-      consultantProfileId: true,
-      subscriptionPlan: { select: { title: true } },
+      learnerProfileId: true,
+      expertProfileId: true,
+      mentorshipPlan: { select: { title: true } },
     },
   },
   webinar: {
@@ -224,7 +229,7 @@ const bookingSelect = {
           id: true,
           title: true,
           shareRecordingsWithAllAttendees: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           organizationId: true,
           collaborators: presenters,
         },
@@ -241,7 +246,7 @@ const bookingSelect = {
           id: true,
           title: true,
           lateJoinersGetPastRecordings: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           organizationId: true,
           collaborators: presenters,
           classContents: { select: { order: true, title: true } },
@@ -291,8 +296,8 @@ function groupPlanOf(row: BookingRow): GroupPlan | null {
 function titleOf(row: BookingRow): string {
   return (
     row.consultation?.consultationPlan.title ??
-    row.subscription?.subscriptionPlan.title ??
-    row.trial?.subscriptionPlan.title ??
+    row.mentorship?.mentorshipPlan.title ??
+    row.trial?.mentorshipPlan.title ??
     row.webinar?.webinarPlan.title ??
     row.class?.classPlan.title ??
     "Session"
@@ -303,32 +308,32 @@ function titleOf(row: BookingRow): string {
 function hostProfileIds(row: BookingRow): string[] {
   const plan = row.webinar?.webinarPlan ?? row.class?.classPlan;
   return [
-    row.consultation?.consultationPlan.consultantProfileId,
-    row.subscription?.subscriptionPlan.consultantProfileId,
-    row.trial?.consultantProfileId,
-    plan?.consultantProfileId,
-    ...(plan?.collaborators ?? []).map((c) => c.consultantProfileId),
+    row.consultation?.consultationPlan.expertProfileId,
+    row.mentorship?.mentorshipPlan.expertProfileId,
+    row.trial?.expertProfileId,
+    plan?.expertProfileId,
+    ...(plan?.collaborators ?? []).map((c) => c.expertProfileId),
   ].filter((id): id is string => Boolean(id));
 }
 
 /** The plan owner's consultant profile. */
 function ownerProfileId(row: BookingRow): string | null {
   return (
-    row.consultation?.consultationPlan.consultantProfileId ??
-    row.subscription?.subscriptionPlan.consultantProfileId ??
-    row.trial?.consultantProfileId ??
-    row.webinar?.webinarPlan.consultantProfileId ??
-    row.class?.classPlan.consultantProfileId ??
+    row.consultation?.consultationPlan.expertProfileId ??
+    row.mentorship?.mentorshipPlan.expertProfileId ??
+    row.trial?.expertProfileId ??
+    row.webinar?.webinarPlan.expertProfileId ??
+    row.class?.classPlan.expertProfileId ??
     null
   );
 }
 
 /** The booking's 1:1 learner profile, if any. */
-export function learnerProfileId(row: BookingRow): string | null {
+export function bookingLearnerProfileId(row: BookingRow): string | null {
   return (
     row.consultation?.requestedById ??
-    row.subscription?.requestedById ??
-    row.trial?.consulteeProfileId ??
+    row.mentorship?.requestedById ??
+    row.trial?.learnerProfileId ??
     null
   );
 }
@@ -341,13 +346,13 @@ function entitledSeatWhere(userId: string): Prisma.AppointmentWhereInput {
         participants: {
           some: {
             userId,
-            role: "CONSULTEE",
+            role: "LEARNER",
             status: { in: [...ENTITLED_SEAT] },
           },
         },
       },
       {
-        payment: {
+        payments: {
           some: { userId, paymentStatus: "SUCCEEDED", deletedAt: null },
         },
       },
@@ -363,8 +368,8 @@ export interface RecordingViewer {
 
 /** The viewer's profiles, which parties are matched on. */
 export interface RecordingIdentity {
-  consultantProfileId: string | null;
-  consulteeProfileId: string | null;
+  expertProfileId: string | null;
+  learnerProfileId: string | null;
 }
 
 /**
@@ -379,7 +384,7 @@ export function recordingViewerOf(
   paymentRevoked = false,
 ): RecordingViewer | null {
   const groupPlan = groupPlanOf(booking);
-  const { consultantProfileId, consulteeProfileId } = identity;
+  const { expertProfileId: consultantProfileId, learnerProfileId } = identity;
   if (
     consultantProfileId &&
     hostProfileIds(booking).includes(consultantProfileId)
@@ -387,8 +392,8 @@ export function recordingViewerOf(
     return { role: "host", booking, groupPlan };
   }
   const oneToOneLearner =
-    consulteeProfileId !== null &&
-    learnerProfileId(booking) === consulteeProfileId;
+    learnerProfileId !== null &&
+    bookingLearnerProfileId(booking) === learnerProfileId;
   if (oneToOneLearner) {
     return paymentRevoked ? null : { role: "learner", booking, groupPlan };
   }
@@ -401,7 +406,7 @@ export function recordingViewerOf(
 function slotTitle(booking: BookingRow, ordinal: number): string {
   const contents =
     booking.class?.classPlan.classContents ??
-    booking.subscription?.subscriptionPlan.subscriptionContents ??
+    booking.mentorship?.mentorshipPlan.mentorshipContents ??
     [];
   return (
     contents.find((c) => c.order === ordinal)?.title ?? `Session ${ordinal}`
@@ -976,17 +981,18 @@ function viewerBookingSelect(userId: string) {
     ...bookingSelect,
     // One seat per booking and user; it decides entitlement and the late-join floor.
     participants: {
-      where: { userId, role: "CONSULTEE" as const },
+      where: { userId, role: "LEARNER" as const },
       select: {
         status: true,
         createdAt: true,
+        holdStartedAt: true,
         payment: { select: { createdAt: true } },
       },
     },
-    payment: {
+    payments: {
       where: { userId, paymentStatus: "SUCCEEDED" as const, deletedAt: null },
       select: {
-        amount: true,
+        amountPaise: true,
         paymentIntent: true,
         refunds: {
           select: { amountPaise: true, status: true, metadata: true },
@@ -1027,7 +1033,7 @@ function withoutRelations<S extends object>(
 
 const KIND_RELATION = {
   CONSULTATION: "consultation",
-  SUBSCRIPTION: "subscription",
+  MENTORSHIP: "subscription",
   TRIAL: "trial",
   WEBINAR: "webinar",
   CLASS: "class",
@@ -1055,13 +1061,11 @@ function unusedRelations(
   return paths;
 }
 
-/** A late joiner's floor: the later of the seat and its payment, since a re-bought seat reuses its row. */
+/** A late joiner's floor: when the seat joined, as every seat-time reader dates it. */
 function seatFloor(
-  seat: { createdAt: Date; payment: { createdAt: Date } | null } | undefined,
+  seat: (SeatTimes & { payment: { createdAt: Date } | null }) | undefined,
 ): Date | null {
-  if (!seat) return null;
-  const paidAt = seat.payment?.createdAt;
-  return paidAt && paidAt > seat.createdAt ? paidAt : seat.createdAt;
+  return seat ? seatJoinedAt(seat, seat.payment) : null;
 }
 
 /** One read for the catch-up candidates of every (plan, ordinal) the page needs. */
@@ -1082,6 +1086,7 @@ async function readCatchUpRows(
   }
   if (byPlan.size === 0) return [];
   return prisma.appointmentOccurrence.findMany({
+    relationLoadStrategy: "join",
     where: {
       OR: [...byPlan.values()].map(({ groupPlan, ordinals }) => ({
         ordinal: { in: [...ordinals] },
@@ -1137,6 +1142,7 @@ async function readSharedRows(
     ["meeting", "select", "recordingConsents"],
   ]);
   return prisma.appointmentOccurrence.findMany({
+    relationLoadStrategy: "join",
     where: { OR: pins, deletedAt: null },
     orderBy: [{ ordinal: "asc" }, { startsAt: "asc" }],
     select: {
@@ -1174,19 +1180,17 @@ function labelledRecordingIds(
 }
 
 async function readIdentity(userId: string): Promise<RecordingIdentity> {
-  const [consultant, consultee] = await Promise.all([
-    prisma.consultantProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    }),
-    prisma.consulteeProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    }),
-  ]);
+  const user = await prisma.user.findUnique({
+    relationLoadStrategy: "join",
+    where: { id: userId },
+    select: {
+      expertProfile: { select: { id: true } },
+      learnerProfile: { select: { id: true } },
+    },
+  });
   return {
-    consultantProfileId: consultant?.id ?? null,
-    consulteeProfileId: consultee?.id ?? null,
+    expertProfileId: user?.expertProfile?.id ?? null,
+    learnerProfileId: user?.learnerProfile?.id ?? null,
   };
 }
 
@@ -1201,29 +1205,30 @@ async function readPeople(
   declinerIds: string[],
 ): Promise<People> {
   const experts = bookings.flatMap((b) => ownerProfileId(b) ?? []);
-  const learners = bookings.flatMap((b) => learnerProfileId(b) ?? []);
+  const learners = bookings.flatMap((b) => bookingLearnerProfileId(b) ?? []);
   const people: People = { names: new Map(), userByProfile: new Map() };
   if (experts.length + learners.length + declinerIds.length === 0) {
     return people;
   }
   const users = await prisma.user.findMany({
+    relationLoadStrategy: "join",
     where: {
       OR: [
         { id: { in: declinerIds } },
-        { consultantProfile: { id: { in: experts } } },
-        { consulteeProfile: { id: { in: learners } } },
+        { expertProfile: { id: { in: experts } } },
+        { learnerProfile: { id: { in: learners } } },
       ],
     },
     select: {
       id: true,
       name: true,
-      consultantProfile: { select: { id: true } },
-      consulteeProfile: { select: { id: true } },
+      expertProfile: { select: { id: true } },
+      learnerProfile: { select: { id: true } },
     },
   });
   for (const user of users) {
     people.names.set(user.id, user.name);
-    for (const profile of [user.consultantProfile, user.consulteeProfile]) {
+    for (const profile of [user.expertProfile, user.learnerProfile]) {
       if (profile) people.userByProfile.set(profile.id, user.id);
     }
   }
@@ -1295,15 +1300,16 @@ export async function loadRecordingViews(
       ).map((k) => k.appointmentType),
     );
   const rows = await prisma.appointment.findMany({
+    relationLoadStrategy: "join",
     where: live,
     select: withoutRelations(
       viewerBookingSelect(userId),
-      unusedRelations(kinds, identity.consultantProfileId !== null),
+      unusedRelations(kinds, identity.expertProfileId !== null),
     ),
   });
   const drafts = rows.flatMap((row) => {
     const seat = row.participants?.[0];
-    const payments = row.payment ?? [];
+    const payments = row.payments ?? [];
     const holdsSeat =
       ENTITLED_SEAT.some((status) => status === seat?.status) ||
       payments.some(isPaymentEntitled);
@@ -1313,7 +1319,7 @@ export async function loadRecordingViews(
       id: row.id,
       appointmentType: row.appointmentType,
       consultation: row.consultation ?? null,
-      subscription: row.subscription ?? null,
+      mentorship: row.mentorship ?? null,
       trial: row.trial ?? null,
       webinar: row.webinar ?? null,
       class: row.class ?? null,
@@ -1391,7 +1397,7 @@ export async function loadRecordingViews(
     const starts = d.sessions.map((s) => s.startsAt.getTime());
     const parties = {
       expert: userOf(ownerProfileId(d.viewer.booking)),
-      learner: userOf(learnerProfileId(d.viewer.booking)),
+      learner: userOf(bookingLearnerProfileId(d.viewer.booking)),
     };
     loaded.set(d.viewer.booking.id, {
       view: buildRecordingView(
@@ -1442,8 +1448,8 @@ export async function recordingWriteFacts(
   ]);
   if (!booking) return { host: false, groupPlanOrgId: null };
   const sessionHost =
-    identity.consultantProfileId !== null &&
-    identity.consultantProfileId === sessionHostProfileId;
+    identity.expertProfileId !== null &&
+    identity.expertProfileId === sessionHostProfileId;
   const planHost = recordingViewerOf(booking, identity, false)?.role === "host";
   const groupPlan = booking.webinar?.webinarPlan ?? booking.class?.classPlan;
   return {
