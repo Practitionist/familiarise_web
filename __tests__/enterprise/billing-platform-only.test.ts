@@ -19,6 +19,7 @@ const tx = {
     findUniqueOrThrow: jest.fn(),
   },
   ledgerEntry: { findMany: jest.fn() },
+  creditNote: { findMany: jest.fn(async () => []) },
   overageEvent: {
     count: jest.fn(),
     updateMany: jest.fn(async () => ({ count: 0 })),

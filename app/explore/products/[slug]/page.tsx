@@ -16,7 +16,7 @@ import {
   isOrgCatalogManager,
   sellerLabel,
 } from "@/lib/digital-products/seller";
-import { quoteDigitalProductForBuyer } from "@/lib/payments/pricing/digital-product-price";
+import { quoteDigitalProduct } from "@/lib/payments/pricing/digital-product-price";
 import {
   findDigitalProductEntitlement,
   findDigitalProductRefund,
@@ -220,17 +220,11 @@ export default async function DigitalProductPage({
   const quote =
     viewer.kind === "owned" || product.pricePaise === 0
       ? null
-      : await quoteDigitalProductForBuyer({
-          pricePaise: product.pricePaise,
-          buyerId: viewer.kind === "buyer" && user?.id ? user.id : null,
-        });
+      : await quoteDigitalProduct(product.pricePaise);
   // A prospective buyer sees the recorded earlier price, quoted as the current one is.
   const earlierQuote =
     quote && viewer.kind !== "owner" && product.struckPricePaise !== null
-      ? await quoteDigitalProductForBuyer({
-          pricePaise: product.struckPricePaise,
-          buyerId: viewer.kind === "buyer" && user?.id ? user.id : null,
-        })
+      ? await quoteDigitalProduct(product.struckPricePaise)
       : null;
 
   const seller = product.creator;

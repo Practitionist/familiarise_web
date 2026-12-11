@@ -43,7 +43,7 @@ An organisation that hosts sessions earns its share into an organisation earning
 3. **A platform administrator may also have to co-approve.** If the payout is above ₹50,000, or was created within seven days of the organisation changing its payout account, the organisation's approval leaves it PENDING until an administrator co-approves it. The administrator cannot be the person who created or approved it at the organisation. An administrator can also place a hold on a PENDING or APPROVED payout, and the payout run skips a held payout.
 4. **Paid by the hourly run.** The same `process-payouts` run sends only APPROVED, un-held organisation payouts.
 
-A payout can be cancelled only while PENDING, and cancelling returns its earnings to READY. After approval it can only be paid, fail or be reversed by the bank. A FAILED organisation payout is final: its earnings return to READY, and a new batch with its own approval pays them.
+A payout can be cancelled only while PENDING, and cancelling returns its earnings to READY. After approval it can only be paid, fail or be reversed by the bank. A FAILED organisation payout is never sent again: its earnings return to READY, and a new batch with its own approval pays them. If the bank confirms a FAILED payout later, it becomes COMPLETED on the amounts it was submitted with.
 
 ## Changing a payout account
 

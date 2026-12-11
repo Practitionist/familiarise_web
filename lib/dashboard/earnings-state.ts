@@ -336,9 +336,29 @@ export function nextPayoutCopy(now: Date, livePayoutsEnabled: boolean): string {
 }
 
 /**
- * What a payout row is worth to the bank. `netAmountPaise` is nulled on the
- * failure/reversal paths (payout-service.ts) and a later COMPLETED can leave
- * it null, so the fallback is the same arithmetic the row and the tile use.
+ * A FAILED payout keeps the amounts it was submitted with, in case the gateway
+ * confirms it late; nothing was withheld, so the expert is shown none of them.
+ */
+export function shownToExpert<
+  T extends Pick<
+    PayoutRowInput,
+    "status" | "tdsAmountPaise" | "netAmountPaise" | "tdsRateAppliedBps"
+  > & { tdsFinancialYear: string | null },
+>(payout: T): T {
+  if (payout.status !== "FAILED") return payout;
+  return {
+    ...payout,
+    tdsAmountPaise: 0,
+    netAmountPaise: null,
+    tdsRateAppliedBps: null,
+    tdsFinancialYear: null,
+  };
+}
+
+/**
+ * What a payout row is worth to the bank. `netAmountPaise` is null until the
+ * payout is staged and on the cancelled and returned ones, so the fallback is
+ * the same arithmetic the row and the tile use.
  */
 export const payoutNet = (
   p: Pick<

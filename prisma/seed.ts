@@ -68,25 +68,15 @@ import { createOrgAppointmentsAndFeedback } from "./seedFiles/14c-seed-org-appoi
 // Phase 15: Statutory lookups
 import { createTdsRates } from "./seedFiles/15a-create-tds-rates";
 import { createPlatformCancellationPolicy } from "./seedFiles/15b-create-cancellation-policy";
+import { seedTargetRefusal } from "./seedFiles/seed-target";
 
-/** The seed writes through DATABASE_URL, so the operator must confirm its host (a socket URL's `?host=`). */
 function assertSeedTarget(): void {
-  const raw = process.env.DATABASE_URL;
-  let host = "";
-  try {
-    const url = raw ? new URL(raw) : null;
-    host = url ? url.hostname || (url.searchParams.get("host") ?? "") : "";
-  } catch {
-    host = "";
-  }
-  if (!host) {
-    console.error("Seed refused: DATABASE_URL is missing or not a valid URL.");
-    process.exit(1);
-  }
-  if (process.env.SEED_TARGET_CONFIRM !== host) {
-    console.error(
-      "Seed refused: set SEED_TARGET_CONFIRM to the host in DATABASE_URL to confirm this database.",
-    );
+  const refusal = seedTargetRefusal(
+    process.env.DATABASE_URL,
+    process.env.SEED_TARGET_CONFIRM,
+  );
+  if (refusal) {
+    console.error(`Seed refused: ${refusal}`);
     process.exit(1);
   }
 }

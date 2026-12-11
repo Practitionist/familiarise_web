@@ -1,0 +1,135 @@
+---
+type: explanation
+---
+
+# What the database cutover taught us
+
+The cutover moves this repository from `db push` to versioned migrations and splits the one shared Supabase project into a development project and a production project. Some steps have been run on the development side and some are still rehearsals, so these lessons come from both; `docs/deployment/db-split-plan.md` holds the current status. The plan is in `02-schema-freeze-and-migration-cutover.md`, the rehearsals are in `08-cutover-rehearsals.md`, and the steps are in `.claude/skills/schema/references/runbook-cutover.md`. This page does not repeat them. It records the traps that the plan did not predict, so the next person who runs a cutover, a database reset or a long chain of pull requests does not meet them again. Each lesson says what happened, why, what to do instead, and where the guard now lives.
+
+A few lessons come from events that left no trace in the code, such as a Supabase dashboard action or a review discussion. Those say "the owner reported" or "observed" and name no enforcer, because there is none to name.
+
+## 1. A merge commit marks every contained pull request merged
+
+**What happened.** The pull request that added the migration history (`feat(migrations): the migration history that builds the database from nothing`, #3378) was merged into `feat/cutover-baseline` with a merge commit. The head of an earlier pull request (`fix(baseline): erasure holds on a missing bucket, vendor steps always start, a draft cancel only rewinds its own contract`, #3377) was already inside that history, so GitHub closed #3377 as merged one second later. The owner reported that #3377's last review still asked for a change.
+
+**Why.** GitHub marks a pull request merged when its head commit becomes reachable from the base branch. A merge commit brings in every commit on the merged branch, including commits that belong to other open pull requests. A squash merge brings in one new commit and leaves them alone.
+
+**What to do instead.** Before choosing a merge commit over a squash, ask what the branch contains: `git log --oneline origin/<base>..origin/<branch>`, then `git merge-base --is-ancestor <other-pr-head> origin/<branch>` for each open pull request that targets the same base. Where another pull request's head is inside, squash, or merge the contained pull request first.
+
+**Where the guard lives.** Nowhere in code. It is a rule for the person who merges: `.claude/skills/workflow/references/merge-protocol.md`.
+
+## 2. Chained pull requests after a squash
+
+**What happened.** Pull requests were chained: each branch was cut from the one before it. After the first was squashed into the integration branch, the next still contained the first's original commits, which the squash commit does not contain as ancestors. Merging the next one would replay or conflict on the first's changes.
+
+**Why.** A squash writes a new commit with a new hash. Git cannot tell that the new commit and the old commits carry the same change.
+
+**What to do instead.** On the next branch, run `git merge -s ours origin/<integration>`. That records the squash commit as an ancestor and keeps the branch's own files unchanged. It is safe only when the integration branch's tree equals the tree of the squashed pull request's head and that head is already in the next branch, because `-s ours` discards everything the integration branch has that the branch lacks. Check both first: `git rev-parse origin/<integration>^{tree}` and `git rev-parse <squashed-head>^{tree}` must print the same hash, and `git merge-base --is-ancestor <squashed-head> HEAD` must pass on the next branch. The second check catches a commit added to the first pull request after the next branch was cut: the trees still match, but the next branch lacks that commit, so merging it later would undo the change. If either check fails, merge normally instead. The orchestrator's script compared the two trees every time before it ran the merge.
+
+**Where the guard lives.** The tree comparison in the orchestrator's script, and `.claude/skills/workflow/references/merge-protocol.md`.
+
+## 3. Migrating from the wrong folder looks like success
+
+**What happened.** `prisma migrate deploy` was run from a checkout that had no `prisma/migrations` directory, against an empty database. It printed "No pending migrations to apply" and exited successfully. The database stayed empty. This was observed during the cutover; it was not reproduced again for this page.
+
+**Why.** Prisma judges "pending" by the folder it finds. With no folder there is nothing to apply, and nothing to apply is a success.
+
+**What to do instead.** After every `migrate deploy`, check the result and not the exit code. Run `npx tsx scripts/ci/check-db-sidecars.ts` with `DATABASE_URL` set to the same direct URL you migrated (`db-migrate.yml` sets both `DATABASE_URL` and `DIRECT_URL` to the environment's `DIRECT_URL`), which asserts that every sidecar object (each constraint, trigger and index that `prisma/sql/*.sql` declares) exists in the database, so an empty database fails it. `db-migrate.yml` runs it right after `prisma migrate status` for this reason. The rehearsal scripts have a second guard: they take their root from `git rev-parse --show-toplevel` of the directory they run in (`scripts/dev/cutover-rehearsals/lib.sh`), and `reh_assert_history` stops when `prisma/migrations/migration_lock.toml` is missing. So start a rehearsal from the checkout that holds the history you mean to test.
+
+**Where the guard lives.** `scripts/ci/check-db-sidecars.ts` in the `db-guards` job and in `db-migrate.yml`; `reh_assert_history` in the rehearsal helpers.
+
+## 4. The seed confirmed a host, and Supabase pooler hosts are shared
+
+**What happened.** `prisma/seed.ts` refuses to run unless `SEED_TARGET_CONFIRM` equals the host in `DATABASE_URL`. That worked while one project served everything. After the split, the development and production URLs name the same pooler host, so a confirmation equal to the host could not tell them apart.
+
+**Why.** Supabase gives every project in a region the same pooler host, for example `aws-0-<region>.pooler.supabase.com`. The project is named only in the user, as `postgres.<project ref>`. A host is therefore not an identity. `databaseTarget()` in `scripts/ci/database-target.ts` reads the project from that user for exactly this reason.
+
+**What to do instead.** Confirm the project ref, never the host, and refuse the production project outright. **(After the fix for the seed lands.)** The open pull request `fix(seed): the seed confirms the Supabase project it writes to, and never writes to production` (#3409) adds a `seed-target.ts` module beside the seed phases in `prisma/seedFiles`, whose `seedTargetRefusal()` does both. Until it merges, `prisma/seed.ts` still compares the host, so check the project ref in the URL yourself before you seed.
+
+**Where the guard lives.** `seedTargetRefusal()` and its test (planned until #3409 merges). The ref itself is a project identifier and is kept out of this page.
+
+## 5. Rehearsal 9 leaves tables without migration history
+
+**What happened.** Rehearsal 9 builds the baseline on the project that becomes dev, with plain queries. It leaves the tables in place and writes no `_prisma_migrations` row. A later `migrate deploy` on that project would fail, because the tables already exist. The owner deleted the dev project and created a fresh empty one, then built it with `migrate deploy`.
+
+**Why.** The rehearsal script checks what only Supabase has (roles, the Data API lockdown, the pooler). It does not run Prisma's own bookkeeping. `unmigratedRefusal()` in `scripts/ci/migrate-gate.ts` is the guard for the symptom: a database with tables and no history is refused with the code `P3005` in the message.
+
+**What to do instead.** Treat the rehearsal project as spent. Recreate it empty, or reset it to no relation in `public`, before the real build, and let `db-migrate.yml` build it. The runbook's reset step (`runbook-cutover.md`, "Rehearsal 9", step 8) does the same by emptying the schema; recreating the project was what was done in practice.
+
+**Where the guard lives.** `scripts/ci/migrate-gate.ts` refuses the build; the runbook step names the reset.
+
+## 6. Netlify settings
+
+**What happened.** Four things surprised us when each context was pointed at its own database.
+
+- **A value set for all contexts has no per-context values.** `netlify env:set NAME value` without `--context` writes every context at once (`docs/deployment/netlify.md`, "Set for ALL contexts at once"). The way to give production and previews different values is to rewrite the variable per context, with `--context production` first so production's value is kept, and then `--context deploy-preview` and `--context branch-deploy`. Read the result back with `netlify env:list --context <context> --json` and print only prefixes, never values. The MCP path cannot edit a value held in the `all` context and answers 422 (`.claude/skills/deployment/netlify/mcp-and-cli.md`).
+- **A branch can have its own value.** `netlify env:set NAME value --context branch:<name>` sets a value for one branch only, so a single branch can use a different database from every other deploy. The CLI's own help documents this form.
+- **A build hook can build a branch that is not in the allowed list.** The site auto-deploys only `prod` and `dev` (`docs/deployment/netlify.md`, "Allowed branches"). The owner reported that a build hook for any other branch still built it. Do not rely on the allowed-branch list to stop a build that somebody can trigger by hand.
+- **Keep `?pgbouncer=true` on the pooled URL, as production has it.** The application never reads this parameter: `utcPoolConfig` in `lib/db/utc-session.ts` drops every key it does not allow. It is kept so that the development and production URLs differ only in the project. No code path that needs it was found; if one exists, it is outside this repository.
+
+**What to do instead.** Change one variable at a time per context, and list every context afterwards. The check is by eye, because nothing in code compares a preview's database with production's. `docs/deployment/db-split-plan.md`, section "Verification", Phase 1, step 3, says what each context must name.
+
+**Where the guard lives.** `.claude/skills/deployment/netlify/mcp-and-cli.md` and `docs/deployment/netlify.md`.
+
+## 7. CI's `.env` comes from the `ENV_FILE` secret
+
+**What happened.** The Build job, which prerenders pages and so reads a database, took its `.env` from the `ENV_FILE` secret. After the split, that job had to read the development database, and the `DATABASE_URL` inside the secret named another one.
+
+**Why.** `dotenv` keeps the last value for a repeated key, so what is written after `ENV_FILE`'s contents overrides it, and what is written before does not.
+
+**What to do instead.** Append the database lines after the file is written, from the repository secrets. The Build job in `.github/workflows/ci.yaml` writes `ENV_FILE`, then appends `DATABASE_URL` and `DIRECT_URL` from `secrets.DATABASE_URL` and `secrets.DIRECT_URL`, and says why in a comment. That pull request is `ci: the release build reads the development database` (#3407). Any new job that needs a different value from `ENV_FILE` must append it the same way.
+
+**Where the guard lives.** The "Load environment" step of the Build job in `.github/workflows/ci.yaml`.
+
+## 8. GitHub settings
+
+**What happened.** Four settings behaved differently from what was assumed.
+
+- **Check that a ruleset matches the branch you think it does.** The owner reported that the old ruleset applied to no branch for about two years, because its pattern was written as one quoted string. The live ruleset (`default`) now lists `refs/heads/dev` and `refs/heads/prod` as two separate entries; read it with `gh api repos/<owner>/<repo>/rulesets/<id> --jq .conditions.ref_name`. Read the list after any edit, because a ruleset that matches nothing looks the same as one that works.
+- **A "restrict updates" rule blocks every merge unless the merger can bypass it.** The temporary freeze ruleset on `dev` carries the rule `update` and a bypass for the repository-admin role. A merge by an admin who bypasses it goes through `gh pr merge --admin`. Without that bypass nobody can merge, including the owner.
+- **Environment required reviewers exist only on public repositories for Free, Pro and Team plans.** GitHub's documentation ("Deployments and environments") says so, and says the same of custom protection rules and of letting administrators bypass them. This repository is public today, so `db-migrate.yml`'s `database-production` and `database-dev` environments can require the owner's approval. Making the repository private would remove that approval step, and a new approval design would be needed first.
+- **An environment secret falls back to a repository secret of the same name.** A missing environment `DIRECT_URL` would silently reach the repository's database. The step "The database URL belongs to this environment" in `db-migrate.yml` checks for this.
+
+**Where the guard lives.** `.github/workflows/db-migrate.yml`; the rulesets themselves are GitHub settings and are not in code; `.claude/skills/schema/references/migration-tooling-framework.md` for the approval design.
+
+## 9. The first `dev` build after the merge refused, and that is the design
+
+**What happened.** After the baseline merged into `dev`, the first build refused because two migrations were pending. The approved `db-migrate.yml` run applied them and fired the Netlify build hook, and the rebuilt site passed.
+
+**Why.** The build asks `prisma migrate status` through `scripts/ci/migrate-gate.ts` and stops when the database lacks a migration, so code never goes live ahead of its schema (`netlify.toml` names the same check). `db-migrate.yml` applies the migrations after the owner's approval and then calls the hook, "so the build's own migrate-status check passes".
+
+**What to do instead.** Expect a refused build after any merge that adds a migration, and run the approved workflow instead of retrying the build or editing the gate. A refused build there is the system working. A refused build with no pending migration to explain it is a different problem and needs reading.
+
+**Where the guard lives.** `scripts/ci/migrate-gate.ts`, `netlify.toml`, `.github/workflows/db-migrate.yml`. The refusal text names the workflow.
+
+## 10. External review converges slowly on concurrency code
+
+**What happened.** The sweep that finishes an account erasure was reviewed over many rounds. Each round found a rarer case than the one before it. The owner reported the pattern and adopted a stopping rule.
+
+**Why.** Concurrency code has a long tail of interleavings. A reviewer that looks hard enough will always find the next one, and each fix adds the code in which the next one lives.
+
+**What to do instead.** Only a finding that could lose money, lose or expose data, or let the wrong person in during normal use blocks a merge. Every other finding becomes an issue. State the rule in the pull request when you apply it, and open the issue before merging.
+
+**Where the guard lives.** Nowhere in code. It is an owner decision, recorded for agents in `.claude/skills/workflow/references/merge-protocol.md`.
+
+## 11. Supabase facts met on the way
+
+- **The Free plan allows two active free projects.** Supabase counts them for every organisation you own or administer, so a project in another organisation can use the quota. A paused project does not count (Supabase billing FAQ, "How many free projects can I have?").
+- **A paused project can be restored for 90 days.** Supabase's Project Pausing guide gives a 90-day window to resume a paused Free plan project from the dashboard; after it, only the backup file can be downloaded and restored elsewhere. Read it before depending on the window.
+- **A new project can be handed a server started earlier.** The owner observed that a project's creation time can predate the request that created it. Do not read a creation time as proof that the project is empty; check its catalog.
+- **After the rename maps went, `users` is `"User"`.** The baseline creates `"User"` and `"Account"`, not `users` and `accounts` (`prisma/migrations/0_baseline/migration.sql`; the decision is `docs/decisions/2026-12-11-baseline-drops-maps.md`). Raw SQL, saved queries and Supabase MCP reads written against the old names fail on the migrated database.
+
+## 12. A backup of the shared database restores in seconds
+
+`pg_dump -Fc --schema=public` of the shared database restored into local Postgres 17 in 3 seconds with every row. Two steps are needed. Create `btree_gist` first, because the exclusion constraints need its operators. Restore with `--no-owner --no-privileges`, so the Supabase roles that a local server lacks do not cause errors. The owner reported the figure; it was not measured again for this page. `08-cutover-rehearsals.md` section 5 covers the rehearsal dump of a seeded copy and what a dump does not carry, which is why restoring `--create` or setting the time zone again still applies.
+
+## Related reading
+
+- `docs/prisma/08-cutover-rehearsals.md` and `.claude/skills/schema/references/runbook-cutover.md` for the runs and the steps.
+- `docs/deployment/db-split-plan.md` for the split of the two projects.
+- `.claude/skills/schema/references/ci-migrations.md` for the workflow, environments and hooks.
+
+## Deprecated & Superseded Approaches
+
+- **Confirming a seed target by host.** It worked while one project served everything. After the split it cannot tell two projects apart, so it is replaced by the project ref (lesson 4, after the seed fix merges).
+- **Describing environment required reviewers as available "on paid plans".** `.claude/skills/schema/references/migration-tooling-framework.md` said so. GitHub restricts them to public repositories on Free, Pro and Team. The line is corrected in the same pull request as this page.

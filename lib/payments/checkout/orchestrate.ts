@@ -167,7 +167,6 @@ export async function handleCheckout(
   validatedData: CheckoutInput,
   userId: string,
   isMockPayment: boolean = false,
-  buyerCountry: string = "IN",
   /** The `fam_via` own-link cookie, read by the route. */
   attribution: { viaToken?: string | null } = {},
   /** Started when the request arrived; bounds every stage, the commit included. */
@@ -219,7 +218,6 @@ export async function handleCheckout(
     const priced = await calculateAmountAndValidate(
       validatedData,
       userId,
-      buyerCountry,
       // #1465-triage — resolved and membership-verified above; the slot gate
       // needs it to scope the self-hold exclusion to a resumable hold.
       organizationId,
@@ -238,10 +236,9 @@ export async function handleCheckout(
       subscriptionSchedulingPeriod,
     } = priced;
 
-    // A buyer-paid domestic supply gets a consumer tax invoice, which must carry
-    // the buyer's state; org rails, exports and a free order with no credit get none.
+    // A buyer-paid supply gets a consumer tax invoice, which must carry the
+    // buyer's state; org rails and a free order with no credit get none.
     if (
-      buyerCountry === "IN" &&
       (!fundingSource || fundingSource === "PERSONAL") &&
       hasBilledSupply(amount, creditsApplied)
     ) {
