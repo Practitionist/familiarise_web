@@ -15,7 +15,10 @@
  * against the route's source text — would all still pass.
  */
 
+const mockSetTag = jest.fn();
+
 jest.mock("@sentry/core", () => ({
+  getIsolationScope: () => ({ setTag: mockSetTag }),
   captureException: jest.fn(),
   captureMessage: jest.fn(),
   flush: jest.fn().mockResolvedValue(true),
@@ -686,5 +689,48 @@ describe("cleanupRoute run record", () => {
         }),
       }),
     );
+  });
+});
+
+describe("cleanupRoute job tag", () => {
+  const OLD_ENV = process.env;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    resetThrottledCaptureForTesting();
+    guard.mockResolvedValue(undefined);
+    process.env = { ...OLD_ENV, CRON_SECRET: SECRET };
+    delete process.env.GITHUB_ACTIONS;
+  });
+
+  afterAll(() => {
+    process.env = OLD_ENV;
+  });
+
+  it("tags the request's Sentry scope with the job before the maintenance check can fail", async () => {
+    guard.mockImplementation(async () => {
+      expect(mockSetTag).toHaveBeenCalledWith("job", "tagged-job");
+      throw new Error("redis timeout");
+    });
+    const { POST } = cleanupRoute({ job: "tagged-job", run: jest.fn() });
+
+    const res = await POST(request());
+
+    expect(res.status).toBe(500);
+    expect(guard).toHaveBeenCalledTimes(1);
+    expect(mockSetTag).toHaveBeenCalledWith("job", "tagged-job");
+  });
+
+  it("still runs the job when the Sentry scope cannot be read", async () => {
+    mockSetTag.mockImplementationOnce(() => {
+      throw new Error("sentry not initialised");
+    });
+    const run = jest.fn().mockResolvedValue({ success: true });
+    const { POST } = cleanupRoute({ job: "tagged-job", run });
+
+    const res = await POST(request());
+
+    expect(res.status).toBe(200);
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });

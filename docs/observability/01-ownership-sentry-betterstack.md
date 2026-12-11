@@ -88,6 +88,7 @@ Sentry is escalation-only, as decided in [Sentry escalations only](../decisions/
 
 - A repeated failure class becomes one grouped issue. `createRunFailureReporter` (`lib/observability/run-failures.ts`) keeps up to ten sample contexts (`SAMPLE_SIZE = 10`) and flushes once per run, never once per row.
 - Every run that holds a lease tags the event with `job_run_id`, the id of the `SystemJobExecution` row. `withCronLock` (`lib/cron/with-cron-lock.ts`) sets the tag, so a Sentry issue links straight back to the run row in Postgres.
+- Every event of a job request carries the `job` tag (the registry job name), set at the top of `cleanupRoute` (`lib/cron/cleanup-route.ts`), so a failure before the lease, such as a maintenance check that times out, is still attributable to its job.
 - The ticker sends a Sentry cron check-in with the monitor slug `cron-tick` on each tick (`netlify/functions/cron-tick.mts`). A missed check-in is a second opinion alongside the Better Stack heartbeat.
 - Sentry Logs are enabled in `sentry.shared.config.ts` (`enableLogs: true`), but per-item events are not sent there; see the rejected options below.
 

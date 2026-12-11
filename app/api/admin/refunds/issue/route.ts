@@ -60,8 +60,7 @@ export const POST = withOpsAction(
      */
     idempotencyKey: z
       .string({
-        required_error: KEY_REQUIRED_COPY,
-        invalid_type_error: KEY_REQUIRED_COPY,
+        error: KEY_REQUIRED_COPY,
       })
       .uuid(KEY_REQUIRED_COPY),
     amountPaise: z.number().int().positive().optional(),

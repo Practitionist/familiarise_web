@@ -342,7 +342,7 @@ export async function handleAllocate(
       if (validationError instanceof ZodError) {
         console.error(
           `${label} Validation failed after ${duration}ms:`,
-          JSON.stringify(validationError.errors, null, 2),
+          JSON.stringify(validationError.issues, null, 2),
         );
         return NextResponse.json(
           {
