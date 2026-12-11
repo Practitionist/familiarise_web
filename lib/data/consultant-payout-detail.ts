@@ -10,7 +10,10 @@
 import type { PayoutMethod, PayoutStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
-import { sanitizePayoutFailure } from "@/lib/dashboard/earnings-state";
+import {
+  sanitizePayoutFailure,
+  shownToExpert,
+} from "@/lib/dashboard/earnings-state";
 import {
   RECOVERY_RELEASING_STATUSES,
   clawbackRecoveredPaise,
@@ -65,7 +68,7 @@ export async function readConsultantPayoutDetail(args: {
   expertProfileId: string;
 }): Promise<ConsultantPayoutDetail | null> {
   const { payoutId, expertProfileId: consultantProfileId } = args;
-  const payout = await prisma.expertPayout.findFirst({
+  const row = await prisma.expertPayout.findFirst({
     where: { id: payoutId, expertProfileId: consultantProfileId },
     select: {
       id: true,
@@ -113,7 +116,8 @@ export async function readConsultantPayoutDetail(args: {
       },
     },
   });
-  if (!payout) return null;
+  if (!row) return null;
+  const payout = shownToExpert(row);
   const recoveredPaise = RECOVERY_RELEASING_STATUSES.includes(payout.status)
     ? 0
     : await clawbackRecoveredPaise(prisma, payout.id);
