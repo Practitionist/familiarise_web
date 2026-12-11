@@ -118,7 +118,7 @@ export async function walletDebit(
     amountPaise: number;
     reason: WalletReason;
     paymentId?: string;
-    membershipId?: string;
+    orgMembershipId?: string;
     notes?: string;
   },
 ): Promise<{ balanceAfter: number; ownerOrgId: string }> {
@@ -198,7 +198,7 @@ export async function walletCredit(
     amountPaise: number;
     reason: WalletReason;
     paymentId?: string;
-    membershipId?: string;
+    orgMembershipId?: string;
     notes?: string;
   },
 ): Promise<{ balanceAfter: number; ownerOrgId: string }> {

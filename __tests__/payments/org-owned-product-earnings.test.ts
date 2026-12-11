@@ -89,7 +89,7 @@ jest.mock("../../lib/prisma", () => {
     },
     organization: { findUnique: jest.fn(async () => ({ status: "ACTIVE" })) },
     organizationInvoice: { count: jest.fn(async () => 1) },
-    membership: { findFirst: jest.fn(async () => null) },
+    orgMembership: { findFirst: jest.fn(async () => null) },
     webinarPlan: { findUnique: jest.fn(async () => null) },
     classPlan: { findUnique: jest.fn(async () => null) },
   };
@@ -114,7 +114,7 @@ import {
 const tx = (
   prisma as unknown as {
     __mockTx: {
-      membership: { findFirst: jest.Mock };
+      orgMembership: { findFirst: jest.Mock };
       organizationEarnings: { findFirst: jest.Mock };
     } & Record<string, unknown>;
   }
@@ -185,7 +185,7 @@ beforeEach(() => {
   created.ledger = [];
   created.consultant = [];
   created.org = [];
-  tx.membership.findFirst.mockResolvedValue(null);
+  tx.orgMembership.findFirst.mockResolvedValue(null);
   tx.organizationEarnings.findFirst.mockResolvedValue(null);
   rateCard.mockReset();
 });
@@ -319,7 +319,7 @@ describe("a consultant-owned product sale (unchanged)", () => {
   });
 
   it("an organisation expert's product: the expert's organisation split, as resolveOrgSplit gives it", async () => {
-    tx.membership.findFirst.mockResolvedValue({
+    tx.orgMembership.findFirst.mockResolvedValue({
       id: "mem-1",
       rateCardOverrideId: null,
       payoutRecipient: "SELF",

@@ -112,7 +112,7 @@ The source seed defines Wipro Limited as a sponsor, LearnPro Academy as a host, 
 flowchart TB
   HUMAN["People: learner, expert, operator, finance, platform staff"] --> UI["Personal, organization, workspace and backoffice dashboards"]
   UI --> API["Next.js API: authentication, permission, organization scope, Zod validation"]
-  API --> IAM["Identity and governance: Membership, domain, SSO, consent"]
+  API --> IAM["Identity and governance: OrgMembership, domain, SSO, consent"]
   API --> TERMS["Commercial terms: BillingAccount, Contract, Program, Assignment"]
   IAM --> BOOK["Shared booking: requests, allocations, participants, occurrences"]
   TERMS --> BOOK
@@ -140,7 +140,7 @@ The boxes are responsibilities in one application, not a claim that Familiarise 
 
 #### 1.3.1. Identity and control
 
-`Organization` identifies the tenant. `Membership` relates a global `User` to that tenant with a role and a status. `OrgDomainClaim`, `OrganizationSSOSettings`, and `SsoProvider` establish organizational authentication policy. `Contract` and `Program` establish what the tenant has purchased and what members may use.
+`Organization` identifies the tenant. `OrgMembership` relates a global `User` to that tenant with a role and a status. `OrgDomainClaim`, `OrganizationSSOSettings`, and `SsoProvider` establish organizational authentication policy. `Contract` and `Program` establish what the tenant has purchased and what members may use.
 
 The control plane answers whether a request is allowed before it changes operational state. Organization activation is a set of signals and actions, rather than one Boolean that proves every commercial and security prerequisite has been satisfied. `lib/enterprise/org-activation.ts`, `lib/enterprise/org-activation-signals.ts`, and `lib/enterprise/governance.ts` implement those distinctions.
 
@@ -166,14 +166,14 @@ Durability is component-specific. A database row makes intent survive a process 
 
 ```mermaid
 erDiagram
-  User ||--o{ Membership : has
-  Organization ||--o{ Membership : includes
+  User ||--o{ OrgMembership : has
+  Organization ||--o{ OrgMembership : includes
   Organization ||--o| BillingAccount : funds_through
   Organization ||--o{ Contract : signs
   BillingAccount ||--o{ Contract : finances
   Contract ||--o{ Program : defines
   Program ||--o{ ProgramAssignment : assigns
-  Membership ||--o{ ProgramAssignment : receives
+  OrgMembership ||--o{ ProgramAssignment : receives
   ProgramAssignment ||--o{ BookingUtilization : meters
   Payment ||--o| BookingUtilization : attributes
   BookingUtilization ||--o{ OverageEvent : may_generate
@@ -187,7 +187,7 @@ The diagram omits optional satellites and operational relations for readability.
 
 | Model group                                                         | What the data means                                                           | Why it has its own boundary                                                                  |
 | ------------------------------------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `User`, personal profiles, `Membership`                             | A person and their independent relationships with organizations.              | Removing an employee from one organization must not erase their unrelated personal activity. |
+| `User`, personal profiles, `OrgMembership`                          | A person and their independent relationships with organizations.              | Removing an employee from one organization must not erase their unrelated personal activity. |
 | `Organization`, tax, MSME, KYB and branding satellites              | Tenant identity, capabilities, procurement identity, and public presentation. | Branding edits and sensitive tax records have different access and lifecycle needs.          |
 | `OrgWorkspaceProfile`                                               | The user's organization-workspace preferences.                                | A workspace spanning memberships is not itself a company or a company billing account.       |
 | `BillingAccount`, `WalletTopUp`                                     | The organization's funding rail and prepaid funding lifecycle.                | Funding policy is independent of whether a program meters rupees or engagement counts.       |
@@ -204,7 +204,7 @@ The diagram omits optional satellites and operational relations for readability.
 
 `canSponsor` permits the buying side. `canHost` permits the supply side. Both true is a hybrid. `Organization.kind` is an optional market taxonomy such as `AGENCY`, `ENTERPRISE`, or `SOLO_PRACTICE`; it is not the source of billing capability. `OrgBrandingProfile.directoryType` is a separate public-directory taxonomy.
 
-`FundingSource` selects `PERSONAL`, `WALLET`, `INVOICE`, or `LICENSE`. `ProgramType` selects `LICENSED_SEAT` or `CREDIT_POOL`. `Membership.role` determines the actor's authority within this particular organization. None can safely substitute for another.
+`FundingSource` selects `PERSONAL`, `WALLET`, `INVOICE`, or `LICENSE`. `ProgramType` selects `LICENSED_SEAT` or `CREDIT_POOL`. `OrgMembership.role` determines the actor's authority within this particular organization. None can safely substitute for another.
 
 For example, an enterprise can host experts and pay for its own learners. A billing administrator may operate finance pages without permission to modify SSO or remove people. A learner can have a valid program assignment while the host expert is paid through a different organization.
 
@@ -268,7 +268,7 @@ Serializable retries can execute a transaction callback again. A callback must n
 
 | Rule in plain English                                                    | Enforcer in the reviewed source                                                                                                                                                                                                    | Boundary of the guarantee                                                                           |
 | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| One person has one membership row per organization.                      | Prisma composite uniqueness on `Membership.userId` and `organizationId`.                                                                                                                                                           | The same person can belong to multiple organizations.                                               |
+| One person has one membership row per organization.                      | Prisma composite uniqueness on `OrgMembership.userId` and `organizationId`.                                                                                                                                                        | The same person can belong to multiple organizations.                                               |
 | Money values persist as integer paise.                                   | `BigInt` money fields plus the Prisma money extension in `lib/prisma-extensions.ts`.                                                                                                                                               | Display currency is not an FX settlement engine.                                                    |
 | A journal transaction must balance.                                      | `postLedgerTxn()` and the deferred `ledger_txn_balanced` trigger in `prisma/sql/ledger-triggers.sql`.                                                                                                                              | This proves journal arithmetic, not bank settlement or correct tax classification.                  |
 | Journal entries and journal transactions cannot be edited or deleted.    | `ledger_entry_immutable` and `ledger_transaction_immutable` in the same sidecar.                                                                                                                                                   | Corrections require compensating transactions.                                                      |
@@ -334,7 +334,7 @@ checkout. It is an orientation and system design map; the route handlers, typed 
 remain the executable specification.
 
 The key distinction is that an organization does not create a second platform identity for each employee. The person keeps one global `User` and
-whichever personal profiles they have. An org relationship is a separate `Membership` row with one role and status for that org. An
+whichever personal profiles they have. An org relationship is a separate `OrgMembership` row with one role and status for that org. An
 `OrgWorkspaceProfile` is a third, user-scoped record for someone operating an org portfolio. Those three layers have different lifecycles and
 different guards.
 
@@ -359,8 +359,8 @@ erDiagram
   User ||--o| ConsultantProfile : "personal expert facet"
   User ||--o| LearnerProfile : "personal learner facet"
   User ||--o| OrgWorkspaceProfile : "operator portfolio facet"
-  User ||--o{ Membership : "one row per organization"
-  Organization ||--o{ Membership : "org roles and profile links"
+  User ||--o{ OrgMembership : "one row per organization"
+  Organization ||--o{ OrgMembership : "org roles and profile links"
   Organization ||--o{ Invitation : "pending join offers"
   Organization ||--o| OrgBrandingProfile : "public presentation"
   Organization ||--o| OrganizationTaxInfo : "tax identity"
@@ -371,7 +371,7 @@ erDiagram
   Organization ||--o{ Contract : "commercial terms"
   Contract ||--o{ Program : "entitlements"
   Program ||--o{ ProgramAssignment : "per-member cycle allocation"
-  Membership ||--o{ ProgramAssignment : "member entitlement"
+  OrgMembership ||--o{ ProgramAssignment : "member entitlement"
 ```
 
 The models and exact relations in this diagram are defined in [`prisma/schema.prisma`](../../prisma/schema.prisma). Identity, membership, commercial, SSO/domain and profile satellites are separate model groups; follow their named relations rather than assuming that a dashboard facet owns a second user identity.
@@ -381,15 +381,15 @@ The models and exact relations in this diagram are defined in [`prisma/schema.pr
 | Name                           | Meaning                                                                                                                                                        | Stored on                                                |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
 | `PlatformRole`                 | Platform authority: `USER`, `ORG_OPERATOR`, `STAFF` or `ADMIN`; personas come from the profile rows.                                                           | `User.role`                                              |
-| `OrgRole`                      | Authority and function inside one organization: `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER`, `EXPERT`, `LEARNER`, or `SUPPORT`.                          | `Membership.role`                                        |
+| `OrgRole`                      | Authority and function inside one organization: `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER`, `EXPERT`, `LEARNER`, or `SUPPORT`.                          | `OrgMembership.role`                                     |
 | `canSponsor` / `canHost`       | Commercial capabilities of the organization. Sponsoring funds members' sessions; hosting owns expert supply and org earnings.                                  | `Organization`                                           |
 | `OrgKind` / `OrgDirectoryType` | Market taxonomy. `OrgKind` is host classification; `OrgDirectoryType` is visitor-facing directory classification. Neither grants authority or enables funding. | `Organization.kind` / `OrgBrandingProfile.directoryType` |
 
 A person's platform role does not determine their org role. One account may have both personal profiles, be an EXPERT in one organization, a
-LEARNER in another, and an OWNER in a third. `PlatformRole` helps choose a personal landing and backoffice reach; `Membership` plus permission keys
+LEARNER in another, and an OWNER in a third. `PlatformRole` helps choose a personal landing and backoffice reach; `OrgMembership` plus permission keys
 determines org access.
 
-The `Membership` unique key `(userId, organizationId)` allows one role in one organization. The same user can still have a different role in
+The `OrgMembership` unique key `(userId, organizationId)` allows one role in one organization. The same user can still have a different role in
 another. Because LEARNER and EXPERT are disjoint within one membership, changing between them requires removal and a fresh invitation. That keeps
 `learnerProfileId` and `expertProfileId` consistent with the role and avoids self-dealing against an org's funded program.
 
@@ -398,7 +398,7 @@ organization, locale and currency display (notification channels are the operato
 one-to-one child of an organization; it contains logos, banner, brand colors, description, website, industry, size bucket and directory type.
 Operator preferences must not be written into organization branding and vice versa.
 
-The data model no longer has the BetterAuth Organization plugin's `Member` record. The app's own typed `Membership` is the organization
+The data model no longer has the BetterAuth Organization plugin's `Member` record. The app's own typed `OrgMembership` is the organization
 relationship. It also no longer has an organization-parent/root hierarchy. `Organization` has capability booleans and optional tax/context
 fields, but no parent organization foreign key. The `kind` field (`AGENCY`, `ENTERPRISE`, `SOLO_PRACTICE`) does not restore a hierarchy.
 
@@ -426,7 +426,7 @@ money setup (payout account, rate card and org earnings) belongs to the payout s
 
 `POST /api/organizations` performs the initial setup in one Prisma transaction. The creation path validates the requested capabilities and
 funding selection, validates domestic invoice tax requirements, creates the Organization in `PENDING_VERIFICATION`, creates tax and optional
-branding satellites, creates a BillingAccount only when sponsoring, creates the creator's ACTIVE OWNER Membership, upserts the user's
+branding satellites, creates a BillingAccount only when sponsoring, creates the creator's ACTIVE OWNER OrgMembership, upserts the user's
 OrgWorkspaceProfile, and writes the initial org audit record. The creator cannot end up with an org row but no owner membership if part of
 provisioning fails.
 
@@ -485,7 +485,7 @@ JIT member. `lib/enterprise/org-status.ts` centralizes addressable, billable and
 ### 2.3. Invitation, acceptance and membership lifecycle
 
 An `Invitation` is a time-limited offer with org, email, role, inviter and `PENDING`/`ACCEPTED`/`CANCELED`/`EXPIRED` status. It is not an active
-seat by itself. The recipient accepts through `POST /api/organizations/invitations/accept`; that action creates a `Membership` and records
+seat by itself. The recipient accepts through `POST /api/organizations/invitations/accept`; that action creates a `OrgMembership` and records
 acceptance. Duplicate pending invitations for a normalized org and email are blocked in application code and by the partial unique index in
 `prisma/sql/check-constraints.sql`.
 
@@ -502,7 +502,7 @@ sequenceDiagram
   Invite-->>Person: send invite link
   Person->>Accept: accept invitation
   Accept->>DB: validate token/email/expiry/status
-  Accept->>DB: create role profile + ACTIVE Membership + ACCEPTED status
+  Accept->>DB: create role profile + ACTIVE OrgMembership + ACCEPTED status
   Accept-->>Person: org context and onboarding gate
 ```
 
@@ -517,7 +517,7 @@ membership can be active while the ConsultantProfile is not yet public-marketpla
 
 `lib/api/organizations/membership-transitions.ts` centralizes role-side profile references and payout defaults. LEARNER links the
 LearnerProfile and clears consultant reference; EXPERT links ConsultantProfile and clears learner reference; operator roles carry neither.
-Payout recipient defaults to SELF. The Membership's `payoutRecipient` is per organization: a consultant can receive personal payout in one
+Payout recipient defaults to SELF. The OrgMembership's `payoutRecipient` is per organization: a consultant can receive personal payout in one
 organization and route earnings to the host org in another. Changing it affects future booking splits; prior booking rows retain their snapshots.
 
 #### 2.3.1. Roles and role changes
@@ -548,7 +548,7 @@ its consumers. Avoid adding a second role matrix in a separate service.
 
 Authorization combines two independent checks:
 
-1. **Membership permission:** Does this OrgRole have the named action key?
+1. **OrgMembership permission:** Does this OrgRole have the named action key?
 2. **Organization shape/scope:** Is this capability, status and organization ID valid for the requested operation?
 
 For example, OWNER may hold `catalog.manage`, yet a sponsor-only org has no host catalog to manage. `canSponsor`, `canHost`, `requiresPO`, and
@@ -567,7 +567,7 @@ A few examples show why each surface must use the named key rather than a rank:
 | Write billing                  | OWNER, BILLING_ADMIN                      | Sponsor capability and route-level funding checks.                 |
 | Read payouts                   | OWNER, MAINTAINER, BILLING_ADMIN          | Host capability.                                                   |
 | Change SSO/domain settings     | OWNER                                     | Verified DNS/provider requirements for enforcement.                |
-| Read organization operations   | OWNER, MAINTAINER, MANAGER, SUPPORT       | Membership and readable org status; content still redacted.        |
+| Read organization operations   | OWNER, MAINTAINER, MANAGER, SUPPORT       | OrgMembership and readable org status; content still redacted.     |
 | Read own program / arrangement | LEARNER / EXPERT respectively             | Sponsor / host capability and linked profile.                      |
 
 These are examples, not a replacement matrix. Check the current `ORG_PERMISSIONS` constants for the exact role set; it is the single source of
@@ -582,7 +582,7 @@ rows within that org instead of receiving the full org feed. A nonmember cannot 
 grant access to private member session content: ADR 20 limits org-visible session data to metadata and purpose-specific aggregates; messages,
 uploads and recordings remain gated by their own rules.
 
-Mutating Membership, Organization, Contract, Program and assignment statuses uses guarded transitions or conditional `updateMany` in the row's
+Mutating OrgMembership, Organization, Contract, Program and assignment statuses uses guarded transitions or conditional `updateMany` in the row's
 WHERE clause. The route may perform a friendly pre-check, but the update predicate is the race-safe state transition. Most role and lifecycle
 changes also write `OrgAuditLog` in the same transaction.
 
@@ -599,7 +599,7 @@ flowchart LR
   PROVIDER --> STAFF["Platform ADMIN approves provider"]
   STAFF --> PROOF["Org OWNER completes SSO sign-in"]
   PROOF --> ENFORCE["OWNER may enforce SSO"]
-  STAFF --> JIT["SSO sign-in may JIT Membership"]
+  STAFF --> JIT["SSO sign-in may JIT OrgMembership"]
 ```
 
 1. OWNER creates `OrgDomainClaim` through `POST /api/organizations/[orgId]/domain-claims`. The server returns a token and record name
@@ -634,13 +634,13 @@ access but failed to create it.
 remains useful for expressing tenant policy while preserving the least-privilege floor.
 
 Enforced-domain sessions have a 24-hour absolute lifetime. Manual member suspension/removal for a verified-domain org revokes the user's
-sessions; an IdP-side account removal without SCIM may take up to that lifetime to stop working. The session refresh path loads fresh Membership
+sessions; an IdP-side account removal without SCIM may take up to that lifetime to stop working. The session refresh path loads fresh OrgMembership
 data on every request, so role changes do not rely on stale cookie-cached permission claims. Session lookup failures are treated as
 service-unavailable errors, not as a signed-out user.
 
 ### 2.6. Contracts, programs and cycle state
 
-The commercial tree is `Organization → Contract → Program → ProgramAssignment → BookingUtilization`. Membership joins the assignment; program
+The commercial tree is `Organization → Contract → Program → ProgramAssignment → BookingUtilization`. OrgMembership joins the assignment; program
 configuration lives in a 1:1 LicensedSeatConfig or CreditPoolConfig. Billing and booking semantics are documented in the dedicated enterprise
 money/program references.
 
@@ -706,7 +706,7 @@ claim new code is implemented.
 
 - **One global identity with typed memberships.** A separate user per tenant would duplicate login, profile and payout identity and make a user's
   expert work in one org unrelated to their personal consulting history. BetterAuth's Organization plugin was considered, but its generic
-  membership abstraction does not carry the role/profile/entitlement fields or exact policy used here. The app's own `Membership` is the current
+  membership abstraction does not carry the role/profile/entitlement fields or exact policy used here. The app's own `OrgMembership` is the current
   relationship source.
 - **Capability booleans plus taxonomies.** A single org-type enum would make a hybrid buyer/host organization awkward and mix commercial ability
   with visitor-facing labels. `canSponsor` and `canHost` can vary independently; `OrgKind` and `OrgDirectoryType` express classification only.
@@ -729,9 +729,9 @@ claim new code is implemented.
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Org schema/capabilities/status | `prisma/schema.prisma` `Organization`; `app/api/organizations/route.ts`; `app/api/organizations/[orgId]/route.ts`                                      |
 | Org status transition          | `lib/enterprise/transitions.ts` `transitionOrganization`; `app/api/admin/organizations/[orgId]/verify/route.ts`                                        |
-| Membership/invitation state    | `prisma/schema.prisma` `Invitation`/`Membership`; invitation accept and member routes under `app/api/organizations/`                                   |
+| OrgMembership/invitation state | `prisma/schema.prisma` `Invitation`/`OrgMembership`; invitation accept and member routes under `app/api/organizations/`                                |
 | Role permission                | `lib/auth/org-permissions.ts`; `lib/auth-helpers.ts` `requireOrgAccess`; `lib/dashboard/nav/organization.ts`                                           |
-| Membership guard               | `lib/enterprise/membership-guards.ts`; `lib/api/organizations/membership-transitions.ts`                                                               |
+| OrgMembership guard            | `lib/enterprise/membership-guards.ts`; `lib/api/organizations/membership-transitions.ts`                                                               |
 | JIT                            | `lib/sso/jit-membership.ts`; auth plugin in `lib/auth.ts`                                                                                              |
 | Domain/provider gates          | `app/api/organizations/[orgId]/domain-claims/`; `app/api/organizations/[orgId]/sso/`; `app/api/admin/organizations/[orgId]/sso-providers/`; `lib/sso/` |
 | Contract/program lock          | `lib/enterprise/config-lock.ts`; contract/program routes under `app/api/organizations/[orgId]/`                                                        |
@@ -850,7 +850,7 @@ The buyer and host can be separate organizations. Payment.organizationId identif
 
 The plan owner is tried first when choosing the host organization, and the expert must have an active EXPERT membership at an active canHost organization. For a personal plan with no owning org, code falls back to the consultant's oldest active canHost membership. The host rate-card selection is evaluated at the booking time, so a later rate change does not rewrite old earnings.
 
-Payout recipient is a different axis. Membership.payoutRecipient=SELF pays the expert share to ConsultantEarnings. ORGANIZATION folds that share into the host org's OrganizationEarnings. It does not change the buyer funding source.
+Payout recipient is a different axis. OrgMembership.payoutRecipient=SELF pays the expert share to ConsultantEarnings. ORGANIZATION folds that share into the host org's OrganizationEarnings. It does not change the buyer funding source.
 
 ### 3.5. Metering and atomic cap checks
 
@@ -1634,7 +1634,7 @@ transitions. The business seams are explained in [03 — Commercial axes and pro
 flowchart TD
   U["One User identity"] --> P["Personal dashboard facets"]
   U --> W["OrgWorkspaceProfile"]
-  U --> M["Membership per organization"]
+  U --> M["OrgMembership per organization"]
   P --> L["/dashboard/consultee · /dashboard/consultant"]
   W --> X["/dashboard/org-workspace/:workspaceId"]
   M --> O["/dashboard/organization/:orgId"]
@@ -1661,7 +1661,7 @@ The bare `/dashboard/organization/[orgId]` route is a role resolver:
 | LEARNER                             | `/my-program` if `canSponsor`, else `/appointments` | Own org entitlement or own sessions.                         |
 | EXPERT                              | `/compensation` if `canHost`, else `/appointments`  | Own host-org arrangement or own sessions.                    |
 | SUSPENDED member                    | `/appointments`                                     | Existing bookings remain reachable; new org work is gated.   |
-| No active/suspended Membership      | Personal dashboard resolver                         | This org is outside the caller's membership scope.           |
+| No active/suspended OrgMembership   | Personal dashboard resolver                         | This org is outside the caller's membership scope.           |
 | Platform ADMIN                      | `/home` read-only                                   | Writes belong in the backoffice.                             |
 
 `resolvePersonalDashboardHref` in `lib/labels/personal-dashboard.ts` prefers operator portfolio, then consultant facet, then consultee facet. The
@@ -1773,7 +1773,7 @@ summaries, while every drill-down into a tenant returns to `/dashboard/organizat
 | **Activity** `/activity`    | `/api/org-workspace/[id]/activity` aggregates OrgAuditLog across owned orgs with organization/category filters and cursor pagination.                                           | Read-only; switch to a tenant for a mutation.                                                                                                                |
 | **Spend** `/billing`        | `/api/org-workspace/[id]/billing` reads outstanding invoices and wallet totals across owned orgs; the totals count ACTIVE orgs, the rest sit in a collapsed "Not active" group. | Read-only. It is labelled Spend to distinguish it from a single-org Billing page.                                                                            |
 | **Settings** `/settings/**` | `/api/org-workspace/[id]/settings` reads preferences.                                                                                                                           | Default landing organization and the personal notification panel. Account security/privacy settings are personal account settings under `/settings/account`. |
-| **Create** `/create`        | Same organization creation wizard as the per-org entry point.                                                                                                                   | Creates a new Organization, owner Membership, BillingAccount when sponsor-enabled, and workspace profile if missing.                                         |
+| **Create** `/create`        | Same organization creation wizard as the per-org entry point.                                                                                                                   | Creates a new Organization, owner OrgMembership, BillingAccount when sponsor-enabled, and workspace profile if missing.                                      |
 | **Support** `/support`      | Workspace support requests and case pages.                                                                                                                                      | Scoped to the authenticated operator and authorized support request.                                                                                         |
 
 The cross-org billing and activity views do not let a portfolio ID substitute for tenant authorization. Their query helper starts from
@@ -1798,11 +1798,11 @@ link to an organization still checks active or suspended membership before rende
 
 The following names and situations are illustrative, not claims about seeded accounts.
 
-**Riya, Wipro learner.** Riya has a global `User` and LearnerProfile plus an ACTIVE LEARNER Membership at a sponsor org. The org route lands
+**Riya, Wipro learner.** Riya has a global `User` and LearnerProfile plus an ACTIVE LEARNER OrgMembership at a sponsor org. The org route lands
 her on My Program; `/my-program` reads assignments and utilization through org-scoped membership. She can see own appointments and messages, not
 the Everyone feed or other members' session content. Wipro's operations manager sees a broader appointments feed only with `operations.read`.
 
-**Aarav, host expert.** Aarav owns a global ConsultantProfile and an EXPERT Membership at a canHost org. `/compensation` shows his own effective
+**Aarav, host expert.** Aarav owns a global ConsultantProfile and an EXPERT OrgMembership at a canHost org. `/compensation` shows his own effective
 split, payout recipient and org-tagged earnings. His personal consultant dashboard continues to show only personal bookings/earnings. The payout
 recipient and rate-card override are membership-scoped, so another org can choose a different arrangement without rewriting his global identity.
 
@@ -1836,7 +1836,7 @@ multiple screens rely on.
 
 | Domain object            | Read path                                                      | Command path                                                  | Core guard                                                                                                    |
 | ------------------------ | -------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Org/member details       | `lib/data/org-details-server.ts`, `/api/organizations/[orgId]` | `PATCH/DELETE /api/organizations/[orgId]`                     | Membership + field RBAC + expectedVersion + org lifecycle + Serializable wind-down.                           |
+| Org/member details       | `lib/data/org-details-server.ts`, `/api/organizations/[orgId]` | `PATCH/DELETE /api/organizations/[orgId]`                     | OrgMembership + field RBAC + expectedVersion + org lifecycle + Serializable wind-down.                        |
 | Member list/invite       | `/members`, `/members/directory`, `/invitations`               | `/invitations`, `/members/[memberId]`, `/members/bulk-import` | Permission key + target role/capability + invitation acceptance + obligations. Direct POST `/members` is 405. |
 | Programs and assignments | `/programs`, `/programs/[programId]/assignments`               | Program, assignment and supersede routes                      | Sponsor capability, program permission, active member/contract, lock stamp, seat count and transition guards. |
 | Contracts                | `/contracts`, `/contracts/[contractId]`                        | create, activate, update, supersede                           | OWNER + sponsor capability + contract lock + state transition.                                                |
@@ -2523,7 +2523,7 @@ A recommendation becomes ready to implement when the triggering user flow, preci
 
 | Question                                    | Recommended direction                                                                                           | Main reason                                                                                    |
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Should enterprise become separate services? | Keep transaction-sensitive enterprise behavior in the shared application.                                       | Membership, utilization and funding currently benefit from a common transactional boundary.    |
+| Should enterprise become separate services? | Keep transaction-sensitive enterprise behavior in the shared application.                                       | OrgMembership, utilization and funding currently benefit from a common transactional boundary. |
 | How many configuration axes exist?          | Name the explanatory projection every time.                                                                     | Three, five and seven describe different views; none is a standalone end-to-end support proof. |
 | What should an ordinary sponsor choose?     | Start with a small explicit commercial recipe.                                                                  | Support teams and buyers need predictable obligations before unusual permutations.             |
 | What should PERSONAL overage mean?          | Describe the implemented full-card, program-metered path honestly before adding any incremental charge promise. | Its checkout call site bypasses sponsored overage settlement.                                  |
@@ -2647,7 +2647,7 @@ Marketing can describe an organization-funded pool, but the current allowance co
 
 ### 9.13. Decision 12: Keep authentication, membership and authorization distinct
 
-**Current design.** Global identity, per-organization membership, SSO policy, role permissions and tenant predicates are separate. `lib/auth/org-permissions.ts` defines the organization permission policy. `Membership` has one role per user per organization.
+**Current design.** Global identity, per-organization membership, SSO policy, role permissions and tenant predicates are separate. `lib/auth/org-permissions.ts` defines the organization permission policy. `OrgMembership` has one role per user per organization.
 
 **Recommended option.** Treat SSO as identity assurance and organizational entry policy, then authorize the requested action against current membership and scope. Keep finance powers separate from people administration. Read the permission by its action name rather than assuming every higher-looking role inherits it.
 
@@ -2677,7 +2677,7 @@ Marketing can describe an organization-funded pool, but the current allowance co
 
 ### 9.16. Decision 15: Make removal an obligations-aware orchestration
 
-**Current design.** Membership removal, suspension, erasure and organization deletion are distinct actions. Financial relationships can require retention. Existing removal helpers inspect and act on obligations; the erasure pipeline scrubs identity and stages external work.
+**Current design.** OrgMembership removal, suspension, erasure and organization deletion are distinct actions. Financial relationships can require retention. Existing removal helpers inspect and act on obligations; the erasure pipeline scrubs identity and stages external work.
 
 **Recommended option.** Continue to distinguish stopping access, cancelling future commitments, settling money and removing personal identifiers. Give the operator a truthful preview of blocked or outstanding obligations. Keep financial history attached to its preserved identifiers.
 
@@ -2855,8 +2855,8 @@ Each would be new evidence for a new design. None should be implemented from a s
 ### Identity, governance and lifecycle terms
 
 - **Capability:** an organization-level commercial ability, primarily sponsor or host, checked separately from member permissions.
-- **JIT:** just-in-time provisioning of a Membership on a successful SSO login.
-- **Membership:** the app-owned row linking a user, org, role, status, and role-specific profile/entitlements.
+- **JIT:** just-in-time provisioning of an OrgMembership on a successful SSO login.
+- **OrgMembership:** the app-owned row linking a user, org, role, status, and role-specific profile/entitlements.
 - **Org workspace:** the user-level cross-org operator portfolio keyed by `OrgWorkspaceProfile.id`.
 - **Owner proof:** a successful OWNER sign-in through an approved SSO provider, recorded on the provider before enforcement can be switched on.
 - **Supersession:** creating a new contract/program configuration and linking the prior record forward, keeping old money history attached to its
@@ -2953,7 +2953,7 @@ For example, adding a sponsor capability must not erase an existing host relatio
 
 #### Parent/root fields as an implemented organization tree
 
-Older material refers to parent or root organization relationships. Those fields are absent from the current `Organization` model. `Membership.departmentLabel` is a label within one membership; it does not grant a parent company access to another organization's members, invoices or experts.
+Older material refers to parent or root organization relationships. Those fields are absent from the current `Organization` model. `OrgMembership.departmentLabel` is a label within one membership; it does not grant a parent company access to another organization's members, invoices or experts.
 
 The replacement is explicit per-organization membership and scoped records. Two organizations sharing a brand still require separate authorization decisions. Reintroducing a hierarchy would change ownership, visibility and delegation, so it needs a deliberate design rather than a helper that assumes an old field still exists. The existing workspace aggregates access the operator already holds; it does not supply inherited tenant authority.
 
@@ -2973,7 +2973,7 @@ The current architecture keeps durable local state and external reconciliation o
 
 #### Authentication-provider membership as application authorization
 
-BetterAuth establishes authentication and supports the SSO boundary, but its Organization plugin membership is not the application's authorization source. Familiarise uses typed `Membership` records and its own invitation and permission flows. Copying provider membership into an authorization assumption would bypass application lifecycle and tenant rules.
+BetterAuth establishes authentication and supports the SSO boundary, but its Organization plugin membership is not the application's authorization source. Familiarise uses typed `OrgMembership` records and its own invitation and permission flows. Copying provider membership into an authorization assumption would bypass application lifecycle and tenant rules.
 
 A successful login answers who the caller is. It does not by itself answer which organization the caller may operate, whether membership is active, or whether a finance action is granted. The replacement is to resolve the application membership and required action in the selected organization. This distinction also matters when a session outlives a membership change; the protected request still needs the application guard.
 
@@ -2985,7 +2985,7 @@ For example, entering a colleague's email in an administrator form must not be d
 
 #### Generic role rank as the organization policy
 
-A single role ordering is an outdated explanation of organization permissions. The current action matrix contains non-linear grants: finance delegation, operational maintenance and ordinary member actions are different responsibilities. A global user role is also distinct from `Membership.role` inside one organization.
+A single role ordering is an outdated explanation of organization permissions. The current action matrix contains non-linear grants: finance delegation, operational maintenance and ordinary member actions are different responsibilities. A global user role is also distinct from `OrgMembership.role` inside one organization.
 
 An operator who may inspect invoices should not automatically acquire every member-management action merely because a diagram puts finance above another role. The replacement is an action-specific permission check composed with membership, tenant and structural gates. Keep UI affordances aligned with those grants, then enforce the same boundary at the server. A convenient role sort order is presentation data, not a complete authorization policy.
 

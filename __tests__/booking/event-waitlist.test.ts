@@ -37,7 +37,7 @@ const tx = {
     updateMany: waitlistUpdateMany,
     updateManyAndReturn,
   },
-  membership: { findMany: membershipFindMany },
+  orgMembership: { findMany: membershipFindMany },
   payment: { findMany: paymentFindMany },
   // A left free seat's latest SEAT row decides whether it may come back.
   bookingStatusHistory: { findMany: seatHistoryFindMany },
@@ -188,7 +188,7 @@ function txCalls(): string[] {
     ["waitlist.findMany", waitlistFindMany],
     ["waitlist.updateMany", waitlistUpdateMany],
     ["waitlist.updateManyAndReturn", updateManyAndReturn],
-    ["membership.findMany", membershipFindMany],
+    ["orgMembership.findMany", membershipFindMany],
     ["payment.findMany", paymentFindMany],
     ["participant.findMany", participantFindMany],
     ["outbox.createManyAndReturn", createManyAndReturn],

@@ -115,7 +115,7 @@ function buildPlanAccessClauses(
       {
         organization: {
           status: { not: "DEACTIVATED" as const },
-          memberships: {
+          orgMemberships: {
             some: {
               userId: session.user.id,
               status: "ACTIVE" as const,
@@ -354,7 +354,7 @@ async function canOrganiserRemoveParticipant(
   ) {
     return true;
   }
-  const memberships = await prisma.membership.findMany({
+  const memberships = await prisma.orgMembership.findMany({
     where: {
       userId: session.user.id,
       status: "ACTIVE",
@@ -514,7 +514,7 @@ async function canRemoveForConduct(
   }
   if (plan.collaborators.length > 0) return true;
   if (!plan.organizationId) return false;
-  const membership = await db.membership.findFirst({
+  const membership = await db.orgMembership.findFirst({
     where: {
       userId: session.user.id,
       organizationId: plan.organizationId,

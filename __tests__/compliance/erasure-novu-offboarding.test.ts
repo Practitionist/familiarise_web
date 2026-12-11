@@ -90,7 +90,7 @@ function makeDb(erased = false) {
       })),
       update: jest.fn(async () => ({})),
     },
-    membership: { findMany: jest.fn(async () => []) },
+    orgMembership: { findMany: jest.fn(async () => []) },
     payoutAccount: { findMany: jest.fn(async () => []) },
     $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
   });

@@ -221,7 +221,7 @@ export async function handleOrgPaymentSuccess(
           .create({
             data: {
               organizationId,
-              actorMembershipId: null,
+              actorOrgMembershipId: null,
               category: "WALLET",
               action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP,
               description: `Top-up amount mismatch: ${formatCurrencyAmount(paise, "INR")} expected, ${formatCurrencyAmount(gatewayAmountPaise, "INR")} charged`,
@@ -270,7 +270,7 @@ export async function handleOrgPaymentSuccess(
           .create({
             data: {
               organizationId,
-              actorMembershipId: null,
+              actorOrgMembershipId: null,
               category: "WALLET",
               action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP_CONFIRMED,
               description: `Top-up confirmed: ₹${(paise / 100).toLocaleString("en-IN")}${settledNote}${lateRefundNote}`,
@@ -310,7 +310,7 @@ export async function handleOrgPaymentSuccess(
           const newBalancePaise =
             orgRow.billingAccount?.walletBalancePaise ?? 0;
           const owners =
-            (await prisma.membership?.findMany({
+            (await prisma.orgMembership?.findMany({
               where: { organizationId, status: "ACTIVE", role: "OWNER" },
               select: { userId: true },
             })) ?? [];
@@ -385,7 +385,7 @@ export async function handleOrgPaymentSuccess(
       .create({
         data: {
           organizationId: settled.organizationId,
-          actorMembershipId: null,
+          actorOrgMembershipId: null,
           category: "INVOICE",
           action: AUDIT_ACTIONS.INVOICE.INVOICE_PAID,
           description: `Invoice ${settled.invoiceNumber} paid via webhook`,
@@ -447,7 +447,7 @@ export async function handleOrgPaymentFailure(
         .create({
           data: {
             organizationId,
-            actorMembershipId: null,
+            actorOrgMembershipId: null,
             category: "WALLET",
             action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP,
             description: "Top-up failed at gateway",
@@ -480,7 +480,7 @@ export async function handleOrgPaymentFailure(
         .create({
           data: {
             organizationId,
-            actorMembershipId: null,
+            actorOrgMembershipId: null,
             category: "INVOICE",
             action: AUDIT_ACTIONS.INVOICE.INVOICE_PAYMENT_INITIATED,
             description: "Invoice payment failed at gateway",
@@ -900,7 +900,7 @@ export async function handleRefundCreated(
                 .create({
                   data: {
                     organizationId: invoice.organizationId,
-                    actorMembershipId: null,
+                    actorOrgMembershipId: null,
                     category: "INVOICE",
                     action: AUDIT_ACTIONS.INVOICE.INVOICE_REFUNDED,
                     description: `Invoice ${invoice.invoiceNumber} refunded (${formatCurrencyAmount(amount, SETTLEMENT_CURRENCY)})`,
@@ -2868,7 +2868,7 @@ async function applyOrgChargeback(
   await tx.orgAuditLog.create({
     data: {
       organizationId,
-      actorMembershipId: null,
+      actorOrgMembershipId: null,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_REFUNDED,
       description: `Chargeback settled: ${formatCurrencyAmount(amountPaise, "INR")} ${

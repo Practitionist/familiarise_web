@@ -7,7 +7,7 @@ import { goHref } from "@/lib/dashboard/go";
 
 /**
  * #1527 — a member's own support request inside the org dashboard: "Get help"
- * on an org session and the operator's "Raise concern" land here. Membership
+ * on an org session and the operator's "Raise concern" land here. OrgMembership
  * gates the page; the request itself must be the viewer's own (the API and
  * the ticket read both key on the session user).
  */

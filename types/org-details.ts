@@ -49,7 +49,7 @@ export interface OrgDetailsResponse {
   /**
    * The caller's membership in this org. Always present in a 200
    * response: `GET /api/organizations/[orgId]` runs through
-   * `requireOrgAccess`, which either returns a real Membership, a
+   * `requireOrgAccess`, which either returns a real OrgMembership, a
    * synthesized ADMIN stub, or a 403. A null membership would mean
    * the caller bypassed the access check — not representable here.
    */

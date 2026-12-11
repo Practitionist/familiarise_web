@@ -31,7 +31,7 @@ export interface AuditDescribable {
   action: string;
   description: string;
   details: Prisma.JsonValue | null;
-  targetMembershipId: string | null;
+  targetOrgMembershipId: string | null;
 }
 
 /** The entities a page of rows names, resolved in one batch per kind. */
@@ -48,7 +48,7 @@ const num = z.number().optional().catch(undefined);
 
 const DetailsSchema = z
   .object({
-    membershipId: str,
+    orgMembershipId: str,
     contractId: str,
     successorContractId: str,
     programId: str,
@@ -215,8 +215,8 @@ export function auditReferenceIds(rows: readonly AuditDescribable[]) {
   const named = new Set<string>();
   for (const row of rows) {
     const d = DetailsSchema.parse(row.details);
-    if (row.targetMembershipId) members.add(row.targetMembershipId);
-    if (d.membershipId) members.add(d.membershipId);
+    if (row.targetOrgMembershipId) members.add(row.targetOrgMembershipId);
+    if (d.orgMembershipId) members.add(d.orgMembershipId);
     if (d.contractId) contracts.add(d.contractId);
     if (d.successorContractId) contracts.add(d.successorContractId);
     if (d.programId) programs.add(d.programId);
@@ -245,7 +245,7 @@ export async function loadAuditNameBook(
   const inOrgs = { in: orgIds };
   const [members, users, contracts, programs, invoices] = await Promise.all([
     ids.members.length
-      ? prisma.membership.findMany({
+      ? prisma.orgMembership.findMany({
           where: { id: { in: ids.members }, organizationId: inOrgs },
           select: { id: true, user: { select: { name: true, email: true } } },
         })
@@ -255,7 +255,7 @@ export async function loadAuditNameBook(
           where: {
             id: { in: ids.users },
             erasedAt: null,
-            memberships: { some: { organizationId: inOrgs } },
+            orgMemberships: { some: { organizationId: inOrgs } },
           },
           select: { id: true, name: true, email: true },
         })
@@ -350,7 +350,7 @@ function composeFromDetails(
   };
   const invoice = (id: string | undefined) =>
     (id && book.invoices.get(id)) || null;
-  const subject = member(d.membershipId ?? row.targetMembershipId);
+  const subject = member(d.orgMembershipId ?? row.targetOrgMembershipId);
   const role = grantLabel(d.role, d.persona);
 
   switch (row.action) {
@@ -413,7 +413,7 @@ function composeFromDetails(
     }
     case "PROGRAM_ASSIGNED": {
       const p = program(d.programId);
-      if (!p || !d.membershipId) return null;
+      if (!p || !d.orgMembershipId) return null;
       return `${subject ?? "A member"} assigned to ${p}`;
     }
     case "ASSIGNMENT_CLOSED_BY_CONTRACT": {

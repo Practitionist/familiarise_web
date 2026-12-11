@@ -42,7 +42,7 @@ type MembershipRow = {
 };
 const memberships: MembershipRow[] = [];
 const fakePrisma = {
-  membership: {
+  orgMembership: {
     findUnique: async ({
       where,
     }: {

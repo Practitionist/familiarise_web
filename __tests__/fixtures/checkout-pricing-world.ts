@@ -26,7 +26,7 @@ export const pricingTx = {
   referralProgramConfig: reads("findUnique"),
   expertCustomerRelationship: reads("findUnique"),
   expertFeeWaiver: reads("findFirst"),
-  membership: reads("findFirst"),
+  orgMembership: reads("findFirst"),
 };
 
 /** `lib/prisma` whose `$transaction` runs its callback on `pricingTx`. */
@@ -49,7 +49,7 @@ export function arrangeMarketplaceSubscription(listPaise: number): void {
     pricingTx.referral.findFirst,
     pricingTx.expertCustomerRelationship.findUnique,
     pricingTx.expertFeeWaiver.findFirst,
-    pricingTx.membership.findFirst,
+    pricingTx.orgMembership.findFirst,
   ];
   for (const read of unset) read.mockResolvedValue(null);
   for (const list of [

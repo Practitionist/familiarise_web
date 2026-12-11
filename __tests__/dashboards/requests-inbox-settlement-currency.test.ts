@@ -40,7 +40,7 @@ beforeEach(() => {
   serveProjected("consultation", [awaitingConsultation]);
   serveProjected("mentorship", [paidUnallocatedSubscription]);
   serveProjected("trial", [awaitingTrial]);
-  m.membership.findMany.mockResolvedValue([]);
+  m.orgMembership.findMany.mockResolvedValue([]);
 });
 
 it.each([

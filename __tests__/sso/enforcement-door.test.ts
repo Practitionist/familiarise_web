@@ -26,7 +26,7 @@ const tx = {
     upsert: jest.fn(async () => ({ id: "settings_1" })),
   },
   orgDomainClaim: { findMany: jest.fn(async () => []) },
-  membership: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: jest.fn(async () => []) },
   session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   opsActionLog: { create: jest.fn(async () => ({ id: "row" })) },
 };

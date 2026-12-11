@@ -27,12 +27,12 @@ const row = (
   action: string,
   description: string,
   details: unknown,
-  targetMembershipId: string | null = null,
+  targetOrgMembershipId: string | null = null,
 ) => ({
   id,
   organizationId: ORG,
-  actorMembershipId: null,
-  targetMembershipId,
+  actorOrgMembershipId: null,
+  targetOrgMembershipId,
   category,
   action,
   description,
@@ -72,7 +72,7 @@ const AUDIT_ROWS = [
     "CONSENT",
     "CONSENT_GRANTED",
     `Consent granted for member ${MEMBER_A}`,
-    { membershipId: MEMBER_A, version: 1 },
+    { orgMembershipId: MEMBER_A, version: 1 },
     MEMBER_A,
   ),
   row(
@@ -91,7 +91,7 @@ const AUDIT_ROWS = [
       programId: PROGRAM,
       contractId: CONTRACT,
       assignmentId: SEAT,
-      membershipId: MEMBER_B,
+      orgMembershipId: MEMBER_B,
       contractStatus: "EXPIRED",
     },
   ),
@@ -198,7 +198,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     orgAuditLog: { findMany: (args: unknown) => mockAuditFindMany(args) },
-    membership: {
+    orgMembership: {
       findMany: async (args: Where) => {
         if (args.where?.role === "OWNER") {
           return [

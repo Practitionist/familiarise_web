@@ -84,10 +84,10 @@ export async function writeCheckoutPayment(
     const planOwnerOrgId = bookedPlan?.organizationId ?? null;
     if (
       bookedPlan?.expertProfileId &&
-      typeof tx.membership?.findFirst === "function"
+      typeof tx.orgMembership?.findFirst === "function"
     ) {
       const ownerMembership = planOwnerOrgId
-        ? await tx.membership.findFirst({
+        ? await tx.orgMembership.findFirst({
             where: {
               expertProfileId: bookedPlan.expertProfileId,
               persona: "EXPERT",
@@ -100,7 +100,7 @@ export async function writeCheckoutPayment(
         : null;
       const hostMembership =
         ownerMembership ??
-        (await tx.membership.findFirst({
+        (await tx.orgMembership.findFirst({
           where: {
             expertProfileId: bookedPlan.expertProfileId,
             persona: "EXPERT",

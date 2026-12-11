@@ -20,11 +20,11 @@ document is the argument against that, because the three are not three views of
 one thing — they are three different questions that happen to arrive in the same
 request.
 
-| #   | Matrix                               | Cardinality | Key               | Source                                                                           |
-| --- | ------------------------------------ | ----------- | ----------------- | -------------------------------------------------------------------------------- |
-| 1   | `PlatformRole`                       | 5 values    | `User.role`       | `prisma/schema.prisma:6618`                                                      |
-| 2   | `OrgRole` × `OrgSurface`             | 7 × 57      | `Membership.role` | [`lib/auth/org-permissions.ts`](../../lib/auth/org-permissions.ts)               |
-| 3   | `PlatformRole` × `BackofficeSurface` | 5 × 49      | `User.role`       | [`lib/auth/backoffice-permissions.ts`](../../lib/auth/backoffice-permissions.ts) |
+| #   | Matrix                               | Cardinality | Key                  | Source                                                                           |
+| --- | ------------------------------------ | ----------- | -------------------- | -------------------------------------------------------------------------------- |
+| 1   | `PlatformRole`                       | 5 values    | `User.role`          | `prisma/schema.prisma:6618`                                                      |
+| 2   | `OrgRole` × `OrgSurface`             | 7 × 57      | `OrgMembership.role` | [`lib/auth/org-permissions.ts`](../../lib/auth/org-permissions.ts)               |
+| 3   | `PlatformRole` × `BackofficeSurface` | 5 × 49      | `User.role`          | [`lib/auth/backoffice-permissions.ts`](../../lib/auth/backoffice-permissions.ts) |
 
 A fourth axis exists and is **not** in this folder: the session count, which is
 a property of one _purchased subscription_ and is owned by
@@ -74,7 +74,7 @@ membership persona that grants the two member-facing surfaces.
 | `MAINTAINER`    | 80   | `SUPPORT` | 30   |
 | `BILLING_ADMIN` | 70   | `MEMBER`  | 10   |
 
-`Membership.persona` (`EXPERT`, `LEARNER` or none) says which side of a session
+`OrgMembership.persona` (`EXPERT`, `LEARNER` or none) says which side of a session
 the member sits on there. Any rung may hold one and `MEMBER` must; two CHECK
 constraints in `prisma/sql/check-constraints.sql` keep the persona and its
 profile link together.
@@ -231,7 +231,7 @@ with no row does not exist.
 **2. `ac` has no org scoping.** It answers "may this _role_ do X" and has no
 notion of _which_ organisation. `MAINTAINER` of org A and `MAINTAINER` of org B
 are the same string. The org axis is inherently two-keyed — `(orgId, role)` —
-and a statement list cannot be scoped per row of a `Membership` table.
+and a statement list cannot be scoped per row of a `OrgMembership` table.
 
 **3. `hasPermission` is role-name lookup, not a policy engine, so we do not
 put a security guard on it.** In the installed `better-auth@1.7.14`
@@ -283,7 +283,7 @@ Every session limit routes through the counter.
 
 |                          | Platform                                 | Organisation                           | Back office                                       |
 | ------------------------ | ---------------------------------------- | -------------------------------------- | ------------------------------------------------- |
-| **Key**                  | `User.role`                              | `Membership.role`                      | `User.role`                                       |
+| **Key**                  | `User.role`                              | `OrgMembership.role`                   | `User.role`                                       |
 | **Shape**                | 4 values                                 | 6 × 57 matrix plus 2 persona grants    | 5 × 49 matrix                                     |
 | **Answers**              | "is this person an operator?"            | "what may this member do in this org?" | "which internal surface may this operator reach?" |
 | **Enforced by**          | `isPrivileged` (inside a handler)        | `requireOrgAccess`                     | `requireBackofficeSurface`                        |

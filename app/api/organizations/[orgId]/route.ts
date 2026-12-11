@@ -306,7 +306,7 @@ async function verifyCanDisableHost(
 ): Promise<void> {
   if (bodyCanHost !== false) return;
   const [experts, pendingPayouts, unsettledEarnings] = await Promise.all([
-    tx.membership.count({
+    tx.orgMembership.count({
       where: {
         organizationId: orgId,
         persona: "EXPERT",
@@ -687,7 +687,7 @@ export async function PATCH(
           await tx.orgAuditLog.create({
             data: {
               organizationId: orgId,
-              actorMembershipId: access.member.id,
+              actorOrgMembershipId: access.member.id,
               category: "SETTINGS",
               action: AUDIT_ACTIONS.SETTINGS.SETTINGS_CHANGED,
               description: "Organization record updated",
@@ -704,7 +704,7 @@ export async function PATCH(
             await tx.orgAuditLog.create({
               data: {
                 organizationId: orgId,
-                actorMembershipId: access.member.id,
+                actorOrgMembershipId: access.member.id,
                 category: "SYSTEM",
                 action: AUDIT_ACTIONS.SYSTEM.STREAM_RETENTION_CHANGED,
                 description: "Recording retention window changed",
@@ -959,7 +959,7 @@ export async function DELETE(
             },
             audit: {
               organizationId: orgId,
-              actorMembershipId: access.member.id,
+              actorOrgMembershipId: access.member.id,
               category: "SETTINGS",
               action: AUDIT_ACTIONS.SETTINGS.ORG_SOFT_DELETED,
               description:

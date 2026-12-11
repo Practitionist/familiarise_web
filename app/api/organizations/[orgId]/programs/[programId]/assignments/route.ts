@@ -43,18 +43,18 @@ import { getAppUrl } from "@/lib/url";
 
 const CreateBodySchema = z
   .object({
-    membershipId: z.string().min(1).optional(),
-    membershipIds: z.array(z.string().min(1)).min(1).max(100).optional(),
+    orgMembershipId: z.string().min(1).optional(),
+    orgMembershipIds: z.array(z.string().min(1)).min(1).max(100).optional(),
     periodStart: z.coerce.date(),
     periodEnd: z.coerce.date(),
   })
   .refine(
     (data) =>
-      Boolean(data.membershipId) ||
-      Boolean(data.membershipIds && data.membershipIds.length > 0),
+      Boolean(data.orgMembershipId) ||
+      Boolean(data.orgMembershipIds && data.orgMembershipIds.length > 0),
     {
-      message: "membershipId or membershipIds is required",
-      path: ["membershipId"],
+      message: "orgMembershipId or orgMembershipIds is required",
+      path: ["orgMembershipId"],
     },
   );
 
@@ -91,17 +91,17 @@ export async function GET(
 
   const canReadAll = hasOrgPermission(access.member, "programs.read");
   const url = new URL(req.url);
-  const membershipId = canReadAll
-    ? (url.searchParams.get("membershipId") ?? undefined)
+  const orgMembershipId = canReadAll
+    ? (url.searchParams.get("orgMembershipId") ?? undefined)
     : access.member.id;
 
   const assignments = await prisma.programAssignment.findMany({
     where: {
       programId,
-      ...(membershipId && { membershipId }),
+      ...(orgMembershipId && { orgMembershipId }),
     },
     include: {
-      membership: {
+      orgMembership: {
         select: {
           id: true,
           role: true,
@@ -129,7 +129,7 @@ async function assignSingleMembershipInTx(
     orgName: string;
     programId: string;
     programName: string;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
     singleMembershipId: string;
     body: CreateAssignmentBody;
   },
@@ -137,19 +137,19 @@ async function assignSingleMembershipInTx(
   const { orgId, orgName, programId, programName, singleMembershipId, body } =
     args;
   const checked = checkAssignee(
-    await tx.membership.findFirst({
+    await tx.orgMembership.findFirst({
       where: { id: singleMembershipId, organizationId: orgId },
       select: ASSIGNEE_SELECT,
     }),
     singleMembershipId,
-    args.actorMembershipId,
+    args.actorOrgMembershipId,
   );
   if (!checked.ok) return checked;
   const { membership } = checked;
 
   const { assignment, created } = await claimProgramAssignment(tx, {
     programId,
-    membershipId: singleMembershipId,
+    orgMembershipId: singleMembershipId,
     periodStart: body.periodStart,
     periodEnd: body.periodEnd,
   });
@@ -169,7 +169,7 @@ async function assignSingleMembershipInTx(
       payload: {
         assignmentId: assignment.id,
         programId,
-        membershipId: singleMembershipId,
+        orgMembershipId: singleMembershipId,
         userId: membership.userId,
         periodStart: body.periodStart.toISOString(),
         periodEnd: body.periodEnd.toISOString(),
@@ -198,14 +198,14 @@ async function assignSingleMembershipInTx(
   await tx.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId: args.actorMembershipId,
-      targetMembershipId: singleMembershipId,
+      actorOrgMembershipId: args.actorOrgMembershipId,
+      targetOrgMembershipId: singleMembershipId,
       category: "PROGRAM",
       action: AUDIT_ACTIONS.PROGRAM.PROGRAM_ASSIGNED,
       description: `Assigned a member to program "${programName}"`,
       details: {
         programId,
-        membershipId: singleMembershipId,
+        orgMembershipId: singleMembershipId,
         periodStart: body.periodStart.toISOString(),
         periodEnd: body.periodEnd.toISOString(),
       },
@@ -226,22 +226,22 @@ async function assignBulkMembershipsInTx(
   args: {
     orgId: string;
     programId: string;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
     targetMembershipIds: string[];
     body: CreateAssignmentBody;
   },
 ) {
   const { orgId, programId, targetMembershipIds, body } = args;
-  const foundMemberships = await tx.membership.findMany({
+  const foundMemberships = await tx.orgMembership.findMany({
     where: { id: { in: targetMembershipIds }, organizationId: orgId },
     select: ASSIGNEE_SELECT,
   });
   const membershipById = new Map(foundMemberships.map((m) => [m.id, m]));
-  for (const targetMembershipId of targetMembershipIds) {
+  for (const targetOrgMembershipId of targetMembershipIds) {
     const checked = checkAssignee(
-      membershipById.get(targetMembershipId) ?? null,
-      targetMembershipId,
-      args.actorMembershipId,
+      membershipById.get(targetOrgMembershipId) ?? null,
+      targetOrgMembershipId,
+      args.actorOrgMembershipId,
     );
     if (!checked.ok) return checked;
   }
@@ -249,34 +249,34 @@ async function assignBulkMembershipsInTx(
   const overlapping = await tx.programAssignment.findFirst({
     where: {
       programId,
-      membershipId: { in: targetMembershipIds },
+      orgMembershipId: { in: targetMembershipIds },
       status: "ACTIVE",
       periodStart: { lt: body.periodEnd, not: body.periodStart },
       periodEnd: { gt: body.periodStart },
     },
-    select: { membershipId: true },
+    select: { orgMembershipId: true },
   });
   if (overlapping) {
     throw new ProgramAssignmentOverlapError(
       programId,
-      overlapping.membershipId,
+      overlapping.orgMembershipId,
     );
   }
 
   const existingExact = await tx.programAssignment.findMany({
     where: {
       programId,
-      membershipId: { in: targetMembershipIds },
+      orgMembershipId: { in: targetMembershipIds },
       periodStart: body.periodStart,
     },
-    select: { membershipId: true },
+    select: { orgMembershipId: true },
   });
-  const existingExactSet = new Set(existingExact.map((e) => e.membershipId));
+  const existingExactSet = new Set(existingExact.map((e) => e.orgMembershipId));
 
   const ins = await tx.programAssignment.createMany({
-    data: targetMembershipIds.map((membershipId) => ({
+    data: targetMembershipIds.map((orgMembershipId) => ({
       programId,
-      membershipId,
+      orgMembershipId,
       periodStart: body.periodStart,
       periodEnd: body.periodEnd,
     })),
@@ -287,26 +287,26 @@ async function assignBulkMembershipsInTx(
   const rows = await tx.programAssignment.findMany({
     where: {
       programId,
-      membershipId: { in: targetMembershipIds },
+      orgMembershipId: { in: targetMembershipIds },
       periodStart: body.periodStart,
     },
   });
-  const rowByMembershipId = new Map(rows.map((r) => [r.membershipId, r]));
+  const rowByMembershipId = new Map(rows.map((r) => [r.orgMembershipId, r]));
   const createdAssignments = targetMembershipIds
     .map((id) => rowByMembershipId.get(id))
     .filter((r): r is NonNullable<typeof r> => Boolean(r));
 
   await tx.orgAuditLog.createMany({
-    data: targetMembershipIds.map((targetMembershipId) => ({
+    data: targetMembershipIds.map((targetOrgMembershipId) => ({
       organizationId: orgId,
-      actorMembershipId: args.actorMembershipId,
-      targetMembershipId,
+      actorOrgMembershipId: args.actorOrgMembershipId,
+      targetOrgMembershipId,
       category: "PROGRAM" as const,
       action: AUDIT_ACTIONS.PROGRAM.PROGRAM_ASSIGNED,
       description: "Assigned a member to a program",
       details: {
         programId,
-        membershipId: targetMembershipId,
+        orgMembershipId: targetOrgMembershipId,
         periodStart: body.periodStart.toISOString(),
         periodEnd: body.periodEnd.toISOString(),
       },
@@ -314,12 +314,12 @@ async function assignBulkMembershipsInTx(
   });
 
   const newlyCreatedAssignments = createdAssignments.filter(
-    (a) => !existingExactSet.has(a.membershipId),
+    (a) => !existingExactSet.has(a.orgMembershipId),
   );
   const newlyAssignedTargets: Array<{ assignmentId: string; userId: string }> =
     [];
   for (const created of newlyCreatedAssignments) {
-    const targetUserId = membershipById.get(created.membershipId)?.userId;
+    const targetUserId = membershipById.get(created.orgMembershipId)?.userId;
     await dispatchWebhookEvent({
       prisma: tx,
       organizationId: orgId,
@@ -327,7 +327,7 @@ async function assignBulkMembershipsInTx(
       payload: {
         assignmentId: created.id,
         programId,
-        membershipId: created.membershipId,
+        orgMembershipId: created.orgMembershipId,
         userId: targetUserId,
         periodStart: body.periodStart.toISOString(),
         periodEnd: body.periodEnd.toISOString(),
@@ -367,7 +367,7 @@ function buildAssignmentErrorResponse(
   includeMembershipId: boolean,
 ): NextResponse {
   const extraMember = includeMembershipId
-    ? { membershipId: outcome.membershipId }
+    ? { orgMembershipId: outcome.orgMembershipId }
     : {};
   if (outcome.code === "SELF") {
     return NextResponse.json(
@@ -465,7 +465,8 @@ export async function POST(
 
   const targetMembershipIds = Array.from(
     new Set(
-      body.membershipIds ?? (body.membershipId ? [body.membershipId] : []),
+      body.orgMembershipIds ??
+        (body.orgMembershipId ? [body.orgMembershipId] : []),
     ),
   );
 
@@ -494,14 +495,14 @@ export async function POST(
                 orgName: access.org.name,
                 programId,
                 programName,
-                actorMembershipId: access.member.id,
+                actorOrgMembershipId: access.member.id,
                 singleMembershipId: targetMembershipIds[0],
                 body,
               })
             : assignBulkMembershipsInTx(tx, {
                 orgId,
                 programId,
-                actorMembershipId: access.member.id,
+                actorOrgMembershipId: access.member.id,
                 targetMembershipIds,
                 body,
               }),
@@ -510,7 +511,10 @@ export async function POST(
     );
 
     if (!outcome.ok) {
-      return buildAssignmentErrorResponse(outcome, Boolean(body.membershipIds));
+      return buildAssignmentErrorResponse(
+        outcome,
+        Boolean(body.orgMembershipIds),
+      );
     }
 
     const stagedBells = [...outcome.stagedBells];
@@ -560,13 +564,13 @@ export async function POST(
     if (
       err instanceof Error &&
       err.name === "ProgramAssignmentOverlapError" &&
-      "membershipId" in err
+      "orgMembershipId" in err
     ) {
       return NextResponse.json(
         {
           error: err.message,
           code: "ASSIGNMENT_OVERLAP",
-          membershipId: err.membershipId,
+          orgMembershipId: err.orgMembershipId,
         },
         { status: 409 },
       );

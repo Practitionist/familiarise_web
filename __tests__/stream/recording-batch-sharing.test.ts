@@ -50,7 +50,7 @@ jest.mock("../../lib/prisma", () => ({
     $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
     user: { findMany: jest.fn(async () => []), findUnique: jest.fn() },
     organization: { findMany: jest.fn(async () => []) },
-    membership: { findFirst: jest.fn(async () => null) },
+    orgMembership: { findFirst: jest.fn(async () => null) },
   },
 }));
 

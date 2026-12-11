@@ -52,8 +52,8 @@ export async function GET(
     ...(q && { user: { name: { contains: q, mode: "insensitive" as const } } }),
   };
   const [total, rows] = await prisma.$transaction([
-    prisma.membership.count({ where }),
-    prisma.membership.findMany({
+    prisma.orgMembership.count({ where }),
+    prisma.orgMembership.findMany({
       where,
       select: {
         id: true,

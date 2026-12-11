@@ -125,8 +125,8 @@ export const CUTOVER_MIGRATIONS: PlannedMigration[] = [
       "Organisations: members, billing accounts, contracts, seats, credit pools, usage, invitations, SSO and the audit log.",
     takes: keys(`
     relation: BillingAccount BillingSubscription BookingUtilization Contract
-      CreditPoolConfig Invitation LicensedSeatConfig Membership OrgAuditLog
-      OrgDomainClaim Organization OverageEvent ProgramAssignment PurchaseOrder
+      CreditPoolConfig Invitation LicensedSeatConfig OrgAuditLog OrgDomainClaim
+      OrgMembership Organization OverageEvent ProgramAssignment PurchaseOrder
       SsoProvider UsageLedgerEntry
     function: assert_org_audit_log_append_only assert_usage_ledger_entry_immutable
     `),

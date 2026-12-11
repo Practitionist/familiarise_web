@@ -31,7 +31,7 @@ flowchart LR
   PROVIDER --> APPROVE["3. Staff approval<br/>domainVerified=true"]
   APPROVE --> PROVE["4. OWNER signs in via SSO<br/>provenAt set"]
   PROVE --> ENFORCE["5. enforceSSO=true<br/>optional"]
-  APPROVE --> JIT["SSO sign-in<br/>JIT into Membership"]
+  APPROVE --> JIT["SSO sign-in<br/>JIT into OrgMembership"]
 ```
 
 1. **Claim and verify domains.** An OWNER creates an `OrgDomainClaim`
@@ -123,7 +123,7 @@ one identity per provider.
 
 Every SSO login runs `provisionUser` → `provisionSsoMembership`
 (`lib/sso/jit-membership.ts`) after the claim checks. A first login writes a
-typed `Membership` row in the provider's org.
+typed `OrgMembership` row in the provider's org.
 
 - **Role.** If the email has a pending invitation to that org, its role is used
   and the invitation is marked accepted in the same transaction. Otherwise the

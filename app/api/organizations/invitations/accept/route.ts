@@ -1,7 +1,7 @@
 /**
  * POST /api/organizations/invitations/accept
  *
- * Accepts a pending `Invitation` by id and creates the typed `Membership`
+ * Accepts a pending `Invitation` by id and creates the typed `OrgMembership`
  * row in the same transaction.
  *
  * Token race: two concurrent accepts from the same email could both pass
@@ -144,7 +144,7 @@ export async function POST(req: NextRequest) {
   }
 
   // ENT-5: A second concurrent accept for the same (user, org) pair can
-  // race past the in-tx existence check and hit P2002 on Membership's
+  // race past the in-tx existence check and hit P2002 on OrgMembership's
   // (userId, organizationId) unique. Retry once: the second attempt will
   // see the row created by the winner and fall into the alreadyMember
   // idempotent branch. Bound the retry to keep this from masking real
@@ -272,13 +272,13 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // The user may already hold a Membership here from SSO JIT.
+      // The user may already hold an OrgMembership here from SSO JIT.
       // A live row makes the accept idempotent, so the button is safe to
       // click twice. A REMOVED row, or a PENDING row from a pre-#1846 bulk
       // import, is what an invitation brings back: accepting is the only
       // door into ACTIVE for it (#1846 bucket C). An ERASED tombstone never
       // comes back.
-      const existing = await tx.membership.findUnique({
+      const existing = await tx.orgMembership.findUnique({
         where: {
           userId_organizationId: {
             userId,
@@ -348,8 +348,8 @@ export async function POST(req: NextRequest) {
       await tx.orgAuditLog.create({
         data: {
           organizationId: inv.organizationId,
-          actorMembershipId: created.id,
-          targetMembershipId: created.id,
+          actorOrgMembershipId: created.id,
+          targetOrgMembershipId: created.id,
           category: "MEMBER",
           action: AUDIT_ACTIONS.MEMBER.INVITE_ACCEPTED,
           description: `Accepted the invitation to join as ${joinLabel}`,
@@ -367,7 +367,7 @@ export async function POST(req: NextRequest) {
         organizationId: inv.organizationId,
         eventType: "member.added",
         payload: {
-          membershipId: created.id,
+          orgMembershipId: created.id,
           userId,
           role: normalizedRole,
           persona,
@@ -408,15 +408,15 @@ export async function POST(req: NextRequest) {
       const stagedWelcome = await stageOrgWelcomeEmail(
         {
           userId,
-          membershipId: created.id,
+          orgMembershipId: created.id,
           orgName: org.name,
           role: joinLabel,
           dashboardUrl: `${origin}/dashboard/organization/${inv.organizationId}/home`,
         },
         tx,
       );
-      const operatorRows = tx.membership?.findMany
-        ? await tx.membership.findMany({
+      const operatorRows = tx.orgMembership?.findMany
+        ? await tx.orgMembership.findMany({
             where: {
               organizationId: inv.organizationId,
               status: "ACTIVE",
@@ -430,7 +430,7 @@ export async function POST(req: NextRequest) {
         tx,
         {
           recipientUserIds: operatorRows.map((r) => r.userId),
-          membershipId: created.id,
+          orgMembershipId: created.id,
           orgName: org.name,
           role: joinLabel,
           memberName: accepteeName,
@@ -453,7 +453,7 @@ export async function POST(req: NextRequest) {
 
   /** A first-time joiner. */
   async function createMembership(tx: Tx, roleData: RoleData) {
-    return tx.membership.create({
+    return tx.orgMembership.create({
       data: {
         userId,
         organizationId: inv.organizationId,
@@ -465,19 +465,19 @@ export async function POST(req: NextRequest) {
 
   /**
    * A removed member invited back (or a legacy PENDING import row) keeps the
-   * same Membership row, so ProgramAssignment and audit FKs stay intact. The
+   * same OrgMembership row, so ProgramAssignment and audit FKs stay intact. The
    * invitation's role and persona apply: "remove, then re-invite with the new
    * persona" is exactly how a learner becomes an expert. The CAS refuses a row that
    * changed underneath (for example an erasure landing first).
    */
-  async function rejoin(tx: Tx, membershipId: string, roleData: RoleData) {
+  async function rejoin(tx: Tx, orgMembershipId: string, roleData: RoleData) {
     await transitionMembership(tx, {
-      where: { id: membershipId, organizationId: inv.organizationId },
+      where: { id: orgMembershipId, organizationId: inv.organizationId },
       to: "ACTIVE",
       data: roleData,
     });
-    const rejoined = await tx.membership.findUniqueOrThrow({
-      where: { id: membershipId },
+    const rejoined = await tx.orgMembership.findUniqueOrThrow({
+      where: { id: orgMembershipId },
     });
     if (rejoined.persona === "EXPERT" && rejoined.expertProfileId) {
       await recomputeConsultantIsIndependent(tx, rejoined.expertProfileId);

@@ -22,7 +22,7 @@ import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { auditPayoutRecipientChange } from "@/lib/api/organizations/membership-transitions";
 
 const PatchBodySchema = z.object({
-  membershipId: z.string().min(1),
+  orgMembershipId: z.string().min(1),
   payoutRecipient: z.enum(["SELF", "ORGANIZATION"]),
 });
 
@@ -34,7 +34,7 @@ import { requireFreshSession } from "@/lib/auth/step-up";
 const ROUTABLE_EXPERT = {
   persona: "EXPERT" as const,
   status: { notIn: ["REMOVED", "ERASED"] as MemberStatus[] },
-} satisfies Prisma.MembershipWhereInput;
+} satisfies Prisma.OrgMembershipWhereInput;
 
 export async function GET(
   _req: NextRequest,
@@ -47,7 +47,7 @@ export async function GET(
   });
   if (access.error) return access.error;
 
-  const rows = await prisma.membership.findMany({
+  const rows = await prisma.orgMembership.findMany({
     where: { organizationId: orgId, ...ROUTABLE_EXPERT },
     select: {
       id: true,
@@ -59,7 +59,7 @@ export async function GET(
 
   return NextResponse.json({
     data: rows.map((r) => ({
-      membershipId: r.id,
+      orgMembershipId: r.id,
       name: r.user.name,
       payoutRecipient: r.payoutRecipient,
     })),
@@ -95,12 +95,16 @@ export async function PATCH(
     // a bad body is not a user error worth describing field by field.
     return NextResponse.json({ error: "Invalid body" }, { status: 400 });
   }
-  const { membershipId, payoutRecipient } = parsed.data;
+  const { orgMembershipId, payoutRecipient } = parsed.data;
 
   try {
     const outcome = await prisma.$transaction(async (tx) => {
-      const current = await tx.membership.findFirst({
-        where: { id: membershipId, organizationId: orgId, persona: "EXPERT" },
+      const current = await tx.orgMembership.findFirst({
+        where: {
+          id: orgMembershipId,
+          organizationId: orgId,
+          persona: "EXPERT",
+        },
         select: { id: true, status: true, payoutRecipient: true },
       });
       if (!current) return "NOT_FOUND" as const;
@@ -112,7 +116,7 @@ export async function PATCH(
       // CAS on the value read above: a concurrent change or role move
       // matches zero rows and answers 409, so the audit row never records a
       // "from" value that was not the one replaced.
-      const { count } = await tx.membership.updateMany({
+      const { count } = await tx.orgMembership.updateMany({
         where: {
           id: current.id,
           payoutRecipient: current.payoutRecipient,
@@ -124,8 +128,8 @@ export async function PATCH(
 
       await auditPayoutRecipientChange(tx, {
         organizationId: orgId,
-        actorMembershipId: access.member.id,
-        targetMembershipId: current.id,
+        actorOrgMembershipId: access.member.id,
+        targetOrgMembershipId: current.id,
         from: current.payoutRecipient,
         to: payoutRecipient,
         viaRoleChange: false,
@@ -155,7 +159,7 @@ export async function PATCH(
         { status: 409 },
       );
     }
-    return NextResponse.json({ data: { membershipId, payoutRecipient } });
+    return NextResponse.json({ data: { orgMembershipId, payoutRecipient } });
   } catch (err) {
     Sentry.captureException(err, { tags: { subsystem: "organizations" } });
     throw err;

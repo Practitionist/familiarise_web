@@ -66,7 +66,7 @@ async function writeOrgAudit(
     await tx.orgAuditLog.create({
       data: {
         organizationId,
-        actorMembershipId: null,
+        actorOrgMembershipId: null,
         category: "SYSTEM",
         action:
           kind === "READ"

@@ -142,7 +142,7 @@ const MemberStatusSchema = z.enum(MEMBER_LIST_STATUSES);
 export const MemberRowSchema = z.object({
   id: z.string(),
   // memberId is the BetterAuth bridge row id — server returns it for
-  // legacy callers; the dashboard mostly uses `id` (Membership.id).
+  // legacy callers; the dashboard mostly uses `id` (OrgMembership.id).
   memberId: z.string().optional(),
   role: MemberRoleSchema,
   persona: PersonaSchema.nullable(),

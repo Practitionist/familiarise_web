@@ -22,7 +22,7 @@ jest.mock("@/lib/auth-server", () => ({
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    membership: { findFirst: (args: unknown) => mockMembership(args) },
+    orgMembership: { findFirst: (args: unknown) => mockMembership(args) },
   },
 }));
 jest.mock("@/lib/data/plan-details", () => ({

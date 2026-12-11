@@ -67,7 +67,7 @@ jest.mock("@/lib/prisma", () => ({
       findMany: () => Promise.resolve([]),
       count: () => Promise.resolve(0),
     },
-    membership: { findMany: () => Promise.resolve([]) },
+    orgMembership: { findMany: () => Promise.resolve([]) },
   },
 }));
 jest.mock("@/lib/appointments/report-anomalies", () => ({

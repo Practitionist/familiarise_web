@@ -26,7 +26,7 @@ export async function resolveRecordingWriteAccess(
   );
   if (facts.host) return { allowed: true, via: "host" };
   if (facts.groupPlanOrgId) {
-    const membership = await prisma.membership.findFirst({
+    const membership = await prisma.orgMembership.findFirst({
       where: {
         organizationId: facts.groupPlanOrgId,
         userId: user.id,

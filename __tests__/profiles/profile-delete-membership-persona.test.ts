@@ -33,7 +33,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn(async () => ({ userId: "u-1" })),
       delete: (...a: unknown[]) => mockLearnerDelete(...a),
     },
-    membership: { count: (...a: unknown[]) => mockMembershipCount(...a) },
+    orgMembership: { count: (...a: unknown[]) => mockMembershipCount(...a) },
     consultation: { count: jest.fn(async () => 0) },
     mentorship: { count: jest.fn(async () => 0) },
     webinar: { count: jest.fn(async () => 0) },

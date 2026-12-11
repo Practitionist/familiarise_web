@@ -188,7 +188,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     prisma.organization.findUnique({
       where: { slug: "wipro" },
       include: {
-        memberships: {
+        orgMemberships: {
           where: { status: "ACTIVE" },
           include: {
             user: {
@@ -207,7 +207,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     prisma.organization.findUnique({
       where: { slug: "learnpro-academy" },
       include: {
-        memberships: {
+        orgMemberships: {
           where: {
             persona: "EXPERT",
             status: "ACTIVE",
@@ -227,7 +227,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     prisma.organization.findUnique({
       where: { slug: "iit-madras" },
       include: {
-        memberships: {
+        orgMemberships: {
           where: { status: "ACTIVE" },
           include: {
             user: {
@@ -302,13 +302,13 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
   //    - Booking 1: Within ₹10K price cap (₹8,000)
   //    - Booking 2: Exceeds ₹10K price cap (₹12,000 -> ₹2,000 CHARGE_ORG overage)
   // -------------------------------------------------------------------------
-  const wiproLearners = wipro.memberships.filter(
+  const wiproLearners = wipro.orgMemberships.filter(
     (m) =>
       m.persona === "LEARNER" &&
       m.user.learnerProfile &&
       m.programAssignments.length > 0,
   );
-  const learnProExperts = learnPro.memberships.filter(
+  const learnProExperts = learnPro.orgMemberships.filter(
     (m) => m.expertProfile !== null,
   );
 
@@ -405,7 +405,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     await prisma.usageLedgerEntry.create({
       data: {
         programAssignmentId: assignment.id,
-        membershipId: learnerMembership.id,
+        orgMembershipId: learnerMembership.id,
         paymentId: payment.id,
         engagementsConsumed: 1,
         priceAtBookingPaise: totalPricePaise,
@@ -492,13 +492,13 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
   // -------------------------------------------------------------------------
   // 3. IIT Madras (HYBRID) student booking an IIT professor via CREDIT_POOL
   // -------------------------------------------------------------------------
-  const iitStudents = iitMadras.memberships.filter(
+  const iitStudents = iitMadras.orgMemberships.filter(
     (m) =>
       m.persona === "LEARNER" &&
       m.user.learnerProfile &&
       m.programAssignments.length > 0,
   );
-  const iitExperts = iitMadras.memberships.filter(
+  const iitExperts = iitMadras.orgMemberships.filter(
     (m) => m.persona === "EXPERT" && m.expertProfile !== null,
   );
 
@@ -601,7 +601,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     await prisma.usageLedgerEntry.create({
       data: {
         programAssignmentId: studentAssignment.id,
-        membershipId: studentMembership.id,
+        orgMembershipId: studentMembership.id,
         paymentId: payment.id,
         engagementsConsumed: 1,
         priceAtBookingPaise: pricePaise,

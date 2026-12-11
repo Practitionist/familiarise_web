@@ -344,7 +344,7 @@ Also confirm the OWNER membership was created automatically:
 
 ```sql
 SELECT m.role, m.status, u.email
-FROM "Membership" m
+FROM "OrgMembership" m
 JOIN "User" u ON u.id = m."userId"
 WHERE m."organizationId" = (
   SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme'
@@ -1122,7 +1122,7 @@ LICENSED_SEAT with `coveredEngagementsPerCycle=null` instead").
 
 The funding × program matrix above only covers the Sponsor arm. A
 Hybrid org runs a Sponsor arm AND a Host arm simultaneously — same
-DB rows, same code paths, just two `Membership.role` values mixed
+DB rows, same code paths, just two `OrgMembership.role` values mixed
 together (LEARNERs on the consume side, EXPERTs on the host side).
 
 This chapter walks three real Hybrid customer shapes from the
@@ -1166,7 +1166,7 @@ SELECT
   o.slug,
   o."canSponsor",
   o."canHost",
-  (SELECT COUNT(*) FROM "Membership" m
+  (SELECT COUNT(*) FROM "OrgMembership" m
     WHERE m."organizationId" = o.id AND m.persona = 'EXPERT') AS expert_count,
   rc."platformBps",
   rc."orgBps",
@@ -1300,7 +1300,7 @@ this baseline.
 **Verify.**
 
 ```sql
-SELECT role, status FROM "Membership"
+SELECT role, status FROM "OrgMembership"
 WHERE "organizationId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme')
   AND "userId" = (SELECT id FROM "User" WHERE email = '<your email>');
 ```
@@ -1317,7 +1317,7 @@ only), Settings, Audit. The Settings page should expose the
 ### T.12 — MAINTAINER lens
 
 **What we're about to do.** Create a MAINTAINER user via Supabase
-MCP (insert into `User` + `Membership`), then sign in as that user
+MCP (insert into `User` + `OrgMembership`), then sign in as that user
 and tour the dashboard. MAINTAINER ≈ admin — can do almost
 everything except delete the org and finalize budget moves.
 
@@ -1331,7 +1331,7 @@ OWNER (typically an exec) only signs off on contract-level changes.
 
 > Pick one:
 >
-> - `auto` — Run two SQL inserts (User, Membership), then sign in
+> - `auto` — Run two SQL inserts (User, OrgMembership), then sign in
 >   via `/api/auth/sign-in/email` (BetterAuth) with the password
 >   we set. Tour the sidebar.
 > - `manual` — Same SQL, then sign in.
@@ -1344,7 +1344,7 @@ VALUES (uuidv7(), 'tour-2026-04-25-maintainer@example.com',
         'Tour Maintainer', 'USER', true, now(), now())
 ON CONFLICT (email) DO NOTHING;
 
-INSERT INTO "Membership" (id, "organizationId", "userId", role, status, "createdAt", "updatedAt")
+INSERT INTO "OrgMembership" (id, "organizationId", "userId", role, status, "createdAt", "updatedAt")
 SELECT uuidv7(),
        (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme'),
        (SELECT id FROM "User" WHERE email = 'tour-2026-04-25-maintainer@example.com'),
@@ -1412,7 +1412,7 @@ data was buried with no UI surface.
 > `/dashboard/organization/<acmeId>` and confirm the URL ends up at
 > `/my-arrangement`.
 
-**Verify.** Membership row + `ConsultantProfile` row exist for the
+**Verify.** OrgMembership row + `ConsultantProfile` row exist for the
 tour expert. The /my-arrangement page renders three sections: payout
 arrangement (SELF or ORGANIZATION), revenue split (Platform / Org /
 You percentages), and a recent-earnings table (empty if the expert
@@ -1451,7 +1451,7 @@ own ProgramAssignment rows, never other members'.
 > to `/dashboard/organization/<acmeId>` and confirm the URL ends up
 > at `/my-program`.
 
-**Verify.** Membership row + `ConsulteeProfile` row exist for the
+**Verify.** OrgMembership row + `ConsulteeProfile` row exist for the
 tour learner. The /my-program page renders the assignment grid (or
 an empty state if the LEARNER hasn't been assigned to any Program
 yet — that's expected for a fresh tour learner; the page must not
@@ -1459,16 +1459,16 @@ yet — that's expected for a fresh tour learner; the page must not
 
 **Watch for.** Sidebar should ONLY show "Overview" and "My Program"
 — no operator items. SQL-spot-check that the assignments visible on
-the page filter to `membershipId = <this LEARNER's membership>`:
+the page filter to `orgMembershipId = <this LEARNER's membership>`:
 
 ```sql
 SELECT pa.id, pa."engagementsUsed", pa."periodStart", pa."periodEnd"
   FROM "ProgramAssignment" pa
-  JOIN "Membership" m ON m.id = pa."membershipId"
+  JOIN "OrgMembership" m ON m.id = pa."orgMembershipId"
  WHERE m."userId" = (SELECT id FROM "User" WHERE email = 'tour-2026-04-25-learner@example.com');
 ```
 
-If the page shows assignments from `membershipId` ≠ this LEARNER, the
+If the page shows assignments from `orgMembershipId` ≠ this LEARNER, the
 server-side filter at `app/dashboard/organization/[orgId]/my-program/page.tsx`
 regressed — file as a P0 privacy bug.
 
@@ -1492,7 +1492,7 @@ or void anything themselves.
 
 > Pick one (analogous to T.12).
 
-**Verify.** Membership row exists.
+**Verify.** OrgMembership row exists.
 
 **Watch for.** Every "save" button on every page should be either
 hidden or disabled for SUPPORT. The audit log viewer (T.17) should
@@ -1560,7 +1560,7 @@ dual-entry behavior (in-dashboard `/create` vs unbranded
      JOIN "Organization" o ON o.id = al."organizationId"
     WHERE al."organizationId" IN (
             SELECT m."organizationId"
-              FROM "Membership" m
+              FROM "OrgMembership" m
              WHERE m."userId" = (SELECT id FROM "User" WHERE email = '<owner email>')
                AND m.role = 'OWNER' AND m.status = 'ACTIVE')
     ORDER BY al."createdAt" DESC LIMIT 10;
@@ -2094,7 +2094,7 @@ vectors).
 For (a), confirm the membership wasn't actually demoted:
 
 ```sql
-SELECT role FROM "Membership"
+SELECT role FROM "OrgMembership"
 WHERE "organizationId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme')
   AND role = 'OWNER';
 ```
@@ -2214,7 +2214,7 @@ For roster verification, run:
 
 ```sql
 SELECT u.email, m.role
-FROM "Membership" m
+FROM "OrgMembership" m
 JOIN "User" u ON u.id = m."userId"
 WHERE m."organizationId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme')
   AND m.status = 'ACTIVE'

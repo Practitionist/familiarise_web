@@ -41,7 +41,7 @@ const db = {
   supportCaseEvidenceRequest: { findMany: jest.fn(async () => []) },
   supportCaseAttachment: { findMany: jest.fn(async () => []) },
   supportCaseChatAccess: { findMany: jest.fn(async () => []) },
-  membership: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: jest.fn(async () => []) },
   appointmentParticipant: { findMany: jest.fn(async () => []) },
   sessionAccessLog: { findMany: jest.fn(async () => []) },
   collaborator: { findMany: jest.fn(async () => []) },
@@ -94,7 +94,7 @@ const accountRow = {
   notificationPreferences: null,
   learnerProfile: null,
   expertProfile: null,
-  memberships: [],
+  orgMemberships: [],
 };
 
 /** Rows as the reads answer them; the stored paths and URLs ride along to prove the export drops them. */

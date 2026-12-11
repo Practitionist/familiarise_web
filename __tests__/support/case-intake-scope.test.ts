@@ -21,7 +21,7 @@ jest.mock("../../lib/support/case-service", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    membership: { findFirst: jest.fn(), findMany: jest.fn(async () => []) },
+    orgMembership: { findFirst: jest.fn(), findMany: jest.fn(async () => []) },
     appointment: { findUnique: jest.fn() },
     payment: { findFirst: jest.fn() },
   },
@@ -35,7 +35,7 @@ import { createOrReuseSupportCase } from "../../lib/support/case-service";
 import { POST } from "../../app/api/support/cases/route";
 
 const db = prisma as unknown as {
-  membership: { findFirst: jest.Mock };
+  orgMembership: { findFirst: jest.Mock };
   appointment: { findUnique: jest.Mock };
 };
 
@@ -60,7 +60,7 @@ const post = (body: Record<string, unknown>) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  db.membership.findFirst.mockImplementation(
+  db.orgMembership.findFirst.mockImplementation(
     async ({ where }: { where: { userId: string } }) =>
       where.userId === "operator"
         ? { id: "m-op", role: "OWNER" }

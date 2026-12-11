@@ -167,17 +167,17 @@ async function writeSsoAuditLog(
   tx: Tx,
   params: {
     orgId: string;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
     existing: SsoSettingsRow | null;
     next: SsoSettingsRow;
     body: PatchBody;
   },
 ): Promise<void> {
-  const { orgId, actorMembershipId, existing, next, body } = params;
+  const { orgId, actorOrgMembershipId, existing, next, body } = params;
   await tx.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId,
+      actorOrgMembershipId,
       category: "SETTINGS",
       action: resolveSsoAuditAction(existing, body),
       description: "SSO settings updated",
@@ -322,7 +322,7 @@ export async function PATCH(
       }
       await writeSsoAuditLog(tx, {
         orgId,
-        actorMembershipId: access.member.id,
+        actorOrgMembershipId: access.member.id,
         existing,
         next,
         body,

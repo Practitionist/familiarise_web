@@ -95,7 +95,7 @@ const db = {
     })),
   },
   ...supportScrubModels(),
-  membership: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: jest.fn(async () => []) },
   payoutAccount: { findMany: jest.fn(async () => []) },
   streamRevocationOutbox: { updateMany: jest.fn(async () => ({ count: 1 })) },
   $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),

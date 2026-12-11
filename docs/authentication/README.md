@@ -61,7 +61,7 @@ flowchart LR
     G["Guards<br/>requireApiAuth, requireFreshSession,<br/>requireOperator, requireOrgAccess"]
   end
 
-  PG[("Postgres<br/>User, Session, Account,<br/>Verification, TwoFactor, Passkey,<br/>SsoProvider, Membership")]
+  PG[("Postgres<br/>User, Session, Account,<br/>Verification, TwoFactor, Passkey,<br/>SsoProvider, OrgMembership")]
   RDS[("Upstash Redis<br/>rate-limit counters")]
   SOC["Google, GitHub OAuth"]
   IDP["Customer OIDC IdPs"]

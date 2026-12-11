@@ -18,7 +18,7 @@ export async function stageOrgDeactivatedNotices(
     actorName: string;
   },
 ): Promise<void> {
-  const managers = await tx.membership.findMany({
+  const managers = await tx.orgMembership.findMany({
     where: {
       organizationId: args.organizationId,
       status: "ACTIVE",
@@ -45,7 +45,7 @@ export async function stageOrgDeactivatedNotices(
     await stageOrgMembershipChangedEmail(
       {
         userId: manager.userId,
-        membershipId: manager.id,
+        orgMembershipId: manager.id,
         kind: "ORG_DEACTIVATED",
         orgName: args.orgName,
         actorName: args.actorName,

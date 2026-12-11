@@ -1,8 +1,8 @@
 /**
- * The persona-driven side effects for a Membership row, in one place: which
+ * The persona-driven side effects for an OrgMembership row, in one place: which
  * profile link to set and the default `payoutRecipient`. Every membership
  * writer (invitation accept, member edit, SSO join, org create) spreads the
- * result next to `persona`, so the CHECK `membership_persona_matches_profile`
+ * result next to `persona`, so the CHECK `org_membership_persona_matches_profile`
  * cannot be broken by a forgotten field.
  *
  *   - LEARNER → ensure a LearnerProfile; only the learner link is set.
@@ -119,7 +119,7 @@ export async function recomputeConsultantIsIndependent(
   tx: PrismaLike,
   consultantProfileId: string,
 ): Promise<void> {
-  const activeExpertCount = await tx.membership.count({
+  const activeExpertCount = await tx.orgMembership.count({
     where: {
       expertProfileId: consultantProfileId,
       persona: "EXPERT",
@@ -161,8 +161,8 @@ export async function auditPayoutRecipientChange(
   tx: PrismaLike,
   args: {
     organizationId: string;
-    actorMembershipId: string;
-    targetMembershipId: string;
+    actorOrgMembershipId: string;
+    targetOrgMembershipId: string;
     from: PayoutRecipient;
     to: PayoutRecipient;
     viaRoleChange: boolean;
@@ -171,8 +171,8 @@ export async function auditPayoutRecipientChange(
   await tx.orgAuditLog.create({
     data: {
       organizationId: args.organizationId,
-      actorMembershipId: args.actorMembershipId,
-      targetMembershipId: args.targetMembershipId,
+      actorOrgMembershipId: args.actorOrgMembershipId,
+      targetOrgMembershipId: args.targetOrgMembershipId,
       category: "PAYOUT",
       action: AUDIT_ACTIONS.PAYOUT.PAYOUT_RECIPIENT_CHANGED,
       description: `Payout recipient: ${PAYOUT_RECIPIENT_NAME[args.from]} → ${PAYOUT_RECIPIENT_NAME[args.to]}`,

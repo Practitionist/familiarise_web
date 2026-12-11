@@ -68,7 +68,7 @@ describe("the persona constraints", () => {
     await expect(
       inRolledBackTransaction(async (tx) => {
         const w = await world(tx);
-        await tx.membership.create({
+        await tx.orgMembership.create({
           data: {
             userId: w.userId,
             organizationId: w.organizationId,
@@ -76,14 +76,14 @@ describe("the persona constraints", () => {
           },
         });
       }),
-    ).rejects.toThrow(/membership_member_has_persona/);
+    ).rejects.toThrow(/org_membership_member_has_persona/);
   });
 
   it("refuses a persona whose profile link is the other side's", async () => {
     await expect(
       inRolledBackTransaction(async (tx) => {
         const w = await world(tx);
-        await tx.membership.create({
+        await tx.orgMembership.create({
           data: {
             userId: w.userId,
             organizationId: w.organizationId,
@@ -93,14 +93,14 @@ describe("the persona constraints", () => {
           },
         });
       }),
-    ).rejects.toThrow(/membership_persona_matches_profile/);
+    ).rejects.toThrow(/org_membership_persona_matches_profile/);
   });
 
   it("refuses a profile link on a row with no persona", async () => {
     await expect(
       inRolledBackTransaction(async (tx) => {
         const w = await world(tx);
-        await tx.membership.create({
+        await tx.orgMembership.create({
           data: {
             userId: w.userId,
             organizationId: w.organizationId,
@@ -109,14 +109,14 @@ describe("the persona constraints", () => {
           },
         });
       }),
-    ).rejects.toThrow(/membership_persona_matches_profile/);
+    ).rejects.toThrow(/org_membership_persona_matches_profile/);
   });
 
   it("refuses to delete a learner profile a membership holds as its persona", async () => {
     await expect(
       inRolledBackTransaction(async (tx) => {
         const w = await world(tx);
-        await tx.membership.create({
+        await tx.orgMembership.create({
           data: {
             userId: w.userId,
             organizationId: w.organizationId,
@@ -134,7 +134,7 @@ describe("the persona constraints", () => {
     await expect(
       inRolledBackTransaction(async (tx) => {
         const w = await world(tx);
-        await tx.membership.create({
+        await tx.orgMembership.create({
           data: {
             userId: w.userId,
             organizationId: w.organizationId,
@@ -157,7 +157,7 @@ describe("the persona constraints", () => {
       await expect(
         inRolledBackTransaction(async (tx) => {
           const w = await world(tx);
-          await tx.membership.create({
+          await tx.orgMembership.create({
             data: {
               userId: w.userId,
               organizationId: w.organizationId,
@@ -176,7 +176,7 @@ describe("the persona constraints", () => {
             `ALTER TABLE ${fk.tbl} ADD CONSTRAINT "${constraint}" ${fk.def}`,
           );
           await tx.user.delete({ where: { id: w.userId } });
-          return tx.membership.count({ where: { userId: w.userId } });
+          return tx.orgMembership.count({ where: { userId: w.userId } });
         }),
       ).resolves.toBe(0);
     },

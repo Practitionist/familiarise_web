@@ -147,7 +147,7 @@ export function orgMember(
       fundingSource,
       creditLimitPaise: null,
     }),
-    "membership.findUnique": () => ({
+    "orgMembership.findUnique": () => ({
       id: "m-1",
       role: "MEMBER",
       persona: "LEARNER",

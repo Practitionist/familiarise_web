@@ -55,7 +55,7 @@ jest.mock("../../lib/prisma", () => {
     appointment: {
       findUnique: jest.fn(async () => ({ mentorship: subscriptionRow })),
     },
-    membership: { findFirst: jest.fn().mockResolvedValue(null) },
+    orgMembership: { findFirst: jest.fn().mockResolvedValue(null) },
     paymentLeg: {
       findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn().mockResolvedValue(null),

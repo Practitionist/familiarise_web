@@ -3,7 +3,7 @@
  * constrains the other: `/dashboard/organization/<orgId>/appointments/<apptId>`
  * would happily pair a member's own org with somebody else's appointment.
  *
- * Membership alone is not enough to close that. `requireOrgAccess` answers "is
+ * OrgMembership alone is not enough to close that. `requireOrgAccess` answers "is
  * the caller in this org", which says nothing about whether the appointment
  * belongs to the org or whether the caller is on it. Both have to be asked
  * separately, and this file pins that they are — it is the same shape as the

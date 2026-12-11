@@ -203,7 +203,7 @@ jest.mock("../../lib/prisma", () => ({
         organization: product.organizationId ? org : null,
       }),
     },
-    membership: {
+    orgMembership: {
       findUnique: async () =>
         memberRole.role ? { status: "ACTIVE", role: memberRole.role } : null,
     },

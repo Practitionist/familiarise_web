@@ -94,7 +94,7 @@ export async function GET(
  */
 async function provisionAndVerifyOrgPayoutAccount(ctx: {
   orgId: string;
-  actorMembershipId: string;
+  actorOrgMembershipId: string;
   upsertedId: string;
   upsertedVersion: number;
   currentStatus: string;
@@ -106,7 +106,7 @@ async function provisionAndVerifyOrgPayoutAccount(ctx: {
 }): Promise<void> {
   const {
     orgId,
-    actorMembershipId,
+    actorOrgMembershipId,
     upsertedId,
     upsertedVersion,
     currentStatus,
@@ -167,7 +167,7 @@ async function provisionAndVerifyOrgPayoutAccount(ctx: {
           data: { verifiedAt: new Date() },
           audit: {
             organizationId: orgId,
-            actorMembershipId,
+            actorOrgMembershipId,
             category: "PAYOUT",
             action: AUDIT_ACTIONS.PAYOUT.PAYOUT_ACCOUNT_UPDATED,
             description: "Payout account verified via RazorpayX penny-drop",
@@ -284,7 +284,7 @@ export async function PUT(
     await tx.orgAuditLog.create({
       data: {
         organizationId: orgId,
-        actorMembershipId: access.member.id,
+        actorOrgMembershipId: access.member.id,
         // #1584 P1-AU01 — PAYOUT category: 7-year retention, not SETTINGS' 2.
         category: "PAYOUT",
         action: existing
@@ -307,7 +307,7 @@ export async function PUT(
   const { upserted, coolsOff } = result;
 
   if (coolsOff) {
-    const owners = await prisma.membership.findMany({
+    const owners = await prisma.orgMembership.findMany({
       where: { organizationId: orgId, status: "ACTIVE", role: "OWNER" },
       select: { userId: true },
     });
@@ -320,7 +320,7 @@ export async function PUT(
   // #1230 — wire the dormant verification loop (see helper below).
   await provisionAndVerifyOrgPayoutAccount({
     orgId,
-    actorMembershipId: access.member.id,
+    actorOrgMembershipId: access.member.id,
     upsertedId: upserted.id,
     upsertedVersion: upserted.version,
     currentStatus: upserted.status,

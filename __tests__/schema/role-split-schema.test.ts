@@ -45,7 +45,7 @@ describe("the role split in the schema", () => {
   });
 
   it("stores the persona on memberships and invitations, not on the user", () => {
-    expect(block("model", "Membership")).toMatch(/^\s*persona\s+Persona\?/m);
+    expect(block("model", "OrgMembership")).toMatch(/^\s*persona\s+Persona\?/m);
     expect(block("model", "Invitation")).toMatch(/^\s*persona\s+Persona\?/m);
     expect(block("model", "OrganizationSSOSettings")).toMatch(
       /defaultPersonaForAutoJoin Persona @default\(LEARNER\)/,
@@ -67,17 +67,19 @@ describe("the role split in the schema", () => {
 
   it("has the sidecar refuse a half-linked membership and a MEMBER row or invitation without a persona", () => {
     expect(checks).toMatch(
-      /ADD CONSTRAINT "membership_persona_matches_profile"/,
+      /ADD CONSTRAINT "org_membership_persona_matches_profile"/,
     );
-    expect(checks).toMatch(/ADD CONSTRAINT "membership_member_has_persona"/);
+    expect(checks).toMatch(
+      /ADD CONSTRAINT "org_membership_member_has_persona"/,
+    );
     expect(checks).toMatch(
       /ALTER TABLE "Invitation" ADD CONSTRAINT "invitation_member_has_persona"\s+CHECK \("role" <> 'MEMBER' OR "persona" IS NOT NULL\)/,
     );
   });
 
   it("restricts deleting a profile a membership holds as its persona", () => {
-    const membership = block("model", "Membership");
-    for (const relation of ["LearnerMembership", "ExpertMembership"]) {
+    const membership = block("model", "OrgMembership");
+    for (const relation of ["LearnerOrgMembership", "ExpertOrgMembership"]) {
       expect(membership).toMatch(
         new RegExp(`@relation\\("${relation}"[^)]*onDelete: Restrict\\)`),
       );

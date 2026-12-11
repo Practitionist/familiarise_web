@@ -204,7 +204,7 @@ const mockDb = strict("prisma", {
   tDSRecord: strict("prisma.tDSRecord", {
     deleteMany: jest.fn(async () => ({ count: 0 })),
   }),
-  membership: strict("prisma.membership", {
+  orgMembership: strict("prisma.orgMembership", {
     findMany: jest.fn(async () => []),
   }),
   // Two administrators, so maker-checker applies.

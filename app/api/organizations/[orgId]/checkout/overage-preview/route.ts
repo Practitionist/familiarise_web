@@ -100,17 +100,17 @@ export async function GET(
   }
 
   // A platform admin reads through a stub membership whose id names no row.
-  const membershipId = isId(access.member.id) ? access.member.id : NO_ROW_ID;
+  const orgMembershipId = isId(access.member.id) ? access.member.id : NO_ROW_ID;
   const result = await previewOverageForBooking({
     organizationId: orgId,
-    membershipId,
+    orgMembershipId,
     coveredPlanType: parsed.data.planType,
     bookingPricePaise: pricePaise,
     engagementsConsumed: parsed.data.sessions,
   });
   const fundingRefusal = await orgFundingRefusal(
     orgId,
-    membershipId,
+    orgMembershipId,
     parsed.data.planType,
   );
 

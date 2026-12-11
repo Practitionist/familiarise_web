@@ -224,7 +224,7 @@ const issueDraft = (orgId: string, invoiceId: string) =>
       orgId,
       invoiceId,
       purchaseOrderId: null,
-      actorMembershipId: "__admin_stub_ops",
+      actorOrgMembershipId: "__admin_stub_ops",
     }),
   );
 

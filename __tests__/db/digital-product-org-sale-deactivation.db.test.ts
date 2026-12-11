@@ -266,7 +266,7 @@ async function seedOrgOnlyClaim() {
     where: { id: s.productId },
     data: { visibility: "ORG_ONLY" },
   });
-  const membership = await prisma.membership.create({
+  const membership = await prisma.orgMembership.create({
     data: {
       userId: s.buyerId,
       organizationId: s.orgId,
@@ -276,7 +276,7 @@ async function seedOrgOnlyClaim() {
     },
     select: { id: true },
   });
-  return { ...s, membershipId: membership.id };
+  return { ...s, orgMembershipId: membership.id };
 }
 
 type OrgOnlySeeded = Awaited<ReturnType<typeof seedOrgOnlyClaim>>;
@@ -305,12 +305,12 @@ function orgOnlyClaim(s: OrgOnlySeeded, afterRecheck?: () => Promise<void>) {
 function removeMembership(s: OrgOnlySeeded, afterRead?: () => Promise<void>) {
   return prisma.$transaction(
     async (tx) => {
-      await tx.membership.findFirst({
-        where: { id: s.membershipId, organizationId: s.orgId },
+      await tx.orgMembership.findFirst({
+        where: { id: s.orgMembershipId, organizationId: s.orgId },
       });
       if (afterRead) await afterRead();
       await transitionMembership(tx, {
-        where: { id: s.membershipId, organizationId: s.orgId },
+        where: { id: s.orgMembershipId, organizationId: s.orgId },
         to: "REMOVED",
       });
     },
@@ -326,7 +326,7 @@ function heldRemoval(s: OrgOnlySeeded) {
   const wrote = new Promise<void>((r) => (written = r));
   const done = prisma.$transaction(async (tx) => {
     await transitionMembership(tx, {
-      where: { id: s.membershipId, organizationId: s.orgId },
+      where: { id: s.orgMembershipId, organizationId: s.orgId },
       to: "REMOVED",
     });
     written();
@@ -376,8 +376,8 @@ describe("an organisation-only free claim against the claimer's removal", () => 
 
     await removeMembership(s);
     await expect(
-      prisma.membership.findUnique({
-        where: { id: s.membershipId },
+      prisma.orgMembership.findUnique({
+        where: { id: s.orgMembershipId },
         select: { status: true },
       }),
     ).resolves.toEqual({ status: "REMOVED" });

@@ -108,7 +108,7 @@ export async function sendSsoProviderSubmittedEmail(
 export async function sendSsoProviderDecisionEmail(
   args: SsoProviderEmailArgs & { approved: boolean },
 ): Promise<SendToRecipientsResult> {
-  const owners = await prisma.membership.findMany({
+  const owners = await prisma.orgMembership.findMany({
     where: {
       organizationId: args.organizationId,
       role: "OWNER",

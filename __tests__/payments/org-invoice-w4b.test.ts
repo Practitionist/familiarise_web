@@ -264,7 +264,7 @@ function invoiceWorld(init: {
     overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
     organizationEarnings: { updateMany: jest.fn(async () => ({ count: 0 })) },
     expertEarnings: { updateMany: jest.fn(async () => ({ count: 0 })) },
-    membership: { findMany: jest.fn(async () => []) },
+    orgMembership: { findMany: jest.fn(async () => []) },
     orgAuditLog: { create: jest.fn(async () => ({})) },
   };
   return { tx: tx as unknown as Tx, raw: tx, state };
@@ -328,7 +328,7 @@ describe("platform void", () => {
         invoiceId: "inv-1",
         mode: "FORGIVE",
         reason: "duplicate",
-        actorMembershipId: "a",
+        actorOrgMembershipId: "a",
       }),
     ).rejects.toMatchObject({ code: "INVOICE_PAID_USE_REFUND" });
   });
@@ -349,7 +349,7 @@ describe("platform void", () => {
         invoiceId: "inv-1",
         mode: "FORGIVE",
         reason: "duplicate",
-        actorMembershipId: "a",
+        actorOrgMembershipId: "a",
       }),
     ).rejects.toMatchObject({ code: "INVOICE_PART_PAID_USE_REFUND" });
     expect(state.status).toBe("ISSUED");
@@ -368,7 +368,7 @@ describe("platform void", () => {
       invoiceId: "inv-1",
       mode: "FORGIVE",
       reason: "goodwill",
-      actorMembershipId: "a",
+      actorOrgMembershipId: "a",
     });
 
     expect(state.status).toBe("VOID");
@@ -414,7 +414,7 @@ describe("platform void", () => {
       invoiceId: "inv-1",
       mode: "REBILL",
       reason: "wrong cycle",
-      actorMembershipId: "a",
+      actorOrgMembershipId: "a",
     });
 
     expect(raw.payment.updateMany).toHaveBeenCalledWith({
@@ -441,7 +441,7 @@ describe("bank transfer receipts", () => {
       amountPaise: 118_000,
       receivedOn: new Date("2026-10-27"),
       recordedById: "admin-1",
-      actorMembershipId: "a",
+      actorOrgMembershipId: "a",
     });
     expect(state.status).toBe("PAID");
     expect(state.providerPaymentOrderId).toBe("order_bank_race");
@@ -499,7 +499,7 @@ describe("bank transfer receipts", () => {
       invoiceId: "inv-1",
       receivedOn: new Date("2026-10-19"),
       recordedById: "admin-1",
-      actorMembershipId: "a",
+      actorOrgMembershipId: "a",
     };
 
     const first = await recordBankTransferReceipt(tx, {
