@@ -86,7 +86,7 @@ import type { Posting } from "@/lib/payments/ledger/post";
 interface MockEarningRow {
   id: string;
   expertProfileId: string;
-  grossAmount: number;
+  grossAmountPaise: number;
   platformFeePaise: number;
   expertSharePaise: number;
   role: string;
@@ -369,10 +369,10 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
       (r) => r.role === "COLLABORATOR",
     )!;
 
-    // Pre-fee gross slices sum to exact payment grossAmount (10_003)
-    expect(collabRow.grossAmount).toBe(3333);
-    expect(ownerRow.grossAmount).toBe(6670);
-    expect(ownerRow.grossAmount + collabRow.grossAmount).toBe(10_003);
+    // Pre-fee gross slices sum to exact payment grossAmountPaise (10_003)
+    expect(collabRow.grossAmountPaise).toBe(3333);
+    expect(ownerRow.grossAmountPaise).toBe(6670);
+    expect(ownerRow.grossAmountPaise + collabRow.grossAmountPaise).toBe(10_003);
 
     // Share bps sum to exact 10_000 with residual assigned to OWNER
     expect(ownerRow.shareBps + collabRow.shareBps).toBe(10_000);
@@ -453,12 +453,12 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
       (r) => r.role === "COLLABORATOR",
     )!;
     expect(ownerRow).toMatchObject({
-      grossAmount: 70_000,
+      grossAmountPaise: 70_000,
       platformFeePaise: 10_500,
       expertSharePaise: 52_500,
     });
     expect(collabRow).toMatchObject({
-      grossAmount: 30_000,
+      grossAmountPaise: 30_000,
       platformFeePaise: 3_600,
       expertSharePaise: 24_000,
     });
@@ -508,7 +508,7 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
     expect(createdConsultantRows[0]).toMatchObject({
       expertProfileId: "cp-guest",
       role: "COLLABORATOR",
-      grossAmount: 30_000,
+      grossAmountPaise: 30_000,
       platformFeePaise: 6_000,
       expertSharePaise: 24_000,
     });
@@ -566,14 +566,14 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
     expect(createdConsultantRows[0]).toMatchObject({
       expertProfileId: "cp-host-b2b",
       role: "OWNER",
-      grossAmount: 800_000,
+      grossAmountPaise: 800_000,
       platformFeePaise: 160_000,
       expertSharePaise: 640_000,
     });
     expect(createdConsultantRows[1]).toMatchObject({
       expertProfileId: "cp-collab-b2b",
       role: "COLLABORATOR",
-      grossAmount: 200_000,
+      grossAmountPaise: 200_000,
       platformFeePaise: 40_000,
       expertSharePaise: 160_000,
     });

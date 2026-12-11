@@ -150,7 +150,7 @@ export interface Earning {
   expertProfile: {
     user: { name: string; email: string };
   };
-  grossAmount: number;
+  grossAmountPaise: number;
   platformFeePaise: number;
   expertSharePaise: number;
   status: string;

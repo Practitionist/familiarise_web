@@ -98,7 +98,7 @@ The preview is `GET /api/appointments/[aid]/cancel/preview`. Its 1:1 body has `r
 
 **Steps:** `?scope=seat` preview as B3; then leave through `DELETE /api/participants/class/<eventId>?userId=<B3>` (if allowed at this notice).
 
-**Expect:** the quote equals unit × sessions not yet held (unit = `amount / sessionsPurchased`, record rounding); the `Refund` row matches; `refundedShareAmount` on H2's earnings moves by the same fraction.
+**Expect:** the quote equals unit × sessions not yet held (unit = `amount / sessionsPurchased`, record rounding); the `Refund` row matches; `refundedSharePaise` on H2's earnings moves by the same fraction.
 
 **Probe further:** is "one session = ₹X" shown anywhere? Leaving inside the window before the first session is CL-36.
 

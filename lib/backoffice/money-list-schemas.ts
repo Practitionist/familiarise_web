@@ -155,7 +155,7 @@ export const payoutListItemSchema = z.object({
   consultantName: z.string(),
   consultantEmail: z.string().nullable(),
   /** Paise. */
-  amount: z.number(),
+  amountPaise: z.number(),
   currency: z.string(),
   status: z.nativeEnum(PayoutStatus),
   method: z.nativeEnum(PayoutMethod),

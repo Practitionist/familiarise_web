@@ -58,17 +58,17 @@ export async function earningsGrossPaise(
   const agg = await db.expertEarnings.aggregate({
     where,
     _sum: {
-      grossAmount: true,
+      grossAmountPaise: true,
       expertSharePaise: true,
-      refundedShareAmount: true,
+      refundedSharePaise: true,
     },
   });
-  const raw = sumPaise(agg._sum.grossAmount);
+  const raw = sumPaise(agg._sum.grossAmountPaise);
   if (raw <= 0) return fallbackPaise;
   return subtractProportionalGrossRefund(
     raw,
     sumPaise(agg._sum.expertSharePaise),
-    sumPaise(agg._sum.refundedShareAmount),
+    sumPaise(agg._sum.refundedSharePaise),
   );
 }
 
@@ -270,7 +270,7 @@ async function loadTdsHistory(
   const rows = await db.expertPayout.groupBy({
     by: ["tdsFinancialYear", "tdsRateAppliedBps"],
     where: otherLive,
-    _sum: { tdsDeducted: true, tdsCarryPaise: true, tdsCreditPaise: true },
+    _sum: { tdsAmountPaise: true, tdsCarryPaise: true, tdsCreditPaise: true },
   });
   const noPanBps = input.resolvedRate.noPanRateBps;
   const fyRows = rows.filter(
@@ -285,13 +285,13 @@ async function loadTdsHistory(
   const fyAssignedPaise = fyRows.reduce(
     (sum, r) =>
       sum +
-      sumPaise(r._sum.tdsDeducted) +
+      sumPaise(r._sum.tdsAmountPaise) +
       sumPaise(r._sum.tdsCarryPaise) -
       sumPaise(r._sum.tdsCreditPaise),
     0,
   );
   const fyWithheldPaise = fyRows.reduce(
-    (sum, r) => sum + sumPaise(r._sum.tdsDeducted),
+    (sum, r) => sum + sumPaise(r._sum.tdsAmountPaise),
     0,
   );
 
@@ -312,9 +312,9 @@ async function loadTdsHistory(
             ],
           },
         },
-        _sum: { tdsDeducted: true },
+        _sum: { tdsAmountPaise: true },
       });
-      return fyAssignedPaise + sumPaise(reversals._sum.tdsDeducted);
+      return fyAssignedPaise + sumPaise(reversals._sum.tdsAmountPaise);
     },
   };
 }

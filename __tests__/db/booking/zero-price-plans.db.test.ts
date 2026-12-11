@@ -108,7 +108,7 @@ async function expectFreeSettledPayment(userId: string) {
     where: { paymentId: payment.id },
   });
   for (const row of earnings) {
-    expect(Number(row.grossAmount)).toBe(0);
+    expect(Number(row.grossAmountPaise)).toBe(0);
     expect(Number(row.platformFeePaise)).toBe(0);
     expect(Number(row.expertSharePaise)).toBe(0);
   }
@@ -277,7 +277,7 @@ it("a charged payment whose earnings carry no gross still needs its journal", as
     data: {
       expertProfileId: host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(0),
+      grossAmountPaise: BigInt(0),
       platformFeePaise: BigInt(0),
       expertSharePaise: BigInt(0),
     },

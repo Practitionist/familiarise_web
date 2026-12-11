@@ -70,8 +70,8 @@ async function readConsultantsPage(
     prisma.tDSRecord.groupBy({
       by: ["expertProfileId", "organizationId"],
       where: { financialYear: fy },
-      _sum: { tdsDeducted: true },
-      _max: { cumulativeAmountCredited: true },
+      _sum: { tdsAmountPaise: true },
+      _max: { cumulativeAmountCreditedPaise: true },
       _count: true,
     }),
     prisma.tDSRecord.groupBy({
@@ -137,7 +137,8 @@ async function readConsultantsPage(
     // Largest withholding first; the key breaks ties so a page is stable.
     .sort(
       (a, b) =>
-        Number(b.g._sum.tdsDeducted ?? 0) - Number(a.g._sum.tdsDeducted ?? 0) ||
+        Number(b.g._sum.tdsAmountPaise ?? 0) -
+          Number(a.g._sum.tdsAmountPaise ?? 0) ||
         (a.key < b.key ? -1 : Number(a.key > b.key)),
     );
   const pageRows = rows.slice(
@@ -196,8 +197,8 @@ async function readConsultantsPage(
         consultantEmail: showPii ? (profile?.user.email ?? null) : null,
         panLast4: profile?.taxInfo?.panLast4 ?? null,
         isPanVerified: profile?.taxInfo?.isPanVerified ?? false,
-        totalCredited: Number(g._max.cumulativeAmountCredited ?? 0),
-        totalTDS: Number(g._sum.tdsDeducted ?? 0),
+        totalCredited: Number(g._max.cumulativeAmountCreditedPaise ?? 0),
+        totalTDS: Number(g._sum.tdsAmountPaise ?? 0),
         recordCount: g._count,
         allFiled: (unfiledByKey.get(key) ?? 0) === 0,
       };
@@ -294,9 +295,9 @@ export async function GET(req: NextRequest) {
           null,
         financialYear: r.financialYear,
         quarter: r.quarter,
-        tdsDeducted: r.tdsDeducted,
+        tdsAmountPaise: r.tdsAmountPaise,
         tdsRatePercent: r.tdsRateBps / 100,
-        cumulativeAmountCredited: r.cumulativeAmountCredited,
+        cumulativeAmountCreditedPaise: r.cumulativeAmountCreditedPaise,
         isReversal: r.isReversal,
         consultantPAN: r.expertProfile?.taxInfo?.panEncrypted
           ? decryptPAN(Buffer.from(r.expertProfile.taxInfo.panEncrypted))
@@ -316,8 +317,8 @@ export async function GET(req: NextRequest) {
         prisma.tDSRecord.groupBy({
           by: ["quarter", "expertProfileId", "organizationId"],
           where: { financialYear: fy },
-          _sum: { tdsDeducted: true },
-          _max: { cumulativeAmountCredited: true },
+          _sum: { tdsAmountPaise: true },
+          _max: { cumulativeAmountCreditedPaise: true },
           _count: true,
         }),
         prisma.tDSRecord.groupBy({
@@ -338,7 +339,7 @@ export async function GET(req: NextRequest) {
       for (const g of groupsForQ) {
         const key = g.expertProfileId ?? g.organizationId ?? "platform";
         const prevMax = maxPrevByDeductee.get(key) ?? 0;
-        const currMax = Number(g._max.cumulativeAmountCredited ?? 0);
+        const currMax = Number(g._max.cumulativeAmountCreditedPaise ?? 0);
         const delta = Math.max(0, currMax - prevMax);
         quarterCredited += delta;
         if (currMax > prevMax) {
@@ -351,7 +352,7 @@ export async function GET(req: NextRequest) {
         totalConsultants: groupsForQ.length,
         totalAmountCredited: quarterCredited,
         totalTDSDeducted: groupsForQ.reduce(
-          (sum, g) => sum + Number(g._sum.tdsDeducted ?? 0),
+          (sum, g) => sum + Number(g._sum.tdsAmountPaise ?? 0),
           0,
         ),
         totalRecords: groupsForQ.reduce((sum, g) => sum + g._count, 0),

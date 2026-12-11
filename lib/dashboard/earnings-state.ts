@@ -44,7 +44,7 @@ export interface EarningRowInput {
   /** The earning's active holds; a DISPUTE one names the payment review. */
   holds?: ReadonlyArray<{ reason: EarningsHoldReason }>;
   expertSharePaise: number;
-  refundedShareAmount?: number;
+  refundedSharePaise?: number;
   /** The sponsoring organisation when the booking was org-funded. */
   sponsorOrgName?: string | null;
 }
@@ -66,9 +66,9 @@ export interface DeriveEarningOptions {
 
 export interface PayoutRowInput {
   status: PayoutStatus;
-  amount: number;
-  tdsDeducted: number;
-  netAmount: number | null;
+  amountPaise: number;
+  tdsAmountPaise: number;
+  netAmountPaise: number | null;
   /** An earlier clawback netted from this payout; 0 when none stands. */
   recoveredPaise: number;
   tdsRateAppliedBps: number | null;
@@ -336,22 +336,23 @@ export function nextPayoutCopy(now: Date, livePayoutsEnabled: boolean): string {
 }
 
 /**
- * What a payout row is worth to the bank. `netAmount` is nulled on the
+ * What a payout row is worth to the bank. `netAmountPaise` is nulled on the
  * failure/reversal paths (payout-service.ts) and a later COMPLETED can leave
  * it null, so the fallback is the same arithmetic the row and the tile use.
  */
 export const payoutNet = (
   p: Pick<
     PayoutRowInput,
-    "amount" | "tdsDeducted" | "netAmount" | "recoveredPaise"
+    "amountPaise" | "tdsAmountPaise" | "netAmountPaise" | "recoveredPaise"
   >,
-): number => p.netAmount ?? p.amount - p.tdsDeducted - p.recoveredPaise;
+): number =>
+  p.netAmountPaise ?? p.amountPaise - p.tdsAmountPaise - p.recoveredPaise;
 
 /** Share → TDS at the stamped rate (s.194-O) → net, for the walk sheet. */
 export function moneyWalk(p: PayoutRowInput): MoneyWalk {
   return {
-    share: p.amount,
-    tds: p.tdsDeducted,
+    share: p.amountPaise,
+    tds: p.tdsAmountPaise,
     tdsRateBps: p.tdsRateAppliedBps ?? 0,
     recovered: p.recoveredPaise,
     net: payoutNet(p),
@@ -374,7 +375,7 @@ export function nextClearDate(
 
 /** What the consultant will actually receive from a row: the share less what was refunded. */
 const netShare = (e: EarningRowInput) =>
-  e.expertSharePaise - (e.refundedShareAmount ?? 0);
+  e.expertSharePaise - (e.refundedSharePaise ?? 0);
 
 /** The tile sums; Paid out is what reached the bank, after TDS. */
 export function sumEarningBuckets(

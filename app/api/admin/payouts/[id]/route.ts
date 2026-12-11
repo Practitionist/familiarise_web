@@ -92,7 +92,7 @@ export const POST = withOpsAction(
     run: async ({ params, body, actor }) => {
       const payout = await prisma.expertPayout.findUnique({
         where: { id: params.id },
-        select: { status: true, isInstant: true, amount: true },
+        select: { status: true, isInstant: true, amountPaise: true },
       });
       if (!payout) {
         throw new OpsRefusal("PAYOUT_NOT_FOUND", "Payout not found.", 404);
@@ -157,7 +157,7 @@ export const POST = withOpsAction(
         before: {
           status: payout.status,
           isInstant: payout.isInstant,
-          amountPaise: Number(payout.amount),
+          amountPaise: Number(payout.amountPaise),
         },
         after: { payoutStatus: status },
         response: {

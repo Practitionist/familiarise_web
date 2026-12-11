@@ -80,7 +80,7 @@ type CapturedCreate = {
 type CapturedConsultantCreate = {
   expertProfileId: string;
   role: string;
-  grossAmount: number;
+  grossAmountPaise: number;
   platformFeePaise: number;
   expertSharePaise: number;
 };
@@ -318,21 +318,21 @@ describe("per-collaborator HOST-org earnings", () => {
       expect.objectContaining({
         expertProfileId: PRIMARY_PROFILE,
         role: "OWNER",
-        grossAmount: 50_000,
+        grossAmountPaise: 50_000,
         platformFeePaise: 5_000,
         expertSharePaise: 42_500,
       }),
       expect.objectContaining({
         expertProfileId: COLLAB_HOST_PROFILE,
         role: "COLLABORATOR",
-        grossAmount: 30_000,
+        grossAmountPaise: 30_000,
         platformFeePaise: 3_000,
         expertSharePaise: 25_500,
       }),
       expect.objectContaining({
         expertProfileId: COLLAB_INDEP_PROFILE,
         role: "COLLABORATOR",
-        grossAmount: 20_000,
+        grossAmountPaise: 20_000,
         platformFeePaise: 4_000,
         expertSharePaise: 16_000,
       }),

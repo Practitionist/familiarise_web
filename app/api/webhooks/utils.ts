@@ -2127,17 +2127,17 @@ export async function settleLostDispute(
     select: {
       id: true,
       expertSharePaise: true,
-      refundedShareAmount: true,
+      refundedSharePaise: true,
       expertProfileId: true,
       payoutId: true,
       status: true,
-      // Only a COMPLETED payout has cash to claw back; gross `amount` and
-      // `tdsDeducted` scale the recovery to NET.
+      // Only a COMPLETED payout has cash to claw back; gross `amountPaise` and
+      // `tdsAmountPaise` scale the recovery to NET.
       payout: {
         select: {
           status: true,
-          amount: true,
-          tdsDeducted: true,
+          amountPaise: true,
+          tdsAmountPaise: true,
         },
       },
     },
@@ -2174,10 +2174,10 @@ export async function settleLostDispute(
     }
 
     // A PAID share already left in a COMPLETED payout: book the NET
-    // (amount - tdsDeducted) as a receivable; the withheld tax is
+    // (amount - tdsAmountPaise) as a receivable; the withheld tax is
     // reversed separately by recordTdsReversal.
-    const payoutGross = Number(earning.payout?.amount ?? 0);
-    const payoutTds = Number(earning.payout?.tdsDeducted ?? 0);
+    const payoutGross = Number(earning.payout?.amountPaise ?? 0);
+    const payoutTds = Number(earning.payout?.tdsAmountPaise ?? 0);
     const netClawbackPaise =
       payoutGross > 0
         ? prorate(

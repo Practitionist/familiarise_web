@@ -82,11 +82,11 @@ export async function withNewExpertHold(
         expertProfileId: consultantProfileId,
         status: { not: EarningStatus.REFUNDED },
       },
-      _sum: { expertSharePaise: true, refundedShareAmount: true },
+      _sum: { expertSharePaise: true, refundedSharePaise: true },
     });
     isNew =
       sumPaise(lifetime._sum.expertSharePaise) -
-        sumPaise(lifetime._sum.refundedShareAmount) <
+        sumPaise(lifetime._sum.refundedSharePaise) <
       PAYOUT_CONSTANTS.NEW_EXPERT_LIFETIME_SHARE_PAISE;
   }
   return isNew

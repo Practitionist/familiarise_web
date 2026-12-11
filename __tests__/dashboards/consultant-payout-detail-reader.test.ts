@@ -16,9 +16,9 @@ const ROWS = [
     status: "COMPLETED",
     method: "BANK_TRANSFER",
     currency: "INR",
-    amount: 10000,
-    tdsDeducted: 100,
-    netAmount: 9900,
+    amountPaise: 10000,
+    tdsAmountPaise: 100,
+    netAmountPaise: 9900,
     tdsRateAppliedBps: 100,
     tdsFinancialYear: "2026-27",
     gatewayUtr: "UTR123",
@@ -30,7 +30,7 @@ const ROWS = [
     earnings: [
       {
         id: "e-1",
-        grossAmount: 12500,
+        grossAmountPaise: 12500,
         expertSharePaise: 10000,
         payment: {
           createdAt: T,

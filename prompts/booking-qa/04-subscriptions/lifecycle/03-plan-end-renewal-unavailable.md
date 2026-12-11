@@ -22,7 +22,7 @@
 - After the job: `Subscription.status = COMPLETED` (history reason `PLAN_ENDED`); `Payment.refundOwedKey = plan-end:<sid>:pay:<pid>` stamped, then cleared when the refund lands; refund = min(⌊P × (T − D) ÷ T⌋ − R, refundable balance). Example: P = 150000, T = 12, D = 2, R = 0 → ₹1,250.00.
 - State line after: "Plan ended · 10 sessions were not held. ₹1,250 refunded." (or "… refund on its way." while `PENDING`).
 
-**Verification SQL (NEEDS-OWNER-RUN):** R-06 for the plan; R-04 for the placeholder appointment (`refundOwedKey`, the `Refund` row, earnings `refundedShareAmount`).
+**Verification SQL (NEEDS-OWNER-RUN):** R-06 for the plan; R-04 for the placeholder appointment (`refundOwedKey`, the `Refund` row, earnings `refundedSharePaise`).
 
 **Cross-check:** B2's Payments shows the refund; H2's Earnings shows the reversal for the unheld share only; staff refunds console lists the `plan-end:` key.
 

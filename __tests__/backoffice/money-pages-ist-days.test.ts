@@ -109,9 +109,9 @@ describe("payouts", () => {
     jest.useFakeTimers().setSystemTime(new Date("2026-11-16T20:00:00.000Z"));
     mockPayouts.mockResolvedValue([
       // 01:30 IST on 17 November.
-      { createdAt: new Date("2026-11-16T20:00:00.000Z"), amount: 50_000 },
+      { createdAt: new Date("2026-11-16T20:00:00.000Z"), amountPaise: 50_000 },
       // 23:30 IST on 16 November.
-      { createdAt: new Date("2026-11-16T18:00:00.000Z"), amount: 20_000 },
+      { createdAt: new Date("2026-11-16T18:00:00.000Z"), amountPaise: 20_000 },
     ]);
     const { series } = (await (await trendGet()).json()) as {
       series: { day: string; label: string; totalPaise: number }[];

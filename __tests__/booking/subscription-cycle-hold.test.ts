@@ -90,7 +90,7 @@ function makeTx(
       findMany: jest.fn().mockResolvedValue([{ expertProfileId: "cp-1" }]),
       findFirst: jest.fn().mockResolvedValue({ createdAt: firstPaidAt }),
       aggregate: jest.fn().mockResolvedValue({
-        _sum: { expertSharePaise: 9e9, refundedShareAmount: 0 },
+        _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
       }),
     },
     notificationOutbox: {
@@ -316,7 +316,7 @@ it("cancel after 6: tranche 0 matured and untouched, tranche 1 keeps a stamped r
     id: `t${k}`,
     cycleOrdinal: k,
     expertSharePaise: pool / 3,
-    refundedShareAmount: 0,
+    refundedSharePaise: 0,
     status: "PENDING",
     holdUntilAt: cancel.data.holdUntilAt,
   }));

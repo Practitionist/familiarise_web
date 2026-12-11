@@ -14,11 +14,11 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
-type Call = { where?: { refundedShareAmount?: unknown } };
+type Call = { where?: { refundedSharePaise?: unknown } };
 const reversedEarning = {
   id: "earn_1",
   paymentId: "pay_1",
-  refundedShareAmount: 5000,
+  refundedSharePaise: 5000,
   payment: { organizationId: null },
 };
 const update = jest.fn(
@@ -41,7 +41,7 @@ const model = (overrides: Record<string, unknown> = {}) =>
 const models: Record<string, unknown> = {
   expertEarnings: model({
     findMany: async (args: Call) =>
-      args.where?.refundedShareAmount ? [reversedEarning] : [],
+      args.where?.refundedSharePaise ? [reversedEarning] : [],
   }),
   ledgerReconciliationReport: model({
     findFirst: async () => null,

@@ -2245,7 +2245,7 @@ async function recordOrgPayoutCompletionTdsInTx(
     },
     _sum: { netPayoutPaise: true },
   });
-  const cumulativeAmountCredited = Math.max(
+  const cumulativeAmountCreditedPaise = Math.max(
     0,
     sumPaise(priorCompleted._sum.netPayoutPaise) +
       payout.netPayoutPaise -
@@ -2255,9 +2255,9 @@ async function recordOrgPayoutCompletionTdsInTx(
   await recordOrgTDSDeduction({
     organizationId: payout.organizationId,
     financialYear,
-    tdsDeducted: orgTds,
+    tdsAmountPaise: orgTds,
     tdsRateBps: orgTdsRateBps,
-    cumulativeAmountCredited,
+    cumulativeAmountCreditedPaise,
     orgPayoutId: payout.id,
     quarter,
     tdsSection: payout.tdsSectionApplied ?? undefined,

@@ -115,14 +115,14 @@ export async function readConsultantPayoutSetup(consultantProfileId: string) {
       status: EarningStatus.READY,
       payoutId: null,
     },
-    _sum: { expertSharePaise: true, refundedShareAmount: true },
+    _sum: { expertSharePaise: true, refundedSharePaise: true },
   });
 
   const { taxInfo, defaultAccount, earningsCount } = inputs;
   const isIndianResident = taxInfo?.isIndianResident ?? true;
   const readyAmount =
     sumPaise(readyAgg._sum.expertSharePaise) -
-    sumPaise(readyAgg._sum.refundedShareAmount);
+    sumPaise(readyAgg._sum.refundedSharePaise);
   const outstandingClawback = await outstandingClawbackPaise(prisma, {
     rail: "CONSULTANT",
     expertProfileId: consultantProfileId,

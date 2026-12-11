@@ -33,7 +33,7 @@ After every case: R-03, R-04 (refund rows, `refundOwedKey` set then cleared), R-
 
 - Dialog: "You'll be refunded ₹<amount> (100%) … Refunds reach your original payment method in 5–7 working days." (amount = full paid incl. tax, or ex-tax; record and compare with the preview JSON). "This action cannot be undone."
 - `POST /api/appointments/[aid]/cancel` body carries `expectedRefundPaise` equal to the preview; → 200.
-- DB: consultation `CANCELLED`; occurrence `CANCELLED` (row kept); `Refund` row with `dedupeKey = 'cancel:<aid>:<pid>'`, amount = quote, status SUCCEEDED/PENDING (mock); `Payment.refundOwedKey` set in the commit and cleared once driven; earnings `refundedShareAmount` = full share.
+- DB: consultation `CANCELLED`; occurrence `CANCELLED` (row kept); `Refund` row with `dedupeKey = 'cancel:<aid>:<pid>'`, amount = quote, status SUCCEEDED/PENDING (mock); `Payment.refundOwedKey` set in the commit and cleared once driven; earnings `refundedSharePaise` = full share.
 - Toast "A refund of ₹X (100%) is on its way back to you."
 - H1's grid frees Tue D+8 17:00.
 

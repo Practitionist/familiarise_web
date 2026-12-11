@@ -269,7 +269,7 @@ async function reconcilePayoutStatusUnlocked(
         `   Consultant: ${payout.expertProfile.user.name || "Unknown"}`,
       );
       console.log(
-        `   Amount: ${SETTLEMENT_CURRENCY} ${(payout.amount / 100).toFixed(2)}`,
+        `   Amount: ${SETTLEMENT_CURRENCY} ${(payout.amountPaise / 100).toFixed(2)}`,
       );
       console.log(`   Last updated: ${payout.updatedAt.toISOString()}`);
 

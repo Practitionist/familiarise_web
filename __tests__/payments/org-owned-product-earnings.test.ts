@@ -306,7 +306,7 @@ describe("a consultant-owned product sale (unchanged)", () => {
       expect.objectContaining({
         expertProfileId: AUTHOR,
         paymentId: PAYMENT_ID,
-        grossAmount: 50_000,
+        grossAmountPaise: 50_000,
         platformFeePaise: 10_000,
         expertSharePaise: 40_000,
       }),

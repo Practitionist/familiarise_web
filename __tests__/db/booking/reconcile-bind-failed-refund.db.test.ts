@@ -58,7 +58,7 @@ async function seedDeliveredBooking(amount = PRICE) {
     data: {
       expertProfileId: host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(PRICE),
+      grossAmountPaise: BigInt(PRICE),
       platformFeePaise: BigInt(30_000),
       expertSharePaise: BigInt(120_000),
       status: "PENDING",

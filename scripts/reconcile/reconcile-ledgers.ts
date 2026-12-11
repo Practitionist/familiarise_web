@@ -840,7 +840,10 @@ async function stepUnjournaledEarnings(ctx: StepCtx): Promise<void> {
   const earningsPaymentRows = await ctx.db.expertEarnings.groupBy({
     by: ["paymentId"],
     where: {
-      OR: [{ grossAmount: { gt: 0 } }, { payment: { amountPaise: { gt: 0 } } }],
+      OR: [
+        { grossAmountPaise: { gt: 0 } },
+        { payment: { amountPaise: { gt: 0 } } },
+      ],
       ...(ctx.cursor ? { paymentId: { gt: ctx.cursor } } : {}),
       ...(ctx.opts.organizationId
         ? { payment: { organizationId: ctx.opts.organizationId } }
@@ -888,7 +891,7 @@ async function stepReversedEarnings(ctx: StepCtx): Promise<void> {
     ...pageOptions(),
     where: {
       ...pageWhere(ctx),
-      refundedShareAmount: { gt: 0 },
+      refundedSharePaise: { gt: 0 },
       ...(ctx.opts.organizationId
         ? { payment: { organizationId: ctx.opts.organizationId } }
         : {}),
@@ -896,7 +899,7 @@ async function stepReversedEarnings(ctx: StepCtx): Promise<void> {
     select: {
       id: true,
       paymentId: true,
-      refundedShareAmount: true,
+      refundedSharePaise: true,
       payment: { select: { organizationId: true } },
     },
   });
@@ -918,12 +921,12 @@ async function stepReversedEarnings(ctx: StepCtx): Promise<void> {
         kind: "REVERSED_EARNING_WITHOUT_REFUND_TXN",
         paymentId: rev.paymentId,
         organizationId: rev.payment?.organizationId ?? undefined,
-        expectedPaise: rev.refundedShareAmount,
+        expectedPaise: rev.refundedSharePaise,
         actualPaise: 0,
-        deltaPaise: rev.refundedShareAmount,
+        deltaPaise: rev.refundedSharePaise,
         details: {
           consultantEarningsId: rev.id,
-          note: "ConsultantEarnings.refundedShareAmount > 0 but no REFUND ledger transaction for this payment.",
+          note: "ConsultantEarnings.refundedSharePaise > 0 but no REFUND ledger transaction for this payment.",
         },
       });
     }
@@ -1033,9 +1036,9 @@ async function stepConsultantPayouts(ctx: StepCtx): Promise<void> {
     where: {
       ...pageWhere(ctx),
       status: "COMPLETED",
-      amount: { gt: 0 },
+      amountPaise: { gt: 0 },
     },
-    select: { id: true, amount: true },
+    select: { id: true, amountPaise: true },
   });
   recordPage(ctx, completedConsultantPayouts);
   const consultantPayoutTxns = await ctx.db.ledgerTransaction.findMany({
@@ -1054,9 +1057,9 @@ async function stepConsultantPayouts(ctx: StepCtx): Promise<void> {
       ctx.findings.push({
         kind: "COMPLETED_PAYOUT_WITHOUT_LEDGER_TXN",
         payoutId: p.id,
-        expectedPaise: p.amount,
+        expectedPaise: p.amountPaise,
         actualPaise: 0,
-        deltaPaise: p.amount,
+        deltaPaise: p.amountPaise,
         details: {
           scope: "consultant",
           note: "ConsultantPayout.status=COMPLETED but no PAYOUT ledger transaction.",

@@ -49,9 +49,9 @@ export default async function PayoutDetailPage({
     formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
   const presentation = derivePayoutPresentation({
     status: payout.status,
-    amount: payout.amountPaise,
-    tdsDeducted: payout.tdsPaise,
-    netAmount: payout.netPaise,
+    amountPaise: payout.amountPaise,
+    tdsAmountPaise: payout.tdsPaise,
+    netAmountPaise: payout.netPaise,
     recoveredPaise: payout.recoveredPaise,
     tdsRateAppliedBps: payout.tdsRateBps,
     processedAt: payout.processedAt,

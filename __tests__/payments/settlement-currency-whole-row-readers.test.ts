@@ -92,7 +92,7 @@ const mockRows: Record<string, Row> = {
   learnerProfile: mockRequester,
   expertPayout: {
     id: "po-1",
-    amount: 40_000,
+    amountPaise: 40_000,
     status: "PAID",
     createdAt: mockAt,
     expertProfile: mockExpert,

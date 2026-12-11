@@ -34,10 +34,10 @@ const earning = (
   expertProfileId: "cp_1",
   paymentId: `pay_${id}`,
   payoutId: null,
-  grossAmount: 100_000,
+  grossAmountPaise: 100_000,
   platformFeePaise: 20_000,
   expertSharePaise: 80_000,
-  refundedShareAmount: 0,
+  refundedSharePaise: 0,
   role: "OWNER",
   shareBps: 10_000,
   status,
@@ -69,9 +69,9 @@ const earning = (
 const payout = (status: Payout["status"]): Payout => ({
   id: `po_${status}`,
   status,
-  amount: 80_000,
-  tdsDeducted: 80,
-  netAmount: 79_920,
+  amountPaise: 80_000,
+  tdsAmountPaise: 80,
+  netAmountPaise: 79_920,
   recoveredPaise: 0,
   tdsRateAppliedBps: 10,
   tdsFinancialYear: "2026-27",
@@ -102,7 +102,7 @@ const data: EarningsResponse = {
     hasPayoutAccount: false,
   },
   earnings: [
-    earning("a", "READY", { refundedShareAmount: 5_000 }),
+    earning("a", "READY", { refundedSharePaise: 5_000 }),
     earning("b", "PENDING", { sponsorOrgName: "Acme Corp" }),
     earning("c", "PAID", { payoutId: "po_COMPLETED" }),
   ],
@@ -110,7 +110,7 @@ const data: EarningsResponse = {
   // The read's whole-account sums (Y-1's arithmetic run server-side).
   totals: sumEarningBuckets(
     [
-      earning("a", "READY", { refundedShareAmount: 5_000 }),
+      earning("a", "READY", { refundedSharePaise: 5_000 }),
       earning("b", "PENDING"),
       earning("c", "PAID"),
     ],

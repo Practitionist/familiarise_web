@@ -27,7 +27,7 @@
  *     INVOICE_ACCRUAL negative sibling leg or clawback, LICENSE program
  *     restore, CARD/REFERRAL_CREDIT no-op).
  *   - BookingUtilization reversal via `reverseBookingUtilization`.
- *   - ConsultantEarnings.refundedShareAmount += proportional.
+ *   - ConsultantEarnings.refundedSharePaise += proportional.
  *   - OrganizationEarnings.refundedAmountPaise += proportional;
  *     OrganizationPayout clawback when already COMPLETED.
  *   - OrgAuditLog row in PAYOUT category.
@@ -1259,8 +1259,8 @@ export async function applyRefundCascade(
           payout: {
             select: {
               status: true,
-              amount: true,
-              tdsDeducted: true,
+              amountPaise: true,
+              tdsAmountPaise: true,
               clawbackInitiatedAt: true,
             },
           },
@@ -1605,13 +1605,13 @@ export async function applyRefundCascade(
       trancheRows,
       shareReversal(
         trancheRows.reduce((s, e) => s + e.expertSharePaise, 0),
-        trancheRows.reduce((s, e) => s + e.refundedShareAmount, 0),
+        trancheRows.reduce((s, e) => s + e.refundedSharePaise, 0),
       ),
     ).map((a) => [a.id, a.absorbPaise] as const),
   );
   const reversalOf = (earnings: (typeof payment.earnings)[number]): number =>
     typeof earnings.cycleOrdinal !== "number"
-      ? shareReversal(earnings.expertSharePaise, earnings.refundedShareAmount)
+      ? shareReversal(earnings.expertSharePaise, earnings.refundedSharePaise)
       : (trancheAbsorb.get(earnings.id) ?? 0);
 
   let consultantEarningsReversed = 0;
@@ -1627,7 +1627,7 @@ export async function applyRefundCascade(
     // #785 — cap at the share (mirrors the credit-note Math.min + earnings-service):
     // a second reversal (e.g. app refund THEN a lost-dispute chargeback creates a
     // new Refund → new cascadedAt → Step 6 re-runs) would otherwise inflate
-    // refundedShareAmount past consultantSharePaise and corrupt readyAmount/over-refund math.
+    // refundedSharePaise past consultantSharePaise and corrupt readyAmount/over-refund math.
     // #CASC — the cap and status predicate live in the WHERE
     // (applyCappedEarningReversal), which also asserts the transition.
     const reversal = await applyCappedEarningReversal(
@@ -1643,7 +1643,7 @@ export async function applyRefundCascade(
       console.warn(
         `Earnings ${earnings.id}: refund cascade CAS lost, ` +
           `${reversal.reversedPaise} paise applied of ${shareReversal} ` +
-          `(${reversal.refundedShareAmount}/${earnings.expertSharePaise}).`,
+          `(${reversal.refundedSharePaise}/${earnings.expertSharePaise}).`,
       );
     }
     if (reversal.reversedPaise > 0) consultantEarningsReversed++;
@@ -1717,7 +1717,7 @@ export async function applyRefundCascade(
     // #776 — `refundedAmountPaise` tracks the ORG-SHARE portion only. The
     // org-payout readyAmount nets it against `orgSharePaise`
     // (org-payout-service.ts), and the consultant slice is tracked separately on
-    // `ConsultantEarnings.refundedShareAmount`. Incrementing by org+consultant
+    // `ConsultantEarnings.refundedSharePaise`. Incrementing by org+consultant
     // here double-counts the consultant slice and under-pays the org (or drives
     // readyAmount negative, blocking the whole batch) — and it diverged from the
     // gateway-refund path (`refundEarnings`), which already reverses org-share

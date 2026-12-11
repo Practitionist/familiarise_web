@@ -1341,7 +1341,7 @@ async function createMultiPartyConsultantEarnings(
       data: {
         expertProfileId: p.expertProfileId,
         paymentId,
-        grossAmount: p.grossSlicePaise,
+        grossAmountPaise: p.grossSlicePaise,
         platformFeePaise: p.platformFeePaise,
         expertSharePaise: p.expertSharePaise,
         role: p.role,
@@ -1434,7 +1434,7 @@ async function createSingleOwnerConsultantEarnings(
     ) => ({
       expertProfileId: consultantProfileId,
       paymentId,
-      grossAmount: row.gross,
+      grossAmountPaise: row.gross,
       platformFeePaise: row.fee,
       expertSharePaise: row.share,
       cycleOrdinal: k,
@@ -1456,7 +1456,7 @@ async function createSingleOwnerConsultantEarnings(
     data: {
       expertProfileId: consultantProfileId,
       paymentId,
-      grossAmount,
+      grossAmountPaise: grossAmount,
       platformFeePaise,
       expertSharePaise: totalConsultantPool,
       status: initialEarningStatus,
@@ -2572,7 +2572,7 @@ async function reverseSingleConsultantEarning(
     return;
   }
 
-  const alreadyRefunded = earnings.refundedShareAmount ?? 0;
+  const alreadyRefunded = earnings.refundedSharePaise ?? 0;
   const maxReversible = Math.max(
     0,
     earnings.expertSharePaise - alreadyRefunded,
@@ -2615,7 +2615,7 @@ async function reverseSingleConsultantEarning(
       console.warn(
         `Earnings ${earnings.id} already reversed by a concurrent refund path; ` +
           `${paidReversal.reversedPaise} paise applied here ` +
-          `(${paidReversal.refundedShareAmount}/${earnings.expertSharePaise}).`,
+          `(${paidReversal.refundedSharePaise}/${earnings.expertSharePaise}).`,
       );
     }
     return;
@@ -2631,7 +2631,7 @@ async function reverseSingleConsultantEarning(
     console.warn(
       `Earnings ${earnings.id} CAS lost to a concurrent refund path; ` +
         `${reversal.reversedPaise} paise applied here ` +
-        `(${reversal.refundedShareAmount}/${earnings.expertSharePaise}).`,
+        `(${reversal.refundedSharePaise}/${earnings.expertSharePaise}).`,
     );
   }
 }
