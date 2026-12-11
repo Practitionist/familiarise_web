@@ -244,8 +244,10 @@ const razorpayListedDisputeSchema = z.object({
 
 export type RazorpayListedDispute = z.infer<typeof razorpayListedDisputeSchema>;
 
+/** Razorpay omits `items` and `count` when the dispute list is empty. */
 export const razorpayListedDisputePageSchema = z.object({
-  items: z.array(razorpayListedDisputeSchema),
+  entity: z.literal("collection").optional(),
+  items: z.array(razorpayListedDisputeSchema).default([]),
 });
 
 // Event payload schemas
