@@ -2,11 +2,7 @@
  * @jest-environment node
  */
 
-/**
- * #1775 C-9 — a paid trial's earning is written undelivered (holdUntilAt null)
- * and completion stamps the hold; before this the trial had no earnings arm
- * at all and paged EARNINGS_UNACCRUABLE_NO_CONSULTANT after 24 h.
- */
+/** A paid trial's earning is written undelivered (holdUntilAt null), and completion stamps the hold. */
 
 import { readFileSync } from "fs";
 import { stampTrialEarningsHold } from "@/lib/trials/earnings-hold";

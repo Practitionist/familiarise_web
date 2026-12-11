@@ -7704,12 +7704,10 @@ enum ModerationActionType {
   USER_BANNED
   PROFILE_UNVERIFIED
   NO_ACTION
-  // #1270 — the inverse of USER_BANNED. A permanent ban deactivates the target
-  // on Stream, and nothing ever undid that, so a reversed ban left an account
-  // that could sign in but never chat again. Recording the reversal here keeps
+  // The inverse of USER_BANNED: it reactivates the target on Stream, and keeps
   // the whole enforcement history on one report.
   USER_REINSTATED
-  // #1562 — direct staff acts on reviews and feedback that have no report behind them.
+  // Direct staff acts on reviews and feedback that have no report behind them.
   REVIEW_REMOVED
   REVIEW_REPLY_REMOVED
   REVIEW_EXCLUDED_FROM_AGGREGATE

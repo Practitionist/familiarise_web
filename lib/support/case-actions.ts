@@ -126,7 +126,7 @@ export const CaseActionSchema = z.discriminatedUnion("action", [
     /** An admin correction names the decision in force; omitted for the first decision. */
     supersedesDecisionId: id.optional(),
   }),
-  base.extend({
+  base.strict().extend({
     action: z.literal("RECOMMEND_REFUND"),
     paymentId: id,
     amountPaise: z.number().int().nonnegative().safe(),
