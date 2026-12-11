@@ -81,10 +81,21 @@ jest.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
 }));
 // The closed-order arm imports the capture handlers dynamically.
 const closedCaptureSuccess = jest.fn();
+const expireGatewayRefundedOrder = jest.fn();
+const refundLateCapture = jest.fn();
+const settleAutoRefundMarker = jest.fn();
 jest.mock("../../lib/payments/webhooks/handlers", () => ({
   handlePaymentSuccess: (...a: unknown[]) => closedCaptureSuccess(...a),
-  refundLateCapture: jest.fn(),
-  settleAutoRefundMarker: jest.fn(),
+  refundLateCapture: (...a: unknown[]) => refundLateCapture(...a),
+  settleAutoRefundMarker: (...a: unknown[]) => settleAutoRefundMarker(...a),
+  expireGatewayRefundedOrder: (...a: unknown[]) =>
+    expireGatewayRefundedOrder(...a),
+}));
+// Gateway refunds are recorded through the refund webhook's handler; pinned on Postgres in the database tier.
+const recordGatewayRefunds = jest.fn();
+jest.mock("../../lib/payments/webhooks/gateway-refund-import", () => ({
+  ...jest.requireActual("../../lib/payments/webhooks/gateway-refund-import"),
+  recordGatewayRefunds: (...a: unknown[]) => recordGatewayRefunds(...a),
 }));
 
 // #1757 — the orphan retire path is the abandoned-payments unit; pin the
@@ -1247,49 +1258,141 @@ describe("reconcile-payment-status — a capture older than the reconcile window
     );
   });
 
-  it.each([
-    ["past the window", () => pastWindow([lateRow])],
-    [
-      "inside the window",
-      () =>
-        findMany
-          .mockResolvedValueOnce([
-            { ...lateRow, createdAt: new Date(Date.now() - DAY) },
-          ])
-          .mockResolvedValueOnce([]),
-    ],
-  ])(
-    "holds a capture %s that Razorpay already refunded in part, and pages it once",
-    async (_when, cohort) => {
-      const paging = acceptRowFailurePages();
-      const bodies = [];
-      for (let tick = 0; tick < 2; tick++) {
-        cohort();
-        razorpayCaptured({
-          id: "pay_late",
-          amount: 50000,
-          amount_refunded: 20000,
-          notes: {},
-          created_at: 1_764_000_000,
-        });
-        const res = await POST(request());
-        expect(res.status).toBe(207);
-        bodies.push(await res.json());
-      }
-
-      expect(routeCapturedPayment).not.toHaveBeenCalled();
-      expect(prisma.payment.updateMany).not.toHaveBeenCalled();
-      expect(bodies[0]).toMatchObject({
-        heldForRefund: ["pay-late"],
-        capturedOutsideWindow: [],
-        succeededCount: 0,
-        errors: [],
+  describe("a capture refunded by hand at Razorpay before any door confirmed it", () => {
+    const refundedInPart = () =>
+      razorpayCaptured({
+        id: "pay_late",
+        amount: 50000,
+        amount_refunded: 20000,
+        notes: {},
+        created_at: 1_764_000_000,
       });
-      expect(bodies.map((b) => b.repeatFailures)).toEqual([0, 1]);
-      expect(paging.pages()).toHaveLength(1);
-      expect(JSON.stringify(paging.pages()[0])).toContain("already refunded");
-    },
-  );
+    /** The order is paid, and its only payment was captured and then refunded in full. */
+    const refundedInFull = () =>
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ status: "paid" }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            items: [
+              {
+                id: "pay_late",
+                status: "refunded",
+                captured: true,
+                amount: 50000,
+                amount_refunded: 50000,
+                notes: {},
+              },
+            ],
+          }),
+        });
+    const handRefundAlerts = () =>
+      mockCaptureMessage.mock.calls.filter(([m]) =>
+        String(m).includes("refunded at Razorpay before"),
+      );
+
+    beforeEach(() => {
+      expireGatewayRefundedOrder.mockResolvedValue(true);
+      closedCaptureSuccess.mockResolvedValue("captured_after_release");
+      recordGatewayRefunds.mockResolvedValue({ pendingAtGateway: false });
+    });
+
+    it.each([
+      ["past the window", () => pastWindow([lateRow])],
+      [
+        "inside the window",
+        () =>
+          findMany
+            .mockResolvedValueOnce([
+              { ...lateRow, createdAt: new Date(Date.now() - DAY) },
+            ])
+            .mockResolvedValueOnce([]),
+      ],
+    ])(
+      "closes one %s as refunded: the order expires, the capture is recorded, the rest refunded, and ops alerted once",
+      async (_when, cohort) => {
+        cohort();
+        refundedInPart();
+        const res = await POST(request());
+        const body = await res.json();
+        // Settled, the row has left the cohort.
+        findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+        await reconcilePaymentStatus();
+
+        expect(res.status).toBe(207);
+        expect(body).toMatchObject({
+          handRefunded: ["pay-late"],
+          capturedOutsideWindow: [],
+          succeededCount: 0,
+          errors: [],
+        });
+        expect(routeCapturedPayment).not.toHaveBeenCalled();
+        expect(expireGatewayRefundedOrder).toHaveBeenCalledWith(
+          "pay-late",
+          "order_late",
+        );
+        expect(closedCaptureSuccess).toHaveBeenCalledWith(
+          "order_late",
+          {},
+          50000,
+          "pay_late",
+          { deferLateCaptureRefund: true, currency: undefined },
+        );
+        expect(recordGatewayRefunds).toHaveBeenCalledWith(
+          "order_late",
+          "pay_late",
+          expect.any(Number),
+        );
+        expect(refundLateCapture).toHaveBeenCalledWith(
+          expect.objectContaining({
+            paymentId: "pay-late",
+            amountPaise: 30000,
+            gatewayPaymentId: "pay_late",
+          }),
+        );
+        expect(handRefundAlerts()).toHaveLength(1);
+        expect(JSON.stringify(handRefundAlerts()[0])).toContain("pay-late");
+      },
+    );
+
+    it("closes one refunded in full the same way, refunding nothing more", async () => {
+      pastWindow([lateRow]);
+      refundedInFull();
+
+      const body = await (await POST(request())).json();
+
+      expect(body.handRefunded).toEqual(["pay-late"]);
+      expect(expireGatewayRefundedOrder).toHaveBeenCalledWith(
+        "pay-late",
+        "order_late",
+      );
+      expect(closedCaptureSuccess).toHaveBeenCalledWith(
+        "order_late",
+        {},
+        50000,
+        "pay_late",
+        expect.objectContaining({ deferLateCaptureRefund: true }),
+      );
+      expect(refundLateCapture).not.toHaveBeenCalled();
+      expect(settleAutoRefundMarker).toHaveBeenCalledWith("pay-late");
+      expect(handRefundAlerts()).toHaveLength(1);
+    });
+
+    it("leaves a row another door moved first to that door", async () => {
+      pastWindow([lateRow]);
+      refundedInPart();
+      expireGatewayRefundedOrder.mockResolvedValueOnce(false);
+
+      const body = await (await POST(request())).json();
+
+      expect(body.handRefunded).toEqual([]);
+      expect(closedCaptureSuccess).not.toHaveBeenCalled();
+      expect(handRefundAlerts()).toHaveLength(0);
+    });
+  });
 
   it("routes a capture with nothing refunded", async () => {
     pastWindow([lateRow]);

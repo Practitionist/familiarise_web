@@ -2851,6 +2851,52 @@ export async function releaseBlockedBookingHold(
   );
 }
 
+/**
+ * Expires a PENDING order whose capture was refunded at the gateway before any door confirmed it, giving back
+ * what checkout consumed and releasing the hold as a failed payment does. False when the row has moved on.
+ */
+export async function expireGatewayRefundedOrder(
+  paymentId: string,
+  orderId: string,
+): Promise<boolean> {
+  return withSerializableRetry(() =>
+    prisma.$transaction(
+      async (tx) => {
+        const pending = {
+          id: paymentId,
+          paymentIntent: orderId,
+          paymentStatus: PaymentStatus.PENDING,
+        };
+        const row = await tx.payment.findFirst({
+          where: pending,
+          select: { appointmentId: true },
+        });
+        if (!row) return false;
+        const { count } = await tx.payment.updateMany({
+          where: pending,
+          data: { paymentStatus: PaymentStatus.EXPIRED },
+        });
+        if (count === 0) return false;
+        await reverseCreditsForPayment(paymentId, tx);
+        await returnDiscountUse(tx, paymentId);
+        await reverseBookingUtilization(tx, {
+          paymentId,
+          reason: "Capture refunded at the gateway before confirmation",
+        });
+        if (row.appointmentId) {
+          await cleanupFailedPaymentAppointment(tx, row.appointmentId);
+        }
+        return true;
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        maxWait: 10_000,
+        timeout: 15_000,
+      },
+    ),
+  );
+}
+
 async function cleanupFailedPaymentAppointment(tx: Tx, appointmentId: string) {
   const appointment = await tx.appointment.findUnique({
     where: { id: appointmentId },
