@@ -142,7 +142,7 @@ describe("a gateway with no implementation is refused", () => {
 });
 
 /**
- * 2. Place of supply for a consumer invoice (#1365). Sec 12(2)(b) IGST Act
+ * 2. Place of supply for a consumer invoice. Sec 12(2)(b) IGST Act
  *    puts a B2C supply at the SUPPLIER's location when the recipient's
  *    address is not on record — the opposite of the B2B fallback, which
  *    reports IGST on an unknown buyer state as an audit signal. Getting that
@@ -407,7 +407,7 @@ describe("the mint gate stays out of Sentry", () => {
 });
 
 /**
- * 4. Credit notes (#1370). A partial refund and a later lost chargeback are
+ * 4. Credit notes. A partial refund and a later lost chargeback are
  *    two idempotency keys against one invoice, so a per-note cap let them
  *    credit past 100% and understate the period's output tax. And flooring
  *    each head independently left the row short of its own total, which the
