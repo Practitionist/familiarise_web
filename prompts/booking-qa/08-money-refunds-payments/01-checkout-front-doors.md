@@ -138,7 +138,7 @@ Journeys are owned elsewhere (CO-01, SU-23, WE-19, CL-27, TR-04, CO-25). These c
 
 **Why it matters:** a refund computed on the list price pays out money nobody paid.
 
-**Setup:** find an active code: `SELECT code, "discountType", "discountValue", "maxUses", "currentUses", "expiresAt", "maxDiscountPaise" FROM "DiscountCode" WHERE "isActive" AND ("expiresAt" IS NULL OR "expiresAt" > now()) AND ("maxUses" IS NULL OR "currentUses" < "maxUses") LIMIT 3;`. Prefer a PERCENTAGE code. If none, BLOCKED (don't create one).
+**Setup:** find an active code: `SELECT code, "discountType", "percentBps", "amountPaise", "maxUses", "currentUses", "expiresAt", "maxDiscountPaise" FROM "DiscountCode" WHERE "isActive" AND ("expiresAt" IS NULL OR "expiresAt" > now()) AND ("maxUses" IS NULL OR "currentUses" < "maxUses") LIMIT 3;`. Prefer a PERCENTAGE code. If none, BLOCKED (don't create one).
 
 **Steps:**
 

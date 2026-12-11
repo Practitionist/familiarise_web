@@ -35,6 +35,8 @@ For example, a learner whose profile says United States books a ₹1,000 session
 
 An organisation is still billed by its own country (`orgBuyerCountry`); that rule is on the invoice, not at checkout.
 
+**(Planned)** The owner decided on 11 December 2026 to launch in India with every buyer taxed as a buyer in India, so the buyer-country signal will stop deciding tax and the export branch will be unreachable at launch. The behaviour above is what the code does today ([decision record](../../decisions/2026-12-11-launch-in-india-in-rupees.md)).
+
 ## 3. Prices read in INR
 
 Every price the site shows is the INR amount the buyer will be charged. There is no currency selector, no stored preference and no exchange-rate feed. Two forms of one formatter in `utils/formatting.ts` print it:
