@@ -13,3 +13,12 @@ export function razorpayKeyMode(keyId: string | undefined): RazorpayKeyMode {
 export function collectionsAreLive(): boolean {
   return razorpayKeyMode(process.env.RAZORPAY_KEY_ID) === "live";
 }
+
+/** A live RazorpayX key (resolved as in `resolveRazorpayXCredentials`) with no egress proxy: every call refuses. */
+export function razorpayXEgressMissing(): boolean {
+  return (
+    razorpayKeyMode(
+      process.env.RAZORPAYX_KEY_ID || process.env.RAZORPAY_KEY_ID,
+    ) === "live" && !process.env.RAZORPAYX_EGRESS_PROXY_URL
+  );
+}

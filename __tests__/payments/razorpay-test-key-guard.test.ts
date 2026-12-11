@@ -159,7 +159,7 @@ describe("core checkout/refund client (lib/payments/core/razorpay.ts)", () => {
   });
 
   it.each(["RAZORPAYX_KEY_ID", "RAZORPAY_KEY_ID"] as const)(
-    "live RazorpayX key via %s without the egress proxy → boots, reports once, payouts still refuse",
+    "live RazorpayX key via %s without the egress proxy → boots with no Sentry report, payouts still refuse",
     async (keyVar) => {
       delete process.env.RAZORPAYX_KEY_ID;
       process.env[keyVar] = "rzp_live_xkey";
@@ -171,11 +171,7 @@ describe("core checkout/refund client (lib/payments/core/razorpay.ts)", () => {
       }));
 
       expect(() => requireCoreModule()).not.toThrow();
-      requireCoreModule();
-      expect(report).toHaveBeenCalledTimes(1);
-      expect(report.mock.calls[0][0]).toMatchObject({
-        code: "RAZORPAYX_EGRESS_NOT_CONFIGURED",
-      });
+      expect(report).not.toHaveBeenCalled();
 
       const { RazorpayPayoutsService } = requirePayoutsFactory();
       await expect(
