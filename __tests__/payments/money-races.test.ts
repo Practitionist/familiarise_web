@@ -341,7 +341,7 @@ describe("a refund against a payout of the same earning", () => {
     hooks.afterReadyEarningsRead = async () => {
       await applyCappedEarningReversal(
         { expertEarnings: earningsTable } as never,
-        { ...request, refundedShareAmount: 0, status: "READY" },
+        { ...request, refundedSharePaise: 0, status: "READY" },
         400_000,
       );
     };
@@ -352,7 +352,7 @@ describe("a refund against a payout of the same earning", () => {
     expect(state.payouts).toHaveLength(0);
     expect(state.earnings[0]).toMatchObject({
       status: "REFUNDED",
-      refundedShareAmount: 400_000,
+      refundedSharePaise: 400_000,
       payoutId: null,
     });
   });
@@ -361,7 +361,7 @@ describe("a refund against a payout of the same earning", () => {
     seedEarning();
     const stale = {
       ...request,
-      refundedShareAmount: 0,
+      refundedSharePaise: 0,
       status: "READY" as const,
     };
     await createPayoutBatch();
@@ -374,20 +374,20 @@ describe("a refund against a payout of the same earning", () => {
 
     const reversalCalls = earningsTable.updateMany.mock.calls
       .map(([args]) => args)
-      .filter((a) => (a.data as Row).refundedShareAmount !== undefined);
+      .filter((a) => (a.data as Row).refundedSharePaise !== undefined);
     expect(reversalCalls.map((a) => a.where)).toEqual([
-      { id: "ce-1", status: "READY", refundedShareAmount: 0 },
-      { id: "ce-1", status: "BATCHED", refundedShareAmount: 0 },
+      { id: "ce-1", status: "READY", refundedSharePaise: 0 },
+      { id: "ce-1", status: "BATCHED", refundedSharePaise: 0 },
     ]);
     expect(outcome).toMatchObject({
       reversedPaise: 150_000,
-      refundedShareAmount: 150_000,
+      refundedSharePaise: 150_000,
       lostRace: true,
     });
     expect(state.earnings[0]).toMatchObject({
       status: "BATCHED",
       payoutId: "po-1",
-      refundedShareAmount: 150_000,
+      refundedSharePaise: 150_000,
     });
   });
 
@@ -396,7 +396,7 @@ describe("a refund against a payout of the same earning", () => {
     await createPayoutBatch();
     await applyCappedEarningReversal(
       { expertEarnings: earningsTable } as never,
-      { ...request, refundedShareAmount: 0, status: "BATCHED" },
+      { ...request, refundedSharePaise: 0, status: "BATCHED" },
       150_000,
     );
 
@@ -412,11 +412,11 @@ describe("a refund against a payout of the same earning", () => {
     expect(state.earnings[0]).toMatchObject({
       status: "READY",
       payoutId: null,
-      refundedShareAmount: 150_000,
+      refundedSharePaise: 150_000,
     });
 
     await createPayoutBatch();
-    expect(state.payouts[1].amount).toBe(250_000);
+    expect(state.payouts[1].amountPaise).toBe(250_000);
   });
 
   it("a refund that appears after the payout was read as approved blocks the claim before any CAS or gateway call", async () => {

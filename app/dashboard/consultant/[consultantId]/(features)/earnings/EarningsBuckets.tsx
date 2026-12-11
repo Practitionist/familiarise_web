@@ -143,7 +143,7 @@ function deriveEarningSourceLabel(e: EarningRow): string {
     return `Sponsored (${e.sponsorOrgName})`;
   }
   const isWaived =
-    e.grossAmount > 0 &&
+    e.grossAmountPaise > 0 &&
     (e.payment.platformFeeBps === 0 || e.platformFeePaise === 0);
   if (isWaived) {
     return "Fee waived (0%)";
@@ -193,7 +193,7 @@ function downloadFyEarningsCsv(data: EarningsResponse) {
           typeLabel(e.payment.appointment?.appointmentType) ??
           "Booking",
         source,
-        (e.grossAmount / 100).toFixed(2),
+        (e.grossAmountPaise / 100).toFixed(2),
         (e.platformFeePaise / 100).toFixed(2),
         (e.expertSharePaise / 100).toFixed(2),
         "",
@@ -221,8 +221,8 @@ function downloadFyEarningsCsv(data: EarningsResponse) {
         "",
         "",
         "",
-        (t.cumulativeAmountCredited / 100).toFixed(2),
-        (t.tdsDeducted / 100).toFixed(2),
+        (t.cumulativeAmountCreditedPaise / 100).toFixed(2),
+        (t.tdsAmountPaise / 100).toFixed(2),
         (t.tdsRateBps / 100).toFixed(2),
         t.certificateNumber ?? t.challanNumber ?? "",
       ]
@@ -551,13 +551,13 @@ const TDS_COLUMNS: ResponsiveColumn<TdsRow>[] = [
     key: "credited",
     header: "Cumulative Credited",
     className: "tabular-nums",
-    cell: (row) => inr(row.cumulativeAmountCredited),
+    cell: (row) => inr(row.cumulativeAmountCreditedPaise),
   },
   {
     key: "tds",
     header: "TDS Deducted",
     className: "tabular-nums",
-    cell: (row) => inr(row.tdsDeducted),
+    cell: (row) => inr(row.tdsAmountPaise),
   },
   {
     key: "filing",
@@ -867,7 +867,7 @@ function EarningItem({
       : `Owner ${earning.shareBps / 100} %`;
   const isFeeWaived =
     !earning.sponsorOrgName &&
-    earning.grossAmount > 0 &&
+    earning.grossAmountPaise > 0 &&
     (earning.payment.platformFeeBps === 0 || earning.platformFeePaise === 0);
   const isOwnLink =
     !earning.sponsorOrgName &&
@@ -904,16 +904,16 @@ function EarningItem({
           )}
         </div>
         <p className="mt-1 text-sm text-foreground">
-          {money(earning.grossAmount)}
+          {money(earning.grossAmountPaise)}
           <span className="text-muted-foreground"> → −</span>
           {money(earning.platformFeePaise)}
           <span className="text-muted-foreground"> platform → </span>
           <strong>{money(earning.expertSharePaise)} yours</strong>
           <span className="text-muted-foreground"> ({role})</span>
-          {earning.refundedShareAmount > 0 && earning.status !== "REFUNDED" && (
+          {earning.refundedSharePaise > 0 && earning.status !== "REFUNDED" && (
             <span className="text-muted-foreground">
               {" "}
-              · {money(earning.refundedShareAmount)} refunded
+              · {money(earning.refundedSharePaise)} refunded
             </span>
           )}
         </p>

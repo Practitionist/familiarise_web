@@ -138,7 +138,7 @@ async function seatOn(
     data: {
       expertProfileId: event.host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(seat.paise),
+      grossAmountPaise: BigInt(seat.paise),
       platformFeePaise: BigInt(seat.paise / 5),
       expertSharePaise: BigInt(seat.paise - seat.paise / 5),
       status: "PENDING",

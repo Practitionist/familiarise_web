@@ -128,7 +128,7 @@ const mockDb = strict("prisma", {
       return {
         _sum: {
           expertSharePaise: sum("expertSharePaise"),
-          refundedShareAmount: sum("refundedShareAmount"),
+          refundedSharePaise: sum("refundedSharePaise"),
         },
       };
     }),
@@ -341,9 +341,9 @@ beforeEach(() => {
     expertProfileId: "cprof_1",
     provider: "RAZORPAY",
     providerPayoutId: null,
-    amount: 1_200_000,
-    netAmount: 1_190_000,
-    tdsDeducted: 10_000,
+    amountPaise: 1_200_000,
+    netAmountPaise: 1_190_000,
+    tdsAmountPaise: 10_000,
     tdsDeductedAt: SUBMITTED_AT,
     currency: "INR",
     method: "BANK_TRANSFER",
@@ -371,7 +371,7 @@ beforeEach(() => {
     payoutId: "po_1",
     status: "BATCHED",
     expertSharePaise: 600_000,
-    refundedShareAmount: 0,
+    refundedSharePaise: 0,
     releasedFromPayoutId: null,
   }));
   mockOrgPayouts = [];
@@ -416,7 +416,7 @@ const novu = jest.requireMock("../../lib/novu/service") as {
 const expectParked = (cause: string) => {
   expect(mockTrail).toEqual(["PROCESSING"]);
   expect(mockPayout.status).toBe("PROCESSING");
-  expect(mockPayout.netAmount).toBe(1_190_000);
+  expect(mockPayout.netAmountPaise).toBe(1_190_000);
   expect(mockPayout.needsReconciliationAt).toBeInstanceOf(Date);
   expect(mockPayout.failureReason).toMatch(
     new RegExp(`^NEEDS_RECONCILIATION ${cause}`),
@@ -484,7 +484,7 @@ it("a retry the gateway accepts binds its payout id and stays PROCESSING", async
     status: "PROCESSING",
     providerPayoutId: "pout_retry",
     retryCount: 1,
-    netAmount: 1_190_000,
+    netAmountPaise: 1_190_000,
   });
   expect(run.retriedCount).toBe(1);
 });
@@ -568,7 +568,7 @@ describe("the retry passes the send gate", () => {
   it.each<[string, () => void]>([
     [
       "a refund that left the batch short",
-      () => (mockEarnings[0].refundedShareAmount = 50_000),
+      () => (mockEarnings[0].refundedSharePaise = 50_000),
     ],
     [
       "a frozen account",
@@ -620,7 +620,7 @@ describe("the retry passes the send gate", () => {
 });
 
 it("a row claimed but never staged is re-armed and sent by the disbursement run", async () => {
-  Object.assign(mockPayout, { netAmount: null, tdsDeductedAt: null });
+  Object.assign(mockPayout, { netAmountPaise: null, tdsDeductedAt: null });
   createPayout.mockResolvedValue({ id: "pout_first" });
 
   await handleStuckPayouts();
@@ -638,7 +638,7 @@ it("a retried row the gateway turns out to hold is never sent again by the disbu
   Object.assign(mockPayout, {
     status: "APPROVED",
     retryCount: 1,
-    netAmount: null,
+    netAmountPaise: null,
   });
   listPayouts.mockResolvedValue({
     items: [{ id: "pout_found", reference_id: "po_1" }],
@@ -792,14 +792,14 @@ describe("a payout that fails before anything was sent tells the expert why", ()
   const approvedUnsent = () =>
     Object.assign(mockPayout, {
       status: "APPROVED",
-      netAmount: null,
+      netAmountPaise: null,
       tdsDeductedAt: null,
     });
 
   it("a payout claimed but never staged was never sent: at the ceiling it fails, keeping the last attempt's words", async () => {
     Object.assign(mockPayout, {
       retryCount: 2,
-      netAmount: null,
+      netAmountPaise: null,
       tdsDeductedAt: null,
       failureReason:
         "Retry outcome unknown; awaiting reconcile by reference id: RazorpayX API error (HTTP 503)",
@@ -843,7 +843,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
 
   it("a shortfall found at the first send fails the payout and notifies", async () => {
     approvedUnsent();
-    mockEarnings[0].refundedShareAmount = 50_000;
+    mockEarnings[0].refundedSharePaise = 50_000;
 
     await processApprovedPayouts();
 
@@ -891,7 +891,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
     expect(createPayout).not.toHaveBeenCalled();
     expect(mockPayout).toMatchObject({
       status: "PROCESSING",
-      netAmount: null,
+      netAmountPaise: null,
       providerPayoutId: null,
     });
     expect(linked()).toEqual(STILL_LINKED);
@@ -926,7 +926,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
     expect(createPayout).not.toHaveBeenCalled();
     expect(mockPayout).toMatchObject({
       status: "PROCESSING",
-      netAmount: null,
+      netAmountPaise: null,
       providerPayoutId: null,
     });
     expect(linked()).toEqual(STILL_LINKED);
@@ -969,7 +969,10 @@ describe("an operator resolves a parked payout", () => {
     delete outbox.upsert;
 
     expect(out.status).toBe("FAILED");
-    expect(mockPayout).toMatchObject({ status: "FAILED", netAmount: null });
+    expect(mockPayout).toMatchObject({
+      status: "FAILED",
+      netAmountPaise: null,
+    });
     expect(mockPayout.failureReason).toMatch(
       /^Operator confirmed not paid: no debit under this reference/,
     );
@@ -1003,7 +1006,7 @@ describe("an operator resolves a parked payout", () => {
     expect(mockPayout).toMatchObject({
       status: "PROCESSING",
       providerPayoutId: "pout_real",
-      netAmount: 1_190_000,
+      netAmountPaise: 1_190_000,
     });
     expect(mockPayout.failureReason).toMatch(/^Operator bound gateway payout/);
     expect(mockPayout.needsReconciliationAt).toBeNull();
@@ -1224,7 +1227,7 @@ describe("a parked payout leaves PROCESSING only through the door or on the gate
   /** Claimed and never staged, yet marked: no job may judge it. */
   const parkedNeverStaged = () =>
     Object.assign(mockPayout, {
-      netAmount: null,
+      netAmountPaise: null,
       tdsDeductedAt: null,
       needsReconciliationAt: new Date(),
     });
@@ -1279,7 +1282,7 @@ describe("a parked payout leaves PROCESSING only through the door or on the gate
     async (_l, answer) => {
       Object.assign(mockPayout, {
         status: "APPROVED",
-        netAmount: null,
+        netAmountPaise: null,
         tdsDeductedAt: null,
       });
       mockTrail = ["APPROVED"];
@@ -1302,7 +1305,7 @@ describe("a parked payout leaves PROCESSING only through the door or on the gate
         status: "PROCESSING",
         providerPayoutId: null,
       });
-      expect(mockPayout.netAmount).not.toBeNull();
+      expect(mockPayout.netAmountPaise).not.toBeNull();
       expect(mockPayout.needsReconciliationAt).toBeInstanceOf(Date);
       expect(linked()).toEqual(STILL_LINKED);
       expect(notifyPayoutFailed).toHaveBeenCalledTimes(1);
@@ -1739,7 +1742,7 @@ describe("two deploys configured with different debit accounts", () => {
     const recordedA = (await runOn(ACCOUNT_A, null)).checkpoint;
     Object.assign(mockPayout, {
       status: "APPROVED",
-      netAmount: null,
+      netAmountPaise: null,
       tdsDeductedAt: null,
       debitAccountHash: null,
       sentFundAccountId: null,
@@ -1763,7 +1766,7 @@ describe("two deploys configured with different debit accounts", () => {
       status: "PROCESSING",
       providerPayoutId: null,
     });
-    expect(mockPayout.netAmount).not.toBeNull();
+    expect(mockPayout.netAmountPaise).not.toBeNull();
     // The stage recorded the account the send went out under.
     expect(mockPayout.debitAccountHash).toBe(recordedA);
     expect(recordedB).not.toBe(recordedA);
@@ -1917,7 +1920,7 @@ describe("the staging step at the send", () => {
   const approvedUnsent = () => {
     Object.assign(mockPayout, {
       status: "APPROVED",
-      netAmount: null,
+      netAmountPaise: null,
       tdsDeductedAt: null,
       debitAccountHash: null,
       sentFundAccountId: null,
@@ -1972,7 +1975,7 @@ describe("the staging step at the send", () => {
     expect(mockTrail).toEqual(["APPROVED", "PROCESSING"]);
     expect(mockPayout).toMatchObject({
       status: "PROCESSING",
-      netAmount: null,
+      netAmountPaise: null,
       providerPayoutId: null,
     });
     expect(linked()).toEqual(STILL_LINKED);
@@ -1982,13 +1985,13 @@ describe("the staging step at the send", () => {
 
 it("the never-staged reset leaves a payout staged while the lookup was out", async () => {
   Object.assign(mockPayout, {
-    netAmount: null,
+    netAmountPaise: null,
     tdsDeductedAt: null,
     debitAccountHash: null,
   });
   listPayouts.mockImplementation(async () => {
     // A stager writes the body while the job is out on the gateway.
-    mockPayout.netAmount = 1_190_000;
+    mockPayout.netAmountPaise = 1_190_000;
     return { entity: "collection", items: [] };
   });
 

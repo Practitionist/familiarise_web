@@ -37,7 +37,7 @@ export async function classSeat() {
     data: {
       expertProfileId: host.expertProfileId,
       paymentId: bought.paymentId,
-      grossAmount: BigInt(CLASS.price),
+      grossAmountPaise: BigInt(CLASS.price),
       platformFeePaise: BigInt(160_000),
       expertSharePaise: BigInt(640_000),
       cycleOrdinal: 0,

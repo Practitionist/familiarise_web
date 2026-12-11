@@ -245,13 +245,13 @@ WHERE split_part("eventId", ':', 3) IN ('qa-MO-63-1', 'qa-MO-63-2' /* plus the i
 - The `Subscription` still `PENDING` with no sessions placed: the capture moves no plan status, and the plan now waits in the expert's Requests for its first cycle to be allocated.
 - Renewal row only: a new `Subscription` whose `renewedFromSubscriptionId` is the predecessor's id, with its own `schedulingPeriodStartsAt` and `schedulingPeriodEndsAt`; the predecessor row is not changed by the capture.
 - Exactly one `LedgerTransaction` with `idempotencyKey = 'booking:<paymentId>'`.
-- One `ConsultantEarnings` row per sold cycle, `cycleOrdinal` 0 to N−1 with no gaps, where N is the sold `sessionsTotal` divided by the sold `sessionsPerWeek` (the subscription's own columns, or its plan's where those are null), rounded up (16 sessions at 2 a week is 8 rows, 0 to 7); every row's `holdUntil` null; `grossAmount` summed over the rows equals the payment's `originalAmount` for a one-expert plan.
+- One `ConsultantEarnings` row per sold cycle, `cycleOrdinal` 0 to N−1 with no gaps, where N is the sold `sessionsTotal` divided by the sold `sessionsPerWeek` (the subscription's own columns, or its plan's where those are null), rounded up (16 sessions at 2 a week is 8 rows, 0 to 7); every row's `holdUntil` null; `grossAmountPaise` summed over the rows equals the payment's `originalAmount` for a one-expert plan.
 
 Run MQ-1 for each, and the MO-63 count query read as journals 1, earnings N, legs 1, then:
 
 ```sql
 SELECT array_agg("cycleOrdinal" ORDER BY "cycleOrdinal") AS ordinals,
-       sum("grossAmount") AS gross, count(*) FILTER (WHERE "holdUntil" IS NOT NULL) AS held
+       sum("grossAmountPaise") AS gross, count(*) FILTER (WHERE "holdUntil" IS NOT NULL) AS held
 FROM "ConsultantEarnings" WHERE "paymentId" = :pid;
 ```
 

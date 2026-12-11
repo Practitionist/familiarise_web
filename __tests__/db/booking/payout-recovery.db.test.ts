@@ -137,7 +137,7 @@ async function seedReadyEarning(consultantProfileId: string, userId: string) {
     data: {
       expertProfileId: consultantProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(50_000),
+      grossAmountPaise: BigInt(50_000),
       platformFeePaise: BigInt(10_000),
       expertSharePaise: BigInt(SHARE),
       status: "READY",
@@ -167,8 +167,8 @@ async function stageStuck(
     where: { id: payoutId },
     data: {
       status: "PROCESSING",
-      netAmount: BigInt(SHARE),
-      tdsDeducted: BigInt(0),
+      netAmountPaise: BigInt(SHARE),
+      tdsAmountPaise: BigInt(0),
       tdsDeductedAt: submittedAt,
       debitAccountHash: debitAccountFingerprint(),
       failureReason:
@@ -205,7 +205,7 @@ it("a staged payout the gateway never received is sent again in place, with the 
   expect(await payoutOf(payout.id)).toMatchObject({
     status: "PROCESSING",
     retryCount: 1,
-    netAmount: SHARE,
+    netAmountPaise: SHARE,
   });
   expect((await payoutOf(payout.id)).providerPayoutId).not.toBeNull();
   expect(await earningOf(earning.earningId)).toMatchObject({
@@ -225,7 +225,7 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
   expect(createPayout).not.toHaveBeenCalled();
   expect(run.parked).toContain(payout.id);
   const parked = await payoutOf(payout.id);
-  expect(parked).toMatchObject({ status: "PROCESSING", netAmount: SHARE });
+  expect(parked).toMatchObject({ status: "PROCESSING", netAmountPaise: SHARE });
   expect(parked.needsReconciliationAt).toBeInstanceOf(Date);
   expect(parked.failureReason).toMatch(
     /^NEEDS_RECONCILIATION RETRY_CEILING.*HTTP 503/,
@@ -253,7 +253,7 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
   });
   expect(await payoutOf(payout.id)).toMatchObject({
     status: "FAILED",
-    netAmount: null,
+    netAmountPaise: null,
     needsReconciliationAt: null,
   });
   expect(await earningOf(earning.earningId)).toMatchObject({
@@ -355,7 +355,7 @@ it("a payout the bank returns after it completed freezes the account it was sent
     },
   });
   const next = await batch(host.expertProfileId);
-  expect(next).toMatchObject({ payoutAccountId: other.id, amount: SHARE });
+  expect(next).toMatchObject({ payoutAccountId: other.id, amountPaise: SHARE });
 });
 
 it("an owed refund leaves alone an open payout that was claimed before, with its earnings", async () => {
@@ -636,7 +636,12 @@ describe("the first send's destination is recorded on the payout", () => {
       expect((await payoutOf(payout.id)).needsReconciliationAt).toBeInstanceOf(
         Date,
       );
-      return { account, earning, payoutId: payout.id, net: sent.netAmount! };
+      return {
+        account,
+        earning,
+        payoutId: payout.id,
+        net: sent.netAmountPaise!,
+      };
     }
 
     it("binds the transfer to the recorded destination and settles it normally", async () => {

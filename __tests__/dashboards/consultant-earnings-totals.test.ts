@@ -4,8 +4,8 @@
 
 /**
  * #1675 PR-Y review round — the Paid-out tile is Σ over COMPLETED payouts of
- * `netAmount ?? amount − tdsDeducted`, never `_sum(netAmount)`: the failure
- * and reversal paths null `netAmount`, and a payout completed after a failed
+ * `netAmountPaise ?? amount − tdsAmountPaise`, never `_sum(netAmountPaise)`: the failure
+ * and reversal paths null `netAmountPaise`, and a payout completed after a failed
  * attempt would otherwise vanish from the tile while its row shows the net.
  */
 
@@ -36,20 +36,20 @@ jest.mock("../../lib/payments/payouts/payout-service", () => ({
 const groupBy = prisma.expertEarnings.groupBy as jest.Mock;
 const findMany = prisma.expertPayout.findMany as jest.Mock;
 
-it("a COMPLETED payout with netAmount null counts as amount − tdsDeducted in the tile", async () => {
+it("a COMPLETED payout with netAmountPaise null counts as amount − tdsAmountPaise in the tile", async () => {
   groupBy.mockResolvedValue([]);
   findMany.mockResolvedValue([
     {
       id: "po_1",
-      amount: BigInt(100_000),
-      tdsDeducted: BigInt(100),
-      netAmount: BigInt(99_900),
+      amountPaise: BigInt(100_000),
+      tdsAmountPaise: BigInt(100),
+      netAmountPaise: BigInt(99_900),
     },
     {
       id: "po_2",
-      amount: BigInt(50_000),
-      tdsDeducted: BigInt(50),
-      netAmount: null,
+      amountPaise: BigInt(50_000),
+      tdsAmountPaise: BigInt(50),
+      netAmountPaise: null,
     },
   ]);
 

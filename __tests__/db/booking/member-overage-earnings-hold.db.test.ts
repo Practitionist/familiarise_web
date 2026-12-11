@@ -108,10 +108,10 @@ async function bookOnLicence(cap: number) {
 /** Every column an earning's amounts are made of. */
 const amountsOf = (rows: Awaited<ReturnType<typeof earningsOf>>) =>
   rows.map((r) => ({
-    grossAmount: r.grossAmount,
+    grossAmountPaise: r.grossAmountPaise,
     platformFeePaise: r.platformFeePaise,
     expertSharePaise: r.expertSharePaise,
-    refundedShareAmount: r.refundedShareAmount,
+    refundedSharePaise: r.refundedSharePaise,
     role: r.role,
     shareBps: r.shareBps,
     cycleOrdinal: r.cycleOrdinal,
@@ -137,7 +137,7 @@ describe("a licence-funded booking past its cap whose member pays the overage", 
     const plain = await earningsOf(underCap.parent.id);
     expect(plain[0]).toMatchObject(released);
     expect(amountsOf(held)).toEqual(amountsOf(plain));
-    expect(Number(held[0].grossAmount)).toBe(100_000);
+    expect(Number(held[0].grossAmountPaise)).toBe(100_000);
   });
 
   it("releases the hold when the member pays", async () => {

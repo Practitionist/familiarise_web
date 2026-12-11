@@ -180,7 +180,7 @@ export async function createConsultantEarnings(): Promise<void> {
           data: {
             expertProfileId: consultantProfileId,
             paymentId: payment.id,
-            grossAmount,
+            grossAmountPaise: grossAmount,
             platformFeePaise,
             expertSharePaise: consultantSharePaise,
             status,

@@ -1,6 +1,6 @@
 # ADR: Every INR money field ends in `Paise`, renamed in five pull requests with the column kept
 
-- **Status**: Accepted (owner sign-off 2026-12-06; owner decisions 2026-12-07). Built in steps: group 1 (`Payment.amount`) is the first pull request; groups 2 to 5 follow.
+- **Status**: Accepted (owner sign-off 2026-12-06; owner decisions 2026-12-07). Built in steps: group 1 (`Payment.amount`) is the first pull request; groups 2, 3 and 5 follow on `dev`, and group 4 is built on the cutover baseline (`docs/decisions/2026-12-11-baseline-earnings-and-payout-paise.md`).
 - **Date**: 2026-12-07
 - **Author**: Platform engineering
 - **Related**: issue #3257 (the infrastructure brief, section 6.2 "Rename B"); issue #3265 (the infrastructure tracker, section 1, row "Rename B"); issue #3156 (the mobile repository, which reads our JSON); `prisma/AGENTS.md`
@@ -46,6 +46,10 @@ That is 28 fields from the brief plus the two trial fields.
 5. Organisation billing (`BillingAccount`).
 
 Each pull request is atomic for the TypeScript compiler, so it is not split even when it passes 150 files.
+
+### Group 4 is built on the cutover baseline
+
+Group 4 (earnings, payouts and TDS records) was not built on `dev`. It lands on the cutover baseline branch with no `@map`, and two names differ from "old name plus `Paise`" so that they match the organisation rail: `ExpertPayout.tdsDeducted` and `TDSRecord.tdsDeducted` become `tdsAmountPaise` (as `OrganizationPayout.tdsAmountPaise`), and `ExpertEarnings.refundedShareAmount` becomes `refundedSharePaise`. The record is `docs/decisions/2026-12-11-baseline-earnings-and-payout-paise.md`.
 
 ### The column is kept, for now
 

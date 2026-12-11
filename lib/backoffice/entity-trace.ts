@@ -724,7 +724,7 @@ export async function readEntityTrace(args: {
               status: true,
               expertSharePaise: true,
               platformFeePaise: true,
-              refundedShareAmount: true,
+              refundedSharePaise: true,
               holdUntilAt: true,
               paidAt: true,
               createdAt: true,
@@ -762,8 +762,8 @@ export async function readEntityTrace(args: {
               detail: join([
                 e.holdUntilAt &&
                   `held until ${formatOperatorInstant(e.holdUntilAt, "date")}`,
-                Number(e.refundedShareAmount) > 0 &&
-                  `refunded share ${formatCurrencyAmount(Number(e.refundedShareAmount), SETTLEMENT_CURRENCY)}`,
+                Number(e.refundedSharePaise) > 0 &&
+                  `refunded share ${formatCurrencyAmount(Number(e.refundedSharePaise), SETTLEMENT_CURRENCY)}`,
               ]),
             }),
           ];
@@ -837,8 +837,8 @@ export async function readEntityTrace(args: {
           take,
           select: {
             id: true,
-            amount: true,
-            netAmount: true,
+            amountPaise: true,
+            netAmountPaise: true,
             status: true,
             isInstant: true,
             failureReason: true,
@@ -853,7 +853,7 @@ export async function readEntityTrace(args: {
         }),
       (p) => {
         const money = {
-          amountPaise: p.netAmount ?? p.amount,
+          amountPaise: p.netAmountPaise ?? p.amountPaise,
           currency: SETTLEMENT_CURRENCY,
         };
         return [

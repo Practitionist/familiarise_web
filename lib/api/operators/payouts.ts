@@ -50,7 +50,7 @@ export type OperatorPayout = {
   consultantUserId: string;
   consultantName: string;
   consultantEmail: string;
-  amount: number;
+  amountPaise: number;
   currency: string;
   status: PayoutStatus;
   method: PayoutMethod;
@@ -192,7 +192,7 @@ export async function getOperatorPayouts(
       consultantUserId: p.expertProfile.userId,
       consultantName: p.expertProfile.user.name || "Unknown",
       consultantEmail: p.expertProfile.user.email,
-      amount: p.amount,
+      amountPaise: p.amountPaise,
       currency: SETTLEMENT_CURRENCY,
       status: p.status,
       method: p.method,

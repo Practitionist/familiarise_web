@@ -33,7 +33,7 @@ Defaults read from code: platform fee 20 % (`PLATFORM_FEE_PERCENTAGE`; per payme
 
 **Steps:** cancel as B1; MQ-3 again.
 
-**Expect:** `OrganizationEarnings.refundedAmountPaise` = 50 % of the org row's gross share split (record exactly how the 50 % divides across platform, org and expert); `ConsultantEarnings.refundedShareAmount` moved by the expert's half; nothing pays out more than the remaining net.
+**Expect:** `OrganizationEarnings.refundedAmountPaise` = 50 % of the org row's gross share split (record exactly how the 50 % divides across platform, org and expert); `ConsultantEarnings.refundedSharePaise` moved by the expert's half; nothing pays out more than the remaining net.
 
 **Cross-check:** OH's compensation and OX's Earnings both show the partial reversal.
 
@@ -72,7 +72,7 @@ Defaults read from code: platform fee 20 % (`PLATFORM_FEE_PERCENTAGE`; per payme
 ```sql
 SELECT (SELECT min(e."createdAt") FROM "ConsultantEarnings" e JOIN "Payment" p ON p.id = e."paymentId"
         WHERE e."consultantProfileId" = :cid AND p."paymentStatus" = 'SUCCEEDED') AS first_paid,
-       (SELECT coalesce(sum("consultantSharePaise" - "refundedShareAmount"), 0) FROM "ConsultantEarnings"
+       (SELECT coalesce(sum("consultantSharePaise" - "refundedSharePaise"), 0) FROM "ConsultantEarnings"
         WHERE "consultantProfileId" = :cid AND status <> 'REFUNDED') AS lifetime_share_paise;
 ```
 

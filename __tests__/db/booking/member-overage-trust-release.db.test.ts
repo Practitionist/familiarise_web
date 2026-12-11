@@ -69,7 +69,7 @@ async function seedTrustParkedParent() {
     data: {
       expertProfileId: host.expertProfileId,
       paymentId: parent.id,
-      grossAmount: BigInt(PRICE),
+      grossAmountPaise: BigInt(PRICE),
       platformFeePaise: BigInt(20_000),
       expertSharePaise: BigInt(70_000),
       status: "PENDING_TRUST",

@@ -168,7 +168,7 @@ Price derivation, the chart of accounts (thirteen account kinds), the four confi
 
 #### Earnings & Double-Entry Ledger Posting (`booking:<paymentId>`)
 
-- **Grace Anderson's `ConsultantEarnings`**: `grossAmount = 200,000`, `platformFeePaise = 40,000` (20% of ₹2,000), `expertSharePaise = 160,000` (80% of ₹2,000 = **₹1,600.00**), `shareBps = 10000`, `status = PENDING` (`holdUntilAt = +48h`).
+- **Grace Anderson's `ConsultantEarnings`**: `grossAmountPaise = 200,000`, `platformFeePaise = 40,000` (20% of ₹2,000), `expertSharePaise = 160,000` (80% of ₹2,000 = **₹1,600.00**), `shareBps = 10000`, `status = PENDING` (`holdUntilAt = +48h`).
 
 | Ledger Account (`id`)                  |  Direction   |                   Amount (Paise) |    Amount (₹) | Explanation                                                     |
 | :------------------------------------- | :----------: | -------------------------------: | ------------: | :-------------------------------------------------------------- |
@@ -345,8 +345,8 @@ Take **Daniel Brown's** booking of **Aarav Anderson** at **LearnPro Academy** fr
    - Phase 3 (`applyRefundCascade`, claimed once via `Refund.cascadedAt`):
      - **Step 4 (Legs)**: Gateway `CARD` refund (or if `WALLET`, calls `walletCredit()`; if unpaid `INVOICE_ACCRUAL`, upserts negative `INVOICE_ACCRUAL_REVERSAL = -472,000`).
      - **Step 5 (Utilization)**: If B2B full refund, reverses `BookingUtilization` (`engagementsUsed--` or `consumedPaise -= ...`).
-     - **Step 6 (Consultant Earnings)**: Increments `Aarav.refundedShareAmount += floor(640,000 × 0.5) = 320,000` (**₹3,200.00**). (If Aarav's earning was already `PAID`, creates a negative `TDSRecord` adjustment).
-     - **Step 7 (Org Earnings & Clawback)**: Increments `LearnPro.refundedShareAmount += 40,000` (**₹400.00**). If LearnPro's `OrganizationPayout` was already `COMPLETED`, stamps `OrganizationPayout.clawbackAmountPaise += 40,000` and writes `PAYOUT_CLAWBACK` to `OrgAuditLog`.
+     - **Step 6 (Consultant Earnings)**: Increments `Aarav.refundedSharePaise += floor(640,000 × 0.5) = 320,000` (**₹3,200.00**). (If Aarav's earning was already `PAID`, creates a negative `TDSRecord` adjustment).
+     - **Step 7 (Org Earnings & Clawback)**: Increments `LearnPro.refundedAmountPaise += 40,000` (**₹400.00**). If LearnPro's `OrganizationPayout` was already `COMPLETED`, stamps `OrganizationPayout.clawbackAmountPaise += 40,000` and writes `PAYOUT_CLAWBACK` to `OrgAuditLog`.
      - **Step 7.5 (Statutory Credit Note)**: Mints `ConsumerCreditNote` (`CN-FY-SEQ5`) for **₹4,000 base + ₹720 GST = ₹4,720**.
      - **Step 9 (Ledger Reversal `refund:<refundId>`)**:
 

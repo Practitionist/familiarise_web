@@ -6506,20 +6506,16 @@ model ExpertEarnings {
   payoutId        String?
 
   // Revenue breakdown (paise)
-  grossAmount         BigInt // Total sale price (paise)
+  grossAmountPaise    BigInt // Total sale price (paise)
   platformFeePaise    BigInt // Platform cut (20%)
   expertSharePaise    BigInt @map("consultantSharePaise") // Consultant cut (80%)
-  refundedShareAmount BigInt @default(0) // Cumulative refunded amount in paise
+  refundedSharePaise  BigInt @default(0) // Cumulative refunded amount in paise
 
   // Collaborator support
   role     EarningRole @default(OWNER)
   // #772 B5 — basis points (10000 = 100%) for integer money math, replacing the
   // Float percentage. Derived display field; the authoritative cut is the paise.
   shareBps Int         @default(10000)
-
-  // #1569 — the paid call, for a per-call fee (consultation, webinar, trial);
-  // NULL for a whole-purchase fee (subscription, class) until it is split.
-  appointmentOccurrenceId String?
 
   /// #1766 — 0-based earnings tranche of a subscription; NULL for every other row.
   cycleOrdinal Int?
@@ -6547,9 +6543,8 @@ model ExpertEarnings {
   payment           Payment           @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payout            ExpertPayout? @relation(fields: [payoutId], references: [id])
 
-  // One row per (payment, consultant, role, occurrence, cycle): the NULLS NOT
-  // DISTINCT sidecar unique consultant_earnings_occurrence_key in prisma/sql;
-  // no @@unique/@@index on that set here (#1268, #1766).
+  // One row per (payment, consultant, role, cycle): the NULLS NOT DISTINCT
+  // sidecar unique consultant_earnings_occurrence_key in prisma/sql, not here.
   @@index([expertProfileId, status])
   @@index([status, holdUntilAt])
   @@index([payoutId])
@@ -6598,7 +6593,7 @@ model ExpertPayout {
   expertProfileId  String         @map("consultantProfileId")
   provider         PaymentGateway
   providerPayoutId String?        @unique
-  amount           BigInt
+  amountPaise      BigInt
   status           PayoutStatus   @default(PENDING)
   method           PayoutMethod
   batchId          String?
@@ -6606,8 +6601,8 @@ model ExpertPayout {
   isInstant           Boolean        @default(false)
 
   // TDS (Tax Deducted at Source) — Section 194J
-  tdsDeducted           BigInt    @default(0) // TDS amount deducted from this payout, in paise
-  netAmount             BigInt? // Amount after TDS deduction (amount - tdsDeducted), sent to gateway
+  tdsAmountPaise        BigInt    @default(0) // TDS amount deducted from this payout, in paise
+  netAmountPaise        BigInt? // Amount after TDS deduction (amountPaise - tdsAmountPaise), sent to gateway
   tdsRateAppliedBps     Int? // #781 §C — bps; rate reserved for this payout, stamped into the final audit record
   tdsFinancialYear      String? // FY when TDS was calculated (e.g. "2026-27"). Persisted to avoid FY-boundary drift.
   /// The TDS deduction date: stamped with the staged body at the first submission, never moved by
@@ -6774,8 +6769,8 @@ model TDSRecord {
   quarter         Int // 1=Apr-Jun, 2=Jul-Sep, 3=Oct-Dec, 4=Jan-Mar
 
   // Amounts in paise
-  cumulativeAmountCredited BigInt // FY cumulative of amounts credited/paid to consultant (sum of completed payouts)
-  tdsDeducted              BigInt // TDS amount deducted this record
+  cumulativeAmountCreditedPaise BigInt // FY cumulative of amounts credited/paid to consultant (sum of completed payouts)
+  tdsAmountPaise                BigInt // TDS amount deducted this record
   tdsRateBps               Int // #781 §C — bps at time of deduction
   // #776 — statutory section applied ("194O" | "194J" | "195" | …) for forensic
   // audit + Form 26Q/27Q line classification. Consultant payouts are 194-O (ECO)
@@ -6789,7 +6784,7 @@ model TDSRecord {
   orgPayoutId String?
   earningsId  String?
 
-  // Reversal flag (for refund-triggered TDS reversals — negative tdsDeducted)
+  // Reversal flag (for refund-triggered TDS reversals — negative tdsAmountPaise)
   isReversal Boolean @default(false)
 
   // Filing status

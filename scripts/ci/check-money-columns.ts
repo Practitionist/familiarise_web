@@ -14,8 +14,7 @@ const schema = fs.readFileSync(schemaPath, "utf8");
 // Deliberately-Int fields that match the money heuristic; none today.
 const ALLOWLIST = new Set<string>([]);
 
-const MONEY_NAME =
-  /(Paise|paise)$|^(amount|netAmount|grossAmount|tdsDeducted|cumulativeAmountCredited)$/;
+const MONEY_NAME = /(Paise|paise)$/;
 
 const offenders: string[] = [];
 const modelRe = /^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm;

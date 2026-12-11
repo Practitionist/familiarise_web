@@ -143,7 +143,7 @@ CREATE UNIQUE INDEX "invitations_org_email_pending_key"
 -- Payment). We deliberately do NOT use > 0: zero is legitimate across the
 -- board — fully-refunded or credit/org-sponsored rows, LICENSE-funded
 -- bookings (amount = 0), and refund/earnings reversal counter-entries that
--- net a row back to zero. NULLable columns (e.g. tdsAmountPaise, netAmount)
+-- net a row back to zero. NULLable columns (e.g. tdsAmountPaise, netAmountPaise)
 -- are exempted automatically: a CHECK passes when its operand is NULL.
 ALTER TABLE "Refund" DROP CONSTRAINT IF EXISTS "refund_amount_nonnegative";
 -- SPLIT
@@ -156,7 +156,7 @@ ALTER TABLE "Dispute" ADD CONSTRAINT "dispute_amount_nonnegative" CHECK ("amount
 ALTER TABLE "ConsultantPayout" DROP CONSTRAINT IF EXISTS "consultant_payout_amounts_nonnegative";
 -- SPLIT
 ALTER TABLE "ConsultantPayout" ADD CONSTRAINT "consultant_payout_amounts_nonnegative"
-  CHECK ("amount" >= 0 AND "tdsDeducted" >= 0 AND "clawbackAmountPaise" >= 0 AND ("netAmount" IS NULL OR "netAmount" >= 0));
+  CHECK ("amountPaise" >= 0 AND "tdsAmountPaise" >= 0 AND "clawbackAmountPaise" >= 0 AND ("netAmountPaise" IS NULL OR "netAmountPaise" >= 0));
 -- SPLIT
 ALTER TABLE "OrganizationPayout" DROP CONSTRAINT IF EXISTS "org_payout_amounts_nonnegative";
 -- SPLIT
@@ -175,10 +175,10 @@ ALTER TABLE "ConsultantEarnings" DROP CONSTRAINT IF EXISTS "consultant_earnings_
 -- SPLIT
 ALTER TABLE "ConsultantEarnings" ADD CONSTRAINT "consultant_earnings_amounts_nonnegative"
   CHECK (
-    "grossAmount" >= 0
+    "grossAmountPaise" >= 0
     AND "platformFeePaise" >= 0
     AND "consultantSharePaise" >= 0
-    AND "refundedShareAmount" >= 0
+    AND "refundedSharePaise" >= 0
   );
 -- SPLIT
 ALTER TABLE "OrganizationEarnings" DROP CONSTRAINT IF EXISTS "org_earnings_amounts_nonnegative";
@@ -198,7 +198,7 @@ ALTER TABLE "OrganizationEarnings" ADD CONSTRAINT "org_earnings_amounts_nonnegat
 -- computes orgShare as the residual (gross - platformFee - consultantShare,
 -- clamped to >= 0), so equality is the norm and this catches a future writer
 -- that mis-derives the split. Applied to OrganizationEarnings only: the
--- ConsultantEarnings COLLABORATOR rows deliberately carry grossAmount = 0
+-- ConsultantEarnings COLLABORATOR rows deliberately carry grossAmountPaise = 0
 -- while consultantSharePaise > 0 (the booking gross lives once on the OWNER
 -- row), so the same invariant does not hold there and must not be enforced.
 ALTER TABLE "OrganizationEarnings" DROP CONSTRAINT IF EXISTS "org_earnings_split_within_gross";
@@ -723,15 +723,12 @@ ALTER TABLE "ModerationReport" ADD CONSTRAINT "moderation_report_review_has_revi
   CHECK ("type" IS DISTINCT FROM 'REVIEW' OR "reviewId" IS NOT NULL);
 
 -- SPLIT
--- #1569 — one earning per (payment, consultant, role, occurrence). A whole-
--- purchase fee carries a NULL occurrence, and NULLS NOT DISTINCT (PG 15) keeps
--- that single row unique too. Replaces the Prisma @@unique on the first three.
--- #1766 — a subscription mints one row per cycle, told apart by cycleOrdinal;
--- every other row carries NULL there and stays a single row.
+-- One earning per (payment, consultant, role, cycle). Only a subscription's
+-- tranches set cycleOrdinal; NULLS NOT DISTINCT (PG 15) keeps every other row single.
 DROP INDEX IF EXISTS "consultant_earnings_occurrence_key";
 -- SPLIT
 CREATE UNIQUE INDEX IF NOT EXISTS "consultant_earnings_occurrence_key"
-  ON "ConsultantEarnings" ("paymentId", "consultantProfileId", "role", "appointmentOccurrenceId", "cycleOrdinal") NULLS NOT DISTINCT;
+  ON "ConsultantEarnings" ("paymentId", "consultantProfileId", "role", "cycleOrdinal") NULLS NOT DISTINCT;
 -- SPLIT
 -- #1580 — one live PRESENTER per plan. The invite transaction checks this too;
 -- the partial uniques make a racing second presenter impossible to commit.

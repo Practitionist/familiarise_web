@@ -58,8 +58,8 @@ jest.mock("../../lib/prisma", () => ({
           providerPayoutId: "pout_consultant",
           status: "PROCESSING",
           retryCount: 0,
-          netAmount: 90_000,
-          amount: 100_000,
+          netAmountPaise: 90_000,
+          amountPaise: 100_000,
           // Sent under the debit account configured now.
           debitAccountHash: jest
             .requireActual("../../lib/payments/payouts/razorpay-payouts")

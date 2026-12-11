@@ -135,10 +135,10 @@ export async function getCurrentFYCumulativePayments(
       status: "COMPLETED",
       processedAt: { gte: start, lt: end },
     },
-    _sum: { amount: true },
+    _sum: { amountPaise: true },
   });
 
-  return sumPaise(result._sum.amount);
+  return sumPaise(result._sum.amountPaise);
 }
 
 /**
@@ -148,10 +148,10 @@ export async function getCurrentFYCumulativePayments(
 export async function recordTDSDeduction(params: {
   expertProfileId: string;
   financialYear: string;
-  tdsDeducted: number;
+  tdsAmountPaise: number;
   /** #781 §C — integer basis points (194-O = 10, no-PAN 206AA = 500). */
   tdsRateBps: number;
-  cumulativeAmountCredited: number;
+  cumulativeAmountCreditedPaise: number;
   payoutId?: string;
   earningsId?: string;
   /** #776 — statutory section ("194O" for ECO consultant payouts) for 26Q audit. */
@@ -172,8 +172,8 @@ export async function recordTDSDeduction(params: {
       expertProfileId: params.expertProfileId,
       financialYear: params.financialYear,
       quarter,
-      cumulativeAmountCredited: params.cumulativeAmountCredited,
-      tdsDeducted: params.tdsDeducted,
+      cumulativeAmountCreditedPaise: params.cumulativeAmountCreditedPaise,
+      tdsAmountPaise: params.tdsAmountPaise,
       tdsRateBps: params.tdsRateBps,
       tdsSection: params.tdsSection ?? null,
       payoutId: params.payoutId,
@@ -186,7 +186,7 @@ const PRIOR_REVERSAL_SELECT = {
   id: true,
   financialYear: true,
   quarter: true,
-  tdsDeducted: true,
+  tdsAmountPaise: true,
   isReportedInForm26Q: true,
   challanNumber: true,
 } as const;
@@ -195,7 +195,7 @@ type PriorReversal = {
   id: string;
   financialYear: string;
   quarter: number;
-  tdsDeducted: number;
+  tdsAmountPaise: number;
   isReportedInForm26Q: boolean;
   challanNumber: string | null;
 };
@@ -209,7 +209,7 @@ async function writeReversalRow(
   prior: PriorReversal[],
   data: Omit<
     Prisma.TDSRecordUncheckedCreateInput,
-    "tdsDeducted" | "isReversal"
+    "tdsAmountPaise" | "isReversal"
   > & { financialYear: string; quarter: number },
   tdsToReverse: number,
 ): Promise<string> {
@@ -218,7 +218,7 @@ async function writeReversalRow(
   );
   if (!same) {
     const created = await tx.tDSRecord.create({
-      data: { ...data, tdsDeducted: -tdsToReverse, isReversal: true },
+      data: { ...data, tdsAmountPaise: -tdsToReverse, isReversal: true },
     });
     return created.id;
   }
@@ -226,11 +226,11 @@ async function writeReversalRow(
   const bumped = await tx.tDSRecord.updateMany({
     where: {
       id: same.id,
-      tdsDeducted: same.tdsDeducted,
+      tdsAmountPaise: same.tdsAmountPaise,
       isReportedInForm26Q: false,
       challanNumber: null,
     },
-    data: { tdsDeducted: { decrement: tdsToReverse } },
+    data: { tdsAmountPaise: { decrement: tdsToReverse } },
   });
   if (bumped.count !== 1) {
     throw new Error(
@@ -273,28 +273,28 @@ export async function recordTdsReversal(
       isReversal: false,
     },
   });
-  if (!original || original.tdsDeducted <= 0) return null;
+  if (!original || original.tdsAmountPaise <= 0) return null;
 
   // A refunded earning reverses at most its own TDS (rate × refunded gross), so a
   // year-to-date catch-up on the same payout stays withheld. Floors throughout.
   const proportionalPaise = prorate(
-    original.tdsDeducted,
+    original.tdsAmountPaise,
     params.refundAmountPaise,
     params.paymentAmountPaise,
   );
   const earning = params.earningsId
     ? await tx.expertEarnings.findUnique({
         where: { id: params.earningsId },
-        select: { grossAmount: true },
+        select: { grossAmountPaise: true },
       })
     : null;
   let tdsToReverse =
-    earning && earning.grossAmount > 0
+    earning && earning.grossAmountPaise > 0
       ? Math.min(
           proportionalPaise,
           prorate(
             prorate(
-              earning.grossAmount,
+              earning.grossAmountPaise,
               params.refundAmountPaise,
               params.paymentAmountPaise,
             ),
@@ -305,7 +305,7 @@ export async function recordTdsReversal(
       : proportionalPaise;
   if (tdsToReverse <= 0) return null;
 
-  // Dedup + cap: prior reversals carry negative tdsDeducted, so their sum is the
+  // Dedup + cap: prior reversals carry negative tdsAmountPaise, so their sum is the
   // negation of what's already been reversed. Cap cumulative reversal at the
   // original — stops a second cascade (app refund THEN lost-dispute chargeback)
   // from double-reversing, and keeps partial-refund accumulation bounded.
@@ -318,10 +318,13 @@ export async function recordTdsReversal(
     select: PRIOR_REVERSAL_SELECT,
   });
   const alreadyReversed = priorReversals.reduce(
-    (sum, r) => sum - r.tdsDeducted,
+    (sum, r) => sum - r.tdsAmountPaise,
     0,
   );
-  tdsToReverse = Math.min(tdsToReverse, original.tdsDeducted - alreadyReversed);
+  tdsToReverse = Math.min(
+    tdsToReverse,
+    original.tdsAmountPaise - alreadyReversed,
+  );
   if (tdsToReverse <= 0) return null;
 
   // FY/quarter policy (pending CA sign-off): an unfiled original is corrected in
@@ -342,7 +345,7 @@ export async function recordTdsReversal(
       expertProfileId: params.expertProfileId,
       financialYear,
       quarter,
-      cumulativeAmountCredited: original.cumulativeAmountCredited,
+      cumulativeAmountCreditedPaise: original.cumulativeAmountCreditedPaise,
       tdsRateBps: original.tdsRateBps,
       tdsSection: original.tdsSection,
       payoutId: params.payoutId,
@@ -398,10 +401,10 @@ export async function recordTdsReversal(
 export async function recordOrgTDSDeduction(params: {
   organizationId: string;
   financialYear: string;
-  tdsDeducted: number;
+  tdsAmountPaise: number;
   /** #781 §C — integer basis points (194-O/§393 = 10, no-PAN §397(2) = 500). */
   tdsRateBps: number;
-  cumulativeAmountCredited: number;
+  cumulativeAmountCreditedPaise: number;
   orgPayoutId: string;
   /**
    * Fiscal quarter the deduction is dated in. Callers that already know the
@@ -423,8 +426,8 @@ export async function recordOrgTDSDeduction(params: {
       organizationId: params.organizationId,
       financialYear: params.financialYear,
       quarter,
-      cumulativeAmountCredited: params.cumulativeAmountCredited,
-      tdsDeducted: params.tdsDeducted,
+      cumulativeAmountCreditedPaise: params.cumulativeAmountCreditedPaise,
+      tdsAmountPaise: params.tdsAmountPaise,
       tdsRateBps: params.tdsRateBps,
       tdsSection: params.tdsSection ?? null,
       payoutId: null,
@@ -476,17 +479,17 @@ export async function recordOrgTdsReversal(
       isReversal: false,
     },
   });
-  if (!original || original.tdsDeducted <= 0) return null;
+  if (!original || original.tdsAmountPaise <= 0) return null;
 
   let tdsToReverse: number;
   if (params.reversalBasis.kind === "FULL") {
-    tdsToReverse = original.tdsDeducted;
+    tdsToReverse = original.tdsAmountPaise;
   } else {
     const { refundAmountPaise, payoutAmountPaise } = params.reversalBasis;
     if (payoutAmountPaise <= 0) return null;
     // Integer paise proportion (floor — never reverse more than the refund earns).
     tdsToReverse = prorate(
-      original.tdsDeducted,
+      original.tdsAmountPaise,
       refundAmountPaise,
       payoutAmountPaise,
     );
@@ -494,7 +497,7 @@ export async function recordOrgTdsReversal(
   if (tdsToReverse <= 0) return null;
 
   // Dedup + cap, same contract as the consultant rail: prior reversals carry
-  // negative tdsDeducted, so their sum negated is what has already been taken
+  // negative tdsAmountPaise, so their sum negated is what has already been taken
   // back. Without the cap a redelivered `payout.reversed` webhook would reverse
   // the deduction twice and the quarter would report negative withholding.
   const priorReversals = await tx.tDSRecord.findMany({
@@ -506,10 +509,13 @@ export async function recordOrgTdsReversal(
     select: PRIOR_REVERSAL_SELECT,
   });
   const alreadyReversed = priorReversals.reduce(
-    (sum, r) => sum - r.tdsDeducted,
+    (sum, r) => sum - r.tdsAmountPaise,
     0,
   );
-  tdsToReverse = Math.min(tdsToReverse, original.tdsDeducted - alreadyReversed);
+  tdsToReverse = Math.min(
+    tdsToReverse,
+    original.tdsAmountPaise - alreadyReversed,
+  );
   if (tdsToReverse <= 0) return null;
 
   // Same filed-aware FY/quarter policy as the consultant rail: an unfiled
@@ -530,7 +536,7 @@ export async function recordOrgTdsReversal(
       organizationId: params.organizationId,
       financialYear,
       quarter,
-      cumulativeAmountCredited: original.cumulativeAmountCredited,
+      cumulativeAmountCreditedPaise: original.cumulativeAmountCreditedPaise,
       tdsRateBps: original.tdsRateBps,
       tdsSection: original.tdsSection,
       payoutId: null,
@@ -569,13 +575,13 @@ export async function getTDSSummary(financialYear: string) {
   const records = await prisma.tDSRecord.groupBy({
     by: ["quarter"],
     where: { financialYear },
-    _sum: { tdsDeducted: true },
+    _sum: { tdsAmountPaise: true },
     _count: true,
   });
 
   const totalDeducted = await prisma.tDSRecord.aggregate({
     where: { financialYear },
-    _sum: { tdsDeducted: true },
+    _sum: { tdsAmountPaise: true },
     _count: true,
   });
 
@@ -587,10 +593,10 @@ export async function getTDSSummary(financialYear: string) {
     financialYear,
     quarterWise: records.map((r) => ({
       quarter: r.quarter,
-      totalDeducted: sumPaise(r._sum.tdsDeducted),
+      totalDeducted: sumPaise(r._sum.tdsAmountPaise),
       count: r._count,
     })),
-    totalDeducted: sumPaise(totalDeducted._sum.tdsDeducted),
+    totalDeducted: sumPaise(totalDeducted._sum.tdsAmountPaise),
     totalRecords: totalDeducted._count,
     unfiledRecords: unfiled,
   };
@@ -603,9 +609,9 @@ export async function getConsultantTDSBreakdown(financialYear: string) {
   const rows = await prisma.tDSRecord.groupBy({
     by: ["expertProfileId", "tdsRateBps"],
     where: { financialYear },
-    _sum: { tdsDeducted: true, cumulativeAmountCredited: true },
+    _sum: { tdsAmountPaise: true, cumulativeAmountCreditedPaise: true },
     _count: true,
-    orderBy: { _sum: { tdsDeducted: "desc" } },
+    orderBy: { _sum: { tdsAmountPaise: "desc" } },
   });
   // The money result extension does not apply to _sum/groupBy — its own header
   // says so. Returning the raw rows put BigInt into NextResponse.json, which
@@ -616,8 +622,10 @@ export async function getConsultantTDSBreakdown(financialYear: string) {
   return rows.map((r) => ({
     ...r,
     _sum: {
-      tdsDeducted: sumPaise(r._sum.tdsDeducted),
-      cumulativeAmountCredited: sumPaise(r._sum.cumulativeAmountCredited),
+      tdsAmountPaise: sumPaise(r._sum.tdsAmountPaise),
+      cumulativeAmountCreditedPaise: sumPaise(
+        r._sum.cumulativeAmountCreditedPaise,
+      ),
     },
   }));
 }

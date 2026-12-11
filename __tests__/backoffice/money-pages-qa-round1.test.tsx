@@ -319,7 +319,7 @@ it("pending payouts count one earning in the singular", async () => {
         consultantUserId: "user-2",
         consultantName: "Aarav Anderson",
         consultantEmail: "aarav@example.test",
-        amount: 75_000,
+        amountPaise: 75_000,
         currency: "INR",
         status: "PENDING",
         method: "BANK_TRANSFER",

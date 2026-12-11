@@ -172,7 +172,7 @@ async function paidSeat(price = SEAT) {
     data: {
       expertProfileId: webinar.host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(price),
+      grossAmountPaise: BigInt(price),
       platformFeePaise: BigInt(price / 5),
       expertSharePaise: BigInt(price - price / 5),
       cycleOrdinal: 0,

@@ -89,7 +89,7 @@ async function seedPlanWithLearnerAbsence() {
       data: {
         expertProfileId: host.expertProfileId,
         paymentId: payment.id,
-        grossAmount: BigInt(PRICE / 2),
+        grossAmountPaise: BigInt(PRICE / 2),
         platformFeePaise: BigInt(10_000),
         expertSharePaise: BigInt(35_000),
         cycleOrdinal,

@@ -72,7 +72,7 @@ jest.mock("../../lib/prisma", () => ({
           status: "PENDING",
           expertSharePaise: 120_000,
           platformFeePaise: 30_000,
-          refundedShareAmount: 0,
+          refundedSharePaise: 0,
           currency: "INR",
           holdUntilAt: null,
           paidAt: null,

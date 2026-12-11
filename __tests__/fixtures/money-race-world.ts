@@ -77,7 +77,7 @@ export const earningsTable = {
     return {
       _sum: {
         expertSharePaise: sum(matched, "expertSharePaise"),
-        refundedShareAmount: sum(matched, "refundedShareAmount"),
+        refundedSharePaise: sum(matched, "refundedSharePaise"),
       },
     };
   }),
@@ -286,7 +286,7 @@ export function seedEarning(over: Row = {}): Row {
     status: "READY",
     payoutId: null,
     expertSharePaise: 400_000,
-    refundedShareAmount: 0,
+    refundedSharePaise: 0,
     preHoldStatus: null,
     holdUntilAt: null,
     ...over,

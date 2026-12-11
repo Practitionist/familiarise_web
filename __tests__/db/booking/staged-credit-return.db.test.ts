@@ -429,7 +429,7 @@ async function seedPayable(
     data: {
       expertProfileId: s.expertProfileId,
       paymentId: s.paymentId,
-      grossAmount: BigInt(credit + couponPaise - taxPaise),
+      grossAmountPaise: BigInt(credit + couponPaise - taxPaise),
       platformFeePaise: BigInt(fee),
       expertSharePaise: BigInt(expert),
       status: "READY",
@@ -538,9 +538,9 @@ const allNetZero = (net: Record<string, number>) =>
 async function earningOf(id: string) {
   const row = await prisma.expertEarnings.findUniqueOrThrow({
     where: { id },
-    select: { status: true, refundedShareAmount: true },
+    select: { status: true, refundedSharePaise: true },
   });
-  return { status: row.status, refunded: Number(row.refundedShareAmount) };
+  return { status: row.status, refunded: Number(row.refundedSharePaise) };
 }
 
 /** Returns `sessions` and replays the same key, which must answer the same refund. */

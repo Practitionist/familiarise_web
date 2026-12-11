@@ -145,7 +145,7 @@ jest.mock("../../lib/prisma", () => ({
           },
           payout: null,
           // A column no caller reads; the body must not carry it.
-          refundedShareAmount: 0,
+          refundedSharePaise: 0,
         },
       ]),
     },
@@ -184,8 +184,8 @@ jest.mock("../../lib/prisma", () => ({
         const group = (id: string, tds: number) => ({
           expertProfileId: id,
           organizationId: null,
-          _sum: { tdsDeducted: tds },
-          _max: { cumulativeAmountCredited: tds * 100 },
+          _sum: { tdsAmountPaise: tds },
+          _max: { cumulativeAmountCreditedPaise: tds * 100 },
           _count: 2,
         });
         // cp-b has an unfiled record; cp-a and cp-c are filed.
@@ -334,7 +334,7 @@ it("earnings name the buyer and booking and clamp the page", async () => {
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
   // Field by field: a column the screen does not read stays on the server.
-  expect(Object.keys(page.earnings[0])).not.toContain("refundedShareAmount");
+  expect(Object.keys(page.earnings[0])).not.toContain("refundedSharePaise");
   const raw = await get(earningsGet, "/api/admin/earnings");
   expect(Object.keys(raw.earnings[0]).sort()).toEqual(
     [

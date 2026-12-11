@@ -47,7 +47,7 @@ SELECT "jobName", status, "startedAt", "errorLog" FROM "SystemJobExecution" WHER
 ```sql
 SELECT count(*) AS refunds, coalesce(sum("amountPaise"), 0) AS refunded FROM "Refund" WHERE "paymentId" = :pid;   -- 1, = amount
 SELECT status, "cascadedAt" FROM "Refund" WHERE "paymentId" = :pid;                                             -- cascadedAt set, unchanged across re-drives
-SELECT "refundedShareAmount", "consultantSharePaise" FROM "ConsultantEarnings" WHERE "paymentId" = :pid;         -- equal, once
+SELECT "refundedSharePaise", "consultantSharePaise" FROM "ConsultantEarnings" WHERE "paymentId" = :pid;         -- equal, once
 SELECT count(*) FROM "LedgerTransaction" t JOIN "Refund" r ON t."idempotencyKey" = 'refund:' || r."refundId" WHERE r."paymentId" = :pid; -- 1
 ```
 
