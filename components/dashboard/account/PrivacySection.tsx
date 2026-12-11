@@ -164,8 +164,8 @@ export function DeleteAccountSection() {
             <li>
               <strong>The rest finishes on its own:</strong> Deleting your
               files, messages, saved cards and notification profile takes a few
-              hours, longer if a service is down. We keep trying until each one
-              is confirmed; there is nothing more for you to do.
+              hours, longer if a service is down. We retry each one on our own,
+              and our team steps in if one keeps failing.
             </li>
             <li>
               <strong>Your files are deleted:</strong> Your profile photos,

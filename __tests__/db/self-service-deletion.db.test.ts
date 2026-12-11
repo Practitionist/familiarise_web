@@ -341,6 +341,9 @@ it("shows an admin the deletion as self-service, refuses a rejection, and keeps 
     params,
   );
   expect(rejection.status).toBe(409);
+  expect(await rejection.json()).toMatchObject({
+    code: "ERASURE_ALREADY_DONE",
+  });
 
   await prisma.user.delete({ where: { id: userId } });
   expect(await listed(1)).toMatchObject({ selfService: true, user: null });

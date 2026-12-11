@@ -380,7 +380,7 @@ async function eraseOwnAccount(id: string): Promise<NextResponse> {
     {
       message:
         pending.length > 0
-          ? `Your account is closed and your personal details are erased. We are still removing ${pending.join("; ")}. This finishes on its own, so there is nothing more to do.`
+          ? `Your account is closed and your personal details are erased. We are still removing ${pending.join("; ")}. You don't need to do anything more.`
           : "Your account is closed and your personal details are erased.",
       status,
       pending,

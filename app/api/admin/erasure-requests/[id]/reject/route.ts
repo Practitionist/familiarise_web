@@ -32,38 +32,14 @@ export async function POST(
     );
   }
 
-  const request = await prisma.erasureRequest.findUnique({
-    where: { id },
-    select: {
-      status: true,
-      userId: true,
-      user: { select: { erasedAt: true } },
+  // One conditional write: a processing run or the person's own deletion may start meanwhile,
+  // and a scrub cannot be undone, so refusing it would leave a false record and stop the sweep.
+  const [updated] = await prisma.erasureRequest.updateManyAndReturn({
+    where: {
+      id,
+      status: { in: ["PENDING", "IN_PROGRESS"] },
+      user: { erasedAt: null },
     },
-  });
-  if (!request) {
-    return NextResponse.json({ error: "Request not found" }, { status: 404 });
-  }
-  if (request.status === "COMPLETED" || request.status === "REJECTED") {
-    return NextResponse.json(
-      { error: `Request is already ${request.status}` },
-      { status: 409 },
-    );
-  }
-
-  // A scrub cannot be undone, so refusing it now would leave a false record and stop the sweep.
-  if (!request.userId || request.user?.erasedAt) {
-    return NextResponse.json(
-      {
-        error:
-          "This person's data has already been erased, so the request can no longer be rejected.",
-        code: "ERASURE_ALREADY_DONE",
-      },
-      { status: 409 },
-    );
-  }
-
-  const updated = await prisma.erasureRequest.update({
-    where: { id },
     data: {
       status: "REJECTED",
       processedByAdminId: auth.session.user.id,
@@ -71,6 +47,27 @@ export async function POST(
       completedAt: new Date(),
     },
   });
+  if (updated) return NextResponse.json({ request: updated });
 
-  return NextResponse.json({ request: updated });
+  const current = await prisma.erasureRequest.findUnique({
+    where: { id },
+    select: { status: true },
+  });
+  if (!current) {
+    return NextResponse.json({ error: "Request not found" }, { status: 404 });
+  }
+  if (current.status === "COMPLETED" || current.status === "REJECTED") {
+    return NextResponse.json(
+      { error: `Request is already ${current.status}` },
+      { status: 409 },
+    );
+  }
+  return NextResponse.json(
+    {
+      error:
+        "This person's data has already been erased, so the request can no longer be rejected.",
+      code: "ERASURE_ALREADY_DONE",
+    },
+    { status: 409 },
+  );
 }
