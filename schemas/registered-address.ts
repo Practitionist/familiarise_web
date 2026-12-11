@@ -34,8 +34,11 @@ export const REGISTERED_ADDRESS_PATCH_FIELDS = {
     .optional(),
 };
 
+// Read the code from here: zod takes `message` off the params object it is given.
+const ADDRESS_INCOMPLETE = "ADDRESS_INCOMPLETE";
+
 export const REGISTERED_ADDRESS_INCOMPLETE = {
-  message: "ADDRESS_INCOMPLETE",
+  message: ADDRESS_INCOMPLETE,
   path: ["registeredAddressLine1"],
 };
 
@@ -86,4 +89,59 @@ export function registeredAddressFitsCountry(v: AddressPatch): boolean {
     /^[1-9][0-9]{5}$/.test(v.registeredPostalCode ?? "") &&
     (v.registeredRegion ?? null) === null
   );
+}
+
+/** The address a form sends; the create and PATCH routes apply the same fields and rules. */
+export const RegisteredAddressSchema = z
+  .object(REGISTERED_ADDRESS_PATCH_FIELDS)
+  .refine(registeredAddressIsWhole, REGISTERED_ADDRESS_INCOMPLETE)
+  .refine(registeredAddressFitsCountry, REGISTERED_ADDRESS_NOT_INDIAN_SHAPE);
+
+/** The address fields as a person types them; blank means not given. */
+export const RegisteredAddressFormSchema = z.object({
+  line1: z.string(),
+  line2: z.string(),
+  city: z.string(),
+  region: z.string(),
+  postalCode: z.string(),
+  countryCode: z.string(),
+});
+export type RegisteredAddressForm = z.infer<typeof RegisteredAddressFormSchema>;
+
+export const BLANK_INDIAN_ADDRESS: RegisteredAddressForm = {
+  line1: "",
+  line2: "",
+  city: "",
+  region: "",
+  postalCode: "",
+  countryCode: "IN",
+};
+
+/** PURE. The request fields for a typed address; null when only the country is set. */
+export function registeredAddressBody(form: RegisteredAddressForm) {
+  const given = (value: string) => value.trim() || null;
+  const inIndia = form.countryCode === "IN";
+  const { line1, line2, city, region, postalCode } = form;
+  if (![line1, line2, city, region, postalCode].some(given)) return null;
+  return {
+    registeredAddressLine1: given(line1),
+    registeredAddressLine2: given(line2),
+    registeredCity: given(city),
+    registeredRegion: inIndia ? null : given(region),
+    // A PIN is often typed as "560 035".
+    registeredPostalCode: given(
+      inIndia ? postalCode.replace(/\s/g, "") : postalCode,
+    ),
+    registeredCountryCode: given(form.countryCode),
+  };
+}
+
+/** PURE. The first rule a typed address breaks, as an error code; null when it can be saved. */
+export function registeredAddressIssue(
+  form: RegisteredAddressForm,
+): string | null {
+  const body = registeredAddressBody(form);
+  if (!body) return ADDRESS_INCOMPLETE;
+  const parsed = RegisteredAddressSchema.safeParse(body);
+  return parsed.success ? null : parsed.error.issues[0].message;
 }

@@ -144,7 +144,6 @@ const NOTES = {
   userId: "u-1",
   originalAmountPaise: "50000",
   taxAmountPaise: "9000",
-  buyerCountry: "IN",
 };
 
 function purchase(

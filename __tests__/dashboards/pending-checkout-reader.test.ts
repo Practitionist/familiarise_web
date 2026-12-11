@@ -24,7 +24,6 @@ const makeRow = (overrides: Record<string, unknown>) => ({
   originalAmountPaise: 10000,
   taxAmountPaise: 1800,
   currency: "INR",
-  buyerCountry: "IN",
   platformFeeBps: 2000,
   hostOrganizationId: null,
   welcomeDiscountPaise: null,

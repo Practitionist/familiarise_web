@@ -36,9 +36,6 @@ jest.mock("../../lib/rate-limit", () => ({
   applyRateLimit: jest.fn(async () => null),
   checkoutLimiter: { limit: jest.fn() },
 }));
-jest.mock("../../lib/payments/gateway-router", () => ({
-  routeGateway: jest.fn(() => ({ gateway: "RAZORPAY", reason: "domestic" })),
-}));
 jest.mock("../../lib/payments/operations/checkout-replay", () => ({
   replayByIdempotencyKey: jest.fn(async () => null),
   checkoutRequestFingerprint: () => "fp",
@@ -46,9 +43,6 @@ jest.mock("../../lib/payments/operations/checkout-replay", () => ({
 jest.mock("../../schemas/checkout", () => ({
   checkoutSchema: { parse: (body: Record<string, unknown>) => ({ ...body }) },
   consumerBuyerStateSchema: { parse: jest.fn() },
-}));
-jest.mock("../../lib/payments/tax/checkout-context", () => ({
-  resolveCheckoutTaxContext: jest.fn(async () => ({ buyerCountry: "IN" })),
 }));
 jest.mock("../../lib/payments/core/saved-card-customer", () => ({
   savedCardCustomerId: jest.fn(async () => undefined),
