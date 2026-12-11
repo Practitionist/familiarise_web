@@ -1,10 +1,10 @@
 # Plan: the SQL sidecars become the first migrations
 
 **Status: built, and not yet run on a hosted database.** `prisma/migrations`
-holds the 14 migrations that build the whole database from nothing, and
+holds the migrations that build the whole database from nothing, and
 `prisma/migrations/migration_lock.toml` switches the migration tooling on
-(`.claude/skills/schema/references/ci-migrations.md`). Until cutover day the
-history is generated, never edited: `scripts/db/cutover-history.ts` rewrites it
+(`.claude/skills/schema/references/ci-migrations.md`). The baseline's
+folders were generated, never edited: `scripts/db/cutover-history.ts` wrote them
 from `prisma/schema.prisma` and `prisma/sql/`, and CI fails when the two differ.
 
 ## 1. The plan in four sentences

@@ -26,7 +26,10 @@ It also treated two kinds of account differently. An account with records we mus
 10. **Tax identity goes with nothing to tax.** PAN, GSTIN and Udyam numbers, with their encrypted and last-four copies, are deleted when the expert has no earning, payout or TDS record, and no payment whose earning is still to be posted. Otherwise the tax records need them.
 11. **The referral code is switched off.** It starts with four letters of the person's name, or is a word they chose. An unused one is deleted. One that a referral points at becomes random and inactive, and the referral and its rewards stay.
 12. **The person's own words on bookings go, and evidence stays.** The rule, and the one for plans nobody booked, is on [the privacy page](../compliance/02-dpdp-and-privacy.md#what-an-erasure-does-to-each-table-under-an-account).
-13. **A report the person filed about somebody else survives until it is decided**, like a report against them.
+13. **A report the person filed about somebody else survives until it is decided**, like a report against them, and so does its text. The decision then clears the text.
+14. **Support evidence files stay for the evidence purge.** The scrub does not delete them, so there is one rule about which cases still need their files. A file on a case that closed recently therefore outlives the erasure by up to 180 days.
+15. **A settled request detaches from the account.** Only a request that is open or owes a step makes the removal wait, and none keeps the row for ever.
+16. **Words on bookings are cleared after the scrub, under the bookings' locks.** Clearing them inside the scrub would have needed those locks while holding the account row, in the opposite order to every writer of a case, refund or report.
 
 ## Example
 

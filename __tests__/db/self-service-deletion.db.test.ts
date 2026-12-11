@@ -10,6 +10,7 @@ import prisma, { type Tx } from "../../lib/prisma";
 import { fakeStorage, PDF_BYTES } from "../fixtures/fake-object-storage";
 import { retryModerationEnforcement } from "../../scripts/cleanup/retry-moderation-enforcement";
 import { seedHost } from "./booking/harness";
+import { holdOpen, someoneWaits } from "./erasure-harness";
 import { seedConsultationRoom } from "./stream/harness-rooms";
 import { publicObjectUrl } from "../../lib/storage/public-object-url";
 import { seedUser } from "./seed";
@@ -84,6 +85,8 @@ import { DELETE } from "../../app/api/user/[id]/route";
 import { GET as listRequests } from "../../app/api/admin/erasure-requests/route";
 import { POST as reject } from "../../app/api/admin/erasure-requests/[id]/reject/route";
 import { POST as process } from "../../app/api/admin/erasure-requests/[id]/process/route";
+import { POST as decideReport } from "../../app/api/staff/moderation/reports/[reportId]/action/route";
+import { POST as takeDown } from "../../app/api/admin/digital-products/[id]/takedown/route";
 import {
   returnUnscrubbedRequest,
   selfServiceErasureState,
@@ -761,45 +764,6 @@ it("a deletion that an admin's erasure overtook still removes the account row", 
   expect(await prisma.user.count({ where: { id: userId } })).toBe(0);
 });
 
-/** An open transaction that holds what `take` locked until the returned `release`. */
-async function holdOpen(take: (tx: Tx) => Promise<unknown>) {
-  let release!: () => void;
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  let taken!: () => void;
-  const locked = new Promise<void>((resolve) => {
-    taken = resolve;
-  });
-  const done = prisma.$transaction(
-    async (tx) => {
-      await take(tx);
-      taken();
-      await released;
-    },
-    { timeout: 20_000 },
-  );
-  await Promise.race([locked, done]);
-  return {
-    release: async () => {
-      release();
-      await done;
-    },
-  };
-}
-
-/** Resolves once another statement waits for a lock, so the caller knows the other side got that far. */
-async function someoneWaits() {
-  for (let i = 0; i < 100; i++) {
-    const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
-      SELECT count(*)::int AS waiting FROM pg_stat_activity
-      WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-    if (waiting > 0) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error("Nothing waited for a lock");
-}
-
 function rejectRequest(id: string) {
   return reject(
     new NextRequest("http://localhost/reject", {
@@ -945,6 +909,142 @@ it("a step still owed on a closed request is not reported as completed", async (
   expect(await selfServiceErasureState(prisma, userId)).toEqual({
     status: "IN_PROGRESS",
     pending: ["your notification profile"],
+  });
+});
+
+it("a settled request of theirs lets the account row go, and stays itself", async () => {
+  const { userId } = await seedUser();
+  await eraseAsAdmin(userId);
+  await fourHoursLater(userId);
+  await retryModerationEnforcement();
+  const first = await requestOf(userId);
+  expect(first.status).toBe("COMPLETED");
+
+  expect((await deleteOwnAccount(userId)).status).toBe(202);
+  const second = await prisma.erasureRequest.findFirstOrThrow({
+    where: { userId, status: "IN_PROGRESS" },
+  });
+  await fourHoursLater(userId, second.id);
+  await retryModerationEnforcement();
+
+  expect(await prisma.user.count({ where: { id: userId } })).toBe(0);
+  expect(
+    await prisma.erasureRequest.findMany({
+      where: { id: { in: [first.id, second.id] } },
+      select: { userId: true, status: true },
+    }),
+  ).toEqual([
+    { userId: null, status: "COMPLETED" },
+    { userId: null, status: "COMPLETED" },
+  ]);
+});
+
+it("the account row waits for the steps another request of theirs still owes", async () => {
+  const { userId } = await seedUser();
+  await prisma.erasureRequest.create({
+    data: {
+      userId,
+      status: "REJECTED",
+      vendorErasureRetries: {
+        create: { vendor: "NOVU", vendorRef: userId, status: "DEAD_LETTER" },
+      },
+    },
+  });
+  await deleteOwnAccount(userId);
+  const own = await prisma.erasureRequest.findFirstOrThrow({
+    where: { userId, status: "IN_PROGRESS" },
+  });
+  await fourHoursLater(userId, own.id);
+  await retryModerationEnforcement();
+
+  expect(await prisma.user.count({ where: { id: userId } })).toBe(1);
+  expect(
+    await prisma.vendorErasureOutbox.findFirst({
+      where: { erasureRequestId: own.id, vendor: "ACCOUNT" },
+      select: { status: true },
+    }),
+  ).toEqual({ status: "PENDING" });
+});
+
+/** Staff decide, through the real door, on what a person reported before they were erased. */
+async function decide(
+  door: typeof decideReport,
+  params: Record<string, string>,
+  body: Record<string, unknown>,
+) {
+  mockActor.id = (await seedUser("ADMIN")).userId;
+  return door(
+    new NextRequest("http://localhost/decide", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ reason: "Checked both sides", ...body }),
+    }),
+    { params: Promise.resolve(params) } as never,
+  );
+}
+
+it("a report's words go when staff decide it after its reporter was erased", async () => {
+  const { userId } = await seedUser();
+  await reportBy("ESCALATED")(userId);
+  const { id } = await prisma.moderationReport.findFirstOrThrow({
+    where: { reportedById: userId },
+  });
+  await deleteOwnAccount(userId);
+  const read = () =>
+    prisma.moderationReport.findUniqueOrThrow({ where: { id } });
+  expect(await read()).toMatchObject({ reason: "Impersonation" });
+
+  const response = await decide(
+    decideReport,
+    { reportId: id },
+    { actionType: "NO_ACTION" },
+  );
+
+  expect(response.status).toBe(200);
+  expect(await read()).toMatchObject({
+    status: "DISMISSED",
+    reason: "[erased]",
+  });
+});
+
+it("a report's words go when staff are deciding it while its reporter is erased", async () => {
+  const { userId } = await seedUser();
+  await reportBy("ESCALATED")(userId);
+  const { id } = await prisma.moderationReport.findFirstOrThrow({
+    where: { reportedById: userId },
+  });
+  const deciding = await holdOpen((tx) =>
+    tx.moderationReport.update({
+      where: { id },
+      data: { status: "DISMISSED" },
+    }),
+  );
+  const deletion = deleteOwnAccount(userId);
+  await someoneWaits();
+  await deciding.release();
+  await deletion;
+
+  expect(
+    await prisma.moderationReport.findUniqueOrThrow({ where: { id } }),
+  ).toMatchObject({ reason: "[erased]" });
+});
+
+it("a product report's words go when the product is taken down after its reporter was erased", async () => {
+  const { userId } = await seedUser();
+  await productReportBy(null)(userId);
+  const { id, productId } = await prisma.digitalProductReport.findFirstOrThrow({
+    where: { reporterId: userId },
+  });
+  await deleteOwnAccount(userId);
+  const read = () =>
+    prisma.digitalProductReport.findUniqueOrThrow({ where: { id } });
+  expect(await read()).toMatchObject({ reason: "Copied from my book" });
+
+  expect((await decide(takeDown, { id: productId }, {})).status).toBe(200);
+
+  expect(await read()).toMatchObject({
+    resolvedAt: expect.any(Date),
+    reason: "[erased]",
   });
 });
 

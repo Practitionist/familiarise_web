@@ -118,7 +118,7 @@ it("keeps the account row for every row that must outlive it, and for no other",
         ...("keeps" in fate ? fate.row : {}),
         [column]: subject[owner],
       });
-      return hasRetainedHistory(tx, subject.user, randomUUID());
+      return hasRetainedHistory(tx, subject.user);
     });
     if (kept !== "keeps" in fate) {
       wrong.push(`${key}: ${kept ? "keeps" : "lets go of"} the account row`);

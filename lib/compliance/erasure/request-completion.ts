@@ -48,6 +48,22 @@ export async function completeErasureRequestIfSettled(
   return count > 0;
 }
 
+/** Whether another request of theirs is open or owes a step, which needs the account row's id. */
+export async function otherRequestOwes(
+  db: PrismaLike,
+  userId: string,
+  erasureRequestId: string,
+): Promise<boolean> {
+  const unsettled = await db.erasureRequest.count({
+    where: {
+      userId,
+      id: { not: erasureRequestId },
+      OR: [{ status: { in: OPEN_ERASURE_STATUSES } }, { NOT: NOTHING_OWED }],
+    },
+  });
+  return unsettled > 0;
+}
+
 /** The request a scrub was asked to process was rejected or completed before the scrub could claim it. */
 export class ErasureRequestClosedError extends Error {}
 

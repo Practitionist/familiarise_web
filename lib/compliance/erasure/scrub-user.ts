@@ -117,7 +117,11 @@ import {
   oneToOneAppointmentOf,
   oneToOneRecordingOf,
 } from "./one-to-one-bookings";
-import { scrubBookingWordsTx, scrubUnbookedPlansTx } from "./own-words";
+import {
+  clearBookingWords,
+  scrubUnbookedPlansTx,
+  scrubUnbookedWordsTx,
+} from "./own-words";
 import { scrubProfileRecordsTx } from "./profile-records";
 import {
   claimOpenRequestTx,
@@ -138,11 +142,7 @@ import {
   type ErasedProfileFiles,
 } from "./profile-files";
 import { NULLED_REFERRAL_SIGNALS } from "@/lib/compliance/signal-retention";
-import {
-  removeSupportAttachmentObjects,
-  scrubSupportPiiTx,
-  supportAttachmentPaths,
-} from "@/lib/support/erasure";
+import { scrubSupportPiiTx } from "@/lib/support/erasure";
 
 export interface ScrubResult {
   /// True iff this call performed the scrub. False means the user was
@@ -933,9 +933,11 @@ export async function redriveErasedUserStoredFiles(
 
 /**
  * Deletes an erased user's remaining stored files (recordings, session documents,
- * support evidence, product files, profile files, staged uploads); the failures
- * feed the STORAGE erasure step's outcome. Safe to repeat: each pass re-reads what
- * is left, and an object already gone counts as deleted.
+ * product files, profile files, staged uploads) and their words on bookings; the
+ * failures feed the STORAGE erasure step's outcome. A file on a support case is
+ * evidence: the evidence purge deletes it once the case is past retention. Safe
+ * to repeat: each pass re-reads what is left, and an object already gone counts
+ * as deleted.
  */
 async function retryErasedUserStoredFiles(
   prisma: Db,
@@ -949,17 +951,7 @@ async function retryErasedUserStoredFiles(
     now,
   );
   const documentFailures = await eraseUserSessionDocuments(prisma, userId, now);
-  const supportFailures = await supportAttachmentPaths(prisma, userId).then(
-    (paths) => removeSupportAttachmentObjects(paths, userId),
-    (error_: unknown) => {
-      reportSentryError(error_, {
-        subsystem: "compliance",
-        op: "scrubUser.supportAttachmentPaths",
-        extra: { userId },
-      });
-      return ["support-attachments: storage cleanup failed; re-run erasure"];
-    },
-  );
+  const wordFailures = await clearBookingWords(prisma, userId);
   const productFileFailures = await purgeErasedCreatorFiles(
     prisma,
     userId,
@@ -970,7 +962,7 @@ async function retryErasedUserStoredFiles(
   return [
     ...recordingFailures,
     ...documentFailures,
-    ...supportFailures,
+    ...wordFailures,
     ...productFileFailures,
     ...profileFileFailures,
     ...uploadFailures,
@@ -1302,7 +1294,6 @@ export async function scrubUser(
   let collaboratorIntents: { ref: PlanRef; generation: Date }[] = [];
   let owedCohostEmails: OwedCohostEmails[] = [];
   let productsToPurge: Awaited<ReturnType<typeof scrubDigitalProductsTx>> = [];
-  let supportAttachmentPathsToRemove: string[] = [];
   let abortedUploads: Awaited<ReturnType<typeof abortUserUploadsTx>> = [];
   let profileFiles: ErasedProfileFiles | undefined;
   let erasureRequestId: string | null = null;
@@ -1406,12 +1397,12 @@ export async function scrubUser(
         budgetPreference: null,
       },
     });
-    await scrubBookingWordsTx(tx, userId);
+    await scrubUnbookedWordsTx(tx, userId);
     await scrubUnbookedPlansTx(tx, userId);
     await scrubProfileRecordsTx(tx, userId);
     await scrubTaxIdentityTx(tx, userId);
     await retireReferralCodeTx(tx, userId);
-    supportAttachmentPathsToRemove = await scrubSupportPiiTx(tx, userId, now);
+    await scrubSupportPiiTx(tx, userId);
     productsToPurge = await scrubDigitalProductsTx(tx, userId, now);
     // A verify that commits later loses its ABORTED session's claim, so it creates no recording and publishes no product file.
     abortedUploads = await abortUserUploadsTx(tx, userId);
@@ -1696,10 +1687,7 @@ export async function scrubUser(
   }
 
   const documentFailures = await eraseUserSessionDocuments(prisma, userId, now);
-  const supportFailures = await removeSupportAttachmentObjects(
-    supportAttachmentPathsToRemove,
-    userId,
-  );
+  const wordFailures = await clearBookingWords(prisma, userId);
   // After commit: a cached listing would keep their products, and a reviewed product's page their name.
   for (const product of productsToPurge) purgeDigitalProductSurfaces(product);
   const productFileFailures = await purgeErasedCreatorFiles(
@@ -1718,7 +1706,7 @@ export async function scrubUser(
   const fileFailures = [
     ...recordingFailures,
     ...documentFailures,
-    ...supportFailures,
+    ...wordFailures,
     ...productFileFailures,
     ...uploadFailures,
     ...profileFileFailures,

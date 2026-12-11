@@ -1,6 +1,6 @@
-/** Seeds for erasure suites that run inside a transaction the test rolls back. */
+/** Seeds and concurrent transactions for the erasure suites. */
 import { randomUUID } from "node:crypto";
-import type { Db, Tx } from "../../lib/prisma";
+import prisma, { type Db, type Tx } from "../../lib/prisma";
 import type { Subject } from "../fixtures/erasure-inventory";
 
 /** A person with both profiles and one of each thing they own that other rows hang off, and nothing that must stay. */
@@ -53,4 +53,43 @@ export function clientOf(tx: Tx): Db {
         ? (run: (inner: Tx) => unknown) => run(tx)
         : Reflect.get(target, key),
   }) as unknown as Db;
+}
+
+/** An open transaction that holds what `take` locked until the returned `release`. */
+export async function holdOpen(take: (tx: Tx) => Promise<unknown>) {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let taken!: () => void;
+  const locked = new Promise<void>((resolve) => {
+    taken = resolve;
+  });
+  const done = prisma.$transaction(
+    async (tx) => {
+      await take(tx);
+      taken();
+      await released;
+    },
+    { timeout: 20_000 },
+  );
+  await Promise.race([locked, done]);
+  return {
+    release: async () => {
+      release();
+      await done;
+    },
+  };
+}
+
+/** Resolves once another statement waits for a lock, so the caller knows the other side got that far. */
+export async function someoneWaits() {
+  for (let i = 0; i < 100; i++) {
+    const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
+      SELECT count(*)::int AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    if (waiting > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error("Nothing waited for a lock");
 }

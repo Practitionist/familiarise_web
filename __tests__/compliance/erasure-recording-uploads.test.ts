@@ -46,7 +46,8 @@ jest.mock("../../lib/observability/report", () => ({
 }));
 // These legs have their own suite, on Postgres.
 jest.mock("../../lib/compliance/erasure/own-words", () => ({
-  scrubBookingWordsTx: jest.fn(),
+  clearBookingWords: jest.fn(async () => []),
+  scrubUnbookedWordsTx: jest.fn(),
   scrubUnbookedPlansTx: jest.fn(),
 }));
 jest.mock("../../lib/compliance/erasure/tax-and-referral", () => ({

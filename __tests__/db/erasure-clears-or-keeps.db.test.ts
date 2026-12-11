@@ -3,8 +3,10 @@
  * the person's own words on bookings, and the text of plans nobody booked.
  */
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import "../fixtures/erasure-vendors-succeed";
 import prisma, { type Tx } from "../../lib/prisma";
+import { fakeStorage, PDF_BYTES } from "../fixtures/fake-object-storage";
 import type { Subject } from "../fixtures/erasure-inventory";
 import {
   seedConsultee,
@@ -12,13 +14,22 @@ import {
   seedOneToOne,
   type SeededHost,
 } from "./booking/harness";
-import { clientOf, seedSubject } from "./erasure-harness";
+import {
+  clientOf,
+  holdOpen,
+  seedSubject,
+  someoneWaits,
+} from "./erasure-harness";
 import { relaxedInsert } from "./relaxed-insert-harness";
 import { inRolledBackTransaction } from "./rollback-harness";
 import { pastHour } from "./stream/harness-rooms";
 import { seedUser } from "./seed";
 
-import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
+import {
+  redriveErasedUserStoredFiles,
+  scrubUser,
+} from "../../lib/compliance/erasure/scrub-user";
+import { createOrReuseSupportCase } from "../../lib/support/case-service";
 
 /** Erases `userId` after `seed`, and answers what `read` finds; nothing is committed. */
 function afterErasing<T>(
@@ -413,6 +424,205 @@ describe("the person's words on a booking", () => {
       ).toMatchObject({ mine: CLEARED, requestNotes: null });
     },
   );
+});
+
+describe("evidence that another transaction is writing during the erasure", () => {
+  type Written = Awaited<ReturnType<typeof writtenBooking>>;
+  const racing: [string, (tx: Tx, b: Written) => Promise<unknown>][] = [
+    [
+      "a support case",
+      (tx, b) => supportCase(tx, { appointmentId: b.appointmentId }, b.other),
+    ],
+    [
+      "a refund",
+      (tx, b) =>
+        tx.refund.create({
+          data: {
+            paymentId: b.paymentId,
+            amountPaise: BigInt(100),
+            status: "PENDING",
+            refundId: `rfnd_${randomUUID()}`,
+            paymentGateway: "RAZORPAY",
+          },
+        }),
+    ],
+    [
+      "a moderation action on their comment",
+      (tx, b) =>
+        tx.moderationAction.create({
+          data: {
+            feedbackId: b.feedbackId,
+            actionType: "FEEDBACK_EXCLUDED_FROM_AGGREGATE",
+          },
+        }),
+    ],
+  ];
+
+  it.each(racing)(
+    "keeps the words when %s commits after the scrub",
+    async (_what, file) => {
+      const booking = await writtenBooking("consultation", "learner");
+      const filing = await holdOpen((tx) => file(tx, booking));
+      await scrubUser(prisma, booking.me, { selfService: true });
+      await filing.release();
+      await redriveErasedUserStoredFiles(prisma, booking.me);
+
+      expect(await booking.texts(prisma as unknown as Tx)).toEqual({
+        mine: KEPT,
+        ...OTHERS,
+        requestNotes: MINE,
+        cancellationNotes: MINE,
+      });
+    },
+  );
+
+  it("clears the words on the next pass when the other transaction left nothing", async () => {
+    const booking = await writtenBooking("consultation", "learner");
+    const busy = await holdOpen(
+      (tx) =>
+        tx.$queryRaw`SELECT 1 FROM "Payment" WHERE "id" = ${booking.paymentId}::uuid FOR UPDATE`,
+    );
+    const { vendorFailures } = await scrubUser(prisma, booking.me, {
+      selfService: true,
+    });
+    expect(vendorFailures).toContainEqual(
+      expect.stringMatching(/^booking_words: /),
+    );
+    await busy.release();
+    await redriveErasedUserStoredFiles(prisma, booking.me);
+
+    expect(await booking.texts(prisma as unknown as Tx)).toMatchObject({
+      mine: CLEARED,
+      requestNotes: null,
+      cancellationNotes: null,
+    });
+  });
+
+  it("a case that only names the payment waits while its booking's words are cleared", async () => {
+    const booking = await writtenBooking("consultation", "learner");
+    const clearing = await holdOpen(
+      (tx) =>
+        tx.$queryRaw`SELECT 1 FROM "Appointment" WHERE "id" = ${booking.appointmentId}::uuid FOR UPDATE`,
+    );
+    const filing = createOrReuseSupportCase({
+      requesterUserId: booking.other,
+      submitterUserId: booking.other,
+      title: "About a payment",
+      description: "I was charged twice",
+      category: "GENERAL_INQUIRY",
+      activeChannel: "HUMAN",
+      subjects: [{ subjectType: "PAYMENT", subjectId: booking.paymentId }],
+    });
+    await someoneWaits();
+    await clearing.release();
+    await expect(filing).resolves.toMatchObject({ reused: false });
+  });
+});
+
+/** A case somebody opened; `about` says what about, and whether it is over. */
+function supportCase(
+  tx: Tx,
+  about: Partial<Prisma.SupportCaseUncheckedCreateInput>,
+  requesterUserId: string,
+) {
+  return tx.supportCase.create({
+    data: {
+      referenceNumber: randomUUID().slice(0, 18),
+      title: "A case",
+      category: "GENERAL_INQUIRY",
+      description: "What happened",
+      requesterUserId,
+      submitterUserId: requesterUserId,
+      ...about,
+    },
+  });
+}
+
+describe("a file the person gave as support evidence", () => {
+  it.each([
+    ["an open case", {}],
+    [
+      "a closed case under legal hold",
+      { closedAt: new Date("2020-01-01"), legalHoldAt: new Date() },
+    ],
+    ["a case that closed yesterday", { closedAt: new Date() }],
+  ])("outlives the scrub and the retry on %s", async (_what, about) => {
+    const { userId } = await seedUser();
+    const { id: caseId } = await prisma.$transaction((tx) =>
+      supportCase(tx, about, userId),
+    );
+    const storagePath = `support-cases/${caseId}/${randomUUID()}`;
+    fakeStorage.put("support-attachments", storagePath, PDF_BYTES);
+    const { id } = await prisma.supportCaseAttachment.create({
+      data: {
+        caseId,
+        uploadedById: userId,
+        originalName: "asha-statement.pdf",
+        mimeType: "application/pdf",
+        fileSize: PDF_BYTES.length,
+        storagePath,
+        completedAt: new Date(),
+      },
+    });
+
+    await scrubUser(prisma, userId, { selfService: true });
+    await redriveErasedUserStoredFiles(prisma, userId);
+
+    expect(
+      await prisma.supportCaseAttachment.findUniqueOrThrow({ where: { id } }),
+    ).toMatchObject({ deletedAt: null, originalName: "[erased]" });
+    expect(fakeStorage.has("support-attachments", storagePath)).toBe(true);
+  });
+});
+
+describe("the text of a report the person filed", () => {
+  const ERASED = { reason: "[erased]", description: null, contentText: null };
+  const TEXT = {
+    reason: "Harassment",
+    description: "She shouted at me",
+    contentText: "A copied message",
+  };
+
+  it.each([
+    ["stays until staff decide it", "ESCALATED" as const, TEXT],
+    ["goes once they have", "DISMISSED" as const, ERASED],
+  ])("%s", async (_what, status, left) => {
+    const { userId } = await seedUser();
+    const target = await seedUser();
+    const { id } = await prisma.moderationReport.create({
+      data: {
+        ...TEXT,
+        type: "PROFILE",
+        status,
+        reportedById: userId,
+        targetUserId: target.userId,
+      },
+    });
+    await scrubUser(prisma, userId, { selfService: true });
+    expect(
+      await prisma.moderationReport.findUniqueOrThrow({ where: { id } }),
+    ).toMatchObject(left);
+  });
+
+  it.each([
+    ["stays until the product is taken down", null, "Copied from my book"],
+    ["goes once it was", new Date(), "[erased]"],
+  ])("about a product %s", async (_what, resolvedAt, left) => {
+    const { userId } = await seedUser();
+    const subject = await prisma.$transaction((tx) => seedSubject(tx));
+    const { id } = await prisma.digitalProductReport.create({
+      data: {
+        reason: "Copied from my book",
+        productId: subject.product,
+        reporterId: userId,
+        resolvedAt,
+      },
+    });
+    await scrubUser(prisma, userId, { selfService: true });
+    expect(
+      await prisma.digitalProductReport.findUniqueOrThrow({ where: { id } }),
+    ).toMatchObject({ reason: left });
+  });
 });
 
 describe("the text of a personal plan", () => {

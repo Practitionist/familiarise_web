@@ -15,7 +15,8 @@ jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
   scrubMailFootprintTx: jest.fn(),
 }));
 jest.mock("../../lib/compliance/erasure/own-words", () => ({
-  scrubBookingWordsTx: jest.fn(),
+  clearBookingWords: jest.fn(async () => []),
+  scrubUnbookedWordsTx: jest.fn(),
   scrubUnbookedPlansTx: jest.fn(),
 }));
 jest.mock("../../lib/compliance/erasure/tax-and-referral", () => ({

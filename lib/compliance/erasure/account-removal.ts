@@ -1,8 +1,11 @@
 import type { Db, PrismaLike } from "@/lib/prisma";
 import { detachSessionAccessLogs } from "@/lib/auth/session-access-log";
 import { isForeignKeyViolation } from "@/lib/db/pg-errors";
-import { supportRetainedHistoryCount } from "@/lib/support/erasure";
-import { owedErasureSteps } from "./request-completion";
+import {
+  DECIDED_REPORT_STATUSES,
+  supportRetainedHistoryCount,
+} from "@/lib/support/erasure";
+import { otherRequestOwes, owedErasureSteps } from "./request-completion";
 import type { VendorStepOutcome } from "./vendor-step";
 
 /** How long the ACCOUNT step waits before it looks again at the steps still owed. */
@@ -19,7 +22,7 @@ function othersRecordCounts(db: PrismaLike, userId: string) {
     db.moderationReport.count({
       where: {
         OR: [{ targetUserId: userId }, { reportedById: userId }],
-        status: { notIn: ["DISMISSED", "ACTION_TAKEN"] },
+        status: { notIn: DECIDED_REPORT_STATUSES },
       },
     }),
     db.digitalProductReport.count({
@@ -48,7 +51,6 @@ function othersRecordCounts(db: PrismaLike, userId: string) {
 export async function hasRetainedHistory(
   db: PrismaLike,
   userId: string,
-  erasureRequestId: string,
 ): Promise<boolean> {
   const ownPlan = { expertProfile: { userId } };
   const counts = await Promise.all([
@@ -66,9 +68,6 @@ export async function hasRetainedHistory(
     db.digitalProductPurchase.count({ where: { buyerId: userId } }),
     db.expertCustomerRelationship.count({
       where: { OR: [ownPlan, { buyerUserId: userId }] },
-    }),
-    db.erasureRequest.count({
-      where: { userId, id: { not: erasureRequestId } },
     }),
     db.expertEarnings.count({ where: ownPlan }),
     db.organizationEarnings.count({ where: ownPlan }),
@@ -107,7 +106,8 @@ export async function hasRetainedHistory(
 /**
  * The last step of a self-service deletion: removes the scrubbed account row once no other step
  * is owed, because the rows under it are the only index to the files and vendor records. A row
- * that a kept record points at stays, pseudonymous, and the step still ends as sent.
+ * that a kept record points at stays, pseudonymous, and the step still ends as sent. Their
+ * erasure requests are not such a record: the database detaches them and keeps them.
  */
 export async function removeErasedAccount(
   db: Db,
@@ -126,16 +126,14 @@ export async function removeErasedAccount(
   const owed = await owedErasureSteps(db, erasureRequestId, {
     exceptVendor: "ACCOUNT",
   });
-  if (owed.length > 0) {
-    return {
-      kind: "held",
-      until: new Date(now.getTime() + RECHECK_MS),
-      reason: "Removed once every other step is confirmed",
-    };
-  }
-  if (await hasRetainedHistory(db, userId, erasureRequestId)) {
-    return { kind: "sent" };
-  }
+  const held: VendorStepOutcome = {
+    kind: "held",
+    until: new Date(now.getTime() + RECHECK_MS),
+    reason: "Removed once every other step is confirmed",
+  };
+  if (owed.length > 0) return held;
+  if (await hasRetainedHistory(db, userId)) return { kind: "sent" };
+  if (await otherRequestOwes(db, userId, erasureRequestId)) return held;
   try {
     await db.$transaction(async (tx) => {
       // A new report, review or decision needs one of these rows, so one under way commits first and is counted.

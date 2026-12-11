@@ -300,6 +300,7 @@ export const COLUMNS: Record<string, Columns> = {
       id: s.report,
       reportedById: s.user,
       targetUserId: s.stranger,
+      status: "DISMISSED",
     }),
     cleared: "reason description contentText",
     kept: {
@@ -314,7 +315,7 @@ export const COLUMNS: Record<string, Columns> = {
     kept: { sideEffects: "What the action changed" },
   },
   DigitalProductReport: {
-    row: (s) => ({ reporterId: s.user }),
+    row: (s) => ({ reporterId: s.user, resolvedAt: new Date() }),
     cleared: "reason",
   },
   Consultation: {
