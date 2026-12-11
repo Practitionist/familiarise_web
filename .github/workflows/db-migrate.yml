@@ -1,0 +1,135 @@
+name: DB Migrate
+
+# Applies merged migrations with `prisma migrate deploy`, then fires the Netlify build hook
+# so the build's own migrate-status check passes. Run by hand from `prod` (environment
+# database-production) or `dev` (database-dev); each environment holds its own DIRECT_URL
+# and build hook and waits for the owner's approval. Inert until the cutover: the preflight
+# job refuses while prisma/migrations/migration_lock.toml is absent, so no environment is
+# touched before then. An empty input applies expand migrations only; pending `_contract`
+# folders apply only when the input names every one of them. Never retried automatically:
+# a half-applied migration is recovered by a person (runbook-cutover.md).
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      migration:
+        description: "Every pending _contract folder, exact names, comma-separated; leave empty to apply expand migrations only"
+        required: false
+        default: ""
+
+# One run per database at a time, and a queued run never cancels one mid-migration.
+concurrency:
+  group: db-migrate-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Refuse before the cutover, pick the environment
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      environment: ${{ steps.pick.outputs.environment }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Pick the environment by ref
+        id: pick
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          test -f prisma/migrations/migration_lock.toml || {
+            echo "::error title=DB migrate::prisma/migrations/migration_lock.toml does not exist; migrations are not in use until the cutover"
+            exit 1
+          }
+          case "$REF" in
+            refs/heads/prod) environment=database-production ;;
+            refs/heads/dev) environment=database-dev ;;
+            *)
+              echo "::error title=DB migrate::db-migrate runs only from prod or dev, not $REF"
+              exit 1
+              ;;
+          esac
+          echo "environment=$environment" >> "$GITHUB_OUTPUT"
+
+  migrate:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Required reviewers and a deployment-branch rule live on the environment.
+    environment: ${{ needs.preflight.outputs.environment }}
+
+    # The Supabase session pooler (port 5432): runners are IPv4-only and DDL needs session mode.
+    env:
+      DIRECT_URL: ${{ secrets.DIRECT_URL }}
+      DATABASE_URL: ${{ secrets.DIRECT_URL }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: The database URL belongs to this environment
+        # An environment secret falls back to the repository secret of the same name, so a
+        # missing environment DIRECT_URL would silently reach the repository's database.
+        env:
+          PROJECT_REF: ${{ vars.DATABASE_PROJECT_REF }}
+        run: |
+          test -n "$DIRECT_URL" || { echo "::error title=DB migrate::DIRECT_URL is not set"; exit 1; }
+          test -n "$PROJECT_REF" || { echo "::error title=DB migrate::set the DATABASE_PROJECT_REF variable on this environment"; exit 1; }
+          case "$DIRECT_URL" in
+            *"$PROJECT_REF"*) ;;
+            *)
+              echo "::error title=DB migrate::DIRECT_URL does not name $PROJECT_REF; set DIRECT_URL on this environment"
+              exit 1
+              ;;
+          esac
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        # No dependency install script runs with the database secret in the environment.
+        run: npm ci --ignore-scripts
+
+      - name: Generate Prisma client
+        run: node_modules/.bin/prisma generate
+
+      - name: Migration gate
+        # Only a pending-only history proceeds, and pending _contract folders only when all are named.
+        env:
+          DISPATCH_MIGRATION: ${{ inputs.migration }}
+        run: node_modules/.bin/tsx scripts/ci/migrate-gate.ts
+
+      - name: Apply migrations
+        run: node_modules/.bin/prisma migrate deploy
+
+      - name: Nothing pending or failed afterwards
+        run: node_modules/.bin/prisma migrate status
+
+      - name: Declared database objects present
+        run: node_modules/.bin/tsx scripts/ci/check-db-sidecars.ts
+
+      - name: Rebuild the site against the migrated database
+        # A build that started before this run was refused by its migrate-status check.
+        env:
+          NETLIFY_BUILD_HOOK_URL: ${{ secrets.NETLIFY_BUILD_HOOK_URL }}
+        run: |
+          test -n "$NETLIFY_BUILD_HOOK_URL" || { echo "::error title=DB migrate::NETLIFY_BUILD_HOOK_URL is not set on this environment"; exit 1; }
+          curl -fsS -X POST -d '{}' "$NETLIFY_BUILD_HOOK_URL"
+
+      - name: Notify on failure
+        if: failure()
+        env:
+          SLACK_OPS_WEBHOOK_URL: ${{ secrets.SLACK_OPS_WEBHOOK_URL }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          EXPECTED_SENTRY_PROJECT_ID: ${{ vars.EXPECTED_SENTRY_PROJECT_ID }}
+        run: bash scripts/ci/notify-ops-failure.sh "db-migrate"
