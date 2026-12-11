@@ -196,6 +196,8 @@ function ErasureTab() {
   });
   const open = (e: Erasure) =>
     e.status === "PENDING" || e.status === "IN_PROGRESS";
+  const gaveUp = (e: Erasure) =>
+    e.owedSteps.some((step) => step.includes("(DEAD_LETTER)"));
   const columns: ResponsiveColumn<Erasure>[] = [
     {
       key: "user",
@@ -220,7 +222,10 @@ function ErasureTab() {
           {e.selfService && (
             <p className="mt-1 text-xs text-muted-foreground">
               Deleted by the account holder
-              {open(e) ? "; finishing on its own" : ""}
+              {open(e) &&
+                (gaveUp(e)
+                  ? "; a step stopped retrying"
+                  : "; finishing on its own")}
             </p>
           )}
           {open(e) && e.owedSteps.length > 0 && (
@@ -276,11 +281,21 @@ function ErasureTab() {
                     {e.selfService ? "Retry now" : "Process"}
                   </Button>
                 }
-                title={`Erase ${e.user.email}?`}
-                description="Their personal data is scrubbed for good. Refused while money is still moving for them or they still hold a live booking."
-                confirmLabel="Erase"
-                tone="destructive"
-                requireTyped="ERASE"
+                {...(e.selfService
+                  ? {
+                      title: "Retry what is still owed?",
+                      description:
+                        "Their personal data is already scrubbed. This asks each service again and restarts any step that stopped retrying.",
+                      confirmLabel: "Retry",
+                    }
+                  : {
+                      title: `Erase ${e.user.email}?`,
+                      description:
+                        "Their personal data is scrubbed for good. Refused while money is still moving for them or they still hold a live booking.",
+                      confirmLabel: "Erase",
+                      tone: "destructive" as const,
+                      requireTyped: "ERASE",
+                    })}
                 onConfirm={async () => {
                   await postJson(`/api/admin/erasure-requests/${e.id}/process`);
                   invalidate("compliance-erasure");
