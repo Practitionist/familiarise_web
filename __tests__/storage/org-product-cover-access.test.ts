@@ -159,7 +159,7 @@ describe("an organisation's product cover", () => {
     mockActor = ACTORS.manager;
     expect(await doors("dp_org")).toEqual([200, 200, 200]);
     expect(mockCreate).toHaveBeenCalledWith(
-      { target: "PLAN_COVER", planType: "digital-products", planId: "dp_org" },
+      { ...cover("dp_org"), userId: "u_mgr" },
       expect.anything(),
     );
     expect(mockCommit).toHaveBeenCalledTimes(1);

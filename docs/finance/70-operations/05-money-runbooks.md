@@ -42,7 +42,7 @@ flowchart TD
 **Confirm.** A captured payment with no appointment is the stranded cohort. The detector `alert-orphaned-payments` files one `SystemEvent` per payment (category `PAYMENT`, severity `ERROR`, correlation id `orphaned-payment:<paymentId>`), so look there first, then in `Payment`:
 
 ```sql
-SELECT id, "paymentIntent", "gatewayPaymentId", amount, "createdAt"
+SELECT id, "paymentIntent", "gatewayPaymentId", "amountPaise", "createdAt"
 FROM "Payment"
 WHERE "paymentStatus" = 'SUCCEEDED' AND "appointmentId" IS NULL
   AND "deletedAt" IS NULL AND "parentPaymentId" IS NULL
@@ -63,12 +63,12 @@ ORDER BY "createdAt" DESC LIMIT 25;
 
 ## 2. A wallet top-up was paid but not credited
 
-**Confirm.** A captured top-up that rolled back its credit keeps `capturedAt` and `providerPaymentId` while `status` stays `PENDING`:
+**Confirm.** A captured top-up that rolled back its credit keeps `capturedAt` and `gatewayPaymentId` while `status` stays `PENDING`:
 
 ```sql
-SELECT "providerOrderId", "providerPaymentId", "amountPaise", "capturedAt", status
+SELECT "gatewayOrderId", "gatewayPaymentId", "amountPaise", "capturedAt", status
 FROM "WalletTopUp"
-WHERE status = 'PENDING' AND "providerPaymentId" IS NOT NULL
+WHERE status = 'PENDING' AND "gatewayPaymentId" IS NOT NULL
 ORDER BY "capturedAt" ASC LIMIT 25;
 ```
 
@@ -96,7 +96,7 @@ FROM "Payment" WHERE "refundOwedKey" IS NOT NULL;
 
 ```sql
 SELECT id, status, "retryCount", "providerPayoutId", "failureReason", "processedAt"
-FROM "ConsultantPayout"
+FROM "ExpertPayout"
 WHERE status IN ('APPROVED', 'PROCESSING', 'FAILED')
 ORDER BY "createdAt" DESC LIMIT 25;
 ```
@@ -124,8 +124,8 @@ ORDER BY "createdAt" DESC LIMIT 25;
 
 ```sql
 SELECT e.id, e.status, e."holdUntilAt", h.reason, h."sourceRef", h."placedAt"
-FROM "ConsultantEarnings" e
-JOIN "EarningsHold" h ON h."consultantEarningsId" = e.id AND h."releasedAt" IS NULL
+FROM "ExpertEarnings" e
+JOIN "EarningsHold" h ON h."expertEarningsId" = e.id AND h."releasedAt" IS NULL
 ORDER BY h."placedAt" DESC LIMIT 25;
 ```
 
@@ -139,10 +139,10 @@ ORDER BY h."placedAt" DESC LIMIT 25;
 A `PENDING` earning past its hold-until time whose payment still owes a refund is held by the owed marker, not by an `EarningsHold` row. Find it with:
 
 ```sql
-SELECT 'consultant' AS arm, e.id, e."consultantSharePaise" AS "sharePaise",
+SELECT 'consultant' AS arm, e.id, e."expertSharePaise" AS "sharePaise",
        e."holdUntilAt", p.id AS payment, p."refundOwedKey",
        p."refundOwedAttempts", p."refundOwedAt"
-FROM "ConsultantEarnings" e
+FROM "ExpertEarnings" e
 JOIN "Payment" p ON p.id = e."paymentId"
 WHERE e.status = 'PENDING' AND e."holdUntilAt" <= now()
   AND p."refundOwedKey" IS NOT NULL

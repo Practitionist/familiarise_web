@@ -93,7 +93,7 @@ Before anyone approves anything on the older build, open the Approvals tab in th
 
 ```sql
 SELECT id, "targetId", "requestBody", "createdAt"
-FROM ops_action_proposals
+FROM "OpsActionProposal"
 WHERE surface = '/api/admin/organizations/[orgId]/billing-account'
   AND status = 'PROPOSED'
   AND "createdAt" > now() - interval '24 hours';

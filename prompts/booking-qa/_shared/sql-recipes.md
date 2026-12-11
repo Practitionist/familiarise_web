@@ -30,12 +30,12 @@ SELECT "localStartDay","localStartMinutes","localEndDay","localEndMinutes",timez
        "startDay","startTimeUtc","endDay","endTimeUtc","utcOffsetMinutes"
 FROM "AvailabilityWindowWeekly" WHERE "expertProfileId" = :cid ORDER BY "startDay","startTimeUtc";
 
-SELECT 'sub' k, id, title, status, "sessionsPerWeek", "sessionDurationInHours", "durationInWeeks",
-       "durationInMonths", "totalSessions", "trialEnabled", "trialDurationMinutes", "trialPricePaise", price
+SELECT 'sub' k, id, title, status::text, "sessionsPerWeek", "sessionDurationInHours", "durationInWeeks",
+       "durationInMonths", "totalSessions", "trialEnabled", "trialDurationMinutes", "trialPricePaise", "pricePaise"
 FROM "MentorshipPlan" WHERE "expertProfileId" = :cid AND "archivedAt" IS NULL
 UNION ALL
-SELECT 'class', id, title, status::text, "sessionsPerWeek", "sessionDurationInHours", NULL, "durationInMonths",
-       "totalSessions", NULL, NULL, NULL, price
+SELECT 'class', id, title, NULL::text, "sessionsPerWeek", "sessionDurationInHours", NULL, "durationInMonths",
+       "totalSessions", NULL, NULL, NULL, "pricePaise"
 FROM "ClassPlan" WHERE "expertProfileId" = :cid AND "archivedAt" IS NULL;
 ```
 
@@ -78,7 +78,7 @@ SELECT r.id, r."paymentId", r."amountPaise", r.status, r.reason, r."dedupeKey", 
 FROM "Refund" r JOIN "Payment" p ON p.id = r."paymentId" WHERE p."appointmentId" = :aid;
 
 SELECT e.id, e.role, e.status, e."grossAmountPaise", e."platformFeePaise", e."expertSharePaise",
-       e."refundedSharePaise", e."holdUntil", e."cycleOrdinal",
+       e."refundedSharePaise", e."holdUntilAt", e."cycleOrdinal",
        (SELECT json_agg(json_build_object('reason', h.reason, 'released', h."releasedAt"))
           FROM "EarningsHold" h WHERE h."expertEarningsId" = e.id) AS holds
 FROM "ExpertEarnings" e JOIN "Payment" p ON p.id = e."paymentId" WHERE p."appointmentId" = :aid;

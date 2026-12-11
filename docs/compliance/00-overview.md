@@ -11,7 +11,7 @@
 | Posture, scope and open questions for this folder                 | [India-first compliance posture](./01-india-first-posture.md)                                       |
 | DPDP Act 2023 and Rules 2025: consent, DSAR, erasure, breach 72h  | [DPDP and privacy](./02-dpdp-and-privacy.md)                                                        |
 | Consumer Protection (E-Commerce) Rules 2020, Grievance Officer    | [Consumer protection and grievance](./03-consumer-protection-and-grievance.md)                      |
-| Row-level security proposal (deferred)                            | [RLS design memo](./04-rls-design-memo.md)                                                          |
+| Row-level security: on for every table, with no policy            | [RLS design memo](./04-rls-design-memo.md)                                                          |
 | Filing deadlines (DPDP rows and the statutory calendar)           | [India compliance calendar](./05-india-compliance-calendar.md)                                      |
 | Dark-pattern self-audit, findings and the displayed certificate   | [Dark-pattern self-audit](./06-dark-pattern-self-audit.md)                                          |
 | Tax model: principal supplier, Section 194-O, what we do not levy | [Tax explainer](../finance/60-tax/01-tax-explainer.md)                                              |
