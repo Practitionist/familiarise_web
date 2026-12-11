@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
-import { personalPlanOf } from "./profile-files";
+import { personalPlanOf } from "./personal-plans";
 
 /** Everybody the person has reported or been reported by, whatever became of the report. */
 async function reportedWith(tx: Tx, userId: string): Promise<string[]> {

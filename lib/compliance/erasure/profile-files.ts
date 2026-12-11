@@ -15,6 +15,7 @@ import { storagePathFromPublicUrl } from "@/lib/storage/public-object-url";
 import { stagedFolder } from "@/lib/storage/upload-staging";
 import { adminStorage, removeObjects } from "@/lib/supabase-storage-core";
 import type { PlanType } from "@/lib/supabase";
+import { personalPlanOf } from "./personal-plans";
 
 /**
  * Erasure of the files a user's profile names: avatar and display image,
@@ -62,15 +63,6 @@ const REMOVE_CHUNK = 500;
 const LIVE_COLLABORATION: Prisma.CollaboratorWhereInput = {
   status: { in: ["PENDING", "ACCEPTED"] },
 };
-
-/** The user's personal plans. A material tagged with an organisation keeps its whole plan, folders included. */
-export function personalPlanOf(userId: string) {
-  return {
-    expertProfile: { userId },
-    organizationId: null,
-    materials: { none: { organizationId: { not: null } } },
-  };
-}
 
 /**
  * The user's personal plans that no learner can still read materials on:
