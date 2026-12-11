@@ -367,6 +367,14 @@ jest.mock("../../lib/payments/ledger/post", () => ({
   ...jest.requireActual("../../lib/payments/ledger/post"),
   postLedgerTxn: (db: unknown, input: PostInput) => mockPost(db, input),
 }));
+const mockCleanupRoute = jest.fn<
+  object,
+  [{ needsAttention: (result: unknown) => boolean }]
+>(() => ({}));
+jest.mock("../../lib/cron/cleanup-route", () => ({
+  ...jest.requireActual("../../lib/cron/cleanup-route"),
+  cleanupRoute: (options: never) => mockCleanupRoute(options),
+}));
 jest.mock("../../lib/observability/report", () => ({
   reportSentryMessage: (...a: unknown[]) => mockReport(...a),
 }));
@@ -393,6 +401,7 @@ const continuation = (result: RunResult) =>
       after: string | null;
       stale: boolean;
       held: string[];
+      foreign: string[];
     };
     failedDays: string[];
     reread: Array<{ key: string; skip: number }>;
@@ -924,7 +933,7 @@ describe("the walk, the completeness check and the later passes", () => {
       feesPosted: 0,
       foreignLines: 3,
       settlementsPosted: 0,
-      settlementsHeld: 1,
+      settlementsHeld: 2,
     });
     expect(mockLines.map((l) => l.entityId)).toEqual(["pay_a"]);
     expect(mockPost).not.toHaveBeenCalled();
@@ -942,17 +951,119 @@ describe("the walk, the completeness check and the later passes", () => {
       Date.now(),
       new Date("2026-10-30T02:30:00Z"),
     );
-    expect(later).toMatchObject({ settlementsPosted: 0, settlementsHeld: 1 });
+    expect(later).toMatchObject({ settlementsPosted: 0, settlementsHeld: 2 });
     expect(mockPost).not.toHaveBeenCalled();
 
-    // The journal an operator posted by hand ends it.
+    // The journals an operator posted by hand end it.
     carryOn(later);
     mockJournals.set("settlement:setl_2026-10-19", 60_000);
+    mockJournals.set("settlement:setl_foreign", 0);
     const closed = await runReconcileGatewaySettlements(
       Date.now(),
       new Date("2026-10-31T02:30:00Z"),
     );
     expect(closed).toMatchObject({ settlementsHeld: 0, postedMismatches: 0 });
+  });
+
+  it("a run that only met a line not in INR asks for attention, with or without a settlement to hold", async () => {
+    const { CLEANUP_JOB_BUILDERS } = jest.requireActual<
+      typeof import("../../lib/cron/cleanup-registry")
+    >("../../lib/cron/cleanup-registry");
+    CLEANUP_JOB_BUILDERS["reconcile-gateway-settlements"].build();
+    const [{ needsAttention }] = mockCleanupRoute.mock.calls[0];
+
+    for (const [settlement_id, held] of [
+      ["setl_foreign", 1],
+      [null, 0],
+    ] as const) {
+      mockCheckpoint.value = readThrough("2026-10-18");
+      mockPagesByDay.set("2026-10-19", [
+        [
+          {
+            ...payment("pay_usd", "2026-10-19", 100_000),
+            currency: "USD",
+            settlement_id,
+          },
+        ],
+      ]);
+      const result = await runReconcileGatewaySettlements(Date.now(), now);
+      expect(result).toMatchObject({ foreignLines: 1, settlementsHeld: held });
+      expect(needsAttention(result)).toBe(true);
+    }
+  });
+
+  it("a manual run holds a settlement whose line not in INR only an earlier run saw", async () => {
+    mockCheckpoint.value = JSON.stringify({
+      ...JSON.parse(readThrough("2026-10-18")),
+      settle: {
+        from: null,
+        after: null,
+        stale: false,
+        foreign: ["setl_2026-10-05"],
+      },
+    });
+    mockPagesByDay.set("2026-10-5", [[payment("pay_m", "2026-10-05", 5_000)]]);
+    mockSettlements.set("setl_2026-10-05", 5_000);
+
+    const result = await runReconcileGatewaySettlements(Date.now(), now, {
+      date: "2026-10-05",
+    });
+
+    expect(result).toMatchObject({ settlementsPosted: 0, settlementsHeld: 1 });
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it("a settlement a manual run found with a line not in INR stays held on the scheduled runs", async () => {
+    mockCheckpoint.value = readThrough("2026-10-18");
+    mockPagesByDay.set("2026-10-5", [
+      [
+        payment("pay_m", "2026-10-05", 5_000),
+        { ...payment("pay_usd", "2026-10-05", 900), currency: "USD" },
+      ],
+    ]);
+    mockSettlements.set("setl_2026-10-05", 5_000);
+    const manual = await runReconcileGatewaySettlements(Date.now(), now, {
+      date: "2026-10-05",
+    });
+    expect(continuation(manual)).toMatchObject({ read: "2026-10-18" });
+
+    carryOn(manual);
+    const later = await runReconcileGatewaySettlements(Date.now(), now);
+
+    expect(later).toMatchObject({ settlementsPosted: 0, settlementsHeld: 1 });
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it("a hundred later holds do not displace the hold of an older settlement with a line not in INR", async () => {
+    const older = ["setl_2026-10-05"];
+    for (let i = 0; i < 100; i++) older.push(`setl_usd_${i}`);
+    mockCheckpoint.value = readThrough("2026-10-18");
+    mockPagesByDay.set("2026-10-19", [
+      [
+        payment("pay_m", "2026-10-05", 5_000),
+        ...older.map((settlement_id, i) => ({
+          ...payment(`pay_usd_${i}`, "2026-10-19", 900),
+          currency: "USD",
+          settlement_id,
+        })),
+      ],
+    ]);
+    mockSettlements.set("setl_2026-10-05", 5_000);
+
+    let result = await runReconcileGatewaySettlements(Date.now(), now);
+    expect(result.stoppedShort).toEqual([]);
+    mockPagesByDay.clear();
+    for (let i = 0; i < 2; i++) {
+      carryOn(result);
+      result = await runReconcileGatewaySettlements(Date.now(), now);
+    }
+
+    expect(continuation(result).settle.foreign).toEqual(older);
+    expect(result).toMatchObject({
+      settlementsPosted: 0,
+      settlementsHeld: 101,
+    });
+    expect(mockPost).not.toHaveBeenCalled();
   });
 
   it("holds a settlement whose entity is not in INR, and reads a padded inr line as INR", async () => {

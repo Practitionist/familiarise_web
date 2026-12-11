@@ -163,6 +163,7 @@ it("a manual invoice issued on creation names INR beside its total", async () =>
 it("a draft issued by the platform names INR beside its total", async () => {
   const tx = {
     organization: mockPartiesRead,
+    invoiceLineItem: { findMany: jest.fn(async () => []) },
     organizationInvoice: {
       findFirst: jest.fn(async () => ({
         id: "inv_draft",

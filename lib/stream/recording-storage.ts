@@ -152,6 +152,7 @@ async function deleteRecordingAttemptObjects(
       maxKeys: MAX_ATTEMPT_KEYS,
       signal: AbortSignal.timeout(15_000),
     });
+    if (keys.length === 0) return true;
     const results = await Promise.all(
       keys.map((key) => deleteR2Object({ key })),
     );

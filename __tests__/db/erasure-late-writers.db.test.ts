@@ -18,19 +18,23 @@ jest.mock(
   "../../lib/supabase-storage-core",
   () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
 );
-/** R2 as a set of keys; `beforePublish` holds a copy back, `failDeletes` answers 503. */
+/** R2 as a set of keys; `beforePublish` holds a copy back, `failDeletes` answers 503, `configured` is the runtime's settings. */
 const mockR2 = {
   keys: new Set<string>(),
+  configured: true,
   failDeletes: false,
   beforePublish: null as null | (() => Promise<void>),
 };
 jest.mock("../../lib/storage/r2-client", () => ({
   ...jest.requireActual("../../lib/storage/r2-client"),
-  isR2Configured: () => true,
-  listR2Keys: async ({ prefix }: { prefix: string }) => ({
-    keys: [...mockR2.keys].filter((key) => key.startsWith(prefix)),
-    truncated: false,
-  }),
+  isR2Configured: () => mockR2.configured,
+  listR2Keys: async ({ prefix }: { prefix: string }) => {
+    if (!mockR2.configured) throw new Error("R2 is not configured");
+    return {
+      keys: [...mockR2.keys].filter((key) => key.startsWith(prefix)),
+      truncated: false,
+    };
+  },
   deleteR2Object: async ({ key }: { key: string }) => {
     if (mockR2.failDeletes) return { success: false, error: "R2 503" };
     mockR2.keys.delete(key);
@@ -44,13 +48,28 @@ jest.mock("../../lib/storage/r2-client", () => ({
   },
   headR2Object: async () => ({ contentLength: 4 }),
 }));
-/** Stream's recordings by call id. */
-const mockStream = { files: new Map<string, string[]>(), down: false };
+/** Stream's recordings by call id, and the calls of each occurrence. */
+const mockStream = {
+  files: new Map<string, string[]>(),
+  calls: new Map<string, string[]>(),
+  down: false,
+};
 jest.mock("../../lib/stream-client", () => ({
   ...jest.requireActual("../fixtures/erasure-stream-client-stub"),
   withStreamCircuitBreaker: (run: () => unknown) => run(),
   getStreamVideoClient: () => ({
     video: {
+      queryCalls: async ({
+        filter_conditions: filter,
+      }: {
+        filter_conditions: { "custom.occurrenceId": { $eq: string } };
+      }) => {
+        if (mockStream.down) throw new Error("stream 503");
+        const ids = mockStream.calls.get(filter["custom.occurrenceId"].$eq);
+        return {
+          calls: (ids ?? []).map((id) => ({ call: { id, type: "default" } })),
+        };
+      },
       call: (_type: string, id: string) => ({
         listRecordings: async () => {
           if (mockStream.down) throw new Error("stream 503");
@@ -106,9 +125,11 @@ beforeAll(async () => {
 beforeEach(() => {
   fakeStorage.reset();
   mockR2.keys.clear();
+  mockR2.configured = true;
   mockR2.failDeletes = false;
   mockR2.beforePublish = null;
   mockStream.files.clear();
+  mockStream.calls.clear();
   mockStream.down = false;
   jest.spyOn(globalThis, "fetch").mockImplementation(
     async () =>
@@ -420,4 +441,97 @@ it("aborts the expert's running upload of the erased learner's session and tells
       where: { entityRef: `upload:${upload.id}` },
     }),
   ).toBe(1);
+});
+
+it("deletes a session document copy whose commit never wrote its row", async () => {
+  const erasure = await seedLearnerErasure();
+  const stranger = `appointments/${randomUUID()}/consultee-x/${randomUUID()}.pdf`;
+  fakeStorage.put("documents", stranger, PDF_BYTES);
+  await process(erasure);
+  // The copy lands after the first pass; the write that would have named it fails.
+  fakeStorage.put(
+    "documents",
+    `appointments/${erasure.appointmentId}/consultee-x/${randomUUID()}.pdf`,
+    PDF_BYTES,
+  );
+
+  await letTheWindowClose(erasure);
+  await retryModerationEnforcement();
+
+  expect(fakeStorage.keys("documents")).toEqual([stranger]);
+  expect(await requestStatus(erasure)).toBe("COMPLETED");
+});
+
+it("deletes a Stream recording left on the call a reopened room replaced", async () => {
+  const erasure = await seedLearnerErasure();
+  const reopened = `${erasure.streamCallId}-r1abc`;
+  await prisma.meeting.update({
+    where: { id: erasure.meetingId },
+    data: { streamCallId: reopened },
+  });
+  mockStream.calls.set(erasure.occurrenceId, [erasure.streamCallId, reopened]);
+  await process(erasure);
+  mockStream.files.set(erasure.streamCallId, ["superseded.mp4"]);
+
+  await letTheWindowClose(erasure);
+  await retryModerationEnforcement();
+
+  expect(mockStream.files.get(erasure.streamCallId)).toEqual([]);
+  expect(await requestStatus(erasure)).toBe("COMPLETED");
+});
+
+it("keeps the step owed while the runtime cannot read R2, then deletes what an old recording left there", async () => {
+  const erasure = await seedLearnerErasure();
+  const recording = await seedRecording(erasure, {
+    status: "READY",
+    streamRecordingId: null,
+  });
+  await process(erasure);
+  mockR2.keys.add(`recordings/${recording.id}/attempt-1.mp4`);
+
+  mockR2.configured = false;
+  await letTheWindowClose(erasure);
+  await retryModerationEnforcement();
+
+  expect(await requestStatus(erasure)).toBe("IN_PROGRESS");
+  expect(await storageStep(erasure)).toMatchObject({ status: "RETRY" });
+
+  mockR2.configured = true;
+  await letTheWindowClose(erasure);
+  // Removed long before the erasure: only listing its prefix can find the file.
+  await prisma.recording.update({
+    where: { id: recording.id },
+    data: { removedAt: new Date("2026-01-01T00:00:00Z") },
+  });
+  await retryModerationEnforcement();
+
+  expect([...mockR2.keys]).toEqual([]);
+  expect(await requestStatus(erasure)).toBe("COMPLETED");
+});
+
+it("completes a request whose run stopped after its last step was sent", async () => {
+  const erasure = await seedLearnerErasure();
+  await process(erasure);
+  const sent = {
+    where: { erasureRequestId: erasure.requestId },
+    data: { status: "SENT" as const, nextRetryAt: null },
+  };
+  await prisma.vendorErasureOutbox.updateMany(sent);
+  await prisma.streamRevocationOutbox.updateMany(sent);
+
+  await retryModerationEnforcement();
+
+  expect(await requestStatus(erasure)).toBe("COMPLETED");
+});
+
+it("completes no request that has not been scrubbed yet", async () => {
+  const erasure = await seedLearnerErasure();
+  await prisma.erasureRequest.update({
+    where: { id: erasure.requestId },
+    data: { status: "IN_PROGRESS" },
+  });
+
+  await retryModerationEnforcement();
+
+  expect(await requestStatus(erasure)).toBe("IN_PROGRESS");
 });
