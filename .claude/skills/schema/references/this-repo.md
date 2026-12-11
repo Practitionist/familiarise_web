@@ -124,6 +124,12 @@ it builds from the history; `db-migrate.yml` runs it after every
 A missing object on a fully migrated database means someone changed the
 database outside the history: restore it with a new migration.
 
+The database tier also runs the property checks in
+`scripts/db/rehearsal-9-checks.ts` (`__tests__/db/rehearsal-9-checks.db.test.ts`)
+on the history-built database: row-level security on every table with no
+policy, the Data API roles holding no grant, both exclusion constraints
+refusing an overlap, `btree_gist` in `extensions`, and every function pinned.
+
 ## Delete rules
 
 A relation that holds evidence (an audit trail, a refund obligation, an invoice
