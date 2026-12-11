@@ -83,11 +83,11 @@ model User {
   supportFlowOutcomes SupportFlowOutcome[]
   accounts            Account[] // BetterAuth Accounts
   sessions            Session[] // BetterAuth Sessions
-  memberships         Membership[] // Typed enterprise memberships (Arch 4-Modified)
+  orgMemberships      OrgMembership[] // Typed enterprise memberships (Arch 4-Modified)
   invitationsSent     Invitation[]          @relation("InvitationsSent")
   // #1927 — the platform-side operator door (STAFF/ADMIN), DISTINCT from the
   // org `Invitation` above: no organizationId, and the recipient is bound by
-  // the emailed address rather than by a Membership. Two relations because
+  // the emailed address rather than by an OrgMembership. Two relations because
   // both sides are real — who minted the invite, and which User the accepted
   // token produced. SetNull rather than Cascade: deleting a User must not
   // delete the audit record that they were ever onboarded here.
@@ -113,7 +113,7 @@ model User {
 
   // DPDP §12 right-to-erasure tombstone marker (audit Phase 2). When set,
   // the user's PII fields are scrubbed to pseudonymous values and every
-  // active Membership is flipped to MemberStatus.ERASED. Financial rows
+  // active OrgMembership is flipped to MemberStatus.ERASED. Financial rows
   // (invoices, payouts, ledger entries) are intentionally retained per
   // IT Act 5–7y obligations — the erasure is selective, not destructive.
   // JIT re-creation paths must return 410 Gone when erasedAt is set.
@@ -1063,7 +1063,7 @@ enum SessionEndReason {
 // Replaces the old OrganizationKind + OrganizationBillingMode pair with three
 // independent axes:
 //
-//   1. Who has access?    Organization (canSponsor/canHost) + Membership
+//   1. Who has access?    Organization (canSponsor/canHost) + OrgMembership
 //   2. Who pays, how?     BillingAccount + Contract + Invoice + PurchaseOrder
 //   3. What's covered?    Program (LICENSED_SEAT|CREDIT_POOL) + ProgramAssignment
 //
@@ -1077,7 +1077,7 @@ enum SessionEndReason {
 //   INVOICED_MONTHLY  → BillingAccount.fundingSource=INVOICE + PurchaseOrder + Invoice
 //   PREPAID_UNLIMITED → Program(LICENSED_SEAT) coveredEngagementsPerCycle=null
 //
-// Membership is the only membership table; BetterAuth's organization plugin
+// OrgMembership is the only organisation membership table; BetterAuth's organization plugin
 // (and its `Member` table) is not mounted.
 //
 // India compliance: fields are schema-final, implementations in
@@ -1185,7 +1185,7 @@ model Organization {
   invitations Invitation[]
 
   // Typed enterprise model
-  memberships    Membership[]
+  orgMemberships OrgMembership[]
   contracts      Contract[]
   purchaseOrders PurchaseOrder[]
   invoices       OrganizationInvoice[]
@@ -1355,10 +1355,10 @@ enum InvitationStatus {
   EXPIRED
 }
 
-//////////////////////////////////////////////////// MEMBERSHIP ////////////////////////////////////////////////////
-// Typed, unified membership. Supersedes the old OrganizationMemberProfile.
+//////////////////////////////////////////////////// ORG MEMBERSHIP ////////////////////////////////////////////////////
+// Typed, unified organisation membership. Supersedes the old OrganizationMemberProfile.
 
-model Membership {
+model OrgMembership {
   id             String @id @default(uuid(7)) @db.Uuid
   userId         String @db.Uuid
   organizationId String @db.Uuid
@@ -1378,15 +1378,15 @@ model Membership {
   // Profile FKs: the one matching `persona`, or neither. Restrict: a profile a
   // membership holds is not deleted until the persona is removed.
   learnerProfileId   String? @db.Uuid
-  learnerProfile     LearnerProfile? @relation("LearnerMembership", fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  learnerProfile     LearnerProfile? @relation("LearnerOrgMembership", fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
 
   expertProfileId String? @db.Uuid
-  expertProfile   ExpertProfile? @relation("ExpertMembership", fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  expertProfile   ExpertProfile? @relation("ExpertOrgMembership", fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
 
   // Provider-side knobs
   payoutRecipient    PayoutRecipient @default(SELF)
   rateCardOverrideId String? @db.Uuid
-  rateCardOverride   RateCard?       @relation("MembershipRateCardOverride", fields: [rateCardOverrideId], references: [id], onUpdate: Cascade, onDelete: SetNull)
+  rateCardOverride   RateCard?       @relation("OrgMembershipRateCardOverride", fields: [rateCardOverrideId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
   /// ADR 18 — org-declared exclusivity for internal consultants (pairs with
   /// payoutRecipient=ORGANIZATION). ENFORCED at checkout (#982): while an ACTIVE
@@ -1414,7 +1414,7 @@ model Membership {
 /// The organisation's management ladder (lib/auth/role-ranks.ts orders it;
 /// lib/auth/org-permissions.ts authorises). Values stay disjoint from PlatformRole.
 ///   MAINTAINER  — org admin below the owner.
-///   MEMBER      — the floor: no management grant; must hold a Membership.persona.
+///   MEMBER      — the floor: no management grant; must hold an OrgMembership.persona.
 enum OrgRole {
   OWNER
   MAINTAINER
@@ -1451,7 +1451,7 @@ enum MemberStatus {
   SUSPENDED
   REMOVED
   /// ERASED — DPDP §12 tombstone. Set by the erasure pipeline when a
-  /// user exercises right-to-erasure; the Membership row remains for
+  /// user exercises right-to-erasure; the OrgMembership row remains for
   /// audit + financial-trail integrity but the user identifiers are
   /// scrubbed to pseudonymous values (see User.erasedAt).
   ERASED
@@ -1853,8 +1853,8 @@ model ProgramAssignment {
   id           String     @id @default(uuid(7)) @db.Uuid
   programId    String @db.Uuid
   program      Program    @relation(fields: [programId], references: [id], onDelete: Restrict)
-  membershipId String @db.Uuid
-  membership   Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict)
+  orgMembershipId String @db.Uuid
+  orgMembership   OrgMembership @relation(fields: [orgMembershipId], references: [id], onDelete: Restrict)
 
   // #1554 — timestamptz so the ACTIVE-overlap exclusion below can index tstzrange()
   // (the timestamp→timestamptz cast is only STABLE and Postgres refuses it, 42P17).
@@ -1894,8 +1894,8 @@ model ProgramAssignment {
   updatedAt     DateTime       @updatedAt @db.Timestamptz(3)
   overageEvents OverageEvent[]
 
-  @@unique([programId, membershipId, periodStart])
-  @@index([membershipId, periodEnd])
+  @@unique([programId, orgMembershipId, periodStart])
+  @@index([orgMembershipId, periodEnd])
   @@index([status, periodEnd])
 }
 
@@ -2049,7 +2049,7 @@ model RateCard {
   effectiveFrom DateTime  @default(now()) @db.Timestamptz(3)
   effectiveTo   DateTime? @db.Timestamptz(3)
 
-  membershipOverrides Membership[] @relation("MembershipRateCardOverride")
+  orgMembershipOverrides OrgMembership[] @relation("OrgMembershipRateCardOverride")
   contracts           Contract[]   @relation("ContractRateCard")
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -2764,8 +2764,8 @@ model OrgAuditLog {
   organizationId String @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
-  actorMembershipId  String?
-  targetMembershipId String? @db.Uuid
+  actorOrgMembershipId  String?
+  targetOrgMembershipId String? @db.Uuid
 
   // `action` is intentionally a free-form string so new event types (e.g.
   // REFUND_DENIED, CONSENT_WITHDRAWN, OVERAGE_CHARGED) can be emitted
@@ -2782,8 +2782,8 @@ model OrgAuditLog {
 
   @@index([organizationId, createdAt])
   @@index([organizationId, category, createdAt])
-  @@index([actorMembershipId])
-  @@index([targetMembershipId])
+  @@index([actorOrgMembershipId])
+  @@index([targetOrgMembershipId])
 }
 
 enum OrgAuditCategory {
@@ -2816,7 +2816,7 @@ enum OrgAuditCategory {
 model UsageLedgerEntry {
   id                  String  @id @default(uuid(7)) @db.Uuid
   programAssignmentId String? @db.Uuid
-  membershipId        String @db.Uuid
+  orgMembershipId     String @db.Uuid
   paymentId           String? @db.Uuid
   /// Signed engagement count (negative on reversal entries). Sum across
   /// the period must equal ProgramAssignment.engagementsUsed — the
@@ -2828,7 +2828,7 @@ model UsageLedgerEntry {
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 
-  @@index([membershipId, createdAt])
+  @@index([orgMembershipId, createdAt])
   @@index([programAssignmentId, createdAt])
   // Refund hot path: reverseBookingUtilization aggregates by paymentId
   // INSIDE the refund transaction — without this index that is a seq scan of
@@ -3237,8 +3237,8 @@ model ExpertProfile {
   feeWaivers            ExpertFeeWaiver[]
 
   // Enterprise: optional org memberships. A consultant can belong to zero or
-  // more HOST/HYBRID orgs via typed Membership rows.
-  memberships   Membership[] @relation("ExpertMembership")
+  // more HOST/HYBRID orgs via typed OrgMembership rows.
+  orgMemberships OrgMembership[] @relation("ExpertOrgMembership")
   isIndependent Boolean      @default(true)
 
   // #1703 D1 — INSTANT pays on a free slot; REQUEST routes every slot through
@@ -3487,7 +3487,7 @@ model LearnerProfile {
   userId String @unique @db.Uuid
 
   // Enterprise: optional org memberships as MEMBER/LEARNER role.
-  memberships   Membership[] @relation("LearnerMembership")
+  orgMemberships OrgMembership[] @relation("LearnerOrgMembership")
   isIndependent Boolean      @default(true)
 
   /// #1365 — the buyer's GST state (2-digit numeric), remembered from checkout
@@ -8483,7 +8483,7 @@ model OrgDataExportJob {
   id                      String              @id @default(uuid(7)) @db.Uuid
   organizationId          String @db.Uuid
   organization            Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  requestedByMembershipId String @db.Uuid
+  requestedByOrgMembershipId String @db.Uuid
   /// #1527 decision 4 — which bundle this job builds. FULL = a job from
   /// before the people/finance split; only a holder of every kind may see it.
   kind                    OrgDataExportKind   @default(FULL)
