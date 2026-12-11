@@ -120,6 +120,9 @@ const VENDOR_CLAIM_MS = 45 * 60_000;
 /** A seat or refund revocation is not started with less than this left before the run deadline. */
 const MIN_SEAT_REVOCATION_SLICE_MS = 5_000;
 
+/** Kept back from the first vendor step: the read of the due revocations, then one minimum slice. */
+const REVOCATION_RESERVE_MS = MIN_SEAT_REVOCATION_SLICE_MS + 2_000;
+
 const RETRYABLE_ACTIONS: ModerationActionType[] = [
   "USER_BANNED",
   "USER_SUSPENDED",
@@ -377,24 +380,33 @@ async function retryModerationEnforcementUnlocked(
   const { isStreamConfigured } = await import("@/lib/stream-client");
   const streamReady = isStreamConfigured();
   const vendorSteps = await dueVendorErasureSteps(result, limit, streamReady);
-  // The oldest due step starts before the Stream drain, which can use up the start window.
-  await drainVendorErasureRetries(
+  // The oldest due step starts before the Stream drain, which can use up the start window. A slow
+  // one runs on beside the drain and the run waits for it, so it is never attempted twice at once.
+  const oldestStep = drainVendorErasureRetries(
     vendorSteps.slice(0, 1),
     result,
     settledRequestIds,
     Number.POSITIVE_INFINITY,
   );
-  if (streamReady) {
-    await drainErasureRevocations(
-      result,
-      limit,
-      settledRequestIds,
-      runStartedAt + SWEEP_START_DEADLINE_MS,
+  try {
+    await settledBy(
+      oldestStep,
+      runStartedAt + SWEEP_START_DEADLINE_MS - REVOCATION_RESERVE_MS,
     );
-  } else {
-    result.streamUnconfigured += await prisma.streamRevocationOutbox.count({
-      where: streamRevocationDueWhere(new Date()),
-    });
+    if (streamReady) {
+      await drainErasureRevocations(
+        result,
+        limit,
+        settledRequestIds,
+        runStartedAt + SWEEP_START_DEADLINE_MS,
+      );
+    } else {
+      result.streamUnconfigured += await prisma.streamRevocationOutbox.count({
+        where: streamRevocationDueWhere(new Date()),
+      });
+    }
+  } finally {
+    await oldestStep;
   }
   await drainVendorErasureRetries(
     vendorSteps.slice(1),
@@ -762,6 +774,19 @@ async function dueVendorErasureSteps(
     ],
     take: limit,
   });
+}
+
+/** Waits for `work` to settle, but not past `untilMs`; the work itself goes on, and its failure is the caller's to await. */
+async function settledBy(
+  work: Promise<unknown>,
+  untilMs: number,
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cut = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, Math.max(0, untilMs - Date.now()));
+  });
+  await Promise.race([Promise.allSettled([work]), cut]);
+  clearTimeout(timer);
 }
 
 /** Claims and re-drives each step, stopping before one that would start past `runDeadlineMs`. */

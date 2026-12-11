@@ -1302,6 +1302,59 @@ describe("a vendor erasure pass that outlasts the run", () => {
     },
   );
 
+  it("does not hold up a due revocation: the slow step runs on beside it, once, under its claim", async () => {
+    jest.useFakeTimers();
+    try {
+      const started = Date.now();
+      const at: Record<string, number> = {};
+      mockRedriveStoredFiles.mockImplementationOnce(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 17_000));
+        at.stepEnded = Date.now() - started;
+        return { kind: "sent" };
+      });
+      redrive.mockImplementationOnce(async () => {
+        at.revoked = Date.now() - started;
+        return null;
+      });
+      outboxFindMany.mockResolvedValueOnce([
+        {
+          id: "revoke-1",
+          kind: "SEAT_ACCESS_REVOKE",
+          erasureRequestId: null,
+          userId: "u9",
+          counterpartUserId: null,
+          planType: "WEBINAR",
+          planId: "wp-9",
+          attempts: 0,
+          nextRetryAt: null,
+          createdAt: new Date(),
+          erasureRequest: null,
+        },
+      ]);
+
+      let finished = false;
+      const run = retryModerationEnforcement().then(() => {
+        finished = true;
+      });
+      await jest.advanceTimersByTimeAsync(16_000);
+
+      // Attempted with its minimum slice of the run left; the step's row holds only its claim.
+      expect(at.revoked).toBeLessThanOrEqual(11_000);
+      expect(finished).toBe(false);
+      expect(vendorOutboxUpdate.mock.calls).toEqual([[claimOf("large")]]);
+
+      await jest.advanceTimersByTimeAsync(2_000);
+      await run;
+      expect(at.stepEnded).toBe(17_000);
+      expect(mockRedriveStoredFiles).toHaveBeenCalledTimes(1);
+      expect(vendorOutboxUpdate.mock.calls.at(-1)?.[0]).toMatchObject({
+        data: { status: "SENT" },
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("skips a step another attempt claimed first", async () => {
     vendorOutboxUpdate.mockResolvedValueOnce({ count: 0 });
 
