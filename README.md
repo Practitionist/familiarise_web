@@ -173,7 +173,7 @@ Every deploy context shares one database, so a deploy preview is new code pointe
 ### Tax, compliance and encryption
 
 - **`PLATFORM_GSTIN`:** the platform's GSTIN, issued after GST registration. Leave it empty until then; the GST jobs record a config skip meanwhile, which the health check treats as expected. Set it before the live Razorpay keys.
-- **`PLATFORM_LUT_NUMBER` and `PLATFORM_LUT_VALID_TILL`:** the Letter of Undertaking for zero-rated exports, with the date as `YYYY-MM-DD`. Without both, exports are taxed at 18% IGST.
+- **`PLATFORM_LUT_NUMBER` and `PLATFORM_LUT_VALID_TILL`:** the Letter of Undertaking for zero-rated exports, with the date as `YYYY-MM-DD`. Without both, exports are taxed at 18% IGST. Launch needs neither: the owner decided on 11 December 2026 to launch in India with every buyer taxed as a buyer in India, so no sale is an export (planned; today's code still reads them).
 - **`CLEARTAX_API_KEY`, `CLEARTAX_GSP_TOKEN` and `CLEARTAX_ENV`:** from ClearTax. The e-invoice uploader stays dormant until all of them and `PLATFORM_GSTIN` are set.
 - **`PAN_ENCRYPTION_KEY` and `ERASURE_SALT`** (secrets): generate each with `openssl rand -hex 32`. The PAN key has no previous slot and no re-encrypt script, so changing it leaves every stored consultant PAN unreadable. The salt only changes future pseudonyms when rotated.
 
@@ -253,7 +253,7 @@ These constraints explain why the product statement says experts are paid in INR
 
 - **Learners can pay from anywhere.** International cards are accepted, Razorpay converts at the buyer's bank, and the platform settles in INR only. Enforcement is described in [the gateway page](docs/finance/10-money-in/04-razorpay-gateway-and-currency.md).
 - **Experts must be able to receive INR in India.** TDS is withheld under Section 194-O, which applies only to residents. Paying a non-resident would need Section 195 withholding, treaty relief and a Form 15CA/15CB filing per remittance, none of which exists, and RazorpayX cannot pay a foreign bank account. `processSinglePayout` therefore refuses a non-resident payee, and consultant onboarding says so. See [TDS withholding](docs/finance/40-payouts/06-tds-withholding.md).
-- **Tax invoices need `PLATFORM_GSTIN`** (step 3), and zero-rated exports need a valid Letter of Undertaking, otherwise they are taxed at 18% IGST.
+- **Tax invoices need `PLATFORM_GSTIN`** (step 3), and zero-rated exports need a valid Letter of Undertaking, otherwise they are taxed at 18% IGST (launch sells only to buyers taxed as buyers in India, so no export is planned at launch).
 
 ## Docker Commands
 

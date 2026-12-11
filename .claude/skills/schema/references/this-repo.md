@@ -11,8 +11,9 @@ There is no `prisma/migrations` directory. The schema is managed with
 migration history, and there is therefore no `_prisma_migrations` table, no
 baseline, and nothing for `prisma migrate deploy` to apply. This is a deliberate
 pre-launch choice rather than an oversight: the shape is still being finalised,
-at the cutover the history is built for real (a new production project, and
-today's project rebuilt and reseeded as dev), and versioned migrations before
+at the cutover the history is built for real (today's project, wiped and
+rebuilt, becomes production, and `familiarise-e2e`, reset and seeded, becomes
+dev), and versioned migrations before
 the shape settles would be maintenance with no payoff.
 
 Three consequences follow, and they are the reason this file exists.
@@ -349,7 +350,7 @@ six orphan indexes ARE dead, and a push may remove them.
 
 ## A schema change merged to `dev` reaches production immediately
 
-One Postgres project serves `dev`, previews and production, so a schema change
+One Postgres project serves `dev`, previews and production today (after the split, `dev` and previews use `familiarise-dev`), so a schema change
 is live for production the moment the owner pushes it, and under the planned
 migration workflow the moment a migration merges (`ci-migrations.md`). Only
 additive (expand) changes are acceptable at that point; anything destructive waits

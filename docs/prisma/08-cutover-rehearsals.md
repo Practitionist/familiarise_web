@@ -204,7 +204,7 @@ mid-transaction.
 
 **What it proves.** That `pg_dump -Fc` of a seeded database restores into a fresh
 server with the same rows and the same catalog, and what a dump does not carry. This
-is the manual backup step 7 of the runbook takes before the dev project is rebuilt.
+is the manual backup step 9 of the runbook takes of today's project, before it is wiped to become production.
 
 **Result.** The source was built by `migrate deploy` (about 1 s) and seeded with
 the repository's own seed in small mode (about 6 s): 188 tables, 89 non-empty,

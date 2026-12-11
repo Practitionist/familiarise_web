@@ -22,7 +22,7 @@ For example, Priya books Hannah's one-hour consultation for ₹1,000 with no dis
 
 ### Which country is the buyer in
 
-`detectBuyerCountry` (`lib/payments/tax/buyer-country.ts`) takes a two-letter country from the buyer's profile first, then a geo-IP header when present, and otherwise assumes India. The browser language is deliberately not a signal, because it would zero-rate sales on a guess. Domestic means GST is charged.
+`detectBuyerCountry` (`lib/payments/tax/buyer-country.ts`) takes a two-letter country from the buyer's profile first, then a geo-IP header when present, and otherwise assumes India. The browser language is deliberately not a signal, because it would zero-rate sales on a guess. Domestic means GST is charged. **(Planned)** The owner decided on 11 December 2026 that every buyer is taxed as a buyer in India at launch, so this signal will stop deciding tax ([decision record](../../decisions/2026-12-11-launch-in-india-in-rupees.md)). Until that change lands, the rules in this section and the next are what the code does.
 
 ## Zero-rating and the Letter of Undertaking
 

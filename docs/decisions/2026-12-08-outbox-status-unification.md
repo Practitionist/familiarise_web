@@ -239,7 +239,7 @@ The plan is red first: write each test against the new vocabulary before the cha
 
 1. **Do not merge before the rebuild.** `dev`, previews and `prod` share one database. The moment the code writes `SENT` to a column whose type is still `RetryStatus`, every drainer fails. `db push` cannot cast an enum column, so there is no expand-and-contract path that is also small, and root `AGENTS.md` section 1.2 forbids the dual-read shims it would need.
 2. Prepare the implementation as a draft pull request on `dev` and keep it up to date, with the full jest and database tiers green.
-3. On the day of the rebuild, in this order: the owner builds the project from the schema on the pull request branch (the last schema change before `0_baseline` is generated), applies the sidecars, merges the pull request, and only then points the deployments at the new project.
+3. On the day of the rebuild (the target projects changed on 2026-12-11: see [the decision record](./2026-12-11-production-is-todays-project.md)), in this order: the owner builds the project from the schema on the pull request branch (the last schema change before `0_baseline` is generated), applies the sidecars, merges the pull request, and only then points the deployments at the new project.
 4. The rest of the cutover is unchanged: the baseline is generated from this schema, and the post-cutover sweep renames the tables, sidecar names and raw SQL strings that the D1 and rename C records deferred.
 5. The coordinated removal of `NotificationOutboxKind.BROADCAST` is a separate schema edit that belongs in the same freeze window; it does not touch any status column.
 
