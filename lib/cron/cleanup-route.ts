@@ -387,6 +387,15 @@ function cleanupFailure(
   };
 }
 
+/** Tags every Sentry event of this request with the job name, so a failure before the lock still carries it. */
+function tagSentryJob(job: string): void {
+  try {
+    Sentry.getIsolationScope().setTag("job", job);
+  } catch {
+    // Sentry may be uninitialised in CLI runs.
+  }
+}
+
 /** True once a lock in this run saw its lease taken over; the core stopped early. */
 function leaseLostInRun(): boolean {
   return (currentRun()?.counters.leaseLost ?? 0) > 0;
@@ -504,6 +513,7 @@ export function cleanupRoute<T extends object>(
     authorize: boolean,
   ): Promise<CleanupExecutionResult> {
     const startedAt = Date.now();
+    tagSentryJob(job);
     try {
       if (authorize) {
         const refused = refuseUnauthorized(req, job, unauthorizedMessage);
