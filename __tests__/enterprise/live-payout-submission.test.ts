@@ -328,7 +328,11 @@ describe("processOrgPayout — live submission gating", () => {
     expect(mockedPrisma.organizationEarnings.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { orgPayoutId: PAYOUT_ID, status: "BATCHED" },
-        data: { status: "READY", orgPayoutId: null },
+        data: {
+          status: "READY",
+          orgPayoutId: null,
+          releasedFromPayoutId: PAYOUT_ID,
+        },
       }),
     );
   });

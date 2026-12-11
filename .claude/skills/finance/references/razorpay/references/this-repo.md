@@ -91,10 +91,10 @@ RAZORPAY_WEBHOOK_SECRET_PREVIOUS=...          # Optional: previous webhook secre
 RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION=false  # Pre-launch escape hatch only; must be unset/false when live money moves
 
 # RazorpayX Payouts (Contacts, Fund Accounts, Validations, Payouts)
-RAZORPAYX_KEY_ID=rzp_test_...                 # Falls back to RAZORPAY_KEY_ID via resolveRazorpayXCredentials()
-RAZORPAYX_KEY_SECRET=...                      # Falls back to RAZORPAY_SECRET via resolveRazorpayXCredentials()
+RAZORPAYX_KEY_ID=rzp_test_...                 # Falls back to RAZORPAY_KEY_ID only while ENABLE_LIVE_PAYOUTS is off
+RAZORPAYX_KEY_SECRET=...                      # Falls back to RAZORPAY_SECRET only while ENABLE_LIVE_PAYOUTS is off
 RAZORPAYX_ACCOUNT_NUMBER=...                  # RazorpayX virtual/current account number (source of payout funds)
-RAZORPAYX_WEBHOOK_SECRET=...                  # Separate webhook secret for payout.* events (if distinct from RAZORPAY_WEBHOOK_SECRET)
+RAZORPAYX_WEBHOOK_SECRET=...                  # Webhook secret for payout.* events; required and distinct from RAZORPAY_WEBHOOK_SECRET and its _PREVIOUS with live payouts
 
 # Feature Flags (lib/feature-flags.ts)
 ENABLE_LIVE_PAYOUTS=false                     # Gates real money-out submissions; triggers PM-10 guard if true with rzp_test_ keys
@@ -102,4 +102,4 @@ ENABLE_SAVED_CARDS=false                      # Gates ensureRazorpayCustomer + c
 ENABLE_CHECKOUT_EMI=false                     # When false, hides the EMI block on Standard Checkout via config.display.hide
 ```
 
-> **Naming gotcha (`RAZORPAY_SECRET` vs `RAZORPAY_KEY_SECRET`):** Core payment code reads `process.env.RAZORPAY_SECRET`. RazorpayX code reads `process.env.RAZORPAYX_KEY_SECRET || process.env.RAZORPAY_SECRET`. Reconcilers read `process.env.RAZORPAY_SECRET` only; the `RAZORPAY_KEY_SECRET` fallback is gone. Always set `RAZORPAY_SECRET` in production and local `.env`. <!-- drift-ok -->
+> **Naming gotcha (`RAZORPAY_SECRET` vs `RAZORPAY_KEY_SECRET`):** Core payment code reads `process.env.RAZORPAY_SECRET`. RazorpayX code reads `process.env.RAZORPAYX_KEY_SECRET`, falling back to `process.env.RAZORPAY_SECRET` only while live payouts are off (`resolveRazorpayXCredentials`). Reconcilers read `process.env.RAZORPAY_SECRET` only; the `RAZORPAY_KEY_SECRET` fallback is gone. Always set `RAZORPAY_SECRET` in production and local `.env`. <!-- drift-ok -->

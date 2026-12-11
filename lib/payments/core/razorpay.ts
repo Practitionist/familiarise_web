@@ -1135,6 +1135,8 @@ export async function listRazorpayRefunds(
   orderId: string,
   limit: number = 10,
   skip: number = 0,
+  /** Set by a caller that reports its failures once per run, as a sweep does. */
+  opts: { failureReportedByCaller?: boolean } = {},
 ): Promise<RefundResult[]> {
   const razorpayClient = getRazorpayClient();
   if (!razorpayClient) {
@@ -1170,6 +1172,7 @@ export async function listRazorpayRefunds(
     const refundError = handleRazorpayRefundError(error);
     // The reconciler reports an unknown id once per run, not per row.
     if (
+      !opts.failureReportedByCaller &&
       !isRazorpayUnknownOrderError(refundError) &&
       !isRazorpayUnknownRefundIdError(refundError)
     ) {

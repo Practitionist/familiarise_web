@@ -31,14 +31,12 @@ export const gstRegimeNote = z.enum(["REGISTERED", "UNREGISTERED"]);
 const chargeSplitSchema = z.object({
   originalAmountPaise: paiseNote,
   taxAmountPaise: paiseNote,
-  buyerCountry: z.string().length(2),
   gstRegime: gstRegimeNote.optional(),
 });
 
 export interface StandaloneCharge {
   originalAmount: number;
   taxAmount: number;
-  buyerCountry: string | null;
   gstRegime: z.infer<typeof gstRegimeNote> | null;
 }
 
@@ -61,7 +59,6 @@ export function resolveStandaloneCharge(
     return {
       originalAmount: parsed.data.originalAmountPaise,
       taxAmount: parsed.data.taxAmountPaise,
-      buyerCountry: parsed.data.buyerCountry.toUpperCase(),
       gstRegime: parsed.data.gstRegime ?? null,
     };
   }
@@ -72,7 +69,6 @@ export function resolveStandaloneCharge(
   return {
     originalAmount: chargedPaise,
     taxAmount: 0,
-    buyerCountry: null,
     gstRegime: null,
   };
 }

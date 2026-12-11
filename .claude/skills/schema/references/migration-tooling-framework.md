@@ -247,8 +247,8 @@ Settings: `contents: read`, one concurrency group per database with
 
 Every run waits for approval and leaves an audit record (who approved which run,
 against which database). A dispatch from any other branch gets no secrets. On
-GitHub Free, required reviewers exist only on public repositories; on paid
-plans, on private ones too.
+GitHub Free, Pro and Team, required reviewers exist only on public
+repositories; a private repository needs GitHub Enterprise.
 
 **Alternative: dispatch only, no environments.** Keep the secrets at the
 repository level (one pair per database, for example `PROD_DATABASE_URL` and
