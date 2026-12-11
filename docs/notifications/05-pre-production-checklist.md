@@ -142,10 +142,10 @@ No `firstAttemptAt` backfill was needed: on 2026-11-06 and again on 2026-11-08 t
 - [x] Recount read-only on the production database (an operator query, never an agent write); keep it for any future cutover:
 
   ```sql
-  SELECT 'EmailOutbox' AS tbl, status, count(*) FROM "FailedEmail"
+  SELECT 'EmailOutbox' AS tbl, status, count(*) FROM "EmailOutbox"
     WHERE status IN ('PENDING', 'RETRY') GROUP BY status
   UNION ALL
-  SELECT 'EmailBatchOutbox', status, count(*) FROM "FailedEmailBatch"
+  SELECT 'EmailBatchOutbox', status, count(*) FROM "EmailBatchOutbox"
     WHERE status IN ('PENDING', 'RETRY') GROUP BY status
   UNION ALL
   SELECT 'NotificationOutbox', status, count(*) FROM "NotificationOutbox"
