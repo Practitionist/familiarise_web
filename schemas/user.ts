@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { OnboardingPath, PlatformRole } from "@prisma/client";
 import { experienceValidation } from "./shared";
+import { patchOf } from "./common/patch";
 import { optionalE164PhoneSchema } from "./phone";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
 import { isValidTimeZone } from "@/lib/time/viewer-zone";
@@ -300,7 +301,7 @@ export const WorkExperienceSchema = z.object({
   companyDomain: z.string().optional(),
   title: z.string().min(1, "Job title is required"),
   location: z.string().optional(),
-  startDate: z.coerce.date({ required_error: "Start date is required" }),
+  startDate: z.coerce.date({ error: "Start date is required" }),
   endDate: z.coerce.date().optional().nullable(),
   isCurrent: z.boolean().default(false),
   description: z
@@ -318,7 +319,7 @@ export const CertificationSchema = z.object({
   id: z.string().optional(),
   name: z.string().min(1, "Certification name is required"),
   issuingOrganization: z.string().min(1, "Issuing organization is required"),
-  issueDate: z.coerce.date({ required_error: "Issue date is required" }),
+  issueDate: z.coerce.date({ error: "Issue date is required" }),
   expiryDate: z.coerce.date().optional().nullable(),
   credentialId: z.string().optional(),
   credentialUrl: websiteUrlSchema,
@@ -533,28 +534,29 @@ export const WallClockTimeSchema = z
  * PUT body: any subset of the live switches; an unknown key is a 400, not a
  * silent drop.
  */
-export const NotificationPreferenceUpdateSchema =
-  NotificationPreferenceSchema.partial()
-    .extend({
-      quietHoursStart: WallClockTimeSchema.nullable().optional(),
-      quietHoursEnd: WallClockTimeSchema.nullable().optional(),
-      quietHoursTimezone: z
-        .string()
-        .refine(isValidTimeZone, "Unknown IANA timezone")
-        .nullable()
-        .optional(),
-    })
-    .strict()
-    .refine(
-      (body) =>
-        !body.quietHoursStart ||
-        !body.quietHoursEnd ||
-        body.quietHoursStart !== body.quietHoursEnd,
-      {
-        message: "Quiet hours must start and end at different times",
-        path: ["quietHoursEnd"],
-      },
-    );
+export const NotificationPreferenceUpdateSchema = patchOf(
+  NotificationPreferenceSchema,
+)
+  .extend({
+    quietHoursStart: WallClockTimeSchema.nullable().optional(),
+    quietHoursEnd: WallClockTimeSchema.nullable().optional(),
+    quietHoursTimezone: z
+      .string()
+      .refine(isValidTimeZone, "Unknown IANA timezone")
+      .nullable()
+      .optional(),
+  })
+  .strict()
+  .refine(
+    (body) =>
+      !body.quietHoursStart ||
+      !body.quietHoursEnd ||
+      body.quietHoursStart !== body.quietHoursEnd,
+    {
+      message: "Quiet hours must start and end at different times",
+      path: ["quietHoursEnd"],
+    },
+  );
 
 export type NotificationPreferenceUpdate = z.infer<
   typeof NotificationPreferenceUpdateSchema

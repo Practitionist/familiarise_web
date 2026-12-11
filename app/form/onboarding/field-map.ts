@@ -60,7 +60,7 @@ export function stepKeyForField(field: string): OnboardingStepKey | null {
 }
 
 /** "Weekly hours (row 3)", never an internal key. */
-export function describeIssuePath(path: readonly (string | number)[]): string {
+export function describeIssuePath(path: readonly PropertyKey[]): string {
   const [head, ...rest] = path;
   if (typeof head !== "string") return "A field";
   const label = FIELDS[head]?.[1] ?? "A field";
@@ -69,7 +69,7 @@ export function describeIssuePath(path: readonly (string | number)[]): string {
 }
 
 export interface FieldIssue {
-  path: readonly (string | number)[];
+  path: readonly PropertyKey[];
   message: string;
 }
 

@@ -137,7 +137,7 @@ export function notAttemptedFinding(
 /** The job's stored discovery position; null when none is stored or it no longer parses. */
 export async function readDiscoveryState<T>(
   jobName: string,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  schema: z.ZodType<T>,
 ): Promise<T | null> {
   const stored = await readJobCheckpoint(jobName);
   if (!stored) return null;

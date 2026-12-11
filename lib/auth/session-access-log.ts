@@ -84,7 +84,10 @@ export function endReasonForPath(path: string | undefined): SessionEndReason {
   return "REVOKED";
 }
 
-const clientIp = z.string().trim().ip();
+const clientIp = z
+  .string()
+  .trim()
+  .pipe(z.union([z.ipv4(), z.ipv6()]));
 
 /**
  * One row per new session, written by the `session.create.after` hook. CERT-In
