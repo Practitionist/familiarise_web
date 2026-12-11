@@ -11,10 +11,17 @@ operational order.
 
 ## The checklist
 
-The plan is a rebuild, not an in-place baseline (owner decision, 8 December 2026):
-production is a **new company-owned Mumbai Pro Supabase project** built by
-`migrate deploy`, and today's project is rebuilt from the same history and
-reseeded as **dev and previews**. Nothing is marked applied by hand.
+The plan is a rebuild, not an in-place baseline (owner decision, 11 December
+2026, which replaced the decisions of 7 and 8 December): today's project,
+`familiarise`, becomes **production**, wiped, upgraded from Postgres 15 to 17
+while empty and built by `migrate deploy`; `familiarise-e2e` (already Postgres
+17, test data only) is reset, built from the same history and seeded as **dev
+and previews**, renamed `familiarise-dev`. Dev goes first, and production is not
+touched until dev is healthy and the owner says go. Nothing is marked applied by
+hand. The reasons and the rejected alternatives are in
+`docs/decisions/2026-12-11-production-is-todays-project.md`; the full steps,
+the environment table and the verification are in
+`docs/deployment/db-split-plan.md`.
 
 1. **Sign the baseline calls. [O]** The owner accepts or rejects each drop, add,
    rename and type change in `docs/prisma/03-baseline-changes-overview.md` to
@@ -73,15 +80,14 @@ reseeded as **dev and previews**. Nothing is marked applied by hand.
    `BEGIN; SET LOCAL lock_timeout = '3s'; … COMMIT;`, and every trigger function
    pins `search_path`; `check-migrations.ts` fails the pull request otherwise.
    The refund-cap trigger carries its tightened body from the first migration.
-   `btree_gist` moves to the `extensions` schema only after rehearsal 9 on a
-   throwaway Supabase project confirms both exclusion constraints still
+   `btree_gist` moves to the `extensions` schema only after rehearsal 9 on the
+   reset `familiarise-e2e` project confirms both exclusion constraints still
    resolve (decided 2026-12-08; keeping it in `public` was rejected; the owner's
    steps are in "Rehearsal 9" below). The planner's unit test has kept every
    sidecar statement placed since the tooling pull request, so the render needs
    no inventory work on the day.
-6. **Create the production project, empty, and set UTC. [O]** A new
-   company-owned Mumbai Pro project. Nothing is marked applied with
-   `resolve --applied` on a live database. Before any traffic, run
+6. **Set UTC on a project before any traffic. [O]** It runs once per project, at
+   that project's turn: dev in step 7, production in step 9. Run
    `ALTER DATABASE postgres SET timezone TO 'UTC';`, then the three read-only
    checks: the database setting (`pg_db_role_setting` for the database), the
    connecting role's own setting (`ALTER ROLE … SET timezone`, which must be
@@ -91,10 +97,24 @@ reseeded as **dev and previews**. Nothing is marked applied by hand.
    traffic. A migration with a gate exception was rejected. Which seed phases
    production needs as reference data is an owner decision recorded in the
    launch tracker.
-7. **Rebuild today's project as dev and previews. [O]** Take a manual `pg_dump`
-   first and prove it restores (the Free plan takes no automatic backups), then
-   reset the schema, run `migrate deploy` and the guarded seed
-   (`docs/deployment/db-split-plan.md`).
+7. **Dev first. [O]** Production is untouched throughout.
+   1. Switch every local `.env`, the repository-level CI secrets and the Supabase
+      MCP configuration to `familiarise-dev`, first of all, because today's
+      strings are production's. Nobody runs a seed, a push or a data script
+      until that is done.
+   2. Reset `familiarise-e2e` (every table and every storage file), run
+      rehearsal 9 on it ("Rehearsal 9" below) and read a `PASS`.
+   3. Reset it again. A pass leaves the tables built but no `_prisma_migrations`
+      row, so `migrate deploy` would fail on tables that already exist.
+   4. Rename it `familiarise-dev`, switch its Data API off, create its buckets,
+      and point the Netlify deploy-preview and branch-deploy contexts at it.
+   5. Set UTC (step 6).
+   6. Create the two GitHub environments (step 9 lists their contents), merge
+      `feat/cutover-baseline` into `dev`, dispatch `db-migrate.yml` from `dev`
+      and approve it, then seed with `npm run db:seed` and `SEED_TARGET_CONFIRM`
+      set to the dev host (`docs/deployment/db-split-plan.md`, phase 1).
+      Dev is healthy when `migrate status` is up to date, `check-db-sidecars.ts`
+      passes, UTC reads on both connection strings and a preview books a session.
 8. **Regenerate the mobile backend's Prisma schema. [O]** The mobile repository
    declares the same database in its own `backend/prisma/schema.prisma`. In the
    same window, regenerate it from the baseline (`prisma db pull` against the dev
@@ -102,26 +122,41 @@ reseeded as **dev and previews**. Nothing is marked applied by hand.
    tracking issue `familiarise_mobile#231` and the old-to-new names in
    `docs/api/wire-change-ledger.md`. Until it is regenerated,
    the mobile backend's reads of any renamed or dropped column fail.
-9. **Create the two environments, then deploy the history. [O]** In the
-   repository settings, create `database-production` (deployment branch
-   `prod`) and `database-dev` (deployment branch `dev`), each with the owner as
-   required reviewer. Give each its own secrets `DIRECT_URL` (that project's
-   session pooler, port 5432) and `NETLIFY_BUILD_HOOK_URL` (that branch's
-   Netlify build hook), and the variable `DATABASE_PROJECT_REF` (that project's
-   ref); never set the variable at repository level. Then dispatch
-   `db-migrate.yml` from `prod` and approve it: it runs `migrate deploy` on the
-   empty production project, `migrate status`, `check-db-sidecars.ts`, and the
-   `prod` build hook (`ci-migrations.md`).
+9. **Production, only when dev is healthy and the owner says go. [O]** The
+   steps are in `docs/deployment/db-split-plan.md`, phase 2. In order:
+   upgrade the Supabase organisation to the Pro plan; back up `familiarise` with
+   `pg_dump` and prove the backup restores; switch maintenance on; wipe the
+   database and the test files in storage (**the point of no return**: before
+   it nothing in production has changed, after it the way back is restoring the
+   proven backup and redeploying the previous build); remove the `pgjwt`
+   extension and upgrade 15 to 17 in place while the project is empty; set UTC
+   (step 6); switch the Data API off; merge `dev` into `prod` and dispatch
+   `db-migrate.yml` from `prod`; load the reference data the owner picked, with
+   the first `ADMIN` account; publish maintenance again (the wipe deleted its
+   `MaintenanceWindow` row, and from the release build's start until the
+   republish only the edge mirror and the paused fleet hold the site, so rehearse
+   that interval on dev first); release, with the mobile backend's schema (step 8)
+   in the same window; maintenance off. The `database-production` environment
+   (deployment branch `prod`) and `database-dev` (deployment branch `dev`) each
+   have the owner as required reviewer and their own secrets `DIRECT_URL` (that
+   project's session pooler, port 5432) and `NETLIFY_BUILD_HOOK_URL` (that
+   branch's Netlify build hook), and the variable `DATABASE_PROJECT_REF` (that
+   project's ref); never set the variable at repository level. The workflow runs
+   `migrate deploy`, `migrate status`, `check-db-sidecars.ts` and the `prod`
+   build hook (`ci-migrations.md`). Afterwards run Gate 1's queries
+   (`docs/finance/70-operations/07-go-live-checklist.md`): production held the
+   test rows, so each must return nothing.
 10. **The Netlify ordering is decided.** Once the lock file exists, the
     `production` and `branch-deploy` builds refuse to run while a migration is
     pending, and a `deploy-preview` warns and builds (`migrate-gate.ts --build`);
     `db-migrate.yml` fires the build hook after a deploy. `DIRECT_URL` must be
-    set in every Netlify context's build environment: production at the
-    production project, the others at the development project.
-11. **Merge the integration branch and flip the environments. [O]** One reviewed
-    pull request merges `feat/cutover-baseline` into `dev`, in the same window as
-    steps 6 to 9. Point the production context at the new production project and
-    previews, local and CI at the dev project, per the table in
+    set in every Netlify context's build environment: production at
+    `familiarise`, the others at `familiarise-dev`.
+11. **Merge the integration branch, then flip the environments. [O]** One
+    reviewed pull request merges `feat/cutover-baseline` into `dev` (step 7), and
+    `dev` is merged into `prod` for the release (step 9). Production keeps its
+    project, so its Netlify context, keys and buckets do not change. Previews,
+    local and CI move to the dev project in step 7, per the table in
     `docs/deployment/db-split-plan.md`.
 12. **Remove `db:push` and rewrite the rules.** Delete the `db:push` scripts and
     the sidecar replay, rewrite root `AGENTS.md` section 2.3 and
@@ -130,29 +165,31 @@ reseeded as **dev and previews**. Nothing is marked applied by hand.
 13. **Run the first contract rehearsal.** Use the Referral contract in
     `expand-contract.md` as the first real destructive change.
 
-## Rehearsal 9: the throwaway Supabase project
+## Rehearsal 9: the reset `familiarise-e2e` project
 
-Rehearsal 9 builds the baseline on a new, empty Supabase project and checks what
+Rehearsal 9 builds the baseline on an empty Supabase project and checks what
 only Supabase has: its roles, the Data API lockdown, `btree_gist` in
-`extensions`, the pinned `search_path`, UTC and the transaction pooler. An agent
-prepared the script (`scripts/db/rehearsal-9-supabase.ts`); every step below
-that touches Supabase is **[O]**. The script refuses the shared project and any
-project that already holds a table. What it checks is in
-`docs/prisma/07-sidecars-to-migrations-plan.md`, section 9.
+`extensions`, the pinned `search_path`, UTC and the transaction pooler. Its
+target is `familiarise-e2e`, reset to empty, which becomes the dev project
+(step 7); it is no longer a throwaway project. An agent prepared the script
+(`scripts/db/rehearsal-9-supabase.ts`); every step below that touches Supabase
+is **[O]**. The script refuses today's project, which becomes production
+(`DENIED_PROJECT_REFS`), and any project that already holds a relation. What it
+checks is in `docs/prisma/07-sidecars-to-migrations-plan.md`, section 9.
 
-1. **Make room for the project. [O]** The Free plan allows two active free
-   projects across every organisation you own or administer; a paused project does
-   not count. If two are already active, creating a third is refused, and which one
-   to pause (or whether to use a new organisation on a paid plan) is your decision.
-   The rehearsal never needs, and never touches, an existing project.
-2. **Create the project. [O]** In the dashboard: New project, name
-   `familiarise-rehearsal-9`, region **Mumbai (ap-south-1)**, PostgreSQL version
-   **17**, a freshly generated database password that you keep for this run only,
-   and every other option at its default (leave the Data API on: the lockdown is
-   part of what is being tested). Enable nothing, create nothing, upload nothing.
+1. **Reset the project. [O]** Remove every object the application created in
+   `public` in `familiarise-e2e` (tables, views, sequences, functions and enum
+   types, not the schema itself) and every file in its storage buckets, so that
+   `public` holds no relation and no leftover enum type blocks the build. Nothing
+   else in the project is touched, and nothing in today's project, which becomes
+   production, is touched at all.
+2. **Check the project. [O]** In the dashboard, PostgreSQL version **17**
+   (the project reports 17.12), region **Mumbai (ap-south-1)**, and leave the
+   Data API **on**: the lockdown is part of what is being tested. It is
+   switched off after a pass (step 8 below).
 3. **Copy the project ref. [O]** Project Settings, General, Reference ID: twenty
-   lowercase letters, also in the dashboard URL. It must be the new project's
-   ref, never the shared project's: the script refuses that one in any variable.
+   lowercase letters, also in the dashboard URL. It must be the dev project's
+   ref, never production's: the script refuses that one in any variable.
 4. **Run the UTC statement. [O]** In the SQL editor, once:
    `ALTER DATABASE postgres SET timezone TO 'UTC';` The script reads it back
    and never runs it (step 6 of the checklist).
@@ -182,7 +219,7 @@ project that already holds a table. What it checks is in
    dominates the time. The report is `/tmp/rehearsal-9-report.md`
    (`REHEARSAL_REPORT` overrides it); it holds the project ref and no password.
    If the build fails partway, the project is no longer empty and the script
-   refuses a second run on it: delete the project (step 8) and make another.
+   refuses a second run on it: reset the project again (step 1) and re-run.
 
 7. **Read the result.** The first line is `# Rehearsal 9: PASS` or `FAIL`; the
    exit status matches. A passing run reads, in shape (these are the expected
@@ -212,8 +249,12 @@ project that already holds a table. What it checks is in
    revokes from `anon` and `authenticated` but not from `PUBLIC`. Send the report
    back whole; do not edit it.
 
-8. **Delete the project. [O]** Project Settings, General, Delete project, then
-   `unset` the four variables. Nothing was written outside the project.
+8. **Reset again, then keep the project. [O]** A pass leaves the tables built and
+   no `_prisma_migrations` row (the script applies the rendered SQL with plain
+   queries), so `migrate deploy` on it would fail on tables that already exist.
+   Reset the project once more, the same way (step 1), rename it `familiarise-dev`, switch its Data
+   API off, and `unset` the four variables. Nothing was written outside the
+   project. Step 7 builds it through `db-migrate.yml`.
 9. **After a PASS,** `btree_gist` in `extensions` is confirmed and the cutover
    pull request writes hand edits 2 and 3 into the generated migrations; add the
    `btree_gist` pair to `scripts/db/cutover-rehearsal-allowlist.json` in the same

@@ -158,8 +158,9 @@ Prisma bump.
   no migration history (a `db push` database, or the wrong one), where
   `migrate deploy` would stop with `P3005`. An empty database passes.
 - The repository-level `DIRECT_URL` secret today points at the shared project,
-  which becomes development. The check above is what stops a production run
-  from falling back to it.
+  which becomes production. The dev half of the split moves the repository-level
+  pair to `familiarise-dev` (`docs/deployment/db-split-plan.md`), and the check
+  above is what stops a production run from falling back to it.
 - After `migrate deploy`, `scripts/ci/check-db-sidecars.ts` asserts the
   declared objects and the UTC session, database and role zones.
 

@@ -2,10 +2,10 @@
 
 **Status: rehearsed once, on 11 December 2026, on the cutover baseline branch
 with a scratch history; to be repeated on the final migrations.** Production will
-be a new, empty Supabase project built by `prisma migrate deploy`
+be today's Supabase project, wiped and built by `prisma migrate deploy`
 (`.claude/skills/schema/references/runbook-cutover.md`). Rehearsals 1 and 2
-(the history against the old way of building) and 9 (a throwaway Supabase
-project) are described in `07-sidecars-to-migrations-plan.md`, sections 8 and 9.
+(the history against the old way of building) and 9 (the reset `familiarise-e2e`
+project, which becomes dev) are described in `07-sidecars-to-migrations-plan.md`, sections 8 and 9.
 This page covers the other six, which need no hosted project. Each has a script
 under `scripts/dev/cutover-rehearsals/` that can be run again.
 
@@ -199,7 +199,7 @@ mid-transaction.
 
 **What it proves.** That `pg_dump -Fc` of a seeded database restores into a fresh
 server with the same rows and the same catalog, and what a dump does not carry. This
-is the manual backup step 7 of the runbook takes before the dev project is rebuilt.
+is the manual backup step 9 of the runbook takes of today's project, before it is wiped to become production.
 
 **Result.** The source was built by `migrate deploy` (about 1 s) and seeded with
 the repository's own seed in small mode (about 6 s): 188 tables, 89 non-empty,
