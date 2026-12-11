@@ -43,11 +43,14 @@ now describes this repository's workflow in full. The repository's own wiring is
 in `.claude/skills/schema/references/this-repo.md` and `ci-migrations.md`.
 
 Agents read either project freely through the Supabase MCP, batching several
-reads into one `execute_sql` call. Every write or DDL statement needs the
-owner's approval in the session: the `.claude/hooks/supabase-sql-gate.ts` hook
-lets a provably read-only batch through and prompts, naming the statement type,
-for anything else (in bypass-permissions mode it blocks the call until the owner
-leaves that mode). MCP DDL is only for an owner-approved emergency, written as a
+reads into one `execute_sql` call. On familiarise-dev, data writes (`INSERT`,
+`UPDATE`, `DELETE`, `MERGE`) run without a prompt too. Every other write, and
+every DDL statement, needs the owner's approval in the session: the
+`.claude/hooks/supabase-sql-gate.ts` hook reads the call's `project_id`, lets a
+provably read-only batch through anywhere and a data-only batch through on
+familiarise-dev, and prompts, naming the statement type, for anything else (a
+missing or unknown `project_id` counts as production; in bypass-permissions mode
+the hook blocks the call until the owner leaves that mode). MCP DDL is only for an owner-approved emergency, written as a
 migration in the same pull request. The shared `.mcp.json.example` entry stays
 `--read-only` and project-scoped. Rules: `prisma/AGENTS.md`; decision:
 [Supabase MCP SQL approval hook](../decisions/2026-11-07-supabase-mcp-sql-approval-hook.md).
