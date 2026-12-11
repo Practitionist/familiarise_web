@@ -63,7 +63,7 @@ export type PayPageState =
       summary: PayPageSummary;
       needsBuyerState: boolean;
       /** Pre-fills the state picker; mirrors the checkout tax context. */
-      taxContext: { billingStateCode: string | null; isInternational: boolean };
+      taxContext: { billingStateCode: string | null };
     }
   | { kind: "unpayable"; doneHref: string; message: string };
 
@@ -87,7 +87,6 @@ const PAY_PAGE_SELECT = {
   taxAmountPaise: true,
   description: true,
   expiresAt: true,
-  buyerCountry: true,
   consumerStateCode: true,
   appointmentId: true,
   user: {
@@ -140,15 +139,13 @@ const PAY_PAGE_SELECT = {
   },
 } as const;
 
-/** A domestic open order with no buyer state must collect one before it is paid (CGST Rule 46(f)). */
+/** An open order with no buyer state must collect one before it is paid (CGST Rule 46(f)). */
 export function payNeedsBuyerState(row: {
   paymentStatus: PaymentStatus;
-  buyerCountry: string | null;
   consumerStateCode: string | null;
 }): boolean {
   return (
     row.paymentStatus === PaymentStatus.PENDING &&
-    (row.buyerCountry ?? "IN") === "IN" &&
     row.consumerStateCode === null
   );
 }
@@ -308,7 +305,6 @@ function openState(row: PayPageRow): PayPageState {
     needsBuyerState: payNeedsBuyerState(row),
     taxContext: {
       billingStateCode: savedState.success ? savedState.data : null,
-      isInternational: (row.buyerCountry ?? "IN") !== "IN",
     },
   };
 }

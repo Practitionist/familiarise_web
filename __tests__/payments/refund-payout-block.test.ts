@@ -280,8 +280,6 @@ describe("consultant rail — payout.amount vs what its earnings still owe", () 
         failureReason: expect.stringContaining(
           "SHORTFALL_BEFORE_DISBURSEMENT:",
         ),
-        tdsAmountPaise: 0,
-        netAmountPaise: null,
       }),
     });
     expect(mocks.expertEarnings.updateMany).toHaveBeenCalledWith({

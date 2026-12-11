@@ -39,8 +39,11 @@ export type PayoutEligibilityReason =
 export type PayoutAccountHoldReason =
   "PAYOUT_ACCOUNT_FROZEN" | "PAYOUT_ACCOUNT_COOLING_OFF";
 
-/** A changed payout destination waits this long before a payout may reach it. */
+/** Submitted payout details wait this long before a payout may reach them. */
 export const PAYOUT_ACCOUNT_COOLING_OFF_MS = 48 * 60 * 60 * 1000;
+
+/** Shown beside every form that submits payout details, before they are sent. */
+export const PAYOUT_ACCOUNT_WAIT_COPY = `Payouts to the details you submit wait ${PAYOUT_ACCOUNT_COOLING_OFF_MS / 3_600_000} hours, even if they are the details you already use. Only a first account, added before any money is owed to you, skips the wait.`;
 
 export interface PayoutAccountHoldInput {
   payoutsAllowedFromAt?: Date | string | null;

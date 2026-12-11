@@ -8,11 +8,11 @@ last-reviewed: 2026-12-06
 
 # Razorpay gateway and currency
 
-This page states which payment gateway the platform runs, what is enforced about currency, how buyer country is decided, how prices are shown, and what environment variables configure the gateway. The short version is that Razorpay is the only gateway with code behind it, every charge is an INR order, and every price on screen is that INR amount.
+This page states which payment gateway the platform runs, what is enforced about currency, which country's tax a buyer pays, how prices are shown, and what environment variables configure the gateway. The short version is that Razorpay is the only gateway with code behind it, every charge is an INR order, and every price on screen is that INR amount.
 
 ## 1. One gateway, INR only
 
-`routeGateway` (`lib/payments/gateway-router.ts`) returns `RAZORPAY` and `INR` for every buyer. An overseas buyer receives the same INR order and pays it with an overseas card; their issuer converts at its own rate. The request body's gateway field is checked with `assertGatewayUsable` first, so a client cannot ask for anything else.
+`paymentGatewaySchema` (`schemas/checkout.ts`) accepts only `RAZORPAY`, so a client cannot ask for anything else, and every order is in INR. A buyer who pays with an overseas card pays the same INR order; their issuer converts at its own rate. `assertGatewayUsable` guards the same value again at order creation.
 
 `PaymentGateway` has two enum values (`STRIPE`, `RAZORPAY`), but `UNIMPLEMENTED_GATEWAYS` in `lib/payments/constants.ts` lists `STRIPE`, and every money path refuses it with `UnsupportedGatewayError`. Searching the application code for Cashfree, Tazapay or Xflow finds one comment and an unused `PayoutRailProvider.CASHFREE_PAYOUTS` value; those gateways have been researched and parked, not built.
 
@@ -27,19 +27,15 @@ Settlement being INR-only is enforced at four independent points, so no single m
 
 A 100x charge was once possible because an organisation could be created with a USD billing currency and its INR paise were sent to Razorpay as dollars; the guards above exist so that cannot recur. The `Currency` enum is gone; a future second currency gets a `…Minor` amount column beside its own currency code (`prisma/AGENTS.md` rule 7). [ADR 15](../../enterprise/70-design-decisions/15-currency-as-enum-with-display-fields.md) records the enum it replaced.
 
-## 2. Buyer country and tax
+## 2. Every buyer is taxed as a buyer in India
 
-Buyer country decides GST (18 % domestic, zero-rated export only under a valid Letter of Undertaking, otherwise 18 % IGST; see `determineTax` in [checkout and pricing](01-checkout-and-pricing.md)). `detectBuyerCountry` (`lib/payments/tax/buyer-country.ts`) uses, in order:
+Every consumer sale is taxed as a sale to a buyer in India: nothing while the platform is unregistered for GST, and 18 % once it is registered (`determineTax` in [checkout and pricing](01-checkout-and-pricing.md)). No signal about the buyer's country changes that. `CONSUMER_TAX_COUNTRY` (`lib/payments/tax/tax-engine.ts`) is the one place that says so, and every consumer door uses it: checkout, the approval pay link, a digital product and a member's overage charge. The payment stores it as `buyerCountry`. The buyer's state still matters, because it decides CGST and SGST or IGST on the tax invoice ([place of supply](../60-tax/02-gst-invoices-and-credit-notes.md#place-of-supply)).
 
-1. `User.country` when it is a two-letter code.
-2. The `cf-ipcountry` header, ignoring `XX` and `T1`.
-3. Otherwise India, which charges GST rather than risking a missed collection.
+For example, a learner whose profile says United States books a ₹1,000 session. She pays ₹1,000 while the platform is unregistered and ₹1,180 once it is registered, exactly as a learner in Karnataka does (`__tests__/db/booking/consumer-tax-is-domestic.db.test.ts`).
 
-`Accept-Language` is not a signal and must not be reintroduced. In this deployment the first two signals almost never fire (the profile field is free text, and production has no Cloudflare in front of it), so the language header used to decide the tax outcome and `en-US`, common in India, zero-rated domestic sales as exports.
+An organisation is still billed by its own country (`orgBuyerCountry`): its invoice, and the overage surcharge priced for it before the invoice (`determineTax` with that country), so a foreign organisation's surcharge can be zero-rated under a valid LUT.
 
-The payment records `buyerCountry` and `isInternational`. These are tax facts, not routing inputs.
-
-**(Planned)** The owner decided on 11 December 2026 to launch in India with every buyer taxed as a buyer in India, so the buyer-country signal will stop deciding tax and the export branch will be unreachable at launch. The behaviour above is what the code does today ([decision record](../../decisions/2026-12-11-launch-in-india-in-rupees.md)).
+The owner's decision is in the [launch in India record](../../decisions/2026-12-11-launch-in-india-in-rupees.md).
 
 ## 3. Prices read in INR
 
@@ -76,7 +72,7 @@ Server-side variables are read at runtime. `NEXT_PUBLIC_RAZORPAY_KEY_ID` is inli
 
 Mock payments exist only under `next dev` (`shouldEnableMockPayments` in `lib/payments/operations/mock.ts` checks `NODE_ENV` is `development`); no environment variable enables them elsewhere.
 
-**Test-key guard.** `lib/payments/core/razorpay.ts` runs a check when it loads: a key starting `rzp_test_` with `NODE_ENV=production` throws `RAZORPAY_TEST_KEY_IN_PRODUCTION` (pinned by `__tests__/payments/razorpay-test-key-guard.test.ts`). It is skipped during `next build`, because builds run with `NODE_ENV=production` and legitimately hold test keys, and the override variable downgrades it to an error log while the site runs on test keys before launch. A live RazorpayX key without the egress proxy is reported once per process at load.
+**Test-key guard.** `lib/payments/core/razorpay.ts` runs a check when it loads: a key starting `rzp_test_` with `NODE_ENV=production` throws `RAZORPAY_TEST_KEY_IN_PRODUCTION` (pinned by `__tests__/payments/razorpay-test-key-guard.test.ts`). It is skipped during `next build`, because builds run with `NODE_ENV=production` and legitimately hold test keys, and the override variable downgrades it to an error log while the site runs on test keys before launch. A live RazorpayX key without the egress proxy is listed in the daily ops digest, not reported at load.
 
 **Rotating the webhook secret** has to be a two-sided change. Save the new secret in the Razorpay dashboard, set the old value as `RAZORPAY_WEBHOOK_SECRET_PREVIOUS` and the new one as `RAZORPAY_WEBHOOK_SECRET` in the same deploy, wait for the warnings to stop, then delete the previous variable. A hard cutover loses events signed in the gap, and Razorpay disables an endpoint that returns non-2xx for 24 hours.
 
@@ -89,13 +85,13 @@ Mock payments exist only under `next dev` (`shouldEnableMockPayments` in `lib/pa
 
 ## 6. Vendor facts to confirm
 
-Razorpay's fees, settlement cycle and international card availability are commercial terms outside the code. The router's comments record roughly 2 % plus GST domestic and roughly 3 % plus GST for international cards, and the platform reconciles the real fee per capture (`postGatewayFee`) and per settlement ([gateway clearing](../20-ledger/05-gateway-clearing-and-settlement.md)); read those journals, not this page, for what Razorpay actually charged.
+Razorpay's fees, settlement cycle and international card availability are commercial terms outside the code. Razorpay has charged roughly 2 % plus GST for domestic cards and roughly 3 % plus GST for international ones, and the platform reconciles the real fee per capture (`postGatewayFee`) and per settlement ([gateway clearing](../20-ledger/05-gateway-clearing-and-settlement.md)); read those journals, not this page, for what Razorpay actually charged.
 
 ## Where in code
 
-- `lib/payments/gateway-router.ts`, `lib/payments/constants.ts`, `lib/payments/validation/currency-guards.ts`, `lib/payments/validation/gateway-guards.ts`.
+- `lib/payments/constants.ts`, `lib/payments/validation/currency-guards.ts`, `lib/payments/validation/gateway-guards.ts`.
 - `lib/payments/core/razorpay.ts`: client, breaker, orders, customers, refunds.
-- `lib/payments/tax/buyer-country.ts`, `lib/payments/tax/tax-engine.ts`.
+- `lib/payments/tax/tax-engine.ts`.
 - `utils/formatting.ts`: `formatCurrencyAmount`, the one money formatter.
 
 ## Related
@@ -110,3 +106,4 @@ Stripe was a live fallback gateway until it was removed in October 2026; its che
 
 - **`ENABLE_MOCK_PAYMENTS` and `EXCHANGE_RATE_API_URL`**: both env keys were removed. Mock payments follow `NODE_ENV=development` alone.
 - **Display currencies**: until December 2026 the navbar offered nine display currencies (INR, USD, EUR, GBP, AUD, CAD, SGD, AED, JPY). A choice was stored in the browser under `preferred-currency`, `useCurrency` converted INR paise with a rate from `/api/currency` (ExchangeRate-API's open endpoint, cached in `lib/currency.ts`, flushed by `/api/admin/exchange-rates`), checkout added an "Estimated in USD" note with the provider's attribution (`FxEstimateNote`), and the server recorded the shown currency and rate on the Payment and copied them to each Refund. It was removed for the India launch because the currency shown differed from the currency charged. Multi-currency may return as real charging in the gateway's international payments, which is a different feature. Delete any of `useCurrency`, `SUPPORTED_CURRENCY_CODES`, `RATE_PROVIDER_*`, `getExchangeRates`, `currencyLimiter` or a `displayCurrency` checkout field if found.
+- **Inferring the buyer's country**: checkout once read a two-letter country from the profile or a geo-IP header, and before that the browser language, and zero-rated a sale as an export on it. A sale settled in rupees on an inferred country is not evidence of an export, so the signal and the gateway router that read it were removed.

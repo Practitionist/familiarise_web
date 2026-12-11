@@ -553,6 +553,28 @@ it("does not lift the freeze of a deactivated organization", async () => {
   expect(mockUpdatePartial).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["learner", { requestedBy: { user: { id: LEARNER, erasedAt: daysAgo(0) } } }],
+  [
+    "expert",
+    {
+      consultationPlan: {
+        organizationId: null,
+        expertProfile: { user: { id: CONSULTANT, erasedAt: daysAgo(0) } },
+      },
+    },
+  ],
+])("does not lift the freeze of an erased %s's chat", async (_who, erased) => {
+  mockConsultationFindMany.mockResolvedValue([
+    { ...consultation("c1", 1, daysAgo(100)), ...erased },
+  ]);
+
+  const result = await expireEventChannels();
+
+  expect(result.dmUnfrozen).toBe(0);
+  expect(mockUpdatePartial).not.toHaveBeenCalled();
+});
+
 it("re-freezes instead of clearing the ledger when wind-down commits during unfreeze", async () => {
   mockOrganizationFindMany
     .mockResolvedValueOnce([

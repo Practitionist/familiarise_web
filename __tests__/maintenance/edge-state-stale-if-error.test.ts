@@ -2,8 +2,9 @@
  * @jest-environment node
  */
 
-// Invariant: a slow or failed Upstash read keeps serving the last confirmed maintenance
-// state for 15 minutes; only an isolate that never read the state fails closed.
+// Invariant: a failed Upstash read keeps serving the last confirmed maintenance state. For a minute
+// money and booking writes follow it too; from then to 15 minutes it is marked unreadable, so those
+// writes fail closed. A key Redis does not hold is never read as OFF.
 
 import type { MaintenanceState } from "@/lib/maintenance-edge";
 
@@ -47,19 +48,94 @@ const OFF: MaintenanceState = {
   bypassSecret: null,
 };
 
-it("serves the last confirmed state when a later read fails", async () => {
+it("follows the last confirmed state for a minute of failed reads, then marks it unreadable", async () => {
   const edge = loadFresh();
   const fetchSpy = jest
     .spyOn(global, "fetch")
     .mockImplementation(async () => okResponse("OFF"));
   await expect(edge.getMaintenanceState()).resolves.toEqual(OFF);
 
-  // Past the 15-second cache, Upstash times out on the read and on its one retry.
-  nowMs += 20_000;
   fetchSpy.mockRejectedValue(new Error("The operation was aborted"));
-  const state = await edge.getMaintenanceState();
-  expect(state).toEqual({ ...OFF, unreadable: true });
-  expect(state.unreadable).toBe(true);
+  nowMs += 20_000;
+  await expect(edge.getMaintenanceState()).resolves.toEqual(OFF);
+  // The kept answer is cached no longer than the minute it was served under.
+  nowMs += 35_000;
+  await expect(edge.getMaintenanceState()).resolves.toEqual(OFF);
+  nowMs += 5_000;
+  await expect(edge.getMaintenanceState()).resolves.toEqual({
+    ...OFF,
+    unreadable: true,
+    unreadableCause: "unreachable",
+  });
+});
+
+it("keeps a confirmed OFFLINE through the same minute", async () => {
+  const edge = loadFresh();
+  const fetchSpy = jest
+    .spyOn(global, "fetch")
+    .mockImplementation(async () => okResponse("OFFLINE"));
+  await edge.getMaintenanceState();
+
+  fetchSpy.mockRejectedValue(new Error("redis down"));
+  nowMs += 20_000;
+  await expect(edge.getMaintenanceState()).resolves.toMatchObject({
+    phase: "OFFLINE",
+  });
+});
+
+it("does not read a key Redis does not hold as OFF, nor ask twice", async () => {
+  const edge = loadFresh();
+  const fetchSpy = jest
+    .spyOn(global, "fetch")
+    .mockImplementation(async () => okResponse(null));
+
+  await expect(edge.getMaintenanceState()).resolves.toEqual({
+    ...OFF,
+    unreadable: true,
+    unreadableCause: "absent",
+  });
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
+});
+
+it("closes writes at once when a confirmed key goes missing, keeping the page it showed", async () => {
+  const edge = loadFresh();
+  const fetchSpy = jest
+    .spyOn(global, "fetch")
+    .mockImplementation(async () => okResponse("OFF"));
+  await edge.getMaintenanceState();
+
+  fetchSpy.mockImplementation(async () => okResponse(null));
+  nowMs += 20_000;
+  await expect(edge.getMaintenanceState()).resolves.toEqual({
+    ...OFF,
+    unreadable: true,
+    unreadableCause: "absent",
+  });
+});
+
+it("accepts a read that takes 700 ms, and gives up on a hung Redis within 2 s", async () => {
+  const edge = loadFresh();
+  const answerAfter = (ms: number) => (_url: unknown, init?: RequestInit) =>
+    new Promise<Response>((resolve, reject) => {
+      const timer = setTimeout(() => resolve(okResponse("OFF")), ms);
+      init?.signal?.addEventListener("abort", () => {
+        clearTimeout(timer);
+        reject(new Error("aborted"));
+      });
+    });
+  const fetchSpy = jest
+    .spyOn(global, "fetch")
+    .mockImplementation(answerAfter(700) as typeof fetch);
+  await expect(edge.getMaintenanceState()).resolves.toEqual(OFF);
+
+  fetchSpy.mockClear().mockImplementation(answerAfter(30_000) as typeof fetch);
+  nowMs += 16 * 60_000;
+  const startedAt = performance.now();
+  await expect(edge.getMaintenanceState()).resolves.toMatchObject({
+    unreadable: true,
+  });
+  expect(performance.now() - startedAt).toBeLessThan(2_000);
+  expect(fetchSpy).toHaveBeenCalledTimes(2);
 });
 
 it("retries a failed read once before giving up", async () => {
@@ -107,6 +183,7 @@ it("never serves the stale fallback past the 15-minute window from cache", async
   await expect(edge.getMaintenanceState()).resolves.toEqual({
     ...OFF,
     unreadable: true,
+    unreadableCause: "unreachable",
   });
 
   // ...and 20 s later the cached fallback has expired, so the read fails closed.

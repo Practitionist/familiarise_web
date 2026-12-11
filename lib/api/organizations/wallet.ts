@@ -32,7 +32,7 @@ import type { Prisma } from "@prisma/client";
 /** Why a wallet balance moved; the domain classifier of `walletCredit` and `walletDebit`. */
 export type WalletReason = "TOPUP" | "BOOKING" | "REFUND" | "ADJUSTMENT";
 
-import prisma, { type Db, type Tx } from "@/lib/prisma";
+import prisma, { type Db, type PrismaLike, type Tx } from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import {
@@ -368,14 +368,14 @@ export async function initiateTopUp(
 export type LateTopUpRefundReason = "WALLET_FROZEN" | "ACCOUNT_CLOSED";
 
 async function lateTopUpRefundReason(
-  tx: Tx,
+  db: PrismaLike,
   billingAccountId: string,
   ownerOrgId: string,
 ): Promise<LateTopUpRefundReason | null> {
   // Loaded lazily, like the refund below: importing the wallet helpers loads no database or gateway client.
   const { isWalletFrozen } = await import("@/lib/payments/wallet-freeze");
-  if (await isWalletFrozen(tx, billingAccountId)) return "WALLET_FROZEN";
-  const org = await tx.organization.findUnique({
+  if (await isWalletFrozen(db, billingAccountId)) return "WALLET_FROZEN";
+  const org = await db.organization.findUnique({
     where: { id: ownerOrgId },
     select: { status: true, deletedAt: true },
   });
@@ -384,89 +384,60 @@ async function lateTopUpRefundReason(
     : null;
 }
 
+interface TopUpCapture {
+  clientIdempotencyKey: string;
+  gatewayPaymentId: string;
+  amountPaise: number;
+}
+
+// The ledger key dedupes the posting but not the amount, so a delivery that
+// names another figure is refused before anything is credited or refunded.
+function assertAuthorizedAmount(
+  params: TopUpCapture,
+  authorizedPaise: number,
+): void {
+  if (params.amountPaise !== authorizedPaise) {
+    throw new Error(
+      `Top-up amount mismatch for order ${params.clientIdempotencyKey}: ` +
+        `confirm=${params.amountPaise} paise vs authorized=${authorizedPaise} paise`,
+    );
+  }
+}
+
+/** What the gateway already refunded of a late capture, booked with its credit. */
+interface LateCapture {
+  refundReason: LateTopUpRefundReason | null;
+  refunds: { refundId: string; amountPaise: number }[];
+}
+
 /**
- * Confirm a top-up from a webhook. Idempotent: if the same clientIdempotencyKey
- * is confirmed twice, the second call is a no-op. A FAILED (abandoned) row's
- * order can still capture; it is credited like a PENDING one, or refunded to
- * the card when the wallet is frozen or the organisation closed.
+ * Claims a top-up, settles the org's open shortfall and credits the wallet with
+ * the rest, in one transaction. `late` claims an abandoned (FAILED) one and books
+ * the refunds its capture already got. Null when the top-up is not there to claim.
  */
-export async function confirmTopUp(
-  // #780 — must be the extended client; bare PrismaClient re-introduces bigint
-  // money types and its tx callback type blows the structural-compare limit.
+async function settleTopUp(
   prisma: Db,
-  params: {
-    clientIdempotencyKey: string;
-    gatewayPaymentId: string;
-    amountPaise: number;
-  },
+  params: TopUpCapture,
+  late: LateCapture | null,
 ): Promise<{
-  confirmed: boolean;
-  balanceAfter?: number;
-  receivableSettledPaise?: number;
-  /** Set when a late capture was credited and sent back to the card. */
-  lateCaptureRefund?: { reason: LateTopUpRefundReason; refundIssued: boolean };
-}> {
-  // #785 — record the gateway capture OUTSIDE the tx below so it survives a
-  // ledger-post rollback. The whole confirm body is one $transaction, so a
-  // walletCredit/postLedgerTxn failure reverts the CONFIRMED claim back to
-  // PENDING; without this the abandoned-cleanup cron reaps the row and the
-  // captured money's only trace is lost. capturedAt + gatewayPaymentId persist
-  // so the cleanup skips it and sweep-orphaned-topup-captures can re-credit it.
-  await prisma.walletTopUp.updateMany({
-    where: {
-      clientIdempotencyKey: params.clientIdempotencyKey,
-      capturedAt: null,
-    },
-    data: {
-      capturedAt: new Date(),
-      gatewayPaymentId: params.gatewayPaymentId,
-    },
-  });
-
-  const settled = await prisma.$transaction(async (tx) => {
-    // Atomic idempotent claim: flip PENDING (or abandoned FAILED) → CONFIRMED
-    // in a conditional updateMany. Exactly one racing webhook delivery sees
-    // count===1 and proceeds to credit the wallet; a redelivery (or the
-    // losing race) sees count===0 and falls through to the no-op branch.
-    const claimFrom = (status: "PENDING" | "FAILED") =>
-      tx.walletTopUp.updateMany({
-        where: { clientIdempotencyKey: params.clientIdempotencyKey, status },
-        data: {
-          status: "CONFIRMED",
-          gatewayPaymentId: params.gatewayPaymentId,
-          confirmedAt: new Date(),
-        },
-      });
-    let claim = await claimFrom("PENDING");
-    let lateCapture = false;
-    if (claim.count === 0) {
-      claim = await claimFrom("FAILED");
-      lateCapture = claim.count === 1;
-    }
-
-    if (claim.count === 0) {
-      // Already confirmed by a prior delivery, or no such top-up. Return
-      // the current wallet balance so the caller can surface latest state;
-      // throw only if the top-up genuinely never existed.
-      const existing = await tx.walletTopUp.findUnique({
-        where: { clientIdempotencyKey: params.clientIdempotencyKey },
-        select: { billingAccountId: true },
-      });
-      if (!existing) {
-        throw new Error(
-          `No WalletTopUp for clientIdempotencyKey=${params.clientIdempotencyKey}`,
-        );
-      }
-      const ba = await tx.billingAccount.findUniqueOrThrow({
-        where: { id: existing.billingAccountId },
-        select: { walletBalancePaise: true },
-      });
-      return {
-        confirmed: false,
-        balanceAfter: ba.walletBalancePaise ?? 0,
-        refund: null,
-      };
-    }
+  confirmed: true;
+  balanceAfter: number;
+  receivableSettledPaise: number;
+} | null> {
+  return prisma.$transaction(async (tx) => {
+    // Exactly one racing delivery sees count === 1 and credits the wallet.
+    const claim = await tx.walletTopUp.updateMany({
+      where: {
+        clientIdempotencyKey: params.clientIdempotencyKey,
+        status: late ? "FAILED" : "PENDING",
+      },
+      data: {
+        status: "CONFIRMED",
+        gatewayPaymentId: params.gatewayPaymentId,
+        confirmedAt: new Date(),
+      },
+    });
+    if (claim.count === 0) return null;
 
     const topUp = await tx.walletTopUp.findUniqueOrThrow({
       where: { clientIdempotencyKey: params.clientIdempotencyKey },
@@ -477,45 +448,32 @@ export async function confirmTopUp(
         notes: true,
       },
     });
-    // #785 — credit the AUTHORIZED amount stored at initiation, and reject a
-    // webhook/sweeper whose amount disagrees. The ledger idempotency key is the
-    // order id, so it dedupes the posting but NOT the amount; without this a
-    // mismatched-amount delivery (or a future caller that skips the gateway
-    // amount check) would credit the wallet for the wrong figure undetected.
-    if (params.amountPaise !== topUp.amountPaise) {
-      throw new Error(
-        `Top-up amount mismatch for order ${params.clientIdempotencyKey}: ` +
-          `confirm=${params.amountPaise} paise vs authorized=${topUp.amountPaise} paise`,
-      );
-    }
+    assertAuthorizedAmount(params, topUp.amountPaise);
     // A no-op write row-locks the account, so concurrent top-ups settle the receivable one at a time.
     const { ownerOrgId } = await tx.billingAccount.update({
       where: { id: topUp.billingAccountId },
       data: { walletBalancePaise: { increment: 0 } },
       select: { ownerOrgId: true },
     });
-    const refundReason = lateCapture
-      ? await lateTopUpRefundReason(tx, topUp.billingAccountId, ownerOrgId)
-      : null;
-    const refund = refundReason
-      ? {
-          reason: refundReason,
-          // Says the refund is owed until the post-commit gateway call succeeds.
-          owedNote: `${topUp.notes ?? ""}; late capture owes a card refund: ${refundReason}`,
-          topUp: {
-            id: topUp.id,
-            billingAccountId: topUp.billingAccountId,
-            amountPaise: topUp.amountPaise,
-            clientIdempotencyKey: params.clientIdempotencyKey,
-            gatewayPaymentId: params.gatewayPaymentId,
-          },
-        }
-      : null;
-    if (refund) {
+    if (late?.refundReason) {
       await tx.walletTopUp.update({
         where: { id: topUp.id },
-        data: { notes: refund.owedNote },
+        data: {
+          notes: `${topUp.notes ?? ""}; late capture refunded to the card: ${late.refundReason}`,
+        },
       });
+    } else if (late) {
+      // The wallet can freeze, or the organisation close, between the check and this lock.
+      const reason = await lateTopUpRefundReason(
+        tx,
+        topUp.billingAccountId,
+        ownerOrgId,
+      );
+      if (reason) {
+        throw new Error(
+          `Late top-up ${params.clientIdempotencyKey} was not credited: ${reason}`,
+        );
+      }
     }
     const receivableSettledPaise = Math.min(
       topUp.amountPaise,
@@ -546,63 +504,143 @@ export async function confirmTopUp(
         ...credits.filter((c) => c.amountPaise > 0),
       ],
     });
-    if (walletPaise === 0) {
-      const ba = await tx.billingAccount.findUniqueOrThrow({
-        where: { id: topUp.billingAccountId },
-        select: { walletBalancePaise: true },
+    if (walletPaise > 0) {
+      await walletCredit(tx, {
+        billingAccountId: topUp.billingAccountId,
+        amountPaise: walletPaise,
+        reason: "TOPUP",
+        notes: `Top-up confirmed via webhook; order=${params.clientIdempotencyKey}`,
       });
-      return {
-        confirmed: true,
-        balanceAfter: ba.walletBalancePaise ?? 0,
-        receivableSettledPaise,
-        refund,
-      };
     }
-    const result = await walletCredit(tx, {
-      billingAccountId: topUp.billingAccountId,
-      amountPaise: walletPaise,
-      reason: "TOPUP",
-      notes: `Top-up confirmed via webhook; order=${params.clientIdempotencyKey}`,
+    if (late && late.refunds.length > 0) {
+      const { bookTopUpRefund } =
+        await import("@/lib/payments/operations/wallet-refund");
+      for (const { refundId, amountPaise } of late.refunds) {
+        await bookTopUpRefund(tx, {
+          topUp: {
+            billingAccountId: topUp.billingAccountId,
+            amountPaise: topUp.amountPaise,
+            clientIdempotencyKey: params.clientIdempotencyKey,
+          },
+          refundId,
+          amountPaise,
+        });
+      }
+    }
+    const { walletBalancePaise } = await tx.billingAccount.findUniqueOrThrow({
+      where: { id: topUp.billingAccountId },
+      select: { walletBalancePaise: true },
     });
     return {
-      confirmed: true,
-      balanceAfter: result.balanceAfter,
+      confirmed: true as const,
+      balanceAfter: walletBalancePaise ?? 0,
       receivableSettledPaise,
-      refund,
     };
   });
+}
 
-  const { refund, ...outcome } = settled;
-  if (!refund) return outcome;
-  // The gateway call runs after commit; a failure is not retried and the owed note stays.
-  const { refundTopUpCapture } =
-    await import("@/lib/payments/operations/wallet-refund");
-  const refundIssued = await refundTopUpCapture(
-    refund.topUp,
-    `Late top-up capture: ${refund.reason}`,
-  ).then(
-    () => true,
-    () => false,
-  );
-  if (refundIssued) {
-    await prisma.walletTopUp
-      .updateMany({
-        where: { id: refund.topUp.id, notes: refund.owedNote },
-        data: {
-          notes: `${refund.owedNote}; card refund issued`,
-        },
-      })
-      .catch((error: unknown) =>
-        console.error(
-          `Late top-up ${refund.topUp.id}: refund issued but its note was not updated`,
-          error,
-        ),
-      );
+/**
+ * Confirm a top-up from a webhook. Idempotent: if the same clientIdempotencyKey
+ * is confirmed twice, the second call is a no-op. A FAILED (abandoned) row's
+ * order can still capture; it is credited like a PENDING one, or refunded to
+ * the card when the wallet is frozen or the organisation closed. It stays FAILED
+ * until the gateway has refunded all of it, so the orphaned-captures sweep retries.
+ */
+export async function confirmTopUp(
+  // #780 — must be the extended client; bare PrismaClient re-introduces bigint
+  // money types and its tx callback type blows the structural-compare limit.
+  prisma: Db,
+  params: TopUpCapture,
+): Promise<{
+  confirmed: boolean;
+  balanceAfter?: number;
+  receivableSettledPaise?: number;
+  /** Set when a late capture goes back to the card; `refundIssued` once the gateway holds the refund. */
+  lateCaptureRefund?: { reason: LateTopUpRefundReason; refundIssued: boolean };
+}> {
+  // #785 — record the gateway capture OUTSIDE the tx below so it survives a
+  // ledger-post rollback. The whole confirm body is one $transaction, so a
+  // walletCredit/postLedgerTxn failure reverts the CONFIRMED claim back to
+  // PENDING; without this the abandoned-cleanup cron reaps the row and the
+  // captured money's only trace is lost. capturedAt + gatewayPaymentId persist
+  // so the cleanup skips it and sweep-orphaned-topup-captures can re-credit it.
+  await prisma.walletTopUp.updateMany({
+    where: {
+      clientIdempotencyKey: params.clientIdempotencyKey,
+      capturedAt: null,
+    },
+    data: {
+      capturedAt: new Date(),
+      gatewayPaymentId: params.gatewayPaymentId,
+    },
+  });
+
+  const credited = await settleTopUp(prisma, params, null);
+  if (credited) return credited;
+
+  const topUp = await prisma.walletTopUp.findUnique({
+    where: { clientIdempotencyKey: params.clientIdempotencyKey },
+    select: {
+      id: true,
+      status: true,
+      amountPaise: true,
+      billingAccountId: true,
+      billingAccount: {
+        select: { ownerOrgId: true, walletBalancePaise: true },
+      },
+    },
+  });
+  if (!topUp) {
+    throw new Error(
+      `No WalletTopUp for clientIdempotencyKey=${params.clientIdempotencyKey}`,
+    );
   }
-  return {
-    ...outcome,
-    lateCaptureRefund: { reason: refund.reason, refundIssued },
+  const unchanged = {
+    confirmed: false,
+    balanceAfter: topUp.billingAccount.walletBalancePaise ?? 0,
   };
+  // Already confirmed by a prior delivery.
+  if (topUp.status !== "FAILED") return unchanged;
+  assertAuthorizedAmount(params, topUp.amountPaise);
+
+  const reason = await lateTopUpRefundReason(
+    prisma,
+    topUp.billingAccountId,
+    topUp.billingAccount.ownerOrgId,
+  );
+  const { returnLateCapture } =
+    await import("@/lib/payments/operations/wallet-refund");
+  let back: Awaited<ReturnType<typeof returnLateCapture>>;
+  try {
+    back = await returnLateCapture(
+      {
+        id: topUp.id,
+        billingAccountId: topUp.billingAccountId,
+        amountPaise: topUp.amountPaise,
+        clientIdempotencyKey: params.clientIdempotencyKey,
+        gatewayPaymentId: params.gatewayPaymentId,
+      },
+      reason && `Late top-up capture: ${reason}`,
+    );
+  } catch (error) {
+    // With a refund owed, the row stays FAILED and the sweep sends it again.
+    if (!reason) throw error;
+    return {
+      ...unchanged,
+      lateCaptureRefund: { reason, refundIssued: false },
+    };
+  }
+  const lateCaptureRefund = reason
+    ? { lateCaptureRefund: { reason, refundIssued: true } }
+    : {};
+  // A refund still in flight is waited for, even once the wallet could take the money: it may yet return it all.
+  if (back.pending || (reason && !back.returned))
+    return { ...unchanged, ...lateCaptureRefund };
+  const settled = await settleTopUp(prisma, params, {
+    refundReason: reason,
+    refunds: back.refunds,
+  });
+  return { ...(settled ?? unchanged), ...lateCaptureRefund };
 }
 
 /**

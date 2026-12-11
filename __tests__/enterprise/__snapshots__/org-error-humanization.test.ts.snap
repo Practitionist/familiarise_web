@@ -2,10 +2,12 @@
 
 exports[`humanizeOrgError snapshot of the full mapping table 1`] = `
 {
+  "ADDRESS_INCOMPLETE": "Enter address line 1, the city and the country.",
   "DOMAIN_NOT_OWNED": "Your organisation hasn't added this email domain yet. Add it under Settings → SSO → Domains and verify it before setting up a sign-in provider.",
   "DOMAIN_NOT_VERIFIED": "This domain still needs to be verified. Add the verification record shown under Settings → SSO → Domains at your domain provider, then choose Verify.",
   "EXPERT_REQUIRES_CANHOST": "Experts can only be added to organisations that host sessions. Turn on hosting under Settings → Capabilities first.",
   "HOST_ORGS_GATED": "Hosting sessions isn't available for your organisation yet. Please contact us at connect@practitionist.com to switch it on.",
+  "INVALID_PINCODE": "Enter the 6-digit PIN code of the registered address.",
   "LEARNER_REQUIRES_CANSPONSOR": "Learners can only be added to organisations that sponsor sessions. Turn on sponsorship under Settings → Capabilities first.",
   "NOT_A_CONSULTANT": "This account has no expert profile yet. Set one up first, which takes a few minutes, then accept the invitation again.",
   "NOT_A_CONSULTEE": "This person doesn't have a learner profile on Familiarise yet. They need to sign up or finish setting up their account before they can be added as a Learner.",

@@ -84,6 +84,24 @@ describe("sweepOrphanedTopupCaptures (#785)", () => {
     expect(r.stillFailing).toBe(0);
   });
 
+  it("a card refund that could not be sent counts as stillFailing; one the gateway holds does not", async () => {
+    mockFindMany.mockResolvedValue([orphan(), orphan()]);
+    const owed = { reason: "ACCOUNT_CLOSED" };
+    mockConfirm
+      .mockResolvedValueOnce({
+        confirmed: false,
+        lateCaptureRefund: { ...owed, refundIssued: false },
+      })
+      .mockResolvedValueOnce({
+        confirmed: false,
+        lateCaptureRefund: { ...owed, refundIssued: true },
+      });
+
+    const r = await sweepOrphanedTopupCaptures();
+
+    expect(r).toMatchObject({ recredited: 0, stillFailing: 1 });
+  });
+
   it("a confirm throw counts as stillFailing", async () => {
     mockFindMany.mockResolvedValue([orphan()]);
     mockConfirm.mockRejectedValue(new Error("ledger down"));

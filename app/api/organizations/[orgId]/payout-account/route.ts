@@ -87,17 +87,15 @@ export async function GET(
 }
 
 /**
- * S3776 — provisioning + penny-drop extracted from the PUT handler. Behavior
- * unchanged: demote VERIFIED before re-provisioning, create contact/fund
- * account, penny-drop, bind ids to the bank-detail revision, and verify via
- * the guarded CAS on "valid". All failures are non-fatal by design.
+ * Creates the contact and fund account, runs the penny drop, binds the ids to
+ * the bank-detail revision, and verifies via the guarded CAS on "valid". All
+ * failures are non-fatal by design.
  */
 async function provisionAndVerifyOrgPayoutAccount(ctx: {
   orgId: string;
   actorMembershipId: string;
   upsertedId: string;
   upsertedVersion: number;
-  currentStatus: string;
   accountHolderName: string;
   billingEmail: string;
   ifscCode: string | null;
@@ -109,7 +107,6 @@ async function provisionAndVerifyOrgPayoutAccount(ctx: {
     actorMembershipId,
     upsertedId,
     upsertedVersion,
-    currentStatus,
     accountHolderName,
     billingEmail,
     ifscCode,
@@ -118,18 +115,6 @@ async function provisionAndVerifyOrgPayoutAccount(ctx: {
   } = ctx;
   if (!isRazorpayPayoutsConfigured() || !ifscCode) return;
 
-  // A re-provisioning attempt must not leave the row VERIFIED while its new
-  // fund account is still unproven: demote first (VERIFIED→PENDING is a
-  // legal edge), then provision.
-  if (currentStatus === "VERIFIED") {
-    await prisma.$transaction(async (tx) => {
-      await transitionOrgPayoutAccount(tx, {
-        where: { id: upsertedId, version: upsertedVersion },
-        to: "PENDING_VERIFICATION",
-        data: { verifiedAt: null },
-      });
-    });
-  }
   try {
     const svc = getRazorpayPayoutsService();
     const contact = await svc.createContact({
@@ -218,30 +203,19 @@ export async function PUT(
   // Bank data is reference-only: the full number goes to RazorpayX once and is never stored.
   const last4 = body.accountNumber.slice(-4);
 
-  const result = await prisma.$transaction(async (tx) => {
+  const upserted = await prisma.$transaction(async (tx) => {
     const existing = await tx.organizationPayoutAccount.findUnique({
       where: { organizationId: orgId },
     });
-    const destinationChanged =
-      !!existing &&
-      (existing.accountNumberLast4 !== last4 ||
-        existing.accountHolderName !== body.accountHolderName ||
-        (existing.ifscCode ?? null) !== (body.ifscCode ?? null));
-    // A first account skips cooling-off only while no money has accrued.
-    const coolsOff =
-      destinationChanged ||
-      (!existing && (await orgHasAccruedEarnings(tx, orgId)));
-    const coolingOff = coolsOff
-      ? {
-          payoutsAllowedFromAt: new Date(
-            Date.now() + PAYOUT_ACCOUNT_COOLING_OFF_MS,
-          ),
-        }
-      : {};
+    const payoutsAllowedFromAt = new Date(
+      Date.now() + PAYOUT_ACCOUNT_COOLING_OFF_MS,
+    );
+    // Only a first account, added before any money accrued, skips cooling-off.
+    const firstAccountWaits =
+      !existing && (await orgHasAccruedEarnings(tx, orgId));
 
-    // Changing bank details resets verification. A different account
-    // number means the side-channel verification artifacts no longer
-    // correspond to this record.
+    // Every submission is a new destination: only the last four digits are kept, so
+    // one can never be shown to match the account it replaces.
     const next = await tx.organizationPayoutAccount.upsert({
       where: { organizationId: orgId },
       create: {
@@ -253,7 +227,7 @@ export async function PUT(
         routingNumber: body.routingNumber ?? null,
         swiftCode: body.swiftCode ?? null,
         status: "PENDING_VERIFICATION",
-        ...coolingOff,
+        ...(firstAccountWaits ? { payoutsAllowedFromAt } : {}),
       },
       update: {
         accountHolderName: body.accountHolderName,
@@ -265,19 +239,11 @@ export async function PUT(
         // CR #1234 r3.5 — each PUT revision gets a distinct version, or the
         // id+version CAS predicates below cannot tell revisions apart.
         version: { increment: 1 },
-        // Force re-verification on any verification-relevant change (CR
-        // #1234 r2 — holder name and IFSC identify the destination as much
-        // as the last-4 does; comparing last4 alone let a same-last-4
-        // different-bank edit keep a stale VERIFIED stamp).
-        ...(destinationChanged
-          ? {
-              status: "PENDING_VERIFICATION" as const,
-              verifiedAt: null,
-              razorpayContactId: null,
-              razorpayFundAccountId: null,
-              ...coolingOff,
-            }
-          : {}),
+        status: "PENDING_VERIFICATION",
+        verifiedAt: null,
+        razorpayContactId: null,
+        razorpayFundAccountId: null,
+        payoutsAllowedFromAt,
       },
     });
 
@@ -297,25 +263,22 @@ export async function PUT(
           accountLast4: last4,
           bankName: body.bankName,
           ifscCode: body.ifscCode ?? null,
-          verificationReset: existing?.accountNumberLast4 !== last4,
+          verificationReset: existing !== null,
         },
       },
     });
 
-    return { upserted: next, coolsOff };
+    return next;
   });
-  const { upserted, coolsOff } = result;
 
-  if (coolsOff) {
-    const owners = await prisma.membership.findMany({
-      where: { organizationId: orgId, status: "ACTIVE", role: "OWNER" },
-      select: { userId: true },
-    });
-    await emailPayoutAccountChanged(
-      owners.map((o) => o.userId),
-      orgPayoutFreezeUrl(orgId),
-    );
-  }
+  const owners = await prisma.membership.findMany({
+    where: { organizationId: orgId, status: "ACTIVE", role: "OWNER" },
+    select: { userId: true },
+  });
+  await emailPayoutAccountChanged(
+    owners.map((o) => o.userId),
+    orgPayoutFreezeUrl(orgId),
+  );
 
   // #1230 — wire the dormant verification loop (see helper below).
   await provisionAndVerifyOrgPayoutAccount({
@@ -323,7 +286,6 @@ export async function PUT(
     actorMembershipId: access.member.id,
     upsertedId: upserted.id,
     upsertedVersion: upserted.version,
-    currentStatus: upserted.status,
     accountHolderName: body.accountHolderName,
     billingEmail: access.org.billingEmail ?? "",
     ifscCode: body.ifscCode ?? null,

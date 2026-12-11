@@ -69,7 +69,7 @@ HITS=$("${PSQL[@]}" -c "SELECT kind || ' ' || name FROM ($CATALOG_SQL) q WHERE d
 TOTAL=$("${PSQL[@]}" -c "SELECT count(*) FROM ($CATALOG_SQL) q")
 say "- Of $TOTAL catalog objects in \`public\` (views, functions, constraints, column defaults, indexes) those whose definition matches \`$PATTERN\`: $(printf '%s' "$HITS" | grep -c . || true)."
 [[ -n "$HITS" ]] && { say ""; say '```text'; printf '%s\n' "$HITS" >>"$R"; say '```'; say ""; }
-SRC=$(grep -rnEi "$PATTERN" lib scripts app prisma/sql utils --include='*.ts' --include='*.sql' 2>/dev/null | grep -v 'scripts/dev/cutover-rehearsals\|scripts/db/cutover-rehearsal\|scripts/db/rehearsal-9' | grep -Ei "queryRaw|executeRaw|Prisma\.sql|SELECT|FROM|CREATE|WHERE|sql\`" || true)
+SRC=$(grep -rnEi "$PATTERN" lib scripts app prisma/migrations utils --include='*.ts' --include='*.sql' 2>/dev/null | grep -v 'scripts/dev/cutover-rehearsals' | grep -Ei "queryRaw|executeRaw|Prisma\.sql|SELECT|FROM|CREATE|WHERE|sql\`" || true)
 say "- Source lines in lib, scripts, app, utils and prisma/sql that match the same pattern inside SQL ($(printf '%s' "$SRC" | grep -c . || true)):"
 say ""; say '```text'; printf '%s\n' "$SRC" | cut -c1-200 >>"$R"; say '```'
 echo "rehearsal 8: $R"

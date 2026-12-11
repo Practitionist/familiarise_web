@@ -1,5 +1,7 @@
 # Cutover rehearsals 3 to 8: what was run, what it showed, what is still unproven
 
+> **Done, and kept as history (12 December 2026).** The cutover ran on 11 and 12 December 2026, and production went to a new project, `familiarise-prod`, rather than today's project wiped (`docs/deployment/db-split-plan.md`, "What actually happened"). The push scripts, the sidecar replay, the history generator and the rehearsal 1, 2, 5, 6 and 9 scripts (rehearsals 3, 4, 7 and 8 stay under `scripts/dev/cutover-rehearsals/`) this page names were deleted afterwards; git history holds them. The current workflow is `.claude/skills/schema/references/this-repo.md`.
+
 **Status: rehearsed once, on 11 December 2026, on the cutover baseline branch
 with a scratch history; to be repeated on the final migrations.** The final
 history is now in `prisma/migrations`, and rehearsals 1 and 2 are clean on it.

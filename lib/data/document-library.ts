@@ -9,6 +9,7 @@ import {
   documentPartyWhere,
   type DocumentBookingRow,
   documentWriteRefusal,
+  type DocumentPartyProfile,
   partyRoleOf,
   toDocumentBooking,
   type DocumentPartyRole,
@@ -343,12 +344,10 @@ type LibraryBookingRow = Prisma.AppointmentGetPayload<{
   select: typeof libraryBookingSelect;
 }>;
 
-type ProfileRow = { id: string; userId: string; user: { name: string } };
-
 /** Names and user ids of the page's parties, keyed by profile id. */
 async function partiesOf(
   rows: LibraryBookingRow[],
-): Promise<Map<string, ProfileRow>> {
+): Promise<Map<string, DocumentPartyProfile>> {
   const experts = rows
     .flatMap((r) => [
       r.consultation?.consultationPlan.expertProfileId ?? [],
@@ -363,7 +362,7 @@ async function partiesOf(
       r.trial?.learnerProfileId ?? [],
     ])
     .flat();
-  const parties = new Map<string, ProfileRow>();
+  const parties = new Map<string, DocumentPartyProfile>();
   if (experts.length + learners.length === 0) return parties;
   const users = await prisma.user.findMany({
     relationLoadStrategy: "join",
@@ -376,6 +375,7 @@ async function partiesOf(
     select: {
       id: true,
       name: true,
+      erasedAt: true,
       expertProfile: { select: { id: true } },
       learnerProfile: { select: { id: true } },
     },
@@ -386,7 +386,7 @@ async function partiesOf(
         parties.set(profile.id, {
           id: profile.id,
           userId: user.id,
-          user: { name: user.name },
+          user: { name: user.name, erasedAt: user.erasedAt },
         });
       }
     }
@@ -397,7 +397,7 @@ async function partiesOf(
 /** The shared booking row for `toDocumentBooking`, or null when a party is missing. */
 function toBookingRow(
   row: LibraryBookingRow,
-  parties: Map<string, ProfileRow>,
+  parties: Map<string, DocumentPartyProfile>,
 ): DocumentBookingRow | null {
   const party = (id: string | null | undefined) =>
     id ? (parties.get(id) ?? null) : null;

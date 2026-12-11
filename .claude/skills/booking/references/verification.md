@@ -121,8 +121,7 @@ pushes. Every non-operator seeded user shares one password, the seed default
 (`prisma/seedFiles/1a-create-users.ts`, overridable with `SEED_PASSWORD`; ADMIN/STAFF use `SEED_OPERATOR_PASSWORD`), stored
 as a bcrypt hash on a BetterAuth `Account` row with `providerId: "credential"`.
 The credential roster lives in `docs/team/mock-credentials.md`; a reseed is a
-write against the shared project, with no production guard anywhere in
-`prisma/seed.ts`, so read §7 before running it; the booking- and
+write against the dev project, which only the owner runs, so read §7 first; the booking- and
 money-specific walkthrough is `docs/testing/booking-finance-hardening-test-plan.md`.
 
 Drive checkout with `isMockPayment: true` in the request body. It only works
@@ -149,7 +148,7 @@ in a fenced `finally`
 that logs a warning and leaves them in place when the teardown fails. A local run
 against seeded data is sanctioned on that basis, so read the run's output for
 that warning afterwards. The money scenarios are not sanctioned, and the runbook
-forbids running them against production or the shared development database.
+forbids running them against production or the dev project.
 Scenarios that find no reachable server skip rather than fail, so check for SKIP
 lines before believing green.
 
@@ -158,23 +157,21 @@ The race workflow `.github/workflows/race-condition-tests.yml` triggers only on
 so it will not run on your PR — dispatch it manually if you want its verdict
 before merge.
 
-## 7. Never `db push` against the shared project
+## 7. Never write to a hosted database to prove a test
 
-One Supabase project serves both development and production, and every `fw-*`
-worktree's `.env` symlinks to the same `DATABASE_URL`. `npm run db:push` is
-therefore a production operation (the one exception is a throwaway local
-database, §11), as are `--force-reset`, the seed scripts and
+Two Supabase projects exist: `familiarise-dev` (every worktree's `.env`,
+previews, the `dev` branch deploy, CI) and `familiarise-prod` (production).
+Neither is a test fixture. A schema change reaches either only as a migration
+applied by `db-migrate.yml` with the owner's approval; never `prisma db push`,
+`migrate dev` or `migrate deploy` against them, and never the seed scripts or
 the availability coalesce scripts (which is why those default to dry-run and
-require `--apply`). The reset itself is a scheduled, owner-approved event with
-its own procedure in `docs/prisma/README.md`. If a change needs
-new schema, say so and stop; do not push it to prove a test passes.
-
-Since #1322 merged, `db:push` on `dev` is push-then-sidecars-then-assert
-(`db:push:schema` = the preflight, `prisma db push` and `npm run db:sidecars`, then
-`scripts/ci/check-db-sidecars.ts`), so a push can no longer silently leave
-`occurrence_no_confirmed_overlap` and the money CHECK constraints behind. There is
-no sidecar-skipping push script any more, so `npm run db:push` is the only path.
-"Prisma schema is up to date" says nothing about the sidecars.
+require `--apply`). If a change needs new schema, write the migration against a
+throwaway database (`npm run db:migrate:dev`, §11) and let CI build its
+database from the history; do not apply it to a hosted project to prove a test
+passes. The constraints and triggers (`occurrence_no_confirmed_overlap`, the
+money CHECKs, the ledger triggers) are in the history, so a database built by
+`migrate deploy` has them; `scripts/ci/check-db-sidecars.ts` proves it.
+"Database schema is up to date" says only which migrations ran.
 
 ## 8. The preview-QA recipe used on the 2026-09-18/19 requests train (#1703)
 
@@ -185,8 +182,8 @@ same recipe, which is worth writing down once rather than re-deriving per PR.
 `ethan.anderson@gmail.com` and consultee `olivia.anderson@gmail.com`, both at
 the seed password (`SEED_PASSWORD`, defaulted in
 `prisma/seedFiles/1a-create-users.ts`; §5). These are faker-generated seed
-accounts, and the shared project is also production, so never reuse the recipe
-against a customer account. A plain-`LEARNER`-role second account (Patrick) was
+accounts on the dev project; never reuse the recipe against a customer account
+on production. A plain-`LEARNER`-role second account (Patrick) was
 needed once, because Olivia is also dual-role and a pre-existing role gate
 hides her own request CTA from her.
 
@@ -287,19 +284,17 @@ database named `ci`. Run it locally like this, and only like this:
    `pg_ctl -D /opt/homebrew/var/postgresql@16 start`, then `createdb ci`;
    `DATABASE_URL=postgresql://$USER@localhost:5432/ci`).
 2. From a worktree that has **no `.env`** (`next/jest` loads `.env`, and the main
-   checkout's points at the shared database), pass both URLs inline and confirm
+   checkout's points at the dev project), pass both URLs inline and confirm
    they say `localhost` and `/ci` before running anything:
-   `DIRECT_URL=postgresql://ci@localhost:<port>/ci DATABASE_URL=postgresql://ci@localhost:<port>/ci node_modules/.bin/prisma db push`,
-   then the same two variables in front of `npm run db:sidecars`. A plain
-   `prisma db push` drops the ledger triggers and every CHECK, which is why the
-   sidecars always follow it.
-3. Never pass `--accept-data-loss`: an empty database never needs it, and
-   Prisma refuses it without the owner's consent. If a push wants data loss,
-   drop and re-create the throwaway database instead.
+   `DIRECT_URL=postgresql://ci@localhost:<port>/ci DATABASE_URL=postgresql://ci@localhost:<port>/ci node_modules/.bin/prisma migrate deploy`,
+   then `psql -d ci -c "ALTER DATABASE ci SET timezone TO 'UTC'"`. The history
+   carries every constraint and trigger, so nothing else is applied.
+3. If the database is not empty, drop and re-create it rather than resetting
+   it in place.
 4. Run `CI=true DATABASE_URL=postgresql://ci@localhost:<port>/ci npx jest -c jest.db.config.ts <paths>`,
    then stop the server and delete its data directory.
 
-An agent cannot use step 2 as written: `.claude/settings.json` denies `prisma db push` and `npm run db:sidecars` in every permission mode, and a worktree usually has a `.env`. The same tier runs without either, on a disposable container. From the worktree, run:
+An agent should not use step 2 by hand: a worktree usually has a `.env` that names the dev project, and one mistyped URL reaches it. The same tier runs on a disposable container that refuses any other URL. From the worktree, run:
 
 ```bash
 scripts/dev/db-tier-local.sh <log-file> [jest args…]
