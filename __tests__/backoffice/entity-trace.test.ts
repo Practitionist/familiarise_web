@@ -196,7 +196,7 @@ it("names the settlement currency on every row with an amount, though no row sto
   mockRoot = { refundOwedPaise: 2500, refundOwedAt: mockAt };
   const trace = await readEntityTrace({
     kind: "payment",
-    id: "pay_1",
+    id: "0190a000-0000-7000-8000-000000000001",
     viewer: { userId: "admin_1", role: "ADMIN", seesSystemEvents: false },
   });
   const priced = trace?.rows.filter((r) => r.amountPaise !== null) ?? [];
