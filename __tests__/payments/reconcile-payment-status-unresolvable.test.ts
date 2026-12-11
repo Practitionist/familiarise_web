@@ -489,6 +489,45 @@ describe("reconcile-payment-status — SUCCEEDED routes through routeCapturedPay
     expect(prisma.payment.updateMany).not.toHaveBeenCalled();
   });
 
+  it("never routes a paid order whose only payment Razorpay refunded in full", async () => {
+    const bookingRow = {
+      ...pendingRow,
+      id: "pay-refunded",
+      paymentIntent: "order_refunded",
+      appointmentId: "appt-refunded",
+      appointment: { id: "appt-refunded", slotsOfAppointment: [] },
+    };
+    (prisma.payment.findMany as jest.Mock)
+      .mockResolvedValueOnce([bookingRow])
+      .mockResolvedValueOnce([]);
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ status: "paid" }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          items: [
+            {
+              id: "pay_refunded",
+              status: "refunded",
+              amount: 50000,
+              amount_refunded: 50000,
+              notes: {},
+            },
+          ],
+        }),
+      });
+
+    const res = await POST(request());
+    const body = await res.json();
+
+    expect(routeCapturedPayment).not.toHaveBeenCalled();
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
+    expect(body).toMatchObject({ skippedCount: 1, reconciledCount: 0 });
+  });
+
   it("refuses to stamp SUCCEEDED and records PAYMENT_RECONCILE_MISSING_BOOKING_CONTEXT when a booking lacks appointment and notes", async () => {
     const orphanRow = {
       ...pendingRow,

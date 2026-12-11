@@ -352,6 +352,15 @@ async function getRazorpayPaymentStatus(
         const capturedPayment = payments.items?.find(
           (p: { status: string }) => p.status === "captured",
         );
+        // Refunded in full, the money is back with the buyer: nothing to confirm, so the row is left alone.
+        if (
+          !capturedPayment &&
+          payments.items?.some(
+            (p: { status: string }) => p.status === "refunded",
+          )
+        ) {
+          return { kind: "status", status: "refunded" };
+        }
         if (capturedPayment) {
           // The app writes its notes on the order; a payment may carry none.
           const orderNotes = razorpayNotesSchema.parse(order.notes);
