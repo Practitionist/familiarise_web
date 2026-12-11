@@ -38,13 +38,19 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 
-import { useRequireOrgAccess } from "../useOrgRole";
+import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
+import {
+  RegisteredAddressCard,
+  type RegisteredAddressTaxInfo,
+} from "./RegisteredAddressCard";
 
 interface BillingSettingsResponse {
   profile: {
     billingEmail: string | null;
     paymentTermsDays: number;
     version: number;
+    dataResidencyRegion: string;
+    taxInfo: RegisteredAddressTaxInfo | null;
   };
   billingAccount?: { fundingSource?: string | null } | null;
 }
@@ -59,6 +65,7 @@ export function BillingSettingsPanel({ orgId }: Readonly<{ orgId: string }>) {
   const { allowed } = useRequireOrgAccess(orgId, {
     permission: "billing.manage",
   });
+  const { can } = useOrgRole(orgId);
   const queryClient = useQueryClient();
 
   const { data, isLoading, isError } = useQuery({
@@ -148,6 +155,14 @@ export function BillingSettingsPanel({ orgId }: Readonly<{ orgId: string }>) {
           </Button>
         </CardContent>
       </Card>
+
+      <RegisteredAddressCard
+        orgId={orgId}
+        taxInfo={data.profile.taxInfo}
+        billedInIndia={data.profile.dataResidencyRegion === "IN"}
+        version={data.profile.version}
+        canEdit={can("settings.ownerFields")}
+      />
 
       {error && (
         <Alert variant="destructive">

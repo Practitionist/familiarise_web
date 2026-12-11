@@ -58,6 +58,12 @@ export async function GET(
             gstStateCode: true,
             gstRegStatus: true,
             panLast4: true,
+            registeredAddressLine1: true,
+            registeredAddressLine2: true,
+            registeredCity: true,
+            registeredRegion: true,
+            registeredPostalCode: true,
+            registeredCountryCode: true,
           },
         }),
         // #1230 wave-4 — MSME declaration hydrates the settings card; the

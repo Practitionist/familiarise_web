@@ -131,6 +131,7 @@ const summaryOf = (
   outstanding: { amount: 118_000, invoiceCount: 1 },
   pendingCharges: null,
   paymentTermsDays: 30,
+  invoiceAddressProblem: null,
   licenseContract,
 });
 
@@ -271,6 +272,7 @@ describe("money tiles at phone width", () => {
               outstanding: { amount: 118_000, invoiceCount: 1 },
               pendingCharges: null,
               paymentTermsDays: 30,
+              invoiceAddressProblem: null,
               licenseContract: null,
             },
             isPending: false,
