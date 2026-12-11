@@ -193,12 +193,12 @@ async function main(build: boolean): Promise<void> {
   if (!fs.existsSync(LOCK_FILE)) {
     if (build) {
       console.log(
-        "migrate-gate: inert (no prisma/migrations/migration_lock.toml; the schema is still managed by db push)",
+        "migrate-gate: inert (no prisma/migrations/migration_lock.toml in this checkout)",
       );
       return;
     }
     fail(
-      "prisma/migrations/migration_lock.toml does not exist; migrations are not in use until the cutover",
+      "prisma/migrations/migration_lock.toml does not exist in this checkout",
     );
   }
   if (build) {

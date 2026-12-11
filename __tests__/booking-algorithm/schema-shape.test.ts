@@ -114,15 +114,25 @@ describe("hygiene", () => {
   });
 });
 
-describe("push chain", () => {
-  it("db:push is push → sidecars → assert, with the sidecars applied once", () => {
+describe("schema scripts", () => {
+  it("no script pushes the schema or replays SQL; local migrations go through the loopback guard", () => {
     const pkg = JSON.parse(
       fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"),
     );
-    expect(pkg.scripts["db:push"]).toBe(
-      "npm run db:push:schema && npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts",
+    const scripts: Record<string, string> = pkg.scripts;
+    expect(
+      Object.keys(scripts).filter((k) =>
+        /^db:(push|sidecars|preflight|triggers|leg-triggers|constraints)/.test(
+          k,
+        ),
+      ),
+    ).toEqual([]);
+    expect(Object.values(scripts).join("\n")).not.toMatch(
+      /db push|apply-sidecars|preflight-push/,
     );
-    expect(pkg.scripts["db:push:schema"]).toContain("db:sidecars");
+    expect(scripts["db:migrate:dev"]).toBe(
+      "npx tsx scripts/dev/migrate-dev.ts",
+    );
   });
 
   it("the reset applied the once-staged block, so nothing is left commented", () => {

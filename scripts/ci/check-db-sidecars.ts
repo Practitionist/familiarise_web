@@ -1,36 +1,19 @@
 /**
- * CI guard — the SQL sidecars must actually be applied to the live database.
+ * The database holds every named object the migration history declares: the CHECK and
+ * EXCLUDE constraints, indexes, triggers, views and functions, with later drops and
+ * renames applied, and its session and database time zone are UTC.
+ * `prisma migrate status` proves which migrations ran; this proves what they left.
  *
- * Prisma manages neither triggers nor CHECK/EXCLUDE constraints, so every money
- * invariant that cannot be expressed in PSL lives in `prisma/sql/*.sql` and is
- * applied by `npm run db:sidecars`. The trap is that `npm run db:push:schema`
- * exists as a standalone script: run it on its own and the ledger balance
- * trigger plus every money CHECK silently disappear, with nothing in the
- * application or the test suite noticing. The double-entry invariant would then
- * be enforced by application code alone.
- *
- * This asserts that every named object declared in the sidecars is present in
- * the live catalog. It parses the SQL rather than hard-coding a list, so adding
- * a constraint to the sidecar automatically extends the guard. It also asserts
- * the session and database time zone are UTC (scripts/db/session-time-zone.ts).
- *
- * Skips cleanly (exit 0) when DATABASE_URL is absent, so forks and PRs without
- * secrets are not punished.
+ * Exits 0 with a warning when DATABASE_URL is unset.
  */
-// Without this the script reads a bare process.env, finds no DATABASE_URL, and
-// self-skips with exit 0 — which is how this guard reported success on every CI
-// run while never once executing. CI writes the secret to .env as a FILE; only
-// Next loads that implicitly. Every other DB-touching script here does the same.
+// CI writes the secret to .env as a file, and only Next loads that implicitly.
 import "dotenv/config";
+import fs from "node:fs";
 import path from "node:path";
 
 import prisma from "../../lib/prisma";
-
-const ROOT = path.join(__dirname, "..", "..");
-const SQL_DIR = path.join(ROOT, "prisma", "sql");
-
 import {
-  parseSidecarDirectory,
+  parseSidecarSql,
   stripSqlComments,
   type SidecarObject,
 } from "../db/sidecar-objects";
@@ -38,18 +21,112 @@ import {
   readSessionTimeZone,
   sessionTimeZoneProblems,
 } from "../db/session-time-zone";
+import {
+  MIGRATIONS_DIR,
+  migrationFolders,
+  rawStatements,
+} from "./check-migrations";
 
-// Re-exported so the existing comment-stripping test keeps its import path;
-// the implementation lives in scripts/db/sidecar-objects.ts (#1319).
 export { stripSqlComments };
 
 type Expected = SidecarObject;
 
-function parseSidecars(): Expected[] {
-  return parseSidecarDirectory(SQL_DIR);
+const IDENT = String.raw`(?:"?\w+"?\.)?"?(\w+)"?`;
+const statementRe = (pattern: string) => new RegExp(`^${pattern}`, "i");
+const DROP_INDEX = statementRe(
+  String.raw`DROP\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?${IDENT}`,
+);
+const DROP_TRIGGER = statementRe(
+  String.raw`DROP\s+TRIGGER\s+(?:IF\s+EXISTS\s+)?${IDENT}\s+ON\s+${IDENT}`,
+);
+const DROP_VIEW = statementRe(
+  String.raw`DROP\s+(?:MATERIALIZED\s+)?VIEW\s+(?:IF\s+EXISTS\s+)?${IDENT}`,
+);
+const DROP_FUNCTION = statementRe(
+  String.raw`DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?${IDENT}`,
+);
+const DROP_TABLE = statementRe(
+  String.raw`DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?${IDENT}`,
+);
+const ALTER_TABLE = statementRe(
+  String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${IDENT}`,
+);
+const RENAME_TABLE = statementRe(
+  String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?${IDENT}\s+RENAME\s+TO\s+${IDENT}`,
+);
+const RENAME_INDEX = statementRe(
+  String.raw`ALTER\s+INDEX\s+(?:IF\s+EXISTS\s+)?${IDENT}\s+RENAME\s+TO\s+${IDENT}`,
+);
+const RENAME_TRIGGER = statementRe(
+  String.raw`ALTER\s+TRIGGER\s+${IDENT}\s+ON\s+${IDENT}\s+RENAME\s+TO\s+${IDENT}`,
+);
+const RENAME_VIEW = statementRe(
+  String.raw`ALTER\s+VIEW\s+(?:IF\s+EXISTS\s+)?${IDENT}\s+RENAME\s+TO\s+${IDENT}`,
+);
+const DROP_CONSTRAINT = /DROP\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?"?(\w+)"?/gi;
+const RENAME_CONSTRAINT = /RENAME\s+CONSTRAINT\s+"?(\w+)"?\s+TO\s+"?(\w+)"?/gi;
+
+const key = (o: Expected) =>
+  o.kind === "function"
+    ? `function ${o.name}(${(o.args ?? []).join(",")})`
+    : `${o.kind} ${o.name}`;
+
+/** Applies one statement's drops and renames to the declared objects. */
+function forget(declared: Map<string, Expected>, statement: string): void {
+  const remove = (match: (o: Expected) => boolean) => {
+    for (const [k, o] of declared) if (match(o)) declared.delete(k);
+  };
+  const rename = (kind: Expected["kind"], from: string, to: string) => {
+    const o = declared.get(`${kind} ${from}`);
+    if (!o) return;
+    declared.delete(`${kind} ${from}`);
+    declared.set(`${kind} ${to}`, { ...o, name: to });
+  };
+  let m: RegExpExecArray | null;
+  if ((m = DROP_INDEX.exec(statement))) {
+    remove((o) => o.kind === "index" && o.name === m![1]);
+  } else if ((m = DROP_TRIGGER.exec(statement))) {
+    remove((o) => o.kind === "trigger" && o.name === m![1]);
+  } else if ((m = DROP_VIEW.exec(statement))) {
+    remove((o) => o.kind === "view" && o.name === m![1]);
+  } else if ((m = DROP_FUNCTION.exec(statement))) {
+    remove((o) => o.kind === "function" && o.name === m![1]);
+  } else if ((m = DROP_TABLE.exec(statement))) {
+    remove((o) => o.kind !== "view" && o.table === m![1]);
+  } else if ((m = RENAME_INDEX.exec(statement))) {
+    rename("index", m[1], m[2]);
+  } else if ((m = RENAME_TRIGGER.exec(statement))) {
+    rename("trigger", m[1], m[3]);
+  } else if ((m = RENAME_VIEW.exec(statement))) {
+    rename("view", m[1], m[2]);
+  } else if ((m = RENAME_TABLE.exec(statement))) {
+    for (const o of declared.values()) if (o.table === m[1]) o.table = m[2];
+  } else if (ALTER_TABLE.test(statement)) {
+    for (const d of statement.matchAll(DROP_CONSTRAINT))
+      remove((o) => o.kind === "constraint" && o.name === d[1]);
+    for (const r of statement.matchAll(RENAME_CONSTRAINT))
+      rename("constraint", r[1], r[2]);
+  }
 }
 
-/** The declared sidecar objects the database does not hold. */
+/** Every named object the history leaves in place, read in the order `migrate deploy` applies it. */
+export function historyObjects(dir: string = MIGRATIONS_DIR): Expected[] {
+  const declared = new Map<string, Expected>();
+  for (const folder of migrationFolders(dir)) {
+    const sql = fs.readFileSync(
+      path.join(dir, folder, "migration.sql"),
+      "utf8",
+    );
+    for (const statement of rawStatements(sql)) {
+      const text = statement.trim();
+      forget(declared, text);
+      for (const o of parseSidecarSql(text, folder)) declared.set(key(o), o);
+    }
+  }
+  return [...declared.values()];
+}
+
+/** The declared objects the database does not hold. */
 export async function missingSidecarObjects(
   db: Pick<typeof prisma, "$queryRaw">,
   expected: readonly Expected[],
@@ -117,16 +194,16 @@ export async function missingSidecarObjects(
 async function main(): Promise<void> {
   if (!process.env.DATABASE_URL) {
     console.warn(
-      "::warning title=Database Sidecar Check Skipped::DATABASE_URL is unset — live database sidecar verification was skipped.",
+      "::warning title=Database Object Check Skipped::DATABASE_URL is unset; the declared-object check was skipped.",
     );
     console.log("check-db-sidecars: DATABASE_URL unset — skipping");
     return;
   }
 
-  const expected = parseSidecars();
+  const expected = historyObjects();
   if (expected.length === 0) {
     console.error(
-      "check-db-sidecars: parsed zero objects from prisma/sql — the parser or the sidecars changed shape",
+      "check-db-sidecars: parsed zero objects from prisma/migrations; the parser or the history changed shape",
     );
     process.exitCode = 1;
     return;
@@ -134,7 +211,7 @@ async function main(): Promise<void> {
 
   const missing = await missingSidecarObjects(prisma, expected);
   // Through the pooled DATABASE_URL the session zone is the database's own setting;
-  // on a direct URL lib/prisma.ts sets UTC itself, so only databaseZone proves the sidecar.
+  // on a direct URL lib/prisma.ts sets UTC itself, so only databaseZone proves the database setting.
   const timeZone = await readSessionTimeZone((sql) =>
     prisma.$queryRawUnsafe(sql),
   );
@@ -142,17 +219,16 @@ async function main(): Promise<void> {
 
   if (missing.length > 0) {
     console.error(
-      `check-db-sidecars: FAILED — ${missing.length} of ${expected.length} sidecar objects are missing from the live database:\n`,
+      `check-db-sidecars: FAILED — ${missing.length} of ${expected.length} declared objects are missing from the database:\n`,
     );
     for (const m of missing) {
       console.error(
-        `  - ${m.kind} "${m.name}"${m.table ? ` on "${m.table}"` : ""} (declared in prisma/sql/${m.source})`,
+        `  - ${m.kind} "${m.name}"${m.table ? ` on "${m.table}"` : ""} (declared in prisma/migrations/${m.source})`,
       );
     }
     console.error(
-      "\nRun `npm run db:sidecars` against this database. If this fired right after a schema " +
-        "change, someone almost certainly ran `npm run db:push:schema` instead of `npm run db:push` — " +
-        "the former does not reapply the trigger or the CHECK constraints.",
+      "\nRun `prisma migrate status` against this database. If every migration is applied, the object " +
+        "was dropped outside the history: restore it with a new migration, never by hand.",
     );
     process.exitCode = 1;
   }
@@ -163,7 +239,7 @@ async function main(): Promise<void> {
   if (missing.length > 0 || timeZoneProblems.length > 0) return;
 
   console.log(
-    `check-db-sidecars: ok (${expected.length} sidecar objects present — ` +
+    `check-db-sidecars: ok (${expected.length} declared objects present — ` +
       `${expected.filter((e) => e.kind === "constraint").length} constraints, ` +
       `${expected.filter((e) => e.kind === "index").length} indexes, ` +
       `${expected.filter((e) => e.kind === "trigger").length} triggers, ` +
@@ -173,9 +249,7 @@ async function main(): Promise<void> {
   );
 }
 
-// Only run when invoked as a script. `stripSqlComments` is unit-tested, and a
-// bare `main()` at module scope meant importing it opened a database connection
-// and raced the test runner's teardown.
+// Only as a script: a bare `main()` would open a connection when a test imports this file.
 if (process.argv[1] && /check-db-sidecars/.test(process.argv[1])) {
   main()
     .catch((err) => {

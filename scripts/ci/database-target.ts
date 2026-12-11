@@ -116,6 +116,26 @@ export function shadowRefusal(
   return null;
 }
 
+/** Why `prisma migrate dev` may not run with these URLs, or null when every one it may reach is on this machine. */
+export function localMigrateRefusal(env: {
+  DIRECT_URL?: string;
+  DATABASE_URL?: string;
+  SHADOW_DATABASE_URL?: string;
+}): string | null {
+  if (!env.DIRECT_URL)
+    return "DIRECT_URL is not set; set it to a database on localhost; refusing";
+  for (const name of [
+    "DIRECT_URL",
+    "DATABASE_URL",
+    "SHADOW_DATABASE_URL",
+  ] as const) {
+    const url = env[name];
+    if (url && !databaseTarget(url)?.loopback)
+      return `${name} is not a database on localhost, and migrate dev can reset what it reaches; refusing`;
+  }
+  return null;
+}
+
 if (process.argv[1] && /database-target/.test(process.argv[1])) {
   const refusal = wrongProject(
     process.env.DIRECT_URL,
