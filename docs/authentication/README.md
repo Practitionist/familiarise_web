@@ -11,8 +11,8 @@
 This folder answers "who is this user, and how do we know?". It is built on
 [BetterAuth](https://better-auth.com) **1.7.30** with `@better-auth/core`,
 `@better-auth/sso` and `@better-auth/passkey` **1.7.30**, all pinned exactly in
-`package.json` and upgraded together because each plugin pins exact `better-call`
-and `@better-fetch/fetch` peers. The
+`package.json` and upgraded together, so the lockfile keeps one copy of their
+shared `better-call` and `@better-fetch/fetch` peers. The
 configuration lives in [`lib/auth.ts`](../../lib/auth.ts); this folder
 explains it.
 
