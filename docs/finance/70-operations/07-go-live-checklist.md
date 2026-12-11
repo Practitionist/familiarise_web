@@ -57,18 +57,18 @@ The owner's booking gate of 3 Dec 2026 (classes and paid plans are not promoted 
   ```sql
   SELECT count(*) AS owed_refund_markers FROM "Payment" WHERE "refundOwedKey" IS NOT NULL AND "deletedAt" IS NULL;
 
-  SELECT 'consultant' AS rail, id::text AS payout_id, status::text AS status, amount AS amount_paise
-  FROM "ConsultantPayout" WHERE status IN ('PENDING', 'APPROVED', 'PROCESSING')
+  SELECT 'consultant' AS rail, id::text AS payout_id, status::text AS status, "amountPaise" AS amount_paise
+  FROM "ExpertPayout" WHERE status IN ('PENDING', 'APPROVED', 'PROCESSING')
   UNION ALL
   SELECT 'organisation', id::text, status::text, "amountPaise"
   FROM "OrganizationPayout" WHERE status IN ('PENDING', 'APPROVED', 'PROCESSING');
 
   SELECT 'consultant' AS rail, e.id::text AS earning_id, e.status::text AS status,
-         e."consultantSharePaise" - e."refundedSharePaise" AS owed_paise, e."holdUntilAt",
+         e."expertSharePaise" - e."refundedSharePaise" AS owed_paise, e."holdUntilAt",
          p.id::text AS payment_id, p."createdAt" AS payment_created_at, p."isMockPayment",
          p."paymentMethod", p."paymentStatus"::text AS payment_status, p."paymentIntent",
          p."gatewayPaymentId", (p."refundOwedKey" IS NOT NULL) AS refund_owed
-  FROM "ConsultantEarnings" e JOIN "Payment" p ON p.id = e."paymentId"
+  FROM "ExpertEarnings" e JOIN "Payment" p ON p.id = e."paymentId"
   WHERE e."payoutId" IS NULL AND e.status IN ('READY', 'PENDING', 'HELD', 'PENDING_TRUST')
   UNION ALL
   SELECT 'organisation', e.id::text, e.status::text,
@@ -84,7 +84,7 @@ The owner's booking gate of 3 Dec 2026 (classes and paid plans are not promoted 
   WHERE "status" IN ('WON', 'LOST', 'CHARGE_REFUNDED', 'CLOSED') AND "decidedAt" IS NULL;
   ```
 
-The gate blocks when any query returns a row other than a zero count. The first count must be `0`. The second must return no row. The third must return no row, which is the expected result on a database that was wiped and rebuilt; a row there blocks the cutover even when the first two queries are clean, because a `READY` earning with no payout row is claimed by the first batch. The fourth count must be `0` (see the next bullet). If a row exists, the owner accounts for it by hand before the live keys go in: a row from sandbox testing is removed by the owner-run reset, and the decision is written against the cutover issue. A row is never left for the first batch to find. The third query lists `READY` rows, which the next batch claims, and `PENDING`, `HELD` and `PENDING_TRUST` rows, which can mature after the switch. Classify each row from `payment_created_at` against the recorded moment the live keys went in and, when `isMockPayment` is true, from its legs and the funding trail described above. A row with `paymentMethod` `NONE` stays in the inventory as a possible real obligation until that trail is traced; `isMockPayment` alone never moves it out.
+  The gate blocks when any query returns a row other than a zero count. The first count must be `0`. The second must return no row. The third must return no row, which is the expected result on a database that was wiped and rebuilt; a row there blocks the cutover even when the first two queries are clean, because a `READY` earning with no payout row is claimed by the first batch. The fourth count must be `0` (see the next bullet). If a row exists, the owner accounts for it by hand before the live keys go in: a row from sandbox testing is removed by the owner-run reset, and the decision is written against the cutover issue. A row is never left for the first batch to find. The third query lists `READY` rows, which the next batch claims, and `PENDING`, `HELD` and `PENDING_TRUST` rows, which can mature after the switch. Classify each row from `payment_created_at` against the recorded moment the live keys went in and, when `isMockPayment` is true, from its legs and the funding trail described above. A row with `paymentMethod` `NONE` stays in the inventory as a possible real obligation until that trail is traced; `isMockPayment` alone never moves it out.
 
 - **Terminal disputes need a decision time (planned: applies once `Dispute.decidedAt` is pushed).** The fourth query reads `Dispute.decidedAt`, which arrives with the schema pull request 3046; until the owner has pushed that schema the column does not exist (`prisma/schema.prisma` has no `decidedAt` on `Dispute` today), so run the query only after the push. It must return `0` on the database intended for live keys. The reason is that the settlement code that comes with the column **(planned; neither is on this branch)** stamps `decidedAt` when it settles a dispute. A dispute decided before the column existed has no stamp, and that code treats such a row as already settled and never settles it again: a later bank delivery that supplies the deducted figure is recorded and flagged as a mismatch for a person, not booked. The owner's decision of 2 December 2026 was to gate and reset, not to write code for those rows, so the launch database must hold none. If the count is not `0`, the launch database is reset, or each listed row is resolved by hand against the gateway and the ledger and given its decision time, before the live keys go in. On 2 December the shared database held 11 such rows (2 `CLOSED`, 3 `LOST` and 6 `WON`), so the shared project fails this gate. They are test rows. The wipe removes them from the project that becomes production, and the dev project is seeded rather than copied, so this query must return `0` on production after the wipe.
 
@@ -127,8 +127,8 @@ The gate blocks when any query returns a row other than a zero count. The first 
 - **Steps.** (1) Set `ENABLE_LIVE_PAYOUTS` to `false` and redeploy so no new run claims a row. (2) Wait until no `process-payouts` run that started before the redeploy is still running on the System Jobs page: such a run keeps the flag value it loaded, and its `APPROVED` to `PROCESSING` claim filters on status only (`processApprovedPayouts` in `lib/payments/payouts/payout-service.ts`), so it can still claim a row after the redeploy. A request the old deployment had already accepted does the same: an administrator's disbursement (`POST /api/admin/payouts/process`, a run of up to 20 seconds under a two-minute lock) and an instant payout approved automatically (`POST /api/consultant/payouts/instant`) send with the flag and the credentials their deployment loaded. Example: at 09:59:58 an administrator starts disbursing an approved ₹2,500 payout and the request is still checking the balance; a count taken at 10:00 shows nothing in flight, and the request claims the payout a moment later. So apply the freeze from 2.3 before step (1): every other administrator confirms they will not create, approve or disburse a payout until the change is finished, and `INSTANT_PAYOUT_AUTO_APPROVE_PAISE=1` goes in with the same redeploy. After the redeploy wait at least five minutes, which is longer than the two-minute lock, on the primary host and on the standby host if one is deployed, so every request the old deployment accepted has finished or been cut off. Then run the query below twice, five minutes apart. Both runs must return `0` in all four columns: nothing in flight and nothing parked, on both rails. Then run the second query with the time of the redeploy: it lists every payout on either rail that changed since. A payout that entered `PROCESSING` after the redeploy was claimed by an old run or request; it is in flight, and the wait starts again. A parked payout is still `PROCESSING`, so it is counted in both of its rail's columns. Webhooks settle most rows within minutes; `handle-stuck-payouts` picks up a row on either rail only after it has been `PROCESSING` for 24 hours, so run it from the System Jobs page once that age has passed. A row that stays `PROCESSING` is settled before going on, and never by editing the row. A parked one is settled by an administrator through the door, checked against the RazorpayX dashboard, while the old account and key are still configured, because the door refuses it afterwards. One that is not parked blocks the change until it settles or is parked. (3) Change `RAZORPAYX_ACCOUNT_NUMBER` or the key, allowlist and fund the new account, redeploy. (4) Make the canary payout in 2.3, at least ₹250 (`PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT`) on the consultant rail, before releasing anything else.
 
   ```sql
-  SELECT (SELECT count(*) FROM "ConsultantPayout" WHERE status = 'PROCESSING') AS consultant_in_flight,
-         (SELECT count(*) FROM "ConsultantPayout"
+  SELECT (SELECT count(*) FROM "ExpertPayout" WHERE status = 'PROCESSING') AS consultant_in_flight,
+         (SELECT count(*) FROM "ExpertPayout"
            WHERE status = 'PROCESSING' AND "needsReconciliationAt" IS NOT NULL) AS consultant_parked,
          (SELECT count(*) FROM "OrganizationPayout" WHERE status = 'PROCESSING') AS organisation_in_flight,
          (SELECT count(*) FROM "OrganizationPayout"
@@ -137,7 +137,7 @@ The gate blocks when any query returns a row other than a zero count. The first 
 
   ```sql
   SELECT 'consultant' AS rail, id, status::text AS status, "updatedAt"
-    FROM "ConsultantPayout" WHERE "updatedAt" >= '<redeploy time, UTC>'
+    FROM "ExpertPayout" WHERE "updatedAt" >= '<redeploy time, UTC>'
   UNION ALL
   SELECT 'organisation', id, status::text, "updatedAt"
     FROM "OrganizationPayout" WHERE "updatedAt" >= '<redeploy time, UTC>'
@@ -225,7 +225,7 @@ Each secret has a grace slot. To rotate the payment secret: set `RAZORPAY_WEBHOO
 Razorpay rejects every test-mode identifier under a live key (`The id provided does not exist`). Production is wiped and rebuilt before the live keys ([Gate 1](#gate-1-a-separate-production-database-before-the-live-razorpay-keys)), so it holds no customer, contact or fund-account id. The normal step here is a check, not a reset. Immediately before the live keys go in (1.2), the owner runs this read-only query on the production database:
 
 ```sql
-SELECT (SELECT count(*) FROM users WHERE "razorpayCustomerId" IS NOT NULL) AS customer_ids,
+SELECT (SELECT count(*) FROM "User" WHERE "razorpayCustomerId" IS NOT NULL) AS customer_ids,
        (SELECT count(*) FROM "PayoutAccount"
          WHERE "razorpayContactId" IS NOT NULL OR "razorpayFundAccId" IS NOT NULL) AS consultant_payout_accounts,
        (SELECT count(*) FROM "OrganizationPayoutAccount"
@@ -240,7 +240,7 @@ A count above `0` means ids were minted on this database under a test key, for e
 
 ```sql
 BEGIN;
-UPDATE users SET "razorpayCustomerId" = NULL WHERE "razorpayCustomerId" IS NOT NULL;
+UPDATE "User" SET "razorpayCustomerId" = NULL WHERE "razorpayCustomerId" IS NOT NULL;
 UPDATE "PayoutAccount"
    SET "razorpayContactId" = NULL, "razorpayFundAccId" = NULL, "isVerified" = false
  WHERE "razorpayContactId" IS NOT NULL OR "razorpayFundAccId" IS NOT NULL;
@@ -251,7 +251,7 @@ UPDATE "OrganizationPayoutAccount"
 COMMIT;
 ```
 
-`createRazorpayOrder` also clears a stale `users.razorpayCustomerId` and retries when Razorpay rejects a cross-mode customer id, so a missed row heals itself at the next checkout; the payout accounts do not, which is why the reset matters when the check finds rows.
+`createRazorpayOrder` also clears a stale `User.razorpayCustomerId` and retries when Razorpay rejects a cross-mode customer id, so a missed row heals itself at the next checkout; the payout accounts do not, which is why the reset matters when the check finds rows.
 
 ### 1.6 Proof for collection: the live ₹1 tests
 
@@ -268,7 +268,7 @@ Run these right after the live keys go in (1.2), with the alerts in 1.7 on, befo
 **Test 1: a ₹1 checkout makes no tax invoice.** As the test learner, book the trial and pay 100 paise by UPI; after Test 2 has refunded it, book it again and pay by card. While `PLATFORM_GSTIN` is unset, each `Payment` is `SUCCEEDED` with `gstRegime` `UNREGISTERED` and a tax amount of `0`, and no `ConsumerInvoice` exists for it, because checkout mints none while the platform is unregistered:
 
 ```sql
-SELECT p.id, p."paymentStatus", p."gstRegime", p."taxAmount", p."gatewayPaymentId",
+SELECT p.id, p."paymentStatus", p."gstRegime", p."taxAmountPaise", p."gatewayPaymentId",
        (SELECT count(*) FROM "ConsumerInvoice" i WHERE i."paymentId" = p.id) AS invoices
 FROM "Payment" p
 WHERE p."userId" = '<test learner id>' AND p."createdAt" >= '<T0, UTC>'
@@ -288,7 +288,7 @@ FROM "LedgerEntry";
 
 ```sql
 SELECT "eventType", count(*) AS received,
-       count(*) FILTER (WHERE NOT processed OR error IS NOT NULL) AS open_or_failed
+       count(*) FILTER (WHERE NOT "isProcessed" OR error IS NOT NULL) AS open_or_failed
 FROM "WebhookEvent"
 WHERE "receivedAt" >= '<T0, UTC>'
 GROUP BY "eventType" ORDER BY "eventType";
@@ -376,14 +376,14 @@ flowchart TD
   ```sql
   -- Read-only. Floors copied from lib/payments/pricing/price-bounds.ts; minutes round half up like Math.round.
   WITH plan AS (
-    SELECT 'CONSULTATION' AS kind, id, title, "consultantProfileId", price,
+    SELECT 'CONSULTATION' AS kind, id, title, "expertProfileId", "pricePaise",
            floor("durationInHours" * 60 + 0.5)::int AS minutes, 1 AS sessions
     FROM "ConsultationPlan"
     WHERE "archivedAt" IS NULL
     UNION ALL
-    SELECT 'SHORT_PACK', id, title, "consultantProfileId", price,
+    SELECT 'SHORT_PACK', id, title, "expertProfileId", "pricePaise",
            floor("sessionDurationInHours" * 60 + 0.5)::int, "totalSessions"
-    FROM "SubscriptionPlan"
+    FROM "MentorshipPlan"
     WHERE "archivedAt" IS NULL
       AND "durationInWeeks" IS NOT NULL
       AND "durationInWeeks" <= 4
@@ -401,10 +401,10 @@ flowchart TD
                     ELSE ceil(99900 * minutes / 6000.0) * 100
                   END AS session_min) s
   )
-  SELECT kind, id, title, "consultantProfileId", price, min_paise
+  SELECT kind, id, title, "expertProfileId", "pricePaise", min_paise
   FROM floored
-  WHERE price < min_paise
-  ORDER BY kind, "consultantProfileId", price;
+  WHERE "pricePaise" < min_paise
+  ORDER BY kind, "expertProfileId", "pricePaise";
   ```
 
 - **PAN and TDS.** Gate 2 is met. Every payable consultant has a verified PAN, otherwise withholding uses the no-PAN rate. Confirm `TDS_ENGINE` is not `LEGACY` (unset is correct) and `ENABLE_TDS_194O_GROSS` is not `"false"`; the organisation rail reads neither. See [TDS withholding](../40-payouts/06-tds-withholding.md).
@@ -442,7 +442,7 @@ Run `npx tsx scripts/smoke/org-payout-sandbox-smoke.ts` with a RazorpayX test ke
 2. **Make sure nothing else is in the run.** Once the flag is on, the hourly `process-payouts` run sends every consultant payout in `APPROVED_PAYOUT_WHERE` (status `APPROVED` with `retryCount` below `PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS`, which is 3; `processApprovedPayouts`) and claims every `APPROVED` organisation payout without `platformHeldAt` (`processPendingOrgPayouts` in `lib/payments/payouts/org-payout-service.ts`). An organisation payout is kept out by leaving it `PENDING` or by a platform hold (`holdOrgPayout`, through `app/api/admin/org-payouts/[id]/hold/route.ts`). A consultant payout cannot be kept out: it has no hold field, `rejectPayout` cancels only a `PENDING` one, and nothing moves an `APPROVED` one back. So **zero other approved consultant payouts is a condition of proceeding**: a `PENDING` one stays out only while nobody approves it, and the weekly `create-payout-batch` (Mondays) creates every consultant payout below ₹5,000 as `APPROVED`, so do not flip in a window where that job can run before the canary settles. Immediately before the redeploy, run this read-only query on the production database. Both counts must be `0`; if the first is not, do not flip, because the application cannot hold that payout, and take it to the owner.
 
    ```sql
-   SELECT (SELECT count(*) FROM "ConsultantPayout"
+   SELECT (SELECT count(*) FROM "ExpertPayout"
            WHERE status = 'APPROVED' AND "retryCount" < 3
              AND id <> '<canary payout id>') AS other_consultant_payouts_in_the_run,
           (SELECT count(*) FROM "OrganizationPayout"
@@ -460,11 +460,11 @@ Run `npx tsx scripts/smoke/org-payout-sandbox-smoke.ts` with a RazorpayX test ke
 5. Watch the canary go `PROCESSING` then `COMPLETED`, and confirm the live `payout.processed` webhook arrived, the bank reference is stored and the ledger imbalance is `0`. Then prove nothing else moved. Counting rows still `APPROVED` is not enough: an unintended payout that already reached `PROCESSING` or `COMPLETED` leaves that count at zero. List every payout created or changed since `<window start>` on both rails, whatever its status:
 
    ```sql
-   SELECT 'consultant' AS rail, id, status::text AS status, kind, "createdAt", "approvedAt", "processedAt", "updatedAt"
-     FROM "ConsultantPayout"
+   SELECT 'consultant' AS rail, id, status::text AS status, "createdAt", "approvedAt", "processedAt", "updatedAt"
+     FROM "ExpertPayout"
     WHERE "createdAt" >= '<window start>' OR "updatedAt" >= '<window start>'
    UNION ALL
-   SELECT 'organisation', id, status::text, NULL, "createdAt", "approvedAt", "processedAt", "updatedAt"
+   SELECT 'organisation', id, status::text, "createdAt", "approvedAt", "processedAt", "updatedAt"
      FROM "OrganizationPayout"
     WHERE "createdAt" >= '<window start>' OR "updatedAt" >= '<window start>'
     ORDER BY "createdAt";

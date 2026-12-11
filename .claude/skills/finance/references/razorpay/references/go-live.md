@@ -15,7 +15,7 @@ Copy and verify these **15 universal invariants** in **any** company or codebase
    - **Portable SQL Pre-Cutover Reset Template**:
      ```sql
      BEGIN;
-     UPDATE users SET "razorpayCustomerId" = NULL WHERE "razorpayCustomerId" IS NOT NULL;
+     UPDATE "User" SET "razorpayCustomerId" = NULL WHERE "razorpayCustomerId" IS NOT NULL;
      UPDATE "PayoutAccount"
        SET "razorpayContactId" = NULL, "razorpayFundAccId" = NULL, "isVerified" = false
        WHERE "razorpayContactId" IS NOT NULL OR "razorpayFundAccId" IS NOT NULL;
