@@ -129,7 +129,7 @@ describe("scrubProfileFilesTx", () => {
     ).toBe(3);
   });
 
-  it("nulls the profile file columns, deletes verification document rows and collects every path", async () => {
+  it("nulls the profile file columns, deletes certificate and verification document rows and collects every path", async () => {
     const host = await seedHost();
     const cover = `covers/${host.expertProfileId}/${randomUUID()}.jpg`;
     const intro = `intro/${host.expertProfileId}/${randomUUID()}.mp4`;
@@ -193,11 +193,8 @@ describe("scrubProfileFilesTx", () => {
       videoIntroDurationSeconds: null,
     });
     expect(
-      await prisma.certification.findUniqueOrThrow({
-        where: { id: certification.id },
-        select: { fileStoragePath: true, fileSize: true },
-      }),
-    ).toEqual({ fileStoragePath: null, fileSize: null });
+      await prisma.certification.count({ where: { id: certification.id } }),
+    ).toBe(0);
     expect(
       await prisma.profileVerificationDocument.count({
         where: { id: { in: [linked.id, unlinked.id] } },

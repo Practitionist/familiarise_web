@@ -52,6 +52,8 @@ export const ORG_ERROR_COPY: Record<string, string> = {
     "This purchase order doesn't have enough remaining budget for the invoice. Reduce the invoice total or add a new PO.",
   PO_BALANCE_INSUFFICIENT:
     "This purchase order doesn't have enough remaining budget for the invoice. Reduce the invoice total or add a new PO.",
+  ADDRESS_INCOMPLETE: "Enter address line 1, the city and the country.",
+  INVALID_PINCODE: "Enter the 6-digit PIN code of the registered address.",
   // Why: domain-claim gates on SSO provider registration. Operators
   // pasting the wrong corporate domain saw a 422 with no actionable
   // copy; these strings point them at the exact recovery flow.

@@ -93,7 +93,7 @@ rg -n "waitlist" app/api lib emails            # must show only the appointment 
 rg -n "WAITLIST_HMAC_SECRET" .                 # must find nothing outside the decision record and deprecated sections
 ```
 
-The owner runs the schema rename and `npm run db:sidecars` (which recreates the `demand` view); never run them. Docs: `.claude/skills/documentation/SKILL.md`.
+A schema rename, and the `demand` view it touches, ship as one migration that `db-migrate.yml` applies with the owner's approval; never apply either by hand. Docs: `.claude/skills/documentation/SKILL.md`.
 
 ## Related skills
 

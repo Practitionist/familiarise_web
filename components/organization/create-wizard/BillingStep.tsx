@@ -18,6 +18,8 @@ import {
   resolveFundingRailMotivation,
 } from "@/components/organization/MotivationBanner";
 import { AdvancedPermutationGate } from "@/components/organization/AdvancedPermutationGate";
+import { RegisteredAddressFields } from "@/components/organization/RegisteredAddressFields";
+import { BLANK_INDIAN_ADDRESS } from "@/schemas/registered-address";
 import { billingSchema, type BillingFormData } from "./schemas";
 import type { StepProps } from "./types";
 import {
@@ -40,6 +42,7 @@ export function BillingStep({ onNext, onBack, initialData }: StepProps) {
       fundingSource: narrowFundingSource(initialData.fundingSource),
       paymentTermsDays: initialData.paymentTermsDays ?? 60,
       gstStateCode: initialData.gstStateCode ?? "",
+      registeredAddress: initialData.registeredAddress ?? BLANK_INDIAN_ADDRESS,
     },
   });
 
@@ -190,6 +193,29 @@ export function BillingStep({ onNext, onBack, initialData }: StepProps) {
           The state your organisation is registered in for GST; it sets the tax
           on your invoices.
         </p>
+      </div>
+
+      <div className="space-y-2">
+        <p className="text-sm font-medium">Registered address (optional)</p>
+        <p className="text-xs text-zinc-500">
+          Printed on your invoices. You can add it later in billing settings,
+          but no invoice is issued until you do.
+        </p>
+        {/* Every organisation this wizard creates is billed in India. */}
+        <RegisteredAddressFields
+          value={watch("registeredAddress")}
+          onChange={(v) =>
+            setValue("registeredAddress", v, {
+              shouldValidate: Boolean(errors.registeredAddress),
+            })
+          }
+          billedInIndia
+        />
+        {errors.registeredAddress && (
+          <p className="text-sm text-red-500" role="alert">
+            {errors.registeredAddress.message}
+          </p>
+        )}
       </div>
 
       <div className="flex justify-between pt-4">

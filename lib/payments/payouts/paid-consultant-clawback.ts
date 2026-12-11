@@ -44,7 +44,7 @@ export async function postConsultantPayoutClawback(
       postings: [
         {
           account: {
-            kind: "CONSULTANT_RECEIVABLE",
+            kind: "EXPERT_RECEIVABLE",
             expertProfileId: consultantProfileId,
           },
           direction: "DEBIT",
@@ -52,7 +52,7 @@ export async function postConsultantPayoutClawback(
         },
         {
           account: {
-            kind: "CONSULTANT_PAYABLE",
+            kind: "EXPERT_PAYABLE",
             expertProfileId: consultantProfileId,
           },
           direction: "CREDIT",

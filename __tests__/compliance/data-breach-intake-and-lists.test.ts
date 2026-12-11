@@ -245,6 +245,7 @@ describe("the erasure list", () => {
           },
         ],
         streamRevocationRetries: [{ kind: "ERASURE_REVOKE", status: "RETRY" }],
+        _count: { vendorErasureRetries: 0 },
       },
     ]);
 
@@ -254,6 +255,7 @@ describe("the erasure list", () => {
       {
         id: "er-1",
         status: "IN_PROGRESS",
+        selfService: false,
         owedSteps: [
           "NOVU (DEAD_LETTER)",
           "STORAGE (PENDING): Stored files deleted; checked again later",

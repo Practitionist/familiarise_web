@@ -310,7 +310,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
 
     // The payable is debited by the applied figure too — this is the posting
     // reconcile-ledgers reads against ConsultantEarnings.
-    expect(postingFor("CONSULTANT_PAYABLE")).toMatchObject({
+    expect(postingFor("EXPERT_PAYABLE")).toMatchObject({
       direction: "DEBIT",
       amountPaise: 50_000,
     });
@@ -341,7 +341,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     // Nothing was clawed back, so nothing may be claimed to have been: no TDS
     // netting and no payable debit (a pre-fix cascade filed both anyway).
     expect(mockRecordTdsReversal).not.toHaveBeenCalled();
-    expect(postingFor("CONSULTANT_PAYABLE")).toBeUndefined();
+    expect(postingFor("EXPERT_PAYABLE")).toBeUndefined();
     expect(rows[0].refundedSharePaise).toBe(30_000);
     expect(rows[0].status).toBe("READY");
     // The funding return is still journalled — the credits really came back —
@@ -374,7 +374,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     // issues the conditional write at all.
     expect(delegate.updateMany).not.toHaveBeenCalled();
     expect(mockRecordTdsReversal).not.toHaveBeenCalled();
-    expect(postingFor("CONSULTANT_PAYABLE")).toBeUndefined();
+    expect(postingFor("EXPERT_PAYABLE")).toBeUndefined();
     // A zero-amount `postLedgerTxn` would THROW ("each posting must be a
     // positive integer paise"), so "post nothing" has to mean an absent posting.
     expectNoZeroAmountPosting();
@@ -397,7 +397,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     // Applied == request, so the figures the pre-fix code used were correct
     // here. This guards against the fix silently shrinking a normal reversal.
     expect(rows[0].refundedSharePaise).toBe(80_000);
-    expect(postingFor("CONSULTANT_PAYABLE")).toMatchObject({
+    expect(postingFor("EXPERT_PAYABLE")).toMatchObject({
       amountPaise: 80_000,
     });
     expect(mockRecordTdsReversal).toHaveBeenCalledWith(

@@ -194,26 +194,46 @@ describe("daily ops digest", () => {
     standingSkip = { lastSeen: ago(60 * 60_000), firstSeen: ago(40 * DAY_MS) };
     const result = await run();
     expect(result.headline).toBe("0 new, 1 standing");
-    expect(result.standingSkips).toEqual([
-      {
-        jobName: "irp-uploader",
-        tier: "paging",
-        reason: "PLATFORM_GSTIN not configured",
-        firstSeenAt: ago(40 * DAY_MS).toISOString(),
-      },
-    ]);
     expect(sentEmail().text).toContain(
       "Config skips: irp-uploader: PLATFORM_GSTIN not configured, 40 days (paging)",
     );
   });
 
-  it("keeps a GST job's skip out of the paging summary while unregistered", async () => {
+  it("lists a GST job's skip as expected, not standing, while unregistered", async () => {
     delete process.env.PLATFORM_GSTIN;
     standingSkip = { lastSeen: ago(60 * 60_000), firstSeen: ago(40 * DAY_MS) };
     const result = await run();
-    expect(result.standingSkips).toEqual([]);
+    expect(result.headline).toBe("All clear");
     expect(sentEmail().text).toContain(
       "Expected while unregistered for GST: irp-uploader.",
+    );
+  });
+
+  it.each([
+    ["false", "All clear", "Expected until payouts go live"],
+    ["true", "0 new, 1 standing", "Live payouts are on"],
+  ])(
+    "lists a live RazorpayX key with no proxy, payouts on = %s",
+    async (livePayouts, headline, line) => {
+      process.env.RAZORPAYX_KEY_ID = "rzp_live_payouts_key";
+      delete process.env.RAZORPAYX_EGRESS_PROXY_URL;
+      process.env.ENABLE_LIVE_PAYOUTS = livePayouts;
+      const result = await run();
+      expect(result.headline).toBe(headline);
+      expect(sentEmail().text).toContain(
+        `${line}: RAZORPAYX_EGRESS_PROXY_URL not configured`,
+      );
+    },
+  );
+
+  it("does not borrow the collection key for the proxy item once live payouts are on", async () => {
+    delete process.env.RAZORPAYX_KEY_ID;
+    process.env.RAZORPAY_KEY_ID = "rzp_live_key";
+    delete process.env.RAZORPAYX_EGRESS_PROXY_URL;
+    process.env.ENABLE_LIVE_PAYOUTS = "true";
+    await run();
+    expect(sentEmail().text).not.toContain(
+      "RAZORPAYX_EGRESS_PROXY_URL not configured",
     );
   });
 

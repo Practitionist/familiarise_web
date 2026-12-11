@@ -237,6 +237,8 @@ function invoiceWorld(init: {
       })),
     },
     creditNote: {
+      // No member paid an overage on it.
+      findMany: jest.fn(async () => []),
       groupBy: jest.fn(async () =>
         init.creditedPaise
           ? [

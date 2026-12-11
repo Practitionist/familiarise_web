@@ -580,8 +580,6 @@ export function PlanCheckoutShell({
           : referralPricing?.welcomeDiscount,
       creditCapBps: referralPricing?.creditCapBps,
       promoFeeBps: referralPricing?.promoFeeBps,
-      isInternational: checkoutTaxContext.isInternational,
-      exportZeroRated: checkoutTaxContext.exportZeroRated,
       gstRegistered: checkoutTaxContext.gstRegistered,
     });
   }, [
@@ -591,8 +589,6 @@ export function PlanCheckoutShell({
     appliedDiscount,
     useReferralCredits,
     availableCredits,
-    checkoutTaxContext.isInternational,
-    checkoutTaxContext.exportZeroRated,
     checkoutTaxContext.gstRegistered,
   ]);
 

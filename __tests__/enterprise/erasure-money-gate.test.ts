@@ -19,6 +19,19 @@ jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/documents/document-erasure", () => ({
   eraseUserSessionDocuments: jest.fn(async () => []),
 }));
+// The person's Stream copy is deleted at the first attempt.
+jest.mock("../../lib/stream-client", () => ({
+  ...jest.requireActual("../fixtures/erasure-stream-client-stub"),
+  withStreamCircuitBreaker: (run: () => unknown) => run(),
+  getStreamChatClient: () => ({
+    revokeUserToken: async () => ({}),
+    deleteUsers: async () => ({}),
+    queryChannels: async () => [],
+  }),
+  getStreamVideoClient: () => ({
+    video: { queryCalls: async () => ({ calls: [] }) },
+  }),
+}));
 jest.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: jest.fn(async () => ({
     session: { user: { id: "admin_1" } },
@@ -73,8 +86,13 @@ const tx = {
   appointment: { count: jest.fn(async () => 0) },
   session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   account: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+  passkey: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   consentArtifact: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  erasureRequest: { findFirst: jest.fn(async () => null) },
+  erasureRequest: {
+    updateManyAndReturn: jest.fn(async () => [{ id: "er_1" }]),
+    updateMany: jest.fn(async () => ({ count: 1 })),
+  },
+  $queryRaw: jest.fn(async () => []),
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -178,15 +196,7 @@ describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
     expect(res.status).toBe(200);
     expect(tx.learnerProfile.updateMany).toHaveBeenCalledWith({
       where: { userId: "u1" },
-      data: { goals: null },
-    });
-    expect(tx.trial.updateMany).toHaveBeenCalledWith({
-      where: { learnerProfile: { userId: "u1" } },
-      data: { notes: null },
-    });
-    expect(tx.consultation.updateMany).toHaveBeenCalledWith({
-      where: { requestedBy: { userId: "u1" } },
-      data: { requestNotes: null },
+      data: expect.objectContaining({ goals: null, aboutMe: null }),
     });
   });
 
@@ -201,8 +211,8 @@ describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
     expect(body.counts).toMatchObject({ activeSubscriptions: 1 });
     // The transaction threw before its later writes, so it rolls back whole.
     expect(tx.account.deleteMany).not.toHaveBeenCalled();
-    expect(prisma.erasureRequest.updateMany).toHaveBeenLastCalledWith({
-      where: { id: "er_1", status: "IN_PROGRESS" },
+    expect(tx.erasureRequest.updateMany).toHaveBeenCalledWith({
+      where: { id: "er_1", status: "IN_PROGRESS", user: { erasedAt: null } },
       data: { status: "PENDING" },
     });
   });

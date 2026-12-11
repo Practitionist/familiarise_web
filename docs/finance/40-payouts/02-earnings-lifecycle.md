@@ -125,7 +125,7 @@ A refund of an earning that is already PAID is a clawback, and it is gated: `ref
 
 Priya pays ₹5,000 (500,000 paise) before GST on Monday 2026-10-05 at 15:00 IST for a one-hour consultation with Hannah on Monday 2026-10-12 from 10:00 to 11:00 IST. Hannah is an established expert at the 20 percent marketplace rate.
 
-1. **2026-10-05 15:05 IST.** The capture is confirmed. One `ConsultantEarnings` row is minted: gross 500,000, platform fee 100,000, share 400,000, status PENDING. The `BOOKING` journal credits `CONSULTANT_PAYABLE` 400,000.
+1. **2026-10-05 15:05 IST.** The capture is confirmed. One `ConsultantEarnings` row is minted: gross 500,000, platform fee 100,000, share 400,000, status PENDING. The `BOOKING` journal credits `EXPERT_PAYABLE` 400,000.
 2. **The hold.** The session ends 2026-10-12 11:00 IST, which is later than the capture, so `holdUntilAt` is 2026-10-14 11:00 IST. For a new expert it would be 2026-10-17 11:00 IST.
 3. **2026-10-14 11:05 IST.** The release job runs, finds no money owed back on the payment and no undelivered session, and moves the row to READY.
 4. **Monday batch.** The row is claimed into Hannah's payout and becomes BATCHED. When the payout is COMPLETED it becomes PAID.

@@ -146,6 +146,17 @@ export async function lockAppointment(
   await tx.$executeRaw`SELECT 1 FROM "Appointment" WHERE id = ${appointmentId} FOR UPDATE`;
 }
 
+/**
+ * Locks both parties' account rows, before any other row a write locks. An erasure
+ * stamps the account first, so it either waits for this write or `requireWritableParty` reads it.
+ */
+export async function lockDocumentParties(
+  tx: Pick<PrismaLike, "$executeRaw">,
+  { booking }: DocumentParty,
+): Promise<void> {
+  await tx.$executeRaw`SELECT 1 FROM "User" WHERE id IN (${booking.learner.userId}, ${booking.expert.userId}) ORDER BY id FOR SHARE`;
+}
+
 /** Resolves the caller on `tx` and refuses when the booking no longer accepts writes. */
 export async function requireWritableParty(
   tx: Pick<PrismaLike, "appointment">,
@@ -262,6 +273,7 @@ export async function commitDocumentUpload(args: {
       () =>
         withVersionConflictRetry(() =>
           prisma.$transaction(async (tx) => {
+            await lockDocumentParties(tx, preflight);
             await lockAppointment(tx, appointmentId);
             const replayed = await findCommittedUpload(
               tx,

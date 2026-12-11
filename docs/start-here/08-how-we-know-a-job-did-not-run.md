@@ -101,7 +101,7 @@ This table is the as-built state on 2026-11-05. The "Not covered" column is as i
 
 ### Why `/api/health` and `/api/health/jobs` are not redundant
 
-They answer different questions. `/api/health` asks "can the app reach its dependencies right now", is public, is cached for 30 seconds when healthy, and reads nothing from the run history. `/api/health/jobs` asks "did every scheduled job produce evidence of a run inside its freshness budget", requires the bearer secret, is never cached, and reads the run history. The probe can answer 503 for five distinct reasons, which is why a monitor on the status code alone is enough but an operator must read the body: `JOB_OVERDUE` (a paging job has no evidence in its budget), `STANDING_CONFIG_SKIP` (after live Razorpay keys, a paging job has skipped for a missing setting for more than 7 days), `RELEASE_LAG_OVERDUE` (a held release), `JOB_ENVIRONMENT_UNCONFIGURED` (the deployment has no environment label) and `JOB_HISTORY_UNAVAILABLE` (the run history could not be read). A wrong bearer is a 401 before any query.
+They answer different questions. `/api/health` asks "can the app reach its dependencies right now", is public, is cached for 30 seconds when healthy, and reads nothing from the run history. `/api/health/jobs` asks "did every scheduled job produce evidence of a run inside its freshness budget", requires the bearer secret, is never cached, and reads the run history. The probe can answer 503 for five distinct reasons, which is why a monitor on the status code alone is enough but an operator must read the body: `JOB_OVERDUE` (a paging job has no evidence in its budget), `STANDING_CONFIG_SKIP` (after live Razorpay keys, a paging job's newest run is an unexpected skip for a missing setting), `RELEASE_LAG_OVERDUE` (a held release), `JOB_ENVIRONMENT_UNCONFIGURED` (the deployment has no environment label) and `JOB_HISTORY_UNAVAILABLE` (the run history could not be read). A wrong bearer is a 401 before any query.
 
 ### Which overlap is deliberate
 
@@ -195,12 +195,12 @@ Everything here is read-only except step 6, which runs one job. Never paste the 
 
 These are known gaps, not decisions.
 
-- **`SENTRY_STATS_TOKEN` is unset.** The Sentry ingest canary skips every day, a standing paging-tier configuration skip. Before launch it needs a Sentry internal integration with Organization: Read, set with `netlify env:set ... --secret`.
+- **`SENTRY_STATS_TOKEN` is unset.** The Sentry ingest canary skips every day, a standing paging-tier configuration skip that makes the probe answer 503 as soon as the Razorpay keys are live. Before launch it needs a Sentry internal integration with Organization: Read, set with `netlify env:set ... --secret`.
 - **The two newer heartbeats need the owner.** The `sentry-canary` heartbeat (24-hour period, 6-hour grace, `BETTERSTACK_CANARY_HEARTBEAT_URL` on Netlify production) is to be created paused and unpaused at go-live. The `actions-daily` heartbeat (24-hour period, 8-hour grace, the GitHub secret `BETTERSTACK_ACTIONS_HEARTBEAT_URL`) is to be created live; until the secret is set, `cron-heartbeat.yml` skips the ping. A heartbeat that has never been pinged stays Pending and opens no incident, so each needs one accepted ping and a read-back of status `up`.
 - **A checkout write-path probe is left to the owner, who has not decided.** No external pinger exercises checkout today; the facts are in the [Better Stack setup guide](../maintenance/00-betterstack-setup.md#open-decision-a-checkout-write-path-probe).
-- **`PLATFORM_GSTIN` is unset.** Three jobs skip. At launch, set it before the Razorpay live keys, or the probe pages `STANDING_CONFIG_SKIP`.
+- **`PLATFORM_GSTIN` is unset.** The GST jobs skip. While it is unset their skips are expected and never page; once a real GSTIN is set, any such skip pages `STANDING_CONFIG_SKIP` at once.
 - **Better Stack Telemetry SQL alerts were created muted.** The digest cannot read their mute state.
-- **Responder seat and phone paging** arrive at launch. Until then every alert is an e-mail.
+- **Paging stays on the free tiers** (email and Slack). Phone and SMS paging need a paid plan (Better Stack Responder, Sentry Team or Healthchecks.io Business), bought only if launch traffic needs it.
 - **The digest recipient** must be revisited when `EMAIL_DELIVERY_MODE=live`.
 
 ## Glossary
@@ -217,3 +217,4 @@ These are known gaps, not decisions.
 - **The Actions workflow `cron-heartbeat.yml` as the fleet watchdog.** It shared the failure domain of what it watched. It now watches only the Actions-scheduled workflows.
 - **A Sentry uptime monitor on the homepage.** Duplicated Better Stack; repointed to the job fleet probe.
 - **Treating `/api/health`'s `cron.stale` as a fleet alarm.** It never changes the status code by design; use the probe.
+- **Paging a config skip only after seven days.** The probe once waited for a skip to stand seven days, read from the digest's stored list; it now pages on the first unexpected skip once the keys are live.

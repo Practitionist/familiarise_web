@@ -292,7 +292,7 @@ function bookingJournal(paymentId: string) {
       {
         direction: "CREDIT",
         amountPaise: share,
-        account: account("CONSULTANT_PAYABLE"),
+        account: account("EXPERT_PAYABLE"),
       },
       {
         direction: "CREDIT",

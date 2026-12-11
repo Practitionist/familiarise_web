@@ -28,8 +28,6 @@ import {
   checkoutRequestFingerprint,
   replayByIdempotencyKey,
 } from "@/lib/payments/operations/checkout-replay";
-import { routeGateway } from "@/lib/payments/gateway-router";
-import { resolveCheckoutTaxContext } from "@/lib/payments/tax/checkout-context";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import {
   isDeadlock,
@@ -138,30 +136,6 @@ export async function POST(req: NextRequest) {
     }
     replayKey = validatedData.clientIdempotencyKey;
 
-    const { buyerCountry } = await resolveCheckoutTaxContext({
-      userId: session.user.id,
-      headers: req.headers,
-    });
-
-    // Auto-route to the gateway (Razorpay for every buyer country)
-    const gatewayRouting = routeGateway({
-      buyerCountry,
-      requestedGateway: validatedData.paymentGateway,
-    });
-
-    // Override gateway with auto-routed selection
-    validatedData.paymentGateway = gatewayRouting.gateway;
-
-    console.log(
-      JSON.stringify({
-        event: "checkout_gateway_routed",
-        buyerCountry,
-        gateway: gatewayRouting.gateway,
-        reason: gatewayRouting.reason,
-        timestamp: new Date().toISOString(),
-      }),
-    );
-
     // Unified checkout flow: Create payment first, then appointment via webhook
     // Supports both real and mock payments via isMockPayment flag
     //
@@ -180,16 +154,12 @@ export async function POST(req: NextRequest) {
           validatedData,
           session.user.id,
           isMockPayment,
-          buyerCountry,
           {
             viaToken: parseViaToken(req.cookies.get(EXPERT_VIA_COOKIE)?.value),
           },
           deadline,
         ).then((value) => {
-          // Which gateway ran, not what was asked for: auto-routing may have
-          // overridden the request above, and it is the one input that changes
-          // what this span's duration means.
-          span?.setAttribute("gateway", gatewayRouting.gateway);
+          span?.setAttribute("gateway", validatedData.paymentGateway);
           return value;
         }),
     );

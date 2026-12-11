@@ -80,7 +80,7 @@ jobs:
         # /tmp/changed.z = existing changed files for the linters, /tmp/all.z = every
         # touched path (deletions, type changes, both sides of renames) for the gates.
         # Outputs `full` (config changed or no base: also lint everything) and `db`
-        # (run the database sidecar guard). Release runs always do both.
+        # (build the database from the history and run its checks). Release runs always do both.
         id: changed
         env:
           EVENT: ${{ github.event_name }}
@@ -101,12 +101,12 @@ jobs:
             fi
           fi
           db=true
-          if [ "$full" = false ] && ! grep -zEq '^(prisma/|scripts/ci/check-db|scripts/db/|lib/db/|lib/prisma(-extensions|-sso-secret-extension)?\.ts$|jest\.db\.config|__tests__/db/|\.github/workflows/ci\.yaml$)' /tmp/all.z; then db=false; fi
+          if [ "$full" = false ] && ! grep -zEq '^(prisma/|scripts/ci/(check-db|check-migrations|database-target|migration-ddl-exceptions)|scripts/db/|lib/db/|lib/prisma(-extensions|-sso-secret-extension)?\.ts$|jest\.db\.config|__tests__/db/|\.github/workflows/ci\.yaml$)' /tmp/all.z; then db=false; fi
           echo "full=$full" >> "$GITHUB_OUTPUT"
           echo "db=$db" >> "$GITHUB_OUTPUT"
 
       - name: Start Postgres 17
-        # Supabase runs 17; the sidecars need 15+ (NULLS NOT DISTINCT) and btree_gist.
+        # Supabase runs 17; the history needs 15+ (NULLS NOT DISTINCT) and btree_gist.
         # Not a `services:` container: those pull from one registry, and ECR Public's
         # anonymous per-IP quota fails the job ("toomanyrequests"). Same official image,
         # tried from ECR, then Google's Docker Hub mirror, then Docker Hub. Started
@@ -156,24 +156,57 @@ jobs:
           docker logs pg
           exit 1
 
-      - name: Push schema + sidecars
+      - name: Build the database from the migration history
         # Only ever the throwaway container above, and before `.env` exists, so these
-        # are the only URLs prisma.config.ts and lib/prisma.ts see. `db push` alone
-        # drops the ledger trigger and every CHECK.
+        # are the only URLs prisma.config.ts and lib/prisma.ts see. The history sets no
+        # time zone, because that is a database setting; every database must be UTC.
         if: steps.changed.outputs.db == 'true'
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
           DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
         run: |
-          node_modules/.bin/prisma db push
-          npm run db:sidecars
+          node_modules/.bin/prisma migrate deploy
+          docker exec pg psql -U postgres -d ci -v ON_ERROR_STOP=1 -c "ALTER DATABASE ci SET timezone TO 'UTC'"
 
-      - name: Database sidecar guard
+      - name: Declared database objects present
         if: steps.changed.outputs.db == 'true'
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
           DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
         run: node_modules/.bin/tsx scripts/ci/check-db-sidecars.ts
+
+      - name: Migration history gate
+        # Transaction shape, destructive DDL
+        # only in _contract folders, pinned search_path, linear history against the PR base,
+        # and the history-versus-schema diff on a shadow database in the same container.
+        if: steps.changed.outputs.db == 'true'
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
+          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
+          SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/migrations_shadow
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        # Every event compares against a base: the PR base, the pre-push tip, or dev for a
+        # manual run. A base that is not a commit here (a new branch's zero SHA) fails the gate.
+        run: |
+          docker exec pg createdb -U postgres migrations_shadow
+          case "$EVENT" in
+            pull_request) base="origin/${BASE_REF}" ;;
+            push) base="$BEFORE" ;;
+            *) base="origin/dev" ;;
+          esac
+          node_modules/.bin/tsx scripts/ci/check-migrations.ts "$base"
+
+      - name: Migration lock-risk lint (Squawk)
+        # Only the migration files a pull request adds or changes; rules in .squawk.toml.
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git diff -z --name-only --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- 'prisma/migrations/*/migration.sql' > /tmp/migrations.z
+          if [ ! -s /tmp/migrations.z ]; then echo "No migration in this pull request."; exit 0; fi
+          xargs -0 node_modules/.bin/squawk --config .squawk.toml --no-error-on-unmatched-pattern < /tmp/migrations.z
 
       - name: Support transaction races on disposable Postgres
         # __tests__/db/guard.ts refuses any DATABASE_URL other than this container.
@@ -391,8 +424,14 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Load environment
-        # Same-repo only: see the note on the `checks` job.
-        run: echo "${{ secrets.ENV_FILE }}" | base64 -d > .env
+        # Same-repo only: see the note on the `checks` job. The build prerenders, so it reads
+        # the development database: dotenv keeps the last value, which overrides ENV_FILE's.
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: |
+          echo "${{ secrets.ENV_FILE }}" | base64 -d > .env
+          printf '\nDATABASE_URL="%s"\nDIRECT_URL="%s"\n' "$DATABASE_URL" "$DIRECT_URL" >> .env
 
       - name: Runner resources
         run: nproc && free -m
