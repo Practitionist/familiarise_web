@@ -258,7 +258,10 @@ it("the retry releases the erased user's ABORTED sessions and deletes their rows
   expect(retry.vendorFailures).toEqual([]);
   expect(retryUploads.findMany).toHaveBeenCalledWith(
     expect.objectContaining({
-      where: expect.objectContaining({ status: "ABORTED" }),
+      // A REJECTED upload's object is deleted best-effort when it is refused.
+      where: expect.objectContaining({
+        status: { in: ["ABORTED", "REJECTED"] },
+      }),
     }),
   );
   expect(r2.abort).toHaveBeenCalledTimes(2);
