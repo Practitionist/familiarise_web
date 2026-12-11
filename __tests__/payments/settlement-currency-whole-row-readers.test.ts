@@ -3,8 +3,8 @@
  */
 
 /**
- * Routes that return payout, referral-credit and plan rows read whole, or a
- * booking with its plan row nested, name INR beside every amount, under the
+ * Routes that return payout, referral-credit, top-up and plan rows read whole,
+ * or a booking with its plan row nested, name INR beside every amount, under the
  * one key `currency`. Stored rows go
  * through each route's real query, projected onto a mocked Prisma.
  */
@@ -74,19 +74,35 @@ const mockBooking = {
   classPlan: mockPlan,
   appointment: mockAppointment,
 };
+const mockBookedAppointment = {
+  ...mockAppointment,
+  appointmentType: "WEBINAR",
+  consultation: mockBooking,
+  mentorship: mockBooking,
+  webinar: mockBooking,
+  class: mockBooking,
+  trial: mockBooking,
+};
 const mockRows: Record<string, Row> = {
   consultation: mockBooking,
   mentorship: mockBooking,
   webinar: mockBooking,
   class: mockBooking,
   trial: mockBooking,
-  appointment: {
-    ...mockAppointment,
-    consultation: mockBooking,
-    mentorship: mockBooking,
-    webinar: mockBooking,
-    class: mockBooking,
-    trial: mockBooking,
+  appointment: mockBookedAppointment,
+  billingAccount: { id: "ba-1", fundingSource: "WALLET" },
+  walletTopUp: { id: "wt-1", amountPaise: 100_000, status: "CONFIRMED" },
+  payment: {
+    id: "pay-1",
+    userId: "admin-1",
+    paymentIntent: "order_1",
+    paymentStatus: "SUCCEEDED",
+    description: null,
+    amountPaise: 50_000,
+    createdAt: mockAt,
+    refunds: [],
+    legs: [],
+    appointment: mockBookedAppointment,
   },
   expertProfile: mockExpert,
   learnerProfile: mockRequester,
@@ -159,19 +175,21 @@ jest.mock("@/lib/prisma", () => ({
     {},
     {
       get: (_, model: string) =>
-        new Proxy(
-          {},
-          {
-            get:
-              (__, op: string) =>
-              async (args: Row = {}) =>
-                (
-                  mockOps[op] ??
-                  mockOps[op.replace(/Unique|OrThrow/g, "")] ??
-                  mockOps.findFirst
-                )(model, args),
-          },
-        ),
+        model === "$transaction"
+          ? (reads: Promise<unknown>[]) => Promise.all(reads)
+          : new Proxy(
+              {},
+              {
+                get:
+                  (__, op: string) =>
+                  async (args: Row = {}) =>
+                    (
+                      mockOps[op] ??
+                      mockOps[op.replace(/Unique|OrThrow/g, "")] ??
+                      mockOps.findFirst
+                    )(model, args),
+              },
+            ),
     },
   ),
 }));
@@ -372,11 +390,35 @@ it.each<Case>([
     },
     4,
   ],
+  [
+    "wallet top-ups",
+    "@/app/api/organizations/[orgId]/billing-account/wallet/top-ups/route",
+    { orgId: "org-1" },
+    (b) => b.data as unknown[],
+    1,
+  ],
+  [
+    "checkout verification",
+    "@/app/api/checkout/verify/route",
+    {},
+    (b) => {
+      const booked = b.appointment as Record<string, Row>;
+      return [
+        b,
+        booked.consultation.consultationPlan,
+        booked.mentorship.mentorshipPlan,
+        booked.webinar.webinarPlan,
+        booked.class.classPlan,
+      ];
+    },
+    5,
+  ],
 ])("GET %s names INR on each money row", async (_, mod, params, pick, n) => {
   const { GET } = await import(mod);
-  const res = await GET(new NextRequest("http://x/api/route"), {
-    params: Promise.resolve(params),
-  });
+  const res = await GET(
+    new NextRequest("http://x/api/route?payment_intent=order_1"),
+    { params: Promise.resolve(params) },
+  );
   expect(res.status).toBe(200);
   const body = (await res.json()) as Row;
   expect(currencies(body, pick)).toEqual(Array(n).fill("INR"));

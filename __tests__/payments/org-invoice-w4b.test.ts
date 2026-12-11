@@ -1148,7 +1148,7 @@ describe("/pay", () => {
 });
 
 describe("purchase-order restore", () => {
-  it("returns a commercial note's subtotal grossed up at the invoice rate", async () => {
+  it("returns what the note took off the invoice", async () => {
     const updateMany = jest.fn(async (_a: unknown) => ({ count: 1 }));
     const findUnique = jest.fn(async () => ({
       totalAmountPaise: 500_000,
@@ -1157,16 +1157,8 @@ describe("purchase-order restore", () => {
     const restored = await restorePurchaseOrderForCredit(
       { purchaseOrder: { findUnique, updateMany } } as unknown as Tx,
       {
-        invoice: {
-          purchaseOrderId: "po-1",
-          totalPaise: 118_000,
-          subtotalPaise: 100_000,
-        },
-        credit: {
-          totalPaise: 50_000,
-          subtotalPaise: 50_000,
-          isCommercial: true,
-        },
+        invoice: { purchaseOrderId: "po-1", totalPaise: 118_000 },
+        freedPaise: 59_000,
       },
     );
     expect(restored).toBe(59_000);

@@ -207,23 +207,30 @@ export async function POST(
       });
       return bookingBlockResponse(err.block);
     }
-    // Flip back to PENDING so the queue picks it up again; record the
-    // error in `notes` so the admin sees what blew up.
-    await prisma.erasureRequest.updateMany({
-      where: { id, status: "IN_PROGRESS" },
-      data: {
-        status: "PENDING",
-        notes: err instanceof Error ? err.message : String(err),
-      },
+    // Back to PENDING only while nothing is scrubbed: the retry sweep completes a scrubbed
+    // request, and only from IN_PROGRESS. `notes` shows the admin what blew up either way.
+    const notes = err instanceof Error ? err.message : String(err);
+    const returned = await prisma.erasureRequest.updateMany({
+      where: { id, status: "IN_PROGRESS", user: { erasedAt: null } },
+      data: { status: "PENDING", notes },
     });
+    if (returned.count === 0) {
+      await prisma.erasureRequest.updateMany({
+        where: { id, status: "IN_PROGRESS" },
+        data: { notes },
+      });
+    }
     Sentry.captureException(
       err instanceof Error ? err : new Error(String(err)),
       { tags: { subsystem: "admin" } },
     );
     return NextResponse.json(
       {
-        error: "Erasure failed; request returned to PENDING",
-        details: err instanceof Error ? err.message : String(err),
+        error:
+          returned.count > 0
+            ? "Erasure failed; request returned to PENDING"
+            : "Erasure did not finish; the request stays open for the retry sweep",
+        details: notes,
       },
       { status: 500 },
     );
