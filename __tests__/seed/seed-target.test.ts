@@ -18,6 +18,17 @@ describe("seedTargetRefusal", () => {
     ).toMatch(/production/);
   });
 
+  it("refuses the production project behind a fully qualified host with a trailing dot", () => {
+    const direct = `postgresql://postgres:pw@db.${PRODUCTION_PROJECT_REF}.supabase.co.:5432/postgres`;
+    expect(
+      seedTargetRefusal(direct, `db.${PRODUCTION_PROJECT_REF}.supabase.co.`),
+    ).toMatch(/production/);
+    const shared = pooler(PRODUCTION_PROJECT_REF).replace(".com:", ".com.:");
+    expect(
+      seedTargetRefusal(shared, "aws-1-ap-south-1.pooler.supabase.com."),
+    ).toMatch(/production/);
+  });
+
   it("asks for the project ref on a shared pooler host, not the host", () => {
     expect(
       seedTargetRefusal(pooler(DEV), "aws-1-ap-south-1.pooler.supabase.com"),
