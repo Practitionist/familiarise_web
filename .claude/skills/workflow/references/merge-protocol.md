@@ -24,8 +24,8 @@ Owner decision of 2026-10-26, recorded in `docs/decisions/2026-10-26-launch-swee
 ## Merge commits, chains and review stopping rule
 
 - Before merging with a merge commit, check that no other open pull request's head is inside the branch (`git merge-base --is-ancestor <other-head> origin/<branch>`): GitHub marks every contained pull request merged. Squash when one is.
-- After a squash into an integration branch, the next chained pull request needs `git merge -s ours origin/<integration>`, and only when `git rev-parse origin/<integration>^{tree}` equals the squashed head's tree; otherwise `-s ours` drops what the integration branch gained since.
-- Only a finding that could lose money, lose or expose data, or let the wrong person in during normal use blocks a merge; open an issue for the rest (owner decision, December 2026).
+- After a squash into an integration branch, the next chained pull request needs `git merge -s ours origin/<integration>`, and only when `git rev-parse origin/<integration>^{tree}` equals the squashed head's tree and `git merge-base --is-ancestor <squashed-head> HEAD` passes on the chained branch; otherwise `-s ours` drops what the integration branch gained since, or what the first pull request gained after the chain was cut, so merge normally.
+- Only a review finding that could lose money, lose or expose data, or let the wrong person in during normal use blocks a merge; open an issue for the rest (owner decision, December 2026). This rule covers review findings, not CI: a red CI job blocks the merge until it is green, unless it is a failure the brief for that branch lists as expected.
 - Detail: `docs/prisma/09-cutover-lessons.md`, lessons 1, 2 and 10.
 
 ## Closing issues

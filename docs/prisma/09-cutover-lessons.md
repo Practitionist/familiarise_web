@@ -24,7 +24,7 @@ A few lessons come from events that left no trace in the code, such as a Supabas
 
 **Why.** A squash writes a new commit with a new hash. Git cannot tell that the new commit and the old commits carry the same change.
 
-**What to do instead.** On the next branch, run `git merge -s ours origin/<integration>`. That records the squash commit as an ancestor and keeps the branch's own files unchanged. It is safe only when the integration branch's tree equals the tree of the squashed pull request's head, because `-s ours` discards everything the integration branch has that the branch lacks. Check first: `git rev-parse origin/<integration>^{tree}` and `git rev-parse <squashed-head>^{tree}` must print the same hash. If another change landed on the integration branch in between, rebase or merge normally instead. The orchestrator's script compared the two trees every time before it ran the merge.
+**What to do instead.** On the next branch, run `git merge -s ours origin/<integration>`. That records the squash commit as an ancestor and keeps the branch's own files unchanged. It is safe only when the integration branch's tree equals the tree of the squashed pull request's head and that head is already in the next branch, because `-s ours` discards everything the integration branch has that the branch lacks. Check both first: `git rev-parse origin/<integration>^{tree}` and `git rev-parse <squashed-head>^{tree}` must print the same hash, and `git merge-base --is-ancestor <squashed-head> HEAD` must pass on the next branch. The second check catches a commit added to the first pull request after the next branch was cut: the trees still match, but the next branch lacks that commit, so merging it later would undo the change. If either check fails, merge normally instead. The orchestrator's script compared the two trees every time before it ran the merge.
 
 **Where the guard lives.** The tree comparison in the orchestrator's script, and `.claude/skills/workflow/references/merge-protocol.md`.
 
@@ -115,7 +115,7 @@ A few lessons come from events that left no trace in the code, such as a Supabas
 ## 11. Supabase facts met on the way
 
 - **The Free plan allows two active free projects.** Supabase counts them for every organisation you own or administer, so a project in another organisation can use the quota. A paused project does not count (Supabase billing FAQ, "How many free projects can I have?").
-- **A paused project can be restored for 90 days.** Supabase's troubleshooting guides carry a page titled "Restore a project after 90 days of pause". Read it before depending on the window.
+- **A paused project can be restored for 90 days.** Supabase's Project Pausing guide gives a 90-day window to resume a paused Free plan project from the dashboard; after it, only the backup file can be downloaded and restored elsewhere. Read it before depending on the window.
 - **A new project can be handed a server started earlier.** The owner observed that a project's creation time can predate the request that created it. Do not read a creation time as proof that the project is empty; check its catalog.
 - **After the rename maps went, `users` is `"User"`.** The baseline creates `"User"` and `"Account"`, not `users` and `accounts` (`prisma/migrations/0_baseline/migration.sql`; the decision is `docs/decisions/2026-12-11-baseline-drops-maps.md`). Raw SQL, saved queries and Supabase MCP reads written against the old names fail on the migrated database.
 
@@ -133,4 +133,3 @@ A few lessons come from events that left no trace in the code, such as a Supabas
 
 - **Confirming a seed target by host.** It worked while one project served everything. After the split it cannot tell two projects apart, so it is replaced by the project ref (lesson 4, after the seed fix merges).
 - **Describing environment required reviewers as available "on paid plans".** `.claude/skills/schema/references/migration-tooling-framework.md` said so. GitHub restricts them to public repositories on Free, Pro and Team. The line is corrected in the same pull request as this page.
-- **Resetting the rehearsal project by emptying its schema.** The runbook still describes it. In practice the project was recreated, which leaves no old backends or settings (lesson 5).
