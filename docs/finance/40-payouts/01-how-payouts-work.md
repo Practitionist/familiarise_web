@@ -43,7 +43,7 @@ An organisation that hosts sessions earns its share into an organisation earning
 3. **A platform administrator may also have to co-approve.** If the payout is above ₹50,000, or was created within seven days of the organisation changing its payout account, the organisation's approval leaves it PENDING until an administrator co-approves it. The administrator cannot be the person who created or approved it at the organisation. An administrator can also place a hold on a PENDING or APPROVED payout, and the payout run skips a held payout.
 4. **Paid by the hourly run.** The same `process-payouts` run sends only APPROVED, un-held organisation payouts.
 
-A payout can be cancelled only while PENDING, and cancelling returns its earnings to READY. After approval it can only be paid, fail or be reversed by the bank. A FAILED organisation payout is final: its earnings return to READY, and a new batch with its own approval pays them.
+A payout can be cancelled only while PENDING, and cancelling returns its earnings to READY. After approval it can only be paid, fail or be reversed by the bank. A FAILED organisation payout is never sent again: its earnings return to READY, and a new batch with its own approval pays them. If the bank confirms a FAILED payout later, it becomes COMPLETED on the amounts it was submitted with.
 
 ## Changing a payout account
 
@@ -53,7 +53,7 @@ For example, an expert whose account ends in 3333 enters a second account at the
 
 If the change was not the payee's, the payee can freeze payouts from the confirm page, and only a platform administrator can lift the freeze. Each payout records the account it was created for and is sent only there, so changing the default afterwards does not redirect an existing payout. On both rails, a payout whose account was submitted again after the payout was created is not sent: it fails, and its earnings go into a batch after the wait.
 
-**The rule the owner decided on 11 December 2026 (planned for the organisation route; issue #3366).** Every submission of payout bank details waits 48 hours before that account can be paid, with the notice and the freeze link, except a payee's first account while no money is owed to them. Today the expert path already waits whenever an account becomes the default. The organisation route (`app/api/organizations/[orgId]/payout-account/route.ts`) decides itself whether a submission is a change and waits only then, which the planned change replaces with an unconditional wait ([decision record](../../decisions/2026-12-11-payout-bank-details-wait-48-hours.md)).
+The owner's decision is in the [payout details record](../../decisions/2026-12-11-payout-bank-details-wait-48-hours.md).
 
 ## What switches live disbursement
 

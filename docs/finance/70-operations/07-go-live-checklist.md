@@ -28,8 +28,8 @@ These steps decide whether the live accounts can exist. They are owner and compa
 
 ## Launch posture (owner decisions of 11 December 2026)
 
-- **India, in rupees.** Every buyer is taxed as a buyer in India and selling abroad comes later, so launch needs no Letter of Undertaking. The code that decides tax from the buyer's country still exists today; it changes in a planned pull request ([decision record](../../decisions/2026-12-11-launch-in-india-in-rupees.md)).
-- **Payout bank details wait 48 hours.** Every submission waits, except a first account while no money is owed (issue #3366). Today the organisation route decides for itself whether a submission is a change; the planned change makes the wait unconditional ([decision record](../../decisions/2026-12-11-payout-bank-details-wait-48-hours.md)). Check the rule before the canary payout in 2.3.
+- **India, in rupees.** Every buyer is taxed as a buyer in India and selling abroad comes later, so launch needs no Letter of Undertaking. No signal about a buyer's country decides tax (`CONSUMER_TAX_COUNTRY`) ([decision record](../../decisions/2026-12-11-launch-in-india-in-rupees.md)).
+- **Payout bank details wait 48 hours.** Every submission waits, except a first account while no money is owed (issue #3366). The wait is unconditional on both rails ([decision record](../../decisions/2026-12-11-payout-bank-details-wait-48-hours.md)). Check the rule before the canary payout in 2.3.
 - **Individuals first.** Organisations buy after GST registration. Organisation checkout, wallet top-ups and organisation invoices already refuse with `GST_REGISTRATION_REQUIRED` while `PLATFORM_GSTIN` is unset ([decision record](../../decisions/2026-12-11-individuals-first-organisations-after-gst.md)).
 
 ## Go-live gates
