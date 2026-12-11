@@ -830,7 +830,7 @@ export async function handlePaymentSuccess(
               if (recoverable) throw validationError;
               const errorMessage =
                 validationError instanceof ZodError
-                  ? validationError.errors
+                  ? validationError.issues
                       .map((e) => `${e.path.join(".")}: ${e.message}`)
                       .join("; ")
                   : validationError instanceof Error

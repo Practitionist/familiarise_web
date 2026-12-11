@@ -1784,7 +1784,7 @@ const jsonValueSchema: z.ZodType<Prisma.JsonValue> = z.lazy(() =>
     z.boolean(),
     z.null(),
     z.array(jsonValueSchema),
-    z.record(jsonValueSchema),
+    z.record(z.string(), jsonValueSchema),
   ]),
 );
 
@@ -1800,7 +1800,7 @@ const findingSchema = z.object({
   expectedPaise: z.number(),
   actualPaise: z.number(),
   deltaPaise: z.number(),
-  details: z.record(jsonValueSchema).optional(),
+  details: z.record(z.string(), jsonValueSchema).optional(),
 });
 
 async function loadReconciliationReport(opts: ReconcileScope) {

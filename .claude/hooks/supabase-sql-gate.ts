@@ -212,7 +212,7 @@ export function classifySql(sql: unknown): SqlClassification {
 
 const HookInput = z.object({
   permission_mode: z.string().optional(),
-  tool_input: z.object({ query: z.unknown() }),
+  tool_input: z.object({ query: z.unknown().optional() }),
 });
 
 /**

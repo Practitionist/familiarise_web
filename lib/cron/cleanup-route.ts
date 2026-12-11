@@ -273,7 +273,10 @@ function verdictOfError(error: unknown): RunVerdict | null {
 
 const tickIdSchema = z.string().uuid();
 const runTriggerSchema = z.discriminatedUnion("trigger", [
-  z.object({ trigger: z.literal("CRON"), triggeredByUserId: z.undefined() }),
+  z.object({
+    trigger: z.literal("CRON"),
+    triggeredByUserId: z.undefined().optional(),
+  }),
   z.object({
     trigger: z.literal("ADMIN"),
     triggeredByUserId: idSchema,
