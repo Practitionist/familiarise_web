@@ -56,8 +56,6 @@ All plan prices in this repo are **base (tax-exclusive) amounts in integer paise
 | **Organisation abroad, no valid LUT** (`buyerCountry !== "IN"`, `!hasValidPlatformLut()`) | `IGST`             | `18% IGST` (`1800` bps, fail-closed per Rule 96A)           | `basePaise + igstPaise` (`118%` of base)             |
 | **Organisation abroad, under LUT** (`buyerCountry !== "IN"` with valid LUT)               | `Zero-rated (LUT)` | `0%` zero-rated export under Bond/LUT (Section 16 IGST Act) | `basePaise` (`100%` of base)                         |
 
-> **(Planned) Launch sells to buyers taxed as buyers in India (owner decision of 11 December 2026, `docs/decisions/2026-12-11-launch-in-india-in-rupees.md`).** The two export rows above describe the code today; the buyer-country signal will stop deciding tax, so do not build on them.
-
 > **Never back-calculate GST from gross using `amount / 1.18`** — always read the authoritative `Payment.originalAmountPaise` (base paise) and `Payment.taxAmountPaise` (tax paise) stored at checkout time, or use `determineTax()` in `lib/payments/tax/tax-engine.ts`.
 
 ---
