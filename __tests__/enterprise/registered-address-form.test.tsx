@@ -25,7 +25,13 @@ jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { billingSummarySchema } from "@/app/dashboard/organization/[orgId]/billing/billing-api";
@@ -118,6 +124,32 @@ describe("the billing settings address form", () => {
       gstStateCode: "29",
       expectedVersion: 7,
     });
+  });
+
+  it("keeps an unsaved billing email when the address is saved", async () => {
+    show(<BillingSettingsPanel orgId="org-1" />);
+    await screen.findByText("Registered address");
+    type("Billing email", "accounts@acme.test");
+    type("Address line 1", "Plot 4, Sarjapur Road");
+    type("City", "Bengaluru");
+    type("PIN code", "560035");
+    settingsProfile = {
+      ...settingsProfile,
+      version: 8,
+      taxInfo: { gstin: null, gstStateCode: "29", ...WHOLE_ADDRESS },
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Save address" }));
+
+    await waitFor(() =>
+      expect(
+        mockFetch.mock.calls.filter(([url]) => url.includes("/settings")),
+      ).toHaveLength(3),
+    );
+    // Let the refetched settings render before reading the field.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(
+      (screen.getByLabelText("Billing email") as HTMLInputElement).value,
+    ).toBe("accounts@acme.test");
   });
 
   it.each([

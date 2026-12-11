@@ -79,11 +79,14 @@ export function BillingSettingsPanel({ orgId }: Readonly<{ orgId: string }>) {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
+  // Keyed on the stored values, so an address save that refetches the profile keeps unsaved edits here.
+  const storedEmail = data?.profile.billingEmail;
+  const storedTerms = data?.profile.paymentTermsDays;
   useEffect(() => {
-    if (!data) return;
-    setBillingEmail(data.profile.billingEmail ?? "");
-    setPaymentTermsDays(String(data.profile.paymentTermsDays));
-  }, [data]);
+    if (storedTerms === undefined) return;
+    setBillingEmail(storedEmail ?? "");
+    setPaymentTermsDays(String(storedTerms));
+  }, [storedEmail, storedTerms]);
 
   const mutation = useMutation({
     mutationFn: async () => {
