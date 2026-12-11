@@ -113,7 +113,7 @@ Severity: P0 blocks signing, P1 is a user-visible misstatement, P2 is a gap or a
 
 ## 7. Outcome at the time of writing
 
-Of the 23 findings, five are fixed in this branch (F-03, F-05, F-06, F-14 and F-15) and F-23 in the user-notices branch, and F-01, F-07 and F-12 are half fixed, with its toggle half waiting on #2685 together with F-02, F-04 and F-19. Two need the owner: F-13, and the signature that completes F-15. Ten are accepted P2 items with a reason (F-08, F-09, F-10, F-11, F-16, F-17, F-18, F-20, F-21 and F-22). The certificate summary (`outcomeSummary`) is written from this section at signing, after the browser walk updates it.
+Of the 23 findings, five are fixed in this branch (F-03, F-05, F-06, F-14 and F-15) and F-23 in the user-notices branch, and F-01, F-07 and F-12 are half fixed, with its toggle half waiting on #2685 together with F-02, F-04 and F-19. Two need the owner: F-13, and the signature that completes F-15. F-11 is closed, because no consumer sale is an export. Nine are accepted P2 items with a reason (F-08, F-09, F-10, F-16, F-17, F-18, F-20, F-21 and F-22). The certificate summary (`outcomeSummary`) is written from this section at signing, after the browser walk updates it.
 
 ## 8. Needs visual verification
 

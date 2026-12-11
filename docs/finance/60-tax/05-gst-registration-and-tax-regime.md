@@ -22,11 +22,11 @@ The principal model is also what makes the threshold the platform's own: its tur
 
 `isPlatformGstRegistered()` (`lib/pdf/supplier.ts`) is true when `PLATFORM_GSTIN` is a well-formed GSTIN whose first two digits match the registered office's state in `lib/company.ts`; it reuses the validation `getPlatformSupplier()` applies to every statutory document. `currentGstRegime()` (`lib/payments/tax/gst-regime.ts`) turns that into the value every pricing path uses:
 
-| `PLATFORM_GSTIN`                           | Regime         | What pricing does                                                     |
-| ------------------------------------------ | -------------- | --------------------------------------------------------------------- |
-| Unset or empty                             | `UNREGISTERED` | Charges 0 % GST and prices normally                                   |
-| Valid, same state as the registered office | `REGISTERED`   | Charges every buyer 18 % GST                                          |
-| Set but malformed, or from another state   | none           | Refuses with `GST_CONFIG_INVALID` (503); never charges 0 % by mistake |
+| `PLATFORM_GSTIN`                           | Regime         | What pricing does                                                                                       |
+| ------------------------------------------ | -------------- | ------------------------------------------------------------------------------------------------------- |
+| Unset or empty                             | `UNREGISTERED` | Charges 0 % GST and prices normally                                                                     |
+| Valid, same state as the registered office | `REGISTERED`   | Charges every consumer 18 % GST; a foreign organisation's surcharge can be zero-rated under a valid LUT |
+| Set but malformed, or from another state   | none           | Refuses with `GST_CONFIG_INVALID` (503); never charges 0 % by mistake                                   |
 
 The regime is read from the environment on every pricing call, so a change takes effect on the next deploy that carries the new value. Routes that answer the refusal as a typed 503 with no Sentry event (through `refusalJson` in `lib/errors/refusal-json.ts`) include `GET /api/checkout/context`, the digital-product purchase and the wallet top-up routes.
 
@@ -34,7 +34,7 @@ The regime is read from the environment on every pricing call, so a change takes
 
 | Area                            | Unregistered                                                                                                                                                                                          | Registered                                                                                                              |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Tax on an order                 | `determineTax` returns 0 with reason `UNREGISTERED_S22_THRESHOLD` (`lib/payments/tax/tax-engine.ts`)                                                                                                  | 18 % on the discounted base                                                                                             |
+| Tax on an order                 | `determineTax` returns 0 with reason `UNREGISTERED_S22_THRESHOLD` (`lib/payments/tax/tax-engine.ts`)                                                                                                  | 18 % on the discounted base, except a foreign organisation's surcharge under a valid LUT                                |
 | Checkout preview                | `GET /api/checkout/context` sends `gstRegistered: false`; `calculatePricing` shows 0 % so the quoted total equals the charge                                                                          | `gstRegistered: true`; the preview adds 18 %                                                                            |
 | Payment row                     | `Payment.gstRegime = UNREGISTERED`                                                                                                                                                                    | `Payment.gstRegime = REGISTERED`                                                                                        |
 | Buyer document                  | The gateway receipt; the payment page says no GST was charged                                                                                                                                         | A numbered consumer tax invoice and credit notes ([GST invoices and credit notes](02-gst-invoices-and-credit-notes.md)) |

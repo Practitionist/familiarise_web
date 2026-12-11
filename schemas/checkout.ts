@@ -123,8 +123,8 @@ export const checkoutSchema = z
       .string()
       .max(256, "Booking notes must be 256 characters or fewer")
       .optional(),
-    // The buyer's GST state (2-digit numeric). Optional here because org-funded
-    // and international checkouts have none; `handleCheckout` requires it otherwise.
+    // The buyer's GST state (2-digit numeric). Optional here because an org-funded
+    // checkout and a free order with no credit need none; `handleCheckout` requires it otherwise.
     consumerStateCode: consumerStateCodeSchema.optional(),
     useReferralCredits: z.boolean().optional(), // Apply available referral credits
     // Enterprise: optional org context. When set, the payment is tagged with

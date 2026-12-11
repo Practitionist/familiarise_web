@@ -690,6 +690,7 @@ async function claimRowForRemint(
         amountPaise: fields.amountPaise,
         originalAmountPaise: fields.originalAmount,
         taxAmountPaise: fields.taxAmount,
+        buyerCountry: CONSUMER_TAX_COUNTRY,
         gstRegime: fields.gstRegime,
         description: fields.description,
         paymentGateway: fields.paymentGateway,

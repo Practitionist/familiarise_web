@@ -33,7 +33,7 @@ Every consumer sale is taxed as a sale to a buyer in India: nothing while the pl
 
 For example, a learner whose profile says United States books a ₹1,000 session. She pays ₹1,000 while the platform is unregistered and ₹1,180 once it is registered, exactly as a learner in Karnataka does (`__tests__/db/booking/consumer-tax-is-domestic.db.test.ts`).
 
-An organisation is still billed by its own country (`orgBuyerCountry`); that rule is on the invoice, not at checkout.
+An organisation is still billed by its own country (`orgBuyerCountry`): its invoice, and the overage surcharge priced for it before the invoice (`determineTax` with that country), so a foreign organisation's surcharge can be zero-rated under a valid LUT.
 
 The owner's decision is in the [launch in India record](../../decisions/2026-12-11-launch-in-india-in-rupees.md).
 

@@ -53,7 +53,7 @@ TCS is the mirror image of TDS: tax collected from a buyer. A different TCS exis
 
 ## Money that crosses the border
 
-The platform settles only in rupees, to Indian bank accounts. The platform launches in India, so every buyer is taxed as a buyer in India, even one who pays with an international card. Only an organisation billed outside India can be an export: its invoice is zero-rated (no GST) when the platform holds a valid Letter of Undertaking (LUT) for the financial year, and taxed at 18 percent IGST without one, which is the safe default. On the payout side, an expert who is not an Indian resident cannot be paid at all, because the withholding rules for a non-resident (section 195) are not implemented.
+The platform settles only in rupees, to Indian bank accounts. The platform launches in India, so every consumer is taxed as a buyer in India, even one who pays with an international card. Only an organisation billed outside India can be an export: its invoice and its overage surcharge are zero-rated (no GST) when the platform holds a valid Letter of Undertaking (LUT) for the financial year, and taxed at 18 percent IGST without one, which is the safe default. On the payout side, an expert who is not an Indian resident cannot be paid at all, because the withholding rules for a non-resident (section 195) are not implemented.
 
 The owner's decision is in the [launch in India record](../../decisions/2026-12-11-launch-in-india-in-rupees.md).
 

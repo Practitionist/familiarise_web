@@ -20,7 +20,7 @@ The platform already settles only in rupees, to Indian bank accounts, and a buye
 - `CONSUMER_TAX_COUNTRY` (`lib/payments/tax/tax-engine.ts`) is `IN`, and checkout, the approval pay link, a digital product and a member's overage charge all use it. No signal about the buyer's country is read.
 - A consumer sale is taxed at 18 percent once the platform is registered for GST, split into CGST and SGST or IGST by the buyer's state, and not taxed while it is unregistered.
 - The payment stores `buyerCountry` as `IN`. `Payment.isInternational` is no longer written or read.
-- An organisation's invoice still follows its own country (`orgBuyerCountry`), so an organisation outside India can be zero-rated under a valid LUT. Organisations cannot buy before GST registration ([individuals first](2026-12-11-individuals-first-organisations-after-gst.md)).
+- An organisation's invoice still follows its own country (`orgBuyerCountry`), so an organisation outside India can be zero-rated under a valid LUT. Organisations cannot buy before GST registration ([individuals first](2026-12-11-individuals-first-organisations-after-gst.md)), so points 2 and 3 of the Decision hold for every sale at launch; once organisations can buy, the LUT settings decide a foreign organisation's invoice and overage surcharge.
 
 **Worked example.** Charlotte Brown (`charlotte.brown@protonmail.com`, a seeded learner in Karnataka) books Grace Anderson's ₹2,000.00 (200,000 paise) consultation with no discount on a registered platform. GST is 18 percent, ₹360.00 (36,000 paise), so she pays ₹2,360.00 (236,000 paise). The platform's registered state is Haryana (06) and hers is Karnataka (29), so the whole tax is IGST. A learner whose profile names another country pays the same.
 
