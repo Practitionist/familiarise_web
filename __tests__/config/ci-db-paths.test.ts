@@ -17,7 +17,7 @@ function dbPathPattern(): RegExp {
 
 it.each([
   "scripts/db/session-time-zone.ts",
-  "scripts/db/apply-sidecars.ts",
+  "scripts/db/sidecar-objects.ts",
   "lib/prisma.ts",
   "lib/prisma-extensions.ts",
   "lib/prisma-sso-secret-extension.ts",

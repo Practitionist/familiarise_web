@@ -300,7 +300,7 @@ npm run start        # Start production server
 npm run lint         # Run ESLint
 npm run format:write # Format with Prettier
 npm run studio       # Open Prisma Studio
-npm run db:push      # Push schema to database
+npm run db:migrate:dev -- --create-only --name <what>  # Write a migration against a LOCAL database only
 ```
 
 ### Database (Prisma)
@@ -309,8 +309,9 @@ npm run db:push      # Push schema to database
 # Generate client after schema changes
 npx prisma generate
 
-# Push schema changes to Supabase
-npx prisma db push
+# A schema change is a migration folder in prisma/migrations, written against a local
+# database and applied to dev, then production, by .github/workflows/db-migrate.yml
+# with the owner's approval (docs/prisma/README.md). Never `prisma db push`.
 
 # Open database GUI
 npx prisma studio

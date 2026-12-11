@@ -1,6 +1,6 @@
 # ADR: Production is today's project, and the e2e project becomes dev
 
-- **Status**: Accepted by the owner on 11 December 2026. The plan is **(planned)**: no step has been run.
+- **Status**: Accepted by the owner on 11 December 2026, and carried out on 11 and 12 December 2026 with one change for production: see "What actually happened (12 December 2026)" below. The sections before it are the decision as made.
 - **Date**: 2026-12-11
 - **Author**: Platform engineering
 - **Related**: [the database split plan](../deployment/db-split-plan.md) (the steps, the environment table and the verification); [the schema freeze and cutover plan](../prisma/02-schema-freeze-and-migration-cutover.md); `.claude/skills/schema/references/runbook-cutover.md`; [Gate 1 of the go-live checklist](../finance/70-operations/07-go-live-checklist.md#gate-1-a-separate-production-database-before-the-live-razorpay-keys); [the migration cutover tooling decision](./2026-12-08-migration-cutover-tooling.md)
@@ -36,6 +36,19 @@ The earlier decision made production a new project. That meant a new set of conn
 - **A new production project.** The previous plan. It changes every production connection string, API key and bucket, adds a second set of production vendor settings to keep in step, and leaves dev (today's project) on Postgres 15 while production runs 17.
 - **Wipe today's project to become dev.** Today's project would stay on Postgres 15 and `familiarise-e2e`, or another new project, would become production. Dev would then not run the engine production runs, so a rehearsal on dev would prove less about production, and production would still need new keys.
 - **Supabase branching.** A persistent branch costs about $0.01344 per branch-hour, which is about $9.81 for a 730-hour month, and the Spend Cap and compute credits do not cover it. A GitHub-connected branch builds its schema from repository migrations, which this repository does not have until the cutover, and a dashboard-created branch is in public alpha. The two-project plan costs about the same and works today. Revisit branching after the cutover, because it then also gives per-pull-request databases.
+
+## What actually happened (12 December 2026)
+
+This section was added after the cutover. The decision above is left as it was made.
+
+- **Dev.** The owner created a new project, `familiarise-dev`, instead of resetting and renaming `familiarise-e2e`, which was paused. Rehearsal 9 passed on it, it was reset, `db-migrate.yml` built it from `dev`, the owner seeded it, and every dev context, the repository-level GitHub secrets and the local `.env` files moved to it first.
+- **Production did not keep today's project.** The backup was taken and proven (a `pg_dump` restored with every row: 191 tables) and the project was wiped. The owner then had the old `familiarise` project **deleted** and created a new one, `familiarise-prod` (Postgres 17.12, Mumbai, UTC). `db-migrate.yml`, dispatched from `prod` and approved by the owner, built it with the 16 migrations on `prod`. Decision 1's in-place upgrade and `pgjwt` removal were therefore not needed, and the "Easier" consequence did not hold: production's connection strings, API keys, pooler host and storage buckets all changed.
+- **No fence.** Decision 6's site password was not used. There were no real users, and every payment was in Razorpay's test mode, so a row written during the window could not be a real obligation.
+- **Pro plan later.** Decision 3's Pro upgrade waits for go-live; daily backups start with it.
+- **Reference data.** Production received the TDS rates, the cancellation policy and the first admin account, created by the owner with `scripts/bootstrap-admin.ts`. Gate 1 of the go-live checklist returned nothing.
+- **The Data API is off on both projects.**
+- **What a new project costs.** A recreated project has a new ref, new keys and a new pooler host, so every setting that names it must move: the Netlify production context, the `database-production` GitHub environment, the mobile backend and the code constants that name the production ref. Lesson 13 in [what the database cutover taught us](../prisma/09-cutover-lessons.md) lists them.
+- **The push workflow was retired the same day.** The `db:push` scripts, the sidecar replay and the push-era gates were deleted, and every schema change is now a migration applied by `db-migrate.yml` (`.claude/skills/schema/references/this-repo.md`).
 
 ## Verification
 

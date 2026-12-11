@@ -3,9 +3,8 @@ name: DB Migrate
 # Applies merged migrations with `prisma migrate deploy`, then fires the Netlify build hook
 # so the build's own migrate-status check passes. Run by hand from `prod` (environment
 # database-production) or `dev` (database-dev); each environment holds its own DIRECT_URL
-# and build hook and waits for the owner's approval. Inert until the cutover: the preflight
-# job refuses while prisma/migrations/migration_lock.toml is absent, so no environment is
-# touched before then. An empty input applies expand migrations only; pending `_contract`
+# and build hook and waits for the owner's approval. The preflight job refuses a checkout
+# without prisma/migrations/migration_lock.toml. An empty input applies expand migrations only; pending `_contract`
 # folders apply only when the input names every one of them. Never retried automatically:
 # a half-applied migration is recovered by a person (runbook-cutover.md).
 permissions:
@@ -47,7 +46,7 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           test -f prisma/migrations/migration_lock.toml || {
-            echo "::error title=DB migrate::prisma/migrations/migration_lock.toml does not exist; migrations are not in use until the cutover"
+            echo "::error title=DB migrate::prisma/migrations/migration_lock.toml does not exist in this checkout"
             exit 1
           }
           case "$REF" in
