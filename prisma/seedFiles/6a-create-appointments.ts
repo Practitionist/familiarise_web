@@ -412,9 +412,9 @@ const createConsultationAppointment = (
         now: args.now,
       }),
     },
-    ...(holdsCheckout(args)
-      ? { payment: checkoutHold(args.consultee, plan, args.now) }
-      : {}),
+    payments: holdsCheckout(args)
+      ? checkoutHold(args.consultee, plan, args.now)
+      : undefined,
     consultation: {
       create: {
         consultationPlan: { connect: { id: plan.id } },
@@ -457,9 +457,9 @@ const createSubscriptionAppointment = (
         }),
       ),
     },
-    ...(holdsCheckout(args)
-      ? { payment: checkoutHold(args.consultee, plan, args.now) }
-      : {}),
+    payments: holdsCheckout(args)
+      ? checkoutHold(args.consultee, plan, args.now)
+      : undefined,
     mentorship: {
       create: {
         mentorshipPlan: { connect: { id: plan.id } },
@@ -706,8 +706,8 @@ async function createSessionGapCohort(args: {
     return 0;
   }
   const start = atGridTime(new Date(args.now.getTime() + DAY_MS), 9 * 60);
-  const rows: Prisma.AppointmentCreateInput[] = subscriptionPlans.map(
-    (plan, index) => {
+  const rows = subscriptionPlans.map(
+    (plan, index): Prisma.AppointmentCreateInput => {
       const consultee = buyers[index];
       const consultant = args.consultants[plan.expertProfileId];
       const timezone = resolveSchedulingTimezone(consultant?.timezone);
@@ -719,7 +719,7 @@ async function createSessionGapCohort(args: {
           AppointmentStatus.APPROVED,
           consultant?.userId,
         ),
-        payment: capturedPayment(consultee, plan, args.now),
+        payments: capturedPayment(consultee, plan, args.now),
         mentorship: {
           create: {
             mentorshipPlan: { connect: { id: plan.id } },

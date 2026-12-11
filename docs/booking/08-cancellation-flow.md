@@ -381,7 +381,7 @@ erDiagram
         string cancellationReason "null"
         string cancellationNotes "null"
         datetime cancelledAt "null"
-        string cancelledBy "null"
+        string cancelledById "null"
     }
 
     CONSULTATION_PLAN {
@@ -464,20 +464,20 @@ The heavy query runs outside any transaction:
 SELECT appointment.*,
        consultation.*,
        consultation_plan.*,
-       consultant_profile.*,
-       consultant_user.id, consultant_user.name,
-       consultee_profile.*,
-       consultee_user.id, consultee_user.name,
+       expert_profile.*,
+       expert_user.id, expert_user.name,
+       learner_profile.*,
+       learner_user.id, learner_user.name,
        slots.*
 FROM "Appointment" appointment
 LEFT JOIN "Consultation" consultation ON ...
 LEFT JOIN "ConsultationPlan" consultation_plan ON ...
-LEFT JOIN "ConsultantProfile" consultant_profile ON ...
-LEFT JOIN "User" consultant_user ON ...
-LEFT JOIN "ConsulteeProfile" consultee_profile ON ...
-LEFT JOIN "User" consultee_user ON ...
+LEFT JOIN "ExpertProfile" expert_profile ON ...
+LEFT JOIN "User" expert_user ON ...
+LEFT JOIN "LearnerProfile" learner_profile ON ...
+LEFT JOIN "User" learner_user ON ...
 LEFT JOIN "AppointmentOccurrence" slots ON ... LIMIT 1
-WHERE appointment.id = 'appt_abc123'
+WHERE appointment.id = '0193a0c0-0000-7000-8000-00000000a99d'
 ```
 
 This query joins across 7 tables. It returns the full appointment tree.
@@ -508,7 +508,7 @@ const cancellationData = {
   cancellationReason: "SCHEDULE_CONFLICT", // from validatedData
   cancellationNotes: "Have a work meeting that day", // from validatedData
   cancelledAt: new Date(), // 2025-06-15T10:30:00.000Z
-  cancelledBy: "user_alice", // from session
+  cancelledById: "user_alice", // from session
 };
 ```
 
@@ -524,8 +524,8 @@ SET "status" = 'CANCELLED',
     "cancellationReason" = 'SCHEDULE_CONFLICT',
     "cancellationNotes" = 'Have a work meeting that day',
     "cancelledAt" = '2025-06-15T10:30:00.000Z',
-    "cancelledBy" = 'user_alice'
-WHERE id = 'cons_xyz789'
+    "cancelledById" = '0193a0c0-0000-7000-8000-00000000a11c'
+WHERE id = '0193a0c0-0000-7000-8000-00000000c0de'
   AND "status" IN (<CANCELLABLE_FROM>)
 ```
 
@@ -536,7 +536,7 @@ The second predicate is the whole state machine. `CANCELLABLE_FROM` (`lib/bookin
 ```sql
 UPDATE "AppointmentOccurrence"
 SET "completionStatus" = 'CANCELLED'
-WHERE "appointmentId" = 'appt_abc123'
+WHERE "appointmentId" = '0193a0c0-0000-7000-8000-00000000a99d'
   AND "completionStatus" IN ('SCHEDULED', 'RESCHEDULED')
 ```
 
@@ -549,7 +549,7 @@ UPDATE "RescheduleRequest"
 SET "status" = 'DECLINED',
     "openForAppointmentId" = NULL,
     "resolvedAt" = now()
-WHERE "appointmentId" = 'appt_abc123'
+WHERE "appointmentId" = '0193a0c0-0000-7000-8000-00000000a99d'
   AND "status" IN (<RESCHEDULE_OPEN_STATUSES>)
 ```
 

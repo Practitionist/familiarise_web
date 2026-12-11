@@ -41,9 +41,9 @@ INSERT INTO "Session" (
   "updatedAt"
 )
 VALUES (
-  'sess_qa_' || encode(gen_random_bytes(12), 'hex'),
+  uuidv7(),
   '<RAW_TOKEN>',
-  '<USER_ID>', -- e.g. 'euyQyTP7LYjIqguPZWtWOyE5mYl86ud4' (consultee) or 'cmu15jwjr0000c7yobiusdtlt' (consultant)
+  '<USER_ID>', -- the user's uuid, from "User".id
   NOW() + INTERVAL '12 hours',
   '127.0.0.1',
   'QA-Stream-Suite-Subagent/1.0',

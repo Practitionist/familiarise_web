@@ -23,7 +23,7 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
 2. Run, for H1–H4 and OX:
 
    ```sql
-   SELECT u.email, cp.id, cp."scheduleType", cp."bookingMode", cp."acceptingRequests", cp."maxOpenRequests",
+   SELECT u.email, cp.id, cp."scheduleType", cp."bookingMode", cp."isAcceptingRequests", cp."maxOpenRequests",
           (SELECT count(*) FROM "AvailabilityWindowWeekly" w WHERE w."expertProfileId" = cp.id) AS weekly_rows,
           (SELECT count(*) FROM "AvailabilityWindowCustom" c WHERE c."expertProfileId" = cp.id) AS custom_rows
    FROM "ExpertProfile" cp JOIN "User" u ON u.id = cp."userId"

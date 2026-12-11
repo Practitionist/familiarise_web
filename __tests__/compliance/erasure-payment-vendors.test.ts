@@ -72,7 +72,7 @@ const tx = models({
   ...supportScrubModels(),
   payoutAccount: { updateMany: payoutAccountUpdate },
   collaborator: { findMany: jest.fn(async () => []) },
-  erasureRequest: { findFirst: jest.fn(async () => null) },
+  erasureRequest: { updateManyAndReturn: jest.fn(async () => []) },
 });
 const db = models({
   user: {

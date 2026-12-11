@@ -1197,8 +1197,8 @@ Until product analytics lands (#378), read the funnel from the draft table and
 the user row. Run read-only against a replica or with `SET TRANSACTION READ ONLY`:
 
 ```sql
--- Where in-progress users are, by role and step, and how long they have idled.
-SELECT d.role,
+-- Where in-progress users are, by onboarding path and step, and how long they have idled.
+SELECT d.path,
        d."currentStep",
        count(*)                                   AS users,
        count(*) FILTER (WHERE d."updatedAt" < now() - interval '7 days') AS idle_7d,
@@ -1206,8 +1206,8 @@ SELECT d.role,
 FROM "OnboardingDraft" d
 JOIN "User" u ON u.id = d."userId"
 WHERE u."onboardingCompleted" IS NOT TRUE
-GROUP BY d.role, d."currentStep"
-ORDER BY d.role, d."currentStep";
+GROUP BY d.path, d."currentStep"
+ORDER BY d.path, d."currentStep";
 
 -- Completion over the last 30 days: verified sign-ups vs onboarded, by role.
 SELECT u.role,
