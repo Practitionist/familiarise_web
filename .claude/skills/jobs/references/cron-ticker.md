@@ -145,8 +145,8 @@ uncached, `sampledAt`, `overLimit`, or `status: "unknown"`), which never changes
 the status: backlog pages through the gauge alerts. An external Better Stack monitor
 polls it (owner step, runbook in `docs/maintenance/00-betterstack-setup.md`), and
 Sentry's free uptime monitor is the second watcher. The probe also answers 503 from the
-daily `ops-digest` row (`RELEASE_LAG_OVERDUE`, and `STANDING_CONFIG_SKIP` once Razorpay
-keys are live). `checkJobCoverage` (`lib/cron/job-coverage.ts`) enforces target,
+daily `ops-digest` row (`RELEASE_LAG_OVERDUE`), and, once Razorpay keys are live, on the
+first unexpected config skip of a paging job (`STANDING_CONFIG_SKIP`). `checkJobCoverage` (`lib/cron/job-coverage.ts`) enforces target,
 requirement and `MANUAL_ONLY` coverage inside `npm run build` (`npm run cron:coverage`).
 
 ## Explicit maintenance booking remediation
