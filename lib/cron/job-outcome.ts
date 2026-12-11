@@ -9,15 +9,18 @@ export const jobOutcomeSchema = z.enum([
 export type JobOutcome = z.infer<typeof jobOutcomeSchema>;
 
 const resultSchema = z.object({
-  success: z.unknown(),
-  overallSuccess: z.unknown(),
-  ok: z.unknown(),
-  skipped: z.unknown(),
-  held: z.unknown(),
-  failed: z.unknown(),
-  exhaustedReported: z.unknown(),
-  errors: z.unknown(),
-  summary: z.object({ status: z.unknown() }).optional().catch(undefined),
+  success: z.unknown().optional(),
+  overallSuccess: z.unknown().optional(),
+  ok: z.unknown().optional(),
+  skipped: z.unknown().optional(),
+  held: z.unknown().optional(),
+  failed: z.unknown().optional(),
+  exhaustedReported: z.unknown().optional(),
+  errors: z.unknown().optional(),
+  summary: z
+    .object({ status: z.unknown().optional() })
+    .optional()
+    .catch(undefined),
 });
 
 function positive(value: unknown): boolean {

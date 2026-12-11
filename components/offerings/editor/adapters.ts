@@ -8,7 +8,8 @@
  * than another 900-line dialog.
  */
 
-import { z, type ZodTypeAny } from "zod";
+import { z } from "zod";
+import type { FieldValues } from "react-hook-form";
 import {
   ClassPlanSchema,
   ConsultationPlanSchema,
@@ -101,7 +102,7 @@ export interface OfferingSaveContext {
 }
 
 export interface OfferingAdapter {
-  schema: ZodTypeAny;
+  schema: z.ZodType<FieldValues, FieldValues>;
   /** Which bucket the image uploader writes to. */
   imageType: PlanImageType;
   defaults: Record<string, unknown>;

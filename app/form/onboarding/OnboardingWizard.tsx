@@ -855,7 +855,7 @@ export function OnboardingWizard({
 
       const validationResult = OnboardingFormDataSchema.safeParse(finalData);
       if (!validationResult.success) {
-        const errors = validationResult.error.errors;
+        const errors = validationResult.error.issues;
         // Name the fields in the customer's words and send them to the step
         // that owns the first one; the review step cannot fix anything itself.
         const groups = summarizeIssues(

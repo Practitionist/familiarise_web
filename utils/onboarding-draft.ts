@@ -122,8 +122,11 @@ function unwrapSchema(schema: z.ZodTypeAny): z.ZodTypeAny {
       current = current.unwrap() as z.ZodTypeAny;
     } else if (current instanceof z.ZodDefault) {
       current = current.removeDefault() as z.ZodTypeAny;
-    } else if (current instanceof z.ZodEffects) {
-      current = current.innerType() as z.ZodTypeAny;
+    } else if (current instanceof z.ZodPipe) {
+      // A preprocess step is the pipe's input; any other transform its output.
+      current = (
+        current.in instanceof z.ZodTransform ? current.out : current.in
+      ) as z.ZodTypeAny;
     } else {
       return current;
     }

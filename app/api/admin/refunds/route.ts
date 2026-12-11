@@ -362,7 +362,7 @@ function refundTarget(body: {
   return { kind: "Webinar", id: body.webinarId ?? "unknown" };
 }
 
-const jsonObject = z.record(z.unknown());
+const jsonObject = z.record(z.string(), z.unknown());
 
 /**
  * POST — ADMIN, step-up, a typed reason, an ops log row, and a required
