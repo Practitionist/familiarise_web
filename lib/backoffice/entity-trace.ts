@@ -1356,7 +1356,7 @@ export async function readTraceCandidates(
     select: {
       id: true,
       name: true,
-      Payment: {
+      payments: {
         orderBy: { createdAt: "desc" },
         take: TRACE_PAYMENT_CAP,
         select: {
@@ -1383,7 +1383,7 @@ export async function readTraceCandidates(
   return {
     userId: user.id,
     name: user.name,
-    payments: user.Payment.map((p) => ({
+    payments: user.payments.map((p) => ({
       id: p.id,
       amountPaise: Number(p.amountPaise),
       currency: SETTLEMENT_CURRENCY,

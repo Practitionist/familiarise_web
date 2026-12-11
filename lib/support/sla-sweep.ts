@@ -951,7 +951,7 @@ function overdueEvidenceWhere(
     dueAt: { gte: noticeCutoffOf(now), lte: now },
     respondedAt: null,
     cancelledAt: null,
-    supportCase: { resolvedAt: null, deletedAt: null },
+    case: { resolvedAt: null, deletedAt: null },
   };
 }
 

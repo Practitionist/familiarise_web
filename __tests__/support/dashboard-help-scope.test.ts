@@ -39,7 +39,7 @@ jest.mock("../../lib/prisma", () => ({
           dueAt: new Date("2026-10-22T12:00:00Z"),
           respondedAt: null,
           cancelledAt: null,
-          supportCase: { appointmentId: "appointment-1" },
+          case: { appointmentId: "appointment-1" },
         },
       ]),
     },
@@ -74,7 +74,7 @@ it("keeps organization evidence recipient-only and matches sponsor or delivery h
     expect.objectContaining({
       where: {
         recipientUserId: "viewer",
-        supportCase: {
+        case: {
           deletedAt: null,
           appointment: {
             OR: [

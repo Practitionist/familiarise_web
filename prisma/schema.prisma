@@ -51,7 +51,7 @@ model User {
 
   cookiePreferences       CookiePreference?
   notificationPreferences NotificationPreference?
-  Payment                 Payment[]
+  payments                Payment[]
   // #1365 — B2C tax invoices issued to this buyer.
   consumerInvoices        ConsumerInvoice[]
   razorpayCustomerId      String?                 @unique // #1771 row 1
@@ -471,7 +471,7 @@ model SupportCase {
 model SupportCaseSubject {
   id          String             @id @default(uuid())
   caseId      String
-  supportCase SupportCase        @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  case        SupportCase        @relation(fields: [caseId], references: [id], onDelete: Cascade)
   subjectType SupportSubjectType
   subjectId   String
   isPrimary   Boolean            @default(false)
@@ -484,7 +484,7 @@ model SupportCaseSubject {
 model SupportCaseMessage {
   id           String               @id @default(uuid())
   caseId       String
-  supportCase  SupportCase          @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  case         SupportCase          @relation(fields: [caseId], references: [id], onDelete: Cascade)
   seq          Int                  @default(0)
   sender       SupportMessageSender
   body         String               @db.Text
@@ -505,7 +505,7 @@ model SupportCaseMessage {
 model SupportCaseEvent {
   id          String               @id @default(uuid())
   caseId      String
-  supportCase SupportCase          @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  case        SupportCase          @relation(fields: [caseId], references: [id], onDelete: Restrict)
   actorId     String?
   actor       User?                @relation("SupportCaseEventActor", fields: [actorId], references: [id], onDelete: SetNull)
   kind        SupportCaseEventKind
@@ -527,7 +527,7 @@ enum SupportCaseOwnership {
 model SupportCaseEvidenceRequest {
   id               String                  @id @default(uuid())
   caseId           String
-  supportCase      SupportCase             @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  case             SupportCase             @relation(fields: [caseId], references: [id], onDelete: Restrict)
   recipientUserId  String
   recipient        User                    @relation("SupportEvidenceRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict)
   requestedById    String
@@ -550,7 +550,7 @@ model SupportCaseEvidenceRequest {
 model SupportCaseDecision {
   id                   String               @id @default(uuid())
   caseId               String
-  supportCase          SupportCase          @relation("CaseDecisions", fields: [caseId], references: [id], onDelete: Restrict)
+  case                 SupportCase          @relation("CaseDecisions", fields: [caseId], references: [id], onDelete: Restrict)
   decidedById          String
   decidedBy            User                 @relation(fields: [decidedById], references: [id], onDelete: Restrict)
   clientActionId       String               @db.VarChar(128)
@@ -573,7 +573,7 @@ model SupportCaseDecision {
 model SupportFinancialRecommendation {
   id              String      @id @default(uuid())
   caseId          String
-  supportCase     SupportCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  case            SupportCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
   paymentId       String
   payment         Payment     @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   proposedById    String
@@ -608,7 +608,7 @@ model SupportFinancialRecommendation {
 model SupportCaseAttachment {
   id                String                      @id @default(uuid())
   caseId            String
-  supportCase       SupportCase                 @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  case              SupportCase                 @relation(fields: [caseId], references: [id], onDelete: Restrict)
   messageId         String?
   message           SupportCaseMessage?         @relation(fields: [messageId], references: [id], onDelete: Restrict)
   evidenceRequestId String?
@@ -689,7 +689,7 @@ enum SupportCaseEventKind {
 model SupportCaseChatAccess {
   id              String                      @id @default(uuid())
   caseId          String
-  supportCase     SupportCase                 @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  case            SupportCase                 @relation(fields: [caseId], references: [id], onDelete: Restrict)
   kind            SupportChatAccessKind
   basis           SupportChatAccessBasis
   grantedById     String
@@ -7112,7 +7112,7 @@ model DiscountCode {
   /// base price in derive-checkout-amount.ts (#1584 P1-FX01b).
   maxDiscountPaise BigInt?      @map("maxDiscount")
 
-  Payment Payment[]
+  payments Payment[]
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)

@@ -1919,7 +1919,7 @@ async function executeApprovedRefund(
       include: {
         refund: { select: { status: true } },
         payment: { select: { paymentIntent: true } },
-        supportCase: { select: { referenceNumber: true } },
+        case: { select: { referenceNumber: true } },
       },
     });
   const wasLive = isLiveRefund(recommendation.refund);
@@ -1937,7 +1937,7 @@ async function executeApprovedRefund(
   const refund = await refundBookingPayment({
     paymentId: recommendation.paymentId,
     ...(amountPaise === undefined ? {} : { amountPaise }),
-    reason: `Support remedy ${recommendation.supportCase.referenceNumber}`,
+    reason: `Support remedy ${recommendation.case.referenceNumber}`,
     initiatedByUserId: actor.userId,
     dedupeKey,
     supportRecommendationId: recommendation.id,

@@ -196,7 +196,7 @@ function recommendation(over: Row = {}): Row {
     refundId: null,
     refund: null,
     payment: { paymentIntent: "pi_1" },
-    supportCase: { referenceNumber: "FAM-2026-000001" },
+    case: { referenceNumber: "FAM-2026-000001" },
     ...over,
   };
 }
