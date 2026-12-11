@@ -1249,6 +1249,7 @@ describe("a vendor erasure pass that outlasts the run", () => {
     expect(vendorOutboxFindMany.mock.calls[0][0].orderBy).toEqual([
       { nextRetryAt: { sort: "asc", nulls: "first" } },
       { createdAt: "asc" },
+      { vendor: "asc" },
     ]);
   });
 

@@ -43,7 +43,7 @@ jest.mock("../../lib/auth-helpers", () => ({
   },
 }));
 
-// Every model answers an empty read and every write succeeds, so only the gate decides the status.
+// Every model answers an empty read and every `updateMany` succeeds, so only the gate decides the status.
 const mockWrite = jest.fn(async () => ({ count: 1 }));
 jest.mock("../../lib/prisma", () => {
   const model = {
@@ -54,6 +54,7 @@ jest.mock("../../lib/prisma", () => {
     aggregate: async () => ({ _sum: {}, _count: 0 }),
     groupBy: async () => [],
     updateMany: () => mockWrite(),
+    updateManyAndReturn: async () => [],
     create: async () => ({ id: "ops-row" }),
   };
   const db: Record<string, unknown> = new Proxy(

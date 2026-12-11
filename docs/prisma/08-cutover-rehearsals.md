@@ -114,7 +114,8 @@ a temporary branch): an applied folder edited fails (`was edited; add a new
 migration instead`), an applied folder deleted fails (`was deleted`), and a new
 folder that sorts before the newest fails. `schema.prisma` gaining a model with no
 migration fails with the statement that is missing. `SHADOW_DATABASE_URL` unset
-fails, and one that is not `localhost` is refused.
+fails, and one that is not the database `migrations_shadow` on `localhost` is
+refused.
 
 **What the gate refuses.** Every one of these exits 1 with its own message: `DROP
 COLUMN`, `DROP TABLE`, `DROP SCHEMA`, `DROP TYPE`, `DROP FUNCTION` of a ledger

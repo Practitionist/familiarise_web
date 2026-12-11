@@ -71,7 +71,7 @@ it("archives the creator's products, drops the buyer's unpaid rows and purges fi
     },
   });
   expect(updateMany).toHaveBeenCalledWith({
-    where: { reporterId: "u1" },
+    where: { reporterId: "u1", resolvedAt: { not: null } },
     data: { reason: "[erased]" },
   });
 

@@ -101,7 +101,7 @@ jobs:
             fi
           fi
           db=true
-          if [ "$full" = false ] && ! grep -zEq '^(prisma/|scripts/ci/(check-db|check-migrations|migration-ddl-exceptions)|scripts/db/|lib/db/|lib/prisma(-extensions|-sso-secret-extension)?\.ts$|jest\.db\.config|__tests__/db/|\.github/workflows/ci\.yaml$)' /tmp/all.z; then db=false; fi
+          if [ "$full" = false ] && ! grep -zEq '^(prisma/|scripts/ci/(check-db|check-migrations|database-target|migration-ddl-exceptions)|scripts/db/|lib/db/|lib/prisma(-extensions|-sso-secret-extension)?\.ts$|jest\.db\.config|__tests__/db/|\.github/workflows/ci\.yaml$)' /tmp/all.z; then db=false; fi
           echo "full=$full" >> "$GITHUB_OUTPUT"
           echo "db=$db" >> "$GITHUB_OUTPUT"
 
@@ -183,14 +183,14 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
           DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
-          SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci_shadow
+          SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/migrations_shadow
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
         # Every event compares against a base: the PR base, the pre-push tip, or dev for a
         # manual run. A base that is not a commit here (a new branch's zero SHA) fails the gate.
         run: |
-          docker exec pg createdb -U postgres ci_shadow
+          docker exec pg createdb -U postgres migrations_shadow
           case "$EVENT" in
             pull_request) base="origin/${BASE_REF}" ;;
             push) base="$BEFORE" ;;
@@ -442,8 +442,14 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Load environment
-        # Same-repo only: see the note on the `checks` job.
-        run: echo "${{ secrets.ENV_FILE }}" | base64 -d > .env
+        # Same-repo only: see the note on the `checks` job. The build prerenders, so it reads
+        # the development database: dotenv keeps the last value, which overrides ENV_FILE's.
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: |
+          echo "${{ secrets.ENV_FILE }}" | base64 -d > .env
+          printf '\nDATABASE_URL="%s"\nDIRECT_URL="%s"\n' "$DATABASE_URL" "$DIRECT_URL" >> .env
 
       - name: Runner resources
         run: nproc && free -m

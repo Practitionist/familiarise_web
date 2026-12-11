@@ -667,8 +667,7 @@ rate-card couldn't already express. Finance dashboards now read in
 SELECT
   p.type,
   cpc.cycle,
-  cpc."creditsPerCycle",
-  cpc."minimumCreditsPerPeriod"
+  cpc."creditBudgetPaise"
 FROM "Program" p
 JOIN "CreditPoolConfig" cpc ON cpc."programId" = p.id
 WHERE p."contractId" IN (
@@ -678,8 +677,7 @@ WHERE p."contractId" IN (
 );
 ```
 
-Expect `cycle='MONTHLY'`, `creditsPerCycle=1000`,
-`minimumCreditsPerPeriod=NULL`.
+Expect `cycle='MONTHLY'` and `creditBudgetPaise` holding the cycle budget in paise. NEEDS A PERSON: confirm the paise figure the wizard stores for the "1000 credits" entered here.
 
 Schema sanity check:
 
@@ -688,8 +686,7 @@ SELECT column_name FROM information_schema.columns
 WHERE table_name = 'CreditPoolConfig' ORDER BY ordinal_position;
 ```
 
-Expect: `programId`, `cycle`, `creditsPerCycle`,
-`minimumCreditsPerPeriod`. Specifically, `creditValuePaise` and
+Expect the columns of `CreditPoolConfig` in `prisma/schema.prisma` (`programId`, `cycle`, `creditBudgetPaise`, and the overage columns). Specifically, `creditsPerCycle`, `creditValuePaise` and
 `premiumMultiplier` should NOT appear.
 
 **Watch for.** The Programs page UI label should show "1000 credits
@@ -973,7 +970,7 @@ SELECT
   ba."fundingSource",
   ba."creditLimitPaise",
   cpc.cycle,
-  cpc."creditsPerCycle"
+  cpc."creditBudgetPaise"
 FROM "Organization" o
 JOIN "BillingAccount" ba ON ba."ownerOrgId" = o.id
 JOIN "Contract" c ON c."organizationId" = o.id
@@ -983,7 +980,7 @@ WHERE o.slug = 'tour-2026-04-25-invoice-pool';
 ```
 
 Expect `fundingSource='INVOICE'`, `creditLimit=2500000`,
-`cycle='QUARTERLY'`, `creditsPerCycle=2000000`.
+`cycle='QUARTERLY'`, `creditBudgetPaise` equal to the budget the program was created with (paise).
 
 **Watch for.** Booking against this program will write
 `PaymentLeg.source='INVOICE_ACCRUAL'`, NOT `WALLET` (because there's
@@ -1104,7 +1101,7 @@ observed).
 ```sql
 -- No bogus or v2 programs landed in the DB
 SELECT COUNT(*) FROM "Program"
-WHERE type IN ('PROJECT', 'RETAINER');
+WHERE type::text NOT IN ('LICENSED_SEAT', 'CREDIT_POOL');
 
 SELECT COUNT(*) FROM "Program" p
 JOIN "Contract" c ON c.id = p."contractId"
@@ -1140,7 +1137,7 @@ stepping on each other.
 the IIT-students shape) and flip `canHost = true`. Add 2 EXPERT
 memberships pointing at fake `ConsultantProfile` rows we create via
 Supabase MCP. Configure an `OrganizationPayoutAccount` and a
-`RateCard` (`platformBps=1000, orgBps=1000, consultantBps=8000` —
+`RateCard` (`platformBps=1000, orgBps=1000, expertBps=8000` —
 the standard 10/10/80 split). The org now sponsors student coaching
 AND hosts professors who sell sessions externally.
 
@@ -1170,7 +1167,7 @@ SELECT
   o."canSponsor",
   o."canHost",
   (SELECT COUNT(*) FROM "Membership" m
-    WHERE m."organizationId" = o.id AND m.role = 'EXPERT') AS expert_count,
+    WHERE m."organizationId" = o.id AND m.persona = 'EXPERT') AS expert_count,
   rc."platformBps",
   rc."orgBps",
   rc."expertBps"
@@ -1182,7 +1179,7 @@ WHERE o.slug = 'tour-2026-04-25-wallet-pool';
 ```
 
 Expect `canSponsor=t, canHost=t, expert_count=2, platformBps=1000,
-orgBps=1000, consultantBps=8000`.
+orgBps=1000, expertBps=8000`.
 
 **Watch for.** The Sponsor side (wallet pool) and the Host side
 (rate card + experts) live on separate DB rows that DON'T cross-link
@@ -1343,12 +1340,12 @@ OWNER (typically an exec) only signs off on contract-level changes.
 
 ```sql
 INSERT INTO "User" (id, email, name, role, "emailVerified", "createdAt", "updatedAt")
-VALUES (gen_random_uuid()::text, 'tour-2026-04-25-maintainer@example.com',
-        'Tour Maintainer', 'LEARNER', true, now(), now())
+VALUES (uuidv7(), 'tour-2026-04-25-maintainer@example.com',
+        'Tour Maintainer', 'USER', true, now(), now())
 ON CONFLICT (email) DO NOTHING;
 
 INSERT INTO "Membership" (id, "organizationId", "userId", role, status, "createdAt", "updatedAt")
-SELECT gen_random_uuid()::text,
+SELECT uuidv7(),
        (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme'),
        (SELECT id FROM "User" WHERE email = 'tour-2026-04-25-maintainer@example.com'),
        'MAINTAINER', 'ACTIVE', now(), now()
@@ -1465,7 +1462,7 @@ yet — that's expected for a fresh tour learner; the page must not
 the page filter to `membershipId = <this LEARNER's membership>`:
 
 ```sql
-SELECT pa.id, pa."sessionsUsed", pa."periodStart", pa."periodEnd"
+SELECT pa.id, pa."engagementsUsed", pa."periodStart", pa."periodEnd"
   FROM "ProgramAssignment" pa
   JOIN "Membership" m ON m.id = pa."membershipId"
  WHERE m."userId" = (SELECT id FROM "User" WHERE email = 'tour-2026-04-25-learner@example.com');
@@ -1856,19 +1853,19 @@ upload endpoint.
 **INVOICE_PAID transactional discipline (PR-1b / #700 LED-1).**
 Trigger a Razorpay invoice-payment webhook for the ISSUED invoice and
 confirm BOTH writes commit together: invoice → PAID AND a matching
-`SettlementLedgerEntry(kind='INVOICE_PAID')` row.
+`LedgerTransaction(kind='INVOICE_PAID')` journal row.
 
 ```sql
 -- After the webhook lands:
-SELECT inv.status, inv."paidAt", sle.id AS settlement_id, sle."amountPaise"
+SELECT inv.status, inv."paidAt", lt.id AS journal_id, lt."idempotencyKey"
 FROM "OrganizationInvoice" inv
-LEFT JOIN "SettlementLedgerEntry" sle
-  ON sle."invoiceId" = inv.id AND sle.kind = 'INVOICE_PAID'
+LEFT JOIN "LedgerTransaction" lt
+  ON lt."invoiceId" = inv.id AND lt.kind = 'INVOICE_PAID'
 WHERE inv.id = '<invoiceId>';
 ```
 
-Expect `status='PAID'`, `paidAt` populated, AND `settlement_id`
-non-null with `amountPaise = inv.totalPaise`. Pre-PR-1b a transient
+Expect `status='PAID'`, `paidAt` populated, AND `journal_id`
+non-null. Pre-PR-1b a transient
 DB error on the settlement insert would have left the invoice PAID
 with `settlement_id=NULL` (silent ledger drift); post-PR-1b they
 share a transaction and either both commit or both roll back.
@@ -1914,32 +1911,31 @@ popup.
 ```sql
 SELECT
   ba."walletBalancePaise",
-  we."deltaPaise",
-  we.reason,
-  we."providerOrderId"
+  wt."amountPaise",
+  wt.status,
+  wt."gatewayOrderId"
 FROM "BillingAccount" ba
-JOIN "WalletEntry" we ON we."billingAccountId" = ba.id
+JOIN "WalletTopUp" wt ON wt."billingAccountId" = ba.id
 WHERE ba."ownerOrgId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-wallet-seat')
-ORDER BY we."createdAt" DESC LIMIT 1;
+ORDER BY wt."createdAt" DESC LIMIT 1;
 ```
 
-Expect a `WalletEntry` with `deltaPaise=10000`, `reason='TOPUP'`,
-`providerOrderId` populated. Confirm `walletBalance=10000` after
+Expect a `WalletTopUp` with `amountPaise=10000`, `status='CONFIRMED'`,
+`gatewayOrderId` populated. Confirm `walletBalancePaise=10000` after
 the credit.
 
-Also verify the FundingLedgerEntry mirror:
+Also verify the journal transaction:
 
 ```sql
-SELECT "deltaPaise", reason, "balanceAfterPaise"
-FROM "FundingLedgerEntry"
-WHERE "billingAccountId" = (
-  SELECT id FROM "BillingAccount"
-  WHERE "ownerOrgId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-wallet-seat')
-)
-ORDER BY "createdAt" DESC LIMIT 1;
+SELECT t.kind, t."idempotencyKey", a.kind AS account, e.direction, e."amountPaise"
+FROM "LedgerTransaction" t
+JOIN "LedgerEntry" e ON e."transactionId" = t.id
+JOIN "LedgerAccount" a ON a.id = e."accountId"
+WHERE t.kind = 'TOPUP'
+ORDER BY t."postedAt" DESC, e."createdAt" DESC LIMIT 2;
 ```
 
-Expect `deltaPaise=10000`, `reason='TOPUP'`, `balanceAfterPaise=10000`.
+Expect a `TOPUP` transaction whose entries are for `amountPaise=10000`.
 
 **Watch for.** If the polling loop times out before the webhook
 arrives (test mode is usually instant; production occasionally
@@ -2285,12 +2281,12 @@ checks).
 **Verify.**
 
 ```sql
-SELECT id, scope, ok, "durationMs", summary, findings
+SELECT id, scope, "isBalanced", "durationMs", summary, findings
 FROM "LedgerReconciliationReport"
 ORDER BY "runAt" DESC LIMIT 1;
 ```
 
-Expect `ok=true` (no drift) for our tour data. Inspect `summary` to
+Expect `isBalanced=true` (no drift) for our tour data. Inspect `summary` to
 confirm all six counters > 0 (or at least the ones the tour data
 should populate): `accountsChecked`, `assignmentsChecked`,
 `subscriptionsChecked`, `paymentsChecked`, `payoutsChecked`,
@@ -2347,11 +2343,11 @@ Expect a finding with `kind='PROGRAM_ASSIGNMENT_ENGAGEMENTS_DRIFT'`,
 After the restore + re-run:
 
 ```sql
-SELECT ok FROM "LedgerReconciliationReport"
+SELECT "isBalanced" FROM "LedgerReconciliationReport"
 ORDER BY "runAt" DESC LIMIT 1;
 ```
 
-Expect `ok=true`.
+Expect `isBalanced=true`.
 
 **Watch for.** The `expectedPaise` / `actualPaise` field names
 hold session counts here, not paise — see the comment in

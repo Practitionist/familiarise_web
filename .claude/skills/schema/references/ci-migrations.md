@@ -29,16 +29,20 @@ still **inert**, as the last column says.
   `prisma/migrations` folder fails too, because the base still has it.
 - Outside a `_contract` folder the script refuses the destructive DDL listed in
   `migration-tooling-framework.md`, section 2, a `DELETE` or `UPDATE` with no
-  `WHERE` of its own (a CTE or a `DO` body counts), a `GRANT` to `anon`,
+  `WHERE` of its own (a CTE or a `DO` body counts), a `MERGE` with a `DELETE` or
+  `UPDATE` action whatever its conditions, a `GRANT` to `anon`,
   `authenticated` or `PUBLIC`, `DISABLE TRIGGER`,
   `DISABLE ROW LEVEL SECURITY`, `ENABLE REPLICA TRIGGER` or `RULE`, and
   `SET session_replication_role`, which stops ordinary triggers from firing. A
   `WHERE` in a subquery or another CTE does not count, and neither does one in
   a comment or a string.
-- The shadow database is `ci_shadow` in the same throwaway `postgres:17`
+- The shadow database is `migrations_shadow` in the same throwaway `postgres:17`
   container; `prisma.config.ts` passes `SHADOW_DATABASE_URL` as Prisma's
-  `shadowDatabaseUrl` only when it is set, and the script refuses any shadow URL
-  that is not localhost.
+  `shadowDatabaseUrl` only when it is set. The diff **wipes** that database, so
+  the script refuses any shadow URL that is not a database of that exact name on
+  localhost, and refuses when `DATABASE_URL` or `DIRECT_URL` names
+  `migrations_shadow`. `scripts/dev/db-tier-local.sh` creates one in its own
+  container and runs the gate before the tests.
 - The schema-inexpressible objects it ignores in the diff are the
   `NULLS NOT DISTINCT` unique indexes the history creates and keeps.
 - git is resolved from a fixed path (`scripts/ci/git-bin.ts`), and every ref
@@ -119,11 +123,12 @@ The gate reads Netlify's `CONTEXT`:
 | `deploy-preview` | a pull request             | Warn with a banner, then build |
 | anything else    | —                          | Refuse                         |
 
-It runs `prisma migrate status` against `DIRECT_URL`, so `DIRECT_URL` must be
+First it refuses, in every context, a build whose `DATABASE_URL` (what the app
+reads) and `DIRECT_URL` (what the gate reads) name different projects or
+databases. Then it runs `prisma migrate status` against `DIRECT_URL`, so `DIRECT_URL` must be
 set in the build environment of every Netlify context: production points at the
-production project, the others at the development project. Without it the
-placeholder URL in `prisma.config.ts` fails with `P1001`, which refuses the
-build (and warns on a preview).
+production project, the others at the development project. Without it the build
+is refused.
 
 Only Netlify runs the check. The Docker image (`Dockerfile`) and any other host
 that serves traffic need the same step before the cutover.
@@ -147,8 +152,10 @@ Prisma bump.
   the preflight job refuses, so GitHub never creates them unprotected.
 - The URL is the Supabase **session pooler**, because GitHub-hosted runners are
   IPv4-only and DDL needs session mode (`supabase.md`). Its user is
-  `postgres.<project ref>`, which is what the `DATABASE_PROJECT_REF` check
-  matches. Never set `DATABASE_PROJECT_REF` at the repository level.
+  `postgres.<project ref>`. `scripts/ci/database-target.ts` parses the URL and
+  refuses the run unless that project equals `DATABASE_PROJECT_REF` exactly and
+  the database is `postgres`; a ref elsewhere in the URL, such as the password,
+  does not count. Never set `DATABASE_PROJECT_REF` at the repository level.
 - Before the gate, the job runs `check-migrations.ts <base> --files-only`, which
   compares the history with the commit this branch last migrated from. The
   preflight job finds that commit as the head of the last successful
@@ -186,6 +193,10 @@ migration fails".
 - **pgfence on the pending folders.** Replaced by the repository's own DDL
   classification for compatibility and by Squawk for lock risk. Neither runs in
   the job that holds the database secret.
+- **Searching the URL's text for the project ref.** A URL of another project
+  with the ref in its password or a parameter passed.
+- **Any localhost database as the shadow.** One server answers to several
+  loopback names, so the diff could wipe the database being checked.
 - **An optional base ref.** Without one the script skipped the applied-history
   check and passed.
 - **The folder name as the only contract gate.** A wrapped `DROP COLUMN` in an

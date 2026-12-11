@@ -79,6 +79,7 @@ describe("a report with a moderation action", () => {
     const report = await prisma.moderationReport.create({
       data: {
         type: "PROFILE",
+        status: "DISMISSED",
         reason: "Database tier report",
         description: "Free text with a phone number",
         contentText: "The reported message",
@@ -109,9 +110,7 @@ describe("a report with a moderation action", () => {
       await supportRetainedHistoryCount(prisma, target.userId),
     ).toBeGreaterThan(0);
 
-    await prisma.$transaction((tx) =>
-      scrubSupportPiiTx(tx, reporter.userId, new Date()),
-    );
+    await prisma.$transaction((tx) => scrubSupportPiiTx(tx, reporter.userId));
     expect(
       await prisma.moderationReport.findUniqueOrThrow({
         where: { id: report.id },
