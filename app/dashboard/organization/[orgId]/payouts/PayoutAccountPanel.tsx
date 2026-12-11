@@ -16,6 +16,7 @@ import { useToast } from "@/hooks/use-toast";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
 import type { Tone } from "@/lib/ui/tone";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
+import { PAYOUT_ACCOUNT_WAIT_COPY } from "@/lib/payments/payouts/payout-requirements";
 
 type AccountStatus =
   "PENDING_VERIFICATION" | "VERIFIED" | "FAILED_VERIFICATION" | "SUSPENDED";
@@ -185,6 +186,9 @@ function AccountForm({
           autoCapitalize: "characters",
         })}
       </div>
+      <p className="rounded-lg bg-muted/40 px-3 py-2 text-sm">
+        {PAYOUT_ACCOUNT_WAIT_COPY}
+      </p>
       <p className="text-xs text-muted-foreground">
         The full account number goes to our payout partner once to confirm the
         account with a ₹1 test deposit. We keep only its last four digits.

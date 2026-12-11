@@ -20,12 +20,7 @@ import { Refusal } from "@/lib/errors/refusal";
 import { PaymentError } from "@/lib/payments/core/types";
 import { PaymentGateway, PayoutAccountType, Prisma } from "@prisma/client";
 import { PAYOUT_ACCOUNT_SAFE_SELECT } from "@/lib/data/consultant-payout-setup";
-import {
-  consultantDefaultSwitchStamp,
-  consultantPayoutFreezeUrl,
-  emailPayoutAccountChanged,
-  lockExpertPayoutDefault,
-} from "./payout-account-change";
+import { saveExpertPayoutAccount } from "./payout-account-change";
 import {
   getRazorpayPayoutsService,
   isRazorpayPayoutsConfigured,
@@ -177,19 +172,6 @@ async function persistVerifiedAccount(
   );
   if (settled) return settled;
 
-  // The same bank account proved by an earlier validation.
-  const existing = await prisma.payoutAccount.findFirst({
-    where: {
-      expertProfileId: consultantProfileId,
-      provider: PaymentGateway.RAZORPAY,
-      accountNumberLast4,
-      ifscCode: ifsc,
-      isVerified: true,
-    },
-    select: PAYOUT_ACCOUNT_SAFE_SELECT,
-  });
-  if (existing) return { status: "verified", account: existing };
-
   const profile = await prisma.expertProfile.findUniqueOrThrow({
     where: { id: consultantProfileId },
     select: {
@@ -221,45 +203,29 @@ async function persistVerifiedAccount(
     bankAccount: { name: holderName, ifsc, accountNumber },
   });
 
-  // A verified account takes the default slot unless a verified default
-  // already holds it — otherwise a pending manual entry would keep payouts
-  // blocked after the consultant had just proved a working account.
-  const currentDefault = await prisma.payoutAccount.findFirst({
-    where: { expertProfileId: consultantProfileId, isDefault: true },
-    select: { isVerified: true },
-  });
-  const becomesDefault = !currentDefault?.isVerified;
-  const data = {
+  const id = await saveExpertPayoutAccount({
     expertProfileId: consultantProfileId,
-    provider: PaymentGateway.RAZORPAY,
-    accountType: PayoutAccountType.BANK_ACCOUNT,
-    accountHolderName: holderName,
-    bankName: bankName ?? undefined,
-    accountNumberLast4,
-    ifscCode: ifsc,
-    razorpayContactId: contactId,
-    razorpayFundAccId: fundAccount.id,
-    fundAccountValidationId: validation.id,
-    isVerified: true,
-    isDefault: becomesDefault,
-  };
-  try {
-    return await createVerifiedAccount(
-      consultantProfileId,
-      data,
-      profile.userId,
-    );
-  } catch (error) {
-    // A poll whose lock expired lost the race on the validation id: answer with the winner's row.
-    if (isUniqueViolation(error, "fundAccountValidationId")) {
-      const winner = await accountForValidation(
-        consultantProfileId,
-        validation.id,
-      );
-      if (winner) return winner;
-    }
-    throw error;
-  }
+    payeeUserId: profile.userId,
+    details: {
+      provider: PaymentGateway.RAZORPAY,
+      accountType: PayoutAccountType.BANK_ACCOUNT,
+      accountHolderName: holderName,
+      bankName: bankName ?? undefined,
+      accountNumberLast4,
+      ifscCode: ifsc,
+      razorpayContactId: contactId,
+      razorpayFundAccId: fundAccount.id,
+      fundAccountValidationId: validation.id,
+    },
+    verified: true,
+    // Otherwise a pending manual entry would keep payouts blocked after the expert proved a working account.
+    replacesUnverifiedDefault: true,
+  });
+  const account = await prisma.payoutAccount.findUniqueOrThrow({
+    where: { id },
+    select: PAYOUT_ACCOUNT_SAFE_SELECT,
+  });
+  return { status: "verified", account };
 }
 
 async function accountForValidation(
@@ -274,48 +240,6 @@ async function accountForValidation(
     select: PAYOUT_ACCOUNT_SAFE_SELECT,
   });
   return account ? { status: "verified", account } : null;
-}
-
-function isUniqueViolation(error: unknown, field: string): boolean {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
-  if (error.code !== "P2002") return false;
-  return JSON.stringify(error.meta ?? {}).includes(field);
-}
-
-async function createVerifiedAccount(
-  consultantProfileId: string,
-  data: Prisma.PayoutAccountUncheckedCreateInput,
-  payeeUserId: string,
-): Promise<ReversePennyDropOutcome> {
-  if (!data.isDefault) {
-    const account = await prisma.payoutAccount.create({
-      data,
-      select: PAYOUT_ACCOUNT_SAFE_SELECT,
-    });
-    return { status: "verified", account };
-  }
-  // Two writes on the tx client only (PG_POOL_MAX=1): one default at a time.
-  const { account, stamp } = await prisma.$transaction(async (tx) => {
-    await lockExpertPayoutDefault(tx, consultantProfileId);
-    const next = await consultantDefaultSwitchStamp(
-      tx,
-      consultantProfileId,
-      null,
-    );
-    await tx.payoutAccount.updateMany({
-      where: { expertProfileId: consultantProfileId, isDefault: true },
-      data: { isDefault: false },
-    });
-    const created = await tx.payoutAccount.create({
-      data: { ...data, ...next },
-      select: PAYOUT_ACCOUNT_SAFE_SELECT,
-    });
-    return { account: created, stamp: next };
-  });
-  if (stamp.payoutsAllowedFromAt) {
-    await emailPayoutAccountChanged([payeeUserId], consultantPayoutFreezeUrl());
-  }
-  return { status: "verified", account };
 }
 
 interface ValidationWebhookEntity {
