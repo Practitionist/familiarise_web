@@ -66,7 +66,7 @@ Verify the critical files in this repo:
    - Verifies `x-razorpay-signature` via `verifyRazorpayWebhookSignature(body, signature)` using `RAZORPAY_WEBHOOK_SECRET` (and `RAZORPAY_WEBHOOK_SECRET_PREVIOUS`).
    - Deduplicates via `WebhookEvent` using a deterministic body-derived `eventId` (ignoring the unsigned `x-razorpay-event-id` header).
 2. **Webhook dispatch & schema (`app/api/webhooks/razorpay-dispatch.ts`, `schemas/webhooks/razorpay.ts`)**:
-   - Dispatches `payment.captured`, `payment.authorized`, `payment.failed`, `order.paid`, `refund.*` (`created`, `processed`, `failed`, `speed_changed`), all 6 `payment.dispute.*` events, `payout.*` (`initiated`, `updated`, `processed`, `reversed`, `failed`, `rejected`, `queued`, `pending`, `cancelled`), and `fund_account.validation.*` (`completed`, `failed`).
+   - Dispatches `payment.captured`, `payment.failed`, `order.paid`, `refund.*` (`created`, `processed`, `failed`, `speed_changed`), all 6 `payment.dispute.*` events, `settlement.processed` (logged only; it changes no row), `payout.*` (`initiated`, `updated`, `processed`, `reversed`, `failed`, `rejected`, `queued`, `pending`, `cancelled`), and `fund_account.validation.*` (`completed`, `failed`). `payment.authorized` is not handled. The exact dashboard subscription lists are checklist 1.3 of `docs/finance/70-operations/07-go-live-checklist.md`, pinned to the dispatcher by `__tests__/payments/webhook-subscription-list.test.ts`.
    - Unhandled events return `200` (`status: "ignored"`).
 3. **Timing-safe signature comparisons (`lib/payments/core/razorpay.ts`)**:
    - Both `verifyRazorpaySignature` and `verifyRazorpayWebhookSignature` check `Buffer.byteLength` equality before calling `crypto.timingSafeEqual`.

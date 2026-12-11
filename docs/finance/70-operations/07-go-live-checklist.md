@@ -4,12 +4,14 @@ type: how-to
 band: 70-operations
 audience: sde3
 status: live
-last-reviewed: 2026-11-11
+last-reviewed: 2026-12-10
 ---
 
 # Money go-live checklist
 
 Use this page to take the money subsystem from sandbox to real money: first the collection side (Razorpay accepting real cards and UPI), then the disbursement side (RazorpayX paying real people). The two can be cut over together or separately. Each section ends with the proof that the step worked, because the failure mode at go-live is not a crash but a wrong amount or a wrong recipient on a path that was never exercised with live credentials. Items that live in the Razorpay dashboards rather than in code are marked "dashboard"; record a screenshot or a signed delivery log against the cutover issue for each.
+
+This is the one cutover checklist. The go-live skill, the README highlights, the Razorpay go-live playbook and the Razorpay agents index it and link here; where one of them disagrees with this page, this page is right and the other is fixed.
 
 **Resume the paused job fleet first (paused 2026-11-05 to save invocations on mock data).** Set `ops:active_cron_platform` to `netlify` through the audited admin route `POST /api/admin/system-jobs/fleet-switch` ([how](../../deployment/emergency-failback-runbook.md#setting-the-switch)), or delete the key in Upstash when the app is down. Confirm a new production `cron-tick` row appears. Then unpause the Better Stack tick heartbeat, digest heartbeat, `sentry-canary` heartbeat (to create; after the unpause it needs one accepted canary run by hand and status `up`) and probe monitor, and re-enable the Sentry `cron-tick` monitor and uptime detector. The exact commands are in [the pause decision](../../decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md#how-to-resume-go-live-or-any-time). Do this before Part 1: the digest checks in 1.2 and Part 3, and the job-freshness monitor in 2.1, all need the fleet running. The automatic refund of a capture that lands on an order we already closed, when its webhook is lost, also runs only once the fleet is running: `reconcile-payment-status` re-reads orders closed in the last 72 hours ([the reconciler re-reads closed orders](../../decisions/2026-11-21-reconciler-rereads-closed-orders.md)). Until then such a capture is refunded by hand from its order id.
 
@@ -35,6 +37,7 @@ The owner's booking gate of 3 Dec 2026 (classes and paid plans are not promoted 
 - **Precondition.** The database the production site reads and writes is a separate Postgres from the one that deploy previews, the `dev` branch deploy and local checkouts use, and it holds no test-mode money rows. Owner decision of 2026-12-01: the split is tied to turning on live keys, not to the arrival of customers. Today one Supabase project serves every environment ([the environment split](../../start-here/10-environment-split.md), [the database split plan](../../deployment/db-split-plan.md)).
 - **Which project is production.** Owner decision of 2026-12-02: two Supabase projects, not branching. Production is a **new** project that starts empty and is built with `prisma migrate deploy` from the versioned migration history, so it waits for the cutover to versioned migrations **(planned)**. Today's shared project becomes the dev and preview database and keeps its test rows. Every query below therefore runs on the new production project, where each must return nothing.
 - **Who.** The owner. The split writes to databases, so no agent runs it (`AGENTS.md` section 2.3). The mechanics are in the split plan.
+- **Backups.** Supabase Free has none; the production project's backup posture is the owner's choice (pending) and must be recorded before the live keys.
 - **What it protects against.** Test-mode earnings and test owed-refund markers being paid with real money after cutover. A test-mode checkout leaves a `ConsultantEarnings` row (an `OrganizationEarnings` row for a host organisation), and a test-mode refund that Razorpay could not honour leaves a `Payment.refundOwedKey` marker. The weekly batch claims earnings that are `READY` with no payout row at all (`BATCHABLE_EARNINGS` in `lib/payments/payouts/payout-service.ts`, and the same predicate in `createOrgPayoutBatches` and `createOrgPayoutBatch` in `lib/payments/payouts/org-payout-service.ts`), and an earning that is still `PENDING`, `HELD` or `PENDING_TRUST` becomes `READY` later when its hold passes or is released. So a payout row is not needed for a test earning to be paid: a ₹1,686.74 `READY` earning with no payout row is claimed by the first batch after `ENABLE_LIVE_PAYOUTS`. Issue 2210's comments record the same risk in practice: three test earnings (₹1,686.74, ₹1,686.74 and ₹1,568.17) were already batched into `APPROVED` consultant payouts, and five spent owed-refund markers (for example ₹2,487.94 on an order the gateway answered "No payment found for this order") sat in the shared database.
 - **How a test capture is told from a live one.** Row by row, it is not, in today's schema. Razorpay's mode is read from the key at run time (`razorpayKeyMode` in `lib/payments/core/razorpay-key-mode.ts`) and is not stored on the `Payment`, the earning or the webhook row, and the gateway ids look the same in both modes. `Payment.isMockPayment` does not settle it either, because it is a rail signal (which checkout path wrote the row), not proof about the money. The checkout writer sets it to `isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment` (`writeCheckoutPayment`, `lib/payments/checkout/commit/payment-row.ts`), so one column covers three different things:
   - the development-only Mock Pay button (honoured only when `NODE_ENV` is `development`; the intent is an `order_mock_` id and the gateway is never called). This is the only case that is test data;
@@ -148,13 +151,15 @@ The owner's booking gate of 3 Dec 2026 (classes and paid plans are not promoted 
 ### 1.1 Account (dashboard)
 
 - Razorpay Payments is activated, and the settlement bank account is the platform's current account with a beneficiary name that matches the registered entity exactly.
-- The platform GSTIN is recorded on Razorpay, so the monthly fee invoices carry input tax credit. This is separate from the consumer and organisation tax invoices the platform mints itself.
+- Once `PLATFORM_GSTIN` is set, the platform GSTIN is recorded on Razorpay, so the monthly fee invoices carry input tax credit. This is separate from the consumer and organisation tax invoices the platform mints itself. While the platform is unregistered there is no GSTIN to record. `postGatewayFee` (`lib/payments/ledger/gateway-fee.ts`) still books the GST part of every Razorpay fee to `GST_INPUT_CREDIT`, whatever the regime; whether an unregistered platform may carry it there or must expense it is a question for the accountant (owner choice pending).
+- The payment methods the live account has enabled are the ones checkout offers: Standard Checkout shows the account's enabled methods, and `buildCheckoutOptions` (`lib/payments/client/checkout-options.ts`) only hides EMI where asked. Confirm UPI and cards are enabled (the tests in 1.6 use both) and record the enabled list against the cutover issue.
 - International cards, if you accept them, are enabled and the cross-border limits are understood. The platform still settles in INR only; see [the gateway page](../10-money-in/04-razorpay-gateway-and-currency.md).
 - The dashboard's Default Refund Speed no longer affects API refunds: every refund the app sends states `speed: "normal"` (`postRefund`, `lib/payments/core/razorpay.ts`), so no app refund pays the instant-refund fee.
 
 ### 1.2 Keys and the test-key guard
 
 - Before the live keys go in, [Gate 1](#gate-1-a-separate-production-database-before-the-live-razorpay-keys) is met and the daily ops digest reads clean ([Part 3](#part-3-the-daily-ops-digest-reads-clean)). Live collection keys are what turn a standing config skip into a page, except the expected GST skips while `PLATFORM_GSTIN` is unset.
+- Before the live keys go in, the payment alerts in [1.7](#17-sentry-alerts-for-payments) exist and each has sent its test notification, so the first live failure reaches a person.
 - `RAZORPAY_KEY_ID` and `RAZORPAY_SECRET` hold the live pair (`rzp_live_...`). `NEXT_PUBLIC_RAZORPAY_KEY_ID` holds the same key id. A secret is never given a `NEXT_PUBLIC_` prefix.
 - `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION` is deleted from production. While it is unset, `lib/payments/core/razorpay.ts` throws `RAZORPAY_TEST_KEY_IN_PRODUCTION` at boot if a test key ever reaches production; set to `true` it only logs, which is for a pre-launch deploy that must not move money.
 - `RAZORPAY_WEBHOOK_SECRET` holds the live payment-webhook secret.
@@ -162,14 +167,48 @@ The owner's booking gate of 3 Dec 2026 (classes and paid plans are not promoted 
 
 ### 1.3 Webhooks (dashboard)
 
-Both products post to the same endpoint, `https://<production-host>/api/webhooks/razorpay`, each signed with its own secret.
+Both products post to the same endpoint, `https://<production-host>/api/webhooks/razorpay`, each signed with its own secret. Subscribe each live dashboard to exactly the events below, ticked one by one. Never tick a whole group such as `payment.*` or `payout.*`: a group adds events the dispatcher does not handle (for example `payment.authorized`), which it only logs as unhandled. The two lists are the `case` labels of the event switch in `app/api/webhooks/razorpay-dispatch.ts`, split by `isPayoutEventName`; `__tests__/payments/webhook-subscription-list.test.ts` fails when the switch and these two blocks differ, so a new handler and its subscription land together.
 
-| Product           | Secret                     | Events to subscribe (the ones `razorpay-dispatch.ts` handles)                                                                                                                                                                                         |
-| ----------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Razorpay Payments | `RAZORPAY_WEBHOOK_SECRET`  | `payment.captured`, `order.paid`, `payment.failed`, `refund.created`, `refund.processed`, `refund.failed`, `refund.speed_changed`, `payment.dispute.created`, `.under_review`, `.action_required`, `.won`, `.lost`, `.closed`, `settlement.processed` |
-| RazorpayX         | `RAZORPAYX_WEBHOOK_SECRET` | `payout.initiated`, `.queued`, `.pending`, `.processed`, `.updated`, `.failed`, `.reversed`, `.rejected`, `.cancelled`, `fund_account.validation.completed`, `fund_account.validation.failed`                                                         |
+Razorpay Payments, signed with `RAZORPAY_WEBHOOK_SECRET` (14 events):
 
-The RazorpayX secret is tried only for `payout.*` and `fund_account.*` events (`isPayoutEventName`, `app/api/webhooks/razorpay/signature.ts`), so a leaked RazorpayX secret cannot forge a `payment.captured`. Set the monitored alert email on both dashboards: Razorpay retries a non-2xx answer with backoff for 24 hours, and a receiver that answers 503 while its database is unreachable keeps that retry alive.
+```text
+payment.captured
+order.paid
+payment.failed
+refund.created
+refund.processed
+refund.failed
+refund.speed_changed
+payment.dispute.created
+payment.dispute.under_review
+payment.dispute.action_required
+payment.dispute.won
+payment.dispute.lost
+payment.dispute.closed
+settlement.processed
+```
+
+`settlement.processed` is logged only: the dispatcher writes the settlement id, amount and UTR to the function log and changes no row. Settlements are matched by `reconcile-gateway-settlements`, which reads Razorpay's settlement report.
+
+RazorpayX, signed with `RAZORPAYX_WEBHOOK_SECRET` (11 events):
+
+```text
+payout.initiated
+payout.queued
+payout.pending
+payout.processed
+payout.updated
+payout.failed
+payout.reversed
+payout.rejected
+payout.cancelled
+fund_account.validation.completed
+fund_account.validation.failed
+```
+
+The RazorpayX secret is tried only for `payout.*` and `fund_account.*` events (`isPayoutEventName`, `app/api/webhooks/razorpay/signature.ts`), so a leaked RazorpayX secret cannot forge a `payment.captured`. Set the monitored alert email on both dashboards: Razorpay retries a non-2xx answer with backoff for 24 hours, and a receiver that answers 503 while its database is unreachable keeps that retry alive. After 24 hours of failures Razorpay disables the webhook and emails the alert address, and the webhook stays off until someone enables it again in the dashboard ([Razorpay webhook best practices](https://razorpay.com/docs/webhooks/best-practices/)).
+
+**Evidence.** For each dashboard, a screenshot of the subscribed event list, matching the block above, recorded against the cutover issue; and, after the tests in 1.6, the dashboard's delivery log showing each test event answered 2xx.
 
 ### 1.4 Rotating a webhook secret without downtime
 
@@ -187,7 +226,7 @@ SELECT (SELECT count(*) FROM users WHERE "razorpayCustomerId" IS NOT NULL) AS cu
          WHERE "razorpayContactId" IS NOT NULL OR "razorpayFundAccountId" IS NOT NULL) AS organisation_payout_accounts;
 ```
 
-All three counts must be `0`. When they are, nothing else in this section is run.
+On the new production project the expected answer is `0`, `0`, `0`, and all three counts must be `0`. When they are, nothing else in this section is run.
 
 A count above `0` means ids were minted on this database under a test key, for example by a checkout or a payout account added on the production site while it still held test keys. The reset below applies only then, and only if no live key (`rzp_live_...`, Razorpay or RazorpayX) has ever been set in an environment that points at this database. The owner confirms that key history, records it against the cutover issue, and runs the reset once, in the cutover window, before the live keys go in.
 
@@ -208,10 +247,97 @@ COMMIT;
 
 `createRazorpayOrder` also clears a stale `users.razorpayCustomerId` and retries when Razorpay rejects a cross-mode customer id, so a missed row heals itself at the next checkout; the payout accounts do not, which is why the reset matters when the check finds rows.
 
-### 1.6 Proof for collection: two live ₹1 tests
+### 1.6 Proof for collection: the live ₹1 tests
 
-1. **₹1.00 checkout.** Pay ₹1 by UPI. Confirm the `Payment` is `SUCCEEDED`, the appointment is confirmed, the consumer tax invoice number is at most 16 characters, and `SELECT COALESCE(SUM(CASE WHEN direction = 'DEBIT' THEN "amountPaise" ELSE -"amountPaise" END), 0) FROM "LedgerEntry"` is `0`.
-2. **₹1.00 full refund.** Cancel the same booking for a full refund. Confirm the `Refund` becomes `SUCCEEDED` through the live `refund.processed` webhook, the credit note number is at most 16 characters, and the ledger imbalance is still `0`.
+Run these right after the live keys go in (1.2), with the alerts in 1.7 on, before the site takes a real customer. They prove the live path end to end at the smallest amount Razorpay accepts: `createRazorpayOrder` (`lib/payments/core/razorpay.ts`) refuses an order below 100 paise.
+
+**Setup.**
+
+- A dedicated test expert and a dedicated test learner on production, both controlled by the owner.
+- The ₹1 product is a paid trial. The test expert's subscription plan has its trial switched on with a trial price of 100 paise (₹1) or 200 paise (₹2). The plan editor takes any whole-paise trial price from 0 (`trialPriceSchema` in `schemas/plans.ts`) at or above the platform floor `PlatformPricingConfig.minTrialPricePaise` (0 by default), whereas a 1:1 consultation cannot be priced below ₹499 (`lib/payments/pricing/price-bounds.ts`).
+- Record **T0**, the UTC moment the live keys went in, against the cutover issue. The queries below and the rollback in 1.8 read from it.
+- Refund every test payment, so no test earning is left for a payout batch. The ₹499 consultation that funds the payout canary in 2.3 is not one of these tests and is not refunded.
+- A learner holds one live trial per expert at a time (`trial_one_blocking_per_pair_key`, `lib/trials/eligibility.ts`), and a cancelled trial frees the pair. So take each trial through to its refund (Test 2) before booking the next one, and cancel every test trial before its session time: a `COMPLETED` or `CONVERTED` trial also holds that index, so it blocks the pair for good.
+
+**Test 1: a ₹1 checkout makes no tax invoice.** As the test learner, book the trial and pay 100 paise by UPI; after Test 2 has refunded it, book it again and pay by card. While `PLATFORM_GSTIN` is unset, each `Payment` is `SUCCEEDED` with `gstRegime` `UNREGISTERED` and a tax amount of `0`, and no `ConsumerInvoice` exists for it, because checkout mints none while the platform is unregistered:
+
+```sql
+SELECT p.id, p."paymentStatus", p."gstRegime", p."taxAmount", p."gatewayPaymentId",
+       (SELECT count(*) FROM "ConsumerInvoice" i WHERE i."paymentId" = p.id) AS invoices
+FROM "Payment" p
+WHERE p."userId" = '<test learner id>' AND p."createdAt" >= '<T0, UTC>'
+ORDER BY p."createdAt";
+```
+
+**Test 2: a full refund makes no credit note, and the ledger balances.** As the test expert, cancel each test trial from its cancel dialog. An expert's cancel quotes the full amount; check the quote before confirming. Each `Refund` becomes `SUCCEEDED` through the live `refund.processed` webhook, no `ConsumerCreditNote` exists (there is no invoice to credit), and the ledger imbalance is `0`. The ledger has one `direction` and one `amountPaise` column per entry, not a debit and a credit column:
+
+```sql
+SELECT COALESCE(SUM(CASE WHEN direction = 'DEBIT' THEN "amountPaise" ELSE -"amountPaise" END), 0) AS imbalance_paise
+FROM "LedgerEntry";
+```
+
+**Test 3: a failed attempt and an abandoned checkout.** Book the trial again, decline the first attempt in the UPI app, then pay on the same checkout: the `payment.failed` event is processed, the order ends with one capture and a `SUCCEEDED` `Payment`, and it is refunded as in Test 2. Last, book it once more and close the checkout without paying: Razorpay holds no payment for that order, and the unpaid trial holds the pair until the learner cancels it or `expire-unpaid-trials` ends it when its pay window lapses.
+
+**Test 4: webhook evidence.** Each dashboard's delivery log shows every event for the test payments and refunds answered 2xx. In the database, no webhook since T0 is open or failed:
+
+```sql
+SELECT "eventType", count(*) AS received,
+       count(*) FILTER (WHERE NOT processed OR error IS NOT NULL) AS open_or_failed
+FROM "WebhookEvent"
+WHERE "receivedAt" >= '<T0, UTC>'
+GROUP BY "eventType" ORDER BY "eventType";
+```
+
+`open_or_failed` is `0` on every row. Also, an unsigned delivery is refused: `curl -s -o /dev/null -w "%{http_code}" -X POST https://<production-host>/api/webhooks/razorpay -d '{}'` answers `400`.
+
+**Test 5: the settlement at T+2.** Razorpay settles domestic payments on a T+2 working-day cycle by default ([Razorpay settlements](https://razorpay.com/docs/payments/settlements/)). Two working days after the tests, confirm in the dashboard that the settlement reached the current account in 1.1, net of fees and refunds. After the next `reconcile-gateway-settlements` run, every line for a test `pay_` or `rfnd_` id reads `MATCHED`; any other status is investigated before the payout canary in 2.3:
+
+```sql
+SELECT "entityId", type, status::text AS status, "matchedKind"::text AS matched_kind, "settlementId"
+FROM "GatewaySettlementLine"
+WHERE "fetchedAt" >= '<T0, UTC>'
+ORDER BY "fetchedAt";
+```
+
+**Once `PLATFORM_GSTIN` is set.** Repeat Tests 1 and 2 once. The `Payment` then reads `gstRegime` `REGISTERED`, its `ConsumerInvoice` number is at most 16 characters, the full refund mints a `ConsumerCreditNote` whose number is at most 16 characters, and the ledger imbalance is still `0`.
+
+### 1.7 Sentry alerts for payments
+
+Money errors already carry tags. `reportSentryError` (`lib/observability/report.ts`) stamps a `subsystem` tag on every capture (`payments` on the payment and webhook paths, `checkout` on checkout), the Razorpay webhook route sets `subsystem` to `payments` on its scope, and a scheduled job that fails is reported once per window with `subsystem` `cron` and a `job` tag naming it (`cleanupFailure` in `lib/cron/cleanup-route.ts`). Nothing pages on these tags until the four issue alert rules below exist. Create each for the `production` environment only, because previews report to the same project as `preview` ([the observability system design](../../observability/00-system-design.md)), and have each email the owner.
+
+1. **Payment errors.** When a new issue is created or a resolved issue regresses, if the tag `subsystem` is `payments` or `checkout` and the event's level is at least `warning`. Where the form has no "is in" match for a tag, make one copy of the rule per value.
+2. **A payment issue that keeps firing.** When an issue is seen more than 5 times in one hour, if `subsystem` is `payments`. Sentry counts this per issue, not across the subsystem: five different payment issues seen once each do not trip it, and rule 1 covers those.
+3. **Live-key misconfiguration.** When a new issue is created or a resolved issue regresses, if the event's message contains `Razorpay TEST key` or contains `RAZORPAYX_EGRESS_PROXY_URL is unset` (two message filters, any may match). The first text is in the boot guard's `RAZORPAY_TEST_KEY_IN_PRODUCTION` error (`lib/payments/core/razorpay.ts`) and in `RAZORPAYX_TEST_KEYS_IN_LIVE_MODE` from `getRazorpayPayoutsService` (`lib/payments/payouts/razorpay-payouts.ts`); the second is in the `RAZORPAYX_EGRESS_NOT_CONFIGURED` boot report and in each refused RazorpayX call. A webhook whose signature fails is not a Sentry event: the route answers 400 `Invalid signature` and writes a `WEBHOOK` `WARN` `SystemEvent`, which no Sentry rule can see.
+4. **Money jobs failing.** When a new issue is created or a resolved issue regresses, if `subsystem` is `cron`, the `job` tag is one of `handle-stuck-payouts`, `sweep-stuck-webhook-events`, `reconcile-payment-status`, `retry-auto-refunds` or `process-payouts` (one copy per job where the form has no "is in" match), and the level is at least `error`. The level filter leaves out the `warning` the job wrapper sends when a run cannot take its lock.
+
+Create the rules in the Sentry UI (Alerts, Create Alert, Issues) or with the Sentry CLI's `sentry alert issues create` and its `--condition`, `--filter` and `--action` JSON, as in [the Sentry triage runbook](../../observability/sentry/04-triage-runbook.md); the Sentry MCP cannot create alert rules. Press "Send Test Notification" on each rule, confirm the email arrives, and record each rule's id against the cutover issue.
+
+Alerts run on Sentry's free plan (email to one user). Sentry Team (~$26/mo, [Sentry pricing](https://sentry.io/pricing/)) adds more recipients and Slack if needed.
+
+### 1.8 Rollback that keeps the live keys
+
+Once a live payment exists, never switch back to test keys. Test keys cannot read, refund or reconcile a live payment, the live dashboards keep posting webhooks signed with the live secrets, and the boot guard refuses a test key in production unless `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION` is `true`. Roll back by stopping new money while the live keys, the webhooks and the reconcilers stay on.
+
+- **R1: stop new bookings and payments with DEGRADED maintenance, keeping the live keys.** An administrator calls `POST /api/admin/maintenance` with `{"phase": "DEGRADED", "reason": "<at least 5 characters>"}` (`app/api/admin/maintenance/route.ts`). The edge middleware then refuses the money and booking writes listed in `WRITE_BLOCKED_IN_DEGRADED` (`lib/maintenance-edge.ts`), checkout and appointment cancels among them. Know what else it does:
+  - Webhooks stay open, because `/api/webhooks/` is in `EXEMPT_PREFIXES`: a capture on an order that was already open still confirms, refunds and disputes keep settling, and `sweep-stuck-webhook-events` keeps re-driving stuck webhooks.
+  - The operators' money doors close too: `/api/admin/refunds`, `/api/payments/*/recover` and `/api/admin/payouts` are in the same list, so no manual refund, capture recovery or payout batch can be made during R1.
+  - The money jobs in `FINANCIAL_JOB_NAMES` (`lib/cron/financial-jobs.ts`) are held, among them `reconcile-payment-status`, `retry-auto-refunds`, `release-earnings`, `reconcile-orphaned-payments` and the payout jobs. A late capture's automatic refund waits until R1 ends, so keep R1 short.
+  - End it with `DELETE /api/admin/maintenance` and the body `{"reason": "<at least 5 characters>"}`; a body without a reason is refused (`endSchema`).
+- **R2: fix forward.** There is no checkout-only switch. A checkout defect is fixed by a hotfix pull request through the normal release, with R1 in place while it ships.
+- **R3: payouts off.** Set `ENABLE_LIVE_PAYOUTS=false` and redeploy, as in the rollback under [2.3](#23-flip-canary-rollback). Collections are unaffected.
+- **R4: test keys, only while no live payment exists.** Allowed only when this read-only count is `0` and the live dashboard shows no payment since T0:
+
+  ```sql
+  SELECT count(*) AS razorpay_payments_since_live_keys
+  FROM "Payment"
+  WHERE "paymentGateway" = 'RAZORPAY' AND "createdAt" >= '<T0, UTC>';
+  ```
+
+  Then put the test pair back in `RAZORPAY_KEY_ID`, `RAZORPAY_SECRET` and `NEXT_PUBLIC_RAZORPAY_KEY_ID`, set `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION=true` again (without it `lib/payments/core/razorpay.ts` throws `RAZORPAY_TEST_KEY_IN_PRODUCTION` at module load, so every route that imports it fails), and redeploy with a cleared build cache, because the public key id is inlined at build. A count above `0` rules R4 out; use R1 to R3.
+
+- **R5: a leaked secret.** Rotate it through the grace slots in [1.4](#14-rotating-a-webhook-secret-without-downtime) and the [secret rotation runbook](../../maintenance/09-secret-rotation-runbook.md); the live keys stay live.
+
+A database restore is not a rollback once live money has moved: it rewinds the application's rows, not Razorpay's payments, refunds or settlements. After any restore, reconcile against the Razorpay dashboard from T0 before taking new payments.
 
 ## Part 2: paying out real money (RazorpayX)
 
@@ -237,8 +363,9 @@ flowchart TD
   3. Add every egress address to the RazorpayX API allowlist.
   4. Make the canary payout in 2.3, at least ₹250 (`PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT`) on the consultant rail. A `RAZORPAYX_EGRESS_NOT_CONFIGURED` refusal means the variable is missing. An authentication error can mean either wrong live keys or a missing allowlist entry, so first confirm `RAZORPAYX_KEY_ID` and `RAZORPAYX_KEY_SECRET` are the live pair, and only then check that the proxy's egress addresses are on the allowlist.
 - **Payout accounts verified** for every payee in the first batch: `PayoutAccount.isVerified` for consultants and `OrganizationPayoutAccount.status = VERIFIED` for organisations. RazorpayX test mode does not run penny-drop or reverse-penny-drop, so an account "verified" on a preview was verified by hand and must be verified again after the purge in 1.5.
+- **A live ₹1 reverse penny drop proves verification.** After the static egress steps above (the validation is a RazorpayX call, so it refuses without the proxy), the test expert from 1.6 adds a payout account by UPI from a phone: `POST /api/consultant/payout-accounts/reverse-penny-drop` starts a `upi_intent` validation (`startReversePennyDrop`, `lib/payments/payouts/reverse-penny-drop.ts`), the expert pays ₹1 from the UPI app, and RazorpayX refunds it. The app's poll (`GET /api/consultant/payout-accounts/reverse-penny-drop/[validationId]`) or the `fund_account.validation.completed` webhook, whichever lands first, saves the account. Confirm the webhook verified under `RAZORPAYX_WEBHOOK_SECRET` and was processed, and the new `PayoutAccount` row has `isVerified` true. On the organisation rail the same webhook sets `OrganizationPayoutAccount.status` to `VERIFIED` and stamps `verifiedAt`; that table has no `isVerified`. Use the owner's own account, because the payout canary in 2.3 pays to it.
 - **Payout constants are set.** The consultation hold (`PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.CONSULTATION`) covers the 48-hour scope-claim window of the public promise, and `NEW_EXPERT_EXTRA_HOLD_DAYS`, `NEW_EXPERT_LIFETIME_SHARE_PAISE` and `MINIMUM_PAYOUT_AMOUNT` hold the approved values from Notion (Familiarise / Finance and Pricing / Finance Lever Register); all four live in `lib/payments/payouts/constants.ts` and change only through a reviewed code pull request. Set them before the first live payment: `computeHoldUntil` (`lib/payments/payouts/earnings-hold.ts`) stamps each earning's `holdUntil` when the earning is created, so a later change to the hold does not move earnings that already exist. If live payments were taken before the change, review those earnings' saved hold dates (and any approved payouts) before enabling payouts. The batch runs weekly (`create-payout-batch`), and no page or email may promise a faster payout.
-- **Per-format minimum prices.** `lib/payments/pricing/price-bounds.ts` holds the 1:1 floor and the floor for short packs (≤ 4 weeks), enforced when a consultation or subscription plan is created or edited; trials keep their own floor, `PlatformPricingConfig.minTrialPricePaise`. Checkout charges the saved plan price and does not re-check the floor, so a plan saved before the floor existed keeps its price. After the Session F reset (#2700) and before taking real money, run this read-only query in the Supabase SQL editor; it lists every live consultation plan and every short pack (`durationInWeeks` set and at most 4) priced below its floor. Fix the price with the expert, or archive the plan, until it returns no rows. The numbers in it copy `price-bounds.ts`; if the file has changed, update the query from it first.
+- **Per-format minimum prices.** `lib/payments/pricing/price-bounds.ts` holds the 1:1 floor and the floor for short packs (≤ 4 weeks), enforced when a consultation or subscription plan is created or edited; trials keep their own floor, `PlatformPricingConfig.minTrialPricePaise`. Checkout charges the saved plan price and does not re-check the floor, so a plan saved before the floor existed keeps its price. On the production database, before taking real money, run this read-only query in the Supabase SQL editor; it lists every live consultation plan and every short pack (`durationInWeeks` set and at most 4) priced below its floor. Fix the price with the expert, or archive the plan, until it returns no rows. The numbers in it copy `price-bounds.ts`; if the file has changed, update the query from it first.
 
   ```sql
   -- Read-only. Floors copied from lib/payments/pricing/price-bounds.ts; minutes round half up like Math.round.
@@ -277,7 +404,7 @@ flowchart TD
 - **PAN and TDS.** Gate 2 is met. Every payable consultant has a verified PAN, otherwise withholding uses the no-PAN rate. Confirm `TDS_ENGINE` is not `LEGACY` (unset is correct) and `ENABLE_TDS_194O_GROSS` is not `"false"`; the organisation rail reads neither. See [TDS withholding](../40-payouts/06-tds-withholding.md).
 - **Idempotency.** Every payout carries its deterministic idempotency key so a retry cannot pay twice; the schema makes it unique.
 - **Reconcile is clean:** `reconcile-ledgers` reports `ok: true` with no unbaselined findings, including `ORG_PAYOUT_TOTAL_MISMATCH`.
-- **Monitoring is on:** `handle-stuck-payouts` and the webhook sweep report to Sentry, and a Sentry alert exists for them.
+- **Monitoring is on:** `handle-stuck-payouts` and the webhook sweep report to Sentry, and rule 4 in [1.7](#17-sentry-alerts-for-payments) alerts on them.
 - **The Better Stack responder seat is bought when its trigger fires.** Until then Better Stack stays on the free plan (3-day logs, email and Slack alerts); the trigger for the responder seat and the Telemetry Nano bundle is kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend). Once the seat exists, add phone and SMS to the five money backlog alerts (`refundsOwed`, `payoutsStuck`, `dunningNotices`, `disputesDue`, `parkedCaptures`) described in the [Better Stack setup guide](../../maintenance/00-betterstack-setup.md#owner-step-the-oldest-pending-age-alerts). Without it those five alert by email and Slack, and someone must read them daily.
 - **The job-freshness monitor exists and is green.** A Better Stack uptime monitor polls `https://familiarisenow.com/api/health/jobs` every 5 minutes with `Authorization: Bearer <CRON_SECRET>` and alerts on any non-2xx status (keyword `"healthy":false` as a belt). It exists since 2026-11-05 (monitor `familiarise job fleet probe (prod)`; see [the detector rollout decision](../../decisions/2026-11-05-detector-rollout-and-redundancy.md)). At launch, confirm it still shows Up, is not paused, and that its body reads `"healthy":true`; the [runbook](../../maintenance/00-betterstack-setup.md#runbook-create-the-better-stack-monitor-owner-step-done-2026-11-05) recreates it.
 - **Better Stack backlog alerts are unmuted.** The freshness alert and the seven backlog alerts were created paused on 2026-11-05 (ids in the [runbook](../../maintenance/00-betterstack-setup.md#owner-step-the-oldest-pending-age-alerts)). They are paused before launch because seeded and QA money rows on the shared database would fire them. Unmute them after the go-live data reset, once every money gauge in the latest `cron-tick summary` event reads zero. The digest cannot see these Telemetry alerts, so tick each one off here:
@@ -296,6 +423,14 @@ flowchart TD
 Run `npx tsx scripts/smoke/org-payout-sandbox-smoke.ts` with a RazorpayX test key and the flag off. It refuses to run otherwise, and it writes one throwaway organisation and payout to the shared database and deletes them, so run it deliberately. It asserts that an organisation payout on any rail but RazorpayX is refused, that with the flag off `processOrgPayout` makes no gateway submission and leaves the payout unclaimed, and that the test credentials authenticate with a read-only balance call. A real sandbox submission, to see `payout.processed` arrive and `markOrgPayoutCompleted` fire, is a manual step against the RazorpayX sandbox host.
 
 ### 2.3 Flip, canary, rollback
+
+**When the canary can run.** The canary needs a `READY` consultant earning of at least ₹250 (`PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT`, 25,000 paise) net of refunds, so it needs a real sale that is not refunded. It is funded by an owner-paid ₹499 consultation with the test expert from 1.6, booked on the day the live keys go in and not refunded. Its earning is paid to the owner's own account verified in 2.1, so the money returns to the owner less Razorpay's fee, the platform fee and TDS.
+
+- **How much must be sold.** The expert's share is the sale less the platform fee of the approved `PlatformFeeSchedule` (`readActiveFeeSchedule`, `lib/payments/pricing/platform-fee.ts`), so the sales needed are ₹250 ÷ (1 − fee). At the 20% fallback that applies while no schedule is approved, that is about ₹313; a ₹499 consultation leaves a share of ₹399.20.
+- **When the earning matures.** `computeHoldUntil` (`lib/payments/payouts/earnings-hold.ts`) holds an earning until the later of its capture and its last session's end, plus `PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.CONSULTATION` (48 hours), and `withNewExpertHold` adds `NEW_EXPERT_EXTRA_HOLD_DAYS` (3 days) for a new expert, which the test expert is. So the earning becomes `READY` about five days after the session ends, once `release-earnings` has run. For example, a consultation that ends on Monday at 18:00 IST matures on Saturday at 18:00 IST.
+- **The earliest date is the latest of** that maturity, Gate 2 (the accountant's written TDS answer), the static egress and the reverse penny drop in 2.1, and Gates 3 and 4. The canary is minted by `POST /api/admin/payouts` (step 1), not by the weekly `create-payout-batch`, so the Monday batch does not set the date.
+- **The test expert needs a verified PAN.** Without one the canary is withheld at the no-PAN rate (see "PAN and TDS" in [2.1](#21-pre-flip-checks)).
+- **What does not shorten it.** Lowering `MINIMUM_PAYOUT_AMOUNT` does not move the hold. A ₹1 payout sent by hand from the RazorpayX dashboard is optional: it proves the bank route and the debit account, not the application's payout state or journal, so it never replaces the canary.
 
 1. **Make the canary: one consultant payout of at least ₹250.** The consultant rail creates no payout below `PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT` (₹250, 25,000 paise, in `lib/payments/payouts/constants.ts`): `mintConsultantPayout` (`lib/payments/payouts/payout-service.ts`) sums the consultant's `READY` earnings net of refunds and creates nothing below that amount, so a ₹1 earning alone never becomes a payout and cannot prove the payout state and journal. Pick a consultant with a default, verified payout account whose `READY` earnings, net of refunds, total at least ₹250, and mint a batch for that consultant only: the admin batch action (`POST /api/admin/payouts`, `app/api/admin/payouts/route.ts`) with the body `{ "expertProfileIds": ["<that consultant's profile id>"] }`. The field is an array of one to 200 ids (`adminPayoutBatchSchema` in `schemas/payouts.ts`); a body with a singular `expertProfileId` is refused with a 400 and mints nothing. The payout takes every batchable earning the consultant has, so a ₹1 earning and a ₹250 earning become one ₹251 payout (before TDS), and a batch payout below `PAYOUT_CONSTANTS.AUTO_APPROVE_THRESHOLD` (₹5,000) is created `APPROVED`. The organisation rail has no application minimum (`createOrgPayoutBatch` refuses only a net payout of ₹0 or less), but the canary is the consultant payout.
 2. **Make sure nothing else is in the run.** Once the flag is on, the hourly `process-payouts` run sends every consultant payout in `APPROVED_PAYOUT_WHERE` (status `APPROVED` with `retryCount` below `PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS`, which is 3; `processApprovedPayouts`) and claims every `APPROVED` organisation payout without `platformHeldAt` (`processPendingOrgPayouts` in `lib/payments/payouts/org-payout-service.ts`). An organisation payout is kept out by leaving it `PENDING` or by a platform hold (`holdOrgPayout`, through `app/api/admin/org-payouts/[id]/hold/route.ts`). A consultant payout cannot be kept out: it has no hold field, `rejectPayout` cancels only a `PENDING` one, and nothing moves an `APPROVED` one back. So **zero other approved consultant payouts is a condition of proceeding**: a `PENDING` one stays out only while nobody approves it, and the weekly `create-payout-batch` (Mondays) creates every consultant payout below ₹5,000 as `APPROVED`, so do not flip in a window where that job can run before the canary settles. Immediately before the redeploy, run this read-only query on the production database. Both counts must be `0`; if the first is not, do not flip, because the application cannot hold that payout, and take it to the owner.
@@ -341,7 +476,7 @@ Run `npx tsx scripts/smoke/org-payout-sandbox-smoke.ts` with a RazorpayX test ke
 
 The [daily ops digest](../../maintenance/00-betterstack-setup.md#daily-ops-digest-and-its-heartbeat) lists everything that is parked, held or muted. Before the first live key, its latest email must show:
 
-- **Zero unexpected config skips.** The "Config skips" section lists no item. While `PLATFORM_GSTIN` is unset, the section carries only the note "Expected while unregistered for GST: …" (`heal-consumer-invoices`, `gst-outward-register-export`, `irp-uploader` and `settle-invoice-accruals`; `generate-subscription-invoices` logs the skip but records a completed run). Once `RAZORPAY_KEY_ID` is live, any paging job that has skipped for a missing setting for more than 7 days makes `/api/health/jobs` answer 503 (`STANDING_CONFIG_SKIP`) at once, and the streak usually started weeks earlier. Set each other missing setting, redeploy, run the skipping jobs and then `ops-digest` from the System Jobs page, and confirm the section is empty.
+- **Zero unexpected config skips.** The "Config skips" section lists no item. While `PLATFORM_GSTIN` is unset, the section carries only the note "Expected while unregistered for GST: …" (`heal-consumer-invoices`, `gst-outward-register-export`, `irp-uploader` and `settle-invoice-accruals`; `generate-subscription-invoices` logs the skip but records a completed run). Once `RAZORPAY_KEY_ID` is live, the probe pages on the first unexpected config skip: any paging job whose newest run is a skip for a missing setting makes `/api/health/jobs` answer 503 (`STANDING_CONFIG_SKIP`) at once. Set each other missing setting, redeploy, run the skipping jobs and then `ops-digest` from the System Jobs page, and confirm the section is empty.
 - **No paused or muted Better Stack monitor or heartbeat.** For each one the "Better Stack" section lists, unmute it or resume it, and record the date here:
   - [ ] every monitor and heartbeat in the digest's "Better Stack" section is active (list each by name in the cutover issue)
 - **`EMAIL_DELIVERY_MODE=live`.** The "Settings" line reads `EMAIL_DELIVERY_MODE: live`. Any other value holds every email to a domain other than ours and the allowlist; the "Held email" line counts what it held in the last 24 hours.
@@ -431,3 +566,8 @@ Stuck work lists a capture no booking can take from its `ParkedCapture` row. A c
 3. **`RAZORPAY_KEY_SECRET` as the secret name.** `RAZORPAY_SECRET` is the only name any code reads; the legacy spelling is no longer accepted anywhere, including the `reconcile-payment-status` script.
 4. **A purge that clears `isVerified` on `OrganizationPayoutAccount`.** That table has `status`, not `isVerified`.
 5. **One-time Novu scripts.** The `clear-native-mutes` script (reset stray native mutes before the first read-only sync) and the `scrub-subscriber-pii` script (null mirrored profile data) ran on Production on 2026-11-08 and are deleted.
+6. **A ₹1 live payout as the payout proof.** The consultant rail mints no payout below `MINIMUM_PAYOUT_AMOUNT` (₹250), so the proof is the ₹250 canary in 2.3, with the ₹1 reverse penny drop in 2.1 for account verification.
+7. **A ledger check written as `SUM(debit) - SUM(credit)`.** `LedgerEntry` has no debit or credit column; the check sums `amountPaise` signed by `direction` (1.6, Test 2).
+8. **A tax invoice and credit note from the ₹1 tests while unregistered.** Checkout mints neither while `PLATFORM_GSTIN` is unset; the invoice checks run once it is set.
+9. **Subscribing to whole webhook groups (`payment.*`, `payout.*`).** The subscription is the exact list in 1.3, checked against the dispatcher by a test.
+10. **Rolling back to test keys after live traffic.** Test keys cannot touch live payments; the rollback is 1.8, which keeps the live keys.
