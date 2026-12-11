@@ -39,7 +39,7 @@ RAZORPAYX_KEY_SECRET=your_razorpayx_key_secret
 RAZORPAYX_ACCOUNT_NUMBER=23232300XXXXXXXX            # Live account_number differs from Test mode!
 RAZORPAYX_WEBHOOK_SECRET=your_razorpayx_whsec        # Distinct secret for payout.* & fund_account.*
 # RAZORPAYX_WEBHOOK_SECRET_PREVIOUS=old_rx_whsec     # Zero-downtime rotation grace window for RazorpayX
-ENABLE_LIVE_PAYOUTS=false                            # "true" only for the payout canary (go-live checklist 2.3), after Gates 2-4
+ENABLE_LIVE_PAYOUTS=false                            # "true" from the payout canary on (go-live checklist 2.3), after Gates 1-4
 ```
 
 ### Rules for Credentials & Portable Cutover Hygiene (Any Company / Codebase)

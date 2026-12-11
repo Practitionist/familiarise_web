@@ -10,7 +10,7 @@ Copy and verify these **15 universal invariants** in **any** company or codebase
 
 ### A. Orders, Checkout & Cross-Environment Entity Isolation
 
-1. **Purge All Sandbox Gateway IDs Before Flipping Live Keys (`cust_*`, `cont_*`, `fa_*`)**:
+1. **No Sandbox Gateway IDs Before Flipping Live Keys (`cust_*`, `cont_*`, `fa_*`)**:
    - Every Razorpay Customer (`cust_*`), RazorpayX Contact (`cont_*`), and Fund Account (`fa_*`) ID is strictly scoped to **either** Test Mode **or** Live Mode. Passing a sandbox `cust_*`/`cont_*`/`fa_*` under `rzp_live_*` fails with `400 BAD_REQUEST_ERROR: The id provided does not exist`.
    - **Portable SQL Pre-Cutover Reset Template**:
      ```sql

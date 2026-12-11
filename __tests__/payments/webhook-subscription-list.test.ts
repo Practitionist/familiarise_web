@@ -15,7 +15,11 @@ function dispatchedEvents(source: string): string[] {
 
 // The fenced `text` blocks of checklist section 1.3, one event per line.
 function subscriptionBlocks(checklist: string): string[][] {
-  const section = checklist.split("### 1.3")[1].split("### 1.4")[0];
+  const start = checklist.indexOf("### 1.3");
+  const end = checklist.indexOf("### 1.4");
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(end).toBeGreaterThan(start);
+  const section = checklist.slice(start, end);
   return Array.from(section.matchAll(/```text\r?\n([\s\S]*?)```/g), (hit) =>
     hit[1]
       .split(/\r?\n/)
