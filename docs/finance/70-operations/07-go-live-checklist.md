@@ -470,7 +470,7 @@ Run `npx tsx scripts/smoke/org-payout-sandbox-smoke.ts` with a RazorpayX test ke
     ORDER BY "createdAt";
    ```
 
-   Tick the canary's id against the list. The only row that may have left `PENDING` or `APPROVED` is the canary. Any other row that is `PROCESSING`, `COMPLETED`, `FAILED` or `REVERSED`, or that was `APPROVED` inside the window, is a payout the window did not intend: stop, roll back as below, and take every such id to the owner before anything else is released. A `PENDING` row created in the window (an instant request, an organisation's own request) is expected and waits for step 6. Then read who acted: `SELECT "createdAt", "actorUserId", action, "targetKind", "targetId" FROM ops_action_logs WHERE surface = 'payouts.manage' AND "createdAt" >= '<window start>' ORDER BY "createdAt";` must show the canary's `payout.batchCreate` and nothing else that creates or approves.
+   Tick the canary's id against the list. The only row that may have left `PENDING` or `APPROVED` is the canary. Any other row that is `PROCESSING`, `COMPLETED`, `FAILED` or `REVERSED`, or that was `APPROVED` inside the window, is a payout the window did not intend: stop, roll back as below, and take every such id to the owner before anything else is released. A `PENDING` row created in the window (an instant request, an organisation's own request) is expected and waits for step 6. Then read who acted: `SELECT "createdAt", "actorUserId", action, "targetKind", "targetId" FROM "OpsActionLog" WHERE surface = 'payouts.manage' AND "createdAt" >= '<window start>' ORDER BY "createdAt";` must show the canary's `payout.batchCreate` and nothing else that creates or approves.
 
 6. Run `reconcile-ledgers` and expect no unbaselined findings, then release the rest: remove `INSTANT_PAYOUT_AUTO_APPROVE_PAISE` (or set it back to its value) and redeploy, lift each organisation platform hold (`app/api/admin/org-payouts/[id]/release/route.ts`) and approve the waiting payouts, including any instant request made during the window.
 
@@ -540,13 +540,13 @@ Every money clock (a sales cutoff, a refund window, a payout hold) is a stored i
 
 ## Part 8: parked captures at the release that adds `ParkedCapture`
 
-Stuck work lists a capture no booking can take from its `ParkedCapture` row. A capture parked before the release has only its finding (a `system_events` row keyed `unapplied-capture:<pay_id>`), so until it has a row an operator does not see it on Stuck work; refund events and later deliveries of the capture are safe without it. The backfill inserts one `OPEN` row per such finding, skips a payment that already has a row, and can run any number of times ([capture confirmation](../10-money-in/02-capture-confirmation-and-webhooks.md#captures-no-booking-can-take) gives the statement). In order:
+Stuck work lists a capture no booking can take from its `ParkedCapture` row. A capture parked before the release has only its finding (a `SystemEvent` row keyed `unapplied-capture:<pay_id>`), so until it has a row an operator does not see it on Stuck work; refund events and later deliveries of the capture are safe without it. The backfill inserts one `OPEN` row per such finding, skips a payment that already has a row, and can run any number of times ([capture confirmation](../10-money-in/02-capture-confirmation-and-webhooks.md#captures-no-booking-can-take) gives the statement). In order:
 
 1. [ ] The owner applies the tables and their sidecar rules.
-2. [ ] Run the read-only count, `SELECT count(DISTINCT "correlationId") AS findings, count(*) FILTER (WHERE ("context"->>'amount')::bigint <= 0) AS non_positive FROM "system_events" WHERE "correlationId" LIKE 'unapplied-capture:%' AND "context" ? 'reason';`, and expect `non_positive` to be `0`. Then run the backfill.
+2. [ ] Run the read-only count, `SELECT count(DISTINCT "correlationId") AS findings, count(*) FILTER (WHERE ("context"->>'amount')::bigint <= 0) AS non_positive FROM "SystemEvent" WHERE "correlationId" LIKE 'unapplied-capture:%' AND "context" ? 'reason';`, and expect `non_positive` to be `0`. Then run the backfill.
 3. [ ] Deploy.
 4. [ ] Run the backfill again: a capture the old code parked between step 2 and the deploy wrote only its finding, and this run gives it its row.
-5. [ ] Verify that no finding is left without a row; expect `0`: `SELECT count(*) FROM "system_events" e WHERE e."correlationId" LIKE 'unapplied-capture:%' AND e."context" ? 'reason' AND NOT EXISTS (SELECT 1 FROM "ParkedCapture" p WHERE p."gatewayPaymentId" = substring(e."correlationId" FROM 19));`
+5. [ ] Verify that no finding is left without a row; expect `0`: `SELECT count(*) FROM "SystemEvent" e WHERE e."correlationId" LIKE 'unapplied-capture:%' AND e."context" ? 'reason' AND NOT EXISTS (SELECT 1 FROM "ParkedCapture" p WHERE p."gatewayPaymentId" = substring(e."correlationId" FROM 19));`
 
 ## Where in code
 

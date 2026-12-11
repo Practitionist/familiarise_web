@@ -7,6 +7,7 @@ import {
 import { reportSentryError } from "@/lib/observability/report";
 import { DIGITAL_PRODUCT_KEY_PREFIX } from "@/lib/digital-products/constants";
 import { digitalProductsBucket } from "@/lib/digital-products/storage";
+import { ERASED_SUPPORT_TEXT } from "@/lib/support/erasure";
 
 /** Keys listed and deleted per round, and rounds per product before the rest is left to the next retry. */
 const PURGE_PAGE = 500;
@@ -17,7 +18,7 @@ const R2_TIMEOUT_MS = 15_000;
 /**
  * In the scrub transaction: take the erased creator's products off sale and
  * retire their files, and drop the erased buyer's download trail, free claims,
- * failed attempts and report text. Paid purchases stay with their Payment.
+ * failed attempts and settled reports' text. Paid purchases stay with their Payment.
  * Answers the products it took off sale and those the user reviewed (their
  * reviews stay, under "Deleted user"), for the caller to purge after commit.
  */
@@ -55,9 +56,14 @@ export async function scrubDigitalProductsTx(
       OR: [{ amountPaise: 0 }, { status: "FAILED" }],
     },
   });
+  // Written first, so a takedown under way lands before the next write or re-reads the erasure.
   await tx.digitalProductReport.updateMany({
-    where: { reporterId: userId },
-    data: { reason: "[erased]" },
+    where: { reporterId: userId, resolvedAt: null },
+    data: { resolvedAt: null },
+  });
+  await tx.digitalProductReport.updateMany({
+    where: { reporterId: userId, resolvedAt: { not: null } },
+    data: { reason: ERASED_SUPPORT_TEXT },
   });
   const reviewed = await tx.digitalProductReview.findMany({
     where: { buyerId: userId },

@@ -26,6 +26,7 @@ it.each([
   "prisma/sql/database-settings.sql",
   "scripts/ci/check-db-sidecars.ts",
   "scripts/ci/check-migrations.ts",
+  "scripts/ci/database-target.ts",
   "scripts/ci/migration-ddl-exceptions.json",
   "prisma/migrations/0_baseline/migration.sql",
   "__tests__/db/session-time-zone.db.test.ts",

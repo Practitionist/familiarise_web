@@ -700,7 +700,20 @@ Kept on purpose: the 14 enum values stored as text, `VideoResolution` (`480p`, `
 
 What the mobile backend must change in the same window: regenerate its `backend/prisma/schema.prisma` from the web schema, or add inverse maps for the Prisma names it keeps; re-copy `check-constraints.sql`; and move any literal it compares (`'CONSULTEE'`, `'CONSULTANT'`, `'SUBSCRIPTION'`) to the new value. The old-to-new pairs are in this table and in section 8.
 
-### 6.18 Validation error details (after the cutover)
+### 6.18 Deleting your own account (cutover baseline branch)
+
+These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. The record is `docs/decisions/2026-12-11-self-service-deletion-erasure-request.md`.
+
+| Route or reader                                | Old                                                               | New                                                                                                              |
+| ---------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `DELETE /api/user/[id]` response               | 200 with `message`, `softDeleted`, `novuCleanup`, `streamCleanup` | 202 (or 200 when nothing is owed) with `message`, `status` (`IN_PROGRESS`, `COMPLETED`) and `pending`            |
+| `DELETE /api/user/[id]` refusal                | 409 `ERASURE_BLOCKED_RETAINED_RECORDS`                            | gone; the account is erased in place                                                                             |
+| `GET /api/admin/erasure-requests`              | `user` always present                                             | `user` is null once the account row is removed; new `selfService` boolean                                        |
+| `POST /api/admin/erasure-requests/[id]/reject` | rejected any open request                                         | rejects only a `PENDING` request; 409 `ERASURE_IN_PROGRESS`, or `ERASURE_ALREADY_DONE` once the person is erased |
+| The database: `ErasureRequest.userId`          | required, `ON DELETE RESTRICT`                                    | nullable, `ON DELETE SET NULL`                                                                                   |
+| The database: `ErasureVendor`                  | `STREAM`, `NOVU`, `RAZORPAY`, `STORAGE`                           | adds `ACCOUNT`                                                                                                   |
+
+### 6.19 Validation error details (after the cutover)
 
 The platform's validation library moves from zod 3 to zod 4. No request field, response field or status code changes. What changes is the text and the codes inside an error body that carries raw validation details (`details`, `detail`, `fieldErrors` or `issues`). Read the field name from `path`, or from the key of `fieldErrors`, and never match on the message.
 

@@ -35,7 +35,7 @@ WRAP_HEAD=$'BEGIN;\nSET LOCAL lock_timeout = \'3s\';\n'
 echo "### State cases" >>"$T"; echo >>"$T"; reh_case_header "$T"
 
 # 1. up to date
-reh_createdb g1; reh_createdb g1_shadow
+reh_createdb g1; reh_createdb migrations_shadow
 reh_prisma_env g1; reh_prisma migrate deploy >/dev/null 2>&1
 gate_set g1 "up to date"
 
@@ -71,9 +71,9 @@ reh_case "$T" "database does not exist / migrate status" $PRISMA migrate status
 CONTEXT=production reh_case "$T" "database does not exist / gate --build (production)" "${GATE[@]}" --build
 
 # 5. never migrated: empty, and non-empty without history (what a db-push database looks like)
-reh_createdb g2; reh_createdb g2_shadow
+reh_createdb g2
 gate_set g2 "empty database"
-reh_createdb g3; reh_createdb g3_shadow
+reh_createdb g3
 reh_psql g3 -q -c 'CREATE TABLE "Payment" (id text primary key);' >/dev/null
 gate_set g3 "non-empty, no _prisma_migrations"
 reh_prisma_env g3
@@ -122,6 +122,8 @@ printf '\nmodel RehearsalNewTable {\n  id String @id\n}\n' >>"$REH_ROOT/prisma/s
 reh_case "$T" "schema.prisma gains a model, no migration" "${CHECK[@]}" "$BASE_REF"
 cp "$REH_BACKUP/schema.prisma" "$REH_ROOT/prisma/schema.prisma"
 reh_case "$T" "SHADOW_DATABASE_URL unset" env -u SHADOW_DATABASE_URL "${CHECK[@]}" "$BASE_REF"
+reh_case "$T" "SHADOW_DATABASE_URL is the primary, by another loopback name" env SHADOW_DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:$REH_PORT/g1" "${CHECK[@]}" "$BASE_REF"
+DATABASE_URL="$(reh_url g2)" CONTEXT=production reh_case "$T" "DATABASE_URL and DIRECT_URL name different databases / gate --build" "${GATE[@]}" --build
 reh_case "$T" "SHADOW_DATABASE_URL not local" env SHADOW_DATABASE_URL="postgresql://u:p@db.example.com:5432/x" "${CHECK[@]}" "$BASE_REF"
 
 # 9. destructive and malformed migrations: one new folder each, on top of the history

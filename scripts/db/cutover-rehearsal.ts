@@ -1,8 +1,8 @@
 /**
  * Cutover rehearsals 1 and 2 on a throwaway Postgres server (localhost only).
  *
- * 1. Checks that prisma/migrations is the history `cutover-history.ts` generates, then builds
- *    `rehearsal_history` from empty with it, and times it.
+ * 1. Checks that prisma/migrations is the history `cutover-history.ts` generates, until a later
+ *    migration freezes it, then builds `rehearsal_history` from empty with it, and times it.
  * 2. Builds `rehearsal_pushed` the old way: the schema SQL, every replayed sidecar in apply
  *    order, and row-level security on every table, which no sidecar carries. Diffs the two catalogs and fails on any difference not in
  *    scripts/db/cutover-rehearsal-allowlist.json.
@@ -22,8 +22,7 @@ import {
   baselineSql,
   byCodePoint,
   createdTables,
-  historyDrift,
-  historyMigrations,
+  deployedHistory,
   rowSecuritySql,
   wrap,
 } from "./cutover-history";
@@ -263,8 +262,7 @@ async function main(): Promise<void> {
     JSON.parse(fs.readFileSync(ALLOWLIST_FILE, "utf8")),
   );
   const schemaSql = baselineSql();
-  const { migrations } = historyMigrations(schemaSql);
-  const drift = historyDrift(migrations);
+  const { migrations, drift } = deployedHistory(schemaSql);
   for (const line of drift)
     console.error(`::error title=Cutover rehearsal::${line}`);
   for (const name of [HISTORY_DB, PUSHED_DB])

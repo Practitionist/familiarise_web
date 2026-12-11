@@ -512,6 +512,24 @@ async function validateProblemCaseTargetTx(
   );
 }
 
+/**
+ * A subject is an id with no foreign key, so its booking is locked as one would: an erasure that is
+ * clearing the booking's words finishes first, and one that starts later leaves them as evidence.
+ */
+async function holdSubjectBookingsTx(
+  tx: Tx,
+  subjects: { subjectId: string }[],
+): Promise<void> {
+  if (subjects.length === 0) return;
+  const ids = Prisma.sql`${subjects.map((s) => s.subjectId)}::uuid[]`;
+  await tx.$queryRaw`
+    SELECT 1 FROM "Appointment" a WHERE a."id" IN (
+      SELECT unnest(${ids})
+      UNION SELECT "appointmentId" FROM "AppointmentOccurrence" WHERE "id" = ANY(${ids})
+      UNION SELECT "appointmentId" FROM "Payment" WHERE "id" = ANY(${ids})
+    ) ORDER BY a."id" FOR KEY SHARE OF a`;
+}
+
 async function executeCreateOrReuseCaseTx(
   tx: Tx,
   input: CreateSupportCaseInput,
@@ -565,6 +583,7 @@ async function executeCreateOrReuseCaseTx(
   });
   if (existingOpen) return appendOpenScopeTurn(tx, existingOpen, input, now);
 
+  await holdSubjectBookingsTx(tx, input.subjects ?? []);
   const priority = input.priority ?? "MEDIUM";
   const referenceNumber = await allocateTicketReference(tx, now);
   const { ackDueAt, resolutionDueAt } =
