@@ -111,9 +111,14 @@ obvious from the compliance side alone. `/finance` and `/enterprise` own it.
 
 - The money-in-flight gate on erasure is a **correctness** requirement, not a
   compliance nicety: failing a settlement in flight is unrecoverable.
-- `ConsentArtifact` is `onDelete: Cascade`. A hard account delete takes the
-  consent ledger with it; `scrubUser` correctly leaves it. Two deletion paths,
-  opposite answers — see `references/gotchas.md`.
+- There is one deletion path. `DELETE /api/user/[id]` runs
+  `scrubUser(..., { selfService: true })`, which opens the `ErasureRequest` in
+  its own transaction; never delete the `User` row at a door. Only the sweep's
+  `ACCOUNT` step (`lib/compliance/erasure/account-removal.ts`) removes it, last,
+  because the rows under it are the only index to the person's files. Decision:
+  `docs/decisions/2026-12-11-self-service-deletion-erasure-request.md`.
+- `ErasureRequest.userId` is null once the account row is gone, and
+  `ConsentArtifact.userId` too; a reader of either must accept null.
 - Statutory retention (tax, accounting) **overrides** erasure. That is not a
   failure to comply; it is the reason the retention engine records a basis
   instead of deleting.
