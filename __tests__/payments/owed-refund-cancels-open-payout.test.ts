@@ -81,7 +81,7 @@ async function batchTwoEarnings() {
   seedEarning({ paymentId: "pay-2" });
   const batch = await createPayoutBatch();
   expect(batch.minted).toBe(1);
-  expect(state.payouts[0]).toMatchObject({ id: "po-1", amount: 800_000 });
+  expect(state.payouts[0]).toMatchObject({ id: "po-1", amountPaise: 800_000 });
   expect(state.earnings.map((e) => e.status)).toEqual(["BATCHED", "BATCHED"]);
 }
 
@@ -122,7 +122,10 @@ it.each([
     const next = await createPayoutBatch();
 
     expect(next.minted).toBe(1);
-    expect(state.payouts[1]).toMatchObject({ id: "po-2", amount: 400_000 });
+    expect(state.payouts[1]).toMatchObject({
+      id: "po-2",
+      amountPaise: 400_000,
+    });
     expect(state.earnings[0]).toMatchObject({
       status: "READY",
       payoutId: null,

@@ -129,7 +129,7 @@ async function upsertConsultantProfile(
     profileData.subDomains?.connect?.map((sd) => sd.id) ?? [];
 
   if (tagIds.length > 0) {
-    const validTags = await tx.tag.count({
+    const validTags = await tx.expertiseTag.count({
       where: { id: { in: tagIds }, domainId },
     });
     if (validTags !== tagIds.length) {
@@ -142,7 +142,7 @@ async function upsertConsultantProfile(
   }
 
   if (subDomainIds.length > 0) {
-    const validSubDomains = await tx.subDomain.count({
+    const validSubDomains = await tx.expertiseSubDomain.count({
       where: { id: { in: subDomainIds }, domainId },
     });
     if (validSubDomains !== subDomainIds.length) {
@@ -357,7 +357,7 @@ export async function addConsultantIdentity(
       async (tx) => {
         // The user-row lock serialises two tabs adding at once; the loser then
         // sees the winner's committed profile and is refused.
-        await tx.$executeRaw`SELECT 1 FROM users WHERE "id" = ${userId} FOR UPDATE`;
+        await tx.$executeRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
         const already = await tx.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
@@ -662,7 +662,7 @@ const onboardingUserInclude = {
   expertProfile: { select: { id: true } },
   learnerProfile: true,
   workExperiences: true,
-  education: true,
+  educations: true,
   certifications: true,
 } satisfies Prisma.UserInclude;
 

@@ -66,7 +66,7 @@ export interface StagedTrigger {
   attempts: number;
   status: string;
   /** Scheduled floor; inline attempts before it leave the row for the drain. */
-  notBefore: Date | null;
+  notBeforeAt: Date | null;
   /** Stamped just before a generation's first provider call; null while none is outstanding. */
   firstAttemptAt?: Date | null;
   entityRef?: string | null;
@@ -83,7 +83,7 @@ export interface StageTriggerArgs {
   dedupeKey?: string;
   entityRef?: string;
   /** The earliest instant the relay may send; null means as soon as possible. */
-  notBefore?: Date;
+  notBeforeAt?: Date;
   /** Stage inside the caller's transaction so a rollback takes the row too. */
   tx?: Pick<Tx, "notificationOutbox">;
 }
@@ -195,7 +195,7 @@ const STAGED_SELECT = {
   transactionId: true,
   attempts: true,
   status: true,
-  notBefore: true,
+  notBeforeAt: true,
   firstAttemptAt: true,
   entityRef: true,
   lastError: true,
@@ -215,10 +215,10 @@ function stagedRowData(args: Omit<StageTriggerArgs, "tx">) {
       args.dedupeKey,
     ),
     entityRef: args.entityRef ?? deriveEntityRef(args.payload) ?? null,
-    notBefore: args.notBefore ?? null,
+    notBeforeAt: args.notBeforeAt ?? null,
     status: "PENDING" as const,
     nextRetryAt:
-      args.notBefore ?? new Date(Date.now() + INLINE_ATTEMPT_LEASE_MS),
+      args.notBeforeAt ?? new Date(Date.now() + INLINE_ATTEMPT_LEASE_MS),
   };
 }
 
@@ -806,8 +806,8 @@ export async function attemptTrigger(
   const now = new Date(opts.now?.() ?? Date.now());
   if (
     !opts.relay &&
-    row.notBefore &&
-    new Date(row.notBefore).getTime() > now.getTime()
+    row.notBeforeAt &&
+    new Date(row.notBeforeAt).getTime() > now.getTime()
   ) {
     return { success: true, staged: row, outcome: "PENDING" };
   }

@@ -37,10 +37,10 @@ import { humanizeEnum } from "@/lib/ui/tone";
 import { OperatorTime } from "@/lib/time/operator-time";
 import type { DisputeDetails } from "@/types/disputes";
 
-const getDaysUntilDue = (dueBy: string | null) => {
-  if (!dueBy) return null;
+const getDaysUntilDue = (dueAt: string | null) => {
+  if (!dueAt) return null;
   const now = new Date();
-  const due = new Date(dueBy);
+  const due = new Date(dueAt);
   const diffDays = Math.ceil(
     (due.getTime() - now.getTime()) / (1000 * 60 * 60 * 24),
   );
@@ -119,7 +119,7 @@ export function DisputeDetailPage({
     );
   }
 
-  const daysUntilDue = getDaysUntilDue(dispute.dueBy);
+  const daysUntilDue = getDaysUntilDue(dispute.dueAt);
   const isUrgent =
     daysUntilDue !== null && daysUntilDue <= 3 && daysUntilDue >= 0;
   const needsResponse =
@@ -132,7 +132,7 @@ export function DisputeDetailPage({
       {
         status: dispute.status,
         paymentGateway: dispute.paymentGateway,
-        dueBy: dispute.dueBy ? new Date(dispute.dueBy) : null,
+        dueAt: dispute.dueAt ? new Date(dispute.dueAt) : null,
       },
       Date.now(),
     ) === null;
@@ -307,7 +307,7 @@ export function DisputeDetailPage({
               <p className="font-medium">{disputeReasonText(dispute.reason)}</p>
             </div>
 
-            {dispute.dueBy && (
+            {dispute.dueAt && (
               <div
                 className={
                   isUrgent ? "p-3 rounded-lg bg-red-50 dark:bg-red-950/20" : ""
@@ -315,7 +315,7 @@ export function DisputeDetailPage({
               >
                 <p className="text-sm text-zinc-500">Response Due By</p>
                 <p className={`font-medium ${isUrgent ? "text-red-600" : ""}`}>
-                  <OperatorTime value={dispute.dueBy} />
+                  <OperatorTime value={dispute.dueAt} />
                 </p>
                 {daysUntilDue !== null && daysUntilDue >= 0 && (
                   <p
@@ -558,7 +558,7 @@ export function DisputeDetailPage({
       {showEvidenceForm && canSubmitEvidence && (
         <RazorpayEvidenceForm
           disputeId={dispute.id}
-          dueBy={dispute.dueBy}
+          dueAt={dispute.dueAt}
           queryKey={[queryKeyPrefix, disputeId]}
         />
       )}

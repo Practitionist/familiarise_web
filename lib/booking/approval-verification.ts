@@ -17,7 +17,7 @@ export async function assertUnpaidApprovalVerified(
     status: true,
     appointment: {
       select: {
-        payment: {
+        payments: {
           where: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
           take: 1,
           select: { id: true },
@@ -37,7 +37,7 @@ export async function assertUnpaidApprovalVerified(
           select: { ...select, mentorshipPlan: expert },
         });
   if (!row || row.status === AppointmentStatus.APPROVED) return;
-  if ((row.appointment?.payment?.length ?? 0) > 0) return;
+  if ((row.appointment?.payments?.length ?? 0) > 0) return;
   const plan =
     "consultationPlan" in row ? row.consultationPlan : row.mentorshipPlan;
   const consultantProfileId = plan?.expertProfileId;

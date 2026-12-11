@@ -130,7 +130,7 @@ Use this template for every test phase. Change the ID suffix per phase.
 
 ```sql
 -- Create test user
-INSERT INTO users (
+INSERT INTO "User" (
   id, name, email, "emailVerified", role,
   "onboardingCompleted", timezone,
   "createdAt", "updatedAt"
@@ -146,7 +146,7 @@ INSERT INTO users (
 );
 
 -- Create BetterAuth account (credential provider)
-INSERT INTO accounts (
+INSERT INTO "Account" (
   id, "userId", "accountId", "providerId",
   password,
   "createdAt", "updatedAt"
@@ -160,7 +160,7 @@ INSERT INTO accounts (
 );
 
 -- Create active session
-INSERT INTO sessions (
+INSERT INTO "Session" (
   id, token, "userId", "expiresAt",
   "ipAddress", "userAgent",
   "createdAt", "updatedAt"
@@ -180,12 +180,12 @@ Use this after every test phase:
 
 ```sql
 -- Cascading delete: user deletion cascades to profiles, experiences, sessions, accounts
-DELETE FROM users WHERE id = 'test-onb-phase<N>';
+DELETE FROM "User" WHERE id = 'test-onb-phase<N>';
 ```
 
 Verify cleanup:
 ```sql
-SELECT COUNT(*) FROM users WHERE id = 'test-onb-phase<N>';
+SELECT COUNT(*) FROM "User" WHERE id = 'test-onb-phase<N>';
 -- Should return 0
 ```
 
@@ -270,9 +270,9 @@ Create test user with `role = 'CONSULTEE'` using Phase 0 template (use `phase1` 
 
 ```sql
 SELECT u.name, u.email, u.role, u."onboardingCompleted", u.phone, u.city, u.country, u.bio, u.gender,
-       cp.id as "consulteeProfileId", cp.occupation, cp."aboutMe", cp."careerStage", cp."currentCompany", cp.industry
-FROM users u
-LEFT JOIN "ConsulteeProfile" cp ON cp."userId" = u.id
+       cp.id as "learnerProfileId", cp.occupation, cp."aboutMe", cp."careerStage", cp."currentCompany", cp.industry
+FROM "User" u
+LEFT JOIN "LearnerProfile" cp ON cp."userId" = u.id
 WHERE u.id = 'test-onb-phase1';
 ```
 
@@ -287,7 +287,7 @@ WHERE u.id = 'test-onb-phase1';
 
 Also verify no orphaned profiles:
 ```sql
-SELECT COUNT(*) FROM "ConsultantProfile" WHERE "userId" = 'test-onb-phase1';
+SELECT COUNT(*) FROM "ExpertProfile" WHERE "userId" = 'test-onb-phase1';
 SELECT COUNT(*) FROM "StaffProfile" WHERE "userId" = 'test-onb-phase1';
 -- Both should be 0
 ```
@@ -295,7 +295,7 @@ SELECT COUNT(*) FROM "StaffProfile" WHERE "userId" = 'test-onb-phase1';
 ### Step 1.8: Cleanup
 
 ```sql
-DELETE FROM users WHERE id = 'test-onb-phase1';
+DELETE FROM "User" WHERE id = 'test-onb-phase1';
 ```
 
 ---
@@ -359,7 +359,7 @@ Create test user with `role = 'CONSULTEE'`, suffix `phase2`.
 ### Step 2.6: Cleanup
 
 ```sql
-DELETE FROM users WHERE id = 'test-onb-phase2';
+DELETE FROM "User" WHERE id = 'test-onb-phase2';
 ```
 
 ---
@@ -525,7 +525,7 @@ Verify the "Experience & Credentials" tab is now active. You should see sections
 ### Step 3.6: Cleanup
 
 ```sql
-DELETE FROM users WHERE id = 'test-onb-phase3';
+DELETE FROM "User" WHERE id = 'test-onb-phase3';
 ```
 
 ---
@@ -559,7 +559,7 @@ Create test user with `role = 'CONSULTANT'`, suffix `phase4`.
 7. Cleanup
 
 ```sql
-DELETE FROM users WHERE id = 'test-onb-phase4';
+DELETE FROM "User" WHERE id = 'test-onb-phase4';
 ```
 
 ---
@@ -631,7 +631,7 @@ Take screenshot: **"phase5-achievements-after-cleanup"**
 ### Step 5.5: Cleanup
 
 ```sql
-DELETE FROM users WHERE id = 'test-onb-phase5';
+DELETE FROM "User" WHERE id = 'test-onb-phase5';
 ```
 
 ---
@@ -664,7 +664,7 @@ Create test user with `role = 'CONSULTEE'`, suffix `phase6`.
 ### Cleanup
 
 ```sql
-DELETE FROM users WHERE id = 'test-onb-phase6';
+DELETE FROM "User" WHERE id = 'test-onb-phase6';
 ```
 
 ---
@@ -707,7 +707,7 @@ Create test user with `role = 'CONSULTEE'`, suffix `phase7`.
 ### Cleanup
 
 ```sql
-DELETE FROM users WHERE id = 'test-onb-phase7';
+DELETE FROM "User" WHERE id = 'test-onb-phase7';
 ```
 
 ---
@@ -743,8 +743,8 @@ Create test user with `role = 'CONSULTEE'`, suffix `phase8`.
 SELECT
   id, name, email, role, "onboardingCompleted",
   phone, gender, city, country, bio,
-  "consulteeProfileId"
-FROM users
+  "learnerProfileId"
+FROM "User"
 WHERE id = 'test-onb-phase8';
 ```
 
@@ -764,7 +764,7 @@ WHERE id = 'test-onb-phase8';
 SELECT
   id, occupation, "aboutMe", "careerStage",
   "currentCompany", industry, "preferredLanguage"
-FROM "ConsulteeProfile"
+FROM "LearnerProfile"
 WHERE "userId" = 'test-onb-phase8';
 ```
 
@@ -777,7 +777,7 @@ WHERE "userId" = 'test-onb-phase8';
 
 ```sql
 -- Verify NO orphaned profiles for other roles
-SELECT COUNT(*) as consultant_count FROM "ConsultantProfile" WHERE "userId" = 'test-onb-phase8';
+SELECT COUNT(*) as consultant_count FROM "ExpertProfile" WHERE "userId" = 'test-onb-phase8';
 SELECT COUNT(*) as staff_count FROM "StaffProfile" WHERE "userId" = 'test-onb-phase8';
 SELECT COUNT(*) as admin_count FROM "AdminProfile" WHERE "userId" = 'test-onb-phase8';
 -- All should be 0
@@ -786,7 +786,7 @@ SELECT COUNT(*) as admin_count FROM "AdminProfile" WHERE "userId" = 'test-onb-ph
 ### Cleanup
 
 ```sql
-DELETE FROM users WHERE id = 'test-onb-phase8';
+DELETE FROM "User" WHERE id = 'test-onb-phase8';
 ```
 
 ---
@@ -824,7 +824,7 @@ Create test user with `role = 'CONSULTANT'`, suffix `phase9`.
 ### Cleanup
 
 ```sql
-DELETE FROM users WHERE id = 'test-onb-phase9';
+DELETE FROM "User" WHERE id = 'test-onb-phase9';
 ```
 
 ---
@@ -848,7 +848,7 @@ Create test user with `role = 'CONSULTEE'`, `onboardingCompleted = false`, suffi
 ### Cleanup
 
 ```sql
-DELETE FROM users WHERE id = 'test-onb-phase10';
+DELETE FROM "User" WHERE id = 'test-onb-phase10';
 ```
 
 ---
@@ -887,13 +887,13 @@ Create test user with `role = 'CONSULTEE'`, suffix `phase11`.
 6. Verify in DB that special characters are preserved:
 
 ```sql
-SELECT name, bio, city FROM users WHERE id = 'test-onb-phase11c';
+SELECT name, bio, city FROM "User" WHERE id = 'test-onb-phase11c';
 ```
 
 ### Cleanup
 
 ```sql
-DELETE FROM users WHERE id LIKE 'test-onb-phase11%';
+DELETE FROM "User" WHERE id LIKE 'test-onb-phase11%';
 ```
 
 ---
@@ -904,7 +904,7 @@ After all phases, ensure no test data remains:
 
 ```sql
 -- Verify no test users remain
-SELECT id, name FROM users WHERE id LIKE 'test-onb-%';
+SELECT id, name FROM "User" WHERE id LIKE 'test-onb-%';
 -- Should return 0 rows
 
 -- Clean up test domains if created

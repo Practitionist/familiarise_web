@@ -4,7 +4,7 @@
 
 /**
  * #785 (task #10) — B5 stuck-webhook sweeper. Re-drives WebhookEvent rows left
- * processed=false after an after()-callback crash, reconstructing the envelope
+ * isProcessed=false after an after()-callback crash, reconstructing the envelope
  * the per-event schemas require (entity/account_id/contains/created_at) and
  * routing through the real dispatch. Pins the loop + reconstruction + the
  * success/fail/throw accounting.
@@ -96,7 +96,7 @@ describe("sweepStuckWebhookEvents", () => {
     expect(result.recovered).toBe(0);
   });
 
-  it("the claim CAS keys strictly on processed: false and exact claimedAt, keeping the last failure", async () => {
+  it("the claim CAS keys strictly on isProcessed: false and exact claimedAt, keeping the last failure", async () => {
     const ev = stuckRow();
     mockWe.findMany.mockResolvedValue([ev]);
     mockWe.updateMany.mockResolvedValue({ count: 1 });
@@ -106,7 +106,7 @@ describe("sweepStuckWebhookEvents", () => {
     const [claim] = mockWe.updateMany.mock.calls;
     expect(claim[0].where).toEqual({
       eventId: ev.eventId,
-      processed: false,
+      isProcessed: false,
       claimedAt: ev.claimedAt,
     });
     expect(claim[0].data).toEqual({
@@ -120,7 +120,7 @@ describe("sweepStuckWebhookEvents", () => {
   it("re-drives a stuck event across the razorpay and stream providers", async () => {
     mockWe.findMany.mockResolvedValue([stuckRow()]);
     mockProcess.mockResolvedValue(undefined);
-    mockWe.findUnique.mockResolvedValue({ error: null, processed: true });
+    mockWe.findUnique.mockResolvedValue({ error: null, isProcessed: true });
 
     const r = await sweepStuckWebhookEvents({ staleMinutes: 6 });
 
@@ -132,7 +132,7 @@ describe("sweepStuckWebhookEvents", () => {
       provider: { in: ["RAZORPAY", "STREAM"] },
     });
     expect(where.OR).toEqual([
-      { processed: false, error: null },
+      { isProcessed: false, error: null },
       expect.objectContaining({ error: { not: null } }),
     ]);
     // No age bound on the errored arm: past the cap the sweep stamps the row.
@@ -157,7 +157,7 @@ describe("sweepStuckWebhookEvents", () => {
       { ...stuckRow(), provider: "STREAM", eventType: "call.ended" },
     ]);
     (processStreamEvent as jest.Mock).mockResolvedValue(undefined);
-    mockWe.findUnique.mockResolvedValue({ error: null, processed: true });
+    mockWe.findUnique.mockResolvedValue({ error: null, isProcessed: true });
 
     await sweepStuckWebhookEvents({ staleMinutes: 6 });
 
@@ -176,7 +176,7 @@ describe("sweepStuckWebhookEvents", () => {
     };
     mockWe.findMany.mockResolvedValue([stuckRow({ payload: signedEvent })]);
     mockProcess.mockResolvedValue(undefined);
-    mockWe.findUnique.mockResolvedValue({ error: null, processed: true });
+    mockWe.findUnique.mockResolvedValue({ error: null, isProcessed: true });
 
     await sweepStuckWebhookEvents({ staleMinutes: 6 });
 
@@ -188,7 +188,7 @@ describe("sweepStuckWebhookEvents", () => {
     mockProcess.mockResolvedValue(undefined);
     mockWe.findUnique.mockResolvedValue({
       error: "handler boom",
-      processed: false,
+      isProcessed: false,
     });
 
     const r = await sweepStuckWebhookEvents({ staleMinutes: 6 });
@@ -215,7 +215,7 @@ describe("sweepStuckWebhookEvents", () => {
     mockProcess.mockResolvedValue(undefined);
     mockWe.findUnique.mockResolvedValue({
       error: "Query read timeout",
-      processed: false,
+      isProcessed: false,
     });
 
     await sweepStuckWebhookEvents({ staleMinutes: 6 });
@@ -243,7 +243,7 @@ describe("sweepStuckWebhookEvents", () => {
       );
       mockProcess.mockResolvedValue(undefined);
       for (const [, error] of failures) {
-        mockWe.findUnique.mockResolvedValueOnce({ error, processed: false });
+        mockWe.findUnique.mockResolvedValueOnce({ error, isProcessed: false });
       }
       (reportSentryMessage as jest.Mock).mockClear();
       await sweepStuckWebhookEvents({ staleMinutes: 6 });
@@ -280,7 +280,7 @@ describe("sweepStuckWebhookEvents", () => {
     mockProcess.mockResolvedValue(undefined);
     mockWe.findUnique.mockResolvedValue({
       error: "permanent: schema mismatch: payment.captured — x: Required",
-      processed: false,
+      isProcessed: false,
     });
 
     const r = await sweepStuckWebhookEvents({ staleMinutes: 6 });
@@ -297,7 +297,7 @@ describe("sweepStuckWebhookEvents", () => {
       .mockResolvedValueOnce(full)
       .mockRejectedValueOnce(new Error("connection reset"));
     mockProcess.mockResolvedValue(undefined);
-    mockWe.findUnique.mockResolvedValue({ error: "boom", processed: false });
+    mockWe.findUnique.mockResolvedValue({ error: "boom", isProcessed: false });
 
     await expect(
       sweepStuckWebhookEvents({ staleMinutes: 6, limit: 2 }),
@@ -317,11 +317,11 @@ describe("sweepStuckWebhookEvents", () => {
       expect.objectContaining({
         where: {
           eventId: "payment.captured:pay_1",
-          processed: false,
+          isProcessed: false,
           claimedAt: expect.any(Date),
         },
         data: expect.objectContaining({
-          processed: false,
+          isProcessed: false,
           processedAt: null,
           claimedAt: expect.any(Date),
           error: "sweep-failed: kaboom",
@@ -342,7 +342,7 @@ describe("sweepStuckWebhookEvents", () => {
     expect(mockWe.updateMany).toHaveBeenCalledWith({
       where: {
         eventId: ev.eventId,
-        processed: false,
+        isProcessed: false,
         claimedAt: ev.claimedAt,
         error: lastError,
       },
@@ -368,7 +368,7 @@ describe("sweepStuckWebhookEvents", () => {
       stuckRow({ eventId: "refund.created:rfnd_1", receivedAt: recent }),
     ]);
     mockProcess.mockResolvedValue(undefined);
-    mockWe.findUnique.mockResolvedValue({ error: null, processed: false });
+    mockWe.findUnique.mockResolvedValue({ error: null, isProcessed: false });
 
     const r = await sweepStuckWebhookEvents({ staleMinutes: 6 });
 
@@ -388,7 +388,7 @@ describe("sweepStuckWebhookEvents", () => {
       stuckRow({ eventId: "refund.created:rfnd_2", receivedAt: old }),
     ]);
     mockProcess.mockResolvedValue(undefined);
-    mockWe.findUnique.mockResolvedValue({ error: null, processed: false });
+    mockWe.findUnique.mockResolvedValue({ error: null, isProcessed: false });
 
     const r = await sweepStuckWebhookEvents({ staleMinutes: 6 });
 
@@ -397,11 +397,11 @@ describe("sweepStuckWebhookEvents", () => {
       expect.objectContaining({
         where: {
           eventId: "refund.created:rfnd_2",
-          processed: false,
+          isProcessed: false,
           claimedAt: expect.any(Date),
         },
         data: expect.objectContaining({
-          processed: false,
+          isProcessed: false,
           processedAt: null,
           claimedAt: expect.any(Date),
           error: "gave up: payment never arrived",

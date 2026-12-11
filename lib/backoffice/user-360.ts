@@ -2,6 +2,7 @@ import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
 import { reportSentryError } from "@/lib/observability/report";
 import { findUserIssues } from "@/lib/observability/sentry-issues";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import {
   personNamesMatch,
   verifiedPayoutHolderName,
@@ -63,7 +64,7 @@ async function readProfile(userId: string) {
 async function readPanState(consultantProfileId: string, name: string) {
   const taxInfo = await prisma.expertTaxInfo.findUnique({
     where: { expertProfileId: consultantProfileId },
-    select: { panEncrypted: true, panLast4: true, panVerified: true },
+    select: { panEncrypted: true, panLast4: true, isPanVerified: true },
   });
   const payoutHolderName = await verifiedPayoutHolderName(
     prisma,
@@ -71,7 +72,7 @@ async function readPanState(consultantProfileId: string, name: string) {
   );
   let state: "VERIFIED" | "PENDING" | "NOT_PROVIDED" = "NOT_PROVIDED";
   if (taxInfo?.panEncrypted)
-    state = taxInfo.panVerified ? "VERIFIED" : "PENDING";
+    state = taxInfo.isPanVerified ? "VERIFIED" : "PENDING";
   return {
     state,
     panLast4: taxInfo?.panLast4 ?? null,
@@ -115,19 +116,20 @@ export async function readUser360(userId: string) {
     }),
   );
   const payments = await section("payments", () =>
-    prisma.payment.findMany({
-      where: { userId },
-      orderBy: newestFirst,
-      take: TAKE,
-      select: {
-        id: true,
-        amountPaise: true,
-        currency: true,
-        paymentStatus: true,
-        paymentGateway: true,
-        createdAt: true,
-      },
-    }),
+    prisma.payment
+      .findMany({
+        where: { userId },
+        orderBy: newestFirst,
+        take: TAKE,
+        select: {
+          id: true,
+          amountPaise: true,
+          paymentStatus: true,
+          paymentGateway: true,
+          createdAt: true,
+        },
+      })
+      .then((rows) => rows.map(withSettlementCurrency)),
   );
   const tickets = await section("tickets", () =>
     prisma.supportCase.findMany({

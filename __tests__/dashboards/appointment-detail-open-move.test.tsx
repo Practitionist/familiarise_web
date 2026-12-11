@@ -125,7 +125,7 @@ function stored(by: "EXPERT" | "LEARNER"): Row {
         meeting: null,
       },
     ],
-    payment: [
+    payments: [
       {
         ...payment("paid"),
         taxAmountPaise: 0,

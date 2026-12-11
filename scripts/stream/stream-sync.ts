@@ -8,6 +8,7 @@ import prisma from "../../lib/prisma";
 import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import { SUPPORT_STREAM_USER_ID } from "@/lib/stream/support-user";
 import { staleContactFields } from "@/lib/stream/user-payload";
+import { isId } from "@/schemas/common/id";
 
 export interface FailedDeletionEntry {
   id: string;
@@ -253,7 +254,8 @@ async function performStreamUserSyncUnlocked(
       const streamUserIds = currentPageUsers.map((user) => user.id);
 
       const dbUsers = await prisma.user.findMany({
-        where: { id: { in: streamUserIds } },
+        // Stream's own users and the support user have no uuid, and no row.
+        where: { id: { in: streamUserIds.filter(isId) } },
         select: { id: true, erasedAt: true },
       });
 

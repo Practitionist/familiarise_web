@@ -27,14 +27,14 @@ function webhookEventBatch(cutoff: Date): Prisma.Sql {
   return Prisma.sql`
     DELETE FROM "WebhookEvent" WHERE "id" IN (
       SELECT "id" FROM "WebhookEvent"
-      WHERE ("processed" OR "error" IS NOT NULL) AND "receivedAt" < ${cutoff}
+      WHERE ("isProcessed" OR "error" IS NOT NULL) AND "receivedAt" < ${cutoff}
       ORDER BY "receivedAt" LIMIT ${WEBHOOK_DELETE_BATCH})`;
 }
 
 function outboundDeliveryBatch(cutoff: Date): Prisma.Sql {
   return Prisma.sql`
-    DELETE FROM "OutboundWebhookDelivery" WHERE "id" IN (
-      SELECT "id" FROM "OutboundWebhookDelivery"
+    DELETE FROM "WebhookOutbox" WHERE "id" IN (
+      SELECT "id" FROM "WebhookOutbox"
       WHERE "status" IN ('SENT', 'FAILED', 'DEAD_LETTER')
         AND "createdAt" < ${cutoff}
       ORDER BY "createdAt" LIMIT ${WEBHOOK_DELETE_BATCH})`;

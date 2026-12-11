@@ -140,6 +140,7 @@ import {
   isInternalFundedIntent,
   isPriceFreePayment,
 } from "@/lib/payments/funding-rail";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * #1589 N-P0-01 — the payer's notice for a refund that never touches the
@@ -155,7 +156,7 @@ type StagedRefundNotice = {
 };
 
 function refundReceiptArgs(
-  payment: { id: string; userId: string; currency: string },
+  payment: { id: string; userId: string },
   amountPaise: number,
   reason: string | null | undefined,
 ) {
@@ -163,7 +164,7 @@ function refundReceiptArgs(
     userId: payment.userId,
     paymentId: payment.id,
     amountPaise,
-    currency: payment.currency,
+    currency: SETTLEMENT_CURRENCY,
     required: refundNoticeKind(reason) !== null,
   };
 }
@@ -174,7 +175,6 @@ async function stageRefundNotice(
     id: string;
     userId: string;
     organizationId: string | null;
-    currency: string;
   },
   amountPaise: number,
   reason: string | null | undefined,
@@ -185,7 +185,7 @@ async function stageRefundNotice(
     {
       ...notificationScope(payment.organizationId),
       amount: amountPaise,
-      currency: payment.currency,
+      currency: SETTLEMENT_CURRENCY,
       // #1527 — the recipient is always the payer.
       dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
     },
@@ -443,7 +443,6 @@ async function refundFreeCreditPayment(
       id: true,
       userId: true,
       organizationId: true,
-      currency: true,
       paymentStatus: true,
       paymentGateway: true,
       paymentIntent: true,
@@ -519,7 +518,6 @@ async function refundFreeCreditPayment(
           data: {
             paymentId: payment.id,
             amountPaise: 0,
-            currency: payment.currency,
             reason: input.reason,
             status: RefundStatus.SUCCEEDED,
             // The whole restoration stamps the seat REFUNDED below, in this transaction.
@@ -639,7 +637,6 @@ export async function restoreSessionCredits(input: {
       id: true,
       userId: true,
       organizationId: true,
-      currency: true,
       paymentStatus: true,
       paymentGateway: true,
       paymentIntent: true,
@@ -729,7 +726,6 @@ export async function restoreSessionCredits(input: {
             data: {
               paymentId: payment.id,
               amountPaise: 0,
-              currency: payment.currency,
               reason: input.reason,
               status: RefundStatus.SUCCEEDED,
               // Random v4, not newId(): a unique placeholder for the gateway reference.
@@ -1086,14 +1082,14 @@ async function reverseFreeCreditSettlement(
           id: true,
           expertProfileId: true,
           expertSharePaise: true,
-          refundedShareAmount: true,
+          refundedSharePaise: true,
           status: true,
           payoutId: true,
           payout: {
             select: {
               status: true,
-              amount: true,
-              tdsDeducted: true,
+              amountPaise: true,
+              tdsAmountPaise: true,
               clawbackInitiatedAt: true,
             },
           },
@@ -1155,10 +1151,7 @@ async function reverseFreeCreditSettlement(
   const consultantClawbacks = new Map<string, PendingConsultantClawback>();
   for (const earnings of payment.earnings) {
     // The row's refunded total is what is already posted; the final stage asks its exact unreversed rest.
-    const delta = stage(
-      earnings.expertSharePaise,
-      earnings.refundedShareAmount,
-    );
+    const delta = stage(earnings.expertSharePaise, earnings.refundedSharePaise);
     // #CASC — the shared writer repeats the cap and legal-source predicate in
     // the WHERE and asserts the transition itself, so a concurrent refund wins.
     const reversal = await applyCappedEarningReversal(tx, earnings, delta);
@@ -1167,7 +1160,7 @@ async function reverseFreeCreditSettlement(
       console.warn(
         `Earnings ${earnings.id}: credit-funded cancel CAS lost, ` +
           `${reversal.reversedPaise} paise applied of ${delta} ` +
-          `(${reversal.refundedShareAmount}/${earnings.expertSharePaise}).`,
+          `(${reversal.refundedSharePaise}/${earnings.expertSharePaise}).`,
       );
     }
     if (earnings.payoutId && reversal.reversedPaise > 0) {
@@ -1412,7 +1405,6 @@ async function refundInternalFundedPayment(
       userId: true,
       organizationId: true,
       amountPaise: true,
-      currency: true,
       paymentStatus: true,
       paymentGateway: true,
     },
@@ -1489,7 +1481,6 @@ async function refundInternalFundedPayment(
           data: {
             paymentId: payment.id,
             amountPaise: requested,
-            currency: payment.currency,
             reason: input.reason,
             status: RefundStatus.PENDING,
             // No gateway ever mints an id for these, so the row owns its own.

@@ -50,7 +50,7 @@ reseeded as **dev and previews**. Nothing is marked applied by hand.
    rehearsal on every Prisma bump.
 5. **Generate `0_baseline` plus `migration_lock.toml`, and fold the sidecars into
    an idempotent migration.** Baseline with `migrate diff --from-empty --to-schema`
-   (`prisma-mechanics.md`), from the schema with the rename C `@map`s removed.
+   (`prisma-mechanics.md`), from the schema, which carries no rename `@map` or `@@map`.
    Add one migration per sidecar object group after it
    (`sidecars-as-migrations.md`), each idempotent, so a rebuilt database has the
    money invariants and the overlap constraint.
@@ -62,6 +62,12 @@ reseeded as **dev and previews**. Nothing is marked applied by hand.
    first and prove it restores (the Free plan takes no automatic backups), then
    reset the schema, run `migrate deploy` and the guarded seed
    (`docs/deployment/db-split-plan.md`).
+   - Empty `LEDGER_FINDINGS_BASELINE` in
+     `scripts/reconcile/ledger-findings-baseline.ts` in the same change: its
+     entries name payments of the database being replaced, none of which exists
+     after the rebuild (`docs/decisions/2026-12-08-uuidv7-row-ids.md`).
+   - Until this step, never apply the baseline's sidecars to the shared
+     database: their functions take `uuid` ids, and its id columns are `text`.
 8. **Regenerate the mobile backend's Prisma schema. [O]** The mobile repository
    declares the same database in its own `backend/prisma/schema.prisma`. In the
    same window, regenerate it from the baseline (`prisma db pull` against the dev

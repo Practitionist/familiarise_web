@@ -262,7 +262,7 @@ function occ(
           holdStartedAt: null,
         },
       ],
-      payment: [{ id: "pay-1", userId: "u1" }],
+      payments: [{ id: "pay-1", userId: "u1" }],
       ...appointment,
     },
   };
@@ -409,7 +409,7 @@ describe("the retroactive void", () => {
       deletedAt: null,
     });
     db.appointment.findUnique.mockResolvedValue({
-      payment: [{ id: "pay-1" }],
+      payments: [{ id: "pay-1" }],
       mentorship: {
         status: "APPROVED",
         sessionsTotal: 12,
@@ -442,7 +442,7 @@ describe("the retroactive void", () => {
     expect(out.outcome).toBe("voided");
     const unreleased = {
       paymentId: { in: ["pay-1"] },
-      holdUntil: { not: null },
+      holdUntilAt: { not: null },
       OR: [
         { status: { in: ["PENDING", "PENDING_TRUST"] } },
         {
@@ -453,12 +453,12 @@ describe("the retroactive void", () => {
     };
     expect(db.expertEarnings.updateMany).toHaveBeenCalledWith({
       where: { ...unreleased, cycleOrdinal: { gt: -1 } },
-      data: { holdUntil: null },
+      data: { holdUntilAt: null },
     });
     // The plan is no longer delivered in full, so its organisation earning waits again too.
     expect(db.organizationEarnings.updateMany).toHaveBeenCalledWith({
       where: unreleased,
-      data: { holdUntil: null },
+      data: { holdUntilAt: null },
     });
   });
 

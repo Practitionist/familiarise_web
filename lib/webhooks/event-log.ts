@@ -72,7 +72,7 @@ export async function requeueTerminalWebhookEvent(
 ): Promise<boolean> {
   if (!isTerminalWebhookError(terminalError)) return false;
   const moved = await tx.webhookEvent.updateMany({
-    where: { id, processed: false, error: terminalError },
+    where: { id, isProcessed: false, error: terminalError },
     data: { error: null, claimedAt: null, processedAt: null },
   });
   return moved.count === 1;
@@ -155,7 +155,7 @@ export async function isDbHealthy(): Promise<boolean> {
 async function resolveExistingWebhookEvent(
   existing: {
     id: string;
-    processed: boolean;
+    isProcessed: boolean;
     error: string | null;
     claimedAt: Date | null;
     receivedAt: Date;
@@ -163,7 +163,7 @@ async function resolveExistingWebhookEvent(
   eventId: string,
   payload: unknown,
 ): Promise<WebhookReceipt> {
-  if (existing.processed && existing.error === null) {
+  if (existing.isProcessed && existing.error === null) {
     console.log(
       `⚠️ Webhook event ${eventId} already processed successfully, skipping`,
     );
@@ -184,14 +184,14 @@ async function resolveExistingWebhookEvent(
       where: {
         eventId,
         error: { not: null },
-        processed: false,
+        isProcessed: false,
         claimedAt: existing.claimedAt,
         NOT: TERMINAL_ERROR_PREFIXES.map((p) => ({
           error: { startsWith: p },
         })),
       },
       data: {
-        processed: false,
+        isProcessed: false,
         processedAt: null,
         error: inFlightFailure(existing.error),
         claimedAt,
@@ -224,11 +224,11 @@ async function resolveExistingWebhookEvent(
     const claimed = await prisma.webhookEvent.updateMany({
       where: {
         eventId,
-        processed: false,
+        isProcessed: false,
         claimedAt: existing.claimedAt,
       },
       data: {
-        processed: false,
+        isProcessed: false,
         processedAt: null,
         claimedAt,
         payload: toInputJson(payload),
@@ -285,7 +285,7 @@ export async function logWebhookEvent(
         eventType,
         payload: toInputJson(payload),
         signature,
-        processed: false,
+        isProcessed: false,
       },
     });
 
@@ -316,7 +316,7 @@ export async function markWebhookEventProcessed(
     Math.max(Date.now(), (claim?.claimedAt?.getTime() ?? 0) + 1),
   );
   const data = {
-    processed: !hasError,
+    isProcessed: !hasError,
     processedAt: hasError ? null : new Date(),
     claimedAt: nextClaimedAt,
     error: hasError ? error : null,

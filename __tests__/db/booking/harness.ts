@@ -24,7 +24,7 @@ export function futureAt(days: number, hourUtc: number, minute = 0): Date {
 /** A verified expert: only a verified expert takes a new booking or payment. */
 export async function seedHost() {
   const { userId } = await seedUser("USER", "consultant");
-  const domain = await prisma.domain.create({
+  const domain = await prisma.expertiseDomain.create({
     data: { name: `db-tier-${randomUUID()}` },
   });
   const profile = await prisma.expertProfile.create({
@@ -294,10 +294,10 @@ export async function overlappingOccupyingPairs(
     SELECT count(*)::int AS pairs
     FROM "AppointmentOccurrence" a
     JOIN "AppointmentOccurrence" b
-      ON a."consultantProfileId" = b."consultantProfileId"
+      ON a."expertProfileId" = b."expertProfileId"
      AND a.id < b.id
      AND tstzrange(a."startsAt", a."endsAt") && tstzrange(b."startsAt", b."endsAt")
-    WHERE a."consultantProfileId" = ${consultantProfileId}
+    WHERE a."expertProfileId" = ${consultantProfileId}
       AND a."deletedAt" IS NULL AND b."deletedAt" IS NULL
       AND a."hostCancelledAt" IS NULL AND b."hostCancelledAt" IS NULL
       AND a."completionStatus" <> 'CANCELLED' AND b."completionStatus" <> 'CANCELLED'`);

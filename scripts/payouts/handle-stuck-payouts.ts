@@ -76,6 +76,7 @@ import {
   createRunFailureReporter,
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // Consider payouts stuck if in PROCESSING for more than 24 hours
 const STUCK_THRESHOLD_HOURS = 24;
@@ -147,7 +148,7 @@ async function parkPayoutsOfDoubtfulDebitAccount(
       where: {
         status: PayoutStatus.PROCESSING,
         providerPayoutId: null,
-        netAmount: { not: null },
+        netAmountPaise: { not: null },
         debitAccountHash: null,
         ...NOT_PARKED,
         ...staged,
@@ -434,7 +435,7 @@ async function handleStuckPayoutsUnlocked(
         `\nProcessing stuck payout ${payout.id} for ${payout.expertProfile.user.name || "Unknown"}`,
       );
       console.log(
-        `   Amount: ${payout.currency} ${(payout.amount / 100).toFixed(2)}`,
+        `   Amount: ${SETTLEMENT_CURRENCY} ${(payout.amountPaise / 100).toFixed(2)}`,
       );
       console.log(`   Provider: ${payout.provider}`);
       console.log(
@@ -466,7 +467,7 @@ async function handleStuckPayoutsUnlocked(
         }
         // Never staged means never sent, so it recorded no debit account to read under.
         const ref = await findRazorpayPayoutByReference(payout, {
-          neverSent: payout.netAmount === null,
+          neverSent: payout.netAmountPaise === null,
         });
         // Whatever the lookup answered, the run that took the lease over decides this row.
         if (signal.aborted) {
@@ -514,7 +515,7 @@ async function handleStuckPayoutsUnlocked(
       if (!providerPayoutId) {
         console.log(`   Gateway holds no payout for this reference`);
 
-        if (payout.netAmount !== null) {
+        if (payout.netAmountPaise !== null) {
           // Staged, so it may have been sent: sent again in place through the send gate, or parked for a person. Never failed here.
           const retry = await retryStagedConsultantPayout(payout.id, failures, {
             deadlineAt: runEndsAt,
@@ -552,7 +553,7 @@ async function handleStuckPayoutsUnlocked(
               status: PayoutStatus.PROCESSING,
               providerPayoutId: null,
               // Staged while the lookup was out means it may have been sent: never re-armed.
-              netAmount: null,
+              netAmountPaise: null,
               ...NOT_PARKED,
             },
             data: {

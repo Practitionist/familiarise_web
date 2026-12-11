@@ -27,7 +27,7 @@ const baseCase = {
   ackDueAt: now,
   updatedAt: now,
   messageSeq: 1,
-  awaitingUserSince: null,
+  awaitingUserSinceAt: null,
   pausedSeconds: 0,
 };
 const mockDb = {

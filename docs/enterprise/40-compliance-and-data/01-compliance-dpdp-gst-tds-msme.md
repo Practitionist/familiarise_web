@@ -49,7 +49,7 @@ flowchart LR
     subgraph IMPL["Enterprise model / cron that implements it"]
         GSTI["OrganizationTaxInfo + GST cols<br/>deriveGstBreakdown · irp-uploader"]
         TDSI["OrganizationPayout.tds*<br/>computeTdsForPayout · TdsAdjustment"]
-        MSMEI["OrganizationMsmeInfo.mustPayByDate<br/>msme-payment-alerts cron"]
+        MSMEI["OrganizationMsmeInfo.mustPayByAt<br/>msme-payment-alerts cron"]
         DPDPI["ConsentArtifact · ErasureRequest<br/>OrgDataExportJob · DataBreach"]
     end
     subgraph OWNS["docs/compliance/* doc that owns the rule"]
@@ -122,13 +122,13 @@ When a payout is refunded after TDS has been withheld and deposited, the excess 
 
 > 🟥 **Divergence:** The compliance docs and the `tds.ts` header frame the no-PAN 5% rate as a "194-O internal special carve-out, not the 20% of 206AA." The current law places the 5% itself inside **Section 397(2)** (the consolidated no-PAN provision's e-commerce exception); old Section 206AA no longer exists. The constant value (`NO_PAN_RATE_194O = 0.05`) is economically correct, but the citation in the header docblock and `docs/compliance/01`/`11` should move from "206AA carve-out for 194O" to "§397(2) e-commerce carve-out."
 
-> 🟡 **Gap (narrowed):** `TdsAdjustment` is now written on every reversal alongside the negative `TDSRecord` (#778 §D), so the filing artifact exists at event time; its `reportedInForm26Q` flag is a legacy label (the concept maps to Form 140 for FY 2026-27+). What stays deferred is the FVU/quarterly-return export — where the §393-code translation and Form 140/144/131 naming belong (#778 §F). No live payout path withholds under `194J`: the flat-10% `calculateTDS` calculator has been deleted from `lib/payments/tax/tds-service.ts`, so the technical-2% versus professional-10% split that §393 exposes as distinct payment codes does not arise. (Tracked under #778; FVU export has no separate issue.)
+> 🟡 **Gap (narrowed):** `TdsAdjustment` is now written on every reversal alongside the negative `TDSRecord` (#778 §D), so the filing artifact exists at event time; its `isReportedInForm26Q` flag is a legacy label (the concept maps to Form 140 for FY 2026-27+). What stays deferred is the FVU/quarterly-return export — where the §393-code translation and Form 140/144/131 naming belong (#778 §F). No live payout path withholds under `194J`: the flat-10% `calculateTDS` calculator has been deleted from `lib/payments/tax/tds-service.ts`, so the technical-2% versus professional-10% split that §393 exposes as distinct payment codes does not arise. (Tracked under #778; FVU export has no separate issue.)
 
 **Authoritative:** [docs/finance/60-tax/03-tds-rules-and-returns.md](../../finance/60-tax/03-tds-rules-and-returns.md), [docs/finance/60-tax/03-tds-rules-and-returns.md](../../finance/60-tax/03-tds-rules-and-returns.md), [docs/finance/60-tax/02-gst-invoices-and-credit-notes.md](../../finance/60-tax/02-gst-invoices-and-credit-notes.md).
 
 ## 3. MSME (15/45-day payment clearance)
 
-`OrganizationMsmeInfo { msmeStatus, msmeWrittenAgreementOnFile }` classifies a host org (#771 D10, also moved off the `Organization` God-Model), and `OrganizationPayout.mustPayByDate` carries the derived statutory deadline computed by `computeMsmePaymentDeadline` (`lib/compliance/msme.ts`). The consultant rail mirrors this with `msmeStatus`, `udyamNumber`, and `writtenAgreementWithFamiliarise` on the consultant model and `ConsultantPayout.mustPayByDate`.
+`OrganizationMsmeInfo { msmeStatus, msmeWrittenAgreementOnFile }` classifies a host org (#771 D10, also moved off the `Organization` God-Model), and `OrganizationPayout.mustPayByAt` carries the derived statutory deadline computed by `computeMsmePaymentDeadline` (`lib/compliance/msme.ts`). The consultant rail mirrors this with `msmeStatus`, `udyamNumber`, and `writtenAgreementWithFamiliarise` on the consultant model and `ExpertPayout.mustPayByAt`.
 
 ### The current rule
 

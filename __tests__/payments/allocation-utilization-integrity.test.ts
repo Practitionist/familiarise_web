@@ -115,7 +115,7 @@ function subscriptionFixture(
       id: "placeholder-apt",
       organizationId: "org-1",
       occurrences,
-      payment: [ORG_PAYMENT],
+      payments: [ORG_PAYMENT],
     },
   };
 }

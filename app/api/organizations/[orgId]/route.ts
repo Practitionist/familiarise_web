@@ -36,6 +36,13 @@ import { isStreamConfigured } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
 import { endActiveStreamVideoCalls } from "@/lib/stream/channel-administration";
 import { MIN_ORG_RETENTION_DAYS } from "@/lib/stream/recording-retention";
+import {
+  REGISTERED_ADDRESS_INCOMPLETE,
+  REGISTERED_ADDRESS_NOT_INDIAN_SHAPE,
+  REGISTERED_ADDRESS_PATCH_FIELDS,
+  registeredAddressFitsCountry,
+  registeredAddressIsWhole,
+} from "@/schemas/registered-address";
 
 const ORG_DELETED_CALL_REASON = MeetingEndReason.ORG_DELETED;
 
@@ -100,8 +107,9 @@ const PatchBodySchema = z
       }),
     gstRegStatus: GstRegStatusSchema.optional(),
     gstStateCode: z.string().length(2).nullable().optional(),
+    ...REGISTERED_ADDRESS_PATCH_FIELDS,
     // MSME (MSMED Act) declaration — #1230. The payout deadline engine reads
-    // this satellite to compute the 15/45-day mustPayByDate on host-org
+    // this satellite to compute the 15/45-day mustPayByAt on host-org
     // payouts; until now nothing wrote it, so every org defaulted to NONE and
     // got 60-day terms where the statute mandates 15/45.
     msmeStatus: z.enum(["NONE", "MICRO", "SMALL", "MEDIUM"]).optional(),
@@ -121,6 +129,8 @@ const PatchBodySchema = z
   .refine((v) => Object.keys(v).length > 0, {
     message: "PATCH body must contain at least one field",
   })
+  .refine(registeredAddressIsWhole, REGISTERED_ADDRESS_INCOMPLETE)
+  .refine(registeredAddressFitsCountry, REGISTERED_ADDRESS_NOT_INDIAN_SHAPE)
   // Capability flips gate the whole billing/payout subsystem — a stale tab must
   // get a 409, never last-write-wins. Other fields stay back-compatible.
   .refine(
@@ -375,17 +385,28 @@ function buildTaxInfoUpsert(
   body: PatchBody,
   gstStateCode: string | null | undefined,
 ): Prisma.OrganizationUpdateInput["taxInfo"] | undefined {
+  const hasAddress = body.registeredAddressLine1 !== undefined;
   const hasTaxField =
     body.gstin !== undefined ||
     body.pan !== undefined ||
     body.gstRegStatus !== undefined ||
-    gstStateCode !== undefined;
+    gstStateCode !== undefined ||
+    hasAddress;
   if (!hasTaxField) return undefined;
 
   const baseFields = {
     ...(body.gstin !== undefined && { gstin: body.gstin }),
     ...(body.gstRegStatus !== undefined && { gstRegStatus: body.gstRegStatus }),
     ...(gstStateCode !== undefined && { gstStateCode }),
+    // The schema refine guarantees the whole address arrives together; a part it may omit is cleared.
+    ...(hasAddress && {
+      registeredAddressLine1: body.registeredAddressLine1,
+      registeredAddressLine2: body.registeredAddressLine2 ?? null,
+      registeredCity: body.registeredCity,
+      registeredRegion: body.registeredRegion ?? null,
+      registeredPostalCode: body.registeredPostalCode ?? null,
+      registeredCountryCode: body.registeredCountryCode,
+    }),
   };
   const encryptedPan = body.pan
     ? (() => {

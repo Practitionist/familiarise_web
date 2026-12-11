@@ -344,7 +344,7 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
           budgetPreference: null,
         },
         workExperiences: [],
-        education: [],
+        educations: [],
         certifications: [],
         memberships: [],
         notificationPreferences: { allNotifications: true },

@@ -1211,7 +1211,10 @@ const openableWebinar = ({ where }: { where: { id: string } }) =>
   Promise.resolve({
     webinarPlan: {
       organization: null,
-      expertProfile: { userId: "host-1", deletedAt: null },
+      expertProfile: {
+        userId: "0190a000-0000-7000-8000-000000000001",
+        deletedAt: null,
+      },
       collaborators: [],
     },
     appointment: {
@@ -1219,8 +1222,11 @@ const openableWebinar = ({ where }: { where: { id: string } }) =>
       organization: null,
       occurrences: [{ endsAt: new Date(Date.now() + 86_400_000) }],
       _count: { occurrences: 1 },
-      participants: (where.id === "w1"
-        ? ["attendee-keep", "attendee-2"]
+      participants: (where.id === "0190a000-0000-7000-8000-000000000011"
+        ? [
+            "0190a000-0000-7000-8000-000000000002",
+            "0190a000-0000-7000-8000-000000000003",
+          ]
         : []
       ).map((userId) => ({ userId })),
     },
@@ -1231,11 +1237,25 @@ describe("event access predicate", () => {
     mockRevocationPrisma.webinar.findFirst.mockImplementation(openableWebinar);
     const { eventParticipantsAmong, isEventParticipant } =
       await import("../../lib/stream/event-channel-service");
-    const users = ["host-1", "attendee-keep", "stranger"];
+    const users = [
+      "0190a000-0000-7000-8000-000000000001",
+      "0190a000-0000-7000-8000-000000000002",
+      "stranger",
+    ];
 
-    const batched = await eventParticipantsAmong("webinar", "w1", users);
+    const batched = await eventParticipantsAmong(
+      "webinar",
+      "0190a000-0000-7000-8000-000000000011",
+      users,
+    );
     const single = await Promise.all(
-      users.map((u) => isEventParticipant("webinar", "w1", u)),
+      users.map((u) =>
+        isEventParticipant(
+          "webinar",
+          "0190a000-0000-7000-8000-000000000011",
+          u,
+        ),
+      ),
     );
 
     expect(users.map((u) => batched?.has(u))).toEqual(single);
@@ -1249,13 +1269,17 @@ describe("event access predicate", () => {
       await import("../../lib/stream/event-channel-service");
     const { paidParticipant } = await import("../../lib/booking/participants");
 
-    await eventParticipantsAmong("webinar", "w1", ["attendee-keep"]);
+    await eventParticipantsAmong(
+      "webinar",
+      "0190a000-0000-7000-8000-000000000011",
+      ["0190a000-0000-7000-8000-000000000002"],
+    );
 
     const query = mockRevocationPrisma.webinar.findFirst.mock.calls[0][0];
     expect(query.select.appointment.select.participants.where).toEqual({
       ...paidParticipant(),
       role: { not: "COLLABORATOR" },
-      userId: { in: ["attendee-keep"] },
+      userId: { in: ["0190a000-0000-7000-8000-000000000002"] },
     });
   });
 });
@@ -1274,35 +1298,59 @@ describe("daily membership reconciler", () => {
     mockRevocationPrisma.webinarPlan.findUnique.mockResolvedValue({
       organizationId: "org-1",
       organization: { status: "ACTIVE" },
-      expertProfile: { userId: "host-1" },
-      collaborators: [{ expertProfile: { userId: "collab-1" } }],
+      expertProfile: { userId: "0190a000-0000-7000-8000-000000000001" },
+      collaborators: [
+        { expertProfile: { userId: "0190a000-0000-7000-8000-000000000004" } },
+      ],
     });
     mockRevocationPrisma.membership.findFirst.mockImplementation(
       async ({ where }: { where: { userId: string } }) =>
-        where.userId === "org-admin" ? { role: "MANAGER" } : null,
+        where.userId === "0190a000-0000-7000-8000-000000000005"
+          ? { role: "MANAGER" }
+          : null,
     );
   });
 
   it("removes only whom the access predicates refuse, keeps org admins, skips DMs, brakes and stops at the bound", async () => {
     mockRevocationQueryChannels.mockResolvedValueOnce([
-      channel("webinar-w1", "2026-10-01T00:00:00Z", [
-        "host-1",
-        "attendee-keep",
-        "attendee-2",
-        "attendee-gone",
-        "familiarise-support",
-      ]),
+      channel(
+        "webinar-0190a000-0000-7000-8000-000000000011",
+        "2026-10-01T00:00:00Z",
+        [
+          "0190a000-0000-7000-8000-000000000001",
+          "0190a000-0000-7000-8000-000000000002",
+          "0190a000-0000-7000-8000-000000000003",
+          "attendee-gone",
+          "familiarise-support",
+        ],
+      ),
       channel("webinar_legacy", "2026-10-02T00:00:00Z", ["anyone"]),
-      channel("collab-webinar-plan-1", "2026-10-03T00:00:00Z", [
-        "host-1",
-        "collab-1",
-        "org-admin",
-        "stranger",
-      ]),
+      channel(
+        "collab-webinar-0190a000-0000-7000-8000-000000000020",
+        "2026-10-03T00:00:00Z",
+        [
+          "0190a000-0000-7000-8000-000000000001",
+          "0190a000-0000-7000-8000-000000000004",
+          "0190a000-0000-7000-8000-000000000005",
+          "stranger",
+        ],
+      ),
       channel("dm-a-b", "2026-10-04T00:00:00Z", ["a", "b"]),
-      channel("webinar-w2", "2026-10-05T00:00:00Z", ["host-1", "x", "y"]),
-      channel("webinar-w3", "2026-10-06T00:00:00Z", ["host-1", "z"]),
-      channel("webinar-w4", "2026-10-07T00:00:00Z", ["host-1", "q"]),
+      channel(
+        "webinar-0190a000-0000-7000-8000-000000000012",
+        "2026-10-05T00:00:00Z",
+        ["0190a000-0000-7000-8000-000000000001", "x", "y"],
+      ),
+      channel(
+        "webinar-0190a000-0000-7000-8000-000000000013",
+        "2026-10-06T00:00:00Z",
+        ["0190a000-0000-7000-8000-000000000001", "z"],
+      ),
+      channel(
+        "webinar-0190a000-0000-7000-8000-000000000014",
+        "2026-10-07T00:00:00Z",
+        ["0190a000-0000-7000-8000-000000000001", "q"],
+      ),
     ]);
     const { reconcileStreamMemberships } =
       await import("../../lib/stream/membership-reconciler");
@@ -1310,9 +1358,17 @@ describe("daily membership reconciler", () => {
     const result = await reconcileStreamMemberships({ limit: 4 });
 
     expect(mockRemoveMembers.mock.calls).toEqual([
-      ["team", "webinar-w1", ["attendee-gone"]],
-      ["team", "collab-webinar-plan-1", ["stranger"]],
-      ["team", "webinar-w3", ["z"]],
+      [
+        "team",
+        "webinar-0190a000-0000-7000-8000-000000000011",
+        ["attendee-gone"],
+      ],
+      [
+        "team",
+        "collab-webinar-0190a000-0000-7000-8000-000000000020",
+        ["stranger"],
+      ],
+      ["team", "webinar-0190a000-0000-7000-8000-000000000013", ["z"]],
     ]);
     expect(result).toMatchObject({
       channelsScanned: 4,
@@ -1333,11 +1389,18 @@ describe("daily membership reconciler", () => {
   it("leaves a cancelled or expired event's channel to the lifecycle jobs", async () => {
     mockRevocationPrisma.webinar.findFirst.mockResolvedValue(null);
     mockRevocationQueryChannels.mockResolvedValueOnce([
-      channel("webinar-w9", "2026-10-01T00:00:00Z", ["host-1", "staff-1"]),
+      channel(
+        "webinar-0190a000-0000-7000-8000-000000000019",
+        "2026-10-01T00:00:00Z",
+        [
+          "0190a000-0000-7000-8000-000000000001",
+          "0190a000-0000-7000-8000-000000000006",
+        ],
+      ),
     ]);
     mockRevocationPrisma.user.findMany.mockResolvedValueOnce([
-      { id: "host-1", role: "USER" },
-      { id: "staff-1", role: "STAFF" },
+      { id: "0190a000-0000-7000-8000-000000000001", role: "USER" },
+      { id: "0190a000-0000-7000-8000-000000000006", role: "STAFF" },
     ] as never);
     const { reconcileStreamMemberships } =
       await import("../../lib/stream/membership-reconciler");

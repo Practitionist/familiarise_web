@@ -825,17 +825,17 @@ async function requestReschedule(
             // A subscription tranche keeps the date its delivered cycle stamped.
             const pendingEarningsWhere = {
               status: "PENDING" as const,
-              holdUntil: { not: null, lt: rescheduledHoldUntil },
+              holdUntilAt: { not: null, lt: rescheduledHoldUntil },
               cycleOrdinal: null,
               payment: { appointmentId },
             };
             await tx.expertEarnings?.updateMany?.({
               where: pendingEarningsWhere,
-              data: { holdUntil: rescheduledHoldUntil },
+              data: { holdUntilAt: rescheduledHoldUntil },
             });
             await tx.organizationEarnings?.updateMany?.({
               where: pendingEarningsWhere,
-              data: { holdUntil: rescheduledHoldUntil },
+              data: { holdUntilAt: rescheduledHoldUntil },
             });
           }
 

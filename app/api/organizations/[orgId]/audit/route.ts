@@ -24,6 +24,7 @@ import { sanitizeAuditDetails } from "@/lib/enterprise/audit-sanitize";
 import { describeAuditRows } from "@/lib/enterprise/audit-describe";
 import { auditRowScope } from "@/lib/enterprise/audit-visibility";
 import { resolveViewerZone } from "@/lib/time/viewer-zone";
+import { isId } from "@/schemas/common/id";
 
 // Derived from Prisma so a new category (WEBHOOK) can't drift out of the
 // filter again (#1527 3c); the row scope still applies the money/ops split.
@@ -176,7 +177,8 @@ export async function GET(
     new Set([
       ...pageRows
         .map((r) => r.actorMembershipId)
-        .filter((v): v is string => !!v),
+        // A platform admin's stub id is a label, not a membership.
+        .filter((v): v is string => !!v && isId(v)),
       ...pageRows
         .map((r) => r.targetMembershipId)
         .filter((v): v is string => !!v),

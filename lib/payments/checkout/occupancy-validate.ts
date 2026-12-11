@@ -322,7 +322,7 @@ export async function validateSlotAvailability(
             : []),
           {
             appointment: {
-              payment: {
+              payments: {
                 some: buildLiveHoldPaymentFilter(buyerUserId, now),
               },
             },

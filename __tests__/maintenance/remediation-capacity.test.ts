@@ -70,7 +70,7 @@ it("reads and rejects oversized worker input inside its serializable transaction
         participants: Array.from({ length: 9 }, (_, i) => ({
           userId: String(i),
         })),
-        payment: [],
+        payments: [],
       },
     },
   ]);
@@ -93,7 +93,7 @@ it("rejects current database counts instead of loading and truncating a large ro
   const findMany = jest.fn().mockResolvedValue([
     {
       id: "large",
-      _count: { participants: 9000, occurrences: 1, payment: 1 },
+      _count: { participants: 9000, occurrences: 1, payments: 1 },
     },
   ]);
   await expect(
@@ -117,7 +117,7 @@ it("stages a payment present in the cancellation snapshot through the same trans
         id: "booking",
         organizationId: null,
         participants: [],
-        payment: [
+        payments: [
           {
             id: "paid-after-preview",
             paymentStatus: "SUCCEEDED",
@@ -172,7 +172,7 @@ it("skips a confirmed booking rescheduled outside the maintenance interval befor
         id: "rescheduled",
         organizationId: null,
         participants: [],
-        payment: [
+        payments: [
           { id: "moved-payment", paymentStatus: "SUCCEEDED", deletedAt: null },
         ],
         consultation: {

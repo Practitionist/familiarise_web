@@ -11,12 +11,12 @@ import { encodeInboxCursor } from "../../lib/dashboard/requests-inbox-state";
 import { HOUR_MS, seedConsultee, seedHost } from "./booking/harness";
 
 const SHARED = "2025-01-06T10:00:00.000Z";
-/** Exact keys, oldest first: a, q and z share one millisecond and order by id. */
+/** Exact keys, oldest first: a, c and e share one millisecond and order by id, whose first digit they are. */
 const STAMPS = [
-  { prefix: "m", at: "2025-01-06T09:59:59.999Z" },
+  { prefix: "4", at: "2025-01-06T09:59:59.999Z" },
   { prefix: "a", at: SHARED },
-  { prefix: "q", at: SHARED },
-  { prefix: "z", at: SHARED },
+  { prefix: "c", at: SHARED },
+  { prefix: "e", at: SHARED },
   { prefix: "b", at: "2025-01-06T10:00:00.001Z" },
 ];
 
@@ -46,7 +46,7 @@ async function seedRequests() {
   const ids: string[] = [];
   for (const { prefix, at } of STAMPS) {
     const consultee = await seedConsultee();
-    const id = `${prefix}-${suffix}`;
+    const id = `${prefix}${suffix.slice(1)}`;
     await prisma.consultation.create({
       data: {
         id,
@@ -68,7 +68,7 @@ describe("consultant appointments: Load older continues inside a shared millisec
     const suffix = randomUUID();
     const appointmentIds: string[] = [];
     for (const [i, { prefix, at }] of STAMPS.entries()) {
-      const id = `${prefix}-${suffix}`;
+      const id = `${prefix}${suffix.slice(1)}`;
       await prisma.appointment.create({
         data: {
           id,

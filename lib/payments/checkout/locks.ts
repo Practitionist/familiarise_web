@@ -372,7 +372,7 @@ export async function verifyPlanExistsInsideLock(
     expertProfile: {
       select: {
         verificationStatus: true,
-        acceptingRequests: true,
+        isAcceptingRequests: true,
         bookingMode: true,
       },
     },
@@ -387,7 +387,7 @@ export async function verifyPlanExistsInsideLock(
     collaborators?: { expertProfileId: string }[];
     expertProfile: {
       verificationStatus: ExpertVerificationStatus;
-      acceptingRequests: boolean;
+      isAcceptingRequests: boolean;
       bookingMode: BookingMode;
     } | null;
   } | null = null;

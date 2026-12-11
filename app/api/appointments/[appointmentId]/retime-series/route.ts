@@ -71,7 +71,7 @@ export async function GET(_request: Request, { params }: { params: Params }) {
 /**
  * POST { starts } — move every class session at least 24 hours away to the
  * given starts, in order. Attendees are told and may leave with a full
- * refund until `retimeBy`; nobody's exit-right count changes. A repeated
+ * refund until `retimeDeadlineAt`; nobody's exit-right count changes. A repeated
  * `Idempotency-Key` replays the first answer instead of moving twice.
  */
 export async function POST(

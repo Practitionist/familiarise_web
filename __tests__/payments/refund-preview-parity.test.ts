@@ -343,7 +343,7 @@ function bookingRows(c: Case) {
     {
       id: APPT,
       cancellationPolicy: c.policy ? policyRow(c.policy) : null,
-      payment: [
+      payments: [
         {
           id: "pay-1",
           amountPaise: c.grossPaise,

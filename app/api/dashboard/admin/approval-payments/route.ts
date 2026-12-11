@@ -8,6 +8,7 @@ import {
   APPROVAL_PAYMENT_EXPIRATION_MS,
   APPROVAL_PAYMENT_REMINDER_MS,
 } from "@/lib/payments/constants";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * GET /api/dashboard/admin/approval-payments
@@ -54,7 +55,7 @@ export async function GET() {
             },
             appointment: {
               include: {
-                payment: {
+                payments: {
                   where: {
                     paymentStatus: {
                       in: ["PENDING"],
@@ -97,7 +98,7 @@ export async function GET() {
             },
             appointment: {
               include: {
-                payment: {
+                payments: {
                   where: {
                     paymentStatus: {
                       in: ["PENDING"],
@@ -143,7 +144,7 @@ export async function GET() {
         // #1703 D2 — the minted Payment carries the deadline (a re-mint moves
         // only that row); the approval stamp is the pre-mint fallback.
         const expiresAt =
-          consultation.appointment?.payment[0]?.expiresAt ??
+          consultation.appointment?.payments[0]?.expiresAt ??
           new Date(
             consultation.updatedAt.getTime() + APPROVAL_PAYMENT_EXPIRATION_MS,
           );
@@ -167,7 +168,7 @@ export async function GET() {
             consultation.requestedBy?.user?.name || "Unknown Consultee",
           consulteeEmail: consultation.requestedBy?.user?.email || "",
           amountPaise: consultation.consultationPlan?.pricePaise || 0,
-          currency: consultation.consultationPlan?.priceCurrency || "INR",
+          currency: SETTLEMENT_CURRENCY,
           paymentUrl: consultation.pendingPaymentUrl || "",
           approvedAt: consultation.updatedAt.toISOString(),
           expiresAt: expiresAt.toISOString(),
@@ -179,7 +180,7 @@ export async function GET() {
       ...pendingSubscriptions.map((subscription) => {
         // #1703 D2 — same source as the consultation branch above.
         const expiresAt =
-          subscription.appointment?.payment[0]?.expiresAt ??
+          subscription.appointment?.payments[0]?.expiresAt ??
           new Date(
             subscription.updatedAt.getTime() + APPROVAL_PAYMENT_EXPIRATION_MS,
           );
@@ -203,7 +204,7 @@ export async function GET() {
             subscription.requestedBy?.user?.name || "Unknown Consultee",
           consulteeEmail: subscription.requestedBy?.user?.email || "",
           amountPaise: subscription.mentorshipPlan?.pricePaise || 0,
-          currency: subscription.mentorshipPlan?.priceCurrency || "INR",
+          currency: SETTLEMENT_CURRENCY,
           paymentUrl: subscription.pendingPaymentUrl || "",
           approvedAt: subscription.updatedAt.toISOString(),
           expiresAt: expiresAt.toISOString(),
@@ -234,7 +235,7 @@ export async function GET() {
             trial.learnerProfile?.user?.name || "Unknown Consultee",
           consulteeEmail: trial.learnerProfile?.user?.email || "",
           amountPaise: Number(trial.mentorshipPlan?.trialPricePaise ?? 0),
-          currency: trial.mentorshipPlan?.priceCurrency || "INR",
+          currency: SETTLEMENT_CURRENCY,
           paymentUrl: trial.pendingPaymentUrl || "",
           approvedAt: trial.updatedAt.toISOString(),
           expiresAt: expiresAt.toISOString(),

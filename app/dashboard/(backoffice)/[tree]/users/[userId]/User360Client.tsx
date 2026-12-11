@@ -40,6 +40,7 @@ import {
   moderationActionBody,
   unbanBody,
 } from "@/lib/backoffice/people-door-bodies";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 type Row<K extends keyof User360> = User360[K] extends { rows: Array<infer R> }
   ? R
@@ -280,7 +281,8 @@ export function User360Client({ data }: Readonly<{ data: User360 }>) {
       key: "amount",
       header: "Amount",
       primary: true,
-      cell: (p) => formatCurrencyAmount(Number(p.amountPaise), p.currency),
+      cell: (p) =>
+        formatCurrencyAmount(Number(p.amountPaise), SETTLEMENT_CURRENCY),
     },
     {
       key: "status",

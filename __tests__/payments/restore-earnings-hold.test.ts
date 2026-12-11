@@ -20,14 +20,14 @@ const capturedAt = new Date("2026-10-01T10:00:00.000Z");
 const sessionEnd = new Date("2026-10-05T11:00:00.000Z");
 const pushed = new Date("2026-10-20T10:00:00.000Z");
 
-function fakeDb(holdUntil: Date | null) {
+function fakeDb(holdUntilAt: Date | null) {
   const consultantUpdates: unknown[] = [];
   const orgUpdates: unknown[] = [];
   const db = {
     appointment: {
       findUnique: jest.fn(async () => ({
         appointmentType: "CONSULTATION",
-        payment: [{ id: "pay-1" }],
+        payments: [{ id: "pay-1" }],
       })),
     },
     appointmentOccurrence: {
@@ -38,7 +38,7 @@ function fakeDb(holdUntil: Date | null) {
         {
           id: "ce-1",
           createdAt: capturedAt,
-          holdUntil,
+          holdUntilAt,
           expertProfileId: "cp-1",
         },
       ]),
@@ -47,7 +47,7 @@ function fakeDb(holdUntil: Date | null) {
         createdAt: new Date("2024-01-01T00:00:00.000Z"),
       })),
       aggregate: jest.fn(async () => ({
-        _sum: { expertSharePaise: 100_000_000, refundedShareAmount: 0 },
+        _sum: { expertSharePaise: 100_000_000, refundedSharePaise: 0 },
       })),
       updateMany: jest.fn(async (args: unknown) => {
         consultantUpdates.push(args);
@@ -56,7 +56,7 @@ function fakeDb(holdUntil: Date | null) {
     },
     organizationEarnings: {
       findMany: jest.fn(async () => [
-        { id: "oe-1", createdAt: capturedAt, holdUntil },
+        { id: "oe-1", createdAt: capturedAt, holdUntilAt },
       ]),
       updateMany: jest.fn(async (args: unknown) => {
         orgUpdates.push(args);
@@ -86,14 +86,14 @@ describe("restoreEarningsHold", () => {
     expect(await restoreEarningsHold(db, "appt-1")).toBe(2);
     expect(consultantUpdates).toEqual([
       {
-        where: { id: "ce-1", ...UNRELEASED, holdUntil: pushed },
-        data: { holdUntil: implied },
+        where: { id: "ce-1", ...UNRELEASED, holdUntilAt: pushed },
+        data: { holdUntilAt: implied },
       },
     ]);
     expect(orgUpdates).toEqual([
       {
-        where: { id: "oe-1", ...UNRELEASED, holdUntil: pushed },
-        data: { holdUntil: implied },
+        where: { id: "oe-1", ...UNRELEASED, holdUntilAt: pushed },
+        data: { holdUntilAt: implied },
       },
     ]);
   });

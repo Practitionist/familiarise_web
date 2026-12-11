@@ -66,7 +66,7 @@ beforeEach(() => {
     user: { name: "Asha", email: "asha@example.test" },
     payoutAccounts: [],
   });
-  mockStamp.mockResolvedValue({ payoutsAllowedAfter: new Date("2027-01-01") });
+  mockStamp.mockResolvedValue({ payoutsAllowedFromAt: new Date("2027-01-01") });
   mockCreate.mockImplementation(async ({ data }) => ({ id: "pa-1", ...data }));
 });
 
@@ -91,7 +91,7 @@ describe("POST /api/consultant/payout-accounts, first account", () => {
       isDefault: false,
       razorpayFundAccId: "fa_1",
     });
-    expect(retry).not.toHaveProperty("payoutsAllowedAfter");
+    expect(retry).not.toHaveProperty("payoutsAllowedFromAt");
     expect(mockEmail).not.toHaveBeenCalled();
   });
 

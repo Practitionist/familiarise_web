@@ -44,7 +44,7 @@ const txUser = async (tx: Tx) => {
   return id;
 };
 
-describe("ops_action_logs", () => {
+describe("OpsActionLog", () => {
   const row = (
     tx: Tx,
     data: Partial<Prisma.OpsActionLogUncheckedCreateInput> = {},

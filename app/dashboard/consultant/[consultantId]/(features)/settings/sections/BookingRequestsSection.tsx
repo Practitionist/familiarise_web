@@ -153,9 +153,9 @@ export function BookingRequestsSection({
         </div>
         <Switch
           id="accepting-requests"
-          checked={formData.acceptingRequests}
+          checked={formData.isAcceptingRequests}
           onCheckedChange={(checked) =>
-            setFormData((prev) => ({ ...prev, acceptingRequests: checked }))
+            setFormData((prev) => ({ ...prev, isAcceptingRequests: checked }))
           }
         />
       </div>

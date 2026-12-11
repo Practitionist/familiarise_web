@@ -279,7 +279,6 @@ describe("#1839 — Backoffice Referral Credits API", () => {
             amountPaise: 50000,
             usedAmountPaise: 0,
             remainingAmountPaise: 50000,
-            currency: "INR",
             source: "COMPENSATION",
             idempotencyKey: "idem_ticket_101",
             reason: "Ticket #101 — missed session compensation",

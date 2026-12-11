@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import type { OrgRole, Persona } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -144,8 +143,6 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
       })
     : await tx.invitation.create({
         data: {
-          // Random v4, not newId(): the invitation id is the accept link's bearer token.
-          id: crypto.randomUUID(),
           organizationId: orgId,
           email,
           role,
@@ -170,13 +167,13 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
   });
 
   // The bell reaches an invitee who already has an account; the email
-  // reaches one who does not (#1653). The link carries the invitation id,
-  // which is the token the accept route redeems.
+  // reaches one who does not. The link carries the invitation's token, which
+  // the accept route redeems.
   const invite = {
     inviterName: inviter.name,
     orgName: input.orgName,
     role: memberRoleLabel(role, persona),
-    inviteUrl: `${input.origin}/organizations/invite/${record.id}`,
+    inviteUrl: `${input.origin}/organizations/invite/${record.token}`,
     expiresAt: expiresAt.toISOString(),
   };
   const stagedBells = await notifyOrgInviteSent(email, invite, { tx });

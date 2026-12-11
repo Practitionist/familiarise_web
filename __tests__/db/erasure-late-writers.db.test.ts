@@ -351,12 +351,17 @@ it("keeps the request open while an earlier signed upload URL still works and de
     PDF_BYTES,
   );
   const stranger = `documents/appointments/${randomUUID()}/consultee-x/${randomUUID()}.pdf`;
+  // The staging bucket outlives the database, so it can hold a folder no uuid names.
+  const oldBooking = `documents/appointments/cm4k2x9a00001abcdefghijkl/consultee-x/${randomUUID()}.pdf`;
   fakeStorage.put("upload-staging", stranger, PDF_BYTES);
+  fakeStorage.put("upload-staging", oldBooking, PDF_BYTES);
 
   await letTheWindowClose(erasure);
   await retryModerationEnforcement();
 
-  expect(fakeStorage.keys("upload-staging")).toEqual([stranger]);
+  expect(fakeStorage.keys("upload-staging").sort()).toEqual(
+    [stranger, oldBooking].sort(),
+  );
   expect(await requestStatus(erasure)).toBe("COMPLETED");
 });
 

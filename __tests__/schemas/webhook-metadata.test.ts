@@ -18,8 +18,8 @@ import {
 
 const BASE = {
   appointmentType: "CONSULTATION",
-  userId: "cjld2cjxh0000qzrmn831i7rn", // cuid shape
-  planId: "cjld2cyuq0000t3rmniod1foy",
+  userId: "01a25518-8500-7000-8000-000000000001",
+  planId: "01a25518-8500-7000-8000-000000000002",
 };
 
 const NEW_KEYS = {
@@ -120,8 +120,8 @@ describe("validateWebhookMetadata — empty-string notes are absent fields", () 
   });
 });
 
-describe("validateWebhookMetadata — Better Auth user ids", () => {
-  const userId = "Xk9aQ2mPz7LrT4bN8vWc3HdY6sFj1GeU"; // 32-char base62, not a cuid
+describe("validateWebhookMetadata — a user id that is not a uuid", () => {
+  const userId = "Xk9aQ2mPz7LrT4bN8vWc3HdY6sFj1GeU"; // the old 32-char Better Auth shape
   const SLOT = { startsAt: NEW_KEYS.startsAt, endsAt: NEW_KEYS.endsAt };
   const cases: Record<string, Record<string, string>> = {
     CONSULTATION: { planId: BASE.planId, ...SLOT },
@@ -131,18 +131,15 @@ describe("validateWebhookMetadata — Better Auth user ids", () => {
     TRIAL: { planId: BASE.planId, trialId: BASE.planId, ...SLOT },
   };
 
-  it.each(Object.entries(cases))("accepts one for %s", (type, fields) => {
-    const parsed = validateWebhookMetadata({
-      appointmentType: type,
-      userId,
-      ...fields,
-    });
-    expect(parsed.userId).toBe(userId);
+  it.each(Object.entries(cases))("is refused for %s", (type, fields) => {
+    expect(() =>
+      validateWebhookMetadata({ appointmentType: type, userId, ...fields }),
+    ).toThrow();
   });
 });
 
 describe("validateWebhookMetadata — uuid record ids", () => {
-  // Webinars, classes and plans already carry uuid ids next to cuids, and every id is a uuid after the cutover.
+  // Every row id is a uuid.
   const id = "0193a8b2-5c4e-7abc-8def-0123456789ab";
   const SLOT = { startsAt: NEW_KEYS.startsAt, endsAt: NEW_KEYS.endsAt };
   const cases: Record<string, Record<string, string>> = {

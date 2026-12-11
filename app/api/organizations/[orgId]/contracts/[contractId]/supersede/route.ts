@@ -133,7 +133,7 @@ function buildRepricedSubscriptionUpdateData(
     flatFeePaise,
     currentCycleStart: effectiveFrom,
     currentCycleEnd: subCycleEnd,
-    nextInvoiceDate: subCycleEnd,
+    nextInvoiceAt: subCycleEnd,
     startsAt: effectiveFrom,
     endsAt: effectiveTo ?? null,
     renewalReminderSentAt: null,

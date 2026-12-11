@@ -172,7 +172,6 @@ describe("the status poll after a payment lands past its hold", () => {
         originalAmount: 150_000,
         taxAmount: 0,
         gstRegime: "UNREGISTERED",
-        currency: "INR",
         reason: "replaced by a re-mint",
       }),
     ).toBe(true);

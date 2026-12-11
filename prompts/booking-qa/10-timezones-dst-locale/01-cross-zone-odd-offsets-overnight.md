@@ -22,7 +22,7 @@ SELECT "workflowId", kind, recipients, payload->>'dateTime' AS "dateTime",
 FROM "NotificationOutbox" WHERE "entityRef" LIKE '%' || :entityId || '%' ORDER BY "createdAt";
 -- N-2: emails for one booking (subject is what the inbox shows)
 SELECT "emailType", recipient, subject, status, "createdAt"
-FROM "FailedEmail" WHERE "entityRef" LIKE '%' || :appointmentId || '%' ORDER BY "createdAt";
+FROM "EmailOutbox" WHERE "entityRef" LIKE '%' || :appointmentId || '%' ORDER BY "createdAt";
 ```
 
 **Conversions used below (winter, before any 2027 change):** IST = UTC+05:30, London = UTC+00:00, Los Angeles = UTC−08:00, New York = UTC−05:00, Sydney = UTC+11:00, Kathmandu = UTC+05:45. D is the Monday from 01's README.
@@ -205,7 +205,7 @@ SELECT o."startsAt",
        floor((o."startsAt" AT TIME ZONE s."schedulingTimezone")::date
              - (s."schedulingPeriodStartsAt" AT TIME ZONE s."schedulingTimezone")::date) / 7 + 1 AS plan_week
 FROM "AppointmentOccurrence" o JOIN "Appointment" a ON a.id = o."appointmentId"
-JOIN "Subscription" s ON s.id = a."subscriptionId"
+JOIN "Mentorship" s ON s.id = a."mentorshipId"
 WHERE s.id = :sid AND o."deletedAt" IS NULL ORDER BY 1;
 ```
 

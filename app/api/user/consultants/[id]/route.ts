@@ -70,7 +70,7 @@ import {
 const bookingRequestFields = z
   .object({
     bookingMode: z.nativeEnum(BookingMode).optional(),
-    acceptingRequests: z.boolean().optional(),
+    isAcceptingRequests: z.boolean().optional(),
     maxOpenRequests: z.number().int().min(1).max(50).nullable().optional(),
     maxActivePlanClients: maxActivePlanClientsSchema.optional(),
   })
@@ -93,7 +93,7 @@ const bookingRequestSettingsSchema = z
 
 const BOOKING_SETTINGS_SELECT = {
   bookingMode: true,
-  acceptingRequests: true,
+  isAcceptingRequests: true,
   maxOpenRequests: true,
   maxActivePlanClients: true,
 } as const;
@@ -223,7 +223,7 @@ export async function GET(
                 workExperiences: {
                   orderBy: [{ isCurrent: "desc" }, { startDate: "desc" }],
                 },
-                education: {
+                educations: {
                   orderBy: { endYear: "desc" },
                 },
                 certifications: {
@@ -685,8 +685,8 @@ export async function PATCH(
     const { set, expect } = parsed.data;
     const expected = {
       ...("bookingMode" in set && { bookingMode: expect.bookingMode }),
-      ...("acceptingRequests" in set && {
-        acceptingRequests: expect.acceptingRequests,
+      ...("isAcceptingRequests" in set && {
+        isAcceptingRequests: expect.isAcceptingRequests,
       }),
       ...("maxOpenRequests" in set && {
         maxOpenRequests: expect.maxOpenRequests,

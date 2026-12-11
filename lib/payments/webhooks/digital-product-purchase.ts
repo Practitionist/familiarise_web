@@ -47,6 +47,7 @@ import {
   type StageRefundInput,
   type StandaloneCharge,
 } from "@/lib/payments/webhooks/standalone-sale-capture";
+import { isId } from "@/schemas/common/id";
 
 const RAIL = "digital-product-purchase";
 const NOT_GRANTED = "Digital product NOT granted.";
@@ -166,6 +167,7 @@ async function refundOrphanCapture(
   const buyer = buyerNoteSchema.safeParse(input.notes ?? {});
   if (
     !buyer.success ||
+    !isId(buyer.data.userId) ||
     capturedPaise === undefined ||
     !Number.isSafeInteger(capturedPaise) ||
     capturedPaise <= 0
@@ -324,7 +326,6 @@ async function settleProductSale(
         gstRegime: charge.gstRegime,
         ...buyerCountry,
         ...attribution,
-        currency: "INR",
         paymentMethod,
         paymentIntent: orderId,
         paymentGateway: "RAZORPAY",

@@ -146,7 +146,7 @@ The server never accepts a client-supplied key — it reuses the `razorpay_order
 
 ## Invoices
 
-The subscription cron computes `invoiceNumber` from `subscriptionId + billingCycleIndex`. Its atomic claim, `updateMany WHERE nextInvoiceDate <= now`, prevents a double invocation, and `OrganizationInvoice.invoiceNumber @unique` rejects any second insert with a `P2002` that is logged as `subs.invoice.skipped`.
+The subscription cron computes `invoiceNumber` from `subscriptionId + billingCycleIndex`. Its atomic claim, `updateMany WHERE nextInvoiceAt <= now`, prevents a double invocation, and `OrganizationInvoice.invoiceNumber @unique` rejects any second insert with a `P2002` that is logged as `subs.invoice.skipped`.
 
 ## Cron claim gates (#777/#779 lifecycle crons)
 
@@ -191,7 +191,7 @@ This is the same shape every lifecycle cron in the table above uses (`autoRenewe
 
 ## Emails (Resend)
 
-Outbound email sets `X-Entity-Ref-ID` from immutable content — `orgId + mustPayByDate` for the MSME alert, `invoiceId` for a receipt, and `organizationId + ssoProviderId` for SSO activation — so Resend dedupes a re-send automatically.
+Outbound email sets `X-Entity-Ref-ID` from immutable content — `orgId + mustPayByAt` for the MSME alert, `invoiceId` for a receipt, and `organizationId + ssoProviderId` for SSO activation — so Resend dedupes a re-send automatically.
 
 ---
 

@@ -79,7 +79,7 @@ const record = (overrides: Record<string, unknown> = {}) => ({
   assignedToId: null,
   createdAt: now,
   updatedAt: now,
-  awaitingUserSince: null,
+  awaitingUserSinceAt: null,
   pausedSeconds: 0,
   lastMessageAt: now,
   messageSeq: 1,
@@ -105,7 +105,7 @@ const presenterBooking = () => ({
     },
   },
   class: null,
-  payment: [],
+  payments: [],
 });
 
 const mockPresenter = () => {
@@ -267,7 +267,7 @@ it("stores a presenter reply as a provider message without reopening or claiming
   const update = (cases.updateMany as jest.Mock).mock.calls[0][0];
   expect(update.data).not.toHaveProperty("firstAgentReplyAt");
   expect(update.data).not.toHaveProperty("assignedToId");
-  expect(update.data).not.toHaveProperty("awaitingUserSince");
+  expect(update.data).not.toHaveProperty("awaitingUserSinceAt");
   expect(update.data).not.toHaveProperty("status");
   expect(prisma.supportCaseEvent.create).not.toHaveBeenCalled();
   expect(prisma.supportCaseMessage.create).toHaveBeenCalledWith(
@@ -628,7 +628,7 @@ it("customer waiting time cannot postpone an urgent content deadline", () => {
         resolutionDueAt: new Date(now.getTime() + 7 * 86_400_000),
         statutoryDueAt: deadline.statutoryDueAt,
         resolvedAt: null,
-        awaitingUserSince: now,
+        awaitingUserSinceAt: now,
         pausedSeconds: 0,
         reopenedAt: null,
       },

@@ -68,7 +68,7 @@ export async function deleteExistingAppointments(
         participants: { where: liveLearnerSeat(), select: { userId: true } },
         occurrences: true,
         // Payment.appointment is onDelete: Restrict; the payment guard rides
-        // in the delete's own WHERE (`payment: { none: {} }`), not this read.
+        // in the delete's own WHERE (`payments: { none: {} }`), not this read.
       },
     });
 
@@ -115,14 +115,14 @@ export async function deleteExistingAppointments(
         // the orphan sweep reports it. A surviving fresh hold or confirmed
         // slot keeps the wrapper: deleting it would cascade-destroy rows
         // this reschedule did not release.
-        // `payment: { none: {} }` in the WHERE (backed by the Restrict FK) keeps
+        // `payments: { none: {} }` in the WHERE (backed by the Restrict FK) keeps
         // a wrapper whose Payment committed mid-transaction; zero rows means keep it.
         const hasRemaining = appointment.occurrences.some(
           (slot) => !isReleasedForReschedule(slot),
         );
         const deletedAppointment = !hasRemaining
           ? await tx.appointment.deleteMany({
-              where: { id: appointment.id, payment: { none: {} } },
+              where: { id: appointment.id, payments: { none: {} } },
             })
           : null;
         if (
@@ -215,7 +215,7 @@ export async function deleteExistingAppointments(
       // rides in the WHERE, backed by the Restrict FK on Payment.appointment.
       if (pastSlots.length === 0 && protectedFutureSlots.length === 0) {
         await tx.appointment.deleteMany({
-          where: { id: appointment.id, payment: { none: {} } },
+          where: { id: appointment.id, payments: { none: {} } },
         });
       }
     }
@@ -250,7 +250,7 @@ export async function deleteExistingAppointments(
             _count: { select: { incidentRemedies: true } },
           },
         },
-        _count: { select: { payment: true } },
+        _count: { select: { payments: true } },
       },
     });
 
@@ -324,7 +324,7 @@ export async function deleteExistingAppointments(
                 completionStatus: { not: "CANCELLED" },
               };
         if (
-          (appointment._count?.payment ?? 0) > 0 ||
+          (appointment._count?.payments ?? 0) > 0 ||
           hasHeldSession ||
           hasProtectedSessionless ||
           hasVoidHistory
@@ -345,7 +345,7 @@ export async function deleteExistingAppointments(
         // The WHERE re-checks for a Payment committed since the `_count` read;
         // zero rows deleted means keep the appointment and strip its slots.
         const deletedAppointment = await tx.appointment.deleteMany({
-          where: { id: appointment.id, payment: { none: {} } },
+          where: { id: appointment.id, payments: { none: {} } },
         });
         if (deletedAppointment.count === 0) {
           if (eventType === "consultation" || eventType === "webinar") {

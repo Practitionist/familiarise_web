@@ -61,7 +61,7 @@ afterEach(() => {
 /** The rows a request touches: the expert, the plan it is for, the learner, and the organisation it is tagged with. */
 type Parties = {
   expertProfileId: string;
-  plan: { table: "ConsultationPlan" | "SubscriptionPlan"; id: string };
+  plan: { table: "ConsultationPlan" | "MentorshipPlan"; id: string };
   learner: { userId: string; learnerProfileId: string };
   organizationId: string | null;
 };
@@ -114,7 +114,7 @@ const HOLDS: [string, Hold][] = [
   [
     "the expert's profile row",
     rowHold(
-      'SELECT "id" FROM "ConsultantProfile" WHERE "id" = $1 FOR UPDATE',
+      'SELECT "id" FROM "ExpertProfile" WHERE "id" = $1 FOR UPDATE',
       (parties) => parties.expertProfileId,
       "COMMIT",
     ),
@@ -135,7 +135,7 @@ const HOLDS: [string, Hold][] = [
   [
     "a learner profile delete that rolls back",
     rowHold(
-      'DELETE FROM "ConsulteeProfile" WHERE "id" = $1',
+      'DELETE FROM "LearnerProfile" WHERE "id" = $1',
       (parties) => parties.learner.learnerProfileId,
       "ROLLBACK",
     ),
@@ -143,7 +143,7 @@ const HOLDS: [string, Hold][] = [
   [
     "a learner account delete that rolls back",
     rowHold(
-      'DELETE FROM users WHERE "id" = $1',
+      'DELETE FROM "User" WHERE "id" = $1',
       (parties) => parties.learner.userId,
       "ROLLBACK",
     ),
@@ -152,7 +152,7 @@ const HOLDS: [string, Hold][] = [
     "its organisation's row while a settings save renames the slug",
     {
       ...rowHold(
-        `UPDATE organizations SET "slug" = "slug" || '-renamed' WHERE "id" = $1`,
+        `UPDATE "Organization" SET "slug" = "slug" || '-renamed' WHERE "id" = $1`,
         (parties) => parties.organizationId ?? "",
         "COMMIT",
       ),
@@ -250,7 +250,7 @@ describe("a priced 1:1 request that waits", () => {
       await publishEveryHour(host);
       await prisma.expertProfile.update({
         where: { id: host.expertProfileId },
-        data: { acceptingRequests: true, bookingMode: "REQUEST" },
+        data: { isAcceptingRequests: true, bookingMode: "REQUEST" },
       });
       const plan = await prisma.consultationPlan.create({
         data: {
@@ -368,7 +368,7 @@ describe("a paid trial that waits", () => {
         hold,
         {
           expertProfileId: host.expertProfileId,
-          plan: { table: "SubscriptionPlan", id: plan.id },
+          plan: { table: "MentorshipPlan", id: plan.id },
           learner: buyer,
           organizationId,
         },

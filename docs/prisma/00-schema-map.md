@@ -53,9 +53,9 @@ flowchart TD
         OrgWorkspaceProfile
     end
     subgraph Taxonomy["Domain Taxonomy"]
-        Domain
-        SubDomain
-        Tag
+        ExpertiseDomain
+        ExpertiseSubDomain
+        ExpertiseTag
         Topic
     end
     subgraph Background["Professional Background"]
@@ -303,16 +303,16 @@ erDiagram
         string id
         string domainId
     }
-    Domain {
+    ExpertiseDomain {
         string id
         string name
     }
-    SubDomain {
+    ExpertiseSubDomain {
         string id
         string name
         string domainId
     }
-    Tag {
+    ExpertiseTag {
         string id
         string name
         string domainId
@@ -328,11 +328,11 @@ erDiagram
         int rating
     }
 
-    Domain ||--|{ SubDomain : "has"
-    Domain ||--|{ Tag : "has"
-    ExpertProfile }o--|| Domain : "primary domain"
-    ExpertProfile }o--o{ SubDomain : "tagged"
-    ExpertProfile }o--o{ Tag : "tagged"
+    ExpertiseDomain ||--|{ ExpertiseSubDomain : "has"
+    ExpertiseDomain ||--|{ ExpertiseTag : "has"
+    ExpertProfile }o--|| ExpertiseDomain : "primary domain"
+    ExpertProfile }o--o{ ExpertiseSubDomain : "tagged"
+    ExpertProfile }o--o{ ExpertiseTag : "tagged"
     ExpertProfile ||--o{ ExpertReview : "receives"
     Topic }o--o{ ConsultationPlan : "on plan"
     Topic }o--o{ MentorshipPlan : "on plan"
@@ -611,7 +611,7 @@ erDiagram
         string id
         string slotOfAppointmentId
         string streamCallId
-        Platform platform
+        MeetingProvider platform
         boolean isRecording
         datetime endedAt
         string endedReason
@@ -870,7 +870,7 @@ erDiagram
         string id
         string slotOfAppointmentId
         string streamCallId
-        Platform platform
+        MeetingProvider platform
         boolean isRecording
         string recordingStartedBy
         datetime recordingStartedAt
@@ -1046,7 +1046,7 @@ erDiagram
         string paymentId
         DisputeStatus status
         int amount
-        datetime dueBy
+        datetime dueAt
         string disputeId
     }
     Invoice {
@@ -1169,7 +1169,7 @@ erDiagram
         EarningRole role
         float sharePercentage
         EarningStatus status
-        datetime holdUntil
+        datetime holdUntilAt
         datetime paidAt
     }
     Payout {
@@ -1197,9 +1197,9 @@ erDiagram
     ExpertTaxInfo {
         string id
         string expertProfileId
-        boolean panVerified
+        boolean isPanVerified
         string gstin
-        boolean gstinVerified
+        boolean isGstinVerified
         boolean isIndianResident
     }
     TDSRecord {
@@ -1210,7 +1210,7 @@ erDiagram
         int quarter
         int tdsDeducted
         float tdsRate
-        boolean reportedInForm26Q
+        boolean isReportedInForm26Q
         datetime form26QFilingDate
     }
     TdsAdjustment {
@@ -1222,7 +1222,7 @@ erDiagram
         string financialYear
         int quarter
         int amountPaise
-        boolean reportedInForm26Q
+        boolean isReportedInForm26Q
     }
 
     ExpertProfile ||--o{ ExpertEarnings : "earns"
@@ -1275,7 +1275,7 @@ erDiagram
         MemberStatus status
         PayoutRecipient payoutRecipient
         string rateCardOverrideId
-        boolean exclusiveEngagement
+        boolean isExclusive
         string departmentLabel
     }
     Invitation {
@@ -1398,7 +1398,7 @@ erDiagram
         int activeSeatCount
         datetime currentCycleStart
         datetime currentCycleEnd
-        datetime nextInvoiceDate
+        datetime nextInvoiceAt
     }
     RateCard {
         string id
@@ -1854,7 +1854,7 @@ erDiagram
 
 Every enum in the schema and its values.
 
-The `LEARNER` value of `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole` is stored as `CONSULTEE` (`@map("CONSULTEE")`) until the cutover. The `EXPERT` value of `ParticipantRole`, `RescheduleInitiatorRole`, `DocumentUploadRole` and `RatingCause` is stored as `CONSULTANT` (`@map("CONSULTANT")`) until the cutover; `PlatformRole` keeps `CONSULTANT`.
+Every enum value is stored under its own name, with no `@map`, except the lowercase labels of `MeetingEndReason` and the resolutions of `VideoResolution`. `LEARNER` is a value of `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole`; `EXPERT` is a value of `ParticipantRole`, `RescheduleInitiatorRole`, `DocumentUploadRole` and `RatingCause`; `PlatformRole` keeps `CONSULTANT`.
 
 | Enum                                | Values                                                                                                                                                                     |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1903,7 +1903,7 @@ The `LEARNER` value of `ParticipantRole`, `AppointmentFeedbackRole`, `Reschedule
 | `ScheduledEventStatus`              | DRAFT, SCHEDULED, COMPLETED, CANCELLED                                                                                                                                     |
 | `DayOfWeek`                         | MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY                                                                                                             |
 | `ScheduleType`                      | WEEKLY, CUSTOM                                                                                                                                                             |
-| `Platform`                          | STREAM, CUSTOM                                                                                                                                                             |
+| `MeetingProvider`                   | STREAM, CUSTOM                                                                                                                                                             |
 | `RecordingStorageType`              | STREAM_S3, PLATFORM                                                                                                                                                        |
 | `RecordingStatus`                   | RECORDING, PROCESSING, READY, TRANSFERRING, AVAILABLE, FAILED, EXPIRED                                                                                                     |
 | `PaymentGateway`                    | STRIPE, RAZORPAY                                                                                                                                                           |

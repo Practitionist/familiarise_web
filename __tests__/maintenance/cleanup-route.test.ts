@@ -588,7 +588,8 @@ describe("cleanupRoute run record", () => {
         return { success: true };
       },
     });
-    const admin = { "x-run-trigger": "ADMIN", "x-run-trigger-user": "user_1" };
+    const adminId = "0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b";
+    const admin = { "x-run-trigger": "ADMIN", "x-run-trigger-user": adminId };
 
     const refused = await POST(
       request("Bearer wrong-secret-of-equal-length", admin),
@@ -601,10 +602,18 @@ describe("cleanupRoute run record", () => {
         "x-run-trigger-user": "x;drop",
       }),
     );
+    // The run row's triggeredByUserId is a uuid column: a non-id never names the run.
+    await POST(
+      request(undefined, {
+        "x-run-trigger": "ADMIN",
+        "x-run-trigger-user": "user_1",
+      }),
+    );
     await POST(request(undefined, admin));
     expect(seen).toEqual([
       ["CRON", undefined],
-      ["ADMIN", "user_1"],
+      ["CRON", undefined],
+      ["ADMIN", adminId],
     ]);
   });
 

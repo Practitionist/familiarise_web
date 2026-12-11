@@ -129,14 +129,14 @@ export async function readSupportExport(userId: string) {
         // withholds every grant on its case, so such cases never appear.
         reviewNoticeAt: { not: null },
         withholdNotice: false,
-        supportCase: {
+        case: {
           deletedAt: null,
           chatAccess: { none: { withholdNotice: true } },
         },
         OR: [
           { scopeUserIds: { has: userId } },
-          { supportCase: { requesterUserId: userId } },
-          { supportCase: { submitterUserId: userId } },
+          { case: { requesterUserId: userId } },
+          { case: { submitterUserId: userId } },
         ],
       },
       orderBy: order,
@@ -150,7 +150,7 @@ export async function readSupportExport(userId: string) {
         expiresAt: true,
         endedAt: true,
         endReason: true,
-        supportCase: {
+        case: {
           select: {
             referenceNumber: true,
             requesterUserId: true,
@@ -211,13 +211,13 @@ export async function readSupportExport(userId: string) {
     supportChatAccess: chatAccess.rows.map((grant) => {
       // A party who did not file the case (e.g. the reported user) sees the access, not whose case or why.
       const ownCase =
-        grant.supportCase.requesterUserId === userId ||
-        grant.supportCase.submitterUserId === userId;
+        grant.case.requesterUserId === userId ||
+        grant.case.submitterUserId === userId;
       return {
         createdAt: grant.createdAt,
         kind: grant.kind,
         basis: ownCase ? grant.basis : null,
-        caseReferenceNumber: ownCase ? grant.supportCase.referenceNumber : null,
+        caseReferenceNumber: ownCase ? grant.case.referenceNumber : null,
         expiresAt: grant.expiresAt,
         endedAt: grant.endedAt,
         endReason: grant.endReason,

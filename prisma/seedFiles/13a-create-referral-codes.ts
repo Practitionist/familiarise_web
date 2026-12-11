@@ -13,14 +13,20 @@ export async function createReferralCodes() {
     create: { id: "singleton", monthlyBudgetPaise: 3_000_000 },
     update: {},
   });
-  if ((await prisma.platformFeeSchedule.count()) === 0) {
+  // Maker and checker are real accounts: both columns hold user ids.
+  const [maker, checker] = await prisma.user.findMany({
+    select: { id: true },
+    orderBy: { email: "asc" },
+    take: 2,
+  });
+  if (maker && checker && (await prisma.platformFeeSchedule.count()) === 0) {
     await prisma.platformFeeSchedule.create({
       data: {
         marketplaceBps: 2000,
         ownLinkBps: 1000,
         effectiveFrom: new Date("2026-01-01T00:00:00Z"),
-        makerUserId: "seed-maker",
-        checkerUserId: "seed-checker",
+        makerUserId: maker.id,
+        checkerUserId: checker.id,
         approvedAt: new Date("2026-01-01T00:00:00Z"),
         reason: "Launch take rates",
       },
@@ -138,7 +144,6 @@ export async function createReferralCodes() {
         data: {
           userId: referral.referralCode.userId,
           ...seedCredit(50000, faker.helpers.arrayElement([50000, 30000, 0])),
-          currency: "INR",
           source: "REFERRAL_BONUS",
           expiresAt: faker.date.soon({ days: 182 }),
         },
@@ -150,7 +155,6 @@ export async function createReferralCodes() {
         data: {
           userId: referral.referredUserId,
           ...seedCredit(20000, faker.helpers.arrayElement([20000, 10000, 0])),
-          currency: "INR",
           source: "REFEREE_BONUS",
           expiresAt: faker.date.soon({ days: 182 }),
         },

@@ -206,7 +206,7 @@ describe("StaffCaseResolution", () => {
     expect(sentBody()).toMatchObject({
       action: "RECOMMEND_REFUND",
       paymentId: "pay_1",
-      releaseSeat: forced,
+      releasesSeat: forced,
     });
     qc.clear();
   });

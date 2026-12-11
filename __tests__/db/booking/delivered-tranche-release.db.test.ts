@@ -67,12 +67,12 @@ async function seedTwoCyclePlan() {
       data: {
         expertProfileId: host.expertProfileId,
         paymentId: payment.id,
-        grossAmount: BigInt(200_000),
+        grossAmountPaise: BigInt(200_000),
         platformFeePaise: BigInt(40_000),
         expertSharePaise: BigInt(140_000),
         cycleOrdinal,
         status: "PENDING",
-        holdUntil: null,
+        holdUntilAt: null,
       },
     });
   }
@@ -88,7 +88,7 @@ async function seedTwoCyclePlan() {
       orgSharePaise: BigInt(40_000),
       expertSharePaise: BigInt(280_000),
       status: "PENDING",
-      holdUntil: new Date(Date.now() - HOUR_MS),
+      holdUntilAt: new Date(Date.now() - HOUR_MS),
     },
   });
   return { appointmentId, paymentId: payment.id, orgEarningId: orgEarning.id };
@@ -98,7 +98,7 @@ const tranches = (paymentId: string) =>
   prisma.expertEarnings.findMany({
     where: { paymentId },
     orderBy: { cycleOrdinal: "asc" },
-    select: { id: true, status: true, holdUntil: true },
+    select: { id: true, status: true, holdUntilAt: true },
   });
 
 it("releases the delivered cycle's tranche on its own date while the next cycle is still scheduled", async () => {
@@ -110,13 +110,13 @@ it("releases the delivered cycle's tranche on its own date while the next cycle 
     }),
   );
   const [first, second] = await tranches(plan.paymentId);
-  expect(first.holdUntil).not.toBeNull();
-  expect(second.holdUntil).toBeNull();
+  expect(first.holdUntilAt).not.toBeNull();
+  expect(second.holdUntilAt).toBeNull();
 
   // The 168 h subscription hold on the delivered cycle has passed.
   await prisma.expertEarnings.update({
     where: { id: first.id },
-    data: { holdUntil: new Date(Date.now() - HOUR_MS) },
+    data: { holdUntilAt: new Date(Date.now() - HOUR_MS) },
   });
 
   // An owed refund on the payment still holds the dated tranche.

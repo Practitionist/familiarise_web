@@ -72,11 +72,11 @@ async function seedTwoReadyEarnings() {
       data: {
         expertProfileId: host.expertProfileId,
         paymentId: payment.id,
-        grossAmount: BigInt(50_000),
+        grossAmountPaise: BigInt(50_000),
         platformFeePaise: BigInt(10_000),
         expertSharePaise: BigInt(SHARE),
         status: "READY",
-        holdUntil: new Date(Date.now() - 60_000),
+        holdUntilAt: new Date(Date.now() - 60_000),
       },
     });
     return { paymentId: payment.id, earningId: row.id };
@@ -120,9 +120,9 @@ it("a stamped marker keeps a READY earning out of the batch and blocks the claim
   expect(first).toMatchObject({ minted: 1, failed: 0 });
   const payout = await prisma.expertPayout.findFirstOrThrow({
     where: { expertProfileId: cp, batchId: first.batchId },
-    select: { id: true, amount: true, status: true },
+    select: { id: true, amountPaise: true, status: true },
   });
-  expect(payout).toMatchObject({ amount: SHARE, status: "APPROVED" });
+  expect(payout).toMatchObject({ amountPaise: SHARE, status: "APPROVED" });
   expect(await earningOf(owed.earningId)).toEqual({
     status: "READY",
     payoutId: null,
@@ -165,9 +165,9 @@ it("a marker stamped on an earning already in an open payout cancels the payout,
   expect(first).toMatchObject({ minted: 1, failed: 0 });
   const open = await prisma.expertPayout.findFirstOrThrow({
     where: { expertProfileId: cp, batchId: first.batchId },
-    select: { id: true, amount: true },
+    select: { id: true, amountPaise: true },
   });
-  expect(open.amount).toBe(2 * SHARE);
+  expect(open.amountPaise).toBe(2 * SHARE);
 
   await prisma.$transaction((tx) =>
     stampRefundOwed(tx, {
@@ -192,9 +192,9 @@ it("a marker stamped on an earning already in an open payout cancels the payout,
   expect(second).toMatchObject({ minted: 1, failed: 0 });
   const next = await prisma.expertPayout.findFirstOrThrow({
     where: { expertProfileId: cp, batchId: second.batchId },
-    select: { id: true, amount: true },
+    select: { id: true, amountPaise: true },
   });
-  expect(next.amount).toBe(SHARE);
+  expect(next.amountPaise).toBe(SHARE);
   expect(await earningOf(owed.earningId)).toEqual({
     status: "READY",
     payoutId: null,
@@ -247,7 +247,7 @@ it("an earning written after its payment's dispute opened is neither released no
   expect(late.status).toBe("PENDING");
   await prisma.expertEarnings.update({
     where: { id: late.id },
-    data: { holdUntil: new Date(Date.now() - HOUR_MS) },
+    data: { holdUntilAt: new Date(Date.now() - HOUR_MS) },
   });
 
   await releaseEarningsFromHold();

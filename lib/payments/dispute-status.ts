@@ -107,17 +107,17 @@ const ALLOWED: Record<DisputeStatus, DisputeStatus[]> = {
 /**
  * #677/PM-37 — evidence-submission deadline guard. Status-blind on purpose:
  * the route's terminal-status gate handles WON/LOST separately; this only
- * answers "is the evidence window still open". Null dueBy (deadline unknown)
+ * answers "is the evidence window still open". Null dueAt (deadline unknown)
  * never blocks — Stripe's own rejection remains the backstop.
  */
 export interface EvidenceDeadlineInput {
   status: string;
-  dueBy: Date | null;
+  dueAt: Date | null;
   nowMs: number;
 }
 
 export function evidenceDeadlinePassed(input: EvidenceDeadlineInput): boolean {
-  return !!input.dueBy && input.dueBy.getTime() < input.nowMs;
+  return !!input.dueAt && input.dueAt.getTime() < input.nowMs;
 }
 
 /** Why the Razorpay evidence door refuses a dispute. */
@@ -129,7 +129,7 @@ export function evidenceRefusal(
   dispute: {
     status: string;
     paymentGateway: string;
-    dueBy: Date | null;
+    dueAt: Date | null;
   },
   nowMs: number,
 ): EvidenceRefusalCode | null {

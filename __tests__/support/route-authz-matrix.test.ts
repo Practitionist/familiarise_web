@@ -533,7 +533,7 @@ function mockAppointmentDetail() {
       webinarId: null,
       classId: null,
       participants: [],
-      payment: [],
+      payments: [],
       rescheduleRequests: [],
       consultation: {
         requestedBy: { userId: "u-owner" },
@@ -621,7 +621,7 @@ function seed() {
         status: "CONFIRMED",
       },
     ],
-    payment: [{ userId: "u-owner", hostOrganizationId: null }],
+    payments: [{ userId: "u-owner", hostOrganizationId: null }],
     occurrences: [],
     // Hosted by org-1, so its operators hold the org-party support grant.
     organizationId: "org-1",
@@ -640,7 +640,7 @@ function seed() {
     respondedAt: null,
     cancelledAt: null,
     createdAt: new Date(Date.now() - DAY),
-    supportCase: personal,
+    case: personal,
   });
   mockTable("supportCaseDecision").push({
     id: "dec-1",
@@ -650,7 +650,7 @@ function seed() {
     appealUntil: new Date(Date.now() + 10 * DAY),
     createdAt: new Date(Date.now() - DAY),
     supersededBy: null,
-    supportCase: personal,
+    case: personal,
   });
   const attachmentBase = {
     caseId: "case-personal",
@@ -662,7 +662,7 @@ function seed() {
     message: null,
     evidenceRequestId: null,
     deletedAt: null,
-    supportCase: { decisions: [], status: "IN_PROGRESS" },
+    case: { decisions: [], status: "IN_PROGRESS" },
   };
   mockTable("supportCaseAttachment").push(
     {

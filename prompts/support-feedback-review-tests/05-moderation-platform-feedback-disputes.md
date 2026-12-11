@@ -25,10 +25,10 @@ Prove that a review report is a fair, transparent process: an expert can file it
 ```sql
 -- gate consultant, if used
 select id, "publishedRatingOneToOne", "ratedClientsOneToOne", "ratingAggregatedAt", "updatedAt"
-from "ConsultantProfile" where id = '<consultant>';
+from "ExpertProfile" where id = '<consultant>';
 -- dispute to flip, if no Razorpay NEEDS_RESPONSE dispute exists
 select id, gateway, status, "dueBy", "evidenceSubmittedAt", "updatedAt" from "Dispute" where id = '<dispute>';
-select count(*) from "ConsultantReview" where "excludedFromAggregateAt" is not null;
+select count(*) from "ExpertReview" where "excludedFromAggregateAt" is not null;
 select count(*) from "AppointmentFeedback" where "excludedFromAggregateAt" is not null;
 ```
 

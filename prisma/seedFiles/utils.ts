@@ -898,9 +898,9 @@ export function generateHoldPeriodDays(): number {
  */
 export function generateHoldUntilDate(fromDate: Date): Date {
   const holdDays = generateHoldPeriodDays();
-  const holdUntil = new Date(fromDate);
-  holdUntil.setDate(holdUntil.getDate() + holdDays);
-  return holdUntil;
+  const holdUntilAt = new Date(fromDate);
+  holdUntilAt.setDate(holdUntilAt.getDate() + holdDays);
+  return holdUntilAt;
 }
 
 /**

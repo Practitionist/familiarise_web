@@ -10,7 +10,6 @@ import {
   isWellFormedDiscount,
 } from "@/lib/payments/pricing/derive-checkout-amount";
 import { platformFundedCapPaise } from "@/lib/payments/pricing/platform-funded-cap";
-import { validateDiscountCurrency } from "@/lib/payments/validation/currency-guards";
 import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
 import { isRefusal } from "@/lib/errors/refusal";
 import { resolveCheckoutAttribution } from "@/lib/referrals/attribution";
@@ -22,13 +21,11 @@ import {
 } from "@/lib/referrals/attribution-token-shape";
 
 // CodeRabbit on #1753 — the preview shares checkout's arithmetic, so it also
-// refuses the inputs checkout would: a non-integer or negative amount, a
-// non-string currency. Zero is allowed (a free plan previews a zero discount).
+// refuses the inputs checkout would: a non-integer or negative amount. Zero is allowed (a free plan previews a zero discount).
 const validateDiscountRequestSchema = z
   .object({
     code: z.string().min(1, "Discount code is required"),
     amount: z.number().int().nonnegative().safe().optional(),
-    currency: z.string().trim().toUpperCase().optional().default("INR"),
     /** The plan's expert, whose take caps the code exactly as checkout does. */
     expertProfileId: z.string().min(1).max(64).optional(),
     /** The item being bought; the buyer's own open order for it does not use up the code. */
@@ -115,7 +112,6 @@ export async function POST(request: NextRequest) {
     const {
       code,
       amount,
-      currency: planCurrency,
       expertProfileId: consultantProfileId,
       checkout,
     } = parsed.data;
@@ -175,26 +171,6 @@ export async function POST(request: NextRequest) {
         {
           valid: false,
           message: "This discount code has an invalid configuration",
-        },
-        { status: 400 },
-      );
-    }
-
-    // #1584 P1-FX04c — the same guard checkout applies: a FIXED_AMOUNT code in
-    // another currency previews as invalid here instead of failing at charge.
-    if (
-      !validateDiscountCurrency(
-        {
-          discountType: discountCode.discountType,
-          currency: discountCode.currency,
-        },
-        planCurrency,
-      )
-    ) {
-      return NextResponse.json<DiscountCodeResponse>(
-        {
-          valid: false,
-          message: "This discount code is for a different currency",
         },
         { status: 400 },
       );

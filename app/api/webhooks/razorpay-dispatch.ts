@@ -2,7 +2,7 @@
  * Razorpay webhook event dispatch — the eventType → handler switch, extracted
  * from the route so it can be shared by (a) the live webhook route's after()
  * callback and (b) the B5 stuck-webhook sweeper (#785, task #10) which re-drives
- * WebhookEvent rows left processed=false after an after()-callback crash.
+ * WebhookEvent rows left isProcessed=false after an after()-callback crash.
  *
  * Deliberately Next-agnostic (NO `next/server` import) so the tsx sweeper can
  * import it without pulling the Next runtime. All handlers it calls are
@@ -39,6 +39,7 @@ import {
   razorpayPayoutErrorSchema,
   fundAccountValidationEntitySchema,
   disputeUpdateEntitySchema,
+  gatewayCurrencySchema,
   gatewayPaymentTime,
   razorpayWebhookEnvelopeSchema,
 } from "@/schemas/webhooks/razorpay";
@@ -55,8 +56,16 @@ import prisma from "@/lib/prisma";
 import { postGatewayFee } from "@/lib/payments/ledger/gateway-fee";
 import {
   isParkedOutcome,
+  parkUnappliedCapture,
   type ParkedCaptureOutcome,
 } from "@/lib/payments/webhooks/unapplied-capture";
+import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/captured-amount";
+import {
+  GatewayCurrencyError,
+  gatewayCurrencyCode,
+  requireGatewayCurrency,
+  toSettlementCurrency,
+} from "@/lib/payments/validation/currency-guards";
 import {
   recordPayerInstruments,
   type PayerInstrumentFields,
@@ -88,7 +97,7 @@ const refundEntitySchema = z.object({
   id: z.string(),
   payment_id: z.string(),
   amount: z.number(),
-  currency: z.string().optional(),
+  currency: gatewayCurrencySchema.optional(),
   status: z.string(),
   speed_requested: z.string().nullable().optional(),
   speed_processed: z.string().nullable().optional(),
@@ -104,7 +113,7 @@ const disputeEntitySchema = z.object({
   id: z.string(),
   payment_id: z.string(),
   amount: z.number(),
-  currency: z.string().optional(),
+  currency: gatewayCurrencySchema.optional(),
   reason_code: z.string().nullable().optional(),
   reason_description: z.string().nullable().optional(),
   status: z.string(),
@@ -117,6 +126,7 @@ const disputeEntitySchema = z.object({
 
 const payoutEntitySchema = z.object({
   id: z.string(),
+  currency: gatewayCurrencySchema.nullish(),
   status: z.string(),
   failure_reason: z.string().nullable().optional(),
   status_details: razorpayPayoutStatusDetailsSchema,
@@ -222,7 +232,7 @@ export async function routeCapturedPayment(params: {
   return disposition;
 }
 
-/** Runs the capture's rail; only the booking rail parks a capture. */
+/** Runs the capture's rail; a capture not in INR is parked off the ledger on every rail. */
 async function dispatchCapturedPayment(params: {
   orderId: string;
   notes: Record<string, string>;
@@ -241,9 +251,32 @@ async function dispatchCapturedPayment(params: {
   // is what's known here.
   Sentry.getCurrentScope().setTag("gatewayOrderId", orderId);
 
+  // Read first: a code that names no currency settles nothing and parks nothing.
+  const captureCurrency = gatewayCurrencyCode(currency);
   const rail = await captureRailFor(orderId, notes);
   // No rail settles on an order total: without a payment entity the amount is withheld.
   const capturedPaise = gatewayPaymentId ? amountPaise : undefined;
+  // The booking rail parks its own; every other rail's foreign capture is parked here, before its handler runs.
+  if (
+    rail.rail !== "booking" &&
+    rail.rail !== "unknown" &&
+    captureCurrency !== BOOKING_CAPTURE_CURRENCY
+  ) {
+    // An order-level event carries no payment to park; its payment.captured twin parks it.
+    if (!gatewayPaymentId || capturedPaise === undefined) {
+      return "parked_not_inr";
+    }
+    return prisma.$transaction((tx) =>
+      parkUnappliedCapture(tx, {
+        gatewayPaymentId,
+        orderId,
+        amount: capturedPaise,
+        currency: captureCurrency,
+        order: null,
+        reason: "NOT_INR",
+      }),
+    );
+  }
   switch (rail.rail) {
     case "wallet_top_up":
     case "org_invoice":
@@ -346,7 +379,7 @@ export async function processRazorpayWebhookEvent(
   let processingError: string | undefined;
   // #813/#812 — set when a handler DEFERS (event valid but its row not yet
   // written). On a defer we skip markWebhookEventProcessed so the row stays
-  // processed=false/error=null for the stuck-event sweeper to re-drive.
+  // isProcessed=false/error=null for the stuck-event sweeper to re-drive.
   let deferred = false;
 
   try {
@@ -479,7 +512,7 @@ export async function processRazorpayWebhookEvent(
           refundEvent.id,
           paymentIntentId,
           refundEvent.amount,
-          refundEvent.currency || "INR",
+          refundEvent.currency,
           refundEvent.status,
           refundEvent.payment_id,
           refundEvent.notes,
@@ -542,7 +575,7 @@ export async function processRazorpayWebhookEvent(
           failedRefundEvent.id,
           failedPaymentIntentId,
           failedRefundEvent.amount,
-          failedRefundEvent.currency || "INR",
+          failedRefundEvent.currency,
           "failed",
           failedRefundEvent.payment_id,
           failedRefundEvent.notes,
@@ -566,12 +599,20 @@ export async function processRazorpayWebhookEvent(
         });
         if (!existingRefund) {
           // A parked capture's refund keeps no speed; its event is handled once the capture is known as parked.
-          deferred = !(await prisma.parkedCapture.findUnique({
+          const parked = await prisma.parkedCapture.findUnique({
             where: { gatewayPaymentId: speedEvent.payment_id },
-            select: { id: true },
-          }));
+            select: { currency: true },
+          });
+          if (parked) {
+            requireGatewayCurrency(speedEvent.currency, parked.currency);
+          } else {
+            // Only a real code can wait for its capture to be parked; a blank one throws.
+            gatewayCurrencyCode(speedEvent.currency);
+            deferred = true;
+          }
           break;
         }
+        toSettlementCurrency(speedEvent.currency);
         const prevMeta =
           existingRefund.metadata &&
           typeof existingRefund.metadata === "object" &&
@@ -599,7 +640,7 @@ export async function processRazorpayWebhookEvent(
           disputeCreatedEvent.id,
           disputeCreatedEvent.payment_id,
           disputeCreatedEvent.amount,
-          disputeCreatedEvent.currency || "INR",
+          disputeCreatedEvent.currency,
           disputeCreatedEvent.reason_description ||
             disputeCreatedEvent.reason_code ||
             "unknown",
@@ -632,6 +673,7 @@ export async function processRazorpayWebhookEvent(
           null,
           disputeProgressEvent.phase ?? null,
           eventId,
+          disputeProgressEvent.currency,
         );
         if (disputeProgressResult instanceof DeferSignal) {
           deferred = true;
@@ -656,6 +698,7 @@ export async function processRazorpayWebhookEvent(
           verdictEvent.amount_deducted ?? null,
           verdictEvent.phase ?? null,
           eventId,
+          verdictEvent.currency,
         );
         if (verdictResult instanceof DeferSignal) {
           deferred = true;
@@ -675,6 +718,7 @@ export async function processRazorpayWebhookEvent(
         const payoutEvent = payoutEntitySchema.parse(
           event.payload?.payout?.entity,
         );
+        toSettlementCurrency(payoutEvent.currency);
         const failureReason =
           payoutEvent.failure_reason ??
           payoutEvent.status_details?.description ??
@@ -767,7 +811,11 @@ export async function processRazorpayWebhookEvent(
         `⏳ Deferring ${eventType} ${eventId}: ${handlerError.message}`,
       );
     } else {
-      processingError = errorMessageOf(handlerError);
+      // A refused currency stays refused, so it leaves the sweeper's queue.
+      processingError =
+        handlerError instanceof GatewayCurrencyError
+          ? permanentFailure(errorMessageOf(handlerError))
+          : errorMessageOf(handlerError);
       console.error(
         `Razorpay webhook processing error for ${eventId}:`,
         handlerError,
@@ -789,7 +837,7 @@ export async function processRazorpayWebhookEvent(
         .updateMany({
           where: {
             eventId,
-            processed: false,
+            isProcessed: false,
             ...(claim ? { claimedAt: claim.claimedAt } : {}),
           },
           data: { deferCount: { increment: 1 } },

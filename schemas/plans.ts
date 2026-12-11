@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Currency, OfferingPlanStatus, PlanLevel } from "@prisma/client";
+import { OfferingPlanStatus, PlanLevel } from "@prisma/client";
 import {
   hasDuplicates,
   isMeaningfulText,
@@ -322,13 +322,6 @@ export const sittingDurationInHoursSchema = z
 // clients keep publishing exactly as before.
 const offeringPlanStatusSchema = z.nativeEnum(OfferingPlanStatus).optional();
 
-/** Plans are priced in INR, the only currency checkout charges. */
-const inrPriceCurrencySchema = z
-  .literal(Currency.INR, {
-    errorMap: () => ({ message: "Prices are in INR." }),
-  })
-  .default(Currency.INR);
-
 export const ConsultationPlanSchema = z.object({
   id: z.string().optional(),
   title: planTitleSchema,
@@ -337,7 +330,6 @@ export const ConsultationPlanSchema = z.object({
   description: requiredDescriptionSchema,
   durationInHours: sittingDurationInHoursSchema,
   price: priceSchema,
-  priceCurrency: inrPriceCurrencySchema,
   language: z.string().min(1, "Language is required"),
   level: planLevelSchema,
   prerequisites: optionalFreeText("Prerequisites"),
@@ -393,7 +385,6 @@ export const SubscriptionPlanSchema = z.object({
     .nullable()
     .optional(),
   price: priceSchema,
-  priceCurrency: inrPriceCurrencySchema,
   trialEnabled: z.boolean().optional(),
   // Checked on write only: a stored length outside the two keeps booking as it is.
   trialDurationMinutes: z
@@ -446,7 +437,6 @@ const BaseEventPlanSchema = z.object({
   title: planTitleSchema,
   description: requiredDescriptionSchema,
   price: priceSchema,
-  priceCurrency: inrPriceCurrencySchema,
   maxParticipants: maxParticipantsSchema,
   language: z
     .string()

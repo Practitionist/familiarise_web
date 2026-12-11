@@ -11,28 +11,28 @@ const LIMITS: [table: string, column: string, limit: number][] = [
   ["ConsumerInvoice", "invoiceNumber", 16],
   ["CreditNote", "creditNoteNumber", 16],
   ["ConsumerCreditNote", "creditNoteNumber", 16],
-  ["organizations", "invoiceNumberPrefix", 6],
-  ["ConsultantTaxInfo", "gstin", 15],
+  ["Organization", "invoiceNumberPrefix", 6],
+  ["ExpertTaxInfo", "gstin", 15],
   ["PayoutAccount", "ifscCode", 11],
   ["OrganizationPayoutAccount", "ifscCode", 11],
   ["ConsumerInvoice", "sacCode", 8],
   ["OrganizationInvoice", "hsnCode", 8],
   ["InvoiceLineItem", "hsnCode", 8],
   ["OrganizationTaxInfo", "hsnDefault", 8],
-  ["ConsultantTaxInfo", "country", 2],
+  ["ExpertTaxInfo", "country", 2],
   ["Payment", "buyerCountry", 2],
   ["ParkedCapture", "currency", 3],
-  ["users", "email", 320],
-  ["invitations", "email", 320],
+  ["User", "email", 320],
+  ["Invitation", "email", 320],
   ["BillingAccount", "billingEmail", 320],
-  ["organizations", "billingEmail", 320],
+  ["Organization", "billingEmail", 320],
   ["ConsumerInvoice", "buyerEmail", 320],
-  ["NewsletterSubscriber", "email", 320],
+  ["NewsletterMailingListMember", "email", 320],
   ["EmailSuppression", "email", 320],
   ["Lead", "contactEmail", 320],
-  ["users", "timezone", 64],
-  ["notification_preferences", "quietHoursTimezone", 64],
-  ["Subscription", "schedulingTimezone", 64],
+  ["User", "timezone", 64],
+  ["NotificationPreference", "quietHoursTimezone", 64],
+  ["Mentorship", "schedulingTimezone", 64],
   ["Class", "schedulingTimezone", 64],
 ];
 
@@ -71,9 +71,9 @@ describe("baseline accepted nullability", () => {
     });
 
   it.each([
-    ["users", "onboardingCompleted", true],
+    ["User", "onboardingCompleted", true],
     ["AppointmentFeedback", "raterRole", true],
-    ["ConsultantReview", "track", true],
+    ["ExpertReview", "track", true],
     ["AvailabilityWindowWeekly", "timezone", true],
     ["AvailabilityWindowWeekly", "localStartMinutes", true],
     ["AvailabilityWindowWeekly", "localEndMinutes", true],
@@ -85,7 +85,7 @@ describe("baseline accepted nullability", () => {
   });
 
   it.each([
-    ["ConsultantReview", "rating"],
+    ["ExpertReview", "rating"],
     ["AvailabilityWindowWeekly", "utcOffsetMinutes"],
   ])("%s.%s has no placeholder default", async (table, column) => {
     expect((await nullable(table, column)).hasdef).toBe(false);

@@ -268,8 +268,8 @@ function deriveConsulteeActionMeta(vm: AppointmentVM) {
   const isPendingRequestEntity =
     rawConsultation?.status === "PENDING" || rawSub?.status === "PENDING";
   const isVerifiedUnpaid =
-    Array.isArray(rawAppt?.payment) &&
-    rawAppt.payment.every((p) => p.paymentStatus !== "SUCCEEDED");
+    Array.isArray(rawAppt?.payments) &&
+    rawAppt.payments.every((p) => p.paymentStatus !== "SUCCEEDED");
   // A submitted request only: a pay-first hold has no expert answer to wait for.
   const isUnpaidRequested =
     (vm.kind === "CONSULTATION" || vm.kind === "MENTORSHIP") &&
@@ -280,7 +280,7 @@ function deriveConsulteeActionMeta(vm: AppointmentVM) {
   const initialRequestNotes =
     rawConsultation?.requestNotes ?? rawSub?.requestNotes ?? "";
   // A late capture could still confirm this booking, so rebooking may close its order first.
-  const rebookPayments = rawAppt?.payment ?? [];
+  const rebookPayments = rawAppt?.payments ?? [];
 
   return {
     canRebook,

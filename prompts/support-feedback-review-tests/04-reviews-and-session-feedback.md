@@ -24,7 +24,7 @@ Exercise the two rating surfaces and what happens downstream of them: the privat
 ```sql
 select id, "publishedRatingOneToOne", "publishedRatingGroup", "ratedClientsOneToOne",
        "ratedEventsGroup", "ratingAggregatedAt", "updatedAt"
-from "ConsultantProfile" where id in ('<consultant X>','<consultant Y>');
+from "ExpertProfile" where id in ('<consultant X>','<consultant Y>');
 ```
 
 3. For the organisation cases, record the original `organizationId` of the `AppointmentFeedback` rows you will tag (normally null on every row) and set it only on rows you list:

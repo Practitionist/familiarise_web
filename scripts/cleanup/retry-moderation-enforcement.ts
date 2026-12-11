@@ -377,6 +377,14 @@ async function retryModerationEnforcementUnlocked(
   const settledRequestIds = new Set<string>();
   const { isStreamConfigured } = await import("@/lib/stream-client");
   const streamReady = isStreamConfigured();
+  const vendorSteps = await dueVendorErasureSteps(result, limit, streamReady);
+  // The oldest due step starts before the Stream drain, which can use up the start window.
+  await drainVendorErasureRetries(
+    vendorSteps.slice(0, 1),
+    result,
+    settledRequestIds,
+    Number.POSITIVE_INFINITY,
+  );
   if (streamReady) {
     await drainErasureRevocations(
       result,
@@ -390,10 +398,9 @@ async function retryModerationEnforcementUnlocked(
     });
   }
   await drainVendorErasureRetries(
+    vendorSteps.slice(1),
     result,
-    limit,
     settledRequestIds,
-    streamReady,
     runStartedAt + SWEEP_START_DEADLINE_MS,
   );
   await finalizeCompletedErasureRequests(settledRequestIds, limit);
@@ -720,14 +727,13 @@ type RazorpayRetryPayload = {
   }[];
 };
 
-async function drainVendorErasureRetries(
+/** The vendor steps due now, oldest first, counting the STREAM ones left unattempted. */
+async function dueVendorErasureSteps(
   result: ModerationRetryResult,
   limit: number,
-  settledRequestIds: Set<string>,
   streamReady: boolean,
-  runDeadlineMs: number,
-): Promise<void> {
-  if (!prisma.vendorErasureOutbox?.findMany) return;
+) {
+  if (!prisma.vendorErasureOutbox?.findMany) return [];
   const now = new Date();
   // Unattemptable STREAM rows are counted, not fetched, so they cannot fill the page ahead of other vendors.
   if (!streamReady) {
@@ -735,7 +741,7 @@ async function drainVendorErasureRetries(
       where: { ...vendorErasureDueWhere(now), vendor: "STREAM" },
     });
   }
-  const rows = await prisma.vendorErasureOutbox.findMany({
+  return prisma.vendorErasureOutbox.findMany({
     where: streamReady
       ? vendorErasureDueWhere(now)
       : { ...vendorErasureDueWhere(now), vendor: { not: "STREAM" } },
@@ -758,7 +764,17 @@ async function drainVendorErasureRetries(
     ],
     take: limit,
   });
+}
+
+/** Claims and re-drives each step, stopping before one that would start past `runDeadlineMs`. */
+async function drainVendorErasureRetries(
+  rows: Awaited<ReturnType<typeof dueVendorErasureSteps>>,
+  result: ModerationRetryResult,
+  settledRequestIds: Set<string>,
+  runDeadlineMs: number,
+): Promise<void> {
   if (rows.length === 0) return;
+  const now = new Date();
 
   const {
     eraseStreamPrincipalFootprint,

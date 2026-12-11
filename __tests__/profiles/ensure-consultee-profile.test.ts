@@ -21,7 +21,7 @@ function fakeDb(opts: {
       findUnique: jest.fn(async () => opts.expert ?? null),
       create: jest.fn(async () => ({ id: "ep_new" })),
     },
-    domain: { upsert: jest.fn(async () => ({ id: "dom_general" })) },
+    expertiseDomain: { upsert: jest.fn(async () => ({ id: "dom_general" })) },
     user: {
       findUnique: jest.fn(async () => ({ role: opts.role ?? "USER" })),
     },

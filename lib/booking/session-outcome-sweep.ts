@@ -104,6 +104,7 @@ import {
   stageOutcomeNotices,
   type PreparedOutcomeNotices,
 } from "./outcome-notices";
+import { isId } from "@/schemas/common/id";
 
 export const OUTCOME_SLOT_SELECT = {
   id: true,
@@ -374,7 +375,10 @@ async function writeSlotOutcomeTransaction(
         allowZero: true,
       });
       // A learner seen in a completed session has attended: their seat moves CONFIRMED -> ATTENDED.
-      const presentUserIds = [...new Set(presences.map((p) => p.userId))];
+      // Stream's own users (a recording egress) appear in a call and hold no seat.
+      const presentUserIds = [
+        ...new Set(presences.map((p) => p.userId).filter(isId)),
+      ];
       if (count > 0 && to === "COMPLETED" && presentUserIds.length > 0) {
         await transitionParticipant(
           tx,

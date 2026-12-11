@@ -52,7 +52,7 @@ export async function deliveringPartiesByAppointment(
       mentorship: { select: { mentorshipPlan: { select: plan } } },
       webinar: { select: { webinarPlan: { select: groupPlan } } },
       class: { select: { classPlan: { select: groupPlan } } },
-      payment: {
+      payments: {
         where: CAPTURED_PAYMENT_WHERE,
         select: { hostOrganizationId: true },
       },
@@ -105,7 +105,7 @@ export async function deliveringPartiesByAppointment(
       deliveringIds,
       presenterIds,
       hostOrganizationIds: new Set(
-        booking.payment.flatMap((p) =>
+        booking.payments.flatMap((p) =>
           p.hostOrganizationId ? [p.hostOrganizationId] : [],
         ),
       ),

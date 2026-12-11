@@ -88,7 +88,7 @@ export async function getVerificationQueue({
                   },
                   orderBy: { issueDate: "desc" },
                 },
-                education: {
+                educations: {
                   select: {
                     id: true,
                     institution: true,
@@ -173,7 +173,7 @@ export async function getVerificationQueue({
           endDate: w.endDate ? w.endDate.toISOString() : null,
           current: w.isCurrent,
         })),
-        education: v.expertProfile.user.education.map((e) => ({
+        education: v.expertProfile.user.educations.map((e) => ({
           id: e.id,
           institution: e.institution,
           degree: e.degree,

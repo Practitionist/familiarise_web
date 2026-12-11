@@ -30,7 +30,7 @@ describe("the relations that keep session and evidence rows", () => {
     ["InvoiceLineItem", "invoice"],
     ["IncidentRemedy", "incident"],
     ["IncidentRemedy", "occurrence"],
-    ["SupportCaseEvent", "supportCase"],
+    ["SupportCaseEvent", "case"],
     ["ModerationAction", "report"],
   ])("%s.%s refuses to delete its parent", (model, field) => {
     expect(onDelete(model, field)).toBe("Restrict");

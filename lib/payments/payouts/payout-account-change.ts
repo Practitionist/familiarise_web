@@ -19,7 +19,7 @@ const ACCRUED_EARNING_STATUSES: EarningStatus[] = [
 ];
 
 interface DefaultSwitchStamp {
-  payoutsAllowedAfter?: Date;
+  payoutsAllowedFromAt?: Date;
   payoutsFrozenAt?: Date;
 }
 
@@ -31,7 +31,7 @@ export async function lockExpertPayoutDefault(
   tx: Tx,
   expertProfileId: string,
 ): Promise<void> {
-  await tx.$executeRaw`SELECT 1 FROM "ConsultantProfile" WHERE id = ${expertProfileId} FOR UPDATE`;
+  await tx.$executeRaw`SELECT 1 FROM "ExpertProfile" WHERE id = ${expertProfileId} FOR UPDATE`;
 }
 
 /**
@@ -67,7 +67,7 @@ export async function consultantDefaultSwitchStamp(
     ...(firstEver
       ? {}
       : {
-          payoutsAllowedAfter: new Date(
+          payoutsAllowedFromAt: new Date(
             now.getTime() + PAYOUT_ACCOUNT_COOLING_OFF_MS,
           ),
         }),

@@ -143,7 +143,7 @@ export async function resolvePriorSubscriptionForRenewal(
       );
     }
     // Clear unique FK on a dead/cancelled renewal attempt via CAS so a
-    // concurrent reactivation cannot lose its renewedFromSubscriptionId link.
+    // concurrent reactivation cannot lose its renewedFromMentorshipId link.
     const cleared = await tx.mentorship.updateMany({
       where: {
         id: child.id,

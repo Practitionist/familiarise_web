@@ -94,7 +94,7 @@ const record = (overrides: Record<string, unknown> = {}) => ({
   legalHoldAt: null,
   createdAt: now,
   updatedAt: now,
-  awaitingUserSince: null,
+  awaitingUserSinceAt: null,
   pausedSeconds: 0,
   lastMessageAt: now,
   messageSeq: 1,

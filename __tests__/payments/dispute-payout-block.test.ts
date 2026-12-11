@@ -29,7 +29,7 @@ jest.mock("../../lib/prisma", () => ({
       updateMany: jest.fn(),
       findFirst: jest.fn(),
       aggregate: jest.fn().mockResolvedValue({
-        _sum: { expertSharePaise: 500000, refundedShareAmount: 0 },
+        _sum: { expertSharePaise: 500000, refundedSharePaise: 0 },
       }),
     },
     expertTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -117,7 +117,11 @@ describe("consultant rail: the sends of a run stay within what the balance prefl
   ) as { assertPayoutBalance: jest.Mock };
   /** Approved payouts, oldest first; the ones named in `held` sit on a disputed payment. */
   const queue = (rows: [id: string, amount: number][], held: string[]) => {
-    const payouts = rows.map(([id, amount]) => ({ ...APPROVED, id, amount }));
+    const payouts = rows.map(([id, amount]) => ({
+      ...APPROVED,
+      id,
+      amountPaise: amount,
+    }));
     mocks.expertPayout.findMany.mockResolvedValue(payouts);
     mocks.expertPayout.findUnique.mockImplementation(
       async ({ where }: { where: { id: string } }) =>
@@ -179,11 +183,11 @@ describe("consultant rail — TDS_ENGINE defaults to 194O", () => {
     // fixture has no ConsultantTaxInfo on file.
     // #1846 — the TDS outcome is staged by CAS before the gateway call.
     const processingWrite = mocks.expertPayout.updateMany.mock.calls.find(
-      ([arg]: [{ data: { tdsDeducted?: number } }]) =>
-        arg.data.tdsDeducted !== undefined && arg.data.tdsDeducted > 0,
+      ([arg]: [{ data: { tdsAmountPaise?: number } }]) =>
+        arg.data.tdsAmountPaise !== undefined && arg.data.tdsAmountPaise > 0,
     );
     expect(processingWrite).toBeDefined();
-    expect(processingWrite![0].data.tdsDeducted).toBe(25_000);
+    expect(processingWrite![0].data.tdsAmountPaise).toBe(25_000);
   });
 });
 

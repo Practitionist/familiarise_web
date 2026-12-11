@@ -394,7 +394,7 @@ async function claimBudget(
       id: REFERRAL_CONFIG_ID,
       version: cfg.version,
       isActive: true,
-      paused: false,
+      isPaused: false,
       currentPeriod: period,
       currentMonthSpentPaise: { lte: cfg.monthlyBudgetPaise - amount },
     },

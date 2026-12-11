@@ -39,14 +39,14 @@ export const POST = withOpsAction(
         },
         after: {
           reportId: report.id,
-          ok: report.ok,
+          ok: report.isBalanced,
           status: report.summary.status,
           frozenWallets: report.frozenWallets.length,
         },
         response: { data: report },
         status: statusFor(
           { success: report.summary.status !== "FAILED" },
-          report.summary.status === "COMPLETED" && !report.ok,
+          report.summary.status === "COMPLETED" && !report.isBalanced,
         ),
       };
     },
@@ -77,7 +77,7 @@ export async function GET(req: NextRequest) {
   const onlyDirty = url.searchParams.get("onlyDirty") === "true";
 
   const reports = await prisma.ledgerReconciliationReport.findMany({
-    where: onlyDirty ? { ok: false } : undefined,
+    where: onlyDirty ? { isBalanced: false } : undefined,
     orderBy: { runAt: "desc" },
     take: limit,
   });

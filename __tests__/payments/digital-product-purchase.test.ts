@@ -269,11 +269,19 @@ it("settles a capture atomically and refunds mismatched and duplicate captures",
 });
 
 it("refunds a late capture whose purchase was deleted with its product to the buyer the notes name", async () => {
+  const buyer = "0190a000-0000-7000-8000-000000000001";
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(null);
-  mockTx.user.findUnique.mockResolvedValueOnce({ id: "u-1" });
-  await handleDigitalProductPurchaseSuccess("order_9", "pay_D", NOTES, 59000);
+  mockTx.user.findUnique.mockResolvedValueOnce({
+    id: buyer,
+  });
+  await handleDigitalProductPurchaseSuccess(
+    "order_9",
+    "pay_D",
+    { ...NOTES, userId: buyer },
+    59000,
+  );
   expect(mockTx.payment.create.mock.calls[0][0].data).toMatchObject({
-    userId: "u-1",
+    userId: buyer,
     paymentIntent: "order_9",
     description: expect.stringMatching(/its purchase no longer exists/),
   });

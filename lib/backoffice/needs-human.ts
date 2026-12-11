@@ -385,7 +385,7 @@ function planRefs(
 export async function readUnsentSupportRefunds(now = new Date()) {
   const rows = await prisma.supportFinancialRecommendation.findMany({
     where: {
-      approved: true,
+      isApproved: true,
       decidedAt: {
         lte: new Date(now.getTime() - SUPPORT_REFUND_SEND_GRACE_MS),
       },
@@ -405,7 +405,7 @@ export async function readUnsentSupportRefunds(now = new Date()) {
       decidedAt: true,
       createdAt: true,
       refund: { select: { status: true } },
-      supportCase: { select: { referenceNumber: true } },
+      case: { select: { referenceNumber: true } },
       payment: {
         select: {
           appointment: {
@@ -428,7 +428,7 @@ export async function readUnsentSupportRefunds(now = new Date()) {
   });
   return rows.map((row) => ({
     id: row.id,
-    message: `Support case ${row.supportCase.referenceNumber}: an approved refund of ${inr(Number(row.amountPaise))} ${row.refund ? "failed" : "was never sent"}. Retry or void it on the case.${planNote(row.sessionsRemoved, row.payment.appointment?.mentorship ?? null, now)}`,
+    message: `Support case ${row.case.referenceNumber}: an approved refund of ${inr(Number(row.amountPaise))} ${row.refund ? "failed" : "was never sent"}. Retry or void it on the case.${planNote(row.sessionsRemoved, row.payment.appointment?.mentorship ?? null, now)}`,
     details: planRefs(
       row.sessionsRemoved,
       row.payment.appointment?.mentorship ?? null,

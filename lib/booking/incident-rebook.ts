@@ -328,15 +328,15 @@ async function reopenBooking(
   const stamped = {
     paymentId: booking.trialPaymentId,
     status: "PENDING" as const,
-    holdUntil: { not: null },
+    holdUntilAt: { not: null },
   };
   await tx.expertEarnings.updateMany({
     where: stamped,
-    data: { holdUntil: null },
+    data: { holdUntilAt: null },
   });
   await tx.organizationEarnings.updateMany({
     where: stamped,
-    data: { holdUntil: null },
+    data: { holdUntilAt: null },
   });
 }
 

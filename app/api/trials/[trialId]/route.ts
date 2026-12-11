@@ -1,3 +1,4 @@
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import {
   PROFILE_WITH_USER_SELECT,
@@ -67,6 +68,7 @@ import { consultantPublicScalars } from "@/lib/data/consultant-public";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { reportSentryError } from "@/lib/observability/report";
 import { goHref } from "@/lib/dashboard/go";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 interface RouteContext {
   params: Promise<{ trialId: string }>;
@@ -111,10 +113,10 @@ export async function GET(request: NextRequest, context: RouteContext) {
           : {
               OR: [
                 {
-                  learnerProfileId: session.user.learnerProfileId ?? "__none__",
+                  learnerProfileId: session.user.learnerProfileId ?? NO_ROW_ID,
                 },
                 {
-                  expertProfileId: session.user.expertProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
                 },
               ],
             }),
@@ -192,7 +194,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
     const data = isStaffNonParty(session.user.role, isParty)
       ? { ...trial, learnerProfile: publicRequester(trial.learnerProfile) }
       : trial;
-    return NextResponse.json({ data });
+    return NextResponse.json({ data: withPlanCurrency(data) });
   } catch (error) {
     reportSentryError(error, {
       subsystem: "bookings",
@@ -246,10 +248,10 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           : {
               OR: [
                 {
-                  learnerProfileId: session.user.learnerProfileId ?? "__none__",
+                  learnerProfileId: session.user.learnerProfileId ?? NO_ROW_ID,
                 },
                 {
-                  expertProfileId: session.user.expertProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
                 },
               ],
             }),
@@ -727,7 +729,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     }
 
     return NextResponse.json({
-      data: updatedTrial,
+      data: withPlanCurrency(updatedTrial),
       ...(refund ? { refund } : {}),
     });
   } catch (error) {
@@ -784,10 +786,10 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
           : {
               OR: [
                 {
-                  learnerProfileId: session.user.learnerProfileId ?? "__none__",
+                  learnerProfileId: session.user.learnerProfileId ?? NO_ROW_ID,
                 },
                 {
-                  expertProfileId: session.user.expertProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
                 },
               ],
             }),
@@ -1015,7 +1017,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     );
 
     return NextResponse.json({
-      data: updatedTrial,
+      data: withPlanCurrency(updatedTrial),
       ...(refund ? { refund } : {}),
     });
   } catch (error) {

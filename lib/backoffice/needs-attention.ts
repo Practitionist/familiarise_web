@@ -237,7 +237,7 @@ const REFUNDED_LIVE_BOOKINGS = Prisma.sql`
   FROM "Payment" p
   JOIN "Refund" r ON r."paymentId" = p.id
     AND r.status = 'SUCCEEDED' AND r."deletedAt" IS NULL
-  WHERE p."paymentStatus" = 'SUCCEEDED' AND p."deletedAt" IS NULL AND p.amount > 0
+  WHERE p."paymentStatus" = 'SUCCEEDED' AND p."deletedAt" IS NULL AND p."amountPaise" > 0
     AND p.id IN (
       SELECT i."paymentId" FROM "Refund" i
       WHERE i.status = 'SUCCEEDED' AND i."deletedAt" IS NULL
@@ -252,7 +252,7 @@ const REFUNDED_LIVE_BOOKINGS = Prisma.sql`
       WHERE s."appointmentId" = p."appointmentId" AND s."userId" = p."userId"
         AND s.status IN ('CANCELLED', 'REFUNDED'))
   GROUP BY p.id
-  HAVING sum(r."amountPaise") >= p.amount`;
+  HAVING sum(r."amountPaise") >= p."amountPaise"`;
 
 const refundedLiveRowsSchema = z.array(
   z.object({
@@ -735,28 +735,28 @@ const SOURCES: readonly AttentionSource[] = [
     read: async (now) => {
       const where: Prisma.DisputeWhereInput = {
         status: { in: [...RESPONSE_DUE_DISPUTE_STATUSES] },
-        dueBy: { lte: new Date(now.getTime() + DISPUTE_RESPONSE_LEAD_MS) },
+        dueAt: { lte: new Date(now.getTime() + DISPUTE_RESPONSE_LEAD_MS) },
       };
       const { rows, total } = await windowOf(
         (order, take) =>
           prisma.dispute.findMany({
             where,
-            orderBy: [{ dueBy: order }, { id: order }],
+            orderBy: [{ dueAt: order }, { id: order }],
             take,
-            select: { id: true, paymentId: true, status: true, dueBy: true },
+            select: { id: true, paymentId: true, status: true, dueAt: true },
           }),
         () => prisma.dispute.count({ where }),
       );
       // Measured from the deadline itself; only the listing opens 48 h early.
       return splitWindow(
         rows.map((d) => {
-          const dueBy = (d.dueBy ?? now).getTime();
+          const dueAt = (d.dueAt ?? now).getTime();
           return {
-            key: dueBy,
+            key: dueAt,
             item: {
               id: d.id,
               state: d.status,
-              ageMs: now.getTime() - dueBy,
+              ageMs: now.getTime() - dueAt,
               attempts: null,
               lastError: null,
               links: [
@@ -777,7 +777,7 @@ const SOURCES: readonly AttentionSource[] = [
     note: "Events the sweep gave up on after 7 days, or marked permanent, stay listed until the audited requeue door puts them back in the queue.",
     read: async (now, limitMs) => {
       const where: Prisma.WebhookEventWhereInput = {
-        processed: false,
+        isProcessed: false,
         receivedAt: { lte: before(now, limitMs) },
       };
       const { rows, total } = await windowOf(

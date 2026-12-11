@@ -35,7 +35,7 @@ export type CodedAuthz = {
 };
 
 /** Org-party success — METADATA ONLY. `detail` is deliberately absent: the
- *  full appointment graph (recordings, payment, participants, sibling slots)
+ *  full appointment graph (recordings, payments, participants, sibling slots)
  *  must never be reachable through an org operator's grant (ADR 20), not even
  *  by a future consumer's convenience. */
 export type PartyAuthz = {
@@ -117,7 +117,7 @@ export async function authorizeAppointment(
   // reads only the payer's own conversation; group payments stay scoped.
   if (
     orgParty &&
-    detail.appointment.payment.some((p) => p.userId === session.user.id)
+    detail.appointment.payments.some((p) => p.userId === session.user.id)
   ) {
     return {
       userId: session.user.id,

@@ -172,12 +172,12 @@ async function paidSeat(price = SEAT) {
     data: {
       expertProfileId: webinar.host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(price),
+      grossAmountPaise: BigInt(price),
       platformFeePaise: BigInt(price / 5),
       expertSharePaise: BigInt(price - price / 5),
       cycleOrdinal: 0,
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   return { webinar, ...seat, payment, earningId: earning.id };
@@ -234,7 +234,7 @@ async function recommend(
     paymentId,
     amountPaise: paise,
     reason: "Overturning the removal: return the seat",
-    releaseSeat: false,
+    releasesSeat: false,
   });
   if (!("id" in result) || typeof result.id !== "string")
     throw new Error("no recommendation");

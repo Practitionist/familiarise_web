@@ -14,7 +14,6 @@
 
 import prisma from "@/lib/prisma";
 import { APPROVAL_PAYMENT_EXPIRATION_MS } from "@/lib/payments/constants";
-import { validatePlanCurrency } from "@/lib/payments/validation/currency-guards";
 import { deriveCheckoutAmount } from "@/lib/payments/pricing/derive-checkout-amount";
 import {
   currentGstRegime,
@@ -34,7 +33,6 @@ import { sumPaise } from "@/lib/payments/utils/money";
 import { consumerStateCodeSchema } from "@/schemas/checkout";
 import {
   AppointmentStatus,
-  Currency,
   PaymentGateway,
   PaymentStatus,
   TrialStatus,
@@ -56,6 +54,7 @@ import {
   agreedConsultationPricePaise,
   agreedTrialPricePaise,
 } from "@/lib/booking/sold-terms";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // ============================================================================
 // Type Definitions
@@ -100,7 +99,6 @@ export interface ApprovalPaymentResult {
   checkoutUrl: string;
   /** What the buyer is charged: list price plus GST (#1583 C-P0-01). */
   amountPaise: number;
-  currency: Currency;
   /** When the pay-link stops being payable; what the client is told. */
   expiresAt: Date;
 }
@@ -370,7 +368,6 @@ export async function createApprovalPaymentIntent(
       taxAmount,
       isInternational,
       gstRegime,
-      currency,
       plan,
     } = await calculateAmount(params, buyerCountry);
 
@@ -432,7 +429,6 @@ export async function createApprovalPaymentIntent(
           paymentId: existingPayment.id,
           checkoutUrl: existingPayment.paymentIntent,
           amountPaise: existingPayment.amountPaise,
-          currency: existingPayment.currency,
           expiresAt:
             existingPayment.expiresAt ??
             (await payDeadlineOf(params, new Date())),
@@ -457,7 +453,6 @@ export async function createApprovalPaymentIntent(
       buyerCountry,
       isInternational,
       gstRegime,
-      currency,
     };
 
     // The row is durable before the gateway is called, so a crash between the two leaves a
@@ -498,7 +493,7 @@ export async function createApprovalPaymentIntent(
     try {
       paymentResponse = await createPaymentIntent({
         amount,
-        currency,
+        currency: SETTLEMENT_CURRENCY,
         metadata,
         paymentGateway: params.paymentGateway,
         isMockPayment: false,
@@ -517,7 +512,6 @@ export async function createApprovalPaymentIntent(
         originalAmount,
         taxAmount,
         gstRegime,
-        currency,
         reason,
       });
 
@@ -578,7 +572,6 @@ export async function createApprovalPaymentIntent(
       paymentId,
       checkoutUrl: paymentResponse.client_secret,
       amountPaise: amount,
-      currency,
       expiresAt: holdExpiresAt,
     };
   } finally {
@@ -598,7 +591,6 @@ interface PreMintFields {
   buyerCountry: string;
   isInternational: boolean;
   gstRegime: GstRegime;
-  currency: Currency;
   preMintIntent: string;
   holdExpiresAt: Date;
   description: string;
@@ -634,7 +626,6 @@ async function createPreMintRow(
           isInternational: fields.isInternational,
           gstRegime: fields.gstRegime,
           consumerStateCode: fields.consumerStateCode,
-          currency: fields.currency,
           description: fields.description,
           paymentMethod: "CARD",
           paymentIntent: fields.preMintIntent,
@@ -712,7 +703,6 @@ async function claimRowForRemint(
         gstRegime: fields.gstRegime,
         // A buyer now abroad has no Indian place of supply, so a state from an earlier mint is dropped.
         ...(fields.buyerCountry === "IN" ? {} : { consumerStateCode: null }),
-        currency: fields.currency,
         description: fields.description,
         paymentGateway: fields.paymentGateway,
         gatewayPaymentId: null,
@@ -784,7 +774,6 @@ async function claimRowForRemint(
       paymentStatus: true,
       paymentIntent: true,
       amountPaise: true,
-      currency: true,
       expiresAt: true,
     },
   });
@@ -802,7 +791,6 @@ async function claimRowForRemint(
         paymentId: fresh.id,
         checkoutUrl: fresh.paymentIntent,
         amountPaise: fresh.amountPaise,
-        currency: fresh.currency,
         expiresAt: fresh.expiresAt ?? fields.holdExpiresAt,
       },
     };
@@ -841,7 +829,6 @@ interface ApprovalAmount {
   taxAmount: number;
   isInternational: boolean;
   gstRegime: GstRegime;
-  currency: Currency;
   /** `expertProfileId` is the plan's expert, whose standing every claim re-reads. */
   plan: { title: string; expertProfileId: string };
 }
@@ -916,7 +903,6 @@ async function calculateAmount(
             title: true,
             trialPricePaise: true,
             trialEnabled: true,
-            priceCurrency: true,
             expertProfile: {
               select: { id: true, ...publicProfileFacts },
             },
@@ -943,16 +929,12 @@ async function calculateAmount(
       throw new Error("Cannot create a payment intent for a free trial");
     }
 
-    const currency = plan.priceCurrency;
-    validatePlanCurrency(currency); // see the note on the CONSULTATION branch
-
     return {
       ...(await priceWithTax(
         planPricePaise(trialPricePaise, "trialPricePaise"),
         buyerCountry,
         params.appointmentType,
       )),
-      currency,
       plan: {
         title: `${plan.title} — trial`,
         expertProfileId: plan.expertProfile.id,
@@ -969,7 +951,6 @@ async function calculateAmount(
         select: {
           title: true,
           pricePaise: true,
-          priceCurrency: true,
           expertProfile: { select: { id: true, ...publicProfileFacts } },
         },
       },
@@ -984,17 +965,12 @@ async function calculateAmount(
     throw expertNotVerifiedError(MINT_LABEL.CONSULTATION);
   }
 
-  const currency = plan.priceCurrency;
-  // Every stage below treats the amount as INR paise, so a non-INR plan must refuse here.
-  validatePlanCurrency(currency);
-
   return {
     ...(await priceWithTax(
       planPricePaise(agreedConsultationPricePaise(consultation), "plan price"),
       buyerCountry,
       params.appointmentType,
     )),
-    currency,
     plan: { title: plan.title, expertProfileId: plan.expertProfile.id },
   };
 }
@@ -1082,7 +1058,6 @@ export interface ExistingApprovalPayment {
   /** Place of supply on the invoice; two countries can carry one tax figure. */
   buyerCountry: string | null;
   gstRegime: GstRegime | null;
-  currency: Currency;
   expiresAt: Date | null;
   /**
    * Whether the request this payment belongs to can still be paid for — an
@@ -1137,7 +1112,6 @@ const EXISTING_PAYMENT_SELECT = {
   isInternational: true,
   buyerCountry: true,
   gstRegime: true,
-  currency: true,
   expiresAt: true,
 } as const;
 
@@ -1207,13 +1181,13 @@ export async function findExistingLivePayment(params: {
       include: {
         appointment: {
           include: {
-            payment: true,
+            payments: true,
           },
         },
       },
     });
 
-    const payment = consultation?.appointment?.payment?.find((p) =>
+    const payment = consultation?.appointment?.payments?.find((p) =>
       REUSABLE_STATUSES.includes(p.paymentStatus),
     );
 
@@ -1231,7 +1205,6 @@ export async function findExistingLivePayment(params: {
       isInternational: payment.isInternational,
       buyerCountry: payment.buyerCountry,
       gstRegime: payment.gstRegime,
-      currency: payment.currency,
       expiresAt: payment.expiresAt,
       requestIsPayable:
         consultation?.status === AppointmentStatus.APPROVED_PENDING_PAYMENT,

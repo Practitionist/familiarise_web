@@ -389,7 +389,7 @@ export const ConsultantProfileSchema = z.object({
   offeringFormats: z.array(OfferingFormatEnum).default([]),
   profileCompletionPercentage: z.number().min(0).max(100).default(0),
   isVerified: z.boolean().default(false),
-  totalMenteesHelped: z.number().default(0),
+  learnersHelpedCount: z.number().default(0),
 
   // Deprecated fields (kept for backward compatibility)
   qualifications: z.string().optional(),

@@ -43,7 +43,7 @@ interface StuckWebhookRow {
   signature?: string | null;
   receivedAt: Date;
   claimedAt: Date | null;
-  processed: boolean;
+  isProcessed: boolean;
   deferCount: number;
   error?: string | null;
 }
@@ -156,7 +156,7 @@ async function emitBatchWarningsIfNeeded(
   if (!alertState.alertedStalling) {
     const stalling = stuck.filter(
       (ev) =>
-        !ev.processed &&
+        !ev.isProcessed &&
         (ev.deferCount >= DEFER_ALERT_THRESHOLD ||
           ev.receivedAt < alertOlderThan),
     );
@@ -243,11 +243,11 @@ async function markWebhookEventFailed(
     .updateMany({
       where: {
         eventId: ev.eventId,
-        processed: false,
+        isProcessed: false,
         claimedAt: claim.claimedAt,
       },
       data: {
-        processed: false,
+        isProcessed: false,
         processedAt: null,
         claimedAt: rotatedClaimedAt,
         error: `${SWEEP_FAILED_PREFIX}${msg}`,
@@ -266,7 +266,7 @@ async function settleDispatchedEventOutcome(
 ): Promise<void> {
   const after = await prisma.webhookEvent.findUnique({
     where: { eventId: ev.eventId },
-    select: { error: true, processed: true, claimedAt: true },
+    select: { error: true, isProcessed: true, claimedAt: true },
   });
   // An attempt that wrote an outcome moved the claim; an untouched claim keeps only the prior failure.
   const wroteOutcome =
@@ -278,7 +278,7 @@ async function settleDispatchedEventOutcome(
         .updateMany({
           where: {
             eventId: ev.eventId,
-            processed: false,
+            isProcessed: false,
           },
           data: { deferCount: { increment: 1 } },
         })
@@ -288,18 +288,18 @@ async function settleDispatchedEventOutcome(
     return;
   }
 
-  if (after && !after.processed) {
+  if (after && !after.isProcessed) {
     if (ev.receivedAt < giveUpOlderThan) {
       const rotatedClaimedAt = new Date();
       await prisma.webhookEvent
         .updateMany({
           where: {
             eventId: ev.eventId,
-            processed: false,
+            isProcessed: false,
             claimedAt: claim.claimedAt,
           },
           data: {
-            processed: false,
+            isProcessed: false,
             processedAt: null,
             claimedAt: rotatedClaimedAt,
             error: giveUpReason(ev.provider),
@@ -319,7 +319,7 @@ async function settleDispatchedEventOutcome(
         .updateMany({
           where: {
             eventId: ev.eventId,
-            processed: false,
+            isProcessed: false,
             claimedAt: claim.claimedAt,
           },
           data: { deferCount: { increment: 1 } },
@@ -400,7 +400,7 @@ async function giveUpErroredEvent(
   const stamped = await prisma.webhookEvent.updateMany({
     where: {
       eventId: ev.eventId,
-      processed: false,
+      isProcessed: false,
       claimedAt: ev.claimedAt,
       error: ev.error,
     },
@@ -472,7 +472,7 @@ function stuckWebhookEventWhere(
       },
     ],
     OR: [
-      { processed: false, error: null },
+      { isProcessed: false, error: null },
       // An errored row stays selected at any age until it is terminal: past
       // the cap the sweep stamps it, it never just stops matching.
       {

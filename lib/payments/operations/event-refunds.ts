@@ -69,6 +69,7 @@ import {
   refundsSoFarLine,
   type RowRefund,
 } from "./seat-share-row";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * Whole-event refund: every attendee of a cancelled class or
@@ -214,7 +215,6 @@ async function planEventSeats(
       createdAt: true,
       amountPaise: true,
       originalAmountPaise: true,
-      currency: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,
     },
@@ -347,7 +347,7 @@ async function planEventSeats(
     }
   }
   // Settlement is INR-only by design, so the seats of one event share a currency.
-  return { plans, currency: payments[0]?.currency ?? "INR" };
+  return { plans, currency: SETTLEMENT_CURRENCY };
 }
 
 /**
@@ -1428,7 +1428,6 @@ export async function refundRemovedAttendeeSeat(args: {
         amountPaise: true,
         originalAmountPaise: true,
         paymentIntent: true,
-        currency: true,
         organizationId: true,
         ...REFUNDABLE_BALANCE_SELECT,
         appointment: { select: { cancellationPolicy: POLICY_TERMS_INCLUDE } },
@@ -1518,7 +1517,7 @@ export async function refundRemovedAttendeeSeat(args: {
           {
             ...notificationScope(payment.organizationId),
             amount: amountPaise,
-            currency: payment.currency,
+            currency: SETTLEMENT_CURRENCY,
             reason: isOrganiserInitiated
               ? `You were removed from this ${args.kind}.`
               : `You left this ${args.kind}.`,
@@ -1538,7 +1537,7 @@ export async function refundRemovedAttendeeSeat(args: {
             userId: args.attendeeUserId,
             paymentId: payment.id,
             amountPaise,
-            currency: payment.currency,
+            currency: SETTLEMENT_CURRENCY,
             required: isOrganiserInitiated,
           },
           { budgetMs: EMAIL_BUDGET_MS.REQUEST },

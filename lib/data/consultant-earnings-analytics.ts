@@ -17,6 +17,7 @@ import {
   type ConsultantPayoutRow,
 } from "@/lib/payments/payouts/payout-service";
 import { isSponsoredPayment } from "@/lib/appointments/payment-display";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import {
   payoutNet,
   sanitizePayoutFailure,
@@ -125,13 +126,13 @@ export interface ConsultantTdsRecordRow {
   id: string;
   financialYear: string;
   quarter: number;
-  cumulativeAmountCredited: number;
-  tdsDeducted: number;
+  cumulativeAmountCreditedPaise: number;
+  tdsAmountPaise: number;
   tdsRateBps: number;
   tdsSection: string | null;
   payoutId: string | null;
   isReversal: boolean;
-  reportedInForm26Q: boolean;
+  isReportedInForm26Q: boolean;
   form26QFilingDate: Date | null;
   challanNumber: string | null;
   certificateNumber: string | null;
@@ -171,7 +172,8 @@ function planTitle(a: EarningRecord["payment"]["appointment"]): string | null {
 
 function toEarningRow(e: EarningRecord): ConsultantEarningRow {
   return {
-    ...e,
+    ...withSettlementCurrency(e),
+    payment: withSettlementCurrency(e.payment),
     title: planTitle(e.payment.appointment),
     sponsorOrgName: isSponsoredPayment(e.payment)
       ? (e.payment.organization?.name ?? null)
@@ -232,13 +234,13 @@ async function readConsultantTdsRecords(
       id: true,
       financialYear: true,
       quarter: true,
-      cumulativeAmountCredited: true,
-      tdsDeducted: true,
+      cumulativeAmountCreditedPaise: true,
+      tdsAmountPaise: true,
       tdsRateBps: true,
       tdsSection: true,
       payoutId: true,
       isReversal: true,
-      reportedInForm26Q: true,
+      isReportedInForm26Q: true,
       form26QFilingDate: true,
       challanNumber: true,
       certificateNumber: true,
@@ -248,8 +250,8 @@ async function readConsultantTdsRecords(
   });
   return rows.map((r) => ({
     ...r,
-    cumulativeAmountCredited: sumPaise(r.cumulativeAmountCredited),
-    tdsDeducted: sumPaise(r.tdsDeducted),
+    cumulativeAmountCreditedPaise: sumPaise(r.cumulativeAmountCreditedPaise),
+    tdsAmountPaise: sumPaise(r.tdsAmountPaise),
   }));
 }
 
@@ -271,7 +273,7 @@ async function readAttributionAndRepeatStats(
     select: {
       paymentId: true,
       expertSharePaise: true,
-      refundedShareAmount: true,
+      refundedSharePaise: true,
       payment: {
         select: {
           userId: true,
@@ -292,7 +294,7 @@ async function readAttributionAndRepeatStats(
   for (const row of rows) {
     const netShare = Math.max(
       0,
-      sumPaise(row.expertSharePaise) - sumPaise(row.refundedShareAmount),
+      sumPaise(row.expertSharePaise) - sumPaise(row.refundedSharePaise),
     );
     const isB2C = !row.payment.organizationId;
     if (row.payment.attributionSource === "OWN_LINK") {
@@ -353,15 +355,20 @@ async function getConsultantBucketTotals(
           ? { payment: { organizationId } }
           : {}),
       },
-      _sum: { expertSharePaise: true, refundedShareAmount: true },
+      _sum: { expertSharePaise: true, refundedSharePaise: true },
     }),
-    // Not `_sum: { netAmount }`: a payout completed after a failed attempt can
-    // carry netAmount null (payout-service nulls it on failure/reversal), and
-    // the row shows amount − tdsDeducted for it, so the tile must too. Payout
+    // Not `_sum: { netAmountPaise }`: a payout completed after a failed attempt can
+    // carry netAmountPaise null (payout-service nulls it on failure/reversal), and
+    // the row shows amount − tdsAmountPaise for it, so the tile must too. Payout
     // counts are small (one batch a week at most), so the rows are reduced here.
     prisma.expertPayout.findMany({
       where: { expertProfileId: consultantProfileId, status: "COMPLETED" },
-      select: { id: true, amount: true, tdsDeducted: true, netAmount: true },
+      select: {
+        id: true,
+        amountPaise: true,
+        tdsAmountPaise: true,
+        netAmountPaise: true,
+      },
     }),
   ]);
   const recovered = await clawbackRecoveredByPayout(
@@ -371,9 +378,9 @@ async function getConsultantBucketTotals(
   const sums = sumEarningBuckets(
     byStatus.map((g) => ({
       status: g.status,
-      holdUntil: null,
+      holdUntilAt: null,
       expertSharePaise: sumPaise(g._sum.expertSharePaise),
-      refundedShareAmount: sumPaise(g._sum.refundedShareAmount),
+      refundedSharePaise: sumPaise(g._sum.refundedSharePaise),
     })),
     [],
   );
@@ -381,9 +388,10 @@ async function getConsultantBucketTotals(
     (acc, p) =>
       acc +
       payoutNet({
-        amount: sumPaise(p.amount),
-        tdsDeducted: sumPaise(p.tdsDeducted),
-        netAmount: p.netAmount === null ? null : sumPaise(p.netAmount),
+        amountPaise: sumPaise(p.amountPaise),
+        tdsAmountPaise: sumPaise(p.tdsAmountPaise),
+        netAmountPaise:
+          p.netAmountPaise === null ? null : sumPaise(p.netAmountPaise),
         recoveredPaise: recovered.get(p.id) ?? 0,
       }),
     0,

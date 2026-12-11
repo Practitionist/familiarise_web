@@ -158,7 +158,7 @@ const disputeRow = (occurrence: Record<string, unknown>) => ({
   reason: "Service not rendered",
   paymentGateway: "RAZORPAY",
   paymentId: "pay-1",
-  dueBy: new Date("2026-10-12T00:00:00Z"),
+  dueAt: new Date("2026-10-12T00:00:00Z"),
   isChargeRefundable: true,
   evidence: null,
   evidenceSubmittedAt: null,
@@ -477,19 +477,19 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         id: "disp-open-soon",
         paymentGateway: "RAZORPAY",
         status: "NEEDS_RESPONSE",
-        dueBy: new Date(nowMs + 2 * dayMs),
+        dueAt: new Date(nowMs + 2 * dayMs),
       },
       {
         id: "disp-warning-overdue",
         paymentGateway: "RAZORPAY",
         status: "WARNING_NEEDS_RESPONSE",
-        dueBy: new Date(nowMs - 2 * dayMs),
+        dueAt: new Date(nowMs - 2 * dayMs),
       },
       {
         id: "disp-review-overdue",
         paymentGateway: "RAZORPAY",
         status: "UNDER_REVIEW",
-        dueBy: new Date(nowMs - 2 * dayMs),
+        dueAt: new Date(nowMs - 2 * dayMs),
       },
     ];
 
@@ -509,13 +509,13 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         ) {
           return false;
         }
-        const dueByFilter = where.dueBy;
+        const dueByFilter = where.dueAt;
         if (
           dueByFilter &&
           typeof dueByFilter === "object" &&
           "lte" in dueByFilter &&
           dueByFilter.lte instanceof Date &&
-          item.dueBy.getTime() > dueByFilter.lte.getTime()
+          item.dueAt.getTime() > dueByFilter.lte.getTime()
         ) {
           return false;
         }

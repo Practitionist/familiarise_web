@@ -18,7 +18,7 @@ import {
 import { lockPayableInvoice } from "./org-invoice-settlement";
 import { INVOICE_VOID_MODE_LABEL } from "@/lib/labels/org-labels";
 import { formatCurrencyAmount } from "@/utils/formatting";
-import { transitionOverage } from "./overage-transitions";
+import { releaseInvoiceBookings } from "./invoice-bookings-release";
 
 /**
  * REBILL: the void corrects the document, so its bookings return to the next
@@ -138,19 +138,7 @@ export async function voidOrgInvoice(
   let rebilledPaymentCount = 0;
   let receivableWrittenOffPaise = 0;
   if (mode === "REBILL") {
-    rebilledPaymentCount = (
-      await tx.payment.updateMany({
-        where: { billableToOrgInvoiceId: invoiceId },
-        data: { billableToOrgInvoiceId: null },
-      })
-    ).count;
-    await transitionOverage(
-      tx,
-      { overageBehavior: "CHARGE_ORG", invoiceLineItem: { invoiceId } },
-      "PENDING",
-      { invoiceLineItemId: null, settledAt: null },
-      { fromIn: ["ACCRUED"] },
-    );
+    rebilledPaymentCount = await releaseInvoiceBookings(tx, invoiceId);
   } else if (minted.creditNoteId) {
     // Bookings accrued the receivable; otherwise only an issue journal did.
     const booked =

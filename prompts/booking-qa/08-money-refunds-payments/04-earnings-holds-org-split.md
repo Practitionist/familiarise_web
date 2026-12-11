@@ -33,7 +33,7 @@ Defaults read from code: platform fee 20 % (`PLATFORM_FEE_PERCENTAGE`; per payme
 
 **Steps:** cancel as B1; MQ-3 again.
 
-**Expect:** `OrganizationEarnings.refundedAmountPaise` = 50 % of the org row's gross share split (record exactly how the 50 % divides across platform, org and expert); `ConsultantEarnings.refundedShareAmount` moved by the expert's half; nothing pays out more than the remaining net.
+**Expect:** `OrganizationEarnings.refundedAmountPaise` = 50 % of the org row's gross share split (record exactly how the 50 % divides across platform, org and expert); `ConsultantEarnings.refundedSharePaise` moved by the expert's half; nothing pays out more than the remaining net.
 
 **Cross-check:** OH's compensation and OX's Earnings both show the partial reversal.
 
@@ -70,10 +70,10 @@ Defaults read from code: platform fee 20 % (`PLATFORM_FEE_PERCENTAGE`; per payme
 **Setup:** pick H3 or H4, whichever counts as a new expert by the code's test: no earning on a `SUCCEEDED` payment yet, or the first such earning younger than 30 days, or a lifetime share net of refunds under ₹10,000. For each candidate:
 
 ```sql
-SELECT (SELECT min(e."createdAt") FROM "ConsultantEarnings" e JOIN "Payment" p ON p.id = e."paymentId"
-        WHERE e."consultantProfileId" = :cid AND p."paymentStatus" = 'SUCCEEDED') AS first_paid,
-       (SELECT coalesce(sum("consultantSharePaise" - "refundedShareAmount"), 0) FROM "ConsultantEarnings"
-        WHERE "consultantProfileId" = :cid AND status <> 'REFUNDED') AS lifetime_share_paise;
+SELECT (SELECT min(e."createdAt") FROM "ExpertEarnings" e JOIN "Payment" p ON p.id = e."paymentId"
+        WHERE e."expertProfileId" = :cid AND p."paymentStatus" = 'SUCCEEDED') AS first_paid,
+       (SELECT coalesce(sum("expertSharePaise" - "refundedSharePaise"), 0) FROM "ExpertEarnings"
+        WHERE "expertProfileId" = :cid AND status <> 'REFUNDED') AS lifetime_share_paise;
 ```
 
 New when `first_paid` is null or after `now() - interval '30 days'`, or `lifetime_share_paise < 1000000`. Record which test qualified. If neither candidate qualifies, BLOCKED (can't make a new expert without new accounts).
@@ -100,7 +100,7 @@ New when `first_paid` is null or after `now() - interval '30 days'`, or `lifetim
 
 **Why it matters:** the release must wait for refunds in flight, refunds owed and undelivered sessions.
 
-**Setup:** three H1 earnings, each past `holdUntil` by owner-approved SQL (`UPDATE "ConsultantEarnings" SET "holdUntil" = now() - interval '1 hour'`):
+**Setup:** three H1 earnings, each past `holdUntil` by owner-approved SQL (`UPDATE "ExpertEarnings" SET "holdUntil" = now() - interval '1 hour'`):
 
 - A: payment with a `PENDING` refund (MO-61 shape, or an owner-approved status write on a QA mock refund);
 - B: payment with `refundOwedKey` set (MO-58 emulation);

@@ -3,11 +3,12 @@ import { z } from "zod";
 import { OrgInvoiceStatus, type Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
-import { searchId, searchUserId } from "@/schemas/common/id";
+import { searchId } from "@/schemas/common/id";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
 import { reportSentryError } from "@/lib/observability/report";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /** A tab's status filter: one of its own statuses, or none (empty or `ALL`). */
 const noFilter = z
@@ -34,7 +35,6 @@ export async function GET(request: NextRequest) {
     const scope = sp.get("scope") ?? sp.get("tab") ?? "b2b";
     const q = sp.get("q")?.trim() ?? sp.get("search")?.trim() ?? "";
     const qId = searchId(q);
-    const qUserId = searchUserId(q);
     const rawStatus = sp.get("status")?.trim() ?? "";
     // An unknown status is a 400, as on the other money lists.
     const b2cStatus = B2C_STATUS.safeParse(rawStatus);
@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
             { buyerName: { contains: q, mode: "insensitive" } },
             { buyerEmail: { contains: q, mode: "insensitive" } },
             ...(qId ? [{ paymentId: qId }] : []),
-            ...(qUserId ? [{ userId: qUserId }] : []),
+            ...(qId ? [{ userId: qId }] : []),
           ],
         });
       }
@@ -123,7 +123,7 @@ export async function GET(request: NextRequest) {
         sgstPaise: Number(inv.sgstPaise),
         igstPaise: Number(inv.igstPaise),
         totalPaise: Number(inv.totalPaise),
-        currency: inv.currency,
+        currency: SETTLEMENT_CURRENCY,
         issuedAt: inv.issuedAt,
         status: inv.creditNotes.length > 0 ? "CREDIT_NOTED" : "ISSUED",
         creditNoteNumber: inv.creditNotes[0]?.creditNoteNumber ?? null,
@@ -156,7 +156,7 @@ export async function GET(request: NextRequest) {
         OR: [
           { invoiceNumber: { contains: q, mode: "insensitive" } },
           ...(qId ? [{ id: qId }] : []),
-          { gstin: { contains: q, mode: "insensitive" } },
+          { buyerGstin: { contains: q, mode: "insensitive" } },
           { organization: { name: { contains: q, mode: "insensitive" } } },
           {
             organization: {
@@ -214,6 +214,7 @@ export async function GET(request: NextRequest) {
     const outstanding = await outstandingPaiseByInvoice(prisma, rawInvoices);
     const invoices = rawInvoices.map((inv) => ({
       ...inv,
+      currency: SETTLEMENT_CURRENCY,
       outstandingPaise: outstanding.get(inv.id) ?? 0,
       organization: {
         id: inv.organization.id,

@@ -115,7 +115,7 @@ export async function liveSeatCount(appointmentId: string): Promise<number> {
     FROM "AppointmentParticipant" p
     LEFT JOIN "Payment" pay ON pay.id = p."paymentId"
     WHERE p."appointmentId" = ${appointmentId}
-      AND p.role = 'CONSULTEE'
+      AND p.role = 'LEARNER'
       AND (p.status = 'CONFIRMED'
         OR (p.status = 'HELD' AND pay."paymentStatus" = 'PENDING'
             AND (pay."expiresAt" IS NULL OR pay."expiresAt" > now())))`);

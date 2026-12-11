@@ -47,6 +47,7 @@ import {
   type StaffAppointment,
   type StaffAppointmentsPayload,
 } from "@/lib/data/staff-appointments-schema";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 type Appointment = StaffAppointment;
 
@@ -549,7 +550,7 @@ export function OperatorAppointmentsClient({
                                   <span>
                                     {formatCurrency(
                                       appointment.payment.amountPaise,
-                                      appointment.payment.currency,
+                                      SETTLEMENT_CURRENCY,
                                     )}{" "}
                                     •{" "}
                                     {
@@ -736,7 +737,7 @@ export function OperatorAppointmentsClient({
                         <p className="text-lg font-bold">
                           {formatCurrency(
                             selectedAppointment.payment.amountPaise,
-                            selectedAppointment.payment.currency,
+                            SETTLEMENT_CURRENCY,
                           )}
                         </p>
                       </div>

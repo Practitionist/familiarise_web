@@ -245,12 +245,12 @@ beforeEach(() => {
     orgPayoutAccount: {
       status: "VERIFIED",
       razorpayFundAccountId: "fa_1",
-      payoutsAllowedAfter: null,
+      payoutsAllowedFromAt: null,
       payoutsFrozenAt: null,
     },
   };
   db.organizationPayoutAccount.findUnique.mockResolvedValue({
-    payoutsAllowedAfter: null,
+    payoutsAllowedFromAt: null,
   });
 });
 
@@ -450,7 +450,7 @@ it("verifying sponsor X releases only earnings whose payment X sponsored", async
   }
   expect(db.organizationEarnings.updateMany).toHaveBeenCalledWith(
     expect.objectContaining({
-      where: expect.objectContaining({ holdUntil: expect.any(Object) }),
+      where: expect.objectContaining({ holdUntilAt: expect.any(Object) }),
       data: { status: "READY" },
     }),
   );

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { readJobCheckpoint } from "@/lib/cron/with-cron-lock";
+import { GatewayCurrencyError } from "@/lib/payments/validation/currency-guards";
 
 /** The bound that ended a discovery pass before the end of its list. */
 export interface DiscoveryStoppedShort {
@@ -36,21 +37,23 @@ interface Remembered {
   failures?: number;
 }
 
-/** True once a remembered id's hand-over has thrown as often as a pass tries it. */
+/** True once a remembered id's hand-over has thrown as often as a pass tries it, or was refused for good. */
 export function givenUp(entry: Remembered | undefined): boolean {
   return (entry?.failures ?? 0) >= MAX_HANDOVER_FAILURES;
 }
 
 /**
- * Remembers a hand-over that threw, due again when it is next met, so the walk
- * moves on: "retry" while tries are left, "given-up" at the last one, "no-room"
- * when the id could not be remembered.
+ * Remembers a hand-over that threw `error`, due again when it is next met, so
+ * the walk moves on: "retry" while tries are left, "given-up" at the last one
+ * or at once for a refused currency, "no-room" when the id could not be
+ * remembered.
  */
 export function rememberFailure<T extends Remembered>(
   remembered: Map<string, T>,
   id: string,
   entry: T,
   nowSeconds: number,
+  error: unknown,
   capacity: number = MAX_REMEMBERED_DEFERRALS,
 ): "retry" | "given-up" | "no-room" {
   const prior = remembered.get(id);
@@ -58,7 +61,10 @@ export function rememberFailure<T extends Remembered>(
   const failed = {
     ...entry,
     triedAt: nowSeconds - DEFERRED_RETRY_SECONDS,
-    failures: (prior?.failures ?? 0) + 1,
+    failures:
+      error instanceof GatewayCurrencyError
+        ? MAX_HANDOVER_FAILURES
+        : (prior?.failures ?? 0) + 1,
   };
   remembered.set(id, failed);
   return givenUp(failed) ? "given-up" : "retry";

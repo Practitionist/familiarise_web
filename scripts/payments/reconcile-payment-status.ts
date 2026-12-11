@@ -48,6 +48,7 @@ import {
 } from "@/lib/observability/row-failures";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import {
+  gatewayCurrencySchema,
   gatewayPaymentTime,
   razorpayNotesSchema,
 } from "@/schemas/webhooks/razorpay";
@@ -362,10 +363,8 @@ async function getRazorpayPaymentStatus(
                 ? orderNotes
                 : razorpayNotesSchema.parse(capturedPayment.notes),
             amountPaise: Number(capturedPayment.amount),
-            currency: z
-              .string()
+            currency: gatewayCurrencySchema
               .optional()
-              .catch(undefined)
               .parse(capturedPayment.currency),
             method: z
               .string()
@@ -402,7 +401,7 @@ const orderPaymentsSchema = z.object({
         status: z.string(),
         amount: z.number().int().positive(),
         // Absent on one listed attempt never fails the read; the capture handler counts none as INR.
-        currency: z.string().optional(),
+        currency: gatewayCurrencySchema.optional(),
         amount_refunded: z.number().int().nonnegative().optional(),
         notes: razorpayNotesSchema,
       })

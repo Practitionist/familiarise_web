@@ -22,7 +22,7 @@ export async function reclaimStaleProcessingWebhookEvent(
 ): Promise<{ reclaimed: boolean; claim: WebhookClaim }> {
   const claimedAt = new Date();
   const claimed = await prisma.webhookEvent.updateMany({
-    where: { eventId, processed: false, claimedAt: priorClaimedAt },
+    where: { eventId, isProcessed: false, claimedAt: priorClaimedAt },
     data: {
       claimedAt,
       ...(priorError === null ? {} : { error: inFlightFailure(priorError) }),
@@ -44,7 +44,7 @@ export async function reclaimAbandonedWebhookReceipt(
   const claimed = await prisma.webhookEvent.updateMany({
     where: {
       eventId,
-      processed: false,
+      isProcessed: false,
       error: null,
       deferCount: { lt: MAX_STALE_RECLAIM_RETRIES },
       OR: [
@@ -80,7 +80,7 @@ export async function recordStreamEventReceipt(
         eventType,
         payload: toInputJson(scrubStreamEventForStorage(eventType, event)),
         signature,
-        processed: false,
+        isProcessed: false,
       },
     });
     return { isNew: true, claim: { claimedAt: null } };
