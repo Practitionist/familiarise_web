@@ -117,7 +117,11 @@ import {
   oneToOneAppointmentOf,
   oneToOneRecordingOf,
 } from "./one-to-one-bookings";
-import { openSelfServiceRequestTx } from "./request-completion";
+import { scrubProfileRecordsTx } from "./profile-records";
+import {
+  claimOpenRequestTx,
+  openSelfServiceRequestTx,
+} from "./request-completion";
 import { LATE_WRITE_WINDOW_MS, storedFilesConfirmableAt } from "./storage-hold";
 import { recordVendorStep, type VendorStepOutcome } from "./vendor-step";
 import {
@@ -1160,15 +1164,23 @@ export function purgePublicFootprint(footprint: PublicFootprint): void {
   if (footprint.orgSlugs.length > 0) purgeOrgSurfaces(...footprint.orgSlugs);
 }
 
+/** The scrub is dozens of statements, each a round trip to another region, so the 5 s default could cut it off. */
+const SCRUB_TRANSACTION = { timeout: 20_000 };
+
 // #780 — extended client, not bare PrismaClient, so the itx client passed to
 // dispatchWebhookEvent satisfies PrismaLike.
 //
 // `selfService` is the account holder's own deletion: the scrub opens the erasure
 // request itself, in its transaction, and stages the removal of the account row.
+// `requestId` is the request an operator processes: the scrub claims it, and rolls
+// back with `ErasureRequestClosedError` when it is no longer open.
 export async function scrubUser(
   prisma: Db,
   userId: string,
-  { selfService = false }: { selfService?: boolean } = {},
+  {
+    selfService = false,
+    requestId,
+  }: { selfService?: boolean; requestId?: string } = {},
 ): Promise<ScrubResult> {
   const existing = await prisma.user.findUnique({
     where: { id: userId },
@@ -1265,6 +1277,8 @@ export async function scrubUser(
         bio: null,
         linkedinUrl: null,
         dateOfBirth: null,
+        gender: null,
+        twoFactorEnabled: false,
         // city + country stay populated for geographic compliance
         // reporting (the regulator may need "how many users in IN
         // exercised erasure last quarter") — they don't identify the
@@ -1278,7 +1292,17 @@ export async function scrubUser(
     // profile's share lock commits first and is counted; a later one reads `deletedAt`.
     await tx.expertProfile.updateMany({
       where: { user: { id: userId } },
-      data: { headline: null, videoIntroUrl: null, deletedAt: new Date() },
+      data: {
+        headline: null,
+        description: null,
+        experience: null,
+        mentoringStyle: null,
+        websiteUrl: null,
+        twitterUrl: null,
+        githubUrl: null,
+        videoIntroUrl: null,
+        deletedAt: new Date(),
+      },
     });
 
     // Read while the user's and profile's rows are held, so a booking that committed
@@ -1329,7 +1353,13 @@ export async function scrubUser(
     // notes and consultation request notes are what they wrote about themselves.
     await tx.learnerProfile.updateMany({
       where: { userId },
-      data: { goals: null },
+      data: {
+        aboutMe: null,
+        goals: null,
+        preferredLanguage: null,
+        careerStage: null,
+        budgetPreference: null,
+      },
     });
     await tx.trial.updateMany({
       where: { learnerProfile: { userId } },
@@ -1339,6 +1369,7 @@ export async function scrubUser(
       where: { requestedBy: { userId } },
       data: { requestNotes: null },
     });
+    await scrubProfileRecordsTx(tx, userId);
     supportAttachmentPathsToRemove = await scrubSupportPiiTx(tx, userId, now);
     productsToPurge = await scrubDigitalProductsTx(tx, userId, now);
     // A verify that commits later loses its ABORTED session's claim, so it creates no recording and publishes no product file.
@@ -1378,11 +1409,7 @@ export async function scrubUser(
     // sweep drains whatever it could not.
     const request = selfService
       ? await openSelfServiceRequestTx(tx, userId, pseudonymousId)
-      : await tx.erasureRequest.findFirst({
-          where: { userId, status: { in: ["PENDING", "IN_PROGRESS"] } },
-          orderBy: { requestedAt: "desc" },
-          select: { id: true },
-        });
+      : await claimOpenRequestTx(tx, userId, requestId);
     erasureRequestId = request?.id ?? null;
     const ownsRevocationOutbox = Boolean(
       erasureRequestId && tx.streamRevocationOutbox?.createMany,
@@ -1470,8 +1497,9 @@ export async function scrubUser(
     endedSessions = (await revokeAllUserSessions(tx, userId)).ended;
     await detachSessionAccessLogs(tx, userId);
     await tx.account.deleteMany({ where: { userId } });
-    // A passkey is a sign-in method the account rows do not cover.
+    // Sign-in secrets the account rows do not cover.
     await tx.passkey.deleteMany({ where: { userId } });
+    await tx.twoFactor.deleteMany({ where: { userId } });
 
     // Withdraw all active DPDP ConsentArtifact rows while preserving their
     // monotonic 7-year audit retention window (DPDP §6(4)-(6) + §12) and
@@ -1537,7 +1565,7 @@ export async function scrubUser(
         },
       });
     }
-  });
+  }, SCRUB_TRANSACTION);
 
   // After commit, so a failed access-log write never fails the erasure.
   await stampSessionEnds(endedSessions, { forgetUser: true });

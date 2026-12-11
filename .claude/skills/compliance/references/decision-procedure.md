@@ -91,7 +91,8 @@ the operator can see what to settle.
 
 - Rewrites the user row to a pseudonym (`erased-<hash>@erased.invalid`,
   `name → "Erased User <8hex>"`).
-- Nulls PII on profiles, payout-account masked fields, and user-authored text.
+- Nulls PII on profiles, payout-account masked fields, and user-authored text,
+  and deletes work history, education, certificates and achievements.
 - Flips memberships, program assignments and collaborators.
 - Hard-deletes sessions and accounts — immediate sign-out everywhere. Inside
   the transaction the scrub sets the user's `SessionAccessLog.userId` to null

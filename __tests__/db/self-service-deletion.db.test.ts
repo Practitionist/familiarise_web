@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import type { ModerationReportStatus } from "@prisma/client";
 import { NextRequest } from "next/server";
-import prisma from "../../lib/prisma";
+import prisma, { type Tx } from "../../lib/prisma";
 import { fakeStorage, PDF_BYTES } from "../fixtures/fake-object-storage";
 import { retryModerationEnforcement } from "../../scripts/cleanup/retry-moderation-enforcement";
 import { seedHost } from "./booking/harness";
@@ -84,6 +84,10 @@ import { DELETE } from "../../app/api/user/[id]/route";
 import { GET as listRequests } from "../../app/api/admin/erasure-requests/route";
 import { POST as reject } from "../../app/api/admin/erasure-requests/[id]/reject/route";
 import { POST as process } from "../../app/api/admin/erasure-requests/[id]/process/route";
+import {
+  returnUnscrubbedRequest,
+  selfServiceErasureState,
+} from "../../lib/compliance/erasure/request-completion";
 
 beforeEach(() => {
   fakeStorage.reset();
@@ -121,10 +125,10 @@ const steps = async (userId: string) =>
   );
 
 /** Four hours pass: the late-write window closes and every retry falls due, before any other suite's. */
-async function fourHoursLater(userId: string) {
+async function fourHoursLater(userId: string, requestId?: string) {
   const ago = new Date(Date.now() - 4 * 60 * 60 * 1000);
   const due = { nextRetryAt: ago, createdAt: new Date("2000-01-01T00:00:00Z") };
-  const { id } = await requestOf(userId);
+  const id = requestId ?? (await requestOf(userId)).id;
   await prisma.user.updateMany({
     where: { id: userId },
     data: { erasedAt: ago },
@@ -624,3 +628,396 @@ it("keeps a report that was being filed while the account row was being removed"
   ).toBe(1);
   expect(await prisma.user.count({ where: { id: userId } })).toBe(1);
 });
+
+/** An open transaction that holds what `take` locked until the returned `release`. */
+async function holdOpen(take: (tx: Tx) => Promise<unknown>) {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let taken!: () => void;
+  const locked = new Promise<void>((resolve) => {
+    taken = resolve;
+  });
+  const done = prisma.$transaction(
+    async (tx) => {
+      await take(tx);
+      taken();
+      await released;
+    },
+    { timeout: 20_000 },
+  );
+  await Promise.race([locked, done]);
+  return {
+    release: async () => {
+      release();
+      await done;
+    },
+  };
+}
+
+/** Resolves once another statement waits for a lock, so the caller knows the other side got that far. */
+async function someoneWaits() {
+  for (let i = 0; i < 100; i++) {
+    const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
+      SELECT count(*)::int AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    if (waiting > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error("Nothing waited for a lock");
+}
+
+function rejectRequest(id: string) {
+  return reject(
+    new NextRequest("http://localhost/reject", {
+      method: "POST",
+      body: JSON.stringify({ reason: "Open dispute" }),
+    }),
+    { params: Promise.resolve({ id }) },
+  );
+}
+
+const statusOf = async (id: string) =>
+  (
+    await prisma.erasureRequest.findUniqueOrThrow({
+      where: { id },
+      select: { status: true },
+    })
+  ).status;
+
+it("a rejection that commits first leaves the cleanup on a request of the deletion's own", async () => {
+  const { userId } = await seedUser();
+  const { id } = await prisma.erasureRequest.create({ data: { userId } });
+  const rejection = await holdOpen((tx) =>
+    tx.erasureRequest.update({
+      where: { id },
+      data: { status: "REJECTED", completedAt: new Date() },
+    }),
+  );
+
+  const deletion = deleteOwnAccount(userId);
+  await someoneWaits();
+  await rejection.release();
+  const response = await deletion;
+
+  expect(response.status).toBe(202);
+  expect(await response.json()).toMatchObject({ status: "IN_PROGRESS" });
+  expect(await statusOf(id)).toBe("REJECTED");
+  const staged = await prisma.vendorErasureOutbox.findMany({
+    where: { vendorRef: userId },
+    select: {
+      erasureRequestId: true,
+      erasureRequest: { select: { status: true } },
+    },
+  });
+  expect(staged.length).toBeGreaterThan(0);
+  for (const step of staged) {
+    expect(step.erasureRequest).toEqual({ status: "IN_PROGRESS" });
+    expect(step.erasureRequestId).not.toBe(id);
+  }
+
+  await fourHoursLater(userId, staged[0].erasureRequestId);
+  await retryModerationEnforcement();
+  expect(await statusOf(staged[0].erasureRequestId)).toBe("COMPLETED");
+  expect(await statusOf(id)).toBe("REJECTED");
+});
+
+it.each(["PENDING", "IN_PROGRESS"] as const)(
+  "a rejection of a %s request that the deletion has claimed is refused",
+  async (status) => {
+    const { userId } = await seedUser();
+    const { id } = await prisma.erasureRequest.create({
+      data: { userId, status },
+    });
+    const passkey = await prisma.passkey.create({
+      data: {
+        userId,
+        publicKey: "key",
+        credentialID: randomUUID(),
+        counter: 0,
+        deviceType: "singleDevice",
+        backedUp: false,
+      },
+    });
+    // The scrub stops at the passkey, after it has claimed the request.
+    const held = await holdOpen(
+      (tx) =>
+        tx.$queryRaw`SELECT 1 FROM "Passkey" WHERE "id" = ${passkey.id}::uuid FOR UPDATE`,
+    );
+    const deletion = deleteOwnAccount(userId);
+    await someoneWaits();
+    const rejection = rejectRequest(id);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await held.release();
+
+    expect((await deletion).status).toBe(202);
+    expect((await rejection).status).toBe(409);
+    expect(await statusOf(id)).toBe("IN_PROGRESS");
+  },
+);
+
+it("an admin's run rolls back when its request is closed before the scrub claims it", async () => {
+  const { userId } = await seedUser();
+  mockActor.id = (await seedUser("ADMIN")).userId;
+  const { id } = await prisma.erasureRequest.create({ data: { userId } });
+  // The run stops at the person's row, its first write.
+  const held = await holdOpen(
+    (tx) =>
+      tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`,
+  );
+  const run = process({} as never, { params: Promise.resolve({ id }) });
+  await someoneWaits();
+  await prisma.erasureRequest.update({
+    where: { id },
+    data: { status: "REJECTED" },
+  });
+  await held.release();
+
+  expect((await run).status).toBe(409);
+  expect(await statusOf(id)).toBe("REJECTED");
+  expect(
+    await prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { erasedAt: true },
+    }),
+  ).toEqual({ erasedAt: null });
+});
+
+it("a run that failed never hands back a request whose scrub is about to commit", async () => {
+  const { userId } = await seedUser();
+  const { id } = await prisma.erasureRequest.create({
+    data: { userId, status: "IN_PROGRESS" },
+  });
+  const scrub = await holdOpen((tx) =>
+    tx.user.update({ where: { id: userId }, data: { erasedAt: new Date() } }),
+  );
+  const handBack = returnUnscrubbedRequest(prisma, { id, userId });
+  await someoneWaits();
+  await scrub.release();
+
+  expect(await handBack).toBe(false);
+  expect(await statusOf(id)).toBe("IN_PROGRESS");
+});
+
+it("a step still owed on a closed request is not reported as completed", async () => {
+  const { userId } = await seedUser();
+  await prisma.erasureRequest.create({
+    data: {
+      userId,
+      status: "REJECTED",
+      vendorErasureRetries: { create: { vendor: "NOVU", vendorRef: userId } },
+    },
+  });
+
+  expect(await selfServiceErasureState(prisma, userId)).toEqual({
+    status: "IN_PROGRESS",
+    pending: ["your notification profile"],
+  });
+});
+
+/** An expert whose row only an organisation's unbooked plan keeps, with everything a profile can say about them. */
+async function seedDescribedExpert() {
+  const { userId, expertProfileId } = await seedHost();
+  const org = await prisma.organization.create({
+    data: { name: "Database tier org", slug: `db-tier-${randomUUID()}` },
+  });
+  await prisma.consultationPlan.create({
+    data: {
+      title: "Organisation plan",
+      pricePaise: BigInt(50_000),
+      expertProfileId,
+      organizationId: org.id,
+    },
+  });
+  await prisma.user.update({
+    where: { id: userId },
+    data: { gender: "FEMALE", twoFactorEnabled: true },
+  });
+  await prisma.expertProfile.update({
+    where: { id: expertProfileId },
+    data: {
+      description: "I led payments at Acme.",
+      experience: 12,
+      mentoringStyle: "Direct",
+      websiteUrl: "https://asha.example",
+      twitterUrl: "https://x.example/asha",
+      githubUrl: "https://git.example/asha",
+    },
+  });
+  await prisma.learnerProfile.create({
+    data: {
+      userId,
+      aboutMe: "A nurse in Pune",
+      preferredLanguage: "Marathi",
+      careerStage: "STUDENT",
+      budgetPreference: "BUDGET",
+    },
+  });
+  await prisma.workExperience.create({
+    data: {
+      userId,
+      company: "Acme",
+      title: "Head of Payments",
+      startDate: new Date("2020-01-01"),
+    },
+  });
+  await prisma.education.create({
+    data: { userId, institution: "IIT Bombay", degree: "BTech" },
+  });
+  await prisma.certification.create({
+    data: {
+      userId,
+      name: "CFA",
+      issuingOrganization: "CFA Institute",
+      issueDate: new Date("2021-01-01"),
+      credentialId: "CFA-1234",
+    },
+  });
+  await prisma.achievement.create({
+    data: { expertProfileId, title: "Forbes 30 under 30" },
+  });
+  await prisma.onboardingDraft.create({
+    data: { userId, payload: { name: "Asha", phone: "+919800000000" } },
+  });
+  await prisma.twoFactor.create({
+    data: { userId, secret: "secret", backupCodes: "codes" },
+  });
+  await prisma.platformFeedback.create({
+    data: {
+      userId,
+      title: "Asha here",
+      description: "Call me on 98...",
+      category: "GENERAL",
+    },
+  });
+  await prisma.expertProfileVerification.create({
+    data: {
+      expertProfileId,
+      status: "REJECTED",
+      notes: "My passport name differs",
+      reviewNotes: "Asha's degree",
+      rejectionReason: "Asha's degree",
+      feedbackDetails: "Asha's degree",
+    },
+  });
+  await prisma.staffProfile.create({
+    data: { userId, department: "Trust", position: "Head of Trust" },
+  });
+  await prisma.adminProfile.create({ data: { userId, notes: "Asha's note" } });
+  return { userId, expertProfileId };
+}
+
+it.each([
+  ["their own deletion", deleteOwnAccount],
+  ["an admin-processed erasure", eraseAsAdmin],
+])(
+  "%s leaves nothing about the person on a row that is kept",
+  async (_door, erase) => {
+    const { userId, expertProfileId } = await seedDescribedExpert();
+
+    expect((await erase(userId)).status).toBe(202);
+    await fourHoursLater(userId);
+    await retryModerationEnforcement();
+
+    // The organisation's plan keeps the pseudonymous row.
+    expect(await requestOf(userId)).toMatchObject({
+      status: "COMPLETED",
+      userId,
+    });
+    const where = { where: { userId } };
+    expect({
+      workExperience: await prisma.workExperience.count(where),
+      education: await prisma.education.count(where),
+      certification: await prisma.certification.count(where),
+      achievement: await prisma.achievement.count({
+        where: { expertProfileId },
+      }),
+      onboardingDraft: await prisma.onboardingDraft.count(where),
+      twoFactor: await prisma.twoFactor.count(where),
+    }).toEqual({
+      workExperience: 0,
+      education: 0,
+      certification: 0,
+      achievement: 0,
+      onboardingDraft: 0,
+      twoFactor: 0,
+    });
+    expect(
+      await prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: {
+          gender: true,
+          twoFactorEnabled: true,
+          expertProfile: {
+            select: {
+              description: true,
+              experience: true,
+              mentoringStyle: true,
+              websiteUrl: true,
+              twitterUrl: true,
+              githubUrl: true,
+              verificationRequests: {
+                select: {
+                  status: true,
+                  notes: true,
+                  reviewNotes: true,
+                  rejectionReason: true,
+                  feedbackDetails: true,
+                },
+              },
+            },
+          },
+          learnerProfile: {
+            select: {
+              aboutMe: true,
+              preferredLanguage: true,
+              careerStage: true,
+              budgetPreference: true,
+            },
+          },
+          staffProfile: { select: { department: true, position: true } },
+          adminProfile: { select: { notes: true } },
+        },
+      }),
+    ).toEqual({
+      gender: null,
+      twoFactorEnabled: false,
+      expertProfile: {
+        description: null,
+        experience: null,
+        mentoringStyle: null,
+        websiteUrl: null,
+        twitterUrl: null,
+        githubUrl: null,
+        verificationRequests: [
+          {
+            status: "REJECTED",
+            notes: null,
+            reviewNotes: null,
+            rejectionReason: null,
+            feedbackDetails: null,
+          },
+        ],
+      },
+      learnerProfile: {
+        aboutMe: null,
+        preferredLanguage: null,
+        careerStage: null,
+        budgetPreference: null,
+      },
+      staffProfile: { department: null, position: null },
+      adminProfile: { notes: null },
+    });
+    expect(
+      await prisma.platformFeedback.findFirstOrThrow({
+        ...where,
+        select: { title: true, description: true, category: true },
+      }),
+    ).toEqual({
+      title: "[erased]",
+      description: "[erased]",
+      category: "GENERAL",
+    });
+  },
+);

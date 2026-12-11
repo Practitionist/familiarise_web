@@ -236,7 +236,7 @@ const fileModels: Impl = {
   },
   certification: {
     findMany: () => rows.certificates,
-    updateMany: () => {
+    deleteMany: () => {
       rows.certificates = [];
       return { count: 1 };
     },
@@ -302,7 +302,7 @@ beforeEach(() => {
 });
 
 describe("scrubUser and the files a profile names", () => {
-  it("nulls the display image with the avatar, and the cover, intro video and certificate file columns, on the scrub transaction", async () => {
+  it("nulls the display image with the avatar, and the cover and intro video columns, and deletes the certificates, on the scrub transaction", async () => {
     await scrubUser(db as never, USER);
 
     const userUpdate = calls.find(
@@ -332,17 +332,8 @@ describe("scrubUser and the files a profile names", () => {
       expect.objectContaining({
         client: "tx",
         model: "certification",
-        method: "updateMany",
-        args: [
-          expect.objectContaining({
-            data: {
-              fileStoragePath: null,
-              fileOriginalName: null,
-              fileMimeType: null,
-              fileSize: null,
-            },
-          }),
-        ],
+        method: "deleteMany",
+        args: [{ where: { userId: USER } }],
       }),
     );
   });

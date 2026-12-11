@@ -10,7 +10,6 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
-import type { ErasureStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import {
@@ -25,12 +24,12 @@ import {
 } from "@/lib/compliance/erasure/scrub-user";
 import {
   completeErasureRequestIfSettled,
+  ErasureRequestClosedError,
+  OPEN_ERASURE_STATUSES as OPEN_STATUSES,
   owedErasureSteps,
   rearmDeadLetteredVendorErasure,
+  returnUnscrubbedRequest,
 } from "@/lib/compliance/erasure/request-completion";
-
-/** A request still open to processing; COMPLETED and REJECTED are terminal. */
-const OPEN_STATUSES: ErasureStatus[] = ["PENDING", "IN_PROGRESS"];
 
 /** The 409 for a request another attempt or the sweep settled while this one ran. */
 async function settledElsewhere(id: string): Promise<NextResponse> {
@@ -149,7 +148,7 @@ export async function POST(
   await rearmDeadLetteredVendorErasure(prisma, id);
 
   try {
-    const result = await scrubUser(prisma, userId);
+    const result = await scrubUser(prisma, userId, { requestId: id });
     if (result.vendorFailures.length > 0) {
       // Another attempt may have completed the request while this one ran.
       const stillOpen = await prisma.erasureRequest.updateMany({
@@ -209,20 +208,20 @@ export async function POST(
   } catch (err) {
     // A booking landed after the check above: the scrub rolled back whole.
     if (err instanceof ErasureBlockedByBookingsError) {
-      await prisma.erasureRequest.updateMany({
-        where: { id, status: "IN_PROGRESS" },
-        data: { status: "PENDING" },
-      });
+      await returnUnscrubbedRequest(prisma, { id, userId });
       return bookingBlockResponse(err.block);
     }
+    // Rejected or completed meanwhile: the scrub rolled back whole.
+    if (err instanceof ErasureRequestClosedError) return settledElsewhere(id);
     // Back to PENDING only while nothing is scrubbed: the retry sweep completes a scrubbed
     // request, and only from IN_PROGRESS. `notes` shows the admin what blew up either way.
     const notes = err instanceof Error ? err.message : String(err);
-    const returned = await prisma.erasureRequest.updateMany({
-      where: { id, status: "IN_PROGRESS", user: { erasedAt: null } },
-      data: { status: "PENDING", notes },
-    });
-    if (returned.count === 0) {
+    const returned = await returnUnscrubbedRequest(
+      prisma,
+      { id, userId },
+      notes,
+    );
+    if (!returned) {
       await prisma.erasureRequest.updateMany({
         where: { id, status: "IN_PROGRESS" },
         data: { notes },
@@ -234,10 +233,9 @@ export async function POST(
     );
     return NextResponse.json(
       {
-        error:
-          returned.count > 0
-            ? "Erasure failed; request returned to PENDING"
-            : "Erasure did not finish; the request stays open for the retry sweep",
+        error: returned
+          ? "Erasure failed; request returned to PENDING"
+          : "Erasure did not finish; the request stays open for the retry sweep",
         details: notes,
       },
       { status: 500 },

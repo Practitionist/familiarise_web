@@ -94,7 +94,7 @@ function makeDb(
   const tx = models({
     ...supportModels(attachments),
     collaborator: { findMany: jest.fn(async () => []) },
-    erasureRequest: { findFirst: jest.fn(async () => null) },
+    erasureRequest: { updateManyAndReturn: jest.fn(async () => []) },
   });
   return models({
     ...supportModels(attachments),

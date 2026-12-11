@@ -1,7 +1,7 @@
 /**
  * POST /api/admin/erasure-requests/[id]/reject
  *
- * Admin rejects an erasure request (e.g. user is a financial obligor
+ * Admin rejects a PENDING erasure request (e.g. user is a financial obligor
  * with an open dispute). Required `reason` is stored on the row so the
  * user can see why; a future automated reply path will surface it.
  */
@@ -32,12 +32,12 @@ export async function POST(
     );
   }
 
-  // One conditional write: a processing run or the person's own deletion may start meanwhile,
-  // and a scrub cannot be undone, so refusing it would leave a false record and stop the sweep.
+  // One conditional write on the status alone: whoever starts the erasure claims the request by
+  // moving it on, and a scrub cannot be undone, so a claimed request is never rejected.
   const [updated] = await prisma.erasureRequest.updateManyAndReturn({
     where: {
       id,
-      status: { in: ["PENDING", "IN_PROGRESS"] },
+      status: "PENDING",
       user: { erasedAt: null },
     },
     data: {
@@ -51,7 +51,7 @@ export async function POST(
 
   const current = await prisma.erasureRequest.findUnique({
     where: { id },
-    select: { status: true },
+    select: { status: true, user: { select: { erasedAt: true } } },
   });
   if (!current) {
     return NextResponse.json({ error: "Request not found" }, { status: 404 });
@@ -59,6 +59,16 @@ export async function POST(
   if (current.status === "COMPLETED" || current.status === "REJECTED") {
     return NextResponse.json(
       { error: `Request is already ${current.status}` },
+      { status: 409 },
+    );
+  }
+  if (current.user && !current.user.erasedAt) {
+    return NextResponse.json(
+      {
+        error:
+          "This erasure is already being processed, so the request can no longer be rejected.",
+        code: "ERASURE_IN_PROGRESS",
+      },
       { status: 409 },
     );
   }

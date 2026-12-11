@@ -125,7 +125,7 @@ const tx = models({
   ...supportScrubModels(),
   multipartUpload: { updateManyAndReturn: abortUploads },
   collaborator: { findMany: jest.fn(async () => []) },
-  erasureRequest: { findFirst: jest.fn(async () => null) },
+  erasureRequest: { updateManyAndReturn: jest.fn(async () => []) },
 });
 const erasedUser = jest.fn(async () => ({
   id: "u1",

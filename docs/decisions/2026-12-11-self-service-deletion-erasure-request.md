@@ -14,7 +14,7 @@ It also treated two kinds of account differently. An account with records we mus
 
 ## Decision
 
-1. **The person's own deletion opens an erasure request**, inside the scrub's transaction, already `IN_PROGRESS`, or takes over their open one (`openSelfServiceRequestTx`). The request and the scrub commit together or not at all, so a booking that refuses the deletion leaves no request behind.
+1. **The person's own deletion opens an erasure request**, inside the scrub's transaction, already `IN_PROGRESS`, or takes over their open one (`openSelfServiceRequestTx`). Taking it over is one conditional write that holds the request's row until the scrub commits. If an admin's rejection lands first, that write matches nothing and the deletion opens a request of its own, so cleanup is never staged under a rejected one. If the rejection comes second it is refused, because only a `PENDING` request can be rejected. The request and the scrub commit together or not at all, so a booking that refuses the deletion leaves no request behind.
 2. **Both kinds of account take the same path.** The person is scrubbed at once, and the sweep finishes the vendors.
 3. **The account row goes last.** A self-service scrub stages one more step, `ACCOUNT` (`lib/compliance/erasure/account-removal.ts`). The sweep runs it once no other step is owed, because the rows under the account are the only index to the files. It keeps the pseudonymous row when money, tax, support or booking history hangs off it, when a plan of theirs still carries files, or when a foreign key refuses the delete.
 4. **The request outlives the account.** `ErasureRequest.userId` becomes nullable and is set to null when the row goes, so the evidence that the erasure happened stays. The request's notes carry the start of the pseudonym, which the consent records carry too.
@@ -22,6 +22,7 @@ It also treated two kinds of account differently. An account with records we mus
 6. **An admin sees these requests like any other**, labelled "Deleted by the account holder". The actions become a retry, because nothing waits on a decision, and a person who is already erased can no longer be rejected.
 7. **Complaints survive the account.** A privacy complaint the person made, and a report against them that nobody has decided, keep the pseudonymous row in place. Their foreign keys cascade, so the removal locks the account row and counts them before it deletes: a report being filed at that moment is either counted or refused.
 8. **An erasure deletes the covers of the person's own plans and products**, through either door. A cover can be their portrait and its bucket is public. It goes even when other people bought the product; their purchase stays as the retention rules say. A cover that an organisation owns, or that belongs to a plan sharing a material with an organisation, stays. The files are part of the `STORAGE` step, so a failure is retried and the request does not complete before a listing finds the folders empty.
+9. **A row that stays keeps no profile of the person.** Every erasure, through either door, deletes the work history, education, certificates, achievements and unfinished onboarding answers, and clears the text and links on both profiles. The old hard delete removed these by cascade, and a row kept for an organisation's plan would otherwise have held on to them. The full list is in [the privacy page](../compliance/02-dpdp-and-privacy.md#what-an-erasure-does-to-each-table-under-an-account).
 
 ## Example
 
@@ -38,6 +39,6 @@ Asha has no bookings. She deletes her account at 10:00 while file storage is dow
 ## Deprecated & Superseded Approaches
 
 - **Deleting the row at the door.** It loses the index to the files before they are gone. Copying every file path into the step's payload would have kept it immediate, at the price of a second deletion path that nothing else uses.
-- **Never deleting the row.** It needs no schema change, but the scrub keeps a person's work history and education, which can identify them and which nothing requires us to keep.
+- **Never deleting the row.** It needs no schema change, but it keeps a row, its ratings and its plan texts for a person nothing requires us to keep anything about.
 - **Deleting the request with the row.** It needs no nullable column, but leaves no evidence of the erasure.
 - **A column that says "self-service".** The `ACCOUNT` step already says it.

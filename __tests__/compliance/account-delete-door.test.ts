@@ -36,12 +36,12 @@ const mockUnerased = jest.fn(async () => false);
 jest.mock("../../lib/compliance/erasure/live-owner", () => ({
   isUnerasedUser: () => mockUnerased(),
 }));
-const mockRequest = jest.fn();
+const mockRequests = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: jest.fn(async () => ({ id: "me-1" })) },
-    erasureRequest: { findFirst: () => mockRequest() },
+    erasureRequest: { findMany: () => mockRequests() },
   },
 }));
 
@@ -59,10 +59,12 @@ beforeEach(() => {
   jest.spyOn(console, "error").mockImplementation(() => undefined);
   mockScrub.mockResolvedValue({ vendorFailures: [] });
   mockUnerased.mockResolvedValue(false);
-  mockRequest.mockResolvedValue({
-    vendorErasureRetries: [{ vendor: "STORAGE" }, { vendor: "STREAM" }],
-    streamRevocationRetries: [{ kind: "ERASURE_REVOKE" }],
-  });
+  mockRequests.mockResolvedValue([
+    {
+      vendorErasureRetries: [{ vendor: "STORAGE" }, { vendor: "STREAM" }],
+      streamRevocationRetries: [{ kind: "ERASURE_REVOKE" }],
+    },
+  ]);
 });
 
 it("erases as self-service and says what is still being removed, each thing once", async () => {
@@ -79,7 +81,7 @@ it("erases as self-service and says what is still being removed, each thing once
 });
 
 it("answers 200 and names nothing once no request is open", async () => {
-  mockRequest.mockResolvedValue(null);
+  mockRequests.mockResolvedValue([]);
 
   const res = await del();
 

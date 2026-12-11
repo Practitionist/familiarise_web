@@ -78,7 +78,9 @@ const tx = {
   referral: { updateMany: jest.fn(async () => ({ count: 1 })) },
   // The outbox: the request being processed and the rows the scrub writes
   // for it inside the transaction.
-  erasureRequest: { findFirst: jest.fn(async () => ({ id: "er-1" })) },
+  erasureRequest: {
+    updateManyAndReturn: jest.fn(async () => [{ id: "er-1" }]),
+  },
   streamRevocationOutbox: { createMany: jest.fn(async () => ({ count: 1 })) },
 };
 const db = erasureClient(tx, {

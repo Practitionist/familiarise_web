@@ -76,7 +76,8 @@ When a data subject exercises their right to erasure under the DPDP Act 2023, th
 The implementation is a tombstone scrub:
 
 - `User` row stays (financial records depend on it). Identifiable fields (`name`, `email`, `phoneNumber`, `image`) are overwritten with deterministic tombstones: `email = erased-<hash>@erased.invalid`, `name = ERASED_<hash>`.
-- `LearnerProfile` / `ConsultantProfile` rows stay; free-text fields (`bio`, `linkedIn`) are nulled.
+- `LearnerProfile` / `ExpertProfile` rows stay; their free text, links and preferences are nulled.
+- Work history, education, certificates and achievements are deleted, whether or not the account row stays. [What an erasure does to each table](../../compliance/02-dpdp-and-privacy.md#what-an-erasure-does-to-each-table-under-an-account) lists the rest.
 - `Membership` status flips to `ERASED` (new enum value, additive).
 - BetterAuth `Session` / `Account` rows ARE hard-deleted (Case 1).
 - `OrgAuditLog.details` JSON is scrubbed in-place for rows mentioning the erased user.
@@ -172,7 +173,14 @@ The flow runs through four steps and a self-imposed clock.
    yet counts as empty; any other listing error keeps the step owed.
 4. Alternatively the admin rejects the request via
    `POST /api/admin/erasure-requests/[id]/reject` with a required
-   `reason` — for example, the user has an open financial dispute.
+   `reason` — for example, the user has an open financial dispute. Only a
+   PENDING request can be rejected. Whoever starts the erasure, an admin or
+   the account holder, first moves the request to IN_PROGRESS with a
+   conditional write, so a rejection that arrives later matches nothing and
+   answers 409. The reverse holds too: when the rejection lands first, an
+   admin's run rolls back and scrubs nothing
+   (`ErasureRequestClosedError`), and the person's own deletion opens a new
+   request, because the choice to delete is theirs.
 
 ##### Deleting your own account
 
@@ -180,7 +188,7 @@ The flow runs through four steps and a self-imposed clock.
 
 Such a request carries one step more, `ACCOUNT`, which runs last. Once every other step is confirmed, the sweep removes the scrubbed account row, and the request stays as evidence with no user. The row stays, pseudonymous, when a record we must keep hangs off it (`hasRetainedHistory` in `lib/compliance/erasure/account-removal.ts`), a privacy complaint they made or a report against them that nobody has decided included, or a foreign key refuses the delete. It goes last because the rows under it are the only index to the person's files.
 
-The route answers 202 with a plain list of what is still being removed. In the compliance queue the request reads "Deleted by the account holder". The decision record is [2026-12-11-self-service-deletion-erasure-request.md](../../decisions/2026-12-11-self-service-deletion-erasure-request.md).
+The route answers 202 with a plain list of what is still being removed, and 200 `COMPLETED` only when no request of theirs is open and no step is owed on any of them. In the compliance queue the request reads "Deleted by the account holder". The decision record is [2026-12-11-self-service-deletion-erasure-request.md](../../decisions/2026-12-11-self-service-deletion-erasure-request.md).
 
 ##### How long an erasure takes
 

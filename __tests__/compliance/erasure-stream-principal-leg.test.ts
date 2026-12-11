@@ -80,7 +80,7 @@ const tx = {
   appointmentWaitlist: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   windowBackupInterest: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   erasureRequest: {
-    findFirst: jest.fn(async () => ({ id: "er-principal-1" })),
+    updateManyAndReturn: jest.fn(async () => [{ id: "er-principal-1" }]),
   },
   streamRevocationOutbox: { createMany: jest.fn(async () => ({ count: 1 })) },
 };

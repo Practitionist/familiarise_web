@@ -151,9 +151,9 @@ function ownedObject(
 }
 
 /**
- * In the scrub transaction: collect the object paths, then null the cover,
- * intro video and certificate file columns and delete the verification
- * document and departing material rows. The caller nulls `User.image` and
+ * In the scrub transaction: collect the object paths, then null the cover and
+ * intro video columns and delete the certification, verification document and
+ * departing material rows. The caller nulls `User.image` and
  * `profileDisplayImage`, read before the transaction and passed in.
  */
 export async function scrubProfileFilesTx(
@@ -180,17 +180,7 @@ export async function scrubProfileFilesTx(
     where: { userId, fileStoragePath: { not: null } },
     select: { fileStoragePath: true },
   });
-  if (certificates.length > 0) {
-    await tx.certification.updateMany({
-      where: { userId, fileStoragePath: { not: null } },
-      data: {
-        fileStoragePath: null,
-        fileOriginalName: null,
-        fileMimeType: null,
-        fileSize: null,
-      },
-    });
-  }
+  await tx.certification.deleteMany({ where: { userId } });
 
   const verificationDocuments = await tx.profileVerificationDocument.findMany({
     where: {

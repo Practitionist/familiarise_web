@@ -301,7 +301,7 @@ function ErasureTab() {
                   invalidate("compliance-erasure");
                 }}
               />
-              {!e.selfService && (
+              {!e.selfService && e.status === "PENDING" && (
                 <ConfirmDialog
                   trigger={
                     <Button size="sm" variant="outline">
