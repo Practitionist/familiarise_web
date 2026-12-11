@@ -170,8 +170,9 @@ export function DeleteAccountSection() {
             <li>
               <strong>Your files are deleted:</strong> Your profile photos,
               intro video, certificate files and verification documents are
-              deleted, as are the recordings of your one-to-one sessions and
-              trials, whether you hosted or attended them.
+              deleted, as are the cover images of your own plans and products
+              and the recordings of your one-to-one sessions and trials, whether
+              you hosted or attended them.
             </li>
             <li>
               <strong>Class and webinar recordings are kept:</strong> Recordings
@@ -192,6 +193,11 @@ export function DeleteAccountSection() {
               <strong>Tax and accounting records are kept:</strong> If you have
               past payments, the law requires us to keep anonymised invoice,
               ledger and tax-deduction records for several years, up to 8.
+            </li>
+            <li>
+              <strong>Complaints are kept:</strong> A privacy complaint you made
+              stays on file, and so does a report about you that we have not
+              decided yet.
             </li>
           </ul>
         </div>

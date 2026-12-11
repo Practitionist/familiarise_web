@@ -1,6 +1,6 @@
 # ADR: Deleting your own account is an erasure request that the sweep finishes
 
-- **Status**: Proposed, waiting for the owner's review. Built on the cutover baseline after the outbox work of #3332.
+- **Status**: Proposed, waiting for the owner's review; the owner approved decisions 7 and 8 on 2026-12-11. Built on the cutover baseline after the outbox work of #3332.
 - **Date**: 2026-12-11
 - **Related**: issue #3364 "Self-service account deletion never retries failed vendor cleanup"; [one `OutboxStatus` for every outbox](2026-12-08-outbox-status-unification.md); [the deletion policy](../enterprise/40-compliance-and-data/02-deletion-policy.md).
 
@@ -20,6 +20,8 @@ It also treated two kinds of account differently. An account with records we mus
 4. **The request outlives the account.** `ErasureRequest.userId` becomes nullable and is set to null when the row goes, so the evidence that the erasure happened stays. The request's notes carry the start of the pseudonym, which the consent records carry too.
 5. **The answer says what is true**: `202`, the request's status and a plain list of what is still being removed. Repeating the call answers the same and changes nothing.
 6. **An admin sees these requests like any other**, labelled "Deleted by the account holder". The actions become a retry, because nothing waits on a decision, and a person who is already erased can no longer be rejected.
+7. **Complaints survive the account.** A privacy complaint the person made, and a report against them that nobody has decided, keep the pseudonymous row in place. Their foreign keys cascade, so the removal locks the account row and counts them before it deletes: a report being filed at that moment is either counted or refused.
+8. **An erasure deletes the covers of the person's own plans and products**, through either door. A cover can be their portrait and its bucket is public. It goes even when other people bought the product; their purchase stays as the retention rules say. A cover that an organisation owns, or that belongs to a plan sharing a material with an organisation, stays. The files are part of the `STORAGE` step, so a failure is retried and the request does not complete before a listing finds the folders empty.
 
 ## Example
 
@@ -28,6 +30,8 @@ Asha has no bookings. She deletes her account at 10:00 while file storage is dow
 ## Consequences
 
 - The account row of a person with nothing to keep now lives about three hours longer, with no identity on it.
+- A booked plan of an erased expert shows the placeholder image, and a bought product shows none.
+- A report decided after the removal leaves the row in place; nothing looks at it again.
 - The door no longer answers 409 `ERASURE_BLOCKED_RETAINED_RECORDS`. That refusal asked the person to try again and promised an in-place erasure, and for an expert with a saved payout account it repeated forever. Such an account is now erased in place straight away.
 - A passkey is deleted with the other sign-in methods. Only operators have one, and their row now outlives the click too.
 

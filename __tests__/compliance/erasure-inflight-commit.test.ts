@@ -54,6 +54,7 @@ jest.mock("@/lib/prisma", () => {
     mentorshipPlan: none,
     webinarPlan: none,
     classPlan: none,
+    digitalProduct: none,
     // The owner's share lock reads no row once the owner is erased.
     $queryRaw: jest.fn(async () => (mockState.erased ? [] : [{ id: "u1" }])),
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
