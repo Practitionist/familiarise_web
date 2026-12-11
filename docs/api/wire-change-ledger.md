@@ -687,13 +687,28 @@ These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach
 | Tables, legacy spellings | `users`, `accounts`, `sessions`, `verifications`, `organizations`, `invitations`, `announcements`, `passkey`, `twoFactor`, `ssoProvider` and the snake_case counter, log and profile tables of section 8.4                                                 | `User`, `Account`, `Session`, `Verification`, `Organization`, `Invitation` and so on                                                                       | 26    |
 | Enum types               | `UserRole`, `MemberRole`, `RequestStatus`, `NewsletterStatus`, `NewsletterSource`, `ConsultantFeeWaiverReason`, `ConsultantVerificationStatus`                                                                                                             | `PlatformRole`, `OrgRole`, `AppointmentStatus`, and the renamed newsletter and expert enums                                                                | 7     |
 | Columns                  | `consultantProfileId`, `consulteeProfileId`, `subscriptionId`, `subscriptionPlanId`, `requestStatus`, `price`, `amount` (on `Payment` and the referral credit tables), `walletBalance`, `creditLimit` and the money and basis-point columns of section 8.2 | `expertProfileId`, `learnerProfileId`, `mentorshipId`, `mentorshipPlanId`, `status`, `pricePaise`, `amountPaise`, `walletBalancePaise`, `creditLimitPaise` | 69    |
-| Enum values              | `CONSULTEE`, `CONSULTANT` (not on `UserRole`, now `PlatformRole`), `SUBSCRIPTION`, `SUBSCRIPTION_EXTEND`                                                                                                                                                   | `LEARNER`, `EXPERT`, `MENTORSHIP`, `MENTORSHIP_EXTEND`                                                                                                     | 12    |
+| Enum values              | `CONSULTEE`, `CONSULTANT` (not on `UserRole`, now `PlatformRole`), `SUBSCRIPTION`, `SUBSCRIPTION_EXTEND`, and the eight `CONSULTANT` values of section 8.3 (`CONSULTANT_PAYABLE` and the rest)                                                             | `LEARNER`, `EXPERT`, `MENTORSHIP`, `MENTORSHIP_EXTEND`, `EXPERT_PAYABLE` and the rest                                                                      | 20    |
+
+The baseline starts with no rows, so nothing keeps an old spelling: a ledger account id is `EXPERT_PAYABLE|_|<id>|INR`, and `ORG_SENSITIVE_PERSONAL_CATEGORIES` lists only the new issue types.
 
 Every derived index, unique and foreign-key name follows its table and column, 357 quoted identifiers in all. A constraint a sidecar names itself (`consultant_payout_amounts_nonnegative`, `FailedEmail_active_outbox_idx`) keeps its name. The rows of section 8 describe the database on `dev` before the cutover.
 
 Kept on purpose: the 14 enum values stored as text, `VideoResolution` (`480p`, `720p`, `1080p`) and `MeetingEndReason` (`call_ended` and ten more lowercase labels), because a raw read returns that text; the stored audit and ops-log `targetKind` values such as `ConsultantPayout`; the `SystemEvent.context` JSON keys; Redis keys; and Novu workflow ids.
 
 What the mobile backend must change in the same window: regenerate its `backend/prisma/schema.prisma` from the web schema, or add inverse maps for the Prisma names it keeps; re-copy `check-constraints.sql`; and move any literal it compares (`'CONSULTEE'`, `'CONSULTANT'`, `'SUBSCRIPTION'`) to the new value. The old-to-new pairs are in this table and in section 8.
+
+### 6.18 Deleting your own account (cutover baseline branch)
+
+These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. The record is `docs/decisions/2026-12-11-self-service-deletion-erasure-request.md`.
+
+| Route or reader                                | Old                                                               | New                                                                                                              |
+| ---------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `DELETE /api/user/[id]` response               | 200 with `message`, `softDeleted`, `novuCleanup`, `streamCleanup` | 202 (or 200 when nothing is owed) with `message`, `status` (`IN_PROGRESS`, `COMPLETED`) and `pending`            |
+| `DELETE /api/user/[id]` refusal                | 409 `ERASURE_BLOCKED_RETAINED_RECORDS`                            | gone; the account is erased in place                                                                             |
+| `GET /api/admin/erasure-requests`              | `user` always present                                             | `user` is null once the account row is removed; new `selfService` boolean                                        |
+| `POST /api/admin/erasure-requests/[id]/reject` | rejected any open request                                         | rejects only a `PENDING` request; 409 `ERASURE_IN_PROGRESS`, or `ERASURE_ALREADY_DONE` once the person is erased |
+| The database: `ErasureRequest.userId`          | required, `ON DELETE RESTRICT`                                    | nullable, `ON DELETE SET NULL`                                                                                   |
+| The database: `ErasureVendor`                  | `STREAM`, `NOVU`, `RAZORPAY`, `STORAGE`                           | adds `ACCOUNT`                                                                                                   |
 
 ## 7. Pending: not on `dev` yet
 

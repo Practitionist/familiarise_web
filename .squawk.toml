@@ -1,0 +1,31 @@
+# Squawk lints migrations for locks, in CI only, on the files a pull request adds or
+# changes (ci.yaml, "Migration lock-risk lint"). scripts/ci/check-migrations.ts owns
+# everything else. One statement may opt out with `-- squawk-ignore <rule>` above it.
+pg_version = "17"
+
+# The baseline builds an empty database, so no lock there blocks anyone.
+excluded_paths = ["prisma/migrations/0_baseline*/migration.sql"]
+
+excluded_rules = [
+  # check-migrations.ts requires the 3 s lock_timeout, and a lone CONCURRENTLY file cannot SET LOCAL one.
+  "require-lock-timeout",
+  # The rules left on refuse statements that scan a table under a lock; a batched backfill may run long.
+  "require-statement-timeout",
+  # IF NOT EXISTS on a lone CREATE INDEX CONCURRENTLY would keep an invalid index left by a failed run.
+  "prefer-robust-stmts",
+  # check-migrations.ts allows these only in a _contract folder, where they are the point.
+  "ban-drop-column",
+  "ban-drop-table",
+  "renaming-column",
+  "renaming-table",
+  # check-migrations.ts allows the drop only in _contract, or beside the same file's replacement.
+  "ban-drop-constraint",
+  # DROP NOT NULL relaxes a rule: it is the expand step of a column removal.
+  "ban-drop-not-null",
+  # schema.prisma chooses VarChar lengths, Int and SmallInt; money is already BigInt.
+  "prefer-text-field",
+  "prefer-bigint-over-int",
+  "prefer-bigint-over-smallint",
+  # Prisma always appends an enum value.
+  "require-enum-value-ordering",
+]

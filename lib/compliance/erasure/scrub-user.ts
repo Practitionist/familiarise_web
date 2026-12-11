@@ -117,7 +117,18 @@ import {
   oneToOneAppointmentOf,
   oneToOneRecordingOf,
 } from "./one-to-one-bookings";
-import { storedFilesConfirmableAt } from "./storage-hold";
+import {
+  clearBookingWords,
+  scrubUnbookedPlansTx,
+  scrubUnbookedWordsTx,
+} from "./own-words";
+import { scrubProfileRecordsTx } from "./profile-records";
+import {
+  claimOpenRequestTx,
+  openSelfServiceRequestTx,
+} from "./request-completion";
+import { LATE_WRITE_WINDOW_MS, storedFilesConfirmableAt } from "./storage-hold";
+import { retireReferralCodeTx, scrubTaxIdentityTx } from "./tax-and-referral";
 import { recordVendorStep, type VendorStepOutcome } from "./vendor-step";
 import {
   abortUserUploadsTx,
@@ -131,11 +142,7 @@ import {
   type ErasedProfileFiles,
 } from "./profile-files";
 import { NULLED_REFERRAL_SIGNALS } from "@/lib/compliance/signal-retention";
-import {
-  removeSupportAttachmentObjects,
-  scrubSupportPiiTx,
-  supportAttachmentPaths,
-} from "@/lib/support/erasure";
+import { scrubSupportPiiTx } from "@/lib/support/erasure";
 
 export interface ScrubResult {
   /// True iff this call performed the scrub. False means the user was
@@ -469,11 +476,6 @@ export function describeLiveBookings(counts: LiveBookings): string {
  *
  * Re-runnable by design: Novu deletion is idempotent, so calling this again on
  * an already-erased user is the retry path for a previously unconfirmed delete.
- *
- * `DELETE /api/user/[id]` has the same "not configured" conflation in its
- * `novuCleanup: "done"` field. It is left alone here because the fix belongs in
- * `deleteSubscriber`'s contract rather than in each caller, and changing that
- * return type is a wider change than a hotfix should carry.
  */
 export async function offboardNotificationVendor(
   userId: string,
@@ -931,9 +933,11 @@ export async function redriveErasedUserStoredFiles(
 
 /**
  * Deletes an erased user's remaining stored files (recordings, session documents,
- * support evidence, product files, profile files, staged uploads); the failures
- * feed the STORAGE erasure step's outcome. Safe to repeat: each pass re-reads what
- * is left, and an object already gone counts as deleted.
+ * product files, profile files, staged uploads) and their words on bookings; the
+ * failures feed the STORAGE erasure step's outcome. A file on a support case is
+ * evidence: the evidence purge deletes it once the case is past retention. Safe
+ * to repeat: each pass re-reads what is left, and an object already gone counts
+ * as deleted.
  */
 async function retryErasedUserStoredFiles(
   prisma: Db,
@@ -947,17 +951,7 @@ async function retryErasedUserStoredFiles(
     now,
   );
   const documentFailures = await eraseUserSessionDocuments(prisma, userId, now);
-  const supportFailures = await supportAttachmentPaths(prisma, userId).then(
-    (paths) => removeSupportAttachmentObjects(paths, userId),
-    (error_: unknown) => {
-      reportSentryError(error_, {
-        subsystem: "compliance",
-        op: "scrubUser.supportAttachmentPaths",
-        extra: { userId },
-      });
-      return ["support-attachments: storage cleanup failed; re-run erasure"];
-    },
-  );
+  const wordFailures = await clearBookingWords(prisma, userId);
   const productFileFailures = await purgeErasedCreatorFiles(
     prisma,
     userId,
@@ -968,7 +962,7 @@ async function retryErasedUserStoredFiles(
   return [
     ...recordingFailures,
     ...documentFailures,
-    ...supportFailures,
+    ...wordFailures,
     ...productFileFailures,
     ...profileFileFailures,
     ...uploadFailures,
@@ -1164,11 +1158,62 @@ export function purgePublicFootprint(footprint: PublicFootprint): void {
   if (footprint.orgSlugs.length > 0) purgeOrgSurfaces(...footprint.orgSlugs);
 }
 
+/** The step that removes the account row, due once no file from before the erasure can still arrive. */
+const accountStep = (now: Date) => ({
+  vendor: "ACCOUNT" as const,
+  nextRetryAt: new Date(now.getTime() + LATE_WRITE_WINDOW_MS),
+  lastError: "Removed once every other step is confirmed",
+});
+
+/**
+ * Stages the removal of the account row for a person whose own deletion another erasure overtook,
+ * on their open request or a new one. Safe to repeat. The locks are taken in the scrub's order.
+ */
+async function stageAccountRemoval(
+  prisma: Db,
+  userId: string,
+  pseudonymousId: string,
+): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const held = await tx.$queryRaw<
+      unknown[]
+    >`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+    if (held.length === 0) return;
+    const request = await openSelfServiceRequestTx(tx, userId, pseudonymousId);
+    const steps = [
+      { vendor: "NOVU" as const },
+      { vendor: "STREAM" as const },
+      { vendor: "STORAGE" as const },
+      accountStep(new Date()),
+    ];
+    await tx.vendorErasureOutbox.createMany({
+      data: steps.map((step) => ({
+        ...step,
+        erasureRequestId: request.id,
+        vendorRef: userId,
+      })),
+      skipDuplicates: true,
+    });
+  });
+}
+
+/** The scrub is dozens of statements, each a round trip to another region, so the 5 s default could cut it off. */
+const SCRUB_TRANSACTION = { timeout: 20_000 };
+
 // #780 — extended client, not bare PrismaClient, so the itx client passed to
 // dispatchWebhookEvent satisfies PrismaLike.
+//
+// `selfService` is the account holder's own deletion: the scrub opens the erasure
+// request itself, in its transaction, and stages the removal of the account row.
+// `requestId` is the request an operator processes: the scrub claims it, and rolls
+// back with `ErasureRequestClosedError` when it is no longer open.
 export async function scrubUser(
   prisma: Db,
   userId: string,
+  {
+    selfService = false,
+    requestId,
+  }: { selfService?: boolean; requestId?: string } = {},
 ): Promise<ScrubResult> {
   const existing = await prisma.user.findUnique({
     where: { id: userId },
@@ -1198,6 +1243,9 @@ export async function scrubUser(
     // transient failure was permanent: re-running the erasure reported a
     // clean success and the processor kept the data forever. This is the
     // retry path for exactly that.
+    if (selfService) {
+      await stageAccountRemoval(prisma, userId, existing.pseudonymousId);
+    }
     const vendorFailures = await retryErasedUserVendorCleanup(prisma, userId, {
       image: existing.image,
       profileDisplayImage: existing.profileDisplayImage,
@@ -1246,7 +1294,6 @@ export async function scrubUser(
   let collaboratorIntents: { ref: PlanRef; generation: Date }[] = [];
   let owedCohostEmails: OwedCohostEmails[] = [];
   let productsToPurge: Awaited<ReturnType<typeof scrubDigitalProductsTx>> = [];
-  let supportAttachmentPathsToRemove: string[] = [];
   let abortedUploads: Awaited<ReturnType<typeof abortUserUploadsTx>> = [];
   let profileFiles: ErasedProfileFiles | undefined;
   let erasureRequestId: string | null = null;
@@ -1265,6 +1312,8 @@ export async function scrubUser(
         bio: null,
         linkedinUrl: null,
         dateOfBirth: null,
+        gender: null,
+        twoFactorEnabled: false,
         // city + country stay populated for geographic compliance
         // reporting (the regulator may need "how many users in IN
         // exercised erasure last quarter") — they don't identify the
@@ -1278,7 +1327,19 @@ export async function scrubUser(
     // profile's share lock commits first and is counted; a later one reads `deletedAt`.
     await tx.expertProfile.updateMany({
       where: { user: { id: userId } },
-      data: { headline: null, videoIntroUrl: null, deletedAt: new Date() },
+      data: {
+        headline: null,
+        description: null,
+        experience: null,
+        mentoringStyle: null,
+        languages: [],
+        toolsAndTechnologies: [],
+        websiteUrl: null,
+        twitterUrl: null,
+        githubUrl: null,
+        videoIntroUrl: null,
+        deletedAt: new Date(),
+      },
     });
 
     // Read while the user's and profile's rows are held, so a booking that committed
@@ -1325,21 +1386,23 @@ export async function scrubUser(
       });
     }
 
-    // #1598 P4-P0-05 — the consultee's own free text: profile goals, trial
-    // notes and consultation request notes are what they wrote about themselves.
     await tx.learnerProfile.updateMany({
       where: { userId },
-      data: { goals: null },
+      data: {
+        aboutMe: null,
+        goals: null,
+        preferredLanguage: null,
+        skillsToDevelop: [],
+        careerStage: null,
+        budgetPreference: null,
+      },
     });
-    await tx.trial.updateMany({
-      where: { learnerProfile: { userId } },
-      data: { notes: null },
-    });
-    await tx.consultation.updateMany({
-      where: { requestedBy: { userId } },
-      data: { requestNotes: null },
-    });
-    supportAttachmentPathsToRemove = await scrubSupportPiiTx(tx, userId, now);
+    await scrubUnbookedWordsTx(tx, userId);
+    await scrubUnbookedPlansTx(tx, userId);
+    await scrubProfileRecordsTx(tx, userId);
+    await scrubTaxIdentityTx(tx, userId);
+    await retireReferralCodeTx(tx, userId);
+    await scrubSupportPiiTx(tx, userId);
     productsToPurge = await scrubDigitalProductsTx(tx, userId, now);
     // A verify that commits later loses its ABORTED session's claim, so it creates no recording and publishes no product file.
     abortedUploads = await abortUserUploadsTx(tx, userId);
@@ -1376,11 +1439,9 @@ export async function scrubUser(
     // scrub owes is a durable row in this transaction, before the side effect
     // is attempted. The post-commit attempt completes the row and the retry
     // sweep drains whatever it could not.
-    const request = await tx.erasureRequest.findFirst({
-      where: { userId, status: { in: ["PENDING", "IN_PROGRESS"] } },
-      orderBy: { requestedAt: "desc" },
-      select: { id: true },
-    });
+    const request = selfService
+      ? await openSelfServiceRequestTx(tx, userId, pseudonymousId)
+      : await claimOpenRequestTx(tx, userId, requestId);
     erasureRequestId = request?.id ?? null;
     const ownsRevocationOutbox = Boolean(
       erasureRequestId && tx.streamRevocationOutbox?.createMany,
@@ -1427,10 +1488,10 @@ export async function scrubUser(
     }
 
     if (erasureRequestId && tx.vendorErasureOutbox?.createMany) {
-      const vendorStages: Array<{
-        vendor: ErasureVendor;
-        payload?: Record<string, unknown>;
-      }> = [{ vendor: "NOVU" }, { vendor: "STREAM" }, { vendor: "STORAGE" }];
+      const vendorStages: Pick<
+        Prisma.VendorErasureOutboxCreateManyInput,
+        "vendor" | "payload" | "nextRetryAt" | "lastError"
+      >[] = [{ vendor: "NOVU" }, { vendor: "STREAM" }, { vendor: "STORAGE" }];
       if (hasRazorpayWork) {
         vendorStages.push({
           vendor: "RAZORPAY",
@@ -1444,14 +1505,16 @@ export async function scrubUser(
           },
         });
       }
+      if (selfService) {
+        vendorStages.push(accountStep(now));
+      }
       // A step another scrub of this request already settled keeps its status.
       const requestId = erasureRequestId;
       await tx.vendorErasureOutbox.createMany({
         data: vendorStages.map((stage) => ({
+          ...stage,
           erasureRequestId: requestId,
-          vendor: stage.vendor,
           vendorRef: userId,
-          ...(stage.payload ? { payload: stage.payload } : {}),
         })),
         skipDuplicates: true,
       });
@@ -1462,6 +1525,9 @@ export async function scrubUser(
     endedSessions = (await revokeAllUserSessions(tx, userId)).ended;
     await detachSessionAccessLogs(tx, userId);
     await tx.account.deleteMany({ where: { userId } });
+    // Sign-in secrets the account rows do not cover.
+    await tx.passkey.deleteMany({ where: { userId } });
+    await tx.twoFactor.deleteMany({ where: { userId } });
 
     // Withdraw all active DPDP ConsentArtifact rows while preserving their
     // monotonic 7-year audit retention window (DPDP §6(4)-(6) + §12) and
@@ -1527,7 +1593,7 @@ export async function scrubUser(
         },
       });
     }
-  });
+  }, SCRUB_TRANSACTION);
 
   // After commit, so a failed access-log write never fails the erasure.
   await stampSessionEnds(endedSessions, { forgetUser: true });
@@ -1621,10 +1687,7 @@ export async function scrubUser(
   }
 
   const documentFailures = await eraseUserSessionDocuments(prisma, userId, now);
-  const supportFailures = await removeSupportAttachmentObjects(
-    supportAttachmentPathsToRemove,
-    userId,
-  );
+  const wordFailures = await clearBookingWords(prisma, userId);
   // After commit: a cached listing would keep their products, and a reviewed product's page their name.
   for (const product of productsToPurge) purgeDigitalProductSurfaces(product);
   const productFileFailures = await purgeErasedCreatorFiles(
@@ -1643,7 +1706,7 @@ export async function scrubUser(
   const fileFailures = [
     ...recordingFailures,
     ...documentFailures,
-    ...supportFailures,
+    ...wordFailures,
     ...productFileFailures,
     ...uploadFailures,
     ...profileFileFailures,
