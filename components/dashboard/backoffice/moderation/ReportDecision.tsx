@@ -62,6 +62,7 @@ import {
   reportTitle,
 } from "./report-display";
 import { REPORTS_QUERY_KEY, useReportsList } from "./useReportsList";
+import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 
 const MIN_REASON_LENGTH = 5;
 /** Sent when a report is dismissed with the reason left empty. */
@@ -590,7 +591,12 @@ export function ReportDecision({ reportId }: Readonly<{ reportId: string }>) {
     <div className="space-y-6">
       <PageHeader
         title={title.primary}
-        back={{ href: list.listHref, label: "Reports" }}
+        breadcrumbs={recordCrumbs(
+          "report",
+          basePath,
+          formatReportReference(report.id),
+          list.listHref,
+        )}
         meta={
           <span className="flex flex-wrap items-center gap-2">
             <StatusBadge {...moderationReportStatus(report.status)} />

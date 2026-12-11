@@ -3,10 +3,9 @@
  */
 
 /**
- * #997 secondary findings — the Refunds dashboard's Pending/Succeeded/Failed
- * stat cards used to `.filter()` the current *page* of refunds (≤20 rows)
- * instead of the whole table. Pins that the route now returns a
- * server-computed `stats` block independent of the current page.
+ * The Refunds list's Pending/Succeeded/Failed figures count the whole table,
+ * not the current page: the route returns a server-computed `stats` block
+ * independent of the page asked for.
  */
 
 import { NextRequest } from "next/server";

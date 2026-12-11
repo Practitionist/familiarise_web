@@ -117,10 +117,22 @@ it("heads the page with the class title, its schedule and a copyable id, from th
   expect(
     within(header).getByRole("button", { name: "Copy Class ID" }),
   ).toBeInTheDocument();
-  expect(within(header).getByRole("link", { name: "Booking" })).toHaveAttribute(
-    "href",
-    "/dashboard/admin/appointments/appt-9?tab=past",
+  // The breadcrumb: the list as the operator left it, the booking, then this page.
+  const crumbs = within(
+    within(header).getByRole("navigation", { name: "Breadcrumb" }),
   );
+  expect(crumbs.getByRole("link", { name: "Appointments" })).toHaveAttribute(
+    "href",
+    "/dashboard/admin/appointments?tab=past",
+  );
+  expect(
+    crumbs.getByRole("link", { name: "Guitar for beginners" }),
+  ).toHaveAttribute("href", "/dashboard/admin/appointments/appt-9?tab=past");
+  expect(crumbs.getByText("Class series")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  expect(within(header).queryByRole("link", { name: "Booking" })).toBeNull();
   // The series is on screen before any request answers.
   expect(screen.getByText("Upcoming sessions")).toBeInTheDocument();
 });

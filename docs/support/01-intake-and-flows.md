@@ -122,7 +122,7 @@ A grievance from someone without an account is owned by the system user `system-
 
 ## Deflection and helpfulness
 
-Each terminal turn writes one `SupportFlowOutcome` row (scope APPOINTMENT or PLATFORM, flow key, terminal, reason, RESOLVED or ESCALATED), after commit and never inside the turn, so a failed analytics write cannot roll back help (`recordFlowOutcome()` in `lib/support/deflection.ts`). The deflection rate is resolved ÷ (resolved + escalated); the seven-day re-contact rate shows whether "resolved" people came back. `supportHealthMetrics()` adds CSAT, acknowledgement within 24 hours, resolution within deadline and median first reply, served at `app/api/admin/support/health/route.ts`.
+Each terminal turn writes one `SupportFlowOutcome` row (scope APPOINTMENT or PLATFORM, flow key, terminal, reason, RESOLVED or ESCALATED), after commit and never inside the turn, so a failed analytics write cannot roll back help (`recordFlowOutcome()` in `lib/support/deflection.ts`). The deflection rate is resolved ÷ (resolved + escalated); the seven-day re-contact rate shows whether "resolved" people came back. `supportHealthMetrics()` adds CSAT, acknowledgement within 24 hours, resolution within deadline and median first reply, served at `app/api/admin/support/health/route.ts`, which no screen reads; the back-office Metrics page shows the deflection and re-contact figures for its own period through `GET /api/staff/metrics`.
 
 After a self-service answer, the person may rate it 1–5 once (`POST /api/support/flow-outcomes/[id]/rating`, a compare-and-set on `helpfulRating IS NULL`). Nothing aggregates `helpfulRating` yet, and the route does not restrict ratings to RESOLVED outcomes.
 

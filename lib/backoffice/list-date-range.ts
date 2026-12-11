@@ -51,6 +51,11 @@ export function istDayRange({
   };
 }
 
+/** The instant an India day typed as `YYYY-MM-DD` ends, 00:00 IST the next day; null when it is not a real date. */
+export function istDayEnd(day: string): Date | null {
+  return istDayRange({ to: day.trim() })?.lt ?? null;
+}
+
 /** The whole India day holding `now`: what `from` and `to` both set to that day cover. */
 export function istDayOf(now: Date): Required<InstantRange> {
   const gte = istDayStart(now);

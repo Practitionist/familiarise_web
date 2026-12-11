@@ -3,31 +3,22 @@
  */
 
 /**
- * Verification group: the admin detail GET and the back-office queue reader
- * select an explicit consultantProfile projection, never a whole row.
+ * Verification group: the back-office queue reader and the review page's
+ * reader select an explicit consultantProfile projection, never a whole row.
  */
 
 import { allKeys, readSource as read } from "../fixtures/consultant-projection";
-import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireBackofficeSurface } from "@/lib/auth-helpers";
-import { GET } from "../../app/api/admin/verification/[verificationId]/route";
-import { getVerificationQueue } from "../../lib/api/operators/verification";
+import {
+  getVerificationItem,
+  getVerificationQueue,
+} from "../../lib/api/operators/verification";
 import {
   CONSULTANT_PII_FIELDS,
   consultantPublicScalars,
 } from "../../lib/data/consultant-public";
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
-  __esModule: true,
-  requireBackofficeSurface: jest.fn(),
-}));
-jest.mock("../../lib/verification/review-route", () => ({
-  __esModule: true,
-  reviewVerificationDoor: jest.fn(),
-  withDownloadUrls: <T>(docs: T[]) => docs,
-}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -50,7 +41,6 @@ const verificationDb = (
     };
   }
 ).expertProfileVerification;
-const mockedAuth = requireBackofficeSurface as unknown as jest.Mock;
 const QUEUE_ARGS = {
   where: { status: "PENDING" as const },
   paging: { page: 1, limit: 20, skip: 0 },
@@ -67,63 +57,6 @@ const user = {
   certifications: [],
   education: [],
 };
-
-describe("GET /api/admin/verification/[verificationId]", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockedAuth.mockResolvedValue({ session: { user: { id: "admin-1" } } });
-    verificationDb.findUnique.mockResolvedValue({
-      id: "v-1",
-      status: "PENDING",
-      expertProfile: { id: "cp-1", userId: "u-1", user },
-      documents: [],
-    });
-  });
-
-  it("selects the public scalars plus nested user, domain and subDomains", async () => {
-    const res = await GET(
-      new NextRequest("http://localhost/api/admin/verification/v-1"),
-      { params: Promise.resolve({ verificationId: "v-1" }) },
-    );
-    expect(res.status).toBe(200);
-
-    const args = verificationDb.findUnique.mock.calls[0][0];
-    const profile = args.include.expertProfile;
-    expect(profile).not.toHaveProperty("include");
-    expect(profile.select).toEqual({
-      ...consultantPublicScalars,
-      user: expect.objectContaining({ select: expect.any(Object) }),
-      domain: { select: { id: true, name: true } },
-      subDomains: { select: { id: true, name: true } },
-    });
-    expect(
-      CONSULTANT_PII_FIELDS.filter((f) => allKeys(profile).includes(f)),
-    ).toEqual([]);
-  });
-
-  it("keeps each document's storage key on the server", async () => {
-    await GET(new NextRequest("http://localhost/api/admin/verification/v-1"), {
-      params: Promise.resolve({ verificationId: "v-1" }),
-    });
-    const args = verificationDb.findUnique.mock.calls[0][0];
-    expect(args.include.documents.select).toMatchObject({ fileUrl: true });
-    expect(args.include.documents.select).not.toHaveProperty("storagePath");
-  });
-
-  it("returns a verification object", async () => {
-    const res = await GET(
-      new NextRequest("http://localhost/api/admin/verification/v-1"),
-      { params: Promise.resolve({ verificationId: "v-1" }) },
-    );
-    const body = await res.json();
-    expect(Object.keys(body)).toEqual(["verification"]);
-    expect(Object.keys(body.verification.expertProfile).sort()).toEqual([
-      "id",
-      "user",
-      "userId",
-    ]);
-  });
-});
 
 describe("getVerificationQueue", () => {
   beforeEach(() => {
@@ -177,6 +110,19 @@ describe("getVerificationQueue", () => {
     ).toEqual([]);
   });
 
+  it("reads one application for its review page with the queue's own projection", async () => {
+    await getVerificationQueue(QUEUE_ARGS);
+    verificationDb.findUnique.mockResolvedValue(null);
+    expect(await getVerificationItem("v-1")).toBeNull();
+    const detail = verificationDb.findUnique.mock.calls[0][0];
+    expect(detail.where).toEqual({ id: "v-1" });
+    expect(detail.include).toBe(
+      verificationDb.findMany.mock.calls[0][0].include,
+    );
+    expect(detail.include.documents.select).not.toHaveProperty("fileUrl");
+    expect(detail.include.documents.select).not.toHaveProperty("storagePath");
+  });
+
   it("flattens the row into the queue shape without profile columns", async () => {
     const result = await getVerificationQueue(QUEUE_ARGS);
     const [row] = result.verifications;
@@ -205,10 +151,7 @@ describe("getVerificationQueue", () => {
 });
 
 describe("verification sources use explicit projections", () => {
-  const files = [
-    "app/api/admin/verification/[verificationId]/route.ts",
-    "lib/api/operators/verification.ts",
-  ];
+  const files = ["lib/api/operators/verification.ts"];
 
   it.each(files)("%s has no bare expertProfile fetch", (rel) => {
     const src = read(rel);
@@ -217,13 +160,6 @@ describe("verification sources use explicit projections", () => {
     expect(src).not.toMatch(/expertProfile:\s*\{[^}]*user:\s*true/);
     expect(src).not.toMatch(/\buser:\s*true/);
     expect(src).toMatch(/expertProfile:\s*\{\s*select:/);
-  });
-
-  it("the admin detail route spreads consultantPublicScalars", () => {
-    const src = read("app/api/admin/verification/[verificationId]/route.ts");
-    expect(src).toContain("...consultantPublicScalars");
-    expect(src).toMatch(/domain:\s*\{\s*select:/);
-    expect(src).toMatch(/subDomains:\s*\{\s*select:/);
   });
 
   it("the queue reader names its profile columns explicitly", () => {

@@ -41,6 +41,7 @@ import { formatFileSize } from "@/lib/documents/document-utils";
 import { fileTypeLabel } from "@/lib/documents/file-policy";
 import { OperatorTime, OperatorTimeStack } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 
 export const metadata: Metadata = { title: "Product — Familiarise" };
 
@@ -76,10 +77,12 @@ export default async function BackofficeProductDetailPage({
     <>
       <PageHeader
         title={product.title}
-        back={{
-          href: `${cap.basePath}/moderation?tab=products`,
-          label: "Products",
-        }}
+        breadcrumbs={recordCrumbs(
+          "product",
+          cap.basePath,
+          product.title,
+          `${cap.basePath}/moderation?tab=products`,
+        )}
         meta={
           <span className="flex flex-wrap items-center gap-2">
             <StatusBadge

@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { bpsAsPercentInput, percentToBps } from "@/lib/backoffice/fee-percent";
 import { paiseToRupees, rupeesToPaise } from "@/lib/backoffice/rupees";
 import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
@@ -61,7 +62,7 @@ const FIELDS = [
   {
     key: "discountBps",
     id: "cfg-discount-bps",
-    label: "Referee discount (bps)",
+    label: "Referee discount (%)",
   },
   {
     key: "discountMax",
@@ -71,7 +72,7 @@ const FIELDS = [
   {
     key: "redemptionCapBps",
     id: "cfg-redemption-bps",
-    label: "Redemption cap (bps)",
+    label: "Redemption cap (%)",
   },
   { key: "minOrder", id: "cfg-min-order", label: "Smallest order (₹)" },
 ] as const;
@@ -92,9 +93,9 @@ function formOf(cfg: ReferralProgramConfigData): FormValues {
   return {
     monthlyBudget: paiseToRupees(cfg.monthlyBudgetPaise),
     referrerReward: paiseToRupees(cfg.referrerRewardPaise),
-    discountBps: String(cfg.discountBps),
+    discountBps: bpsAsPercentInput(cfg.discountBps),
     discountMax: paiseToRupees(cfg.discountMaxPaise),
-    redemptionCapBps: String(cfg.redemptionCapBps),
+    redemptionCapBps: bpsAsPercentInput(cfg.redemptionCapBps),
     minOrder: paiseToRupees(cfg.minOrderPaise),
   };
 }
@@ -111,9 +112,10 @@ interface ConfigPayload extends Record<string, unknown> {
   reason: string;
 }
 
-const wholeBps = (raw: string): number | null => {
-  const bps = Number.parseInt(raw, 10);
-  return Number.isInteger(bps) && bps >= 0 && bps <= 10000 ? bps : null;
+/** A typed percentage of 0 to 100 as basis points, else null. */
+const shareBps = (raw: string): number | null => {
+  const bps = percentToBps(raw);
+  return bps !== null && bps <= 10000 ? bps : null;
 };
 
 /** The form as the payload the route takes, or the message that says what to fix. */
@@ -135,10 +137,10 @@ function configPayload(
   ) {
     return "All rupee amounts must be valid numbers of zero or more.";
   }
-  const discountBps = wholeBps(form.discountBps);
-  const redemptionCapBps = wholeBps(form.redemptionCapBps);
+  const discountBps = shareBps(form.discountBps);
+  const redemptionCapBps = shareBps(form.redemptionCapBps);
   if (discountBps === null || redemptionCapBps === null) {
-    return "Basis points must be whole numbers between 0 and 10000.";
+    return "Percentages must be between 0 and 100, with at most two decimals.";
   }
   if (reason.trim().length < MIN_AUDIT_REASON_LENGTH) {
     return "A reason of at least 5 characters is required.";

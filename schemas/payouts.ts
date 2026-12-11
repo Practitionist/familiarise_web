@@ -17,8 +17,7 @@ export type AdminPayoutBatchInput = z.infer<typeof adminPayoutBatchSchema>;
 /** GET /api/admin/payouts — filter/pagination bounds. `limit`/`offset` were
  *  raw parseInt (NaN-able); status/search/orgId are bounded passthroughs. */
 export const adminPayoutsQuerySchema = z.object({
-  // Closed enum: an unknown status previously fell through to Prisma and
-  // surfaced as a 500 instead of a 400.
+  // Closed enum: an unknown status is a 400 here, never a Prisma error.
   status: z.nativeEnum(PayoutStatus).nullish(),
   // The Payouts list filters by what an operator acts on; ignored when `status` is set.
   group: z.enum(PAYOUT_STATUS_GROUPS).nullish(),

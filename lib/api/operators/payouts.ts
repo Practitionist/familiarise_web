@@ -18,7 +18,6 @@ import {
   PAYOUT_GROUP_STATUSES,
   type PayoutStatusGroup,
 } from "@/lib/backoffice/payout-status-groups";
-import { getPayoutStats } from "@/lib/payments/payouts";
 import { PARKED_PAYOUT_WHERE } from "@/lib/payments/payouts/shared-lifecycle";
 import prisma from "@/lib/prisma";
 
@@ -67,7 +66,6 @@ export type OperatorPayout = {
 
 export type OperatorPayoutResult = {
   payouts: OperatorPayout[];
-  stats: Awaited<ReturnType<typeof getPayoutStats>>;
   pagination: {
     total: number;
     limit: number;
@@ -194,15 +192,13 @@ export async function getOperatorPayouts(
 
   const where = payoutListWhere(filters);
 
-  const [payouts, total, stats] = await Promise.all([
+  const [payouts, total] = await Promise.all([
     readPayouts(where, { take: limit, skip: offset }),
     prisma.expertPayout.count({ where }),
-    getPayoutStats(),
   ]);
 
   return {
     payouts: payouts.map(toOperatorPayout),
-    stats,
     pagination: {
       total,
       limit,

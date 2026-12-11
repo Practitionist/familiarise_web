@@ -130,19 +130,19 @@ export const SLOT_STATUS_BADGE: Record<
     label: "Rescheduled",
     className: "bg-blue-100 text-blue-900 border-blue-200",
   },
-  // #1569 — a held call that lost too much time; the learner is owed a make-up.
+  // A held call that lost too much time; the learner is owed a make-up.
   VOIDED: {
     label: "Missed",
     className: "bg-rose-100 text-rose-900 border-rose-200",
   },
 };
 
-/** #1569 — what the outcome sweep saw, in plain words for the ops console. */
+/** What the outcome sweep saw, in plain words for the ops console. */
 export const SESSION_OUTCOME_LABEL: Record<OccurrenceOutcome, string> = {
   HELD: "Held",
-  CUT_SHORT: "Cut short by the host side",
+  CUT_SHORT: "Cut short by the expert's side",
   PLATFORM_OUTAGE: "Lost to a platform outage",
-  HOST_ABSENT: "Host never joined",
+  HOST_ABSENT: "Expert never joined",
   LEARNER_ABSENT: "Learner never joined",
   NOBODY_JOINED: "Nobody joined",
   INCONCLUSIVE: "Needs a human decision",
@@ -391,7 +391,7 @@ export const EARNING_STATUS_BADGE: Record<EarningStatus, StatusBadgeStyle> = {
     label: "Ready for payout",
     className: "bg-emerald-100 text-emerald-900 border-emerald-200",
   },
-  // #837 — in a payout batch but cash hasn't left yet; honestly distinct from Paid.
+  // In a payout batch but cash hasn't left yet; distinct from Paid.
   BATCHED: {
     label: "Processing payout",
     className: "bg-sky-100 text-sky-900 border-sky-200",

@@ -3,7 +3,7 @@
  */
 
 /**
- * #1771 K-1 — a console door writes exactly one OpsActionLog row carrying the
+ * A console door writes exactly one OpsActionLog row carrying the
  * actor and the reason, in the door's own transaction; no reason, no door.
  */
 

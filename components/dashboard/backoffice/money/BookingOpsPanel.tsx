@@ -76,9 +76,7 @@ export function BookingOpsPanel({
   if (!v) {
     return (
       <p className="text-sm text-muted-foreground">
-        {ops.isError
-          ? "Ops actions could not be loaded."
-          : "Loading ops actions…"}
+        {ops.isError ? "The actions could not be loaded." : "Loading actions…"}
       </p>
     );
   }
@@ -96,8 +94,8 @@ export function BookingOpsPanel({
     (v.sessions.length === 0 || v.sessions.some(isLive));
 
   return (
-    <section aria-label="Ops actions" className="space-y-4">
-      <h3 className="text-sm font-semibold">Ops actions</h3>
+    <section aria-label="Actions" className="space-y-4">
+      <h3 className="text-sm font-semibold">Actions</h3>
 
       <div className="space-y-1 text-sm">
         <p className="font-medium">Sessions</p>

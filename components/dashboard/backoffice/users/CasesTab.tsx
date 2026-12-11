@@ -16,7 +16,7 @@ const COLUMNS: ResponsiveColumn<User360Case>[] = [
     key: "title",
     header: "Case",
     primary: true,
-    cell: (c) => `${c.referenceNumber ?? c.id.slice(0, 8)} · ${c.title}`,
+    cell: (c) => `${c.referenceNumber ?? c.id} · ${c.title}`,
   },
   {
     key: "status",

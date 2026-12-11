@@ -19,7 +19,7 @@ import {
   parseViaToken,
 } from "@/lib/referrals/attribution-token-shape";
 
-// CodeRabbit on #1753 — the preview shares checkout's arithmetic, so it also
+// The preview shares checkout's arithmetic, so it also
 // refuses the inputs checkout would: a non-integer or negative amount, a
 // non-string currency. Zero is allowed (a free plan previews a zero discount).
 const validateDiscountRequestSchema = z
@@ -178,7 +178,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // #1584 P1-FX04c — the same guard checkout applies: a FIXED_AMOUNT code in
+    // The same guard checkout applies: a FIXED_AMOUNT code in
     // another currency previews as invalid here instead of failing at charge.
     if (
       !validateDiscountCurrency(

@@ -80,7 +80,7 @@ describe("client money interfaces name the field the schema declares", () => {
     ["Dispute", "types/disputes.ts", "DisputeDetails"],
     // The `Payment`-backed interfaces: they carry the model's own field name.
     ["Payment", "types/payments.ts", "PaymentDetail"],
-    // #1527 — the support case's payment card (types/tickets.ts retired).
+    // The support case's payment card.
     ["Payment", "types/support-case.ts", "CasePayment"],
   ])("%s (schema) matches %s → %s", (model, file, iface) => {
     expect(interfaceMoneyField(read(file), iface)).toBe(

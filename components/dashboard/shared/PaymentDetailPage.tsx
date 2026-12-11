@@ -33,6 +33,7 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 import { DisputeStatus } from "@prisma/client";
 import type { PaymentDetail, PaymentDetailDispute } from "@/types/payments";
 import { z } from "zod";
+import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 
 /**
  * Dispute states with a verdict behind them. Anything else is still in
@@ -293,7 +294,11 @@ export function PaymentDetailPage({
     <div className="space-y-6">
       <PageHeader
         title="Payment"
-        back={{ href: `${basePath}/money/payments`, label: "Payments" }}
+        breadcrumbs={recordCrumbs(
+          "payment",
+          basePath,
+          payment.gatewayPaymentId ?? payment.paymentIntent,
+        )}
         actions={
           <>
             <Button variant="outline" asChild>

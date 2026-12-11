@@ -74,6 +74,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockSave.mockResolvedValue({ ok: true, json: async () => ({}) });
 });
+afterEach(() => jest.restoreAllMocks());
 
 it("has no Role card and no timezone field", () => {
   render(<SettingsPage />);
@@ -113,6 +114,10 @@ it("saves the details without a timezone, so the stored one is left alone", asyn
 });
 
 it("the personal dashboards keep the timezone field and send it", async () => {
+  // The field lists every zone the runtime knows, about 400 options; two are enough here.
+  jest
+    .spyOn(Intl, "supportedValuesOf")
+    .mockReturnValue(["Asia/Kolkata", "Europe/London"]);
   render(<AccountDetailsSection />);
   expect(screen.getByText("Timezone")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Full name"), {

@@ -8,7 +8,7 @@
  * It switched on "VERIFIED", "PENDING_VERIFICATION" and "UNDER_REVIEW". None of
  * those are `ProfileVerificationStatus` values — only "REJECTED" happened to
  * match — so an APPROVED, PENDING or NEEDS_INFO consultant all fell through to
- * the default and were reported to operators as "Not Submitted".
+ * the default and were reported to operators as "Not submitted".
  *
  * That is the same defect class as the ₹NaN money drift: a hand-written client
  * literal claiming to mirror the schema, with nothing tying the two together.
@@ -64,13 +64,13 @@ describe("the verification badge switches on real ProfileVerificationStatus valu
     const valid = schemaEnumValues("ProfileVerificationStatus");
     const cases = badgeCases();
 
-    // A missing case is not cosmetic: the default renders "Not Submitted",
+    // A missing case is not cosmetic: the default renders "Not submitted",
     // so an uncovered status makes a false claim rather than an vague one.
     expect(valid.filter((v) => !cases.includes(v))).toEqual([]);
   });
 
   it("the default branch still exists for a consultant with no submission", () => {
     // `verificationStatus` is nullable, and null genuinely means not submitted.
-    expect(read(MODAL)).toContain("Not Submitted");
+    expect(read(MODAL)).toContain("Not submitted");
   });
 });

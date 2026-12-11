@@ -1,5 +1,5 @@
 /**
- * #1771 — a rupee amount typed by an operator, to integer paise, without
+ * A rupee amount typed by an operator, to integer paise, without
  * float maths: "1234.5" → 123450. More than two decimals, separators or
  * anything non-numeric answer null, so the form refuses instead of rounding.
  */

@@ -351,7 +351,7 @@ function refundedLiveSentence(
       : `${who} was refunded ${total} in full for ${booking}, ${formatCurrencyAmount(outsidePaise, "INR")} of it outside the app`;
   return p.appointment && SEAT_TYPES.has(p.appointment.appointmentType)
     ? `${refunded}, and their seat is still confirmed. If the seat should end, ask the host to remove them; no further refund is due.`
-    : `${refunded}, and the booking is still live. If it should end, cancel it from the booking's Ops actions; no further refund is due.`;
+    : `${refunded}, and the booking is still live. If it should end, cancel it from the booking's Actions; no further refund is due.`;
 }
 
 const stuckPayoutWhere = (now: Date, limitMs: number) => ({

@@ -17,20 +17,12 @@ import { UserRound } from "lucide-react";
 
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { ContextSwitcher } from "@/components/dashboard/ContextSwitcher";
-import { useDashboardBreadcrumbs } from "@/components/dashboard/breadcrumbs";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { useBackofficeNavCounts } from "@/components/dashboard/backoffice/useBackofficeNavCounts";
 import { usePrefetchNavPaths } from "@/hooks/usePrefetchNavPaths";
 import { signOutEverywhere } from "@/lib/auth/sign-out";
 import { backofficeLandingHref } from "@/lib/backoffice/capability";
 import { buildBackofficeDashboardNav } from "@/lib/dashboard/nav/backoffice";
-import { flattenNav } from "@/lib/dashboard/nav/types";
-
-/** The payment and dispute detail pages' lists live on the Money hub. */
-const LIST_HOMES = {
-  payments: "money/payments",
-  disputes: "money/disputes",
-} as const;
 
 export interface OperatorDashboardShellProps {
   userName: string | null;
@@ -62,24 +54,6 @@ export function OperatorDashboardShell({
   );
   usePrefetchNavPaths(prefetchPaths);
 
-  // Crumb labels come from the nav itself: the last segment of each item
-  // path maps to the item's name ("money/payments" → "Payments").
-  const pageLabels = useMemo(() => {
-    const labels: Record<string, string> = { money: "Money" };
-    for (const item of flattenNav(nav)) {
-      const segments = item.path.split("/");
-      labels[segments.at(-1) as string] = item.name;
-    }
-    return labels;
-  }, [nav]);
-
-  const breadcrumbs = useDashboardBreadcrumbs({
-    pathname,
-    basePath: nav.basePath,
-    pageLabels,
-    listHrefs: LIST_HOMES,
-  });
-
   const displayName = userName || "Operator";
 
   return (
@@ -97,13 +71,13 @@ export function OperatorDashboardShell({
         settingsHref: `${nav.basePath}/settings`,
       }}
       onSignOut={() => void signOutEverywhere()}
+      // No crumbs here: a list page's title names it, and a detail page's header carries its own way back.
       contextBar={{
         identity: {
           name: displayName,
           image: userImage,
           FallbackIcon: UserRound,
         },
-        breadcrumbs,
       }}
       pathname={pathname}
     >

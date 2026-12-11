@@ -1,5 +1,5 @@
 /**
- * #1527 — Find lists exactly the sidebar plus the settings sections the
+ * Find lists exactly the sidebar plus the settings sections the
  * viewer can open, never a page the rail would hide; synonyms match, but a
  * label match ranks first.
  */

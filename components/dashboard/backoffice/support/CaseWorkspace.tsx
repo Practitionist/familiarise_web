@@ -9,6 +9,7 @@ import { PanelRight, X } from "lucide-react";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { CopyId } from "@/components/dashboard/backoffice/CopyId";
 import { ErrorState } from "@/components/dashboard/ErrorState";
+import { Breadcrumbs } from "@/components/dashboard/PageScaffold";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import {
   AlertDialog,
@@ -41,8 +42,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useSetBreadcrumbLabel } from "@/components/dashboard/breadcrumb-override";
 import { bookingHref } from "@/lib/backoffice/booking-href";
+import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 import { caseStatus, ticketPriority } from "@/lib/labels/backoffice-labels";
 import { paymentStatusBadge } from "@/lib/labels/session-labels";
 import { parseCaseKey } from "@/lib/support/case-key";
@@ -207,7 +208,6 @@ export function CaseWorkspace({
   const data = query.data;
   const { reply, setStatus, update } = useCaseMutations(data);
   const operators = useOperators(!!data?.caseId);
-  useSetBreadcrumbLabel(data?.subject);
 
   const [mode, setMode] = useState<ComposerMode>("reply");
   const [replyDraft, setReplyDraft] = useState("");
@@ -343,6 +343,14 @@ export function CaseWorkspace({
 
   return (
     <div className={cn(styles.workspace, "space-y-3")}>
+      <Breadcrumbs
+        crumbs={recordCrumbs(
+          "supportCase",
+          basePath,
+          data.reference ?? data.subject,
+          inbox.inboxHref,
+        )}
+      />
       <header className="space-y-2 rounded-lg border border-border bg-card px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">

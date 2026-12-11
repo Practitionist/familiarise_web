@@ -36,6 +36,7 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 import type { DisputeDetails, DisputeEvidencePack } from "@/types/disputes";
 
 import { RazorpayEvidenceForm } from "./RazorpayEvidenceForm";
+import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 
 async function fetchDisputeDetails(
   apiEndpoint: string,
@@ -279,7 +280,7 @@ export function DisputeDetailPage({
     <div className="space-y-6">
       <PageHeader
         title="Dispute"
-        back={{ href: `${basePath}/money/disputes`, label: "Disputes" }}
+        breadcrumbs={recordCrumbs("dispute", basePath, dispute.disputeId)}
         meta={
           <>
             <StatusBadge {...disputeStateBadge(dispute.status)} />

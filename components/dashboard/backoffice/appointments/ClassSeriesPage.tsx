@@ -13,6 +13,7 @@ import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import type { ClassSeriesView } from "@/lib/backoffice/class-series-types";
 import { eventStatusBadge } from "@/lib/labels/session-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
+import { recordListCrumb } from "@/lib/dashboard/backoffice-record-crumbs";
 
 /**
  * One class series at its own URL: its title, how far through its sessions it
@@ -24,16 +25,25 @@ export function ClassSeriesPage({
   const { basePath } = useBackofficeCapability();
   // The list's own params ride through the booking's URL and back.
   const carried = useSearchParams().toString();
+  const listQuery = carried ? `?${carried}` : "";
   const view = useClassSeries(series.classId, series).data ?? series;
   const next = view.upcoming[0];
 
   return (
     <div className="space-y-6">
       <PageHeader
-        back={{
-          href: `${basePath}/appointments/${encodeURIComponent(view.appointmentId)}${carried ? `?${carried}` : ""}`,
-          label: "Booking",
-        }}
+        breadcrumbs={[
+          recordListCrumb(
+            "booking",
+            basePath,
+            `${basePath}/appointments${listQuery}`,
+          ),
+          {
+            label: view.title,
+            href: `${basePath}/appointments/${encodeURIComponent(view.appointmentId)}${listQuery}`,
+          },
+          { label: "Class series" },
+        ]}
         title={view.title}
         meta={
           <>

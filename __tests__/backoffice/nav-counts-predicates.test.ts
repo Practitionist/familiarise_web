@@ -1,5 +1,5 @@
 /**
- * #1527 Q12 / #1345 — every back-office nav badge counts the SAME `where` as
+ * Every back-office nav badge counts the SAME `where` as
  * the page it opens. The builders live in lib/backoffice/queue-predicates.ts;
  * this pins that both the badge route and each page's own route use them.
  */
@@ -28,7 +28,7 @@ const NAV_COUNTS = read("app/api/backoffice/nav-counts/route.ts");
 
 // [the shared name, the page-side file that must use it]
 const SHARED: Array<[string, string]> = [
-  // #1527 — the Support inbox list and its badge read the same builders.
+  // The Support inbox list and its badge read the same builders.
   ["inboxBadgeCountReads", "lib/support/case-read.ts"],
   ["PENDING_REPORT_WHERE", "app/api/staff/moderation/reports/route.ts"],
   [

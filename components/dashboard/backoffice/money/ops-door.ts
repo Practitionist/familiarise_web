@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
 
-/** #1771 K-1 — a door's typed refusal, with the code the route answered. */
+/** A door's typed refusal, with the code the route answered. */
 export class OpsDoorError extends Error {
   constructor(
     message: string,

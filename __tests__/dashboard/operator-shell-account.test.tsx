@@ -158,3 +158,12 @@ it("asks for the detail body only on admin Home, so Home loads from one counts r
   shellProps("staff");
   expect(mockCounts).toHaveBeenLastCalledWith({ detail: false });
 });
+
+it.each([
+  "/dashboard/admin/users",
+  "/dashboard/admin/money/payments",
+  "/dashboard/admin/payments/26014b76-1d2a-4f3b-9c4d-5e6f7a8b9c0d",
+])("puts no breadcrumb in the top bar on %s", (pathname) => {
+  mockPathname.value = pathname;
+  expect(shellProps("admin").contextBar.breadcrumbs).toBeUndefined();
+});

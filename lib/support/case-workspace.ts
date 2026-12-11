@@ -102,7 +102,7 @@ const BOOKING_SELECT = {
 
 /**
  * `requesterName` fills the learner for a class or webinar: those hold no
- * per-seat requester, and the case's requester is the attendee (#1527).
+ * per-seat requester, and the case's requester is the attendee.
  */
 export async function readCaseBooking(
   appointmentId: string,

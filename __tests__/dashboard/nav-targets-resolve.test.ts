@@ -7,7 +7,7 @@
  * rendering "Settings", and every org role got a 404 on click. tsc and the
  * other tests were happy, so a filesystem check is the only guard.
  *
- * #1527: the navs are pure builders now, so this imports them and walks every
+ * The navs are pure builders, so this imports them and walks every
  * combination instead of regex-scanning layout source.
  */
 
@@ -98,7 +98,7 @@ describe("personal + workspace nav targets resolve", () => {
       buildWorkspaceNav("ow-1"),
       "org-workspace/[orgWorkspaceId]",
     ],
-    // #1527 §7.4 — Activity and Spend hide at one owned org.
+    // Activity and Spend hide at one owned org.
     [
       "org-workspace (one org)",
       buildWorkspaceNav("ow-1", { ownedOrgCount: 1 }),
@@ -149,7 +149,7 @@ describe("personal + workspace nav targets resolve", () => {
       ),
     ).toBe(true);
     expect(buildConsulteeNav("ce-1").pinnedCta?.href).toBe("/explore/experts");
-    // #1527 — the header Help menu's Support requests rows are the viewer's
+    // The header Help menu's Support requests rows are the viewer's
     // own page; the back office has only the public Help Center.
     expect(
       buildBackofficeDashboardNav(backofficeCap("admin")).support,
@@ -202,7 +202,7 @@ describe("org nav targets resolve for every role × capability", () => {
     HYBRID: { canSponsor: true, canHost: true },
     INERT: { canSponsor: false, canHost: false },
   } as const;
-  // #1527 Q7 — funding-shaped money pages are Billing tabs, not nav items.
+  // Funding-shaped money pages are Billing tabs, not nav items.
   const RETIRED = [
     "purchase-orders",
     "disputes",
@@ -229,11 +229,10 @@ describe("org nav targets resolve for every role × capability", () => {
     expectTabsAreItems(nav);
     const paths = flattenNav(nav).map((i) => i.path);
     expect(paths.filter((p) => RETIRED.includes(p))).toEqual([]);
-    // Members always get more than Overview + Settings on a phone (#1527 §1).
+    // Members always get more than Overview + Settings on a phone.
     expect(nav.mobileTabs.length).toBeGreaterThanOrEqual(3);
   });
 
-  // Was 20 across six groups (#1527 Q7).
   it("a hybrid OWNER who delivers gets the consolidated IA", () => {
     const nav = buildOrganizationNav({
       orgId: "org-1",
@@ -264,7 +263,7 @@ describe("org nav targets resolve for every role × capability", () => {
 });
 
 /**
- * #1527 role matrix — the org nav each role gets on a sponsor + host org,
+ * The org nav each role gets on a sponsor + host org,
  * walked from the same matrix the page gates and API guards read.
  */
 describe("org nav role walk (#1527 matrix)", () => {
@@ -304,7 +303,7 @@ describe("org nav role walk (#1527 matrix)", () => {
       "consent",
     ],
     // Finance track: no operations, catalog or consent; contracts + programs
-    // read; Support for org-tagged requests (#1527).
+    // read; Support for org-tagged requests.
     BILLING_ADMIN: [
       ...BASE,
       "programs",

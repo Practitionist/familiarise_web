@@ -138,7 +138,7 @@ export function DashboardRouteError({
   }
 
   const errorId = error.digest ?? eventId;
-  // #1527: the shell owns the gutter, so no public-page geometry here.
+  // The shell owns the gutter, so no public-page geometry here.
   return (
     <ErrorState
       variant="page"

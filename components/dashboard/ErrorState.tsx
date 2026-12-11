@@ -7,7 +7,7 @@ import { cn } from "@/utils/tailwind";
 
 export interface ErrorStateProps {
   title?: string;
-  /** Human copy. The raw error text is never shown in production (#1527). */
+  /** Human copy. The raw error text is never shown in production. */
   description?: ReactNode;
   /** A query refetch or a boundary reset. Never a page reload. */
   onRetry?: () => void;
@@ -35,7 +35,7 @@ function devDetail(error: unknown): string | null {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The one "this failed to load" block (#1527 §15), inline or page-sized. */
+/** The one "this failed to load" block, inline or page-sized. */
 export function ErrorState({
   title = "We couldn't load this",
   description = DEFAULT_DESCRIPTION,

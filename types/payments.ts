@@ -11,7 +11,7 @@ import type { BookingRef } from "@/lib/data/booking-title";
 // Their rows are Zod schemas in lib/backoffice/money-list-schemas.ts, parsed by
 // the screens, so no hand-written interface can drift from the payload.
 
-// ─── B2C tax invoice (#1365) ───────────────────────────────────────
+// ─── B2C tax invoice ───────────────────────────────────────────────
 /** Summary of the statutory consumer tax invoice attached to a payment. The
  *  PDF itself is fetched from /api/payments/[paymentId]/invoice/pdf, which
  *  authorises the caller and returns a short-lived signed URL. */

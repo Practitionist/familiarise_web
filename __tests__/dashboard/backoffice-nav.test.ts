@@ -346,6 +346,67 @@ describe("buildBackofficeNav", () => {
     ).toBe(false);
   });
 
+  it("is the final sidebar: every group's items by name, at most 24 for an admin", () => {
+    const named = (tree: BackofficeTree) =>
+      nav(tree).map((g) => [g.label ?? "", g.items.map((i) => i.name)]);
+    expect(named("admin")).toEqual([
+      ["", ["Home"]],
+      ["Queues", ["Support inbox", "Moderation", "Verification", "Compliance"]],
+      ["Customers", ["Users", "Organizations", "Appointments", "Recordings"]],
+      [
+        "Money",
+        [
+          "Payments",
+          "Refunds",
+          "Disputes",
+          "Payouts",
+          "Invoices & tax",
+          "Pricing & referrals",
+        ],
+      ],
+      ["Growth", ["Announcements", "Newsletter", "Feedback"]],
+      [
+        "Platform",
+        [
+          "System health",
+          "Maintenance",
+          "Video quality",
+          "Team",
+          "Metrics",
+          "Audit log",
+        ],
+      ],
+    ]);
+    expect(flatten(nav("admin")).length).toBeLessThanOrEqual(24);
+    expect(named("staff")).toEqual([
+      ["Queues", ["Support inbox", "Moderation", "Verification"]],
+      ["Customers", ["Users", "Appointments", "Recordings"]],
+      [
+        "Money",
+        [
+          "Payments",
+          "Refunds",
+          "Disputes",
+          "Payouts",
+          "Invoices & tax",
+          "Pricing & referrals",
+        ],
+      ],
+      ["Growth", ["Feedback"]],
+      ["Platform", ["Team", "Metrics", "Audit log"]],
+    ]);
+  });
+
+  it("lists no path or name twice in a tree", () => {
+    for (const tree of ["admin", "staff"] as const) {
+      const items = nav(tree).flatMap((g) => g.items);
+      const paths = items.map((i) => i.path);
+      const names = items.map((i) => i.name);
+      expect(new Set(paths).size).toBe(paths.length);
+      expect(new Set(names).size).toBe(names.length);
+    }
+  });
+
   it("emits no empty groups", () => {
     for (const tree of ["admin", "staff"] as const) {
       for (const group of nav(tree)) {

@@ -3,7 +3,7 @@
  */
 
 /**
- * #1527 QA wave 4 — one pin per backoffice defect. Most are source-text
+ * One pin per back-office defect. Most are source-text
  * checks: each failure was structural (a control placed under a fixed
  * overlay, a row with no handler, a name read from the wrong user, a
  * runtime-zone formatter), and a render harness per surface would cost far

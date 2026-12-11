@@ -283,7 +283,8 @@ it("Decide and next opens the next open report of the list the operator came fro
 it("Decide and next returns to the Reports tab when no open report is left", async () => {
   renderReport({ search: "type=REVIEW", list: [listReport()] });
   await screen.findByRole("radiogroup", { name: "Decision" });
-  expect(screen.getByRole("link", { name: /Reports/ })).toHaveAttribute(
+  // The breadcrumb names the sidebar item and keeps the list's filters.
+  expect(screen.getByRole("link", { name: "Moderation" })).toHaveAttribute(
     "href",
     "/dashboard/admin/moderation?type=REVIEW",
   );

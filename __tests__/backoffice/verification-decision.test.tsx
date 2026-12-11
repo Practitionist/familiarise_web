@@ -201,12 +201,21 @@ describe("an application's page", () => {
     );
   });
 
-  it("says Expert, never Consultant, and links back to the Experts tab with its filters", () => {
+  it("never says Consultant, and its breadcrumb links back to Verification with the list's filters", () => {
     renderApplication({ search: "status=NEEDS_INFO&q=aarav&page=2" });
-    expect(screen.getByRole("link", { name: "Experts" })).toHaveAttribute(
+    const crumbs = within(
+      screen.getByRole("navigation", { name: "Breadcrumb" }),
+    );
+    expect(crumbs.getByRole("link", { name: "Verification" })).toHaveAttribute(
       "href",
       "/dashboard/admin/verification?q=aarav&status=NEEDS_INFO&page=2",
     );
+    expect(crumbs.getByText("Aarav Anderson")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    // The breadcrumb is the one way back: no second link to the list.
+    expect(screen.queryByRole("link", { name: "Experts" })).toBeNull();
     expect(document.body.textContent).not.toMatch(/consultant/i);
   });
 

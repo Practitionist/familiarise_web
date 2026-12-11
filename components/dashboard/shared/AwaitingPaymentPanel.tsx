@@ -64,11 +64,10 @@ function deadline(p: ApprovalPayment) {
 }
 
 /**
- * #1527 Q9 — approved bookings whose buyer has not paid yet (the old
- * Approval Payments page), as an Appointments tab both trees can see. A row
- * opens its booking, where the Ops actions panel lives; a request with no
- * booking row yet (one is created when the learner pays) opens its request
- * facts instead, so no row is inert (QA B5).
+ * Approved bookings whose buyer has not paid yet, as an Appointments tab both
+ * trees can see. A row opens its booking, where its actions are; a request
+ * with no booking row yet (one is created when the learner pays) opens its
+ * request facts instead, so no row is inert.
  */
 export function AwaitingPaymentPanel({
   onOpenBooking,
@@ -145,7 +144,7 @@ export function AwaitingPaymentPanel({
               <ResponsiveModalHeader>
                 <ResponsiveModalTitle>{request.title}</ResponsiveModalTitle>
                 <ResponsiveModalDescription>
-                  Approved, not paid yet. The booking, its sessions and its Ops
+                  Approved, not paid yet. The booking, its sessions and its
                   actions are created when the learner pays.
                 </ResponsiveModalDescription>
               </ResponsiveModalHeader>

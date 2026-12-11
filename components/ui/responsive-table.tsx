@@ -192,7 +192,7 @@ function LoadingBody({
 }
 
 /**
- * The dashboard list primitive (#1527 §15, "DataTable"): a real table at the
+ * The dashboard list primitive ("DataTable"): a real table at the
  * breakpoint and stacked cards below it, with loading, error and empty states,
  * keyboard-operable rows, optional sorting and a bulk bar.
  */
@@ -449,7 +449,7 @@ export function ResponsiveTable<T>({
   );
 }
 
-/** The #1527 name for the same primitive. */
+/** Another name for the same primitive. */
 export const DataTable = ResponsiveTable;
 export type DataTableProps<T> = ResponsiveTableProps<T>;
 export type DataTableColumn<T> = ResponsiveColumn<T>;

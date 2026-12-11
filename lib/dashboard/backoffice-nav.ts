@@ -268,6 +268,13 @@ function groupSpecs(): NavGroupSpec[] {
   ];
 }
 
+/** A sidebar item's name by its path, whoever is looking: what a breadcrumb back to that page says. */
+export function backofficeNavItemName(path: string): string | undefined {
+  return groupSpecs()
+    .flatMap((group) => group.items)
+    .find((item) => item.path === path)?.name;
+}
+
 export function buildBackofficeNav(
   cap: Pick<BackofficeCapability, "tree" | "role" | "audience">,
 ): NavGroup[] {

@@ -606,6 +606,47 @@ describe("Referral tabs", () => {
     });
   });
 
+  it("shows the two shares as percentages and submits the basis points a typed percentage names", async () => {
+    serve(() => ({ body: { config } }));
+    renderWithQuery(<ProgramEconomicsTab />);
+    const discount = await screen.findByLabelText("Referee discount (%)");
+    await waitFor(() => expect(discount).toHaveValue(10));
+    expect(screen.getByLabelText("Redemption cap (%)")).toHaveValue(20);
+    expect(document.body.textContent).not.toMatch(/bps|basis point/i);
+
+    fireEvent.change(discount, { target: { value: "12.5" } });
+    fireEvent.change(screen.getByLabelText("Reason *"), {
+      target: { value: "Raise the discount for the new year" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save programme" }));
+    await waitFor(() => expect(sent("PATCH")).toHaveLength(1));
+    expect(sent("PATCH")[0].body).toMatchObject({
+      discountBps: 1250,
+      redemptionCapBps: 2000,
+    });
+  });
+
+  it.each(["12.345", "101", "-5"])(
+    "refuses the share %p and sends nothing",
+    async (typed) => {
+      serve(() => ({ body: { config } }));
+      renderWithQuery(<ProgramEconomicsTab />);
+      const cap = await screen.findByLabelText("Redemption cap (%)");
+      await waitFor(() => expect(cap).toHaveValue(20));
+      fireEvent.change(cap, { target: { value: typed } });
+      fireEvent.change(screen.getByLabelText("Reason *"), {
+        target: { value: "Change the redemption cap" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save programme" }));
+      expect(
+        await screen.findByText(
+          "Percentages must be between 0 and 100, with at most two decimals.",
+        ),
+      ).toBeInTheDocument();
+      expect(sent("PATCH")).toHaveLength(0);
+    },
+  );
+
   const held = {
     data: [
       {

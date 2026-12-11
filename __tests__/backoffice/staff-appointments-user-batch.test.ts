@@ -3,7 +3,7 @@
  */
 
 /**
- * Sentry FAMILIARISE_WEB-6X (#1527) — the operator Appointments read loads the
+ * The operator Appointments read loads the
  * page's people in ONE batched user query, not one per relation path.
  */
 

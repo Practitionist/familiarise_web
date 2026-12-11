@@ -31,6 +31,7 @@ import {
   type DocumentVerdicts,
 } from "./verification-decision";
 import { VerificationDecisionForm } from "./VerificationDecisionForm";
+import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 
 const refusalSchema = z.object({ error: z.string() });
 
@@ -159,7 +160,12 @@ export function VerificationDecision({
     <div className="space-y-6">
       <PageHeader
         title={applicant.name || applicant.email}
-        back={{ href: list.listHref, label: "Experts" }}
+        breadcrumbs={recordCrumbs(
+          "verification",
+          basePath,
+          applicant.name || applicant.email,
+          list.listHref,
+        )}
         meta={
           <span className="flex flex-wrap items-center gap-2">
             <StatusBadge {...verificationStatus(application.status)} />

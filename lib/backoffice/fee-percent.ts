@@ -10,7 +10,12 @@ import { paiseToRupees, rupeesToPaise } from "@/lib/backoffice/rupees";
  * is "15%". Hundredths of a percent print exactly as paise do in rupees.
  */
 export function bpsAsPercent(bps: number): string {
-  return `${paiseToRupees(bps)}%`;
+  return `${bpsAsPercentInput(bps)}%`;
+}
+
+/** Basis points as the number a percentage field holds: 1250 is "12.5". `percentToBps` reads it back exactly. */
+export function bpsAsPercentInput(bps: number): string {
+  return paiseToRupees(bps);
 }
 
 /**

@@ -14,7 +14,7 @@ import type { Tone } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 // Cases must be `ProfileVerificationStatus` values (a test pins them to the
-// schema): an uncovered status would fall to "Not Submitted", a false claim.
+// schema): an uncovered status would fall to "Not submitted", a false claim.
 const getVerificationStatusBadge = (
   status: string | null,
 ): { label: string; tone: Tone } => {
@@ -30,7 +30,7 @@ const getVerificationStatusBadge = (
     case "REJECTED":
       return { label: "Rejected", tone: "critical" };
     default:
-      return { label: "Not Submitted", tone: "neutral" };
+      return { label: "Not submitted", tone: "neutral" };
   }
 };
 

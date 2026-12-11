@@ -1,164 +1,57 @@
-/**
- * Back-office Metrics API: support-queue health plus the platform's people,
- * session and money totals, for ADMIN and STAFF alike (`analytics.read`).
- * Every "today", "this week" and "this month" figure counts from an IST start.
- */
-
 import * as Sentry from "@sentry/nextjs";
-import { NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import { PlatformRole } from "@prisma/client";
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
-import { getPlatformTotals } from "@/lib/backoffice/platform-totals";
-import { reportSentryError } from "@/lib/observability/report";
-import { CASE_OPEN_WHERE } from "@/lib/support/inbox-query";
-import { operatorPeriodStarts } from "@/lib/time/operator-zone";
+import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
+import { readSupportMetrics } from "@/lib/backoffice/support-metrics";
+import {
+  DEFAULT_METRICS_PERIOD_DAYS,
+  metricsPeriodDaysSchema,
+} from "@/lib/backoffice/support-metrics-schema";
 
-export async function GET() {
+const QuerySchema = z.object({
+  days: metricsPeriodDaysSchema.default(DEFAULT_METRICS_PERIOD_DAYS),
+});
+
+/**
+ * GET: Metrics for the last 7, 30 or 90 India days (`analytics.read`). The self-serve figures
+ * and the per-person rows go only to a viewer who holds `systemJobs.manage`.
+ */
+export async function GET(req: NextRequest) {
   try {
     const auth = await requireBackofficeSurface("analytics.read");
     if (auth.error) return auth.error;
 
-    const requestedAt = new Date();
-    const {
-      day: startOfToday,
-      week: startOfWeek,
-      month: startOfMonth,
-    } = operatorPeriodStarts(requestedAt);
-    // The totals fail alone: the support figures still answer, with platformTotals null.
-    const totalsRead = getPlatformTotals(requestedAt).catch(
-      (error: unknown) => {
-        reportSentryError(error, {
-          subsystem: "staff",
-          op: "metrics.platform-totals",
-        });
-        return null;
-      },
-    );
-
-    // Fetch analytics data in parallel
-    const [
-      ticketsResolvedToday,
-      ticketsResolvedThisWeek,
-      ticketsResolvedThisMonth,
-      openTickets,
-      usersHelpedThisWeek,
-      activeUsers,
-      totalAppointments,
-      pendingAppointments,
-    ] = await Promise.all([
-      // Tickets resolved today
-      prisma.supportCase.count({
-        where: {
-          deletedAt: null,
-          status: "RESOLVED",
-          updatedAt: { gte: startOfToday },
-        },
-      }),
-      // Tickets resolved this week
-      prisma.supportCase.count({
-        where: {
-          deletedAt: null,
-          status: "RESOLVED",
-          updatedAt: { gte: startOfWeek },
-        },
-      }),
-      // Tickets resolved this month
-      prisma.supportCase.count({
-        where: {
-          deletedAt: null,
-          status: "RESOLVED",
-          updatedAt: { gte: startOfMonth },
-        },
-      }),
-      // Open cases, as the support inbox counts them.
-      prisma.supportCase.count({ where: CASE_OPEN_WHERE }),
-      // Unique users helped this week (distinct users who had tickets resolved)
-      prisma.supportCase
-        .findMany({
-          where: {
-            deletedAt: null,
-            status: "RESOLVED",
-            updatedAt: { gte: startOfWeek },
-          },
-          select: { requesterUserId: true },
-          distinct: ["requesterUserId"],
-        })
-        .then((tickets) => tickets.length),
-      // Active users (users with payments this month)
-      prisma.payment
-        .findMany({
-          where: {
-            createdAt: { gte: startOfMonth },
-          },
-          select: { userId: true },
-          distinct: ["userId"],
-        })
-        .then((payments) => payments.length),
-      // Total appointments
-      prisma.appointment.count(),
-      // Appointments with pending payments
-      prisma.payment.count({
-        where: {
-          paymentStatus: "PENDING",
-        },
-      }),
-    ]);
-
-    // Measure the first human reply rather than unrelated later edits.
-    const recentResolvedTickets = await prisma.supportCase.findMany({
-      where: {
-        deletedAt: null,
-        firstAgentReplyAt: { not: null },
-        status: "RESOLVED",
-        updatedAt: { gte: startOfWeek },
-      },
-      select: {
-        createdAt: true,
-        receivedAt: true,
-        firstAgentReplyAt: true,
-      },
-      take: 100,
+    const query = QuerySchema.safeParse({
+      days: req.nextUrl.searchParams.get("days") ?? undefined,
     });
-
-    let avgResponseTimeHours = 0;
-    if (recentResolvedTickets.length > 0) {
-      const totalHours = recentResolvedTickets.reduce((sum, ticket) => {
-        const diffMs =
-          (ticket.firstAgentReplyAt ?? ticket.createdAt).getTime() -
-          (ticket.receivedAt ?? ticket.createdAt).getTime();
-        return sum + diffMs / (1000 * 60 * 60);
-      }, 0);
-      avgResponseTimeHours =
-        Math.round((totalHours / recentResolvedTickets.length) * 10) / 10;
+    if (!query.success) {
+      return NextResponse.json(
+        { error: "The period must be 7, 30 or 90 days." },
+        { status: 400 },
+      );
     }
 
-    return NextResponse.json({
-      supportMetrics: {
-        ticketsResolvedToday,
-        ticketsResolvedThisWeek,
-        ticketsResolvedThisMonth,
-        openTickets,
-        avgResponseTimeHours,
-      },
-      userMetrics: {
-        usersHelpedThisWeek,
-        activeUsers,
-      },
-      platformMetrics: {
-        totalAppointments,
-        pendingPayments: pendingAppointments,
-      },
-      platformTotals: await totalsRead,
+    const role = z.nativeEnum(PlatformRole).safeParse(auth.session.user.role);
+    const seesTeamDetail =
+      role.success && hasBackofficePermission(role.data, "systemJobs.manage");
+    const metrics = await readSupportMetrics(query.data.days, {
+      selfServe: seesTeamDetail,
+      byPerson: seesTeamDetail,
+    });
+    return NextResponse.json(metrics, {
+      headers: { "Cache-Control": "private, no-store" },
     });
   } catch (error) {
+    console.error("Metrics error:", error);
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
       { tags: { subsystem: "staff" } },
     );
-    console.error("Error fetching staff analytics:", error);
     return NextResponse.json(
-      { error: "Failed to fetch analytics" },
+      { error: "Failed to load metrics" },
       { status: 500 },
     );
   }

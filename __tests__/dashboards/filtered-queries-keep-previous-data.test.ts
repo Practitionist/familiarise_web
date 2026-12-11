@@ -11,11 +11,8 @@
  * to true — so the surface re-renders its loading branch even though perfectly
  * good rows were on screen a moment ago.
  *
- * On the consultant Earnings page that loading branch was an early return
- * above the whole page, so a tab click blanked the header, the four stat cards
- * and the tab bar itself — the user was left staring at a spinner where the
- * tabs used to be. This repo had already diagnosed and fixed exactly this once
- * (#346, the appointments list) and the fix was simply never applied here.
+ * Where that loading branch is an early return above the whole page, a tab
+ * click blanks the header, the stat cards and the tab bar itself.
  *
  * The check is deliberately shallow — it reads source text rather than
  * rendering — because the failure is structural and a full render harness for

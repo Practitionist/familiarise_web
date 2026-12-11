@@ -16,6 +16,10 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+// A rendered test here draws a 25-row page as a table and as cards, opens a dialog over it and
+// walks it by role: about a second alone, and past the default 5 seconds beside other workers.
+jest.setTimeout(20_000);
+
 const HOUR = 60 * 60 * 1000;
 const mockNow = new Date("2026-11-01T10:00:00Z");
 

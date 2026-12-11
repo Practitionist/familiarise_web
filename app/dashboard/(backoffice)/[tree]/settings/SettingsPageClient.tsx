@@ -43,7 +43,7 @@ export default function StaffSettingsPage() {
                 <KeyRound className="h-5 w-5 text-muted-foreground" />
                 <div>
                   <CardTitle className="text-base">
-                    Sign-In &amp; Security
+                    Sign-in and security
                   </CardTitle>
                   <CardDescription>
                     Manage your password, connected OAuth accounts, active
@@ -66,7 +66,7 @@ export default function StaffSettingsPage() {
                 <Bell className="h-5 w-5 text-muted-foreground" />
                 <div>
                   <CardTitle className="text-base">
-                    Notification Preferences
+                    Notification preferences
                   </CardTitle>
                   <CardDescription>
                     Choose how and when you receive operational alerts and

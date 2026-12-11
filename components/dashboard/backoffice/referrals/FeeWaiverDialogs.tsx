@@ -21,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { istDayEnd } from "@/lib/backoffice/list-date-range";
 
 import {
   MIN_AUDIT_REASON_LENGTH,
@@ -62,11 +63,12 @@ function grantPayload(form: {
   if (reason.length < MIN_AUDIT_REASON_LENGTH) return REASON_TOO_SHORT;
   let expiresAt: string | undefined;
   if (form.expiresAt.trim()) {
-    const d = new Date(form.expiresAt);
-    if (Number.isNaN(d.getTime()) || d <= new Date()) {
-      return "Expiry date must be in the future.";
+    // The typed day is an India day, and the grant lasts until that day ends.
+    const end = istDayEnd(form.expiresAt);
+    if (!end || end <= new Date()) {
+      return "Expiry date must be today or later.";
     }
-    expiresAt = d.toISOString();
+    expiresAt = end.toISOString();
   }
   return {
     action: "GRANT",

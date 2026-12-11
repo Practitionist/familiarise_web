@@ -31,6 +31,7 @@ import { OperatorTime } from "@/lib/time/operator-time";
 
 import { ErrorsDialog } from "./ErrorsDialog";
 import { postDoor } from "./post-door";
+import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 
 /** The personal dashboard a persona opens, as the view-dashboard action names it. */
 const FACET: Record<
@@ -71,7 +72,7 @@ export function User360Header({ data }: Readonly<{ data: User360 }>) {
     <>
       <PageHeader
         title={person.primary}
-        back={{ href: `${basePath}/users`, label: "Users" }}
+        breadcrumbs={recordCrumbs("user", basePath, person.primary)}
         meta={
           <>
             <span>{accountRoleWords(account).join(", ")}</span>

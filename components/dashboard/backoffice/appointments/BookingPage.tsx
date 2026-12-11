@@ -23,6 +23,7 @@ import { OperatorTime } from "@/lib/time/operator-time";
 
 import { BookingParty } from "./appointment-columns";
 import { classSeriesHref } from "./series-href";
+import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 
 interface HeaderLink {
   label: string;
@@ -86,10 +87,12 @@ export function BookingPage({
   return (
     <div className="space-y-6">
       <PageHeader
-        back={{
-          href: `${basePath}/appointments${carried ? `?${carried}` : ""}`,
-          label: "Appointments",
-        }}
+        breadcrumbs={recordCrumbs(
+          "booking",
+          basePath,
+          booking.title,
+          `${basePath}/appointments${carried ? `?${carried}` : ""}`,
+        )}
         title={booking.title}
         description={statusLine || undefined}
         meta={

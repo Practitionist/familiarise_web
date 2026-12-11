@@ -51,14 +51,14 @@ export interface DashboardShellProps {
   badges?: Record<string, number | undefined>;
   /** Rendered at the sidebar top and in the mobile Menu sheet. */
   switcher: ReactNode;
-  /** The header avatar menu's person (#1527 — the rail has no account chip). */
+  /** The header avatar menu's person; the rail has no account chip. */
   account: DashboardAccount;
   onSignOut: () => void;
   /** The shell owns both ends of the bar (sidebar toggle, right cluster). */
   contextBar: Omit<DashboardContextBarProps, "rightSlot" | "leadingSlot">;
   /** Full-width strip above <main> (verification / org status). */
   banner?: ReactNode;
-  /** Settings sections Find lists beside the nav (#1527); none by default. */
+  /** Settings sections Find lists beside the nav; none by default. */
   findSettings?: FindSettingsGroup[];
   pathname: string;
   children: ReactNode;
@@ -72,7 +72,7 @@ function withBadge(
 }
 
 /**
- * The one dashboard chrome (#1527 §6), shared by the personal, organization,
+ * The one dashboard chrome, shared by the personal, organization,
  * workspace and back-office trees:
  *
  *   ┌ sidebar (md+) ─┬ bar: toggle · crumbs · CTA · Help · bell · avatar ┐
@@ -81,7 +81,7 @@ function withBadge(
  *   │                ├ mobile tabs + Menu (<md)                         │
  *   └────────────────┴──────────────────────────────────────────────────┘
  *
- * #1527 (Cloudflare model): the person appears once, as the header avatar
+ * The person appears once, as the header avatar
  * menu, which also holds the personal / back-office Settings; Help once, in
  * the header; the collapse toggle leads the bar (Ctrl/⌘ \).
  *
@@ -120,7 +120,7 @@ export function DashboardShell({
   );
   useSidebarShortcut(toggleSidebar);
 
-  // #1527 — Find lists exactly what the rail and the settings registries do.
+  // Find lists exactly what the rail and the settings registries do.
   const [findOpen, setFindOpen] = useState(false);
   const openFind = useCallback(() => setFindOpen(true), []);
   useFindShortcut(openFind);

@@ -1,5 +1,5 @@
 /**
- * #1771 — plain labels for the money enums the operator hub shows, so no raw
+ * Plain labels for the money enums the operator hub shows, so no raw
  * enum text reaches the DOM. Unknown values fall back to title case.
  */
 

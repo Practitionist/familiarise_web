@@ -14,9 +14,8 @@ import type {
 import { humanizeEnum, type Tone } from "@/lib/ui/tone";
 
 /**
- * #1527 §15 — the back-office status maps, one per enum, as `{label, tone}`
- * for `StatusBadge`. Replaces the per-page colour switches that disagreed
- * (the staff home and the ticket queue coloured the same ticket differently).
+ * The back-office status maps, one per enum, as `{label, tone}` for
+ * `StatusBadge`, so every page colours a status the same way.
  * Pure: server and client both import it.
  */
 

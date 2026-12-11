@@ -69,9 +69,9 @@ function InboxAudienceNotice({
   if (audience.eligible === null) {
     return (
       <p className="text-destructive">
-        More than {audience.cap.toLocaleString()} users are eligible, which is
-        over the inbox limit. Create the announcement without posting to
-        inboxes.
+        More than {audience.cap.toLocaleString("en-IN")} users are eligible,
+        which is over the inbox limit. Create the announcement without posting
+        to inboxes.
       </p>
     );
   }
@@ -84,7 +84,7 @@ function InboxAudienceNotice({
         className="mt-0.5"
       />
       <Label htmlFor="confirmInboxRuns" className="leading-5">
-        Post to {audience.eligible.toLocaleString()} eligible{" "}
+        Post to {audience.eligible.toLocaleString("en-IN")} eligible{" "}
         {audience.eligible === 1 ? "user" : "users"}. Each recipient counts once
         against the monthly notification quota.
       </Label>

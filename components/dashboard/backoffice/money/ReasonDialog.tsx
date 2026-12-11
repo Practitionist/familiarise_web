@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 export const MIN_REASON_LENGTH = 5;
 
 /**
- * #1771 K-1 — every console door asks why before it acts; the reason lands
+ * Every console door asks why before it acts; the reason lands
  * in the OpsActionLog row. Extra fields (an amount, a date) ride as children.
  */
 export function ReasonDialog({

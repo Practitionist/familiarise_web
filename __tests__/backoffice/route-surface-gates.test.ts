@@ -119,6 +119,13 @@ jest.mock("../../lib/support/case-service", () => ({
 }));
 jest.mock("../../lib/support/deflection", () => ({
   supportHealthMetrics: async () => ({}),
+  deflectionSince: async () => ({
+    resolved: 0,
+    escalated: 0,
+    total: 0,
+    resolvedUsers: 0,
+    recontactedUsers: 0,
+  }),
 }));
 jest.mock("../../lib/newsletter/service", () => ({
   listMailingListMembers: async () => ({ subscribers: [], total: 0 }),
@@ -176,10 +183,7 @@ import { GET as organizationSectionGet } from "../../app/api/admin/organizations
 import { GET as documentsGet } from "../../app/api/admin/documents/route";
 import { GET as usersGet } from "../../app/api/admin/users/route";
 import { GET as verificationsGet } from "../../app/api/admin/verification/route";
-import {
-  GET as verificationGet,
-  PATCH as verificationPatch,
-} from "../../app/api/admin/verification/[verificationId]/route";
+import { PATCH as verificationPatch } from "../../app/api/admin/verification/[verificationId]/route";
 import { GET as feedbacksGet } from "../../app/api/staff/feedbacks/route";
 import { POST as feedbackBatchPost } from "../../app/api/staff/feedbacks/batch/route";
 import {
@@ -245,7 +249,11 @@ const routes: Array<
   ["PATCH /api/admin/trial-pricing", "trialPricing.manage", floorPatch],
   ["GET /api/admin/maintenance", "maintenance.manage", maintenanceGet],
   ["GET /api/admin/maintenance/preflight", "maintenance.manage", preflightGet],
-  ["GET /api/staff/metrics", "analytics.read", metricsGet],
+  [
+    "GET /api/staff/metrics",
+    "analytics.read",
+    () => metricsGet(new NextRequest("http://test/api/staff/metrics")),
+  ],
   [
     "GET /api/staff/appointments",
     "appointments.manage",
@@ -423,16 +431,6 @@ const routes: Array<
     "GET /api/admin/verification",
     "users.verify",
     () => verificationsGet(get("/api/admin/verification")),
-  ],
-  [
-    "GET /api/admin/verification/[id]",
-    "users.verify",
-    () =>
-      verificationGet(
-        get("/api/admin/verification/row-1"),
-        idParams("verificationId"),
-      ),
-    404,
   ],
   [
     "PATCH /api/admin/verification/[id]",

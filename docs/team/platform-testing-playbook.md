@@ -1069,17 +1069,16 @@ The platform runs 25+ automated jobs. Staff can monitor them and trigger manual 
 
 ### Metrics
 
-**Where:** `/dashboard/staff/metrics` and `/dashboard/admin/metrics` (the same page in both trees; both roles see every card, including revenue and refunds)
+**Where:** `/dashboard/staff/metrics` and `/dashboard/admin/metrics` (the same page in both trees)
 
-- Support-queue figures: SLA attainment and breaches, average first response, resolution rate, and queue volume for a chosen period (tickets resolved, open cases, users helped, active users)
-- Platform Overview: total appointments and pending payments
-- People: total users (with the new users this month), experts, learners (each with how many are active) and staff members
-- Sessions: total, completed and upcoming bookings, plus cancelled consultation requests (a different population: it counts `Consultation` rows, not the bookings in the total)
-- Revenue: total revenue (succeeded payments, all time), revenue this month (IST) and refunds (succeeded refunds, all time), shown in rupees and stored in paise
-- "This month (IST)" starts at 00:00 IST on the 1st, not at the start of the UTC month; the support-queue periods (today, this week, this month) are also cut in IST
+- One question, whether support is keeping up, for the last 7, 30 or 90 India days ending today; the period is in the URL (`?days=`) and every figure follows it
+- First reply within target and Resolved within target, each as a share with what it counted ("92% (184 of 200)")
+- Median first reply and median time to resolve in words ("1 h 40 min"), cases opened and resolved, and the share of resolutions reopened within 7 days
+- For an admin only: the self-serve figures for the same period and a table by assignee (cases resolved, median first reply). Staff see the team figures alone
+- A period with no cases reads "No cases in this period."; no tile prints "0%" or "NaN%"
 - IST with the UTC instant in a tooltip is the pass condition on every back-office screen, the support inbox and case workspace included. The same support components on a customer's own Support pages print that customer's profile zone instead
 
-There are no revenue trends, user growth, booking conversion or cancellation charts; the page never had them.
+The page holds no revenue, user or session totals: money for a day is on Home's Today line and on Payments with a day range.
 
 ### Announcements & Newsletters
 

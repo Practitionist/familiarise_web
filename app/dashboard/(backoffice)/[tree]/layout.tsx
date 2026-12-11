@@ -15,7 +15,7 @@ import { OPERATOR_ZONE } from "@/lib/time/operator-zone";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 
 /**
- * #1527 Q3 — one layout for both back-office trees. The tree segment is
+ * One layout for both back-office trees. The tree segment is
  * checked BEFORE any role check so `/dashboard/<anything else>` 404s for
  * every viewer, then only ADMIN/STAFF with enrolled 2FA pass (the rest go to
  * /auth/two-factor/setup). STAFF opening the admin tree get

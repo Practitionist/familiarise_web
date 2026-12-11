@@ -13,9 +13,9 @@ const OUTCOMES = Object.keys(SESSION_OUTCOME_LABEL) as OccurrenceOutcome[];
 /** The toast after an outcome is set: what the session is now marked as. */
 export const OUTCOME_SET_TOAST: Record<OccurrenceOutcome, string> = {
   HELD: "Session marked as held",
-  CUT_SHORT: "Session marked as cut short by the host side",
+  CUT_SHORT: "Session marked as cut short by the expert's side",
   PLATFORM_OUTAGE: "Session marked as lost to a platform outage",
-  HOST_ABSENT: "Session marked as missed by the host",
+  HOST_ABSENT: "Session marked as missed by the expert",
   LEARNER_ABSENT: "Session marked as missed by the learner",
   NOBODY_JOINED: "Session marked as joined by nobody",
   INCONCLUSIVE: "Session left waiting on a decision",
@@ -23,7 +23,7 @@ export const OUTCOME_SET_TOAST: Record<OccurrenceOutcome, string> = {
 };
 
 /**
- * #1569 A-10 — the `session.set-outcome` door for one session. A void that was
+ * The `session.set-outcome` door for one session. A void that was
  * already made up or refunded is refused by the server; expert absent on a
  * consultation cancels the whole booking or voids the one session, with a strike.
  */

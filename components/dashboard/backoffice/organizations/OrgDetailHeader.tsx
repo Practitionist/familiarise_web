@@ -25,6 +25,7 @@ import { orgStatus } from "@/lib/labels/backoffice-labels";
 
 import { orgAuditHref } from "./org-detail-links";
 import { orgFundingLabel } from "./organization-columns";
+import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 
 const LINK =
   "font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -99,7 +100,7 @@ export function OrgDetailHeader({ org }: Readonly<{ org: OrgDetail }>) {
     <>
       <PageHeader
         title={org.name}
-        back={{ href: `${basePath}/organizations`, label: "Organizations" }}
+        breadcrumbs={recordCrumbs("organization", basePath, org.name)}
         meta={
           <>
             <span>Funding: {orgFundingLabel(billingAccount)}</span>

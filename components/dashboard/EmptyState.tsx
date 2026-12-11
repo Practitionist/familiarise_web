@@ -14,7 +14,7 @@ export interface EmptyStateProps {
 }
 
 /**
- * The one "nothing here yet" block (#1527 §15). Say what would appear here and
+ * The one "nothing here yet" block. Say what would appear here and
  * offer the action that creates it, when there is one.
  */
 export function EmptyState({

@@ -1,5 +1,5 @@
 /**
- * GET /api/staff/support-inbox/[caseKey] — #1527 one case's workspace: the
+ * GET /api/staff/support-inbox/[caseKey] — one case's workspace: the
  * person, booking, payment and org context, past cases, and the unified
  * timeline (private notes included — this route is staff-only). Email and
  * payment are shaped by the viewer's own grants; mutations stay on the

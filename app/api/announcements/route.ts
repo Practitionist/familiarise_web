@@ -22,7 +22,7 @@ const INLINE_INBOX_PAGES = 5;
 
 // Cache the active-announcements read. The banner is polled frequently and the
 // data only changes on the admin writes below (which revalidate the tag), so this
-// keeps the high-frequency GET off the cross-region pooler hot path (#932). `now`
+// keeps the high-frequency GET off the cross-region pooler hot path. `now`
 // is computed inside the cached fn — not in the key — so the active-window filter
 // is re-evaluated on each revalidation rather than frozen at first call.
 const getActiveAnnouncements = unstable_cache(
@@ -72,7 +72,7 @@ export async function GET() {
       // but the two siblings disagreed and this is the safe half of the
       // disagreement. Whoever adds an s-maxage to the success path should not
       // have to also remember that a cached empty banner outlives the outage
-      // that caused it. (#1125)
+      // that caused it.
       return NextResponse.json(
         { success: true, data: [] },
         { headers: { "Cache-Control": "no-store" } },
@@ -120,7 +120,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // #831 — cap request body before parsing
+    // Cap the request body before parsing.
     const tooLarge = assertBodySize(request);
     if (tooLarge) return tooLarge;
 

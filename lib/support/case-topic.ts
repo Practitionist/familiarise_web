@@ -5,7 +5,7 @@ import type {
 } from "@prisma/client";
 
 /**
- * #1527 — one topic vocabulary across tickets and conversations. A ticket
+ * One topic vocabulary across tickets and conversations. A ticket
  * carries a free `category` (escalations copy the thread's category into it)
  * and an `issueType`; a conversation carries a SupportThreadCategory. The
  * inbox filter, the category chip, the suggested articles and the saved
