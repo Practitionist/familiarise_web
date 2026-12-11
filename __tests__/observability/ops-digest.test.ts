@@ -194,24 +194,16 @@ describe("daily ops digest", () => {
     standingSkip = { lastSeen: ago(60 * 60_000), firstSeen: ago(40 * DAY_MS) };
     const result = await run();
     expect(result.headline).toBe("0 new, 1 standing");
-    expect(result.standingSkips).toEqual([
-      {
-        jobName: "irp-uploader",
-        tier: "paging",
-        reason: "PLATFORM_GSTIN not configured",
-        firstSeenAt: ago(40 * DAY_MS).toISOString(),
-      },
-    ]);
     expect(sentEmail().text).toContain(
       "Config skips: irp-uploader: PLATFORM_GSTIN not configured, 40 days (paging)",
     );
   });
 
-  it("keeps a GST job's skip out of the paging summary while unregistered", async () => {
+  it("lists a GST job's skip as expected, not standing, while unregistered", async () => {
     delete process.env.PLATFORM_GSTIN;
     standingSkip = { lastSeen: ago(60 * 60_000), firstSeen: ago(40 * DAY_MS) };
     const result = await run();
-    expect(result.standingSkips).toEqual([]);
+    expect(result.headline).toBe("All clear");
     expect(sentEmail().text).toContain(
       "Expected while unregistered for GST: irp-uploader.",
     );
