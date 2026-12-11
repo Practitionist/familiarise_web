@@ -24,7 +24,7 @@ From code: `auto-complete-appointments` classifies each past `SCHEDULED` session
 
 **Why it matters:** the learner paid; silence must not keep their money.
 
-**Setup:** the cohort (from code) is a `Trial` with `status = PENDING`, `paymentId` set and `requestedAt` older than 48 h. In the buyer-picks flow a paid trial goes `AWAITING_PAYMENT → SCHEDULED` and never sits `PENDING` with a payment, so this is the older request-first shape. Look for one: `SELECT id, status, "paymentId", "requestedAt" FROM "Trial" WHERE status = 'PENDING' AND "paymentId" IS NOT NULL;`. If none exists and the product can't make one, BLOCKED; say in the report whether the arm still looks reachable (a possible dead arm is worth an owner question). If one exists on a QA persona, owner-approved: age `requestedAt` to 49 h and a control to 47 h.
+**Setup:** the cohort (from code) is a `Trial` with `status = PENDING`, `paymentId` set and `requestedAt` older than 48 h. In the buyer-picks flow a paid trial goes `AWAITING_PAYMENT → SCHEDULED` and never sits `PENDING` with a payment, so this is the older request-first shape. Look for one: `SELECT id, status, "paymentId", "requestedAt" FROM "Trial" WHERE status = 'AWAITING_PAYMENT' AND "paymentId" IS NOT NULL;`. NEEDS A PERSON: `PENDING` is no longer a trial status, so `AWAITING_PAYMENT` is the nearest cohort; confirm it is the one this case means. If none exists and the product can't make one, BLOCKED; say in the report whether the arm still looks reachable (a possible dead arm is worth an owner question). If one exists on a QA persona, owner-approved: age `requestedAt` to 49 h and a control to 47 h.
 
 **Steps:** NEEDS-OWNER-RUN `expire-unpaid-trials`; run again.
 

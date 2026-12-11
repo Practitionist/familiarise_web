@@ -42,10 +42,10 @@ The wallet debit lives in `lib/api/organizations/wallet.ts#walletDebit` and is t
 
 ```sql
 UPDATE "BillingAccount"
-SET "walletBalance" = "walletBalance" - :amountPaise
+SET "walletBalancePaise" = "walletBalancePaise" - :amountPaise
 WHERE "id" = :billingAccountId
-  AND "walletBalance" IS NOT NULL
-  AND "walletBalance" >= :amountPaise
+  AND "walletBalancePaise" IS NOT NULL
+  AND "walletBalancePaise" >= :amountPaise
 ```
 
 The `>= :amountPaise` predicate **is** the lock: Postgres takes a row-level write lock for the UPDATE, so two concurrent debits can't both satisfy it. Zero rows updated → `WalletInsufficientFundsError`. This moves only the **cache** ([money model §4](../../finance/20-ledger/01-double-entry-model.md)); the authoritative `Dr WALLET` leg posts later inside the `booking:<paymentId>` transaction, where the full split is known. Both run in the same Prisma transaction as the rest of checkout, so any downstream failure rolls back the decrement.
