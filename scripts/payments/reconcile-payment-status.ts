@@ -840,10 +840,11 @@ async function reconcilePaymentStatusUnlocked(
 
       const gatewayStatus = lookup;
 
-      if (
+      // Nothing ages a row out of the orphan cohort, so its routing failures page but never fail the run.
+      const outsideWindow =
         orphanCandidateIds.has(payment.id) &&
-        !stalePendingPayments.some((s) => s.id === payment.id)
-      ) {
+        !stalePendingPayments.some((s) => s.id === payment.id);
+      if (outsideWindow) {
         // Only a captured payment past the window is acted on; any other answer is left alone.
         if (gatewayStatus.status !== "captured") {
           console.log(
@@ -928,7 +929,7 @@ async function reconcilePaymentStatusUnlocked(
                 },
               });
             }
-            errors.push(`Payment ${payment.id}: ${msg}`);
+            if (!outsideWindow) errors.push(`Payment ${payment.id}: ${msg}`);
             rowFailures.push({ id: payment.id, error: msg });
             continue;
           }
@@ -968,7 +969,7 @@ async function reconcilePaymentStatusUnlocked(
             }
             const msg = err instanceof Error ? err.message : String(err);
             console.error(`   Pipeline failed for ${payment.id}: ${msg}`);
-            errors.push(`Payment ${payment.id}: ${msg}`);
+            if (!outsideWindow) errors.push(`Payment ${payment.id}: ${msg}`);
             rowFailures.push({ id: payment.id, error: err });
           }
           continue;

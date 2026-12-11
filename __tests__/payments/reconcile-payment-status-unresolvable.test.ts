@@ -1259,6 +1259,51 @@ describe("reconcile-payment-status — a capture older than the reconcile window
     );
   });
 
+  it("pages a past-window capture with no booking context once, without failing either run", async () => {
+    const paging = acceptRowFailurePages();
+    const bodies = [];
+    for (let tick = 0; tick < 2; tick++) {
+      pastWindow([{ ...lateRow, appointment: null }]);
+      capturedLate();
+      const res = await POST(request());
+      expect(res.status).toBe(207);
+      bodies.push(await res.json());
+    }
+
+    expect(routeCapturedPayment).not.toHaveBeenCalled();
+    expect(bodies.map((b) => [b.errors, b.capturedOutsideWindow])).toEqual([
+      [[], ["pay-late"]],
+      [[], ["pay-late"]],
+    ]);
+    // The window finding and the missing-context finding repeat; neither pages again.
+    expect(bodies[1].repeatFailures).toBe(2);
+    expect(paging.pages()).toHaveLength(1);
+    expect(JSON.stringify(paging.pages()[0])).toContain(
+      "without linked appointment or creation notes",
+    );
+  });
+
+  it("pages a past-window capture the pipeline rejects without failing the run", async () => {
+    const paging = acceptRowFailurePages();
+    pastWindow([lateRow]);
+    capturedLate();
+    routeCapturedPayment.mockRejectedValueOnce(
+      new Error("ledger write failed"),
+    );
+
+    const res = await POST(request());
+    const body = await res.json();
+
+    expect(res.status).toBe(207);
+    expect(body).toMatchObject({
+      success: true,
+      errors: [],
+      capturedOutsideWindow: ["pay-late"],
+    });
+    expect(paging.pages()).toHaveLength(1);
+    expect(JSON.stringify(paging.pages()[0])).toContain("ledger write failed");
+  });
+
   it.each([
     [
       "paid, with its payment refunded",
