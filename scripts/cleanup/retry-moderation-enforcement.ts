@@ -120,8 +120,8 @@ const VENDOR_CLAIM_MS = 45 * 60_000;
 /** A seat or refund revocation is not started with less than this left before the run deadline. */
 const MIN_SEAT_REVOCATION_SLICE_MS = 5_000;
 
-/** Kept back from the first vendor step: the read of the due revocations, then one minimum slice. */
-const REVOCATION_RESERVE_MS = MIN_SEAT_REVOCATION_SLICE_MS + 2_000;
+/** How long the first Stream drain may start rows before the oldest vendor step gets its turn. */
+const FIRST_STREAM_SLICE_MS = 7_000;
 
 const RETRYABLE_ACTIONS: ModerationActionType[] = [
   "USER_BANNED",
@@ -358,63 +358,83 @@ async function retryModerationEnforcementUnlocked(
     ACTION_ROWS_START_SHARE,
     runStartedAt,
   );
-  for (const row of rows) {
-    // An unstarted row stays failed and due; the drains below still get their start window.
-    if (rowsOutOfTime()) break;
-    const summary = summaryOf(row);
-    const budget = { maxAttempts, giveUpOlderThan, outOfTime: rowsOutOfTime };
-    if (summary.stream === "failed")
-      await retryOne(row, summary, budget, result);
-    if (summary.collaboratorRevocation === "failed") {
-      await retryCollaboratorRevocation(row, summary, budget, result);
-    }
-    if (summary.unpaidSales === "failed") {
-      await retryUnpaidSalesEnding(row, summary, budget, result);
-    }
-  }
-
-  // The erasure scrub records the Stream revocations and vendor
-  // erasures it could not land; there is no erasure sweep of its own, so this
-  // one drains them.
+  const runDeadlineMs = runStartedAt + SWEEP_START_DEADLINE_MS;
   const settledRequestIds = new Set<string>();
-  const { isStreamConfigured } = await import("@/lib/stream-client");
-  const streamReady = isStreamConfigured();
-  const vendorSteps = await dueVendorErasureSteps(result, limit, streamReady);
-  // The oldest due step starts before the Stream drain, which can use up the start window. A slow
-  // one runs on beside the drain and the run waits for it, so it is never attempted twice at once.
-  const oldestStep = drainVendorErasureRetries(
-    vendorSteps.slice(0, 1),
-    result,
-    settledRequestIds,
-    Number.POSITIVE_INFINITY,
-  );
-  try {
-    await settledBy(
-      oldestStep,
-      runStartedAt + SWEEP_START_DEADLINE_MS - REVOCATION_RESERVE_MS,
-    );
-    if (streamReady) {
-      await drainErasureRevocations(
+  // One drain's failure is reported once a run and leaves the others their turn.
+  const attempt = async (drain: string, work: () => Promise<void>) => {
+    try {
+      await work();
+    } catch (error) {
+      result.errors.push(`${drain}: ${errMsg(error)}`);
+      runFailures.add("drain-failed", error, { drain });
+    }
+  };
+  const drainStream = (startUntilMs: number) =>
+    attempt("Stream revocations", () =>
+      drainErasureRevocations(
         result,
         limit,
         settledRequestIds,
-        runStartedAt + SWEEP_START_DEADLINE_MS,
-      );
+        runDeadlineMs,
+        startUntilMs,
+      ),
+    );
+  const drainVendors = (
+    steps: Awaited<ReturnType<typeof dueVendorErasureSteps>>,
+    startUntilMs: number,
+  ) =>
+    drainVendorErasureRetries(steps, result, settledRequestIds, startUntilMs);
+
+  // One thing at a time: on a one-connection pool, work run side by side times out waiting.
+  try {
+    await attempt("moderation actions", async () => {
+      for (const row of rows) {
+        // An unstarted row stays failed and due; the drains below still get their start window.
+        if (rowsOutOfTime()) break;
+        const summary = summaryOf(row);
+        const budget = {
+          maxAttempts,
+          giveUpOlderThan,
+          outOfTime: rowsOutOfTime,
+        };
+        if (summary.stream === "failed")
+          await retryOne(row, summary, budget, result);
+        if (summary.collaboratorRevocation === "failed") {
+          await retryCollaboratorRevocation(row, summary, budget, result);
+        }
+        if (summary.unpaidSales === "failed") {
+          await retryUnpaidSalesEnding(row, summary, budget, result);
+        }
+      }
+    });
+
+    // The erasure scrub records the Stream revocations and vendor erasures it could not land;
+    // there is no erasure sweep of its own, so this one drains them.
+    const { isStreamConfigured } = await import("@/lib/stream-client");
+    const streamReady = isStreamConfigured();
+    // Revocations first, so a slow file deletion cannot hold one up; then the oldest vendor
+    // step whatever is left of the run, so a busy Stream queue cannot hold that up.
+    if (streamReady) await drainStream(Date.now() + FIRST_STREAM_SLICE_MS);
+    let vendorSteps: Awaited<ReturnType<typeof dueVendorErasureSteps>> = [];
+    await attempt("vendor steps", async () => {
+      vendorSteps = await dueVendorErasureSteps(result, limit, streamReady);
+      await drainVendors(vendorSteps.slice(0, 1), Number.POSITIVE_INFINITY);
+    });
+    if (streamReady) {
+      await drainStream(runDeadlineMs);
     } else {
-      result.streamUnconfigured += await prisma.streamRevocationOutbox.count({
-        where: streamRevocationDueWhere(new Date()),
+      await attempt("Stream revocations", async () => {
+        result.streamUnconfigured += await prisma.streamRevocationOutbox.count({
+          where: streamRevocationDueWhere(new Date()),
+        });
       });
     }
+    await attempt("vendor steps", () =>
+      drainVendors(vendorSteps.slice(1), runDeadlineMs),
+    );
   } finally {
-    await oldestStep;
+    await finalizeCompletedErasureRequests(settledRequestIds, limit);
   }
-  await drainVendorErasureRetries(
-    vendorSteps.slice(1),
-    result,
-    settledRequestIds,
-    runStartedAt + SWEEP_START_DEADLINE_MS,
-  );
-  await finalizeCompletedErasureRequests(settledRequestIds, limit);
   if (result.streamUnconfigured > 0) await reportStreamUnconfigured(result);
 
   // #1270 review — a sweep that left enforcement unlanded did not succeed.
@@ -673,14 +693,15 @@ async function redriveRevocationRow(
 }
 
 /**
- * Stops starting rows at `runDeadlineMs`, and before a seat, refund or block row once
- * less than its minimum slice is left; an unstarted row stays due for the next run.
+ * Stops starting rows at `startUntilMs` or `runDeadlineMs`, and before a seat, refund or block
+ * row once less than its minimum slice is left; an unstarted row stays due for the next run.
  */
 async function drainErasureRevocations(
   result: ModerationRetryResult,
   limit: number,
   settledRequestIds: Set<string>,
   runDeadlineMs: number,
+  startUntilMs: number,
 ): Promise<void> {
   if (!prisma.streamRevocationOutbox?.findMany) return;
   const now = new Date();
@@ -719,6 +740,7 @@ async function drainErasureRevocations(
     redriveAccessRevocation,
   };
   for (const row of rows) {
+    if (Date.now() >= startUntilMs) return;
     if (!canStartRevocationRow(row.kind, runDeadlineMs)) return;
     await recordRevocationOutcome({
       row,
@@ -774,19 +796,6 @@ async function dueVendorErasureSteps(
     ],
     take: limit,
   });
-}
-
-/** Waits for `work` to settle, but not past `untilMs`; the work itself goes on, and its failure is the caller's to await. */
-async function settledBy(
-  work: Promise<unknown>,
-  untilMs: number,
-): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const cut = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, Math.max(0, untilMs - Date.now()));
-  });
-  await Promise.race([Promise.allSettled([work]), cut]);
-  clearTimeout(timer);
 }
 
 /** Claims and re-drives each step, stopping before one that would start past `runDeadlineMs`. */

@@ -459,7 +459,7 @@ describe("retryModerationEnforcement", () => {
 
   it("drains the erasure revocation outbox and marks a landed row SENT", async () => {
     findMany.mockResolvedValue([]);
-    outboxFindMany.mockResolvedValue([
+    outboxFindMany.mockResolvedValueOnce([
       {
         id: "retry-1",
         kind: "ERASURE_REVOKE",
@@ -947,10 +947,12 @@ describe("retryModerationEnforcement", () => {
       attempts: 5,
       erasureRequest: { userId: "u-erased" },
     };
-    outboxFindMany.mockImplementation(async () => [{ ...row }]);
+    let due = true;
+    outboxFindMany.mockImplementation(async () => (due ? [{ ...row }] : []));
     outboxUpdateMany.mockImplementation(
       async ({ data }: { data: { attempts: number } }) => {
         row.attempts = data.attempts;
+        due = false;
         return { count: 1 };
       },
     );
@@ -973,6 +975,7 @@ describe("retryModerationEnforcement", () => {
     expect(Sentry.captureException).toHaveBeenCalledTimes(1);
 
     // The next daily attempt still fails: retried again, not reported again.
+    due = true;
     const second = await retryModerationEnforcement();
 
     expect(outboxUpdateMany).toHaveBeenCalledTimes(2);
@@ -1124,7 +1127,7 @@ describe("retryModerationEnforcement", () => {
         nextRetryAt: new Date(1_000),
         createdAt: new Date(),
       };
-      outboxFindMany.mockResolvedValue([seat]);
+      outboxFindMany.mockResolvedValueOnce([seat]);
       outboxCount.mockResolvedValue(1);
       mockStreamConfigured = false;
       const warn = jest
@@ -1302,58 +1305,109 @@ describe("a vendor erasure pass that outlasts the run", () => {
     },
   );
 
-  it("does not hold up a due revocation: the slow step runs on beside it, once, under its claim", async () => {
-    jest.useFakeTimers();
+  const dueRevocation = {
+    id: "revoke-1",
+    kind: "SEAT_ACCESS_REVOKE",
+    erasureRequestId: null,
+    userId: "u9",
+    counterpartUserId: null,
+    planType: "WEBINAR",
+    planId: "wp-9",
+    attempts: 0,
+    nextRetryAt: null,
+    createdAt: new Date(),
+    erasureRequest: null,
+  };
+
+  it("does not hold up a due revocation, which goes first", async () => {
+    const started = Date.now();
+    mockRedriveStoredFiles.mockImplementationOnce(async () => {
+      jest.spyOn(Date, "now").mockReturnValue(started + 17_000);
+      return { kind: "sent" };
+    });
+    outboxFindMany.mockResolvedValueOnce([dueRevocation]);
+
+    await retryModerationEnforcement();
+
+    expect(Date.now()).toBe(started + 17_000);
+    expect(redrive).toHaveBeenCalledTimes(1);
+  });
+
+  it("gets its turn once the Stream queue has had its slice, and the queue the rest of the run", async () => {
+    let now = Date.now();
+    jest.spyOn(Date, "now").mockImplementation(() => now);
+    const order: string[] = [];
+    const row = (id: string) => ({
+      ...dueRevocation,
+      id,
+      userId: id,
+      kind: "DM_REMOVE",
+    });
+    outboxFindMany
+      .mockResolvedValueOnce([row("a"), row("b")])
+      .mockResolvedValueOnce([row("b")]);
+    redrive.mockImplementation(async ({ userId }: { userId: string }) => {
+      order.push(userId);
+      now += 7_500;
+      return null;
+    });
+    mockRedriveStoredFiles.mockImplementation(async (_db, userId) => {
+      order.push(userId);
+      return { kind: "sent" };
+    });
+
     try {
-      const started = Date.now();
-      const at: Record<string, number> = {};
-      mockRedriveStoredFiles.mockImplementationOnce(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 17_000));
-        at.stepEnded = Date.now() - started;
-        return { kind: "sent" };
-      });
-      redrive.mockImplementationOnce(async () => {
-        at.revoked = Date.now() - started;
-        return null;
-      });
-      outboxFindMany.mockResolvedValueOnce([
-        {
-          id: "revoke-1",
-          kind: "SEAT_ACCESS_REVOKE",
-          erasureRequestId: null,
-          userId: "u9",
-          counterpartUserId: null,
-          planType: "WEBINAR",
-          planId: "wp-9",
-          attempts: 0,
-          nextRetryAt: null,
-          createdAt: new Date(),
-          erasureRequest: null,
-        },
+      await retryModerationEnforcement();
+    } finally {
+      redrive.mockReset().mockResolvedValue(null);
+    }
+
+    expect(order).toEqual(["a", "u-large", "b", "u-next"]);
+  });
+
+  it.each([["the Stream drain"], ["the vendor read"], ["an action row"]])(
+    "a failure of %s is reported once and stops neither the other drains nor the completions",
+    async (failing) => {
+      const down = new Error("timeout exceeded when trying to connect");
+      if (failing === "the Stream drain") {
+        outboxFindMany.mockRejectedValueOnce(down).mockRejectedValueOnce(down);
+      } else {
+        outboxFindMany.mockResolvedValueOnce([dueRevocation]);
+      }
+      if (failing === "the vendor read") {
+        vendorOutboxFindMany.mockReset().mockRejectedValueOnce(down);
+      }
+      if (failing === "an action row") {
+        findMany.mockResolvedValueOnce([
+          failedBan({
+            sideEffects: {
+              stream: "ok",
+              collaboratorRevocation: "failed",
+              collaborationsRemoved: [],
+            },
+          }),
+        ]);
+        update.mockRejectedValueOnce(down);
+      }
+      (prisma.erasureRequest.findMany as jest.Mock).mockResolvedValueOnce([
+        { id: "er-settled" },
       ]);
 
-      let finished = false;
-      const run = retryModerationEnforcement().then(() => {
-        finished = true;
-      });
-      await jest.advanceTimersByTimeAsync(16_000);
+      const result = await retryModerationEnforcement();
 
-      // Attempted with its minimum slice of the run left; the step's row holds only its claim.
-      expect(at.revoked).toBeLessThanOrEqual(11_000);
-      expect(finished).toBe(false);
-      expect(vendorOutboxUpdate.mock.calls).toEqual([[claimOf("large")]]);
-
-      await jest.advanceTimersByTimeAsync(2_000);
-      await run;
-      expect(at.stepEnded).toBe(17_000);
-      expect(mockRedriveStoredFiles).toHaveBeenCalledTimes(1);
-      expect(vendorOutboxUpdate.mock.calls.at(-1)?.[0]).toMatchObject({
-        data: { status: "SENT" },
-      });
-    } finally {
-      jest.useRealTimers();
-    }
-  });
+      expect(redrive).toHaveBeenCalledTimes(
+        failing === "the Stream drain" ? 0 : 1,
+      );
+      expect(mockRedriveStoredFiles).toHaveBeenCalledTimes(
+        failing === "the vendor read" ? 0 : 2,
+      );
+      expect(erasureRequestUpdateMany).toHaveBeenCalledWith(
+        completes("er-settled"),
+      );
+      expect(result.success).toBe(false);
+      expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("skips a step another attempt claimed first", async () => {
     vendorOutboxUpdate.mockResolvedValueOnce({ count: 0 });
