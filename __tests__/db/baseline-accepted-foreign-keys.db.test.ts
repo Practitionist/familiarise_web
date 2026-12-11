@@ -30,28 +30,28 @@ const relations = (...specs: string[]): Relation[] =>
 
 /** Columns a parent row needs: the append-only guard refuses to delete a log row younger than two years. */
 const PARENT_VALUES: Record<string, Record<string, unknown>> = {
-  ops_action_logs: { createdAt: new Date("2020-01-01T00:00:00Z") },
+  OpsActionLog: { createdAt: new Date("2020-01-01T00:00:00Z") },
 };
 
 const RESTRICT = relations(
   "OrganizationPayout <- OrganizationEarnings.releasedFromPayoutId",
   "Payment <- ParkedCapture.paymentId",
-  "ops_action_logs <- ops_action_proposals.executedOpsActionLogId",
+  "OpsActionLog <- OpsActionProposal.executedOpsActionLogId",
   "Payment <- PaymentLeg.paymentId",
   "Payment <- ReferralCreditUsage.paymentId",
   "ReferralCredit <- ReferralCreditUsage.creditId",
   "Payment <- ExpertCustomerRelationship.firstPaymentId",
-  "organizations <- Payment.organizationId",
-  "organizations <- Payment.hostOrganizationId",
+  "Organization <- Payment.organizationId",
+  "Organization <- Payment.hostOrganizationId",
   "BillingAccount <- Payment.billingAccountId",
-  "users <- Referral.referredUserId",
-  "Referral <- ConsultantFeeWaiver.referralId",
+  "User <- Referral.referredUserId",
+  "Referral <- ExpertFeeWaiver.referralId",
   "ConsultationPlan <- Consultation.consultationPlanId",
-  "SubscriptionPlan <- Subscription.subscriptionPlanId",
+  "MentorshipPlan <- Mentorship.mentorshipPlanId",
   "WebinarPlan <- Webinar.webinarPlanId",
   "ClassPlan <- Class.classPlanId",
-  "ConsulteeProfile <- Consultation.requestedById",
-  "ConsulteeProfile <- Subscription.requestedById",
+  "LearnerProfile <- Consultation.requestedById",
+  "LearnerProfile <- Mentorship.requestedById",
   "Refund <- CreditNote.refundId",
   "Dispute <- CreditNote.disputeId",
   "OverageEvent <- CreditNote.overageEventId",
@@ -61,8 +61,8 @@ const RESTRICT = relations(
 );
 
 const SET_NULL = relations(
-  "organizations <- org_workspace_profiles.defaultLandingOrganizationId",
-  "users <- ModerationReport.assignedToId",
+  "Organization <- OrgWorkspaceProfile.defaultLandingOrganizationId",
+  "User <- ModerationReport.assignedToId",
 );
 
 const NEW_KEYS = [...RESTRICT.slice(0, 3), ...RESTRICT.slice(-6), ...SET_NULL];
