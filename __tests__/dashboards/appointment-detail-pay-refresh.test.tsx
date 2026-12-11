@@ -14,10 +14,10 @@ import { QueryClientProvider, focusManager } from "@tanstack/react-query";
 
 import { makeQueryClient } from "@/providers/ReactQueryProvider";
 import {
-  AWAITING_PAYMENT_POLL_MS,
   awaitsPayment,
   useAppointmentDetailQuery,
 } from "@/components/appointments/detail/use-appointment-detail-query";
+import { AWAITING_PAYMENT_POLL_MS } from "@/lib/dashboard/pay-prompt-refresh";
 import type { TScopedAppointmentDetail } from "@/lib/data/appointment-detail";
 
 const NOW = Date.now();

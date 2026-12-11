@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 
 import { KeyValueList } from "@/components/dashboard/Section";
@@ -49,6 +49,17 @@ async function fetchApprovalPayments(): Promise<{
   return res.json() as Promise<{ approvalPayments: ApprovalPayment[] }>;
 }
 
+/** Refetches on every return while a live link is listed, fresh or not; never polls. */
+export const approvalPaymentsQuery = queryOptions({
+  queryKey: ["approval-payments"],
+  queryFn: fetchApprovalPayments,
+  staleTime: 30_000,
+  refetchOnWindowFocus: (query): boolean | "always" =>
+    query.state.data?.approvalPayments.some((p) => !p.isExpired)
+      ? "always"
+      : true,
+});
+
 /** The pay link's deadline in words, with its India-time instant one hover away. */
 function deadline(p: ApprovalPayment) {
   const when = formatDistanceToNow(new Date(p.expiresAt), { addSuffix: true });
@@ -74,12 +85,7 @@ export function AwaitingPaymentPanel({
   onOpenBooking,
 }: Readonly<{ onOpenBooking: (appointmentId: string) => void }>) {
   const [request, setRequest] = useState<ApprovalPayment | null>(null);
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["approval-payments"],
-    queryFn: fetchApprovalPayments,
-    staleTime: 30_000,
-    refetchOnWindowFocus: true,
-  });
+  const { data, isLoading, error, refetch } = useQuery(approvalPaymentsQuery);
 
   const columns: ResponsiveColumn<ApprovalPayment>[] = [
     {
