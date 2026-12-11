@@ -13,6 +13,7 @@ import {
 } from "@/lib/payments/tax/tds-service";
 import { istFilingDate } from "@/lib/compliance/ist-period";
 import { MAX_PAGE_SIZE, pageNumberSchema } from "@/lib/backoffice/list-paging";
+import { searchId } from "@/schemas/common/id";
 
 function notFoundIfGated() {
   if (!ENABLE_TDS_ADMIN_VIEW) {
@@ -93,6 +94,7 @@ async function readConsultantsPage(
   let matched: Set<string> | null = null;
   if (query.q) {
     const contains = { contains: query.q, mode: "insensitive" as const };
+    const id = searchId(query.q);
     const [profileHits, orgHits] = await Promise.all([
       allProfileIds.length
         ? prisma.expertProfile.findMany({
@@ -100,7 +102,7 @@ async function readConsultantsPage(
             where: {
               id: { in: allProfileIds },
               OR: [
-                { id: contains },
+                ...(id ? [{ id }] : []),
                 { user: { name: contains } },
                 ...(showPii ? [{ user: { email: contains } }] : []),
                 { taxInfo: { panLast4: contains } },

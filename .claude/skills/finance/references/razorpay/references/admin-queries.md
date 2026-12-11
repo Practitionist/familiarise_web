@@ -6,7 +6,7 @@ Read-only SQL queries against this repository's Prisma/PostgreSQL schema (`prism
 
 ## 1. PostgreSQL / Prisma Diagnostic Queries (Read-Only)
 
-All money columns in Postgres are stored in **integer paise (`BigInt`)** (`amount`, `originalAmount`, `taxAmount`, `amountPaise`, `consultantSharePaise`, etc.). Divide by `100.0` for display in `₹`.
+All money columns in Postgres are stored in **integer paise (`BigInt`)** (`amountPaise`, `originalAmountPaise`, `taxAmountPaise`, `expertSharePaise`, etc.). Divide by `100.0` for display in `₹`.
 
 ### 1.1 Recent Payments & Gateway Identifiers
 
@@ -18,9 +18,9 @@ SELECT
   "paymentGateway",
   "paymentIntent"     AS razorpay_order_id,
   "gatewayPaymentId"  AS razorpay_payment_id,
-  amount / 100.0      AS gross_inr,
-  "originalAmount" / 100.0 AS base_inr,
-  "taxAmount" / 100.0 AS gst_inr,
+  "amountPaise" / 100.0      AS gross_inr,
+  "originalAmountPaise" / 100.0 AS base_inr,
+  "taxAmountPaise" / 100.0 AS gst_inr,
   "createdAt"
 FROM "Payment"
 WHERE "paymentGateway" = 'RAZORPAY'
@@ -34,15 +34,15 @@ LIMIT 25;
 SELECT
   "eventId",
   "eventType",
-  processed,
+  "isProcessed",
   "deferCount",
   error,
-  "createdAt",
+  "receivedAt",
   "processedAt"
 FROM "WebhookEvent"
-WHERE provider = 'razorpay'
-  AND (processed = false OR error IS NOT NULL)
-ORDER BY "createdAt" DESC
+WHERE provider = 'RAZORPAY'
+  AND ("isProcessed" = false OR error IS NOT NULL)
+ORDER BY "receivedAt" DESC
 LIMIT 50;
 ```
 
@@ -86,22 +86,22 @@ WHERE d.status IN ('NEEDS_RESPONSE', 'WARNING_NEEDS_RESPONSE', 'UNDER_REVIEW', '
 ORDER BY d."dueAt" ASC NULLS LAST;
 ```
 
-### 1.5 Consultant & Organization Payouts In Flight
+### 1.5 Expert & Organization Payouts In Flight
 
 ```sql
 SELECT
-  'CONSULTANT'          AS payee_type,
+  'EXPERT'              AS payee_type,
   id,
-  "consultantProfileId" AS payee_id,
+  "expertProfileId"    AS payee_id,
   status,
   method,
-  amount / 100.0        AS payout_inr,
+  "amountPaise" / 100.0 AS payout_inr,
   "providerPayoutId"    AS razorpayx_payout_id,
   "idempotencyKey",
   "failureReason",
   "createdAt",
   "updatedAt"
-FROM "ConsultantPayout"
+FROM "ExpertPayout"
 WHERE status IN ('PENDING', 'APPROVED', 'PROCESSING')
 UNION ALL
 SELECT
@@ -109,7 +109,7 @@ SELECT
   id,
   "organizationId"      AS payee_id,
   status,
-  method,
+  NULL::"PayoutMethod"  AS method,
   "amountPaise" / 100.0 AS payout_inr,
   "gatewayPayoutId"     AS razorpayx_payout_id,
   "idempotencyKey",

@@ -81,8 +81,8 @@ COMMIT;
 **Setup (QA-ONLY emulation, owner-approved; salvaged from old 019 Phase 5):** a cancelled-shape booking with its marker as in MO-56, plus the placeholder a timed-out first attempt would leave:
 
 ```sql
-INSERT INTO "Refund" (id, "amountPaise", currency, status, "refundId", "dedupeKey", "paymentGateway", "paymentId", "updatedAt")
-VALUES (gen_random_uuid(), :amount, 'INR', 'PENDING', 'pending_qa-MO-59', 'cancel:' || :aid || ':' || :pid, 'RAZORPAY', :pid, now()) RETURNING id;
+INSERT INTO "Refund" (id, "amountPaise", status, "refundId", "dedupeKey", "paymentGateway", "paymentId", "updatedAt")
+VALUES (uuidv7(), :amount, 'PENDING', 'pending_qa-MO-59', 'cancel:' || :aid || ':' || :pid, 'RAZORPAY', :pid, now()) RETURNING id;
 ```
 
 **Steps:** NEEDS-OWNER-RUN `retry-auto-refunds`, then `reconcile-refunds`.
@@ -149,7 +149,7 @@ journals 1, earnings 1, legs 1, status `SUCCEEDED`; the occurrence non-tentative
 **Probe further:** the route stores `WebhookEvent."eventId"` as `<event type>:<entity id>:<event id>` (for example `payment.captured:pay_…:qa-MO-63-1`), taking the event id from the header only when it is 1 to 64 letters, digits, `_` or `-`, and a body hash otherwise; confirm each posted delivery's row exists under its `qa-` id before cleanup. Record every event id and entity id the owner posts in this folder, and retire only those, never by prefix (another run's fixtures share the ids). The match is on the last part and the entity together, so a real gateway event, which ends in its own `evt_` id, can never match:
 
 ```sql
-UPDATE "WebhookEvent" SET error = 'permanent: qa fixture', processed = true, "processedAt" = now()
+UPDATE "WebhookEvent" SET error = 'permanent: qa fixture', "isProcessed" = true, "processedAt" = now()
 WHERE split_part("eventId", ':', 3) IN ('qa-MO-63-1', 'qa-MO-63-2' /* plus the ids posted in MO-64, MO-65, MO-70 and MO-71 */)
   AND split_part("eventId", ':', 2) IN (:postedEntityIds);
 ```
@@ -251,7 +251,7 @@ Run MQ-1 for each, and the MO-63 count query read as journals 1, earnings N, leg
 
 ```sql
 SELECT array_agg("cycleOrdinal" ORDER BY "cycleOrdinal") AS ordinals,
-       sum("grossAmountPaise") AS gross, count(*) FILTER (WHERE "holdUntil" IS NOT NULL) AS held
+       sum("grossAmountPaise") AS gross, count(*) FILTER (WHERE "holdUntilAt" IS NOT NULL) AS held
 FROM "ExpertEarnings" WHERE "paymentId" = :pid;
 ```
 

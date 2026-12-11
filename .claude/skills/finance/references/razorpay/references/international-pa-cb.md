@@ -2,6 +2,8 @@
 
 **When to load**: Enabling or debugging international card acceptance, Apple Pay, PayPal via Razorpay, MoneySaver Export Virtual Accounts (`USD`/`EUR`/`GBP`), multi-currency `currency` orders, RBI PA-CB limits (`₹25,00,000`), purpose codes (`P1006` / `P0802`), or automated FIRS / e-FIRA generation.
 
+**Not at launch.** The owner decided on 11 December 2026 to launch in India, in rupees, with every buyer taxed as a buyer in India, and to sell abroad later (`docs/decisions/2026-12-11-launch-in-india-in-rupees.md`). This file is background for that later work; nothing here is enabled at launch.
+
 See also: [`docs/finance/10-money-in/04-razorpay-gateway-and-currency.md`](../../../../../../docs/finance/10-money-in/04-razorpay-gateway-and-currency.md).
 
 ---

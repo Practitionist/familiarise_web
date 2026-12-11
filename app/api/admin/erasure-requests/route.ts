@@ -44,14 +44,24 @@ export async function GET(req: NextRequest) {
       take: limit,
       include: {
         user: { select: { id: true, name: true, email: true, erasedAt: true } },
+        _count: {
+          select: { vendorErasureRetries: { where: { vendor: "ACCOUNT" } } },
+        },
         ...OWED_STEPS_INCLUDE,
       },
     }),
     prisma.erasureRequest.count({ where }),
   ]);
   const data = requests.map(
-    ({ vendorErasureRetries, streamRevocationRetries, ...request }) => ({
+    ({
+      vendorErasureRetries,
+      streamRevocationRetries,
+      _count,
+      ...request
+    }) => ({
       ...request,
+      // Only a deletion the account holder made stages the removal of the account row.
+      selfService: _count.vendorErasureRetries > 0,
       // Why an open request is still open.
       owedSteps: describeOwedSteps(
         vendorErasureRetries,

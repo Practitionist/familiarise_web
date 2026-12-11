@@ -30,6 +30,10 @@ it("lists the files, recordings and products that erasure deletes or keeps", () 
   expect(text).toContain(
     "profile photos, intro video, certificate files and verification documents",
   );
+  expect(text).toContain("the cover images of your own plans and products");
+  expect(text).toContain(
+    "A privacy complaint you made stays on file, and so does a report about you that we have not decided yet.",
+  );
   expect(text).toContain(
     "recordings of your one-to-one sessions and trials, whether you hosted or attended them",
   );
