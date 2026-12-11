@@ -265,6 +265,7 @@ async function issueTopUpRefund(
   listed: ListedTopUp,
   availablePaise: number,
   reason: string,
+  options: { keySuffix?: string; failureReportedByCaller?: boolean } = {},
 ): Promise<WalletRefundLine | null> {
   const { topUp, existing } = listed;
   const refundedPaise = sumAmounts(
@@ -283,26 +284,43 @@ async function issueTopUpRefund(
       walletRefundKey: walletRefundKey(topUp.billingAccountId, topUp.id),
     },
     // Razorpay keys allow no colons; the top-up id alone fixes the account.
-    idempotencyKey: `wallet-refund_${topUp.id}`,
+    idempotencyKey: `wallet-refund_${topUp.id}${options.keySuffix ?? ""}`,
+    failureReportedByCaller: options.failureReportedByCaller,
   });
   return lineOf(topUp, created, false);
 }
 
 /**
- * Refunds one top-up's whole capture under the refund-remaining door's keys,
- * so the two can never refund the same top-up twice.
+ * Sends back to the card whatever the gateway has not refunded of a late
+ * capture; with no `reason`, only reads. The gateway's own list is read first,
+ * so a refund whose answer was lost is never repeated, and one it failed is sent
+ * again under a key of its own. Books nothing: `refunds` are the succeeded ones.
  */
-export async function refundTopUpCapture(
+export async function returnLateCapture(
   topUp: RefundableTopUp,
-  reason: string,
-): Promise<WalletRefundLine | null> {
-  const line = await issueTopUpRefund(
-    { topUp, existing: [], prior: undefined },
-    topUp.amountPaise,
-    reason,
-  );
-  if (line) await bookIfSucceeded(line, topUp);
-  return line;
+  reason: string | null,
+): Promise<{ returned: boolean; refunds: WalletRefundLine[] }> {
+  const existing = await listRazorpayRefunds(topUp.gatewayPaymentId, 100);
+  const lines = existing.map((r) => lineOf(topUp, r, true));
+  if (reason !== null) {
+    const failedCount = existing.filter(
+      (r) => r.status !== "SUCCEEDED" && r.status !== "PENDING",
+    ).length;
+    const sent = await issueTopUpRefund(
+      { topUp, existing, prior: undefined },
+      topUp.amountPaise,
+      reason,
+      {
+        keySuffix: failedCount > 0 ? `_${failedCount}` : "",
+        // Retried every 15 minutes: the sweep's run result is the one report.
+        failureReportedByCaller: true,
+      },
+    );
+    if (sent) lines.push(sent);
+  }
+  const refunds = lines.filter((l) => l.status === "SUCCEEDED");
+  const returnedPaise = refunds.reduce((sum, l) => sum + l.amountPaise, 0);
+  return { returned: returnedPaise >= topUp.amountPaise, refunds };
 }
 
 type Stop = NonNullable<RefundRemainingResult["stoppedOn"]>;
