@@ -38,6 +38,7 @@ jest.mock("../../lib/stream-client", () => ({
   }),
   getStreamVideoClient: () => ({
     video: {
+      queryCalls: async () => ({ calls: [] }),
       call: () => ({ listRecordings: async () => ({ recordings: [] }) }),
     },
   }),
