@@ -47,7 +47,7 @@ function row(index: number, completionStatus: string) {
 function wrapperWith(statuses: string[]) {
   return {
     organizationId: null,
-    payment: [{ id: "pay-1" }],
+    payments: [{ id: "pay-1" }],
     mentorship: {
       id: "sub-1",
       status: "APPROVED",

@@ -181,7 +181,7 @@ it("reads a case's decisions, remedies, holds, evidence requests and recipients 
       proposedById: admin.userId,
       amountPaise: BigInt(40_000),
       reason: "The session dropped halfway",
-      approved: true,
+      isApproved: true,
       decidedAt: new Date(),
       decidedById: admin.userId,
       refundId: refund.id,
@@ -208,7 +208,7 @@ it("reads a case's decisions, remedies, holds, evidence requests and recipients 
     data: {
       expertProfileId: host.expertProfileId,
       paymentId,
-      grossAmount: BigInt(PRICE_PAISE),
+      grossAmountPaise: BigInt(PRICE_PAISE),
       platformFeePaise: BigInt(20_000),
       expertSharePaise: BigInt(80_000),
       status: "HELD",
@@ -367,7 +367,7 @@ it.each([
       data: {
         amountPaise: BigInt(0),
         originalAmountPaise: BigInt(30_000),
-        paymentMethod: "credits",
+        paymentMethod: "NONE",
         paymentIntent: `free_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",

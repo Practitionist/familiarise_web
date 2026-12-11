@@ -49,7 +49,7 @@ function seed(
     hostCancelledAt: null,
     voidedAt: null,
     seatsSettledAt: null,
-    meeting: { endedReason: "session_timeout" },
+    meeting: { endedReason: "SESSION_TIMEOUT" },
     appointment: { mentorshipId: subscriptionId },
   };
   const payment: Row = {
@@ -104,7 +104,7 @@ describe("a plan with two dated tranches and one learner-absent session", () => 
       hostCancelledAt: null,
       voidedAt: null,
       seatsSettledAt: null,
-      meeting: { endedReason: "session_timeout" },
+      meeting: { endedReason: "SESSION_TIMEOUT" },
       appointment: { mentorshipId: "sub_1" },
       ...over,
     });
@@ -125,11 +125,11 @@ describe("a plan with two dated tranches and one learner-absent session", () => 
         ],
       },
     };
-    const tranche = (cycleOrdinal: number, holdUntil: Date | null): Row => ({
+    const tranche = (cycleOrdinal: number, holdUntilAt: Date | null): Row => ({
       id: `ce_cycle_${cycleOrdinal}`,
       status: "PENDING",
       cycleOrdinal,
-      holdUntil,
+      holdUntilAt,
       expertSharePaise: 80_000,
       expertProfile: { user: { name: "C", email: "c@x" } },
       payment,
@@ -143,7 +143,7 @@ describe("a plan with two dated tranches and one learner-absent session", () => 
     organizationEarnings.rows.splice(0, organizationEarnings.rows.length, {
       id: "oe_plan",
       status: "PENDING",
-      holdUntil: PAST,
+      holdUntilAt: PAST,
       orgSharePaise: 10_000,
       organization: { name: "Host org" },
       payment,

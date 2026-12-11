@@ -30,8 +30,8 @@ A "webhook" here is one row in `WebhookOutbox` — that table
 **is** the queue (no SQS/RabbitMQ; the platform runs on Netlify/Vercel
 where a first-class queue is a paid tier — `worker.ts` header, `4b4ce31`).
 A domain event inserts a `PENDING` row inside the _same_ transaction as
-the business mutation, then a 1-minute cron drains it, signs it, POSTs
-it, and walks the backoff schedule on failure. The signature header is
+the business mutation, then the ticker drains it every 15 minutes, signs
+it, POSTs it, and walks the backoff schedule on failure. The signature header is
 `t=<unix-seconds>,v1=<sha256-hex>` — Stripe's scheme, so a receiver
 ports its verifier mentally.
 
@@ -40,27 +40,27 @@ sequenceDiagram
     autonumber
     participant Route as Domain event<br/>(e.g. invoice.issued)
     participant DB as WebhookOutbox<br/>(the queue)
-    participant Worker as runDispatchTick<br/>(1-min cron)
+    participant Worker as runDispatchTick<br/>(every 15 min)
     participant Rcv as Receiver endpoint
 
     Route->>DB: insert row · status=PENDING<br/>(inside the caller's tx)
     Note over Route,DB: dispatch.ts never HTTPs out — a slow<br/>receiver must not gate the OWNER's click
-    loop every 1 min, MAX_BATCH=50, due rows
+    loop every 15 min, MAX_BATCH=50, due rows
         Worker->>DB: claim row → status=IN_FLIGHT<br/>(soft lock — 2nd tick skips)
-        Worker->>Worker: sign body → t=…,v1=…<br/>(10s REQUEST_TIMEOUT_MS)
+        Worker->>Worker: sign body → t=…,v1=…<br/>(4.5s REQUEST_TIMEOUT_MS)
         Worker->>Rcv: POST application/json + X-Familiarise-Signature
         alt 2xx
             Rcv-->>Worker: 200
-            Worker->>DB: status=SUCCESS · deliveredAt<br/>endpoint.failureCount=0
+            Worker->>DB: status=SENT · deliveredAt<br/>endpoint.failureCount=0
         else 4xx (≠408/429) — malformed
             Rcv-->>Worker: 400/403/404/410
             Worker->>DB: status=FAILED (no retry)<br/>re-sending won't change it
         else 5xx / 408 / 429 / timeout / network
             Rcv-->>Worker: 503 (or hang → abort)
             alt attempts < 5
-                Worker->>DB: status=RETRY · nextRetryAt += backoff<br/>(1m → 5m → 30m → 2h → 8h)
+                Worker->>DB: status=RETRY · nextRetryAt += backoff<br/>(1m → 5m → 30m → 2h)
             else attempts == 5
-                Worker->>DB: status=FAILED (terminal)<br/>~10h36m total wall-clock
+                Worker->>DB: status=DEAD_LETTER (terminal)<br/>at least 2h36m after the first attempt
             end
         end
     end
@@ -93,8 +93,8 @@ every receiver.
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `member.added`     | `POST /api/organizations/invitations/accept` (invite accept), OIDC SSO JIT auto-join (`lib/sso/jit-membership.ts`), and admin `SUSPENDED → ACTIVE` reactivation                     | `{ membershipId, userId, role, previousStatus?, source? }`                                                     |
 | `member.removed`   | `DELETE /api/organizations/[orgId]/members/[memberId]`, admin `ACTIVE → SUSPENDED` suspension, and DPDP erasure deprovisioning                                                      | `{ membershipId, userId?, role, previousStatus, reason?, source? }`                                            |
-| `invoice.issued`   | `POST .../billing-account/invoices` (`issueImmediately=true`), `PATCH .../invoices/[invoiceId]` (`DRAFT → ISSUED`), subscription invoice cron, and monthly accrual rollup           | `{ invoiceId, invoiceNumber, totalPaise, displayCurrency, dueDate, purchaseOrderId?, contractId? }`            |
-| `invoice.paid`     | Razorpay payment webhook flips invoice status to `PAID`                                                                                                                             | `{ invoiceId, invoiceNumber, paidPaise, paymentId, settledAt }`                                                |
+| `invoice.issued`   | `POST .../billing-account/invoices` (`issueImmediately=true`), `PATCH .../invoices/[invoiceId]` (`DRAFT → ISSUED`), subscription invoice cron, and monthly accrual rollup           | `{ invoiceId, invoiceNumber, totalPaise, currency, dueDate, purchaseOrderId?, contractId? }`                   |
+| `invoice.paid`     | Razorpay payment webhook flips invoice status to `PAID`                                                                                                                             | `{ invoiceId, invoiceNumber, paidPaise, currency, paymentId, settledAt }`                                      |
 | `payout.completed` | RazorpayX `payout.processed` webhook → status PAID                                                                                                                                  | `{ payoutId, totalPaise, currency, payoutReference, settledAt }`                                               |
 | `payout.failed`    | RazorpayX `payout.failed` OR `payout.reversed` webhook                                                                                                                              | `{ payoutId, reason, lastError }`                                                                              |
 | `contract.signed`  | Contract activation across `POST .../contracts` (`ACTIVE`), `PATCH .../contracts/[contractId]` (`DRAFT → ACTIVE`), `POST .../contracts/[contractId]/supersede`, and auto-renew cron | `{ contractId, billingAccountId, status, signedAt, effectiveFrom, effectiveTo, supersededContractId, reason }` |
@@ -268,37 +268,52 @@ secrets the whole time.
 Worker schedule (`lib/enterprise/outbound-webhooks/worker.ts`,
 `runDispatchTick`; `MAX_ATTEMPTS = 5`):
 
-| Attempt | Outcome on transient failure | Cumulative wall-clock |
-| ------: | ---------------------------- | --------------------- |
-|       1 | RETRY, `nextRetryAt` +1m     | 1m                    |
-|       2 | RETRY, +5m                   | 6m                    |
-|       3 | RETRY, +30m                  | 36m                   |
-|       4 | RETRY, +2h                   | 2h 36m                |
-|       5 | RETRY, +8h                   | 10h 36m               |
-|       6 | (`attempts ≥ 5`) → `FAILED`  | terminal              |
+| Attempt | Outcome on transient failure | Earliest next attempt after the first |
+| ------: | ---------------------------- | ------------------------------------- |
+|       1 | RETRY, `nextRetryAt` +1m     | 1m                                    |
+|       2 | RETRY, +5m                   | 6m                                    |
+|       3 | RETRY, +30m                  | 36m                                   |
+|       4 | RETRY, +2h                   | 2h 36m                                |
+|       5 | `DEAD_LETTER`                | terminal                              |
 
-Total wall-clock from first attempt to FAILED is ~10h 36m, which is
-why the 9h replay window has headroom to spare. Each delivery POST
-carries a 10-second timeout (`REQUEST_TIMEOUT_MS`); a hung receiver is
-aborted and treated as a transient network error.
+At least 2h 36m pass from the first attempt to `DEAD_LETTER`, and more in
+practice: the drainer runs every 15 minutes, so each retry waits for the
+next run after its `nextRetryAt`, and the waits carry ±15% jitter. Each
+attempt is signed afresh, so the 5-minute receiver replay window is never
+stretched by the ladder. Each delivery POST carries a 4.5-second timeout
+(`REQUEST_TIMEOUT_MS`); a hung receiver is aborted and treated as a
+transient network error.
+
+**Worked example.** An endpoint answers 503 to every attempt. The first
+attempt runs at 10:00 and the row becomes `RETRY` with `nextRetryAt`
+10:01; the 10:15 run retries it (attempt 2, `nextRetryAt` about 10:20),
+the 10:30 run makes attempt 3 (`nextRetryAt` about 11:00), the 11:00 run
+makes attempt 4 (`nextRetryAt` about 13:00), and the 13:00 run makes
+attempt 5, which writes `DEAD_LETTER`. The same endpoint answering 410
+at 10:00 would have been `FAILED` at once.
 
 Outcome classification per attempt:
 
-- **2xx** → `SUCCESS`, stamp `deliveredAt`, reset `endpoint.failureCount`.
+- **2xx** → `SENT`, stamp `deliveredAt`, reset `endpoint.failureCount`.
 - **4xx except 408 / 429** (`400`, `403`, `404`, `410`, …) → `FAILED`
   immediately, no retry — the receiver told us the request is malformed
   and re-sending the same body + signature won't change the outcome.
 - **5xx / 408 / 429 / network error / timeout** → `RETRY` with the next
-  backoff slot, OR `FAILED` if attempt 5 just ran.
+  backoff slot, OR `DEAD_LETTER` if attempt 5 just ran.
 
 If the endpoint was `PAUSED`/`DISABLED` after a delivery was queued,
 the worker marks that delivery `FAILED` with a descriptive error —
 the operator's explicit pause wins over the retry schedule.
 
-`WebhookOutbox.status` is the `DeliveryStatus` enum:
+`WebhookOutbox.status` is the shared `OutboxStatus` enum (every outbox
+table uses it; the sets live in `lib/outbox/status.ts`):
 `PENDING` (first attempt due) → `IN_FLIGHT` (soft lock during the POST;
-a second tick observing IN_FLIGHT skips the row) → `SUCCESS` | `RETRY`
-| `FAILED`.
+a second tick observing IN_FLIGHT skips the row) → `SENT` | `RETRY`
+| `FAILED` | `DEAD_LETTER`. `FAILED` means the receiver permanently
+rejected the delivery or its endpoint was switched off; `DEAD_LETTER`
+means the retries ran out. Both, and `SENT`, can be redelivered by an
+operator. A `RETRY` row always carries a `nextRetryAt`: the sidecar CHECK
+`outbound_webhook_retry_has_due_time` refuses one without it.
 
 The soft lock is hardened against two failure modes (#812). A worker that
 crashes mid-POST would otherwise leave a row stuck in `IN_FLIGHT` forever,
@@ -379,3 +394,14 @@ Every CRUD action and every delivery final state writes to
 
 Filter for these in the audit-log export when investigating
 integrator-reported issues.
+
+## Deprecated & Superseded Approaches
+
+- **`DeliveryStatus` and its `SUCCESS` value.** The webhook table now uses
+  the shared `OutboxStatus`, and a delivered row is `SENT`
+  ([decision record](../../decisions/2026-12-08-outbox-status-unification.md)).
+  The deliveries list returns the new value to the organisation's dashboard.
+- **"A delivery ends `FAILED` after its last attempt, about 10 h 36 min
+  after the first."** The worker has always written `DEAD_LETTER` on the
+  fifth failed attempt, so the ladder stops at 2 h; the 8-hour slot it
+  described was never reached and has been removed from `BACKOFF_MS`.

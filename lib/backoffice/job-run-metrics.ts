@@ -8,7 +8,11 @@ import {
   readIdleCompletions,
   type IdleCompletion,
 } from "@/lib/cron/idle-skips";
-import { jobEnvironment } from "@/lib/cron/run-outcome";
+import {
+  jobEnvironment,
+  runOutcomeSchema,
+  type RunOutcome,
+} from "@/lib/cron/run-outcome";
 import { freshnessBudgetMinutes } from "@/lib/cron/operational-health";
 import {
   JOB_SCHEDULES,
@@ -20,7 +24,7 @@ import {
 
 export const METRICS_DAYS = 7;
 
-/** The environments a run row records in `result.environment`, one per deploy kind. */
+/** The environments a run row records in its `environment` column, one per deploy kind. */
 export const metricsEnvironmentSchema = z.enum([
   "production",
   "preview",
@@ -53,13 +57,13 @@ export interface JobRunMetric {
   jobName: string;
   runs: number;
   succeeded: number;
-  /** COMPLETED rows whose outcome is `attention`: findings with no item failing, counted in `succeeded`. */
+  /** COMPLETED rows whose outcome is ATTENTION: findings with no item failing, counted in `succeeded`. */
   attention: number;
-  /** FAILED rows whose outcome is `partial`: the run finished with some items failing. */
+  /** FAILED rows whose outcome is PARTIAL: the run finished with some items failing. */
   partial: number;
   /** FAILED rows of every other outcome. */
   failed: number;
-  /** CANCELLED rows with outcome `held`: another run held the lease. */
+  /** CANCELLED rows with outcome HELD: another run held the lease. */
   held: number;
   /** CANCELLED rows that stood down for another reason: a config skip, a maintenance refusal or a pause. */
   skipped: number;
@@ -160,8 +164,8 @@ export interface MetricInputs {
   counts: {
     jobName: string;
     status: string;
-    /** `result.outcome`, null on rows written before outcomes were recorded. */
-    outcome: string | null;
+    /** Null only on a run row still RUNNING. */
+    outcome: RunOutcome | null;
     count: number;
     itemsProcessed: number;
   }[];
@@ -192,10 +196,10 @@ export function buildJobRunMetrics(input: MetricInputs): JobRunMetrics {
       mine.filter(match).reduce((s, c) => s + c.count, 0);
     const failedRows = sum((c) => c.status === "FAILED");
     const partial = sum(
-      (c) => c.status === "FAILED" && c.outcome === "partial",
+      (c) => c.status === "FAILED" && c.outcome === "PARTIAL",
     );
     const cancelled = sum((c) => c.status === "CANCELLED");
-    const held = sum((c) => c.status === "CANCELLED" && c.outcome === "held");
+    const held = sum((c) => c.status === "CANCELLED" && c.outcome === "HELD");
     const pct = input.percentiles.find((p) => p.jobName === jobName);
     const idle = input.idle?.find((i) => i.jobName === jobName);
     const last = newerOf(
@@ -210,7 +214,7 @@ export function buildJobRunMetrics(input: MetricInputs): JobRunMetrics {
       runs: mine.reduce((s, c) => s + c.count, 0),
       succeeded: sum((c) => c.status === "COMPLETED"),
       attention: sum(
-        (c) => c.status === "COMPLETED" && c.outcome === "attention",
+        (c) => c.status === "COMPLETED" && c.outcome === "ATTENTION",
       ),
       partial,
       failed: failedRows - partial,
@@ -251,7 +255,7 @@ export function buildJobRunMetrics(input: MetricInputs): JobRunMetrics {
 const CountRow = z.object({
   jobName: z.string(),
   status: z.string(),
-  outcome: z.string().nullable(),
+  outcome: runOutcomeSchema.nullable(),
   count: z.number(),
   itemsProcessed: z.number(),
 });
@@ -285,13 +289,13 @@ export async function readJobRunMetrics(
 
   const counts = z.array(CountRow).parse(
     await prisma.$queryRaw(Prisma.sql`
-      SELECT "jobName", "status"::text AS status, "result"->>'outcome' AS outcome,
+      SELECT "jobName", "status"::text AS status, "outcome"::text AS outcome,
         count(*)::int AS "count",
         coalesce(sum("itemsProcessed"), 0)::int AS "itemsProcessed"
       FROM "SystemJobExecution"
       WHERE "startedAt" >= ${since}
         AND "jobName" <> ${TICK_CLAIM_JOB}
-        AND "result"->>'environment' = ${environment}
+        AND "environment" = ${environment}
       GROUP BY 1, 2, 3`),
   );
   const percentiles = z.array(PercentileRow).parse(
@@ -302,7 +306,7 @@ export async function readJobRunMetrics(
       FROM "SystemJobExecution"
       WHERE "startedAt" >= ${since}
         AND "jobName" <> ${TICK_CLAIM_JOB}
-        AND "result"->>'environment' = ${environment}
+        AND "environment" = ${environment}
         AND "durationMs" IS NOT NULL
         AND "status" IN ('COMPLETED', 'FAILED')
       GROUP BY "jobName"`),
@@ -316,7 +320,7 @@ export async function readJobRunMetrics(
       FROM "SystemJobExecution"
       WHERE "startedAt" >= ${since}
         AND "jobName" <> ${TICK_CLAIM_JOB}
-        AND "result"->>'environment' = ${environment}
+        AND "environment" = ${environment}
       GROUP BY 1, 2`),
   );
   // A partial run ran to the end, the same rule the freshness budgets use.
@@ -324,12 +328,9 @@ export async function readJobRunMetrics(
     by: ["jobName"],
     where: {
       jobName: { not: TICK_CLAIM_JOB },
-      OR: [
-        { status: "COMPLETED" },
-        { status: "FAILED", result: { path: ["outcome"], equals: "partial" } },
-      ],
+      OR: [{ status: "COMPLETED" }, { status: "FAILED", outcome: "PARTIAL" }],
       startedAt: { gte: lookback },
-      result: { path: ["environment"], equals: environment },
+      environment,
     },
     _max: { endedAt: true },
   });

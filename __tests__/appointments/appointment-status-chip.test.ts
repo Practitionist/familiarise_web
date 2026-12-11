@@ -103,7 +103,7 @@ describe("appointmentStatusChip", () => {
           {
             ...occurrence,
             meetingEndedAt: new Date(past.getTime() + 1_800_000),
-            meetingEndedReason: "call_ended",
+            meetingEndedReason: "CALL_ENDED",
           },
         ],
       }),

@@ -87,7 +87,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
       (prisma.appointment.findFirst as jest.Mock).mockResolvedValueOnce({
         id: "apt-1",
         cancellationPolicy: null,
-        payment: [
+        payments: [
           {
             id: "pay-1",
             amountPaise: 10000,
@@ -140,7 +140,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
       (prisma.appointment.findFirst as jest.Mock).mockResolvedValueOnce({
         id: "apt-1",
         cancellationPolicy: null,
-        payment: [
+        payments: [
           {
             id: "pay-1",
             amountPaise: 10000,
@@ -174,8 +174,8 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
     });
   });
 
-  describe("F-4.8 — Trial soft-cancel releases occurrences and stampTrialEarningsOnCancel stamps holdUntil", () => {
-    it("releases trial occurrences in softCancelTrialAppointmentInTx and stamps holdUntil on both expertEarnings and organizationEarnings in stampTrialEarningsOnCancel", async () => {
+  describe("F-4.8 — Trial soft-cancel releases occurrences and stampTrialEarningsOnCancel stamps holdUntilAt", () => {
+    it("releases trial occurrences in softCancelTrialAppointmentInTx and stamps holdUntilAt on both expertEarnings and organizationEarnings in stampTrialEarningsOnCancel", async () => {
       const tx = {
         appointmentOccurrence: {
           findMany: jest.fn().mockResolvedValue([
@@ -216,7 +216,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
             .mockResolvedValueOnce([]),
           findFirst: jest.fn().mockResolvedValue({ createdAt: new Date(0) }),
           aggregate: jest.fn().mockResolvedValue({
-            _sum: { expertSharePaise: 9e9, refundedShareAmount: 0 },
+            _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
           }),
         },
         organizationEarnings: {
@@ -240,23 +240,23 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
       expect(tx.expertEarnings.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            holdUntil: null,
+            holdUntilAt: null,
             payment: { appointmentId: "apt-trial-1" },
           }),
-          data: { holdUntil: expect.any(Date) },
+          data: { holdUntilAt: expect.any(Date) },
         }),
       );
       expect(tx.organizationEarnings.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            holdUntil: null,
+            holdUntilAt: null,
             payment: { appointmentId: "apt-trial-1" },
           }),
-          data: { holdUntil: expect.any(Date) },
+          data: { holdUntilAt: expect.any(Date) },
         }),
       );
 
-      // Idempotent second call when holdUntil is already non-null
+      // Idempotent second call when holdUntilAt is already non-null
       const secondStamped = await stampTrialEarningsOnCancel(tx as never, {
         appointmentId: "apt-trial-1",
       });
@@ -265,7 +265,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
   });
 
   describe("F-4.9 & F-4.13 (User Decision A4) — Subscription cancellation stamps both consultant & organization earnings", () => {
-    it("stamps holdUntil on remaining unstamped consultant tranches and organization earnings and is idempotent on repeat calls", async () => {
+    it("stamps holdUntilAt on remaining unstamped consultant tranches and organization earnings and is idempotent on repeat calls", async () => {
       const now = new Date("2026-06-10T10:00:00.000Z");
       const tx = {
         expertEarnings: {
@@ -279,7 +279,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
             .mockResolvedValueOnce([]),
           findFirst: jest.fn().mockResolvedValue({ createdAt: new Date(0) }),
           aggregate: jest.fn().mockResolvedValue({
-            _sum: { expertSharePaise: 9e9, refundedShareAmount: 0 },
+            _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
           }),
         },
         organizationEarnings: {
@@ -301,22 +301,22 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
           where: expect.objectContaining({
             paymentId: "pay-sub-1",
             cycleOrdinal: { not: null },
-            holdUntil: null,
+            holdUntilAt: null,
           }),
-          data: { holdUntil: expect.any(Date) },
+          data: { holdUntilAt: expect.any(Date) },
         }),
       );
       expect(tx.organizationEarnings.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
             paymentId: "pay-sub-1",
-            holdUntil: null,
+            holdUntilAt: null,
           }),
-          data: { holdUntil: expect.any(Date) },
+          data: { holdUntilAt: expect.any(Date) },
         }),
       );
 
-      // Second call is a no-op once holdUntil is already stamped
+      // Second call is a no-op once holdUntilAt is already stamped
       const secondCount = await stampTranchesOnCancel(tx as never, {
         paymentId: "pay-sub-1",
         now,

@@ -6,6 +6,7 @@
  * payment id, and takes the order out of the reconcile pass so it is not read again.
  */
 import "./harness-capture-doors";
+import { newId } from "../../../lib/ids/new-id";
 import prisma from "../../../lib/prisma";
 import {
   afterWork,
@@ -197,10 +198,10 @@ it.each([
 it("the closed-order arm reaches the order however many older closed orders other suites left behind", async () => {
   const buyer = await seedSeatBuyer();
   const leftBehind = Array.from({ length: 60 }, (_, i) => ({
-    id: `closed-left-behind-${seat0}-${i}`,
+    id: newId(),
     amountPaise: BigInt(0),
     originalAmountPaise: BigInt(0),
-    paymentMethod: "card",
+    paymentMethod: "CARD" as const,
     paymentIntent: `order_left_behind_${seat0}_${i}`,
     paymentGateway: "RAZORPAY" as const,
     paymentStatus: "EXPIRED" as const,

@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { newId } from "@/lib/ids/new-id";
+import { firstIdAt, newId } from "@/lib/ids/new-id";
 
 const V7 =
   /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -42,4 +42,13 @@ it("keeps sorting in mint order when the clock steps back", () => {
   const after = newId();
   expect(after > before).toBe(true);
   expect(after.slice(0, 13)).toBe(before.slice(0, 13));
+});
+
+it("firstIdAt is the smallest v7 of its millisecond: every id minted then sorts at or after it", () => {
+  clock += 1_000;
+  freezeAt(clock);
+  const floor = firstIdAt(clock);
+  expect(floor).toMatch(V7);
+  expect(newId() >= floor).toBe(true);
+  expect(firstIdAt(clock - 1) < floor).toBe(true);
 });

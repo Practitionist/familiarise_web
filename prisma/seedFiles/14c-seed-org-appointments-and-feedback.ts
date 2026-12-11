@@ -3,7 +3,6 @@ import {
   AppointmentFeedbackRole,
   AppointmentStatus,
   BookingSource,
-  Currency,
   EarningRole,
   EarningStatus,
   OccurrenceCompletionStatus,
@@ -14,6 +13,7 @@ import {
   ParticipantStatus,
   PaymentGateway,
   PaymentLegSource,
+  PaymentMethod,
   PaymentStatus,
 } from "@prisma/client";
 import prisma from "../../lib/prisma";
@@ -34,7 +34,7 @@ interface SeedCompletedOrgConsultationArgs {
   endsAt: Date;
   requestedAt: Date;
   totalPricePaise: number;
-  paymentMethod: string;
+  paymentMethod: PaymentMethod;
   seedTag: string;
   legs: Array<{
     source: PaymentLegSource;
@@ -95,7 +95,6 @@ async function seedCompletedOrgConsultation(
       amountPaise: args.totalPricePaise,
       originalAmountPaise: args.totalPricePaise,
       taxAmountPaise: 0,
-      currency: Currency.INR,
       paymentMethod: args.paymentMethod,
       paymentIntent: `pi_seed_${args.seedTag}_${shortAppointmentId}`,
       gatewayPaymentId: `pay_seed_${args.seedTag}_${shortAppointmentId}`,
@@ -147,7 +146,7 @@ async function seedCompletedOrgConsultation(
       orgSharePaise: args.orgSharePaise,
       expertSharePaise: args.expertSharePaise,
       status: EarningStatus.READY,
-      holdUntil: new Date(args.endsAt.getTime() + dayMs),
+      holdUntilAt: new Date(args.endsAt.getTime() + dayMs),
     },
   });
 
@@ -210,7 +209,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       include: {
         memberships: {
           where: {
-            role: "EXPERT",
+            persona: "EXPERT",
             status: "ACTIVE",
             expertProfileId: { not: null },
           },
@@ -284,7 +283,6 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
         description: "Enterprise coaching consultation session.",
         durationInHours: 1,
         pricePaise,
-        priceCurrency: Currency.INR,
         language: "English",
         level: "ADVANCED",
         visibility: organizationId ? "ORG_AND_PUBLIC" : "PUBLIC",
@@ -306,7 +304,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
   // -------------------------------------------------------------------------
   const wiproLearners = wipro.memberships.filter(
     (m) =>
-      m.role === "LEARNER" &&
+      m.persona === "LEARNER" &&
       m.user.learnerProfile &&
       m.programAssignments.length > 0,
   );
@@ -361,7 +359,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       endsAt,
       requestedAt: new Date(startsAt.getTime() - 3 * dayMs),
       totalPricePaise,
-      paymentMethod: "INVOICE",
+      paymentMethod: PaymentMethod.NONE,
       seedTag: `wipro_org_${i + 1}`,
       legs: isOverage
         ? [
@@ -400,9 +398,6 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
         engagementsConsumed: 1,
         priceAtBookingPaise: totalPricePaise,
         wasOverage: isOverage,
-        platformBpsAtBooking: 1000,
-        orgBpsAtBooking: 1000,
-        expertBpsAtBooking: 8000,
         appointmentIds: [appointment.id],
       },
     });
@@ -413,7 +408,6 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
         membershipId: learnerMembership.id,
         paymentId: payment.id,
         engagementsConsumed: 1,
-        minutesConsumed: 60,
         priceAtBookingPaise: totalPricePaise,
         wasOverage: isOverage,
         notes: "Seed: Wipro enterprise consultation booking",
@@ -437,7 +431,6 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
           basePaise: overagePaise,
           surchargePaise: 0,
           marginalPaise: overagePaise,
-          currency: Currency.INR,
           chargeStatus: OverageChargeStatus.ACCRUED,
           paymentId: payment.id,
         },
@@ -479,7 +472,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       endsAt,
       requestedAt: new Date(startsAt.getTime() - 2 * dayMs),
       totalPricePaise: pricePaise,
-      paymentMethod: "CARD",
+      paymentMethod: PaymentMethod.CARD,
       seedTag: "learnpro_host",
       legs: [
         {
@@ -501,12 +494,12 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
   // -------------------------------------------------------------------------
   const iitStudents = iitMadras.memberships.filter(
     (m) =>
-      m.role === "LEARNER" &&
+      m.persona === "LEARNER" &&
       m.user.learnerProfile &&
       m.programAssignments.length > 0,
   );
   const iitExperts = iitMadras.memberships.filter(
-    (m) => m.role === "EXPERT" && m.expertProfile !== null,
+    (m) => m.persona === "EXPERT" && m.expertProfile !== null,
   );
 
   if (iitStudents.length > 0 && iitExperts.length > 0) {
@@ -543,7 +536,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       endsAt,
       requestedAt: new Date(startsAt.getTime() - 2 * dayMs),
       totalPricePaise: pricePaise,
-      paymentMethod: "WALLET",
+      paymentMethod: PaymentMethod.NONE,
       seedTag: "iitm_hybrid",
       legs: [
         {
@@ -569,13 +562,12 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
             account: {
               kind: "WALLET",
               organizationId: iitMadras.id,
-              currency: "INR",
             },
             direction: "DEBIT",
             amountPaise: pricePaise,
           },
           {
-            account: { kind: "PLATFORM_FEE", currency: "INR" },
+            account: { kind: "PLATFORM_FEE" },
             direction: "CREDIT",
             amountPaise: platformFeePaise,
           },
@@ -583,7 +575,6 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
             account: {
               kind: "ORG_PAYABLE",
               organizationId: iitMadras.id,
-              currency: "INR",
             },
             direction: "CREDIT",
             amountPaise: orgSharePaise,
@@ -603,9 +594,6 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
         engagementsConsumed: 1,
         priceAtBookingPaise: pricePaise,
         wasOverage: false,
-        platformBpsAtBooking: 1500,
-        orgBpsAtBooking: 8500,
-        expertBpsAtBooking: 0,
         appointmentIds: [appointment.id],
       },
     });
@@ -616,7 +604,6 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
         membershipId: studentMembership.id,
         paymentId: payment.id,
         engagementsConsumed: 1,
-        minutesConsumed: 60,
         priceAtBookingPaise: pricePaise,
         wasOverage: false,
         notes: "Seed: IIT Madras credit-pool consultation booking",

@@ -74,11 +74,11 @@ function hourWindow(now: Date): string {
 
 async function pendingRecipients(ref: string, officer: string, limit: number) {
   const rows: unknown = await prisma.$queryRaw(Prisma.sql`
-    SELECT u.id, u.email FROM "users" u
-    WHERE (u.role = ${PlatformRole.ADMIN}::"UserRole" OR lower(u.email) = lower(${officer}))
+    SELECT u.id, u.email FROM "User" u
+    WHERE (u.role = ${PlatformRole.ADMIN}::"PlatformRole" OR lower(u.email) = lower(${officer}))
       AND btrim(u.email) <> ''
       AND NOT EXISTS (
-        SELECT 1 FROM "FailedEmail" f
+        SELECT 1 FROM "EmailOutbox" f
         WHERE f."entityRef" = ${ref} AND f.recipient = u.email
       )
     ORDER BY u.id ASC LIMIT ${limit}

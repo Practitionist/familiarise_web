@@ -37,6 +37,7 @@ import {
 } from "@/lib/storage/profile-folders";
 import { storagePathFromPublicUrl } from "@/lib/storage/public-object-url";
 import { removeObjects } from "@/lib/supabase-storage-core";
+import { isId } from "@/schemas/common/id";
 
 // Grace period before deleting orphaned files (days)
 const ORPHAN_GRACE_PERIOD_DAYS = 7;
@@ -319,9 +320,7 @@ async function setMissingFlag(
   if (ids.length === 0) return;
   const args = {
     where: { id: { in: ids } },
-    data: missing
-      ? { isStorageMissing: true, missingDetectedAt: new Date() }
-      : { isStorageMissing: false, missingDetectedAt: null },
+    data: missing ? { isStorageMissing: true } : { isStorageMissing: false },
   };
   if (table === "appointmentDocument") {
     await prisma.appointmentDocument.updateMany(args);
@@ -599,7 +598,7 @@ async function erasedOwnerPaths(
   let kind: ProfileFolderOwner["kind"] | null = null;
   for (const { path } of listed) {
     const owner = profileFolderOwner(bucket, path);
-    if (!owner) continue;
+    if (!owner || !isId(owner.id)) continue;
     // A bucket's folders name one kind of owner.
     kind = owner.kind;
     byOwner.set(owner.id, [...(byOwner.get(owner.id) ?? []), path]);

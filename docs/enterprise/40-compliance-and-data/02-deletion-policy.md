@@ -76,7 +76,8 @@ When a data subject exercises their right to erasure under the DPDP Act 2023, th
 The implementation is a tombstone scrub:
 
 - `User` row stays (financial records depend on it). Identifiable fields (`name`, `email`, `phoneNumber`, `image`) are overwritten with deterministic tombstones: `email = erased-<hash>@erased.invalid`, `name = ERASED_<hash>`.
-- `LearnerProfile` / `ConsultantProfile` rows stay; free-text fields (`bio`, `linkedIn`) are nulled.
+- `LearnerProfile` / `ExpertProfile` rows stay; their free text, links and preferences are nulled.
+- Work history, education, certificates and achievements are deleted, whether or not the account row stays. [What an erasure does to each table](../../compliance/02-dpdp-and-privacy.md#what-an-erasure-does-to-each-table-under-an-account) lists the rest.
 - `Membership` status flips to `ERASED` (new enum value, additive).
 - BetterAuth `Session` / `Account` rows ARE hard-deleted (Case 1).
 - `OrgAuditLog.details` JSON is scrubbed in-place for rows mentioning the erased user.
@@ -144,10 +145,77 @@ The flow runs through four steps and a self-imposed clock.
 2. An admin reviews the queue via `GET /api/admin/erasure-requests`.
 3. The admin processes a request via
    `POST /api/admin/erasure-requests/[id]/process`, which flips the
-   status to IN_PROGRESS, runs `scrubUser`, and marks the row COMPLETED.
+   status to IN_PROGRESS, re-arms any dead-lettered vendor erasure step,
+   runs `scrubUser`, and marks the row COMPLETED only once no
+   `StreamRevocationOutbox` or `VendorErasureOutbox` step of the request is
+   owed (`completeErasureRequestIfSettled` in
+   `lib/compliance/erasure/request-completion.ts`, one conditional write that
+   the retry sweep uses too). Each external side effect is a step row: Novu,
+   Stream, Razorpay, and `STORAGE` for the user's stored files, which the
+   sweep retries by re-running the deletions (`retryErasedUserStoredFiles`,
+   safe to repeat). The `STORAGE` step settles only once a fresh listing of
+   every owner folder, R2 recording prefix and Stream recording comes back
+   without the user's files; a folder is emptied by listing it again from
+   the start until nothing is left, never by paging through it while
+   deleting, because offset pages shift as objects go. An empty listing only
+   counts three hours after the scrub (`LATE_WRITE_WINDOW_MS` in
+   `lib/compliance/erasure/storage-hold.ts`), because an upload URL or a
+   recording copy that began before it could still write a file until then;
+   see "How long an erasure takes" below. While a step is owed
+   the request stays IN_PROGRESS, the route answers 202 with the owed steps
+   (vendor steps and Stream revocations), and a repeat call is allowed. An
+   attempt that fails after another attempt or the sweep settled the work
+   changes nothing: a failure never moves a `SENT` step or Stream revocation
+   back, a second scrub of the same request never resets a settled step, and
+   the route writes the request's status only while it is still PENDING or
+   IN_PROGRESS, answering 409 when it is already COMPLETED or REJECTED. A
+   storage bucket is created on its first upload, so one that does not exist
+   yet counts as empty; any other listing error keeps the step owed.
 4. Alternatively the admin rejects the request via
    `POST /api/admin/erasure-requests/[id]/reject` with a required
-   `reason` — for example, the user has an open financial dispute.
+   `reason` — for example, the user has an open financial dispute. Only a
+   PENDING request can be rejected. Whoever starts the erasure, an admin or
+   the account holder, first moves the request to IN_PROGRESS with a
+   conditional write, so a rejection that arrives later matches nothing and
+   answers 409. The reverse holds too: when the rejection lands first, an
+   admin's run rolls back and scrubs nothing
+   (`ErasureRequestClosedError`), and the person's own deletion opens a new
+   request, because the choice to delete is theirs.
+
+##### Deleting your own account
+
+`DELETE /api/user/[id]` is the account holder's own button. It refuses first, with a 409, while money is in flight, while they are the only owner of an organisation, or while they hold or host a live booking. Then it runs the same `scrubUser`, which opens the erasure request itself, already `IN_PROGRESS` and in the same transaction, so every vendor step is a row the retry sweep finishes. If the person already had an open request, it is used instead.
+
+Such a request carries one step more, `ACCOUNT`, which runs last. Once every other step is confirmed, the sweep removes the scrubbed account row, and the request stays as evidence with no user. The row stays, pseudonymous, when a record we must keep hangs off it (`hasRetainedHistory` in `lib/compliance/erasure/account-removal.ts`), a privacy complaint they made or a report against them that nobody has decided included, or a foreign key refuses the delete. It goes last because the rows under it are the only index to the person's files.
+
+The route answers 202 with a plain list of what is still being removed, and 200 `COMPLETED` only when no request of theirs is open and no step is owed on any of them. In the compliance queue the request reads "Deleted by the account holder". The decision record is [2026-12-11-self-service-deletion-erasure-request.md](../../decisions/2026-12-11-self-service-deletion-erasure-request.md).
+
+##### How long an erasure takes
+
+The person's own rows are scrubbed at once. The request itself stays
+`IN_PROGRESS` for about three hours, because a file can still arrive from
+something that started before the scrub: a Supabase signed upload URL works
+for two hours after it was issued, an R2 upload URL for one, and a running
+recording copy for up to 12 minutes. When the three hours are over the retry
+sweep deletes whatever landed, checks that nothing is left, and completes the
+request. Waiting spends none of the step's six attempts, and the compliance
+page says under the request's status what it is waiting for and until when.
+
+| What happens                                           | When the request completes                                                            |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Nothing arrives late                                   | 3 h to 3 h 30 min after the scrub (the sweep runs every 30 minutes)                   |
+| The closing check finds a recording that slipped in    | It is deleted and the wait runs once more: up to 7 h                                  |
+| Storage, R2 or Stream is down during the closing check | The check is retried after 1 min, 5 min, 30 min, 2 h and 8 h                          |
+| It is still down after six attempts                    | Never by itself: the step is dead-lettered until an admin processes the request again |
+
+For example, an admin processes a request at 10:00. The learner had opened a
+profile-photo upload at 09:59, and the browser sends the photo at 11:30. The
+photo lands in the private staging bucket, where no page can show it. At 13:15
+the sweep deletes it, finds every folder empty and marks the request
+`COMPLETED`.
+
+This wait is well inside our 30-day promise, and the DPDP Rules set no
+deadline that it could miss.
 
 Our **30-day erasure turnaround is an internal service standard, not a
 statutory deadline.** The DPDP Rules 2025 fix no fixed response time for
@@ -319,16 +387,16 @@ Each org-namespaced delete route is audited against the four-case deletion polic
 
 Out of this epic's scope but observed during the grep:
 
-| Route                                              | Entity              | Action      | Verdict                                                                                                                                                                                                                                                                                         |
-| -------------------------------------------------- | ------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DELETE /plans/webinars/[webinarPlanId]`           | `WebinarPlan`       | hard-delete | REVIEW — plans carry booking history; should be soft-delete via `isActive` flag                                                                                                                                                                                                                 |
-| `DELETE /plans/classes/[classPlanId]`              | `ClassPlan`         | hard-delete | REVIEW — same                                                                                                                                                                                                                                                                                   |
-| `DELETE /plans/consultations/[consultationPlanId]` | `ConsultationPlan`  | hard-delete | REVIEW — same                                                                                                                                                                                                                                                                                   |
-| `DELETE /plans/subscriptions/[subscriptionPlanId]` | `SubscriptionPlan`  | hard-delete | REVIEW — same                                                                                                                                                                                                                                                                                   |
-| `DELETE /user/[id]`                                | `User`              | hard-delete | REVIEW — user hard-delete should be gated to DPDP §12 only; general self-delete should be soft                                                                                                                                                                                                  |
-| `DELETE /user/consultants/[id]`                    | `ConsultantProfile` | hard-delete | REVIEW — profiles are long-lived; soft-delete via `isActive` recommended                                                                                                                                                                                                                        |
-| `DELETE /user/consultees/[id]`                     | `LearnerProfile`    | hard-delete | OK for the guard — owner-only, refuses while the buyer has live bookings (400 `ACTIVE_APPOINTMENTS_BLOCK_DELETE`) or any payment (400 `MONEY_HISTORY_BLOCKS_DELETE`, which points to whole-account deletion); REVIEW for the lack of a soft delete, because `LearnerProfile` has no `deletedAt` |
-| `DELETE /events/webinars/[webinarId]`              | `Webinar`           | hard-delete | REVIEW — events have booking history                                                                                                                                                                                                                                                            |
+| Route                                              | Entity              | Action                                            | Verdict                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------------------------- | ------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DELETE /plans/webinars/[webinarPlanId]`           | `WebinarPlan`       | hard-delete                                       | REVIEW — plans carry booking history; should be soft-delete via `isActive` flag                                                                                                                                                                                                                                                                                                                                                              |
+| `DELETE /plans/classes/[classPlanId]`              | `ClassPlan`         | hard-delete                                       | REVIEW — same                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `DELETE /plans/consultations/[consultationPlanId]` | `ConsultationPlan`  | hard-delete                                       | REVIEW — same                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `DELETE /plans/subscriptions/[subscriptionPlanId]` | `SubscriptionPlan`  | hard-delete                                       | REVIEW — same                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `DELETE /user/[id]`                                | `User`              | scrubbed in place; the sweep removes the row last | OK: the row goes only when nothing must be kept, see [Deleting your own account](#deleting-your-own-account)                                                                                                                                                                                                                                                                                                                                 |
+| `DELETE /user/consultants/[id]`                    | `ConsultantProfile` | hard-delete                                       | REVIEW — profiles are long-lived; soft-delete via `isActive` recommended                                                                                                                                                                                                                                                                                                                                                                     |
+| `DELETE /user/consultees/[id]`                     | `LearnerProfile`    | hard-delete                                       | OK for the guard — owner-only, refuses while the buyer has live bookings (400 `ACTIVE_APPOINTMENTS_BLOCK_DELETE`) or any payment (400 `MONEY_HISTORY_BLOCKS_DELETE`, which points to whole-account deletion), or any request it ever made (409 `BOOKING_HISTORY_BLOCKS_DELETE`, also when the `Restrict` key refuses a request committed after the count); REVIEW for the lack of a soft delete, because `LearnerProfile` has no `deletedAt` |
+| `DELETE /events/webinars/[webinarId]`              | `Webinar`           | hard-delete                                       | REVIEW — events have booking history                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 **Follow-up work**: each REVIEW row above is a candidate for a small refactor PR. None are urgent for the enterprise launch — the routes work today, they just have a policy mismatch that will bite us later. Track under the `Enterprise` + `tech-debt` labels.
 

@@ -1,5 +1,6 @@
 import type { CollaboratorType } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
+import { OUTBOX_DRAINABLE, OUTBOX_OWED } from "@/lib/outbox/status";
 import {
   enqueueStreamRevocationRetries,
   intentNotBefore,
@@ -74,10 +75,10 @@ async function settleIntents(
         kind,
         planId,
         userId: { in: userIds },
-        status: { in: ["PENDING", "FAILED"] },
+        status: { in: [...OUTBOX_DRAINABLE] },
         nextRetryAt: generation,
       },
-      data: { status: "SUCCEEDED", completedAt: new Date() },
+      data: { status: "SENT", completedAt: new Date() },
     });
   } catch (error) {
     // The rows stay owed; the sweep re-drives them and finds nothing left to remove.
@@ -100,11 +101,11 @@ async function settleSeatIntents(
       where: {
         erasureRequestId: null,
         kind: "SEAT_ACCESS_REVOKE",
-        status: { in: ["PENDING", "FAILED"] },
+        status: { in: [...OUTBOX_DRAINABLE] },
         nextRetryAt: generation,
         OR: seats,
       },
-      data: { status: "SUCCEEDED", completedAt: new Date() },
+      data: { status: "SENT", completedAt: new Date() },
     });
   } catch (error) {
     // The rows stay owed; the sweep re-drives them and finds nothing left to remove.
@@ -298,7 +299,7 @@ async function seatStaffUserIds(ctx: SeatContext): Promise<Set<string>> {
   );
   if (hostProfileIds.length > 0) {
     const hosts = await prisma.user.findMany({
-      where: { expertProfileId: { in: hostProfileIds } },
+      where: { expertProfile: { id: { in: hostProfileIds } } },
       select: { id: true },
     });
     for (const host of hosts) staff.add(host.id);
@@ -474,7 +475,7 @@ async function loadSeatCursors(
         kind: "SEAT_ACCESS_REVOKE",
         planId: appointmentId,
         userId: { in: userIds },
-        status: { not: "SUCCEEDED" },
+        status: { in: [...OUTBOX_OWED] },
       },
       select: { id: true, userId: true, resumeAfter: true, updatedAt: true },
     });
@@ -510,7 +511,7 @@ async function saveSeatCursors(
       try {
         await prisma.streamRevocationOutbox.updateMany({
           where: {
-            status: { not: "SUCCEEDED" },
+            status: { in: [...OUTBOX_OWED] },
             OR: rows.map((r) => ({ id: r.id, updatedAt: r.updatedAt })),
           },
           data: { resumeAfter },
@@ -998,10 +999,10 @@ async function recordIntentFailure(
         kind,
         planId,
         userId,
-        status: { in: ["PENDING", "FAILED"] },
+        status: { in: [...OUTBOX_DRAINABLE] },
         nextRetryAt: generation,
       },
-      data: { status: "FAILED", attempts: { increment: 1 }, lastError: error },
+      data: { status: "RETRY", attempts: { increment: 1 }, lastError: error },
     })
     .catch(() => undefined);
 }
@@ -1126,7 +1127,7 @@ async function seatsWithoutOpenSeatIntent(
     where: {
       erasureRequestId: null,
       kind: "SEAT_ACCESS_REVOKE",
-      status: { not: "SUCCEEDED" },
+      status: { in: [...OUTBOX_OWED] },
       OR: refunded.map((s) => ({ planId: s.appointmentId, userId: s.userId })),
     },
     select: { planId: true, userId: true },

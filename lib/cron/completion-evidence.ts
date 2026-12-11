@@ -21,11 +21,9 @@ export function configSkipWhere(
 ): Prisma.SystemJobExecutionWhereInput {
   return {
     status: "CANCELLED",
-    AND: [
-      { result: { path: ["environment"], equals: environment } },
-      { result: { path: ["outcome"], equals: "skipped" } },
-      { result: { path: ["reason"], string_ends_with: CONFIG_SKIP_SUFFIX } },
-    ],
+    outcome: "SKIPPED",
+    environment,
+    result: { path: ["reason"], string_ends_with: CONFIG_SKIP_SUFFIX },
   };
 }
 
@@ -53,7 +51,7 @@ export async function readCompletionEvidence(
   const rows = await db.systemJobExecution.groupBy({
     by: ["jobName", "status"],
     where: {
-      result: { path: ["environment"], equals: environment },
+      environment,
       AND: [
         {
           OR: requirements.map((job) => ({
@@ -64,21 +62,14 @@ export async function readCompletionEvidence(
         {
           OR: [
             { status: "COMPLETED" },
-            {
-              status: "FAILED",
-              result: { path: ["outcome"], equals: "partial" },
-            },
+            { status: "FAILED", outcome: "PARTIAL" },
             {
               status: "CANCELLED",
-              AND: [
-                { result: { path: ["outcome"], equals: "skipped" } },
-                {
-                  result: {
-                    path: ["reason"],
-                    string_ends_with: CONFIG_SKIP_SUFFIX,
-                  },
-                },
-              ],
+              outcome: "SKIPPED",
+              result: {
+                path: ["reason"],
+                string_ends_with: CONFIG_SKIP_SUFFIX,
+              },
             },
           ],
         },
@@ -149,7 +140,7 @@ export async function readStandingConfigSkips(
     where: {
       jobName: { in: current.map((job) => job.jobName) },
       status: { in: ["COMPLETED", "FAILED"] },
-      result: { path: ["environment"], equals: environment },
+      environment,
       startedAt: { gte: since },
     },
     _max: { startedAt: true },

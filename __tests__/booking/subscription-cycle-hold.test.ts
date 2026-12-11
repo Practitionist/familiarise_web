@@ -4,7 +4,7 @@
 
 /**
  * #1766 (PR-Z2) — a subscription's earnings tranches are delivery-enforced
- * escrow. The completion path stamps `holdUntil` on every tranche whose cycle
+ * escrow. The completion path stamps `holdUntilAt` on every tranche whose cycle
  * is now delivered in full and on nothing beyond it; a cancellation stamps
  * whatever is still unstamped so the value the refund leaves behind can pay
  * out, and the refund then consumes the newest tranches first.
@@ -50,7 +50,7 @@ function row(index: number, completionStatus: string) {
 function wrapperWith(statuses: string[], sessionsRefunded = 0) {
   return {
     organizationId: null,
-    payment: [{ id: "pay-1" }],
+    payments: [{ id: "pay-1" }],
     mentorship: {
       id: "sub-1",
       status: "APPROVED",
@@ -90,7 +90,7 @@ function makeTx(
       findMany: jest.fn().mockResolvedValue([{ expertProfileId: "cp-1" }]),
       findFirst: jest.fn().mockResolvedValue({ createdAt: firstPaidAt }),
       aggregate: jest.fn().mockResolvedValue({
-        _sum: { expertSharePaise: 9e9, refundedShareAmount: 0 },
+        _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
       }),
     },
     notificationOutbox: {
@@ -116,8 +116,8 @@ const completed = (n: number) => Array<string>(n).fill("COMPLETED");
 function stampCall(updateMany: jest.Mock) {
   expect(updateMany).toHaveBeenCalledTimes(1);
   return updateMany.mock.calls[0][0] as {
-    where: { cycleOrdinal: { lte: number }; holdUntil: null };
-    data: { holdUntil: Date };
+    where: { cycleOrdinal: { lte: number }; holdUntilAt: null };
+    data: { holdUntilAt: Date };
   };
 }
 
@@ -155,9 +155,9 @@ it("the 4th completion stamps tranche 0 only, anchored on that session's end plu
 
   const call = stampCall(updateMany);
   expect(call.where.cycleOrdinal).toEqual({ lte: 0 });
-  expect(call.where.holdUntil).toBeNull();
+  expect(call.where.holdUntilAt).toBeNull();
   const fourthEnd = row(3, "COMPLETED").endsAt.getTime();
-  expect(call.data.holdUntil).toEqual(
+  expect(call.data.holdUntilAt).toEqual(
     new Date(Math.max(fourthEnd, NOW.getTime()) + HOLD_HOURS * HOUR),
   );
 });
@@ -170,7 +170,7 @@ it("a new expert's tranche waits the extra new-expert days", async () => {
   });
 
   const fourthEnd = row(3, "COMPLETED").endsAt.getTime();
-  expect(stampCall(updateMany).data.holdUntil).toEqual(
+  expect(stampCall(updateMany).data.holdUntilAt).toEqual(
     new Date(
       Math.max(fourthEnd, NOW.getTime()) + HOLD_HOURS * HOUR + 3 * 24 * HOUR,
     ),
@@ -229,13 +229,13 @@ it("the final completion stamps the last tranche even though no bell is due", as
 describe("a void on a plan", () => {
   const unreleased = {
     paymentId: { in: ["pay-1"] },
-    holdUntil: { not: null },
+    holdUntilAt: { not: null },
     OR: [
       { status: { in: ["PENDING", "PENDING_TRUST"] } },
       { status: "HELD", preHoldStatus: { in: ["PENDING", "PENDING_TRUST"] } },
     ],
   };
-  const cleared = (where: object) => [[{ where, data: { holdUntil: null } }]];
+  const cleared = (where: object) => [[{ where, data: { holdUntilAt: null } }]];
 
   async function unstampOn(statuses: string[], planStatus = "APPROVED") {
     const { tx, updateMany } = makeTx(statuses);
@@ -292,19 +292,19 @@ it("cancel after 6: tranche 0 matured and untouched, tranche 1 keeps a stamped r
   await stampTranchesOnCancel(tx as never, { paymentId: "pay-1", now: NOW });
   const cancel = updateMany.mock.calls[0][0] as {
     where: Record<string, unknown>;
-    data: { holdUntil: Date };
+    data: { holdUntilAt: Date };
   };
   expect(cancel.where).toEqual({
     paymentId: "pay-1",
     expertProfileId: "cp-1",
     cycleOrdinal: { not: null },
-    holdUntil: null,
+    holdUntilAt: null,
     OR: [
       { status: { in: ["PENDING", "PENDING_TRUST"] } },
       { status: "HELD", preHoldStatus: { in: ["PENDING", "PENDING_TRUST"] } },
     ],
   });
-  expect(cancel.data.holdUntil).toEqual(
+  expect(cancel.data.holdUntilAt).toEqual(
     new Date(NOW.getTime() + HOLD_HOURS * HOUR),
   );
 
@@ -316,9 +316,9 @@ it("cancel after 6: tranche 0 matured and untouched, tranche 1 keeps a stamped r
     id: `t${k}`,
     cycleOrdinal: k,
     expertSharePaise: pool / 3,
-    refundedShareAmount: 0,
+    refundedSharePaise: 0,
     status: "PENDING",
-    holdUntil: cancel.data.holdUntil,
+    holdUntilAt: cancel.data.holdUntilAt,
   }));
   expect(allocateCycleClawback(tranches, pool / 2)).toEqual([
     { id: "t2", absorbPaise: 4_000 },

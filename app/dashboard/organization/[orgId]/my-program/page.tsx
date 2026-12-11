@@ -34,6 +34,7 @@ import {
   SESSION_TYPE_LABEL,
 } from "@/lib/labels/org-labels";
 import { JOIN_OPENS_LABEL, JOIN_WINDOW_NOTE } from "./join-window-copy";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const OVERAGE_BEHAVIOR_LABEL: Record<string, string> = {
   BLOCK: "Cap is enforced — bookings stop at the limit",
@@ -67,7 +68,7 @@ export default async function MyProgramPage({
       : null;
   const access = await requireOrgAccess(orgId, { readOnly: true });
   // Same grant as the nav item (#1527): the sponsored member's own page.
-  if (access.error || !hasOrgPermission(access.member.role, "myProgram.read")) {
+  if (access.error || !hasOrgPermission(access.member, "myProgram.read")) {
     redirect(`/dashboard/organization/${orgId}/home`);
   }
   // #1527 — a host-only org sponsors nothing: explain instead of a 404
@@ -272,14 +273,14 @@ export default async function MyProgramPage({
               // spent ₹49,500 of a ₹50,000 budget over 3 bookings was shown
               // "49,997 of 50,000 credits remaining · 1% consumed", and then
               // hard-blocked on the next booking. The server meters pools in
-              // paise (`consumedPaise` vs `creditBudgetPerCycle * 100`, see the
+              // paise (`consumedPaise` vs `creditBudgetPaise`, see the
               // schema doc on ProgramAssignment); only LICENSED_SEAT counts
               // engagements. Both are normalised to the pool's own unit here:
               // whole-rupee credits, where 1 credit = ₹1 = 100 paise.
               const isPool = a.program.type === "CREDIT_POOL";
               let cap: number | null = null;
               if (isPool) {
-                cap = pool?.creditBudgetPerCycle ?? null;
+                cap = pool ? pool.creditBudgetPaise / 100 : null;
               } else if (a.program.type === "LICENSED_SEAT") {
                 cap = seat?.coveredEngagementsPerCycle ?? null;
               }
@@ -390,8 +391,6 @@ export default async function MyProgramPage({
                     <p className="mt-2 text-xs text-muted-foreground">
                       Covers:{" "}
                       {a.program.coveredPlanTypes.map(planTypeWord).join(", ")}
-                      {a.program.allowedCategories.length > 0 &&
-                        ` · in ${a.program.allowedCategories.join(", ")}`}
                     </p>
                   )}
 
@@ -574,7 +573,7 @@ export default async function MyProgramPage({
                   <p className="text-xs font-semibold text-muted-foreground mt-2">
                     {formatCurrencyAmount(
                       Number(plan.pricePaise),
-                      plan.priceCurrency,
+                      SETTLEMENT_CURRENCY,
                     )}
                   </p>
                 </Link>

@@ -223,8 +223,6 @@ function orgFundedPayment(intent: string) {
     currency: "INR",
     paymentStatus: "SUCCEEDED",
     paymentGateway: "RAZORPAY",
-    displayCurrencyAtCheckout: null,
-    exchangeRateAtCheckout: null,
     paymentIntent: intent,
   };
 }
@@ -393,30 +391,6 @@ describe("refundBookingPayment", () => {
       where: { id: "refund-row-1", status: "PENDING" },
       data: { status: "SUCCEEDED" },
     });
-  });
-
-  it("records no display currency or rate on its Refund row", async () => {
-    mockPaymentFindUnique
-      .mockResolvedValueOnce({
-        paymentIntent: "org_invoice_1_a",
-        userId: "payer-1",
-      })
-      .mockResolvedValueOnce({
-        ...orgFundedPayment("org_invoice_1_a"),
-        displayCurrencyAtCheckout: "USD",
-        exchangeRateAtCheckout: 0.012,
-      });
-
-    await refundBookingPayment({
-      paymentId: PAYMENT_ID,
-      reason: "cancellation",
-      initiatedByUserId: null,
-    });
-
-    const { data } = mockRefundCreate.mock.calls[0][0];
-    expect(data).toMatchObject({ currency: "INR" });
-    expect(data).not.toHaveProperty("displayCurrency");
-    expect(data).not.toHaveProperty("exchangeRateAtRefund");
   });
 
   it("restores referral credits only after the row reads SUCCEEDED", async () => {
@@ -881,7 +855,7 @@ describe("a replayed row from before the seat intent was stored", () => {
     expect(seatEnded()).toBe(ends);
     expect(mockRefundUpdate).toHaveBeenCalledWith({
       where: { id: "refund-row-1", status: "SUCCEEDED" },
-      data: { metadata: { endsSeat: ends } },
+      data: { endsSeat: ends },
     });
     expect(mockRevokeRefundedSeatAccess).toHaveBeenCalledTimes(ends ? 1 : 0);
   });

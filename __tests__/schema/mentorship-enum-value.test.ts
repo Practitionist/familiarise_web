@@ -3,15 +3,10 @@ import { join } from "path";
 import * as client from "@prisma/client";
 
 const VALUE_ENUMS = [
-  ["CoveredPlanType", "MENTORSHIP", "SUBSCRIPTION", "SUBSCRIPTION"],
-  ["BookingHistoryEntity", "MENTORSHIP", "SUBSCRIPTION", "SUBSCRIPTION"],
-  ["AppointmentsType", "MENTORSHIP", "SUBSCRIPTION", "SUBSCRIPTION"],
-  [
-    "IncidentRemedyKind",
-    "MENTORSHIP_EXTEND",
-    "SUBSCRIPTION_EXTEND",
-    "SUBSCRIPTION_EXTEND",
-  ],
+  ["CoveredPlanType", "MENTORSHIP", "SUBSCRIPTION"],
+  ["BookingHistoryEntity", "MENTORSHIP", "SUBSCRIPTION"],
+  ["AppointmentsType", "MENTORSHIP", "SUBSCRIPTION"],
+  ["IncidentRemedyKind", "MENTORSHIP_EXTEND", "SUBSCRIPTION_EXTEND"],
 ] as const;
 
 const schema = readFileSync(
@@ -27,11 +22,9 @@ function enumBody(name: string): string {
 
 describe("the mentorship enum values", () => {
   it.each(VALUE_ENUMS)(
-    "%s names the value %s and stores the old value",
-    (name, member, stored, oldMember) => {
-      expect(enumBody(name)).toMatch(
-        new RegExp(`^\\s*${member} @map\\("${stored}"\\)\\s*$`, "m"),
-      );
+    "%s names and stores the value %s",
+    (name, member, oldMember) => {
+      expect(enumBody(name)).toMatch(new RegExp(`^\\s*${member}\\s*$`, "m"));
       expect(enumBody(name)).not.toMatch(
         new RegExp(`^\\s*${oldMember}\\b`, "m"),
       );
@@ -40,11 +33,11 @@ describe("the mentorship enum values", () => {
     },
   );
 
-  it("the appointment parent check constraint still compares the stored value", () => {
+  it("the appointment parent check constraint compares the value", () => {
     const sidecar = readFileSync(
       join(process.cwd(), "prisma/sql/check-constraints.sql"),
       "utf8",
     );
-    expect(sidecar).toContain("WHEN 'SUBSCRIPTION' THEN");
+    expect(sidecar).toContain("WHEN 'MENTORSHIP' THEN");
   });
 });

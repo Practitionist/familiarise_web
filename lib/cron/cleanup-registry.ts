@@ -1451,7 +1451,6 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           cookiePreferencesPruned: r.cookiePreferencesPruned,
           unconfirmedNewsletterPruned: r.unconfirmedNewsletterPruned,
           meetingPresencePruned: r.meetingPresencePruned,
-          meetingAttendancePruned: r.meetingAttendancePruned,
           streamRevocationRetriesPruned: r.streamRevocationRetriesPruned,
           hasMore: r.hasMore,
         }),
@@ -1467,7 +1466,6 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             r.cookiePreferencesPruned +
             r.unconfirmedNewsletterPruned +
             r.meetingPresencePruned +
-            r.meetingAttendancePruned +
             r.streamRevocationRetriesPruned,
         }),
         failureMessage: "System job execution prune failed",
@@ -1674,6 +1672,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             r.byStatus.FEE_MISMATCH +
             r.byStatus.UNMATCHED +
             r.rejectedRows +
+            r.foreignLines +
             r.settlementsHeld +
             r.postedMismatches >
             0 ||
@@ -1736,7 +1735,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           // A reused same-day verdict already raised its drift response.
           if (
             report.summary.status !== "RUNNING" &&
-            !report.ok &&
+            !report.isBalanced &&
             !report.reused
           )
             await respondToLedgerDrift(report);
@@ -1755,7 +1754,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           runId: r.runId,
           status: r.status,
-          ok: r.report.ok,
+          ok: r.report.isBalanced,
           // Every finding the run raised, and the ones the checked-in baseline
           // does not excuse. A green night has a non-zero total and a zero
           // unbaselined count.
@@ -1763,7 +1762,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           unbaselinedCount: r.report.summary?.unbaselinedCount ?? 0,
           frozenWallets: r.frozenWallets.length,
         }),
-        needsAttention: (r) => r.status !== "RUNNING" && !r.report.ok,
+        needsAttention: (r) => r.status !== "RUNNING" && !r.report.isBalanced,
         items: (r) => ({
           processed: r.report.summary?.discrepanciesCount ?? 0,
           errors: r.report.summary?.unbaselinedCount ?? 0,
@@ -1969,7 +1968,6 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           failedCount: r.failedCount,
           unresolvableCount: r.unresolvableCount,
           retiredCount: r.retiredCount,
-          deadLettered: r.deadLettered,
           closedOrdersRead: r.closedOrdersRead,
           lateCaptures: r.lateCaptures,
           capturedOutsideWindow: r.capturedOutsideWindow,

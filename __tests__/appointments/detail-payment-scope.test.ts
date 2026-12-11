@@ -53,13 +53,12 @@ const detail = {
       { userId: A, role: "LEARNER", user: { id: A, name: "A", image: null } },
       { userId: B, role: "LEARNER", user: { id: B, name: "B", image: null } },
     ],
-    payment: [
+    payments: [
       {
         id: "p-a",
         userId: A,
         paymentStatus: "SUCCEEDED",
         amountPaise: "324270",
-        currency: "INR",
         createdAt: "2026-09-12T00:00:00Z",
         expiresAt: null,
         receiptUrl: null,
@@ -73,7 +72,6 @@ const detail = {
         userId: B,
         paymentStatus: "EXPIRED",
         amountPaise: "274805",
-        currency: "INR",
         createdAt: "2026-09-10T00:00:00Z",
         expiresAt: null,
         receiptUrl: null,
@@ -93,7 +91,7 @@ const STAFF = { userId: "u-staff", privileged: true, managesGroupPlan: false };
 describe("scopeAppointmentDetail", () => {
   it("gives an attendee only their own payment rows", () => {
     const scoped = scopeAppointmentDetail(detail, attendee(A));
-    expect(scoped.appointment.payment.map((p) => p.id)).toEqual(["p-a"]);
+    expect(scoped.appointment.payments.map((p) => p.id)).toEqual(["p-a"]);
   });
 
   it("leaves a 1:1 booking whole for its attendee, whoever paid", () => {
@@ -112,13 +110,12 @@ describe("scopeAppointmentDetail", () => {
         occurrences: [],
         rescheduleRequests: [],
         participants: [],
-        payment: [
+        payments: [
           {
             id: "p-sponsor",
             userId: "u-org-admin",
             paymentStatus: "SUCCEEDED",
             amountPaise: "840865",
-            currency: "INR",
             createdAt: "2026-09-12T00:00:00Z",
             expiresAt: null,
             childPayments: [],
@@ -128,16 +125,16 @@ describe("scopeAppointmentDetail", () => {
       siblings: [],
     } as unknown as TAppointmentDetail;
     expect(
-      scopeAppointmentDetail(consultation, attendee(A)).appointment.payment,
+      scopeAppointmentDetail(consultation, attendee(A)).appointment.payments,
     ).toHaveLength(1);
   });
 
   it("leaves the host's and staff's view whole", () => {
     expect(
-      scopeAppointmentDetail(detail, MANAGING_EXPERT).appointment.payment,
+      scopeAppointmentDetail(detail, MANAGING_EXPERT).appointment.payments,
     ).toHaveLength(2);
     expect(
-      scopeAppointmentDetail(detail, STAFF).appointment.payment,
+      scopeAppointmentDetail(detail, STAFF).appointment.payments,
     ).toHaveLength(2);
   });
 
@@ -147,10 +144,10 @@ describe("scopeAppointmentDetail", () => {
       attendee(PRESENTER),
     ).appointment;
     expect(presenter.participants.map((p) => p.userId)).toEqual([A, B]);
-    expect(presenter.payment).toEqual([]);
+    expect(presenter.payments).toEqual([]);
     const crew = scopeAppointmentDetail(detail, attendee(CREW)).appointment;
     expect(crew.participants).toEqual([]);
-    expect(crew.payment).toEqual([]);
+    expect(crew.payments).toEqual([]);
   });
 
   it("says which of the roster and the payments each viewer is shown", () => {
@@ -177,18 +174,18 @@ describe("scopeAppointmentDetail", () => {
   it("gives the named expert who no longer manages the plan no attendee's seat or payment", () => {
     const lapsed = scopeAppointmentDetail(detail, attendee(HOST)).appointment;
     expect(lapsed.participants).toEqual([]);
-    expect(lapsed.payment).toEqual([]);
+    expect(lapsed.payments).toEqual([]);
   });
 
   it("keeps a receipt only on the payer's own rows, and on staff's", () => {
     const host = scopeAppointmentDetail(detail, MANAGING_EXPERT).appointment
-      .payment[0];
+      .payments[0];
     expect(host.consumerInvoice).toBeNull();
     expect(host.childPayments[0].consumerInvoice).toBeNull();
     const own = scopeAppointmentDetail(detail, attendee(A)).appointment
-      .payment[0];
+      .payments[0];
     expect(own.consumerInvoice).toEqual({ id: "inv-a" });
-    const staff = scopeAppointmentDetail(detail, STAFF).appointment.payment[0];
+    const staff = scopeAppointmentDetail(detail, STAFF).appointment.payments[0];
     expect(staff.consumerInvoice).toEqual({ id: "inv-a" });
   });
 });
@@ -201,9 +198,10 @@ describe("payment display", () => {
     paymentGateway: "RAZORPAY",
     receiptUrl: null,
     consumerInvoice: null,
+    legs: [],
   };
 
-  it("reads sponsorship off the funding legs, then off the method", () => {
+  it("reads sponsorship off the funding legs; a legless row by its instrument", () => {
     expect(paymentFunding({ ...row, legs: [{ source: "WALLET" }] })).toBe(
       "ORG",
     );
@@ -214,20 +212,28 @@ describe("payment display", () => {
         legs: [{ source: "CARD" }, { source: "REFERRAL_CREDIT" }],
       }),
     ).toBe("SELF");
-    expect(paymentFunding({ ...row, paymentMethod: "INVOICE" })).toBe("ORG");
+    expect(
+      paymentFunding({
+        ...row,
+        paymentMethod: "NONE",
+        legs: [{ source: "INVOICE_ACCRUAL" }],
+      }),
+    ).toBe("ORG");
     // An org-tagged PERSONAL booking: the member paid their own card.
     expect(paymentFunding({ ...row, legs: [] })).toBe("SELF");
-    expect(paymentFunding({ ...row, paymentMethod: "credit_card" })).toBe(
-      "SELF",
-    );
+    expect(paymentFunding({ ...row, paymentMethod: "NONE" })).toBe("CREDITS");
   });
 
   it("names the gateway, not an instrument it never recorded", () => {
     expect(paymentRailLabel(row)).toBe("Razorpay");
-    expect(paymentRailLabel({ ...row, paymentMethod: "LICENSE" })).toBe(
-      "organisation licence",
-    );
-    expect(paymentRailLabel({ ...row, paymentGateway: "CARD" })).toBeNull();
+    expect(
+      paymentRailLabel({
+        ...row,
+        paymentMethod: "NONE",
+        legs: [{ source: "LICENSE" }],
+      }),
+    ).toBe("organisation licence");
+    expect(paymentRailLabel({ ...row, paymentGateway: "LEGACY" })).toBeNull();
   });
 
   type LegCase = [string, string, number, [string, number][], string, string];
@@ -246,7 +252,7 @@ describe("payment display", () => {
     ],
     [
       "referral credit only",
-      "CREDITS",
+      "NONE",
       0,
       [["REFERRAL_CREDIT", 118_000]],
       "referral credit",
@@ -254,7 +260,7 @@ describe("payment display", () => {
     ],
     [
       "wallet",
-      "WALLET",
+      "NONE",
       118_000,
       [["WALLET", 118_000]],
       "organisation wallet",
@@ -262,7 +268,7 @@ describe("payment display", () => {
     ],
     [
       "invoice accrual",
-      "INVOICE",
+      "NONE",
       118_000,
       [["INVOICE_ACCRUAL", 118_000]],
       "invoiced to the organisation",
@@ -270,7 +276,7 @@ describe("payment display", () => {
     ],
     [
       "licence",
-      "LICENSE",
+      "NONE",
       118_000,
       [["LICENSE", 0]],
       "organisation licence",
@@ -278,7 +284,7 @@ describe("payment display", () => {
     ],
     [
       "CHARGE_ORG overage child",
-      "ENTERPRISE_INVOICE_ACCRUAL",
+      "NONE",
       23_600,
       [["OVERAGE_INVOICE_ACCRUAL", 23_600]],
       "invoiced to the organisation",
@@ -286,7 +292,7 @@ describe("payment display", () => {
     ],
     [
       "carved invoice parent",
-      "INVOICE",
+      "NONE",
       141_600,
       [
         ["INVOICE_ACCRUAL", 0],
@@ -326,14 +332,9 @@ describe("payment display", () => {
     },
   );
 
-  it("falls back to the method only for a row with no legs", () => {
+  it("a legless row with no instrument reads as credits", () => {
     expect(paymentFundingBreakdown([])).toEqual([]);
-    expect(paymentRailLabel({ ...row, paymentMethod: "INVOICE" })).toBe(
-      "invoiced to the organisation",
-    );
-    expect(paymentRailLabel({ ...row, paymentMethod: "CREDITS" })).toBe(
-      "credits",
-    );
+    expect(paymentRailLabel({ ...row, paymentMethod: "NONE" })).toBe("credits");
   });
 
   it("links the tax invoice first, the gateway receipt second, nothing unpaid", () => {
@@ -363,28 +364,24 @@ describe("seat payments", () => {
         userId: A,
         paymentStatus: "EXPIRED",
         amountPaise: 1,
-        currency: "INR",
         createdAt: "2026-09-12T00:00:00Z",
       },
       {
         userId: A,
         paymentStatus: "SUCCEEDED",
         amountPaise: 2,
-        currency: "INR",
         createdAt: "2026-09-01T00:00:00Z",
       },
       {
         userId: B,
         paymentStatus: "PENDING",
         amountPaise: 3,
-        currency: "INR",
         createdAt: "2026-09-01T00:00:00Z",
       },
       {
         userId: B,
         paymentStatus: "PENDING",
         amountPaise: 4,
-        currency: "INR",
         createdAt: "2026-09-02T00:00:00Z",
       },
     ]);
@@ -397,42 +394,7 @@ describe("seat payments", () => {
       refunded: 0,
       collectedPaise: 2,
       currency: "INR",
-      otherCurrency: 0,
     });
-  });
-
-  it("counts a zero-amount seat as paid and never adds paise of two currencies", () => {
-    const inr = {
-      userId: A,
-      paymentStatus: "SUCCEEDED",
-      amountPaise: 0,
-      currency: "INR",
-      createdAt: "2026-09-01T00:00:00Z",
-    };
-    const usd = {
-      userId: B,
-      paymentStatus: "SUCCEEDED",
-      amountPaise: 500,
-      currency: "USD",
-      createdAt: "2026-09-01T00:00:00Z",
-    };
-    // An appointment settles in the plan's currency (ADR 15); a row that
-    // breaks that is counted, not summed — whichever row comes first.
-    const expected = {
-      paid: 2,
-      pending: 0,
-      lapsed: 0,
-      refunded: 0,
-      collectedPaise: 0,
-      currency: "INR",
-      otherCurrency: 1,
-    };
-    expect(
-      summarizeSeatPayments(seatPaymentsByUser([inr, usd]), "INR"),
-    ).toEqual(expected);
-    expect(
-      summarizeSeatPayments(seatPaymentsByUser([usd, inr]), "INR"),
-    ).toEqual(expected);
   });
 
   it("derives the refund state and nets it out of what was collected", () => {
@@ -440,7 +402,6 @@ describe("seat payments", () => {
       userId: A,
       paymentStatus: "SUCCEEDED",
       amountPaise: 1000,
-      currency: "INR",
       createdAt: "2026-09-01T00:00:00Z",
       refunds: [{ amountPaise: 1000 }],
     };
@@ -448,7 +409,6 @@ describe("seat payments", () => {
       userId: B,
       paymentStatus: "SUCCEEDED",
       amountPaise: 1000,
-      currency: "INR",
       createdAt: "2026-09-01T00:00:00Z",
       refunds: [{ amountPaise: 250 }, { amountPaise: 100, status: "FAILED" }],
     };
@@ -476,7 +436,6 @@ describe("seat payments", () => {
       refunded: 1,
       collectedPaise: 750,
       currency: "INR",
-      otherCurrency: 0,
     });
   });
 });
@@ -536,7 +495,7 @@ describe("managesGroupPlanAsNamedExpert", () => {
         organizationId: "org-1",
         expertProfileId: "cp-host",
         status: "ACTIVE",
-        role: "EXPERT",
+        persona: "EXPERT",
       },
     });
 

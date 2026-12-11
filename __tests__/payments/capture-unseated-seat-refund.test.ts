@@ -117,7 +117,10 @@ const txStub = {
   webinar: { findUnique: webinarFindUnique, updateMany: webinarUpdateMany },
   class: { findUnique: classFindUnique, updateMany: classUpdateMany },
   bookingStatusHistory: { createMany: jest.fn(), create: historyCreate },
-  paymentLeg: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+  paymentLeg: {
+    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    findMany: jest.fn().mockResolvedValue([{ source: "CARD" }]),
+  },
   bookingUtilization: { findUnique: bookingUtilizationFindUnique },
 };
 
@@ -1134,7 +1137,10 @@ describe("a capture whose order was never written onto its row", () => {
           currency: "INR",
         };
       return adopted
-        ? pendingSeatPayment({ id: "pay-premint", paymentIntent: ORDER })
+        ? pendingSeatPayment({
+            id: "0190a000-0000-7000-8000-000000000001",
+            paymentIntent: ORDER,
+          })
         : null;
     });
   }
@@ -1146,7 +1152,7 @@ describe("a capture whose order was never written onto its row", () => {
     rows(PRE_MINT);
     fetchRazorpayOrder.mockResolvedValue({
       ...GENUINE,
-      notes: { familiarisePaymentId: "pay-premint" },
+      notes: { familiarisePaymentId: "0190a000-0000-7000-8000-000000000001" },
     });
 
     const outcome = await handlePaymentSuccess(ORDER, WEBINAR_METADATA, 10000);
@@ -1154,7 +1160,11 @@ describe("a capture whose order was never written onto its row", () => {
     expect(outcome).toBe("confirmed");
     expect(fetchRazorpayOrder).toHaveBeenCalledWith(ORDER);
     expect(paymentUpdateMany).toHaveBeenCalledWith({
-      where: { id: "pay-premint", paymentIntent: PRE_MINT, amountPaise: 10000 },
+      where: {
+        id: "0190a000-0000-7000-8000-000000000001",
+        paymentIntent: PRE_MINT,
+        amountPaise: 10000,
+      },
       data: { paymentIntent: ORDER },
     });
   });
@@ -1162,7 +1172,10 @@ describe("a capture whose order was never written onto its row", () => {
   it("ignores client-forged payment notes naming another user's pre-mint row", async () => {
     rows(PRE_MINT);
     fetchRazorpayOrder.mockResolvedValue({ ...GENUINE, notes: {} });
-    const forged = { ...WEBINAR_METADATA, familiarisePaymentId: "pay-premint" };
+    const forged = {
+      ...WEBINAR_METADATA,
+      familiarisePaymentId: "0190a000-0000-7000-8000-000000000001",
+    };
 
     await expect(handlePaymentSuccess(ORDER, forged, 10000)).rejects.toThrow(
       "Payment record not found",
@@ -1175,7 +1188,7 @@ describe("a capture whose order was never written onto its row", () => {
     fetchRazorpayOrder.mockResolvedValue({
       ...GENUINE,
       amount: 100,
-      notes: { familiarisePaymentId: "pay-premint" },
+      notes: { familiarisePaymentId: "0190a000-0000-7000-8000-000000000001" },
     });
 
     await expect(
@@ -1189,7 +1202,7 @@ describe("a capture whose order was never written onto its row", () => {
     fetchRazorpayOrder.mockResolvedValue({
       ...GENUINE,
       currency: "USD",
-      notes: { familiarisePaymentId: "pay-premint" },
+      notes: { familiarisePaymentId: "0190a000-0000-7000-8000-000000000001" },
     });
 
     await expect(
@@ -1203,7 +1216,7 @@ describe("a capture whose order was never written onto its row", () => {
     paymentUpdateMany.mockResolvedValue({ count: 0 });
     fetchRazorpayOrder.mockResolvedValue({
       ...GENUINE,
-      notes: { familiarisePaymentId: "pay-premint" },
+      notes: { familiarisePaymentId: "0190a000-0000-7000-8000-000000000001" },
     });
 
     await expect(
@@ -1215,7 +1228,7 @@ describe("a capture whose order was never written onto its row", () => {
     rows("order_someone_else");
     fetchRazorpayOrder.mockResolvedValue({
       ...GENUINE,
-      notes: { familiarisePaymentId: "pay-premint" },
+      notes: { familiarisePaymentId: "0190a000-0000-7000-8000-000000000001" },
     });
 
     await expect(

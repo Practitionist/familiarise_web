@@ -147,11 +147,7 @@ export async function readProductReview(
   return row ? toReview(row) : null;
 }
 
-/**
- * The page after the cursor's review, in the first page's order. Postgres compares the
- * cursor row's own microsecond timestamp; if that row is gone, the cursor's millisecond
- * rounded up stands in, which can repeat a review (callers drop seen ids) but never skips one.
- */
+/** The page after the cursor's review: the reviews before its `(createdAt, id)`, in the first page's order. */
 export async function readProductReviewsAfter(
   productId: string,
   cursor: string,
@@ -160,14 +156,8 @@ export async function readProductReviewsAfter(
   const ids = await prisma.$queryRaw<{ id: string; createdAt: Date }[]>`
     SELECT r."id", r."createdAt" FROM "DigitalProductReview" r
     WHERE r."productId" = ${productId} AND r."removedAt" IS NULL
-      AND (r."createdAt", r."id") < (
-        COALESCE(
-          (SELECT c."createdAt" FROM "DigitalProductReview" c
-            WHERE c."id" = ${after.id} AND c."productId" = ${productId}),
-          to_timestamp(${after.ms + 1}::double precision / 1000)
-        ),
-        ${after.id}
-      )
+      AND (r."createdAt", r."id") <
+        (to_timestamp(${after.ms}::double precision / 1000), ${after.id})
     ORDER BY r."createdAt" DESC, r."id" DESC
     LIMIT ${PRODUCT_REVIEWS_SHOWN + 1}`;
   const scanned = ids.slice(0, PRODUCT_REVIEWS_SHOWN);

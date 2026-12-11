@@ -14,6 +14,7 @@ import {
   displayedScoreCount,
   PERSON_SCORE_ORDER,
 } from "@/lib/reviews-display";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * Server-side data access for the explore experts page.
@@ -67,7 +68,6 @@ export const consultantListInclude = {
       id: true,
       title: true,
       pricePaise: true,
-      priceCurrency: true,
       durationInHours: true,
     },
     // Cheapest-first: the drawer prints "starts from" off the taken rows, so
@@ -81,7 +81,6 @@ export const consultantListInclude = {
       id: true,
       title: true,
       pricePaise: true,
-      priceCurrency: true,
       durationInMonths: true,
       sessionsPerWeek: true,
       emailSupport: true,
@@ -102,14 +101,14 @@ export const consultantListInclude = {
 //
 // Arch 4-Modified shape: a consultant belongs to an org via `Membership`
 // (relation name "ConsultantMembership"). "Consultant" in the org context
-// is `OrgRole.EXPERT`, and a hosting org is `Organization.canHost=true`.
+// is `Membership.persona = EXPERT`, and a hosting org is `Organization.canHost=true`.
 //
 // Typed via `satisfies` so Prisma's generated include types validate the
 // filter at compile time (no `as const` string-literal narrowing needed).
 export const orgMembershipInclude = {
   memberships: {
     where: {
-      role: "EXPERT",
+      persona: "EXPERT",
       status: "ACTIVE",
       organization: {
         canHost: true,
@@ -144,7 +143,7 @@ export const orgMembershipInclude = {
 
 // Merged include for the public card-shaped reads (explore list route + curated
 // rows). Returning the raw row would carry the consultant's statutory PII scalars
-// (panNumber, ibanOrAccount, swiftBic, TDS/residency/MSME, ...) — so EVERY caller
+// (residency/MSME/Udyam, ...) — so EVERY caller
 // must project through `toConsultantCard`, never spread the row. (#945)
 export const consultantCardInclude = {
   ...consultantListInclude,
@@ -192,7 +191,7 @@ export function toConsultantCard(row: ConsultantCardRow): IConsultantCardData {
       title: p.title,
       // BigInt (paise) → Number for serialization; fits Number.MAX_SAFE_INTEGER.
       pricePaise: Number(p.pricePaise),
-      priceCurrency: p.priceCurrency,
+      currency: SETTLEMENT_CURRENCY,
       durationInHours: p.durationInHours,
     })),
     mentorshipPlans: c.mentorshipPlans.map((p) => ({
@@ -200,7 +199,7 @@ export function toConsultantCard(row: ConsultantCardRow): IConsultantCardData {
       title: p.title,
       // BigInt (paise) → Number for serialization; fits Number.MAX_SAFE_INTEGER.
       pricePaise: Number(p.pricePaise),
-      priceCurrency: p.priceCurrency,
+      currency: SETTLEMENT_CURRENCY,
       durationInMonths: p.durationInMonths,
       sessionsPerWeek: p.sessionsPerWeek,
       emailSupport: p.emailSupport,
@@ -291,7 +290,7 @@ export async function fetchExpertsMetadata() {
   ] = await runBounded([
     // Domains with subdomains, tags and verified-consultant counts in one join read.
     () =>
-      prisma.domain.findMany({
+      prisma.expertiseDomain.findMany({
         relationLoadStrategy: "join",
         select: {
           id: true,
@@ -500,7 +499,7 @@ export function affiliationWhere(
     conditions.push({
       memberships: {
         some: {
-          role: "EXPERT",
+          persona: "EXPERT",
           status: "ACTIVE",
           organization: {
             slug: orgSlug,
@@ -538,8 +537,8 @@ export const getCuratedExperts = unstable_cache(
       take: limit,
       include: consultantCardInclude,
     });
-    // Project through the allowlist — never spread the row (statutory PII +
-    // non-serializable Decimals must not cross the Server→Client boundary).
+    // Project through the allowlist — never spread the row (statutory PII
+    // must not cross the Server→Client boundary).
     return rows.map(toConsultantCard);
   },
   ["curated-experts", "v3"],

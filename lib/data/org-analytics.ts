@@ -33,6 +33,7 @@ import {
 import { resolveActivationSignals } from "@/lib/enterprise/org-activation-signals";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -50,12 +51,7 @@ function liveOveragePaise(
 ): number {
   if (u.overageEvents.length === 0) return u.wasOverage ? pricePaise : 0;
   return u.overageEvents
-    .filter(
-      (e) =>
-        !e.reversedAt &&
-        e.chargeStatus !== "REVERSED" &&
-        e.chargeStatus !== "BLOCKED",
-    )
+    .filter((e) => !e.reversedAt && e.chargeStatus !== "REVERSED")
     .reduce((sum, e) => sum + e.marginalPaise, 0);
 }
 
@@ -145,7 +141,6 @@ export async function getOrgAnalytics(
           fundingSource: true,
           walletBalancePaise: true,
           minBalancePaise: true,
-          currency: true,
         },
       },
     },
@@ -204,7 +199,7 @@ export async function getOrgAnalytics(
     // Wallet tab shows; the window is bounded, so folding them in app code is fine.
     org.billingAccount?.fundingSource === "WALLET" &&
     baId &&
-    org.billingAccount.currency
+    SETTLEMENT_CURRENCY
       ? (async (): Promise<
           Array<{ reason: string; count: number; deltaPaise: number | null }>
         > => {
@@ -460,7 +455,7 @@ export async function getOrgAnalytics(
       canHost: org.canHost,
       fundingSource: org.billingAccount?.fundingSource ?? null,
       walletBalancePaise: org.billingAccount?.walletBalancePaise ?? null,
-      currency: org.billingAccount?.currency ?? null,
+      currency: SETTLEMENT_CURRENCY,
     },
     activation: activationSignals,
     members: {
@@ -538,7 +533,7 @@ export function orgAnalyticsForRole(
   payload: OrgAnalyticsPayload,
   role: OrgRole,
 ): OrgAnalyticsPayload {
-  if (!hasOrgPermission(role, "billing.read")) {
+  if (!hasOrgPermission({ role }, "billing.read")) {
     return {
       ...payload,
       capabilities: { ...payload.capabilities, walletBalancePaise: null },
@@ -562,7 +557,7 @@ export function orgAnalyticsForRole(
       earnings: null,
     };
   }
-  if (!hasOrgPermission(role, "payouts.read")) {
+  if (!hasOrgPermission({ role }, "payouts.read")) {
     return { ...payload, earnings: null };
   }
   return payload;

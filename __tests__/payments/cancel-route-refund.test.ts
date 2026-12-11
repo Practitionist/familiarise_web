@@ -328,7 +328,7 @@ function bookingRows(opts: {
     {
       id: APPT,
       cancellationPolicy: null,
-      payment: opts.noPayment
+      payments: opts.noPayment
         ? []
         : [
             {
@@ -887,7 +887,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       role: "OWNER",
     });
     // The org's money paid, which is the whole basis of the act-for-org right.
-    mockOrgFundingPayment.mockResolvedValue({ paymentMethod: "WALLET" });
+    mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "WALLET" }] });
     // Inside the final two hours: the buyer's own tier pays nothing here, while
     // the consultant tier would pay in full. The org admin must score as the
     // buyer they act for.
@@ -951,7 +951,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       status: "ACTIVE",
       role: "OWNER",
     });
-    mockOrgFundingPayment.mockResolvedValue({ paymentMethod: "CARD" });
+    mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "CARD" }] });
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120] }),
     );
@@ -1148,7 +1148,7 @@ describe("the refund is bound to the click", () => {
     txStub.consultation.updateMany.mockResolvedValue({ count: 0 });
     mockConsultationFindUnique.mockResolvedValue({
       status: "CANCELLED",
-      cancelledBy: CONSULTEE_USER,
+      cancelledById: CONSULTEE_USER,
       cancelledAt: new Date(),
       cancellationReason: null,
     });

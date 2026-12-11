@@ -9,9 +9,7 @@ import type { UserWithProfiles } from "./1a-create-users";
 export async function createSupportCases(
   users: UserWithProfiles[],
 ): Promise<void> {
-  const customers = users
-    .filter((user) => user.role === "LEARNER" || user.role === "CONSULTANT")
-    .slice(0, 25);
+  const customers = users.filter((user) => user.role === "USER").slice(0, 25);
   const operator = users.find(
     (user) => user.role === "STAFF" || user.role === "ADMIN",
   );

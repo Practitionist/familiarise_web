@@ -93,6 +93,7 @@ import {
   type ViewerZone,
 } from "@/lib/time/viewer-zone";
 import { eventTimeRefusal } from "./event-time-rules";
+import { isReliabilityClear } from "./reliability-flag";
 import { pendingVoidRefusal } from "./pending-void-gate";
 import {
   reliabilityThresholdMet,
@@ -221,9 +222,7 @@ export function reliabilityFlagDue(
   lastMissAt: Date,
 ): boolean {
   if (!latest) return true;
-  const cleared =
-    (latest.context as { cleared?: unknown } | null)?.cleared === true;
-  return cleared && lastMissAt > latest.createdAt;
+  return isReliabilityClear(latest.context) && lastMissAt > latest.createdAt;
 }
 
 /**
@@ -1015,7 +1014,7 @@ export async function scheduleClassMakeUp(
             });
             const seatUserIds = seats.map((s) => s.userId);
             // Attendees busy at the new time never block it; they, and every
-            // seat bought before the move, may leave in full until retimeBy.
+            // seat bought before the move, may leave in full until retimeDeadlineAt.
             const clashing = new Set(
               await attendeeClashes(tx, appointmentId, seatUserIds, {
                 startsAt,

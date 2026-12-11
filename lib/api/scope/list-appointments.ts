@@ -22,7 +22,7 @@ import {
   liveParticipant,
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
-import { ORG_FUNDED_PAYMENT_METHODS } from "@/lib/payments/org-funded";
+import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { readOrgOwnerUserIds } from "@/lib/enterprise/related-party";
 import type { AppointmentsType, Prisma } from "@prisma/client";
@@ -128,7 +128,7 @@ function attendedArms(uid: string): Prisma.AppointmentWhereInput[] {
 
 /**
  * Rows an org owns, only while it is readable: tagged to the org AND unpaid
- * or paid from this org's money (WALLET/INVOICE/LICENSE), OR delivered on a
+ * or paid from this org's money (a WALLET, INVOICE_ACCRUAL or LICENSE leg), OR delivered on a
  * plan the org hosts, whatever the buyer's tag or rail. A tagged card-paid
  * booking on someone else's plan is not the org's. Org lists stay
  * metadata-only. Every org-side read of bookings (lists, queues, documents,
@@ -147,13 +147,10 @@ export function orgOwnedAppointmentWhere(
         organizationId: orgId,
         organization: { is: { status: { in: ORG_SCOPE_READABLE_STATUSES } } },
         OR: [
-          { payment: { none: {} } },
+          { payments: { none: {} } },
           {
-            payment: {
-              some: {
-                organizationId: orgId,
-                paymentMethod: { in: ORG_FUNDED_PAYMENT_METHODS },
-              },
+            payments: {
+              some: { organizationId: orgId, ...orgFundedLegsWhere() },
             },
           },
         ],
@@ -252,15 +249,15 @@ export async function listAppointmentsScoped(
         // twenty it did not. Empty for 1:1 kinds, where `getMember` already
         // names the counterpart, and empty for a hosted-but-not-funded event.
         //
-        // The paymentMethod clause mirrors the WHERE above rather than repeating
+        // The legs clause mirrors the WHERE above rather than repeating
         // the reasoning: a payer card row merely tagged to this org is not this
         // org's money, so it must not be presented as a seat this org bought.
         ...(params.scope.kind === "org"
           ? {
-              payment: {
+              payments: {
                 where: {
                   organizationId: params.scope.orgId,
-                  paymentMethod: { in: ORG_FUNDED_PAYMENT_METHODS },
+                  ...orgFundedLegsWhere(),
                 },
                 select: {
                   id: true,
@@ -282,7 +279,9 @@ export async function listAppointmentsScoped(
         _count: {
           select: {
             occurrences: { where: { deletedAt: null } },
-            payment: { where: { paymentStatus: "SUCCEEDED", deletedAt: null } },
+            payments: {
+              where: { paymentStatus: "SUCCEEDED", deletedAt: null },
+            },
           },
         },
         // The open move, so a booking being rescheduled reads "Being moved".
@@ -436,14 +435,14 @@ export async function listAppointmentsScoped(
         parkedSessions: parked.get(a.id) ?? 0,
         planEnded: planEndedOf(a.mentorship, now),
         // Org lists flag sessions an OWNER of this org delivered on its money
-        // (the `payment` include is already this org's funded rails only).
+        // (the `payments` include is already this org's funded rails only).
         relatedParty:
           !!owners &&
           !!expertUserId &&
           owners.has(expertUserId) &&
-          "payment" in a &&
-          Array.isArray(a.payment) &&
-          a.payment.length > 0,
+          "payments" in a &&
+          Array.isArray(a.payments) &&
+          a.payments.length > 0,
       };
     }),
     total,

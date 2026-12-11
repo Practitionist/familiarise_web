@@ -93,7 +93,7 @@ describe("founding waiver sidecar", () => {
       `CHECK (("reason" = 'FOUNDING_EXPERT') = ("referralId" IS NULL))`,
     );
     expect(sql).toMatch(
-      /ON "ConsultantFeeWaiver" \("consultantProfileId"\)\s+WHERE "reason" = 'FOUNDING_EXPERT'/,
+      /ON "ExpertFeeWaiver" \("expertProfileId"\)\s+WHERE "reason" = 'FOUNDING_EXPERT'/,
     );
   });
 });

@@ -21,133 +21,70 @@ import {
   type TdsConsultantInput,
 } from "@/lib/compliance/tds";
 
-/** Minimal helper — pads only the fields the derivation reads. */
-function profile(overrides: Partial<TdsConsultantInput> = {}): TdsConsultantInput {
-  return {
-    panNumber: "ABCDE1234F",
-    residencyStatus: "RESIDENT",
-    tdsSection: null,
-    tdsRateBps: null,
-    tdsLowerRateCert: null,
-    providerCountry: "IN",
-    ...overrides,
-  };
-}
+const panOnFile: TdsConsultantInput = { panOnFile: true };
 
-describe("computeTdsForPayout — section precedence", () => {
-  it("resident with valid PAN defaults to 194-O at 0.1%", () => {
+describe("computeTdsForPayout — the standard 194-O path", () => {
+  it("a resident payee with a PAN on file and gross ₹10,000 is withheld at the resolved 194-O rate", () => {
     const result = computeTdsForPayout({
-      grossAmountPaise: 100_000, // ₹1,000
-      consultant: profile(),
+      grossAmountPaise: 1_000_000,
+      consultant: panOnFile,
     });
     expect(result.tdsSection).toBe("194O");
     expect(result.tdsRate).toBe(TDS_SECTION_DEFAULTS["194O"]);
-    expect(result.tdsRate).toBeCloseTo(0.001);
-    expect(result.tdsAmountPaise).toBe(100);
+    expect(result.tdsAmountPaise).toBe(1_000);
     expect(result.fallbackApplied).toBe(false);
-    expect(result.dtaaRateApplied).toBeNull();
     expect(result.reason).toMatch(/194O/);
   });
 
-  it("honours an explicit 194J section override at 10%", () => {
+  it("uses a DB-resolved rate when one is passed", () => {
     const result = computeTdsForPayout({
-      grossAmountPaise: 100_000,
-      consultant: profile({ tdsSection: "194J" }),
+      grossAmountPaise: 1_000_000,
+      consultant: panOnFile,
+      resolvedRate: { rateBps: 20, noPanRateBps: 500 },
     });
-    expect(result.tdsSection).toBe("194J");
-    expect(result.tdsRate).toBeCloseTo(0.1);
-    expect(result.tdsAmountPaise).toBe(10_000);
-    expect(result.reason).toMatch(/194J/);
-    expect(result.reason).toMatch(/override/i);
+    expect(result.rateAppliedBps).toBe(20);
+    expect(result.tdsAmountPaise).toBe(2_000);
+  });
+
+  it("takes no certificate, section or country input: extra keys never change the 194-O rate", () => {
+    const legacyShape = {
+      panOnFile: true,
+      tdsSection: "194J",
+      tdsRateBps: 50,
+      tdsLowerRateCert: "CERT-2025-00042",
+      residencyStatus: "NON_RESIDENT",
+      providerCountry: "US",
+    };
+    const result = computeTdsForPayout({
+      grossAmountPaise: 1_000_000,
+      consultant: legacyShape,
+    });
+    expect(result.tdsSection).toBe("194O");
+    expect(result.rateAppliedBps).toBe(10);
+    expect(result.tdsAmountPaise).toBe(1_000);
+    expect(Object.keys(result)).not.toContain("dtaaRateApplied");
   });
 });
 
 describe("computeTdsForPayout — PAN fallback (Section 194-O no-PAN carve-out)", () => {
-  it("withholds 5% (194-O no-PAN carve-out) when PAN is null", () => {
+  it("withholds 5% of gross ₹10,000 when no PAN is on file", () => {
     const result = computeTdsForPayout({
-      grossAmountPaise: 100_000,
-      consultant: profile({ panNumber: null }),
+      grossAmountPaise: 1_000_000,
+      consultant: {},
     });
     expect(result.tdsRate).toBe(NO_PAN_RATE_194O);
-    expect(result.tdsAmountPaise).toBe(5_000);
+    expect(result.tdsAmountPaise).toBe(50_000);
     expect(result.fallbackApplied).toBe(true);
     expect(result.reason).toMatch(/194-O no-PAN fallback/i);
   });
 
-  it("withholds 5% (194-O no-PAN carve-out) when PAN is malformed", () => {
+  it("withholds 5% when panOnFile is false", () => {
     const result = computeTdsForPayout({
       grossAmountPaise: 100_000,
-      consultant: profile({ panNumber: "NOT-A-PAN" }),
+      consultant: { panOnFile: false },
     });
-    expect(result.tdsRate).toBe(NO_PAN_RATE_194O);
     expect(result.tdsAmountPaise).toBe(5_000);
     expect(result.fallbackApplied).toBe(true);
-    expect(result.reason).toMatch(/194-O no-PAN fallback/i);
-  });
-});
-
-describe("computeTdsForPayout — DTAA (NON_RESIDENT)", () => {
-  it("US non-resident under 194-O default keeps the 0.1% section rate (DTAA 10% is higher)", () => {
-    // Spec: DTAA only overrides if strictly LOWER than the section
-    // default. US treaty rate is 10%, default 194-O is 0.1% → section
-    // wins.
-    const result = computeTdsForPayout({
-      grossAmountPaise: 100_000,
-      consultant: profile({
-        residencyStatus: "NON_RESIDENT",
-        providerCountry: "US",
-      }),
-    });
-    expect(result.tdsSection).toBe("194O");
-    expect(result.tdsRate).toBeCloseTo(0.001);
-    expect(result.tdsAmountPaise).toBe(100);
-    expect(result.dtaaRateApplied).toBeNull();
-    expect(result.reason).toMatch(/not lower/i);
-  });
-
-  it("US non-resident with 194J override keeps section default (DTAA 10% == section 10%, not lower)", () => {
-    const result = computeTdsForPayout({
-      grossAmountPaise: 100_000,
-      consultant: profile({
-        residencyStatus: "NON_RESIDENT",
-        providerCountry: "US",
-        tdsSection: "194J",
-      }),
-    });
-    expect(result.tdsSection).toBe("194J");
-    expect(result.tdsRate).toBeCloseTo(0.1);
-    expect(result.tdsAmountPaise).toBe(10_000);
-    expect(result.dtaaRateApplied).toBeNull();
-  });
-
-  it("non-resident from a country outside the DTAA table falls back to section default", () => {
-    const result = computeTdsForPayout({
-      grossAmountPaise: 100_000,
-      consultant: profile({
-        residencyStatus: "NON_RESIDENT",
-        providerCountry: "ZZ", // not in dtaa-rates.json
-      }),
-    });
-    expect(result.tdsSection).toBe("194O");
-    expect(result.tdsRate).toBeCloseTo(0.001);
-    expect(result.dtaaRateApplied).toBeNull();
-    expect(result.reason).toMatch(/no dtaa entry/i);
-  });
-});
-
-describe("computeTdsForPayout — Section 197 lower-rate certificate", () => {
-  it("uses cert rate (5%) when both cert ref and tdsRateBps are set", () => {
-    const result = computeTdsForPayout({
-      grossAmountPaise: 100_000,
-      consultant: profile({
-        tdsLowerRateCert: "CERT-2025-00042",
-        tdsRateBps: 500, // #781 §C — 5% as integer bps
-      }),
-    });
-    expect(result.tdsRate).toBeCloseTo(0.05);
-    expect(result.tdsAmountPaise).toBe(5_000);
-    expect(result.fallbackApplied).toBe(false);
-    expect(result.reason).toMatch(/197/);
   });
 });
 
@@ -173,7 +110,7 @@ describe("Integer basis-point math & resolveEffectiveTdsRate (#1368, #1367)", ()
 
     const res = computeTdsForPayout({
       grossAmountPaise: 505_000, // 505_000 * 10 / 10_000 = 505p
-      consultant: profile(),
+      consultant: panOnFile,
     });
     expect(res.rateAppliedBps).toBe(10);
     expect(res.rateApplied).toBe(0.001);
@@ -293,4 +230,3 @@ describe("Integer basis-point math & resolveEffectiveTdsRate (#1368, #1367)", ()
     expect(mockFallback.rateBps).toBe(10);
   });
 });
-

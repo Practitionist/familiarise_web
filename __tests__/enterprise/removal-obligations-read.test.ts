@@ -20,7 +20,8 @@ const member: GuardedMembership = {
   id: "m-olivia",
   organizationId: "org-wipro",
   userId: "u-olivia",
-  role: "LEARNER",
+  role: "MEMBER",
+  persona: "LEARNER",
   status: "ACTIVE",
   expertProfileId: null,
 };

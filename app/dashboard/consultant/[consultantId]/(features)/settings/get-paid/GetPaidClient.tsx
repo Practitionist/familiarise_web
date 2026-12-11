@@ -311,7 +311,7 @@ function TaxCard({
               Change
             </Button>
           </div>
-          {!taxInfo.panVerified && (
+          {!taxInfo.isPanVerified && (
             <p className="text-sm text-muted-foreground">
               {`PAN pending verification: TDS is withheld at ${NO_PAN_BPS_194O / 100}% until Familiarise verifies your PAN.`}
             </p>

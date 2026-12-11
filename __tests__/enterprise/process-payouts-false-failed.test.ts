@@ -29,7 +29,7 @@ jest.mock("../../lib/prisma", () => {
       updateMany: jest.fn(),
       findFirst: jest.fn().mockResolvedValue(null),
       aggregate: jest.fn().mockResolvedValue({
-        _sum: { expertSharePaise: 500000, refundedShareAmount: 0 },
+        _sum: { expertSharePaise: 500000, refundedSharePaise: 0 },
       }),
     },
     expertTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -172,7 +172,7 @@ describe("processApprovedPayouts — #785 false-FAILED guard (service path)", ()
 
     const staged = cp.updateMany.mock.calls
       .map(([arg]: [{ data: Record<string, unknown> }]) => arg.data)
-      .find((data) => "netAmount" in data);
+      .find((data) => "netAmountPaise" in data);
     expect(staged).toMatchObject({ tdsDeductedAt: expect.any(Date) });
   });
 

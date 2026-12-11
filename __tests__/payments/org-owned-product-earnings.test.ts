@@ -224,9 +224,9 @@ describe("an organisation-owned product sale", () => {
       expertBpsApplied: 0,
       status: "PENDING",
     });
-    const holdUntil = (row.holdUntil as Date).getTime();
-    expect(holdUntil).toBeGreaterThanOrEqual(before + HOLD_MS);
-    expect(holdUntil).toBeLessThanOrEqual(after + HOLD_MS);
+    const holdUntilAt = (row.holdUntilAt as Date).getTime();
+    expect(holdUntilAt).toBeGreaterThanOrEqual(before + HOLD_MS);
+    expect(holdUntilAt).toBeLessThanOrEqual(after + HOLD_MS);
 
     expect(created.ledger).toHaveLength(1);
     const journal = created.ledger[0];
@@ -240,7 +240,7 @@ describe("an organisation-owned product sale", () => {
     expect(amount(journal, "CREDIT", `ORG_PAYABLE|${ORG}|_|INR`)).toBe(45_000);
     expect(amount(journal, "CREDIT", "GST_PAYABLE|_|_|INR")).toBe(9_000);
     expect(
-      lines(journal).some((l) => l.accountId.startsWith("CONSULTANT_PAYABLE")),
+      lines(journal).some((l) => l.accountId.startsWith("EXPERT_PAYABLE")),
     ).toBe(false);
     expect(sum(journal, "DEBIT")).toBe(sum(journal, "CREDIT"));
   });
@@ -306,15 +306,15 @@ describe("a consultant-owned product sale (unchanged)", () => {
       expect.objectContaining({
         expertProfileId: AUTHOR,
         paymentId: PAYMENT_ID,
-        grossAmount: 50_000,
+        grossAmountPaise: 50_000,
         platformFeePaise: 10_000,
         expertSharePaise: 40_000,
       }),
     ]);
     const journal = created.ledger[0];
-    expect(
-      amount(journal, "CREDIT", `CONSULTANT_PAYABLE|_|${AUTHOR}|INR`),
-    ).toBe(40_000);
+    expect(amount(journal, "CREDIT", `EXPERT_PAYABLE|_|${AUTHOR}|INR`)).toBe(
+      40_000,
+    );
     expect(sum(journal, "DEBIT")).toBe(sum(journal, "CREDIT"));
   });
 

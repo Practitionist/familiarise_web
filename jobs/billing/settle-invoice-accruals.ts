@@ -30,6 +30,8 @@ export interface SettleInvoiceAccrualsResult {
 
 interface RollupGaps {
   heldForPo: { organizationId: string; invoiceNumber: string }[];
+  heldForAddress: { organizationId: string; invoiceNumber: string }[];
+  heldForLut: { organizationId: string; invoiceNumber: string }[];
   noGstState: string[];
 }
 
@@ -42,6 +44,15 @@ function noteRollupResult(
   if (r.skippedNoGstState) gaps.noGstState.push(organizationId);
   if (r.heldForPo && r.invoiceNumber) {
     gaps.heldForPo.push({ organizationId, invoiceNumber: r.invoiceNumber });
+  }
+  if (r.heldForAddress && r.invoiceNumber) {
+    gaps.heldForAddress.push({
+      organizationId,
+      invoiceNumber: r.invoiceNumber,
+    });
+  }
+  if (r.heldForLut && r.invoiceNumber) {
+    gaps.heldForLut.push({ organizationId, invoiceNumber: r.invoiceNumber });
   }
   if (!r.invoiceId) return false;
   console.log(
@@ -104,6 +115,22 @@ async function reportRollupGaps(gaps: RollupGaps): Promise<void> {
       severity: "WARN",
       message: `ROLLUP_PO_NOT_COVERED: ${gaps.heldForPo.length} invoice(s) held as DRAFT because no active purchase order covers them; issue each with a PO from the admin console`,
       context: { invoices: gaps.heldForPo.slice(0, 50) },
+    });
+  }
+  if (gaps.heldForAddress.length > 0) {
+    await recordSystemEvent({
+      category: "INVOICE",
+      severity: "WARN",
+      message: `ROLLUP_ADDRESS_MISSING: ${gaps.heldForAddress.length} invoice(s) held as DRAFT because the organisation has no complete registered address; issue each once the address is added`,
+      context: { invoices: gaps.heldForAddress.slice(0, 50) },
+    });
+  }
+  if (gaps.heldForLut.length > 0) {
+    await recordSystemEvent({
+      category: "INVOICE",
+      severity: "WARN",
+      message: `INVOICE_LUT_NOT_VALID: ${gaps.heldForLut.length} export invoice(s) held as DRAFT because bookings on them were zero-rated under a LUT that is no longer valid; file a LUT, then issue each draft`,
+      context: { invoices: gaps.heldForLut.slice(0, 50) },
     });
   }
 }
@@ -174,7 +201,12 @@ export async function settleInvoiceAccruals(
   let invoicesCreated = 0;
   let failed = 0;
   let visited = 0;
-  const gaps: RollupGaps = { heldForPo: [], noGstState: [] };
+  const gaps: RollupGaps = {
+    heldForPo: [],
+    heldForAddress: [],
+    heldForLut: [],
+    noGstState: [],
+  };
   const failures: RollupFailure[] = [];
   for (const row of rows) {
     if (visited >= limit || opts.signal?.aborted) {
@@ -197,7 +229,7 @@ export async function settleInvoiceAccruals(
       });
     } finally {
       try {
-        await prisma.$executeRaw`UPDATE "organizations" SET "lastAccrualRollupAt" = now() WHERE id = ${row.id}`;
+        await prisma.$executeRaw`UPDATE "Organization" SET "lastAccrualRollupAt" = now() WHERE id = ${row.id}`;
       } catch (error) {
         orgFailed = true;
         failures.push({

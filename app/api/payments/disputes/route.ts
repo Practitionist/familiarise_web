@@ -32,6 +32,7 @@ import { z } from "zod";
 import { getSession } from "@/lib/auth-server";
 import type { Session } from "@/lib/auth";
 import * as Sentry from "@sentry/nextjs";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 // ============================================================================
 // GET /api/payments/disputes - List Disputes
 // ============================================================================
@@ -132,11 +133,11 @@ export async function GET(req: NextRequest) {
         id: d.id,
         disputeId: d.disputeId,
         amount: d.amountPaise,
-        currency: d.currency,
+        currency: SETTLEMENT_CURRENCY,
         status: d.status,
         reason: d.reason,
         gateway: d.paymentGateway,
-        dueBy: d.dueBy,
+        dueAt: d.dueAt,
         isChargeRefundable: d.isChargeRefundable,
         createdAt: d.createdAt,
         payment: {
@@ -186,7 +187,7 @@ type EvidenceDispute = {
   disputeId: string;
   status: DisputeStatus;
   paymentGateway: string;
-  dueBy: Date | null;
+  dueAt: Date | null;
 };
 
 const EVIDENCE_REFUSALS: Record<
@@ -216,7 +217,7 @@ async function openRazorpayDispute(id: string): Promise<EvidenceDispute> {
       disputeId: true,
       status: true,
       paymentGateway: true,
-      dueBy: true,
+      dueAt: true,
     },
   });
   if (!dispute) {

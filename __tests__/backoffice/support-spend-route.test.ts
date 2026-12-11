@@ -49,10 +49,10 @@ jest.mock("../../lib/prisma", () => ({
         select,
       }: {
         where: { id?: string; role?: string | { in: string[] } };
-        select?: { Payment?: unknown };
+        select?: { payments?: unknown };
       }) =>
         // The target read (payments by buyer) finds none in these fixtures.
-        select?.Payment
+        select?.payments
           ? []
           : mockUsers.filter(
               (u) =>
@@ -136,7 +136,7 @@ describe("GET /api/admin/support-spend", () => {
   });
 
   it("refuses a non-operator", async () => {
-    mockViewer.role = "CONSULTANT";
+    mockViewer.role = "USER";
     expect((await getSpend(spendRequest())).status).toBe(403);
     expect(mockOpsFindMany).not.toHaveBeenCalled();
   });

@@ -103,7 +103,6 @@ import {
 } from "@/lib/payments/operations/cancellation-policy";
 import {
   CANCELLABLE_FROM,
-  CLASS_EVENT_ALLOWED_FROM,
   EVENT_ALLOWED_FROM,
   SLOT_RESCHEDULABLE_FROM,
   transitionClassEvent,
@@ -317,13 +316,13 @@ async function replayCommittedCancel(
 ) {
   const select = {
     status: true,
-    cancelledBy: true,
+    cancelledById: true,
     cancelledAt: true,
     cancellationReason: true,
   } as const;
   let request: {
     status: string;
-    cancelledBy: string | null;
+    cancelledById: string | null;
     cancelledAt: Date | null;
     cancellationReason: CancellationReason | null;
   } | null = null;
@@ -338,7 +337,7 @@ async function replayCommittedCancel(
       select,
     });
   }
-  if (request?.status !== "CANCELLED" || request.cancelledBy !== userId) {
+  if (request?.status !== "CANCELLED" || request.cancelledById !== userId) {
     return null;
   }
   const payments = await prisma.payment.findMany({
@@ -876,7 +875,7 @@ export async function POST(
       cancellationReason: (validatedData.reason as CancellationReason) || null,
       cancellationNotes: validatedData.notes || null,
       cancelledAt: new Date(),
-      cancelledBy: session.user.id,
+      cancelledById: session.user.id,
     };
 
     // Audit attribution for every BookingStatusHistory row this cancel writes
@@ -1098,7 +1097,7 @@ export async function POST(
                     appointmentId,
                     where: { id: appointment.class.id },
                     to: "CANCELLED",
-                    fromIn: CLASS_EVENT_ALLOWED_FROM.CANCELLED,
+                    fromIn: EVENT_ALLOWED_FROM.CANCELLED,
                   });
                   moved = true;
                 }
@@ -1426,7 +1425,7 @@ export async function POST(
             };
 
       // A refunded subscription stamps its remaining tranches AFTER the refund,
-      // so allocateCycleClawback sees holdUntil: null (rank 0) on undelivered
+      // so allocateCycleClawback sees holdUntilAt: null (rank 0) on undelivered
       // cycles and a failed or pending refund does not release them for payout.
       if (
         owed &&

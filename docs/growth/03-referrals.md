@@ -63,6 +63,6 @@ Whether the credit and the welcome discount carry GST (a discount shown on the i
 ## Deprecated & Superseded Approaches
 
 - **The ₹500 and ₹200 cash reward.** The first version paid a flat ₹500 to the referrer and ₹200 to the friend at the friend's first payment. It could be farmed with refunds and tiny payments, and it bounded no liability. The vested credit and the welcome discount replaced it.
-- **`QUALIFIED`, `REWARDED` and `FRAUDULENT`.** Unused `ReferralStatus` values, dropped in a later expand-and-contract step with the `referrerReward` and `refereeReward` columns.
+- **`QUALIFIED`, `REWARDED` and `FRAUDULENT`.** `ReferralStatus` values with no writer, dropped from the schema with the `referrerReward` and `refereeReward` columns of `ReferralCode`.
 - **Rewards at capture.** The reward is no longer granted at payment capture. It vests only after delivery and the hold.
 - **A paid device-fingerprinting vendor.** Rejected for now: it adds cost and a new processor of personal data before there is abuse to stop.

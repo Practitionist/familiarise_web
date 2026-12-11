@@ -16,6 +16,7 @@ it("captures, scrubs and flushes native ESM job telemetry through the shared SDK
     "sentry.shared.config",
     "lib/observability/expected",
     "lib/observability/batch-kinds",
+    "lib/observability/caller-request",
     "lib/observability/sentry-scrubber",
     "lib/observability/translate-dom-noise",
     "lib/observability/report",

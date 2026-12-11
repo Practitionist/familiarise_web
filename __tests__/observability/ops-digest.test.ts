@@ -241,7 +241,7 @@ describe("daily ops digest", () => {
     const result = await run();
     expect(mockDb.streamRevocationOutbox.count).toHaveBeenCalledWith({
       where: {
-        status: { in: ["PENDING", "FAILED"] },
+        status: { in: ["PENDING", "RETRY", "IN_FLIGHT"] },
         kind: {
           in: [
             "SEAT_ACCESS_REVOKE",
@@ -268,7 +268,12 @@ describe("daily ops digest", () => {
     });
     const result = await run();
     expect(mockDb.streamRevocationOutbox.aggregate).toHaveBeenCalledWith({
-      where: { kind: "COLLAB_REVOKE", status: { in: ["PENDING", "FAILED"] } },
+      where: {
+        kind: "COLLAB_REVOKE",
+        status: {
+          in: ["PENDING", "RETRY", "IN_FLIGHT", "FAILED", "DEAD_LETTER"],
+        },
+      },
       _count: { _all: true },
       _min: { createdAt: true },
     });

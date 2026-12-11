@@ -22,7 +22,7 @@ import {
   seatPayerOrganizationId,
   sponsoredSeatsWhere,
 } from "../../lib/data/org-sponsored-seats";
-import { isOrgFundedPaymentMethod } from "../../lib/payments/org-funded";
+import { isOrgFundedLegs } from "../../lib/payments/org-funded";
 
 const m = prisma as unknown as {
   appointmentParticipant: { count: jest.Mock; findMany: jest.Mock };
@@ -85,10 +85,10 @@ it("lists only the sponsor's own funded seats, with member, title, date and atte
 // #1854 (ADR 19) — a member's personal purchase carries no org; the org's
 // own money tags the seat.
 it("tags a seat with the org only when the org's money paid for it", () => {
-  const seat = (method: string) =>
-    seatPayerOrganizationId("org-1", isOrgFundedPaymentMethod(method));
+  const seat = (source: string) =>
+    seatPayerOrganizationId("org-1", isOrgFundedLegs([{ source }]));
   expect(seat("CARD")).toBeNull();
-  expect(seat("UPI")).toBeNull();
+  expect(seat("REFERRAL_CREDIT")).toBeNull();
   expect(seat("WALLET")).toBe("org-1");
   expect(seat("LICENSE")).toBe("org-1");
 });

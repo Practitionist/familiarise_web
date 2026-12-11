@@ -6,7 +6,7 @@
  * SMALL rule and falls back to `contract.defaultTermsDays` for MEDIUM/
  * NONE. The pipeline below:
  *
- *   1. Query OrganizationPayout rows within 5 days of `mustPayByDate`
+ *   1. Query OrganizationPayout rows within 5 days of `mustPayByAt`
  *      that haven't yet COMPLETED.
  *   2. If any exist, email the compliance inbox (`COMPLIANCE_ALERT_EMAIL`)
  *      with a deadline-sorted list + direct links into the finance
@@ -56,14 +56,14 @@ async function runMsmePaymentAlertsUnlocked(): Promise<{
   const [orgRows, selfRows] = await Promise.all([
     prisma.organizationPayout.findMany({
       where: {
-        mustPayByDate: { lte: windowEnd, not: null },
+        mustPayByAt: { lte: windowEnd, not: null },
         status: { notIn: ["COMPLETED"] },
       },
-      orderBy: { mustPayByDate: "asc" },
+      orderBy: { mustPayByAt: "asc" },
       take: MAX_ROWS_IN_EMAIL + 1,
       select: {
         id: true,
-        mustPayByDate: true,
+        mustPayByAt: true,
         amountPaise: true,
         status: true,
         organizationId: true,
@@ -71,15 +71,15 @@ async function runMsmePaymentAlertsUnlocked(): Promise<{
     }),
     prisma.expertPayout.findMany({
       where: {
-        mustPayByDate: { lte: windowEnd, not: null },
+        mustPayByAt: { lte: windowEnd, not: null },
         status: { notIn: ["COMPLETED"] },
       },
-      orderBy: { mustPayByDate: "asc" },
+      orderBy: { mustPayByAt: "asc" },
       take: MAX_ROWS_IN_EMAIL + 1,
       select: {
         id: true,
-        mustPayByDate: true,
-        amount: true, // ConsultantPayout stores paise in `amount`
+        mustPayByAt: true,
+        amountPaise: true,
         status: true,
         expertProfileId: true,
       },
@@ -91,21 +91,20 @@ async function runMsmePaymentAlertsUnlocked(): Promise<{
   const atRiskRows = [
     ...orgRows.map((r) => ({
       id: r.id,
-      mustPayByDate: r.mustPayByDate,
+      mustPayByAt: r.mustPayByAt,
       amountPaise: r.amountPaise,
       status: r.status as string,
       ownerId: r.organizationId ?? "(none)",
     })),
     ...selfRows.map((r) => ({
       id: r.id,
-      mustPayByDate: r.mustPayByDate,
-      amountPaise: r.amount,
+      mustPayByAt: r.mustPayByAt,
+      amountPaise: r.amountPaise,
       status: r.status as string,
       ownerId: r.expertProfileId,
     })),
   ].sort(
-    (a, b) =>
-      (a.mustPayByDate?.getTime() ?? 0) - (b.mustPayByDate?.getTime() ?? 0),
+    (a, b) => (a.mustPayByAt?.getTime() ?? 0) - (b.mustPayByAt?.getTime() ?? 0),
   );
 
   const atRisk = atRiskRows.length;
@@ -128,7 +127,7 @@ async function runMsmePaymentAlertsUnlocked(): Promise<{
   const to = COMPLIANCE_ALERT_EMAIL;
   const appUrl = getAppUrl();
   const dashboardUrl = `${appUrl}/dashboard/admin/compliance?tab=msme`;
-  const earliestDeadline = atRiskRows[0].mustPayByDate ?? windowEnd;
+  const earliestDeadline = atRiskRows[0].mustPayByAt ?? windowEnd;
   const title = `[MSME 43B(h)] ${atRisk} payouts approaching deadline`;
   const summaryReason = `${atRisk} payout(s) within ${ALERT_WINDOW_DAYS} days of their Section 43B(h) deadline are not yet COMPLETED.`;
 

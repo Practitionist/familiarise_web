@@ -46,6 +46,7 @@ import {
 } from "../../../lib/booking/lapse-approved-request";
 import { cleanupExpiredApprovalPendingPayments } from "../../../scripts/payments/cleanup-abandoned-payments";
 import { recordBookingUtilization } from "../../../lib/api/organizations/program-helpers";
+import { learnerSeat } from "../seed";
 
 const MIN = 60_000;
 const CREDIT_PAISE = 20_000;
@@ -76,7 +77,12 @@ async function seedAssignment(userId: string) {
     data: { contractId: contract.id, type: "LICENSED_SEAT", name: "Seat" },
   });
   const membership = await prisma.membership.create({
-    data: { userId, organizationId: org.id, role: "LEARNER" },
+    data: {
+      userId,
+      organizationId: org.id,
+      role: "MEMBER",
+      ...(await learnerSeat(userId)),
+    },
   });
   return prisma.programAssignment.create({
     data: {
@@ -141,7 +147,7 @@ async function seedApprovedWithCredit(status: PaymentStatusSeed) {
       code: `DBTIER-${randomUUID().slice(0, 8)}`,
       description: "db tier",
       discountType: "PERCENTAGE",
-      discountValue: 10,
+      percentBps: 1000,
       maxUses: 5,
       currentUses: 1,
     },

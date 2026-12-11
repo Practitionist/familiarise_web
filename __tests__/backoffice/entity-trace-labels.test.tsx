@@ -16,14 +16,14 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     payment: {
       findUnique: jest.fn(async () => ({
-        id: "pay_1",
+        id: "0190a000-0000-7000-8000-000000000001",
         amountPaise: 150_000,
         currency: "INR",
         paymentStatus: "SUCCEEDED",
-        paymentGateway: "DODO_PAYMENTS",
+        paymentGateway: "STRIPE",
         paymentIntent: "order_1",
         gatewayPaymentId: null,
-        userId: "user_1",
+        userId: "0190a000-0000-7000-8000-000000000002",
         appointmentId: null,
         organizationId: null,
         hostOrganizationId: null,
@@ -38,7 +38,7 @@ jest.mock("../../lib/prisma", () => ({
         createdAt: mockAt,
         updatedAt: mockAt,
         user: {
-          id: "user_1",
+          id: "0190a000-0000-7000-8000-000000000002",
           name: "Priya Anderson",
           email: "priya@example.test",
         },
@@ -72,9 +72,9 @@ jest.mock("../../lib/prisma", () => ({
           status: "PENDING",
           expertSharePaise: 120_000,
           platformFeePaise: 30_000,
-          refundedShareAmount: 0,
+          refundedSharePaise: 0,
           currency: "INR",
-          holdUntil: null,
+          holdUntilAt: null,
           paidAt: null,
           createdAt: mockAt,
           updatedAt: mockAt,
@@ -90,7 +90,7 @@ jest.mock("../../lib/prisma", () => ({
           category: "PAYMENT",
           severity: "INFO",
           message: "Captured",
-          correlationId: "pay_1",
+          correlationId: "0190a000-0000-7000-8000-000000000001",
           createdAt: mockAt,
         },
       ]),
@@ -151,12 +151,14 @@ it("labels the gateway, the ledger accounts and the reasons", async () => {
   jest.spyOn(console, "warn").mockImplementation(() => undefined);
   const trace = await readEntityTrace({
     kind: "payment",
-    id: "pay_1",
+    id: "0190a000-0000-7000-8000-000000000001",
     viewer: { userId: "admin_1", role: "ADMIN", seesSystemEvents: false },
   });
   const detail = (key: string) =>
     trace?.rows.find((r) => r.key === key)?.detail;
-  expect(detail("payment:pay_1:created")).toBe("Dodo Payments · order order_1");
+  expect(detail("payment:0190a000-0000-7000-8000-000000000001:created")).toBe(
+    "Stripe · order order_1",
+  );
   expect(detail("ledger:txn_1:posted")).toBe(
     "3 entries · Debit Cash · Credit Platform fee, Owed to expert",
   );
@@ -164,7 +166,7 @@ it("labels the gateway, the ledger accounts and the reasons", async () => {
     "gateway rfnd_1 · A reason the other party did not specify",
   );
   expect(trace?.customer).toEqual({
-    id: "user_1",
+    id: "0190a000-0000-7000-8000-000000000002",
     name: "Priya Anderson",
     email: "priya@example.test",
   });
@@ -174,7 +176,7 @@ it("words the earnings role and the system event", async () => {
   jest.spyOn(console, "warn").mockImplementation(() => undefined);
   const trace = await readEntityTrace({
     kind: "payment",
-    id: "pay_1",
+    id: "0190a000-0000-7000-8000-000000000001",
     viewer: { userId: "admin_1", role: "ADMIN", seesSystemEvents: true },
   });
   const text = JSON.stringify(trace?.rows.map((r) => [r.status, r.detail]));
@@ -201,12 +203,12 @@ it("words the booking history's reason codes and keeps free text", () => {
 
 const bookingTrace: EntityTrace = {
   kind: "appointment",
-  id: "appt_1",
-  paymentIds: ["pay_1"],
-  appointmentId: "appt_1",
-  userId: "user_1",
+  id: "0190a000-0000-7000-8000-000000000003",
+  paymentIds: ["0190a000-0000-7000-8000-000000000001"],
+  appointmentId: "0190a000-0000-7000-8000-000000000003",
+  userId: "0190a000-0000-7000-8000-000000000002",
   customer: {
-    id: "user_1",
+    id: "0190a000-0000-7000-8000-000000000002",
     name: "Priya Anderson",
     email: "priya@example.test",
   },
@@ -222,10 +224,19 @@ it("prefills the lookup form from what is being traced", () => {
       trace: bookingTrace,
       seesSystemEvents: false,
     }),
-  ).toEqual({ kind: "appointment", id: "appt_1" });
-  expect(lookupDefaults({ mode: "missing", kind: "user", id: "u_9" })).toEqual({
+  ).toEqual({
+    kind: "appointment",
+    id: "0190a000-0000-7000-8000-000000000003",
+  });
+  expect(
+    lookupDefaults({
+      mode: "missing",
+      kind: "user",
+      id: "0190a000-0000-7000-8000-000000000004",
+    }),
+  ).toEqual({
     kind: "user",
-    id: "u_9",
+    id: "0190a000-0000-7000-8000-000000000004",
   });
   expect(lookupDefaults({ mode: "lookup", invalid: false })).toEqual({
     kind: "payment",
@@ -239,7 +250,9 @@ it("prefills the lookup form from what is being traced", () => {
       seesSystemEvents={false}
     />,
   );
-  expect(screen.getByLabelText("Id")).toHaveValue("appt_1");
+  expect(screen.getByLabelText("Id")).toHaveValue(
+    "0190a000-0000-7000-8000-000000000003",
+  );
   expect(screen.getByRole("combobox")).toHaveTextContent("Booking id");
   // The form posts the kind through the shared Select's hidden native control.
   expect(document.querySelector('select[name="kind"]')).toHaveValue(
@@ -257,7 +270,10 @@ it("names the booking once and the customer by name", () => {
   );
   expect(screen.getAllByText("Booking")).toHaveLength(1);
   const customer = screen.getByText("Priya Anderson").closest("a");
-  expect(customer).toHaveAttribute("href", "/dashboard/admin/users/user_1");
+  expect(customer).toHaveAttribute(
+    "href",
+    "/dashboard/admin/users/0190a000-0000-7000-8000-000000000002",
+  );
   expect(
     within(customer as HTMLElement).getByText("priya@example.test"),
   ).toBeTruthy();

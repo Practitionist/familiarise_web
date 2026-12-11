@@ -255,7 +255,7 @@ async function autoRenewContracts(opts: {
                   contractId: successor.id,
                   currentCycleStart: oldTo,
                   currentCycleEnd: subCycleEnd,
-                  nextInvoiceDate: subCycleEnd,
+                  nextInvoiceAt: subCycleEnd,
                   startsAt: oldTo,
                   endsAt: newTo,
                   renewalReminderSentAt: null,

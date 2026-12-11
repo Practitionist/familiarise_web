@@ -8,6 +8,7 @@ import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Prisma, User } from "@prisma/client";
+import type { UserProfileIds } from "@/types/user";
 
 import type { publicProfileUserSelect } from "../../lib/data/consultant-public";
 import type { TConsulteeProfile } from "../../types/consultee";
@@ -72,7 +73,7 @@ const staffRead: StaffProfileRead = {
     linkedinUrl: null,
     timezone: "Asia/Kolkata",
     workExperiences: [],
-    education: [],
+    educations: [],
     certifications: [],
   },
 };
@@ -84,14 +85,14 @@ const operator = {
   role: "STAFF",
   learnerProfileId: "cp_operator",
   expertProfileId: null,
-} as unknown as User;
+} as unknown as User & UserProfileIds;
 const learnerUser = {
   ...operator,
   id: "u_learner",
   name: "Patrick Anderson",
-  role: "LEARNER",
+  role: "USER",
   learnerProfileId: "cp_learner",
-} as unknown as User;
+} as unknown as User & UserProfileIds;
 const learner = viewedPerson(staffRead);
 
 describe("viewed learner", () => {
@@ -168,7 +169,7 @@ describe("HomePageClient in operator view", () => {
 });
 
 describe("Learner settings for a non-owner", () => {
-  function renderSettings(user: User) {
+  function renderSettings(user: User & UserProfileIds) {
     render(
       <UserProvider userDetails={user} learner={learner}>
         <ConsulteeSettingsLayout>

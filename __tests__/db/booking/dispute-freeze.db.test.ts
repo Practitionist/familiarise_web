@@ -48,7 +48,7 @@ jest.mock("../../../lib/payments/core/razorpay-disputes", () => ({
       status: mockGateway.status,
       evidence: {},
       isChargeRefundable: true,
-      dueBy: undefined,
+      dueAt: undefined,
       paymentId: mockGateway.chargeId,
       amountDeductedPaise: null,
     };
@@ -187,7 +187,7 @@ async function recordUnfrozenDispute(plan: {
       status: "NEEDS_RESPONSE",
       disputeId: plan.disputeId,
       paymentGateway: "RAZORPAY",
-      dueBy: new Date(Date.now() + HOUR_MS),
+      dueAt: new Date(Date.now() + HOUR_MS),
     },
     select: { id: true },
   });
@@ -495,7 +495,7 @@ async function seedDisputableSeat() {
     data: {
       amountPaise: BigInt(SEAT_PRICE),
       originalAmountPaise: BigInt(SEAT_PRICE),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       gatewayPaymentId: chargeId,
       paymentGateway: "RAZORPAY",
@@ -643,7 +643,7 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
       select: {
         status: true,
         expertSharePaise: true,
-        refundedShareAmount: true,
+        refundedSharePaise: true,
       },
     });
     const dispute = await prisma.dispute.findUniqueOrThrow({
@@ -667,7 +667,7 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
       earnings: earnings.map((e) => ({
         status: e.status,
         share: Number(e.expertSharePaise),
-        reversed: Number(e.refundedShareAmount),
+        reversed: Number(e.refundedSharePaise),
       })),
       creditNotes: creditNotes.map((c) => Number(c.totalPaise)),
       refundable: await refundableOf(plan.appointmentId),

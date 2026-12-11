@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { razorpayNotesSchema } from "@/schemas/webhooks/razorpay";
+import {
+  gatewayCurrencySchema,
+  razorpayNotesSchema,
+} from "@/schemas/webhooks/razorpay";
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
 import { isUnknownIdAnswer } from "@/lib/payments/core/razorpay-unknown-id";
 
@@ -51,7 +54,7 @@ const paymentRefundsSchema = z.object({
       .object({
         id: z.string(),
         amount: z.number().int().positive(),
-        currency: z.string(),
+        currency: gatewayCurrencySchema,
         status: z.string(),
         notes: razorpayNotesSchema,
       })

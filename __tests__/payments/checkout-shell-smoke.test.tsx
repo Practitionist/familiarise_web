@@ -152,7 +152,7 @@ const PLANS: Record<string, unknown> = {
   },
   "/api/plans/consultations/plan1": { data: basePlan },
   "/api/plans/subscriptions/plan1": {
-    data: { ...basePlan, totalSessions: 8, totalHours: 8 },
+    data: { ...basePlan, totalSessions: 8 },
   },
 };
 
@@ -525,7 +525,8 @@ describe("a discount code that changed before the order was created", () => {
       valid: true,
       code: "SAVE10",
       discountType: "PERCENTAGE",
-      discountValue: 10,
+      percentBps: 1000,
+      amountPaise: null,
       discountAmount,
     };
   };

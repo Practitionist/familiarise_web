@@ -41,8 +41,8 @@ async function seedCompletedPayout(
       expertProfileId: consultantProfileId,
       provider: "RAZORPAY",
       providerPayoutId: `pout_dbtier_${randomUUID()}`,
-      amount: BigInt(amountPaise),
-      netAmount: BigInt(amountPaise),
+      amountPaise: BigInt(amountPaise),
+      netAmountPaise: BigInt(amountPaise),
       status: "COMPLETED",
       method: "BANK_TRANSFER",
       idempotencyKey: `payout_dbtier_${randomUUID()}`,
@@ -135,7 +135,7 @@ async function seedPlanPaidInTwoPayouts() {
         expertProfileId: consultantProfileId,
         paymentId: payment.id,
         payoutId: cycleOrdinal < 2 ? firstPayoutId : secondPayoutId,
-        grossAmount: BigInt(earning.grossPaise),
+        grossAmountPaise: BigInt(earning.grossPaise),
         platformFeePaise: BigInt(earning.feePaise),
         expertSharePaise: BigInt(earning.sharePaise),
         cycleOrdinal,
@@ -233,7 +233,7 @@ async function books(plan: PaidPlan, disputeId: string) {
   const earnings = await prisma.expertEarnings.findMany({
     where: { paymentId: plan.paymentId },
     orderBy: { cycleOrdinal: "asc" },
-    select: { status: true, refundedShareAmount: true },
+    select: { status: true, refundedSharePaise: true },
   });
   return {
     clawbacksOnFirstPayout: await clawbacksAgainst(plan.firstPayoutId),
@@ -247,7 +247,7 @@ async function books(plan: PaidPlan, disputeId: string) {
     })),
     earnings: earnings.map((e) => ({
       status: e.status,
-      reversedPaise: Number(e.refundedShareAmount),
+      reversedPaise: Number(e.refundedSharePaise),
     })),
     owedByExpertPaise: await balancePaise(
       "EXPERT_RECEIVABLE",

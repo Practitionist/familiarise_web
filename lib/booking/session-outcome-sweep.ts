@@ -6,7 +6,11 @@
  * outcome columns in one CAS. The Stream webhooks and the orphan reconciler only close the room.
  */
 
-import { OccurrenceCompletionStatus, type Prisma } from "@prisma/client";
+import {
+  OccurrenceCompletionStatus,
+  type MeetingEndReason,
+  type Prisma,
+} from "@prisma/client";
 import { z } from "zod";
 
 import { readJobCheckpoint } from "@/lib/cron/with-cron-lock";
@@ -29,6 +33,7 @@ import { personalHref } from "@/lib/novu/resolve-href";
 import { getAppUrl } from "@/lib/url";
 import { REJOIN_GRACE_MS } from "@/lib/appointments/occurrences";
 import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
+import { endReasonFromStored } from "@/lib/meetings/end-reasons";
 import {
   ATTENDANCE_SETTLE_WAIT_MS,
   attendanceReadableAt,
@@ -99,6 +104,7 @@ import {
   stageOutcomeNotices,
   type PreparedOutcomeNotices,
 } from "./outcome-notices";
+import { isId } from "@/schemas/common/id";
 
 export const OUTCOME_SLOT_SELECT = {
   id: true,
@@ -198,7 +204,7 @@ export async function readOutageWindows(
 
 type RoomEnd = {
   endedAt: Date | null;
-  endedReason: string | null;
+  endedReason: MeetingEndReason | null;
   attendanceSettledAt: Date | null;
 };
 
@@ -313,7 +319,7 @@ async function roomChangedSinceRead(
   if (!current) return true;
   return (
     (current.endedAt?.getTime() ?? null) !== (end.endedAt?.getTime() ?? null) ||
-    current.endedReason !== end.endedReason ||
+    endReasonFromStored(current.endedReason) !== end.endedReason ||
     current.streamCallId !== settledCallId ||
     (requireUnsettled && current.settledAt !== null)
   );
@@ -369,7 +375,10 @@ async function writeSlotOutcomeTransaction(
         allowZero: true,
       });
       // A learner seen in a completed session has attended: their seat moves CONFIRMED -> ATTENDED.
-      const presentUserIds = [...new Set(presences.map((p) => p.userId))];
+      // Stream's own users (a recording egress) appear in a call and hold no seat.
+      const presentUserIds = [
+        ...new Set(presences.map((p) => p.userId).filter(isId)),
+      ];
       if (count > 0 && to === "COMPLETED" && presentUserIds.length > 0) {
         await transitionParticipant(
           tx,
@@ -647,13 +656,13 @@ async function buildSeatMissedRecordingBell(
   tx: Tx,
   args: {
     slot: BellSlot;
-    seat: { userId: string; user: { learnerProfileId: string | null } };
+    seat: { userId: string; user: { learnerProfile: { id: string } | null } };
     planTitle: string;
     zone?: string;
   },
 ): Promise<StagedTrigger | null> {
   const { slot, seat, planTitle, zone } = args;
-  const profileId = seat.user.learnerProfileId;
+  const profileId = seat.user.learnerProfile?.id ?? null;
   const recordingUrl = profileId
     ? personalHref("consultee", profileId, "recordings")
     : `${getAppUrl()}/dashboard`;
@@ -692,7 +701,7 @@ async function stageMissedRecordingBells(
         where: { role: "LEARNER", ...liveParticipant() },
         select: {
           userId: true,
-          user: { select: { learnerProfileId: true } },
+          user: { select: { learnerProfile: { select: { id: true } } } },
         },
       },
     },

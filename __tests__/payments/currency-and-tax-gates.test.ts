@@ -6,16 +6,9 @@
  * The gates that decide real money on a consumer supply, every one of which
  * was open.
  *
- * 1. INR-only settlement. The platform settles in INR end to end — Razorpay
- *    always settles INR, and the double-entry ledger is INR-denominated (#783).
- *    `validatePlanCurrency` enforces that, and it had exactly one call site:
- *    the direct-checkout path. The request→approve path never called it, so a
- *    consultant who priced a plan in GBP (the planner's currency dropdown
- *    offered INR/USD/EUR/GBP) took a real GBP charge through Stripe. Every
- *    stage below then read that pence figure as INR paise: the earnings row
- *    hardcodes "INR", the journal posts into an INR account, and the payout is
- *    sized off it. It balances, and it reconciles clean, because nothing
- *    compares an amount against its own currency.
+ * 1. INR-only settlement. No row stores a currency: every amount is INR paise,
+ *    so the gate is at the vendor boundary. A gateway order and a vendor code
+ *    that is not INR are refused.
  *
  * 2. Buyer country, which decides GST. `Accept-Language` used to be a tax
  *    signal, and in this deployment it was THE tax signal: `User.country` is
@@ -25,13 +18,10 @@
  *    domestic sales as exports.
  */
 
-import fs from "node:fs";
-import path from "node:path";
-
 import { detectBuyerCountry } from "../../lib/payments/tax/buyer-country";
 import {
   assertInrSettlement,
-  validatePlanCurrency,
+  toSettlementCurrency,
 } from "../../lib/payments/validation/currency-guards";
 
 // #1396 — the Razorpay SDK is replaced wholesale so `createRazorpayOrder` can be
@@ -79,9 +69,6 @@ jest.mock("../../lib/observability/report", () => ({
 }));
 import { reportSentryMessage } from "../../lib/observability/report";
 
-const readRepoFile = (relativePath: string): string =>
-  fs.readFileSync(path.join(process.cwd(), relativePath), "utf8");
-
 describe("buyer country never zero-rates on a browser locale", () => {
   it("ignores Accept-Language entirely, even when it names a country", () => {
     // The exact production shape: no usable profile country, no Cloudflare.
@@ -125,34 +112,18 @@ describe("buyer country never zero-rates on a browser locale", () => {
   });
 });
 
-describe("only INR plans can reach a charge", () => {
-  it("accepts INR", () => {
-    expect(() => validatePlanCurrency("INR")).not.toThrow();
+describe("a vendor currency code is checked against INR", () => {
+  it("reads a missing code as INR and normalises case and padding", () => {
+    expect(toSettlementCurrency(undefined)).toBe("INR");
+    expect(toSettlementCurrency(" inr ")).toBe("INR");
   });
 
-  it.each(["USD", "EUR", "GBP"])("rejects %s", (ccy) => {
-    expect(() => validatePlanCurrency(ccy as never)).toThrow();
-  });
-
-  it("is called by the approval-payment path, not only by direct checkout", () => {
-    // A behavioural test would need the whole booking graph; this asserts the
-    // call site exists, which is the thing that regressed. Both branches of
-    // calculateAmount (CONSULTATION and MENTORSHIP) must be covered.
-    const src = readRepoFile("lib/payments/operations/approval-payment.ts");
-    const calls = src.match(/validatePlanCurrency\(/g) ?? [];
-    expect(calls.length).toBeGreaterThanOrEqual(2);
-  });
-});
-
-describe("the planner cannot create an unsettleable plan", () => {
-  it("offers INR only", () => {
-    const src = readRepoFile(
-      "components/planner/components/form-fields/PriceField.tsx",
-    );
-    const match = src.match(/const DEFAULT_CURRENCIES = (\[[^\]]*\])/);
-    expect(match).not.toBeNull();
-    expect(JSON.parse(match![1].replace(/'/g, '"'))).toEqual(["INR"]);
-  });
+  it.each(["USD", "GBP", "", "XYZ"])(
+    "refuses %p so the webhook dead-letters",
+    (code) => {
+      expect(() => toSettlementCurrency(code)).toThrow(/Unsupported currency/);
+    },
+  );
 });
 
 describe("settlement is INR at the gateway boundary (#1396)", () => {

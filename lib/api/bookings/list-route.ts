@@ -64,12 +64,11 @@ export const REQUEST_WITH_BUYER_AND_APPOINTMENT = {
   appointment: {
     include: {
       occurrences: true,
-      payment: {
+      payments: {
         select: {
           id: true,
           paymentStatus: true,
           amountPaise: true,
-          currency: true,
         },
       },
     },

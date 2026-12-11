@@ -29,7 +29,6 @@ const prior = (
   originalAmountPaise: over.amountPaise,
   taxAmountPaise: 0,
   gstRegime: null,
-  currency: "INR",
   paymentGateway: "RAZORPAY",
   paymentStatus: "SUCCEEDED",
   refunds: [],

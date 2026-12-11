@@ -53,7 +53,7 @@ export async function GET() {
 
     const rows = await prisma.expertPayout.findMany({
       where: { createdAt: { gte: since } },
-      select: { createdAt: true, amount: true },
+      select: { createdAt: true, amountPaise: true },
     });
 
     const buckets = new Map<string, { label: string; totalPaise: number }>();
@@ -64,7 +64,7 @@ export async function GET() {
 
     for (const row of rows) {
       const bucket = buckets.get(istDateKey(row.createdAt));
-      if (bucket) bucket.totalPaise += row.amount;
+      if (bucket) bucket.totalPaise += row.amountPaise;
     }
 
     const series = Array.from(buckets.entries()).map(([day, v]) => ({

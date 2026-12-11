@@ -104,18 +104,6 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
   "components/support/useSupportThread.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "hooks/scheduling/useScheduling.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "lib/api/submission-key.ts": { count: 1, why: IDEMPOTENCY_KEY },
-  "lib/auth/core-policy.ts": {
-    count: 1,
-    why: "decoy that mirrors Better Auth's own ids",
-  },
-  "lib/enterprise/invitations.ts": {
-    count: 1,
-    why: "the invitation id is the accept link's bearer token",
-  },
-  "lib/payments/billing/consumer-invoice-healer.ts": {
-    count: 1,
-    why: "random starting point in the id space, never stored",
-  },
   "lib/payments/billing/overage-settlement.ts": {
     count: 2,
     why: `${IDEMPOTENCY_KEY} and ${GATEWAY_PLACEHOLDER}`,
@@ -157,9 +145,9 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
   },
   "lib/support/service.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "netlify/functions/cron-tick.mts": { count: 1, why: "claim token" },
-  "prisma/schema.prisma": {
+  "prisma/migrations/0_baseline_03_uuidv7/migration.sql": {
     count: 1,
-    why: "DigitalProductAsset.lineageId default, which the cutover baseline replaces",
+    why: "the same shim, in the migration history",
   },
   "prisma/sql/uuidv7.sql": {
     count: 1,

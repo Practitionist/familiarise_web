@@ -94,7 +94,7 @@ const record = (overrides: Record<string, unknown> = {}) => ({
   legalHoldAt: null,
   createdAt: now,
   updatedAt: now,
-  awaitingUserSince: null,
+  awaitingUserSinceAt: null,
   pausedSeconds: 0,
   lastMessageAt: now,
   messageSeq: 1,
@@ -626,7 +626,7 @@ it("keeps channel, legal-hold and purge events off the customer timeline", async
   );
   const view = await readSupportCaseForViewer("case", {
     userId: "customer",
-    role: "LEARNER",
+    role: "USER",
     isStaff: false,
   });
   expect(view?.events).toEqual([

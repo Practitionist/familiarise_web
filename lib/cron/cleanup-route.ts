@@ -4,6 +4,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server.js";
 import * as Sentry from "@sentry/core";
 import { z } from "zod";
+import { idSchema } from "@/schemas/common/id";
 import {
   hasItemFailures,
   jobOutcome,
@@ -249,29 +250,35 @@ type RunVerdict = Omit<RouteRunRecord, "jobName" | "httpStatus">;
 function verdictOfError(error: unknown): RunVerdict | null {
   if (error instanceof CronLockHeldError) {
     return {
-      outcome: "held",
+      outcome: "HELD",
       reason: "lock-held",
       holderRunId: error.holderRunId,
     };
   }
   if (error instanceof CronLockUnavailableError) return null;
   if (error instanceof MaintenanceActiveError) {
-    return { outcome: "refused", reason: `maintenance:${error.phase}` };
+    return { outcome: "REFUSED", reason: `maintenance:${error.phase}` };
   }
   if (error instanceof MaintenanceUnavailableError) {
-    return { outcome: "refused", reason: "maintenance-state-unreadable" };
+    return { outcome: "REFUSED", reason: "maintenance-state-unreadable" };
   }
   if (error instanceof ProductionOnlyRefusal) {
-    return { outcome: "refused", reason: error.reason };
+    return { outcome: "REFUSED", reason: error.reason };
   }
   return {
-    outcome: "failed",
+    outcome: "FAILED",
     reason: error instanceof Error ? error.name : "thrown",
   };
 }
 
 const tickIdSchema = z.string().uuid();
-const runTriggerSchema = z.string().regex(/^(cron|admin:[A-Za-z0-9_-]+)$/);
+const runTriggerSchema = z.discriminatedUnion("trigger", [
+  z.object({ trigger: z.literal("CRON"), triggeredByUserId: z.undefined() }),
+  z.object({
+    trigger: z.literal("ADMIN"),
+    triggeredByUserId: idSchema,
+  }),
+]);
 
 /** The ticker's per-tick id, when the caller is the ticker. */
 function tickIdOf(req: NextRequest): string | undefined {
@@ -389,7 +396,7 @@ function leaseLostResult(body: unknown): CleanupExecutionResult {
     status: 207,
     ok: true,
     outcome: "partial_failure",
-    runOutcome: "partial",
+    runOutcome: "PARTIAL",
   };
 }
 
@@ -413,9 +420,15 @@ function refuseUnauthorized(
     };
   }
   // An authenticated dispatcher (the admin door's background hop) names the trigger.
-  const trigger = runTriggerSchema.safeParse(req.headers.get("x-run-trigger"));
+  const trigger = runTriggerSchema.safeParse({
+    trigger: req.headers.get("x-run-trigger") ?? undefined,
+    triggeredByUserId: req.headers.get("x-run-trigger-user") ?? undefined,
+  });
   const active = currentRun();
-  if (trigger.success && active) active.triggeredBy = trigger.data;
+  if (trigger.success && active) {
+    active.trigger = trigger.data.trigger;
+    active.triggeredByUserId = trigger.data.triggeredByUserId;
+  }
   return null;
 }
 
@@ -551,7 +564,7 @@ export function cleanupRoute<T extends object>(
       const lockJob = error instanceof CronLockHeldError ? error.jobName : job;
       if (verdict)
         await record({ ...verdict, httpStatus: failure.status }, lockJob);
-      return { ...failure, runOutcome: verdict?.outcome ?? "failed" };
+      return { ...failure, runOutcome: verdict?.outcome ?? "FAILED" };
     }
   }
 
@@ -570,7 +583,8 @@ export function cleanupRoute<T extends object>(
     const outer = currentRun();
     return withRunContext(
       {
-        triggeredBy: outer?.triggeredBy ?? schedulerTrigger(),
+        trigger: outer?.trigger ?? schedulerTrigger(),
+        triggeredByUserId: outer?.triggeredByUserId,
         tickId: outer?.tickId ?? tickIdOf(req),
         opsActionLogId: outer?.opsActionLogId,
       },

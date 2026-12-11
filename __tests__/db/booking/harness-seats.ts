@@ -67,7 +67,7 @@ export type SeededWebinar = Awaited<ReturnType<typeof seedWebinar>>;
 
 /** A buyer who can check out: a consultee profile with a billing state. */
 export async function seedSeatBuyer() {
-  const { userId } = await seedUser("LEARNER");
+  const { userId } = await seedUser("USER", "learner");
   await prisma.learnerProfile.create({
     data: { userId, billingStateCode: "29" },
   });
@@ -85,7 +85,7 @@ export async function seedHeldSeat(
     data: {
       amountPaise: price,
       originalAmountPaise: price,
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: args.status,
@@ -115,7 +115,7 @@ export async function liveSeatCount(appointmentId: string): Promise<number> {
     FROM "AppointmentParticipant" p
     LEFT JOIN "Payment" pay ON pay.id = p."paymentId"
     WHERE p."appointmentId" = ${appointmentId}
-      AND p.role = 'CONSULTEE'
+      AND p.role = 'LEARNER'
       AND (p.status = 'CONFIRMED'
         OR (p.status = 'HELD' AND pay."paymentStatus" = 'PENDING'
             AND (pay."expiresAt" IS NULL OR pay."expiresAt" > now())))`);

@@ -41,7 +41,7 @@ jest.mock("../../lib/prisma", () => {
       // One row answers both the trace's root read and the timeline's key read.
       findUnique: async () => ({
         id: BOOKING,
-        payment: [],
+        payments: [],
         consultationId: null,
         mentorshipId: "sub-1",
         webinarId: null,

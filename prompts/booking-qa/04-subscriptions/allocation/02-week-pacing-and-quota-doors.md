@@ -41,7 +41,7 @@
 
 ```sql
 BEGIN;
-UPDATE "Subscription" SET "schedulingPeriodStartsAt" = "schedulingPeriodStartsAt" - interval '8 days',
+UPDATE "Mentorship" SET "schedulingPeriodStartsAt" = "schedulingPeriodStartsAt" - interval '8 days',
   "planEndsAt" = "planEndsAt" - interval '8 days' WHERE id = :sid RETURNING id;
 UPDATE "AppointmentOccurrence" SET "startsAt" = "startsAt" - interval '8 days', "endsAt" = "endsAt" - interval '8 days',
   "completionStatus" = 'COMPLETED' WHERE "appointmentId" = :aid AND "deletedAt" IS NULL RETURNING id;

@@ -124,7 +124,7 @@ describe("reading an organization-filed case", () => {
           },
         },
         class: null,
-        payment: [],
+        payments: [],
       },
     ]);
     db.expertProfile.findMany.mockResolvedValue([
@@ -165,7 +165,7 @@ describe("reading an organization-filed case", () => {
   it("lists the case for its subject while reporting no correspondence right", async () => {
     const access = await visibleCaseAccess({
       userId: "member",
-      role: "LEARNER",
+      role: "USER",
     });
     expect(access.where.OR).toContainEqual({
       requesterUserId: "member",
@@ -190,7 +190,7 @@ describe("evidence parties", () => {
           },
         },
         class: null,
-        payment: [],
+        payments: [],
       },
     ]);
     db.expertProfile.findMany.mockResolvedValue([

@@ -12,7 +12,7 @@
  * The state is reachable: reconcile-pending-refunds.ts settles a refund at the
  * 1h RECONCILIATION_THRESHOLD_MS without running the cascade, so until the
  * 15-minute cascade-refund-earnings backstop stamps `cascadedAt` the earning
- * reads READY with refundedShareAmount = 0 on an already-refunded booking.
+ * reads READY with refundedSharePaise = 0 on an already-refunded booking.
  *
  * Unlike dispute-payout-block.test.ts, the two guards share one
  * `consultantEarnings.findFirst` mock, so this file dispatches on the predicate
@@ -37,8 +37,8 @@ jest.mock("../../lib/prisma", () => ({
       aggregate: jest.fn().mockResolvedValue({
         _sum: {
           expertSharePaise: 500000,
-          grossAmount: null,
-          refundedShareAmount: null,
+          grossAmountPaise: null,
+          refundedSharePaise: null,
         },
       }),
     },
@@ -146,8 +146,8 @@ beforeEach(() => {
   mocks.expertEarnings.aggregate.mockResolvedValue({
     _sum: {
       expertSharePaise: 500000,
-      grossAmount: null,
-      refundedShareAmount: null,
+      grossAmountPaise: null,
+      refundedSharePaise: null,
     },
   });
   mocks.expertPayout.findMany.mockResolvedValue([APPROVED]);
@@ -267,7 +267,7 @@ describe("consultant rail — payout.amount vs what its earnings still owe", () 
     ]);
     // Batched at 500000; a post-batch cascade lowered the owed amount by 1000.
     mocks.expertEarnings.aggregate.mockResolvedValue({
-      _sum: { expertSharePaise: 500000, refundedShareAmount: 1000 },
+      _sum: { expertSharePaise: 500000, refundedSharePaise: 1000 },
     });
 
     const results = await processApprovedPayouts();
@@ -280,8 +280,8 @@ describe("consultant rail — payout.amount vs what its earnings still owe", () 
         failureReason: expect.stringContaining(
           "SHORTFALL_BEFORE_DISBURSEMENT:",
         ),
-        tdsDeducted: 0,
-        netAmount: null,
+        tdsAmountPaise: 0,
+        netAmountPaise: null,
       }),
     });
     expect(mocks.expertEarnings.updateMany).toHaveBeenCalledWith({

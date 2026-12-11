@@ -88,7 +88,6 @@ interface ContractItem {
   billingAccount: {
     id: string;
     fundingSource: string;
-    currency: string;
   } | null;
   purchaseOrder: {
     id: string;
@@ -110,7 +109,6 @@ interface ContractItem {
 interface BillingAccount {
   id: string;
   fundingSource: string;
-  currency: string;
 }
 
 // ---------------------------------------------------------------------------

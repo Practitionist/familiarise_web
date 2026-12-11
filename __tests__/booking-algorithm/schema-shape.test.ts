@@ -110,9 +110,7 @@ describe("hygiene", () => {
     expect(model("Consultation")).toContain(
       '@relation("ConsultationCancelledBy"',
     );
-    expect(model("Mentorship")).toContain(
-      '@relation("SubscriptionCancelledBy"',
-    );
+    expect(model("Mentorship")).toContain('@relation("MentorshipCancelledBy"');
   });
 });
 

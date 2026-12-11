@@ -22,6 +22,7 @@ import { ticketTopic } from "./case-topic";
 import { effectiveResolutionDueAt, slaStateOf } from "./sla";
 import { readableCaseEvent } from "./case-event-copy";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 export const TIMELINE_LIMIT = 200;
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
@@ -122,7 +123,7 @@ export async function readCaseBooking(
         take: 1,
       },
       // The requester's own payment on a class or webinar; any payment on a 1:1.
-      payment: {
+      payments: {
         where: {
           deletedAt: null,
           OR: [
@@ -134,7 +135,6 @@ export async function readCaseBooking(
           paymentStatus: true,
           expiresAt: true,
           amountPaise: true,
-          currency: true,
           // Landed refunds only, as the lists read them.
           refunds: {
             where: { status: "SUCCEEDED", deletedAt: null },
@@ -207,11 +207,10 @@ function caseStatusFacts(
     id: string;
     consultation: { bookingSource: string } | null;
     mentorship: { bookingSource: string } | null;
-    payment: {
+    payments: {
       paymentStatus: string;
       expiresAt: Date | null;
       amountPaise: number;
-      currency: string;
       refunds: { amountPaise: number; updatedAt: Date }[];
     }[];
     rescheduleRequests: OpenRescheduleProposal[];
@@ -262,7 +261,6 @@ export async function readPayment(
     select: {
       id: true,
       amountPaise: true,
-      currency: true,
       paymentStatus: true,
       createdAt: true,
       paymentIntent: true,
@@ -272,7 +270,7 @@ export async function readPayment(
     ? {
         id: p.id,
         amountPaise: Number(p.amountPaise),
-        currency: p.currency,
+        currency: SETTLEMENT_CURRENCY,
         status: p.paymentStatus,
         createdAt: p.createdAt.toISOString(),
         rail: fundingRailForIntent(p.paymentIntent),

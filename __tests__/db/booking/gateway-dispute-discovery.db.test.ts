@@ -27,11 +27,11 @@ async function paidConsultation() {
     data: {
       expertProfileId: host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(PRICE_PAISE),
+      grossAmountPaise: BigInt(PRICE_PAISE),
       platformFeePaise: BigInt(10_000),
       expertSharePaise: BigInt(40_000),
       status: "PENDING",
-      holdUntil: new Date(Date.now() + 7 * 24 * HOUR_MS),
+      holdUntilAt: new Date(Date.now() + 7 * 24 * HOUR_MS),
     },
   });
   return { payment, gatewayPaymentId, earningId: earning.id };
@@ -101,7 +101,7 @@ const earningStatus = async (id: string) =>
 const reversalOf = (id: string) =>
   prisma.expertEarnings.findUniqueOrThrow({
     where: { id },
-    select: { status: true, refundedShareAmount: true },
+    select: { status: true, refundedSharePaise: true },
   });
 
 /** The `payment.dispute.created` delivery for the same dispute. */
@@ -222,7 +222,7 @@ it("records a dispute first listed as lost in one step: the share and the bookin
   // The expected side is a plain literal: a row Prisma returned never matches another by structure.
   expect(await reversalOf(earningId)).toMatchObject({
     status: "REFUNDED",
-    refundedShareAmount: reversed.refundedShareAmount,
+    refundedSharePaise: reversed.refundedSharePaise,
   });
 });
 

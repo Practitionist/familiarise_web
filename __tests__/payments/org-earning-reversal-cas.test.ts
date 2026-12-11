@@ -186,7 +186,7 @@ type ConsRow = {
   id: string;
   status: EarningStatus;
   expertSharePaise: number;
-  refundedShareAmount: number;
+  refundedSharePaise: number;
 };
 
 /**
@@ -245,7 +245,7 @@ const orgStore = (rows: OrgRow[], refuseAlways = false) => {
 };
 
 const consStore = (rows: ConsRow[], refuseAlways = false) => {
-  const d = makeDelegate(rows, "refundedShareAmount", refuseAlways);
+  const d = makeDelegate(rows, "refundedSharePaise", refuseAlways);
   return { ...d, db: { expertEarnings: d } as never };
 };
 
@@ -292,7 +292,7 @@ describe("org capped earning reversal — CAS-in-WHERE (org twin)", () => {
 
     const where = whereOf(updateMany);
     expect(where.id).toBe("oe-1");
-    // The ORG column is pinned — `refundedShareAmount` would silently match
+    // The ORG column is pinned — `refundedSharePaise` would silently match
     // nothing and every org reversal would report a lost race.
     expect(where.refundedAmountPaise).toBe(0);
     // The exact pre-read status is pinned, so any status change re-reads.
@@ -356,7 +356,7 @@ describe("org capped earning reversal — the cap under a partial race", () => {
       id: "ce-1",
       status: EarningStatus.READY,
       expertSharePaise: 8_000,
-      refundedShareAmount: 0,
+      refundedSharePaise: 0,
     };
     const { db: cdb, updateMany: cUpdate } = consStore([cons]);
     await applyCappedEarningReversal(cdb, { ...cons }, 5_000);
@@ -372,7 +372,7 @@ describe("org capped earning reversal — the cap under a partial race", () => {
     }
     // Both compose to exactly the share, never 10_000.
     expect(org.refundedAmountPaise).toBe(8_000);
-    expect(cons.refundedShareAmount).toBe(8_000);
+    expect(cons.refundedSharePaise).toBe(8_000);
   });
 
   it("never lets a request past the share, even against a partly-reversed row", async () => {
@@ -525,7 +525,7 @@ describe("the generalisation leaves the consultant rail alone", () => {
       id: "ce-1",
       status: EarningStatus.READY,
       expertSharePaise: 8_000,
-      refundedShareAmount: 0,
+      refundedSharePaise: 0,
     };
     const { db, updateMany } = consStore([r]);
 
@@ -535,19 +535,19 @@ describe("the generalisation leaves the consultant rail alone", () => {
     expect(Object.keys(out).sort()).toEqual([
       "fullyRefunded",
       "lostRace",
-      "refundedShareAmount",
+      "refundedSharePaise",
       "reversedPaise",
     ]);
     expect(out).toMatchObject({
       reversedPaise: 5_000,
-      refundedShareAmount: 5_000,
+      refundedSharePaise: 5_000,
       fullyRefunded: false,
       lostRace: false,
     });
     // The consultant column is pinned and written — the org names never leak in.
-    expect(whereOf(updateMany).refundedShareAmount).toBe(0);
+    expect(whereOf(updateMany).refundedSharePaise).toBe(0);
     expect(whereOf(updateMany).refundedAmountPaise).toBeUndefined();
-    expect(dataOf(updateMany)).toEqual({ refundedShareAmount: 5_000 });
+    expect(dataOf(updateMany)).toEqual({ refundedSharePaise: 5_000 });
     expect(whereOf(updateMany).status).toBe(r.status);
   });
 
@@ -556,7 +556,7 @@ describe("the generalisation leaves the consultant rail alone", () => {
       id: "ce-1",
       status: EarningStatus.REFUNDED,
       expertSharePaise: 8_000,
-      refundedShareAmount: 3_000,
+      refundedSharePaise: 3_000,
     };
     const { db, updateMany } = consStore([r]);
 
@@ -571,7 +571,7 @@ describe("the generalisation leaves the consultant rail alone", () => {
       id: "ce-1",
       status: EarningStatus.READY,
       expertSharePaise: 8_000,
-      refundedShareAmount: 0,
+      refundedSharePaise: 0,
     };
     const { db } = consStore([r], true);
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});

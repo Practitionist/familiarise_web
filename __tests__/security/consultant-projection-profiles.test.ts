@@ -85,14 +85,14 @@ describe("GET /api/profiles/consultant", () => {
     db.expertProfile.findFirst.mockResolvedValue({
       id: "cp-1",
       userId: "u-1",
-      panNumber: "ABCDE1234F",
+      udyamNumber: "UDYAM-KA-01-0000001",
       user: { id: "u-1", name: "Ada", image: null },
     });
     jest.spyOn(console, "error").mockImplementation(() => undefined);
     const res = await GET(publicRequest());
     const text = await res.text();
     expect(res.status).toBe(500);
-    expect(text).not.toContain("ABCDE1234F");
+    expect(text).not.toContain("UDYAM-KA-01-0000001");
     expect(JSON.parse(text)).not.toHaveProperty("data");
   });
 });
@@ -142,8 +142,8 @@ describe("profile sources use explicit projections", () => {
     const body = src.slice(start, src.indexOf("\n}\n", start));
     expect(start).toBeGreaterThan(-1);
     expect(body.match(/:\s*user\./g)).toHaveLength(3);
-    expect(body).toMatch(/expertProfileId: user\.expertProfileId/);
-    expect(body).toMatch(/learnerProfileId: user\.learnerProfileId/);
+    expect(body).toMatch(/expertProfileId: user\.expertProfile\?\.id/);
+    expect(body).toMatch(/learnerProfileId: user\.learnerProfile\?\.id/);
   });
 
   it("consultantPublicScalars contains no statutory PII column", () => {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Currency, OfferingPlanStatus, PlanLevel } from "@prisma/client";
+import { OfferingPlanStatus, PlanLevel } from "@prisma/client";
 import {
   hasDuplicates,
   isMeaningfulText,
@@ -89,13 +89,21 @@ const requiredDescriptionSchema = z
     "Description contains inappropriate language",
   );
 
-// Optional free text (prerequisites, materials). Empty/absent is fine; what
-// IS present must be meaningful and profanity-free.
+/** Trimmed blank text, or a plain "None", is the absence the column stores as null. */
+const NOTHING_TO_SAY = /^(none\.?)?$/i;
+
+// Optional free text (prerequisites, materials). Blank or "none" is stored as null;
+// absent stays absent so an edit leaves the column alone; text must be meaningful and clean.
 const optionalFreeText = (label: string) =>
   z
     .string()
     .optional()
     .nullable()
+    .transform((val) =>
+      val === undefined || !NOTHING_TO_SAY.test((val ?? "").trim())
+        ? val
+        : null,
+    )
     .refine(
       (val) => !val || meaningfulContentRefinement(val),
       `${label} contain nonsensical text or gibberish`,
@@ -314,13 +322,6 @@ export const sittingDurationInHoursSchema = z
 // clients keep publishing exactly as before.
 const offeringPlanStatusSchema = z.nativeEnum(OfferingPlanStatus).optional();
 
-/** Plans are priced in INR, the only currency checkout charges. */
-const inrPriceCurrencySchema = z
-  .literal(Currency.INR, {
-    errorMap: () => ({ message: "Prices are in INR." }),
-  })
-  .default(Currency.INR);
-
 export const ConsultationPlanSchema = z.object({
   id: z.string().optional(),
   title: planTitleSchema,
@@ -329,7 +330,6 @@ export const ConsultationPlanSchema = z.object({
   description: requiredDescriptionSchema,
   durationInHours: sittingDurationInHoursSchema,
   price: priceSchema,
-  priceCurrency: inrPriceCurrencySchema,
   language: z.string().min(1, "Language is required"),
   level: planLevelSchema,
   prerequisites: optionalFreeText("Prerequisites"),
@@ -385,7 +385,6 @@ export const SubscriptionPlanSchema = z.object({
     .nullable()
     .optional(),
   price: priceSchema,
-  priceCurrency: inrPriceCurrencySchema,
   trialEnabled: z.boolean().optional(),
   // Checked on write only: a stored length outside the two keeps booking as it is.
   trialDurationMinutes: z
@@ -438,7 +437,6 @@ const BaseEventPlanSchema = z.object({
   title: planTitleSchema,
   description: requiredDescriptionSchema,
   price: priceSchema,
-  priceCurrency: inrPriceCurrencySchema,
   maxParticipants: maxParticipantsSchema,
   language: z
     .string()

@@ -279,7 +279,7 @@ export async function seatPaidWith(
     data: {
       amountPaise: BigInt(payment.amount),
       originalAmountPaise: BigInt(payment.originalAmount),
-      paymentMethod: payment.amount === 0 ? "credits" : "card",
+      paymentMethod: payment.amount === 0 ? "NONE" : "CARD",
       paymentIntent: payment.paymentIntent,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -354,7 +354,16 @@ export async function handRefundRecordedAs(
       refundId: `rfnd_dbtier_${randomUUID()}`,
       dedupeKey: `ops:hand:${randomUUID()}`,
       paymentGateway: "RAZORPAY",
-      metadata: { settledOwed: { key: settledKey, settledPaise: paise } },
+      metadata: {
+        settledOwed: {
+          key: settledKey,
+          reason: "ops",
+          owedPaise: null,
+          settledPaise: paise,
+          stillOwedPaise: 0,
+          note: "settled by hand",
+        },
+      },
     },
   });
 }
@@ -386,9 +395,9 @@ export async function seedWaiter(
   appointmentId: string,
   planKind: "WEBINAR" | "CLASS",
 ) {
-  const { userId } = await seedUser("LEARNER");
+  const { userId } = await seedUser("USER", "learner");
   return prisma.appointmentWaitlist.create({
-    data: { appointmentId, userId, planKind, planId: "db-tier-plan" },
+    data: { appointmentId, userId, planKind, planId: randomUUID() },
     select: { id: true },
   });
 }

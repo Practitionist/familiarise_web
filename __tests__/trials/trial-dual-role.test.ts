@@ -78,7 +78,7 @@ const state = {
   maxOpenRequests: null as number | null,
   /** The expert's row as the share-locked read finds it; null reads as no row. */
   lockedSettings: null as {
-    acceptingRequests: boolean;
+    isAcceptingRequests: boolean;
     maxOpenRequests: number | null;
   } | null,
   openRequests: 0,
@@ -153,7 +153,7 @@ jest.mock("../../lib/prisma", () => {
           archivedAt: null,
           expertProfile: {
             id: state.planOwner,
-            acceptingRequests: true,
+            isAcceptingRequests: true,
             verificationStatus: "VERIFIED",
             deletedAt: null,
             maxOpenRequests: state.maxOpenRequests,
@@ -167,10 +167,7 @@ jest.mock("../../lib/prisma", () => {
           async ({ where }: { where: { userId?: string; id?: string } }) => {
             if (where.userId) {
               return state.ownLearnerProfile
-                ? {
-                    id: state.ownLearnerProfile,
-                    user: { learnerProfileId: state.ownLearnerProfile },
-                  }
+                ? { id: state.ownLearnerProfile }
                 : null;
             }
             return { user: { id: "u-dual", name: "Dual", image: null } };
@@ -178,7 +175,8 @@ jest.mock("../../lib/prisma", () => {
         ),
         upsert: (...a: unknown[]) => learnerUpsert(...(a as [])),
       },
-      user: { updateMany: jest.fn(async () => ({ count: 1 })) },
+      // The back-office refusal reads the caller's role before a profile write.
+      user: { findUnique: jest.fn(async () => ({ role: "USER" })) },
       $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
     },
   };
@@ -258,7 +256,7 @@ it("tags an org only through a LEARNER membership", async () => {
   expect((await res.json()).code).toBe("ORG_LEARNER_REQUIRED");
   expect(membershipFindFirst).toHaveBeenCalledWith(
     expect.objectContaining({
-      where: expect.objectContaining({ role: "LEARNER", status: "ACTIVE" }),
+      where: expect.objectContaining({ persona: "LEARNER", status: "ACTIVE" }),
     }),
   );
   expect(trialCreate).not.toHaveBeenCalled();
@@ -284,12 +282,12 @@ it("refuses at the cap with 409 CONSULTANT_AT_CAPACITY and still releases the lo
 it("decides on the expert's settings as the locked read finds them: a cap lowered or a pause committed while the request waited refuses it", async () => {
   state.maxOpenRequests = 5;
   state.openRequests = 1;
-  state.lockedSettings = { acceptingRequests: true, maxOpenRequests: 1 };
+  state.lockedSettings = { isAcceptingRequests: true, maxOpenRequests: 1 };
   const capped = await post();
   expect(capped.status).toBe(409);
   expect((await capped.json()).code).toBe("CONSULTANT_AT_CAPACITY");
 
-  state.lockedSettings = { acceptingRequests: false, maxOpenRequests: null };
+  state.lockedSettings = { isAcceptingRequests: false, maxOpenRequests: null };
   const paused = await post();
   expect(paused.status).toBe(409);
   expect((await paused.json()).code).toBe("NOT_ACCEPTING_BOOKINGS");

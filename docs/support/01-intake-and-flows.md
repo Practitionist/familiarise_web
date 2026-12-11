@@ -62,7 +62,7 @@ If two intakes race and one loses on a unique index, the loser re-reads the winn
 
 A flow is a tree of PROMPT and TERMINAL nodes. `walkFlow()` (`lib/support/flow-walk.ts`) is a pure function: it takes the cursor and the choice and returns the next node, any action to offer (for example "cancel with refund" or "reschedule"), and whether the terminal resolves or escalates. An unknown cursor fails safe to a hand-off.
 
-**Appointment flows** (`lib/support/flows.ts`, keyed by `SupportThreadCategory`) are offered according to the booking's stage and the caller's role (`buildSupportContext()` in `lib/support/context.ts`): no-show (separate attendee and provider trees), cancel and refund, reschedule, payment status, recording access, quality complaint, technical, documents, sponsorship billing (organization context) and organization admin dispute (organization operators). **Safety concern** is offered to both sides at any stage; every branch escalates with an URGENT reason, and the copy tells a person in danger to call 112.
+**Appointment flows** (`lib/support/flows.ts`, keyed by `SupportThreadCategoryEnum` in `schemas/enums.ts`) are offered according to the booking's stage and the caller's role (`buildSupportContext()` in `lib/support/context.ts`): no-show (separate attendee and provider trees), cancel and refund, reschedule, payment status, recording access, quality complaint, technical, documents, sponsorship billing (organization context) and organization admin dispute (organization operators). **Safety concern** is offered to both sides at any stage; every branch escalates with an URGENT reason, and the copy tells a person in danger to call 112.
 
 ### A no-show report
 
@@ -124,7 +124,7 @@ A grievance from someone without an account is owned by the system user `system-
 
 Each terminal turn writes one `SupportFlowOutcome` row (scope APPOINTMENT or PLATFORM, flow key, terminal, reason, RESOLVED or ESCALATED), after commit and never inside the turn, so a failed analytics write cannot roll back help (`recordFlowOutcome()` in `lib/support/deflection.ts`). The deflection rate is resolved ÷ (resolved + escalated); the seven-day re-contact rate shows whether "resolved" people came back. `supportHealthMetrics()` adds CSAT, acknowledgement within 24 hours, resolution within deadline and median first reply, served at `app/api/admin/support/health/route.ts`.
 
-After a self-service answer, the person may rate it 1–5 once (`POST /api/support/flow-outcomes/[id]/rating`, a compare-and-set on `helpfulRating IS NULL`). Nothing aggregates `helpfulRating` yet, and the route does not restrict ratings to RESOLVED outcomes.
+A self-service answer is not rated: the outcome row records only what the tree did (resolved or escalated), and `recontactRate7d` is the check on whether the answer helped.
 
 ## Worked example
 
@@ -143,7 +143,7 @@ What if the bot had answered and she had not needed a person? The case would sta
 
 - `lib/support/service.ts` (`runSupportTurn()`, `openBookingThread()`, `recordFlowReasonTx()`, the escalation transaction, `escalationOwnershipTx()`), `lib/support/flows.ts`, `lib/support/platform-flows.ts`, `lib/support/flow-walk.ts`, `lib/support/escalation.ts`, `lib/support/priority.ts`, `lib/support/context.ts`, `lib/booking/outcome-reports.ts` (what a counted reason does to a verdict), `schemas/support.ts` and `schemas/enums.ts` (`SupportTurnSchema`, `SupportFlowReasonEnum`).
 - `lib/support/case-service.ts` (`createOrReuseSupportCase()`, `appendOpenScopeTurn()`), `lib/support/create-ticket.ts`, `lib/support/reference.ts`, `lib/support/sla.ts`, `lib/support/deadline-policy.ts`, `lib/support/external-requester.ts`, `lib/support/deflection.ts`.
-- `app/api/appointments/[appointmentId]/support/route.ts`, `app/api/support/platform/route.ts`, `app/api/support/cases/route.ts`, `app/api/contact/route.ts`, `app/api/support/external-verify/route.ts`, `app/api/support/flow-outcomes/[id]/rating/route.ts`.
+- `app/api/appointments/[appointmentId]/support/route.ts`, `app/api/support/platform/route.ts`, `app/api/support/cases/route.ts`, `app/api/contact/route.ts`, `app/api/support/external-verify/route.ts`.
 
 The appointment thread GET retains the guided prompt metadata (`nodeId` and
 `options`) when restoring a conversation. It returns presenter attribution
@@ -151,7 +151,8 @@ separately and strips other message metadata from this projection.
 
 ## Deprecated & Superseded Approaches
 
-- **Separate tickets and appointment threads.** Platform requests were `SupportTicket` rows and booking help was an `AppointmentSupportThread`, each with its own reference series and status. Both now create or reuse one `SupportCase`. The old words survive in identifiers (`createSupportTicket()`, `supportTicketId` in responses, `SupportThreadCategory`).
+- **Separate tickets and appointment threads.** Platform requests were `SupportTicket` rows and booking help was an `AppointmentSupportThread`, each with its own reference series and status. Both now create or reuse one `SupportCase`. The old words survive in identifiers (`createSupportTicket()`, `supportTicketId` in responses, `SupportThreadCategoryEnum`).
+- **A 1–5 rating of a self-service answer.** `SupportFlowOutcome.helpfulRating`, `rateFlowOutcome()` and `POST /api/support/flow-outcomes/[id]/rating` recorded it; nothing aggregated it and none of the 14 live outcomes was rated, so the column, the route and the prompt in both support surfaces are deleted. `recontactRate7d` is the helpfulness signal.
 - **Channel downgrade on a new intent.** Starting a new guided topic on a resolved human case used to drop it back to SELF_SERVE. A new topic now starts a new case, and the channel never leaves HUMAN.
 - **A universal 15-day clock with customer-wait extensions.** Replaced by fixed category deadlines captured at receipt and internal targets that can pause but never pass them.
 - **Callback markers in text.** Callback requests were once written into the description as `[Callback Requested: …]`. They are structured columns (`callbackPhone`, `callbackWindow`); code only strips or reads old markers.

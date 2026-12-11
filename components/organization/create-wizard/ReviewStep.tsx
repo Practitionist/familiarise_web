@@ -226,7 +226,12 @@ export function ReviewStep({
           emails.map(async (email) => {
             const invitePayload = validateOutboundPayload(
               CreateInvitationPayloadSchema,
-              { email, role: inviteRoleNarrowed },
+              // A MEMBER invited from the wizard joins as a learner.
+              {
+                email,
+                role: inviteRoleNarrowed,
+                persona: inviteRoleNarrowed === "MEMBER" ? "LEARNER" : null,
+              },
             );
             const res = await fetchWithIdentity(
               `/api/organizations/${orgId}/invitations`,

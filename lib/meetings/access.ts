@@ -41,6 +41,8 @@ import {
   endAllowsHostReopen,
   endBlocksRejoin,
 } from "@/lib/meetings/end-reasons";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
+import { isId } from "@/schemas/common/id";
 
 /** Server-side meeting access role granted to an authorized caller. */
 export type MeetingRole = "host" | "participant" | null;
@@ -168,11 +170,12 @@ async function loadMeeting(callId: string) {
   });
   if (direct) return direct;
 
-  const byId = await prisma.meeting.findUnique({
-    where: { id: callId },
-    include: MEETING_SESSION_INCLUDE,
-  });
-  if (byId) return byId;
+  if (isId(callId)) {
+    return prisma.meeting.findUnique({
+      where: { id: callId },
+      include: MEETING_SESSION_INCLUDE,
+    });
+  }
 
   const occurrenceId = parseOccurrenceIdFromCallId(callId);
   if (!occurrenceId) return null;
@@ -311,10 +314,13 @@ export async function resolveMeetingAccess(
   const meetingId = meeting.id;
   const appointment = meeting.occurrence.appointment;
 
-  const userProfile = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { expertProfileId: true },
-  });
+  const userProfile = await prisma.user
+    .findUnique({
+      where: { id: userId },
+      select: PERSONA_PROFILE_SELECT,
+      relationLoadStrategy: "join",
+    })
+    .then((row) => row && { ...row, ...personaProfileIds(row) });
 
   // A group-event room opens on the seat alone, so it needs a fulfilled entitlement
   // (`paidParticipant`); a 1:1 is also gated by its own booking status.

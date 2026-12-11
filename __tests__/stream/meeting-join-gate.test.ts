@@ -672,7 +672,7 @@ function seedAccess(
   db.appointmentOccurrence.findMany.mockResolvedValue([]);
   db.appointmentOccurrence.findFirst.mockResolvedValue(null);
   db.collaborator.findFirst.mockResolvedValue(null);
-  db.user.findUnique.mockResolvedValue({ expertProfileId: null });
+  db.user.findUnique.mockResolvedValue({ expertProfile: null });
   db.consentArtifact.findFirst.mockResolvedValue({ id: "consent-1" });
 }
 
@@ -797,7 +797,7 @@ describe("resolveMeetingAccess still admits a live session", () => {
 
   it("refuses someone whose only row is their own from a collaboration that has ended", async () => {
     seedAccess(webinar("SCHEDULED"));
-    db.user.findUnique.mockResolvedValue({ expertProfileId: "cp-ex" });
+    db.user.findUnique.mockResolvedValue({ expertProfile: { id: "cp-ex" } });
     // The old row is still CONFIRMED; Postgres returns it unless the gate leaves staff rows out.
     db.appointmentParticipant.findFirst.mockImplementation(
       async (args: { where: { role?: { not?: string } } }) =>
@@ -817,7 +817,9 @@ describe("resolveMeetingAccess still admits a live session", () => {
     "marks an accepted %s as speaking crew: %s",
     async (role, speakingCrew) => {
       seedAccess(webinar("SCHEDULED"), { joinerIsParticipant: false });
-      db.user.findUnique.mockResolvedValue({ expertProfileId: "cp-crew" });
+      db.user.findUnique.mockResolvedValue({
+        expertProfile: { id: "cp-crew" },
+      });
       db.collaborator.findFirst.mockResolvedValue({ id: "collab-1", role });
 
       const access = await resolveMeetingAccess("slot-abc", "user_1");
@@ -847,7 +849,9 @@ describe("resolveMeetingAccess still admits a live session", () => {
   // a participant and cannot end the call for everyone.
   it("admits an accepted co-presenter as a host", async () => {
     seedAccess(webinar("SCHEDULED"), { joinerIsParticipant: false });
-    db.user.findUnique.mockResolvedValue({ expertProfileId: "cp-collab" });
+    db.user.findUnique.mockResolvedValue({
+      expertProfile: { id: "cp-collab" },
+    });
     db.collaborator.findFirst.mockResolvedValue({
       id: "collab-1",
       role: "CO_HOST",
@@ -862,7 +866,9 @@ describe("resolveMeetingAccess still admits a live session", () => {
 
   it("admits an accepted crew collaborator as a participant, not a host", async () => {
     seedAccess(webinar("SCHEDULED"), { joinerIsParticipant: false });
-    db.user.findUnique.mockResolvedValue({ expertProfileId: "cp-collab" });
+    db.user.findUnique.mockResolvedValue({
+      expertProfile: { id: "cp-collab" },
+    });
     db.collaborator.findFirst.mockResolvedValue({
       id: "collab-1",
       role: "MODERATOR",

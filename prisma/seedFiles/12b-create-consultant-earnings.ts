@@ -58,12 +58,12 @@ function getConsultantProfileIdFromPayment(
 }
 
 /**
- * Generate paidAt date based on holdUntil for PAID status
+ * Generate paidAt date based on holdUntilAt for PAID status
  */
-function generatePaidAtDate(holdUntil: Date): Date {
+function generatePaidAtDate(holdUntilAt: Date): Date {
   // Payment happens 1-5 days after hold period ends
   const daysAfterHold = faker.number.int({ min: 1, max: 5 });
-  const paidAt = new Date(holdUntil);
+  const paidAt = new Date(holdUntilAt);
   paidAt.setDate(paidAt.getDate() + daysAfterHold);
   return paidAt;
 }
@@ -127,10 +127,10 @@ export async function createConsultantEarnings(): Promise<void> {
       const status = weightedRandom(EARNING_STATUS_WEIGHTS);
 
       // Calculate hold period (based on payment creation date)
-      const holdUntil = generateHoldUntilDate(payment.createdAt);
+      const holdUntilAt = generateHoldUntilDate(payment.createdAt);
 
       // Set paidAt only for PAID status
-      const paidAt = status === "PAID" ? generatePaidAtDate(holdUntil) : null;
+      const paidAt = status === "PAID" ? generatePaidAtDate(holdUntilAt) : null;
 
       // #773 — post the balanced booking journal alongside the earnings row,
       // the same shape (and idempotencyKey) createEarningsFromPayment posts,
@@ -180,11 +180,11 @@ export async function createConsultantEarnings(): Promise<void> {
           data: {
             expertProfileId: consultantProfileId,
             paymentId: payment.id,
-            grossAmount,
+            grossAmountPaise: grossAmount,
             platformFeePaise,
             expertSharePaise: consultantSharePaise,
             status,
-            holdUntil,
+            holdUntilAt,
             paidAt,
             // HELD is a projection of an active hold, so a seeded HELD row carries one.
             ...(status === "HELD" && {

@@ -383,7 +383,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
         occurrences: [{ completionStatus: "COMPLETED" }],
         expertReviews: [{ createdAt: new Date("2026-10-07T10:00:00Z") }],
         supportCases: [{ id: "case-open-1" }],
-        payment: [
+        payments: [
           {
             refunds: [
               {

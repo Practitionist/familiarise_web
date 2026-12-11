@@ -28,10 +28,6 @@ export const ORG_SENSITIVE_PERSONAL_CATEGORIES = [
   "SESSION_ENDED_EARLY",
   "SESSION_QUALITY_POOR",
   "WRONG_EXPERT",
-  // The free-text category of a row written before the issue types were renamed.
-  "CONSULTANT_NO_SHOW",
-  "CONSULTANT_LATE",
-  "WRONG_CONSULTANT",
 ] as const;
 
 /** The SupportIssueType half of the same sensitive set. */
@@ -139,9 +135,7 @@ export async function canCorrespondOnCase(
     },
     select: { role: true, status: true },
   });
-  return (
-    member?.status === "ACTIVE" && hasOrgPermission(member.role, permission)
-  );
+  return member?.status === "ACTIVE" && hasOrgPermission(member, permission);
 }
 
 export async function caseCorrespondentIds(
@@ -162,7 +156,7 @@ export async function caseCorrespondentIds(
     select: { userId: true, role: true },
   });
   return members
-    .filter((member) => hasOrgPermission(member.role, permission))
+    .filter((member) => hasOrgPermission(member, permission))
     .map((member) => member.userId);
 }
 
@@ -227,8 +221,7 @@ export async function visibleCaseAccess(viewer: {
     organizationId !== null &&
     memberships.some(
       (m) =>
-        m.organizationId === organizationId &&
-        hasOrgPermission(m.role, surface),
+        m.organizationId === organizationId && hasOrgPermission(m, surface),
     );
   const isPresenter = (
     row: CorrespondenceRow,
@@ -255,7 +248,7 @@ export async function visibleCaseAccess(viewer: {
         },
         presenterVisibleCaseWhere(viewer.userId),
         ...memberships.flatMap((m) => [
-          ...(hasOrgPermission(m.role, "supportCases.operations.manage")
+          ...(hasOrgPermission(m, "supportCases.operations.manage")
             ? [
                 {
                   ownershipScope: "ORG_OPERATIONS" as const,
@@ -263,7 +256,7 @@ export async function visibleCaseAccess(viewer: {
                 },
               ]
             : []),
-          ...(hasOrgPermission(m.role, "supportCases.billing.manage")
+          ...(hasOrgPermission(m, "supportCases.billing.manage")
             ? [
                 {
                   ownershipScope: "ORG_BILLING" as const,

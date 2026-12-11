@@ -107,10 +107,9 @@ describe("POST /api/organizations/[orgId]/programs — LICENSE × CREDIT_POOL un
         contractId: "c-1",
         name: "Pool program under license — unlocked",
         coveredPlanTypes: [],
-        allowedCategories: [],
         creditPoolConfig: {
           cycle: "MONTHLY",
-          creditBudgetPerCycle: 1000,
+          creditBudgetPaise: 100_000,
         },
       }),
       { params: Promise.resolve({ orgId: "org-1" }) },
@@ -138,10 +137,9 @@ describe("POST /api/organizations/[orgId]/programs — LICENSE × CREDIT_POOL un
         contractId: "c-1",
         name: "Pool program under wallet — valid",
         coveredPlanTypes: [],
-        allowedCategories: [],
         creditPoolConfig: {
           cycle: "MONTHLY",
-          creditBudgetPerCycle: 1000,
+          creditBudgetPaise: 100_000,
         },
       }),
       { params: Promise.resolve({ orgId: "org-1" }) },
@@ -169,7 +167,6 @@ describe("POST /api/organizations/[orgId]/programs — LICENSE × CREDIT_POOL un
         contractId: "c-1",
         name: "Goldman analysts — unmetered",
         coveredPlanTypes: [],
-        allowedCategories: [],
         licensedSeatConfig: {
           ratePerSeatPaise: 0,
           cycle: "ANNUAL",

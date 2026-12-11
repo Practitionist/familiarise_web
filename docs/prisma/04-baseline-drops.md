@@ -3,7 +3,7 @@ title: Baseline drops (per-change specification)
 type: reference
 audience: the engineers who write the baseline drop pull requests
 status: planned
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Baseline drops (per-change specification)
@@ -23,13 +23,13 @@ Two rules apply to every entry. First, a drop and the code that read or wrote th
 | DR-07 | Dead organisation columns                                                      | 9       | 0      | Accepted; one conditional   |
 | DR-08 | Organisation payout, invoice and tax-info placeholders                         | 14      | 0      | Accepted item               |
 | DR-09 | Booking utilisation and usage-ledger columns                                   | 4       | 0      | Accepted item               |
-| DR-10 | Dead columns on compliance, meeting, referral, overage and notification tables | 24      | 0      | Accepted items              |
+| DR-10 | Dead columns on compliance, meeting, referral, overage and notification tables | 22      | 0      | Accepted items              |
 | DR-11 | `SupportFlowOutcome.helpfulRating`                                             | 1       | 0      | Decided 8 December (call f) |
 | DR-12 | Three dead models                                                              | 0       | 3      | Accepted item               |
 | DR-13 | Stored derivations and unenforced arrays                                       | 7       | 0      | Decided and accepted        |
 | DR-14 | Enum values, two enums moved to TypeScript, the referral reward columns        | 2       | 0      | Accepted items              |
 
-Totals: 119 column entries across the fourteen drops, 118 distinct, because `bankCurrency` is listed in both DR-02 and DR-04 (DR-04 also names `contractCurrency` and `reportingCurrency`, which DR-07 therefore leaves out of its 9); 4 models (`RecordingPurchase`, `RegularTime`, `PlanEndChoice`, `MeetingAttendance`); 15 enum values; 9 enum types removed with their columns or models (`RecordingListingStatus`, `RecordingPurchaseStatus`, `ResidencyStatus`, `Currency`, `ParentEntityType`, `TaxJurisdiction`, `PayoutRailProvider`, `NotificationRoutingMode`, `PlanEndChoiceStatus`); 2 enum types moved to TypeScript (`SupportThreadCategory`, `WalletReason`); and 1 enum merge.
+Totals: 117 column entries across the fourteen drops, 116 distinct, because `bankCurrency` is listed in both DR-02 and DR-04 (DR-04 also names `contractCurrency` and `reportingCurrency`, which DR-07 therefore leaves out of its 9); 4 models (`RecordingPurchase`, `RegularTime`, `PlanEndChoice`, `MeetingAttendance`); 15 enum values; 9 enum types removed with their columns or models (`RecordingListingStatus`, `RecordingPurchaseStatus`, `ResidencyStatus`, `Currency`, `ParentEntityType`, `TaxJurisdiction`, `PayoutRailProvider`, `NotificationRoutingMode`, `PlanEndChoiceStatus`); 2 enum types moved to TypeScript (`SupportThreadCategory`, `WalletReason`); and 1 enum merge.
 
 ## DR-01. Replay resale
 
@@ -66,6 +66,8 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 
 ## DR-02. The dead tax cluster on `ExpertProfile`
 
+**Status.** Built on `feat/cutover-baseline` (sub-PR A1). `TdsConsultantInput` is `{ panOnFile?: boolean }`; `createOrgPayoutBatch` no longer writes `OrganizationPayout.dtaaRateApplied`, which DR-08 drops. The new schema test is `__tests__/schema/baseline-drops-money-absent.test.ts`.
+
 **What.** Table `ConsultantProfile`, 12 columns: `tdsLowerRateCert` (`String?`), `tdsLowerRateCertValidFrom` and `tdsLowerRateCertValidTo` (`DateTime?`), `tdsLowerRateCertRateBps` (`Int?`), `tdsSection` (`String?`), `tdsRateBps` (`Int?`), `providerCountry` (`String`, default `"IN"`), `swiftBic`, `ibanOrAccount` and `rbiPurposeCode` (`String?`), `bankCurrency` (`Currency`, default `INR`; dropped by DR-04) and `panNumber` (`String?`, `@db.VarChar(10)`, **cleartext PAN**). The audit counts 11 for the cluster and `panNumber` separately; the owner's note says 11 "including" it. Both mean the same twelve.
 
 **Writers and readers today.** One writer: seed `prisma/seedFiles/14a-create-organizations.ts` writes `tdsSection: "194J"`, `tdsRateBps: 1000` and `providerCountry: "IN"`. No route writes any of the twelve: the tax-information route (`app/api/consultant/tax-info/route.ts`) takes a `panNumber` **request key** but stores it encrypted in `ExpertTaxInfo.panEncrypted` and `panLast4`, so that key stays; only the profile column goes. Readers: the only caller of `computeTdsForPayout` is `computeResidentPayoutTds()` in `lib/payments/payouts/shared-lifecycle.ts`, which passes literal `null` for `panNumber`, `tdsSection`, `tdsRateBps`, `tdsLowerRateCert` and `providerCountry`. `lib/compliance/tds.ts` branches on them (an explicit section override, the Section 197 certificate branch and the DTAA branch that reads `providerCountry` and `lib/compliance/dtaa-rates.json`); those branches are unreachable. `lib/data/consultant-public.ts` lists all twelve in its public-field deny list; `lib/data/consultant-detail.ts`, `lib/data/explore-experts.ts`, `lib/data/explore-programs.ts` and `app/api/admin/earnings/route.ts` only mention them in comments about what never to select. `lib/observability/sentry-scrubber.ts` scrubs the word `panNumber` and stays. The `tdsSection` and `tdsRateBps` hits in `jobs/compliance/tds-26q-draft-export.ts`, `lib/compliance/tds-return.ts`, `lib/payments/tax/tds-service.ts`, `lib/data/consultant-earnings-analytics.ts` and the earnings pages are on `TDSRecord`, not on the profile, and stay.
@@ -90,6 +92,8 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 
 ## DR-03. `ExpertProfile.residencyStatus` and the `ResidencyStatus` enum
 
+**Status.** In the A2 dry run (with DR-04 and DR-08).
+
 **What.** `ExpertProfile.residencyStatus` (`ResidencyStatus`, default `RESIDENT`, table `ConsultantProfile`) and the enum `ResidencyStatus`. The fact lives on `ExpertTaxInfo.isIndianResident` (`Boolean`, default `true`) and `ExpertTaxInfo.country`.
 
 **Writers and readers today.** No production writer; seed `14a-create-organizations.ts` writes `RESIDENT`. Readers: `lib/collaborators/service.ts` (`getStanding` selects it and also ORs the tax-info flag), `lib/compliance/tds.ts` (type only, removed by DR-02), the deny list in `lib/data/consultant-public.ts` and comments in `lib/data/consultant-detail.ts` and `explore-programs.ts`; `lib/payments/payouts/shared-lifecycle.ts` passes the literal `"RESIDENT"` (removed by DR-02).
@@ -105,6 +109,8 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 **Proof.** `__tests__/collaborators/` standing tests keep passing with a fixture that has `isIndianResident: false` returning the non-resident outcome; `baseline-drops-absent.test.ts` **(new)**.
 
 ## DR-04. Every `currency` column on an INR-only model, and the `Currency` enum
+
+**Status.** In the A2 dry run. Payloads keep `currency: "INR"` from `SETTLEMENT_CURRENCY` (`lib/payments/settlement-currency.ts`, with `withSettlementCurrency` for response rows); see `docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`.
 
 **What.** Settlement is INR only (`assertInrSettlement` in `lib/payments/validation/currency-guards.ts` refuses everything else), and every money column beside these is named `…Paise`, which already says INR. Delete these 22 columns of type `Currency`, plus two more columns on `OrganizationInvoice`, plus the enum:
 
@@ -153,6 +159,8 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 
 ## DR-05. The display-currency columns
 
+**Status.** Built on `feat/cutover-baseline` (sub-PR A1). The pending-payments gateway read keeps its explicit `select`, which is tighter than an `include`; only its Decimal note went. The root `AGENTS.md` §2.6 exception stays until DR-08 drops the last `Decimal` columns.
+
 **What.** `Payment.displayCurrencyAtCheckout` (`String?`, `@db.VarChar(3)`), `Payment.exchangeRateAtCheckout` (`Decimal?`, `@db.Decimal(18, 6)`), `Refund.displayCurrency` (`String?`, `@db.VarChar(3)`), `Refund.exchangeRateAtRefund` (`Decimal?`, `@db.Decimal(18, 6)`) and `OrgWorkspaceProfile.currencyDisplayCode` (`String?`; table `org_workspace_profiles`).
 
 **Writers and readers today.** No production writer for the four money-table columns. The only mentions are the Decimal-to-number mapping in `lib/prisma-extensions.ts`, the `PaymentRow` type in `lib/payments/payouts/earnings-service.ts`, and the explicit-select comment in `app/api/dashboard/consultee/[consulteeId]/pending-payments/route.ts`. `currencyDisplayCode` is written and read: `app/api/org-workspace/[orgWorkspaceId]/settings/route.ts` (its schema field, update and select), `lib/data/org-workspace.ts` and `app/dashboard/org-workspace/[orgWorkspaceId]/settings/utils/types.ts`.
@@ -168,6 +176,8 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 **Proof.** `baseline-drops-absent.test.ts` **(new)** also asserts the schema declares no `Decimal`; the pending-payments route test keeps passing without the explicit select.
 
 ## DR-06. The LUT columns on `ExpertTaxInfo`
+
+**Status.** Built on `feat/cutover-baseline` (sub-PR A1).
 
 **What.** `ExpertTaxInfo.lutValidUntil` (`DateTime?`) and `lutNumber` (`String?`), table `ConsultantTaxInfo`. The owner re-approved `lutValidUntil` on 8 December; `lutNumber` is its sibling and goes with it. `OrganizationInvoice.lutNumber` is live and stays.
 
@@ -200,6 +210,8 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 **Proof.** `baseline-drops-absent.test.ts` **(new)**; the organisation route tests (`__tests__/enterprise/`) keep passing without the fields in their fixtures.
 
 ## DR-08. Organisation payout, invoice and tax-info placeholders
+
+**Status.** In the A2 dry run; with it the schema declares no `Decimal`, and the root `AGENTS.md` §2.6 exception is removed.
 
 **What.**
 
@@ -241,7 +253,6 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 
 | Model.field (live table)                                                                                                            | Type                           | Writers and readers                                                                                                                                                            | Live (non-null / rows)                         | Code change                                                                          |
 | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `DataBreach.principalNotificationChannel`, `principalNotificationNote`                                                              | `String?`                      | None                                                                                                                                                                           | 0 / 0                                          | None                                                                                 |
 | `OrgWorkspaceProfile.notificationRoutingMode` and enum `NotificationRoutingMode`                                                    | enum, default `BELL_AND_EMAIL` | Test only                                                                                                                                                                      | 2 / 2, all default                             | Remove the test mention                                                              |
 | `Mentorship.lastRolledAt`, `rollPausedAt` (table `Subscription`)                                                                    | `DateTime?`                    | None                                                                                                                                                                           | 0 / 219                                        | None                                                                                 |
 | `Meeting.passcode`, `hostKeys`                                                                                                      | `String?`, `String[]`          | Seeds `6a` and `10b` only                                                                                                                                                      | 1,168 / 1,199 each (seed)                      | Remove from the two seeds                                                            |
@@ -255,11 +266,13 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 | `NotificationPreference.pushEnabled`, `mentions`, `directMessages`, `updates`, `marketingEmails` (table `notification_preferences`) | `Boolean`, default `false`     | `schemas/user.ts` says columns no sender reads are not writable; only `app/api/user/privacy/export/route.ts` echoes them                                                       | non-default 0, 45, 41, 36, 1 / 93 (older rows) | Remove from the export route and the schema                                          |
 | `PlatformVideoConfig.updatedById`                                                                                                   | `String?`                      | Written by `app/api/admin/video-config/route.ts`; the reader `lib/stream/video-config.ts` selects three quality fields only                                                    | 1 / 1                                          | Remove the write; `OpsActionLog` already audits the change                           |
 
-**Baseline edit.** Delete the 24 columns (counting `hostKeys` and `passcode` as two, the five preference toggles as five), the enum `NotificationRoutingMode`, the overage index, and the CHECK `occurrence_replacement_stamps_on_miss` (the owner's call 3).
+**Baseline edit.** Delete the 22 columns (counting `hostKeys` and `passcode` as two, the five preference toggles as five), the enum `NotificationRoutingMode`, the overage index, and the CHECK `occurrence_replacement_stamps_on_miss` (the owner's call 3).
 
 **Risk.** The overage entry is the only one with a behaviour: the `{ increment: 0 }` touch exists to take a row lock inside a transaction. A bare `updatedAt` write takes the same lock. Nothing else in this table has a reader. Marketing consent is held on `NewsletterMailingListMember` and `ConsentArtifact`, not on `marketingEmails`, which is why that column is safe to drop even though one row set it.
 
 **Proof.** `baseline-drops-absent.test.ts` **(new)**; the overage settlement tests (`__tests__/payments/`) pass with the lock written as an `updatedAt` touch; `baseline-integrity-checks.db.test.ts` **(new)** proves no CHECK still names a dropped column, by creating the schema from the sidecars alone.
+
+**Correction (9 December): `DataBreach.principalNotificationChannel` and `principalNotificationNote` are reinstated.** The audit found no writer, but the backoffice breach routes now write both when ops records the notice to affected people: `app/api/admin/data-breaches/[breachId]/route.ts` stores the channel and the note, and `app/api/admin/data-breaches/route.ts` lists the channel. They record the mode and content of the notice to Data Principals that DPDP Rule 7(1) requires ([rule 7](https://www.dpdpa.com/dpdparules/rule7.html)), so they have a live writer and a live reader. The baseline keeps both columns exactly as dev declares them (`String?` and `String? @db.Text`), and DR-10 deletes 22 columns, not 24.
 
 ## DR-11. `SupportFlowOutcome.helpfulRating`
 

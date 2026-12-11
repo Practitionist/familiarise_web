@@ -70,7 +70,7 @@ interface ConsultantDetailsForBooking {
   /** Absent on older payloads; INSTANT then. */
   bookingMode?: BookingMode;
   /** False while the expert has paused new bookings of every kind. */
-  acceptingRequests?: boolean;
+  isAcceptingRequests?: boolean;
   consultationPlans: Array<{
     id: string;
     durationInHours: number;
@@ -136,7 +136,7 @@ export default function ConsultationPricingToggle({
     onDurationChange?.(selectedDuration);
   }, [selectedDuration, onDurationChange]);
 
-  const paused = consultantDetails.acceptingRequests === false;
+  const paused = consultantDetails.isAcceptingRequests === false;
   const cta = consultationCtaFor(mode);
 
   const choosePlan = (planId: string) => {

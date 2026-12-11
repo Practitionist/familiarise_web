@@ -14,7 +14,7 @@
 import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
+import { Prisma, type LeadSource } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { sendContactInquiryEmail } from "@/lib/email";
@@ -37,6 +37,7 @@ import {
   DEMO_USE_CASE_VALUES,
 } from "@/app/enterprise/demo/constants";
 import { newId } from "@/lib/ids/new-id";
+import { optionalE164PhoneSchema } from "@/schemas/phone";
 
 const CATEGORY_SET = new Set<string>(INQUIRY_CATEGORIES.map((c) => c.value));
 
@@ -44,7 +45,7 @@ const ContactBodySchema = z.object({
   firstName: z.string().trim().min(1, "First name is required").max(100),
   lastName: z.string().trim().min(1, "Last name is required").max(100),
   email: z.string().trim().email("Enter a valid email address").max(320),
-  phone: z.string().trim().max(30).optional().or(z.literal("")),
+  phone: optionalE164PhoneSchema,
   subject: z.string().trim().min(1, "Subject is required").max(200),
   message: z.string().trim().min(1, "Message is required").max(5000),
   category: z
@@ -73,7 +74,10 @@ const ContactBodySchema = z.object({
 
 type ContactBody = z.infer<typeof ContactBodySchema>;
 
-const LEAD_CATEGORIES = new Set(["enterprise", "team-training"]);
+const LEAD_SOURCE_BY_CATEGORY: Partial<Record<string, LeadSource>> = {
+  enterprise: "ENTERPRISE",
+  "team-training": "TEAM_TRAINING",
+};
 
 /** The demo form's structured answers, appended so staff see them in the lead and the email. */
 function messageWithDemoDetails(data: ContactBody): string {
@@ -95,7 +99,8 @@ function messageWithDemoDetails(data: ContactBody): string {
 }
 
 async function recordContactLeadIfApplicable(data: ContactBody): Promise<void> {
-  if (!LEAD_CATEGORIES.has(data.category ?? "")) return;
+  const sourceCategory = LEAD_SOURCE_BY_CATEGORY[data.category ?? ""];
+  if (!sourceCategory) return;
   const message = messageWithDemoDetails(data);
   const dayBucket = new Date().toISOString().slice(0, 10);
   const submissionKey = createHash("sha256")
@@ -117,7 +122,7 @@ async function recordContactLeadIfApplicable(data: ContactBody): Promise<void> {
     await prisma.lead.create({
       data: {
         submissionKey,
-        sourceCategory: data.category ?? "",
+        sourceCategory,
         companyName: data.companyName || null,
         contactName: `${data.firstName} ${data.lastName}`.trim(),
         contactEmail: data.email,

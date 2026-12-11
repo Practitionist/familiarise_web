@@ -26,7 +26,7 @@ const KIND_GRANT: Record<DataExportKind, OrgSurface> = {
 
 export function dataExportKindsFor(role: OrgRole): DataExportKind[] {
   return DATA_EXPORT_KINDS.filter((kind) =>
-    hasOrgPermission(role, KIND_GRANT[kind]),
+    hasOrgPermission({ role }, KIND_GRANT[kind]),
   );
 }
 

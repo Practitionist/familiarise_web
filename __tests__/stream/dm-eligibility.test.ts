@@ -72,8 +72,8 @@ describe("DM eligibility rules and channel provisioning", () => {
       ({ where }: { where: { id: string } }) =>
         Promise.resolve(
           where.id === "consultant-u1"
-            ? { expertProfileId: "cp-1", learnerProfileId: null }
-            : { expertProfileId: null, learnerProfileId: "ce-2" },
+            ? { expertProfile: { id: "cp-1" }, learnerProfile: null }
+            : { expertProfile: null, learnerProfile: { id: "ce-2" } },
         ),
     );
     mockConsultationFindFirst.mockResolvedValue(null);
@@ -179,7 +179,7 @@ describe("DM eligibility rules and channel provisioning", () => {
       id: "appt-web-2",
       appointmentType: "WEBINAR",
       organizationId: null,
-      payment: [{ userId: "buyer-1" }],
+      payments: [{ userId: "buyer-1" }],
       participants: [{ userId: "buyer-1" }],
       consultation: null,
       mentorship: null,
@@ -208,7 +208,7 @@ describe("DM eligibility rules and channel provisioning", () => {
       id: "appt-trial-1",
       appointmentType: "TRIAL",
       organizationId: null,
-      payment: [{ userId: "buyer-1" }],
+      payments: [{ userId: "buyer-1" }],
       consultation: null,
       mentorship: null,
       webinar: null,
@@ -234,7 +234,7 @@ describe("DM eligibility rules and channel provisioning", () => {
       id: "appt-web-1",
       appointmentType: "WEBINAR",
       organizationId: "org-1",
-      payment: [{ userId: "buyer-1" }],
+      payments: [{ userId: "buyer-1" }],
       participants: [{ userId: "buyer-1" }],
       consultation: null,
       mentorship: null,

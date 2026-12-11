@@ -515,7 +515,7 @@ at all. The following table states what is allowed across those layers.
 | EXPERT and LEARNER inside the same org                   | No — by decision (2026-06-07) | `@@unique([userId, organizationId])` allows one role per org, and the LEARNER↔EXPERT transition is blocked. Allowing a dual-side membership would make `ProgramAssignment` attribution ambiguous and open self-dealing (an expert consuming their own org's sponsored budget). The remediation is remove + re-invite, or a second org for genuinely separate capacities. |
 | Operator role plus sponsored consumption in the same org | No                            | Same single-role constraint; operators have no consumer profile linkage. An operator who needs sponsored sessions takes a LEARNER membership in a different org or books personally funded sessions.                                                                                                                                                                     |
 
-A fourth layer is easy to mistake for a gate on the three above, so it is worth stating plainly that it is not one. `PlatformRole` is a single nullable scalar on `User` holding one of CONSULTANT, LEARNER, ADMIN, STAFF or ORG_WORKSPACE, and it decides two things only: which dashboard a newly onboarded user lands on, and which back-office surfaces they reach through `lib/auth/backoffice-permissions.ts`. No code anywhere reads it when assigning a `OrgRole`. Identity on this platform is driven by which profiles exist, not by that field, which is why the dashboard switcher offers every facet a user holds rather than the single one `PlatformRole` names. A user whose `PlatformRole` is CONSULTANT can therefore hold a LEARNER membership without contradiction, and does so routinely.
+A fourth layer is easy to mistake for a gate on the three above, so it is worth stating plainly that it is not one. `PlatformRole` is a single nullable scalar on `User` holding one of CONSULTANT, LEARNER, ADMIN, STAFF or ORG_OPERATOR, and it decides two things only: which dashboard a newly onboarded user lands on, and which back-office surfaces they reach through `lib/auth/backoffice-permissions.ts`. No code anywhere reads it when assigning a `OrgRole`. Identity on this platform is driven by which profiles exist, not by that field, which is why the dashboard switcher offers every facet a user holds rather than the single one `PlatformRole` names. A user whose `PlatformRole` is CONSULTANT can therefore hold a LEARNER membership without contradiction, and does so routinely.
 
 Acquiring the two profiles is deliberately asymmetric, and the asymmetry is the safeguard rather than an inconsistency. Consuming is cheap to grant, so accepting a LEARNER invitation lazy-creates a `LearnerProfile` on the spot — the click is the user's own consenting action and the profile carries nothing that needs verifying. Delivering is not, so accepting an EXPERT invitation refuses to lazy-create a `ConsultantProfile` and fails with `NOT_A_CONSULTANT`; a consultant identity carries domain, rates, verification state and payout prerequisites that no invitation click can substitute for. The practical effect is that a consultant can become a learner in a single step, while a consultee becomes an expert only by building the delivering identity first.
 
@@ -585,7 +585,7 @@ page it lands on and the reason for that choice.
 Both `/my-program` and `/compensation` are read-only in v1. A LEARNER
 cannot self-assign to a Program; an EXPERT cannot flip their own
 `payoutRecipient`. Mutations remain on operator pages. Membership also
-carries an `exclusiveEngagement` boolean (ADR 18) recording an
+carries an `isExclusive` boolean (ADR 18) recording an
 org-declared exclusivity arrangement for internal consultants. This was
 an unenforced schema stub when it landed, but it is no longer: as of
 2026-07-11 checkout rejects a booking of the consultant's independent
@@ -631,6 +631,6 @@ membership looks like in each org status, and the
 [expert-lifecycle](../30-programs-and-lifecycle/03-expert-lifecycle.md) doc explains
 how the EXPERT role gets populated. The
 [sso-and-authentication](../20-iam-and-security/01-sso-and-authentication.md) doc
-covers `defaultRoleForAutoJoin` on `OrganizationSSOSettings`, and the
+covers `defaultPersonaForAutoJoin` on `OrganizationSSOSettings`, and the
 [API reference](../50-operations/01-api-reference.md)
 carries the exhaustive table of the audit actions each route emits.

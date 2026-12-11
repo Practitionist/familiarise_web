@@ -342,7 +342,7 @@ describe("superseding a decision", () => {
     expect(db.supportFinancialRecommendation.findFirst).toHaveBeenCalledWith({
       where: {
         caseId: "case-1",
-        approved: true,
+        isApproved: true,
         refund: { status: { in: ["PENDING", "SUCCEEDED"] } },
       },
       select: { id: true },
@@ -446,7 +446,7 @@ describe("replay fingerprint", () => {
     paymentId: "pay-1",
     amountPaise: 100_000,
     reason: "Late start",
-    releaseSeat: false,
+    releasesSeat: false,
     ...overrides,
   });
   const storedRecommendation = {
@@ -454,7 +454,7 @@ describe("replay fingerprint", () => {
     paymentId: "pay-1",
     amountPaise: BigInt(100_000),
     reason: "Late start",
-    releaseSeat: false,
+    releasesSeat: false,
     sessionsRemoved: null,
     proposedById: "admin-1",
   };

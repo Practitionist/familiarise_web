@@ -40,6 +40,10 @@ import {
   bookingAnomalies,
   scheduleAnomalyReport,
 } from "@/lib/appointments/report-anomalies";
+import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 // `timezone` lets the detail page show the other party's wall clock for the
 // next session; it names a zone, never a location.
@@ -104,7 +108,6 @@ const paymentDisplaySelect = {
   amountPaise: true,
   // #1675 — the pay-link copy names the base and the GST on top of it.
   taxAmountPaise: true,
-  currency: true,
   paymentStatus: true,
   paymentMethod: true,
   paymentGateway: true,
@@ -244,7 +247,7 @@ async function loadAppointmentDetail(appointmentId: string) {
       },
       // Display-fields allowlist (#946 pattern) — the counterpart to the
       // booking must not receive gateway ids / tax internals.
-      payment: {
+      payments: {
         select: {
           ...paymentDisplaySelect,
           // #1428 — the tentative-hold deadline shown on the detail page;
@@ -343,7 +346,7 @@ async function loadAppointmentDetail(appointmentId: string) {
           {
             ...consultation,
             appointment: {
-              payment: appointment.payment.filter((p) => !p.deletedAt),
+              payments: appointment.payments.filter((p) => !p.deletedAt),
             },
           },
           new Date(),
@@ -368,12 +371,12 @@ async function loadAppointmentDetail(appointmentId: string) {
   const detail = toPlain({
     reminderExpiresAt: reminder?.expiresAt.toISOString() ?? null,
     expertProfileIsPublic: host ? isPublicExpertProfile(host) : false,
-    appointment: {
+    appointment: withPlanCurrency({
       ...row,
       parkedSessions: parked.occurrences,
       occurrences: row.occurrences.map((o) => markParked(o, parkedIds)),
-      payment: appointment.payment.map(({ paymentIntent, ...p }) => ({
-        ...p,
+      payments: appointment.payments.map(({ paymentIntent, ...p }) => ({
+        ...withSettlementCurrency(p),
         gatewayOrderMinted: !isPreMintIntent(paymentIntent),
       })),
       consultation: consultation && {
@@ -431,7 +434,7 @@ async function loadAppointmentDetail(appointmentId: string) {
           by: historyActorSide(actorUserId, sides),
         }),
       ),
-    },
+    }),
   });
   // The read carries the live proposal, so a lost session can be judged here.
   scheduleAnomalyReport(
@@ -546,7 +549,7 @@ export type DetailViewer = {
 export type DetailVisibility = {
   /** Every attendee's seat is in `participants`. */
   rosterVisible: boolean;
-  /** Every attendee's payment is in `payment`. */
+  /** Every attendee's payment is in `payments`. */
   paymentsVisible: boolean;
   appointment: {
     /** The withdraw route accepts this viewer for the open reschedule. */
@@ -575,14 +578,14 @@ export function scopeAppointmentDetail<T extends TAppointmentDetail>(
   detail: T,
   viewer: DetailViewer,
 ): T & DetailVisibility {
-  const { webinarId, classId, payment, participants } = detail.appointment;
+  const { webinarId, classId, payments, participants } = detail.appointment;
   const privileged = viewer.privileged === true;
   const isGroup = !!webinarId || !!classId;
   const everyPayment = !isGroup || privileged || viewer.managesGroupPlan;
   const everySeat = everyPayment || isPresenter(viewer.userId, detail);
   const rows = everyPayment
-    ? payment
-    : payment.filter((p) => p.userId === viewer.userId);
+    ? payments
+    : payments.filter((p) => p.userId === viewer.userId);
   const scopedParticipants = everySeat
     ? participants
     : participants.filter((p) => p.userId === viewer.userId);
@@ -599,14 +602,14 @@ export function scopeAppointmentDetail<T extends TAppointmentDetail>(
         }),
       ),
       participants: scopedParticipants,
-      payment: rows.map((p) =>
+      payments: rows.map((p) =>
         privileged || p.userId === viewer.userId ? p : withoutReceipt(p),
       ),
     },
   };
 }
 
-type PaymentDisplayRow = TAppointmentDetail["appointment"]["payment"][number];
+type PaymentDisplayRow = TAppointmentDetail["appointment"]["payments"][number];
 
 function withoutReceipt(p: PaymentDisplayRow): PaymentDisplayRow {
   return {

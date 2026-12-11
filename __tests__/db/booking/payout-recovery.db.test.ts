@@ -118,7 +118,7 @@ async function seedCardPayment(userId: string) {
     data: {
       amountPaise: BigInt(50_000),
       originalAmountPaise: BigInt(50_000),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -137,11 +137,11 @@ async function seedReadyEarning(consultantProfileId: string, userId: string) {
     data: {
       expertProfileId: consultantProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(50_000),
+      grossAmountPaise: BigInt(50_000),
       platformFeePaise: BigInt(10_000),
       expertSharePaise: BigInt(SHARE),
       status: "READY",
-      holdUntil: new Date(Date.now() - 60_000),
+      holdUntilAt: new Date(Date.now() - 60_000),
     },
   });
   return { paymentId: payment.id, earningId: row.id };
@@ -167,8 +167,8 @@ async function stageStuck(
     where: { id: payoutId },
     data: {
       status: "PROCESSING",
-      netAmount: BigInt(SHARE),
-      tdsDeducted: BigInt(0),
+      netAmountPaise: BigInt(SHARE),
+      tdsAmountPaise: BigInt(0),
       tdsDeductedAt: submittedAt,
       debitAccountHash: debitAccountFingerprint(),
       failureReason:
@@ -177,10 +177,10 @@ async function stageStuck(
     },
   });
   // The first send recorded the fund account of the payout's account.
-  await prisma.$executeRaw`UPDATE "ConsultantPayout" p SET "sentFundAccountId" = a."razorpayFundAccId" FROM "PayoutAccount" a WHERE a.id = p."payoutAccountId" AND p.id = ${payoutId}`;
+  await prisma.$executeRaw`UPDATE "ExpertPayout" p SET "sentFundAccountId" = a."razorpayFundAccId" FROM "PayoutAccount" a WHERE a.id = p."payoutAccountId" AND p.id = ${payoutId}`;
   // The account was last written before the first submission, and the row has sat a day past the stuck threshold.
-  await prisma.$executeRaw`UPDATE "PayoutAccount" SET "updatedAt" = ${new Date(submittedAt.getTime() - TWO_DAYS_MS)} WHERE "consultantProfileId" = (SELECT "consultantProfileId" FROM "ConsultantPayout" WHERE id = ${payoutId})`;
-  await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${submittedAt} WHERE id = ${payoutId}`;
+  await prisma.$executeRaw`UPDATE "PayoutAccount" SET "updatedAt" = ${new Date(submittedAt.getTime() - TWO_DAYS_MS)} WHERE "expertProfileId" = (SELECT "expertProfileId" FROM "ExpertPayout" WHERE id = ${payoutId})`;
+  await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${submittedAt} WHERE id = ${payoutId}`;
 }
 
 const payoutOf = (id: string) =>
@@ -205,7 +205,7 @@ it("a staged payout the gateway never received is sent again in place, with the 
   expect(await payoutOf(payout.id)).toMatchObject({
     status: "PROCESSING",
     retryCount: 1,
-    netAmount: SHARE,
+    netAmountPaise: SHARE,
   });
   expect((await payoutOf(payout.id)).providerPayoutId).not.toBeNull();
   expect(await earningOf(earning.earningId)).toMatchObject({
@@ -225,7 +225,7 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
   expect(createPayout).not.toHaveBeenCalled();
   expect(run.parked).toContain(payout.id);
   const parked = await payoutOf(payout.id);
-  expect(parked).toMatchObject({ status: "PROCESSING", netAmount: SHARE });
+  expect(parked).toMatchObject({ status: "PROCESSING", netAmountPaise: SHARE });
   expect(parked.needsReconciliationAt).toBeInstanceOf(Date);
   expect(parked.failureReason).toMatch(
     /^NEEDS_RECONCILIATION RETRY_CEILING.*HTTP 503/,
@@ -233,7 +233,7 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
 
   // A later run asks the gateway nothing about it and leaves the mark as it was.
   listPayouts.mockClear();
-  await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - TWO_DAYS_MS)} WHERE id = ${payout.id}`;
+  await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - TWO_DAYS_MS)} WHERE id = ${payout.id}`;
   await handleStuckPayouts({ limit: 500 });
   expect(listPayouts.mock.calls.map(([q]) => q.referenceId)).not.toContain(
     payout.id,
@@ -253,7 +253,7 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
   });
   expect(await payoutOf(payout.id)).toMatchObject({
     status: "FAILED",
-    netAmount: null,
+    netAmountPaise: null,
     needsReconciliationAt: null,
   });
   expect(await earningOf(earning.earningId)).toMatchObject({
@@ -273,7 +273,7 @@ it("a gateway id the gateway does not know holds the payout and marks it for an 
     where: { id: payout.id },
     data: { providerPayoutId },
   });
-  await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - TWO_DAYS_MS)} WHERE id = ${payout.id}`;
+  await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - TWO_DAYS_MS)} WHERE id = ${payout.id}`;
   fetchPayout.mockImplementation(async (id: string) => {
     if (id !== providerPayoutId) throw new Error("not this suite's payout");
     throw new RazorpayXHttpError(
@@ -355,7 +355,7 @@ it("a payout the bank returns after it completed freezes the account it was sent
     },
   });
   const next = await batch(host.expertProfileId);
-  expect(next).toMatchObject({ payoutAccountId: other.id, amount: SHARE });
+  expect(next).toMatchObject({ payoutAccountId: other.id, amountPaise: SHARE });
 });
 
 it("an owed refund leaves alone an open payout that was claimed before, with its earnings", async () => {
@@ -401,7 +401,6 @@ describe("the organisation rail", () => {
       data: {
         organizationId: org.id,
         accountHolderName: "Host org",
-        accountNumberEncrypted: "",
         accountNumberLast4: "4321",
         bankName: "Test Bank",
         ifscCode: "TEST0000001",
@@ -446,7 +445,7 @@ describe("the organisation rail", () => {
         expertSharePaise: BigInt(0),
         status: over.status === "COMPLETED" ? "PAID" : "BATCHED",
         orgPayoutId: payout.id,
-        holdUntil: null,
+        holdUntilAt: null,
       },
     });
     mine.add(payout.id);
@@ -565,14 +564,14 @@ describe("the first send's destination is recorded on the payout", () => {
     createPayout.mockRejectedValueOnce(new Error("ETIMEDOUT"));
   /** A day passes, the account's metadata is edited and the debit account is rotated. */
   async function laterOnARotatedAccount(
-    table: "ConsultantPayout" | "OrganizationPayout",
+    table: "ExpertPayout" | "OrganizationPayout",
     payoutId: string,
     editAccount: () => Promise<unknown>,
   ) {
     await editAccount();
     const dayAgo = new Date(Date.now() - TWO_DAYS_MS);
-    if (table === "ConsultantPayout") {
-      await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${dayAgo} WHERE id = ${payoutId}`;
+    if (table === "ExpertPayout") {
+      await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${dayAgo} WHERE id = ${payoutId}`;
     } else {
       await prisma.$executeRaw`UPDATE "OrganizationPayout" SET "updatedAt" = ${dayAgo} WHERE id = ${payoutId}`;
     }
@@ -627,7 +626,7 @@ describe("the first send's destination is recorded on the payout", () => {
         providerPayoutId: null,
         sentFundAccountId: account.razorpayFundAccId,
       });
-      await laterOnARotatedAccount("ConsultantPayout", payout.id, () =>
+      await laterOnARotatedAccount("ExpertPayout", payout.id, () =>
         prisma.payoutAccount.update({
           where: { id: account.id },
           data: { bankName: "Renamed branch" },
@@ -637,7 +636,12 @@ describe("the first send's destination is recorded on the payout", () => {
       expect((await payoutOf(payout.id)).needsReconciliationAt).toBeInstanceOf(
         Date,
       );
-      return { account, earning, payoutId: payout.id, net: sent.netAmount! };
+      return {
+        account,
+        earning,
+        payoutId: payout.id,
+        net: sent.netAmountPaise!,
+      };
     }
 
     it("binds the transfer to the recorded destination and settles it normally", async () => {
@@ -714,7 +718,6 @@ describe("the first send's destination is recorded on the payout", () => {
         data: {
           organizationId: org.id,
           accountHolderName: "Host org",
-          accountNumberEncrypted: "",
           accountNumberLast4: "4321",
           bankName: "Test Bank",
           ifscCode: "TEST0000001",
@@ -735,7 +738,7 @@ describe("the first send's destination is recorded on the payout", () => {
           orgSharePaise: BigInt(SHARE),
           expertSharePaise: BigInt(0),
           status: "READY",
-          holdUntil: null,
+          holdUntilAt: null,
         },
         select: { id: true },
       });

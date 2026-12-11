@@ -125,7 +125,7 @@ const mockProfile = requestDoorProfile();
 /** The sponsoring organisation and the requester's membership in it, as each read finds them. */
 const mockSponsor: {
   org: { canSponsor: boolean; status: string } | null;
-  membership: { status: string; role: string } | null;
+  membership: { status: string; persona: string | null } | null;
 } = { org: null, membership: null };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -209,11 +209,11 @@ beforeEach(() => {
   // The 2030 fixtures sit a few weeks ahead, inside the booking horizon.
   freezeDateAt("2029-12-10T00:00:00.000Z");
   jest.spyOn(console, "log").mockImplementation(() => {});
-  mockProfile.acceptingRequests = true;
+  mockProfile.isAcceptingRequests = true;
   mockProfile.bookingMode = "REQUEST";
   mockProfile.maxOpenRequests = null;
   mockSponsor.org = { canSponsor: true, status: "ACTIVE" };
-  mockSponsor.membership = { status: "ACTIVE", role: "LEARNER" };
+  mockSponsor.membership = { status: "ACTIVE", persona: "LEARNER" };
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -222,7 +222,7 @@ afterEach(() => {
 
 describe("consultant request gate", () => {
   it("paused → 409 CONSULTANT_PAUSED before any lock", async () => {
-    mockProfile.acceptingRequests = false;
+    mockProfile.isAcceptingRequests = false;
     const res = await POST(request());
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe("CONSULTANT_PAUSED");
@@ -254,7 +254,7 @@ describe("consultant request gate", () => {
 
   it("a pause committed while the request waits for its lock → 409 CONSULTANT_PAUSED, nothing written", async () => {
     mockLockRequestCap.mockImplementationOnce(async () => {
-      mockProfile.acceptingRequests = false;
+      mockProfile.isAcceptingRequests = false;
       return { key: "request-cap" };
     });
     const res = await POST(request());
@@ -720,7 +720,7 @@ describe("request-for-approval sponsoring organisation", () => {
     [
       "removed the member",
       () => {
-        mockSponsor.membership = { status: "REMOVED", role: "LEARNER" };
+        mockSponsor.membership = { status: "REMOVED", persona: "LEARNER" };
       },
       403,
       undefined,
@@ -728,7 +728,7 @@ describe("request-for-approval sponsoring organisation", () => {
     [
       "made the member an expert",
       () => {
-        mockSponsor.membership = { status: "ACTIVE", role: "EXPERT" };
+        mockSponsor.membership = { status: "ACTIVE", persona: "EXPERT" };
       },
       409,
       "SPONSOR_SEAT_ROLE",

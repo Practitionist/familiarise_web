@@ -5,7 +5,7 @@
  */
 
 import { sendSecurityNoticeEmail } from "@/lib/email/senders/security";
-import type { PrismaLike } from "@/lib/prisma";
+import type { PrismaLike, Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { EarningStatus } from "@prisma/client";
 import { PAYOUT_ACCOUNT_COOLING_OFF_MS } from "./payout-requirements";
@@ -19,8 +19,19 @@ const ACCRUED_EARNING_STATUSES: EarningStatus[] = [
 ];
 
 interface DefaultSwitchStamp {
-  payoutsAllowedAfter?: Date;
+  payoutsAllowedFromAt?: Date;
   payoutsFrozenAt?: Date;
+}
+
+/**
+ * Serialises every change of one expert's default payout account behind the expert row,
+ * so two switches cannot both set a default; `payout_account_one_default` is the backstop.
+ */
+export async function lockExpertPayoutDefault(
+  tx: Tx,
+  expertProfileId: string,
+): Promise<void> {
+  await tx.$executeRaw`SELECT 1 FROM "ExpertProfile" WHERE id = ${expertProfileId} FOR UPDATE`;
 }
 
 /**
@@ -56,7 +67,7 @@ export async function consultantDefaultSwitchStamp(
     ...(firstEver
       ? {}
       : {
-          payoutsAllowedAfter: new Date(
+          payoutsAllowedFromAt: new Date(
             now.getTime() + PAYOUT_ACCOUNT_COOLING_OFF_MS,
           ),
         }),

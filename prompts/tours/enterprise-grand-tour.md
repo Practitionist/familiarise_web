@@ -213,7 +213,7 @@ npx prisma validate
 
 # 4. Seed cohort present (don't reseed; just confirm)
 # Run via Supabase MCP execute_sql against pzmbxqdgibfkhjwzeprf:
-#   SELECT slug FROM "organizations"
+#   SELECT slug FROM "Organization"
 #   WHERE slug IN ('wipro', 'iit-madras', 'learnpro-academy')
 #   ORDER BY slug;
 # expected: 3 rows (the dedicated cohort plus Rahul's solo org).
@@ -285,7 +285,7 @@ SELECT
     ELSE 'Invalid'
   END AS shape,
   status
-FROM "organizations"
+FROM "Organization"
 WHERE slug IN ('wipro', 'iit-madras', 'learnpro-academy')
    OR slug LIKE '%rahul%'
 ORDER BY slug;
@@ -332,7 +332,7 @@ the matrix.
 
 ```sql
 SELECT id, slug, name, "canSponsor", "canHost", status
-FROM "organizations"
+FROM "Organization"
 WHERE slug = 'tour-2026-04-25-acme';
 ```
 
@@ -347,7 +347,7 @@ SELECT m.role, m.status, u.email
 FROM "Membership" m
 JOIN "User" u ON u.id = m."userId"
 WHERE m."organizationId" = (
-  SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-acme'
+  SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme'
 );
 ```
 
@@ -422,7 +422,7 @@ matrix.
 
 ```sql
 SELECT slug, "canSponsor", "canHost"
-FROM "organizations"
+FROM "Organization"
 WHERE slug = 'tour-2026-04-25-acme';
 ```
 
@@ -432,7 +432,7 @@ Expect `canSponsor=t, canHost=t`.
 SELECT category, action, description
 FROM "OrgAuditLog"
 WHERE "organizationId" = (
-  SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-acme'
+  SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme'
 )
 ORDER BY "createdAt" DESC LIMIT 3;
 ```
@@ -475,7 +475,7 @@ SELECT
   o."canSponsor",
   o."canHost",
   ba.id IS NOT NULL AS has_billing_account
-FROM "organizations" o
+FROM "Organization" o
 LEFT JOIN "BillingAccount" ba ON ba."ownerOrgId" = o.id
 WHERE o.slug = 'tour-2026-04-25-mentora';
 ```
@@ -546,9 +546,9 @@ flows through so analytics can segment.
 SELECT
   o.slug,
   ba."fundingSource",
-  ba."walletBalance",
-  ba."creditLimit"
-FROM "organizations" o
+  ba."walletBalancePaise",
+  ba."creditLimitPaise"
+FROM "Organization" o
 LEFT JOIN "BillingAccount" ba ON ba."ownerOrgId" = o.id
 WHERE o.slug = 'tour-2026-04-25-personal';
 ```
@@ -560,7 +560,7 @@ Confirm no programs or contracts exist:
 
 ```sql
 SELECT COUNT(*) FROM "Contract" c
-WHERE c."organizationId" = (SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-personal');
+WHERE c."organizationId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-personal');
 ```
 
 Expect `0`.
@@ -610,7 +610,7 @@ SELECT
   lsc."coveredEngagementsPerCycle",
   lsc."overageBehavior",
   lsc."ratePerSeatPaise"
-FROM "organizations" o
+FROM "Organization" o
 JOIN "Contract" c ON c."organizationId" = o.id
 LEFT JOIN "Program" p ON p."contractId" = c.id
 LEFT JOIN "LicensedSeatConfig" lsc ON lsc."programId" = p.id
@@ -667,19 +667,17 @@ rate-card couldn't already express. Finance dashboards now read in
 SELECT
   p.type,
   cpc.cycle,
-  cpc."creditsPerCycle",
-  cpc."minimumCreditsPerPeriod"
+  cpc."creditBudgetPaise"
 FROM "Program" p
 JOIN "CreditPoolConfig" cpc ON cpc."programId" = p.id
 WHERE p."contractId" IN (
   SELECT c.id FROM "Contract" c
-  JOIN "organizations" o ON o.id = c."organizationId"
+  JOIN "Organization" o ON o.id = c."organizationId"
   WHERE o.slug = 'tour-2026-04-25-wallet-pool'
 );
 ```
 
-Expect `cycle='MONTHLY'`, `creditsPerCycle=1000`,
-`minimumCreditsPerPeriod=NULL`.
+Expect `cycle='MONTHLY'` and `creditBudgetPaise` holding the cycle budget in paise. NEEDS A PERSON: confirm the paise figure the wizard stores for the "1000 credits" entered here.
 
 Schema sanity check:
 
@@ -688,8 +686,7 @@ SELECT column_name FROM information_schema.columns
 WHERE table_name = 'CreditPoolConfig' ORDER BY ordinal_position;
 ```
 
-Expect: `programId`, `cycle`, `creditsPerCycle`,
-`minimumCreditsPerPeriod`. Specifically, `creditValuePaise` and
+Expect the columns of `CreditPoolConfig` in `prisma/schema.prisma` (`programId`, `cycle`, `creditBudgetPaise`, and the overage columns). Specifically, `creditsPerCycle`, `creditValuePaise` and
 `premiumMultiplier` should NOT appear.
 
 **Watch for.** The Programs page UI label should show "1000 credits
@@ -742,7 +739,7 @@ JOIN "Program" p ON p.id = pa."programId"
 JOIN "LicensedSeatConfig" lsc ON lsc."programId" = p.id
 WHERE p."contractId" IN (
   SELECT c.id FROM "Contract" c
-  JOIN "organizations" o ON o.id = c."organizationId"
+  JOIN "Organization" o ON o.id = c."organizationId"
   WHERE o.slug = 'tour-2026-04-25-wallet-seat'
 );
 ```
@@ -826,9 +823,9 @@ an unlimited bill. T.20 walks the invoice lifecycle in detail.
 SELECT
   o.slug,
   ba."fundingSource",
-  ba."walletBalance",
-  ba."creditLimit"
-FROM "organizations" o
+  ba."walletBalancePaise",
+  ba."creditLimitPaise"
+FROM "Organization" o
 JOIN "BillingAccount" ba ON ba."ownerOrgId" = o.id
 WHERE o.slug = 'tour-2026-04-25-invoice-seat';
 ```
@@ -890,7 +887,7 @@ screening is deferred to PR-2.
 SELECT id, "orgSharePaise", status
 FROM "OrganizationEarnings"
 WHERE "organizationId" = (
-  SELECT id FROM "organizations"
+  SELECT id FROM "Organization"
   WHERE slug = 'tour-2026-04-25-invoice-fraud'
 );
 ```
@@ -971,10 +968,10 @@ for paying orgs.
 SELECT
   o.slug,
   ba."fundingSource",
-  ba."creditLimit",
+  ba."creditLimitPaise",
   cpc.cycle,
-  cpc."creditsPerCycle"
-FROM "organizations" o
+  cpc."creditBudgetPaise"
+FROM "Organization" o
 JOIN "BillingAccount" ba ON ba."ownerOrgId" = o.id
 JOIN "Contract" c ON c."organizationId" = o.id
 JOIN "Program" p ON p."contractId" = c.id
@@ -983,7 +980,7 @@ WHERE o.slug = 'tour-2026-04-25-invoice-pool';
 ```
 
 Expect `fundingSource='INVOICE'`, `creditLimit=2500000`,
-`cycle='QUARTERLY'`, `creditsPerCycle=2000000`.
+`cycle='QUARTERLY'`, `creditBudgetPaise` equal to the budget the program was created with (paise).
 
 **Watch for.** Booking against this program will write
 `PaymentLeg.source='INVOICE_ACCRUAL'`, NOT `WALLET` (because there's
@@ -1032,7 +1029,7 @@ blocked at the API layer (see T.10 sub-stop).
 SELECT
   ba."fundingSource",
   lsc."coveredEngagementsPerCycle"
-FROM "organizations" o
+FROM "Organization" o
 JOIN "BillingAccount" ba ON ba."ownerOrgId" = o.id
 JOIN "Contract" c ON c."organizationId" = o.id
 JOIN "Program" p ON p."contractId" = c.id
@@ -1104,7 +1101,7 @@ observed).
 ```sql
 -- No bogus or v2 programs landed in the DB
 SELECT COUNT(*) FROM "Program"
-WHERE type IN ('PROJECT', 'RETAINER');
+WHERE type::text NOT IN ('LICENSED_SEAT', 'CREDIT_POOL');
 
 SELECT COUNT(*) FROM "Program" p
 JOIN "Contract" c ON c.id = p."contractId"
@@ -1140,7 +1137,7 @@ stepping on each other.
 the IIT-students shape) and flip `canHost = true`. Add 2 EXPERT
 memberships pointing at fake `ConsultantProfile` rows we create via
 Supabase MCP. Configure an `OrganizationPayoutAccount` and a
-`RateCard` (`platformBps=1000, orgBps=1000, consultantBps=8000` —
+`RateCard` (`platformBps=1000, orgBps=1000, expertBps=8000` —
 the standard 10/10/80 split). The org now sponsors student coaching
 AND hosts professors who sell sessions externally.
 
@@ -1170,11 +1167,11 @@ SELECT
   o."canSponsor",
   o."canHost",
   (SELECT COUNT(*) FROM "Membership" m
-    WHERE m."organizationId" = o.id AND m.role = 'EXPERT') AS expert_count,
+    WHERE m."organizationId" = o.id AND m.persona = 'EXPERT') AS expert_count,
   rc."platformBps",
   rc."orgBps",
-  rc."consultantBps"
-FROM "organizations" o
+  rc."expertBps"
+FROM "Organization" o
 LEFT JOIN "RateCard" rc ON rc."ownerContractId" IN (
   SELECT id FROM "Contract" WHERE "organizationId" = o.id
 )
@@ -1182,7 +1179,7 @@ WHERE o.slug = 'tour-2026-04-25-wallet-pool';
 ```
 
 Expect `canSponsor=t, canHost=t, expert_count=2, platformBps=1000,
-orgBps=1000, consultantBps=8000`.
+orgBps=1000, expertBps=8000`.
 
 **Watch for.** The Sponsor side (wallet pool) and the Host side
 (rate card + experts) live on separate DB rows that DON'T cross-link
@@ -1216,7 +1213,7 @@ to BCG via `OrganizationEarnings`).
 
 ```sql
 SELECT o.slug, o."canHost", ba."fundingSource", lsc."coveredEngagementsPerCycle"
-FROM "organizations" o
+FROM "Organization" o
 JOIN "BillingAccount" ba ON ba."ownerOrgId" = o.id
 JOIN "Contract" c ON c."organizationId" = o.id
 JOIN "Program" p ON p."contractId" = c.id
@@ -1304,7 +1301,7 @@ this baseline.
 
 ```sql
 SELECT role, status FROM "Membership"
-WHERE "organizationId" = (SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-acme')
+WHERE "organizationId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme')
   AND "userId" = (SELECT id FROM "User" WHERE email = '<your email>');
 ```
 
@@ -1343,13 +1340,13 @@ OWNER (typically an exec) only signs off on contract-level changes.
 
 ```sql
 INSERT INTO "User" (id, email, name, role, "emailVerified", "createdAt", "updatedAt")
-VALUES (gen_random_uuid()::text, 'tour-2026-04-25-maintainer@example.com',
-        'Tour Maintainer', 'CONSULTEE', true, now(), now())
+VALUES (uuidv7(), 'tour-2026-04-25-maintainer@example.com',
+        'Tour Maintainer', 'USER', true, now(), now())
 ON CONFLICT (email) DO NOTHING;
 
 INSERT INTO "Membership" (id, "organizationId", "userId", role, status, "createdAt", "updatedAt")
-SELECT gen_random_uuid()::text,
-       (SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-acme'),
+SELECT uuidv7(),
+       (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme'),
        (SELECT id FROM "User" WHERE email = 'tour-2026-04-25-maintainer@example.com'),
        'MAINTAINER', 'ACTIVE', now(), now()
 ON CONFLICT DO NOTHING;
@@ -1465,7 +1462,7 @@ yet — that's expected for a fresh tour learner; the page must not
 the page filter to `membershipId = <this LEARNER's membership>`:
 
 ```sql
-SELECT pa.id, pa."sessionsUsed", pa."periodStart", pa."periodEnd"
+SELECT pa.id, pa."engagementsUsed", pa."periodStart", pa."periodEnd"
   FROM "ProgramAssignment" pa
   JOIN "Membership" m ON m.id = pa."membershipId"
  WHERE m."userId" = (SELECT id FROM "User" WHERE email = 'tour-2026-04-25-learner@example.com');
@@ -1560,7 +1557,7 @@ dual-entry behavior (in-dashboard `/create` vs unbranded
    ```sql
    SELECT al.id, al.action, al.description, o.name AS org_name
      FROM "OrgAuditLog" al
-     JOIN "organizations" o ON o.id = al."organizationId"
+     JOIN "Organization" o ON o.id = al."organizationId"
     WHERE al."organizationId" IN (
             SELECT m."organizationId"
               FROM "Membership" m
@@ -1644,7 +1641,7 @@ export.
 ```sql
 SELECT category, action, description, "createdAt"
 FROM "OrgAuditLog"
-WHERE "organizationId" = (SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-acme')
+WHERE "organizationId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme')
   AND action = 'AUDIT_LOG_EXPORTED'
 ORDER BY "createdAt" DESC LIMIT 1;
 ```
@@ -1694,8 +1691,8 @@ veto in `lib/auth.ts`.
 
 ```sql
 SELECT domain, "verificationToken", "verifiedAt"
-FROM "org_domain_claims"
-WHERE "organizationId" = (SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-acme')
+FROM "OrgDomainClaim"
+WHERE "organizationId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme')
   AND domain = 'tour.example.com';
 ```
 
@@ -1770,8 +1767,8 @@ approval.
 
 ```sql
 SELECT "providerId", domain, "domainVerified", left("oidcConfig", 7) AS envelope
-FROM "ssoProvider"
-WHERE "organizationId" = (SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-acme');
+FROM "SsoProvider"
+WHERE "organizationId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme');
 ```
 
 Expect `providerId` like `oidc-<16 hex>`, `envelope='sso:v1:'`, and
@@ -1797,7 +1794,7 @@ attacker org could enforce SSO against an unverified email-domain
 suffix and lock out members of an unrelated tenant. After T.18
 flips `verifiedAt` the PATCH returns `409` until the T.19 provider is
 approved, then succeeds. The PATCH branch that
-ONLY changes `defaultRoleForAutoJoin` (a non-sensitive setting)
+ONLY changes `defaultPersonaForAutoJoin` (a non-sensitive setting)
 still works without a verified domain.
 
 ---
@@ -1839,7 +1836,7 @@ SELECT
   "pdfStoragePath",
   "pdfGeneratedAt"
 FROM "OrganizationInvoice"
-WHERE "organizationId" = (SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-invoice-seat')
+WHERE "organizationId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-invoice-seat')
 ORDER BY "createdAt" DESC LIMIT 1;
 ```
 
@@ -1856,19 +1853,19 @@ upload endpoint.
 **INVOICE_PAID transactional discipline (PR-1b / #700 LED-1).**
 Trigger a Razorpay invoice-payment webhook for the ISSUED invoice and
 confirm BOTH writes commit together: invoice → PAID AND a matching
-`SettlementLedgerEntry(kind='INVOICE_PAID')` row.
+`LedgerTransaction(kind='INVOICE_PAID')` journal row.
 
 ```sql
 -- After the webhook lands:
-SELECT inv.status, inv."paidAt", sle.id AS settlement_id, sle."amountPaise"
+SELECT inv.status, inv."paidAt", lt.id AS journal_id, lt."idempotencyKey"
 FROM "OrganizationInvoice" inv
-LEFT JOIN "SettlementLedgerEntry" sle
-  ON sle."invoiceId" = inv.id AND sle.kind = 'INVOICE_PAID'
+LEFT JOIN "LedgerTransaction" lt
+  ON lt."invoiceId" = inv.id AND lt.kind = 'INVOICE_PAID'
 WHERE inv.id = '<invoiceId>';
 ```
 
-Expect `status='PAID'`, `paidAt` populated, AND `settlement_id`
-non-null with `amountPaise = inv.totalPaise`. Pre-PR-1b a transient
+Expect `status='PAID'`, `paidAt` populated, AND `journal_id`
+non-null. Pre-PR-1b a transient
 DB error on the settlement insert would have left the invoice PAID
 with `settlement_id=NULL` (silent ledger drift); post-PR-1b they
 share a transaction and either both commit or both roll back.
@@ -1913,33 +1910,32 @@ popup.
 
 ```sql
 SELECT
-  ba."walletBalance",
-  we."deltaPaise",
-  we.reason,
-  we."providerOrderId"
+  ba."walletBalancePaise",
+  wt."amountPaise",
+  wt.status,
+  wt."gatewayOrderId"
 FROM "BillingAccount" ba
-JOIN "WalletEntry" we ON we."billingAccountId" = ba.id
-WHERE ba."ownerOrgId" = (SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-wallet-seat')
-ORDER BY we."createdAt" DESC LIMIT 1;
+JOIN "WalletTopUp" wt ON wt."billingAccountId" = ba.id
+WHERE ba."ownerOrgId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-wallet-seat')
+ORDER BY wt."createdAt" DESC LIMIT 1;
 ```
 
-Expect a `WalletEntry` with `deltaPaise=10000`, `reason='TOPUP'`,
-`providerOrderId` populated. Confirm `walletBalance=10000` after
+Expect a `WalletTopUp` with `amountPaise=10000`, `status='CONFIRMED'`,
+`gatewayOrderId` populated. Confirm `walletBalancePaise=10000` after
 the credit.
 
-Also verify the FundingLedgerEntry mirror:
+Also verify the journal transaction:
 
 ```sql
-SELECT "deltaPaise", reason, "balanceAfterPaise"
-FROM "FundingLedgerEntry"
-WHERE "billingAccountId" = (
-  SELECT id FROM "BillingAccount"
-  WHERE "ownerOrgId" = (SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-wallet-seat')
-)
-ORDER BY "createdAt" DESC LIMIT 1;
+SELECT t.kind, t."idempotencyKey", a.kind AS account, e.direction, e."amountPaise"
+FROM "LedgerTransaction" t
+JOIN "LedgerEntry" e ON e."transactionId" = t.id
+JOIN "LedgerAccount" a ON a.id = e."accountId"
+WHERE t.kind = 'TOPUP'
+ORDER BY t."postedAt" DESC, e."createdAt" DESC LIMIT 2;
 ```
 
-Expect `deltaPaise=10000`, `reason='TOPUP'`, `balanceAfterPaise=10000`.
+Expect a `TOPUP` transaction whose entries are for `amountPaise=10000`.
 
 **Watch for.** If the polling loop times out before the webhook
 arrives (test mode is usually instant; production occasionally
@@ -1999,7 +1995,7 @@ the new service end-to-end including idempotency + concurrency.
 ```sql
 -- Eligibility precondition: payout account must be VERIFIED.
 SELECT status FROM "OrganizationPayoutAccount"
-WHERE "organizationId" = (SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-acme');
+WHERE "organizationId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme');
 -- Expect 'VERIFIED'
 
 -- After batch creation: one OrganizationPayout, all READY earnings
@@ -2007,11 +2003,11 @@ WHERE "organizationId" = (SELECT id FROM "organizations" WHERE slug = 'tour-2026
 SELECT
   op.id, op.status, op."netPayoutPaise", op."idempotencyKey",
   COUNT(oe.id) AS earnings_attached,
-  oe."platformBpsApplied", oe."orgBpsApplied", oe."consultantBpsApplied"
+  oe."platformBpsApplied", oe."orgBpsApplied", oe."expertBpsApplied"
 FROM "OrganizationPayout" op
 LEFT JOIN "OrganizationEarnings" oe ON oe."orgPayoutId" = op.id
-WHERE op."organizationId" = (SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-acme')
-GROUP BY op.id, oe."platformBpsApplied", oe."orgBpsApplied", oe."consultantBpsApplied"
+WHERE op."organizationId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme')
+GROUP BY op.id, oe."platformBpsApplied", oe."orgBpsApplied", oe."expertBpsApplied"
 ORDER BY op."createdAt" DESC LIMIT 1;
 ```
 
@@ -2028,7 +2024,7 @@ npx tsx scripts/payouts/process-payouts.ts
 
 ```sql
 SELECT status FROM "OrganizationPayout"
-WHERE "organizationId" = (SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-acme')
+WHERE "organizationId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme')
 ORDER BY "createdAt" DESC LIMIT 1;
 ```
 
@@ -2099,7 +2095,7 @@ For (a), confirm the membership wasn't actually demoted:
 
 ```sql
 SELECT role FROM "Membership"
-WHERE "organizationId" = (SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-acme')
+WHERE "organizationId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme')
   AND role = 'OWNER';
 ```
 
@@ -2109,7 +2105,7 @@ For (b) and (c), confirm the contract / program is still ACTIVE:
 
 ```sql
 SELECT status FROM "Contract"
-WHERE "organizationId" = (SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-wallet-seat');
+WHERE "organizationId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-wallet-seat');
 ```
 
 Expect `ACTIVE` (not `TERMINATED`).
@@ -2220,7 +2216,7 @@ For roster verification, run:
 SELECT u.email, m.role
 FROM "Membership" m
 JOIN "User" u ON u.id = m."userId"
-WHERE m."organizationId" = (SELECT id FROM "organizations" WHERE slug = 'tour-2026-04-25-acme')
+WHERE m."organizationId" = (SELECT id FROM "Organization" WHERE slug = 'tour-2026-04-25-acme')
   AND m.status = 'ACTIVE'
   AND m.role IN ('OWNER', 'MAINTAINER');
 ```
@@ -2285,12 +2281,12 @@ checks).
 **Verify.**
 
 ```sql
-SELECT id, scope, ok, "durationMs", summary, findings
+SELECT id, scope, "isBalanced", "durationMs", summary, findings
 FROM "LedgerReconciliationReport"
 ORDER BY "runAt" DESC LIMIT 1;
 ```
 
-Expect `ok=true` (no drift) for our tour data. Inspect `summary` to
+Expect `isBalanced=true` (no drift) for our tour data. Inspect `summary` to
 confirm all six counters > 0 (or at least the ones the tour data
 should populate): `accountsChecked`, `assignmentsChecked`,
 `subscriptionsChecked`, `paymentsChecked`, `payoutsChecked`,
@@ -2347,11 +2343,11 @@ Expect a finding with `kind='PROGRAM_ASSIGNMENT_ENGAGEMENTS_DRIFT'`,
 After the restore + re-run:
 
 ```sql
-SELECT ok FROM "LedgerReconciliationReport"
+SELECT "isBalanced" FROM "LedgerReconciliationReport"
 ORDER BY "runAt" DESC LIMIT 1;
 ```
 
-Expect `ok=true`.
+Expect `isBalanced=true`.
 
 **Watch for.** The `expectedPaise` / `actualPaise` field names
 hold session counts here, not paise — see the comment in
@@ -2419,11 +2415,11 @@ non-deterministic data.
 **Verify.**
 
 ```sql
-DELETE FROM "organizations" WHERE slug LIKE 'tour-2026-04-25-%';
+DELETE FROM "Organization" WHERE slug LIKE 'tour-2026-04-25-%';
 DELETE FROM "User" WHERE email LIKE 'tour-2026-04-25-%@example.com';
 
 -- Confirm
-SELECT COUNT(*) FROM "organizations" WHERE slug LIKE 'tour-2026-04-25-%';
+SELECT COUNT(*) FROM "Organization" WHERE slug LIKE 'tour-2026-04-25-%';
 SELECT COUNT(*) FROM "User" WHERE email LIKE 'tour-2026-04-25-%@example.com';
 ```
 
@@ -2459,7 +2455,7 @@ flight; trace it via the audit log.
 
 ```sql
 SELECT slug, name, "canSponsor", "canHost", status
-FROM "organizations"
+FROM "Organization"
 WHERE slug IN ('wipro', 'iit-madras', 'learnpro-academy')
 ORDER BY slug;
 ```

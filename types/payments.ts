@@ -84,7 +84,8 @@ export interface PaymentDetail {
   discountCode: {
     code: string;
     discountType: string;
-    discountValue: number;
+    percentBps: number | null;
+    amountPaise: number | null;
   } | null;
   refunds: PaymentDetailRefund[];
   disputes: PaymentDetailDispute[];
@@ -149,10 +150,10 @@ export interface Earning {
   expertProfile: {
     user: { name: string; email: string };
   };
-  grossAmount: number;
+  grossAmountPaise: number;
   platformFeePaise: number;
   expertSharePaise: number;
   status: string;
-  holdUntil: string;
+  holdUntilAt: string;
   createdAt: string;
 }

@@ -89,7 +89,7 @@ async function hasOrgMetadataAccess(
   });
   return (
     !!membership &&
-    hasAnyOrgPermission(membership.role, ["operations.read", "catalog.manage"])
+    hasAnyOrgPermission(membership, ["operations.read", "catalog.manage"])
   );
 }
 
@@ -226,7 +226,6 @@ function sanitizeRecordingMutationResponse(recording: unknown) {
   const {
     recordingUrl: _recordingUrl,
     storagePath: _storagePath,
-    previewClipStoragePath: _previewClipStoragePath,
     ...safeRecording
   } = recording as Record<string, unknown>;
   return safeRecording;
@@ -340,7 +339,7 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams) {
       where: { id: recordingId, status: recording.status },
       data: {
         status: RecordingStatus.EXPIRED,
-        recordingUrl: "",
+        recordingUrl: null,
         removedAt: new Date(),
         removalReason: REMOVAL_REASON[access.via],
       },

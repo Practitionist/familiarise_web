@@ -30,6 +30,7 @@ import {
   sanitizeAuditDetails,
 } from "@/lib/enterprise/audit-sanitize";
 import { auditRowScope } from "@/lib/enterprise/audit-visibility";
+import { isId } from "@/schemas/common/id";
 
 type AuditExportRow = {
   id: string;
@@ -212,7 +213,8 @@ export async function GET(
             new Set([
               ...rows
                 .map((r: AuditExportRow) => r.actorMembershipId)
-                .filter((v: string | null): v is string => !!v),
+                // A platform admin's stub id is a label, not a membership.
+                .filter((v: string | null): v is string => !!v && isId(v)),
               ...rows
                 .map((r: AuditExportRow) => r.targetMembershipId)
                 .filter((v: string | null): v is string => !!v),

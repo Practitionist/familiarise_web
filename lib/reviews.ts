@@ -129,20 +129,6 @@ export function heldOccurrence(userId: string) {
           },
         ],
       },
-      // 3. A call held before attendance came from Stream's record, with your
-      //    MeetingAttendance row and a closed room. Nothing writes those rows now,
-      //    so this keeps every session the earlier rule accepted and admits no new one.
-      {
-        AND: [
-          { attendances: { some: { userId } } },
-          {
-            OR: [
-              { meeting: { endedAt: { not: null } } },
-              { endsAt: { lt: new Date() } },
-            ],
-          },
-        ],
-      },
     ],
   };
 }
@@ -743,7 +729,7 @@ function loadReviewableAppointments(
           },
           occurrences: { some: heldOccurrence(userId) },
           participants: { some: liveParticipant(userId) },
-          payment: { some: { userId, paymentStatus: "SUCCEEDED" } },
+          payments: { some: { userId, paymentStatus: "SUCCEEDED" } },
         },
         {
           classId: { not: null },
@@ -761,7 +747,7 @@ function loadReviewableAppointments(
           },
           occurrences: { some: heldOccurrence(userId) },
           participants: { some: liveParticipant(userId) },
-          payment: { some: { userId, paymentStatus: "SUCCEEDED" } },
+          payments: { some: { userId, paymentStatus: "SUCCEEDED" } },
         },
       ],
     },
@@ -872,7 +858,7 @@ type ExistingReview = {
 };
 
 /** The columns that key a review inside one (consultant, consultee) pair. */
-type ReviewKey = { track: ReviewTrack | null; ratingUnitId: string | null };
+type ReviewKey = { track: ReviewTrack; ratingUnitId: string | null };
 
 function ratingUnitForAppointment(row: {
   webinarId: string | null;
@@ -937,17 +923,15 @@ function describe(
 }
 
 /**
- * #1549 — which of a consultee's reviews of one consultant is "their review" of
- * this session: the row keyed exactly on (track, event), else a NULL-track legacy
- * row, which the write path then adopts into the track. The POST route applies
- * the same rule, so the composer never shows a review the write would not update.
+ * Which of a consultee's reviews of one consultant is "their review" of this
+ * session: the row keyed exactly on (track, event). The POST route applies the
+ * same rule, so the composer never shows a review the write would not update.
  */
 export function pickExistingReview<
-  T extends { track: ReviewTrack | null; ratingUnitId: string | null },
+  T extends { track: ReviewTrack; ratingUnitId: string | null },
 >(rows: T[], track: ReviewTrack, ratingUnitId: string | null): T | null {
   return (
     rows.find((r) => r.track === track && r.ratingUnitId === ratingUnitId) ??
-    rows.find((r) => r.track === null) ??
     null
   );
 }
@@ -1002,7 +986,7 @@ async function orgHostedAppointmentIds(
   if (scoped.length === 0) return new Set();
   const hosted = await prisma.membership.findMany({
     where: {
-      role: "EXPERT",
+      persona: "EXPERT",
       status: "ACTIVE",
       payoutRecipient: "ORGANIZATION",
       OR: scoped.map((r) => ({

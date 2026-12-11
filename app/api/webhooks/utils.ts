@@ -62,7 +62,11 @@ import {
 } from "@/lib/email/senders/money";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
 import { voidVestedReferralRewards } from "@/lib/referrals/credit-reversal";
-import { toCurrencyEnum } from "@/lib/payments/validation/currency-guards";
+import {
+  gatewayCurrencyCode,
+  requireGatewayCurrency,
+  toSettlementCurrency,
+} from "@/lib/payments/validation/currency-guards";
 import { getAppUrl } from "@/lib/url";
 import { goHref } from "@/lib/dashboard/go";
 import {
@@ -124,6 +128,8 @@ import {
   attemptStaged as attemptStagedEmails,
   type StagedRecipientEmail,
 } from "@/lib/email/send-to-recipients";
+import { isId } from "@/schemas/common/id";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // Re-export payment handlers from lib (architectural fix)
 export {
@@ -136,7 +142,7 @@ export {
  * returns this (rather than throwing) when an event is processable but the row
  * it needs hasn't been written yet. The Razorpay dispatcher SKIPS
  * markWebhookEventProcessed on a defer, leaving the WebhookEvent
- * processed=false/error=null so the stuck-event sweeper re-drives it; a real
+ * isProcessed=false/error=null so the stuck-event sweeper re-drives it; a real
  * throw still records the error. See handleRefundCreated.
  */
 export class DeferSignal {
@@ -175,8 +181,8 @@ export async function handleOrgPaymentSuccess(
    */
   gatewayAmountPaise?: number,
 ): Promise<void> {
-  // credit_purchase routes to WalletEntry via `confirmTopUp` from
-  // lib/api/organizations/wallet.ts (idempotent on providerOrderId).
+  // credit_purchase settles the WalletTopUp via `confirmTopUp` from
+  // lib/api/organizations/wallet.ts (idempotent on clientIdempotencyKey).
   // invoice_payment transitions OrganizationInvoice.status ISSUED → PAID.
   if (notes.type === "credit_purchase") {
     const { walletEntryOrderId, organizationId, amountPaise } = notes;
@@ -238,8 +244,8 @@ export async function handleOrgPaymentSuccess(
     }
     try {
       const result = await confirmTopUp(prisma, {
-        providerOrderId: walletEntryOrderId,
-        providerPaymentId: razorpayPaymentId,
+        clientIdempotencyKey: walletEntryOrderId,
+        gatewayPaymentId: razorpayPaymentId,
         amountPaise: paise,
       });
       console.log(
@@ -294,13 +300,13 @@ export async function handleOrgPaymentSuccess(
           select: {
             name: true,
             billingAccount: {
-              select: { walletBalancePaise: true, currency: true },
+              select: { walletBalancePaise: true },
             },
           },
         });
         if (orgRow) {
           const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing`;
-          const currency = orgRow.billingAccount?.currency ?? "INR";
+          const currency = SETTLEMENT_CURRENCY;
           const newBalancePaise =
             orgRow.billingAccount?.walletBalancePaise ?? 0;
           const owners =
@@ -404,11 +410,9 @@ export async function handleOrgPaymentSuccess(
  * placeholder stuck in the DB forever (the cleanup cron would GC it
  * eventually, but we want to flip state immediately for a snappy UX).
  *
- * For top-ups: the placeholder WalletEntry (deltaPaise=0, status
- * expressed via notes + absence of providerPaymentId) is deleted so the
- * caller sees an immediate "payment failed — please retry" state on
- * next refresh. `confirmTopUp` is the only path that converts a
- * placeholder to a live wallet credit, so deleting here is safe.
+ * For top-ups: a PENDING row with no gatewayPaymentId is kept, so a retry of
+ * the same order can still capture; `confirmTopUp` is the only path that
+ * credits the wallet.
  *
  * For invoices: we clear `providerPaymentOrderId` so the next "Pay"
  * click at the UI creates a fresh Razorpay order (the idempotency
@@ -429,9 +433,9 @@ export async function handleOrgPaymentFailure(
     }
     const pendingTopUp = await prisma.walletTopUp.findFirst({
       where: {
-        providerOrderId: walletEntryOrderId,
+        clientIdempotencyKey: walletEntryOrderId,
         status: "PENDING",
-        providerPaymentId: null,
+        gatewayPaymentId: null,
       },
       select: { id: true },
     });
@@ -578,6 +582,19 @@ function decideRefundEvent(
   return { kind: "book" };
 }
 
+/** True when the row settled the gateway payment a refund names, or either side names none to compare. */
+function refundsSettledCapture(
+  payment: { paymentStatus: PaymentStatus; gatewayPaymentId: string | null },
+  refundedPaymentId: string | undefined,
+): boolean {
+  return (
+    payment.paymentStatus === PaymentStatus.SUCCEEDED &&
+    (!refundedPaymentId ||
+      !payment.gatewayPaymentId ||
+      payment.gatewayPaymentId === refundedPaymentId)
+  );
+}
+
 /** The event to record for a refused refund, or null when this gateway refund already has one. */
 async function unrecordedUnmatchedRefund(
   tx: Tx,
@@ -630,13 +647,15 @@ export async function handleRefundCreated(
   refundId: string,
   paymentIntentId: string,
   amount: number,
-  currency: string,
+  currency: string | undefined,
   status: string,
   providerPaymentId?: string,
   notes?: Record<string, string>,
   /** The event's embedded payment `captured` flag, when the event carries one. */
   eventPaymentCaptured?: boolean,
 ) {
+  // A code that names no currency is refused before a deferral is chosen.
+  gatewayCurrencyCode(currency);
   // Serializable + retry — the contract `applyRefundCascade` documents for
   // every driver ("Caller must pass a transaction client; the cascade itself
   // has no prisma.$transaction wrapper because it is meant to compose with
@@ -666,6 +685,8 @@ export async function handleRefundCreated(
           ? await findParkedCapture(tx, providerPaymentId)
           : null;
         if (parked) {
+          // A parked capture is refunded only in its own currency; any other code dead-letters the event.
+          requireGatewayCurrency(currency, parked.currency);
           await applyParkedCaptureRefund(tx, parked, {
             gatewayRefundId: refundId,
             amountMinor: amount,
@@ -710,6 +731,16 @@ export async function handleRefundCreated(
           if (decision.kind === "defer") {
             return new DeferSignal(`refund_before_capture:${refundId}`);
           }
+          // A foreign refund of a gateway payment this row did not settle may be of a capture yet to be parked.
+          if (
+            gatewayCurrencyCode(currency) !== SETTLEMENT_CURRENCY &&
+            eventPaymentCaptured !== false &&
+            !refundsSettledCapture(payment, providerPaymentId)
+          ) {
+            return new DeferSignal(`foreign_refund_before_capture:${refundId}`);
+          }
+          // Any currency but INR throws before an INR row is written, so the event dead-letters.
+          toSettlementCurrency(currency);
           if (decision.kind === "refuse") {
             // Books nothing; one event per gateway refund, whatever redelivers it.
             unmatched = await unrecordedUnmatchedRefund(tx, {
@@ -734,6 +765,7 @@ export async function handleRefundCreated(
             eventPaymentCaptured === false &&
             mapGatewayRefundStatus(status) !== RefundStatus.FAILED
           ) {
+            toSettlementCurrency(currency);
             unmatched = await unrecordedUnmatchedRefund(tx, {
               gatewayRefundId: refundId,
               orderId: paymentIntentId,
@@ -759,15 +791,16 @@ export async function handleRefundCreated(
 
           // --- Enterprise wallet top-up refund ---
           const topUp = await tx.walletTopUp.findFirst({
-            where: { providerPaymentId, status: "CONFIRMED" },
+            where: { gatewayPaymentId: providerPaymentId, status: "CONFIRMED" },
             select: {
               id: true,
               billingAccountId: true,
               amountPaise: true,
-              providerOrderId: true,
+              clientIdempotencyKey: true,
             },
           });
           if (topUp) {
+            toSettlementCurrency(currency);
             const mapped = mapGatewayRefundStatus(status);
             if (mapped === "SUCCEEDED") {
               // The refund-remaining door books the same key first when it issued this refund.
@@ -794,7 +827,7 @@ export async function handleRefundCreated(
           }
 
           // --- Enterprise invoice refund ---
-          const invoice = await tx.organizationInvoice.findFirst({
+          const invoice = await tx.organizationInvoice.findUnique({
             where: { providerPaymentId },
             select: {
               id: true,
@@ -806,6 +839,7 @@ export async function handleRefundCreated(
             },
           });
           if (invoice) {
+            toSettlementCurrency(currency);
             const mapped = mapGatewayRefundStatus(status);
             if (mapped === "SUCCEEDED") {
               // Per-refund idempotency — keyed on the LEDGER JOURNAL, not the
@@ -832,10 +866,10 @@ export async function handleRefundCreated(
               }
 
               // #776 / PR#785 review — mint the GST credit note (Sec 34) for the
-              // refunded invoice. One per gateway refund, idempotent on refundId.
+              // refunded invoice. One per gateway refund, idempotent on gatewayRefundId.
               const { creditNoteId } = await mintInvoiceRefundCreditNote(tx, {
                 invoiceId: invoice.id,
-                refundId,
+                gatewayRefundId: refundId,
                 amountPaise: amount,
                 reason: `Invoice ${invoice.invoiceNumber} refund`,
               });
@@ -869,12 +903,12 @@ export async function handleRefundCreated(
                     actorMembershipId: null,
                     category: "INVOICE",
                     action: AUDIT_ACTIONS.INVOICE.INVOICE_REFUNDED,
-                    description: `Invoice ${invoice.invoiceNumber} refunded (${formatCurrencyAmount(amount, currency)})`,
+                    description: `Invoice ${invoice.invoiceNumber} refunded (${formatCurrencyAmount(amount, SETTLEMENT_CURRENCY)})`,
                     details: {
                       invoiceId: invoice.id,
                       refundId,
                       amount,
-                      currency,
+                      currency: SETTLEMENT_CURRENCY,
                       providerPaymentId,
                     },
                   },
@@ -950,7 +984,7 @@ export async function handleRefundCreated(
           // #813/#812 — the refund references a payment we can't find on ANY path.
           // The common cause is ordering: `refund.created` arrived before the
           // `payment.captured` that creates the Payment row. A plain return ACKs the
-          // event (processed=true/error=null) so it never re-runs; a throw stamps
+          // event (isProcessed=true/error=null) so it never re-runs; a throw stamps
           // error=true which the sweeper skips (it only re-drives error=null) — both
           // are permanent death on Razorpay (no redelivery after a 200). Instead
           // DEFER: the dispatcher skips the mark and the sweeper re-drives
@@ -1087,7 +1121,7 @@ export async function handleRefundCreated(
                 {
                   ...notificationScope(payment.organizationId),
                   amount,
-                  currency,
+                  currency: SETTLEMENT_CURRENCY,
                   dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                 },
                 {
@@ -1104,7 +1138,7 @@ export async function handleRefundCreated(
                 userId: payment.userId,
                 paymentId: payment.id,
                 amountPaise: amount,
-                currency,
+                currency: SETTLEMENT_CURRENCY,
                 required: refundNoticeKind(existingRefund.reason) !== null,
               });
             }
@@ -1119,7 +1153,7 @@ export async function handleRefundCreated(
         const mappedNewStatus = mapGatewayRefundStatus(status);
         if (
           typeof notes?.reservationId === "string" &&
-          notes.reservationId.length > 0 &&
+          isId(notes.reservationId) &&
           tx.refund.findFirst
         ) {
           const reservation = await tx.refund.findFirst({
@@ -1174,7 +1208,7 @@ export async function handleRefundCreated(
                   {
                     ...notificationScope(payment.organizationId),
                     amount,
-                    currency,
+                    currency: SETTLEMENT_CURRENCY,
                     dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                   },
                   {
@@ -1191,7 +1225,7 @@ export async function handleRefundCreated(
                   userId: payment.userId,
                   paymentId: payment.id,
                   amountPaise: amount,
-                  currency,
+                  currency: SETTLEMENT_CURRENCY,
                   required: refundNoticeKind(reservation.reason) !== null,
                 });
               }
@@ -1213,13 +1247,9 @@ export async function handleRefundCreated(
           return;
         }
 
-        // Create new refund record
         const createdRefund = await tx.refund.create({
           data: {
             amountPaise: amount,
-            // #781 §A — gateway hands back a free-form ISO code; an unsupported
-            // one throws here and dead-letters the event rather than booking it.
-            currency: toCurrencyEnum(currency),
             status: mappedNewStatus,
             refundId,
             paymentGateway: PaymentGateway.RAZORPAY,
@@ -1250,7 +1280,7 @@ export async function handleRefundCreated(
               // page is not readable by a LEARNER whose booking was org-sponsored.
               ...notificationScope(payment.organizationId),
               amount,
-              currency,
+              currency: SETTLEMENT_CURRENCY,
               // #1527 — was a bare `/dashboard` router bounce; the recipient is
               // always the payer.
               dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
@@ -1265,7 +1295,7 @@ export async function handleRefundCreated(
             userId: payment.userId,
             paymentId: payment.id,
             amountPaise: amount,
-            currency,
+            currency: SETTLEMENT_CURRENCY,
           });
         }
       },
@@ -1391,10 +1421,10 @@ export async function handleDisputeCreated(
   disputeId: string,
   chargeId: string,
   amount: number,
-  currency: string,
+  currency: string | undefined,
   reason: string,
   status: string,
-  dueBy: number | null,
+  dueAt: number | null,
   isChargeRefundable: boolean,
   options?: {
     isRedrive?: boolean;
@@ -1404,6 +1434,8 @@ export async function handleDisputeCreated(
     amountDeductedPaise?: number | null;
   },
 ) {
+  // Any currency but INR dead-letters before a deferral is chosen or an INR row is written.
+  toSettlementCurrency(currency);
   const gateway = PaymentGateway.RAZORPAY;
   const razorpayClient = getRazorpayClient();
   let resolvedPaymentIntent: string | undefined;
@@ -1547,13 +1579,12 @@ export async function handleDisputeCreated(
               amount,
               deducted,
             ),
-            currency: toCurrencyEnum(currency),
             reason,
             status: createdStatus ?? "NEEDS_RESPONSE",
             ...decidedStamp(createdStatus ?? "NEEDS_RESPONSE"),
             disputeId,
             paymentGateway: gateway,
-            dueBy: dueBy ? new Date(dueBy * 1000) : null,
+            dueAt: dueAt ? new Date(dueAt * 1000) : null,
             isChargeRefundable,
             paymentId: payment.id,
           },
@@ -1591,11 +1622,11 @@ export async function handleDisputeCreated(
           }
           const outcomeNotice = await stageDisputeUpdatedNotification(
             tx,
-            { paymentId: payment.id, amountPaise: amount, currency, reason },
+            { paymentId: payment.id, amountPaise: amount, reason },
             created.status,
             created.status,
             disputeId,
-            dueBy,
+            dueAt,
           );
           stagedNotification = outcomeNotice.notification;
           stagedDisputeEmails = outcomeNotice.emails;
@@ -1627,7 +1658,7 @@ export async function handleDisputeCreated(
           {
             disputeId,
             amount,
-            currency,
+            currency: SETTLEMENT_CURRENCY,
             reason,
             status: createdStatus ?? "NEEDS_RESPONSE",
             dashboardUrl,
@@ -1645,9 +1676,9 @@ export async function handleDisputeCreated(
             paymentId: payment.id,
             kind: "OPENED",
             amountPaise: amount,
-            currency,
+            currency: SETTLEMENT_CURRENCY,
             reason,
-            respondBy: dueBy ? new Date(dueBy * 1000) : null,
+            respondBy: dueAt ? new Date(dueAt * 1000) : null,
             dashboardUrl,
           });
         }
@@ -2097,17 +2128,17 @@ export async function settleLostDispute(
     select: {
       id: true,
       expertSharePaise: true,
-      refundedShareAmount: true,
+      refundedSharePaise: true,
       expertProfileId: true,
       payoutId: true,
       status: true,
-      // Only a COMPLETED payout has cash to claw back; gross `amount` and
-      // `tdsDeducted` scale the recovery to NET.
+      // Only a COMPLETED payout has cash to claw back; gross `amountPaise` and
+      // `tdsAmountPaise` scale the recovery to NET.
       payout: {
         select: {
           status: true,
-          amount: true,
-          tdsDeducted: true,
+          amountPaise: true,
+          tdsAmountPaise: true,
         },
       },
     },
@@ -2144,10 +2175,10 @@ export async function settleLostDispute(
     }
 
     // A PAID share already left in a COMPLETED payout: book the NET
-    // (amount - tdsDeducted) as a receivable; the withheld tax is
+    // (amount - tdsAmountPaise) as a receivable; the withheld tax is
     // reversed separately by recordTdsReversal.
-    const payoutGross = Number(earning.payout?.amount ?? 0);
-    const payoutTds = Number(earning.payout?.tdsDeducted ?? 0);
+    const payoutGross = Number(earning.payout?.amountPaise ?? 0);
+    const payoutTds = Number(earning.payout?.tdsAmountPaise ?? 0);
     const netClawbackPaise =
       payoutGross > 0
         ? prorate(
@@ -2468,7 +2499,6 @@ async function stageDisputeUpdatedNotification(
   dispute: {
     paymentId: string;
     amountPaise: number;
-    currency: string;
     reason: string | null;
   },
   priorStatus: DisputeStatus,
@@ -2494,7 +2524,7 @@ async function stageDisputeUpdatedNotification(
       {
         disputeId,
         amount: dispute.amountPaise,
-        currency: dispute.currency,
+        currency: SETTLEMENT_CURRENCY,
         reason: dispute.reason || "",
         status: mappedStatus,
         dashboardUrl,
@@ -2508,7 +2538,7 @@ async function stageDisputeUpdatedNotification(
           paymentId: dispute.paymentId,
           kind: "OPENED",
           amountPaise: dispute.amountPaise,
-          currency: dispute.currency,
+          currency: SETTLEMENT_CURRENCY,
           reason: dispute.reason,
           respondBy: respondBy ? new Date(respondBy * 1000) : null,
           dashboardUrl,
@@ -2527,7 +2557,7 @@ async function stageDisputeUpdatedNotification(
       {
         disputeId,
         amount: dispute.amountPaise,
-        currency: dispute.currency,
+        currency: SETTLEMENT_CURRENCY,
         reason: dispute.reason || undefined,
         status: mappedStatus,
         dashboardUrl,
@@ -2541,7 +2571,7 @@ async function stageDisputeUpdatedNotification(
           paymentId: dispute.paymentId,
           kind: "RESOLVED",
           amountPaise: dispute.amountPaise,
-          currency: dispute.currency,
+          currency: SETTLEMENT_CURRENCY,
           reason: dispute.reason,
           outcome: mappedStatus,
           dashboardUrl,
@@ -2561,7 +2591,11 @@ export async function handleDisputeUpdated(
   amountDeductedPaise: number | null = null,
   phase: string | null = null,
   webhookEventId: string | null = null,
+  /** The event's currency code; absent reads as INR. */
+  currency: string | undefined = undefined,
 ) {
+  // Any currency but INR dead-letters before an INR row is read for writing or a deferral is chosen.
+  toSettlementCurrency(currency);
   const txOutcome = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
@@ -2660,7 +2694,7 @@ export async function handleDisputeUpdated(
             dispute.amountPaise,
             amountDeductedPaise,
           ),
-          ...(respondBy ? { dueBy: new Date(respondBy * 1000) } : {}),
+          ...(respondBy ? { dueAt: new Date(respondBy * 1000) } : {}),
           ...(evidence ? { evidence } : {}),
           updatedAt: new Date(),
         };
@@ -3001,7 +3035,7 @@ export async function handleRazorpayPayoutWebhook(
     select: { id: true, status: true, organizationId: true },
   });
 
-  if (!orgPayout && payoutData.reference_id) {
+  if (!orgPayout && payoutData.reference_id && isId(payoutData.reference_id)) {
     const candidate = prismaClient.organizationPayout.findFirst
       ? await prismaClient.organizationPayout.findFirst({
           where: { id: payoutData.reference_id, gatewayPayoutId: null },

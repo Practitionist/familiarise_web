@@ -6,7 +6,7 @@
  * gateway-CAPTURED top-up reverts to PENDING and the gateway won't resend. Before
  * #785 the abandoned-cleanup cron then hard-deleted it, losing the org's money.
  *
- * confirmTopUp now stamps `capturedAt` + `providerPaymentId` OUTSIDE the tx, so a
+ * confirmTopUp now stamps `capturedAt` + `gatewayPaymentId` OUTSIDE the tx, so a
  * captured-but-uncredited top-up keeps those even after a rollback. This job finds
  * those rows and re-runs the (idempotent) confirm to land the credit.
  */
@@ -42,7 +42,7 @@ function orphanedTopupCaptureWhere(
   return {
     // FAILED is an abandoned row whose order captured late.
     status: { in: ["PENDING", "FAILED"] },
-    providerPaymentId: { not: null },
+    gatewayPaymentId: { not: null },
     capturedAt: { lt: captureBefore, gte: tooOld },
   };
 }
@@ -87,14 +87,14 @@ async function sweepOrphanedTopupCapturesUnlocked(
   const captureBefore = new Date(now - graceMinutes * 60_000);
   const tooOld = new Date(now - maxAgeHours * 3_600_000);
 
-  // Captured (capturedAt + providerPaymentId set outside the tx) but not
+  // Captured (capturedAt + gatewayPaymentId set outside the tx) but not
   // CONFIRMED ⇒ the confirm/ledger post rolled back. `lt/gte` on capturedAt also
   // excludes null (null never satisfies a comparison in Postgres).
   const orphans = await prisma.walletTopUp.findMany({
     where: orphanedTopupCaptureWhere(captureBefore, tooOld),
     select: {
-      providerOrderId: true,
-      providerPaymentId: true,
+      clientIdempotencyKey: true,
+      gatewayPaymentId: true,
       amountPaise: true,
     },
     orderBy: { capturedAt: "asc" },
@@ -109,19 +109,19 @@ async function sweepOrphanedTopupCapturesUnlocked(
     if (signal.aborted) break;
     try {
       const result = await confirmTopUp(prisma, {
-        providerOrderId: t.providerOrderId,
-        providerPaymentId: t.providerPaymentId!,
+        clientIdempotencyKey: t.clientIdempotencyKey,
+        gatewayPaymentId: t.gatewayPaymentId!,
         amountPaise: t.amountPaise,
       });
       // confirmed=false ⇒ a concurrent path already CONFIRMED it (not stuck).
       if (result.confirmed) {
         recredited++;
-        console.log(`✅ Re-credited captured top-up ${t.providerOrderId}`);
+        console.log(`✅ Re-credited captured top-up ${t.clientIdempotencyKey}`);
       }
     } catch (e) {
       stillFailing++;
       const msg = e instanceof Error ? e.message : String(e);
-      errors.push(`${t.providerOrderId}: ${msg}`);
+      errors.push(`${t.clientIdempotencyKey}: ${msg}`);
     }
   }
 

@@ -15,8 +15,8 @@ import { idSchema } from "@/schemas/common/id";
  */
 const baseMetadataSchema = z.object({
   appointmentType: z.nativeEnum(AppointmentsType),
-  // Better Auth mints 32-char base62 user ids, not cuids.
-  userId: z.string().min(1),
+  // The buyer's User.id, a uuid like every row id; anything else is refused before a read.
+  userId: idSchema,
   planId: z.string().optional(),
   eventId: z.string().optional(),
   notes: z.string().optional(),

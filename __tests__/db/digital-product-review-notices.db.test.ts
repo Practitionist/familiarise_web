@@ -42,7 +42,7 @@ import { getDigitalProductForViewer } from "../../lib/data/digital-products-publ
 import { readProductReview } from "../../lib/data/digital-product-reviews";
 import { GET as getReviewsPage } from "../../app/api/digital-products/[productId]/reviews/route";
 import { seedConsultee, seedHost } from "./booking/harness";
-import { seedUser } from "./seed";
+import { learnerSeat, seedUser } from "./seed";
 
 jest.mock("server-only", () => ({}));
 // React 18.3's server `cache` exists only in the RSC build; outside it, a call runs as written.
@@ -205,18 +205,19 @@ describe("a new review rings its seller", () => {
   it("rings an organisation's active catalogue managers on its product", async () => {
     const org = await seedOrg();
     const member = async (
-      role: "OWNER" | "MANAGER" | "LEARNER",
+      role: "OWNER" | "MANAGER" | "MEMBER",
       status: "ACTIVE" | "SUSPENDED" = "ACTIVE",
     ) => {
-      const { userId } = await seedUser("LEARNER");
+      const { userId } = await seedUser("USER", "learner");
+      const seat = role === "MEMBER" ? await learnerSeat(userId) : {};
       await prisma.membership.create({
-        data: { userId, organizationId: org.id, role, status },
+        data: { userId, organizationId: org.id, role, status, ...seat },
       });
       return userId;
     };
     const owner = await member("OWNER");
     const manager = await member("MANAGER");
-    const learner = await member("LEARNER");
+    const learner = await member("MEMBER");
     const suspended = await member("MANAGER", "SUSPENDED");
     const product = await seedProduct({ organizationId: org.id });
     const buyer = await seedConsultee();
@@ -515,14 +516,15 @@ describe("the seller reaches a review of an archived product from its bell", () 
 
   it("opens an organisation's archived product to its catalogue manager only", async () => {
     const org = await seedOrg();
-    const manager = await seedUser("LEARNER");
-    const learner = await seedUser("LEARNER");
+    const manager = await seedUser("USER", "learner");
+    const learner = await seedUser("USER", "learner");
     for (const [userId, role] of [
       [manager.userId, "MANAGER"],
-      [learner.userId, "LEARNER"],
+      [learner.userId, "MEMBER"],
     ] as const) {
+      const seat = role === "MEMBER" ? await learnerSeat(userId) : {};
       await prisma.membership.create({
-        data: { userId, organizationId: org.id, role },
+        data: { userId, organizationId: org.id, role, ...seat },
       });
     }
     const product = await seedProduct(

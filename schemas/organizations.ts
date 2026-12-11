@@ -12,6 +12,7 @@
 // `components/organization/create-wizard/schemas.ts`.
 
 import { z } from "zod";
+import { idSchema } from "@/schemas/common/id";
 import { OrgOnboardingSchema } from "@/utils/onboarding";
 
 /** The credit limit's old body key: refused, so a stale client never has its limit silently dropped. */
@@ -22,9 +23,11 @@ export const RetiredCreditLimitKeySchema = z
   })
   .optional();
 import {
-  HostInvitableMemberRoleSchema,
+  MEMBER_PERSONA_REQUIRED,
   MemberRoleSchema,
+  PersonaSchema,
   SelfServiceFundingSourceSchema,
+  memberHoldsPersona,
 } from "@/lib/labels/org-labels";
 
 // ───────────────────────────── Organization ─────────────────────────────
@@ -47,7 +50,7 @@ export const CreateOrganizationResponseSchema = z.object({
 // authority on defaults (currency, dataResidencyRegion, requiresPO).
 export const CreateOrganizationPayloadSchema = z.object({
   name: z.string().trim().min(2).max(200),
-  billingEmail: z.string().email(),
+  billingEmail: z.string().email().max(320),
   canSponsor: z.boolean(),
   canHost: z.boolean(),
   description: z.string().max(5000).optional(),
@@ -90,7 +93,7 @@ export const PatchOrganizationPayloadSchema = z.object({
   description: z.string().max(5000).nullable().optional(),
   industry: z.string().max(120).nullable().optional(),
   website: z.string().url().nullable().optional(),
-  billingEmail: z.string().email().optional(),
+  billingEmail: z.string().email().max(320).optional(),
   paymentTermsDays: z.number().int().min(0).max(180).optional(),
   canSponsor: z.boolean().optional(),
   canHost: z.boolean().optional(),
@@ -142,13 +145,14 @@ export const MemberRowSchema = z.object({
   // legacy callers; the dashboard mostly uses `id` (Membership.id).
   memberId: z.string().optional(),
   role: MemberRoleSchema,
+  persona: PersonaSchema.nullable(),
   status: MemberStatusSchema,
-  // #729 — payout routing for EXPERT members (SELF / ORGANIZATION). Absent
+  // Payout routing for expert members (SELF / ORGANIZATION). Absent
   // unless the viewer holds `payouts.read` (#1527): never default it, or an
   // edit would write SELF over ORGANIZATION.
   payoutRecipient: z.enum(["SELF", "ORGANIZATION"]).optional(),
   createdAt: z.string(),
-  // #1527 — the EXPERT row's secondary line.
+  // The expert-persona row's secondary line.
   expertProfile: z
     .object({
       headline: z.string().nullable(),
@@ -198,7 +202,8 @@ const optionalText = z
 /** GET /api/organizations/[orgId]/members query (#1527). */
 export const MembersListQuerySchema = z.object({
   q: optionalText,
-  role: csvList(MemberRoleSchema, MemberRoleSchema.options.length),
+  role: csvList(MemberRoleSchema, Object.keys(MemberRoleSchema.enum).length),
+  persona: csvList(PersonaSchema, Object.keys(PersonaSchema.enum).length),
   // Absent = every listed status; ERASED is not accepted.
   status: csvList(MemberStatusSchema, MEMBER_LIST_STATUSES.length),
   departmentLabel: optionalText,
@@ -227,6 +232,7 @@ export function membersListQueryFromUrl(
   const raw: Record<string, string | undefined> = {
     q: get("q") ?? undefined,
     role: get("role") ?? undefined,
+    persona: get("persona") ?? undefined,
     status: get("status") ?? "ACTIVE",
     sort: rawSort.replace(/^-/, "") || undefined,
     dir: rawSort.startsWith("-") ? "desc" : undefined,
@@ -251,6 +257,8 @@ export interface MembersListResult {
   total: number;
   /** Per role under the status filter, for the role chips. */
   counts: Partial<Record<MemberRow["role"], number>>;
+  /** Per persona under the status filter, for the persona chips. */
+  personaCounts: Partial<Record<NonNullable<MemberRow["persona"]>, number>>;
 }
 
 export const MembersListResponseSchema = z.object({
@@ -263,27 +271,35 @@ export const MembersListResponseSchema = z.object({
     })
     .optional(),
   counts: z.record(MemberRoleSchema, z.number().int().nonnegative()).optional(),
+  personaCounts: z
+    .record(PersonaSchema, z.number().int().nonnegative())
+    .optional(),
 });
 
-// PATCH body shared with the edit-member dialog. At least one of role or
-// status must be set; the server enforces a `.refine()` on the same
-// constraint, so this mirror prevents an empty PATCH from ever leaving
-// the client.
+// PATCH body shared with the edit-member dialog. At least one field must be
+// set; the server enforces a `.refine()` on the same constraint, so this
+// mirror prevents an empty PATCH from ever leaving the client. `persona: null`
+// removes the persona; absent leaves it.
 export const UpdateMemberPayloadSchema = z
   .object({
     role: MemberRoleSchema.optional(),
+    persona: PersonaSchema.nullable().optional(),
     status: MemberStatusSchema.optional(),
-    // #729 — payout routing for an EXPERT (SELF → personal account,
+    // Payout routing for an expert member (SELF → personal account,
     // ORGANIZATION → org absorbs + distributes). Server only honours it on
-    // EXPERT members.
+    // members with the EXPERT persona.
     payoutRecipient: z.enum(["SELF", "ORGANIZATION"]).optional(),
   })
   .refine(
     (v) =>
       v.role !== undefined ||
+      v.persona !== undefined ||
       v.status !== undefined ||
       v.payoutRecipient !== undefined,
-    { message: "Provide at least one of role, status, or payout recipient" },
+    {
+      message:
+        "Provide at least one of role, persona, status, or payout recipient",
+    },
   );
 
 // ───────────────────────────── Invitations ─────────────────────────────
@@ -297,9 +313,12 @@ const InvitationStatusSchema = z.enum([
 
 export const InvitationRowSchema = z.object({
   id: z.string(),
+  /** The accept link's secret; the copy-link action builds the URL from it. */
+  token: z.string(),
   email: z.string().email(),
   // A OrgRole; kept loose so a future role addition doesn't crash the table.
   role: z.string(),
+  persona: z.string().nullable(),
   status: InvitationStatusSchema,
   expiresAt: z.string(),
   createdAt: z.string(),
@@ -311,15 +330,18 @@ export const InvitationsListResponseSchema = z.object({
   data: z.array(InvitationRowSchema).default([]),
 });
 
-// POST /api/organizations/[orgId]/invitations — outbound.
-// Mirrors `InviteBodySchema` on the server. EXPERT is only accepted on
-// canHost=true orgs; the server narrows back to the self-service subset
-// for sponsor-only orgs and rejects with EXPERT_REQUIRES_CANHOST.
-export const CreateInvitationPayloadSchema = z.object({
-  email: z.string().email(),
-  role: HostInvitableMemberRoleSchema,
-  expiresInDays: z.number().int().min(1).max(30).optional(),
-});
+// POST /api/organizations/[orgId]/invitations — the body both the dialogs and
+// the route parse. Persona EXPERT needs canHost and LEARNER canSponsor; the
+// route refuses with EXPERT_REQUIRES_CANHOST / LEARNER_REQUIRES_CANSPONSOR.
+export const CreateInvitationPayloadSchema = z
+  .object({
+    email: z.string().email().max(320),
+    role: MemberRoleSchema,
+    persona: PersonaSchema.nullable().default(null),
+    // Default 14 days, at most 30, so tokens do not sit in inboxes indefinitely.
+    expiresInDays: z.coerce.number().int().min(1).max(30).default(14),
+  })
+  .refine(memberHoldsPersona, MEMBER_PERSONA_REQUIRED);
 
 export const CreateInvitationResponseSchema = z.object({
   invitation: InvitationRowSchema,
@@ -347,10 +369,9 @@ export const SsoProviderRowSchema = z.object({
 export const SsoSettingsResponseSchema = z.object({
   settings: z.object({
     enforceSSO: z.boolean(),
-    // JIT auto-join is hard-locked to LEARNER (audit Phase A.1). The
-    // server enforces this; the client schema mirrors it so a stale
-    // response from a pre-fix server is caught at the parse boundary.
-    defaultRoleForAutoJoin: z.literal("LEARNER"),
+    // A JIT join is MEMBER with the LEARNER persona; the server enforces it
+    // and the client schema mirrors it at the parse boundary.
+    defaultPersonaForAutoJoin: z.literal("LEARNER"),
   }),
   providers: z.array(SsoProviderRowSchema).default([]),
 });
@@ -359,10 +380,8 @@ export type SsoSettingsResponse = z.infer<typeof SsoSettingsResponseSchema>;
 // PATCH /api/organizations/[orgId]/sso — outbound.
 export const PatchSsoSettingsPayloadSchema = z.object({
   enforceSSO: z.boolean().optional(),
-  // Locked to LEARNER per audit Phase A.1 — client cannot pick the
-  // role anymore; if some legacy caller still sends one, the server
-  // rejects anything other than LEARNER with 400.
-  defaultRoleForAutoJoin: z.literal("LEARNER").optional(),
+  // Locked to LEARNER; the server refuses any other persona with 400.
+  defaultPersonaForAutoJoin: z.literal("LEARNER").optional(),
 });
 
 // POST /api/organizations/[orgId]/sso/providers — outbound. SSO is
@@ -431,7 +450,12 @@ export const LicensedSeatConfigSchema = z.object({
 
 export const CreditPoolConfigSchema = z.object({
   cycle: BillingCycleSchema,
-  creditBudgetPerCycle: z.number().int().min(1),
+  creditBudgetPaise: z.number().int().min(100).multipleOf(100),
+  creditBudgetPerCycle: z
+    .never({
+      message: "creditBudgetPerCycle is now creditBudgetPaise, in paise",
+    })
+    .optional(),
   overageBehavior: OverageBehaviorSchema.optional(),
   chargeMemberSettlementMode: ChargeMemberSettlementModeSchema.optional(),
   priceCapPerEngagementPaise: z.number().int().positive().nullable().optional(),
@@ -445,7 +469,6 @@ export const CreateProgramSchema = z.discriminatedUnion("type", [
     contractId: z.string().min(1),
     name: z.string().min(2).max(120),
     coveredPlanTypes: z.array(CoveredPlanTypeSchema).default([]),
-    allowedCategories: z.array(z.string()).default([]),
     licensedSeatConfig: LicensedSeatConfigSchema,
     forceOverlap: z.boolean().default(false),
   }),
@@ -454,7 +477,6 @@ export const CreateProgramSchema = z.discriminatedUnion("type", [
     contractId: z.string().min(1),
     name: z.string().min(2).max(120),
     coveredPlanTypes: z.array(CoveredPlanTypeSchema).default([]),
-    allowedCategories: z.array(z.string()).default([]),
     creditPoolConfig: CreditPoolConfigSchema,
     forceOverlap: z.boolean().default(false),
   }),
@@ -468,10 +490,14 @@ export const UpdateProgramSchema = z
     status: ProgramStatusSchema.optional(),
     archived: z.boolean().optional(),
     coveredPlanTypes: z.array(CoveredPlanTypeSchema).optional(),
-    allowedCategories: z.array(z.string()).optional(),
     ratePerSeatPaise: z.number().int().min(0).optional(),
     coveredEngagementsPerCycle: z.number().int().min(1).nullable().optional(),
-    creditBudgetPerCycle: z.number().int().min(1).optional(),
+    creditBudgetPaise: z.number().int().min(100).multipleOf(100).optional(),
+    creditBudgetPerCycle: z
+      .never({
+        message: "creditBudgetPerCycle is now creditBudgetPaise, in paise",
+      })
+      .optional(),
     overageBehavior: OverageBehaviorSchema.optional(),
     chargeMemberSettlementMode: ChargeMemberSettlementModeSchema.optional(),
     overageSurchargeBps: z
@@ -519,3 +545,19 @@ export const CheckoutPreviewResponseSchema = z.object({
 export type CheckoutPreviewResponse = z.infer<
   typeof CheckoutPreviewResponseSchema
 >;
+
+/** POST /api/organizations/invitations/accept: the link's token, never the invitation id. */
+export const InvitationAcceptBodySchema = z.object({
+  token: idSchema,
+  /** The invitee agreed to the sign-up purposes on the accept page. */
+  grantConsent: z.literal(true).optional(),
+});
+export type InvitationAcceptBody = z.infer<typeof InvitationAcceptBodySchema>;
+
+/** The body the invite page sends to accept. */
+export function invitationAcceptBody(
+  token: string,
+  grantConsent: boolean,
+): InvitationAcceptBody {
+  return grantConsent ? { token, grantConsent: true } : { token };
+}

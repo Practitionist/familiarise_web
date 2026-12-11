@@ -15,10 +15,11 @@ const mockParticipantFindMany = jest.fn();
 const mockAppointmentFindUnique = jest.fn();
 const mockVideoConfigFindUnique = jest.fn();
 const mockCaptureException = jest.fn();
+// The row as the database returns it: the enum's names.
 const configuredQuality = {
-  callTargetResolution: "1080p",
-  recordingQuality: "1080p",
-  screenshareTargetResolution: "720p",
+  callTargetResolution: "P1080",
+  recordingQuality: "P1080",
+  screenshareTargetResolution: "P720",
 };
 const configuredSettings = {
   video: expect.objectContaining({
@@ -567,7 +568,7 @@ describe("provisionAppointmentMeeting", () => {
       id: "meeting-upload",
       streamCallId: "occurrence-slot-1",
       endedAt: endsAt,
-      endedReason: "stream_not_found",
+      endedReason: "STREAM_NOT_FOUND",
     };
     mockMeetingFindUnique.mockResolvedValueOnce(null).mockResolvedValue(sealed);
     mockMeetingFindFirst.mockResolvedValue(sealed);
@@ -633,7 +634,7 @@ describe("provisionAppointmentMeeting", () => {
   it.each([
     [
       "an ended room an upload's verify saved",
-      { endedAt: new Date(), endedReason: "stream_not_found" },
+      { endedAt: new Date(), endedReason: "STREAM_NOT_FOUND" },
       true,
     ],
     [
@@ -671,7 +672,7 @@ describe("provisionAppointmentMeeting", () => {
         appointmentId: "appt-1",
         expertProfileId: "cp-host",
         meeting: ended
-          ? { endedAt: endsAt, endedReason: "stream_not_found" }
+          ? { endedAt: endsAt, endedReason: "STREAM_NOT_FOUND" }
           : null,
         appointment: {
           appointmentType: "TRIAL",

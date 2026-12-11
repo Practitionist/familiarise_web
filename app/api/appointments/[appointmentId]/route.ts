@@ -93,7 +93,7 @@ export async function PATCH(
     }
 
     const { appointment } = auth.detail;
-    const hasSucceededPayment = appointment.payment.some(
+    const hasSucceededPayment = appointment.payments.some(
       (p) => p.paymentStatus === "SUCCEEDED",
     );
     if (hasSucceededPayment) {
@@ -130,7 +130,7 @@ export async function PATCH(
             id: consultation.id,
             status: "PENDING",
             appointment: {
-              is: { payment: { none: { paymentStatus: "SUCCEEDED" } } },
+              is: { payments: { none: { paymentStatus: "SUCCEEDED" } } },
             },
           },
           data: { requestNotes: parsed.data.requestNotes },
@@ -229,7 +229,7 @@ export async function PATCH(
             id: subscription.id,
             status: "PENDING",
             appointment: {
-              is: { payment: { none: { paymentStatus: "SUCCEEDED" } } },
+              is: { payments: { none: { paymentStatus: "SUCCEEDED" } } },
             },
           },
           data: { requestNotes: parsed.data.requestNotes },

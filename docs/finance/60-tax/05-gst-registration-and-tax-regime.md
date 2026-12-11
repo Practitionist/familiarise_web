@@ -10,6 +10,8 @@ last-reviewed: 2026-11-09
 
 The platform can run in one of two GST regimes, and a single setting decides which: `PLATFORM_GSTIN`. While it is unset the platform is **unregistered**: it charges no GST, issues a receipt rather than a tax invoice, and refuses organisation-funded billing. Once a valid GSTIN is set the platform is **registered**: it charges 18 % GST as the principal supplier and issues tax invoices and credit notes. This page explains both regimes, how each order remembers which one it was sold under, the turnover alarm that says when registration is due, and the switch-over runbook. The owner decisions behind it are in [the tax and pricing levers decision record](../../decisions/2026-11-09-tax-compliance-and-pricing-levers.md).
 
+**Launch posture (owner decision of 11 December 2026).** The platform launches with individual buyers; organisations buy after GST registration ([decision record](../../decisions/2026-12-11-individuals-first-organisations-after-gst.md)). The refusal in the table in section 3 is that decision in code today.
+
 ## 1. Why there are two regimes
 
 Under CGST s.22 a supplier of services must register for GST once its aggregate turnover in a financial year exceeds ₹20 lakh. Below that line registration is optional, and CGST s.32 forbids a person who is not registered from collecting any amount as tax. The platform sells every session to the learner as the principal supplier ([ADR 26](../../enterprise/70-design-decisions/26-gst-principal-model.md)), so it collects no s.52 TCS and s.24(x) does not force an earlier registration. It therefore launches unregistered, and it must stop charging GST until it registers.

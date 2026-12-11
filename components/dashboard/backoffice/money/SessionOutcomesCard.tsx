@@ -1,5 +1,6 @@
 "use client";
 
+import { MeetingEndReason } from "@prisma/client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -48,7 +49,8 @@ import { RereadAttendanceDialog } from "./RereadAttendanceDialog";
 import { SetOutcomeDialog } from "./SetOutcomeDialog";
 
 function whyParked(s: NeedsHumanItem): string {
-  if (s.endedReason === "maintenance") return "Cut by maintenance";
+  if (s.endedReason === MeetingEndReason.MAINTENANCE)
+    return "Cut by maintenance";
   return s.outcome ? SESSION_OUTCOME_LABEL[s.outcome] : "Not decided";
 }
 

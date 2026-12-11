@@ -352,7 +352,7 @@ function entitledSeatWhere(userId: string): Prisma.AppointmentWhereInput {
         },
       },
       {
-        payment: {
+        payments: {
           some: { userId, paymentStatus: "SUCCEEDED", deletedAt: null },
         },
       },
@@ -989,7 +989,7 @@ function viewerBookingSelect(userId: string) {
         payment: { select: { createdAt: true } },
       },
     },
-    payment: {
+    payments: {
       where: { userId, paymentStatus: "SUCCEEDED" as const, deletedAt: null },
       select: {
         amountPaise: true,
@@ -1309,7 +1309,7 @@ export async function loadRecordingViews(
   });
   const drafts = rows.flatMap((row) => {
     const seat = row.participants?.[0];
-    const payments = row.payment ?? [];
+    const payments = row.payments ?? [];
     const holdsSeat =
       ENTITLED_SEAT.some((status) => status === seat?.status) ||
       payments.some(isPaymentEntitled);

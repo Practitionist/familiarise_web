@@ -1,8 +1,8 @@
-import { randomUUID } from "node:crypto";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { z } from "zod";
 import { DisplayNameSchema } from "@/schemas/auth";
+import { newId } from "@/lib/ids/new-id";
 
 const NAME_PATHS = new Set(["/sign-up/email", "/update-user"]);
 
@@ -116,8 +116,8 @@ export const corePolicy = {
           return Response.json({
             token: null,
             user: canonicalSignUpUser({
-              // Random v4, not newId(): the decoy must look like Better Auth's own ids.
-              id: ctx.context.generateId({ model: "user" }) || randomUUID(),
+              // A real user id is a Prisma v7, so the decoy is one too.
+              id: newId(),
               name: body.data.name,
               email,
               image: null,

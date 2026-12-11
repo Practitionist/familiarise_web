@@ -120,8 +120,8 @@ async function makeWorld(topUpPaise: number) {
   } as unknown as Db;
   const confirm = () =>
     confirmTopUp(db, {
-      providerOrderId: "we_1",
-      providerPaymentId: "pay_1",
+      clientIdempotencyKey: "we_1",
+      gatewayPaymentId: "pay_1",
       amountPaise: topUpPaise,
     });
   const net = (accountId: string) =>
@@ -162,7 +162,7 @@ describe("a top-up settles the org's open receivable first", () => {
 
     expect(world.tx.walletTopUp.updateMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        where: { providerOrderId: "we_1", status: "FAILED" },
+        where: { clientIdempotencyKey: "we_1", status: "FAILED" },
       }),
     );
     expect(result).toEqual({
@@ -210,7 +210,7 @@ describe("a late capture's card refund", () => {
     expect(again).toMatchObject({ confirmed: false });
     expect(mockRefundTopUpCapture).toHaveBeenCalledTimes(1);
     expect(mockRefundTopUpCapture).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "topup-1", providerPaymentId: "pay_1" }),
+      expect.objectContaining({ id: "topup-1", gatewayPaymentId: "pay_1" }),
       "Late top-up capture: ACCOUNT_CLOSED",
     );
   });

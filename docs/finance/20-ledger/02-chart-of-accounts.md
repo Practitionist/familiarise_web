@@ -99,7 +99,7 @@ An account belongs to the platform, an organisation or a consultant, and its id 
 - **Organisation-scoped**: `WALLET`, `ORG_PAYABLE`, `ORG_RECEIVABLE`.
 - **Consultant-scoped**: `EXPERT_PAYABLE`, `EXPERT_RECEIVABLE`.
 
-Examples: `CASH|_|_|INR`, `WALLET|<org id>|_|INR`, `CONSULTANT_PAYABLE|_|<consultantProfileId>|INR`. The two expert kinds are `EXPERT_PAYABLE` and `EXPERT_RECEIVABLE` in code and stored as `CONSULTANT_PAYABLE` and `CONSULTANT_RECEIVABLE`, and the id keeps the stored spelling, so accounts posted before the rename keep their rows. `ledgerAccountId` in `lib/payments/ledger/post.ts` builds the string, and `resolveAccountId` upserts on it, so two concurrent first postings to one scope converge on one row. A composite unique index on the owner columns, kind and currency exists too, but Postgres treats `NULL` owners as distinct in a unique index, so the literal `_` inside the primary key is the guard that actually dedupes. The `ledger_account_currency_inr` CHECK rejects any account whose currency is not INR.
+Examples: `CASH|_|_|INR`, `WALLET|<org id>|_|INR`, `EXPERT_PAYABLE|_|<expertProfileId>|INR`. `ledgerAccountId` in `lib/payments/ledger/post.ts` builds the string, and `resolveAccountId` upserts on it, so two concurrent first postings to one scope converge on one row. A composite unique index on the owner columns and kind exists too, but Postgres treats `NULL` owners as distinct in a unique index, so the literal `_` inside the primary key is the guard that actually dedupes. The last segment is always `INR` (`SETTLEMENT_CURRENCY`); no account row stores a currency.
 
 The schema comment on `LedgerAccount.id` still says `membershipId`; the third segment is `expertProfileId`.
 

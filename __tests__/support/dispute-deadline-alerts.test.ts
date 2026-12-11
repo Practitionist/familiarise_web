@@ -108,7 +108,7 @@ describe("dispute deadline alerts", () => {
     amountPaise: number;
     currency: string;
     reason: string;
-    dueBy: Date;
+    dueAt: Date;
   };
   const dispute = (id: string, hoursFromNow: number): DisputeRow => ({
     id,
@@ -116,20 +116,20 @@ describe("dispute deadline alerts", () => {
     amountPaise: 10_000,
     currency: "INR",
     reason: "fraudulent",
-    dueBy: new Date(now.getTime() + hoursFromNow * HOUR),
+    dueAt: new Date(now.getTime() + hoursFromNow * HOUR),
   });
 
-  // Applies the query's dueBy range, order and take, so a missing bound shows up as starvation.
+  // Applies the query's dueAt range, order and take, so a missing bound shows up as starvation.
   function seedDisputes(rows: DisputeRow[]) {
     mockPrisma.dispute.findMany.mockImplementation(
       async (args: {
-        where: { dueBy: { gte?: Date; lte?: Date } };
+        where: { dueAt: { gte?: Date; lte?: Date } };
         take: number;
       }) => {
-        const { gte, lte } = args.where.dueBy;
+        const { gte, lte } = args.where.dueAt;
         return rows
-          .filter((r) => (!gte || r.dueBy >= gte) && (!lte || r.dueBy <= lte))
-          .sort((a, b) => a.dueBy.getTime() - b.dueBy.getTime())
+          .filter((r) => (!gte || r.dueAt >= gte) && (!lte || r.dueAt <= lte))
+          .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime())
           .slice(0, args.take);
       },
     );
@@ -293,7 +293,7 @@ describe("alert emails with every bell off", () => {
         amountPaise: 10_000,
         currency: "INR",
         reason: "fraudulent",
-        dueBy: new Date(now.getTime() + 10 * 3_600_000),
+        dueAt: new Date(now.getTime() + 10 * 3_600_000),
       },
     ]);
 
@@ -318,7 +318,7 @@ describe("alert emails with every bell off", () => {
         resolutionDueAt: null,
         statutoryDueAt: null,
         resolvedAt: null,
-        awaitingUserSince: null,
+        awaitingUserSinceAt: null,
         pausedSeconds: 0,
         ownershipScope: "ORGANIZATION",
         organization: { name: "O", escalationContactEmail: "esc@org.test" },
@@ -347,7 +347,7 @@ describe("alert emails with every bell off", () => {
       statutoryDueAt: null,
       resolvedAt: null,
       reopenedAt: null,
-      awaitingUserSince: null,
+      awaitingUserSinceAt: null,
       pausedSeconds: 0,
       ownershipScope: "PERSONAL",
       organization: null,

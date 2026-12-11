@@ -195,7 +195,7 @@ Each section also lists:
 ### B.3 Payouts — ✅ Wired (HOST orgs)
 
 - **Schema:** `OrganizationPayout`, `OrganizationEarnings` (`@@unique([paymentId, organizationId, expertProfileId, role, cycleOrdinal])`), `OrganizationPayoutAccount` (encrypted account number, `onDelete: Restrict`). TDS columns on the payout row.
-- **Code paths:** [`jobs/payouts/create-payout-batch.ts`](../../../jobs/payouts/create-payout-batch.ts) loops per canHost org; [`lib/payments/payouts/org-payout-service.ts:markOrgPayoutCompleted`](../../../lib/payments/payouts/org-payout-service.ts) does the idempotent PROCESSING → COMPLETED transition and fires the Novu notify (`#718`).
+- **Code paths:** [`lib/payments/payouts/org-payout-service.ts:createOrgPayoutBatches`](../../../lib/payments/payouts/org-payout-service.ts) (the `create-payout-batch` job) loops per canHost org; [`lib/payments/payouts/org-payout-service.ts:markOrgPayoutCompleted`](../../../lib/payments/payouts/org-payout-service.ts) does the idempotent PROCESSING → COMPLETED transition and fires the Novu notify (`#718`).
 - **Org dashboard surface:** `/payouts` (and `/billing`)
 - **Why:** Payouts run as a weekly batch; per-org idempotency keys ensure re-running the cron in the same window is a no-op. The Novu fan-out is co-located with the status transition so a future status-change call site cannot silently forget to notify.
 - **Future work:** Live RazorpayX submission (`ENABLE_LIVE_PAYOUTS`).
@@ -223,7 +223,7 @@ Each section also lists:
   - Invoicing: [`jobs/billing/generate-subscription-invoices.ts`](../../../jobs/billing/generate-subscription-invoices.ts) — `sendRenewalReminders()` then cycle-advance + invoice transaction (invoice-paid postings land via `postLedgerTxn` when the payment confirms).
   - **Dunning** (#779 §A/§D, #812): [`jobs/billing/dunning.ts`](../../../jobs/billing/dunning.ts) — Stage 1 flips past-due ISSUED invoices to OVERDUE; Stage 2 sends escalation reminders on a 7-day cadence, capped at 3 (`MAX_REMINDERS = 3`); Stage 3 (`ENABLE_DUNNING_SUSPEND`-gated) stamps `dunningSuspendedAt` 7 days past the last reminder, claim + audit in one Serializable transaction. DEACTIVATED orgs are skipped. In every stage the winning claim transaction also stages the visibility roster's bell (`NotificationOutbox`, dedupe key `orgInvoice:<id>:overdue:<stage>`) and email (`EmailOutbox`); the job attempts both after commit, and `drain-notification-outbox` and `drain-email-outbox` deliver what that attempt did not. The email renders before the claim opens. A roster or read failure rolls the claim back, so the invoice is re-selected on the next run and the failure counts in the run's `failed` total (HTTP 207); a render failure commits the claim and stages a `review:render_failed` dead-letter row instead.
 - **Org dashboard surface:** `/billing` (Annual License panel)
-- **Why:** A daily cron handles renewal-upcoming notification (7 days before `nextInvoiceDate`), renewal-day invoice creation, and OVERDUE dunning. Same idempotency pattern (conditional `updateMany` claim) throughout so no row is double-charged or double-reminded.
+- **Why:** A daily cron handles renewal-upcoming notification (7 days before `nextInvoiceAt`), renewal-day invoice creation, and OVERDUE dunning. Same idempotency pattern (conditional `updateMany` claim) throughout so no row is double-charged or double-reminded.
 - 🟡 **Config-gated off by default:** the **booking-suspend cascade** (Stage 3) only runs when `ENABLE_DUNNING_SUSPEND` is set (#812); with the flag unset, dunning stays notify-only and `dunningSuspendedAt` is never written.
 - **Future work:** none open on this surface — invoicing now runs on a GitHub Actions schedule (`generate-subscription-invoices` daily, `settle-invoice-accruals` monthly, #813) and the suspend cascade ships behind its flag.
 
@@ -255,14 +255,14 @@ Each section also lists:
 
 ### C.3 OrgWorkspace (cross-org operator) — ✅ Wired
 
-- **Schema:** `OrgWorkspaceProfile` (1:1 with `User`, mirrors `ConsultantProfile`/`StaffProfile`). Preference and white-label columns: `defaultLandingOrganizationId`, `locale`, `currencyDisplayCode`, `bannerUrl`, `customDomain`, `cnameTarget`, `hidePlatformBranding`.
+- **Schema:** `OrgWorkspaceProfile` (1:1 with `User`, mirrors `ConsultantProfile`/`StaffProfile`). Preference columns: `defaultLandingOrganizationId`, `locale` (stored, not read yet) and the unread `notificationRoutingMode`. Workspace white-label branding (a banner, a custom domain, hiding platform branding) is not modelled; per-org branding lives on `OrgBrandingProfile`.
 - **Code paths:** [`app/dashboard/org-workspace/`](../../../app/dashboard/org-workspace) — 6 pages.
-- **Why:** A single human can operate multiple orgs (consultancy with several clients). The workspace profile lets the session carry the operator's preferences and branding controls across the orgs they have access to, without polluting `Membership` (which is per-org).
+- **Why:** A single human can operate multiple orgs (consultancy with several clients). The workspace profile lets the session carry the operator's preferences across the orgs they have access to, without polluting `Membership` (which is per-org).
 - **Future work:** none open.
 
 ### C.4 SSO + Domain Claims + Policy-Flip Session Revocation (`#1241`) — ✅ Wired
 
-- **Schema:** `OrganizationSSOSettings.{enforceSSO, ssoEnforcedAt, defaultRoleForAutoJoin}`, `OrgDomainClaim` (DNS TXT verification; `@@unique([organizationId, domain])` + partial unique index on verified domain), `SsoProvider` (OIDC only; `domainVerified` is the staff-approval flag).
+- **Schema:** `OrganizationSSOSettings.{enforceSSO, ssoEnforcedAt, defaultPersonaForAutoJoin}`, `OrgDomainClaim` (DNS TXT verification; `@@unique([organizationId, domain])` + partial unique index on verified domain), `SsoProvider` (OIDC only; `domainVerified` is the staff-approval flag).
 - **Code paths:** [`app/api/organizations/[orgId]/sso/providers/route.ts`](../../../app/api/organizations/[orgId]/sso/providers/route.ts) (OIDC discovery at registration, encrypted client secret), [`app/api/admin/organizations/[orgId]/sso-providers/[providerId]/approval/route.ts`](../../../app/api/admin/organizations/[orgId]/sso-providers/[providerId]/approval/route.ts) (staff approval), [`lib/sso/enforce-session.ts`](../../../lib/sso/enforce-session.ts) (the `enforceSSO` veto at session creation **plus `#1241` policy-flip session revocation**), [`lib/sso/jit-membership.ts`](../../../lib/sso/jit-membership.ts) (SSO JIT auto-join, which also dispatches the **`member.added`** outbound webhook when a new `Membership` is provisioned), [`app/api/auth/sso/domain-check/route.ts`](../../../app/api/auth/sso/domain-check/route.ts).
 - **Org dashboard surface:** `/settings/sso` (domains and providers).
 - **Why:** A verified domain plus staff approval means no org can point another org's addresses at its own IdP. **SSO Enforcement Session Revocation (`#1241`):** When an org admin flips `enforceSSO: false → true`, the update stamps `OrganizationSSOSettings.ssoEnforcedAt = now()` and immediately revokes all existing non-SSO (`password` / social OAuth) `Session` rows for active members of that org, while `enforce-session.ts` rejects any session created prior to `ssoEnforcedAt` that was not authenticated via the org's OIDC provider. See [SSO and authentication](../20-iam-and-security/01-sso-and-authentication.md).
@@ -345,14 +345,14 @@ See A.4. Recording retention runs daily in [`lib/stream/recording-retention.ts`]
 
 ### F.2 TDS — ✅ Wired (Section default + reversal)
 
-- **Schema:** TDS columns on `OrganizationPayout` / `ConsultantPayout` (`tdsSectionApplied`, `tdsAmountPaise`, `mustPayByDate`, `form15caPartCRef`, etc.); `TDSRecord` for Form 26Q (now also carrying signed `isReversal` rows for refund reversals); the richer `TdsAdjustment` consolidation model is still schema-only (#778 §D).
+- **Schema:** TDS columns on `OrganizationPayout` / `ConsultantPayout` (`tdsSectionApplied`, `tdsAmountPaise`, `mustPayByAt`, `form15caPartCRef`, etc.); `TDSRecord` for Form 26Q (now also carrying signed `isReversal` rows for refund reversals); the richer `TdsAdjustment` consolidation model is still schema-only (#778 §D).
 - **Code paths:** [`lib/compliance/tds.ts`](../../../lib/compliance/tds.ts) — `computeTdsForPayout` (pure; `DEFAULT_SECTION = "194O"`); refund reversals go through `recordTdsReversal` in [`lib/payments/tax/tds-service.ts`](../../../lib/payments/tax/tds-service.ts), which writes the negative `TDSRecord` (capped, filed-aware FY/quarter, #813).
 - **Why:** Section selection (194J vs 194O vs 194C) currently defaults to 194O, and full derivation including expert-status checks is `#713`; refund reversals write a negative line for the next quarter's revised return, and the admin TDS surface is gated by `ENABLE_TDS_ADMIN_VIEW`. The withholding _rates_ are current under the Income-tax Act 2025 (in force 1 April 2026, which consolidated the 194-series and §195 into a single **Section 393**), so the `194O`/`194J`/`194C` labels remain correct as internal classification keys. What changes is the filing boundary: a deduction dated on or after 1 April 2026 must be filed citing the §393 payment code (Form 140 / 144, formerly 26Q / 27Q), not the legacy section string, and the no-PAN 5% rate now derives from §397(2) rather than a 194-O-internal carve-out. Authoritative: [docs/finance/60-tax/03-tds-rules-and-returns.md](../../finance/60-tax/03-tds-rules-and-returns.md).
 - **Future work:** Section selection logic (`#713`); FVU export for `TdsAdjustment` (#778 §F deferred); Form 140 (formerly 26Q) quarterly filing (parked).
 
 ### F.3 MSME — ✅ Wired
 
-- **Schema:** `OrganizationMsmeInfo.{msmeStatus, msmeWrittenAgreementOnFile}` (1:1 carve-out, #771 D10); `OrganizationPayout.mustPayByDate`.
+- **Schema:** `OrganizationMsmeInfo.{msmeStatus, msmeWrittenAgreementOnFile}` (1:1 carve-out, #771 D10); `OrganizationPayout.mustPayByAt`.
 - **Code paths:** [`lib/compliance/msme.ts:computeMsmePaymentDeadline`](../../../lib/compliance/msme.ts); [`jobs/compliance/msme-payment-alerts.ts`](../../../jobs/compliance/msme-payment-alerts.ts).
 - **Why:** Section 15 of the MSMED Act 2006 requires payment to a Micro or Small supplier within 45 days (written agreement on file) or 15 days (none), and the income-tax disallowance makes the buyer's expense deduction contingent on meeting that window. The deadline cron alerts before a default would lock the deduction.
 - **Future work:** Old §43B(h) of the Income-tax Act 1961 is renumbered to **§37(2)(g)** under the Income-tax Act 2025, in force 1 April 2026. Authoritative: [docs/finance/60-tax/04-msme-statutory-exports-and-calendar.md](../../finance/60-tax/04-msme-statutory-exports-and-calendar.md).
@@ -422,7 +422,7 @@ See `system-events`. Raw engineering payloads go here, never to `OrgAuditLog`. `
 ### G.5 MaintenanceWindow — ✅ Wired (read-side, C.2)
 
 - **Schema:** `MaintenanceWindow.organizationId` (nullable; NULL = platform-wide).
-- **Code paths:** [`lib/maintenance.ts:getActiveOrgMaintenanceWindow`](../../../lib/maintenance.ts); [`jobs/payouts/create-payout-batch.ts`](../../../jobs/payouts/create-payout-batch.ts) skips a single tenant on an active OFFLINE window.
+- **Code paths:** [`lib/maintenance.ts:getActiveOrgMaintenanceWindow`](../../../lib/maintenance.ts); [`lib/payments/payouts/org-payout-service.ts:createOrgPayoutBatches`](../../../lib/payments/payouts/org-payout-service.ts) (the `create-payout-batch` job) skips a single tenant on an active OFFLINE window.
 - **Why:** Per-org maintenance lets ops pause finance jobs for one tenant (e.g. mid-migration, mid-audit) without affecting the rest of the batch.
 - **Future work:** Admin write API, per-org Redis keys, Novu on window start/end, wire into `generate-subscription-invoices.ts` (filed as follow-up under `#746`).
 

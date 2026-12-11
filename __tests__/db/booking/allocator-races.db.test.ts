@@ -281,12 +281,12 @@ describe("dual-role U books expert E while U's own client books U", () => {
        AND tstzrange(a."startsAt", a."endsAt") && tstzrange(b."startsAt", b."endsAt")
       WHERE a."deletedAt" IS NULL AND b."deletedAt" IS NULL
         AND a."completionStatus" <> 'CANCELLED' AND b."completionStatus" <> 'CANCELLED'
-        AND (a."consultantProfileId" = ${dualU.expertProfileId}
+        AND (a."expertProfileId" = ${dualU.expertProfileId}
              OR EXISTS (SELECT 1 FROM "AppointmentParticipant" p
                         WHERE p."appointmentId" = a."appointmentId"
                           AND p."userId" = ${dualU.userId}
                           AND p.status IN ('HELD','CONFIRMED')))
-        AND (b."consultantProfileId" = ${dualU.expertProfileId}
+        AND (b."expertProfileId" = ${dualU.expertProfileId}
              OR EXISTS (SELECT 1 FROM "AppointmentParticipant" p
                         WHERE p."appointmentId" = b."appointmentId"
                           AND p."userId" = ${dualU.userId}

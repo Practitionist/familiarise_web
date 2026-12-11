@@ -79,7 +79,7 @@ const record = (overrides: Record<string, unknown> = {}) => ({
   assignedToId: null,
   createdAt: now,
   updatedAt: now,
-  awaitingUserSince: null,
+  awaitingUserSinceAt: null,
   pausedSeconds: 0,
   lastMessageAt: now,
   messageSeq: 1,
@@ -105,7 +105,7 @@ const presenterBooking = () => ({
     },
   },
   class: null,
-  payment: [],
+  payments: [],
 });
 
 const mockPresenter = () => {
@@ -267,7 +267,7 @@ it("stores a presenter reply as a provider message without reopening or claiming
   const update = (cases.updateMany as jest.Mock).mock.calls[0][0];
   expect(update.data).not.toHaveProperty("firstAgentReplyAt");
   expect(update.data).not.toHaveProperty("assignedToId");
-  expect(update.data).not.toHaveProperty("awaitingUserSince");
+  expect(update.data).not.toHaveProperty("awaitingUserSinceAt");
   expect(update.data).not.toHaveProperty("status");
   expect(prisma.supportCaseEvent.create).not.toHaveBeenCalled();
   expect(prisma.supportCaseMessage.create).toHaveBeenCalledWith(
@@ -489,7 +489,7 @@ it("never exposes internal notes or assignment details to the customer", async (
   );
   const result = await readSupportCaseForViewer("case", {
     userId: "customer",
-    role: "LEARNER",
+    role: "USER",
     isStaff: false,
   });
   expect(result?.messages).toEqual([{ id: "public", isInternal: false }]);
@@ -511,7 +511,7 @@ it("hides organization-owned correspondence after membership removal", async () 
   expect(
     await readSupportCaseForViewer("case", {
       userId: "customer",
-      role: "ORG_WORKSPACE",
+      role: "ORG_OPERATOR",
       isStaff: false,
     }),
   ).toBeNull();
@@ -523,7 +523,7 @@ it("does not reveal external complainants through a personal case read", async (
   expect(
     await readSupportCaseForViewer("case", {
       userId: "customer",
-      role: "LEARNER",
+      role: "USER",
       isStaff: false,
     }),
   ).toBeNull();
@@ -573,7 +573,7 @@ it("gives a presenter the ordinary thread with the presenter marker and redactio
   );
   const view = await readSupportCaseForViewer("case", {
     userId: "presenter",
-    role: "LEARNER",
+    role: "USER",
     isStaff: false,
   });
   expect(view).toMatchObject({
@@ -597,7 +597,7 @@ it("hides a sensitive presenter case from a direct read", async () => {
   expect(
     await readSupportCaseForViewer("case", {
       userId: "presenter",
-      role: "LEARNER",
+      role: "USER",
       isStaff: false,
     }),
   ).toBeNull();
@@ -628,7 +628,7 @@ it("customer waiting time cannot postpone an urgent content deadline", () => {
         resolutionDueAt: new Date(now.getTime() + 7 * 86_400_000),
         statutoryDueAt: deadline.statutoryDueAt,
         resolvedAt: null,
-        awaitingUserSince: now,
+        awaitingUserSinceAt: now,
         pausedSeconds: 0,
         reopenedAt: null,
       },

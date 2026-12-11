@@ -27,6 +27,7 @@ import {
   hasPublicExpertPage,
 } from "@/app/explore/programs/plans/components/CoHostList";
 import type { TWebinarPlanData, TSessionStatus } from "../types";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 interface WebinarDetailsProps {
   readonly plan: TWebinarPlanData;
@@ -275,7 +276,7 @@ export function WebinarDetails({
                 webinarPlanId={plan.id}
                 webinarId={webinarId}
                 pricePaise={plan.pricePaise}
-                currency={plan.priceCurrency}
+                currency={SETTLEMENT_CURRENCY}
                 nextSessionDate={
                   nextSession ? new Date(nextSession) : undefined
                 }

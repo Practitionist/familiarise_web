@@ -120,7 +120,7 @@ beforeEach(() => {
   serveRows([], [paidUnallocatedSubscription]);
   db.membership.findMany.mockResolvedValue([]);
   db.expertProfile = {
-    findUnique: jest.fn(async () => ({ acceptingRequests: true })),
+    findUnique: jest.fn(async () => ({ isAcceptingRequests: true })),
   };
   serveRoute();
 });

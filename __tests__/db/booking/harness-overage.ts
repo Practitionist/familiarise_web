@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS } from "./harness";
+import { learnerSeat } from "../seed";
 
 const DAY_MS = 24 * HOUR_MS;
 
@@ -42,7 +43,12 @@ async function seedFundedMember(
     data: { ...program, contractId: contract.id },
   });
   const membership = await prisma.membership.create({
-    data: { userId, organizationId: org.id, role: "LEARNER" },
+    data: {
+      userId,
+      organizationId: org.id,
+      role: "MEMBER",
+      ...(await learnerSeat(userId)),
+    },
   });
   const assignment = await prisma.programAssignment.create({
     data: {
@@ -96,7 +102,7 @@ export async function seedWalletMember(userId: string, balancePaise: number) {
       name: "Pool",
       coveredPlanTypes: ["CONSULTATION"],
       creditPoolConfig: {
-        create: { cycle: "MONTHLY", creditBudgetPerCycle: 100_000 },
+        create: { cycle: "MONTHLY", creditBudgetPaise: 10_000_000 },
       },
     },
   );

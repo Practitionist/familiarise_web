@@ -146,11 +146,11 @@ describe("recordStreamEventReceipt — the durable half", () => {
     expect(res).toEqual({ isNew: true, claim: { claimedAt: null } });
     expect(mockCreate).toHaveBeenCalledTimes(1);
     expect(mockCreate.mock.calls[0][0].data).toMatchObject({
-      provider: "stream",
+      provider: "STREAM",
       eventId: "stream_abc",
       eventType: "call.recording_stopped",
       signature: "sig",
-      processed: false,
+      isProcessed: false,
     });
     expect(mockUpdateMany).not.toHaveBeenCalled();
     // No health probe on the request path — that is the whole point of the

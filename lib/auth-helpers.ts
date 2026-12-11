@@ -212,7 +212,7 @@ async function hasOrgEventAccess(
   });
   if (member?.status !== "ACTIVE") return false;
   if (member.organization.status === "DEACTIVATED") return false;
-  return hasAnyOrgPermission(member.role, [
+  return hasAnyOrgPermission(member, [
     "catalog.manage",
     "appointments.actForOrg.reschedule",
   ]);
@@ -498,7 +498,7 @@ function checkMemberPermissionGate(
     );
   }
 
-  if (opts.permission && !hasAnyOrgPermission(member.role, opts.permission)) {
+  if (opts.permission && !hasAnyOrgPermission(member, opts.permission)) {
     const named =
       typeof opts.permission === "string"
         ? opts.permission
@@ -556,12 +556,13 @@ export async function requireOrgAccess(
       organizationId: org.id,
       status: "ACTIVE",
       role: "OWNER",
+      persona: null,
       departmentLabel: null,
       learnerProfileId: null,
       expertProfileId: null,
       payoutRecipient: "SELF",
       rateCardOverrideId: null,
-      exclusiveEngagement: false,
+      isExclusive: false,
       createdAt: new Date(),
       updatedAt: new Date(),
     };

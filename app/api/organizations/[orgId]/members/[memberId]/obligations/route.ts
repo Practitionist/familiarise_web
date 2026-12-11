@@ -37,6 +37,7 @@ export async function GET(
       organizationId: true,
       userId: true,
       role: true,
+      persona: true,
       status: true,
       expertProfileId: true,
     },

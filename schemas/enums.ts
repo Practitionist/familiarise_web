@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { SupportThreadCategory, SupportCaseStatus } from "@prisma/client";
+import type { SupportCaseStatus } from "@prisma/client";
 
 /**
  * Support-thread intents and statuses — ONE definition, previously transcribed
@@ -9,11 +9,10 @@ import type { SupportThreadCategory, SupportCaseStatus } from "@prisma/client";
  * press. Which intents are OFFERED is the flow registry's decision; these
  * schemas only have to accept whatever it can emit, so no narrowing applies.
  *
- * Guarded in both directions without importing the Prisma client at runtime
- * (this module is pulled into client bundles and jsdom tests):
- *   - `satisfies` below fails to compile on a typo or a removed member;
- *   - __tests__/support/intent-offer-accept-parity.test.ts runs in the node
- *     environment and fails if Prisma gains a member missing from these lists.
+ * The thread categories are defined here, not in Prisma: no column stores one.
+ * The case statuses are guarded without importing the Prisma client at runtime
+ * (this module is pulled into client bundles and jsdom tests): `satisfies`
+ * below fails to compile on a typo or a removed member.
  */
 const SUPPORT_THREAD_CATEGORIES = [
   "CANCEL_REFUND",
@@ -28,7 +27,7 @@ const SUPPORT_THREAD_CATEGORIES = [
   "ORG_ADMIN_DISPUTE",
   "SAFETY_CONCERN",
   "OTHER",
-] as const satisfies readonly SupportThreadCategory[];
+] as const;
 
 const SUPPORT_CASE_STATUSES = [
   "OPEN",
@@ -39,6 +38,7 @@ const SUPPORT_CASE_STATUSES = [
 ] as const satisfies readonly SupportCaseStatus[];
 
 export const SupportThreadCategoryEnum = z.enum(SUPPORT_THREAD_CATEGORIES);
+export type SupportThreadCategory = z.infer<typeof SupportThreadCategoryEnum>;
 export const SupportCaseStatusEnum = z.enum(SUPPORT_CASE_STATUSES);
 
 /** Every terminal `reason` of the appointment flows (lib/support/flows.ts), as `SupportCase.flowReason` stores it. */
@@ -159,4 +159,17 @@ export const PlatformFeedbackStatusSchema = z.enum([
 ]);
 export type PlatformFeedbackStatus = z.infer<
   typeof PlatformFeedbackStatusSchema
+>;
+
+/** SUPPORT_FLOW comes from the support sheet; the product feedback page offers the other five. */
+export const PlatformFeedbackCategorySchema = z.enum([
+  "BUG_REPORT",
+  "FEATURE_REQUEST",
+  "GENERAL",
+  "PERFORMANCE",
+  "UI_UX",
+  "SUPPORT_FLOW",
+]);
+export type PlatformFeedbackCategory = z.infer<
+  typeof PlatformFeedbackCategorySchema
 >;

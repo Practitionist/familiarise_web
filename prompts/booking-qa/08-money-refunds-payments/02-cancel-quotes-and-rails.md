@@ -98,7 +98,7 @@ The preview is `GET /api/appointments/[aid]/cancel/preview`. Its 1:1 body has `r
 
 **Steps:** `?scope=seat` preview as B3; then leave through `DELETE /api/participants/class/<eventId>?userId=<B3>` (if allowed at this notice).
 
-**Expect:** the quote equals unit × sessions not yet held (unit = `amount / sessionsPurchased`, record rounding); the `Refund` row matches; `refundedShareAmount` on H2's earnings moves by the same fraction.
+**Expect:** the quote equals unit × sessions not yet held (unit = `amount / sessionsPurchased`, record rounding); the `Refund` row matches; `refundedSharePaise` on H2's earnings moves by the same fraction.
 
 **Probe further:** is "one session = ₹X" shown anywhere? Leaving inside the window before the first session is CL-36.
 
@@ -168,7 +168,7 @@ The preview is `GET /api/appointments/[aid]/cancel/preview`. Its 1:1 body has `r
 
 **Why it matters:** an org editing its ladder later must not change terms a buyer already bought under.
 
-**Setup:** read `Appointment.cancellationPolicyId` for CO-12 (Wipro) and MO-01 (personal). Read the policy rows: `SELECT p.id, p."organizationId", p.version, p.status, p."consultantInitiatedBps", t."hoursBefore", t."refundBps" FROM "CancellationPolicy" p JOIN "CancellationPolicyTier" t ON t."policyId" = p.id WHERE p.id IN (:a, :b) ORDER BY p.id, t."hoursBefore" DESC;` (a null `organizationId` is the platform ladder; a null `cancellationPolicyId` falls back to it).
+**Setup:** read `Appointment.cancellationPolicyId` for CO-12 (Wipro) and MO-01 (personal). Read the policy rows: `SELECT p.id, p."organizationId", p.version, p.status, p."expertInitiatedBps", t."hoursBefore", t."refundBps" FROM "CancellationPolicy" p JOIN "CancellationPolicyTier" t ON t."policyId" = p.id WHERE p.id IN (:a, :b) ORDER BY p.id, t."hoursBefore" DESC;` (a null `organizationId` is the platform ladder; a null `cancellationPolicyId` falls back to it).
 
 **Steps:** compare each booking's preview tier with its own policy rows.
 

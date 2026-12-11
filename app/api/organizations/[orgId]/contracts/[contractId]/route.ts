@@ -13,6 +13,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { transitionContract } from "@/lib/enterprise/transitions";
@@ -101,7 +102,16 @@ export async function GET(
   // fields (effective dates, payment terms) without a second round-trip
   // (#777 §B). autoRenew stays editable regardless.
   const { locked } = await getContractLockState(contractId, contract.status);
-  return NextResponse.json({ contract: { ...contract, locked } });
+  return NextResponse.json({
+    contract: {
+      ...contract,
+      billingAccount: withSettlementCurrency(contract.billingAccount),
+      purchaseOrder:
+        contract.purchaseOrder &&
+        withSettlementCurrency(contract.purchaseOrder),
+      locked,
+    },
+  });
 }
 
 // TODO(#1332 server-actions): kept as a Route Handler + useMutation to match the
@@ -147,6 +157,17 @@ export async function PATCH(
         throw Object.assign(new Error("Contract not found"), {
           httpStatus: 404,
         });
+      }
+
+      // contract_effective_order holds on the stored dates merged with this edit.
+      const effectiveFrom = body.effectiveFrom ?? current.effectiveFrom;
+      const effectiveTo =
+        body.effectiveTo !== undefined ? body.effectiveTo : current.effectiveTo;
+      if (effectiveTo && effectiveTo.getTime() <= effectiveFrom.getTime()) {
+        throw Object.assign(
+          new Error("effectiveTo must be after effectiveFrom"),
+          { httpStatus: 400 },
+        );
       }
 
       // Reject term edits (effective dates, payment terms) once the
@@ -337,7 +358,7 @@ export async function PATCH(
               data: {
                 currentCycleStart: effectiveFromVal,
                 currentCycleEnd: cycleEnd,
-                nextInvoiceDate: cycleEnd,
+                nextInvoiceAt: cycleEnd,
                 startsAt: effectiveFromVal,
                 endsAt: effectiveToVal ?? null,
               },

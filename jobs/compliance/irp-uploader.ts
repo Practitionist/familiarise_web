@@ -83,7 +83,7 @@ function buildPayloadFor(
     invoice: {
       invoiceNumber: candidate.invoiceNumber,
       issuedAt: candidate.issuedAt,
-      reverseCharge: candidate.reverseCharge,
+      reverseCharge: candidate.isReverseCharge,
       lutNumber: candidate.lutNumber,
       subtotalPaise: candidate.subtotalPaise,
       cgstPaise: candidate.cgstPaise,
@@ -95,9 +95,13 @@ function buildPayloadFor(
     },
     lineItems: candidate.lineItems,
     buyer: {
-      name: candidate.organization.name,
-      gstin: candidate.organization.taxInfo?.gstin ?? null,
-      stateCode: candidate.organization.taxInfo?.gstStateCode ?? null,
+      name: candidate.buyerLegalName,
+      gstin: candidate.buyerGstin,
+      stateCode: candidate.buyerStateCode,
+      address1: candidate.buyerAddressLine1,
+      address2: candidate.buyerAddressLine2,
+      location: candidate.buyerCity,
+      pincode: candidate.buyerPostalCode,
       hsnDefault: candidate.organization.taxInfo?.hsnDefault ?? "999293",
     },
     seller,
@@ -114,7 +118,7 @@ export function irpCandidateWhere(
   return {
     irpStatus: "PENDING",
     issuedAt: { gte: thirtyDaysAgo, not: null },
-    gstin: { not: null },
+    buyerGstin: { not: null },
   };
 }
 
@@ -143,7 +147,7 @@ function fetchIrpCandidates(
       id: true,
       invoiceNumber: true,
       issuedAt: true,
-      reverseCharge: true,
+      isReverseCharge: true,
       lutNumber: true,
       subtotalPaise: true,
       cgstPaise: true,
@@ -153,13 +157,15 @@ function fetchIrpCandidates(
       hsnCode: true,
       placeOfSupply: true,
       irpRetryCount: true,
+      buyerGstin: true,
+      buyerLegalName: true,
+      buyerAddressLine1: true,
+      buyerAddressLine2: true,
+      buyerCity: true,
+      buyerPostalCode: true,
+      buyerStateCode: true,
       organization: {
-        select: {
-          name: true,
-          taxInfo: {
-            select: { gstin: true, gstStateCode: true, hsnDefault: true },
-          },
-        },
+        select: { taxInfo: { select: { hsnDefault: true } } },
       },
       lineItems: {
         orderBy: { position: "asc" },
@@ -213,7 +219,7 @@ async function processIrpCandidate(
       data: {
         irn: result.irn,
         ackNumber: result.ackNumber,
-        ackDate: result.ackDate,
+        irpAcknowledgedAt: result.ackDate,
         signedQrPayload: result.signedQrPayload,
         irpStatus: "GENERATED",
         irpUploadedAt: new Date(),

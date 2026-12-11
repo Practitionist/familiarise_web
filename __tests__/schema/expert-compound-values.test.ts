@@ -28,24 +28,24 @@ function enumBody(name: string): string {
 }
 
 describe("the compound expert enum values", () => {
-  it.each(VALUES)("%s.%s stores %s", (name, member, stored) => {
+  it.each(VALUES)("%s.%s replaces %s", (name, member, old) => {
     expect(enumBody(name)).toMatch(
-      new RegExp(`^\\s*${member} @map\\("${stored}"\\)`, "m"),
+      new RegExp(`^\\s*${member}\\s*(//.*)?$`, "m"),
     );
     expect(Object.keys(client[name])).toContain(member);
-    expect(Object.keys(client[name])).not.toContain(stored);
+    expect(Object.keys(client[name])).not.toContain(old);
   });
 
-  it("keeps the pre-rename spelling in the stored account id", () => {
+  it("spells the account id with the current kind", () => {
     expect(
       ledgerAccountId({ kind: "EXPERT_PAYABLE", expertProfileId: "cp1" }),
-    ).toBe("CONSULTANT_PAYABLE|_|cp1|INR");
+    ).toBe("EXPERT_PAYABLE|_|cp1|INR");
     expect(
       ledgerAccountId({
         kind: "EXPERT_RECEIVABLE",
         expertProfileId: "cp1",
       }),
-    ).toBe("CONSULTANT_RECEIVABLE|_|cp1|INR");
+    ).toBe("EXPERT_RECEIVABLE|_|cp1|INR");
     expect(ledgerAccountId({ kind: "ORG_PAYABLE", organizationId: "o1" })).toBe(
       "ORG_PAYABLE|o1|_|INR",
     );

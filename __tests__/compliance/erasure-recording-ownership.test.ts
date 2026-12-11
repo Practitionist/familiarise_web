@@ -8,7 +8,6 @@ const mockUpdateManyAndReturn = jest.fn();
 const mockUpdate = jest.fn();
 const mockFindUnique = jest.fn();
 const mockRemoveObjects = jest.fn();
-const mockListPreviews = jest.fn();
 const mockErasureRequestUpdate = jest.fn();
 const mockDeleteStreamCopy = jest.fn();
 let mockRequestStatus: ErasureStatus;
@@ -21,6 +20,9 @@ jest.mock("../../lib/compliance/erasure/profile-files", () =>
 jest.mock("../../lib/digital-products/erasure", () => ({
   scrubDigitalProductsTx: jest.fn(async () => []),
   purgeErasedCreatorFiles: jest.fn(async () => []),
+}));
+jest.mock("../../lib/compliance/erasure/own-words", () => ({
+  clearBookingWords: jest.fn(async () => []),
 }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -51,7 +53,17 @@ jest.mock("../../lib/prisma", () => ({
         status: mockRequestStatus,
       }),
       update: (...args: unknown[]) => mockErasureRequestUpdate(...args),
+      // No outbox step is owed here, so the conditional completion always matches.
+      updateMany: async (...args: unknown[]) => {
+        await mockErasureRequestUpdate(...args);
+        return { count: 1 };
+      },
     },
+    vendorErasureOutbox: {
+      updateMany: async () => ({ count: 0 }),
+      findMany: async () => [],
+    },
+    streamRevocationOutbox: { findMany: async () => [] },
     recording: {
       findMany: (...args: unknown[]) => mockFindMany(...args),
       updateMany: (...args: unknown[]) => mockUpdateMany(...args),
@@ -62,7 +74,10 @@ jest.mock("../../lib/prisma", () => ({
     },
     recordingConsent: { updateMany: async () => ({ count: 0 }) },
     // The erasure retry finds no aborted upload sessions to release.
-    multipartUpload: { findMany: async () => [] },
+    multipartUpload: {
+      findMany: async () => [],
+      updateManyAndReturn: async () => [],
+    },
   },
 }));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
@@ -97,7 +112,8 @@ jest.mock("../../lib/storage/r2-client", () => ({
   deleteR2Object: jest.fn(),
   streamMultipartToR2: jest.fn(),
   headR2Object: jest.fn(),
-  isR2Configured: () => false,
+  isR2Configured: () => true,
+  listR2Keys: jest.fn(),
 }));
 jest.mock("../../lib/stream/recording-stream-delete", () => ({
   deleteStreamRecordingCopy: (...args: unknown[]) =>
@@ -105,9 +121,7 @@ jest.mock("../../lib/stream/recording-stream-delete", () => ({
 }));
 jest.mock("../../lib/supabase-storage-core", () => ({
   removeObjects: (...args: unknown[]) => mockRemoveObjects(...args),
-  adminStorage: () => ({
-    from: () => ({ list: (...args: unknown[]) => mockListPreviews(...args) }),
-  }),
+  adminStorage: jest.fn(),
 }));
 
 import prisma from "../../lib/prisma";
@@ -119,6 +133,7 @@ import { transferRecording } from "../../lib/stream/recording-transfer-service";
 import {
   deleteR2Object,
   headR2Object,
+  listR2Keys,
   streamMultipartToR2,
 } from "../../lib/storage/r2-client";
 
@@ -292,6 +307,11 @@ beforeEach(() => {
     objects.delete(key);
     return { success: true };
   });
+  jest.mocked(listR2Keys).mockImplementation(async ({ prefix }) => ({
+    keys: [...objects].filter((key) => key.startsWith(prefix)),
+    truncated: false,
+    objects: [],
+  }));
   jest.mocked(streamMultipartToR2).mockImplementation(async ({ key }) => {
     objects.add(key);
     return { key, size: 4, parts: 1 };
@@ -299,7 +319,6 @@ beforeEach(() => {
   jest.mocked(headR2Object).mockResolvedValue({ contentLength: 4 });
   mockRemoveObjects.mockResolvedValue(true);
   mockDeleteStreamCopy.mockResolvedValue({ success: true });
-  mockListPreviews.mockResolvedValue({ data: [], error: null });
   jest.spyOn(global, "fetch").mockResolvedValue(
     new Response("copy", {
       headers: { "content-length": "4", "content-type": "video/mp4" },
@@ -434,31 +453,8 @@ it("keeps the admin request open until a failed expired asset is deleted on retr
   expect(deleteR2Object).toHaveBeenCalledTimes(3);
   expect(mockUpdateManyAndReturn).toHaveBeenLastCalledWith(
     // The row was already EXPIRED, so the retry claim re-captures it without restamping removal.
-    expect.objectContaining({ data: { recordingUrl: "" } }),
+    expect.objectContaining({ data: { recordingUrl: null } }),
   );
-});
-
-it("retains the claimed pointer when preview deletion fails", async () => {
-  row.status = "AVAILABLE";
-  row.storagePath = "recordings/recording-one/attempt-1.mp4";
-  objects.add(row.storagePath);
-  mockListPreviews.mockResolvedValueOnce({
-    data: [{ name: "preview.mp4" }],
-    error: null,
-  });
-  mockRemoveObjects.mockResolvedValueOnce(false);
-
-  expect((await scrubUser(prisma, "erased-user")).vendorFailures).toHaveLength(
-    1,
-  );
-  expect(row).toMatchObject({
-    status: "EXPIRED",
-    storagePath: "recordings/recording-one/attempt-1.mp4",
-  });
-  expect(objects.size).toBe(0);
-  expect(mockRemoveObjects).toHaveBeenCalledWith("recordings-previews", [
-    "recording-one/preview.mp4",
-  ]);
 });
 
 it("accepts expiry clearing the same pointers while erasure waits for deletion", async () => {

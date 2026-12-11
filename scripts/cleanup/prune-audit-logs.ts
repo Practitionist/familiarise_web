@@ -3,11 +3,10 @@
 import prisma from "../../lib/prisma";
 import type {
   AppointmentStatus,
-  ClassStatus,
   OrgAuditCategory,
   Prisma,
   TrialStatus,
-  WebinarStatus,
+  ScheduledEventStatus,
 } from "@prisma/client";
 import { z } from "zod";
 import { AUDIT_ACTIONS } from "../../lib/enterprise/audit-actions";
@@ -109,10 +108,7 @@ const TERMINAL_REQUEST: AppointmentStatus[] = [
   "CANCELLED",
   "EXPIRED",
 ];
-const TERMINAL_EVENT: (WebinarStatus & ClassStatus)[] = [
-  "COMPLETED",
-  "CANCELLED",
-];
+const TERMINAL_EVENT: ScheduledEventStatus[] = ["COMPLETED", "CANCELLED"];
 const TERMINAL_TRIAL: TrialStatus[] = ["COMPLETED", "CONVERTED", "CANCELLED"];
 
 /**
@@ -286,9 +282,29 @@ async function pruneAuditLogsUnlocked(
       (w) => prisma.opsActionLog.findFirst({ where: w, select: { id: true } }),
     );
 
+  // Only second-approver money doors open proposals, so every proposal keeps the money window.
+  // Proposals go first: a log a retained proposal executed stays (Restrict).
+  result.opsProposalsDeleted = await page(
+    "ops action proposal",
+    {
+      createdAt: { lt: cutoff8y },
+    } satisfies Prisma.OpsActionProposalWhereInput,
+    (w, take) =>
+      prisma.opsActionProposal.findMany({
+        where: w,
+        select: { id: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take,
+      }),
+    (w, ids) =>
+      prisma.opsActionProposal.deleteMany({ where: { ...w, id: { in: ids } } }),
+    (w) =>
+      prisma.opsActionProposal.findFirst({ where: w, select: { id: true } }),
+  );
   result.opsActionsDeleted8y = await opsActions({
     surface: { notIn: OTHER_OPS_SURFACES },
     createdAt: { lt: cutoff8y },
+    executedProposal: { is: null },
   });
   // The newest maintenance transition holds the revision the next transition must exceed;
   // without it the two-year slice waits for the next run.
@@ -316,26 +332,9 @@ async function pruneAuditLogsUnlocked(
     result.opsActionsDeleted2y = await opsActions({
       surface: { in: OTHER_OPS_SURFACES },
       createdAt: { lt: cutoff2y },
+      executedProposal: { is: null },
       ...(newestTransition ? { id: { not: newestTransition.id } } : {}),
     });
-  // Only second-approver money doors open proposals, so every proposal keeps the money window.
-  result.opsProposalsDeleted = await page(
-    "ops action proposal",
-    {
-      createdAt: { lt: cutoff8y },
-    } satisfies Prisma.OpsActionProposalWhereInput,
-    (w, take) =>
-      prisma.opsActionProposal.findMany({
-        where: w,
-        select: { id: true },
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        take,
-      }),
-    (w, ids) =>
-      prisma.opsActionProposal.deleteMany({ where: { ...w, id: { in: ids } } }),
-    (w) =>
-      prisma.opsActionProposal.findFirst({ where: w, select: { id: true } }),
-  );
   result.bookingHistoryDeleted = await page(
     "booking status history",
     bookingHistoryPruneWhere(yearsBefore(now, BOOKING_HISTORY_YEARS)),

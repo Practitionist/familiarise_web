@@ -269,7 +269,6 @@ import * as cases from "../../app/api/support/cases/route";
 import * as evidenceDetail from "../../app/api/support/evidence/[requestId]/route";
 import * as evidenceList from "../../app/api/support/evidence/route";
 import * as externalVerify from "../../app/api/support/external-verify/route";
-import * as flowRating from "../../app/api/support/flow-outcomes/[id]/rating/route";
 import * as platform from "../../app/api/support/platform/route";
 import * as ownRequest from "../../app/api/support/requests/[caseKey]/route";
 import * as requests from "../../app/api/support/requests/route";
@@ -534,7 +533,7 @@ function mockAppointmentDetail() {
       webinarId: null,
       classId: null,
       participants: [],
-      payment: [],
+      payments: [],
       rescheduleRequests: [],
       consultation: {
         requestedBy: { userId: "u-owner" },
@@ -622,7 +621,7 @@ function seed() {
         status: "CONFIRMED",
       },
     ],
-    payment: [{ userId: "u-owner", hostOrganizationId: null }],
+    payments: [{ userId: "u-owner", hostOrganizationId: null }],
     occurrences: [],
     // Hosted by org-1, so its operators hold the org-party support grant.
     organizationId: "org-1",
@@ -641,7 +640,7 @@ function seed() {
     respondedAt: null,
     cancelledAt: null,
     createdAt: new Date(Date.now() - DAY),
-    supportCase: personal,
+    case: personal,
   });
   mockTable("supportCaseDecision").push({
     id: "dec-1",
@@ -651,7 +650,7 @@ function seed() {
     appealUntil: new Date(Date.now() + 10 * DAY),
     createdAt: new Date(Date.now() - DAY),
     supersededBy: null,
-    supportCase: personal,
+    case: personal,
   });
   const attachmentBase = {
     caseId: "case-personal",
@@ -663,7 +662,7 @@ function seed() {
     message: null,
     evidenceRequestId: null,
     deletedAt: null,
-    supportCase: { decisions: [], status: "IN_PROGRESS" },
+    case: { decisions: [], status: "IN_PROGRESS" },
   };
   mockTable("supportCaseAttachment").push(
     {
@@ -683,11 +682,6 @@ function seed() {
     id: "rec-1",
     caseId: "case-personal",
     amountPaise: 1000,
-  });
-  mockTable("supportFlowOutcome").push({
-    id: "fo-1",
-    userId: "u-owner",
-    helpfulRating: null,
   });
 }
 
@@ -1378,24 +1372,6 @@ const HANDLERS: HandlerCase[] = [
       other: 403,
       staff: 403,
       admin: "pass",
-    },
-  },
-  {
-    name: "POST /api/support/flow-outcomes/[id]/rating",
-    call: () =>
-      flowRating.POST(
-        request("POST", "/api/support/flow-outcomes/fo-1/rating", {
-          rating: 4,
-        }),
-        params({ id: "fo-1" }),
-      ),
-    // requireApiSession carries no 2FA precondition; the outcome row is scoped to its user.
-    matrix: {
-      anonymous: 401,
-      owner: "pass",
-      other: 409,
-      staff: 409,
-      staffNo2fa: 409,
     },
   },
   {

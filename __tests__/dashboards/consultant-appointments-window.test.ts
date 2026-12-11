@@ -23,11 +23,10 @@ import {
 
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { appointment: { findMany: jest.fn() }, $queryRaw: jest.fn() },
+  default: { appointment: { findMany: jest.fn() } },
 }));
 
 const findMany = prisma.appointment.findMany as jest.Mock;
-const queryRaw = prisma.$queryRaw as unknown as jest.Mock;
 const NOW = new Date("2026-10-27T12:00:00Z");
 const base = {
   expertProfileId: "cp-1",
@@ -46,14 +45,13 @@ type Where = {
   AND?: Where[];
   OR?: Where[];
   occurrences?: { some?: { endsAt?: unknown }; none?: { endsAt?: unknown } };
-  createdAt?: { lt?: Date };
-  id?: { in?: string[] };
+  createdAt?: { lt?: Date } | Date;
+  id?: { lt?: string };
 };
 
 /**
- * 600 past rows created a minute apart, several sharing a millisecond (the
- * column holds microseconds), each with a session time unrelated to its
- * creation order, plus three live rows.
+ * 600 past rows created a minute apart, several sharing a millisecond, each
+ * with a session time unrelated to its creation order, plus three live rows.
  */
 const PAST: Row[] = Array.from({ length: 600 }, (_, i) => ({
   id: `a-${String(i).padStart(3, "0")}`,
@@ -63,6 +61,7 @@ const PAST: Row[] = Array.from({ length: 600 }, (_, i) => ({
   ),
   live: false,
   _count: { participants: 0, occurrences: 0 },
+  payments: [],
   occurrences: [
     {
       startsAt: new Date(Date.UTC(2025, 6, 1) + ((i * 7919) % 600) * 3_600_000),
@@ -74,21 +73,26 @@ const LIVE: Row[] = ["l-1", "l-2", "l-3"].map((id, i) => ({
   createdAt: new Date(Date.UTC(2026, 9, 1 + i)),
   live: true,
   _count: { participants: 0, occurrences: 0 },
+  payments: [],
   occurrences: [],
 }));
 const ROWS = [...PAST, ...LIVE];
 
-/** Honours the live / past split, the keyset band, the order, skip and take. */
+/** Honours the live / past split, the `(createdAt, id)` keyset, the order, skip and take. */
 function matches(row: Row, where: Where): boolean {
   if (where.AND && !where.AND.every((w) => matches(row, w))) return false;
   const first = where.OR?.[0];
   if (first?.occurrences?.some?.endsAt) return row.live;
   if (where.occurrences?.none?.endsAt) return !row.live;
   if (first?.createdAt) {
-    const [older, band] = where.OR as [Where, Where];
+    const [older, tie] = where.OR as [
+      { createdAt: { lt: Date } },
+      { createdAt: Date; id: { lt: string } },
+    ];
     return (
-      row.createdAt.getTime() < older.createdAt!.lt!.getTime() ||
-      band.id!.in!.includes(row.id)
+      row.createdAt.getTime() < older.createdAt.lt.getTime() ||
+      (row.createdAt.getTime() === tie.createdAt.getTime() &&
+        row.id < tie.id.lt)
     );
   }
   return true;
@@ -98,20 +102,6 @@ const newestFirst = (a: Row, b: Row) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  // The cursor row's millisecond, and the rows in it the row-value comparison puts after it.
-  queryRaw.mockImplementation(async (sql: { values: unknown[] }) => {
-    const cursor = ROWS.find((r) => r.id === sql.values[0]);
-    if (!cursor) return [];
-    const ms = cursor.createdAt.getTime();
-    return [
-      {
-        start: new Date(ms),
-        ids: ROWS.filter(
-          (r) => r.createdAt.getTime() === ms && r.id < cursor.id,
-        ).map((r) => r.id),
-      },
-    ];
-  });
   findMany.mockImplementation(
     async (args: { where: Where; take?: number; skip?: number }) =>
       ROWS.filter((r) => matches(r, args.where))

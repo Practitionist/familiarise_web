@@ -111,7 +111,7 @@ async function seatOn(
     data: {
       amountPaise: BigInt(seat.paise),
       originalAmountPaise: BigInt(seat.paise),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -138,11 +138,11 @@ async function seatOn(
     data: {
       expertProfileId: event.host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(seat.paise),
+      grossAmountPaise: BigInt(seat.paise),
       platformFeePaise: BigInt(seat.paise / 5),
       expertSharePaise: BigInt(seat.paise - seat.paise / 5),
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   return { userId: buyer.userId, paymentId: payment.id };

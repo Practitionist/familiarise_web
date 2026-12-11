@@ -34,7 +34,7 @@ import {
 const PERSONAL = [
   "appointmentReminders",
   "paymentNotifications",
-  "subscriptionAlerts",
+  "mentorshipAlerts",
   "trialNotifications",
   "supportUpdates",
   "feedbackAlerts",
@@ -48,7 +48,7 @@ describe("receivableSwitches", () => {
     ["LEARNER", false, PERSONAL],
     ["CONSULTANT", false, PERSONAL],
     ["LEARNER", true, [...PERSONAL, ...ORG]],
-    ["ORG_WORKSPACE", false, ["supportUpdates", "feedbackAlerts", ...ORG]],
+    ["ORG_OPERATOR", false, ["supportUpdates", "feedbackAlerts", ...ORG]],
     ["STAFF", false, Object.values(EMAIL_CATEGORY_COLUMN)],
     ["ADMIN", false, Object.values(EMAIL_CATEGORY_COLUMN)],
     [undefined, false, PERSONAL],
@@ -59,12 +59,12 @@ describe("receivableSwitches", () => {
   });
 
   it("quiet hours follow the expert persona, never the role value", () => {
-    expect(
-      showsQuietHours({ role: "CONSULTANT", hasOrgMembership: false }),
-    ).toBe(false);
+    expect(showsQuietHours({ role: "USER", hasOrgMembership: false })).toBe(
+      false,
+    );
     expect(
       showsQuietHours({
-        role: "ORG_WORKSPACE",
+        role: "ORG_OPERATOR",
         expertProfileId: "cp1",
         hasOrgMembership: true,
       }),
@@ -110,7 +110,7 @@ describe("a workspace operator's channels are only their personal switches", () 
       ["op1"],
     );
     expect(allowedRecipients).toEqual(inAppEnabled ? ["op1"] : []);
-    expect(await isEmailAllowed("op1", "orgBilling")).toBe(emailEnabled);
+    expect(await isEmailAllowed("op1", "ORG_BILLING")).toBe(emailEnabled);
     for (const [args] of mockFindMany.mock.calls) {
       expect(args.select).not.toHaveProperty("orgWorkspaceProfile");
     }
@@ -148,7 +148,7 @@ describe("alwaysSentNotices", () => {
 
   it("an expert sees verification and every booking and co-hosting kind once", () => {
     const list = text({
-      role: "CONSULTANT",
+      role: "USER",
       expertProfileId: "cp1",
       hasOrgMembership: false,
     });
@@ -187,7 +187,7 @@ describe("alwaysSentNotices", () => {
 
   it("a workspace operator, who books nothing, has no booking line", () => {
     const list = alwaysSentNotices({
-      role: "ORG_WORKSPACE",
+      role: "ORG_OPERATOR",
       hasOrgMembership: true,
     });
     expect(list).toEqual([

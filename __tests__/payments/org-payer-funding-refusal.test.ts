@@ -84,7 +84,7 @@ describe("checkout preview fundingRefusal", () => {
     } as never);
     db.membership.findUnique.mockResolvedValue({
       id: "m_1",
-      role: "LEARNER",
+      persona: "LEARNER",
       status: "ACTIVE",
     } as never);
 

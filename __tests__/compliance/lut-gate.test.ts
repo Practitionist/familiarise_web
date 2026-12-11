@@ -117,6 +117,40 @@ describe("deriveGstBreakdown export branch", () => {
     expect(r.reason).toBe("EXPORT_NO_LUT_IGST");
     expect(r.igstPaise).toBe(18_000);
   });
+
+  it("places every export at 96, whatever state the buyer row holds", () => {
+    const r = deriveGstBreakdown({ ...base, buyerStateCode: "06" });
+    expect(r.placeOfSupply).toBe("96");
+  });
+
+  it("a zero charged under a LUT that has since lapsed is not issuable at 0%", () => {
+    setLut("LUT/2526", "2026-03-31");
+    const r = deriveGstBreakdown({ ...base, taxPaise: 0 });
+    expect(r.reason).toBe("EXPORT_LUT_LAPSED");
+    expect(r.totalPaise).toBe(100_000);
+  });
+
+  it("IGST charged before a LUT took effect stays charged", () => {
+    setLut("LUT/2627", "2027-03-31");
+    const r = deriveGstBreakdown({
+      ...base,
+      taxPaise: 18_000,
+      now: new Date("2027-03-31T12:00:00Z"),
+    });
+    expect(r).toMatchObject({
+      reason: "EXPORT_IGST_CHARGED",
+      igstPaise: 18_000,
+      totalPaise: 118_000,
+    });
+  });
+
+  it("judges the LUT at the instant it is given", () => {
+    setLut("LUT/2627", "2027-03-31");
+    const at = (iso: string) =>
+      deriveGstBreakdown({ ...base, now: new Date(iso) }).reason;
+    expect(at("2027-03-31T18:29:59.999Z")).toBe("ZERO_RATED_EXPORT");
+    expect(at("2027-03-31T18:30:00.000Z")).toBe("EXPORT_NO_LUT_IGST");
+  });
 });
 
 describe("determineTax export branch (checkout parity)", () => {

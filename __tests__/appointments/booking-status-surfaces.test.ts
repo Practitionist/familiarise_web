@@ -150,7 +150,7 @@ describe("the one status on every surface", () => {
         webinar: { id: "w1" },
         class: null,
         participants: [],
-        payment: [{ userId: "u1" }],
+        payments: [{ userId: "u1" }],
       },
     } as unknown as TAppointmentDetail;
     expect(viewerSeatReleased(detail, "u1")).toBe(true);

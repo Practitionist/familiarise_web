@@ -348,8 +348,8 @@ Synchronous route execution (`POST /api/meetings/[meetingId]/end`) and asynchron
 1. **Asymmetric Lookup Between Artifact and Room-State Webhooks**:
    - **`handleRecordingStarted`, `handleRecordingReady`, `handleRecordingFailed`**: First look up `where: { streamCallId }` and **fall back to `where: { appointmentOccurrenceId }`** extracted via `parseSlotIdFromCallId(call_cid)`, so a segment 1 MP4 still transcoding after a reopen binds to the occurrence's `Meeting` row.
    - **`handleCallEnded`, `handleSessionEnded` and `handleSessionParticipantJoined`**: Match **strictly `where: { streamCallId }`**. A delayed end from closed segment 1 never stamps rotated segment 2, and a join to an earlier call never reopens the current room.
-2. **Deliberate Ends First, Then the Latest End Wins**: `endSupersedes` decides every end. A recorded deliberate end (`call_ended`, `maintenance`, an org end) is never replaced. A deliberate end replaces a recorded non-deliberate one even when its timestamp is earlier, so a delayed host end at 10:15 replaces a timeout recorded at 10:20 and the room's `endedAt` becomes 10:15. Between two non-deliberate ends the later timestamp wins, and a sealed end such as `stream_ended` holds unless the incoming end is deliberate (`recordedEndHolds` in `lib/meetings/end-reasons.ts`). `handleCallEnded`, `handleSessionEnded` and `recordMeetingEndedSynchronously` all apply it, so a replayed or late end can never turn a `maintenance` or `org_deactivated` close into another reason. `handleCallEnded` maps the webhook with `mapStreamCallEndedReason`: before the booked start gives `ended_early`; a user end, no Stream reason, `call_ended` or `end_call` gives `call_ended`; any other Stream reason gives `stream_ended`. The raw Stream reason is only logged. `handleSessionEnded` writes `session_timeout`.
-3. **Pre-Start Device Check vs Live Termination (`ended_early` vs `call_ended`)**: Ending before `startsAt` classifies the action as `"ended_early"` and rotates `streamCallId = "occurrence-<uuid>-r<base36>"` while leaving `completionStatus = "SCHEDULED"`; ending at or after `startsAt` stamps `endedReason = "call_ended"`, and the classifier attributes under-delivery as `CUT_SHORT` to the host only when a host ended it deliberately (`endedByUserId` null or in `hostUserIds`). Every end writer stamps by compare-and-set on `where: { id, streamCallId, endedAt, endedReason }` as read and re-decides once against the row on a miss.
+2. **Deliberate Ends First, Then the Latest End Wins**: `endSupersedes` decides every end. A recorded deliberate end (`CALL_ENDED`, `MAINTENANCE`, an org end) is never replaced. A deliberate end replaces a recorded non-deliberate one even when its timestamp is earlier, so a delayed host end at 10:15 replaces a timeout recorded at 10:20 and the room's `endedAt` becomes 10:15. Between two non-deliberate ends the later timestamp wins, and a sealed end such as `STREAM_ENDED` holds unless the incoming end is deliberate (`recordedEndHolds` in `lib/meetings/end-reasons.ts`). `handleCallEnded`, `handleSessionEnded` and `recordMeetingEndedSynchronously` all apply it, so a replayed or late end can never turn a `MAINTENANCE` or `ORG_DEACTIVATED` close into another reason. `handleCallEnded` maps the webhook with `mapStreamCallEndedReason`: before the booked start gives `ENDED_EARLY`; a user end, no Stream reason, or Stream's own `call_ended` or `end_call` gives `CALL_ENDED`; any other Stream reason gives `STREAM_ENDED`. The raw Stream reason is only logged. `handleSessionEnded` writes `SESSION_TIMEOUT`.
+3. **Pre-Start Device Check vs Live Termination (`ENDED_EARLY` vs `CALL_ENDED`)**: Ending before `startsAt` classifies the action as `"ENDED_EARLY"` and rotates `streamCallId = "occurrence-<uuid>-r<base36>"` while leaving `completionStatus = "SCHEDULED"`; ending at or after `startsAt` stamps `endedReason = "CALL_ENDED"`, and the classifier attributes under-delivery as `CUT_SHORT` to the host only when a host ended it deliberately (`endedByUserId` null or in `hostUserIds`). Every end writer stamps by compare-and-set on `where: { id, streamCallId, endedAt, endedReason }` as read and re-decides once against the row on a miss.
 4. **A join reopens a resumed room**: `handleSessionParticipantJoined` is one compare-and-set that clears a non-deliberate, rejoinable end older than the join on the current call id (Stream resumes a timed-out room on the same call). It writes no attendance.
 
 ### Attendance Is Not a Webhook
@@ -529,7 +529,7 @@ sequenceDiagram
 - **Out-of-order webhook CAS (`endedAt: null`):** `handleRecordingStarted` sets `isRecording = true` strictly via `updateMany({ where: { id, endedAt: null } })`. If `call.ended` arrived earlier (`count === 0`), only `{ recordingStartedAt, recordingStartedBy }` metadata is updated without re-arming `isRecording`.
 - **Transfer resilience & exponential backoff (`[15m, 1h, 6h, 24h]`):** Failed copies return to `READY` and retry up to `MAX_TRANSFER_ATTEMPTS = 12` spaced by `15 min`, `1 hour`, `6 hours`, and `24 hours`. While `READY` or `TRANSFERRING`, playback serves Stream's URL seamlessly.
 - **Attempt-isolated R2 object keys (`recordings/{recordingId}/attempt-{attempt}.mp4`):** Each upload writes to its own `attempt-{attempt}.mp4` key so a timed-out worker's failure cleanup (`deleteR2Object`) can only delete its own object and can never remove a newer winning worker's published MP4. Once `status = AVAILABLE` commits, prior `attempt-1..{attempt-1}.mp4` keys are deleted asynchronously best-effort.
-- **Database CHECK invariant (`Recording_storage_and_publish_check`):** Enforced in `prisma/sql/check-constraints.sql` (`NOT VALID` + `VALIDATE CONSTRAINT`): active `PLATFORM` rows require `storagePath IS NOT NULL` (an `EXPIRED` platform row may have a null `storagePath`); `AVAILABLE` rows require `PLATFORM` storage; `PUBLISHED` rows require `PLATFORM`, `storagePath`, `listPricePaise > 0`, and consent attestation.
+- **Database CHECK invariant (`Recording_storage_check`):** Enforced in `prisma/sql/check-constraints.sql` (`NOT VALID` + `VALIDATE CONSTRAINT`): active `PLATFORM` rows require `storagePath IS NOT NULL` (an `EXPIRED` platform row may have a null `storagePath`); `AVAILABLE` rows require `PLATFORM` storage.
 - **Playback continuity (`>= 4h` TTL & `savedTimeRef` resume):** Presigned R2 GET URLs expire after `max(4 hours, min(24 hours, 1 hour + 2 × duration))` (`playbackUrlTtlSeconds`). A link passing its expiry starts no request by itself: the shared `MediaPlayer` inside `RecordingPlayerModal` (mounted once per opening of one recording) fetches a fresh presigned URL only when the `<video>` reports an error or a source never reaches its metadata, does so without unmounting `<video>`, and restores the last position the viewer reached (`savedTimeRef.current`) on `loadedmetadata`. A `recording.playbackUrl` the parent supplies is the source until the player has fetched its own; after that the fetched link stays for that opening.
 
 ### Storage Path Format
@@ -545,6 +545,10 @@ before the recording's end time, `recording_ready` and the sync path delete the
 recording from Stream (`call.deleteRecording({ session, filename })`) and
 CAS-expire any row instead of creating a playable one
 (`lib/stream/recording-decline.ts`). Retries are no-ops.
+
+The same discard applies to a 1:1 meeting whose learner or expert has been
+erased (`recordingDiscardReason`), however late Stream announces the file. A
+discard that Stream refuses throws, so the webhook is retried.
 
 ### Retention & Pre-Expiry Stream URL Refresh
 
@@ -862,7 +866,7 @@ Every read granted through the operator branch writes an audit record before any
 
 ### Playback URLs never leave the handler raw
 
-`Recording.recordingUrl` holds Stream's 14-day pre-signed S3 URL. Compliance exports (`GET /api/organizations/[orgId]/stream/calls?withRecordings=1` and `lib/api/scope/list-recordings.ts`) use an explicit field allowlist that strips `recordingUrl`, `storagePath`, `thumbnailUrl`, and `previewClipUrl`, returning only retention status metadata ([ADR 20](../enterprise/70-design-decisions/20-org-visibility-into-member-sessions.md)).
+`Recording.recordingUrl` holds Stream's 14-day pre-signed S3 URL. Compliance exports (`GET /api/organizations/[orgId]/stream/calls?withRecordings=1` and `lib/api/scope/list-recordings.ts`) use an explicit field allowlist that strips `recordingUrl`, `storagePath` and `thumbnailUrl`, returning only retention status metadata ([ADR 20](../enterprise/70-design-decisions/20-org-visibility-into-member-sessions.md)).
 
 ### Access Verification Logic
 
@@ -953,7 +957,7 @@ R2_BUCKET=your_bucket
 R2_ACCESS_KEY_ID=your_access_key_id
 R2_SECRET_ACCESS_KEY=your_secret_access_key
 
-# Supabase (public recordings-previews bucket for preview clips and thumbnails)
+# Supabase
 NEXT_PUBLIC_SUPABASE_URL=https://xxx.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
 ```

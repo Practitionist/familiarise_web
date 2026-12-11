@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 type RouteParams = { params: Promise<{ purchaseId: string }> };
 
@@ -24,7 +25,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
     return NextResponse.json({ error: "Purchase not found" }, { status: 404 });
   }
   return NextResponse.json(
-    { data: purchase },
+    { data: withSettlementCurrency(purchase) },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

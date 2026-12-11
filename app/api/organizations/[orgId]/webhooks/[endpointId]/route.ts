@@ -94,7 +94,7 @@ function assertMayEditMemberEndpoint(
 ): void {
   if (
     (carriesMemberData(current) || carriesMemberData(next ?? [])) &&
-    !hasOrgPermission(role, "webhooks.subscribe.memberEvents")
+    !hasOrgPermission({ role }, "webhooks.subscribe.memberEvents")
   ) {
     throw Object.assign(
       new Error(

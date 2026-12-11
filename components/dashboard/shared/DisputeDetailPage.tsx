@@ -23,7 +23,10 @@ import {
   Lock,
 } from "lucide-react";
 import { RazorpayEvidenceForm } from "./RazorpayEvidenceForm";
-import { evidenceRefusal } from "@/lib/payments/dispute-status";
+import {
+  evidenceRefusal,
+  isRazorpayEvidenceDraft,
+} from "@/lib/payments/dispute-status";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { BookingCell } from "@/components/dashboard/backoffice/BookingCell";
 import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
@@ -34,18 +37,10 @@ import { humanizeEnum } from "@/lib/ui/tone";
 import { OperatorTime } from "@/lib/time/operator-time";
 import type { DisputeDetails } from "@/types/disputes";
 
-/** #1771 K-7 — a Razorpay draft sits in `evidence` with no submission stamp. */
-const isRazorpayDraft = (d: {
-  evidence?: unknown;
-  evidenceSubmittedAt?: string | null;
-}) =>
-  !d.evidenceSubmittedAt &&
-  (d.evidence as { action?: unknown } | null)?.action === "draft";
-
-const getDaysUntilDue = (dueBy: string | null) => {
-  if (!dueBy) return null;
+const getDaysUntilDue = (dueAt: string | null) => {
+  if (!dueAt) return null;
   const now = new Date();
-  const due = new Date(dueBy);
+  const due = new Date(dueAt);
   const diffDays = Math.ceil(
     (due.getTime() - now.getTime()) / (1000 * 60 * 60 * 24),
   );
@@ -124,7 +119,7 @@ export function DisputeDetailPage({
     );
   }
 
-  const daysUntilDue = getDaysUntilDue(dispute.dueBy);
+  const daysUntilDue = getDaysUntilDue(dispute.dueAt);
   const isUrgent =
     daysUntilDue !== null && daysUntilDue <= 3 && daysUntilDue >= 0;
   const needsResponse =
@@ -137,7 +132,7 @@ export function DisputeDetailPage({
       {
         status: dispute.status,
         paymentGateway: dispute.paymentGateway,
-        dueBy: dispute.dueBy ? new Date(dispute.dueBy) : null,
+        dueAt: dispute.dueAt ? new Date(dispute.dueAt) : null,
       },
       Date.now(),
     ) === null;
@@ -312,7 +307,7 @@ export function DisputeDetailPage({
               <p className="font-medium">{disputeReasonText(dispute.reason)}</p>
             </div>
 
-            {dispute.dueBy && (
+            {dispute.dueAt && (
               <div
                 className={
                   isUrgent ? "p-3 rounded-lg bg-red-50 dark:bg-red-950/20" : ""
@@ -320,7 +315,7 @@ export function DisputeDetailPage({
               >
                 <p className="text-sm text-zinc-500">Response Due By</p>
                 <p className={`font-medium ${isUrgent ? "text-red-600" : ""}`}>
-                  <OperatorTime value={dispute.dueBy} />
+                  <OperatorTime value={dispute.dueAt} />
                 </p>
                 {daysUntilDue !== null && daysUntilDue >= 0 && (
                   <p
@@ -495,7 +490,7 @@ export function DisputeDetailPage({
         <CardContent>
           {dispute.evidence ? (
             <div className="space-y-4">
-              {isRazorpayDraft(dispute) ? (
+              {isRazorpayEvidenceDraft(dispute) ? (
                 <Alert className="border-amber-200 bg-amber-50 dark:bg-amber-950/20">
                   <Clock className="h-4 w-4 text-amber-600" />
                   <AlertTitle>
@@ -563,7 +558,7 @@ export function DisputeDetailPage({
       {showEvidenceForm && canSubmitEvidence && (
         <RazorpayEvidenceForm
           disputeId={dispute.id}
-          dueBy={dispute.dueBy}
+          dueAt={dispute.dueAt}
           queryKey={[queryKeyPrefix, disputeId]}
         />
       )}

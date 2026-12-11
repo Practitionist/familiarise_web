@@ -76,12 +76,7 @@ describe("seeded payments", () => {
 
 describe("seeded refunds and disputes", () => {
   it("refunds are SUCCEEDED on every gateway (no PENDING on a fenced one)", () => {
-    for (const gateway of [
-      "STRIPE",
-      "RAZORPAY",
-      "CARD",
-      "DODO_PAYMENTS",
-    ] as const) {
+    for (const gateway of ["STRIPE", "RAZORPAY"] as const) {
       expect(seedRefundStatus(gateway)).toBe("SUCCEEDED");
     }
   });
@@ -92,10 +87,10 @@ describe("seeded refunds and disputes", () => {
       "NEEDS_RESPONSE",
       "WARNING_NEEDS_RESPONSE",
     ] as const) {
-      const dueBy = seedDisputeDueBy(status, now);
-      expect(dueBy).not.toBeNull();
-      expect(dueBy!.getTime()).toBeGreaterThanOrEqual(now.getTime() + 30 * DAY);
-      expect(dueBy!.getTime()).toBeLessThanOrEqual(now.getTime() + 90 * DAY);
+      const dueAt = seedDisputeDueBy(status, now);
+      expect(dueAt).not.toBeNull();
+      expect(dueAt!.getTime()).toBeGreaterThanOrEqual(now.getTime() + 30 * DAY);
+      expect(dueAt!.getTime()).toBeLessThanOrEqual(now.getTime() + 90 * DAY);
     }
     for (const status of [
       "WON",

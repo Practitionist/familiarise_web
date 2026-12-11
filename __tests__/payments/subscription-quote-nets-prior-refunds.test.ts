@@ -82,7 +82,7 @@ describe("subscription quote nets per-session refunds already paid", () => {
         findFirst: jest.fn(async () => ({
           id: "appt-sub",
           cancellationPolicy: null,
-          payment: [
+          payments: [
             {
               id: "pay-sub",
               amountPaise: GROSS,

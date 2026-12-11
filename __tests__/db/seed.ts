@@ -7,12 +7,16 @@ import {
   type CreateSupportCaseInput,
 } from "../../lib/support/case-service";
 
-export async function seedUser(role: PlatformRole = "LEARNER") {
+/** `label` names the user ("Database tier consultant"); it defaults to the role. */
+export async function seedUser(
+  role: PlatformRole = "USER",
+  label: string = role.toLowerCase(),
+) {
   const id = randomUUID();
   await prisma.user.create({
     data: {
       id,
-      name: `Database tier ${role.toLowerCase()}`,
+      name: `Database tier ${label}`,
       email: `${id}@db-tier.example.invalid`,
       role,
     },
@@ -67,7 +71,7 @@ export async function lockReferenceCounter() {
     create: { year },
     update: {},
   });
-  return Prisma.sql`SELECT year FROM support_case_counters WHERE year = ${year} FOR UPDATE`;
+  return Prisma.sql`SELECT year FROM "SupportCaseCounter" WHERE year = ${year} FOR UPDATE`;
 }
 
 /** Resolves once `count` sessions in this database are waiting on a lock. */
@@ -122,4 +126,15 @@ export function settledValues<T>(results: PromiseSettledResult<T>[]) {
       result.status === "rejected" ? [result.reason as unknown] : [],
     ),
   };
+}
+
+/** A learner membership's persona and its profile link, as the persona CHECK requires. */
+export async function learnerSeat(userId: string) {
+  const profile = await prisma.learnerProfile.upsert({
+    where: { userId },
+    create: { userId },
+    update: { userId },
+    select: { id: true },
+  });
+  return { persona: "LEARNER" as const, learnerProfileId: profile.id };
 }

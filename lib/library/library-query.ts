@@ -142,7 +142,7 @@ export function libraryScopeFor(
 ): LibraryScope | null {
   if (requested !== "everyone") return "mine";
   return member.status === "ACTIVE" &&
-    hasOrgPermission(member.role, "operations.read")
+    hasOrgPermission(member, "operations.read")
     ? "everyone"
     : null;
 }

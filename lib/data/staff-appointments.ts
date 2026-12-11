@@ -33,6 +33,7 @@ import type {
 import { PARKED_SESSIONS_COUNT } from "@/lib/booking/awaiting-decision";
 import { planEndedOf } from "@/lib/appointments/list-status-facts";
 import { AWAITING_HUMAN } from "@/lib/booking/misses";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 type StaffIssueType = (typeof STAFF_ISSUE_TYPES)[number];
 
@@ -141,7 +142,7 @@ export function buildStatusWhere(
         { appointmentType: "TRIAL", trial: { is: null } },
         {
           AND: [
-            { payment: { none: {} } },
+            { payments: { none: {} } },
             {
               OR: [
                 { consultation: { status: { not: "PENDING" } } },
@@ -353,11 +354,10 @@ export async function getStaffAppointments(
                 deletedAt: true,
               },
             },
-            payment: {
+            payments: {
               select: {
                 id: true,
                 amountPaise: true,
-                currency: true,
                 paymentStatus: true,
                 paymentGateway: true,
                 // The pay window, so a pending order past it reads as lapsed.
@@ -419,7 +419,7 @@ export async function getStaffAppointments(
     const aptStatus = headline.lifecycleStatus;
 
     const slot = apt.occurrences[0];
-    const payment = apt.payment[0];
+    const payment = apt.payments[0];
 
     // A wrapper whose lifecycle row is gone (a trial re-requested by the pair)
     // has nothing live, so it reads cancelled rather than claiming a state.
@@ -493,7 +493,7 @@ export async function getStaffAppointments(
         ? {
             id: payment.id,
             amountPaise: payment.amountPaise,
-            currency: payment.currency,
+            currency: SETTLEMENT_CURRENCY,
             status: payment.paymentStatus,
             gateway: payment.paymentGateway,
             expiresAt: payment.expiresAt?.toISOString() ?? null,

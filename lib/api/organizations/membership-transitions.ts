@@ -1,101 +1,62 @@
 /**
- * Computes the role-driven side effects for a Membership row in a single
- * place: which profile FKs to hydrate, which to clear, and what the
- * default `payoutRecipient` should be.
+ * The persona-driven side effects for a Membership row, in one place: which
+ * profile link to set and the default `payoutRecipient`. Every membership
+ * writer (invitation accept, member edit, SSO join, org create) spreads the
+ * result next to `persona`, so the CHECK `membership_persona_matches_profile`
+ * cannot be broken by a forgotten field.
  *
- * Before this helper, four call sites (the since-retired POST /members, PATCH
- * /members/[memberId], invitations/accept, SSO auto-join in
- * `lib/sso/jit-membership.ts`) each had their own inline branching for profile FK
- * hydration. PATCH only touched role/status/departmentLabel — so a
- * MANAGER → LEARNER transition left `learnerProfileId` null and
- * `/my-program` joined nothing. SSO auto-join only hydrated the
- * consultee side; an EXPERT default-role org left
- * `consultantProfileId` null forever.
+ *   - LEARNER → ensure a LearnerProfile; only the learner link is set.
+ *   - EXPERT  → ensure an ExpertProfile ("General" placeholder domain, WEEKLY
+ *     schedule, PENDING_VERIFICATION); only the expert link is set.
+ *   - null    → neither link; the member only manages.
  *
- * Behavior:
- *   - LEARNER → ensure LearnerProfile (lazy-create if missing); clear
- *     `consultantProfileId`; default `payoutRecipient = SELF`.
- *   - EXPERT  → ensure ConsultantProfile (lazy-create with the "General"
- *     placeholder domain + WEEKLY schedule, mirroring the existing
- *     invitation-accept seed); clear `learnerProfileId`; default
- *     `payoutRecipient = SELF`.
- *   - OWNER / MAINTAINER / MANAGER / SUPPORT → operator roles do not
- *     consume or provide; clear both profile FKs; keep
- *     `payoutRecipient = SELF`.
- *
- * Callers pass the enclosing Prisma transaction. The helper does its
- * profile-side work in the same tx so a failure rolls everything back.
- *
- * Role-change legality (the LEARNER↔EXPERT block, the no-history rule, an
- * existing expert profile for a move into EXPERT) lives in the shared guard
- * `lib/enterprise/membership-guards.ts` (#1846). By the time this helper
- * runs, the transition is already known to be allowed, so its EXPERT
- * lazy-create is reachable only from SSO JIT.
+ * Both creators refuse a STAFF or ADMIN account on `tx` before the write.
+ * Persona-change legality (no move between EXPERT and LEARNER with history)
+ * lives in `lib/enterprise/membership-guards.ts`.
  */
 
 import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
+import { refuseBackofficePersona } from "@/lib/profiles/backoffice-persona";
 import type { PrismaLike } from "@/lib/prisma";
-import type { PayoutRecipient } from "@prisma/client";
+import type { PayoutRecipient, Persona } from "@prisma/client";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { PAYOUT_RECIPIENT_NAME } from "@/lib/labels/org-labels";
 
-export type RoleEffectInput = {
+export type PersonaEffectInput = {
   userId: string;
-  role:
-    | "OWNER"
-    | "MAINTAINER"
-    | "BILLING_ADMIN"
-    | "MANAGER"
-    | "EXPERT"
-    | "LEARNER"
-    | "SUPPORT";
+  persona: Persona | null;
 };
 
-export type RoleEffectResult = {
+export type PersonaEffectResult = {
+  persona: Persona | null;
   learnerProfileId: string | null;
   expertProfileId: string | null;
   payoutRecipient: "SELF" | "ORGANIZATION";
 };
 
-/**
- * Returns the consultee/consultant FK values + payoutRecipient default
- * for the target role. For LEARNER and EXPERT, lazy-creates the matching
- * profile when the user does not already have one.
- *
- * The caller is responsible for spreading the returned fields into the
- * `Membership` create/update payload.
- */
-export async function applyMembershipRoleEffects(
+export async function applyMembershipPersonaEffects(
   tx: PrismaLike,
-  input: RoleEffectInput,
-): Promise<RoleEffectResult> {
-  const { userId, role } = input;
-
-  if (role === "LEARNER") {
-    const learnerProfileId = await ensureConsulteeProfile(tx, userId);
+  input: PersonaEffectInput,
+): Promise<PersonaEffectResult> {
+  const { userId, persona } = input;
+  if (persona === "LEARNER") {
     return {
-      learnerProfileId,
+      persona,
+      learnerProfileId: await ensureConsulteeProfile(tx, userId),
       expertProfileId: null,
       payoutRecipient: "SELF",
     };
   }
-
-  if (role === "EXPERT") {
-    const consultantProfileId = await ensureConsultantProfile(tx, userId);
+  if (persona === "EXPERT") {
     return {
+      persona,
       learnerProfileId: null,
-      expertProfileId: consultantProfileId,
+      expertProfileId: await ensureConsultantProfile(tx, userId),
       payoutRecipient: "SELF",
     };
   }
-
-  // OWNER / MAINTAINER / BILLING_ADMIN / MANAGER / SUPPORT — operator
-  // roles have no consumer or provider profile linkage. Any
-  // previously-hydrated FKs are cleared so downstream joins
-  // (`/my-program`, `/compensation`, checkout profile resolution)
-  // don't pick up stale rows. BILLING_ADMIN sits in this group because
-  // it's a finance-only operator role; it has no booking-side surface.
   return {
+    persona: null,
     learnerProfileId: null,
     expertProfileId: null,
     payoutRecipient: "SELF",
@@ -103,42 +64,22 @@ export async function applyMembershipRoleEffects(
 }
 
 /**
- * Lazy-create a `ConsultantProfile` for the user. Idempotent: if
- * `user.consultantProfileId` is already set, returns it without
- * writing.
- *
- * Mirrors the seed logic in
- * `app/api/organizations/invitations/accept/route.ts:234-272`. New rows
- * use the "General" placeholder domain + WEEKLY schedule;
- * `verificationStatus` defaults to PENDING_VERIFICATION via the schema
- * default, which keeps the profile hidden from `/explore/experts`
- * until a platform admin reviews.
+ * Lazy-create an `ExpertProfile` for the user; returns the existing one
+ * without a write. New rows are PENDING_VERIFICATION, hidden from explore
+ * until a platform admin reviews them.
  */
-async function ensureConsultantProfile(
+export async function ensureConsultantProfile(
   tx: PrismaLike,
   userId: string,
 ): Promise<string> {
-  const user = await tx.user.findUnique({
-    where: { id: userId },
-    select: { expertProfileId: true },
-  });
-  if (user?.expertProfileId) return user.expertProfileId;
-
-  // Guard against seeded users whose ConsultantProfile row exists but
-  // User.consultantProfileId was never backfilled (e.g. faker seed data).
   const existing = await tx.expertProfile.findUnique({
     where: { userId },
     select: { id: true },
   });
-  if (existing) {
-    await tx.user.updateMany({
-      where: { id: userId, expertProfileId: null },
-      data: { expertProfileId: existing.id },
-    });
-    return existing.id;
-  }
+  if (existing) return existing.id;
 
-  const placeholderDomain = await tx.domain.upsert({
+  await refuseBackofficePersona(tx, userId);
+  const placeholderDomain = await tx.expertiseDomain.upsert({
     where: { name: "General" },
     create: { name: "General" },
     update: {},
@@ -152,24 +93,20 @@ async function ensureConsultantProfile(
     },
     select: { id: true },
   });
-  await tx.user.updateMany({
-    where: { id: userId, expertProfileId: null },
-    data: { expertProfileId: created.id },
-  });
   return created.id;
 }
 
 /**
  * Recompute `ConsultantProfile.isIndependent` from current membership
  * state. Call this AFTER any membership mutation that touches the
- * consultant's EXPERT memberships:
+ * consultant's expert-persona memberships:
  *   - PATCH /api/organizations/[orgId]/members/[memberId] (role / status change)
  *   - DELETE /api/organizations/[orgId]/members/[memberId] (soft-delete)
  *   - invitation accept (create EXPERT via accept flow)
  *   - SSO auto-join (create EXPERT via custom session hook)
  *
- * Rule: `isIndependent = true` iff the consultant has ZERO active EXPERT
- * memberships at HOST-capable orgs (`organization.canHost = true`). The
+ * Rule: `isIndependent = true` iff the consultant has ZERO active
+ * expert-persona memberships at HOST-capable orgs (`organization.canHost = true`). The
  * flag drives the "Hosted by X" badge on the marketplace explore page.
  *
  * Idempotent: safe to call multiple times. Only HOST-capable orgs count
@@ -185,7 +122,7 @@ export async function recomputeConsultantIsIndependent(
   const activeExpertCount = await tx.membership.count({
     where: {
       expertProfileId: consultantProfileId,
-      role: "EXPERT",
+      persona: "EXPERT",
       status: "ACTIVE",
       organization: { canHost: true },
     },
@@ -197,24 +134,24 @@ export async function recomputeConsultantIsIndependent(
 }
 
 /**
- * Recomputes `isIndependent` for every distinct consultant profile an EXPERT
- * membership held before or holds after a change, so a move INTO Expert
- * counts as well as a move out of it (#1846 review).
+ * Recomputes `isIndependent` for every distinct expert profile an expert
+ * persona held before or holds after a change, so a move into the persona
+ * counts as well as a move out of it.
  */
 export async function recomputeIndependenceAcross(
   tx: PrismaLike,
-  rows: Array<{ role: string; expertProfileId: string | null }>,
+  rows: Array<{ persona: Persona | null; expertProfileId: string | null }>,
 ): Promise<void> {
   const ids = new Set(
     rows
-      .filter((r) => r.role === "EXPERT" && r.expertProfileId)
+      .filter((r) => r.persona === "EXPERT" && r.expertProfileId)
       .map((r) => r.expertProfileId as string),
   );
   for (const id of ids) await recomputeConsultantIsIndependent(tx, id);
 }
 
 /**
- * Writes the PAYOUT-category audit row for an EXPERT's payout-recipient
+ * Writes the PAYOUT-category audit row for an expert member's payout-recipient
  * change. A recipient change is a money event (#1851 decision 5), so it gets
  * its own row that the finance readers can see. Both the member PATCH and
  * the Org › Payouts routing endpoint (#1846) write it through here, so the

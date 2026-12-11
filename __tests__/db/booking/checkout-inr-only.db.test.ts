@@ -1,6 +1,6 @@
 /**
- * A paid checkout through the route records no display currency and no
- * exchange rate on its Payment, even when a stale page still sends one.
+ * A paid checkout through the route mints an INR gateway order, even when a
+ * stale page still sends a display currency. The Payment row stores none.
  */
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
@@ -24,8 +24,9 @@ jest.mock("../../../lib/compliance/dpdp", () =>
 );
 
 import { POST as checkout } from "../../../app/api/checkout/route";
+import { createPaymentIntent } from "../../../lib/payments/index";
 
-it("a checkout body with displayCurrency writes an INR payment with neither audit column", async () => {
+it("a checkout body with displayCurrency mints an INR order", async () => {
   const host = await seedHost();
   await publishEveryHour(host);
   const plan = await seedConsultationPlan(host, "INR-only consultation");
@@ -44,16 +45,11 @@ it("a checkout body with displayCurrency writes an INR payment with neither audi
   const payment = await prisma.payment.findFirstOrThrow({
     where: { clientIdempotencyKey: body.clientIdempotencyKey },
     select: {
-      currency: true,
       paymentStatus: true,
-      displayCurrencyAtCheckout: true,
-      exchangeRateAtCheckout: true,
     },
   });
-  expect(payment).toMatchObject({
+  expect(payment).toMatchObject({ paymentStatus: "PENDING" });
+  expect(jest.mocked(createPaymentIntent).mock.calls[0][0]).toMatchObject({
     currency: "INR",
-    paymentStatus: "PENDING",
-    displayCurrencyAtCheckout: null,
-    exchangeRateAtCheckout: null,
   });
 });

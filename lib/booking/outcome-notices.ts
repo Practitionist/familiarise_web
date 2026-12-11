@@ -56,6 +56,8 @@ import {
   sessionRefundSpent,
 } from "./seat-session";
 import { SESSION_HOSTS_SELECT, sessionHostUserIds } from "./session-hosts";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 const TITLED_PLAN = {
   title: true,
@@ -69,7 +71,6 @@ const SEAT_PAYMENT = {
   userId: true,
   createdAt: true,
   amountPaise: true,
-  currency: true,
   ...REFUNDABLE_BALANCE_SELECT,
   refunds: { select: { amountPaise: true, status: true, dedupeKey: true } },
   legs: { select: { source: true, amountPaise: true } },
@@ -114,7 +115,7 @@ const PARTIES_SELECT = {
       ...SEAT_HELD_SESSION_SELECT,
     },
   },
-  payment: {
+  payments: {
     where: { paymentStatus: "SUCCEEDED", deletedAt: null },
     select: SEAT_PAYMENT,
   },
@@ -146,7 +147,7 @@ function bookingOf(row: OutcomePartiesRow) {
   return found?.[1] ? { booking: found[0], plan: found[1] } : null;
 }
 
-type SeatPayment = OutcomePartiesRow["payment"][number];
+type SeatPayment = OutcomePartiesRow["payments"][number];
 
 /** Legs an organisation funded; the refund cascade returns each to the organisation, never to the learner's card. */
 const ORGANISATION_LEGS = new Set<string>([
@@ -192,7 +193,7 @@ function seatRefundOf(
   ) {
     return { refund: null, priorRefund: null };
   }
-  const claimed = row.payment.filter(
+  const claimed = row.payments.filter(
     (p) =>
       p.userId === seat.userId &&
       (seat.paymentId === null || seat.paymentId === p.id) &&
@@ -212,7 +213,7 @@ function seatRefundOf(
     (sum, p) => sum + refundableBalancePaise(Number(p.amountPaise), p),
     0,
   );
-  const currency = owed[0]?.currency;
+  const currency = SETTLEMENT_CURRENCY;
   if (paise <= 0 || !currency) return { refund: null, priorRefund };
   return {
     refund: {
@@ -254,10 +255,13 @@ async function readParties(
   );
   const learners = heldSeats.map((p) => p.userId);
   const ids = [...new Set([...hosts, ...learners])];
-  const users = await prisma.user.findMany({
-    where: { id: { in: ids } },
-    select: { id: true, expertProfileId: true, learnerProfileId: true },
-  });
+  const users = await prisma.user
+    .findMany({
+      where: { id: { in: ids } },
+      select: { id: true, ...PERSONA_PROFILE_SELECT },
+      relationLoadStrategy: "join",
+    })
+    .then((rows) => rows.map((row) => ({ ...row, ...personaProfileIds(row) })));
   const byId = new Map(users.map((u) => [u.id, u]));
   const seats = new Map(heldSeats.map((p) => [p.userId, p]));
   const isGroup = shape.booking === "class" || shape.booking === "webinar";

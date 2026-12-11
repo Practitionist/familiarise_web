@@ -34,7 +34,7 @@ export async function createOrgCatalog() {
       name: true,
       memberships: {
         where: {
-          role: "EXPERT",
+          persona: "EXPERT",
           status: "ACTIVE",
           expertProfileId: { not: null },
         },
@@ -61,7 +61,6 @@ export async function createOrgCatalog() {
     const common = {
       organizationId: org.id,
       expertProfileId: consultantProfileId,
-      priceCurrency: "INR" as const,
       language: "English",
       targetAudience: pick(TARGET_AUDIENCE_POOL, orgIndex),
       whatsIncluded: pick(WHATS_INCLUDED_POOL, orgIndex),
@@ -110,7 +109,6 @@ export async function createOrgCatalog() {
         sessionsPerWeek: 2,
         sessionDurationInHours: 1.5,
         totalSessions: 16,
-        totalHours: 24,
         maxParticipants: 20,
         certificateProvided: true,
         classContents: {
@@ -138,7 +136,6 @@ export async function createOrgCatalog() {
         sessionsPerWeek: 1,
         sessionDurationInHours: 1,
         totalSessions: 4,
-        totalHours: 4,
         maxParticipants: 15,
         archivedAt: new Date(),
       },

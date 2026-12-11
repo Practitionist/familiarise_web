@@ -14,7 +14,7 @@
 import { stageOrgDeactivatedNotices } from "@/lib/enterprise/org-deactivated-notice";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
+import { Prisma, MeetingEndReason, type OrgRole } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   orgDetailsInclude,
@@ -34,11 +34,17 @@ import { numericStateCode } from "@/lib/compliance/state-codes";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 import { isStreamConfigured } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
-import type { MeetingEndReason } from "@/lib/meetings/end-reasons";
 import { endActiveStreamVideoCalls } from "@/lib/stream/channel-administration";
 import { MIN_ORG_RETENTION_DAYS } from "@/lib/stream/recording-retention";
+import {
+  REGISTERED_ADDRESS_INCOMPLETE,
+  REGISTERED_ADDRESS_NOT_INDIAN_SHAPE,
+  REGISTERED_ADDRESS_PATCH_FIELDS,
+  registeredAddressFitsCountry,
+  registeredAddressIsWhole,
+} from "@/schemas/registered-address";
 
-const ORG_DELETED_CALL_REASON: MeetingEndReason = "org_deleted";
+const ORG_DELETED_CALL_REASON = MeetingEndReason.ORG_DELETED;
 
 const SizeBucketSchema = z.enum([
   "SMALL_1_50",
@@ -76,7 +82,7 @@ const PatchBodySchema = z
       .regex(/^#[0-9a-fA-F]{6}$/, "Hex colour required")
       .nullable()
       .optional(),
-    billingEmail: z.string().email().optional(),
+    billingEmail: z.string().email().max(320).optional(),
     supportContactEmail: z.string().email().nullable().optional(),
     escalationContactEmail: z.string().email().nullable().optional(),
     canSponsor: z.boolean().optional(),
@@ -101,14 +107,14 @@ const PatchBodySchema = z
       }),
     gstRegStatus: GstRegStatusSchema.optional(),
     gstStateCode: z.string().length(2).nullable().optional(),
+    ...REGISTERED_ADDRESS_PATCH_FIELDS,
     // MSME (MSMED Act) declaration — #1230. The payout deadline engine reads
-    // this satellite to compute the 15/45-day mustPayByDate on host-org
+    // this satellite to compute the 15/45-day mustPayByAt on host-org
     // payouts; until now nothing wrote it, so every org defaulted to NONE and
     // got 60-day terms where the statute mandates 15/45.
     msmeStatus: z.enum(["NONE", "MICRO", "SMALL", "MEDIUM"]).optional(),
     msmeWrittenAgreementOnFile: z.boolean().optional(),
     defaultCancellationPolicy: z.string().max(5000).nullable().optional(),
-    defaultRefundPolicy: z.string().max(5000).nullable().optional(),
     isPublic: z.boolean().optional(),
     // Owner-only via settings.ownerFields; null follows the platform schedule.
     streamRecordingRetentionDays: z
@@ -123,6 +129,8 @@ const PatchBodySchema = z
   .refine((v) => Object.keys(v).length > 0, {
     message: "PATCH body must contain at least one field",
   })
+  .refine(registeredAddressIsWhole, REGISTERED_ADDRESS_INCOMPLETE)
+  .refine(registeredAddressFitsCountry, REGISTERED_ADDRESS_NOT_INDIAN_SHAPE)
   // Capability flips gate the whole billing/payout subsystem — a stale tab must
   // get a 409, never last-write-wins. Other fields stay back-compatible.
   .refine(
@@ -170,10 +178,10 @@ export async function GET(
         : suspendedOrgDetails(org),
     membership: {
       role: access.member.role,
+      persona: access.member.persona,
       status: access.member.status,
       // Drives the Requests nav gate: delivery surfaces belong to whoever
-      // holds a consultant profile, which is not the same set as OrgRole
-      // EXPERT (an OWNER can also deliver).
+      // holds an expert profile on this membership.
       expertProfileId: access.member.expertProfileId,
     },
   });
@@ -204,16 +212,13 @@ const CONTROL_FIELDS = new Set(["expectedVersion"]);
 type PatchBody = z.infer<typeof PatchBodySchema>;
 type TxClient = Tx;
 
-function checkFieldRbac(
-  role: Parameters<typeof hasOrgPermission>[0],
-  body: PatchBody,
-): NextResponse | null {
-  if (hasOrgPermission(role, "settings.ownerFields")) return null;
+function checkFieldRbac(role: OrgRole, body: PatchBody): NextResponse | null {
+  if (hasOrgPermission({ role }, "settings.ownerFields")) return null;
   const allowed = new Set<string>();
-  if (hasOrgPermission(role, "settings.manage")) {
+  if (hasOrgPermission({ role }, "settings.manage")) {
     MAINTAINER_FIELDS.forEach((f) => allowed.add(f));
   }
-  if (hasOrgPermission(role, "billing.manage")) {
+  if (hasOrgPermission({ role }, "billing.manage")) {
     BILLING_ADMIN_FIELDS.forEach((f) => allowed.add(f));
   }
   const touched = Object.keys(body).filter((k) => !CONTROL_FIELDS.has(k));
@@ -304,7 +309,7 @@ async function verifyCanDisableHost(
     tx.membership.count({
       where: {
         organizationId: orgId,
-        role: "EXPERT",
+        persona: "EXPERT",
         status: { in: ["ACTIVE", "PENDING"] },
       },
     }),
@@ -380,17 +385,28 @@ function buildTaxInfoUpsert(
   body: PatchBody,
   gstStateCode: string | null | undefined,
 ): Prisma.OrganizationUpdateInput["taxInfo"] | undefined {
+  const hasAddress = body.registeredAddressLine1 !== undefined;
   const hasTaxField =
     body.gstin !== undefined ||
     body.pan !== undefined ||
     body.gstRegStatus !== undefined ||
-    gstStateCode !== undefined;
+    gstStateCode !== undefined ||
+    hasAddress;
   if (!hasTaxField) return undefined;
 
   const baseFields = {
     ...(body.gstin !== undefined && { gstin: body.gstin }),
     ...(body.gstRegStatus !== undefined && { gstRegStatus: body.gstRegStatus }),
     ...(gstStateCode !== undefined && { gstStateCode }),
+    // The schema refine guarantees the whole address arrives together; a part it may omit is cleared.
+    ...(hasAddress && {
+      registeredAddressLine1: body.registeredAddressLine1,
+      registeredAddressLine2: body.registeredAddressLine2 ?? null,
+      registeredCity: body.registeredCity,
+      registeredRegion: body.registeredRegion ?? null,
+      registeredPostalCode: body.registeredPostalCode ?? null,
+      registeredCountryCode: body.registeredCountryCode,
+    }),
   };
   const encryptedPan = body.pan
     ? (() => {
@@ -450,9 +466,6 @@ function buildScalarOrganizationFields(
   }
   if (d.defaultCancellationPolicy !== undefined) {
     data.defaultCancellationPolicy = d.defaultCancellationPolicy;
-  }
-  if (d.defaultRefundPolicy !== undefined) {
-    data.defaultRefundPolicy = d.defaultRefundPolicy;
   }
   if (d.isPublic !== undefined) data.isPublic = d.isPublic;
   if (d.streamRecordingRetentionDays !== undefined) {
@@ -546,7 +559,6 @@ export async function PATCH(
       body.requiresPO !== undefined ||
       body.paymentTermsDays !== undefined ||
       body.defaultCancellationPolicy !== undefined ||
-      body.defaultRefundPolicy !== undefined ||
       body.isPublic !== undefined ||
       body.msmeStatus !== undefined ||
       body.msmeWrittenAgreementOnFile !== undefined ||
@@ -607,7 +619,7 @@ export async function PATCH(
   // Field-level gate: settings.ownerFields passes everything; otherwise every
   // touched field must be inside the caller's remit. 403 names the offending
   // fields so the dashboard can explain instead of a silent failure.
-  const rbacError = hasOrgPermission(access.member.role, "settings.ownerFields")
+  const rbacError = hasOrgPermission(access.member, "settings.ownerFields")
     ? null
     : checkFieldRbac(access.member.role, body);
   if (rbacError) return rbacError;
@@ -836,12 +848,17 @@ async function hasSettledFinancialHistory(
       billingAccountId: true,
     },
   });
+  // A payment tagged with the organisation keeps it (Restrict on all three keys).
+  const tagged = await tx.payment.count({
+    where: { OR: [{ organizationId: orgId }, { hostOrganizationId: orgId }] },
+  });
   return (
     history._count.contracts +
       history._count.invoices +
       history._count.purchaseOrders +
       history._count.earnings +
-      history._count.payouts >
+      history._count.payouts +
+      tagged >
       0 || history.billingAccountId !== null
   );
 }
@@ -899,6 +916,8 @@ export async function DELETE(
             // #2006 — Restrict FKs on OrgAuditLog, OrganizationPayoutAccount,
             // and RateCard protect settled history; on a money-untouched shell
             // org, clear any onboarding/setup rows before the hard delete.
+            // The audit-log guard trigger refuses recent rows unless this transaction opens the flag.
+            await tx.$executeRaw`SELECT set_config('familiarise.org_audit_purge', 'on', true)`;
             if (typeof tx.orgAuditLog?.deleteMany === "function") {
               await tx.orgAuditLog.deleteMany({
                 where: { organizationId: orgId },
@@ -935,10 +954,6 @@ export async function DELETE(
             data: {
               deletedAt: new Date(),
               billingEmail: null,
-              billingContactName: null,
-              billingContactEmail: null,
-              billingContactPhone: null,
-              supportContactName: null,
               supportContactEmail: null,
               escalationContactEmail: null,
             },

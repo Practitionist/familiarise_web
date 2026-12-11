@@ -15,6 +15,7 @@ import {
 } from "@/lib/seo/expert-profile";
 import { ExpertProfileClient } from "./ExpertProfileClient";
 import { ConsultantSkeletonLoader } from "./components/ConsultantSkeletonLoader";
+import { isId } from "@/schemas/common/id";
 
 // ISR per consultantId, not force-dynamic. The cache key is the expert being
 // viewed, never the viewer: this page reads no session, and the layout above it
@@ -59,6 +60,7 @@ export default async function ExpertProfile({
   params,
 }: Readonly<{ params: Params }>) {
   const { consultantId } = await params;
+  if (!isId(consultantId)) notFound();
 
   // This render is cacheable, so it must never swallow a failure: a 200 carrying
   // the old "taking a moment to load" shell was written to the Netlify durable

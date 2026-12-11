@@ -14,7 +14,7 @@
 
 import { redirect } from "next/navigation";
 
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { getSession } from "@/lib/auth-server";
 
 export type PersonalProfileKind = "consultee" | "consultant";
@@ -53,7 +53,7 @@ export async function requirePersonalProfileAccess(
   if (owned === profileId) {
     return { userId: session.user.id, isInspecting: false };
   }
-  if (isOperatorRole(role)) {
+  if (isBackofficeRole(role)) {
     return { userId: session.user.id, isInspecting: true };
   }
 

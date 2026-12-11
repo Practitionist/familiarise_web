@@ -89,7 +89,7 @@ describe("the plans an expert hosts with collaborators", () => {
       organizationId: "org-1",
       organization: {
         memberships: [
-          { expertProfileId: "cp-1", status: standing, role: "EXPERT" },
+          { expertProfileId: "cp-1", status: standing, persona: "EXPERT" },
         ],
       },
       archivedAt: null,

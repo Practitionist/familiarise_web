@@ -10,7 +10,6 @@ import { reportSentryError } from "@/lib/observability/report";
 import prisma from "@/lib/prisma";
 import {
   PaymentStatus,
-  type Currency,
   type PaymentGateway,
   type ProgramType,
 } from "@prisma/client";
@@ -35,6 +34,7 @@ import { getAppUrl } from "@/lib/url";
 import { PaymentError } from "@/lib/payments/core/types";
 import type { Tx } from "@/lib/prisma";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface RecordOverageInput {
   tx: Tx;
@@ -50,7 +50,6 @@ export interface RecordOverageInput {
     usageLedgerEntryId: string | null;
   };
   bookingPricePaise: number;
-  currency: Currency;
   paymentId: string;
   userId: string;
   organizationId: string | null;
@@ -68,7 +67,6 @@ export interface PendingOverageNotification {
   userId: string;
   programAssignmentId: string;
   marginalPaise: number;
-  currency: Currency;
   overageEventId: string;
 }
 
@@ -143,7 +141,7 @@ export async function recordOverageAtCheckout(
   // Cycle overage-so-far. A ProgramAssignment is per-cycle, so every
   // OverageEvent on this assignmentId is already cycle-scoped. No settledAt
   // filter (a mid-cycle invoice run stamps settledAt but must not reset the
-  // breaker); excludes REVERSED/BLOCKED/FAILED so a refunded/never-collected
+  // breaker); excludes REVERSED/FAILED so a refunded/never-collected
   // overage frees the ceiling again. Tax-exclusive (base + surcharge), like the cap.
   const currentAssignment =
     typeof tx.programAssignment?.findUnique === "function"
@@ -172,7 +170,7 @@ export async function recordOverageAtCheckout(
       programAssignmentId: cycleAssignmentIds
         ? { in: cycleAssignmentIds }
         : programAssignmentId,
-      chargeStatus: { notIn: ["REVERSED", "BLOCKED", "FAILED"] },
+      chargeStatus: { notIn: ["REVERSED", "FAILED"] },
     },
     _sum: { basePaise: true, surchargePaise: true },
   });
@@ -479,7 +477,6 @@ async function recordMemberOverageCharge(
   const {
     tx,
     programAssignmentId,
-    currency,
     paymentId,
     userId,
     organizationId,
@@ -524,7 +521,6 @@ async function recordMemberOverageCharge(
       buyerCountry: ctx.buyerCountry,
       isInternational: ctx.isInternational,
       consumerStateCode: ctx.consumerStateCode,
-      currency,
       paymentMethod: "CARD",
       // One side-payment per over-cap batch, so the batch key keeps the intent unique.
       paymentIntent: batchKey
@@ -553,9 +549,6 @@ async function recordMemberOverageCharge(
       surchargePaise: ctx.surchargePaise,
       // GST-inclusive: what the member is charged, equal to the side-Payment amount.
       marginalPaise: chargedPaise,
-      // Mirrors the booking currency (the side-Payment + timeout notify
-      // read it back); hardcoding INR mislabels a non-INR booking.
-      currency,
       chargeStatus: "PENDING",
       paymentId: sideCharge.id,
     },
@@ -577,13 +570,12 @@ async function recordMemberOverageCharge(
     userId,
     programAssignmentId,
     marginalPaise: chargedPaise,
-    currency,
     overageEventId: memberOverageEvent.id,
   };
 }
 
 /**
- * Mint a child `ENTERPRISE_INVOICE_ACCRUAL` Payment carrying a tax-inclusive
+ * Mint a child invoice-accrual Payment carrying a tax-inclusive
  * `OVERAGE_INVOICE_ACCRUAL` leg, born `SUCCEEDED` so the rollup bills it, and
  * post its accrual journal (`Dr ORG_RECEIVABLE / Cr PLATFORM_FEE / Cr GST_PAYABLE`)
  * since no booking journal ever runs for it.
@@ -593,7 +585,6 @@ async function mintChildOverageAccrualPayment(
     RecordOverageInput,
     | "tx"
     | "programAssignmentId"
-    | "currency"
     | "paymentId"
     | "userId"
     | "organizationId"
@@ -605,7 +596,6 @@ async function mintChildOverageAccrualPayment(
   const {
     tx,
     programAssignmentId,
-    currency,
     paymentId,
     userId,
     organizationId,
@@ -618,8 +608,8 @@ async function mintChildOverageAccrualPayment(
       originalAmountPaise: accrualPaise,
       taxAmountPaise: taxPaise,
       gstRegime: currentGstRegime(),
-      currency,
-      paymentMethod: "ENTERPRISE_INVOICE_ACCRUAL",
+      // Invoiced to the org: no instrument; the OVERAGE_INVOICE_ACCRUAL leg is the rail.
+      paymentMethod: "NONE",
       // Random v4, not newId(): a unique placeholder for the gateway reference.
       paymentIntent: `overage_accrual_${globalThis.crypto.randomUUID()}`,
       paymentGateway,
@@ -679,7 +669,7 @@ async function recordParentInvoicedOrgOverage(
   bookingUtilizationId: string,
   surchargePaise: number,
 ): Promise<null> {
-  const { tx, programAssignmentId, currency, paymentId } = input;
+  const { tx, programAssignmentId, paymentId } = input;
   if (surchargePaise > 0) {
     const taxPaise = await orgSurchargeTaxPaise(
       tx,
@@ -700,7 +690,6 @@ async function recordParentInvoicedOrgOverage(
         basePaise: 0,
         surchargePaise,
         marginalPaise: surchargePaise + taxPaise,
-        currency,
         chargeStatus: "PENDING",
         paymentId: childAccrualPayment.id,
       },
@@ -717,7 +706,6 @@ async function recordParentInvoicedOrgOverage(
       basePaise: 0,
       surchargePaise: 0,
       marginalPaise: 0,
-      currency,
       chargeStatus: "ACCRUED",
       settledAt: new Date(),
       paymentId,
@@ -736,7 +724,7 @@ async function recordOrgOverageCharge(
     parentInvoiced: boolean;
   },
 ): Promise<null> {
-  const { tx, programAssignmentId, currency, paymentId } = input;
+  const { tx, programAssignmentId, paymentId } = input;
   const { basePaise, surchargePaise, marginalPaise, parentInvoiced } = ctx;
 
   // When the parent orgPayment is already invoiced (`parentInvoiced`),
@@ -763,7 +751,6 @@ async function recordOrgOverageCharge(
       basePaise,
       surchargePaise,
       marginalPaise,
-      currency,
       organizationId: input.organizationId,
     });
   }
@@ -810,7 +797,6 @@ async function recordOrgOverageCharge(
           basePaise: effectiveBasePaise,
           surchargePaise,
           marginalPaise: accrualPaise + taxPaise,
-          currency,
           chargeStatus: "PENDING",
           paymentId: childAccrualPayment.id,
         },
@@ -897,7 +883,6 @@ async function recordOrgOverageCharge(
       basePaise,
       surchargePaise,
       marginalPaise: chargedPaise,
-      currency,
       chargeStatus: "PENDING",
       // paymentId / invoiceLineItemId / settledAt stamped by the rollup.
     },
@@ -924,7 +909,6 @@ export async function settleFailedMemberOverageAsOrg(
       chargeStatus: true,
       basePaise: true,
       surchargePaise: true,
-      currency: true,
       batchKey: true,
       paymentId: true,
       programAssignmentId: true,
@@ -1007,7 +991,6 @@ export async function settleFailedMemberOverageAsOrg(
     {
       tx,
       programAssignmentId: event.programAssignmentId,
-      currency: event.currency,
       paymentId: parent.id,
       userId: parent.userId,
       organizationId: args.organizationId,
@@ -1025,7 +1008,6 @@ export async function settleFailedMemberOverageAsOrg(
       basePaise: event.basePaise,
       surchargePaise: event.surchargePaise,
       marginalPaise: accrualPaise + taxPaise,
-      currency: event.currency,
       chargeStatus: "PENDING",
       paymentId: child.id,
     },
@@ -1056,7 +1038,6 @@ async function recordWalletCollectedOrgOverage(
     basePaise: number;
     surchargePaise: number;
     marginalPaise: number;
-    currency: Currency;
     organizationId: string | null;
   },
 ): Promise<null> {
@@ -1110,7 +1091,6 @@ async function recordWalletCollectedOrgOverage(
       basePaise: args.basePaise,
       surchargePaise: args.surchargePaise,
       marginalPaise: args.marginalPaise + taxPaise,
-      currency: args.currency,
       chargeStatus: "CHARGED",
       settledAt: new Date(),
       paymentId: args.paymentId,
@@ -1191,7 +1171,7 @@ export async function notifyOverageDueAfterCommit(
         orgName,
         programTitle: ctx.program.name,
         amountPaise: pending.marginalPaise,
-        currency: pending.currency,
+        currency: SETTLEMENT_CURRENCY,
         payUrl: `${getAppUrl()}/dashboard/overage?charge=${pending.overageEventId}`,
       });
     } catch (notifyErr) {
