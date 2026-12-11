@@ -59,15 +59,15 @@ say ""
 say "## Where a zone-sensitive expression could hide"; say ""
 PSQL=("$REH_PG/psql" -h localhost -p "$REH_PORT" -U postgres -d ci -At -F '|')
 PATTERN='date_trunc|::date|current_date|to_char|extract *\(|at time zone|::time\b|::timestamp\b|localtimestamp|timezone *\(|date_part'
-HITS=$("${PSQL[@]}" -c "
-SELECT kind || ' ' || name FROM (
+CATALOG_SQL="
   SELECT 'view' AS kind, c.relname AS name, pg_get_viewdef(c.oid) AS def FROM pg_class c WHERE c.relkind IN ('v','m') AND c.relnamespace='public'::regnamespace
   UNION ALL SELECT 'function', p.proname, pg_get_functiondef(p.oid) FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.prokind='f'
   UNION ALL SELECT 'constraint', conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace='public'::regnamespace
   UNION ALL SELECT 'default', a.attrelid::regclass::text || '.' || a.attname, pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid=d.adrelid AND a.attnum=d.adnum WHERE a.attrelid IN (SELECT oid FROM pg_class WHERE relnamespace='public'::regnamespace)
-  UNION ALL SELECT 'index', indexrelid::regclass::text, pg_get_indexdef(indexrelid) FROM pg_index WHERE indrelid IN (SELECT oid FROM pg_class WHERE relnamespace='public'::regnamespace)
-) q WHERE def ~* '$PATTERN' ORDER BY 1")
-say "- Catalog objects in \`public\` (views, functions, constraints, column defaults, indexes) whose definition matches \`$PATTERN\`: $(printf '%s' "$HITS" | grep -c . || true)."
+  UNION ALL SELECT 'index', indexrelid::regclass::text, pg_get_indexdef(indexrelid) FROM pg_index WHERE indrelid IN (SELECT oid FROM pg_class WHERE relnamespace='public'::regnamespace)"
+HITS=$("${PSQL[@]}" -c "SELECT kind || ' ' || name FROM ($CATALOG_SQL) q WHERE def ~* '$PATTERN' ORDER BY 1")
+TOTAL=$("${PSQL[@]}" -c "SELECT count(*) FROM ($CATALOG_SQL) q")
+say "- Of $TOTAL catalog objects in \`public\` (views, functions, constraints, column defaults, indexes) those whose definition matches \`$PATTERN\`: $(printf '%s' "$HITS" | grep -c . || true)."
 [[ -n "$HITS" ]] && { say ""; say '```text'; printf '%s\n' "$HITS" >>"$R"; say '```'; say ""; }
 SRC=$(grep -rnEi "$PATTERN" lib scripts app prisma/sql utils --include='*.ts' --include='*.sql' 2>/dev/null | grep -v 'scripts/dev/cutover-rehearsals\|scripts/db/cutover-rehearsal\|scripts/db/rehearsal-9' | grep -Ei "queryRaw|executeRaw|Prisma\.sql|SELECT|FROM|CREATE|WHERE|sql\`" || true)
 say "- Source lines in lib, scripts, app, utils and prisma/sql that match the same pattern inside SQL ($(printf '%s' "$SRC" | grep -c . || true)):"
