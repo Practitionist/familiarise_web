@@ -1,11 +1,26 @@
 # Runbook: the cutover to versioned migrations
 
-This is the ordered checklist for the day this repository stops using
-`prisma db push` and starts using Prisma Migrate. It is **(planned)**: none of it
-has been run against a real project, and the tooling it names is built but
-inert. Steps marked **[O]** are owner-only; an agent never runs them,
-because every one of them writes to or configures a database project
-(root `AGENTS.md` section 2.3). The decision and the freeze table behind it are in
+This is the ordered checklist this repository followed to stop using
+`prisma db push` and start using Prisma Migrate. **It is done, and kept as
+history**: dev moved on 11 and 12 December 2026, production on 12 December, and
+step 12 removed the push tooling the same day. The one part still in use is
+"When a migration fails" at the end. The cutover-only scripts it names (the
+history generator, the rehearsal 1, 2 and 9 runners) were deleted after it ran;
+git history holds them. Steps marked **[O]** were owner-only, because every one
+of them writes to or configures a database project (root `AGENTS.md`
+section 2.3).
+
+**What changed from the plan.** Production did not keep today's project. After
+the proven backup and the wipe, the owner had the old `familiarise` project
+deleted, and a new project, `familiarise-prod` (Postgres 17.12, Mumbai, UTC),
+was built by `db-migrate.yml` from `prod` (16 migrations). No site-password fence
+was used: there were no real users, and payments were in test mode. The
+reference data loaded was the TDS rates, the cancellation policy and the first
+admin (`scripts/bootstrap-admin.ts`). Supabase Pro waits for go-live, and the
+Data API is off on both projects. A new project has a new ref, keys and pooler
+host, so every setting that named the old one moved: lesson 13 in
+`docs/prisma/09-cutover-lessons.md`. The record is the "What actually happened"
+section of `docs/decisions/2026-12-11-production-is-todays-project.md`. The decision and the freeze table behind it are in
 `docs/prisma/02-schema-freeze-and-migration-cutover.md`; this file is the
 operational order.
 
@@ -37,10 +52,9 @@ the environment table and the verification are in
    - Rehearsals 1 and 2 are scripted, and CI runs them on every database pull
      request: build the history from empty (timed), build the old way (schema
      SQL plus every sidecar, no `db push`), and diff the two catalogs against
-     `scripts/db/cutover-rehearsal-allowlist.json`; the two must be identical
-     apart from the allowlist. Run them locally with
-     `scripts/dev/cutover-rehearsal.sh /tmp/rehearsal.log`, which starts and
-     removes a `postgres:17` container in UTC. The expected last line is
+     the cutover rehearsal allowlist; the two must be identical
+     apart from the allowlist. They ran locally from a script that started and
+     removed a `postgres:17` container in UTC (deleted after the cutover). The expected last line is
      `catalog diff: 0 unexpected, 3 allowed, 0 stale allowlist entries`, and
      the `cutover-rehearsal:` line gives the build time
      (`docs/prisma/07-sidecars-to-migrations-plan.md`, section 8).
@@ -69,9 +83,8 @@ the environment table and the verification are in
 5. **Generate `0_baseline` plus `migration_lock.toml`, and fold the sidecars into
    idempotent migrations.** One command writes all fourteen migrations and the
    lock file from `prisma/schema.prisma` and `prisma/sql/`
-   (`docs/prisma/07-sidecars-to-migrations-plan.md`, section 6):
-   `node_modules/.bin/tsx scripts/db/cutover-history.ts`. It has been run, and
-   its output is frozen: a schema-bearing pull request adds its own migration. Twelve
+   (`docs/prisma/07-sidecars-to-migrations-plan.md`, section 6). It was run,
+   its output is frozen, and the generator was deleted after the cutover: a schema-bearing pull request adds its own migration. Twelve
    `0_baseline_NN_*` domain migrations follow the baseline (decided 2026-12-08;
    one object per migration and one combined file were rejected), and
    `0_baseline_13_row_level_security` turns on row-level security, with no
@@ -82,9 +95,7 @@ the environment table and the verification are in
    `btree_gist` is in the `extensions` schema; rehearsal 9 on the reset
    `familiarise-e2e` project must confirm that both exclusion constraints still
    resolve (decided 2026-12-08; keeping it in `public` was rejected; the owner's
-   steps are in "Rehearsal 9" below). The planner's unit test has kept every
-   sidecar statement placed since the tooling pull request, so the render needs
-   no inventory work on the day.
+   steps are in "Rehearsal 9" below).
 6. **Set UTC on a project before any traffic. [O]** It runs once per project, at
    that project's turn: dev in step 7, production in step 9. Run
    `ALTER DATABASE postgres SET timezone TO 'UTC';`, then the three read-only
@@ -129,7 +140,9 @@ the environment table and the verification are in
    tracking issue `familiarise_mobile#231` and the old-to-new names in
    `docs/api/wire-change-ledger.md`. Until it is regenerated,
    the mobile backend's reads of any renamed or dropped column fail.
-9. **Production, only when dev is healthy and the owner says go. [O]** The
+9. **Production, only when dev is healthy and the owner says go. [O]** (Run on
+   12 December 2026 with the changes listed at the top: a new project instead
+   of the wiped one, no fence, Pro deferred.) The
    steps are in `docs/deployment/db-split-plan.md`, phase 2. In order:
    upgrade the Supabase organisation to the Pro plan; **fence the whole site**
    ("The production fence" below), because a sign-up after the backup would be
@@ -161,17 +174,20 @@ the environment table and the verification are in
     pending, and a `deploy-preview` warns and builds (`migrate-gate.ts --build`);
     `db-migrate.yml` fires the build hook after a deploy. `DIRECT_URL` must be
     set in every Netlify context's build environment: production at
-    `familiarise`, the others at `familiarise-dev`.
+    `familiarise-prod`, the others at `familiarise-dev`.
 11. **Merge the integration branch, then flip the environments. [O]** One
     reviewed pull request merges `feat/cutover-baseline` into `dev` (step 7), and
-    `dev` is merged into `prod` for the release (step 9). Production keeps its
-    project, so its Netlify context, keys and buckets do not change. Previews,
+    `dev` is merged into `prod` for the release (step 9). Production moved to the
+    new project `familiarise-prod`, so its Netlify context, keys and buckets
+    changed too (lesson 13 in `docs/prisma/09-cutover-lessons.md`). Previews,
     local and CI move to the dev project in step 7, per the table in
     `docs/deployment/db-split-plan.md`.
-12. **Remove `db:push` and rewrite the rules.** Delete the `db:push` scripts and
-    the sidecar replay, rewrite root `AGENTS.md` section 2.3 and
-    `prisma/AGENTS.md`, and rewrite `this-repo.md` in this skill, in the same
-    pull request.
+12. **Remove `db:push` and rewrite the rules. (Done, 12 December 2026.)** The
+    push scripts, the sidecar replay, the push preflight, the cutover-only
+    tooling and the two push-era gates were deleted; the object check now reads
+    the migration history; `npm run db:migrate:dev` runs `migrate dev` against a
+    local database only; root `AGENTS.md` section 2.3, `prisma/AGENTS.md` and
+    `this-repo.md` describe the new normal.
 13. **Run the first contract rehearsal.** Use the Referral contract in
     `expand-contract.md` as the first real destructive change.
 
@@ -291,7 +307,7 @@ only Supabase has: its roles, the Data API lockdown, `btree_gist` in
 `extensions`, the pinned `search_path`, UTC and the transaction pooler. Its
 target is `familiarise-e2e`, reset to empty, which becomes the dev project
 (step 7); it is no longer a throwaway project. An agent prepared the script
-(`scripts/db/rehearsal-9-supabase.ts`); every step below that touches Supabase
+(deleted after the cutover); every step below that touches Supabase
 is **[O]**. The script refuses today's project, which becomes production
 (`DENIED_PROJECT_REFS`), and any project that already holds a relation. What it
 checks is in `docs/prisma/07-sidecars-to-migrations-plan.md`, section 9.
@@ -376,9 +392,8 @@ checks is in `docs/prisma/07-sidecars-to-migrations-plan.md`, section 9.
    API off, and `unset` the four variables. Nothing was written outside the
    project. Step 7 builds it through `db-migrate.yml`.
 9. **After a PASS,** `btree_gist` in `extensions` is confirmed. After a FAIL on the
-   extension rows, the history goes back to `public`: remove `withHandEdits` from
-   `scripts/db/cutover-history.ts`, regenerate, and drop the `btree_gist` lines
-   from the two allowlists.
+   extension rows, the history would have gone back to `public`. It passed on
+   11 December 2026 on the new `familiarise-dev`.
 
 ## When a migration fails
 
