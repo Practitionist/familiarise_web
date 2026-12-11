@@ -25,7 +25,7 @@ Copy and verify these **15 universal invariants** in **any** company or codebase
      COMMIT;
      ```
    - `PayoutAccount` (consultant rail) has `isVerified`; `OrganizationPayoutAccount` has `status` and `verifiedAt` instead, so the reset sets `status` back to `PENDING_VERIFICATION`.
-   - **In this repo production is a new, empty database**, so the expected state is zero stored ids and the reset is not run. The read-only count, and the narrow case where the reset applies, are in checklist 1.5 of `docs/finance/70-operations/07-go-live-checklist.md`.
+   - **In this repo production is today's project, wiped and rebuilt before the live keys**, so the expected state is zero stored ids and the reset is not run. The read-only count, and the narrow case where the reset applies, are in checklist 1.5 of `docs/finance/70-operations/07-go-live-checklist.md`.
 2. **Self-Heal Stale `customer_id` at Order Creation**:
    - Even with a pre-cutover SQL purge, if `orders.create({ customer_id })` returns `400`/`404` ("does not exist"), clear the stale customer pointer in DB and retry `orders.create` without `customer_id` so returning users are never blocked from paying.
 3. **Cap Order `notes` at the Gateway Boundary (`<= 15` Keys, `<= 256` Chars/Value)**:

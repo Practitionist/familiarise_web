@@ -2,11 +2,11 @@
 
 **Status: rehearsed once, on 11 December 2026, on the cutover baseline branch
 with a scratch history; to be repeated on the final migrations.** The final
-history is now in `prisma/migrations`, and rehearsals 1 and 2 are clean on it. Production will
-be a new, empty Supabase project built by `prisma migrate deploy`
+history is now in `prisma/migrations`, and rehearsals 1 and 2 are clean on it.
+Production will be today's Supabase project, wiped and built by `prisma migrate deploy`
 (`.claude/skills/schema/references/runbook-cutover.md`). Rehearsals 1 and 2
-(the history against the old way of building) and 9 (a throwaway Supabase
-project) are described in `07-sidecars-to-migrations-plan.md`, sections 8 and 9.
+(the history against the old way of building) and 9 (the reset `familiarise-e2e`
+project, which becomes dev) are described in `07-sidecars-to-migrations-plan.md`, sections 8 and 9.
 This page covers the other six, which need no hosted project. Each has a script
 under `scripts/dev/cutover-rehearsals/` that can be run again.
 
@@ -121,8 +121,8 @@ COLUMN`, `DROP TABLE`, `DROP SCHEMA`, `DROP TYPE`, `DROP FUNCTION` of a ledger
 guard, `DROP OWNED`, `RENAME` (a column and an enum value), a column type change,
 `SET NOT NULL`, a required column without a default, `TRUNCATE`, a `DROP` inside a
 `DO` block, dynamic SQL in a `DO` block, a `DELETE` or `UPDATE` with no `WHERE`, a
-`GRANT` to `anon`, `authenticated` or `PUBLIC`, `DISABLE TRIGGER` and `DISABLE ROW
-LEVEL SECURITY`; and, for the file's shape, a file
+`GRANT` to `anon`, `authenticated` or `PUBLIC`, `DISABLE TRIGGER`, `DISABLE ROW
+LEVEL SECURITY`, `ENABLE REPLICA TRIGGER` and `SET session_replication_role`; and, for the file's shape, a file
 without `BEGIN;`/`COMMIT;`, a session-level `SET`, a `CONCURRENTLY` statement beside
 others, a `lock_timeout` other than 3 s, an empty file, and a trigger function
 without a pinned `search_path`. The same `DROP COLUMN` in a folder whose name ends
@@ -198,7 +198,7 @@ mid-transaction.
 
 **What it proves.** That `pg_dump -Fc` of a seeded database restores into a fresh
 server with the same rows and the same catalog, and what a dump does not carry. This
-is the manual backup step 7 of the runbook takes before the dev project is rebuilt.
+is the manual backup step 9 of the runbook takes of today's project, before it is wiped to become production.
 
 **Result.** The source was built by `migrate deploy` (about 1 s) and seeded with
 the repository's own seed in small mode (about 6 s): 188 tables, 89 non-empty,

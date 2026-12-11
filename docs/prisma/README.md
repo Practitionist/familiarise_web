@@ -100,7 +100,7 @@ as (owning the database is not enough). Another
 role still sees the rows of other roles' backends but with `backend_start` and
 `backend_type` hidden, so the count reads 0 whatever is open. Only then does
 the sampled pass stand for every pooled session. On a
-new project, apply the sidecar before any traffic so no older backend exists. Where every session already ran
+new project, apply the sidecar before any traffic so no older backend exists. A wiped project is not new: its pooler still holds backends from before the setting, so restart the pooler and check backend age (Part 7 of the go-live checklist) rather than trusting one `SHOW timezone`. Where every session already ran
 in UTC, as on today's shared database, an older backend is already correct and
 the statement only pins that. The
 check is `scripts/ci/check-db-sidecars.ts`, which fails unless the session's

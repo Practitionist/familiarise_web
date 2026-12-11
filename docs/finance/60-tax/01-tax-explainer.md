@@ -55,6 +55,8 @@ TCS is the mirror image of TDS: tax collected from a buyer. A different TCS exis
 
 The platform settles only in rupees, to Indian bank accounts. A buyer abroad pays by international card in rupees. For GST, a sale to a buyer outside India is zero-rated (no GST) only when the platform holds a valid Letter of Undertaking (LUT) for the financial year. Without one the sale is taxed at 18 percent IGST, which is the safe default. On the payout side, an expert who is not an Indian resident cannot be paid at all, because the withholding rules for a non-resident (section 195) are not implemented.
 
+**Launch posture (planned).** The owner decided on 11 December 2026 to launch in India, in rupees, with every buyer taxed as a buyer in India, and to sell abroad later. The code described above is what runs today. When the planned change lands, the buyer's country stops deciding tax, no sale is zero-rated as an export, and no Letter of Undertaking is needed at launch ([decision record](../../decisions/2026-12-11-launch-in-india-in-rupees.md)).
+
 ## A deadline unrelated to tax rates: MSME
 
 If the platform pays a micro or small enterprise late, the platform cannot deduct that payment as a business expense. Section 43B(h) therefore sets a 15-day deadline, or 45 days with a written agreement, for those payees. The platform stamps a deadline on each payout and emails finance when one is near.

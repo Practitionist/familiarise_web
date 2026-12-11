@@ -468,6 +468,35 @@ describe("row changes, grants and disabled guards", () => {
       "DISABLE ROW LEVEL SECURITY",
       'ALTER TABLE "t" ADD COLUMN "c" int, DISABLE ROW LEVEL SECURITY;',
     ],
+    [
+      "SET session_replication_role",
+      "SET LOCAL session_replication_role = replica;",
+    ],
+    [
+      "SET session_replication_role",
+      "SET LOCAL \"session_replication_role\" TO 'replica';",
+    ],
+    [
+      "SET session_replication_role",
+      "DO $$ BEGIN SET session_replication_role = replica; END $$;",
+    ],
+    [
+      "SET session_replication_role",
+      "DO $$ BEGIN SET SESSION session_replication_role = replica; END $$;",
+    ],
+    [
+      "ENABLE REPLICA TRIGGER",
+      'ALTER TABLE "t" ENABLE REPLICA TRIGGER "guard";',
+    ],
+    [
+      "ENABLE REPLICA TRIGGER",
+      'DO $$ BEGIN ALTER TABLE "t" ENABLE REPLICA TRIGGER "guard"; END $$;',
+    ],
+    ["ENABLE REPLICA RULE", 'ALTER TABLE "t" ENABLE REPLICA RULE "r";'],
+    [
+      "ENABLE REPLICA RULE",
+      'DO $$ BEGIN ALTER TABLE "t" ENABLE REPLICA RULE "r"; END $$;',
+    ],
   ])("refuses %s outside _contract: %s", (label, statement) => {
     expect(lint("20261210000000_change", wrap(statement))).toEqual([
       expect.stringContaining(`${label}`),
@@ -492,6 +521,10 @@ describe("row changes, grants and disabled guards", () => {
     "COMMENT ON TABLE \"t\" IS 'DELETE FROM t; GRANT ALL ON t TO anon; DISABLE TRIGGER';",
     'ALTER TABLE "t" ENABLE ROW LEVEL SECURITY;',
     'ALTER TABLE "t" ENABLE TRIGGER "guard";',
+    'ALTER TABLE "t" ENABLE ALWAYS TRIGGER "guard";',
+    'DO $$ BEGIN ALTER TABLE "t" ENABLE TRIGGER "guard"; END $$;',
+    "SET LOCAL statement_timeout = '60s';",
+    "COMMENT ON TABLE \"t\" IS 'SET session_replication_role; ENABLE REPLICA TRIGGER';",
   ])("passes %s", (statement) => {
     expect(lint("20261210000000_change", wrap(statement))).toEqual([]);
   });

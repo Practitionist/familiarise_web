@@ -8,7 +8,7 @@
 
 ## Context
 
-The schema is still managed by `prisma db push` and the hand-applied SQL in `prisma/sql/`. At the cutover, a new production project in Mumbai is built empty with `prisma migrate deploy` from a versioned history, and today's shared project becomes development. The history cannot be written yet, because renames C and D change table names first. The checks that keep the history safe can be written now. They are reviewed on their own, and rehearsed on a throwaway database, so the cutover pull request only adds SQL.
+The schema is still managed by `prisma db push` and the hand-applied SQL in `prisma/sql/`. At the cutover, today's shared project in Mumbai is wiped, upgraded to Postgres 17 and built with `prisma migrate deploy` from a versioned history as production, and `familiarise-e2e` becomes development (owner decision of 2026-12-11, `docs/decisions/2026-12-11-production-is-todays-project.md`; the first decision of 2026-12-07 made production a new project). The history cannot be written yet, because renames C and D change table names first. The checks that keep the history safe can be written now. They are reviewed on their own, and rehearsed on a throwaway database, so the cutover pull request only adds SQL.
 
 The first draft of the cutover enforced "expand only on an automatic run" through a folder name alone. A wrapped `ALTER TABLE "User" DROP COLUMN "email"` in an ordinary folder passed every check and would have deployed. The tooling below closes that gap by reading the SQL.
 
@@ -29,7 +29,7 @@ The first draft of the cutover enforced "expand only on an automatic run" throug
 | Dynamic SQL in a `DO` block       | `DO $$ … EXECUTE '…' … $$`                                                                                                                     | The gate cannot read what it runs.                                                     |
 | Unbounded row change              | `DELETE FROM "t"`, `UPDATE "t" SET …`, or either in a CTE, with no `WHERE` of its own                                                          | It removes or overwrites every row.                                                    |
 | Data API grant                    | `GRANT … TO anon`, `authenticated` or `PUBLIC`, in `ALTER DEFAULT PRIVILEGES` too                                                              | It undoes the Data API lockdown.                                                       |
-| Disabled guard                    | `DISABLE TRIGGER`, `DISABLE ROW LEVEL SECURITY`                                                                                                | It switches off the ledger and refund guards, or row-level security.                   |
+| Disabled guard                    | `DISABLE TRIGGER`, `DISABLE ROW LEVEL SECURITY`, `ENABLE REPLICA TRIGGER` or `RULE`, `SET session_replication_role`                            | It switches off the ledger and refund guards, or row-level security.                   |
 
 Four interpretations are deliberate, and the owner confirmed them on 2026-12-08:
 
@@ -106,10 +106,10 @@ The gate refuses a `CREATE FUNCTION … RETURNS trigger` whose header has no `SE
 - **The rehearsal container** read `PostgreSQL 17.12` and `Etc/UTC`.
 - **The switch to a migration-built database is a later PR**, not this one. Both places will:
   - build with `prisma migrate deploy` from the history;
-  - pin the exact 17 minor of the production project;
+  - pin the exact 17 minor of the production project (today's project after its upgrade to 17);
   - pass `-c timezone=UTC` explicitly rather than rely on the image;
   - keep `check-db-sidecars.ts`, which already fails when the session, database or role zone is not UTC.
-- **The UTC step stays owner-run on the new project.** The step is `ALTER DATABASE … SET timezone TO 'UTC'`, followed by three read-only checks: the database setting, the connecting role's own setting, and `SHOW timezone` on a fresh pooled session. Its place in the order is in `runbook-cutover.md`.
+- **The UTC step stays owner-run on each project, at its turn.** The step is `ALTER DATABASE … SET timezone TO 'UTC'`, followed by three read-only checks: the database setting, the connecting role's own setting, and `SHOW timezone` on a fresh pooled session. Its place in the order is in `runbook-cutover.md`.
 
 ### 6. Every sidecar statement has a planned migration
 
@@ -119,13 +119,13 @@ The owner decided three points of the plan on 2026-12-08:
 
 - **`database-settings.sql` stays the owner's cutover-day statement**, not a migration. It needs database-owner rights and must hold before traffic. Rejected: a migration carrying a reviewed gate exception for its dynamic SQL.
 - **The sidecars become twelve `0_baseline_NN_*` domain migrations.** Each name sorts after `0_baseline` and before any timestamped folder. Rejected: one object per migration (about 200 folders, each a deploy round trip, for objects already reviewed), and one combined file, where one failure blocks every guard.
-- **`btree_gist` moves to the `extensions` schema after rehearsal 9** confirms, on a throwaway Supabase project, that both exclusion constraints still resolve their default operator class. Rejected: leaving it in `public`, which Supabase's security advisor flags.
+- **`btree_gist` moves to the `extensions` schema after rehearsal 9** confirms, on the reset `familiarise-e2e` project, that both exclusion constraints still resolve their default operator class. Rejected: leaving it in `public`, which Supabase's security advisor flags.
 
 `prisma/sql/uuidv7.sql` is placed by the same rule as every other function: it is owned as `function:uuidv7`, so the renderer writes `0_baseline_03_uuidv7`, with its pinned `search_path`, ahead of the guards.
 
 **Rehearsals 1 and 2 run in CI.** `scripts/db/cutover-rehearsal.ts` builds the history from empty and the old way (schema SQL plus the replayed sidecars, never `db push`) on two scratch databases in CI's Postgres container. It times the first build and fails on any catalog difference not in `scripts/db/cutover-rehearsal-allowlist.json`; an allowlist entry that matches nothing also fails. On 2026-12-08 the first run found four function bodies whose source differed, because the renderer removed blank lines inside them. Bodies are now copied unchanged, and the diff is empty.
 
-**Rehearsal 9 is scripted, and only the project is the owner's.** `scripts/db/rehearsal-9-supabase.ts` takes a throwaway Supabase project through `REHEARSAL_SUPABASE_URL`, `REHEARSAL_SUPABASE_POOLER_URL` and `REHEARSAL_SUPABASE_PROJECT_REF`, refuses the shared project's ref and any project that already holds a table, applies the history with `btree_gist` in `extensions`, checks the roles, the Data API lockdown, both exclusion constraints, the pinned `search_path`, UTC and the transaction pooler, and diffs the project's `public` catalog against the local old-way build. Rejected: a script that creates and deletes the project itself, because nothing in the repository may create or delete a Supabase project. CI runs the build, the diff and the checks that need no Supabase role on plain Postgres, so the one real run is not spent on a typo.
+**Rehearsal 9 is scripted, and only the project is the owner's.** `scripts/db/rehearsal-9-supabase.ts` takes the reset `familiarise-e2e` project (which becomes dev) through `REHEARSAL_SUPABASE_URL`, `REHEARSAL_SUPABASE_POOLER_URL` and `REHEARSAL_SUPABASE_PROJECT_REF`, refuses the shared project's ref (today's project, which becomes production) and any project that already holds a table, applies the history with `btree_gist` in `extensions`, checks the roles, the Data API lockdown, both exclusion constraints, the pinned `search_path`, UTC and the transaction pooler, and diffs the project's `public` catalog against the local old-way build. Rejected: a script that creates and deletes the project itself, because nothing in the repository may create or delete a Supabase project. CI runs the build, the diff and the checks that need no Supabase role on plain Postgres, so the one real run is not spent on a typo.
 
 ### 7. The refund cap
 

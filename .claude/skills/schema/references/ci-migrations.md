@@ -30,9 +30,11 @@ still **inert**, as the last column says.
 - Outside a `_contract` folder the script refuses the destructive DDL listed in
   `migration-tooling-framework.md`, section 2, a `DELETE` or `UPDATE` with no
   `WHERE` of its own (a CTE or a `DO` body counts), a `GRANT` to `anon`,
-  `authenticated` or `PUBLIC`, `DISABLE TRIGGER` and `DISABLE ROW LEVEL
-SECURITY`. A `WHERE` in a subquery or another CTE does not count, and neither
-  does one in a comment or a string.
+  `authenticated` or `PUBLIC`, `DISABLE TRIGGER`,
+  `DISABLE ROW LEVEL SECURITY`, `ENABLE REPLICA TRIGGER` or `RULE`, and
+  `SET session_replication_role`, which stops ordinary triggers from firing. A
+  `WHERE` in a subquery or another CTE does not count, and neither does one in
+  a comment or a string.
 - The shadow database is `ci_shadow` in the same throwaway `postgres:17`
   container; `prisma.config.ts` passes `SHADOW_DATABASE_URL` as Prisma's
   `shadowDatabaseUrl` only when it is set, and the script refuses any shadow URL
@@ -156,8 +158,9 @@ Prisma bump.
   no migration history (a `db push` database, or the wrong one), where
   `migrate deploy` would stop with `P3005`. An empty database passes.
 - The repository-level `DIRECT_URL` secret today points at the shared project,
-  which becomes development. The check above is what stops a production run
-  from falling back to it.
+  which becomes production. The dev half of the split moves the repository-level
+  pair to `familiarise-dev` (`docs/deployment/db-split-plan.md`), and the check
+  above is what stops a production run from falling back to it.
 - After `migrate deploy`, `scripts/ci/check-db-sidecars.ts` asserts the
   declared objects and the UTC session, database and role zones.
 
