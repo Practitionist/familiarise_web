@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { CreateSupportTicketSchema } from "@/schemas/support";

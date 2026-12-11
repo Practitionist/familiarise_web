@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
 
 export const RequestForApprovalSchema = z

@@ -13,7 +13,7 @@
 
 import { stageOrgDeactivatedNotices } from "@/lib/enterprise/org-deactivated-notice";
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { Prisma, MeetingEndReason, type OrgRole } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import {

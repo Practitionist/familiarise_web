@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 // Shared maintenance Redis keys (edge-safe).
 export const REDIS_KEYS = {

@@ -1,5 +1,5 @@
 import { NewsletterMailingListMemberSource } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 /** The largest audience the synchronous broadcast sends to; above it a campaign outbox is needed. */
 export const BROADCAST_AUDIENCE_LIMIT = 2_000;

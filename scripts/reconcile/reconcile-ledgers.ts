@@ -1,7 +1,7 @@
 /** Paged audit of journal-derived caches; Postgres-enforced invariants are not re-scanned. */
 
 import prisma, { type Tx } from "@/lib/prisma";
-import { z } from "zod";
+import * as z from "zod";
 import type { Prisma } from "@prisma/client";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";

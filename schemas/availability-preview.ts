@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** The settings PUT's read-only `?preview=availability` answer: what the new hours would change under live bookings. */
 export const availabilitySavePreviewSchema = z.object({

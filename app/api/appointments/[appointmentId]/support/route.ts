@@ -9,7 +9,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { runSupportTurn, ORG_PARTY_CATEGORIES } from "@/lib/support/service";

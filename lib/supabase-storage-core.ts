@@ -6,7 +6,7 @@
  * import storage from here. `lib/supabase.ts` re-exports every name unchanged.
  */
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
-import { z } from "zod";
+import * as z from "zod";
 
 const missingObjectErrorSchema = z.object({ code: z.literal("NoSuchKey") });
 

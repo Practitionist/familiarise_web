@@ -9,7 +9,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Flag, MessageSquareQuote, Share2, Star } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { EmptyState } from "@/components/dashboard/EmptyState";

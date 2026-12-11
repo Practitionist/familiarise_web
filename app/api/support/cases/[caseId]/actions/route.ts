@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { isFreshSession, requireFreshSession } from "@/lib/auth/step-up";
 import {

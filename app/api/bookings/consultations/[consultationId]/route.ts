@@ -14,7 +14,7 @@ import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import prisma, { type Tx } from "@/lib/prisma";
 import { PaymentStatus, Prisma, AppointmentStatus } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import {
   approvalMintConflict,

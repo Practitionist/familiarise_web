@@ -1,6 +1,6 @@
 import "server-only";
 
-import { z } from "zod";
+import * as z from "zod";
 
 import { getSession } from "@/lib/auth-server";
 import { fileApiError } from "@/lib/documents/api-error";

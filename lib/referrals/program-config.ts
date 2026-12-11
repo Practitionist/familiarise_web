@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import type { ReferralTerms } from "./promo-math";

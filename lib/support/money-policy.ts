@@ -8,7 +8,7 @@
  */
 
 import type { Prisma, PlatformRole } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { Tx } from "@/lib/prisma";
 import { acquireLock, releaseLock } from "@/lib/redis";

@@ -12,7 +12,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { CalendarDaySchema } from "@/schemas/calendar-day";
 import { HttpsUrlSchema } from "@/schemas/url";
 import prisma from "@/lib/prisma";

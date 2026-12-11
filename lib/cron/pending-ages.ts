@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import type { Db, Tx } from "@/lib/prisma";
 import { epochOf, epochParam } from "@/lib/db/sql-instants";
 import {

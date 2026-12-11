@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { RunOutcome as RunOutcomeEnum } from "@prisma/client";
 import type { ConfigSkip } from "@/lib/cron/config-skip";
 import { jobOutcome, type JobOutcome } from "@/lib/cron/job-outcome";

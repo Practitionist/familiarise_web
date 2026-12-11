@@ -1,5 +1,5 @@
 import { Prisma, PlatformRole } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import prisma, { type Tx, type PrismaLike } from "@/lib/prisma";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { BREACH_REPORTING_DEADLINE_HOURS } from "@/lib/backoffice/queue-predicates";

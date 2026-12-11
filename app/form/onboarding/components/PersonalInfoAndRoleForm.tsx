@@ -25,7 +25,7 @@ import { PersonalInfoAndRoleFormSchema } from "@/utils/onboarding";
 import { DATE_OF_BIRTH_HELPER } from "@/lib/compliance/age";
 import { trackOnboardingEvent } from "@/utils/onboarding-telemetry";
 import { useSession } from "@/lib/auth-client";
-import { z } from "zod";
+import * as z from "zod";
 import { OnboardingPath, Gender } from "@prisma/client";
 
 type FormData = z.infer<typeof PersonalInfoAndRoleFormSchema>;

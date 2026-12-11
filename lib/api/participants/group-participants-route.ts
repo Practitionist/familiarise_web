@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { reportSentryError } from "@/lib/observability/report";
-import { z } from "zod";
+import * as z from "zod";
 import type { Session } from "@/lib/auth";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import {

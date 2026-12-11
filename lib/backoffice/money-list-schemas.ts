@@ -14,7 +14,7 @@ import {
   PayoutStatus,
   RefundStatus,
 } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 /** A person as a money row names them; email is null where the viewer may not see it. */
 export const personRefSchema = z.object({

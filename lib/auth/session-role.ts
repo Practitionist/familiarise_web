@@ -1,5 +1,5 @@
 import { PlatformRole } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 const userRoleSchema = z.nativeEnum(PlatformRole);
 

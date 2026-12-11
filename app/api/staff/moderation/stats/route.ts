@@ -14,7 +14,7 @@ import {
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import type { ModerationStatsBody } from "@/lib/backoffice/moderation-schemas";
 import { operatorPeriodStarts } from "@/lib/time/operator-zone";
-import { z } from "zod";
+import * as z from "zod";
 import { reportSentryError } from "@/lib/observability/report";
 
 // The ?days= window of the breakdowns: a bad value reads as 7, at most a year.

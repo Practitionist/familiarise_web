@@ -7,7 +7,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { z } from "zod";
+import * as z from "zod";
 import { DemoForm } from "./DemoForm";
 import { DEMO_USE_CASE_VALUES, type DemoUseCase } from "./constants";
 

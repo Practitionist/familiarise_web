@@ -3,7 +3,7 @@
 import { RECORDING_RETENTION_SCHEDULE } from "@/lib/stream/recording-retention-schedule";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { z } from "zod";
+import * as z from "zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Globe, FileText, AlertTriangle, Loader2, Video } from "lucide-react";

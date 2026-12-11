@@ -6,7 +6,7 @@
  */
 
 import { RefundStatus } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import prisma from "@/lib/prisma";
 import type { ConfigSkip } from "@/lib/cron/config-skip";
 import {

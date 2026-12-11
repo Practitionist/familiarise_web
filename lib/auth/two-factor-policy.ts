@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { APIError, getSessionFromCtx } from "better-auth/api";
 import type { GenericEndpointContext } from "better-auth";
-import { z } from "zod";
+import * as z from "zod";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { authUserFields } from "@/lib/auth/step-up";
 

@@ -7,7 +7,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { PaymentGateway, PayoutAccountType } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { getSession } from "@/lib/auth-server";
 import {
   getRazorpayPayoutsService,

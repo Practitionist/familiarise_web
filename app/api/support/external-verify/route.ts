@@ -6,7 +6,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { getAppUrl } from "@/lib/url";
 import { confirmExternalRequesterEmail } from "@/lib/support/external-requester";
 

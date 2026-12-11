@@ -52,7 +52,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
-import { z } from "zod";
+import * as z from "zod";
 import {
   moderationReportDetailSchema,
   moderationReportsPageSchema,

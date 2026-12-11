@@ -1,5 +1,5 @@
 import { AppointmentStatus, type Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * Query contract for the two request lists (`/api/bookings/consultations`,

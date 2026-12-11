@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 export const REFUNDABLE_PREVIEW_REQUIRED =
   "Refresh the refund preview before approving.";

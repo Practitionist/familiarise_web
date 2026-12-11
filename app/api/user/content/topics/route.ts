@@ -2,7 +2,7 @@ import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
 import { reportSentryError } from "@/lib/observability/report";
 import { readJsonBody } from "@/lib/api/parse";
-import { z } from "zod";
+import * as z from "zod";
 
 const CreateTopicsBody = z.object({ names: z.array(z.unknown()).min(1) });
 const DeleteTopicsBody = z.object({ ids: z.array(z.string()).min(1) });

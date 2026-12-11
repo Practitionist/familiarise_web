@@ -18,7 +18,7 @@ import {
   ScheduleType,
 } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import {
   AVAILABILITY_CHANGED,
   consultantSettingsSaveSchema,

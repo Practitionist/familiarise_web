@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** The Upstash key that names the host whose ticker runs the job fleet. */
 export const ACTIVE_PLATFORM_KEY = "ops:active_cron_platform";

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { TrialSessionStatusEnum } from "./enums";
 import { MAX_TEXT_LENGTH } from "@/lib/validation/input-limits";
 

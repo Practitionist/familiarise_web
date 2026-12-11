@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useCall, useCallStateHooks } from "@stream-io/video-react-sdk";
 import { UserMinus } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   RemoveParticipantDialog,

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import {

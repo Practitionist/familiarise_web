@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { BetterAuthPlugin } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
-import { z } from "zod";
+import * as z from "zod";
 import prisma from "@/lib/prisma";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { AUTH_PROVIDERS } from "@/lib/auth-providers";

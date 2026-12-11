@@ -6,7 +6,7 @@
  * where payment succeeds but appointment creation fails silently.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 import { AppointmentsType } from "@prisma/client";
 import { idSchema } from "@/schemas/common/id";
 

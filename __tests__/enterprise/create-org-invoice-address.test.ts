@@ -40,7 +40,7 @@ import {
   CreateOrgInvoiceSchema,
   issueDraftOrgInvoice,
 } from "../../lib/payments/billing/create-org-invoice";
-import { z } from "zod";
+import * as z from "zod";
 import { COMPANY_INFO } from "../../lib/company";
 import {
   REGISTERED_ADDRESS_INCOMPLETE,

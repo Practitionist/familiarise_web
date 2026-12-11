@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { Loader2, Save, Trash2 } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   Sheet,

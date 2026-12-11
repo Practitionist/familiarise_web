@@ -1,7 +1,7 @@
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { NextResponse } from "next/server";
 import type { Ratelimit } from "@upstash/ratelimit";
-import { z } from "zod";
+import * as z from "zod";
 
 import { resolveMeetingAccess } from "@/lib/meetings/access";
 import type { MeetingAccess } from "@/lib/meetings/access";

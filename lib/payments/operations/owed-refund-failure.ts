@@ -5,7 +5,7 @@
  * (the placeholder retirement among them) can run it without an import cycle.
  */
 import { PaymentStatus, Prisma, RefundStatus } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { Tx } from "@/lib/prisma";
 import {

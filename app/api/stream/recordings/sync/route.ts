@@ -7,7 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { RecordingService } from "@/lib/stream/recording-service";
 import { applyRateLimit, streamRecordingSyncLimiter } from "@/lib/rate-limit";
 import {

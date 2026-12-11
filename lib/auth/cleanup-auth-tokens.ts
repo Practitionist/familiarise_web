@@ -1,5 +1,5 @@
 import prisma from "@/lib/prisma";
-import { z } from "zod";
+import * as z from "zod";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { deleteBoundedPage } from "@/lib/cron/run-deadline";

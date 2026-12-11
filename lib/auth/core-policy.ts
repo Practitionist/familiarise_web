@@ -1,6 +1,6 @@
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
-import { z } from "zod";
+import * as z from "zod";
 import { DisplayNameSchema } from "@/schemas/auth";
 import { newId } from "@/lib/ids/new-id";
 

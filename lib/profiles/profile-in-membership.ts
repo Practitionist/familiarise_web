@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * A membership's profile link is Restrict: a profile that any membership

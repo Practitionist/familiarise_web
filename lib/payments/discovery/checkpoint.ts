@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { readJobCheckpoint } from "@/lib/cron/with-cron-lock";
 import { GatewayCurrencyError } from "@/lib/payments/validation/currency-guards";
 

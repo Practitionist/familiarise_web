@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** Catalog's `?status=`: `archived` lists withdrawn plans instead of live ones. */
 const CatalogStatusSchema = z.enum(["archived"]);

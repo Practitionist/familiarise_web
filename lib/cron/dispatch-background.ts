@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { currentRun } from "@/lib/cron/run-context";
 import { jobEnvironment } from "@/lib/cron/run-outcome";
 import { BackgroundDispatchRefusedError } from "@/lib/cron/dispatch-refusal";

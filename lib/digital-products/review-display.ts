@@ -1,6 +1,6 @@
 /** Product review wording and shapes shared by the server readers and the client controls. */
 
-import { z } from "zod";
+import * as z from "zod";
 import type {
   ProductReviewsView,
   ReviewForViewer,

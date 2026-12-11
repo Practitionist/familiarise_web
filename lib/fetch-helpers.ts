@@ -19,7 +19,7 @@
  * action, a worker, or a plain `useEffect` without dragging the world.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * The error envelope every API route returns on a non-2xx response.

@@ -17,7 +17,7 @@ import {
   RecordingStorageType,
 } from "@prisma/client";
 import prisma, { type PrismaLike } from "@/lib/prisma";
-import { z } from "zod";
+import * as z from "zod";
 import {
   createRunFailureReporter,
   type RunFailureReporter,

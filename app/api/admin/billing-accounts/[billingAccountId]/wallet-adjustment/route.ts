@@ -7,7 +7,7 @@
  * caller-minted key so a double-click replays instead of adjusting twice.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";

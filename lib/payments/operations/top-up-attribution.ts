@@ -3,7 +3,7 @@
  * when it is written, and read back by a released seat's share.
  */
 import { RefundStatus } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { Tx } from "@/lib/prisma";
 import type { HandSettledOwed, PaidTopUp } from "@/schemas/refund-metadata";

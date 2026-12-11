@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 const REASON_MESSAGE = "Give a reason of at least 5 characters.";
 

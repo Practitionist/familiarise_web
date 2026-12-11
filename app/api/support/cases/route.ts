@@ -6,7 +6,7 @@ import {
 import { presenterAppointmentIdsIn } from "@/lib/support/evidence-parties";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { OrgRole } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";

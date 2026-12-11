@@ -12,7 +12,7 @@
 
 import { fileApiError } from "@/lib/documents/api-error";
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { listRecordingsScoped } from "@/lib/api/scope/list-recordings";

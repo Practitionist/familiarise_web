@@ -11,7 +11,7 @@
  */
 
 import type { DayOfWeek } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { DAYS_OF_WEEK } from "@/utils/dateTimeUtils";
 import {
   slotsOverlap,

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 
 import { scheduleClassMakeUp } from "@/lib/booking/class-sessions";
 import { classSessionRoute } from "@/lib/booking/class-session-route";

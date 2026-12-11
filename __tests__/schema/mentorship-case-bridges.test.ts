@@ -1,5 +1,5 @@
 import { AppointmentsType } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { AllocationService } from "@/lib/scheduling/allocationService";
 import { toPlayerItem } from "@/components/dashboard/library/LibraryBrowser";
 import { planTypeLabel } from "@/lib/labels/plan-labels";

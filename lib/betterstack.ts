@@ -8,7 +8,7 @@
  */
 
 import * as Sentry from "@sentry/nextjs";
-import { z } from "zod";
+import * as z from "zod";
 import { SENDERS } from "@/lib/email/config";
 
 const BETTERSTACK_API_URL = "https://uptime.betterstack.com/api/v2";

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** Why a host removed an attendee; the attendee and support see the label. */
 export const CONDUCT_REMOVAL_REASONS = [

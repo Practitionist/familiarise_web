@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { isId } from "@/schemas/common/id";
-import { z } from "zod";
+import * as z from "zod";
 
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { Checkbox } from "@/components/ui/checkbox";

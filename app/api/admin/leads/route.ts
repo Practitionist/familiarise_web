@@ -8,7 +8,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { LeadStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { z } from "zod";
+import * as z from "zod";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { reportSentryError } from "@/lib/observability/report";
 

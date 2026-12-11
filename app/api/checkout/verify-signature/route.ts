@@ -44,7 +44,7 @@ import {
 import { routeCapturedPayment } from "@/app/api/webhooks/razorpay-dispatch";
 import { checkoutLimiter, applyRateLimit } from "@/lib/rate-limit";
 import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
-import { z } from "zod";
+import * as z from "zod";
 import {
   gatewayPaymentTime,
   razorpayFetchedPaymentSchema,

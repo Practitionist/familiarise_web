@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 import { MP4_PROBE_REASONS, type Mp4Probe } from "@/lib/storage/mp4-probe";
 import { uploadRejectCopy } from "@/lib/storage/multipart-contract";

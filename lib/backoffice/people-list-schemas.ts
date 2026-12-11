@@ -15,7 +15,7 @@ import {
   ProfileVerificationStatus,
   PlatformRole,
 } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 const pageMeta = z.object({
   total: z.number().int().nonnegative(),

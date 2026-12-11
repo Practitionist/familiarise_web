@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** The buyer-facing feasibility read (`GET /api/plans/subscriptions/[id]/feasibility`). */
 export const planFeasibilitySchema = z.object({

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import {
   BOOKING_STATE_KINDS,
   MONEY_STATE_KINDS,

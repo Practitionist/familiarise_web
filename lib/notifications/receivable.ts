@@ -8,7 +8,7 @@
  */
 
 import { PlatformRole } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { personasOf, type PersonaSource } from "@/lib/auth/personas";
 import { COMPLIANCE_ALERT_EMAIL } from "@/lib/company";
 import type { EmailCategoryColumn } from "@/lib/email/preferences";

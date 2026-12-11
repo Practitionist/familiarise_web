@@ -1,7 +1,7 @@
 /** Organization chargebacks include buyer funding and host earnings, with funding-private details redacted for hosts. */
 import { NextResponse, type NextRequest } from "next/server";
 import { DisputeStatus, Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";

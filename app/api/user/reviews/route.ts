@@ -24,7 +24,7 @@ import {
 } from "@/lib/reviews";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { publicCacheHeaders } from "@/lib/api/cdn-cache";
-import { z } from "zod";
+import * as z from "zod";
 import { readJsonBody } from "@/lib/api/parse";
 import {
   isPublicExpertProfile,

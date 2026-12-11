@@ -9,7 +9,7 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { z } from "zod";
+import * as z from "zod";
 import * as vendorSchemas from "../../schemas/webhooks/razorpay";
 
 const ROOT = join(__dirname, "../..");

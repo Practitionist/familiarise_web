@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { Prisma, type OrgInvoiceStatus } from "@prisma/client";
 
 import {

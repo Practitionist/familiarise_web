@@ -5,7 +5,7 @@
  */
 import { createHmac } from "node:crypto";
 import * as Sentry from "@sentry/nextjs";
-import { z } from "zod";
+import * as z from "zod";
 import { getNovuClient, isNovuConfigured } from "./client";
 import { resolveNovuSecretKey } from "./secret-key";
 

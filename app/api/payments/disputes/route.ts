@@ -27,7 +27,7 @@ import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import { reportSentryError } from "@/lib/observability/report";
 import { Prisma, type DisputeStatus } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 
 import { getSession } from "@/lib/auth-server";
 import type { Session } from "@/lib/auth";

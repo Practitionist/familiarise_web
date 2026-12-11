@@ -30,7 +30,7 @@ import { useAvailabilityWindow } from "@/lib/scheduling/use-availability-window"
 import { formatDateTimeLabel } from "@/lib/time/display";
 import { MAX_CLASS_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
-import { z } from "zod";
+import * as z from "zod";
 import { cn } from "@/utils/tailwind";
 
 /** A refusal's text fields; any other shape falls back to the generic copy. */

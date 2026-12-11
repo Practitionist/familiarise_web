@@ -6,7 +6,7 @@
  * ADMIN only (`invoices.manage`), step-up, reason, one OpsActionLog row in the tx.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { orgInvoiceTotalPaise } from "@/lib/backoffice/ops-proposal-amounts";

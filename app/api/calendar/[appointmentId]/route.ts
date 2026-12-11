@@ -2,7 +2,7 @@
 // title, the times and the dashboard link, never the video link or attendee details.
 
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import prisma from "@/lib/prisma";
 import {
   appointmentDashboardUrl,

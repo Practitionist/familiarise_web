@@ -24,7 +24,7 @@ jest.mock("@sentry/nextjs", () => ({
 }));
 
 import * as Sentry from "@sentry/nextjs";
-import { z } from "zod";
+import * as z from "zod";
 import { supportError, parseRouteParams } from "../../lib/api/support-http";
 
 const mockedCaptureException = Sentry.captureException as jest.Mock;

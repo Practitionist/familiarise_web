@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** The custom message field naming the booking a DM message is about. */
 export const BOOKING_TAG_FIELD = "booking_appointment_id";

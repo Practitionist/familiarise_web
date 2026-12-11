@@ -11,7 +11,7 @@
  * reads) resumes from one continuation record kept as the job's checkpoint.
  * A posted journal is never edited; a difference is reported.
  */
-import { z } from "zod";
+import * as z from "zod";
 import type {
   GatewaySettlementLineStatus,
   GatewaySettlementMatchKind,

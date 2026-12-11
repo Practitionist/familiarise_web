@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** The owner-only demand read behind the "You're in demand" banner (`GET /api/user/consultants/[id]/demand`). */
 export const expertDemandSchema = z.object({

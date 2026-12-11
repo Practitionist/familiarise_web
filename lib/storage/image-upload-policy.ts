@@ -4,7 +4,7 @@
  * vocabulary the uploaders show. Client-safe.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 
 import { BUCKET_POLICIES, IMAGE_TYPES } from "./bucket-policies";
 

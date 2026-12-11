@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 import { SELECTABLE_DIGITAL_PRODUCT_CATEGORIES } from "@/lib/digital-products/constants";
 

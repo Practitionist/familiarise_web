@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { VerificationDocumentIssue } from "@prisma/client";
 
 export const ReviewVerificationSchema = z.object({

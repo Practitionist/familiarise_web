@@ -32,7 +32,7 @@ import { safeSameOriginPath } from "@/lib/navigation/safe-path";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 import { AuthCardSkeleton } from "../AuthCardSkeleton";
 
 const CODE_LENGTH = 6;

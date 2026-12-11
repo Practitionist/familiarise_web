@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 import { ReasonDialog } from "@/components/dashboard/backoffice/money/ReasonDialog";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";

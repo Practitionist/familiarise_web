@@ -3,7 +3,7 @@
  * PATCH /api/admin/referrals/config — ADMIN edit with a reason; bumps `version` by CAS.
  */
 import { NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";

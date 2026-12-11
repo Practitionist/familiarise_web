@@ -11,7 +11,7 @@
 // shape) lives at the top of the consuming file under
 // `components/organization/create-wizard/schemas.ts`.
 
-import { z } from "zod";
+import * as z from "zod";
 import { idSchema } from "@/schemas/common/id";
 import { REGISTERED_ADDRESS_PATCH_FIELDS } from "@/schemas/registered-address";
 import { OrgOnboardingSchema } from "@/utils/onboarding";

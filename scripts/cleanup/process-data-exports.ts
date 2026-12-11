@@ -19,7 +19,7 @@ import { adminStorage, removeObjects } from "../../lib/supabase-storage-core";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { startDeadline } from "@/lib/cron/run-deadline";
 import type { OrgDataExportKind, Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import {
   bundleKinds,
   canHandleExportKind,

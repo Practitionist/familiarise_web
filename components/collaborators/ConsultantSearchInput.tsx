@@ -8,7 +8,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Loader2, Search } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

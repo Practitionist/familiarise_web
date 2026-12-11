@@ -11,7 +11,7 @@ import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { TICK_CLAIM_JOB } from "@/lib/cron/schedule";
 import { metricsEnvironmentSchema } from "@/lib/backoffice/job-run-metrics";
 import * as Sentry from "@sentry/nextjs";
-import { z } from "zod";
+import * as z from "zod";
 const ExecutionsQuerySchema = z.object({
   jobId: z.string().min(1).optional(),
   status: z

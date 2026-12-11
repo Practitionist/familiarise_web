@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
 import { EarningStatus } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readOffsetParams } from "@/lib/backoffice/list-paging";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";

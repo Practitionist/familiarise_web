@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, MessageSquareOff, X } from "lucide-react";
 import { useChatContext } from "stream-chat-react";
-import { z } from "zod";
+import * as z from "zod";
 import {
   Sheet,
   SheetClose,

@@ -1,5 +1,5 @@
 import { ModerationReportStatus, ModerationReportType } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { PlatformFeedbackStatusSchema } from "@/schemas/enums";
 import {
   MAX_TEXT_LENGTH,

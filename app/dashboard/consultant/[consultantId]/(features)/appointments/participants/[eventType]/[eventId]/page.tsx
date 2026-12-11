@@ -12,7 +12,7 @@ import * as Sentry from "@sentry/nextjs";
 import Link from "next/link";
 import { notFound, useParams } from "next/navigation";
 import { useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 import { ArrowLeft } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { TableSkeleton } from "@/components/dashboard/DashboardSkeletons";

@@ -4,7 +4,7 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { z } from "zod";
+import * as z from "zod";
 import { AUTH_PROVIDERS } from "@/lib/auth-providers";
 
 export const SSO_SCOPES = ["openid", "email", "profile"] as const;

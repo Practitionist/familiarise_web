@@ -28,7 +28,7 @@ import {
   OPEN_DISPUTE_STATUSES,
   OPEN_DISPUTE_WHERE,
 } from "@/lib/backoffice/queue-predicates";
-import { z } from "zod";
+import * as z from "zod";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const adminDisputesQuerySchema = z.object({

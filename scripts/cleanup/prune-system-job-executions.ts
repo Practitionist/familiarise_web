@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { withCronLock } from "@/lib/cron/with-cron-lock";

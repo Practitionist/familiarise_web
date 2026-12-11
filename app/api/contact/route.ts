@@ -13,7 +13,7 @@
 
 import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { Prisma, type LeadSource } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";

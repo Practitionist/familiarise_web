@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

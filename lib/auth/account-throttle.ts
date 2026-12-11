@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { BetterAuthPlugin } from "better-auth";
 import { createAuthMiddleware, isAPIError } from "better-auth/api";
 import { normalizeIP } from "@better-auth/core/utils/ip";
-import { z } from "zod";
+import * as z from "zod";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 import {
   CONSUME_SCRIPT,

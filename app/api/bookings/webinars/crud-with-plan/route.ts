@@ -35,7 +35,7 @@ import { refuseForeignProfileReassignment } from "@/lib/api/plans/profile-reassi
 import { faqCreateNested, faqReplaceNested } from "@/lib/api/plans/content";
 import { NextRequest, NextResponse } from "next/server";
 import { eventEndOf, eventTimeRefusal } from "@/lib/booking/event-time-rules";
-import { z } from "zod";
+import * as z from "zod";
 import { WebinarPlanBodySchema } from "@/schemas/plans";
 import { editorStatusOrRefusal } from "@/lib/api/plans/event-status";
 import { EventEditorStatusSchema } from "@/schemas/event-instance";

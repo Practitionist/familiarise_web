@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** Each Sell page's `?tab=`; an unknown or missing value opens the first. */
 export const SELL_TAB_SCHEMAS = {

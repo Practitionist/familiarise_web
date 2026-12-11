@@ -6,7 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CheckCircle, Clock, Gift, Loader2 } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import {

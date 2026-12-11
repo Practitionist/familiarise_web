@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** A target is a repeat failure when it has no COMPLETED run for three of its own cadences. */
 export const STREAK_CADENCES = 3;

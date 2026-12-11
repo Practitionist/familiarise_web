@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { Download } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 import {
   useMutation,
   useQueries,

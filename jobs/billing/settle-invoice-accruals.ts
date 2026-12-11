@@ -1,6 +1,6 @@
 /** Monthly invoice rollup; the lease and Serializable invoice writer prevent double billing. */
 import prisma from "@/lib/prisma";
-import { z } from "zod";
+import * as z from "zod";
 import { Prisma } from "@prisma/client";
 import {
   rollupOrgInvoiceAccruals,

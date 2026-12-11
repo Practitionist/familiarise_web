@@ -10,7 +10,7 @@ import {
   type RecordingRemovalReason,
   RecordingStorageType,
 } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { RecordingService } from "@/lib/stream/recording-service";
 import { getBestRecordingUrl } from "@/lib/stream/recording-storage";
 import { purgeExpiredRecordingAssets } from "@/lib/stream/recording-retention";

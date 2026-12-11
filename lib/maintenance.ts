@@ -3,7 +3,7 @@
  */
 
 import { MaintenancePhase } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { maintenanceRedis } from "@/lib/redis";

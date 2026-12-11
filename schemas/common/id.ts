@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * The one rule for what a record id looks like: a uuid in a native `uuid` column. A junk id is refused

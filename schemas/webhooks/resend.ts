@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { normaliseEmail } from "@/lib/email/suppression";
 
 const resendEventDataSchema = z

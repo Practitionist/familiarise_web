@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Pencil, Check, X, Loader2 } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 import { getSteps } from "./types";
 import type { StepProps } from "./types";
 import {

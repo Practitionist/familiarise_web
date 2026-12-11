@@ -10,7 +10,7 @@ import {
   NewsletterMailingListMemberSource,
   NewsletterMailingListMemberStatus,
 } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { pageNumberSchema, pageSizeSchema } from "@/lib/backoffice/list-paging";
 import { opsActorOf, recordOpsAction } from "@/lib/backoffice/ops-action-log";

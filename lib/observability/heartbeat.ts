@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 const HEARTBEAT_TIMEOUT_MS = 3_000;
 

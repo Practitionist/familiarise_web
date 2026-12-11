@@ -4,7 +4,7 @@
  * What the Stuck work "Refund to source" dialog sends is what its route accepts: the row's gateway payment id and
  * a reason the dialog lets through, parsed by the route's own body and the reason every console door adds.
  */
-import { z } from "zod";
+import * as z from "zod";
 
 import { parkedCaptureRefundRequest } from "@/components/dashboard/backoffice/ParkedCaptureRefundButton";
 import { MIN_REASON_LENGTH } from "@/components/dashboard/backoffice/money/ReasonDialog";

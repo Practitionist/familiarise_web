@@ -5,7 +5,7 @@ import {
   DigitalProductStatus,
   type Prisma,
 } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { DIGITAL_PRODUCT_MAX_FILES } from "@/lib/digital-products/constants";
 import prisma, { type PrismaLike } from "@/lib/prisma";

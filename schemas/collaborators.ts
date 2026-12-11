@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { CollaboratorRole } from "@prisma/client";
 
 /** Each plan type accepts its own subset of the one role enum. */

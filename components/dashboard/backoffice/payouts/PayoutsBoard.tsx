@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { z } from "zod";
+import * as z from "zod";
 
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 

@@ -44,7 +44,7 @@ import {
   SupportFlowReasonEnum,
   SupportThreadCategoryEnum,
 } from "@/schemas/enums";
-import { z } from "zod";
+import * as z from "zod";
 import { recordFlowOutcome } from "./deflection";
 import { slaDeadlinesFor, userRepliedPatch } from "./sla";
 import type { SupportAction, SupportContext, SupportTurnResult } from "./types";

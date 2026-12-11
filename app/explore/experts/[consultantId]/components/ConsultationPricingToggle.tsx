@@ -28,7 +28,7 @@ import {
 } from "@/lib/errors/client-refusal";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { z } from "zod";
+import * as z from "zod";
 import {
   useEffect,
   useMemo,

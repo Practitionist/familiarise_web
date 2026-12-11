@@ -26,7 +26,7 @@ import { useQuery } from "@tanstack/react-query";
 import { keepPreviousPageOnly } from "./paged-list-filters";
 import Link from "next/link";
 import { useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 import {
   PaymentGateway,
   PaymentStatus,

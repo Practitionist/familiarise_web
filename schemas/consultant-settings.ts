@@ -1,5 +1,5 @@
 import { OfferingFormat } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { experienceValidation } from "@/schemas/shared";
 import { isKnownTimeZone } from "@/utils/schedule/weekly-projection";
 

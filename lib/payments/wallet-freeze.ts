@@ -27,7 +27,7 @@
  */
 
 import { Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import prisma from "@/lib/prisma";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";

@@ -11,7 +11,7 @@ import {
   Prisma,
   TrialStatus,
 } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";

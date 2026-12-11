@@ -11,7 +11,7 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { getOrgAppointments } from "@/lib/data/org-appointments";
 import { parsePagination } from "@/lib/enterprise/validators";

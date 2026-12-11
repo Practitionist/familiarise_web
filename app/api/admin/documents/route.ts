@@ -19,7 +19,7 @@
 import { fileApiError } from "@/lib/documents/api-error";
 import { NextResponse, type NextRequest } from "next/server";
 import * as Sentry from "@sentry/nextjs";
-import { z } from "zod";
+import * as z from "zod";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { listDocumentsScoped } from "@/lib/api/scope/list-documents";

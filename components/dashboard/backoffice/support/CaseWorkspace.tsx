@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { MoreHorizontal, PanelRight, X } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { ErrorState } from "@/components/dashboard/ErrorState";

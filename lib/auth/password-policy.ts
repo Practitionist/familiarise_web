@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
-import { z } from "zod";
+import * as z from "zod";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 import { PASSWORD_MAX_BYTES, passwordTooLong } from "@/lib/auth/password-rules";
 

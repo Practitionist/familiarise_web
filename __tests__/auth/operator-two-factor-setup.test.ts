@@ -15,7 +15,7 @@ if (!globalThis.crypto?.subtle) {
 
 import React, { act } from "react";
 import { createRoot, Root } from "react-dom/client";
-import { z } from "zod";
+import * as z from "zod";
 
 const mockGetSession = jest.fn();
 const mockEnable = jest.fn();

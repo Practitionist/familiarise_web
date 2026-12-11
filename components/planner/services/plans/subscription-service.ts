@@ -2,7 +2,7 @@
  * Service for managing subscription plans
  */
 
-import { z } from "zod";
+import * as z from "zod";
 
 import { requireJsonResponse } from "@/lib/fetch-helpers";
 import type { SubscriptionPlan } from "@/schemas/plans";

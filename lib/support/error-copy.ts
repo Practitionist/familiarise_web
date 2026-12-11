@@ -7,7 +7,7 @@
  * only the schema's per-field messages, which are written for the user.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 import { formatRetryAfter } from "@/lib/labels/auth-errors";
 
 const FieldErrorsDetail = z.object({

@@ -1,6 +1,6 @@
 import { createAuthMiddleware, isAPIError } from "better-auth/api";
 import { symmetricDecrypt } from "better-auth/crypto";
-import { z } from "zod";
+import * as z from "zod";
 import {
   sendSecurityEventEmail,
   type SecurityEvent,

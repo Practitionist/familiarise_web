@@ -18,7 +18,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-import { z } from "zod";
+import * as z from "zod";
 
 import { stripSqlComments } from "../db/sidecar-objects";
 import { gitBin } from "./git-bin";

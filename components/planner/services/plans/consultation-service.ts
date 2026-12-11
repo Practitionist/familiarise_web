@@ -2,7 +2,7 @@
  * Service for managing consultation plans
  */
 
-import { z } from "zod";
+import * as z from "zod";
 import type { ConsultationPlan } from "@/schemas/plans";
 import { ConsultationPlanEvent } from "@/types/planner-events";
 import {

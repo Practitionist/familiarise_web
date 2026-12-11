@@ -3,7 +3,7 @@
  * number falls back to the default, and a page never holds more than 100 rows.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 
 export const MAX_PAGE_SIZE = 100;
 

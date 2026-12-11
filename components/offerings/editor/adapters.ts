@@ -8,7 +8,7 @@
  * than another 900-line dialog.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 import type { FieldValues } from "react-hook-form";
 import {
   ClassPlanSchema,

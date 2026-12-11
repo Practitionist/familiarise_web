@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 // `status` is accepted only so the route can refuse it with USE_CANCEL_ROUTE;
 // every other unknown key (plan or appointment re-pointing) is stripped.

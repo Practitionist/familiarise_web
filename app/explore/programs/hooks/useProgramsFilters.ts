@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { replaceUrl } from "@/lib/navigation/history";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   normaliseSearchTerm,

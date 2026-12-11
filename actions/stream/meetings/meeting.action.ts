@@ -3,7 +3,7 @@
 import { settleLapsedProposal } from "@/lib/booking/reschedule-lapse";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import * as Sentry from "@sentry/nextjs";
-import { z } from "zod";
+import * as z from "zod";
 import prisma from "@/lib/prisma";
 import { isDeadOccurrence } from "@/lib/appointments/occurrences";
 import {

@@ -3,7 +3,7 @@
  * placed from the bank-change email. ADMIN, step-up, a reason and an ops log row.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
 

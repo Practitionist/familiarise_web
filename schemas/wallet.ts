@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import type { WalletTopUpStatus } from "@prisma/client";
 
 /** A top-up's lifecycle as the wallet API reports it: Prisma's status, lowercased. */

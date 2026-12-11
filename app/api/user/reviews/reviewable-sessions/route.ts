@@ -8,7 +8,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { getSession } from "@/lib/auth-server";
 import { supportError } from "@/lib/api/support-http";
 import {

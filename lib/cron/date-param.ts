@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 
 /** Thrown for a `?date=` that is not a `YYYY-MM-DD` day the job can run for; the route answers 400. */
 export class InvalidDateParamError extends Error {

@@ -16,7 +16,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 
 import { Client, type ClientConfig } from "pg";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   baselineSql,

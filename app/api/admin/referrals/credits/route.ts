@@ -14,7 +14,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { CreditSource, Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import prisma from "@/lib/prisma";
 import { searchId } from "@/schemas/common/id";

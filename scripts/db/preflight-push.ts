@@ -37,7 +37,7 @@ import "dotenv/config";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { z } from "zod";
+import * as z from "zod";
 import { SIDECAR_FILES } from "./sidecar-objects";
 
 const ROOT = path.join(__dirname, "..", "..");

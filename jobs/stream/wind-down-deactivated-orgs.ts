@@ -1,5 +1,5 @@
 import { MeetingEndReason } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import prisma from "../../lib/prisma";
 import type { RunFailureReporter } from "../../lib/observability/run-failures";

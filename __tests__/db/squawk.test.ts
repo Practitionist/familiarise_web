@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { z } from "zod";
+import * as z from "zod";
 
 const ROOT = path.join(__dirname, "..", "..");
 const SQUAWK = require.resolve("squawk-cli/js/bin/squawk");

@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { z } from "zod";
+import * as z from "zod";
 import { useToast } from "@/hooks/use-toast";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
 import { invalidateSupportCase, supportKeys } from "@/lib/support/support-keys";

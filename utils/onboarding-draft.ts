@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { OnboardingPath } from "@prisma/client";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
 import { OnboardingFormDataSchema } from "@/utils/onboarding";

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { z } from "zod";
+import * as z from "zod";
 import prisma from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 

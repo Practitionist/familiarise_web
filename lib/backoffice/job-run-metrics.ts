@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import prisma from "@/lib/prisma";
 import { istDayOf } from "@/lib/db/sql-instants";

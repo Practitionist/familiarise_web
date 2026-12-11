@@ -1,5 +1,5 @@
 import * as Sentry from "@sentry/core";
-import { z } from "zod";
+import * as z from "zod";
 import {
   CronLeaseLostError,
   CronLockHeldError,

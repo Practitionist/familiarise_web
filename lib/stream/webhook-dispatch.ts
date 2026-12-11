@@ -8,7 +8,7 @@
  * route's `after()` and sweep-stuck-webhook-events call in here.
  */
 import * as Sentry from "@sentry/nextjs";
-import { z } from "zod";
+import * as z from "zod";
 import { streamLogger } from "@/lib/stream-logger";
 import {
   handleRecordingStarted,

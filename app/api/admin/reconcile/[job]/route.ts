@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { statusFor } from "@/lib/cron/cleanup-route";
 import { ledgerSummarySchema } from "@/schemas/backoffice/reconciliation";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";

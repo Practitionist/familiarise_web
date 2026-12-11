@@ -23,7 +23,7 @@ import type { Tx } from "@/lib/prisma";
  */
 
 import type { Prisma, CoveredPlanType, RateCard } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { reportSentryError } from "@/lib/observability/report";
 
 // #780 — reads come through the extended client (money as number); the raw

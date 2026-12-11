@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** One open appointment-waitlist row as `GET /api/scheduling/event-waitlist` returns it. */
 export const EventWaitlistAlertSchema = z.object({

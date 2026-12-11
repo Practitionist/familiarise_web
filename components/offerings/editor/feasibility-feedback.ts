@@ -2,7 +2,7 @@
  * What the subscription plan save says about the expert's hours: warnings on a
  * save that went through, and the reasons on a 422 `PLAN_NOT_FEASIBLE` refusal.
  */
-import { z } from "zod";
+import * as z from "zod";
 
 import { ApiResponseError } from "@/lib/fetch-helpers";
 

@@ -5,7 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { ModerationReportStatus, type Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { isPrivileged, requireBackofficeSurface } from "@/lib/auth-helpers";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";

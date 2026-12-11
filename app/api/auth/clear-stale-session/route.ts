@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { safeSameOriginPath } from "@/lib/navigation/safe-path";
 
 /**

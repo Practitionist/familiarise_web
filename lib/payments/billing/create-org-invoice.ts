@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { orgBuyerCountry } from "@/lib/compliance/gst";

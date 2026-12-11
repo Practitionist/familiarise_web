@@ -9,7 +9,7 @@ import type {
   ModerationActionType,
   ModerationReportStatus,
 } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { addMonths } from "date-fns";

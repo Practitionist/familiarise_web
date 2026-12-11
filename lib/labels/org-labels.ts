@@ -362,7 +362,7 @@ export function expertVerificationLabel(isVerified: boolean): string {
 //     invalid states unrepresentable.
 //   - INVOICE is platform-only credit, set by an admin after verification.
 
-import { z } from "zod";
+import * as z from "zod";
 
 export const SelfServiceFundingSourceSchema = z.enum([
   "PERSONAL",

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { heartbeatResultSchema } from "@/lib/observability/heartbeat";
 import { releaseLagSchema } from "@/lib/observability/release-lag";
 

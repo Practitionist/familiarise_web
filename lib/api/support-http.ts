@@ -30,7 +30,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import * as Sentry from "@sentry/nextjs";
 import { scheduleSentryFlush } from "@/lib/observability/serverless-flush";
 

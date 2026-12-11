@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { trialCancelRequest } from "@/schemas/trials";
-import { z } from "zod";
+import * as z from "zod";
 import * as Sentry from "@sentry/nextjs";
 import { useToast } from "@/hooks/use-toast";
 import { useZonedFormat } from "@/lib/time/zoned-format";

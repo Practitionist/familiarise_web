@@ -1,6 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import type { StreamChat } from "stream-chat";
-import { z } from "zod";
+import * as z from "zod";
 import prisma from "@/lib/prisma";
 import {
   NOT_COLLABORATOR_ROW,

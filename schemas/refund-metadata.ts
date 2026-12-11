@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** What the reserving request asked of the booking seat, recorded on its refund row. */
 export const seatIntentSchema = z.object({

@@ -6,7 +6,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { ProfileVerificationStatus } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { getVerificationQueue } from "@/lib/api/operators";
 import { readPageParams } from "@/lib/backoffice/list-paging";

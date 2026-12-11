@@ -1,5 +1,5 @@
 // schemas/stream-channels.ts
-import { z } from "zod";
+import * as z from "zod";
 
 /** POST /api/stream/channels/create — boundary shape for channel creation.
  *  Semantic checks (required fields, privilege, custom-channel rules) stay

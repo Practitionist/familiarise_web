@@ -12,7 +12,7 @@
  * ownership checks live in `lib/auth-helpers`.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * RFC 1035-ish domain regex. Lower-case alphanumeric labels separated by

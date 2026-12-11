@@ -50,7 +50,7 @@ import {
 } from "@/lib/storage/image-upload-policy";
 import { ImageUploadStatus } from "@/components/uploads/ImageUploadStatus";
 import { sameTimeZone } from "@/utils/schedule/weekly-projection";
-import { z } from "zod";
+import * as z from "zod";
 
 interface Details {
   name: string;

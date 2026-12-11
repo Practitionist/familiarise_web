@@ -8,7 +8,7 @@
  * same transaction as the account change.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { creditLimitRaisePaise } from "@/lib/backoffice/ops-proposal-amounts";

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** The stored newsletter batch, as `app/api/admin/newsletter/broadcast` writes it. */
 export const batchMessagesSchema = z

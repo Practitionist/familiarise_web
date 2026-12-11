@@ -1,6 +1,6 @@
 import { CONDUCT_REMOVAL_CATEGORY } from "./case-topic";
 import type { SupportCaseStatus } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import prisma from "@/lib/prisma";
 import { findUserIssues } from "@/lib/observability/sentry-issues";
 import type {

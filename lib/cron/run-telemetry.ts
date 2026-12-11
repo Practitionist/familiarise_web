@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import type { TelemetryOutcome } from "@/lib/observability/betterstack-telemetry";
 import { ENTITY_ID_PATTERN } from "@/lib/observability/entity-id";
 

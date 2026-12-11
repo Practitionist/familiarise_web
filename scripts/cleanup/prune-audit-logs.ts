@@ -8,7 +8,7 @@ import type {
   TrialStatus,
   ScheduledEventStatus,
 } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { AUDIT_ACTIONS } from "../../lib/enterprise/audit-actions";
 import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
 import { withCronLock } from "@/lib/cron/with-cron-lock";

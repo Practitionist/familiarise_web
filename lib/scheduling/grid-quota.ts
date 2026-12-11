@@ -5,7 +5,7 @@
  * with the same rules the route used.
  */
 import { formatInTimeZone } from "date-fns-tz";
-import { z } from "zod";
+import * as z from "zod";
 
 import { lastInstantBefore } from "@/lib/booking/entitlement";
 import type {

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** The switch route's answer: `details` is its comma-joined counts ("2 upcoming classes, 1 active trial"). */
 const scheduleSwitchSchema = z.object({

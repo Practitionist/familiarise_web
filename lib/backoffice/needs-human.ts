@@ -1,5 +1,5 @@
 import { EarningsHoldReason, type AppointmentStatus } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { refundMetadataSchema } from "@/schemas/refund-metadata";
 
 import prisma, { type Tx } from "@/lib/prisma";

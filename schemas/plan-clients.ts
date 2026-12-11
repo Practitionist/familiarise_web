@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** The one sentence for a buyer the expert's plan-client limit turns away: refusal, toast and banner. */
 export const PLAN_CLIENTS_FULL_MESSAGE =

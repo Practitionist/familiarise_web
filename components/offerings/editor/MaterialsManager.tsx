@@ -14,7 +14,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   AlertDialog,

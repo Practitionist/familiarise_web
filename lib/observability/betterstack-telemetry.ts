@@ -8,7 +8,7 @@
  * its execution row, and a rejection is never reported to Sentry.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 import { fleetSwitchReadSchema } from "@/lib/cron/fleet-switch";
 import { ENTITY_ID_PATTERN } from "@/lib/observability/entity-id";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";

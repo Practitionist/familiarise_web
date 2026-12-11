@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 
 import { isPrivileged, requireApiAuth } from "@/lib/auth-helpers";
 import { apiError } from "@/lib/errors/api-error";

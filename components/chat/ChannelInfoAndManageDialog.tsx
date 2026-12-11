@@ -41,7 +41,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 import { Channel } from "stream-chat";
 import { useChatContext } from "stream-chat-react";
 import {

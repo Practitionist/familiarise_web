@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { PlatformRole } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";

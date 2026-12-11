@@ -15,7 +15,7 @@ import { searchId } from "@/schemas/common/id";
 import { runBounded } from "@/lib/db/bounded";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { AppointmentsType, Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { toPlain } from "@/lib/data/serialize";
 import type { Scope } from "@/lib/api/scope/parse";
 import { scopeToWhereOrgId } from "@/lib/api/scope/parse";

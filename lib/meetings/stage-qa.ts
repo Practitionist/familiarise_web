@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 export const MAX_STAGE_QUESTION_LENGTH = 280;
 export const MAX_STAGE_CHAT_LENGTH = 1000;

@@ -1,5 +1,5 @@
 /** Edge- and client-safe attribution constants; the MAC itself lives in attribution-token.ts. */
-import { z } from "zod";
+import * as z from "zod";
 
 /** First-party cookies set by the share links; 30 days, matching the attribution window. */
 export const REFERRAL_CODE_COOKIE = "fam_ref";

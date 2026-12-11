@@ -7,7 +7,7 @@ import {
   type SupportCaseEventKind,
   type PlatformRole,
 } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {

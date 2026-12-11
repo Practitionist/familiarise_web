@@ -4,7 +4,7 @@
  * half, shared by every surface that offers the action and by the route.
  * Prisma-free so client components can import it.
  */
-import { z } from "zod";
+import * as z from "zod";
 
 /** The history reason on every edge the click writes; the Home lapsed-link list skips it. */
 export const REQUESTED_AGAIN_REASON = "REQUESTED_AGAIN";

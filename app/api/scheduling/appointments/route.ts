@@ -6,7 +6,7 @@ import {
   readConsultantAppointmentsPage,
   withPublicRequesterForStaff,
 } from "@/lib/data/consultant-appointments";
-import { z } from "zod";
+import * as z from "zod";
 import {
   CONSULTANT_APPOINTMENTS_WINDOWS,
   decodeAppointmentsCursor,

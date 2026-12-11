@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 import { parseJsonResponse } from "@/lib/fetch-helpers";
 import type { Tone } from "@/lib/ui/tone";

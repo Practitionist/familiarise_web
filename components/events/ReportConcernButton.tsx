@@ -2,7 +2,7 @@
 
 import { Flag, Loader2 } from "lucide-react";
 import { useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/utils/tailwind";

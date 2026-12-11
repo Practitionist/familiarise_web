@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 type WithoutDefault<T extends z.core.SomeType> =
   T extends z.ZodDefault<infer I>

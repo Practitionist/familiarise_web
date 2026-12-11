@@ -1,6 +1,6 @@
 import { DocumentReviewStatus } from "@prisma/client";
 import { NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";

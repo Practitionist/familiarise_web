@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 const SEPARATORS_RE = /[\s().\u2010-\u2015-]/g;
 const REPEATED_DIGITS_RE = /(\d)\1{9,}/;

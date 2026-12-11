@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import type { Db } from "@/lib/prisma";
 import type {
   CompletionRequirement,

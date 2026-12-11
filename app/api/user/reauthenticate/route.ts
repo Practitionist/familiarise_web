@@ -1,7 +1,7 @@
 import { APIError } from "better-auth/api";
 import { headers } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { auth } from "@/lib/auth";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";

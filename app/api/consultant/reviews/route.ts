@@ -6,7 +6,7 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { requireOwnConsultantProfile } from "@/lib/api/consultant-profile";
 import { apiError } from "@/lib/errors/api-error";
 import { REVIEWS_PAGE_SIZE, readOwnReviews } from "@/lib/reviews-inbox";

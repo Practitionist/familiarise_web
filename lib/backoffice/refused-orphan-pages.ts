@@ -4,7 +4,7 @@
  * and delete the ones staff select after re-checking each at delete time.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 
 import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";

@@ -27,7 +27,7 @@ import {
   OUTCOME_UNKNOWN_MESSAGE,
   requireJsonResponse,
 } from "@/lib/fetch-helpers";
-import { z } from "zod";
+import * as z from "zod";
 
 /** The coarse bucket a checkout refusal carries beside its `code`. */
 const refusalTypeSchema = z.object({ errorType: z.string().optional() });

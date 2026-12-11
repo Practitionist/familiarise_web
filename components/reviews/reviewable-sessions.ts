@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { throwSupportError } from "@/lib/support/error-copy";
 import { RatingCauseSchema } from "@/schemas/enums";
 

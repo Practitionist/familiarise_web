@@ -21,7 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { Client } from "pg";
-import { z } from "zod";
+import * as z from "zod";
 
 const ROOT = path.join(__dirname, "..", "..");
 const LOCK_FILE = path.join(

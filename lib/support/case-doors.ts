@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 import type { Tx } from "@/lib/prisma";
 import { assertMoneyDoorsOpen } from "@/lib/backoffice/maintenance-gate";

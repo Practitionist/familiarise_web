@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 
 /** RFC 2606 reserved domain: nothing is delivered there, so no reset can land. */

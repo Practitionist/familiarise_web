@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
-import { z } from "zod";
+import * as z from "zod";
 
 const reopenResponseSchema = z.object({
   streamCallId: z.string().optional(),

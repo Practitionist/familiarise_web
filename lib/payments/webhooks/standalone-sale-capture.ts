@@ -4,7 +4,7 @@
  * fulfils nothing under the auto-refund marker, refunded after commit and
  * re-driven by retry-auto-refunds.
  */
-import { z } from "zod";
+import * as z from "zod";
 import type { PaymentStatus, Prisma } from "@prisma/client";
 import { gatewayPaymentMethod } from "@/lib/payments/webhooks/gateway-instrument";
 import * as Sentry from "@sentry/nextjs";

@@ -5,7 +5,7 @@
  * and nothing is re-sent: Novu treats a repeated transactionId as a duplicate.
  */
 import type { Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import {

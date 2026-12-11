@@ -25,7 +25,7 @@ import type {
   ConsulteeCreditUsageRow,
   ConsulteePaymentsPayload,
 } from "@/lib/data/consultee-payments";
-import { z } from "zod";
+import * as z from "zod";
 import { NeedsYouBand } from "./NeedsYouBand";
 import {
   PAYMENT_FILTER_KEYS,

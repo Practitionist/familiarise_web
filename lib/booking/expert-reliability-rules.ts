@@ -2,7 +2,7 @@
  * Expert reliability thresholds and shapes. Prisma-free: client components
  * import it.
  */
-import { z } from "zod";
+import * as z from "zod";
 
 export const EXPERT_STRIKE_WINDOW_DAYS = 90;
 /** Operations review an expert at this many strikes in the window; strikes never reach a public page. */

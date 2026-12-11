@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 import { getAppointmentDocumentUrl, getPlanMaterialUrl } from "./urls";
 import {

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 
 /** Opens the re-auth dialog; resolves true once the user has re-authenticated. */

@@ -18,7 +18,7 @@ import {
   Prisma,
   PlatformRole,
 } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 const moderationReportsQuerySchema = z.object({
   type: z

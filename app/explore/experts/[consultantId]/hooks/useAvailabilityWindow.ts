@@ -2,7 +2,7 @@
  * Checkout's one-shot re-ask of the grid before Pay. The polling readers the
  * expert page and the pickers share live in lib/scheduling/use-availability-window.
  */
-import { z } from "zod";
+import * as z from "zod";
 
 const gridAnswerSchema = z.object({
   data: z

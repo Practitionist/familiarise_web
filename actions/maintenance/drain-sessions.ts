@@ -6,7 +6,7 @@ import { MeetingEndReason } from "@prisma/client";
 import * as Sentry from "@sentry/nextjs";
 import { transitionOccurrenceCompletion } from "@/lib/booking/transitions";
 import { StreamClient } from "@stream-io/node-sdk";
-import { z } from "zod";
+import * as z from "zod";
 import { STREAM_CALL_TYPE, toCallId } from "@/lib/stream/call-cid";
 import {
   CLASS_PREFIX,

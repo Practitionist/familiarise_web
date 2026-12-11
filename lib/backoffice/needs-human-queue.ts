@@ -8,7 +8,7 @@ import {
   OccurrenceCompletionStatus,
   OccurrenceOutcome,
 } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { meetingEndReasonSchema } from "@/lib/meetings/end-reasons";
 import { SupportFlowReasonEnum } from "@/schemas/enums";

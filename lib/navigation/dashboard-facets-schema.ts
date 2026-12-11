@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** The public account menu's view of the dashboard switcher: where each facet goes, nothing else. */
 export const DashboardFacetsResponseSchema = z.object({

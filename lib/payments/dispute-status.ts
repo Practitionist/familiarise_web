@@ -13,7 +13,7 @@
  * UNDER_REVIEW and then a terminal verdict. Terminal states are final.
  */
 import type { DisputeStatus, Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 /** Verdicts that must never transition again. */
 export const TERMINAL_DISPUTE_STATUSES: DisputeStatus[] = [

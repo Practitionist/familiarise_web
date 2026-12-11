@@ -9,7 +9,7 @@
  * every other booking.
  */
 import { Prisma, RescheduleRequestStatus } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
 import {
   AppointmentBusyError,

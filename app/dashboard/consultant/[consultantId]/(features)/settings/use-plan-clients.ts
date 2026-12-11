@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { z } from "zod";
+import * as z from "zod";
 
 import { parseJsonResponse } from "@/lib/fetch-helpers";
 import { planClientsReadSchema } from "@/schemas/plan-clients";

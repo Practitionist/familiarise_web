@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { z } from "zod";
+import * as z from "zod";
 import { useRouter } from "next/navigation";
 import { throwSupportError } from "@/lib/support/error-copy";
 import {

@@ -14,7 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { MediaPlayer, PlaybackRefusal } from "@/components/media/MediaPlayer";
 import { cn } from "@/utils/tailwind";
-import { z } from "zod";
+import * as z from "zod";
 import {
   friendlyFileError,
   resolveFileErrorCode,

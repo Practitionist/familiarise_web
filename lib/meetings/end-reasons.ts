@@ -1,5 +1,5 @@
 import { MeetingEndReason } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 export const meetingEndReasonSchema = z.nativeEnum(MeetingEndReason);
 

@@ -19,7 +19,7 @@ import {
   NewsletterMailingListMemberSource,
   NewsletterMailingListMemberStatus,
 } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { Download, Mail, Send, Users } from "lucide-react";
 
 import { Button } from "@/components/ui/button";

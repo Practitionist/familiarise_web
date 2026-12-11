@@ -4,7 +4,7 @@
 
 // The "Record the amount taken" control on a day-7 refund row sends what the
 // operator typed; the door's zod schema is what it must pass.
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   recordDeductionBody,

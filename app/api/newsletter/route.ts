@@ -8,7 +8,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { NewsletterMailingListMemberSource } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { getSession } from "@/lib/auth-server";
 import { getClientIp } from "@/lib/rate-limit";
 import { subscribe } from "@/lib/newsletter/service";

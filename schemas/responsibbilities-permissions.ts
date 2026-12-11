@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 export const ResponsibilitiesAndPermissionsSchema = z.object({
   departments: z.record(

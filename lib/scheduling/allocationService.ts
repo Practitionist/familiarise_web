@@ -9,7 +9,7 @@ import {
 import { isEventIdFormat } from "@/schemas/slotAllocation/validationSchemas";
 import { CalendarInterval } from "./calendarUtils";
 import { gridQuotaSchema } from "./grid-quota";
-import { z } from "zod";
+import * as z from "zod";
 import type { SlotConflictResult } from "@/utils/scheduling-engine/types";
 
 /** #997 Phase 2 — tooltip display metadata for a booked slot, computed

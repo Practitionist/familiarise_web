@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 import { EntityTraceView } from "@/components/dashboard/backoffice/EntityTraceView";
 import { requireBackofficePage } from "@/lib/auth-guard";

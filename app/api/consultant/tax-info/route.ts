@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { requireOwnConsultantProfile } from "@/lib/api/consultant-profile";
-import { z } from "zod";
+import * as z from "zod";
 import { encryptPAN } from "@/lib/payments/tax/pan-crypto";
 import { isValidUdyamNumber } from "@/lib/compliance/msme";
 import { readJsonBody } from "@/lib/api/parse";

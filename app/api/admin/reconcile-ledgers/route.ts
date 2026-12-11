@@ -1,7 +1,7 @@
 /** ADMIN-only bounded audit slices and report history; every run requires step-up and an audit reason. */
 
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { statusFor } from "@/lib/cron/cleanup-route";
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";

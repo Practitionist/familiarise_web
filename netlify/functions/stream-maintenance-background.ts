@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { STREAM_LIFECYCLE_JOBS } from "../../lib/cron/schedule";
 import { cleanupRoute } from "../../lib/cron/cleanup-route";
 import { runBackgroundWorker } from "../../lib/cron/background-worker";

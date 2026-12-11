@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * Sentry ingest canary: reads the organisation's error outcomes for the last

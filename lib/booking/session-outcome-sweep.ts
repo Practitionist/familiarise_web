@@ -11,7 +11,7 @@ import {
   type MeetingEndReason,
   type Prisma,
 } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { readJobCheckpoint } from "@/lib/cron/with-cron-lock";
 

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 export const DISPLAY_NAME_MAX = 80;
 

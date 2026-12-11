@@ -5,7 +5,7 @@
  * `class-reliability:` one). No money moves.
  */
 import type { Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
 import prisma, { type Tx } from "@/lib/prisma";

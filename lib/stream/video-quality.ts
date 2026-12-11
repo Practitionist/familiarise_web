@@ -1,5 +1,5 @@
 import type { VideoResolution } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 /** Call and screen-share resolutions staff may choose; no 4K, and Stream recording tops out at 1440p. */
 export const CALL_RESOLUTIONS = ["480p", "720p", "1080p"] as const;

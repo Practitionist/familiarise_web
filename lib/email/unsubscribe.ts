@@ -10,7 +10,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import prisma from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { canSignLinks, safeEquals, signToken } from "@/lib/auth/link-signing";

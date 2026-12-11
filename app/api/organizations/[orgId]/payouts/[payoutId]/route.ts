@@ -27,7 +27,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import prisma, { type Tx } from "@/lib/prisma";
 import type { OrgRole } from "@prisma/client";
 import { requireOrgAccess } from "@/lib/auth-helpers";

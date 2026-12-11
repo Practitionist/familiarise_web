@@ -8,7 +8,7 @@ import {
 import { formatDistanceToNow } from "date-fns";
 import { useSearchParams } from "next/navigation";
 import { useId, useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { FilterBar } from "@/components/dashboard/FilterBar";

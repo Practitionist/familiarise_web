@@ -2,7 +2,7 @@
  * The subscription editor's notice that a terms edit spares existing buyers:
  * the plan GET tells the author how many live clients the plan has.
  */
-import { z } from "zod";
+import * as z from "zod";
 import type { OfferingManifest } from "./manifest";
 
 const ActiveClientsSchema = z.object({

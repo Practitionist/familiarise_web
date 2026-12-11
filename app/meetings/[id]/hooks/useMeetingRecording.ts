@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 interface MeetingRecordingData {
   meetingId: string | null;

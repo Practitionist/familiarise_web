@@ -12,7 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { X, Plus } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 import type { StepProps } from "./types";
 import {
   MEMBER_ROLE_LABEL,

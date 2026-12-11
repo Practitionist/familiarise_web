@@ -6,7 +6,7 @@
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { z } from "zod";
+import * as z from "zod";
 
 // The route's schema module also holds the issuing service; its vendors stay out.
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));

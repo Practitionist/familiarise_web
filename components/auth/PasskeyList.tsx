@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { invalidProps } from "@/components/ui/field-error";
 import { toast } from "@/components/ui/use-toast";

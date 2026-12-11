@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma, type SupportCaseOwnership } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { addMonths } from "date-fns";
 import prisma, { type Tx } from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";

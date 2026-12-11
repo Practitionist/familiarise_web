@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { humanizeOrgError } from "@/lib/labels/org-errors";
 import { SelfServiceFundingSourceSchema } from "@/lib/labels/org-labels";
 import {

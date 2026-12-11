@@ -3,7 +3,7 @@ import { getTags, purgeTaxonomy } from "@/lib/data/taxonomy";
 import { apiError } from "@/lib/errors";
 import { validateTagName } from "@/utils/contentValidation";
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { readJsonBody } from "@/lib/api/parse";
 
 // ---------------------------------------------------------------------------

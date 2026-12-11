@@ -7,7 +7,7 @@
  * owner's approval. Runs under Node's type stripping: no runtime TS syntax.
  */
 import { readFileSync } from "node:fs";
-import { z } from "zod";
+import * as z from "zod";
 
 export type SqlClassification =
   { readOnly: true; statements: number } | { readOnly: false; reason: string };

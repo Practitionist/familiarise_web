@@ -14,7 +14,7 @@
  * org's OWNERs are emailed after commit.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { sendSsoProviderDecisionEmail } from "@/lib/email";

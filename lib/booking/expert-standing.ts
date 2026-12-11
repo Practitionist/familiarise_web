@@ -1,5 +1,5 @@
 import { BookingMode, ExpertVerificationStatus, Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { Tx } from "@/lib/prisma";
 import { expertNotVerifiedError } from "@/lib/booking/booking-rule-error";

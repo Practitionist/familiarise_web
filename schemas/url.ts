@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** A stored, user-supplied link: absolute and https only, so it never renders a `javascript:` href. */
 export const HttpsUrlSchema = z

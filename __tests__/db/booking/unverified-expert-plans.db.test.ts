@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import type { ExpertVerificationStatus } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import prisma from "../../../lib/prisma";
 import { seedConsultee, seedHost, type SeededHost } from "./harness";
 

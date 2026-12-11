@@ -14,7 +14,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { CreatePurchaseOrderBodySchema } from "@/schemas/purchase-orders";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";

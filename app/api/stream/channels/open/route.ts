@@ -36,7 +36,7 @@
  * Both arms are idempotent — an existing channel is returned untouched.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import * as Sentry from "@sentry/nextjs";
 
 import { requireApiAuth } from "@/lib/auth-helpers";

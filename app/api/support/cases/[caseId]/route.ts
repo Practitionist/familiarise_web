@@ -1,6 +1,6 @@
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { requireApiAuth, requireBackofficeSurface } from "@/lib/auth-helpers";
 import { parseRouteParams, supportError } from "@/lib/api/support-http";
 import prisma from "@/lib/prisma";

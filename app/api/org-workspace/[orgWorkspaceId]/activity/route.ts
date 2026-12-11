@@ -22,7 +22,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { OrgAuditCategory } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { getWorkspaceActivity } from "@/lib/data/org-workspace";
 import { resolveViewerZone } from "@/lib/time/viewer-zone";

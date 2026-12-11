@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 
 /**

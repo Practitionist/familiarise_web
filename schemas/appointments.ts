@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { CancellationReasonEnum } from "./enums";
 

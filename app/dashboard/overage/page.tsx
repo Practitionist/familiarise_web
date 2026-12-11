@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { loadScript } from "@/app/checkout/plans/utils";
 import { buildCheckoutOptions } from "@/lib/payments/client/checkout-options";

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import type { HandledEventType } from "@/lib/stream/webhook-events";
 
 /**

@@ -4,7 +4,7 @@ import { getSession } from "@/lib/auth-server";
 import { applyReferralCode } from "@/lib/referrals/service";
 import { referralApplyLimiter, applyRateLimit } from "@/lib/rate-limit";
 import { referralRequestSignals } from "@/lib/referrals/signal-hash";
-import { z } from "zod";
+import * as z from "zod";
 
 const applyBodySchema = z.object({ code: z.string().trim().min(1).max(64) });
 

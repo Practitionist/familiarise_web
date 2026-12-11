@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import type { ParticipantStatus } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";

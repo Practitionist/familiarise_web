@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { MAX_TEXT_LENGTH } from "@/lib/validation/input-limits";
 
 /** A buyer's rating and optional text; blank text is stored as none. */

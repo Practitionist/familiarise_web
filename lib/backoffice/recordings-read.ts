@@ -7,7 +7,7 @@ import {
   RecordingStorageType,
   type Prisma,
 } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { bookingRefOf, type BookingRef } from "@/lib/data/booking-title";
 import prisma, { type PrismaLike } from "@/lib/prisma";

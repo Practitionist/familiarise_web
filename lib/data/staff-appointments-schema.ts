@@ -13,7 +13,7 @@ import {
   TrialStatus,
   ScheduledEventStatus,
 } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 /** The row's kind, lowercased from `AppointmentsType`. */
 export const STAFF_APPOINTMENT_TYPES = [

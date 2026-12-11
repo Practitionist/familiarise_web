@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { bearerMatches } from "@/lib/cron/cleanup-route";
 import { IDLE_RESULT_KEY } from "@/lib/cron/idle-skips";
 import { jobEnvironment } from "@/lib/cron/run-outcome";

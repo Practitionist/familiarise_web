@@ -9,7 +9,7 @@ import {
   readConsulteeMoneySummary,
   readConsulteePayments,
 } from "@/lib/data/consultee-payments";
-import { z } from "zod";
+import * as z from "zod";
 
 const HistoryFiltersSchema = z.object({
   status: z.enum(PAYMENT_HISTORY_FILTERS).optional(),

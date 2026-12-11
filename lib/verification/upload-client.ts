@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 import { putFileWithProgress } from "@/lib/documents/direct-upload";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";

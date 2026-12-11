@@ -7,7 +7,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import { z } from "zod";
+import * as z from "zod";
 import { useToast } from "@/hooks/use-toast";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
 import { throwSupportError } from "@/lib/support/error-copy";

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "lib/prisma";
 import { Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { PlatformFeedbackStatusSchema } from "@/schemas/enums";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";

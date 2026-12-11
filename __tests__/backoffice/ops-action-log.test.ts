@@ -30,7 +30,7 @@ jest.mock("../../lib/api/after-safe", () => ({
 }));
 
 import { NextRequest } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { withOpsAction } from "../../lib/backoffice/ops-action-log";
 
 const door = withOpsAction(

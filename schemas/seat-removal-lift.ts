@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 import { SeatHistoryReasonSchema } from "@/lib/booking/seat-history";
 

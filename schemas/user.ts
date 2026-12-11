@@ -1,5 +1,5 @@
 // schemas/user.ts
-import { z } from "zod";
+import * as z from "zod";
 import { OnboardingPath, PlatformRole } from "@prisma/client";
 import { experienceValidation } from "./shared";
 import { patchOf } from "./common/patch";

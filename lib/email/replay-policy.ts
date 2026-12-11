@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { carriesCredential } from "./classify";
 import { isErasedRecipient } from "./erased-recipient";
 import { HELD_PRE_LAUNCH } from "./held";

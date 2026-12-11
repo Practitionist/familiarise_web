@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, FileText, Link2, Loader2, Pencil } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 import { DigitalProductCategory, DigitalProductStatus } from "@prisma/client";
 
 import { Button } from "@/components/ui/button";

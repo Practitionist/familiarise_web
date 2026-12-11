@@ -2,7 +2,7 @@
 import { createRequire } from "node:module";
 
 import { Client, Pool, type PoolConfig } from "pg";
-import { z } from "zod";
+import * as z from "zod";
 
 import { utcPoolConfig } from "../../lib/db/utc-session";
 import {

@@ -7,7 +7,7 @@
  */
 
 import { AppointmentsType, type Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import prisma, { type Tx } from "@/lib/prisma";
 import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 import { nextSessionAhead } from "@/lib/appointments/calendar-links";

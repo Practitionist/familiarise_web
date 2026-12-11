@@ -3,7 +3,7 @@
  */
 
 import { maintenanceRedis } from "@/lib/redis";
-import { z } from "zod";
+import * as z from "zod";
 import type { MaintenanceState } from "@/lib/maintenance";
 import {
   MAINTENANCE_CACHE_MS,

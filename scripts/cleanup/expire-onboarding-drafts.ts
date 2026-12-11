@@ -1,5 +1,5 @@
 import prisma from "@/lib/prisma";
-import { z } from "zod";
+import * as z from "zod";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 
 const draftLimit = z.number().int().min(1).max(500).default(100);

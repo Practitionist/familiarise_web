@@ -1,5 +1,5 @@
 import { planTypeWord } from "@/lib/labels/plan-labels";
-import { z } from "zod";
+import * as z from "zod";
 import { AppointmentsType, PaymentGateway } from "@prisma/client";
 import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
 import { GST_STATE_OPTIONS } from "@/lib/compliance/state-codes";

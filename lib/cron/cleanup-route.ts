@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 // Native Node ESM workers require the explicit package file extension.
 import { NextResponse, type NextRequest } from "next/server.js";
 import * as Sentry from "@sentry/core";
-import { z } from "zod";
+import * as z from "zod";
 import { idSchema } from "@/schemas/common/id";
 import {
   hasItemFailures,

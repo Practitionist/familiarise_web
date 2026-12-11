@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { toast } from "@/components/ui/use-toast";
 

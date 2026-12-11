@@ -8,7 +8,7 @@
  * Paging values outside the bounds fall back or clamp.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   breachSchema,

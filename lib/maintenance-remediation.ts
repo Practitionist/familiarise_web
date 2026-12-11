@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual, createHash } from "node:crypto";
-import { z } from "zod";
+import * as z from "zod";
 import prisma from "@/lib/prisma";
 import type { PrismaLike } from "@/lib/prisma";
 import { freezeAppointments } from "@/actions/maintenance/freeze-appointments";

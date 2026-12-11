@@ -1,5 +1,5 @@
 // schemas/payouts.ts
-import { z } from "zod";
+import * as z from "zod";
 import { PayoutStatus } from "@prisma/client";
 
 /** POST /api/admin/payouts — batch creation moves real money, so the id

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** Every Library tab; each role shows a subset in its own order. */
 export const LibraryTabSchema = z.enum([

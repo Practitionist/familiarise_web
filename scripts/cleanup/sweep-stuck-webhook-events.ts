@@ -2,7 +2,7 @@
  * Background recovery sweeper that re-drives inbound webhook events left unprocessed
  * or transiently failed across the Razorpay and Stream handlers.
  */
-import { z } from "zod";
+import * as z from "zod";
 import type { Prisma, WebhookProvider } from "@prisma/client";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { processRazorpayWebhookEvent } from "@/app/api/webhooks/razorpay-dispatch";

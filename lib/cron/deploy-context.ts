@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 const functionContextSchema = z.object({
   deploy: z.object({ context: z.string(), id: z.string().optional() }),

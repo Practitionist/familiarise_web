@@ -1,6 +1,6 @@
 import * as Sentry from "@sentry/core";
 import { NextRequest } from "next/server.js";
-import { z } from "zod";
+import * as z from "zod";
 import {
   bearerMatches,
   type CleanupRouteHandlers,

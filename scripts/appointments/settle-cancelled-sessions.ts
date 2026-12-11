@@ -40,7 +40,7 @@ import {
   Prisma,
 } from "@prisma/client";
 
-import { z } from "zod";
+import * as z from "zod";
 
 import prisma, { type Tx, type PrismaLike } from "../../lib/prisma";
 import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";

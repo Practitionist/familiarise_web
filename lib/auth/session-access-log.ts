@@ -1,5 +1,5 @@
 import { Prisma, type SessionEndReason } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { reportSentryError } from "@/lib/observability/report";
 import { CLIENT_IP_HEADER } from "@/lib/request-ip";

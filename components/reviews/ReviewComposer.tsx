@@ -21,7 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { RatingCause } from "@prisma/client";
 import { Star } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";

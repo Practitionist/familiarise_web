@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Coins, Plus } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 import { topUpStatusSchema, type TopUpStatus } from "@/schemas/wallet";
 
 import { useOrgRole } from "../useOrgRole";

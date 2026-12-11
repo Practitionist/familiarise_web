@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 import { MP4_PROBE_REASONS } from "@/lib/storage/mp4-probe";
 

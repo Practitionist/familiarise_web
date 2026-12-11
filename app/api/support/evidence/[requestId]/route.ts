@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import prisma from "@/lib/prisma";
 import { attachmentCaseAccess } from "@/lib/support/case-attachments";
 import { requireApiAuth } from "@/lib/auth-helpers";

@@ -4,7 +4,7 @@
  * message, rendered from the payment's refunds as they stand when it is read.
  */
 import { Prisma, RefundStatus } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { PrismaLike, Tx } from "@/lib/prisma";
 import { recordSystemEventsTx } from "@/lib/enterprise/system-events";

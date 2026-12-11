@@ -50,7 +50,7 @@ import {
 import { twoFactor } from "better-auth/plugins";
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
-import { z } from "zod";
+import * as z from "zod";
 import SecurityEventEmail, {
   securityEventSubject,
   type SecurityEvent,

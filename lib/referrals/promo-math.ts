@@ -4,7 +4,7 @@
  * within `creditCapBps` of the list price, and all platform-funded promo on an order stays
  * within `platformFundedCapPaise` (lib/payments/pricing/platform-funded-cap.ts).
  */
-import { z } from "zod";
+import * as z from "zod";
 
 const bps = z.number().int().min(0).max(10_000);
 const paise = z.number().int().nonnegative();

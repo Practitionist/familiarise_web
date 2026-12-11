@@ -7,7 +7,7 @@
  * Usage: { npm audit --omit=dev --json || true; } | tsx scripts/ci/check-npm-audit.ts
  */
 import { readFileSync } from "node:fs";
-import { z } from "zod";
+import * as z from "zod";
 
 type Allowance = { id: string; until: string; reason: string };
 

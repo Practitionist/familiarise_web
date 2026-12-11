@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 import { REFERRAL_CODE_COOKIE } from "@/lib/referrals/attribution-token-shape";
 

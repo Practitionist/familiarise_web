@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import {
   MAX_SHORT_FIELD_LENGTH,
   MAX_TEXT_LENGTH,

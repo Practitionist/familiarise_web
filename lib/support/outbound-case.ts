@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 import { caseKeyOf } from "./case-key";
 

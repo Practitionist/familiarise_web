@@ -7,7 +7,7 @@ import { runPostRecovery } from "@/actions/maintenance/post-recovery";
 import { MaintenancePhase, Prisma } from "@prisma/client";
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 
 import { createIncident, resolveIncident } from "@/lib/betterstack";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";

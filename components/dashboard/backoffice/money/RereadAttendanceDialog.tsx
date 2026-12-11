@@ -1,7 +1,7 @@
 "use client";
 
 import { OccurrenceOutcome } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { SESSION_OUTCOME_LABEL } from "@/lib/labels/session-labels";
 import { ReasonDialog } from "./ReasonDialog";

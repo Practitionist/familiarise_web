@@ -16,7 +16,7 @@
  */
 
 import { reportSentryError } from "@/lib/observability/report";
-import { z } from "zod";
+import * as z from "zod";
 import prisma, { type Tx } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";

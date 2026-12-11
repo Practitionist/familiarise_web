@@ -8,7 +8,7 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import prisma from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";

@@ -1,7 +1,7 @@
 import { APIError, getSessionFromCtx } from "better-auth/api";
 import type { GenericEndpointContext } from "better-auth";
 import { NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 import { EXPECTED_USER_HEADER } from "@/lib/auth/identity-header";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 

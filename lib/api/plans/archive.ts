@@ -15,7 +15,7 @@
  * `Appointment`/`Payment` rows.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 
 export const ArchivePlanBodySchema = z.object({
   archived: z.boolean(),

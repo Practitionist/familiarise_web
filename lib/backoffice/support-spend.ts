@@ -6,7 +6,7 @@
  */
 
 import type { Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import prisma from "@/lib/prisma";
 import { istDayStart } from "@/lib/compliance/ist-period";

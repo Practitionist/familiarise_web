@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * The optional `startDate` / `endDate` pair the event list routes accept

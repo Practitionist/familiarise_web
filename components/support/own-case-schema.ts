@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { CASE_TOPICS } from "@/lib/support/case-topic";
 import type { OwnTicketCase } from "@/types/support-case";
 

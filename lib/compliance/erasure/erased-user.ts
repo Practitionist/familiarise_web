@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import type { Tx } from "@/lib/prisma";
 
 const ErasedRowsSchema = z.array(z.object({ erasedAt: z.date().nullable() }));

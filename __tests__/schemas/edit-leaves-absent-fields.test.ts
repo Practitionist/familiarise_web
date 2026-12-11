@@ -1,7 +1,7 @@
 /** @jest-environment node */
 
 /** An edit body changes only the fields it carries: a create-time default never fills in an absent one. */
-import { z } from "zod";
+import * as z from "zod";
 import { patchOf } from "../../schemas/common/patch";
 import {
   ClassPlanBodySchema,

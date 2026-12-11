@@ -16,7 +16,7 @@ jest.mock("@/lib/auth/reauth-client", () => ({
   fetchWithReauth: (url: string, init: RequestInit) => fetch(url, init),
 }));
 
-import { z } from "zod";
+import * as z from "zod";
 import { SessionOutcomesCard } from "@/components/dashboard/backoffice/money/SessionOutcomesCard";
 import { rereadToast } from "@/components/dashboard/backoffice/money/RereadAttendanceDialog";
 import { opsReasonSchema } from "@/lib/backoffice/ops-reason";

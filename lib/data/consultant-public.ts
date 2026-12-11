@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * Public projection for ConsultantProfile — the safe, non-PII scalar allowlist used

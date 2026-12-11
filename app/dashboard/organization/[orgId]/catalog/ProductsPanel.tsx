@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { FileDown, Loader2, Plus } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 import { DigitalProductCategory } from "@prisma/client";
 
 import { EmptyState } from "@/components/dashboard/DataCard";

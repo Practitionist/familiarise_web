@@ -17,7 +17,7 @@
  * from eligibility, so non-staff are refused there and a staff add is audited;
  * elsewhere only the channel's creator may add.
  */
-import { z } from "zod";
+import * as z from "zod";
 import { getStreamChatClient } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
 import { getSession } from "@/lib/auth-server";

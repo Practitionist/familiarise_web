@@ -1,6 +1,6 @@
 "use client";
 
-import { z } from "zod";
+import * as z from "zod";
 import { ScheduleType } from "@prisma/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "components/ui/use-toast";

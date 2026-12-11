@@ -4,7 +4,7 @@
  * every route ends in one refund row, one reversal of the parked cash and one closure.
  */
 import { Prisma, RefundStatus } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";

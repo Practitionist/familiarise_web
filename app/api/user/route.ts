@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { PlatformRole } from "@prisma/client";
 
 import { getSession } from "@/lib/auth-server";
-import { z } from "zod";
+import * as z from "zod";
 
 const UsersQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),

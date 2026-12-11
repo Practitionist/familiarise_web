@@ -2,7 +2,7 @@ import { DISPUTE_FREEZE_REASON } from "@/lib/booking/released-sessions";
 import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
 import type { Tx } from "@/lib/prisma";
 import { AppointmentStatus } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import {
   reportSentryError,

@@ -53,7 +53,7 @@ import {
   razorpayGet,
   recordGatewayRefunds,
 } from "@/lib/payments/webhooks/gateway-refund-import";
-import { z } from "zod";
+import * as z from "zod";
 
 // Only reconcile payments older than 5 minutes (give webhooks time)
 const MIN_AGE_MINUTES = 5;

@@ -1,5 +1,5 @@
 import { SfuModels } from "@stream-io/video-react-sdk";
-import { z } from "zod";
+import * as z from "zod";
 
 /** Why a join did not complete; a typed server refusal (401/403/404) is not a failure and never reaches this. */
 export type JoinFailureKind = "provider_unavailable" | "room_full" | "unknown";

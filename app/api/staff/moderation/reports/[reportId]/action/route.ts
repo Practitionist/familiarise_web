@@ -10,7 +10,7 @@ import {
   ModerationReportType,
   Prisma,
 } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";

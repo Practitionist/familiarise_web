@@ -24,7 +24,7 @@ import {
 } from "@/utils/onboarding";
 import { validateTagName } from "@/utils/contentValidation";
 import type { Resolver } from "react-hook-form";
-import { z } from "zod";
+import * as z from "zod";
 
 interface Props {
   onNext: (data: Partial<OnboardingFormData>) => void;

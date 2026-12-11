@@ -6,7 +6,7 @@
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { z } from "zod";
+import * as z from "zod";
 
 // A native <select> stands in for Radix Select, which jsdom cannot open.
 jest.mock("@/components/ui/select", () => {

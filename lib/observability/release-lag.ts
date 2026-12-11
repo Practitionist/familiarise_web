@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 const REPOSITORY = "Practitionist/familiarise_web";
 const RELEASE_SOURCE_BRANCH = "dev";

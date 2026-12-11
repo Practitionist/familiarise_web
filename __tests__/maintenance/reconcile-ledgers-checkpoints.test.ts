@@ -158,7 +158,7 @@ test("resumes all missing-journal payment pages and only completes after every c
   expect(snapshot.$executeRaw).toHaveBeenCalled();
 });
 
-import { z } from "zod";
+import * as z from "zod";
 import { LEDGER_FINDINGS_BASELINE } from "../../scripts/reconcile/ledger-findings-baseline";
 const querySchema = z.object({
   _sum: z.unknown().optional(),

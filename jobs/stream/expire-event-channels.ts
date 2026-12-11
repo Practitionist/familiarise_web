@@ -1,5 +1,5 @@
 /** Freeze ended event channels and dormant DMs, then request retention deletion. */
-import { z } from "zod";
+import * as z from "zod";
 
 import prisma from "../../lib/prisma";
 import type { RunFailureReporter } from "../../lib/observability/run-failures";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 import { Inbox } from "lucide-react";
 import {
   Card,

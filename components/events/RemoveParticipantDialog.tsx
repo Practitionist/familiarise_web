@@ -2,7 +2,7 @@
 
 import { Loader2 } from "lucide-react";
 import { useId, useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";

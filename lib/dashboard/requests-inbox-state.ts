@@ -6,7 +6,7 @@
  * a jest pin share one definition.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 
 import type { SubscriptionEntitlement } from "@/lib/booking/entitlement";
 import type {

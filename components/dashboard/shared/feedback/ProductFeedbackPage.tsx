@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Lightbulb, Plus } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 import { useSession } from "@/lib/auth-client";
 import { useToast } from "@/hooks/use-toast";
 import { PageHeader } from "@/components/dashboard/PageScaffold";

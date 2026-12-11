@@ -21,7 +21,7 @@
  * fail the run, and every finding still lands in the persisted report.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 import type { Finding } from "./reconcile-ledgers";
 
 /** The entity ids a finding may carry. Each one is a fingerprint component. */

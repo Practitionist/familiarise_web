@@ -2,7 +2,7 @@
  * POST /api/admin/referrals/held/[referralId] — ADMIN decides a held referral with a reason:
  * RELEASE returns it to QUALIFYING for the next vest run, VOID voids it and its PENDING credit.
  */
-import { z } from "zod";
+import * as z from "zod";
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";

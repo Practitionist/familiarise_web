@@ -27,7 +27,7 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { gunzip as gunzipCb } from "node:zlib";
 import { promisify } from "node:util";
-import { z } from "zod";
+import * as z from "zod";
 import { streamLogger } from "@/lib/stream-logger";
 import {
   HANDLED_EVENT_TYPES,

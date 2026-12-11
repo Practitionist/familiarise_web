@@ -13,7 +13,7 @@ import {
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import { PaymentError } from "@/lib/payments/core/types";
 import crypto from "crypto";
-import { z } from "zod";
+import * as z from "zod";
 
 // ============================================
 // Types

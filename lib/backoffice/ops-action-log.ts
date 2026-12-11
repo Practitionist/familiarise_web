@@ -12,7 +12,7 @@
 
 import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import * as z from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import type { Session } from "@/lib/auth";

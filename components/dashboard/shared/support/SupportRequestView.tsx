@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, CreditCard, Send } from "lucide-react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { DashboardErrorBoundary } from "@/components/DashboardErrorBoundary";
 import { ErrorState } from "@/components/dashboard/ErrorState";

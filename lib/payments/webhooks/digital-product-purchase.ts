@@ -7,7 +7,7 @@
  * row lock. A capture that cannot fulfil a purchase is staged under the
  * auto-refund marker and refunded after commit.
  */
-import { z } from "zod";
+import * as z from "zod";
 import type {
   DigitalProductPurchaseStatus,
   DigitalProductStatus,

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** Wire shapes for case-linked booking chat access (server routes and the staff panel). */
 

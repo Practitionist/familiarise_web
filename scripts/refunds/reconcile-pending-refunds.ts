@@ -22,7 +22,7 @@ import {
 } from "@/lib/payments/operations/refund-owed";
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
 import { PaymentGateway, Prisma, RefundStatus } from "@prisma/client";
-import { z } from "zod";
+import * as z from "zod";
 import { getRefund, listRefunds } from "../../lib/payments";
 import {
   getRazorpayClient,

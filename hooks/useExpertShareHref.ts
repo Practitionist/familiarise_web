@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { z } from "zod";
+import * as z from "zod";
 
 import { useSession } from "@/lib/auth-client";
 import { parseViaToken } from "@/lib/referrals/attribution-token-shape";

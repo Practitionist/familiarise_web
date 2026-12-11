@@ -6,7 +6,7 @@
  * expired during maintenance. Production only: the codes and snapshot are shared.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 
 import prisma from "@/lib/prisma";
 import { mayWriteProductionState } from "@/lib/production-state";
