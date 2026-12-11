@@ -134,7 +134,9 @@ async function ledgerFor(where: { paymentId?: string; payoutId?: string }) {
     credit: t.entries
       .filter((e) => e.direction === "CREDIT")
       .reduce((s, e) => s + Number(e.amountPaise), 0),
-    accounts: [...new Set(t.entries.map((e) => `${e.direction[0]}:${e.account.kind}`))].sort(),
+    accounts: [
+      ...new Set(t.entries.map((e) => `${e.direction[0]}:${e.account.kind}`)),
+    ].sort(),
   }));
 }
 
