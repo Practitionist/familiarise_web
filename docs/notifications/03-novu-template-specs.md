@@ -12,7 +12,7 @@ Every in-app notification (subject, body and the payload field that holds the ta
 | ------------- | --------------------------------------------------------------------------------------------------------------- |
 | `b2c.ts`      | In-app templates for the consultant, consultee, staff and admin events                                          |
 | `org.ts`      | In-app templates for the `ORG_*` events                                                                         |
-| `families.ts` | The 16 workflow families, their opt-out category and `EVENT_FAMILY`, the map from each of the 102 events to one |
+| `families.ts` | The 16 workflow families, their opt-out category and `EVENT_FAMILY`, the map from each of the 108 events to one |
 | `types.ts`    | `WorkflowTemplate`, `InAppTemplate` and `PreferenceCategory`                                                    |
 | `index.ts`    | `toWire` (event to family), the family document the sync writes, and `FAMILY_PREFERENCES`                       |
 
@@ -37,7 +37,7 @@ Never create or edit a workflow by hand in the Novu dashboard. The next sync wou
 
 ## Producers stage inside the transaction
 
-A route that owes a notice stages it inside the transaction that makes the business change: one `NotificationOutbox` row per bell and one `FailedEmail` row per email, with no vendor call. It runs the vendor attempts after the response through `flushNotificationsAfter` (`lib/novu/stage-then-attempt.ts`, which uses `scheduleAfter` in `lib/api/after-safe.ts`). The rows and the change commit or roll back together, so a notice cannot exist for a change that rolled back and a change cannot commit without its notice. Every read inside the transaction goes through `tx`, because a global-client read while the transaction holds the single Netlify connection deadlocks (`PG_POOL_MAX=1`). The architecture page ([01-architecture.md](./01-architecture.md)) has the full pipeline.
+A route that owes a notice stages it inside the transaction that makes the business change: one `NotificationOutbox` row per bell and one `EmailOutbox` row per email, with no vendor call. It runs the vendor attempts after the response through `flushNotificationsAfter` (`lib/novu/stage-then-attempt.ts`, which uses `scheduleAfter` in `lib/api/after-safe.ts`). The rows and the change commit or roll back together, so a notice cannot exist for a change that rolled back and a change cannot commit without its notice. Every read inside the transaction goes through `tx`, because a global-client read while the transaction holds the single Netlify connection deadlocks (`PG_POOL_MAX=1`). The architecture page ([01-architecture.md](./01-architecture.md)) has the full pipeline.
 
 ## Deprecated & Superseded Approaches
 

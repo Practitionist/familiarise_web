@@ -49,7 +49,7 @@ const FLOOR_PAISE = 32_920;
 const QUOTED_PAISE = LIST_PAISE - FLOOR_PAISE;
 
 const checkout: CheckoutInput = {
-  appointmentType: "SUBSCRIPTION",
+  appointmentType: "MENTORSHIP",
   planId: "plan-1",
   paymentGateway: "RAZORPAY",
   schedulingPeriodStartsAt: new Date(Date.now() - 2 * 60_000).toISOString(),
@@ -64,14 +64,16 @@ const quarterOff = {
   maxUses: null as number | null,
   currentUses: 0,
   discountType: "PERCENTAGE",
-  discountValue: 25,
-  maxDiscount: null as number | null,
+  percentBps: 2500 as number | null,
+  amountPaise: null as number | null,
+  maxDiscountPaise: null as number | null,
   currency: "INR",
 };
 type StoredCode = typeof quarterOff;
 const flat = (paise: number): Partial<StoredCode> => ({
   discountType: "FIXED_AMOUNT",
-  discountValue: paise,
+  percentBps: null,
+  amountPaise: paise,
 });
 
 /** The row every read of the code answers with; null once the code is deleted. */
@@ -90,7 +92,7 @@ const commit = (priced: Priced, request: CheckoutInput = checkout) =>
       isOrgSponsoredPayment: false,
       priced,
     } as unknown as CheckoutCommitInput,
-    { payment: { id: "pay-new", amount: priced.amount, expiresAt: null } },
+    { payment: { id: "pay-new", amountPaise: priced.amount, expiresAt: null } },
   );
 
 /** Prices the order with the code as `atPricing`, then stores `change` before the commit. */
@@ -141,11 +143,6 @@ describe("a code that can no longer be used at the commit", () => {
   it.each<[string, Partial<StoredCode>, Partial<StoredCode> | null]>([
     ["disabled", {}, { isActive: false }],
     ["past its expiry", {}, { expiresAt: new Date(Date.now() - 1_000) }],
-    [
-      "a fixed amount moved to another currency",
-      flat(30_000),
-      { currency: "USD" },
-    ],
     ["deleted", {}, null],
   ])(
     "is refused when %s, with the ₹2,000 the order costs without it, and its use is not spent",
@@ -161,7 +158,11 @@ describe("a code that can no longer be used at the commit", () => {
   );
 
   it("is refused when disabled even if it took nothing off the order", async () => {
-    const priced = await pricedThenChanged(flat(0), { isActive: false });
+    // A ₹0 cap is the one stored code that takes nothing: a fixed code is at least one paise.
+    const priced = await pricedThenChanged(
+      { maxDiscountPaise: 0 },
+      { isActive: false },
+    );
     expect(priced.amount).toBe(LIST_PAISE);
 
     await expectPriceChanged(priced, {
@@ -174,8 +175,8 @@ describe("a code that can no longer be used at the commit", () => {
 describe("a code edited so the buyer's total changes", () => {
   it.each<[string, Partial<StoredCode>, number]>([
     ["a flat ₹300, so ₹1,700", flat(30_000), 170_000],
-    ["10%, so ₹1,800", { discountValue: 10 }, 180_000],
-    ["a ₹50 cap, so ₹1,950", { maxDiscount: 5_000 }, 195_000],
+    ["10%, so ₹1,800", { percentBps: 1000 }, 180_000],
+    ["a ₹50 cap, so ₹1,950", { maxDiscountPaise: 5_000 }, 195_000],
   ])(
     "is refused when 25%% becomes %s, and its use is not spent",
     async (_label, change, newTotalPaise) => {
@@ -205,14 +206,14 @@ describe("a code edited so the buyer's total changes", () => {
     const withCredits = { ...checkout, useReferralCredits: true };
     beforeEach(() => {
       tx.referralCredit.findMany.mockResolvedValue([
-        { remainingAmount: 30_000 },
+        { remainingAmountPaise: 30_000 },
       ]);
     });
 
     it("is refused with ₹1,700 when the dead code's ₹200 leaves room for the whole balance", async () => {
       // 10% takes ₹200 and ₹129.20 of credit fills the rest of the floor: ₹1,670.80 to pay.
       const priced = await pricedThenChanged(
-        { discountValue: 10 },
+        { percentBps: 1000 },
         { isActive: false },
         withCredits,
       );
@@ -371,7 +372,7 @@ describe("a new total under the ₹1 gateway minimum", () => {
 describe("a code that gives the buyer the same total at the commit", () => {
   it.each<[string, Partial<StoredCode>, Partial<StoredCode>]>([
     ["an unchanged 25% code", {}, {}],
-    ["an unchanged code its own cap limits", { maxDiscount: 5_000 }, {}],
+    ["an unchanged code its own cap limits", { maxDiscountPaise: 5_000 }, {}],
     ["an unchanged fixed-amount code", flat(10_000), {}],
     [
       "a code whose expiry is still ahead",
@@ -384,7 +385,7 @@ describe("a code that gives the buyer the same total at the commit", () => {
       { currentUses: 1 },
     ],
     ["25% edited to a flat ₹500, both held to ₹329.20", {}, flat(50_000)],
-    ["25% edited to 50%, both held to ₹329.20", {}, { discountValue: 50 }],
+    ["25% edited to 50%, both held to ₹329.20", {}, { percentBps: 5000 }],
   ])(
     "commits %s and spends exactly one use",
     async (_label, atPricing, change) => {
@@ -405,22 +406,24 @@ describe("a code that gives the buyer the same total at the commit", () => {
 
   it("commits at the quoted total when the expert is granted a fee waiver after pricing, without reading it", async () => {
     const priced = await pricedThenChanged({}, {});
-    tx.consultantFeeWaiver.findFirst.mockClear();
-    tx.consultantFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
+    tx.expertFeeWaiver.findFirst.mockClear();
+    tx.expertFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
 
     await expect(commit(priced)).resolves.toMatchObject({
       actualCreditsApplied: 0,
     });
     expect(priced.amount).toBe(QUOTED_PAISE);
     expect(tx.discountCode.update).toHaveBeenCalledTimes(1);
-    expect(tx.consultantFeeWaiver.findFirst).not.toHaveBeenCalled();
+    expect(tx.expertFeeWaiver.findFirst).not.toHaveBeenCalled();
   });
 
   it("commits an unchanged code on an order that also spends referral credit", async () => {
     const withCredits = { ...checkout, useReferralCredits: true };
-    tx.referralCredit.findMany.mockResolvedValue([{ remainingAmount: 20_000 }]);
+    tx.referralCredit.findMany.mockResolvedValue([
+      { remainingAmountPaise: 20_000 },
+    ]);
     const priced = await pricedThenChanged(
-      { discountValue: 10 },
+      { percentBps: 1000 },
       {},
       withCredits,
     );
@@ -441,18 +444,18 @@ it("resumes an order already minted with the code without reading the code again
     {
       id: "pay-open",
       paymentIntent: "order_open",
-      amount: priced.amount,
+      amountPaise: priced.amount,
       currency: "INR",
       isMockPayment: false,
       expiresAt: new Date(Date.now() + 20 * 60_000),
       discountCodeId: "dc-1",
       appointment: {
         occurrences: [],
-        subscription: {
+        mentorship: {
           schedulingPeriodStartsAt: openedAt,
           schedulingPeriodEndsAt: new Date(openedAt.getTime() + 7 * 86_400_000),
           createdAt: openedAt,
-          renewedFromSubscriptionId: null,
+          renewedFromMentorshipId: null,
         },
         participants: [],
       },
@@ -477,7 +480,10 @@ it("resumes an order already minted with the code without reading the code again
     },
   );
 
-  expect(reusable).toMatchObject({ id: "pay-open", amount: priced.amount });
+  expect(reusable).toMatchObject({
+    id: "pay-open",
+    amountPaise: priced.amount,
+  });
   expect(supersede).toEqual([]);
   expect(tx.discountCode.findUnique).not.toHaveBeenCalled();
   expect(tx.$executeRaw).not.toHaveBeenCalled();

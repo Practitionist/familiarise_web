@@ -12,7 +12,7 @@ function row(over: Partial<ThreadRow> & { id: string }): ThreadRow {
   return {
     rootDocumentId: null,
     versionNo: 1,
-    uploadedByRole: "CONSULTEE",
+    uploadedByRole: "LEARNER",
     originalName: `${over.id}.pdf`,
     mimeType: "application/pdf",
     fileSize: 10,
@@ -38,7 +38,7 @@ describe("Documents library threads", () => {
           id: "r",
           rootDocumentId: "d",
           versionNo: 2,
-          uploadedByRole: "CONSULTANT",
+          uploadedByRole: "EXPERT",
           uploadedAt: new Date("2026-10-02T10:00:00Z"),
         }),
         row({

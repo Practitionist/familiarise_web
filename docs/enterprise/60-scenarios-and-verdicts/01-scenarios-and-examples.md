@@ -96,7 +96,7 @@ Each shows **setup → a booking → the leg(s) → the ledger posting → settl
 BOOKING  booking:<paymentId>
   Dr CASH(platform)                 150000   (employee card)
      Cr PLATFORM_FEE                 ...
-     Cr CONSULTANT_PAYABLE(expert)   ...
+     Cr EXPERT_PAYABLE(expert)   ...
      Cr GST_PAYABLE                  ...
 ```
 
@@ -126,7 +126,7 @@ INVOICE_PAID  invoicepaid:<invoiceId>
 BOOKING  booking:<paymentId>
   Dr ORG_RECEIVABLE(wipro)         400000
      Cr PLATFORM_FEE                40000   (10%)
-     Cr CONSULTANT_PAYABLE(expert) 360000   (90%, expert settles SELF)
+     Cr EXPERT_PAYABLE(expert) 360000   (90%, expert settles SELF)
      Cr GST_PAYABLE                 (per place-of-supply; omitted for clarity)
 ```
 
@@ -153,12 +153,12 @@ BOOKING  booking:<paymentId>
   Dr CASH(platform)                  200000   (the learner's card)
      Cr PLATFORM_FEE                  20000   (10%)
      Cr ORG_PAYABLE(learnpro)         20000   (10%)
-     Cr CONSULTANT_PAYABLE(expert)   160000   (80%)
+     Cr EXPERT_PAYABLE(expert)   160000   (80%)
 ```
 
 LearnPro's 10% → `OrganizationEarnings`; the expert's 80% → `ConsultantEarnings`. Settlement: `ORG_PAYOUT` to LearnPro, `PAYOUT` to the expert, each withholding TDS. **`PayoutRecipient = SELF`** — the expert is paid directly (contrast §5.5).
 
-> **Time-scoped rate cards:** if LearnPro bumps its card to 10/20/70 at month 3 (`bumpRateCard()`), earnings already created keep settling at their snapshot (`consultantBpsApplied = 8000`) — the bump never rewrites history ([booking-to-earnings §2](../../finance/50-b2b/03-rate-cards-and-overage.md)).
+> **Time-scoped rate cards:** if LearnPro bumps its card to 10/20/70 at month 3 (`bumpRateCard()`), earnings already created keep settling at their snapshot (`expertBpsApplied = 8000`) — the bump never rewrites history ([booking-to-earnings §2](../../finance/50-b2b/03-rate-cards-and-overage.md)).
 
 ### 5.5 Acme Advisory — HOST · salaried consultants (consulting firm as provider)
 
@@ -173,7 +173,7 @@ BOOKING  booking:<paymentId>
      Cr ORG_PAYABLE(acme)        850000   (85% = org 10% + consultant 75%, since payoutRecipient=ORGANIZATION)
 ```
 
-- **No `CONSULTANT_PAYABLE`** leg — the firm collects the consultant's share and pays the advisor through payroll, off-platform.
+- **No `EXPERT_PAYABLE`** leg — the firm collects the consultant's share and pays the advisor through payroll, off-platform.
 - `OrganizationEarnings` carries the full 85%; one `ORG_PAYOUT` settles it.
 
 This is the canonical agency / consulting-firm shape: the platform deals with the firm, the firm deals with its people. Set `payoutRecipient = ORGANIZATION` at expert approval ([expert-lifecycle](../30-programs-and-lifecycle/03-expert-lifecycle.md)).
@@ -190,7 +190,7 @@ TOPUP  topup:<orderId>
      Cr WALLET(iit-madras)  5000000
 ```
 
-After 3 top-ups the `WALLET` account owes ₹15,00,000; `walletBalance` cache = ₹15,00,000.
+After 3 top-ups the `WALLET` account owes ₹15,00,000; `walletBalancePaise` cache = 150_000_000 paise (₹15,00,000).
 
 **A booking (seed: 5 × ₹5,000 debits).** A student books IIT's faculty mentor for ₹5,000. IIT is **both** the sponsor (pays from wallet) **and** the host (earns the org share):
 
@@ -201,7 +201,7 @@ BOOKING  booking:<paymentId>
   Dr WALLET(iit-madras)              500000   (₹5,000 spent from the pool)
      Cr PLATFORM_FEE                  50000   (10%)
      Cr ORG_PAYABLE(iit-madras)       50000   (10% — IIT's host earnings)
-     Cr CONSULTANT_PAYABLE(mentor)   400000   (80%)
+     Cr EXPERT_PAYABLE(mentor)   400000   (80%)
 ```
 
 The HYBRID self-deal is visible: ₹5,000 leaves IIT's wallet, ₹500 returns as `ORG_PAYABLE` (host earnings), so IIT's net cost is ₹4,500; the mentor is owed ₹4,000; the platform keeps ₹500.
@@ -215,9 +215,9 @@ ORG_PAYOUT  orgpayout:<payoutId>
      Cr TDS_PAYABLE             <withheld>
 ```
 
-The mentor's `CONSULTANT_PAYABLE` settles the same way via `payout:<id>`.
+The mentor's `EXPERT_PAYABLE` settles the same way via `payout:<id>`.
 
-**After the seed (5 debits):** `walletBalance = ₹15,00,000 − ₹25,000 = ₹14,75,000`, exactly `-balance(WALLET account)` — `WALLET_BALANCE_DRIFT` passes.
+**After the seed (5 debits in `14a`, then one ₹5,000 booking in `14c`):** `walletBalancePaise = 150_000_000 − 2_500_000 − 500_000 = 147_000_000` paise (₹14,70,000), exactly `-balance(WALLET account)` — `WALLET_BALANCE_DRIFT` passes.
 
 ```mermaid
 sequenceDiagram
@@ -227,7 +227,7 @@ sequenceDiagram
   participant L as Ledger
   S->>CO: book mentor (₹5,000), org=iit-madras (WALLET)
   CO->>CO: walletDebit ₹5,000 (cache + guard)
-  CO->>L: BOOKING — Dr WALLET / Cr PLATFORM_FEE + ORG_PAYABLE(iit) + CONSULTANT_PAYABLE(mentor)
+  CO->>L: BOOKING — Dr WALLET / Cr PLATFORM_FEE + ORG_PAYABLE(iit) + EXPERT_PAYABLE(mentor)
   Note over L: sponsor flow (wallet out) + host flow (org earns) on ONE payment
 ```
 
@@ -266,7 +266,7 @@ Default card `platform=1000, org=1000, consultant=8000` bps; gross ₹10,000 = `
 ```
 platformFeePaise     = 1000000 * 1000 / 10000 = 100000
 orgSharePaise        = 1000000 * 1000 / 10000 = 100000
-consultantSharePaise = 1000000 * 8000 / 10000 = 800000
+expertSharePaise = 1000000 * 8000 / 10000 = 800000
 ```
 
 Integer division; any ±₹0.01 rounding remainder is absorbed in the platform line so the legs always sum to the gross. Splits are **basis points**, never floats ([money-model-overview](../../finance/20-ledger/01-double-entry-model.md)).
@@ -275,7 +275,7 @@ Integer division; any ±₹0.01 rounding remainder is absorbed in the platform l
 
 > **Hypothetical — not in the seed.** "Acmeware" is a fictional **product-based** software company (the seed's SPONSOR is the services enterprise Wipro, §5.2; the campus IIT, §5.6, is the only seeded CREDIT_POOL but it's WALLET-funded and never hits its cap). This scenario fills two gaps at once: the persona axis (a product company sponsoring its staff, distinct from a services firm / campus / provider / freelancer) **and** the only untold funding×program diagonal — **INVOICE · CREDIT_POOL** ([§3](#3-funding--program--what-the-program-adds) marks it valid; no worked example existed). Every field below maps to a real schema column; numbers are illustrative.
 
-**Setup.** Acmeware buys a coaching budget for its 60 product engineers, billed monthly in arrears (it has AP, not a prepaid float). `canSponsor=true, canHost=false`. `BillingAccount(fundingSource=INVOICE)`. A `CREDIT_POOL` program _"Acmeware IC Growth Pool"_ — `CreditPoolConfig`: **`creditBudgetPerCycle = 50_000`** (1 credit = ₹1, so a **₹50,000/month** budget — the cap is `creditBudgetPerCycle × 100 = 5_000_000` paise), `cycle = MONTHLY`, `overageBehavior = CHARGE_ORG`, `overageSurchargeBps = 1000` (10%), **`maxOveragePerCyclePaise = 1_000_000`** (₹10,000 breaker). Engineers are LEARNERs on one shared pool assignment; the meter is `ProgramAssignment.consumedPaise` against the ₹50,000 cap (CREDIT_POOL burns by **price**, not engagement count — contrast Wipro's `engagementsUsed`).
+**Setup.** Acmeware buys a coaching budget for its 60 product engineers, billed monthly in arrears (it has AP, not a prepaid float). `canSponsor=true, canHost=false`. `BillingAccount(fundingSource=INVOICE)`. A `CREDIT_POOL` program _"Acmeware IC Growth Pool"_ — `CreditPoolConfig`: **`creditBudgetPaise = 5_000_000`** (a **₹50,000/month** budget, stored as paise), `cycle = MONTHLY`, `overageBehavior = CHARGE_ORG`, `overageSurchargeBps = 1000` (10%), **`maxOveragePerCyclePaise = 1_000_000`** (₹10,000 breaker). Engineers are LEARNERs on one shared pool assignment; the meter is `ProgramAssignment.consumedPaise` against the ₹50,000 cap (CREDIT_POOL burns by **price**, not engagement count — contrast Wipro's `engagementsUsed`).
 
 **A covered booking (within budget).** With `consumedPaise = ₹46,000`, engineer Dev books a ₹3,000 session. `₹46,000 + ₹3,000 = ₹49,000 ≤ ₹50,000` — covered. Unlike a LICENSE seat (§5.3) or a covered LICENSED_SEAT (§5.2) which post **0**, an INVOICE-funded covered booking still **accrues** (the org owes for it at cycle close):
 
@@ -283,7 +283,7 @@ Integer division; any ±₹0.01 rounding remainder is absorbed in the platform l
 BOOKING  booking:<paymentId>
   Dr ORG_RECEIVABLE(acmeware)      300000   (INVOICE_ACCRUAL leg)
      Cr PLATFORM_FEE                30000   (10%)
-     Cr CONSULTANT_PAYABLE(expert) 270000   (90%, expert settles SELF)
+     Cr EXPERT_PAYABLE(expert) 270000   (90%, expert settles SELF)
 ```
 
 `recordBookingUtilization` increments `consumedPaise` (₹46,000 → ₹49,000) via the guarded conditional UPDATE (cap-check + increment can't race, [programs §schema](../30-programs-and-lifecycle/02-programs.md)) and writes the `UsageLedgerEntry(priceAtBookingPaise = 300000)` twin. Acmeware is `canHost=false`, so no `ORG_PAYABLE` leg — same collapse as §5.2.
@@ -304,7 +304,7 @@ BOOKING  booking:<paymentId>
   Dr ORG_RECEIVABLE(acmeware)      100000   (INVOICE_ACCRUAL — the ₹1,000 covered remainder)
   Dr ORG_RECEIVABLE(acmeware)      440000   (OVERAGE_INVOICE_ACCRUAL — the ₹4,400 marginal)
      Cr PLATFORM_FEE                54000    (10% of ₹5,400)
-     Cr CONSULTANT_PAYABLE(expert) 486000    (90%)
+     Cr EXPERT_PAYABLE(expert) 486000    (90%)
 ```
 
 `consumedPaise` saturates at the ₹50,000 cap; `BookingUtilization.wasOverage = true`; `OverageEvent(PENDING, basePaise=400000, surchargePaise=40000, marginalPaise=440000)`. At cycle close `settle-invoice-accruals` rolls both legs into one `OrganizationInvoice` and walks the event `PENDING → ACCRUED`; paying that invoice flips it → `CHARGED` ([§5.12](#512-overage-with-surcharge--circuit-breaker-v2) is the LICENSED_SEAT mirror of this exact mechanic).
@@ -386,7 +386,7 @@ Invariant on the `OverageEvent`: `coveredPaise + basePaise == booking price` and
 BOOKING  booking:<paymentId>
   Dr ORG_RECEIVABLE(wipro)        1177000   (OVERAGE_INVOICE_ACCRUAL leg)
      Cr PLATFORM_FEE              115000    (10%)
-     Cr CONSULTANT_PAYABLE(expert) 1035000  (90%, expert settles SELF)
+     Cr EXPERT_PAYABLE(expert) 1035000  (90%, expert settles SELF)
      Cr GST_PAYABLE                 27000   (GST on the surcharge)
 ```
 
@@ -414,12 +414,12 @@ The reminder cadence is **7-day intervals, capped at 3 reminders**, after which 
 
 ### 5.14 Wallet auto-top-up — low-balance notify (v2, NOTIFY-ONLY)
 
-**Seed-grounded shape (IIT Madras), hypothetical trigger.** IIT's WALLET `BillingAccount` carries `walletBalance = ₹14,75,000` (seed). The auto-top-up fields (`minBalancePaise`, `autoTopUpEnabled`, `autoTopUpAmountPaise`, `autoTopUpMandateId`, `autoTopUpLastFiredAt`) are all null/false on the seed — set `minBalancePaise = ₹1,00,000` to arm the floor, then imagine the balance drawn down below it.
+**Seed-grounded shape (IIT Madras), hypothetical trigger.** IIT's WALLET `BillingAccount` carries `walletBalancePaise = 147_000_000` paise, ₹14,70,000 (seed). The auto-top-up fields (`minBalancePaise`, `autoTopUpEnabled`, `autoTopUpAmountPaise`, `autoTopUpMandateId`, `autoTopUpLastFiredAt`) are all null/false on the seed — set `minBalancePaise = ₹1,00,000` to arm the floor, then imagine the balance drawn down below it.
 
 The **`wallet-low-balance`** cron (`jobs/billing/wallet-low-balance.ts`, GitHub Action `wallet-low-balance.yml`, **23:45 UTC = 05:15 IST**):
 
-1. Selects WALLET accounts with a non-null `minBalancePaise` whose `autoTopUpLastFiredAt` is null or > 24h old (the `walletBalance < minBalancePaise` compare can't be a Prisma column-compare, so it's narrowed here and checked in JS).
-2. Skips any whose live `walletBalance >= minBalancePaise`.
+1. Selects WALLET accounts with a non-null `minBalancePaise` whose `autoTopUpLastFiredAt` is null or > 24h old (the `walletBalancePaise < minBalancePaise` compare can't be a Prisma column-compare, so it's narrowed here and checked in JS).
+2. Skips any whose live `walletBalancePaise >= minBalancePaise`.
 3. **Claims** the row with a conditional `updateMany WHERE autoTopUpLastFiredAt = <value-read>` → stamp `now`. That stamp doubles as **idempotency gate + 24h notify cooldown** — a second replica / same-day re-run sees `count === 0` and skips, so the org is alerted at most once per day.
 4. Fires `notifyOrgWalletLow` (Novu) with the balance, the floor, and a deep link to the top-up surface. IIT's home action center shows "Wallet balance low → Top up."
 
@@ -455,7 +455,7 @@ Four seeded organizations cover every major org shape; use this map as a quick c
 | Org                         | Capability | Funding | Program                             | Money fact                        |
 | --------------------------- | ---------- | ------- | ----------------------------------- | --------------------------------- |
 | `wipro`                     | SPONSOR    | INVOICE | LICENSED_SEAT (200 seats, 12/cycle) | PO ₹50,00,000; seat ₹25,000/yr    |
-| `iit-madras`                | HYBRID     | WALLET  | CREDIT_POOL (10,000/mo)             | wallet ₹14,75,000 (3×₹5L − 5×₹5K) |
+| `iit-madras`                | HYBRID     | WALLET  | CREDIT_POOL (10,000/mo)             | wallet ₹14,70,000 (3×₹5L − 6×₹5K) |
 | `learnpro-academy`          | HOST       | —       | —                                   | 10/10/80 rate card                |
 | `arjun-anderson-coaching-…` | HOST       | —       | —                                   | solo consultant, dynamic slug     |
 

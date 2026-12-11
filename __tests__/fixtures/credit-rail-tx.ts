@@ -6,8 +6,8 @@
 /** A ₹1,000 list price paid wholly in credit, as the writer reads the payment. */
 export const CREDIT_FUNDED = {
   paymentIntent: "free_1730000000_abc",
-  amount: 0,
-  originalAmount: 100_000,
+  amountPaise: 0,
+  originalAmountPaise: 100_000,
 };
 
 /** The participant, credit-usage, revocation and refund delegates every credits-rail run touches. */
@@ -34,7 +34,7 @@ export function creditRailTxBase() {
       // Usage rows still consumed after a partial return; 0 makes it the completing one.
       count: jest.fn().mockResolvedValue(1),
     },
-    streamRevocationRetry: { updateMany: jest.fn(), createMany: jest.fn() },
+    streamRevocationOutbox: { updateMany: jest.fn(), createMany: jest.fn() },
     appointment: { findUnique: jest.fn() },
     appointmentOccurrence: { findMany: jest.fn(), count: jest.fn() },
     refund,
@@ -47,7 +47,7 @@ export function creditStillConsumed(usage: Record<string, jest.Mock>): void {
   if (!aggregate)
     throw new Error("the tx double has no referralCreditUsage.aggregate");
   aggregate.mockResolvedValue({
-    _sum: { amount: 118_000 },
+    _sum: { amountPaise: 118_000 },
     _count: { _all: 1 },
   });
 }

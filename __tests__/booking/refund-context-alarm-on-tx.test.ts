@@ -20,7 +20,7 @@ import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
 it("records the alarm with the transaction client it was handed", async () => {
   const payment = (id: string) => ({
     id,
-    amount: 50_000,
+    amountPaise: 50_000,
     paymentIntent: `order_${id}`,
     refunds: [],
     disputes: [],
@@ -30,8 +30,8 @@ it("records the alarm with the transaction client it was handed", async () => {
       findFirst: jest.fn(async () => ({
         id: "appt-1",
         cancellationPolicy: null,
-        payment: [payment("pay-1"), payment("pay-2")],
-        subscription: null,
+        payments: [payment("pay-1"), payment("pay-2")],
+        mentorship: null,
         occurrences: [],
       })),
     },

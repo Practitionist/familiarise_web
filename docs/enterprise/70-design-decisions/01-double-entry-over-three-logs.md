@@ -94,7 +94,7 @@ The real cost we pay is write amplification. Every cash event now writes a
 balance snapshot is maintained: `postLedgerTxn` writes only those rows, and
 balances are summed from the journal when read. We also accept one
 principled exception to "balances are derived":
-`BillingAccount.walletBalance` survives as a cache so the booking
+`BillingAccount.walletBalancePaise` survives as a cache so the booking
 overdraft guard can be a single conditional
 `UPDATE … WHERE walletBalance >= amount`. The reconciler asserts it
 against `balance(WALLET)` via `WALLET_BALANCE_DRIFT`.
@@ -110,8 +110,8 @@ The empirical gate that justified deleting the old logs was the reconciler
 returning `ok: true` with zero findings across a full database reseed on
 the journal (`db7d4649`). Revisit this decision only if that gate stops
 being cheap to re-prove — for example, if a future multi-currency ledger
-makes a single `Σdebit == Σcredit` insufficient (today the
-`ledger_account_currency_inr` CHECK in `prisma/sql/check-constraints.sql`
-keeps the journal INR-only precisely so the invariant stays this simple). Until then, any change that reintroduces a
+makes a single `Σdebit == Σcredit` insufficient (today no ledger account or
+money row stores a currency, `docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`, so the journal is INR-only
+by construction and the invariant stays this simple). Until then, any change that reintroduces a
 parallel money log should be treated as reversing this ADR and must say so
 explicitly.

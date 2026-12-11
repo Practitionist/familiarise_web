@@ -41,7 +41,7 @@ async function run() {
     where: { appointment: { isNot: null }, status: "SCHEDULED" },
     include: {
       webinarPlan: {
-        include: { consultantProfile: { select: { userId: true } } },
+        include: { expertProfile: { select: { userId: true } } },
       },
       appointment: {
         include: {
@@ -60,7 +60,7 @@ async function run() {
     process.exit(0);
   }
 
-  const consultantUserId = webinar.webinarPlan.consultantProfile?.userId;
+  const consultantUserId = webinar.webinarPlan.expertProfile?.userId;
   const enrolledUserIds = new Set<string>(
     webinar.appointment.participants.map((seat) => seat.userId),
   );
@@ -71,9 +71,9 @@ async function run() {
   // Stormers: consultees not already enrolled.
   const stormers = await prisma.user.findMany({
     where: {
-      role: "CONSULTEE",
+      role: "USER",
       id: { notIn: Array.from(enrolledUserIds) },
-      consulteeProfile: { isNot: null },
+      learnerProfile: { isNot: null },
     },
     select: { id: true, email: true },
     take: STORM_SIZE,
@@ -187,7 +187,7 @@ async function run() {
     // legs-sum trigger sees the payment gone at commit. Fenced so a failure
     // never aborts the enrollment cleanup below.
     try {
-      await prisma.consultantEarnings.deleteMany({
+      await prisma.expertEarnings.deleteMany({
         where: { paymentId: { in: paymentIds } },
       });
       await prisma.organizationEarnings.deleteMany({

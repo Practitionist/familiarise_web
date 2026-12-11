@@ -23,8 +23,11 @@
 -- (Payment + legs in one tx) never see a half-written state. Row-level per
 -- Postgres constraint-trigger rules; each fired row re-checks its whole
 -- payment, which is idempotent when several rows commit together.
+--
+-- Every function pins `SET search_path = public, pg_temp`, so its bare names
+-- resolve in public and a session temp table can never stand in for them.
 
-CREATE OR REPLACE FUNCTION assert_payment_legs_ok(p_payment_id TEXT) RETURNS void AS $$
+CREATE OR REPLACE FUNCTION assert_payment_legs_ok(p_payment_id UUID) RETURNS void AS $$
 DECLARE
   v_amount BIGINT;
   v_funding_sum BIGINT;
@@ -33,7 +36,7 @@ DECLARE
   v_non_license_count BIGINT;
   r RECORD;
 BEGIN
-  SELECT "amount" INTO v_amount FROM "Payment" WHERE "id" = p_payment_id;
+  SELECT "amountPaise" INTO v_amount FROM "Payment" WHERE "id" = p_payment_id;
   IF NOT FOUND THEN
     RETURN; -- payment already gone (cascade delete) — nothing to guard
   END IF;
@@ -91,7 +94,7 @@ BEGIN
     END IF;
   END LOOP;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 -- #1205-triage — a leg RE-PARENTING must validate BOTH payments: moving one
 -- leg from payment A to B can leave A under-funded while B validates clean.
@@ -113,7 +116,7 @@ BEGIN
   END IF;
   RETURN NULL;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 DROP TRIGGER IF EXISTS payment_legs_sum_to_amount ON "PaymentLeg";
 -- SPLIT
@@ -132,12 +135,12 @@ BEGIN
   PERFORM assert_payment_legs_ok(NEW.id);
   RETURN NULL;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 DROP TRIGGER IF EXISTS payment_amount_vs_legs ON "Payment";
 -- SPLIT
 CREATE CONSTRAINT TRIGGER payment_amount_vs_legs
-  AFTER INSERT OR UPDATE OF "amount" ON "Payment"
+  AFTER INSERT OR UPDATE OF "amountPaise" ON "Payment"
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW
   EXECUTE FUNCTION assert_payment_legs_on_payment_update();
@@ -145,18 +148,17 @@ CREATE CONSTRAINT TRIGGER payment_amount_vs_legs
 -- I-3: what left a payment never exceeds what came in. A Refund write commits only
 -- while Σ SUCCEEDED+PENDING refunds plus what the bank took on ended disputes stay
 -- ≤ Payment.amount. A LOST, CHARGE_REFUNDED or CLOSED dispute counts its recorded
--- deduction, 0 included; with none recorded, LOST and CHARGE_REFUNDED count the whole
--- amount and CLOSED counts 0, as runtimes that store no deduction read a closure.
+-- deduction, 0 included, and its whole amount while none is recorded.
 -- Dispute writes are not guarded: a chargeback verdict is the provider's and must
 -- always be storable.
-CREATE OR REPLACE FUNCTION assert_payment_refunds_within_amount(p_payment_id TEXT) RETURNS void AS $$
+CREATE OR REPLACE FUNCTION assert_payment_refunds_within_amount(p_payment_id UUID) RETURNS void AS $$
 DECLARE
   v_amount BIGINT;
   v_refunded BIGINT;
   v_charged_back BIGINT;
 BEGIN
   -- Concurrent refund commits on one payment serialize here, so each sees the other's row.
-  SELECT "amount" INTO v_amount FROM "Payment" WHERE "id" = p_payment_id FOR UPDATE;
+  SELECT "amountPaise" INTO v_amount FROM "Payment" WHERE "id" = p_payment_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN;
   END IF;
@@ -166,11 +168,7 @@ BEGIN
   WHERE "paymentId" = p_payment_id
     AND "status" IN ('SUCCEEDED', 'PENDING');
 
-  SELECT COALESCE(SUM(CASE
-    WHEN "deductedAmountPaise" IS NOT NULL THEN "deductedAmountPaise"
-    WHEN "status" IN ('LOST', 'CHARGE_REFUNDED') THEN "amountPaise"
-    ELSE 0
-  END), 0) INTO v_charged_back
+  SELECT COALESCE(SUM(COALESCE("deductedAmountPaise", "amountPaise")), 0) INTO v_charged_back
   FROM "Dispute"
   WHERE "paymentId" = p_payment_id
     AND "status" IN ('LOST', 'CHARGE_REFUNDED', 'CLOSED');
@@ -181,7 +179,7 @@ BEGIN
       USING ERRCODE = 'check_violation';
   END IF;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 CREATE OR REPLACE FUNCTION assert_payment_refunds_on_write() RETURNS trigger AS $$
 BEGIN
@@ -191,7 +189,7 @@ BEGIN
   PERFORM assert_payment_refunds_within_amount(NEW."paymentId");
   RETURN NULL;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 DROP TRIGGER IF EXISTS payment_refunds_within_amount ON "Refund";
 -- SPLIT

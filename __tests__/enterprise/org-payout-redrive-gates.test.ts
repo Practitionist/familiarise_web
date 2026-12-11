@@ -108,7 +108,7 @@ const mockConsultantPayoutFindFirst = jest.fn(
   async (_a: { where: Where }): Promise<Row | null> => null,
 );
 const mockDb = strict("prisma", {
-  consultantPayout: strict("prisma.consultantPayout", {
+  expertPayout: strict("prisma.expertPayout", {
     findFirst: (a: { where: Where }) => mockConsultantPayoutFindFirst(a),
   }),
   organizationPayout: strict("prisma.organizationPayout", {
@@ -209,7 +209,7 @@ const mockDb = strict("prisma", {
   }),
   // Two administrators, so maker-checker applies.
   user: strict("prisma.user", { count: jest.fn(async () => 2) }),
-  failedEmail: strict("prisma.failedEmail", {}),
+  emailOutbox: strict("prisma.emailOutbox", {}),
   orgAuditLog: strict("prisma.orgAuditLog", {
     create: (a: { data: Row }) => mockAuditCreate(a),
   }),
@@ -265,6 +265,7 @@ const getAccountBalance = jest.fn();
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
   isRazorpayPayoutsConfigured: () => true,
+  missingLivePayoutSettings: () => [],
   getRazorpayPayoutsService: () => ({
     listPayouts: (...a: unknown[]) => listPayouts(...a),
     fetchPayout: (...a: unknown[]) => fetchPayout(...a),
@@ -306,7 +307,6 @@ function addPayout(id: string, over: Row = {}): Row {
     netPayoutPaise: 4_000_000,
     currency: "INR",
     paymentGateway: "RAZORPAY",
-    payoutReference: null,
     platformHeldAt: null,
     approvedBy: "admin_1",
     orgApprovedBy: "user_owner",
@@ -323,7 +323,7 @@ function addPayout(id: string, over: Row = {}): Row {
     orgPayoutAccount: {
       status: "VERIFIED",
       razorpayFundAccountId: "fa_org",
-      payoutsAllowedAfter: null,
+      payoutsAllowedFromAt: null,
       payoutsFrozenAt: null,
       updatedAt: new Date(Date.now() - 72 * HOUR),
     },
@@ -1132,7 +1132,7 @@ describe("before the claim, a refusing account check fails the payout", () => {
     [
       "changed after mint",
       {
-        payoutsAllowedAfter: new Date(
+        payoutsAllowedFromAt: new Date(
           Date.now() - 2 * HOUR + PAYOUT_ACCOUNT_COOLING_OFF_MS,
         ),
       },
@@ -1182,7 +1182,7 @@ describe("before the claim, a refusing account check fails the payout", () => {
     [
       "an account change",
       (a: Row) => {
-        a.payoutsAllowedAfter = new Date(
+        a.payoutsAllowedFromAt = new Date(
           Date.now() + PAYOUT_ACCOUNT_COOLING_OFF_MS,
         );
       },
@@ -1321,12 +1321,7 @@ describe("one report per run, however many payouts", () => {
       ["APPROVED", "APPROVED"],
       "RAZORPAYX_BALANCE_INSUFFICIENT",
     ],
-    [
-      "unknown",
-      null,
-      ["PROCESSING", "PROCESSING"],
-      "RAZORPAYX_BALANCE_UNKNOWN",
-    ],
+    ["unknown", null, ["APPROVED", "APPROVED"], "RAZORPAYX_BALANCE_UNKNOWN"],
   ])(
     "a %s balance on two payouts produces one report",
     async (_label, balance, statuses, summary) => {
@@ -1337,7 +1332,7 @@ describe("one report per run, however many payouts", () => {
       await processPendingOrgPayouts();
 
       expect(mockPayouts.map((p) => p.status)).toEqual(statuses);
-      expect(createPayout).toHaveBeenCalledTimes(balance === null ? 2 : 0);
+      expect(createPayout).not.toHaveBeenCalled();
       expect(recordSystemErrorSafe).toHaveBeenCalledTimes(1);
       expect(recordSystemErrorSafe.mock.calls[0][0]).toMatchObject({
         summary: expect.stringContaining(summary),
@@ -1362,7 +1357,7 @@ const changes: Array<[string, (a: Row) => void]> = [
   [
     "an account change",
     (a) => {
-      a.payoutsAllowedAfter = new Date(
+      a.payoutsAllowedFromAt = new Date(
         Date.now() + PAYOUT_ACCOUNT_COOLING_OFF_MS,
       );
     },

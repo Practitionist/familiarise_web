@@ -8,25 +8,41 @@ import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { loadScript, reportPaymentsError } from "@/app/checkout/plans/utils";
 import { useCheckoutFlags } from "@/app/checkout/components/CheckoutFlags";
 import { buildCheckoutOptions } from "@/lib/payments/client/checkout-options";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
-import { errorMessageFromBody } from "@/lib/fetch-helpers";
+import { apiErrorSchema, errorMessageFromBody } from "@/lib/fetch-helpers";
+import { ErrorTypes } from "@/lib/errors/classification/payment-error-classification";
+import { getErrorToast } from "@/lib/errors/mapping/payment-error-toast-map";
 import { useSession } from "@/lib/auth-client";
-import { BuyerFileList } from "@/components/digital-products/BuyerFileList";
+import { BuyerFilesWithReview } from "@/components/digital-products/reviews/BuyerFilesWithReview";
+import type { BuyerReviewState } from "@/lib/digital-products/review-display";
 import type {
   BuyerFile,
   RemovedBuyerFile,
 } from "@/lib/digital-products/buyer-files";
+import type { ProductSectionHeading } from "@/lib/digital-products/sections";
 import { ownProductNotice } from "@/lib/digital-products/constants";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import type { DigitalProductQuote } from "@/lib/payments/pricing/digital-product-price";
+import type { PurchaseDigitalProductBody } from "@/schemas/digital-products";
+import {
+  EARLIER_PRICE_NOTE,
+  PriceWithEarlier,
+  useEarlierPriceShown,
+} from "@/components/digital-products/StruckPrice";
 
 export type ProductViewer =
   | { kind: "signed-out" }
-  | { kind: "owner" }
+  | {
+      kind: "owner";
+      /** False when buyers cannot buy it now: archived, or its organisation is not selling. */
+      onSale?: boolean;
+    }
   | {
       kind: "buyer";
       name?: string;
@@ -38,8 +54,11 @@ export type ProductViewer =
       kind: "owned";
       libraryHref: string | null;
       free: boolean;
+      /** Paid and not yet played or downloaded. */
+      refundable: boolean;
       files: BuyerFile[];
       removed: RemovedBuyerFile[];
+      sections: ProductSectionHeading[];
     };
 
 const orderSchema = z.object({
@@ -58,6 +77,8 @@ const purchaseStatusSchema = z.object({
 });
 type PurchaseStatus = z.infer<typeof purchaseStatusSchema>["data"]["status"];
 
+const MEMBERS_ONLY =
+  "This product is sold only to the organisation's active members.";
 const POLL_FIRST_MS = 1_000;
 const POLL_MAX_MS = 5_000;
 const CONFIRM_BUDGET_MS = 60_000;
@@ -125,6 +146,9 @@ export function ProductPurchasePanel({
   title,
   quote,
   viewer,
+  earlierTotalPaise = null,
+  review = null,
+  earlierUntil = null,
 }: Readonly<{
   productId: string;
   slug: string;
@@ -132,6 +156,12 @@ export function ProductPurchasePanel({
   /** Null for a free product; the server derives it as the purchase route would charge. */
   quote: DigitalProductQuote | null;
   viewer: ProductViewer;
+  /** The recorded earlier price as this buyer's total, struck through beside the current one. */
+  earlierTotalPaise?: number | null;
+  /** The holder's own review and whether they may write one; null for anyone else. */
+  review?: BuyerReviewState | null;
+  /** When the earlier price stops showing (ISO), so a tab left open drops it. */
+  earlierUntil?: string | null;
 }>) {
   const router = useRouter();
   const { data: session } = useSession();
@@ -143,10 +173,16 @@ export function ProductPurchasePanel({
   const { toast } = useToast();
   const { emiEnabled } = useCheckoutFlags();
   const [busy, setBusy] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
   const [confirming, setConfirming] = useState(false);
   /** A purchase checkout reported paid that is not confirmed yet. */
   const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
   const isFree = quote === null;
+  const earlierShown = useEarlierPriceShown(earlierUntil);
+  const earlierText =
+    earlierShown && earlierTotalPaise !== null
+      ? formatCurrencyAmount(earlierTotalPaise, "INR")
+      : null;
   const priceText = quote
     ? formatCurrencyAmount(quote.totalPaise, "INR")
     : "Free";
@@ -157,6 +193,18 @@ export function ProductPurchasePanel({
       description,
       variant: "destructive",
     });
+  /** A refused buy or claim: the members-only refusal has its own words. */
+  const refused = (body: unknown, fallback: string) => {
+    const parsed = apiErrorSchema.safeParse(body);
+    if (parsed.success && parsed.data.code === "ORG_MEMBERSHIP_REQUIRED") {
+      toast({
+        ...getErrorToast(ErrorTypes.ORG_MEMBERSHIP_REQUIRED, MEMBERS_ONLY),
+        variant: "destructive",
+      });
+      return;
+    }
+    failed(errorMessageFromBody(body, fallback));
+  };
 
   const settle = async (purchaseId: string) => {
     setBusy(true);
@@ -195,7 +243,7 @@ export function ProductPurchasePanel({
       );
       const body: unknown = await res.json().catch(() => null);
       if (!res.ok) {
-        failed(errorMessageFromBody(body, "Couldn't add it to your library."));
+        refused(body, "Couldn't add it to your library.");
         router.refresh();
         return;
       }
@@ -212,11 +260,17 @@ export function ProductPurchasePanel({
     try {
       const res = await fetchWithIdentity(
         `/api/digital-products/${encodeURIComponent(productId)}/purchase`,
-        { method: "POST" },
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            refundWindowAcknowledged: true,
+          } satisfies PurchaseDigitalProductBody),
+        },
       );
       const body: unknown = await res.json().catch(() => null);
       if (!res.ok) {
-        failed(errorMessageFromBody(body, "Couldn't start the payment."));
+        refused(body, "Couldn't start the payment.");
         router.refresh();
         return;
       }
@@ -292,21 +346,40 @@ export function ProductPurchasePanel({
             <Link href={viewer.libraryHref}>Open library</Link>
           </Button>
         )}
-        <BuyerFileList
+        <BuyerFilesWithReview
           productId={productId}
-          files={viewer.files}
-          removed={viewer.removed}
-          free={viewer.free}
+          files={{
+            files: viewer.files,
+            removed: viewer.removed,
+            sections: viewer.sections,
+            free: viewer.free,
+            refundable: viewer.refundable,
+          }}
+          review={review ?? null}
         />
       </div>
+    );
+  }
+
+  if (viewer.kind === "owner" && viewer.onSale === false) {
+    return (
+      <p className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
+        This product is not on sale, so no one can buy it here. Buyers who hold
+        it keep their files.
+      </p>
     );
   }
 
   return (
     <div className="space-y-3">
       <div>
-        <p className="text-2xl font-semibold">{priceText}</p>
+        <p className="text-2xl font-semibold">
+          <PriceWithEarlier current={priceText} earlier={earlierText} />
+        </p>
         {quote && <PriceBreakdown quote={quote} />}
+        {earlierText !== null && (
+          <p className="text-xs text-muted-foreground">{EARLIER_PRICE_NOTE}</p>
+        )}
       </div>
       {viewer.kind === "signed-out" && (
         <Button asChild className="w-full">
@@ -335,10 +408,27 @@ export function ProductPurchasePanel({
           , so it is no longer in your library. You can buy it again.
         </p>
       )}
+      {viewer.kind === "buyer" && !isFree && (
+        <div className="flex items-start gap-2.5">
+          <Checkbox
+            id="refund-window-ack"
+            checked={acknowledged}
+            onCheckedChange={(next) => setAcknowledged(next === true)}
+            className="mt-0.5"
+          />
+          <Label
+            htmlFor="refund-window-ack"
+            className="cursor-pointer text-sm font-normal leading-snug"
+          >
+            I understand the refund window ends when I first play or download a
+            file
+          </Label>
+        </div>
+      )}
       {viewer.kind === "buyer" && (
         <Button
           className="w-full"
-          disabled={busy}
+          disabled={busy || (!isFree && !acknowledged)}
           onClick={() => void (isFree ? claim() : buy())}
         >
           {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
@@ -364,7 +454,7 @@ export function ProductPurchasePanel({
       <p className="text-xs text-muted-foreground">
         {isFree
           ? "Free to download once it's in your library."
-          : "One payment, lifetime access. Refundable until your first download."}
+          : "One payment, lifetime access. Refundable until you first play or download a file."}
       </p>
     </div>
   );

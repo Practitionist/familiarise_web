@@ -16,7 +16,7 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Building2, Plus } from "lucide-react";
-import type { FundingSource, MemberRole, OrgStatus } from "@prisma/client";
+import type { FundingSource, OrgRole, OrgStatus } from "@prisma/client";
 
 import {
   DashboardHeader,
@@ -45,7 +45,7 @@ import { NotActiveGroup } from "../NotActiveGroup";
 
 interface OrgMembershipRow {
   membershipId: string;
-  role: MemberRole;
+  role: OrgRole;
   status: string;
   organization: {
     id: string;
@@ -57,7 +57,7 @@ interface OrgMembershipRow {
     canHost: boolean;
     billingAccount: {
       fundingSource: FundingSource;
-      walletBalance: number | null;
+      walletBalancePaise: number | null;
       minBalancePaise?: number | null;
       currency: string;
     } | null;
@@ -65,14 +65,13 @@ interface OrgMembershipRow {
 }
 
 /** Group order: the roles that run an org first. */
-const ROLE_ORDER: MemberRole[] = [
+const ROLE_ORDER: OrgRole[] = [
   "OWNER",
   "MAINTAINER",
   "BILLING_ADMIN",
   "MANAGER",
   "SUPPORT",
-  "EXPERT",
-  "LEARNER",
+  "MEMBER",
 ];
 
 async function fetchOrgs(): Promise<{ data: OrgMembershipRow[] }> {
@@ -83,12 +82,12 @@ async function fetchOrgs(): Promise<{ data: OrgMembershipRow[] }> {
 
 function formatWalletSuffix(
   funding: string,
-  walletBalance: number | null,
+  walletBalancePaise: number | null,
   currency: string,
 ): string {
   if (funding !== "WALLET") return "";
-  if (walletBalance !== null) {
-    return ` · ${formatCurrencyAmount(walletBalance, currency)}`;
+  if (walletBalancePaise !== null) {
+    return ` · ${formatCurrencyAmount(walletBalancePaise, currency)}`;
   }
   return " · not yet funded";
 }
@@ -97,14 +96,14 @@ function OrgCard({ row }: Readonly<{ row: OrgMembershipRow }>) {
   const org = row.organization;
   const kind = deriveCapabilityKind(org.canSponsor, org.canHost);
   const funding = org.billingAccount?.fundingSource ?? null;
-  const walletBalance = org.billingAccount?.walletBalance ?? null;
+  const walletBalancePaise = org.billingAccount?.walletBalancePaise ?? null;
   const minBalancePaise = org.billingAccount?.minBalancePaise ?? null;
   const currency = org.billingAccount?.currency ?? "INR";
   const isLowWallet =
     funding === "WALLET" &&
-    walletBalance !== null &&
+    walletBalancePaise !== null &&
     minBalancePaise !== null &&
-    walletBalance < minBalancePaise;
+    walletBalancePaise < minBalancePaise;
   return (
     // The bare org route lands each role on its own page.
     <Link
@@ -133,7 +132,7 @@ function OrgCard({ row }: Readonly<{ row: OrgMembershipRow }>) {
         {funding && (
           <Badge variant="outline">
             {FUNDING_SOURCE_LABEL[funding]}
-            {formatWalletSuffix(funding, walletBalance, currency)}
+            {formatWalletSuffix(funding, walletBalancePaise, currency)}
           </Badge>
         )}
         {isLowWallet && (

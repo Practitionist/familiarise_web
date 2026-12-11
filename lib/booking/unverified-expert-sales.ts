@@ -47,7 +47,7 @@ export const EXPERT_UNAVAILABLE_REASON = "EXPERT_UNAVAILABLE";
 export interface EndedSale {
   kind: "consultation" | "subscription" | "trial" | "seat";
   /** The booking's type, as the learner's notice names it. */
-  appointmentType: "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS";
+  appointmentType: "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
   id: string;
   appointmentId: string | null;
   organizationId: string | null;
@@ -93,11 +93,19 @@ export function openSaleOrdersWhere(
     paymentStatus: PaymentStatus.PENDING,
     appointment: {
       OR: [
-        { consultation: { consultationPlan: { consultantProfileId } } },
-        { subscription: { subscriptionPlan: { consultantProfileId } } },
-        { trial: { consultantProfileId } },
-        { webinar: { webinarPlan: { consultantProfileId } } },
-        { class: { classPlan: { consultantProfileId } } },
+        {
+          consultation: {
+            consultationPlan: { expertProfileId: consultantProfileId },
+          },
+        },
+        {
+          mentorship: {
+            mentorshipPlan: { expertProfileId: consultantProfileId },
+          },
+        },
+        { trial: { expertProfileId: consultantProfileId } },
+        { webinar: { webinarPlan: { expertProfileId: consultantProfileId } } },
+        { class: { classPlan: { expertProfileId: consultantProfileId } } },
       ],
     },
   };
@@ -124,12 +132,12 @@ const PARTIES = {
 const PLAN = {
   select: {
     title: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 
 const NO_SUCCEEDED_PAYMENT = {
-  payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+  payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
 } as const;
 /** No captured payment: a request with no appointment yet has none either. */
 const UNPAID_REQUEST = {
@@ -144,7 +152,7 @@ type Booking = {
 } | null;
 type PlanNames = {
   title: string;
-  consultantProfile: { user: { name: string | null } } | null;
+  expertProfile: { user: { name: string | null } } | null;
 };
 
 interface EndingContext {
@@ -159,8 +167,8 @@ interface EndingContext {
 
 const NOTICE_TYPE = {
   consultation: "CONSULTATION",
-  subscription: "SUBSCRIPTION",
-  trial: "SUBSCRIPTION",
+  subscription: "MENTORSHIP",
+  trial: "MENTORSHIP",
 } as const;
 
 function saleOf(
@@ -180,7 +188,7 @@ function saleOf(
     organizationId: booking?.organizationId ?? null,
     learnerUserId: party.user.id,
     learnerName: party.user.name || "User",
-    expertName: plan.consultantProfile?.user.name || "Consultant",
+    expertName: plan.expertProfile?.user.name || "Consultant",
     planTitle: plan.title,
     startsAt: booking?.occurrences[0]?.startsAt ?? null,
     orderExisted,
@@ -247,15 +255,21 @@ async function expireOrders(
 async function oneOnOneSales(
   ctx: EndingContext,
   consultantProfileId: string,
-  where: Prisma.ConsultationWhereInput & Prisma.SubscriptionWhereInput,
+  where: Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput,
 ) {
   const consultations = await ctx.tx.consultation.findMany({
-    where: { ...where, consultationPlan: { consultantProfileId } },
+    where: {
+      ...where,
+      consultationPlan: { expertProfileId: consultantProfileId },
+    },
     select: { ...PARTIES, consultationPlan: PLAN },
   });
-  const subscriptions = await ctx.tx.subscription.findMany({
-    where: { ...where, subscriptionPlan: { consultantProfileId } },
-    select: { ...PARTIES, subscriptionPlan: PLAN },
+  const subscriptions = await ctx.tx.mentorship.findMany({
+    where: {
+      ...where,
+      mentorshipPlan: { expertProfileId: consultantProfileId },
+    },
+    select: { ...PARTIES, mentorshipPlan: PLAN },
   });
   return [
     ...consultations.map((r) => ({
@@ -266,7 +280,7 @@ async function oneOnOneSales(
     ...subscriptions.map((r) => ({
       kind: "subscription" as const,
       row: r,
-      plan: r.subscriptionPlan,
+      plan: r.mentorshipPlan,
     })),
   ];
 }
@@ -349,7 +363,7 @@ async function declineOpenRequests(
         ctx.tx,
         kind === "consultation"
           ? { consultationId: row.id }
-          : { subscriptionId: row.id },
+          : { mentorshipId: row.id },
         ctx.actorUserId,
       ),
     );
@@ -374,16 +388,16 @@ async function releaseTrialHolds(
 ): Promise<void> {
   const trials = await ctx.tx.trial.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: TrialStatus.AWAITING_PAYMENT,
       paymentId: null,
     },
     select: {
       id: true,
-      consulteeProfile: {
+      learnerProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
-      subscriptionPlan: PLAN,
+      mentorshipPlan: PLAN,
       appointment: {
         select: { id: true, organizationId: true, occurrences: FIRST_SESSION },
       },
@@ -406,7 +420,7 @@ async function releaseTrialHolds(
           paymentId: null,
           NOT: {
             appointment: {
-              is: { payment: { some: { paymentStatus: "SUCCEEDED" } } },
+              is: { payments: { some: { paymentStatus: "SUCCEEDED" } } },
             },
           },
         },
@@ -432,9 +446,9 @@ async function releaseTrialHolds(
         "trial",
         NOTICE_TYPE.trial,
         trial.id,
-        trial.consulteeProfile,
+        trial.learnerProfile,
         trial.appointment,
-        trial.subscriptionPlan,
+        trial.mentorshipPlan,
         orders.orderExisted,
       ),
     );
@@ -448,14 +462,16 @@ async function releaseUnpaidSeats(
 ): Promise<void> {
   const seats = await ctx.tx.appointmentParticipant.findMany({
     where: {
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "HELD",
       NOT: { payment: { is: { paymentStatus: PaymentStatus.SUCCEEDED } } },
       appointment: {
         deletedAt: null,
         OR: [
-          { webinar: { webinarPlan: { consultantProfileId } } },
-          { class: { classPlan: { consultantProfileId } } },
+          {
+            webinar: { webinarPlan: { expertProfileId: consultantProfileId } },
+          },
+          { class: { classPlan: { expertProfileId: consultantProfileId } } },
         ],
       },
     },
@@ -518,7 +534,7 @@ async function releaseUnpaidSeats(
 export async function endUnpaidSalesInTx(
   tx: Tx,
   args: {
-    consultantProfileId: string;
+    expertProfileId: string;
     actorUserId: string;
     cleared: ReadonlyMap<string, string>;
     asked: ReadonlySet<string>;
@@ -537,10 +553,7 @@ export async function endUnpaidSalesInTx(
     holdNotices: [],
   };
   // Locked first, so a verification approval waits and a re-verified expert's sales stay.
-  const standing = await readExpertStandingForShare(
-    tx,
-    args.consultantProfileId,
-  );
+  const standing = await readExpertStandingForShare(tx, args.expertProfileId);
   if (standing && isPublicExpertProfile(standing)) {
     out.skipped = true;
     return out;
@@ -552,9 +565,9 @@ export async function endUnpaidSalesInTx(
     asked: args.asked,
     out,
   };
-  await closeApprovedLinks(ctx, args.consultantProfileId);
-  await declineOpenRequests(ctx, args.consultantProfileId);
-  await releaseTrialHolds(ctx, args.consultantProfileId);
-  await releaseUnpaidSeats(ctx, args.consultantProfileId);
+  await closeApprovedLinks(ctx, args.expertProfileId);
+  await declineOpenRequests(ctx, args.expertProfileId);
+  await releaseTrialHolds(ctx, args.expertProfileId);
+  await releaseUnpaidSeats(ctx, args.expertProfileId);
   return out;
 }

@@ -15,14 +15,14 @@
 type Actor = {
   id: string;
   role: "USER" | "ADMIN";
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
 };
 const ACTORS: Record<string, Actor> = {
-  manager: { id: "u_mgr", role: "USER", consultantProfileId: null },
-  member: { id: "u_member", role: "USER", consultantProfileId: null },
-  otherOrg: { id: "u_other", role: "USER", consultantProfileId: null },
-  consultant: { id: "u_cp", role: "USER", consultantProfileId: "cp_x" },
-  operator: { id: "u_admin", role: "ADMIN", consultantProfileId: null },
+  manager: { id: "u_mgr", role: "USER", expertProfileId: null },
+  member: { id: "u_member", role: "USER", expertProfileId: null },
+  otherOrg: { id: "u_other", role: "USER", expertProfileId: null },
+  consultant: { id: "u_cp", role: "USER", expertProfileId: "cp_x" },
+  operator: { id: "u_admin", role: "ADMIN", expertProfileId: null },
 };
 // null is a signed-out caller.
 let mockActor: Actor | null = ACTORS.manager;
@@ -68,7 +68,7 @@ const memberships: Record<string, { status: string; role: string }> = {
 };
 const mockProduct = {
   id: "dp_org",
-  consultantProfileId: null,
+  expertProfileId: null,
   organizationId: "org_a",
   organization: { slug: "org-a" },
   slug: "org-guide",
@@ -110,7 +110,7 @@ function mockMatches(where: Record<string, unknown>): boolean {
         );
       }
       case "id":
-      case "consultantProfileId":
+      case "expertProfileId":
       case "organizationId":
       case "status":
       case "visibility":
@@ -133,6 +133,7 @@ function mockMatches(where: Record<string, unknown>): boolean {
 jest.mock("../../lib/prisma", () => {
   const product = {
     findUnique: async () => ({ ...mockProduct }),
+    findUniqueOrThrow: async () => ({ ...mockProduct }),
     findFirst: async ({ where }: { where: Record<string, unknown> }) =>
       mockMatches(where) ? { ...mockProduct } : null,
     findMany: async () => [],
@@ -191,7 +192,7 @@ jest.mock("../../lib/prisma", () => {
         mimeType: mockAccess.mimeType,
         durationSeconds: 600,
         product: {
-          consultantProfileId: null,
+          expertProfileId: null,
           organizationId: "org_a",
           takenDownAt: null,
           allowVideoDownload: false,
@@ -201,6 +202,13 @@ jest.mock("../../lib/prisma", () => {
     digitalProductPurchase: {
       groupBy: async () => [],
       findFirst: async () => null,
+    },
+    digitalProductPriceChange: {
+      findFirst: async () => null,
+      createMany: async () => {
+        mockWrites.push("priceChange");
+        return { count: 1 };
+      },
     },
   };
   const tx = { ...db, $executeRaw: async () => 1 };
@@ -498,7 +506,7 @@ describe("/api/organizations/[orgId]/digital-products", () => {
         pricePaise: 50_000,
       }),
     ]);
-    expect(mockCreated[0]).not.toHaveProperty("consultantProfileId");
+    expect(mockCreated[0]).not.toHaveProperty("expertProfileId");
     expect(mockCreated[0]).not.toHaveProperty("visibility");
   });
 

@@ -21,7 +21,7 @@ export async function stagedBellTransactionIds(
   );
   const tx = {
     notificationOutbox: { createManyAndReturn },
-    failedEmail: { createManyAndReturn: jest.fn(async () => []) },
+    emailOutbox: { createManyAndReturn: jest.fn(async () => []) },
   } as unknown as Tx;
   await stage(tx, {
     bells: [bell],

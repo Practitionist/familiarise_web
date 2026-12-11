@@ -6,6 +6,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { searchId } from "@/schemas/common/id";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { readReviewReportSignals } from "@/lib/moderation/review-context";
@@ -15,7 +16,7 @@ import {
   ModerationReportType,
   ModerationReportStatus,
   Prisma,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import { z } from "zod";
 
@@ -83,7 +84,7 @@ const REPORT_INCLUDE = {
       rating: true,
       reviewDescription: true,
       appointmentId: true,
-      consultantProfile: {
+      expertProfile: {
         select: { user: { select: { name: true } } },
       },
     },
@@ -117,8 +118,9 @@ function buildModerationFilterWhere(
       organizationId === "personal" ? null : organizationId;
   }
   if (search) {
+    const searchedId = searchId(search);
     filterWhere.OR = [
-      { id: { contains: search, mode: "insensitive" } },
+      ...(searchedId ? [{ id: searchedId }] : []),
       { reason: { contains: search, mode: "insensitive" } },
       { description: { contains: search, mode: "insensitive" } },
       { contentText: { contains: search, mode: "insensitive" } },
@@ -255,7 +257,9 @@ export async function GET(req: NextRequest) {
         statusCounts.find((s) => s.status === "ESCALATED")?._count.id || 0,
     };
 
-    const parsedRole = z.nativeEnum(UserRole).safeParse(auth.session.user.role);
+    const parsedRole = z
+      .nativeEnum(PlatformRole)
+      .safeParse(auth.session.user.role);
 
     const body: ModerationReportsPageInput = {
       reports: formattedReports,

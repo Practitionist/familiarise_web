@@ -34,7 +34,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: async () => ({ country: "IN" }) },
-    consultantProfile: {
+    expertProfile: {
       findUnique: (...args: unknown[]) =>
         mockConsultantProfileFindUnique(...args),
     },
@@ -43,14 +43,14 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...args: unknown[]) => mockRecordingFindMany(...args),
       findUnique: (...args: unknown[]) => mockRecordingFindUnique(...args),
     },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: (...args: unknown[]) =>
         mockConsulteeProfileFindUnique(...args),
     },
     consultation: {
       findMany: (...args: unknown[]) => mockConsultationFindMany(...args),
     },
-    subscription: {
+    mentorship: {
       findMany: (...args: unknown[]) => mockSubscriptionFindMany(...args),
     },
     webinar: {
@@ -137,7 +137,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
             consultation: {
               requestedBy: { user: { id: "u-consultee-1" } },
               consultationPlan: {
-                consultantProfile: { user: { id: "u-consultant-1" } },
+                expertProfile: { user: { id: "u-consultant-1" } },
               },
             },
           },
@@ -199,7 +199,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
             webinar: {
               id: "web-1",
               webinarPlan: {
-                consultantProfile: { user: { id: "u-host-1" } },
+                expertProfile: { user: { id: "u-host-1" } },
               },
             },
           },

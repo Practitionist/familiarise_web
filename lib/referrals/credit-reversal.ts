@@ -21,8 +21,8 @@ export type CreditReversal =
   | { kind: "CHANGED" };
 
 /**
- * Voids a credit's unused balance by CAS on its state and balance, keeping usedAmount (the spent
- * part) so `remainingAmount = amount - usedAmount` holds, and releases a vested balance from the
+ * Voids a credit's unused balance by CAS on its state and balance, keeping usedAmountPaise (the spent
+ * part) so `remainingAmountPaise = amountPaise - usedAmountPaise` holds, and releases a vested balance from the
  * liability under `referral-reverse:<creditId>`. A credit is reversed at most once.
  */
 export async function reverseCreditBalance(
@@ -40,9 +40,9 @@ export async function reverseCreditBalance(
   const existing = await tx.referralCredit.findUnique({
     where: { id: creditId },
     select: {
-      amount: true,
-      usedAmount: true,
-      remainingAmount: true,
+      amountPaise: true,
+      usedAmountPaise: true,
+      remainingAmountPaise: true,
       state: true,
       vestedAt: true,
       reversedAt: true,
@@ -50,7 +50,8 @@ export async function reverseCreditBalance(
   });
   if (!existing) return { kind: "NOT_FOUND" };
   if (existing.reversedAt !== null) return { kind: "ALREADY_REVERSED" };
-  const empty = existing.state === "EXPIRED" || existing.remainingAmount <= 0;
+  const empty =
+    existing.state === "EXPIRED" || existing.remainingAmountPaise <= 0;
   if (existing.state !== "VOID" && empty && input.retireEmpty) {
     // The stamp makes a later restore of a reserved or spent balance land on a dead row.
     const retired = await tx.referralCredit.updateMany({
@@ -58,8 +59,8 @@ export async function reverseCreditBalance(
         id: creditId,
         reversedAt: null,
         state: existing.state,
-        usedAmount: existing.usedAmount,
-        remainingAmount: existing.remainingAmount,
+        usedAmountPaise: existing.usedAmountPaise,
+        remainingAmountPaise: existing.remainingAmountPaise,
       },
       data: {
         reversedAt: now,
@@ -73,19 +74,20 @@ export async function reverseCreditBalance(
   if (existing.state === "EXPIRED" || existing.state === "VOID") {
     return { kind: "NOT_REVERSIBLE", state: existing.state };
   }
-  if (existing.remainingAmount <= 0) return { kind: "NO_REMAINING_BALANCE" };
+  if (existing.remainingAmountPaise <= 0)
+    return { kind: "NO_REMAINING_BALANCE" };
 
   const cas = await tx.referralCredit.updateMany({
     where: {
       id: creditId,
       reversedAt: null,
       state: existing.state,
-      usedAmount: existing.usedAmount,
-      remainingAmount: existing.remainingAmount,
+      usedAmountPaise: existing.usedAmountPaise,
+      remainingAmountPaise: existing.remainingAmountPaise,
     },
     data: {
-      amount: existing.usedAmount,
-      remainingAmount: 0,
+      amountPaise: existing.usedAmountPaise,
+      remainingAmountPaise: 0,
       reversedAt: now,
       reversedBy: input.reversedBy,
       reversedReason: input.reason,
@@ -105,22 +107,22 @@ export async function reverseCreditBalance(
         {
           account: { kind: "REFERRAL_CREDIT_LIABILITY" },
           direction: "DEBIT",
-          amountPaise: existing.remainingAmount,
+          amountPaise: existing.remainingAmountPaise,
         },
         {
           account: { kind: "PLATFORM_PROMO" },
           direction: "CREDIT",
-          amountPaise: existing.remainingAmount,
+          amountPaise: existing.remainingAmountPaise,
         },
       ],
     });
   }
   return {
     kind: "REVERSED",
-    reversedPaise: existing.remainingAmount,
+    reversedPaise: existing.remainingAmountPaise,
     before: {
-      amountPaise: existing.amount,
-      usedPaise: existing.usedAmount,
+      amountPaise: existing.amountPaise,
+      usedPaise: existing.usedAmountPaise,
       state: existing.state,
     },
   };
@@ -187,7 +189,7 @@ export async function voidVestedReferralRewards(
     }
     if (outcome.kind === "REVERSED") reversedPaise += outcome.reversedPaise;
   }
-  const waivers = await tx.consultantFeeWaiver.updateMany({
+  const waivers = await tx.expertFeeWaiver.updateMany({
     where: {
       referralId: { in: referrals.map((r) => r.id) },
       sessionsRemaining: { gt: 0 },

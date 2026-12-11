@@ -27,20 +27,24 @@ import { ConsultationPlan, SubscriptionPlan } from "@/schemas/plans";
 export type WebinarEvent = Omit<TWebinar, "webinarPlan"> & {
   type: "webinar";
   scheduledAt?: Date;
-  // price is number at runtime via the extended client (#780)
-  webinarPlan: Omit<TWebinar["webinarPlan"], "topics" | "price"> & {
+  // pricePaise is number at runtime via the extended client; `price` is the
+  // editor form's rupees and is absent on rows read from the API.
+  webinarPlan: Omit<TWebinar["webinarPlan"], "topics" | "pricePaise"> & {
     topics: string[];
-    price: number;
+    pricePaise: number;
+    price?: number;
     faqs?: PlanFaqInput[];
   };
 };
 
 export type ClassEvent = Omit<TClass, "classPlan"> & {
   type: "class";
-  // price is number at runtime via the extended client (#780)
-  classPlan: Omit<TClass["classPlan"], "topics" | "price"> & {
+  // pricePaise is number at runtime via the extended client; `price` is the
+  // editor form's rupees and is absent on rows read from the API.
+  classPlan: Omit<TClass["classPlan"], "topics" | "pricePaise"> & {
     topics: string[];
-    price: number;
+    pricePaise: number;
+    price?: number;
     faqs?: PlanFaqInput[];
   };
   // #1346 — the planner route's slot include is windowed to ±24h of now, so
@@ -67,8 +71,10 @@ export type ConsultationPlanEvent = {
   id?: string;
   consultationPlan: ConsultationPlan & {
     id?: string;
-    consultantProfileId: string;
-    consultantProfile?: ConsultantProfileSummary | null;
+    // From the API; `price` is the editor form's rupees.
+    pricePaise: number;
+    expertProfileId: string;
+    expertProfile?: ConsultantProfileSummary | null;
     consultations?: TConsultation[];
     // #1494 — sole-owner archive/restore toggle.
     archivedAt?: Date | null;
@@ -82,13 +88,16 @@ export type SubscriptionPlanEvent = {
   id?: string;
   subscriptionPlan: SubscriptionPlan & {
     id?: string;
-    consultantProfileId: string;
-    consultantProfile?: ConsultantProfileSummary | null;
-    subscriptions?: TSubscription[];
+    // From the API; `price` and `trialPrice` are the editor form's rupees.
+    pricePaise: number;
+    trialPricePaise?: number;
+    expertProfileId: string;
+    expertProfile?: ConsultantProfileSummary | null;
+    mentorships?: TSubscription[];
     sessionDurationInHours?: number;
-    // trialEnabled/trialDurationMinutes/trialPriceInPaise come from
+    // trialEnabled/trialDurationMinutes/trialPrice come from
     // SubscriptionPlanSchema
-    subscriptionContents?: SubscriptionContentInput[];
+    mentorshipContents?: SubscriptionContentInput[];
     // #1494 — sole-owner archive/restore toggle.
     archivedAt?: Date | null;
     createdAt?: Date;
@@ -145,7 +154,7 @@ export type FormData = {
   whatsIncluded?: string[];
   faqs?: PlanFaqInput[];
   topics: string[];
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   durationInHours?: number;
   durationInMonths?: number;
   sessionsPerWeek?: number;
@@ -154,7 +163,6 @@ export type FormData = {
   recordingEnabled?: boolean;
   classContents?: ClassContentInput[];
   scheduledAt?: string | Date | null;
-  priceCurrency?: string;
 } & (
   | {
       durationInHours: number;
@@ -238,7 +246,7 @@ export type ClassContentInput = CurriculumItemInputBase & {
 
 // Define input type for SubscriptionContent (session roadmap)
 type SubscriptionContentInput = CurriculumItemInputBase & {
-  subscriptionPlanId?: string;
+  mentorshipPlanId?: string;
 };
 
 // Form-to-Event input types - used when building event data from form submissions
@@ -251,7 +259,6 @@ export type WebinarFormInput = {
     title: string;
     description?: string | null;
     price: number;
-    priceCurrency: string;
     durationInHours: number;
     maxParticipants: number;
     certificateProvided: boolean;
@@ -261,7 +268,7 @@ export type WebinarFormInput = {
     materialProvided?: string | null;
     learningOutcomes: string[];
     topics: string[];
-    consultantProfileId: string;
+    expertProfileId: string;
   };
 };
 
@@ -272,7 +279,6 @@ export type ClassFormInput = {
     title: string;
     description?: string | null;
     price: number;
-    priceCurrency: string;
     durationInMonths: number;
     sessionsPerWeek: number;
     maxParticipants: number;
@@ -286,6 +292,6 @@ export type ClassFormInput = {
     learningOutcomes: string[];
     topics: string[];
     classContents: ClassContentInput[];
-    consultantProfileId: string;
+    expertProfileId: string;
   };
 };

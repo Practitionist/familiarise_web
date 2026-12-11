@@ -44,9 +44,9 @@ export const PAYOUT_ACCOUNT_SAFE_SELECT = {
 /** Mirrors the shape `GET /api/consultant/tax-info` answers with. */
 const TAX_INFO_SELECT = {
   panLast4: true,
-  panVerified: true,
+  isPanVerified: true,
   gstin: true,
-  gstinVerified: true,
+  isGstinVerified: true,
   country: true,
   isIndianResident: true,
   taxEntityType: true,
@@ -62,21 +62,23 @@ async function readRequirementInputs(
   consultantProfileId: string,
   known: { earningsCount?: number } = {},
 ) {
-  const taxInfo = await prisma.consultantTaxInfo.findUnique({
-    where: { consultantProfileId },
+  const taxInfo = await prisma.expertTaxInfo.findUnique({
+    where: { expertProfileId: consultantProfileId },
     select: TAX_INFO_SELECT,
   });
   const defaultAccount = await prisma.payoutAccount.findFirst({
-    where: { consultantProfileId, isDefault: true },
+    where: { expertProfileId: consultantProfileId, isDefault: true },
     select: {
       isVerified: true,
-      payoutsAllowedAfter: true,
+      payoutsAllowedFromAt: true,
       payoutsFrozenAt: true,
     },
   });
   const earningsCount =
     known.earningsCount ??
-    (await prisma.consultantEarnings.count({ where: { consultantProfileId } }));
+    (await prisma.expertEarnings.count({
+      where: { expertProfileId: consultantProfileId },
+    }));
   return { taxInfo, defaultAccount, earningsCount };
 }
 
@@ -86,7 +88,7 @@ export async function readPayoutRequirements(
 ): Promise<PayoutRequirements> {
   const inputs = await readRequirementInputs(consultantProfileId, known);
   return payoutRequirements({
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     ...inputs,
     isIndianResident: inputs.taxInfo?.isIndianResident ?? true,
     livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
@@ -95,7 +97,7 @@ export async function readPayoutRequirements(
 
 export async function readConsultantPayoutSetup(consultantProfileId: string) {
   const inputs = await readRequirementInputs(consultantProfileId);
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       msmeStatus: true,
@@ -107,23 +109,23 @@ export async function readConsultantPayoutSetup(consultantProfileId: string) {
       },
     },
   });
-  const readyAgg = await prisma.consultantEarnings.aggregate({
+  const readyAgg = await prisma.expertEarnings.aggregate({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: EarningStatus.READY,
       payoutId: null,
     },
-    _sum: { consultantSharePaise: true, refundedShareAmount: true },
+    _sum: { expertSharePaise: true, refundedSharePaise: true },
   });
 
   const { taxInfo, defaultAccount, earningsCount } = inputs;
   const isIndianResident = taxInfo?.isIndianResident ?? true;
   const readyAmount =
-    sumPaise(readyAgg._sum.consultantSharePaise) -
-    sumPaise(readyAgg._sum.refundedShareAmount);
+    sumPaise(readyAgg._sum.expertSharePaise) -
+    sumPaise(readyAgg._sum.refundedSharePaise);
   const outstandingClawback = await outstandingClawbackPaise(prisma, {
     rail: "CONSULTANT",
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
   });
   const eligibilityReason: PayoutEligibilityReason | null =
     payoutEligibilityReason({
@@ -141,9 +143,9 @@ export async function readConsultantPayoutSetup(consultantProfileId: string) {
     taxInfo: {
       hasTaxInfo: taxInfo !== null,
       panMasked: taxInfo?.panLast4 ? `XXXXXX${taxInfo.panLast4}` : null,
-      panVerified: taxInfo?.panVerified ?? false,
+      isPanVerified: taxInfo?.isPanVerified ?? false,
       gstin: taxInfo?.gstin ?? null,
-      gstinVerified: taxInfo?.gstinVerified ?? false,
+      isGstinVerified: taxInfo?.isGstinVerified ?? false,
       country: taxInfo?.country ?? "IN",
       isIndianResident,
       taxEntityType: taxInfo?.taxEntityType ?? null,
@@ -152,7 +154,7 @@ export async function readConsultantPayoutSetup(consultantProfileId: string) {
       msmeWrittenAgreement: profile?.writtenAgreementWithFamiliarise ?? false,
     },
     requirements: payoutRequirements({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       taxInfo,
       defaultAccount,
       earningsCount,

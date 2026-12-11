@@ -49,7 +49,7 @@ function txWith(stored: ReturnType<typeof storedRow>) {
     billingAccount: {
       findUniqueOrThrow: jest
         .fn()
-        .mockResolvedValue({ ownerOrgId: "org_1", walletBalance: 50_000 }),
+        .mockResolvedValue({ ownerOrgId: "org_1", walletBalancePaise: 50_000 }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     ledgerAccount: { createMany: jest.fn() },
@@ -72,7 +72,7 @@ it("a top-up refund journal replayed by the same gateway refund posts nothing", 
     topUp: {
       billingAccountId: "ba_1",
       amountPaise: 10_000,
-      providerOrderId: "order_1",
+      clientIdempotencyKey: "we_1",
     },
     refundId: "rfnd_1",
     amountPaise: 9_000,

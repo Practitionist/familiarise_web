@@ -22,8 +22,10 @@ function occurrence(startISO: string, completionStatus = "SCHEDULED") {
   };
 }
 
+type ProgressInput = Parameters<typeof calculateSessionProgress>[0][number];
+
 function wrapper(occurrences: ReturnType<typeof occurrence>[]) {
-  return { id: "apt-1", occurrences } as any;
+  return { id: "apt-1", occurrences } as unknown as ProgressInput;
 }
 
 describe("calculateSessionProgress", () => {
@@ -80,23 +82,26 @@ describe("calculateSessionProgress with the subscription's entitlement", () => {
   const ref = new Date("2025-06-01T00:00:00Z");
 
   it("reads total from sessionsTotal and completed from delivered rows", () => {
-    const group = wrapper([
+    const base = wrapper([
       occurrence("2025-05-01T10:00:00Z", "COMPLETED"),
       occurrence("2025-05-02T10:00:00Z", "COMPLETED"),
       occurrence("2025-05-03T10:00:00Z", "UNVERIFIED"),
       occurrence("2025-05-04T10:00:00Z", "COMPLETED"),
       occurrence("2025-07-01T10:00:00Z"),
     ]);
-    group.subscription = {
-      sessionsTotal: 12,
-      schedulingPeriodStartsAt: new Date("2025-05-01T00:00:00Z"),
-      schedulingTimezone: "UTC",
-      subscriptionPlan: {
-        sessionsPerWeek: 4,
-        durationInMonths: 3,
-        totalSessions: 16,
+    const group = {
+      ...base,
+      mentorship: {
+        sessionsTotal: 12,
+        schedulingPeriodStartsAt: new Date("2025-05-01T00:00:00Z"),
+        schedulingTimezone: "UTC",
+        mentorshipPlan: {
+          sessionsPerWeek: 4,
+          durationInMonths: 3,
+          totalSessions: 16,
+        },
       },
-    };
+    } as unknown as ProgressInput;
 
     const r = calculateSessionProgress([group], ref);
 

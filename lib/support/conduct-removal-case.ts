@@ -9,6 +9,7 @@ import prisma, {
   type PrismaLike,
   type Tx,
 } from "@/lib/prisma";
+import { OUTBOX_OWED } from "@/lib/outbox/status";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
   isFreeCreditIntent,
@@ -108,7 +109,11 @@ async function endedOrderTx(
     },
     select: {
       payment: {
-        select: { paymentIntent: true, amount: true, originalAmount: true },
+        select: {
+          paymentIntent: true,
+          amountPaise: true,
+          originalAmountPaise: true,
+        },
       },
     },
   });
@@ -117,8 +122,8 @@ async function endedOrderTx(
     !order ||
     isPriceFreePayment({
       paymentIntent: order.paymentIntent,
-      amountPaise: Number(order.amount),
-      listPricePaise: Number(order.originalAmount),
+      amountPaise: Number(order.amountPaise),
+      listPricePaise: Number(order.originalAmountPaise),
     })
   ) {
     return null;
@@ -427,8 +432,8 @@ function seatPayment(db: PrismaLike, appointmentId: string, userId: string) {
     },
     select: {
       id: true,
-      amount: true,
-      originalAmount: true,
+      amountPaise: true,
+      originalAmountPaise: true,
       paymentIntent: true,
       refundOwedKey: true,
     },
@@ -449,8 +454,8 @@ export async function holdSeatEarningsTx(
     payment.refundOwedKey ||
     isPriceFreePayment({
       paymentIntent: payment.paymentIntent,
-      amountPaise: Number(payment.amount),
-      listPricePaise: Number(payment.originalAmount),
+      amountPaise: Number(payment.amountPaise),
+      listPricePaise: Number(payment.originalAmountPaise),
     })
   ) {
     return false;
@@ -637,8 +642,8 @@ async function stampRemovalRefundTx(
     where: { ...where, paymentStatus: "SUCCEEDED" },
     select: {
       id: true,
-      amount: true,
-      originalAmount: true,
+      amountPaise: true,
+      originalAmountPaise: true,
       paymentIntent: true,
       refundOwedKey: true,
       createdAt: true,
@@ -649,8 +654,8 @@ async function stampRemovalRefundTx(
     !payment ||
     isPriceFreePayment({
       paymentIntent: payment.paymentIntent,
-      amountPaise: Number(payment.amount),
-      listPricePaise: Number(payment.originalAmount),
+      amountPaise: Number(payment.amountPaise),
+      listPricePaise: Number(payment.originalAmountPaise),
     })
   ) {
     return null;
@@ -696,8 +701,8 @@ export async function removalRefundOutstandingTx(
     where: { ...where, paymentStatus: "SUCCEEDED" },
     select: {
       id: true,
-      amount: true,
-      originalAmount: true,
+      amountPaise: true,
+      originalAmountPaise: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,
     },
@@ -706,8 +711,8 @@ export async function removalRefundOutstandingTx(
     !payment ||
     isPriceFreePayment({
       paymentIntent: payment.paymentIntent,
-      amountPaise: Number(payment.amount),
-      listPricePaise: Number(payment.originalAmount),
+      amountPaise: Number(payment.amountPaise),
+      listPricePaise: Number(payment.originalAmountPaise),
     })
   ) {
     return null;
@@ -717,7 +722,7 @@ export async function removalRefundOutstandingTx(
       ? null
       : { paymentId: payment.id, owed: "credits" };
   }
-  const balance = refundableBalancePaise(Number(payment.amount), payment);
+  const balance = refundableBalancePaise(Number(payment.amountPaise), payment);
   return balance > 0 ? { paymentId: payment.id, owed: balance } : null;
 }
 
@@ -768,12 +773,18 @@ export async function removalRejoinPathTx(
     select: {
       removedByUserId: true,
       payment: {
-        select: { paymentIntent: true, amount: true, originalAmount: true },
+        select: {
+          paymentIntent: true,
+          amountPaise: true,
+          originalAmountPaise: true,
+        },
       },
       appointment: {
         select: {
-          webinar: { select: { webinarPlan: { select: { price: true } } } },
-          class: { select: { classPlan: { select: { price: true } } } },
+          webinar: {
+            select: { webinarPlan: { select: { pricePaise: true } } },
+          },
+          class: { select: { classPlan: { select: { pricePaise: true } } } },
         },
       },
     },
@@ -790,10 +801,10 @@ export async function removalRejoinPathTx(
   return p &&
     isPriceFreePayment({
       paymentIntent: p.paymentIntent,
-      amountPaise: Number(p.amount),
-      listPricePaise: Number(p.originalAmount),
+      amountPaise: Number(p.amountPaise),
+      listPricePaise: Number(p.originalAmountPaise),
     }) &&
-    Number(plan?.price ?? 0) === 0
+    Number(plan?.pricePaise ?? 0) === 0
     ? "REGISTER"
     : "SUPPORT";
 }
@@ -822,13 +833,13 @@ export async function settleDecidedRemoval(caseId: string): Promise<void> {
         },
         select: REFUND_OWED_SELECT,
       }),
-      prisma.streamRevocationRetry.findFirst({
+      prisma.streamRevocationOutbox.findFirst({
         where: {
           erasureRequestId: null,
           kind: "CONDUCT_CALL_BLOCK",
           planId: target.appointmentId,
           userId: target.userId,
-          status: { not: "SUCCEEDED" },
+          status: { in: [...OUTBOX_OWED] },
         },
         select: { nextRetryAt: true },
       }),

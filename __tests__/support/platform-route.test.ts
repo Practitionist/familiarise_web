@@ -36,7 +36,7 @@ jest.mock("../../lib/validation/limits", () => ({
 jest.mock("../../lib/prisma", () => {
   const db = {
     membership: { findMany: jest.fn(async () => []) },
-    consultantProfile: { findFirst: jest.fn(async () => null) },
+    expertProfile: { findFirst: jest.fn(async () => null) },
     // Escalation writes a ticket; the counter behind its reference and the
     // staff fan-out both live on the same client.
     supportCase: {
@@ -219,6 +219,33 @@ describe("asking for a person, in the scope that had no way to", () => {
     );
   });
 
+  it("marks the hand-off deduped when it lands on an already open case", async () => {
+    mockedGetSession.mockResolvedValue({ user: { id: "u1", name: "U" } });
+    jest.mocked(createOrReuseSupportCase).mockResolvedValueOnce({
+      supportCase: {
+        id: "case-open",
+        title: "Help",
+        organizationId: null,
+        referenceNumber: "FAM-2026-000022",
+        ackDueAt: null,
+      },
+      reused: true,
+    } as never);
+    const res = await POST(
+      postReq({
+        flowId: "GENERAL",
+        nodeId: "start",
+        userMessage: "Speak to someone: my account page will not load at all",
+      }),
+    );
+    const json = await res.json();
+    expect(json.data).toMatchObject({
+      escalated: true,
+      supportTicketReference: "FAM-2026-000022",
+      deduped: true,
+    });
+  });
+
   it("raises a reused open ticket to HIGH when the replayed hand-off is urgent", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1", name: "U" } });
     (prisma.supportCase.findFirst as jest.Mock).mockResolvedValueOnce({
@@ -293,11 +320,11 @@ describe("GET /api/support/platform", () => {
       );
     expect(await ids()).not.toContain("EXPERT_TAX");
 
-    (prisma.consultantProfile.findFirst as jest.Mock).mockResolvedValueOnce({
+    (prisma.expertProfile.findFirst as jest.Mock).mockResolvedValueOnce({
       id: "cp1",
     });
     expect(await ids()).toContain("EXPERT_TAX");
-    expect(prisma.consultantProfile.findFirst).toHaveBeenLastCalledWith({
+    expect(prisma.expertProfile.findFirst).toHaveBeenLastCalledWith({
       where: { userId: "u1", deletedAt: null },
       select: { id: true },
     });

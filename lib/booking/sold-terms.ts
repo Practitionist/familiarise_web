@@ -12,10 +12,10 @@ import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/booking/transitions";
  * the plan row changes; the null predicates make a concurrent edit a no-op.
  */
 export async function freezeSoldTerms(
-  tx: Pick<Tx, "subscription" | "subscriptionPlan">,
+  tx: Pick<Tx, "mentorship" | "mentorshipPlan">,
   subscriptionPlanId: string,
 ): Promise<void> {
-  const plan = await tx.subscriptionPlan.findUnique({
+  const plan = await tx.mentorshipPlan.findUnique({
     where: { id: subscriptionPlanId },
     select: {
       sessionsPerWeek: true,
@@ -28,8 +28,8 @@ export async function freezeSoldTerms(
   if (!plan) return;
   // A row with no stored end derives it from the plan's length; fix it from
   // the length it was sold at before the edit can move it.
-  const unended = await tx.subscription.findMany({
-    where: { subscriptionPlanId, planEndsAt: null },
+  const unended = await tx.mentorship.findMany({
+    where: { mentorshipPlanId: subscriptionPlanId, planEndsAt: null },
     select: {
       id: true,
       schedulingPeriodStartsAt: true,
@@ -39,7 +39,7 @@ export async function freezeSoldTerms(
   // Each row's end depends on its own start and zone, so each is its own CAS
   // write; an interactive transaction runs them one at a time on one connection.
   for (const row of unended) {
-    await tx.subscription.updateMany({
+    await tx.mentorship.updateMany({
       where: { id: row.id, planEndsAt: null },
       data: {
         planEndsAt:
@@ -57,16 +57,16 @@ export async function freezeSoldTerms(
       },
     });
   }
-  await tx.subscription.updateMany({
-    where: { subscriptionPlanId, sessionsPerWeek: null },
+  await tx.mentorship.updateMany({
+    where: { mentorshipPlanId: subscriptionPlanId, sessionsPerWeek: null },
     data: { sessionsPerWeek: plan.sessionsPerWeek },
   });
-  await tx.subscription.updateMany({
-    where: { subscriptionPlanId, sessionMinutes: null },
+  await tx.mentorship.updateMany({
+    where: { mentorshipPlanId: subscriptionPlanId, sessionMinutes: null },
     data: { sessionMinutes: Math.round(plan.sessionDurationInHours * 60) },
   });
-  await tx.subscription.updateMany({
-    where: { subscriptionPlanId, sessionsTotal: null },
+  await tx.mentorship.updateMany({
+    where: { mentorshipPlanId: subscriptionPlanId, sessionsTotal: null },
     data: { sessionsTotal: plan.totalSessions },
   });
 }
@@ -81,12 +81,12 @@ export async function freezeConsultationPrice(
 ): Promise<void> {
   const plan = await tx.consultationPlan.findUnique({
     where: { id: consultationPlanId },
-    select: { price: true },
+    select: { pricePaise: true },
   });
   if (!plan) return;
   await tx.consultation.updateMany({
     where: { consultationPlanId, agreedPricePaise: null },
-    data: { agreedPricePaise: plan.price },
+    data: { agreedPricePaise: plan.pricePaise },
   });
 }
 
@@ -95,34 +95,36 @@ export async function freezeConsultationPrice(
  * from the plan; same tx and ordering as freezeSoldTerms.
  */
 export async function freezeTrialPrice(
-  tx: Pick<Tx, "trial" | "subscriptionPlan">,
+  tx: Pick<Tx, "trial" | "mentorshipPlan">,
   subscriptionPlanId: string,
 ): Promise<void> {
-  const plan = await tx.subscriptionPlan.findUnique({
+  const plan = await tx.mentorshipPlan.findUnique({
     where: { id: subscriptionPlanId },
-    select: { trialPriceInPaise: true },
+    select: { trialPricePaise: true },
   });
   if (!plan) return;
   await tx.trial.updateMany({
-    where: { subscriptionPlanId, agreedPricePaise: null },
-    data: { agreedPricePaise: plan.trialPriceInPaise },
+    where: { mentorshipPlanId: subscriptionPlanId, agreedPricePaise: null },
+    data: { agreedPricePaise: plan.trialPricePaise },
   });
 }
 
 /** The price a 1:1 request runs on, in paise: agreed at request, else the plan's. */
 export function agreedConsultationPricePaise(consultation: {
   agreedPricePaise: number | null;
-  consultationPlan: { price: number };
+  consultationPlan: { pricePaise: number };
 }): number {
-  return consultation.agreedPricePaise ?? consultation.consultationPlan.price;
+  return (
+    consultation.agreedPricePaise ?? consultation.consultationPlan.pricePaise
+  );
 }
 
 /** The price a trial runs on, in paise: agreed at request, else the plan's. */
 export function agreedTrialPricePaise(trial: {
   agreedPricePaise: number | null;
-  subscriptionPlan: { trialPriceInPaise: number };
+  mentorshipPlan: { trialPricePaise: number };
 }): number {
-  return trial.agreedPricePaise ?? trial.subscriptionPlan.trialPriceInPaise;
+  return trial.agreedPricePaise ?? trial.mentorshipPlan.trialPricePaise;
 }
 
 /** Live buyers of a plan: the clients a plan edit leaves on their own terms. */
@@ -130,9 +132,9 @@ export function activeClientCount(
   db: PrismaLike,
   subscriptionPlanId: string,
 ): Promise<number> {
-  return db.subscription.count({
+  return db.mentorship.count({
     where: {
-      subscriptionPlanId,
+      mentorshipPlanId: subscriptionPlanId,
       deletedAt: null,
       status: { in: LIVE_SUBSCRIPTION_STATUSES },
     },

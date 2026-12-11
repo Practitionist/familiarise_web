@@ -53,7 +53,7 @@ jest.mock("@/lib/redis", () => ({
 }));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
-  withCronLock: (_n: string, _o: unknown, run: () => Promise<unknown>) => run(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("@/lib/auth-helpers", () => ({
   requireOrgAccess: jest.fn(async () => ({})),
@@ -63,7 +63,6 @@ jest.mock("@/lib/payments/core/razorpay", () => ({
 }));
 jest.mock("@/lib/api/organizations/wallet", () => ({
   initiateTopUp: (...a: unknown[]) => mockWrite(...a),
-  parseMintedOrderId: jest.fn(),
 }));
 jest.mock("@/lib/payments/billing/invoice-numbering", () => ({
   generateOrgInvoiceNumber: (...a: unknown[]) => mockWrite(...a),

@@ -193,12 +193,12 @@ beforeEach(() => {
   paymentFindUnique.mockResolvedValue({
     id: "pay1",
     paymentIntent: "order1",
-    amount: 10000,
+    amountPaise: 10000,
     paymentStatus: "PENDING",
     userId: "u1",
     currency: "INR",
     appointmentId: "appt1",
-    user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+    user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
   });
 });
 
@@ -305,12 +305,12 @@ describe("#1695 — a capture whose hold is already gone is claimed and refunded
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "EXPIRED",
       userId: "u1",
       currency: "INR",
       appointmentId: "appt1",
-      user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+      user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
     });
     refundBookingPayment.mockResolvedValue({ rail: "GATEWAY" });
 
@@ -345,12 +345,12 @@ describe("#1695 — a capture whose hold is already gone is claimed and refunded
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "EXPIRED",
       userId: "u1",
       currency: "INR",
       appointmentId: "appt1",
-      user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+      user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
     });
 
     await handlePaymentSuccess("order1", { appointmentType: "CONSULTATION" });
@@ -405,7 +405,7 @@ describe("#1582 B-P0-01 — handlePaymentFailure is a CAS write", () => {
       paymentStatus: "PENDING",
       userId: "u1",
       appointmentId: "appt1",
-      amount: 10000,
+      amountPaise: 10000,
       currency: "INR",
       description: null,
       user: { email: "buyer@example.com", name: "Buyer" },
@@ -436,7 +436,7 @@ describe("#1582 B-P0-01 — handlePaymentFailure is a CAS write", () => {
       paymentStatus: "PENDING",
       userId: "u1",
       appointmentId: null,
-      amount: 10000,
+      amountPaise: 10000,
       currency: "INR",
       description: null,
       user: { email: "buyer@example.com", name: "Buyer" },
@@ -454,12 +454,12 @@ describe("#1582 B-P1-02 — in-tx system events ride the transaction client", ()
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "EXPIRED",
       userId: "u1",
       currency: "INR",
       appointmentId: "appt1",
-      user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+      user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
     });
     // The CAS on EXPIRED misses: another writer moved the row first.
     paymentUpdateMany.mockResolvedValue({ count: 0 });
@@ -489,7 +489,7 @@ describe("a capture rejected for its amount opens no group room", () => {
     const payment: Row = {
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "PENDING",
       userId: "u1",
       currency: "INR",
@@ -497,7 +497,7 @@ describe("a capture rejected for its amount opens no group room", () => {
       description: null,
       refundOwedKey: null,
       refunds: [],
-      user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+      user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
     };
     paymentFindUnique.mockResolvedValue(payment);
     // Both writers land on the one row the seat links to, as Postgres would.
@@ -547,17 +547,17 @@ describe("a capture rejected for its amount opens no group room", () => {
           id: "appt1",
           deletedAt: null,
           consultation: null,
-          subscription: null,
+          mentorship: null,
           class: null,
           trial: null,
           webinar: {
             status: "SCHEDULED",
-            webinarPlan: { id: "wp1", consultantProfileId: "host1" },
+            webinarPlan: { id: "wp1", expertProfileId: "host1" },
           },
         },
       },
     });
-    userFindUnique.mockResolvedValue({ consultantProfileId: null });
+    userFindUnique.mockResolvedValue({ expertProfileId: null });
     consentFindFirst.mockResolvedValue({ id: "consent1" });
     const seat: Row = {
       id: "held-seat1",

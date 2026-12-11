@@ -31,7 +31,7 @@ Three actor classes meet here, and a fourth watches from the back office:
 
 - A **consultant** (expert) publishes offerings, opens availability, allocates sessions, approves or rejects requests, earns, and is paid out.
 - A **consultee** (learner) books, pays, uploads documents, rates sessions, and asks for reschedules.
-- An **organisation member** holds a role inside a sponsoring organisation (`OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER`, `EXPERT`, `LEARNER`, `SUPPORT`). `EXPERT` is an expert employed by the organisation; `LEARNER` is a sponsored seat.
+- An **organisation member** holds a role inside a sponsoring organisation (`OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER`, `SUPPORT`, `MEMBER`, with `Membership.persona` `EXPERT` or `LEARNER`). `EXPERT` is an expert employed by the organisation; `LEARNER` is a sponsored seat.
 - **Staff** and **admin** operate the back office: moderation, support, manual refunds, disputes, payouts, compliance filings and system jobs.
 
 Everything below explains how those actors' intentions are made safe.
@@ -52,11 +52,11 @@ The consequence for you as a reader: **when you ask "what stops this from happen
 
 Most systems reach for an outbox: one table, one dispatcher, every side effect written as a row. This repository deliberately does not, because the durable state an outbox would provide already exists on the domain rows the platform writes anyway.
 
-`WebhookEvent` is the **inbox**, carrying a processed flag. `NotificationOutbox`, `FailedEmail` and `OutboundWebhookDelivery` are **outboxes**, each with its own retry state. Every money-bearing follow-up is keyed on a row that already must exist — a `Payment`, an `Appointment`, a `Refund`, a `WalletTopUp`.
+`WebhookEvent` is the **inbox**, carrying a processed flag. `NotificationOutbox`, `EmailOutbox` and `WebhookOutbox` are **outboxes**, each with its own retry state. Every money-bearing follow-up is keyed on a row that already must exist — a `Payment`, an `Appointment`, a `Refund`, a `WalletTopUp`.
 
 Where a follow-up must survive a crash, it is expressed as a **nullable stamp on the row it belongs to**. An appointment whose Stream chat channel still needs creating carries `Appointment.chatChannelEnsuredAt`. An idempotent ensure-step inside an existing sweeper checks that stamp before doing the work again. Nothing is lost if the process dies between the commit and the side effect; the next sweep simply re-checks.
 
-This is recorded as [ADR 27](../enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md). The missing piece it identified was never a table — it was a scheduler reliable enough to re-check those stamps on a short interval.
+This is recorded as [ADR 27](../enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md). The missing piece it identified was never a table — it was a scheduler reliable enough to re-check those stamps on a short interval. Why a broker would not replace the outbox but sit after it, and the triggers that would reopen the question, are in [the no-broker decision](../decisions/2026-12-08-no-message-broker.md).
 
 ### 3. One implementation, one HTTP twin, one scheduler
 
@@ -64,7 +64,7 @@ A scheduled job in this repository is a single function in a single domain modul
 
 Adding a parallel `route.ts` plus a `jobs/` wrapper plus a `scripts/` wrapper for the same job is explicitly banned, because in practice those three copies drift apart and only one of them gets updated.
 
-There is exactly one scheduler, and every job is reached by it: `netlify/functions/cron-tick.mts` runs every five minutes and dispatches all 77 targets, from the **latency-sensitive recovery sweeps** (every 5 to 15 minutes) to the **daily, weekly and statutory batch work** (a window inside which a target fires on its slot). No GitHub Actions workflow schedules a registry job, so a job that is missing from the ticker runs nowhere. The ticker dispatches at most 12 targets per tick and the busiest tick has 11. Overlapping runs of the same job are safe because of the shared Postgres lease: whichever runner loses answers 409.
+There is exactly one scheduler, and every job is reached by it: `netlify/functions/cron-tick.mts` runs every five minutes and dispatches every registered target (about 80; `TARGETS` in `lib/cron/schedule.ts` is the exact list), from the **latency-sensitive recovery sweeps** (every 5 to 15 minutes) to the **daily, weekly and statutory batch work** (a window inside which a target fires on its slot). No GitHub Actions workflow schedules a registry job, so a job that is missing from the ticker runs nowhere. The schedule keeps every tick under 12 targets (a test checks every five-minute tick over 400 simulated days, and the busiest tick has 11). At runtime `capToTick` in `lib/cron/schedule.ts` drops only `reconcile-ledgers`, which resumes from its stored cursor on a later tick, when more than 12 targets are due after idle skips; from #3273 it admits at most 12 and lists any overflow by name under `deferred` on the tick's summary (the ledger report first, then the catalog's tail). Overlapping runs of the same job are safe because of the shared Postgres lease: whichever runner loses answers 409.
 
 There is no silent gap: a test, `__tests__/maintenance/cleanup-job-scheduler-drift.test.ts`, fails the build if a registered job has no ticker target and no explicit manual-only entry.
 
@@ -92,7 +92,7 @@ This is what makes the money system auditable. There is one place to read when y
 
 Redis is deliberately kept off this path. An incident on 2026-09-21 showed why: with locks on Redis, a fleet of eighteen targets spent roughly 430,000 of the account's 500,000 monthly commands on locking alone. The lock now costs zero commands.
 
-A killed invocation does leak its lease until the next run sweeps it, which is why the lease has a time-to-live — 15 minutes by default, 35 for the payout and reconcile family.
+A killed invocation does leak its lease until the next run sweeps it, which is why the lease has a time-to-live: whatever a job requests (15 minutes by default, 35 for the payout and reconcile family), every host holds it for at most 90 seconds and a live run renews it every 30 seconds.
 
 ### 7. Money is an integer number of paise, everywhere
 
@@ -126,13 +126,13 @@ The rule that follows from this shape is written into the repository's own agent
 
 ## How scheduled work runs
 
-Seventy-six jobs are registered in `lib/cron/cleanup-registry.ts`. Each entry declares a slug, the cron job name, a lazy import of its core module, and an optional summariser. The registry is the only place a job is defined, and it is read by tests that check the job holds a lock and has a scheduler.
+About 80 jobs are registered in `lib/cron/cleanup-registry.ts`; the file is the exact list. Each entry declares a slug, the cron job name, a lazy import of its core module, and an optional summariser. The registry is the only place a job is defined, and it is read by tests that check the job holds a lock and has a scheduler.
 
 The dispatch path is:
 
 ```mermaid
 flowchart LR
-    S1["Netlify ticker<br/>every 5 min · 77 targets"] --> R
+    S1["Netlify ticker<br/>every 5 min · about 80 targets"] --> R
     R["app/api/cleanup/[job]/route.ts<br/>CRON_SECRET"] --> G["assertNotInMaintenance(job)"]
     G --> L["withCronLock(jobName, failMode)"]
     L --> C["core module<br/>the only implementation"]
@@ -166,7 +166,7 @@ Reconcilers come in exactly two families, and telling them apart is the fastest 
 
 **Vendor-boundary reconcilers** compare a local row against the one external system that gets to disagree with us. The local row says `PENDING`; Razorpay, Stream or Supabase Storage says otherwise; the reconciler adopts the vendor's answer. `reconcile-payment-status`, `reconcile-payout-status`, `handle-stuck-payouts`, `reconcile-disputes`, `reconcile-refunds`, `reconcile-orphaned-recordings`, `reconcile-document-storage` and `sweep-stuck-webhook-events` are all of this kind. Their correctness depends entirely on an external contract, which is exactly why application code cannot do the job.
 
-**Internal-cache reconcilers** re-derive a value that this system computed and cached, from the authoritative source that computed it. `reconcile-ledgers` is the largest of these: it walks about seventeen derivation families and compares the result against the cached copy, writing a reconciliation report. `BillingAccount.walletBalance` exists only as a cache for an atomic debit guard, and is asserted against the ledger's own wallet balance by this sweep.
+**Internal-cache reconcilers** re-derive a value that this system computed and cached, from the authoritative source that computed it. `reconcile-ledgers` is the largest of these: it walks about seventeen derivation families and compares the result against the cached copy, writing a reconciliation report. `BillingAccount.walletBalancePaise` exists only as a cache for an atomic debit guard, and is asserted against the ledger's own wallet balance by this sweep.
 
 Neither family re-verifies a database invariant. A reconciler that did so would be the third layer standing in for the second, which is the waste the enforcement model is designed to avoid.
 
@@ -200,17 +200,17 @@ Neither family re-verifies a database invariant. A reconciler that did so would 
 
 ## Where to read next
 
-| Question                                         | Document                                                                                                         |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| How the booking pipeline works end to end        | [01-booking-system-hld.md](./01-booking-system-hld.md)                                                           |
-| How the money pipeline works end to end          | [02-money-system-hld.md](./02-money-system-hld.md)                                                               |
-| Worked examples with real numbers                | [03-booking-and-money-machinery.md](./03-booking-and-money-machinery.md)                                         |
-| Every scheduled job, lock mode and response code | [../maintenance/10-cron-and-reconciliation-reference.md](../maintenance/10-cron-and-reconciliation-reference.md) |
-| Entity relationship diagrams                     | [../prisma/00-schema-map.md](../prisma/00-schema-map.md)                                                         |
-| Why the scheduler is shaped this way             | [ADR 27](../enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md)                           |
-| Why Postgres does the concurrency work           | [ADR 13](../enterprise/70-design-decisions/13-postgres-native-concurrency.md)                                    |
-| Why GitHub Actions still exists                  | [ADR 05](../enterprise/70-design-decisions/05-github-actions-crons.md)                                           |
-| Redis locking and caching posture                | [../architecture/distributed-systems-explained.md](../architecture/distributed-systems-explained.md)             |
+| Question                                         | Document                                                                                             |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| How the booking pipeline works end to end        | [01-booking-system-hld.md](./01-booking-system-hld.md)                                               |
+| How the money pipeline works end to end          | [02-money-system-hld.md](./02-money-system-hld.md)                                                   |
+| Worked examples with real numbers                | [03-booking-and-money-machinery.md](./03-booking-and-money-machinery.md)                             |
+| Every scheduled job, lock mode and response code | [../jobs/02-cron-and-reconciliation-reference.md](../jobs/02-cron-and-reconciliation-reference.md)   |
+| Entity relationship diagrams                     | [../prisma/00-schema-map.md](../prisma/00-schema-map.md)                                             |
+| Why the scheduler is shaped this way             | [ADR 27](../enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md)               |
+| Why Postgres does the concurrency work           | [ADR 13](../enterprise/70-design-decisions/13-postgres-native-concurrency.md)                        |
+| Why GitHub Actions still exists                  | [ADR 05](../enterprise/70-design-decisions/05-github-actions-crons.md)                               |
+| Redis locking and caching posture                | [../architecture/distributed-systems-explained.md](../architecture/distributed-systems-explained.md) |
 
 Related issues: the infrastructure and maintenance audit tracked as issue 2157, and the booking productionization programme tracked as issue 2137.
 

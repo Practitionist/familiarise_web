@@ -25,10 +25,8 @@ import type {
 /** Shared select for consultant profile in plan queries.
  *
  * Public explore-programs surface — explicit `select` (not bare `include`) so
- * we (a) never leak India statutory PII (panNumber, ibanOrAccount, swiftBic,
- * residencyStatus, etc.) into a client component, and (b) avoid the
- * "Decimal cannot be passed to Client Components" runtime error from
- * `tdsRate: Decimal?`. Mirrors the `ProgramConsultantProfile` shape in
+ * we never leak India statutory PII (udyamNumber, MSME status, etc.) into a
+ * client component. Mirrors the `ProgramConsultantProfile` shape in
  * app/explore/programs/utils.ts. */
 const planConsultantInclude = {
   select: {
@@ -64,10 +62,10 @@ const planConsultantInclude = {
 const planCollaboratorsInclude = {
   where: {
     status: "ACCEPTED" as const,
-    consultantProfile: publicExpertProfileWhere,
+    expertProfile: publicExpertProfileWhere,
   },
   select: {
-    consultantProfile: {
+    expertProfile: {
       select: {
         user: {
           select: {
@@ -87,10 +85,7 @@ const planCollaboratorsInclude = {
 // Only a verified, live owner's plans are listed. The owner relation is nullable on
 // Webinar/ClassPlan, so an ownerless plan stays.
 const liveConsultantWhere = {
-  OR: [
-    { consultantProfile: null },
-    { consultantProfile: publicExpertProfileWhere },
-  ],
+  OR: [{ expertProfile: null }, { expertProfile: publicExpertProfileWhere }],
 } satisfies Prisma.ClassPlanWhereInput & Prisma.WebinarPlanWhereInput;
 
 /** What the program catalog lists: discoverable plans of a verified, live owner or none. */
@@ -154,6 +149,7 @@ const getTrendingClassPlanIds = unstable_cache(
         select: { id: true, createdAt: true },
       }),
       prisma.appointmentOccurrence.findMany({
+        relationLoadStrategy: "join",
         where: {
           ...recentSlotWindow(),
           appointment: { deletedAt: null, classId: { not: null } },
@@ -180,6 +176,7 @@ const getTrendingWebinarPlanIds = unstable_cache(
         select: { id: true, createdAt: true },
       }),
       prisma.appointmentOccurrence.findMany({
+        relationLoadStrategy: "join",
         where: {
           ...recentSlotWindow(),
           appointment: { deletedAt: null, webinarId: { not: null } },
@@ -204,145 +201,172 @@ const getTrendingWebinarPlanIds = unstable_cache(
  * Fetch curated programs for server-rendered sections.
  * Combines class plans + webinar plans, normalizes into Program[].
  */
-export const getCuratedPrograms = unstable_cache(
-  async (
-    programType: ProgramType,
-    sort: "trending" | "newest",
-    limit: number = 8,
-  ): Promise<Program[]> => {
-    const programs: Program[] = [];
+async function readCuratedPrograms(
+  programType: ProgramType,
+  sort: "trending" | "newest",
+  limit: number,
+): Promise<Program[]> {
+  const programs: Program[] = [];
 
-    // Build orderBy for non-trending sorts
-    const orderBy =
-      sort === "newest" ? { createdAt: "desc" as const } : undefined;
+  // Build orderBy for non-trending sorts
+  const orderBy =
+    sort === "newest" ? { createdAt: "desc" as const } : undefined;
 
-    // Fetch class plans
-    if (programType === "all" || programType === "class") {
-      let classPlans;
+  // Fetch class plans
+  if (programType === "all" || programType === "class") {
+    let classPlans;
 
-      if (sort === "trending") {
-        // Trending: rank by recent enrollment count (last 30 days) — the
-        // ranking scan is shared across requests via unstable_cache above.
-        // The cache holds the FULL ranked list (no limit arg): unstable_cache
-        // keys include fn args, so per-limit entries would each pay the scan;
-        // slicing here lets every caller share one entry.
-        const sortedIds = (await getTrendingClassPlanIds()).slice(0, limit);
+    if (sort === "trending") {
+      // Trending: rank by recent enrollment count (last 30 days) — the
+      // ranking scan is shared across requests via unstable_cache above.
+      // The cache holds the FULL ranked list (no limit arg): unstable_cache
+      // keys include fn args, so per-limit entries would each pay the scan;
+      // slicing here lets every caller share one entry.
+      const sortedIds = (await getTrendingClassPlanIds()).slice(0, limit);
 
-        // No enrollments in the window means no ranked ids — see readByIds for
-        // why that is not free. (#1121)
-        classPlans = await readByIds(sortedIds, () =>
-          prisma.classPlan.findMany({
-            where: {
-              id: { in: sortedIds },
-              ...eventPlanDiscoverableWhere(),
-              ...liveConsultantWhere,
-            }, // #726
-            include: {
-              consultantProfile: planConsultantInclude,
-              collaborators: planCollaboratorsInclude,
-              topics: true,
-              classContents: true,
-              classes: true,
-            },
-          }),
-        );
-
-        // Re-sort to match ranking order
-        const idOrder = new Map(sortedIds.map((id, i) => [id, i]));
-        classPlans.sort(
-          (a, b) => (idOrder.get(a.id) ?? 0) - (idOrder.get(b.id) ?? 0),
-        );
-      } else {
-        classPlans = await prisma.classPlan.findMany({
-          where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
+      // No enrollments in the window means no ranked ids — see readByIds for
+      // why that is not free.
+      classPlans = await readByIds(sortedIds, () =>
+        prisma.classPlan.findMany({
+          relationLoadStrategy: "join",
+          where: {
+            id: { in: sortedIds },
+            ...eventPlanDiscoverableWhere(),
+            ...liveConsultantWhere,
+          }, // #726
           include: {
-            consultantProfile: planConsultantInclude,
+            expertProfile: planConsultantInclude,
             collaborators: planCollaboratorsInclude,
             topics: true,
             classContents: true,
             classes: true,
           },
-          ...(orderBy && { orderBy }),
-          take: limit,
-        });
-      }
-
-      programs.push(
-        ...classPlans.map((plan): ClassPlanProgram => ({
-          ...plan,
-          classes: plan.classes || [],
-          type: "class",
-          imageUrl: generateProgramImageUrl(plan.imageUrl),
-        })),
+        }),
       );
+
+      // Re-sort to match ranking order
+      const idOrder = new Map(sortedIds.map((id, i) => [id, i]));
+      classPlans.sort(
+        (a, b) => (idOrder.get(a.id) ?? 0) - (idOrder.get(b.id) ?? 0),
+      );
+    } else {
+      classPlans = await prisma.classPlan.findMany({
+        relationLoadStrategy: "join",
+        where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
+        include: {
+          expertProfile: planConsultantInclude,
+          collaborators: planCollaboratorsInclude,
+          topics: true,
+          classContents: true,
+          classes: true,
+        },
+        ...(orderBy && { orderBy }),
+        take: limit,
+      });
     }
 
-    // Fetch webinar plans
-    if (programType === "all" || programType === "webinar") {
-      let webinarPlans;
+    programs.push(
+      ...classPlans.map((plan): ClassPlanProgram => ({
+        ...plan,
+        classes: plan.classes || [],
+        type: "class",
+        imageUrl: generateProgramImageUrl(plan.imageUrl),
+      })),
+    );
+  }
 
-      if (sort === "trending") {
-        // Shared 60s ranking cache — full list, sliced per caller (see the
-        // class-plan twin above for why no limit arg).
-        const sortedIds = (await getTrendingWebinarPlanIds()).slice(0, limit);
+  // Fetch webinar plans
+  if (programType === "all" || programType === "webinar") {
+    let webinarPlans;
 
-        // Empty-`in` guard, same reasoning as the class-plan twin above. (#1121)
-        webinarPlans = await readByIds(sortedIds, () =>
-          prisma.webinarPlan.findMany({
-            where: {
-              id: { in: sortedIds },
-              ...eventPlanDiscoverableWhere(),
-              ...liveConsultantWhere,
-            }, // #726
-            include: {
-              consultantProfile: planConsultantInclude,
-              collaborators: planCollaboratorsInclude,
-              topics: true,
-            },
-          }),
-        );
+    if (sort === "trending") {
+      // Shared 60s ranking cache — full list, sliced per caller (see the
+      // class-plan twin above for why no limit arg).
+      const sortedIds = (await getTrendingWebinarPlanIds()).slice(0, limit);
 
-        const idOrder = new Map(sortedIds.map((id, i) => [id, i]));
-        webinarPlans.sort(
-          (a, b) => (idOrder.get(a.id) ?? 0) - (idOrder.get(b.id) ?? 0),
-        );
-      } else {
-        webinarPlans = await prisma.webinarPlan.findMany({
-          where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
+      // Empty-`in` guard, same reasoning as the class-plan twin above.
+      webinarPlans = await readByIds(sortedIds, () =>
+        prisma.webinarPlan.findMany({
+          relationLoadStrategy: "join",
+          where: {
+            id: { in: sortedIds },
+            ...eventPlanDiscoverableWhere(),
+            ...liveConsultantWhere,
+          }, // #726
           include: {
-            consultantProfile: planConsultantInclude,
+            expertProfile: planConsultantInclude,
             collaborators: planCollaboratorsInclude,
             topics: true,
           },
-          ...(orderBy && { orderBy }),
-          take: limit,
-        });
-      }
-
-      programs.push(
-        ...webinarPlans.map((plan): WebinarPlanProgram => ({
-          ...plan,
-          webinars: [],
-          type: "webinar",
-          imageUrl: generateProgramImageUrl(plan.imageUrl),
-        })),
+        }),
       );
+
+      const idOrder = new Map(sortedIds.map((id, i) => [id, i]));
+      webinarPlans.sort(
+        (a, b) => (idOrder.get(a.id) ?? 0) - (idOrder.get(b.id) ?? 0),
+      );
+    } else {
+      webinarPlans = await prisma.webinarPlan.findMany({
+        relationLoadStrategy: "join",
+        where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
+        include: {
+          expertProfile: planConsultantInclude,
+          collaborators: planCollaboratorsInclude,
+          topics: true,
+        },
+        ...(orderBy && { orderBy }),
+        take: limit,
+      });
     }
 
-    // For newest with combined results, re-sort by createdAt
-    if (sort === "newest" && programType === "all") {
-      programs.sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      );
-    }
+    programs.push(
+      ...webinarPlans.map((plan): WebinarPlanProgram => ({
+        ...plan,
+        webinars: [],
+        type: "webinar",
+        imageUrl: generateProgramImageUrl(plan.imageUrl),
+      })),
+    );
+  }
 
-    // toPlain — extended plan rows carry an inspect symbol (see serialize.ts)
-    return toPlain(programs.slice(0, limit));
-  },
-  ["curated-programs"],
+  // For newest with combined results, re-sort by createdAt
+  if (sort === "newest" && programType === "all") {
+    programs.sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
+  }
+
+  // toPlain — extended plan rows carry an inspect symbol (see serialize.ts)
+  return toPlain(programs.slice(0, limit));
+}
+
+// Newest order and card content change only on a plan write, and every plan write purges the tag.
+// The "v2" key part must change whenever the cached program shape changes: the Data Cache outlives deploys.
+const getNewestPrograms = unstable_cache(
+  readCuratedPrograms,
+  ["curated-programs-newest", "v2"],
+  { revalidate: 3600, tags: ["programs"] },
+);
+
+// Trending order moves with bookings in the last 30 days, which no plan write signals, so it stays short.
+const getTrendingPrograms = unstable_cache(
+  readCuratedPrograms,
+  ["curated-programs", "v2"],
   { revalidate: 120, tags: ["programs"] },
 );
+
+export function getCuratedPrograms(
+  programType: ProgramType,
+  sort: "trending" | "newest",
+  limit: number = 8,
+): Promise<Program[]> {
+  return (sort === "newest" ? getNewestPrograms : getTrendingPrograms)(
+    programType,
+    sort,
+    limit,
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Topics with program counts (for category grid)
@@ -351,6 +375,7 @@ export const getCuratedPrograms = unstable_cache(
 export const getTopicsWithCount = unstable_cache(
   async (planType: ProgramType = "all"): Promise<TopicWithCount[]> => {
     const topics = await prisma.topic.findMany({
+      relationLoadStrategy: "join",
       include: {
         _count: {
           select: {
@@ -399,7 +424,8 @@ export const getTopicsWithCount = unstable_cache(
       .sort((a, b) => b.programCount - a.programCount);
   },
   ["topics-with-count"],
-  { revalidate: 300, tags: ["programs"] },
+  // Counts move only when a listed plan is written or its owner's listing changes; both purge the tag.
+  { revalidate: 3600, tags: ["programs"] },
 );
 
 /** The programs hero figures: the plans the catalog lists, and the learners who have held a seat. */
@@ -412,7 +438,7 @@ export const getProgramCounts = unstable_cache(
         prisma.webinarPlan.count({ where: listedProgramWhere() }),
         prisma.appointmentParticipant.findMany({
           where: {
-            role: "CONSULTEE",
+            role: "LEARNER",
             status: { in: ["CONFIRMED", "ATTENDED"] },
             appointment: {
               appointmentType: { in: ["WEBINAR", "CLASS"] },
@@ -430,5 +456,6 @@ export const getProgramCounts = unstable_cache(
     };
   },
   ["program-stats"],
+  // Plan counts are purged on write; the learner count moves with bookings, so one hour bounds its drift.
   { revalidate: 3600, tags: ["programs"] },
 );

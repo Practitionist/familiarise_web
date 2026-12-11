@@ -21,7 +21,7 @@
         "mcp-server-supabase",
         "--read-only",
         "--project-ref",
-        "pzmbxqdgibfkhjwzeprf"
+        "vqyewssaezwlyiqcwnzm"
       ],
       "env": {
         "SUPABASE_ACCESS_TOKEN": "<SUPABASE_ACCESS_TOKEN>"

@@ -172,7 +172,7 @@ export function CaseDetails({ data }: Readonly<{ data: CaseWorkspace }>) {
         <Section title="Payment">
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-medium tabular-nums text-foreground">
-              {formatCurrencyAmount(payment.amount, payment.currency)}
+              {formatCurrencyAmount(payment.amountPaise, payment.currency)}
             </span>
             <StatusBadge {...paymentStatusBadge(payment.status)} size="sm" />
           </div>

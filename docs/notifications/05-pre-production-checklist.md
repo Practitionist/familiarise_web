@@ -65,8 +65,8 @@ Inbound (practitionist.com):
 **Operational notes on the 100/day free cap:**
 
 - Each booking triggers confirmation emails to active participants plus pre-session reminders.
-- Newsletter broadcasts count toward the daily limit and use `FailedEmailBatch` chunking with `EmailSuppression` pre-filtering.
-- Delivery events (`email.bounced`, `email.complained`, `email.suppressed`, `contact.*`, `domain.*`) stream continuously on the free tier via `POST /api/webhooks/resend` into `EmailEvent`, `EmailSuppression`, `NewsletterSubscriber`, and `SystemEvent`.
+- Newsletter broadcasts count toward the daily limit and use `EmailBatchOutbox` chunking with `EmailSuppression` pre-filtering.
+- Delivery events (`email.bounced`, `email.complained`, `email.suppressed`, `contact.*`, `domain.*`) stream continuously on the free tier via `POST /api/webhooks/resend` into `EmailEvent`, `EmailSuppression`, `NewsletterMailingListMember`, and `SystemEvent`.
 
 ### Novu (In-App Feed Orchestration)
 
@@ -123,7 +123,7 @@ Done on 2026-11-08 for Production, in the window of the production release promo
 
 - [ ] Confirm all required environment variables are configured in Netlify Dashboard and GitHub Actions secrets
 - [ ] Move Resend from Free to Pro on the first purchase trigger (the first marketing batch, daily volume approaching the Free cap, or go-live with more than a handful of active experts; the triggers are kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend)): Free stops sending at 100 emails a day (see [Resend billing guardrails](../../.claude/skills/billing-guardrails/references/resend.md#5-when-to-move-to-pro))
-- [ ] **Launch Cutover Gate**: Flip `EMAIL_DELIVERY_MODE=live` in the production env vars of the active application host and of the standby Netlify site (every scheduled job that sends mail runs on the Netlify ticker, so no Actions variable is read by a cron job) when opening public traffic (while unset or `allowlist`, external recipients are held safely as `DEAD_LETTER` `held:pre-launch` in `FailedEmail`)
+- [ ] **Launch Cutover Gate**: Flip `EMAIL_DELIVERY_MODE=live` in the production env vars of the active application host and of the standby Netlify site (every scheduled job that sends mail runs on the Netlify ticker, so no Actions variable is read by a cron job) when opening public traffic (while unset or `allowlist`, external recipients are held safely as `DEAD_LETTER` `held:pre-launch` in `EmailOutbox`)
 
 ### Step 6: Smoke Test Verification
 
@@ -137,15 +137,15 @@ Done on 2026-11-08 for Production, in the window of the production release promo
 
 Done on 2026-11-08. The earlier bell sender keyed a whole `NotificationOutbox` row by its `transactionId`; the current one keys each recipient's event by `<transactionId>:<recipient hash>` under generation-scoped Idempotency-Keys. A row the earlier sender had attempted but never settled might already have been accepted by Novu, so the relay carried two temporary dead-letter guards (`review:legacy_delivery_format` and `review:legacy_broadcast`) until the recount proved no such row existed. They are now deleted. The current relay claims the `firstAttemptAt` anchor with a conditional update before any Novu request and resets it together with `lastError`, so a row with an error but no anchor was never sent and sends normally.
 
-No `firstAttemptAt` backfill was needed: on 2026-11-06 and again on 2026-11-08 the live database held zero `PENDING` or `RETRY` rows in `FailedEmail`, `FailedEmailBatch` and `NotificationOutbox`.
+No `firstAttemptAt` backfill was needed: on 2026-11-06 and again on 2026-11-08 the live database held zero `PENDING` or `RETRY` rows in `EmailOutbox`, `EmailBatchOutbox` and `NotificationOutbox`.
 
 - [x] Recount read-only on the production database (an operator query, never an agent write); keep it for any future cutover:
 
   ```sql
-  SELECT 'FailedEmail' AS tbl, status, count(*) FROM "FailedEmail"
+  SELECT 'EmailOutbox' AS tbl, status, count(*) FROM "EmailOutbox"
     WHERE status IN ('PENDING', 'RETRY') GROUP BY status
   UNION ALL
-  SELECT 'FailedEmailBatch', status, count(*) FROM "FailedEmailBatch"
+  SELECT 'EmailBatchOutbox', status, count(*) FROM "EmailBatchOutbox"
     WHERE status IN ('PENDING', 'RETRY') GROUP BY status
   UNION ALL
   SELECT 'NotificationOutbox', status, count(*) FROM "NotificationOutbox"
@@ -188,14 +188,14 @@ The apex carries SPF `v=spf1 -all`, a null MX `0 .`, and `_dmarc` is `v=DMARC1; 
 
 Sub-hourly latency-sensitive relays run on the phase-staggered Netlify scheduled function (`netlify/functions/cron-tick.mts`, `*/5 * * * *`), and so do the daily and weekly batch maintenance jobs: no GitHub Actions workflow schedules a registry job:
 
-| Job Target                    | Driver          | Cadence & Offset                                      | Batch / Timeout        | Purpose                                                            |
-| ----------------------------- | --------------- | ----------------------------------------------------- | ---------------------- | ------------------------------------------------------------------ |
-| `drain-notification-outbox`   | `cron-tick.mts` | Every **10m** at offset **`:05`**                     | `limit=100`, `24s` cap | Replays due `NotificationOutbox` rows (`notBefore <= now`)         |
-| `retry-failed-emails`         | `cron-tick.mts` | Every **15m** at offset **`:05`**                     | `limit=20`, `20s` cap  | Replays due `FailedEmail` & `FailedEmailBatch` with RFC 8058 hdrs  |
-| `novu-step-failure-probe`     | `cron-tick.mts` | Every **2h** at offset **`:10`**, 4 h window          | 10 pages, `20s` cap    | Dead-letters in-app steps that failed inside Novu after acceptance |
-| `appointment-reminders`       | `cron-tick.mts` | Every **15m** at offset **`:10`**                     | `limit=25`, `20s` cap  | Dispatches pre-session email & in-app appointment reminders        |
-| `auto-complete-appointments`  | `cron-tick.mts` | Every **30m** at offset **`:15`**                     | `limit=25`, `24s` cap  | Auto-completes past sessions and triggers post-session flows       |
-| `prune-system-job-executions` | `cron-tick.mts` | Every **30m** at offset **`:25`**, 20:00 to 23:30 UTC | `limit=500`, `24s` cap | Scrubs `SENT` email HTML/text after 7d; prunes terminal rows       |
+| Job Target                    | Driver          | Cadence & Offset                                      | Batch / Timeout        | Purpose                                                                |
+| ----------------------------- | --------------- | ----------------------------------------------------- | ---------------------- | ---------------------------------------------------------------------- |
+| `drain-notification-outbox`   | `cron-tick.mts` | Every **10m** at offset **`:05`**                     | `limit=100`, `24s` cap | Replays due `NotificationOutbox` rows (`notBeforeAt` null or `<= now`) |
+| `drain-email-outbox`          | `cron-tick.mts` | Every **15m** at offset **`:05`**                     | `limit=20`, `20s` cap  | Replays due `EmailOutbox` & `EmailBatchOutbox` with RFC 8058 hdrs      |
+| `novu-step-failure-probe`     | `cron-tick.mts` | Every **2h** at offset **`:10`**, 4 h window          | 10 pages, `20s` cap    | Dead-letters in-app steps that failed inside Novu after acceptance     |
+| `appointment-reminders`       | `cron-tick.mts` | Every **15m** at offset **`:10`**                     | `limit=25`, `20s` cap  | Dispatches pre-session email & in-app appointment reminders            |
+| `auto-complete-appointments`  | `cron-tick.mts` | Every **30m** at offset **`:15`**                     | `limit=25`, `24s` cap  | Auto-completes past sessions and triggers post-session flows           |
+| `prune-system-job-executions` | `cron-tick.mts` | Every **30m** at offset **`:25`**, 20:00 to 23:30 UTC | `limit=500`, `24s` cap | Scrubs `SENT` email HTML/text after 7d; prunes terminal rows           |
 
 Every target routes through `/api/cleanup/[job]`, authenticates via `CRON_SECRET`, and acquires an atomic Postgres lease on `SystemJobExecution` (`withCronLock`).
 
@@ -230,7 +230,7 @@ Rotate `RESEND_API_KEY` across all four locations in lockstep so no environment 
 2. **GitHub Actions Secret**: `gh secret set RESEND_API_KEY` (used by scheduled CLI/backstop jobs).
 3. **Local `.env`**: Update local developer workspace.
 4. **`.mcp.json`**: Update local MCP Resend configuration.
-5. **Redeploy & Verify**: Trigger a deploy on Netlify, send a test transactional email, verify zero new `DEAD_LETTER` rows in `FailedEmail`, and resolve any `["email-send-terminal", "invalid_api_key"]` Sentry alerts.
+5. **Redeploy & Verify**: Trigger a deploy on Netlify, send a test transactional email, verify zero new `DEAD_LETTER` rows in `EmailOutbox`, and resolve any `["email-send-terminal", "invalid_api_key"]` Sentry alerts.
 
 ---
 
@@ -238,7 +238,7 @@ Rotate `RESEND_API_KEY` across all four locations in lockstep so no environment 
 
 - **Resend Free → Pro (\$20/mo)**: On the owner's purchase triggers (kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend)): typically daily volume approaching the Free cap of 100 emails a day, a newsletter broadcast larger than the Free plan allows, or a need for native Resend open/click analytics.
 - **Novu Free → Pro (~\$25–30/mo)**: When monthly workflow runs (one per bell recipient, Development and Production together) pass the upgrade trigger kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend), or when activity history beyond the Free plan's 24 hours is required.
-- **Kit / Directus CMS**: Remain deferred post-launch (`lib/newsletter/convertkit.ts` and `app/api/webhooks/directus/route.ts`) until automated drip sequences or managed CMS publishing are prioritized.
+- **Kit / Directus CMS**: Remain deferred post-launch (`lib/newsletter/convertkit.ts`; the Directus webhook route was deleted) until automated drip sequences or managed CMS publishing are prioritized.
 
 ---
 
@@ -261,7 +261,7 @@ _Kit free tier covers 10K subscribers. Creator (\$39/mo) is only needed for auto
 ## Deprecated & Superseded Approaches
 
 - **Sending From Unowned `@familiarise.com` & Unrouted Root Mailboxes**: Replaced by `mail.familiarisenow.com` and `news.familiarisenow.com` verified in Resend (`ap-northeast-1`), with the live `_dmarc` policy at `p=none`.
-- **Standalone Sub-Hourly GitHub Actions Workflows (`cron-notifications.yml`, `cron-auto-complete.yml`)**: Superseded by phase-staggered dispatch in `netlify/functions/cron-tick.mts` (`drain-notification-outbox` every 10m at `:05`, `retry-failed-emails` every 15m at `:05`, `appointment-reminders` every 15m at `:10`, `auto-complete-appointments` every 30m at `:15`), avoiding GitHub Actions sub-hourly scheduling lag and duplicate cron workflows.
+- **Standalone Sub-Hourly GitHub Actions Workflows (`cron-notifications.yml`, `cron-auto-complete.yml`)**: Superseded by phase-staggered dispatch in `netlify/functions/cron-tick.mts` (`drain-notification-outbox` every 10m at `:05`, `drain-email-outbox` every 15m at `:05`, `appointment-reminders` every 15m at `:10`, `auto-complete-appointments` every 30m at `:15`), avoiding GitHub Actions sub-hourly scheduling lag and duplicate cron workflows.
 - **Replaying 422 Invalid-Domain Sends Across Backoff**: Superseded by `terminalSendReason()` dead-lettering 422 validation errors immediately on attempt 1.
 - **Env-driven sender domains and contact addresses**: `EMAIL_TRANSACTIONAL_DOMAIN`, `EMAIL_NEWSLETTER_DOMAIN`, `NEXT_PUBLIC_SUPPORT_EMAIL`, `CONTACT_INBOX_ADDRESS`, `BILLING_EMAIL` and `NEXT_PUBLIC_COMPANY_POSTAL_ADDRESS` were replaced by constants in `lib/company.ts`. The footer and newsletters always print the registered-office postal line, and the broadcast route no longer refuses with 412 when it is missing. Remove any leftover copies from Netlify.
 - **Inbound forwarding via ImprovMX (planned, never configured)**: role addresses on `familiarisenow.com` were to be forwarded through ImprovMX MX records. The records were never created, and the apex now publishes a null MX; all inbound mail goes to `connect@practitionist.com`.

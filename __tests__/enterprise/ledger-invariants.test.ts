@@ -118,8 +118,8 @@ describe("#812 invariant — refund credit note fully reverses proportional GST"
       payment: {
         findUnique: jest.fn().mockResolvedValue({
           id: "p",
-          amount: subtotal + tax,
-          taxAmount: tax,
+          amountPaise: subtotal + tax,
+          taxAmountPaise: tax,
           organizationId: "org",
           billableToOrgInvoiceId: "inv",
           createdAt: new Date(),
@@ -137,6 +137,7 @@ describe("#812 invariant — refund credit note fully reverses proportional GST"
             return { id: "cn", ...a.data };
           }),
       },
+      invoiceLineItem: { findFirst: jest.fn().mockResolvedValue(null) },
       organizationInvoice: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUnique: jest.fn().mockResolvedValue({

@@ -43,7 +43,7 @@ function txWithStoredAdjustment() {
     billingAccount: {
       findUniqueOrThrow: jest
         .fn()
-        .mockResolvedValue({ ownerOrgId: "org_1", walletBalance: 700 }),
+        .mockResolvedValue({ ownerOrgId: "org_1", walletBalancePaise: 700 }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     ledgerAccount: { createMany: jest.fn() },

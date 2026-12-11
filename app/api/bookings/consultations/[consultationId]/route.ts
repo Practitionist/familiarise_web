@@ -1,3 +1,4 @@
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
@@ -82,7 +83,7 @@ export async function GET(
       include: {
         consultationPlan: {
           include: {
-            consultantProfile: HOST_PROFILE_SELECT,
+            expertProfile: HOST_PROFILE_SELECT,
           },
         },
         requestedBy: {
@@ -107,14 +108,13 @@ export async function GET(
 
     // Check authorization: must be a participant or privileged
     const consultantProfileId =
-      consultationData.consultationPlan?.consultantProfile?.id;
-    const consulteeProfileId = consultationData.requestedBy?.id;
+      consultationData.consultationPlan?.expertProfile?.id;
+    const learnerProfileId = consultationData.requestedBy?.id;
     const isConsultant =
       !!consultantProfileId &&
-      consultantProfileId === session.user.consultantProfileId;
+      consultantProfileId === session.user.expertProfileId;
     const isConsultee =
-      !!consulteeProfileId &&
-      consulteeProfileId === session.user.consulteeProfileId;
+      !!learnerProfileId && learnerProfileId === session.user.learnerProfileId;
     const isParticipant = isConsultant || isConsultee;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
@@ -129,7 +129,7 @@ export async function GET(
           requestedBy: publicRequester(consultationData.requestedBy),
         }
       : consultationData;
-    return NextResponse.json({ data }, { status: 200 });
+    return NextResponse.json({ data: withPlanCurrency(data) }, { status: 200 });
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -232,7 +232,7 @@ export async function PATCH(
       include: {
         consultationPlan: {
           include: {
-            consultantProfile: PARTY_PROFILE_SELECT,
+            expertProfile: PARTY_PROFILE_SELECT,
           },
         },
         requestedBy: {
@@ -250,7 +250,7 @@ export async function PATCH(
       );
     }
 
-    if (!existingConsultation.consultationPlan?.consultantProfile?.user?.id) {
+    if (!existingConsultation.consultationPlan?.expertProfile?.user?.id) {
       return NextResponse.json(
         { error: "Invalid consultation: missing consultant information" },
         { status: 400 },
@@ -266,12 +266,12 @@ export async function PATCH(
 
     // Check authorization: must be a participant or privileged
     const isConsultant =
-      !!existingConsultation.consultationPlan?.consultantProfile?.id &&
-      existingConsultation.consultationPlan.consultantProfile.id ===
-        session.user.consultantProfileId;
+      !!existingConsultation.consultationPlan?.expertProfile?.id &&
+      existingConsultation.consultationPlan.expertProfile.id ===
+        session.user.expertProfileId;
     const isConsultee =
       !!existingConsultation.requestedById &&
-      existingConsultation.requestedById === session.user.consulteeProfileId;
+      existingConsultation.requestedById === session.user.learnerProfileId;
     const isParticipant = isConsultant || isConsultee;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
@@ -289,7 +289,7 @@ export async function PATCH(
 
     if (
       APPROVAL_STATUSES_DETAIL_ONLY.has(status) &&
-      existingConsultation.consultationPlan.consultantProfile.user.id ===
+      existingConsultation.consultationPlan.expertProfile.user.id ===
         existingConsultation.requestedBy.user.id &&
       !isPrivileged(session.user.role)
     ) {
@@ -334,7 +334,7 @@ export async function PATCH(
               include: {
                 consultationPlan: {
                   include: {
-                    consultantProfile: PARTY_PROFILE_SELECT,
+                    expertProfile: PARTY_PROFILE_SELECT,
                   },
                 },
                 requestedBy: {
@@ -405,7 +405,7 @@ export async function PATCH(
                   include: {
                     consultationPlan: {
                       include: {
-                        consultantProfile: PARTY_PROFILE_SELECT,
+                        expertProfile: PARTY_PROFILE_SELECT,
                       },
                     },
                     requestedBy: {
@@ -484,7 +484,7 @@ export async function PATCH(
                     include: {
                       consultationPlan: {
                         include: {
-                          consultantProfile: PARTY_PROFILE_SELECT,
+                          expertProfile: PARTY_PROFILE_SELECT,
                         },
                       },
                       requestedBy: {
@@ -546,7 +546,7 @@ export async function PATCH(
                 ? await stampRejectionRefundOwed(tx, {
                     kind: "consultation",
                     requestId: consultationId,
-                    actor: isConsultant ? "CONSULTANT" : "PLATFORM",
+                    actor: isConsultant ? "EXPERT" : "PLATFORM",
                   })
                 : null;
             const consultation = await tx.consultation.findUniqueOrThrow({
@@ -554,7 +554,7 @@ export async function PATCH(
               include: {
                 consultationPlan: {
                   include: {
-                    consultantProfile: PARTY_PROFILE_SELECT,
+                    expertProfile: PARTY_PROFILE_SELECT,
                   },
                 },
                 requestedBy: {
@@ -598,7 +598,7 @@ export async function PATCH(
         !result.data.pendingPaymentUrl;
       if (result.duplicate && !needsLinkRetry) {
         return NextResponse.json({
-          data: result.data,
+          data: withPlanCurrency(result.data),
           message: result.message,
         });
       }
@@ -615,7 +615,7 @@ export async function PATCH(
               kind: "consultation",
               requestId: consultationId,
               initiatedByUserId: session.user.id,
-              actor: isConsultant ? "CONSULTANT" : "PLATFORM",
+              actor: isConsultant ? "EXPERT" : "PLATFORM",
               plan: ("rejectionPlan" in result && result.rejectionPlan) || null,
             })
           : null;
@@ -644,7 +644,7 @@ export async function PATCH(
         if (mint.status === "lapsed") {
           return NextResponse.json(
             {
-              data: result.data,
+              data: withPlanCurrency(result.data),
               error: mint.message,
               requiresPayment: true,
               paymentUrl: null,
@@ -659,7 +659,11 @@ export async function PATCH(
             : null;
         if (conflict) {
           return NextResponse.json(
-            { data: result.data, error: conflict.message, code: conflict.code },
+            {
+              data: withPlanCurrency(result.data),
+              error: conflict.message,
+              code: conflict.code,
+            },
             { status: 409 },
           );
         }
@@ -667,7 +671,7 @@ export async function PATCH(
         if (mint.status === "mint_failed") {
           return NextResponse.json(
             {
-              data: result.data,
+              data: withPlanCurrency(result.data),
               error:
                 "The approval was recorded, but generating the payment link failed. Approve again to retry generating the link.",
               requiresPayment: true,
@@ -692,7 +696,7 @@ export async function PATCH(
         try {
           const consultationData = result.data;
           const consultantUserId =
-            consultationData.consultationPlan?.consultantProfile?.userId;
+            consultationData.consultationPlan?.expertProfile?.userId;
           const consulteeUserId = consultationData.requestedBy?.userId;
 
           if (consultantUserId && consulteeUserId) {
@@ -732,6 +736,7 @@ export async function PATCH(
       // Return success response
       return NextResponse.json({
         ...result,
+        data: withPlanCurrency(result.data),
         ...mintedLink,
         refund: rejectionRefund,
       });
@@ -843,11 +848,11 @@ async function checkConsultationPayment(
     where: { id: consultationId },
     include: {
       consultationPlan: {
-        select: { price: true },
+        select: { pricePaise: true },
       },
       appointment: {
         include: {
-          payment: {
+          payments: {
             where: {
               paymentStatus: PaymentStatus.SUCCEEDED,
             },
@@ -865,7 +870,7 @@ async function checkConsultationPayment(
     return true;
   }
 
-  return (consultation?.appointment?.payment?.length ?? 0) > 0;
+  return (consultation?.appointment?.payments?.length ?? 0) > 0;
 }
 
 // (removed) createAppointmentForConsultation — #1169 PR 2 / CORE-3.

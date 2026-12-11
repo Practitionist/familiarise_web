@@ -24,7 +24,7 @@ covers the limiter posture.
 
 ## §1 — JIT (Just-In-Time) auto-join
 
-The sso() plugin (`@better-auth/sso` 1.7.14) calls our `provisionUser` hook
+The sso() plugin (`@better-auth/sso` 1.7.30) calls our `provisionUser` hook
 (`lib/sso/plugin-options.ts`) after the OIDC callback has created or found
 the user, linked the account and created the session, but before it sets the
 session cookie. The hook first runs the IdP claim checks
@@ -39,7 +39,7 @@ organization plugin and no `Member` table. Users created by SSO are
 Concretely: a new graduate student signs in to **IIT Madras** via the campus
 IdP for the first time. The IdP asserts their identity, BetterAuth creates
 the User + Account + Session, and `provisionUser` mints a `LEARNER`
-membership (the locked `defaultRoleForAutoJoin`) before the redirect, or the
+membership (the locked `defaultPersonaForAutoJoin`) before the redirect, or the
 role of a pending invitation for that email, which it marks accepted. No
 admin touched anything. Before the dashboard, `lib/auth-guard.ts` sends a
 user with an active membership who has not finished onboarding to
@@ -63,7 +63,7 @@ sequenceDiagram
   JIT->>DB: Membership exists for (userId, provider.organizationId)?
   Note over JIT,DB: yes → no-op (REMOVED / SUSPENDED rows are left alone)
   JIT->>DB: org status gate (SUSPENDED / DEACTIVATED refused)
-  JIT->>DB: Serializable tx — seat cap (PENDING_VERIFICATION) +<br/>applyMembershipRoleEffects + Membership.create
+  JIT->>DB: Serializable tx — seat cap (PENDING_VERIFICATION) +<br/>applyMembershipPersonaEffects + Membership.create
   Note over JIT,DB: P2002 = a concurrent login already joined;<br/>any other error fails the callback
   BA-->>S: session cookie + redirect ✅
 ```
@@ -75,7 +75,7 @@ The existing-row check keeps the repeat to one indexed lookup.
 
 ### Invariant 1 — Role floor is LEARNER
 
-`OrganizationSSOSettings.defaultRoleForAutoJoin` is locked at
+`OrganizationSSOSettings.defaultPersonaForAutoJoin` is locked at
 `z.literal("LEARNER")` (`lib/labels/org-labels.ts:JitDefaultRoleSchema`),
 so an uninvited SSO user can never land above the bottom of the ladder.
 
@@ -184,7 +184,7 @@ The table below maps the symptoms you are most likely to observe back to their p
 | User keeps acting as old role after promotion, across several requests | The cookie cache was turned back on in `lib/auth.ts`.                                          | Set `session.cookieCache.enabled: false`.                                                                  |
 | SSO callback refused with `SSO_EMAIL_NOT_VERIFIED`                     | The IdP did not vouch for the email (Entra: `xms_edov` missing).                               | Add `xms_edov` as an optional ID-token claim in the app registration.                                      |
 | Users see "couldn't confirm your session" and a 503                    | The session lookup failed (database fault or cold start); `SESSION_LOOKUP_FAILED`.             | Transient; clients retry after 2 s. Check database health if it persists.                                  |
-| Settings page shows a role dropdown for `defaultRoleForAutoJoin`       | A regression of the LEARNER lock. Schema must be `z.literal("LEARNER")`.                       | Re-check `JitDefaultRoleSchema` + the SSO settings page UI block.                                          |
+| Settings page shows a role dropdown for `defaultPersonaForAutoJoin`    | A regression of the LEARNER lock. Schema must be `z.literal("LEARNER")`.                       | Re-check `JitDefaultRoleSchema` + the SSO settings page UI block.                                          |
 
 ---
 
@@ -193,7 +193,7 @@ The table below maps the symptoms you are most likely to observe back to their p
 - **`sessionGeneration` counter and `bumpUserSessionGeneration`.** Mutation
   paths bumped a per-user counter so a cached cookie would refresh. Removed:
   nothing read it once the cookie cache was off.
-- **Any non-privileged `defaultRoleForAutoJoin`.** The field once accepted
+- **Any non-privileged `defaultPersonaForAutoJoin`.** The field once accepted
   roles up to `OWNER`, so the first SSO user could become co-owner. Replaced by
   the `LEARNER` lock.
 - **Two-valued session reads (`getSession(true)`, `getCachedSession`).** A

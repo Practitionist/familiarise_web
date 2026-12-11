@@ -7,6 +7,7 @@
  * still PENDING, and an approval makes it hold that time again. So approving
  * an unpaid request confirms the time is still free first, as a paid one does.
  */
+import "../fixtures/booking-patch-edges";
 import { NextRequest } from "next/server";
 
 const ID = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
@@ -20,10 +21,10 @@ const requestRow = () => ({
   requestedById: "cee-1",
   requestedBy: { id: "cee-1", userId: "u-learner", user: { id: "u-learner" } },
   consultationPlan: {
-    price: 1_000,
-    consultantProfile: { id: "cp-1", user: { id: "u-expert" } },
+    pricePaise: 1_000,
+    expertProfile: { id: "cp-1", user: { id: "u-expert" } },
   },
-  appointment: { id: "appt-1", deletedAt: null, payment: [], occurrences: [] },
+  appointment: { id: "appt-1", deletedAt: null, payments: [], occurrences: [] },
 });
 const mockTx = {
   consultation: {
@@ -36,14 +37,14 @@ const mockTx = {
     findFirst: jest.fn(async () => null),
     findUnique: jest.fn(async () => ({
       participants: [
-        { userId: "u-expert", role: "CONSULTANT" },
-        { userId: "u-learner", role: "CONSULTEE" },
+        { userId: "u-expert", role: "EXPERT" },
+        { userId: "u-learner", role: "LEARNER" },
       ],
       occurrences: [
         {
           startsAt: START,
           endsAt: new Date(START.getTime() + 3_600_000),
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
         },
       ],
     })),
@@ -85,19 +86,10 @@ jest.mock("../../lib/auth-helpers", () =>
   jest.requireActual("../fixtures/route-auth-mock").routeAuthMock(() => ({
     id: "u-expert",
     role: "CONSULTANT",
-    consultantProfileId: "cp-1",
-    consulteeProfileId: null,
+    expertProfileId: "cp-1",
+    learnerProfileId: null,
   })),
 );
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
-  eventMutationLimiter: {},
-}));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createDirectMessageChannel: jest.fn(),
-}));
-jest.mock("../../lib/stream-logger", () => ({ streamLogger: {} }));
-jest.mock("../../lib/stream-utils", () => ({ bookingOrgId: jest.fn() }));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
 import { PATCH } from "../../app/api/bookings/consultations/[consultationId]/route";

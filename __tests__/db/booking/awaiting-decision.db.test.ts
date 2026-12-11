@@ -169,7 +169,7 @@ async function deliveredSession(
       startsAt,
       endsAt,
       isTentative: false,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       completionStatus: "COMPLETED",
       completedAt: endsAt,
     },
@@ -189,9 +189,9 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     const plan = await prisma.webinarPlan.create({
       data: {
         title: `Parked webinar ${randomUUID().slice(0, 8)}`,
-        price: BigInt(50_000),
+        pricePaise: BigInt(50_000),
         maxParticipants: 10,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     const webinar = await prisma.webinar.create({
@@ -204,10 +204,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     const appointment = await prisma.appointment.create({
       data: { appointmentType: "WEBINAR", webinarId: webinar.id },
     });
-    const occ = await deliveredSession(
-      appointment.id,
-      host.consultantProfileId,
-    );
+    const occ = await deliveredSession(appointment.id, host.expertProfileId);
     return {
       entityId: webinar.id,
       occurrenceId: occ.id,
@@ -221,9 +218,9 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     const plan = await prisma.classPlan.create({
       data: {
         title: `Parked class ${randomUUID().slice(0, 8)}`,
-        price: BigInt(10_000),
+        pricePaise: BigInt(10_000),
         totalSessions: 1,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     const cls = await prisma.class.create({
@@ -232,10 +229,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     const appointment = await prisma.appointment.create({
       data: { appointmentType: "CLASS", classId: cls.id },
     });
-    const occ = await deliveredSession(
-      appointment.id,
-      host.consultantProfileId,
-    );
+    const occ = await deliveredSession(appointment.id, host.expertProfileId);
     return {
       entityId: cls.id,
       occurrenceId: occ.id,
@@ -269,20 +263,20 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     const host = await seedHost();
     const buyer = await seedConsultee();
     const now = Date.now();
-    const plan = await prisma.subscriptionPlan.create({
+    const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Parked plan",
-        price: BigInt(100_000),
+        pricePaise: BigInt(100_000),
         totalSessions: 1,
         sessionsPerWeek: 1,
         durationInMonths: 1,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
-    const subscription = await prisma.subscription.create({
+    const subscription = await prisma.mentorship.create({
       data: {
-        subscriptionPlanId: plan.id,
-        requestedById: buyer.consulteeProfileId,
+        mentorshipPlanId: plan.id,
+        requestedById: buyer.learnerProfileId,
         status: "APPROVED",
         bookingSource: "DIRECT_CHECKOUT",
         sessionsTotal: 1,
@@ -294,20 +288,17 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     });
     const appointment = await prisma.appointment.create({
       data: {
-        appointmentType: "SUBSCRIPTION",
-        subscriptionId: subscription.id,
+        appointmentType: "MENTORSHIP",
+        mentorshipId: subscription.id,
       },
     });
-    const occ = await deliveredSession(
-      appointment.id,
-      host.consultantProfileId,
-    );
+    const occ = await deliveredSession(appointment.id, host.expertProfileId);
     return {
       entityId: subscription.id,
       occurrenceId: occ.id,
       status: async () =>
         (
-          await prisma.subscription.findUniqueOrThrow({
+          await prisma.mentorship.findUniqueOrThrow({
             where: { id: subscription.id },
           })
         ).status,
@@ -316,11 +307,11 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
   async trial() {
     const host = await seedHost();
     const buyer = await seedConsultee();
-    const plan = await prisma.subscriptionPlan.create({
+    const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Parked trial plan",
-        price: BigInt(100_000),
-        consultantProfileId: host.consultantProfileId,
+        pricePaise: BigInt(100_000),
+        expertProfileId: host.expertProfileId,
       },
     });
     const appointment = await prisma.appointment.create({
@@ -328,17 +319,14 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     });
     const trial = await prisma.trial.create({
       data: {
-        consulteeProfileId: buyer.consulteeProfileId,
-        consultantProfileId: host.consultantProfileId,
-        subscriptionPlanId: plan.id,
+        learnerProfileId: buyer.learnerProfileId,
+        expertProfileId: host.expertProfileId,
+        mentorshipPlanId: plan.id,
         status: "SCHEDULED",
         appointmentId: appointment.id,
       },
     });
-    const occ = await deliveredSession(
-      appointment.id,
-      host.consultantProfileId,
-    );
+    const occ = await deliveredSession(appointment.id, host.expertProfileId);
     return {
       entityId: trial.id,
       occurrenceId: occ.id,
@@ -586,7 +574,7 @@ async function parkedPlan(planEnded: boolean) {
         startsAt: new Date(row.at),
         endsAt: new Date(row.at + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         ...(row.parked && {
           completionStatus: "UNVERIFIED",
           outcome: "NOBODY_JOINED",
@@ -594,8 +582,8 @@ async function parkedPlan(planEnded: boolean) {
       },
     });
   }
-  await prisma.subscription.update({
-    where: { id: seeded.subscriptionId! },
+  await prisma.mentorship.update({
+    where: { id: seeded.mentorshipId! },
     data: {
       planEndsAt: new Date(Date.now() + (planEnded ? -1 : 20) * DAY_MS),
     },
@@ -609,18 +597,18 @@ async function labelsEverywhere(
 ) {
   const now = new Date();
   const learnerRow = mapConsulteeEvents(
-    await readConsulteeEvents(b.learner.consulteeProfileId, {
+    await readConsulteeEvents(b.learner.learnerProfileId, {
       kind: "personal",
     }),
     now,
   ).find((vm) => vm.appointmentId === b.appointmentId);
   const expertPage = await readConsultantAppointmentsPage({
-    consultantProfileId: b.host.consultantProfileId,
+    expertProfileId: b.host.expertProfileId,
     scope: { kind: "personal" },
   } as Parameters<typeof readConsultantAppointmentsPage>[0]);
   const expertRow = mapConsultantAppointments(
     {
-      consultantId: b.host.consultantProfileId,
+      consultantId: b.host.expertProfileId,
       appointments: expertPage.rows,
     } as unknown as Parameters<typeof mapConsultantAppointments>[0],
     now,
@@ -635,7 +623,7 @@ async function labelsEverywhere(
       names: { payer: "you", consultant: "the expert" },
       sponsorOrgName: null,
     }),
-    "CONSULTEE",
+    "LEARNER",
     { viewerZone: "UTC" },
   );
   const { vm: pageVm } = mapAppointmentDetail(detail, "consultee", now);
@@ -656,15 +644,13 @@ async function labelsEverywhere(
     kind: raw.appointmentType,
     status:
       raw.consultation?.status ??
-      raw.subscription?.status ??
+      raw.mentorship?.status ??
       raw.webinar?.status ??
       raw.class?.status ??
       raw.trial?.status ??
       null,
     source:
-      raw.consultation?.bookingSource ??
-      raw.subscription?.bookingSource ??
-      null,
+      raw.consultation?.bookingSource ?? raw.mentorship?.bookingSource ?? null,
     reschedule: null,
     ...orgActorStatusFacts(raw, now),
   });

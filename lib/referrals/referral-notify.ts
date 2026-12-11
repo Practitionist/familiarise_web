@@ -92,10 +92,10 @@ export async function readCreditsApplied(
 ): Promise<CreditsApplied | null> {
   const usages = await db.referralCreditUsage.findMany({
     where: { paymentId: input.paymentId },
-    select: { originalAmount: true },
+    select: { originalAmountPaise: true },
   });
   const creditsUsedPaise = usages.reduce(
-    (sum, u) => sum + sumPaise(u.originalAmount),
+    (sum, u) => sum + sumPaise(u.originalAmountPaise),
     0,
   );
   if (creditsUsedPaise <= 0) return null;

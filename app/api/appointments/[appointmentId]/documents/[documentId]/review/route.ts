@@ -26,6 +26,7 @@ import {
   UploadedFileSchema,
   documentRowData,
   lockAppointment,
+  lockDocumentParties,
   ofGrant,
   publishPartyUpload,
   requirePartyGrant,
@@ -83,7 +84,7 @@ export async function POST(request: Request, { params }: RouteContext) {
             appointmentId,
             storagePath: ofGrant(body.reply.storagePath),
             deletedAt: null,
-            uploadedByRole: "CONSULTANT",
+            uploadedByRole: "EXPERT",
           },
           select: { id: true },
         })
@@ -98,6 +99,7 @@ export async function POST(request: Request, { params }: RouteContext) {
       const write = () =>
         withVersionConflictRetry(() =>
           prisma.$transaction(async (tx) => {
+            await lockDocumentParties(tx, preflight);
             await lockAppointment(tx, appointmentId);
 
             // A replay of a request whose response was lost returns the rows the
@@ -109,7 +111,7 @@ export async function POST(request: Request, { params }: RouteContext) {
                     appointmentId,
                     storagePath: ofGrant(body.reply.storagePath),
                     deletedAt: null,
-                    uploadedByRole: "CONSULTANT",
+                    uploadedByRole: "EXPERT",
                   },
                   select: {
                     id: true,
@@ -159,7 +161,7 @@ export async function POST(request: Request, { params }: RouteContext) {
                   id: documentId,
                   appointmentId,
                   deletedAt: null,
-                  uploadedByRole: "CONSULTEE",
+                  uploadedByRole: "LEARNER",
                   reviewStatus: body.reviewStatus,
                 },
                 select: {
@@ -177,7 +179,7 @@ export async function POST(request: Request, { params }: RouteContext) {
                 (await tx.appointmentDocument.count({
                   where: {
                     deletedAt: null,
-                    uploadedByRole: "CONSULTEE",
+                    uploadedByRole: "LEARNER",
                     versionNo: { gt: closed.versionNo },
                     OR: [
                       { id: closed.rootDocumentId ?? closed.id },
@@ -216,7 +218,7 @@ export async function POST(request: Request, { params }: RouteContext) {
                 id: documentId,
                 appointmentId,
                 deletedAt: null,
-                uploadedByRole: "CONSULTEE",
+                uploadedByRole: "LEARNER",
               },
               select: {
                 id: true,
@@ -233,7 +235,7 @@ export async function POST(request: Request, { params }: RouteContext) {
             const rootId = doc.rootDocumentId ?? doc.id;
             const newerLearnerVersion = {
               deletedAt: null,
-              uploadedByRole: "CONSULTEE" as const,
+              uploadedByRole: "LEARNER" as const,
               versionNo: { gt: doc.versionNo },
             };
             const newer = await tx.appointmentDocument.count({
@@ -260,7 +262,7 @@ export async function POST(request: Request, { params }: RouteContext) {
               where: {
                 id: doc.id,
                 deletedAt: null,
-                uploadedByRole: "CONSULTEE",
+                uploadedByRole: "LEARNER",
                 reviewStatus: doc.reviewStatus,
                 ...(doc.rootDocumentId
                   ? {
@@ -288,7 +290,7 @@ export async function POST(request: Request, { params }: RouteContext) {
               const slot = await resolveDocumentThreadSlot(tx, {
                 appointmentId,
                 parentDocumentId: doc.id,
-                uploadedByRole: "CONSULTANT",
+                uploadedByRole: "EXPERT",
               });
               reply = await tx.appointmentDocument.create({
                 data: documentRowData({

@@ -19,6 +19,7 @@ import * as Sentry from "@sentry/nextjs";
 import { motion } from "framer-motion";
 import { CheckCircle2 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
+import { BOOKING_BLOCK_COPY, bookingBlockFor } from "./booking-access";
 import { requestForApprovalBody } from "@/lib/booking/picked-time";
 import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
 import {
@@ -44,8 +45,6 @@ import {
 } from "@/utils/purchase-intent";
 import { useToast } from "@/hooks/use-toast";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
-import { buyerDisplayPricePaise } from "@/lib/payments/pricing/display-price";
-import { formatCurrencyAmount } from "@/utils/formatting";
 import type { BookingMode } from "@prisma/client";
 import {
   CONSULTANT_PAUSED_HINT,
@@ -71,7 +70,7 @@ interface ConsultantDetailsForBooking {
   /** Absent on older payloads; INSTANT then. */
   bookingMode?: BookingMode;
   /** False while the expert has paused new bookings of every kind. */
-  acceptingRequests?: boolean;
+  isAcceptingRequests?: boolean;
   consultationPlans: Array<{
     id: string;
     durationInHours: number;
@@ -108,7 +107,7 @@ export default function ConsultationPricingToggle({
   const { data: session } = useSession();
   const router = useRouter();
   const { toast } = useToast();
-  const { gstRegistered, formatBuyerPrice, noteFor } = useBuyerPrice();
+  const { formatBuyerPrice, noteFor } = useBuyerPrice();
   // Track the active plan by id so plans that share a duration (e.g. two
   // 1-hour consultations) remain independently selectable and bookable.
   const [activeConsultationOption, setActiveConsultationOption] =
@@ -137,7 +136,7 @@ export default function ConsultationPricingToggle({
     onDurationChange?.(selectedDuration);
   }, [selectedDuration, onDurationChange]);
 
-  const paused = consultantDetails.acceptingRequests === false;
+  const paused = consultantDetails.isAcceptingRequests === false;
   const cta = consultationCtaFor(mode);
 
   const choosePlan = (planId: string) => {
@@ -289,6 +288,7 @@ export default function ConsultationPricingToggle({
       if (requestAttemptRef.current?.selection !== selection) {
         requestAttemptRef.current = {
           selection,
+          // Random v4, not newId(): an idempotency key.
           key: `rq_${globalThis.crypto.randomUUID().replace(/-/g, "")}`,
         };
       }
@@ -301,7 +301,7 @@ export default function ConsultationPricingToggle({
         },
         body: JSON.stringify(
           requestForApprovalBody({
-            consultantProfileId: consultantDetails.id,
+            expertProfileId: consultantDetails.id,
             consultationPlanId: activePlan.id,
             pick,
           }),
@@ -375,18 +375,15 @@ export default function ConsultationPricingToggle({
     );
   }
 
-  if (
-    session?.user?.role &&
-    ["consultant", "staff"].includes(session.user.role.toLowerCase())
-  ) {
+  const bookingBlock = bookingBlockFor(session?.user, consultantDetails.id);
+  if (bookingBlock) {
+    const copy = BOOKING_BLOCK_COPY[bookingBlock];
     return (
       <div className="w-full p-8 text-center space-y-3">
         <h3 className="text-2xl font-medium tracking-tight text-zinc-300">
-          Consultee Access Required
+          {copy.title}
         </h3>
-        <p className="text-zinc-500">
-          To book consultations, please sign in with a consultee account.
-        </p>
+        <p className="text-zinc-500">{copy.body}</p>
       </div>
     );
   }
@@ -442,17 +439,13 @@ export default function ConsultationPricingToggle({
 
               <div className="flex items-end gap-2 my-5">
                 <span className="text-5xl font-bold tracking-tight text-white">
-                  {option.priceCurrency &&
-                  option.priceCurrency.toUpperCase() !== "INR"
-                    ? formatCurrencyAmount(
-                        buyerDisplayPricePaise(option.price, gstRegistered),
-                        option.priceCurrency,
-                      )
-                    : formatBuyerPrice(option.price)}
+                  {formatBuyerPrice(option.pricePaise)}
                 </span>
                 <span className="text-zinc-500 text-sm mb-1.5">
                   / session
-                  {noteFor(option.price) ? ` · ${noteFor(option.price)}` : ""}
+                  {noteFor(option.pricePaise)
+                    ? ` · ${noteFor(option.pricePaise)}`
+                    : ""}
                 </span>
               </div>
 
@@ -535,7 +528,7 @@ export default function ConsultationPricingToggle({
                         theme="dark"
                         audience="buyer"
                         purpose={requestMode ? "request" : "book"}
-                        settled={Number(option.price ?? 0) <= 0}
+                        settled={Number(option.pricePaise ?? 0) <= 0}
                         consulteeUserId={consulteeUserId}
                         heldStarts={heldStarts}
                         notifyPlan={{

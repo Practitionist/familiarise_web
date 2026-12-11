@@ -54,7 +54,7 @@ export default async function OrgCatalogPage({
           description: true,
           uploadedAt: true,
           consultationPlan: { select: { id: true, title: true } },
-          subscriptionPlan: { select: { id: true, title: true } },
+          mentorshipPlan: { select: { id: true, title: true } },
           webinarPlan: { select: { id: true, title: true } },
           classPlan: { select: { id: true, title: true } },
           ...materialScopeSelect,
@@ -67,9 +67,9 @@ export default async function OrgCatalogPage({
     ]);
 
   const experts = expertMemberships.map((m) => ({
-    consultantProfileId: m.consultantProfileId as string,
+    expertProfileId: m.expertProfileId as string,
     name: m.user.name ?? m.user.email,
-    isVerified: m.consultantProfile?.verificationStatus === "VERIFIED",
+    isVerified: m.expertProfile?.verificationStatus === "VERIFIED",
   }));
 
   return (
@@ -106,12 +106,12 @@ function readExperts(orgId: string) {
     where: {
       organizationId: orgId,
       status: "ACTIVE",
-      role: "EXPERT",
-      consultantProfileId: { not: null },
+      persona: "EXPERT",
+      expertProfileId: { not: null },
     },
     select: {
-      consultantProfileId: true,
-      consultantProfile: { select: { verificationStatus: true } },
+      expertProfileId: true,
+      expertProfile: { select: { verificationStatus: true } },
       user: { select: { name: true, email: true } },
     },
     orderBy: { createdAt: "asc" },
@@ -124,13 +124,13 @@ async function readOrgPlans(orgId: string) {
   const select = { id: true, title: true } as const;
   const [consultations, subscriptions, webinars, classes] = await Promise.all([
     prisma.consultationPlan.findMany({ where, select, take: 100 }),
-    prisma.subscriptionPlan.findMany({ where, select, take: 100 }),
+    prisma.mentorshipPlan.findMany({ where, select, take: 100 }),
     prisma.webinarPlan.findMany({ where, select, take: 100 }),
     prisma.classPlan.findMany({ where, select, take: 100 }),
   ]);
   return [
     ...consultations.map((p) => ({ ...p, planType: "CONSULTATION" as const })),
-    ...subscriptions.map((p) => ({ ...p, planType: "SUBSCRIPTION" as const })),
+    ...subscriptions.map((p) => ({ ...p, planType: "MENTORSHIP" as const })),
     ...webinars.map((p) => ({ ...p, planType: "WEBINAR" as const })),
     ...classes.map((p) => ({ ...p, planType: "CLASS" as const })),
   ];

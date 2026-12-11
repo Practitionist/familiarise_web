@@ -1,4 +1,4 @@
-import { UserRole } from "@prisma/client";
+import { PlatformRole } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { sumPaise } from "@/lib/payments/utils/money";
@@ -45,15 +45,16 @@ export async function getPlatformTotals(
   ] = await Promise.all([
     prisma.user.count(),
     prisma.user.count({ where: { createdAt: { gte: monthStart } } }),
-    prisma.user.count({ where: { role: UserRole.CONSULTANT } }),
-    prisma.user.count({
-      where: { role: UserRole.CONSULTANT, onboardingCompleted: true },
+    // Personas are profile rows; "active" means the owner finished onboarding.
+    prisma.expertProfile.count(),
+    prisma.expertProfile.count({
+      where: { user: { onboardingCompleted: true } },
     }),
-    prisma.user.count({ where: { role: UserRole.CONSULTEE } }),
-    prisma.user.count({
-      where: { role: UserRole.CONSULTEE, onboardingCompleted: true },
+    prisma.learnerProfile.count(),
+    prisma.learnerProfile.count({
+      where: { user: { onboardingCompleted: true } },
     }),
-    prisma.user.count({ where: { role: UserRole.STAFF } }),
+    prisma.user.count({ where: { role: PlatformRole.STAFF } }),
     prisma.appointment.count(),
     // A booking counts as completed once any of its sessions has ended.
     prisma.appointment.count({
@@ -64,11 +65,11 @@ export async function getPlatformTotals(
     }),
     prisma.consultation.count({ where: { status: "CANCELLED" } }),
     prisma.payment.aggregate({
-      _sum: { amount: true },
+      _sum: { amountPaise: true },
       where: { paymentStatus: "SUCCEEDED" },
     }),
     prisma.payment.aggregate({
-      _sum: { amount: true },
+      _sum: { amountPaise: true },
       where: { paymentStatus: "SUCCEEDED", createdAt: { gte: monthStart } },
     }),
     prisma.refund.aggregate({
@@ -90,8 +91,8 @@ export async function getPlatformTotals(
       cancelled: cancelledSessions,
     },
     revenue: {
-      totalPaise: sumPaise(revenueTotal._sum.amount),
-      thisMonthPaise: sumPaise(revenueThisMonth._sum.amount),
+      totalPaise: sumPaise(revenueTotal._sum.amountPaise),
+      thisMonthPaise: sumPaise(revenueThisMonth._sum.amountPaise),
     },
     refunds: { totalPaise: sumPaise(refundTotal._sum?.amountPaise) },
   };

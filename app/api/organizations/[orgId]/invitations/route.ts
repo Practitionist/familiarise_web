@@ -6,15 +6,15 @@
  * plugin is not mounted). The typed `Membership` row is created at accept
  * time (see /api/organizations/invitations/accept/route.ts).
  *
- * EXPERT requires canHost=true and LEARNER canSponsor=true (checked below);
- * SUPPORT is invitable like the other operator roles (#1527). The role list
- * lives in the Zod schema.
+ * Persona EXPERT requires canHost=true and LEARNER canSponsor=true (checked
+ * below); MEMBER requires a persona. The body schema lives in
+ * schemas/organizations.ts, shared with the dialogs that send it.
  */
 
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { HostInvitableMemberRoleSchema } from "@/lib/labels/org-labels";
+import { CreateInvitationPayloadSchema } from "@/schemas/organizations";
 import { InvitationStatus, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
@@ -34,17 +34,7 @@ import { scheduleAfter } from "@/lib/api/after-safe";
 import { applyRateLimit, orgInviteLimiter } from "@/lib/rate-limit";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 
-// #817 — the canonical invitable set lives in org-labels; a local duplicate
-// here drifted (BILLING_ADMIN went missing) so the route now imports it.
-// EXPERT is gated by canHost below; SUPPORT stays owner-only (Settings).
-
-const InviteBodySchema = z.object({
-  email: z.string().email(),
-  role: HostInvitableMemberRoleSchema,
-  // Default expiry: 14 days. Overridable up to 30 to avoid long-lived
-  // invite tokens sitting in inboxes indefinitely.
-  expiresInDays: z.coerce.number().int().min(1).max(30).default(14),
-});
+const InviteBodySchema = CreateInvitationPayloadSchema;
 
 const StatusFilterSchema = z.nativeEnum(InvitationStatus);
 
@@ -71,8 +61,10 @@ export async function GET(
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
+      token: true,
       email: true,
       role: true,
+      persona: true,
       status: true,
       expiresAt: true,
       createdAt: true,
@@ -129,18 +121,17 @@ export async function POST(
       { status: 400 },
     );
   }
-  const { role, expiresInDays } = parsed.data;
+  const { role, persona, expiresInDays } = parsed.data;
   // Normalize before any read or write: the accept flow compares lowercased
   // emails and the sidecar unique index dedups on lower(email), so a
   // mixed-case duplicate must not slip past the pre-check or the insert.
   const email = parsed.data.email.trim().toLowerCase();
 
-  // EXPERT is only valid for orgs that host consultants. Sponsor-only
+  // Persona EXPERT is only valid for orgs that host consultants. Sponsor-only
   // orgs have no payout account / RateCard / settlement path for an
-  // EXPERT's earnings, so the role is rejected even if a stale
-  // dashboard payload smuggles it through. Returning the typed code
-  // lets humanizeOrgError surface a precise message.
-  if (role === "EXPERT" && !access.org.canHost) {
+  // expert's earnings, so it is refused even if a stale dashboard payload
+  // smuggles it through. The typed code lets humanizeOrgError explain it.
+  if (persona === "EXPERT" && !access.org.canHost) {
     return NextResponse.json(
       {
         error: "EXPERT can only be assigned on host-capable organizations",
@@ -151,9 +142,9 @@ export async function POST(
   }
 
   // LEARNER mirrors EXPERT: host-only orgs have no Contract / Program /
-  // Wallet to fund the learner's sessions, so the role is rejected at
-  // the invite boundary. Same defence-in-depth pattern.
-  if (role === "LEARNER" && !access.org.canSponsor) {
+  // Wallet to fund the learner's sessions, so the persona is refused at
+  // the invite boundary.
+  if (persona === "LEARNER" && !access.org.canSponsor) {
     return NextResponse.json(
       {
         error: "LEARNER can only be assigned on sponsor-capable organizations",
@@ -188,6 +179,7 @@ export async function POST(
             orgName: access.org.name,
             email,
             role,
+            persona,
             expiresAt,
             inviter: {
               userId: access.session.user.id,

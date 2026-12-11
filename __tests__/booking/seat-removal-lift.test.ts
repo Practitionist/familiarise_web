@@ -33,7 +33,7 @@ jest.mock("../../lib/auth-helpers", () => ({
       .requireActual<typeof import("../../lib/auth/backoffice-permissions")>(
         "../../lib/auth/backoffice-permissions",
       )
-      .hasBackofficePermission(mockViewer.role as UserRole, surface)
+      .hasBackofficePermission(mockViewer.role as PlatformRole, surface)
       ? { session: { user: { ...mockViewer } } }
       : {
           error: jest
@@ -64,7 +64,7 @@ jest.mock("../../lib/novu/stage-then-attempt", () => ({
  */
 const mockDb = {
   marked: true,
-  // The learner's only CONSULTEE row is a cancelled 1:1 consultation, found only by an unscoped read.
+  // The learner's only LEARNER row is a cancelled 1:1 consultation, found only by an unscoped read.
   oneToOne: false,
   conductCase: false,
   priceFree: true,
@@ -98,11 +98,15 @@ function mockTx() {
           appointmentId: APPT,
           removedByUserId: mockDb.marked ? "host-1" : null,
           payment: mockDb.priceFree
-            ? { paymentIntent: "free_1", amount: 0, originalAmount: 0 }
+            ? {
+                paymentIntent: "free_1",
+                amountPaise: 0,
+                originalAmountPaise: 0,
+              }
             : {
                 paymentIntent: "order_1",
-                amount: 50_000,
-                originalAmount: 50_000,
+                amountPaise: 50_000,
+                originalAmountPaise: 50_000,
               },
           appointment: {
             webinar: {
@@ -110,7 +114,7 @@ function mockTx() {
               webinarPlan: {
                 id: "plan-1",
                 title: "Intro to Python",
-                price: mockDb.eventPricePaise,
+                pricePaise: mockDb.eventPricePaise,
               },
             },
             class: null,
@@ -165,7 +169,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { NextRequest } from "next/server";
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { POST as staffLift } from "@/app/api/staff/appointments/[appointmentId]/seats/lift/route";
@@ -210,12 +214,12 @@ beforeEach(() => {
 
 describe("the staff lift door", () => {
   it("is granted to support and admin only", () => {
-    for (const role of ["STAFF", "ADMIN"] as UserRole[]) {
+    for (const role of ["STAFF", "ADMIN"] as PlatformRole[]) {
       expect(
         hasBackofficePermission(role, "appointments.liftSeatRemoval"),
       ).toBe(true);
     }
-    for (const role of ["CONSULTANT", "CONSULTEE"] as UserRole[]) {
+    for (const role of ["USER", "ORG_OPERATOR"] as PlatformRole[]) {
       expect(
         hasBackofficePermission(role, "appointments.liftSeatRemoval"),
       ).toBe(false);

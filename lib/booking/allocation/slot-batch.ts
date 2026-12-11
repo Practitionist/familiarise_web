@@ -59,10 +59,10 @@ export class AllocationRaceError extends AllocationConflictError {
 export async function allocationBatchProfiles(args: {
   eventType: EventType;
   planId: string | null | undefined;
-  consultantProfileId: string;
+  expertProfileId: string;
   consulteeUserId: string | null | undefined;
 }): Promise<string[]> {
-  const profiles = new Set<string>([args.consultantProfileId]);
+  const profiles = new Set<string>([args.expertProfileId]);
   if (
     (args.eventType === "webinar" || args.eventType === "class") &&
     args.planId
@@ -74,7 +74,7 @@ export async function allocationBatchProfiles(args: {
     for (const id of cohosts) profiles.add(id);
   }
   if (args.consulteeUserId) {
-    const self = await prisma.consultantProfile.findUnique({
+    const self = await prisma.expertProfile.findUnique({
       where: { userId: args.consulteeUserId },
       select: { id: true },
     });
@@ -90,7 +90,7 @@ export function allocationBatchEntries(
 ): SlotBatchEntry[] {
   return profileIds.flatMap((consultantProfileId) =>
     slotStarts.map((startsAt) => ({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       startsAt,
       endsAt: new Date(startsAt.getTime() + SCHEDULING_INTERVAL_MS),
     })),

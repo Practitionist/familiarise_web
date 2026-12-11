@@ -82,7 +82,7 @@ function makeTx(extra: Record<string, unknown> = {}) {
         people.filter((p) => q.where.id.in.includes(p.id)),
       ),
     },
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async () => ({ userId: "expert" })),
     },
     membership: {
@@ -94,7 +94,7 @@ function makeTx(extra: Record<string, unknown> = {}) {
         return { id: `bell_${bells.length}`, ...q.create };
       }),
     },
-    failedEmail: {
+    emailOutbox: {
       create: jest.fn(async (q: { data: Record<string, unknown> }) => {
         emails.push(q.data);
         return { id: `fe_${emails.length}` };
@@ -108,7 +108,7 @@ function makeTx(extra: Record<string, unknown> = {}) {
 const consultantClawback = {
   refundId: "refund",
   consultantPayoutId: "payout",
-  consultantProfileId: "profile",
+  expertProfileId: "profile",
   amountPaise: 15_000,
   reason: "refund",
 };
@@ -190,7 +190,7 @@ it("recovery and release ring the payee as bells only, once per new journal", as
   const side = (direction: string, kind: string, paise: number) => ({
     direction,
     amountPaise: paise,
-    account: { kind, consultantProfileId: "profile", organizationId: null },
+    account: { kind, expertProfileId: "profile", organizationId: null },
   });
   const tx = makeTx({
     ledgerTransaction: {
@@ -199,15 +199,15 @@ it("recovery and release ring the payee as bells only, once per new journal", as
           idempotencyKey: "clawback-recovery:next",
           kind: "PAYOUT",
           entries: [
-            side("DEBIT", "CONSULTANT_PAYABLE", 7_000),
-            side("CREDIT", "CONSULTANT_RECEIVABLE", 7_000),
+            side("DEBIT", "EXPERT_PAYABLE", 7_000),
+            side("CREDIT", "EXPERT_RECEIVABLE", 7_000),
           ],
         },
       ]),
     },
   });
   mockBalance.mockResolvedValue(20_000);
-  const payee = { rail: "CONSULTANT", consultantProfileId: "profile" } as const;
+  const payee = { rail: "CONSULTANT", expertProfileId: "profile" } as const;
 
   await recoverClawbackOnPayout(tx, {
     payee,
@@ -236,8 +236,8 @@ it("a bank-returned payout voiding two debts rings one VOIDED bell and never a r
       direction: "DEBIT",
       amountPaise: paise,
       account: {
-        kind: "CONSULTANT_RECEIVABLE",
-        consultantProfileId: "profile",
+        kind: "EXPERT_RECEIVABLE",
+        expertProfileId: "profile",
         organizationId: null,
       },
     },
@@ -245,8 +245,8 @@ it("a bank-returned payout voiding two debts rings one VOIDED bell and never a r
       direction: "CREDIT",
       amountPaise: paise,
       account: {
-        kind: "CONSULTANT_PAYABLE",
-        consultantProfileId: "profile",
+        kind: "EXPERT_PAYABLE",
+        expertProfileId: "profile",
         organizationId: null,
       },
     },
@@ -282,7 +282,7 @@ it("a bank-returned payout voiding two debts rings one VOIDED bell and never a r
 
   await voidClawbacksRaisedOnPayout(tx, {
     payoutId: "payout",
-    consultantProfileId: "profile",
+    expertProfileId: "profile",
   });
 
   expect(bells).toEqual([

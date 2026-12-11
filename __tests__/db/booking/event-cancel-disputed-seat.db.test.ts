@@ -11,6 +11,7 @@ import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";
+import { banLearner } from "./harness-ban";
 import {
   hostCancels,
   seatClassBuyer,
@@ -29,12 +30,13 @@ import {
   readOwedAlreadyHeld,
 } from "../../../lib/backoffice/needs-human";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
-import { cancelFutureEngagementsForUser } from "../../../lib/moderation/cancel-user-engagements";
 import {
   leaveEventSeat,
   quoteSeatLeave,
 } from "../../../lib/booking/seat-leave";
 import { incidentRefundKey } from "../../../lib/booking/incident-keys";
+import { shownSeatQuote } from "../../../lib/appointments/seat-leave-requote";
+import { seatLeaveRequest } from "../../../schemas/seat-leave";
 import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
 import { OWED_ALREADY_HELD_PREFIX } from "../../../lib/payments/operations/top-up-record";
 import {
@@ -525,6 +527,13 @@ describe("a verdict with no figure, then the seat ends: an 8,000-rupee seat, 2 o
         userId: seat.userId,
         actorUserId: seat.userId,
         isSelfLeave: true,
+        // The learner confirms the quote shown before the verdict.
+        expected: seatLeaveRequest({
+          kind: "class",
+          eventId: cls.classId,
+          userId: seat.userId,
+          quote: shownSeatQuote(quote),
+        }).body,
       });
       expect((await markerOf(seat.paymentId)).refundOwedPaise).toBe(
         quote.estimatedRefundPaise,
@@ -646,9 +655,12 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
     prisma.$transaction(async (tx) => {
       const payment = await tx.payment.findUniqueOrThrow({
         where: { id: paymentId },
-        select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+        select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
       });
-      const balance = refundableBalancePaise(Number(payment.amount), payment);
+      const balance = refundableBalancePaise(
+        Number(payment.amountPaise),
+        payment,
+      );
       if (handPaise > balance) throw new Error("more than the balance");
       const settled = await settleOwedByHand(tx, paymentId, {
         kind: "amount",
@@ -705,20 +717,17 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
   };
 
   /** The host's unpaid earning on the payment, so a held top-up places its hold. */
-  const hostEarning = (
-    host: { consultantProfileId: string },
-    paymentId: string,
-  ) =>
-    prisma.consultantEarnings.create({
+  const hostEarning = (host: { expertProfileId: string }, paymentId: string) =>
+    prisma.expertEarnings.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         paymentId,
-        grossAmount: BigInt(OWNER.price),
+        grossAmountPaise: BigInt(OWNER.price),
         platformFeePaise: BigInt(160_000),
-        consultantSharePaise: BigInt(640_000),
+        expertSharePaise: BigInt(640_000),
         cycleOrdinal: 0,
         status: "PENDING",
-        holdUntil: null,
+        holdUntilAt: null,
       },
     });
 
@@ -731,25 +740,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
       where: { id: paymentId },
       select: { userId: true },
     });
-    const consultant = await prisma.consultantProfile.findFirst({
-      where: { userId },
-      select: { id: true },
-    });
-    const consultee = await prisma.consulteeProfile.findFirst({
-      where: { userId },
-      select: { id: true },
-    });
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        consultantProfileId: consultant?.id ?? null,
-        consulteeProfileId: consultee?.id ?? null,
-      },
-    });
-    const admin = await seedHost();
-    return cancelFutureEngagementsForUser(userId, {
-      initiatedByUserId: admin.userId,
-    });
+    return banLearner(userId);
   };
 
   it("2,000 owed for the incident, 6,000 undelivered, 3,000 taken: 2,000 under the incident's key and 3,000 under the dispute's, however often the verdict is replayed", async () => {
@@ -799,9 +790,9 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
     // The incident's unit is sized as its door sizes it, on what the dispute's refund left.
     const left = await prisma.payment.findUniqueOrThrow({
       where: { id: seat.paymentId },
-      select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+      select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
     });
-    const room = owedBalancePaise(Number(left.amount), left);
+    const room = owedBalancePaise(Number(left.amountPaise), left);
     expect(room).toBe(INCIDENT_OWED);
     await prisma.$transaction((tx) =>
       stampRefundOwed(tx, {
@@ -1087,7 +1078,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
       where: { id: seat.paymentId },
       select: {
         id: true,
-        amount: true,
+        amountPaise: true,
         paymentIntent: true,
         createdAt: true,
         ...REFUNDABLE_BALANCE_SELECT,
@@ -1105,8 +1096,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
         const payments = new Proxy(tx.payment, {
           get(target, name) {
             const real = Reflect.get(target, name);
-            if (name !== "findUnique" || typeof real !== "function")
-              return real;
+            if (name !== "findMany" || typeof real !== "function") return real;
             return async (args: { select?: { refundOwedKey?: boolean } }) => {
               if (!paused && args.select?.refundOwedKey) {
                 paused = true;
@@ -1284,16 +1274,16 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
   it("the follow-up stops at the run's deadline, and a share recorded beyond its window is offered to a person by hand", async () => {
     const seat = await seatOwingIncident();
     // The host's unpaid earning, so the top-up's hold keeps its row listed at any age.
-    await prisma.consultantEarnings.create({
+    await prisma.expertEarnings.create({
       data: {
-        consultantProfileId: seat.host.consultantProfileId,
+        expertProfileId: seat.host.expertProfileId,
         paymentId: seat.paymentId,
-        grossAmount: BigInt(OWNER.price),
+        grossAmountPaise: BigInt(OWNER.price),
         platformFeePaise: BigInt(160_000),
-        consultantSharePaise: BigInt(640_000),
+        expertSharePaise: BigInt(640_000),
         cycleOrdinal: 0,
         status: "PENDING",
-        holdUntil: null,
+        holdUntilAt: null,
       },
     });
     await handleDisputeUpdated(seat.disputeId, "lost", null, null, TAKEN);

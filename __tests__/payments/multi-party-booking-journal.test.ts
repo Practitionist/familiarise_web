@@ -10,7 +10,7 @@
  *
  *   Dr funding legs (GATEWAY_CLEARING/…/DISCOUNT plug)
  *     == Cr PLATFORM_FEE (primary fee + settled collabs' org-card fee slices)
- *      + Cr CONSULTANT_PAYABLE per party (settled collabs NET of org cut)
+ *      + Cr EXPERT_PAYABLE per party (settled collabs NET of org cut)
  *      + Cr ORG_PAYABLE per host org (primary + per-collab)
  *      + Cr GST_PAYABLE.
  *
@@ -62,9 +62,9 @@ type CapturedLedgerCreate = {
 };
 
 type CapturedEarningsCreate = {
-  consultantProfileId: string;
+  expertProfileId: string;
   platformFeePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   role?: string;
 };
 
@@ -73,7 +73,7 @@ type CapturedOrgEarningsCreate = {
   grossAmountPaise: number;
   platformFeePaise: number;
   orgSharePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
 };
 
 let capturedLedgerTxns: CapturedLedgerCreate[] = [];
@@ -81,8 +81,9 @@ let capturedEarnings: CapturedEarningsCreate[] = [];
 let capturedOrgEarnings: CapturedOrgEarningsCreate[] = [];
 
 jest.mock("../../lib/prisma", () => {
+  const { earningsTxBase } = jest.requireActual("../fixtures/earnings-tx-base");
   const mockTx = {
-    supportCase: { findMany: jest.fn(async () => []) },
+    ...earningsTxBase(),
     ledgerTransaction: {
       findUnique: jest.fn().mockResolvedValue(null),
       create: jest
@@ -94,26 +95,7 @@ jest.mock("../../lib/prisma", () => {
           },
         ),
     },
-    ledgerAccount: {
-      createMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
-    // B2C take rate: no fee schedule row (marketplace fallback), no waiver, no stored owner.
-    platformFeeSchedule: { findFirst: jest.fn().mockResolvedValue(null) },
-    consultantFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
-    expertCustomerRelationship: {
-      findUnique: jest.fn().mockResolvedValue(null),
-    },
-    payment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-    paymentLeg: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn().mockResolvedValue(null),
-    },
-    // #1458 — only read when an OVERAGE_INVOICE_ACCRUAL leg funded the payment.
-    overageEvent: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
-    consultantEarnings: {
+    expertEarnings: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest
         .fn()
@@ -124,10 +106,6 @@ jest.mock("../../lib/prisma", () => {
           },
         ),
     },
-    organization: {
-      findUnique: jest.fn().mockResolvedValue({ status: "ACTIVE" }),
-    },
-    organizationInvoice: { count: jest.fn().mockResolvedValue(1) },
     organizationEarnings: {
       create: jest
         .fn()
@@ -138,29 +116,10 @@ jest.mock("../../lib/prisma", () => {
           },
         ),
     },
-    membership: { findFirst: jest.fn() },
-    // #catalog-archive — resolveOrgSplit now reads plan ownership in-transaction
-    // so an org-published plan settles to the org that SOLD it. These fixtures
-    // use personal plans, so no owner is found and the previous
-    // oldest-membership behaviour (which these assertions encode) still applies.
-    webinarPlan: {
-      findUnique: jest.fn().mockResolvedValue({ organizationId: null }),
-    },
-    classPlan: {
-      findUnique: jest.fn().mockResolvedValue({ organizationId: null }),
-    },
   };
-  return {
-    __esModule: true,
-    default: {
-      $transaction: jest
-        .fn()
-        .mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
-          return await fn(mockTx);
-        }),
-      __mockTx: mockTx,
-    },
-  };
+  return jest
+    .requireActual("../fixtures/earnings-tx-base")
+    .prismaOnEarningsTx(mockTx);
 });
 
 import prisma from "@/lib/prisma";
@@ -173,7 +132,7 @@ const mockedTx = (
   prisma as unknown as {
     __mockTx: {
       membership: { findFirst: jest.Mock };
-      consultantEarnings: { findFirst: jest.Mock; create: jest.Mock };
+      expertEarnings: { findFirst: jest.Mock; create: jest.Mock };
       ledgerTransaction: { findUnique: jest.Mock; create: jest.Mock };
       paymentLeg: { findMany: jest.Mock };
       overageEvent: { findMany: jest.Mock };
@@ -192,19 +151,19 @@ const mockedResolveRateCard = resolveEffectiveRateCard as jest.MockedFunction<
 function makePayment(
   overrides: Partial<{
     id: string;
-    amount: number;
-    originalAmount: number;
-    taxAmount: number;
+    amountPaise: number;
+    originalAmountPaise: number;
+    taxAmountPaise: number;
   }> = {},
 ) {
   return {
     id: overrides.id ?? PAYMENT_ID,
-    amount: overrides.amount ?? 118_000,
-    originalAmount: overrides.originalAmount ?? 100_000,
-    taxAmount: overrides.taxAmount ?? 18_000,
+    amountPaise: overrides.amountPaise ?? 118_000,
+    originalAmountPaise: overrides.originalAmountPaise ?? 100_000,
+    taxAmountPaise: overrides.taxAmountPaise ?? 18_000,
     createdAt: new Date("2026-04-01T00:00:00Z"),
     appointment: {
-      consultantProfile: { id: PRIMARY_PROFILE },
+      expertProfile: { id: PRIMARY_PROFILE },
       webinar: { webinarPlanId: PLAN_ID },
       class: null,
     },
@@ -218,11 +177,11 @@ function setMembershipMap(
   >,
 ) {
   mockedTx.membership.findFirst.mockImplementation(
-    async (args: { where: { consultantProfileId: string } }) => {
-      const cfg = map[args.where.consultantProfileId];
+    async (args: { where: { expertProfileId: string } }) => {
+      const cfg = map[args.where.expertProfileId];
       if (!cfg) return null;
       return {
-        id: `mem-${args.where.consultantProfileId}`,
+        id: `mem-${args.where.expertProfileId}`,
         rateCardOverrideId: null,
         payoutRecipient: cfg.payoutRecipient ?? "SELF",
         organization: { id: cfg.orgId },
@@ -237,7 +196,7 @@ function setStandardRateCard() {
     rateCardId: `rc-${params.orgId}`,
     platformBps: 1000,
     orgBps: 500,
-    consultantBps: 8500,
+    expertBps: 8500,
   }));
 }
 
@@ -265,7 +224,7 @@ beforeEach(() => {
   capturedLedgerTxns = [];
   capturedEarnings = [];
   capturedOrgEarnings = [];
-  mockedTx.consultantEarnings.findFirst.mockResolvedValue(null);
+  mockedTx.expertEarnings.findFirst.mockResolvedValue(null);
   mockedTx.ledgerTransaction.findUnique.mockResolvedValue(null);
   mockedTx.paymentLeg.findMany.mockResolvedValue([]);
   mockedTx.overageEvent.findMany.mockResolvedValue([]);
@@ -281,19 +240,19 @@ describe("#773 multi-party booking journal", () => {
     });
 
     // 100_000 pre-fee gross + 18_000 GST = 118_000 charged.
-    // Pre-fee gross slices sum to exact payment.originalAmount (100_000):
+    // Pre-fee gross slices sum to exact payment.originalAmountPaise (100_000):
     // - Owner (50_000 on 10/5/85 card): fee 5_000, org 2_500, consultant 42_500
     // - Hosted collab (30_000 on 10/5/85 card): fee 3_000, org 1_500, consultant 25_500
     // - Independent collab (20_000 on 20% B2C card): fee 4_000, consultant 16_000
     mockedCalculateSplit.mockResolvedValue([
-      { consultantProfileId: PRIMARY_PROFILE, share: 50_000, role: "OWNER" },
+      { expertProfileId: PRIMARY_PROFILE, share: 50_000, role: "OWNER" },
       {
-        consultantProfileId: COLLAB_HOST_PROFILE,
+        expertProfileId: COLLAB_HOST_PROFILE,
         share: 30_000,
         role: "CO_HOST",
       },
       {
-        consultantProfileId: COLLAB_INDEP_PROFILE,
+        expertProfileId: COLLAB_INDEP_PROFILE,
         share: 20_000,
         role: "CO_HOST",
       },
@@ -330,23 +289,15 @@ describe("#773 multi-party booking journal", () => {
     // Single fee per slice: 5_000 (owner) + 3_000 (hosted collab) + 4_000 (indep collab) = 12_000.
     expect(legAmount(txn, "CREDIT", "PLATFORM_FEE|_|_|INR")).toBe(12_000);
     expect(
-      legAmount(txn, "CREDIT", `CONSULTANT_PAYABLE|_|${PRIMARY_PROFILE}|INR`),
+      legAmount(txn, "CREDIT", `EXPERT_PAYABLE|_|${PRIMARY_PROFILE}|INR`),
     ).toBe(42_500);
     // Hosted collaborator: NET of ORG_ANOTHER's rate card cut + fee.
     expect(
-      legAmount(
-        txn,
-        "CREDIT",
-        `CONSULTANT_PAYABLE|_|${COLLAB_HOST_PROFILE}|INR`,
-      ),
+      legAmount(txn, "CREDIT", `EXPERT_PAYABLE|_|${COLLAB_HOST_PROFILE}|INR`),
     ).toBe(25_500);
     // Independent collaborator: single 20% B2C fee deducted from gross slice.
     expect(
-      legAmount(
-        txn,
-        "CREDIT",
-        `CONSULTANT_PAYABLE|_|${COLLAB_INDEP_PROFILE}|INR`,
-      ),
+      legAmount(txn, "CREDIT", `EXPERT_PAYABLE|_|${COLLAB_INDEP_PROFILE}|INR`),
     ).toBe(16_000);
     expect(legAmount(txn, "CREDIT", `ORG_PAYABLE|${ORG_LEARNPRO}|_|INR`)).toBe(
       2_500,
@@ -359,17 +310,17 @@ describe("#773 multi-party booking journal", () => {
     // The cached rows mirror the journal (EARNINGS_LEDGER_DRIFT contract):
     // each collaborator's ConsultantEarnings carries its single-fee slice + net share.
     const hostedRow = capturedEarnings.find(
-      (e) => e.consultantProfileId === COLLAB_HOST_PROFILE,
+      (e) => e.expertProfileId === COLLAB_HOST_PROFILE,
     );
     expect(hostedRow).toMatchObject({
-      consultantSharePaise: 25_500,
+      expertSharePaise: 25_500,
       platformFeePaise: 3_000,
     });
     const indepRow = capturedEarnings.find(
-      (e) => e.consultantProfileId === COLLAB_INDEP_PROFILE,
+      (e) => e.expertProfileId === COLLAB_INDEP_PROFILE,
     );
     expect(indepRow).toMatchObject({
-      consultantSharePaise: 16_000,
+      expertSharePaise: 16_000,
       platformFeePaise: 4_000,
     });
     const anotherOrgRow = capturedOrgEarnings.find(
@@ -379,7 +330,7 @@ describe("#773 multi-party booking journal", () => {
       grossAmountPaise: 30_000,
       platformFeePaise: 3_000,
       orgSharePaise: 1_500,
-      consultantSharePaise: 25_500,
+      expertSharePaise: 25_500,
     });
   });
 
@@ -394,9 +345,9 @@ describe("#773 multi-party booking journal", () => {
     // - Owner (74_999): fee floor(74_999 * 20%) = 14_999, net = 60_000
     // - Independent collab (25_000): fee floor(25_000 * 20%) = 5_000, net = 20_000
     mockedCalculateSplit.mockResolvedValue([
-      { consultantProfileId: PRIMARY_PROFILE, share: 74_999, role: "OWNER" },
+      { expertProfileId: PRIMARY_PROFILE, share: 74_999, role: "OWNER" },
       {
-        consultantProfileId: COLLAB_INDEP_PROFILE,
+        expertProfileId: COLLAB_INDEP_PROFILE,
         share: 25_000,
         role: "CO_HOST",
       },
@@ -404,9 +355,9 @@ describe("#773 multi-party booking journal", () => {
 
     await createEarningsFromPayment({
       payment: makePayment({
-        amount: 99_999,
-        originalAmount: 99_999,
-        taxAmount: 0,
+        amountPaise: 99_999,
+        originalAmountPaise: 99_999,
+        taxAmountPaise: 0,
       }),
       appointmentType: "WEBINAR",
       teamAt: new Date("2026-10-09T10:00:00Z"),
@@ -416,14 +367,10 @@ describe("#773 multi-party booking journal", () => {
     const txn = capturedLedgerTxns[0];
     expect(legAmount(txn, "CREDIT", "PLATFORM_FEE|_|_|INR")).toBe(19_999);
     expect(
-      legAmount(txn, "CREDIT", `CONSULTANT_PAYABLE|_|${PRIMARY_PROFILE}|INR`),
+      legAmount(txn, "CREDIT", `EXPERT_PAYABLE|_|${PRIMARY_PROFILE}|INR`),
     ).toBe(60_000);
     expect(
-      legAmount(
-        txn,
-        "CREDIT",
-        `CONSULTANT_PAYABLE|_|${COLLAB_INDEP_PROFILE}|INR`,
-      ),
+      legAmount(txn, "CREDIT", `EXPERT_PAYABLE|_|${COLLAB_INDEP_PROFILE}|INR`),
     ).toBe(20_000);
     const legs = legsOf(txn);
     const debit = legs
@@ -442,9 +389,9 @@ describe("#773 multi-party booking journal", () => {
       [COLLAB_HOST_PROFILE]: { orgId: ORG_ANOTHER },
     });
     mockedCalculateSplit.mockResolvedValue([
-      { consultantProfileId: PRIMARY_PROFILE, share: 70_000, role: "OWNER" },
+      { expertProfileId: PRIMARY_PROFILE, share: 70_000, role: "OWNER" },
       {
-        consultantProfileId: COLLAB_HOST_PROFILE,
+        expertProfileId: COLLAB_HOST_PROFILE,
         share: 30_000,
         role: "CO_HOST",
       },
@@ -496,7 +443,7 @@ describe("#773 multi-party booking journal", () => {
   it("is idempotent on redelivery — existing earnings short-circuit before any journal work", async () => {
     setMembershipMap({ [PRIMARY_PROFILE]: { orgId: ORG_LEARNPRO } });
     mockedCalculateSplit.mockResolvedValue([]);
-    mockedTx.consultantEarnings.findFirst.mockResolvedValue({
+    mockedTx.expertEarnings.findFirst.mockResolvedValue({
       id: "earn-existing",
     });
 
@@ -507,16 +454,16 @@ describe("#773 multi-party booking journal", () => {
     });
 
     expect(result).toBe("earn-existing");
-    expect(mockedTx.consultantEarnings.create).not.toHaveBeenCalled();
+    expect(mockedTx.expertEarnings.create).not.toHaveBeenCalled();
     expect(mockedTx.ledgerTransaction.create).not.toHaveBeenCalled();
   });
 });
 
 /**
  * #1458 / Sentry FAMILIARISE_WEB-28 — the BOOKING posting's credits are all
- * derived from `payment.originalAmount` (+ tax), while its debits are the
+ * derived from `payment.originalAmountPaise` (+ tax), while its debits are the
  * funding legs plus a DISCOUNT plug clamped at >= 0. The posting therefore
- * balances only while Σ(funding legs) <= originalAmount + tax; anything that
+ * balances only while Σ(funding legs) <= originalAmountPaise + tax; anything that
  * pushes a funding leg above the nominal price throws LedgerImbalanceError and
  * the booking commits with no journal entry at all.
  */
@@ -534,9 +481,9 @@ describe("#1458 org-overage rails keep the booking journal balanced", () => {
 
     await createEarningsFromPayment({
       payment: makePayment({
-        amount: 258_326,
-        originalAmount: 218_920,
-        taxAmount: 39_406,
+        amountPaise: 258_326,
+        originalAmountPaise: 218_920,
+        taxAmountPaise: 39_406,
       }),
       appointmentType: "CONSULTATION",
       teamAt: new Date("2026-10-09T10:00:00Z"),
@@ -562,7 +509,7 @@ describe("#1458 org-overage rails keep the booking journal balanced", () => {
   it("INVOICE + CHARGE_ORG with a surcharge: the surcharge is credited to PLATFORM_FEE", async () => {
     // #785's carve leaves INVOICE_ACCRUAL at 0 and OVERAGE_INVOICE_ACCRUAL at
     // base + surcharge, and bumps Payment.amount by the surcharge — which is
-    // real funding that sits OUTSIDE originalAmount. The surcharge is platform
+    // real funding that sits OUTSIDE originalAmountPaise. The surcharge is platform
     // revenue for exceeding the cap, so it credits PLATFORM_FEE.
     setMembershipMap({ [PRIMARY_PROFILE]: null });
     mockedCalculateSplit.mockResolvedValue([]);
@@ -576,9 +523,9 @@ describe("#1458 org-overage rails keep the booking journal balanced", () => {
 
     await createEarningsFromPayment({
       payment: makePayment({
-        amount: 125_000,
-        originalAmount: 100_000,
-        taxAmount: 0,
+        amountPaise: 125_000,
+        originalAmountPaise: 100_000,
+        taxAmountPaise: 0,
       }),
       appointmentType: "CONSULTATION",
       teamAt: new Date("2026-10-09T10:00:00Z"),
@@ -598,7 +545,7 @@ describe("#1458 org-overage rails keep the booking journal balanced", () => {
     // consultant pool stays on the nominal price alone.
     expect(legAmount(txn, "CREDIT", "PLATFORM_FEE|_|_|INR")).toBe(45_000);
     expect(
-      legAmount(txn, "CREDIT", `CONSULTANT_PAYABLE|_|${PRIMARY_PROFILE}|INR`),
+      legAmount(txn, "CREDIT", `EXPERT_PAYABLE|_|${PRIMARY_PROFILE}|INR`),
     ).toBe(80_000);
   });
 });
@@ -611,12 +558,12 @@ describe("a LICENSE-funded booking", () => {
       { source: "LICENSE", amountPaise: 0 },
     ]);
 
-    // Checkout writes taxAmount 0 for a licence booking.
+    // Checkout writes taxAmountPaise 0 for a licence booking.
     await createEarningsFromPayment({
       payment: makePayment({
-        amount: 118_000,
-        originalAmount: 100_000,
-        taxAmount: 0,
+        amountPaise: 118_000,
+        originalAmountPaise: 100_000,
+        taxAmountPaise: 0,
       }),
       appointmentType: "CONSULTATION",
       teamAt: new Date("2026-10-09T10:00:00Z"),

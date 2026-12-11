@@ -44,6 +44,7 @@ import {
   isUniqueViolation,
   isWriteConflict,
 } from "@/lib/db/pg-errors";
+import { purgeProgramSurfaces } from "@/lib/data/public-cache";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
@@ -130,14 +131,14 @@ export type CollaborationTerms = {
 /** What a write returns: the row's identity, terms and status, nothing private. */
 export type CollaborationSummary = Pick<
   Collaborator,
-  "id" | "consultantProfileId" | "role" | "tier" | "status" | "revenueShareBps"
+  "id" | "expertProfileId" | "role" | "tier" | "status" | "revenueShareBps"
 > &
   PlanRef;
 
 function summaryOf(row: Collaborator, ref: PlanRef): CollaborationSummary {
   return {
     id: row.id,
-    consultantProfileId: row.consultantProfileId,
+    expertProfileId: row.expertProfileId,
     role: row.role,
     tier: row.tier,
     status: row.status,
@@ -178,7 +179,7 @@ function assertTerms(ref: PlanRef, terms: Partial<CollaborationTerms>): void {
 
 const PLAN_STATE_SELECT = {
   archivedAt: true,
-  consultantProfileId: true,
+  expertProfileId: true,
 } as const;
 
 /** The plan, read after its lock. A missing plan and an archived one each refuse. */
@@ -220,12 +221,11 @@ async function readStanding(
   db: PrismaLike,
   consultantProfileId: string,
 ): Promise<Standing> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       deletedAt: true,
       verificationStatus: true,
-      residencyStatus: true,
       taxInfo: { select: { isIndianResident: true } },
       user: {
         select: { id: true, banned: true, banExpires: true, erasedAt: true },
@@ -243,10 +243,7 @@ async function readStanding(
     profile.user.banned === true &&
     (!profile.user.banExpires || profile.user.banExpires > new Date());
   if (banActive) return { ok: false, reason: "SUSPENDED" };
-  if (
-    profile.residencyStatus === "NON_RESIDENT" ||
-    profile.taxInfo?.isIndianResident === false
-  ) {
+  if (profile.taxInfo?.isIndianResident === false) {
     return { ok: false, reason: "NOT_PAYABLE" };
   }
   return { ok: true, userId: profile.user.id };
@@ -262,7 +259,7 @@ async function assertHoldsNoSeat(
   const seat = await db.appointmentParticipant.findFirst({
     where: {
       ...liveParticipant(userId),
-      role: "CONSULTEE",
+      role: "LEARNER",
       appointment: livePlanAppointmentsWhere(ref),
     },
     select: { id: true },
@@ -334,7 +331,7 @@ const NOT_INVITABLE = "This expert cannot be invited right now.";
 
 export type InviteCollaboratorArgs = CollaborationTerms & {
   ref: PlanRef;
-  consultantProfileId: string;
+  expertProfileId: string;
   /** The inviter's own consultant profile; null for an organisation operator who has none. */
   invitedByProfileId: string | null;
 };
@@ -346,7 +343,7 @@ export type InviteCollaboratorArgs = CollaborationTerms & {
 export async function inviteCollaborator(
   args: InviteCollaboratorArgs,
 ): Promise<CollaborationSummary> {
-  const { ref, consultantProfileId } = args;
+  const { ref, expertProfileId: consultantProfileId } = args;
   assertTerms(ref, args);
   const revenueShareBps = percentToBps(args.sharePercent);
 
@@ -355,7 +352,7 @@ export async function inviteCollaborator(
       await lockPlanRow(tx, ref);
       const plan = await readOpenPlan(tx, ref);
       if (
-        consultantProfileId === plan.consultantProfileId ||
+        consultantProfileId === plan.expertProfileId ||
         consultantProfileId === args.invitedByProfileId
       ) {
         throw new CollaborationError(
@@ -376,7 +373,7 @@ export async function inviteCollaborator(
       );
 
       const earlier = await tx.collaborator.findMany({
-        where: { ...planWhere(ref), consultantProfileId },
+        where: { ...planWhere(ref), expertProfileId: consultantProfileId },
         select: { status: true, endedAt: true },
         orderBy: { createdAt: "desc" },
       });
@@ -405,7 +402,7 @@ export async function inviteCollaborator(
 
       const collaborator = await tx.collaborator.create({
         data: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           ...(ref.planType === "webinar"
             ? { collaboratorType: "WEBINAR", webinarPlanId: ref.planId }
             : { collaboratorType: "CLASS", classPlanId: ref.planId }),
@@ -568,7 +565,7 @@ const ACCEPT_REFUSALS: Record<
 export type RespondToInvitationArgs = {
   collaboratorId: string;
   /** The responding expert's own profile; the invitation must be theirs. */
-  consultantProfileId: string;
+  expertProfileId: string;
   userId: string;
 } & ({ response: "ACCEPTED"; seenTerms: SeenTerms } | { response: "DECLINED" });
 
@@ -583,7 +580,7 @@ export async function respondToInvitation(
   const invitation = await prisma.collaborator.findFirst({
     where: {
       id: args.collaboratorId,
-      consultantProfileId: args.consultantProfileId,
+      expertProfileId: args.expertProfileId,
     },
     select: { webinarPlanId: true, classPlanId: true },
   });
@@ -608,7 +605,7 @@ async function declineInvitation(
       collaboratorId: args.collaboratorId,
       to: "DECLINED",
       endedByUserId: args.userId,
-      where: { consultantProfileId: args.consultantProfileId },
+      where: { expertProfileId: args.expertProfileId },
     }),
   );
   if (!ended) {
@@ -631,7 +628,7 @@ async function acceptInTx(
 ) {
   await lockPlanRow(tx, ref);
   await readOpenPlan(tx, ref);
-  const standing = await readStanding(tx, args.consultantProfileId);
+  const standing = await readStanding(tx, args.expertProfileId);
   if (!standing.ok) {
     const [code, message] = ACCEPT_REFUSALS[standing.reason];
     throw new CollaborationError(code, message);
@@ -653,7 +650,7 @@ async function acceptInTx(
   if (windows.length > 0) {
     try {
       await assertConsultantAvailableForWindows(tx, {
-        consultantProfileId: args.consultantProfileId,
+        expertProfileId: args.expertProfileId,
         consultantUserId: standing.userId,
         windows,
         excludeAppointmentIds: [
@@ -685,7 +682,7 @@ async function acceptInTx(
   const moved = await tx.collaborator.updateMany({
     where: {
       id: args.collaboratorId,
-      consultantProfileId: args.consultantProfileId,
+      expertProfileId: args.expertProfileId,
       status: "PENDING",
       role: seenTerms.role,
       revenueShareBps: percentToBps(seenTerms.sharePercent),
@@ -733,7 +730,7 @@ async function acceptInvitation(
 ): Promise<CollaborationSummary> {
   const heldWindows = await planSessionWindows(prisma, ref);
   const committed = await withHostSlotBatch(
-    hostBatchEntries([args.consultantProfileId], heldWindows),
+    hostBatchEntries([args.expertProfileId], heldWindows),
     (renewHostBatch) =>
       withSerializableRetry(async () => {
         // Re-armed ahead of each attempt, outside the transaction: a lost grant writes nothing.
@@ -742,7 +739,7 @@ async function acceptInvitation(
           async (tx) => {
             await lockHostBatchInTx(
               tx,
-              hostBatchEntries([args.consultantProfileId], heldWindows),
+              hostBatchEntries([args.expertProfileId], heldWindows),
             );
             return acceptInTx(tx, args, ref, seenTerms, heldWindows);
           },
@@ -770,6 +767,7 @@ async function acceptInvitation(
     throw asTeamConflict(error);
   });
 
+  purgeProgramSurfaces();
   await flushNotificationsAfter(committed.notices, "collaborator.accepted");
   await grantCollaboratorAccess(ref, committed.userId);
   const { learnerEmails } = committed.notices;
@@ -807,7 +805,7 @@ export async function removeCollaborator(args: {
 export async function leaveCollaboration(args: {
   ref: PlanRef;
   collaboratorId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   userId: string;
 }): Promise<CollaborationSummary> {
   const end = (tx: Tx, to: "WITHDRAWN" | "DECLINED") =>
@@ -817,7 +815,7 @@ export async function leaveCollaboration(args: {
       endedByUserId: args.userId,
       where: {
         ...planWhere(args.ref),
-        consultantProfileId: args.consultantProfileId,
+        expertProfileId: args.expertProfileId,
       },
     });
   const ended: EndedCollaboration | null = await prisma.$transaction(

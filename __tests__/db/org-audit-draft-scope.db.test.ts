@@ -3,7 +3,7 @@
  * on every org audit reader; issued-invoice rows stay under the audit grants.
  */
 import { randomUUID } from "node:crypto";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 import { NextRequest } from "next/server";
 
 import prisma from "../../lib/prisma";
@@ -13,11 +13,12 @@ import { GET as getAudit } from "../../app/api/organizations/[orgId]/audit/route
 import { GET as exportAudit } from "../../app/api/organizations/[orgId]/audit/export/route";
 import { GET as getActivity } from "../../app/api/organizations/[orgId]/activity/route";
 
-let mockRole: MemberRole = "MAINTAINER";
+let mockRole: OrgRole = "MAINTAINER";
 jest.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: jest.fn(async () => ({
     session: { user: { id: "u-1", timezone: "Asia/Kolkata" } },
-    member: { id: "m-1", role: mockRole },
+    // A platform admin reads through a stub membership that names no row.
+    member: { id: "__admin_stub_u-1", role: mockRole },
     org: { id: "org" },
   })),
 }));
@@ -45,7 +46,12 @@ beforeAll(async () => {
     action,
     description: `Invoice ${number}`,
     details: status
-      ? { invoiceId: number, invoiceNumber: number, totalPaise: 1, status }
+      ? {
+          invoiceId: randomUUID(),
+          invoiceNumber: number,
+          totalPaise: 1,
+          status,
+        }
       : undefined,
   });
   await prisma.orgAuditLog.createMany({
@@ -74,7 +80,7 @@ const READERS: Record<string, () => Promise<string>> = {
     ),
 };
 
-describe.each<[string, MemberRole, boolean]>([
+describe.each<[string, OrgRole, boolean]>([
   ["the Audit page", "MAINTAINER", false],
   ["the Audit page", "BILLING_ADMIN", true],
   ["the audit CSV", "MAINTAINER", false],

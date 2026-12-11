@@ -49,19 +49,17 @@ type RefundWhere = {
 const PAYMENT = {
   id: "pay-1",
   userId: "payer",
-  amount: 10_000,
+  amountPaise: 10_000,
   currency: "INR",
   paymentStatus: "SUCCEEDED",
   paymentGateway: "RAZORPAY",
   paymentIntent: "order_1",
-  displayCurrencyAtCheckout: null,
-  exchangeRateAtCheckout: null,
   organizationId: null,
   appointmentId: "apt-1",
   billableToOrgInvoiceId: null,
   billingAccountId: null,
   refundOwedKey: null,
-  taxAmount: 0,
+  taxAmountPaise: 0,
 } as const;
 
 const mockDisputes: DisputeRow[] = [];
@@ -118,7 +116,7 @@ const mockDb = {
       earnings: [],
       organizationEarnings: [],
       bookingUtilization: null,
-      appointment: { subscription: null, trial: null },
+      appointment: { mentorship: null, trial: null },
       refunds: mockRefunds.map((r) => ({ ...r })),
       disputes: mockDisputes.map((d) => ({ ...d })),
     })),

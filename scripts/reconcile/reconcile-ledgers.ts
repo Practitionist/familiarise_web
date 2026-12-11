@@ -20,6 +20,7 @@ import {
   evaluateLedgerBaseline,
   LEDGER_FINDINGS_BASELINE,
 } from "./ledger-findings-baseline";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type ReconcileScope = {
   /** Human-readable scope tag, e.g. "full" or "org:<orgId>". */
@@ -86,7 +87,7 @@ export type ReconcileReport = {
   id: string;
   runAt: Date;
   scope: string;
-  ok: boolean;
+  isBalanced: boolean;
   durationMs: number;
   summary: ReconcileCounts & {
     /** Every finding the run raised, baselined or not. */
@@ -197,7 +198,7 @@ async function walletTotalsByOrgCurrency(
       kind: "WALLET",
       organizationId: { in: organizationIds },
     },
-    select: { id: true, organizationId: true, currency: true },
+    select: { id: true, organizationId: true },
   });
   const walletAccountIds = walletLedgerAccounts.map((a) => a.id);
   const netByAccountId = new Map<string, number>();
@@ -221,7 +222,7 @@ async function walletTotalsByOrgCurrency(
   const totals = new Map<string, number>();
   for (const wa of walletLedgerAccounts) {
     if (!wa.organizationId) continue;
-    const key = `${wa.organizationId}:${wa.currency}`;
+    const key = `${wa.organizationId}:${SETTLEMENT_CURRENCY}`;
     totals.set(key, (totals.get(key) ?? 0) + (netByAccountId.get(wa.id) ?? 0));
   }
   return totals;
@@ -260,9 +261,8 @@ export function walletDriftFindings(scope: {
         },
         select: {
           id: true,
-          walletBalance: true,
+          walletBalancePaise: true,
           ownerOrgId: true,
-          currency: true,
         },
       });
       if (accounts.length === 0) {
@@ -276,8 +276,8 @@ export function walletDriftFindings(scope: {
       const inSync: WalletAccountRef[] = [];
       for (const acct of accounts) {
         const walletTotal =
-          totals.get(`${acct.ownerOrgId}:${acct.currency}`) ?? 0;
-        const bal = acct.walletBalance ?? 0;
+          totals.get(`${acct.ownerOrgId}:${SETTLEMENT_CURRENCY}`) ?? 0;
+        const bal = acct.walletBalancePaise ?? 0;
         if (walletTotal === bal) {
           inSync.push({
             billingAccountId: acct.id,
@@ -384,7 +384,7 @@ async function stepAssignmentMeters(ctx: StepCtx): Promise<void> {
         by: ["programAssignmentId"],
         where: {
           programAssignmentId: { in: slice },
-          chargeStatus: { notIn: ["REVERSED", "BLOCKED"] },
+          chargeStatus: { notIn: ["REVERSED"] },
         },
         _count: { _all: true },
       }),
@@ -448,7 +448,7 @@ async function stepAssignmentMeters(ctx: StepCtx): Promise<void> {
         deltaPaise: a.overageCount - liveOverage,
         details: {
           unit: "events",
-          note: "ProgramAssignment.overageCount disagrees with count(OverageEvent where chargeStatus not in REVERSED/BLOCKED). Check the bump in recordBookingUtilization() vs the full-reversal decrement in reverseBookingUtilization(); a charged-then-refunded overage is the expected #716 cause.",
+          note: "ProgramAssignment.overageCount disagrees with count(OverageEvent where chargeStatus not in REVERSED). Check the bump in recordBookingUtilization() vs the full-reversal decrement in reverseBookingUtilization(); a charged-then-refunded overage is the expected #716 cause.",
         },
       });
     }
@@ -673,7 +673,7 @@ async function stepRefundCoherence(ctx: StepCtx): Promise<void> {
       reversedAt: true,
       payment: {
         select: {
-          amount: true,
+          amountPaise: true,
           refunds: { select: { amountPaise: true, status: true } },
         },
       },
@@ -685,15 +685,15 @@ async function stepRefundCoherence(ctx: StepCtx): Promise<void> {
       .filter((r) => r.status === "SUCCEEDED")
       .reduce((s, r) => s + r.amountPaise, 0);
     const fullyRefunded =
-      u.payment.amount > 0 && settledRefunds >= u.payment.amount;
+      u.payment.amountPaise > 0 && settledRefunds >= u.payment.amountPaise;
     const isReversed = u.reversedAt !== null;
     if (fullyRefunded && !isReversed) {
       ctx.findings.push({
         kind: "REFUND_BOOKING_COHERENCE",
         paymentId: u.paymentId,
-        expectedPaise: u.payment.amount,
+        expectedPaise: u.payment.amountPaise,
         actualPaise: settledRefunds,
-        deltaPaise: settledRefunds - u.payment.amount,
+        deltaPaise: settledRefunds - u.payment.amountPaise,
         details: {
           bookingUtilizationId: u.id,
           unit: "paise",
@@ -705,8 +705,8 @@ async function stepRefundCoherence(ctx: StepCtx): Promise<void> {
         kind: "REFUND_BOOKING_COHERENCE",
         paymentId: u.paymentId,
         expectedPaise: 0,
-        actualPaise: u.payment.amount,
-        deltaPaise: u.payment.amount,
+        actualPaise: u.payment.amountPaise,
+        deltaPaise: u.payment.amountPaise,
         details: {
           bookingUtilizationId: u.id,
           unit: "paise",
@@ -749,7 +749,7 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
         transactionId: { in: txnIds.slice(i, i + CHUNK) },
         direction: "CREDIT",
         account: {
-          kind: { in: ["PLATFORM_FEE", "CONSULTANT_PAYABLE", "ORG_PAYABLE"] },
+          kind: { in: ["PLATFORM_FEE", "EXPERT_PAYABLE", "ORG_PAYABLE"] },
         },
       },
       _sum: { amountPaise: true },
@@ -763,10 +763,10 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
   for (let i = 0; i < paymentIds.length; i += CHUNK) {
     const slice = paymentIds.slice(i, i + CHUNK);
     const [ceRows, oeRows, overageRows] = await Promise.all([
-      ctx.db.consultantEarnings.groupBy({
+      ctx.db.expertEarnings.groupBy({
         by: ["paymentId"],
         where: { paymentId: { in: slice } },
-        _sum: { platformFeePaise: true, consultantSharePaise: true },
+        _sum: { platformFeePaise: true, expertSharePaise: true },
       }),
       ctx.db.organizationEarnings.groupBy({
         by: ["paymentId"],
@@ -777,7 +777,7 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
         where: {
           overageBehavior: "CHARGE_ORG",
           surchargePaise: { gt: 0 },
-          chargeStatus: { notIn: ["REVERSED", "BLOCKED", "FAILED"] },
+          chargeStatus: { notIn: ["REVERSED", "FAILED"] },
           bookingUtilization: { paymentId: { in: slice } },
         },
         select: {
@@ -792,7 +792,7 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
         ce.paymentId,
         (cacheByPaymentId.get(ce.paymentId) ?? 0) +
           sumPaise(ce._sum.platformFeePaise) +
-          sumPaise(ce._sum.consultantSharePaise),
+          sumPaise(ce._sum.expertSharePaise),
       );
     }
     for (const oe of oeRows) {
@@ -825,7 +825,7 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
         deltaPaise: cacheEarnings - journalEarnings,
         details: {
           unit: "paise",
-          note: "Cached Earnings amounts (ConsultantEarnings.platformFee+consultantShare + OrganizationEarnings.orgShare) do not match the booking journal's PLATFORM_FEE+CONSULTANT_PAYABLE+ORG_PAYABLE credits.",
+          note: "Cached Earnings amounts (ConsultantEarnings.platformFee+consultantShare + OrganizationEarnings.orgShare) do not match the booking journal's PLATFORM_FEE+EXPERT_PAYABLE+ORG_PAYABLE credits.",
         },
       });
     }
@@ -837,10 +837,13 @@ async function stepUnjournaledEarnings(ctx: StepCtx): Promise<void> {
   // Earnings first: a row and its booking journal commit in one transaction, so
   // any earnings row read here has its journal visible to the read below.
   // A ₹0 booking moves no money and has no journal; any gross or charge needs one.
-  const earningsPaymentRows = await ctx.db.consultantEarnings.groupBy({
+  const earningsPaymentRows = await ctx.db.expertEarnings.groupBy({
     by: ["paymentId"],
     where: {
-      OR: [{ grossAmount: { gt: 0 } }, { payment: { amount: { gt: 0 } } }],
+      OR: [
+        { grossAmountPaise: { gt: 0 } },
+        { payment: { amountPaise: { gt: 0 } } },
+      ],
       ...(ctx.cursor ? { paymentId: { gt: ctx.cursor } } : {}),
       ...(ctx.opts.organizationId
         ? { payment: { organizationId: ctx.opts.organizationId } }
@@ -884,11 +887,11 @@ async function stepUnjournaledEarnings(ctx: StepCtx): Promise<void> {
 
 // --- #812 — a reversed earning with no REFUND ledger transaction ---
 async function stepReversedEarnings(ctx: StepCtx): Promise<void> {
-  const reversedEarnings = await ctx.db.consultantEarnings.findMany({
+  const reversedEarnings = await ctx.db.expertEarnings.findMany({
     ...pageOptions(),
     where: {
       ...pageWhere(ctx),
-      refundedShareAmount: { gt: 0 },
+      refundedSharePaise: { gt: 0 },
       ...(ctx.opts.organizationId
         ? { payment: { organizationId: ctx.opts.organizationId } }
         : {}),
@@ -896,7 +899,7 @@ async function stepReversedEarnings(ctx: StepCtx): Promise<void> {
     select: {
       id: true,
       paymentId: true,
-      refundedShareAmount: true,
+      refundedSharePaise: true,
       payment: { select: { organizationId: true } },
     },
   });
@@ -918,12 +921,12 @@ async function stepReversedEarnings(ctx: StepCtx): Promise<void> {
         kind: "REVERSED_EARNING_WITHOUT_REFUND_TXN",
         paymentId: rev.paymentId,
         organizationId: rev.payment?.organizationId ?? undefined,
-        expectedPaise: rev.refundedShareAmount,
+        expectedPaise: rev.refundedSharePaise,
         actualPaise: 0,
-        deltaPaise: rev.refundedShareAmount,
+        deltaPaise: rev.refundedSharePaise,
         details: {
           consultantEarningsId: rev.id,
-          note: "ConsultantEarnings.refundedShareAmount > 0 but no REFUND ledger transaction for this payment.",
+          note: "ConsultantEarnings.refundedSharePaise > 0 but no REFUND ledger transaction for this payment.",
         },
       });
     }
@@ -1028,14 +1031,14 @@ async function stepClawbackGap(ctx: StepCtx): Promise<void> {
 
 // --- #813 — COMPLETED ConsultantPayout without PAYOUT ledger transaction ---
 async function stepConsultantPayouts(ctx: StepCtx): Promise<void> {
-  const completedConsultantPayouts = await ctx.db.consultantPayout.findMany({
+  const completedConsultantPayouts = await ctx.db.expertPayout.findMany({
     ...pageOptions(),
     where: {
       ...pageWhere(ctx),
       status: "COMPLETED",
-      amount: { gt: 0 },
+      amountPaise: { gt: 0 },
     },
-    select: { id: true, amount: true },
+    select: { id: true, amountPaise: true },
   });
   recordPage(ctx, completedConsultantPayouts);
   const consultantPayoutTxns = await ctx.db.ledgerTransaction.findMany({
@@ -1054,9 +1057,9 @@ async function stepConsultantPayouts(ctx: StepCtx): Promise<void> {
       ctx.findings.push({
         kind: "COMPLETED_PAYOUT_WITHOUT_LEDGER_TXN",
         payoutId: p.id,
-        expectedPaise: p.amount,
+        expectedPaise: p.amountPaise,
         actualPaise: 0,
-        deltaPaise: p.amount,
+        deltaPaise: p.amountPaise,
         details: {
           scope: "consultant",
           note: "ConsultantPayout.status=COMPLETED but no PAYOUT ledger transaction.",
@@ -1068,7 +1071,7 @@ async function stepConsultantPayouts(ctx: StepCtx): Promise<void> {
 
 // --- (P) #778 §C/§G — split-sums-to-the-paise ---
 async function stepSplitSums(ctx: StepCtx): Promise<void> {
-  const ceAgg = await ctx.db.consultantEarnings.groupBy({
+  const ceAgg = await ctx.db.expertEarnings.groupBy({
     by: ["paymentId"],
     where: {
       ...(ctx.cursor ? { paymentId: { gt: ctx.cursor } } : {}),
@@ -1078,7 +1081,7 @@ async function stepSplitSums(ctx: StepCtx): Promise<void> {
     },
     orderBy: { paymentId: "asc" },
     take: RECONCILE_PAGE_SIZE,
-    _sum: { platformFeePaise: true, consultantSharePaise: true },
+    _sum: { platformFeePaise: true, expertSharePaise: true },
   });
   if (ceAgg.length === RECONCILE_PAGE_SIZE)
     ctx.nextCursor = ceAgg.at(-1)?.paymentId;
@@ -1095,12 +1098,12 @@ async function stepSplitSums(ctx: StepCtx): Promise<void> {
   );
   const grossById = new Map<
     string,
-    { id: string; originalAmount: number; organizationId: string | null }
+    { id: string; originalAmountPaise: number; organizationId: string | null }
   >();
   for (let i = 0; i < paymentIdsWithCe.length; i += CHUNK) {
     const rows = await ctx.db.payment.findMany({
       where: { id: { in: paymentIdsWithCe.slice(i, i + CHUNK) } },
-      select: { id: true, originalAmount: true, organizationId: true },
+      select: { id: true, originalAmountPaise: true, organizationId: true },
     });
     for (const p of rows) grossById.set(p.id, p);
   }
@@ -1111,19 +1114,19 @@ async function stepSplitSums(ctx: StepCtx): Promise<void> {
     if (!p) continue;
     const splitSum =
       sumPaise(row._sum.platformFeePaise) +
-      sumPaise(row._sum.consultantSharePaise) +
+      sumPaise(row._sum.expertSharePaise) +
       (oeByPayment.get(row.paymentId) ?? 0);
-    if (splitSum !== p.originalAmount) {
+    if (splitSum !== p.originalAmountPaise) {
       ctx.findings.push({
         kind: "SPLIT_SUM_MISMATCH",
         paymentId: p.id,
         organizationId: p.organizationId ?? undefined,
-        expectedPaise: p.originalAmount,
+        expectedPaise: p.originalAmountPaise,
         actualPaise: splitSum,
-        deltaPaise: splitSum - p.originalAmount,
+        deltaPaise: splitSum - p.originalAmountPaise,
         details: {
           unit: "paise",
-          note: "Σ(platform fee + consultant shares + org shares) diverges from Payment.originalAmount — a split leaked or minted paise (#778 §C).",
+          note: "Σ(platform fee + consultant shares + org shares) diverges from Payment.originalAmountPaise — a split leaked or minted paise (#778 §C).",
         },
       });
     }
@@ -1139,7 +1142,7 @@ type MemberOverageEventRow = {
   settledAt: Date | null;
   payment: {
     paymentStatus: string;
-    amount: number;
+    amountPaise: number;
     parentPaymentId: string | null;
     organizationId: string | null;
   } | null;
@@ -1160,7 +1163,7 @@ function inspectOverageEventLedgerState(
   const flag = (
     note: string,
     expected = ev.marginalPaise,
-    actual = ev.payment?.amount ?? 0,
+    actual = ev.payment?.amountPaise ?? 0,
   ) =>
     findings.push({
       kind: "OVERAGE_SETTLEMENT_MISMATCH",
@@ -1184,7 +1187,7 @@ function inspectOverageEventLedgerState(
       flag(
         "CHARGED member overage but no overage:<sidePaymentId> ledger txn — the capture was never journaled.",
       );
-    } else if (ev.payment.amount !== ev.marginalPaise) {
+    } else if (ev.payment.amountPaise !== ev.marginalPaise) {
       flag("Side-payment amount diverges from the event's marginalPaise.");
     } else if (!ev.settledAt) {
       flag("CHARGED member overage missing settledAt.");
@@ -1291,7 +1294,7 @@ async function stepOverageSettlement(ctx: StepCtx): Promise<void> {
       payment: {
         select: {
           paymentStatus: true,
-          amount: true,
+          amountPaise: true,
           parentPaymentId: true,
           organizationId: true,
         },
@@ -1536,7 +1539,7 @@ async function stepPendingTrustParks(ctx: StepCtx): Promise<void> {
   ctx.counts.orgsChecked += organizations.length;
   const cutoff = new Date(ctx.now.getTime() - PENDING_TRUST_PARK_STALE_MS);
   const [consultantParks, orgParks] = await Promise.all([
-    ctx.db.consultantEarnings.findMany({
+    ctx.db.expertEarnings.findMany({
       where: {
         status: "PENDING_TRUST",
         createdAt: { lte: cutoff },
@@ -1544,7 +1547,7 @@ async function stepPendingTrustParks(ctx: StepCtx): Promise<void> {
       },
       select: {
         id: true,
-        consultantSharePaise: true,
+        expertSharePaise: true,
         createdAt: true,
         payment: { select: { organizationId: true } },
       },
@@ -1578,7 +1581,7 @@ async function stepPendingTrustParks(ctx: StepCtx): Promise<void> {
     rows.push({
       earningId: ce.id,
       sponsorOrganizationId: ce.payment.organizationId,
-      amountPaise: sumPaise(ce.consultantSharePaise),
+      amountPaise: sumPaise(ce.expertSharePaise),
       createdAt: ce.createdAt,
     });
   }
@@ -1641,14 +1644,14 @@ async function stepReferralCreditLiability(ctx: StepCtx): Promise<void> {
   });
   const vested = await ctx.db.referralCredit.aggregate({
     where: { state: "VESTED", vestedAt: { not: null } },
-    _sum: { remainingAmount: true },
+    _sum: { remainingAmountPaise: true },
   });
   let ledgerOwed = 0;
   for (const row of sums) {
     const amt = sumPaise(row._sum.amountPaise);
     ledgerOwed += row.direction === "CREDIT" ? amt : -amt;
   }
-  const expected = sumPaise(vested._sum.remainingAmount);
+  const expected = sumPaise(vested._sum.remainingAmountPaise);
   if (expected !== ledgerOwed) {
     ctx.findings.push({
       kind: "REFERRAL_CREDIT_LIABILITY_DRIFT",
@@ -1736,7 +1739,7 @@ const STEPS: readonly (readonly [string, (ctx: StepCtx) => Promise<void>])[] = [
           kind: {
             in: ctx.opts.organizationId
               ? ["ORG_PAYABLE"]
-              : ["CONSULTANT_RECEIVABLE", "ORG_PAYABLE"],
+              : ["EXPERT_RECEIVABLE", "ORG_PAYABLE"],
           },
           ...(ctx.opts.organizationId
             ? { organizationId: ctx.opts.organizationId }
@@ -1838,7 +1841,7 @@ async function loadReconciliationReport(opts: ReconcileScope) {
       await prisma.ledgerReconciliationReport.update({
         where: { id: row.id },
         data: {
-          ok: false,
+          isBalanced: false,
           summary: {
             status: "FAILED",
             error: "Interrupted audit had no resumable checkpoint",
@@ -1849,7 +1852,7 @@ async function loadReconciliationReport(opts: ReconcileScope) {
     row = await prisma.ledgerReconciliationReport.create({
       data: {
         scope: opts.scope,
-        ok: false,
+        isBalanced: false,
         durationMs: 0,
         summary: {
           ...EMPTY_COUNTS,
@@ -1933,6 +1936,7 @@ function mergePageFindings(findings: Finding[], pageFindings: Finding[]): void {
 
 async function runReconcileLedgersUnlocked(
   opts: ReconcileScope,
+  signal: AbortSignal,
 ): Promise<ReconcileReport> {
   const invocationStartedAt = Date.now();
   const { row, completedToday } = await loadReconciliationReport(opts);
@@ -1982,7 +1986,7 @@ async function runReconcileLedgersUnlocked(
     const report = await prisma.ledgerReconciliationReport.update({
       where: { id: row.id },
       data: {
-        ok: status === "COMPLETED" && baseline.ok,
+        isBalanced: status === "COMPLETED" && baseline.ok,
         durationMs: activeDurationMs,
         summary,
         findings: ctx.findings,
@@ -1993,7 +1997,7 @@ async function runReconcileLedgersUnlocked(
       id: report.id,
       runAt: report.runAt,
       scope: opts.scope,
-      ok: report.ok,
+      isBalanced: report.isBalanced,
       durationMs: report.durationMs,
       summary,
       findings: ctx.findings,
@@ -2012,15 +2016,22 @@ async function runReconcileLedgersUnlocked(
         nextCursor: undefined,
       };
       await runComparisonPage(page, nextStep, row.id, ctx.findings);
+      // A run that lost its lease saves nothing more: the report now belongs to the taker.
+      signal.throwIfAborted();
       ctx.counts = page.counts;
       mergePageFindings(ctx.findings, page.findings);
       cursor = page.nextCursor;
       if (!cursor) nextStep++;
       if (nextStep === STEPS.length) return save("COMPLETED");
       await save("RUNNING");
-    } while (Date.now() - invocationStartedAt < SLICE_START_BUDGET_MS);
+    } while (
+      Date.now() - invocationStartedAt < SLICE_START_BUDGET_MS &&
+      !signal.aborted
+    );
+    signal.throwIfAborted();
     return save("RUNNING");
   } catch (error) {
+    if (signal.aborted) throw error;
     try {
       await save(
         "FAILED",
@@ -2044,6 +2055,6 @@ export async function runReconcileLedgers(
   return withCronLock(
     "reconcile-ledgers",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => runReconcileLedgersUnlocked(opts),
+    ({ signal }) => runReconcileLedgersUnlocked(opts, signal),
   );
 }

@@ -1,7 +1,7 @@
 /**
  * The platform trial-price floor (PlatformPricingConfig singleton).
  *
- * GET   — the current minTrialPriceInPaise, gated on `trialPricing.manage`.
+ * GET   — the current minTrialPricePaise, gated on `trialPricing.manage`.
  * PATCH — an audited door (`trialPricing.update`, reason required) that sets
  *         it, CAS on the floor it read; an unchanged value is a 409 with no
  *         audit row. 0 keeps free trials allowed.
@@ -23,8 +23,8 @@ export async function GET() {
   if (auth.error) return auth.error;
 
   try {
-    const minTrialPriceInPaise = await getMinTrialPriceInPaise();
-    return NextResponse.json({ minTrialPriceInPaise });
+    const minTrialPricePaise = await getMinTrialPriceInPaise();
+    return NextResponse.json({ minTrialPricePaise });
   } catch (error) {
     Sentry.captureException(error);
     return NextResponse.json(
@@ -37,24 +37,24 @@ export async function GET() {
 export const PATCH = withOpsAction(
   "trialPricing.manage",
   "trialPricing.update",
-  { minTrialPriceInPaise: z.number().int().min(0) },
+  { minTrialPricePaise: z.number().int().min(0) },
   {
     mode: "tx",
     run: async (tx, { body }) => {
       const before = await getMinTrialPriceInPaise(tx);
-      const next = body.minTrialPriceInPaise;
+      const next = body.minTrialPricePaise;
       // No change, no audit row: the refusal rolls the transaction back.
       if (next === before) {
         throw new OpsRefusal(
           "FLOOR_UNCHANGED",
           "The trial-price floor is already this value.",
           409,
-          { minTrialPriceInPaise: before },
+          { minTrialPricePaise: before },
         );
       }
       const { count } = await tx.platformPricingConfig.updateMany({
-        where: { id: PRICING_CONFIG_ID, minTrialPriceInPaise: before },
-        data: { minTrialPriceInPaise: next },
+        where: { id: PRICING_CONFIG_ID, minTrialPricePaise: before },
+        data: { minTrialPricePaise: next },
       });
       if (count === 0) {
         throw new OpsRefusal(
@@ -65,9 +65,9 @@ export const PATCH = withOpsAction(
       }
       return {
         target: { kind: "PlatformPricingConfig", id: PRICING_CONFIG_ID },
-        before: { minTrialPriceInPaise: before },
-        after: { minTrialPriceInPaise: next },
-        response: { minTrialPriceInPaise: next },
+        before: { minTrialPricePaise: before },
+        after: { minTrialPricePaise: next },
+        response: { minTrialPricePaise: next },
       };
     },
   },

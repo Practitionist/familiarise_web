@@ -20,7 +20,7 @@ export async function GET() {
     }
 
     // Get the consultant profile with verification info
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: {
         id: true,
@@ -45,7 +45,6 @@ export async function GET() {
                 originalName: true,
                 fileSize: true,
                 mimeType: true,
-                fileUrl: true,
                 description: true,
                 uploadedAt: true,
                 isValid: true,
@@ -58,7 +57,7 @@ export async function GET() {
       },
     });
 
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json(
         { success: false, error: "Consultant profile not found" },
         { status: 404 },
@@ -71,14 +70,14 @@ export async function GET() {
       select: { linkedinUrl: true },
     });
 
-    const latestRequest = consultantProfile.verificationRequests[0];
+    const latestRequest = expertProfile.verificationRequests[0];
 
     return NextResponse.json({
       success: true,
       data: {
-        profileId: consultantProfile.id,
-        isVerified: consultantProfile.isVerified,
-        verificationStatus: consultantProfile.verificationStatus,
+        profileId: expertProfile.id,
+        isVerified: expertProfile.isVerified,
+        verificationStatus: expertProfile.verificationStatus,
         linkedinUrl: user?.linkedinUrl,
         latestRequest: latestRequest
           ? {

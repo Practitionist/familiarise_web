@@ -59,6 +59,31 @@ it("keeps a capture parked 401 days ago listed for an operator after the event p
   ).not.toBeNull();
 });
 
+it("keeps a row-failure report Sentry never accepted, however old, and prunes a sent one", async () => {
+  const key = randomUUID();
+  const finding = (category: string) =>
+    prisma.systemEvent.create({
+      data: {
+        category,
+        severity: "WARN",
+        message: "Database tier row failure",
+        correlationId: `standing:retry-auto-refunds:row-failure:${key}-${category}`,
+        context: { rowId: "pay-1", kind: "hold failed", error: "hold failed" },
+        createdAt: daysAgo(401),
+      },
+    });
+  const pending = await finding("STANDING_FINDING_PENDING");
+  const sent = await finding("STANDING_FINDING");
+
+  await pruneSystemEvents({ limit: 500 });
+
+  const left = await prisma.systemEvent.findMany({
+    where: { id: { in: [pending.id, sent.id] } },
+    select: { id: true },
+  });
+  expect(left.map((row) => row.id)).toEqual([pending.id]);
+});
+
 it("prunes a terminal booking's history after three years but never a live one's", async () => {
   const host = await seedHost();
   const consultee = await seedConsultee();
@@ -108,11 +133,65 @@ it("prunes a terminal booking's history after three years but never a live one's
   expect(left.map((row) => row.id)).toEqual([liveOrigin.id]);
 });
 
+it("prunes an expired proposal before the log it executed, and keeps a log a retained proposal names", async () => {
+  const nineYears = 9 * 365;
+  const log = () =>
+    prisma.opsActionLog.create({
+      data: {
+        actorRole: "ADMIN",
+        surface: "refunds.manage",
+        action: "refund.issue",
+        targetKind: "Payment",
+        targetId: randomUUID(),
+        reason: "Database tier proposal",
+        createdAt: daysAgo(nineYears),
+      },
+    });
+  const proposal = (days: number, executedOpsActionLogId: string) =>
+    prisma.opsActionProposal.create({
+      data: {
+        action: "refund.issue",
+        surface: "refunds.manage",
+        targetKind: "Payment",
+        targetId: randomUUID(),
+        requestBody: {},
+        routeParams: {},
+        reason: "Database tier proposal",
+        status: "EXECUTED",
+        expiresAt: daysAgo(days - 1),
+        executedOpsActionLogId,
+        createdAt: daysAgo(days),
+      },
+    });
+  const expiredLog = await log();
+  const expired = await proposal(nineYears + 1, expiredLog.id);
+  const keptLog = await log();
+  const kept = await proposal(30, keptLog.id);
+
+  const result = await pruneAuditLogs({ limit: 500 });
+
+  expect(result.errors.filter((e) => e.startsWith("ops action"))).toEqual([]);
+  const logs = await prisma.opsActionLog.findMany({
+    where: { id: { in: [expiredLog.id, keptLog.id] } },
+    select: { id: true },
+  });
+  expect(logs.map((row) => row.id)).toEqual([keptLog.id]);
+  const proposals = await prisma.opsActionProposal.findMany({
+    where: { id: { in: [expired.id, kept.id] } },
+    select: { id: true },
+  });
+  expect(proposals.map((row) => row.id)).toEqual([kept.id]);
+});
+
 it("prunes only plain old no-op runs, keeping checkpoint, idle, admin and newest runs", async () => {
   const jobName = `retention-noop-${randomUUID()}`;
   const run = (
     days: number,
-    extra: { result?: object; triggeredBy?: string } = {},
+    extra: {
+      result?: object;
+      trigger?: "CRON" | "ADMIN";
+      triggeredByUserId?: string;
+    } = {},
   ) =>
     prisma.systemJobExecution.create({
       data: {
@@ -123,13 +202,17 @@ it("prunes only plain old no-op runs, keeping checkpoint, idle, admin and newest
         endedAt: daysAgo(days),
         itemsProcessed: 0,
         errorCount: 0,
+        trigger: "CRON",
         ...extra,
       },
     });
-  const plain = await run(20, { result: { outcome: "completed" } });
+  const plain = await run(20, { result: { reason: "plain" } });
   const checkpoint = await run(19, { result: { checkpoint: { cursor: "c" } } });
   const idle = await run(18, { result: { idle: ["some-target"] } });
-  const admin = await run(17, { triggeredBy: "admin:operator" });
+  const admin = await run(17, {
+    trigger: "ADMIN",
+    triggeredByUserId: "0193b2c4-0000-7000-8000-0000000000aa",
+  });
   const newest = await run(16);
 
   await pruneSystemJobExecutions({ limit: 500 });

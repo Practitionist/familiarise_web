@@ -83,7 +83,7 @@ The gates below are read inline at the point of use rather than re-exported from
 ## Capability-gated UI
 
 The dashboard sidebar reads the org's `canSponsor` / `canHost` / `fundingSource`
-booleans and the caller's `MemberRole`, and hides pages that would 404/403/501.
+booleans and the caller's `OrgRole`, and hides pages that would 404/403/501.
 See [dashboard pages](04-dashboard-pages.md) for the full matrix. Capability
 gating is a **navigation-level hide only** — the API gates stay role-based, so a
 MAINTAINER on a `canHost=false` org who hand-crafts `GET …/payouts` gets a 501

@@ -8,7 +8,7 @@ last-reviewed: 2026-06-05
 
 # Expert lifecycle
 
-EXPERT is the `MemberRole` value for anyone who delivers services on
+EXPERT is the `OrgRole` value for anyone who delivers services on
 behalf of an org (`canHost=true`). It replaces the pre-Arch-4 term
 "Consultant" in the org-side vocabulary. The underlying
 `ConsultantProfile` model is unchanged — the rename lives in the org
@@ -24,7 +24,7 @@ is rejected when the organization's capability booleans don't support
 hosting.
 
 Each expert still owns a personal `ConsultantProfile` on the platform.
-The `Membership.consultantProfileId` foreign key links to that
+The `Membership.expertProfileId` foreign key links to that
 profile, so the org side can read the expert's domain, reviews, and
 availability without duplicating data.
 
@@ -62,7 +62,7 @@ fixed.
 
 Two facts trip up new readers: there is **no org-side "approve" step** (the
 membership is `ACTIVE` the instant the invite is accepted), and the review that
-*does* gate visibility is **platform** verification of the underlying
+_does_ gate visibility is **platform** verification of the underlying
 `ConsultantProfile`, not anything the org does. So the journey has two
 independent axes — org membership status, and platform verification status —
 plus the settlement fork that decides whose books an earning lands on:
@@ -137,7 +137,7 @@ Settlement reads `payoutRecipient` at booking time:
 
 `payoutRecipient` defaults to `SELF` when a Membership is created. The accept
 handler and the direct-add path both stamp it from
-`applyMembershipRoleEffects` (`lib/api/organizations/membership-transitions.ts`),
+`applyMembershipPersonaEffects` (`lib/api/organizations/membership-transitions.ts`),
 which returns `SELF` for every role today. An operator then flips it to
 `ORGANIZATION` for an internal expert via `PATCH …/members/[memberId]`
 (MAINTAINER-editable; a role change resets it back to the `SELF` default).
@@ -186,7 +186,7 @@ at the API (`409 ROLE_TRANSITION_BLOCKED`, see
    existing row (sets `status = REMOVED`, retains the row for audit).
 2. `POST /api/organizations/[orgId]/invitations` with the new role.
 3. The user accepts the invite. A fresh Membership lands with the
-   right profile FKs — `ConsulteeProfile` for LEARNER (lazy-created on
+   right profile FKs — `LearnerProfile` for LEARNER (lazy-created on
    accept) or the user's existing `ConsultantProfile` for EXPERT
    (`NOT_A_CONSULTANT` if they have none yet — they onboard as a
    consultant first). Audit rows show the

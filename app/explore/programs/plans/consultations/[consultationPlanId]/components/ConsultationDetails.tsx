@@ -21,7 +21,7 @@ type ConsultationPlanDetail = NonNullable<
 export function ConsultationDetails({
   plan,
 }: Readonly<{ plan: ConsultationPlanDetail }>) {
-  const consultant = plan.consultantProfile;
+  const consultant = plan.expertProfile;
   const expertName = consultant?.user?.name ?? "This expert";
 
   return (
@@ -96,7 +96,7 @@ export function ConsultationDetails({
               <CardContent className="p-6 space-y-5">
                 <div>
                   <p className="text-3xl font-bold text-foreground">
-                    <BuyerPrice paise={plan.price} />
+                    <BuyerPrice paise={plan.pricePaise} />
                   </p>
                   <p className="text-sm text-muted-foreground mt-1">
                     for one {plan.durationInHours}-hour session

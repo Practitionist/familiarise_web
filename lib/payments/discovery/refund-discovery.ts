@@ -191,7 +191,7 @@ async function handOver(
     listed.id,
     orderId,
     listed.amount,
-    listed.currency || "INR",
+    listed.currency,
     listed.status,
     listed.payment_id,
     listed.notes,
@@ -205,7 +205,10 @@ async function handOver(
   return row ? "imported" : "no-refund-row";
 }
 
-/** The page's refunds that already have a row, and the order of each payment row that holds a listed capture id. */
+/**
+ * The page's refunds that already have a row, the order of each payment row that holds a listed capture id, and
+ * the parked captures' refunds still pending.
+ */
 async function readPageRows(page: RazorpayListedRefund[]) {
   const known = new Set(
     (
@@ -228,7 +231,19 @@ async function readPageRows(page: RazorpayListedRefund[]) {
           })
         ).map((row) => [row.gatewayPaymentId, row.paymentIntent]),
   );
-  return { known, localOrders };
+  // A parked capture's refund still pending has no Refund row; its failure is handed over to reopen the capture.
+  const parkedPending = new Set(
+    (
+      await prisma.parkedCaptureRefund.findMany({
+        where: {
+          gatewayRefundId: { in: page.map((refund) => refund.id) },
+          status: RefundStatus.PENDING,
+        },
+        select: { gatewayRefundId: true },
+      })
+    ).map((row) => row.gatewayRefundId),
+  );
+  return { known, localOrders, parkedPending };
 }
 
 type RememberedRefund = Omit<DiscoveryState["deferred"][number], "id">;
@@ -339,6 +354,8 @@ function passOverRefund(
   listed: RazorpayListedRefund,
   known: boolean,
   localOrderId: string | undefined,
+  /** It fails a parked capture's pending refund, which only this hand-over can settle once its event is lost. */
+  failsParkedRefund = false,
 ): boolean {
   const { run, remembered } = pass;
   // Listed after all: the entry follows the listing again.
@@ -352,7 +369,10 @@ function passOverRefund(
     remembered.delete(listed.id);
     return true;
   }
-  if (mapGatewayRefundStatus(listed.status) === RefundStatus.FAILED) {
+  if (
+    mapGatewayRefundStatus(listed.status) === RefundStatus.FAILED &&
+    !failsParkedRefund
+  ) {
     run.gatewayFailed++;
     remembered.delete(listed.id);
     return true;
@@ -412,6 +432,7 @@ async function handOverRefund(
       listed.id,
       { ...prior, ...tried },
       nowSeconds,
+      error,
       deferralCapacity(pass),
     );
     if (kept !== "retry") pass.notHeld.push({ id: listed.id, kind: "failed" });
@@ -428,6 +449,11 @@ async function applyPendingRead(
   const status = mapGatewayRefundStatus(refund.status);
   if (status === RefundStatus.FAILED) {
     byId.delete(refund.id);
+    const { localOrders, parkedPending } = await readPageRows([refund]);
+    if (parkedPending.has(refund.id)) {
+      await handOverRefund(pass, refund, localOrders.get(refund.payment_id));
+      return;
+    }
     run.gatewayFailed++;
     return;
   }
@@ -493,10 +519,18 @@ async function handleRefundPage(
     pass.run.errors.push(`Refund lookup: ${errorMessageOf(error)}`);
     return "unread";
   }
-  const { known, localOrders } = rows;
+  const { known, localOrders, parkedPending } = rows;
   for (const [done, listed] of page.entries()) {
     const localOrderId = localOrders.get(listed.payment_id);
-    if (passOverRefund(pass, listed, known.has(listed.id), localOrderId)) {
+    if (
+      passOverRefund(
+        pass,
+        listed,
+        known.has(listed.id),
+        localOrderId,
+        parkedPending.has(listed.id),
+      )
+    ) {
       continue;
     }
     if (outOfTime()) return { cutAfter: done };
@@ -726,7 +760,7 @@ async function reportDiscoveryFindings(
       }))
       .filter((group) => group.ids.length > 0)
       .map((group) => `${group.label}: ${group.ids.join(", ")}`);
-    const message = `Refund discovery: ${notHeld.length} gateway refund(s) are no longer retried and need an operator: one deferred or never handed over leaves 7 days after the gateway created it, one still pending after 30 days, one whose hand-over threw ${MAX_HANDOVER_FAILURES} times at once, and one met with no room left to remember it at once. ${groups.join(". ")}. Record each by hand`;
+    const message = `Refund discovery: ${notHeld.length} gateway refund(s) are no longer retried and need an operator: one deferred or never handed over leaves 7 days after the gateway created it, one still pending after 30 days, one whose hand-over threw ${MAX_HANDOVER_FAILURES} times or was refused for its currency at once, and one met with no room left to remember it at once. ${groups.join(". ")}. Record each by hand`;
     await reportStandingFinding(
       {
         key: `${REFUND_DISCOVERY_JOB}:discovery-not-held`,

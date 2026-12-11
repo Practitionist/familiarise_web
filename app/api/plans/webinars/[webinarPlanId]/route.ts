@@ -12,6 +12,7 @@ import {
   PLAN_ORG_GOVERNED_RESPONSE,
   PLAN_ARCHIVE_RESPONSE_NOTE,
 } from "@/lib/api/plans/archive";
+import { purgePlanSurfaces } from "@/lib/data/public-cache";
 
 export async function GET(
   request: NextRequest,
@@ -80,7 +81,7 @@ export async function PATCH(
 
     const existingPlan = await prisma.webinarPlan.findUnique({
       where: { id: webinarPlanId },
-      include: { consultantProfile: PROFILE_OWNER_SELECT },
+      include: { expertProfile: PROFILE_OWNER_SELECT },
     });
 
     if (!existingPlan) {
@@ -91,8 +92,8 @@ export async function PATCH(
     }
 
     if (
-      !existingPlan.consultantProfile ||
-      existingPlan.consultantProfile.userId !== session.user.id
+      !existingPlan.expertProfile ||
+      existingPlan.expertProfile.userId !== session.user.id
     ) {
       return NextResponse.json(
         { error: "You do not have permission to update this webinar plan" },
@@ -113,6 +114,7 @@ export async function PATCH(
       },
     });
 
+    await purgePlanSurfaces(existingPlan);
     return NextResponse.json(
       {
         data: { id: webinarPlan.id, archivedAt: webinarPlan.archivedAt },

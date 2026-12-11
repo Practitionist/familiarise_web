@@ -90,8 +90,7 @@ export async function notifyDocumentAdded(
             ...notificationScope(booking.organizationId),
             appointmentId: booking.id,
             documentId: document.id,
-            uploadedByRole:
-              party.role === "learner" ? "CONSULTEE" : "CONSULTANT",
+            uploadedByRole: party.role === "learner" ? "LEARNER" : "EXPERT",
             fileName: document.originalName,
             isThreaded: document.rootDocumentId !== null,
             versionNo: document.versionNo,

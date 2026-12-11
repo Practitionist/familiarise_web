@@ -39,11 +39,16 @@ import {
   stampConsultantPayoutsReconciled,
   stampOrgPayoutsReconciled,
 } from "@/lib/payments/payouts/reconcile-cursor";
-import { startDeadline, startDeadlineShare } from "@/lib/cron/run-deadline";
+import {
+  startDeadline,
+  startDeadlineShare,
+  untilAborted,
+} from "@/lib/cron/run-deadline";
 import {
   createRunFailureReporter,
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // Only reconcile payouts older than 48 hours (give webhooks time)
 const MIN_AGE_HOURS = 48;
@@ -72,7 +77,7 @@ const COMPLETED_REVERSAL_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 function stalePayoutWhere(
   minAge: Date,
   maxAge: Date,
-): Prisma.ConsultantPayoutWhereInput {
+): Prisma.ExpertPayoutWhereInput {
   return {
     status: { in: [PayoutStatus.PENDING, PayoutStatus.PROCESSING] },
     updatedAt: {
@@ -85,7 +90,7 @@ function stalePayoutWhere(
 
 function recentCompletedPayoutWhere(
   cutoff: Date,
-): Prisma.ConsultantPayoutWhereInput {
+): Prisma.ExpertPayoutWhereInput {
   return {
     status: PayoutStatus.COMPLETED,
     providerPayoutId: { not: null },
@@ -113,7 +118,7 @@ export async function hasPayoutStatusReconcileWork(
   const t = now.getTime();
   const reversalCutoff = new Date(t - COMPLETED_REVERSAL_WINDOW_MS);
   if (outOfTime()) return true;
-  const consultant = await db.consultantPayout.findFirst({
+  const consultant = await db.expertPayout.findFirst({
     where: {
       OR: [
         stalePayoutWhere(
@@ -146,7 +151,7 @@ export async function reconcilePayoutStatus(
   return withCronLock(
     "reconcile-payout-status",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => reconcilePayoutStatusUnlocked(limit, startedAt),
+    ({ signal }) => reconcilePayoutStatusUnlocked(limit, startedAt, signal),
   );
 }
 
@@ -196,11 +201,15 @@ function noteOtherDebitAccount(
 async function reconcilePayoutStatusUnlocked(
   limit: number,
   startedAt: number,
+  signal: AbortSignal,
 ): Promise<PayoutReconciliationResult> {
   // Held payouts stay in the stale cohort, so it stops starting rows at half the run's budget:
   // the completed-payout reversal checks always get the rest.
-  const staleDeadline = startDeadlineShare(0.5, startedAt);
-  const pastDeadline = startDeadline(startedAt);
+  const staleDeadline = untilAborted(
+    startDeadlineShare(0.5, startedAt),
+    signal,
+  );
+  const pastDeadline = untilAborted(startDeadline(startedAt), signal);
   const errors: string[] = [];
   const discrepancies: string[] = [];
   let reconciledCount = 0;
@@ -214,10 +223,10 @@ async function reconcilePayoutStatusUnlocked(
   const maxAge = new Date(Date.now() - MAX_AGE_DAYS * 24 * 60 * 60 * 1000);
 
   // Find stale PENDING or PROCESSING payouts
-  const stalePayouts = await prisma.consultantPayout.findMany({
+  const stalePayouts = await prisma.expertPayout.findMany({
     where: stalePayoutWhere(minAge, maxAge),
     include: {
-      consultantProfile: {
+      expertProfile: {
         include: {
           user: { select: { email: true, name: true } },
         },
@@ -257,10 +266,10 @@ async function reconcilePayoutStatusUnlocked(
       console.log(`   Provider Payout ID: ${payout.providerPayoutId}`);
       console.log(`   Current Status: ${payout.status}`);
       console.log(
-        `   Consultant: ${payout.consultantProfile.user.name || "Unknown"}`,
+        `   Consultant: ${payout.expertProfile.user.name || "Unknown"}`,
       );
       console.log(
-        `   Amount: ${payout.currency} ${(payout.amount / 100).toFixed(2)}`,
+        `   Amount: ${SETTLEMENT_CURRENCY} ${(payout.amountPaise / 100).toFixed(2)}`,
       );
       console.log(`   Last updated: ${payout.updatedAt.toISOString()}`);
 
@@ -369,7 +378,7 @@ async function reconcilePayoutStatusUnlocked(
   const completedReversalCutoff = new Date(
     Date.now() - COMPLETED_REVERSAL_WINDOW_MS,
   );
-  const recentCompletedPayouts = await prisma.consultantPayout.findMany({
+  const recentCompletedPayouts = await prisma.expertPayout.findMany({
     where: recentCompletedPayoutWhere(completedReversalCutoff),
     select: {
       id: true,

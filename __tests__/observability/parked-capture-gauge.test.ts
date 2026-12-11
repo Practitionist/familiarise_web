@@ -44,12 +44,12 @@ const mockPayment = {
 };
 const mockDb = {
   payment: mockPayment,
-  consultantPayout: mockEmpty(),
+  expertPayout: mockEmpty(),
   organizationPayout: mockEmpty(),
   organizationInvoice: mockEmpty(),
   dispute: mockEmpty(),
   webhookEvent: mockEmpty(),
-  failedEmail: mockEmpty(),
+  emailOutbox: mockEmpty(),
   notificationOutbox: mockEmpty(),
   // The single gauge statement's row.
   $queryRaw: jest.fn(async () => [

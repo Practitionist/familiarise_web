@@ -31,7 +31,7 @@ jest.mock("../../../lib/booking/class-series", () => {
 
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { leaveEventSeat } from "../../../lib/booking/seat-leave";
+import { leaveAsShown } from "./harness-seat-leave";
 import { skipClassMakeUp } from "../../../lib/booking/class-sessions";
 import {
   confirmSessionOutcome,
@@ -58,9 +58,9 @@ async function seatFreeBuyer(cls: { appointmentId: string }) {
   const boughtAt = new Date(Date.now() - 20 * DAY_MS);
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(0),
-      originalAmount: BigInt(0),
-      paymentMethod: "free",
+      amountPaise: BigInt(0),
+      originalAmountPaise: BigInt(0),
+      paymentMethod: "NONE",
       paymentIntent: `free_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -74,7 +74,7 @@ async function seatFreeBuyer(cls: { appointmentId: string }) {
     data: {
       appointmentId: cls.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment.id,
       sessionsPurchased: SHAPE.sessions,
@@ -129,13 +129,7 @@ const seatStatus = async (appointmentId: string, userId: string) =>
   ).status;
 
 const leave = (classId: string, userId: string) =>
-  leaveEventSeat({
-    kind: "class",
-    eventId: classId,
-    userId,
-    actorUserId: userId,
-    isSelfLeave: true,
-  });
+  leaveAsShown({ kind: "class", eventId: classId, userId });
 
 const classStatus = async (classId: string) =>
   (await prisma.class.findUniqueOrThrow({ where: { id: classId } })).status;
@@ -265,7 +259,7 @@ describe("a make-up skip", () => {
         startsAt: makeUpAt,
         endsAt: new Date(makeUpAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: "SCHEDULED",
       },
     });
@@ -293,7 +287,7 @@ describe("a make-up skip", () => {
 
 /** A make-up for the void's ordinal starting `fromNowMs` from now, an hour long. */
 async function offerMakeUp(
-  host: { consultantProfileId: string },
+  host: { expertProfileId: string },
   cls: { appointmentId: string },
   voidId: string,
   fromNowMs: number,
@@ -310,7 +304,7 @@ async function offerMakeUp(
       startsAt,
       endsAt: new Date(startsAt.getTime() + HOUR_MS),
       isTentative: false,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       completionStatus: "SCHEDULED",
     },
     select: { id: true, ordinal: true },

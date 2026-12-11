@@ -10,8 +10,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findFirst: jest.fn() },
-    consultantProfile: { findUnique: jest.fn() },
-    consulteeProfile: { findUnique: jest.fn(async () => null) },
+    user: { findUnique: jest.fn() },
     membership: { findFirst: jest.fn(async () => null) },
   },
 }));
@@ -21,7 +20,7 @@ import { resolveRecordingWriteAccess } from "@/lib/stream/recording-write-access
 
 const none = {
   consultation: null,
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: null,
@@ -32,7 +31,7 @@ const oneToOne = {
   ...none,
   consultation: {
     requestedById: "learner-p",
-    consultationPlan: { title: "1:1", consultantProfileId: "host-p" },
+    consultationPlan: { title: "1:1", expertProfileId: "host-p" },
   },
 };
 const orgClass = {
@@ -46,9 +45,9 @@ const orgClass = {
       id: "plan",
       title: "Class",
       lateJoinersGetPastRecordings: true,
-      consultantProfileId: "host-p",
+      expertProfileId: "host-p",
       organizationId: "org-1",
-      collaborators: [{ consultantProfileId: "cohost-p" }],
+      collaborators: [{ expertProfileId: "cohost-p" }],
       classContents: [],
     },
   },
@@ -60,9 +59,10 @@ async function access(
   manager = false,
 ) {
   (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(booking);
-  (prisma.consultantProfile.findUnique as jest.Mock).mockResolvedValue(
-    profileId ? { id: profileId } : null,
-  );
+  (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+    expertProfile: profileId ? { id: profileId } : null,
+    learnerProfile: null,
+  });
   (prisma.membership.findFirst as jest.Mock).mockResolvedValue(
     manager ? { role: "MANAGER", organization: { name: "LearnPro" } } : null,
   );

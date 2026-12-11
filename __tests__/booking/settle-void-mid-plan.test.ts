@@ -39,8 +39,13 @@ const stampTranchesOnCancel = jest.fn(async (..._a: unknown[]) => 0);
 jest.mock("../../lib/booking/subscription-cycle", () => ({
   stampTranchesOnCancel: (...a: unknown[]) => stampTranchesOnCancel(...a),
 }));
+const mockLease = { controller: new AbortController() };
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: mockLease.controller.signal }),
   // The run trail: what the previous tick left for this one.
   readJobCheckpoint: async () => state.checkpoint,
 }));
@@ -75,7 +80,7 @@ type Plan = {
   schedulingTimezone: string;
   // Read only by the pre-plan-end sweep's arm; the first-cycle end.
   schedulingPeriodEndsAt: Date;
-  subscriptionPlan: {
+  mentorshipPlan: {
     title: string;
     totalSessions: number;
     durationInMonths: number;
@@ -91,7 +96,7 @@ const plan = (over: Partial<Plan> = {}): Plan => ({
   schedulingPeriodStartsAt: PURCHASED,
   schedulingTimezone: "Asia/Kolkata",
   schedulingPeriodEndsAt: new Date("2026-04-07T18:30:00Z"),
-  subscriptionPlan: {
+  mentorshipPlan: {
     title: "Mentoring",
     totalSessions: 12,
     durationInMonths: 3,
@@ -104,9 +109,9 @@ const plan = (over: Partial<Plan> = {}): Plan => ({
 const settleRead = (p: Plan) => ({
   ...p,
   requestedBy: { user: { id: "u-learner", name: "Asha" } },
-  subscriptionPlan: {
-    ...p.subscriptionPlan,
-    consultantProfile: { user: { id: "u-expert", name: "Ravi" } },
+  mentorshipPlan: {
+    ...p.mentorshipPlan,
+    expertProfile: { user: { id: "u-expert", name: "Ravi" } },
   },
   appointment: { organizationId: null },
 });
@@ -124,7 +129,7 @@ const state = {
   rows: [] as { id: string; completionStatus: string; seatsSettledAt: null }[],
   undecided: 0,
   refunds: [] as { amountPaise: number; status: string }[],
-  payment: { amount: 120_000, paymentIntent: "order_1" },
+  payment: { amountPaise: 120_000, paymentIntent: "order_1" },
   /** Referral credit the plan's payment still holds consumed. */
   creditStillUsed: 50_000,
   /** When set, the stored-end cohort is this list, paged by its keyset. */
@@ -165,7 +170,7 @@ const VOID_SESSION = () => ({
   ordinal: 3,
   startsAt: new Date("2026-04-10T06:00:00Z"),
   completionStatus: "VOIDED",
-  appointment: { subscription: state.plan },
+  appointment: { mentorship: state.plan },
 });
 
 jest.mock("../../lib/prisma", () => {
@@ -184,7 +189,7 @@ jest.mock("../../lib/prisma", () => {
       count: async () => state.undecided,
       updateMany: (...a: unknown[]) => occurrenceUpdateMany(...a),
     },
-    subscription: {
+    mentorship: {
       // The stored-end arm asks for planEndsAt <= now, the derived arm for null;
       // the completed-plan voids arm (no COMPLETED plan here) finds nothing.
       findMany: async ({
@@ -233,7 +238,7 @@ jest.mock("../../lib/prisma", () => {
       findUnique: async () => ({ refunds: state.refunds, disputes: [] }),
     },
     refund: { findUnique: async () => null },
-    consultantEarnings: {
+    expertEarnings: {
       findMany: async () => [],
       updateMany: async () => ({ count: 0 }),
     },
@@ -266,13 +271,14 @@ beforeEach(() => {
   state.undecided = 0;
   state.unsentRemedy = null;
   state.refunds = [];
-  state.payment = { amount: 120_000, paymentIntent: "order_1" };
+  state.payment = { amountPaise: 120_000, paymentIntent: "order_1" };
   state.creditStillUsed = 50_000;
   state.cohort = null;
   state.waiting = new Set();
   state.opened = [];
   state.budget = Infinity;
   state.checkpoint = null;
+  mockLease.controller = new AbortController();
 });
 afterEach(() => jest.useRealTimers());
 
@@ -360,7 +366,7 @@ it("derives the end of a plan with no stored end from its start", async () => {
   // Bought 1 Apr for 1 month: over on 1 May.
   state.plan = plan({
     planEndsAt: null,
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: "Mentoring",
       totalSessions: 12,
       durationInMonths: 1,
@@ -395,6 +401,28 @@ it("re-reads the plan under the lock: an extension that landed first wins", asyn
   expect(stampRefundOwed).not.toHaveBeenCalled();
 });
 
+it("a lease lost while the plan-end commit runs starts no refund: the marker stays owed for the retry sweep", async () => {
+  state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
+  transitionSubscriptionRequest.mockImplementationOnce(async () => {
+    mockLease.controller.abort();
+  });
+
+  await settleCancelledSessions();
+
+  expect(stampRefundOwed).toHaveBeenCalledTimes(1);
+  expect(driveRefundOwed).not.toHaveBeenCalled();
+});
+
+it("a run whose lease is already lost starts no ended-plan void pass", async () => {
+  mockLease.controller.abort();
+
+  await settleCancelledSessions();
+
+  expect(occurrenceUpdateMany).not.toHaveBeenCalledWith(
+    expect.objectContaining({ data: { seatsSettledAt: NOW } }),
+  );
+});
+
 it("settles, without money, the voids of plans their own refund path paid", async () => {
   await settleCancelledSessions();
   // A COMPLETED plan is not here: its unsettled void goes through the money.
@@ -404,7 +432,7 @@ it("settles, without money, the voids of plans their own refund path paid", asyn
       seatsSettledAt: null,
       deletedAt: null,
       appointment: {
-        subscription: {
+        mentorship: {
           status: { in: ["CANCELLED", "EXPIRED", "REJECTED"] },
         },
       },
@@ -433,7 +461,7 @@ it("a fully delivered plan completes with nothing owed", async () => {
 describe("a plan paid wholly in referral credit", () => {
   beforeEach(() => {
     state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
-    state.payment = { amount: 0, paymentIntent: "free_1730000000_abc" };
+    state.payment = { amountPaise: 0, paymentIntent: "free_1730000000_abc" };
   });
 
   it("with nothing delivered, restores the whole credit under the plan-end key", async () => {
@@ -559,7 +587,7 @@ describe("a plan that ends after a dispute: 24 sessions for 2,400,000 paise, 5 d
   }) =>
     planEndMarker(
       "sub-1",
-      { id: "pay-1", amount: 2_400_000, refunds: [], disputes: [dispute] },
+      { id: "pay-1", amountPaise: 2_400_000, refunds: [], disputes: [dispute] },
       19,
       24,
     )?.amountPaise ?? 0;

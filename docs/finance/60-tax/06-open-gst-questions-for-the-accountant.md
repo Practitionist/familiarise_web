@@ -33,7 +33,7 @@ The credit-note cap is enforced by `mintConsumerCreditNote`, which sums earlier 
 
 **What the code does today.**
 
-- `carveParentBaseForMemberOverage` (`lib/payments/billing/overage-settlement.ts`) takes the over-cap base off the parent booking's `INVOICE_ACCRUAL` leg and its `Payment.amount`. It leaves the booking's recorded `taxAmount` whole.
+- `carveParentBaseForMemberOverage` (`lib/payments/billing/overage-settlement.ts`) takes the over-cap base off the parent booking's `INVOICE_ACCRUAL` leg and its `Payment.amountPaise`. It leaves the booking's recorded `Payment.taxAmountPaise` whole.
 - `accruedTaxPaise` (`lib/payments/billing/invoice-rollup.ts`) keeps the booking's whole tax on the organisation's rollup line, because the carve lowers the accrual leg in place rather than adding a reversal leg. Only a refund's reversal legs scale that tax down, in proportion to the net accrual over the gross.
 - The member's side payment carries GST on the surcharge only (`surchargeTaxPaise` in `lib/payments/billing/overage.ts`), and its own consumer invoice is minted from the member's payment by `handleOverageMemberSuccess`.
 - The numbers for a worked overage are in [worked examples](../50-b2b/05-worked-examples.md), "Example 2: Wipro's learner goes past the cap", and the rules are in [rate cards and overage](../50-b2b/03-rate-cards-and-overage.md).

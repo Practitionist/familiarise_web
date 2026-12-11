@@ -30,7 +30,7 @@ jest.mock("../../lib/topics", () => ({
   findOrCreateTopics: jest.fn(async () => []),
   transformTopicsToStrings: (plan: unknown) => plan,
 }));
-// Every text passes: these cases are about price and length only.
+// Every text but a blank one passes.
 jest.mock("../../utils/contentValidation", () => {
   const pass = () => true;
   const fail = () => false;
@@ -40,7 +40,7 @@ jest.mock("../../utils/contentValidation", () => {
     containsGibberish: fail,
     containsProfanity: fail,
     hasDuplicates: fail,
-    isMeaningfulText: pass,
+    isMeaningfulText: (text: string) => text.trim().length > 0,
     isProfanityFree: pass,
     validateSensibleContent: pass,
   };
@@ -72,18 +72,18 @@ beforeEach(() => {
   // A plan saved before the floor: ₹200 for 60 minutes.
   plans.findUnique.mockResolvedValue({
     id: "plan-1",
-    price: 20_000,
+    pricePaise: 20_000,
     durationInHours: 1,
-    consultantProfile: { userId: "owner" },
+    expertProfile: { userId: "owner" },
   });
   plans.update.mockResolvedValue({ id: "plan-1", topics: [] });
   plans.updateMany.mockResolvedValue({ count: 1 });
 });
 
 it.each([
-  ["re-sent unchanged", { price: 20_000, durationInHours: 1 }, 200],
-  ["a new price", { price: 50_000, durationInHours: 1 }, 400],
-  ["a new length", { price: 20_000, durationInHours: 2 }, 400],
+  ["re-sent unchanged", { pricePaise: 20_000, durationInHours: 1 }, 200],
+  ["a new price", { pricePaise: 50_000, durationInHours: 1 }, 400],
+  ["a new length", { pricePaise: 20_000, durationInHours: 2 }, 400],
 ])("an edit with %s answers %i", async (_label, terms, status) => {
   const res = await put({ title: "Renamed", ...terms });
   expect(res.status).toBe(status);
@@ -92,12 +92,20 @@ it.each([
 
 it("answers 409 when the price or length changed after this edit read them", async () => {
   plans.updateMany.mockResolvedValue({ count: 0 });
-  const res = await put({ title: "Renamed", price: 120_000 });
+  const res = await put({ title: "Renamed", pricePaise: 120_000 });
   expect(res.status).toBe(409);
   expect(await res.json()).toMatchObject({ code: "PLAN_CHANGED" });
   expect(plans.updateMany).toHaveBeenCalledWith({
-    where: { id: "plan-1", price: 20_000, durationInHours: 1 },
-    data: { price: 120_000, durationInHours: 1 },
+    where: { id: "plan-1", pricePaise: 20_000, durationInHours: 1 },
+    data: { pricePaise: 120_000, durationInHours: 1 },
   });
   expect(plans.update).not.toHaveBeenCalled();
+});
+
+it("clears prerequisites on blank text and leaves an omitted field alone", async () => {
+  const res = await put({ prerequisites: "   " });
+  expect(res.status).toBe(200);
+  const { data } = plans.update.mock.calls[0][0];
+  expect(data.prerequisites).toBeNull();
+  expect(data.materialProvided).toBeUndefined();
 });

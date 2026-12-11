@@ -147,10 +147,10 @@ export async function confirmTrialProposal(args: {
           },
           trial: {
             select: {
-              consultantProfileId: true,
-              consultantProfile: { select: { userId: true } },
-              consulteeProfile: { select: { userId: true } },
-              subscriptionPlan: { select: { trialDurationMinutes: true } },
+              expertProfileId: true,
+              expertProfile: { select: { userId: true } },
+              learnerProfile: { select: { userId: true } },
+              mentorshipPlan: { select: { trialDurationMinutes: true } },
             },
           },
         },
@@ -174,7 +174,7 @@ export async function confirmTrialProposal(args: {
   const window = proposedTrialWindow(request.proposedTimes);
   const trialMinutes = trial
     ? (bookedSessionMinutes(request.appointment?.occurrences ?? []) ??
-      trial.subscriptionPlan.trialDurationMinutes)
+      trial.mentorshipPlan.trialDurationMinutes)
     : 0;
   if (
     !trial ||
@@ -196,15 +196,15 @@ export async function confirmTrialProposal(args: {
     return { confirmed: false, reason: "TOO_CLOSE_TO_START" };
   }
 
-  const consulteeUserId = trial.consulteeProfile.userId;
+  const consulteeUserId = trial.learnerProfile.userId;
   const move = async (): Promise<MoveOutcome> => {
-    const buyerProfile = await prisma.consultantProfile.findUnique({
+    const buyerProfile = await prisma.expertProfile.findUnique({
       where: { userId: consulteeUserId },
       select: { id: true },
     });
     const release = await lockTrialPick({
       consulteeUserId,
-      consultantProfileId: trial.consultantProfileId,
+      expertProfileId: trial.expertProfileId,
       buyerConsultantProfileId: buyerProfile?.id,
       startsAt: window.startsAt,
       endsAt: window.endsAt,
@@ -215,7 +215,7 @@ export async function confirmTrialProposal(args: {
           tx,
           {
             consulteeUserId,
-            consultantProfileId: trial.consultantProfileId,
+            expertProfileId: trial.expertProfileId,
             buyerConsultantProfileId: buyerProfile?.id,
             startsAt: window.startsAt,
             endsAt: window.endsAt,
@@ -252,8 +252,8 @@ export async function confirmTrialProposal(args: {
           whereAnd: { expiresAt: { gt: decidedAt } },
         });
         const refusal = await trialWindowRefusal(tx, {
-          consultantProfileId: trial.consultantProfileId,
-          consultantUserId: trial.consultantProfile.userId,
+          expertProfileId: trial.expertProfileId,
+          consultantUserId: trial.expertProfile.userId,
           consulteeUserId,
           startsAt: window.startsAt,
           endsAt: window.endsAt,

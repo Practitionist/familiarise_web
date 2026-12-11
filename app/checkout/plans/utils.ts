@@ -54,7 +54,29 @@ export interface CheckoutApiError {
    * #1583 E-P1-03). Both are resolved ahead of `errorType`.
    */
   code?: string;
+  /** "unknown": the checkout call got no answer and may have committed. */
+  outcome?: "unknown";
 }
+
+/** What `RazorpayCheckout` hands its `onPaymentError`. */
+export interface CheckoutPaymentError {
+  /** "unknown": the checkout call got no answer and may have committed. */
+  outcome?: "unknown";
+  description?: string;
+  code?: string;
+  /** The route's coarse bucket when `code` is a rule code with no toast of its own. */
+  errorType?: string;
+  reason?: string;
+  message?: string;
+  /** The checkout's own refusal body, for a typed refusal that carries more than a message. */
+  body?: unknown;
+}
+
+/** An unknown outcome may have been paid, so it is never shown as a failure or offered a retry. */
+const OUTCOME_UNKNOWN_TOAST = {
+  title: "Still confirming your payment",
+  description: OUTCOME_UNKNOWN_MESSAGE,
+};
 
 function isCheckoutApiError(value: unknown): value is CheckoutApiError {
   return (
@@ -81,6 +103,10 @@ export function createHandleApiError(
   consentHref: string | null,
 ) {
   return (errorData: CheckoutApiError) => {
+    if (errorData.outcome === "unknown") {
+      toast({ ...OUTCOME_UNKNOWN_TOAST });
+      return;
+    }
     // Rate-limited: the limiter answers 429 with code RATE_LIMITED — back
     // off with guidance instead of the generic "Something Went Wrong".
     if (
@@ -126,6 +152,7 @@ export function createHandleApiError(
 // server CASes on Payment.clientIdempotencyKey and replays the original
 // response instead of minting a duplicate order.
 function mintClientIdempotencyKey(): string {
+  // Random v4, not newId(): an idempotency key.
   return globalThis.crypto?.randomUUID
     ? `ck_${globalThis.crypto.randomUUID().replace(/-/g, "")}`
     : `ck_${Date.now()}_${Math.random().toString(36).slice(2)}`;
@@ -290,7 +317,7 @@ export function busyRetryToast(
 export function createHandleCheckoutSuccess(
   toast: ReturnType<typeof useToast>["toast"],
   appointmentType:
-    "CONSULTATION" | "WEBINAR" | "CLASS" | "SUBSCRIPTION" | "TRIAL",
+    "CONSULTATION" | "WEBINAR" | "CLASS" | "MENTORSHIP" | "TRIAL",
   navigate?: (url: string) => void,
 ) {
   return (
@@ -317,7 +344,7 @@ export function createHandleCheckoutSuccess(
         prod: "Redirecting to secure payment gateway. Complete your payment to confirm the registration.",
         successTitle: "✅ Class Booked Successfully!",
       },
-      SUBSCRIPTION: {
+      MENTORSHIP: {
         dev: "Your subscription has been activated. Check your dashboard for details.",
         mock: "Mock payment processed. Your subscription has been activated. Check your dashboard for details.",
         prod: "Redirecting to secure payment gateway. Complete your payment to activate the subscription.",
@@ -391,7 +418,7 @@ export async function handleUnifiedCheckout(
     if (error instanceof ApiResponseError) {
       handleApiError(
         isOutcomeUnknown(error)
-          ? { error: OUTCOME_UNKNOWN_MESSAGE }
+          ? { outcome: "unknown", error: OUTCOME_UNKNOWN_MESSAGE }
           : {
               ...(isCheckoutApiError(error.body) ? error.body : {}),
               error: error.message,
@@ -486,13 +513,11 @@ export function createRazorpayCheckoutHandlers(
       if (navigate) navigate("/dashboard");
       else window.location.href = "/dashboard";
     },
-    onPaymentError: (error: {
-      description?: string;
-      code?: string;
-      errorType?: string;
-      reason?: string;
-      message?: string;
-    }) => {
+    onPaymentError: (error: CheckoutPaymentError) => {
+      if (error.outcome === "unknown") {
+        toast({ ...OUTCOME_UNKNOWN_TOAST });
+        return;
+      }
       // A refusal from /api/checkout carries our own errorType (and maybe a
       // rule code): surface its toast instead of the card-decline heuristics.
       const isKnown = (value?: string): value is string =>

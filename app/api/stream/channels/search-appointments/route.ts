@@ -111,11 +111,11 @@ function consultationMatch(
     {
       requestedBy: { userId },
       consultationPlan: {
-        consultantProfile: { user: { name: matches(query) } },
+        expertProfile: { user: { name: matches(query) } },
       },
     },
     {
-      consultationPlan: { consultantProfile: { userId } },
+      consultationPlan: { expertProfile: { userId } },
       requestedBy: {
         user: { OR: [{ name: matches(query) }, { email: matches(query) }] },
       },
@@ -128,17 +128,17 @@ function subscriptionMatch(
   query: string,
   userId: string,
   days: DayRange[],
-): Prisma.SubscriptionWhereInput[] {
+): Prisma.MentorshipWhereInput[] {
   return [
-    { subscriptionPlan: { title: matches(query) } },
+    { mentorshipPlan: { title: matches(query) } },
     {
       requestedBy: { userId },
-      subscriptionPlan: {
-        consultantProfile: { user: { name: matches(query) } },
+      mentorshipPlan: {
+        expertProfile: { user: { name: matches(query) } },
       },
     },
     {
-      subscriptionPlan: { consultantProfile: { userId } },
+      mentorshipPlan: { expertProfile: { userId } },
       requestedBy: {
         user: { OR: [{ name: matches(query) }, { email: matches(query) }] },
       },
@@ -156,7 +156,7 @@ function webinarMatch(
     { webinarPlan: { title: matches(query) } },
     {
       webinarPlan: {
-        consultantProfile: {
+        expertProfile: {
           userId: { not: userId },
           user: { name: matches(query) },
         },
@@ -175,7 +175,7 @@ function classMatch(
     { classPlan: { title: matches(query) } },
     {
       classPlan: {
-        consultantProfile: {
+        expertProfile: {
           userId: { not: userId },
           user: { name: matches(query) },
         },
@@ -359,7 +359,7 @@ export async function GET(request: NextRequest) {
     );
     const subscriptionScopeWhere = buildBookingOrgScopeWhere(
       searchParams,
-      "subscriptionPlan",
+      "mentorshipPlan",
     );
     const webinarScopeWhere = buildBookingOrgScopeWhere(
       searchParams,
@@ -386,7 +386,7 @@ export async function GET(request: NextRequest) {
           {
             OR: [
               { requestedBy: { userId } },
-              { consultationPlan: { consultantProfile: { userId } } },
+              { consultationPlan: { expertProfile: { userId } } },
             ],
           },
           ...(consultationScopeWhere ? [consultationScopeWhere] : []),
@@ -399,7 +399,7 @@ export async function GET(request: NextRequest) {
           select: {
             title: true,
             organizationId: true,
-            consultantProfile: PROFILE_WITH_USER_SELECT,
+            expertProfile: PROFILE_WITH_USER_SELECT,
           },
         },
         requestedBy: { select: { user: PARTY_USER_SELECT } },
@@ -409,7 +409,7 @@ export async function GET(request: NextRequest) {
       take: candidates,
     });
 
-    const subscriptionsPromise = prisma.subscription.findMany({
+    const subscriptionsPromise = prisma.mentorship.findMany({
       where: {
         AND: [
           ...(query ? [{ OR: subscriptionMatch(query, userId, days) }] : []),
@@ -418,7 +418,7 @@ export async function GET(request: NextRequest) {
           {
             OR: [
               { requestedBy: { userId } },
-              { subscriptionPlan: { consultantProfile: { userId } } },
+              { mentorshipPlan: { expertProfile: { userId } } },
             ],
           },
           ...(subscriptionScopeWhere ? [subscriptionScopeWhere] : []),
@@ -427,11 +427,11 @@ export async function GET(request: NextRequest) {
       select: {
         id: true,
         createdAt: true,
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
             organizationId: true,
-            consultantProfile: PROFILE_WITH_USER_SELECT,
+            expertProfile: PROFILE_WITH_USER_SELECT,
           },
         },
         requestedBy: { select: { user: PARTY_USER_SELECT } },
@@ -462,12 +462,12 @@ export async function GET(request: NextRequest) {
                       },
                     },
                   },
-                  { webinarPlan: { consultantProfile: { userId } } },
+                  { webinarPlan: { expertProfile: { userId } } },
                   {
                     webinarPlan: {
                       collaborators: {
                         some: {
-                          consultantProfile: { userId, deletedAt: null },
+                          expertProfile: { userId, deletedAt: null },
                           status: "ACCEPTED",
                         },
                       },
@@ -483,7 +483,7 @@ export async function GET(request: NextRequest) {
             webinarPlan: {
               select: {
                 title: true,
-                consultantProfile: PROFILE_WITH_USER_SELECT,
+                expertProfile: PROFILE_WITH_USER_SELECT,
               },
             },
             appointment: { select: { occurrences } },
@@ -511,12 +511,12 @@ export async function GET(request: NextRequest) {
                       },
                     },
                   },
-                  { classPlan: { consultantProfile: { userId } } },
+                  { classPlan: { expertProfile: { userId } } },
                   {
                     classPlan: {
                       collaborators: {
                         some: {
-                          consultantProfile: { userId, deletedAt: null },
+                          expertProfile: { userId, deletedAt: null },
                           status: "ACCEPTED",
                         },
                       },
@@ -532,7 +532,7 @@ export async function GET(request: NextRequest) {
             classPlan: {
               select: {
                 title: true,
-                consultantProfile: PROFILE_WITH_USER_SELECT,
+                expertProfile: PROFILE_WITH_USER_SELECT,
               },
             },
             appointment: { select: { occurrences } },
@@ -567,7 +567,7 @@ export async function GET(request: NextRequest) {
             kind: "consultation",
             id: consultation.id,
             title: consultation.consultationPlan.title,
-            consultant: consultation.consultationPlan.consultantProfile.user,
+            consultant: consultation.consultationPlan.expertProfile.user,
             consultee: consultation.requestedBy.user,
             organizationId: bookingOrgId(consultation),
             startsAt: consultation.appointment?.occurrences[0]?.startsAt,
@@ -585,8 +585,8 @@ export async function GET(request: NextRequest) {
           {
             kind: "subscription",
             id: subscription.id,
-            title: subscription.subscriptionPlan.title,
-            consultant: subscription.subscriptionPlan.consultantProfile.user,
+            title: subscription.mentorshipPlan.title,
+            consultant: subscription.mentorshipPlan.expertProfile.user,
             consultee: subscription.requestedBy.user,
             organizationId: bookingOrgId(subscription),
             startsAt: subscription.appointment?.occurrences[0]?.startsAt,
@@ -603,7 +603,7 @@ export async function GET(request: NextRequest) {
         eventRow("webinar", {
           id: webinar.id,
           title: webinar.webinarPlan.title,
-          host: webinar.webinarPlan.consultantProfile?.user,
+          host: webinar.webinarPlan.expertProfile?.user,
           startsAt: webinar.appointment?.occurrences[0]?.startsAt,
         }),
       );
@@ -614,7 +614,7 @@ export async function GET(request: NextRequest) {
         eventRow("class", {
           id: classItem.id,
           title: classItem.classPlan.title,
-          host: classItem.classPlan.consultantProfile?.user,
+          host: classItem.classPlan.expertProfile?.user,
           startsAt: classItem.appointment?.occurrences[0]?.startsAt,
         }),
       );

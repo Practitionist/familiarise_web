@@ -26,16 +26,16 @@ jest.mock("../../lib/auth-helpers", () => ({
 
 const mockAt = new Date("2026-11-01T04:30:00Z");
 const mockAppointment = {
-  id: "appt-1",
+  id: "0190a000-0000-7000-8000-000000000006",
   appointmentType: "CONSULTATION",
   consultation: { consultationPlan: { title: "Career coaching" } },
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,
 };
 const mockBuyer = {
-  id: "user-1",
+  id: "0190a000-0000-7000-8000-000000000004",
   name: "Priya Anderson",
   email: "priya@example.test",
 };
@@ -63,10 +63,10 @@ jest.mock("../../lib/prisma", () => ({
           status: "WON",
           reason: "fraudulent",
           paymentGateway: "RAZORPAY",
-          dueBy: null,
+          dueAt: null,
           createdAt: mockAt,
           payment: {
-            id: "pay-1",
+            id: "0190a000-0000-7000-8000-000000000001",
             paymentIntent: "order_1",
             user: mockBuyer,
             appointment: mockAppointment,
@@ -79,7 +79,7 @@ jest.mock("../../lib/prisma", () => ({
       findMany: mockSpy("organizationPayout", () => [
         {
           id: "op-1",
-          organizationId: "org-1",
+          organizationId: "0190a000-0000-7000-8000-000000000007",
           organization: { name: "Wipro", slug: "wipro" },
           amountPaise: 6_000_000,
           netPayoutPaise: 5_880_000,
@@ -89,8 +89,8 @@ jest.mock("../../lib/prisma", () => ({
           periodStart: mockAt,
           periodEnd: mockAt,
           createdAt: mockAt,
-          createdBy: "user-9",
-          orgApprovedBy: "user-8",
+          createdBy: "0190a000-0000-7000-8000-000000000003",
+          orgApprovedBy: "0190a000-0000-7000-8000-000000000002",
           approvedBy: null,
           approvedAt: null,
           platformApprovalRequiredAt: mockAt,
@@ -103,53 +103,62 @@ jest.mock("../../lib/prisma", () => ({
       // The target read asks for each buyer's payments; the approver read does not.
       findMany: async (args: {
         where: { id?: { in: string[] } };
-        select: { Payment?: unknown };
+        select: { payments?: unknown };
       }) => {
         mockCalls.user = [...(mockCalls.user ?? []), args];
-        if (args.select.Payment) {
+        if (args.select.payments) {
           return [
             {
               ...mockBuyer,
-              Payment: [{ id: "pay-1", appointment: mockAppointment }],
+              payments: [
+                {
+                  id: "0190a000-0000-7000-8000-000000000001",
+                  appointment: mockAppointment,
+                },
+              ],
             },
           ];
         }
         // Only the ids the handler asks for come back, so a wrong batch cannot pass.
         const known = [
-          { id: "user-8", name: "Olivia Brown", email: "olivia@example.test" },
+          {
+            id: "0190a000-0000-7000-8000-000000000002",
+            name: "Olivia Brown",
+            email: "olivia@example.test",
+          },
         ];
         return known.filter((u) => args.where.id?.in.includes(u.id));
       },
     },
-    consultantEarnings: {
+    expertEarnings: {
       count: async () => 1,
-      findMany: mockSpy("consultantEarnings", () => [
+      findMany: mockSpy("expertEarnings", () => [
         {
           id: "e1",
-          paymentId: "pay-1",
-          consultantProfileId: "cp-1",
-          consultantSharePaise: 120_000,
+          paymentId: "0190a000-0000-7000-8000-000000000001",
+          expertProfileId: "cp-1",
+          expertSharePaise: 120_000,
           status: "HELD",
-          holdUntil: mockAt,
-          consultantProfile: {
+          holdUntilAt: mockAt,
+          expertProfile: {
             id: "cp-1",
-            userId: "user-2",
+            userId: "0190a000-0000-7000-8000-000000000005",
             user: { name: "Aarav Anderson", email: "aarav@example.test" },
           },
           payment: {
-            id: "pay-1",
-            amount: 150_000,
+            id: "0190a000-0000-7000-8000-000000000001",
+            amountPaise: 150_000,
             currency: "INR",
             user: mockBuyer,
             appointment: mockAppointment,
           },
           payout: null,
           // A column no caller reads; the body must not carry it.
-          refundedShareAmount: 0,
+          refundedSharePaise: 0,
         },
       ]),
     },
-    consultantPayout: {
+    expertPayout: {
       count: async () => 0,
       findMany: mockSpy("consultantPayout", () => []),
     },
@@ -161,7 +170,7 @@ jest.mock("../../lib/prisma", () => ({
           action: "refund.issue",
           surface: "refunds.manage",
           targetKind: "Payment",
-          targetId: "pay-1",
+          targetId: "0190a000-0000-7000-8000-000000000001",
           amountPaise: 3_000_000,
           reason: "Host never joined",
           status: "PROPOSED",
@@ -176,31 +185,35 @@ jest.mock("../../lib/prisma", () => ({
     },
     payment: {
       findMany: mockSpy("payment", () => [
-        { id: "pay-1", user: mockBuyer, appointment: mockAppointment },
+        {
+          id: "0190a000-0000-7000-8000-000000000001",
+          user: mockBuyer,
+          appointment: mockAppointment,
+        },
       ]),
     },
     tDSRecord: {
-      groupBy: async (args: { where: { reportedInForm26Q?: boolean } }) => {
+      groupBy: async (args: { where: { isReportedInForm26Q?: boolean } }) => {
         const group = (id: string, tds: number) => ({
-          consultantProfileId: id,
+          expertProfileId: id,
           organizationId: null,
-          _sum: { tdsDeducted: tds },
-          _max: { cumulativeAmountCredited: tds * 100 },
+          _sum: { tdsAmountPaise: tds },
+          _max: { cumulativeAmountCreditedPaise: tds * 100 },
           _count: 2,
         });
         // cp-b has an unfiled record; cp-a and cp-c are filed.
-        return args.where.reportedInForm26Q === false
+        return args.where.isReportedInForm26Q === false
           ? [{ ...group("cp-b", 0), _count: 1 }]
           : [group("cp-a", 3_000), group("cp-b", 2_000), group("cp-c", 1_000)];
       },
     },
-    consultantProfile: {
-      findMany: mockSpy("consultantProfile", () => [
+    expertProfile: {
+      findMany: mockSpy("expertProfile", () => [
         {
           id: "cp-c",
           userId: "user-c",
           user: { id: "user-c", name: "Chitra", email: "chitra@example.test" },
-          taxInfo: { panLast4: "1234", panVerified: true },
+          taxInfo: { panLast4: "1234", isPanVerified: true },
         },
       ]),
     },
@@ -273,12 +286,19 @@ it("org payouts name the creator and approvers in one batched read", async () =>
   );
   expect(mockCalls.user).toHaveLength(1);
   expect(mockCalls.user[0]).toMatchObject({
-    where: { id: { in: ["user-9", "user-8"] } },
+    where: {
+      id: {
+        in: [
+          "0190a000-0000-7000-8000-000000000003",
+          "0190a000-0000-7000-8000-000000000002",
+        ],
+      },
+    },
   });
   expect(page.payouts[0].orgApprovedByUser?.name).toBe("Olivia Brown");
   // A creator no longer on file keeps their id.
   expect(page.payouts[0].createdByUser).toEqual({
-    id: "user-9",
+    id: "0190a000-0000-7000-8000-000000000003",
     name: null,
     email: null,
   });
@@ -294,11 +314,18 @@ describe("D10: STAFF see the emails the money rows name, as on the payment detai
     // One batched read for the creator and both approvers, with their emails.
     expect(mockCalls.user).toHaveLength(1);
     expect(mockCalls.user[0]).toMatchObject({
-      where: { id: { in: ["user-9", "user-8"] } },
+      where: {
+        id: {
+          in: [
+            "0190a000-0000-7000-8000-000000000003",
+            "0190a000-0000-7000-8000-000000000002",
+          ],
+        },
+      },
       select: { id: true, name: true, email: true },
     });
     expect(page.payouts[0].orgApprovedByUser).toEqual({
-      id: "user-8",
+      id: "0190a000-0000-7000-8000-000000000002",
       name: "Olivia Brown",
       email: "olivia@example.test",
     });
@@ -312,10 +339,13 @@ describe("D10: STAFF see the emails the money rows name, as on the payment detai
   });
 
   it("a payment target names the buyer with their email", async () => {
-    const refs = await resolveTargets([{ kind: "Payment", id: "pay-1" }]);
-    expect(refs.get(targetKey("Payment", "pay-1"))?.person?.email).toBe(
-      "priya@example.test",
-    );
+    const refs = await resolveTargets([
+      { kind: "Payment", id: "0190a000-0000-7000-8000-000000000001" },
+    ]);
+    expect(
+      refs.get(targetKey("Payment", "0190a000-0000-7000-8000-000000000001"))
+        ?.person?.email,
+    ).toBe("priya@example.test");
   });
 });
 
@@ -327,21 +357,21 @@ it("earnings name the buyer and booking and clamp the page", async () => {
     buyer: { name: "Priya Anderson" },
     booking: { title: "Career coaching" },
   });
-  expect(mockCalls.consultantEarnings[0]).toMatchObject({
+  expect(mockCalls.expertEarnings[0]).toMatchObject({
     take: 100,
     skip: 0,
     relationLoadStrategy: "join",
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
   // Field by field: a column the screen does not read stays on the server.
-  expect(Object.keys(page.earnings[0])).not.toContain("refundedShareAmount");
+  expect(Object.keys(page.earnings[0])).not.toContain("refundedSharePaise");
   const raw = await get(earningsGet, "/api/admin/earnings");
   expect(Object.keys(raw.earnings[0]).sort()).toEqual(
     [
-      "consultantProfile",
-      "consultantProfileId",
-      "consultantSharePaise",
-      "holdUntil",
+      "expertProfile",
+      "expertProfileId",
+      "expertSharePaise",
+      "holdUntilAt",
       "id",
       "payment",
       "paymentId",
@@ -355,7 +385,7 @@ it("ties on the pay-by date and creation break by id, so payout pages never over
   expect(
     (mockCalls.consultantPayout[0] as { orderBy: unknown[] }).orderBy,
   ).toEqual([
-    { mustPayByDate: { sort: "asc", nulls: "last" } },
+    { mustPayByAt: { sort: "asc", nulls: "last" } },
     { createdAt: "desc" },
     { id: "asc" },
   ]);
@@ -399,7 +429,7 @@ describe("TDS consultants view", () => {
       body.consultants.map((c: { deducteeKey: string }) => c.deducteeKey),
     ).toEqual(["consultant:cp-c"]);
     // Names are read for the page only.
-    expect(mockCalls.consultantProfile[0]).toMatchObject({
+    expect(mockCalls.expertProfile[0]).toMatchObject({
       where: { id: { in: ["cp-c"] } },
     });
   });

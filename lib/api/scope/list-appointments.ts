@@ -22,7 +22,7 @@ import {
   liveParticipant,
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
-import { ORG_FUNDED_PAYMENT_METHODS } from "@/lib/payments/org-funded";
+import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { readOrgOwnerUserIds } from "@/lib/enterprise/related-party";
 import type { AppointmentsType, Prisma } from "@prisma/client";
@@ -50,7 +50,7 @@ export interface ListAppointmentsParams {
   scope: Scope;
   /** The session user's id. Used as the personal-scope filter root. */
   userId: string;
-  /** Optional appointmentType filter (CONSULTATION/SUBSCRIPTION/...). */
+  /** Optional appointmentType filter (CONSULTATION/MENTORSHIP/...). */
   appointmentType?: AppointmentsType;
   /** Pagination — 1-indexed page, default 20 items per page. */
   page?: number;
@@ -86,28 +86,28 @@ function deliveredArms(
 ): Prisma.AppointmentWhereInput[] {
   const acceptedCoHost = {
     collaborators: {
-      some: { consultantProfile: { userId: uid }, status: "ACCEPTED" as const },
+      some: { expertProfile: { userId: uid }, status: "ACCEPTED" as const },
     },
   };
   return [
     {
       consultation: {
-        consultationPlan: { ...planHost, consultantProfile: { userId: uid } },
+        consultationPlan: { ...planHost, expertProfile: { userId: uid } },
       },
     },
     {
-      subscription: {
-        subscriptionPlan: { ...planHost, consultantProfile: { userId: uid } },
+      mentorship: {
+        mentorshipPlan: { ...planHost, expertProfile: { userId: uid } },
       },
     },
     {
       webinar: {
-        webinarPlan: { ...planHost, consultantProfile: { userId: uid } },
+        webinarPlan: { ...planHost, expertProfile: { userId: uid } },
       },
     },
     { webinar: { webinarPlan: { ...planHost, ...acceptedCoHost } } },
     {
-      class: { classPlan: { ...planHost, consultantProfile: { userId: uid } } },
+      class: { classPlan: { ...planHost, expertProfile: { userId: uid } } },
     },
     { class: { classPlan: { ...planHost, ...acceptedCoHost } } },
   ];
@@ -117,7 +117,7 @@ function deliveredArms(
 function attendedArms(uid: string): Prisma.AppointmentWhereInput[] {
   return [
     { consultation: { requestedBy: { userId: uid } } },
-    { subscription: { requestedBy: { userId: uid } } },
+    { mentorship: { requestedBy: { userId: uid } } },
     {
       participants: {
         some: { ...liveParticipant(uid), ...NOT_COLLABORATOR_ROW },
@@ -128,7 +128,7 @@ function attendedArms(uid: string): Prisma.AppointmentWhereInput[] {
 
 /**
  * Rows an org owns, only while it is readable: tagged to the org AND unpaid
- * or paid from this org's money (WALLET/INVOICE/LICENSE), OR delivered on a
+ * or paid from this org's money (a WALLET, INVOICE_ACCRUAL or LICENSE leg), OR delivered on a
  * plan the org hosts, whatever the buyer's tag or rail. A tagged card-paid
  * booking on someone else's plan is not the org's. Org lists stay
  * metadata-only. Every org-side read of bookings (lists, queues, documents,
@@ -147,19 +147,16 @@ export function orgOwnedAppointmentWhere(
         organizationId: orgId,
         organization: { is: { status: { in: ORG_SCOPE_READABLE_STATUSES } } },
         OR: [
-          { payment: { none: {} } },
+          { payments: { none: {} } },
           {
-            payment: {
-              some: {
-                organizationId: orgId,
-                paymentMethod: { in: ORG_FUNDED_PAYMENT_METHODS },
-              },
+            payments: {
+              some: { organizationId: orgId, ...orgFundedLegsWhere() },
             },
           },
         ],
       },
       { consultation: { consultationPlan: hostedHere } },
-      { subscription: { subscriptionPlan: hostedHere } },
+      { mentorship: { mentorshipPlan: hostedHere } },
       { webinar: { webinarPlan: hostedHere } },
       { class: { classPlan: hostedHere } },
     ],
@@ -186,11 +183,11 @@ export function buildWhere(
         { organizationId: null, OR: attendedArms(uid) },
         // A trial is always personal for the learner; delivery splits on the
         // subscription plan's host org like every request.
-        { trial: { consulteeProfile: { userId: uid } } },
+        { trial: { learnerProfile: { userId: uid } } },
         {
           trial: {
-            consultantProfile: { userId: uid },
-            subscriptionPlan: { organizationId: null },
+            expertProfile: { userId: uid },
+            mentorshipPlan: { organizationId: null },
           },
         },
         ...deliveredArms(uid, { organizationId: null }),
@@ -208,8 +205,8 @@ export function buildWhere(
         { organizationId: orgId, OR: attendedArms(uid) },
         {
           trial: {
-            consultantProfile: { userId: uid },
-            subscriptionPlan: { organizationId: orgId },
+            expertProfile: { userId: uid },
+            mentorshipPlan: { organizationId: orgId },
           },
         },
         ...deliveredArms(uid, { organizationId: orgId }),
@@ -252,15 +249,15 @@ export async function listAppointmentsScoped(
         // twenty it did not. Empty for 1:1 kinds, where `getMember` already
         // names the counterpart, and empty for a hosted-but-not-funded event.
         //
-        // The paymentMethod clause mirrors the WHERE above rather than repeating
+        // The legs clause mirrors the WHERE above rather than repeating
         // the reasoning: a payer card row merely tagged to this org is not this
         // org's money, so it must not be presented as a seat this org bought.
         ...(params.scope.kind === "org"
           ? {
-              payment: {
+              payments: {
                 where: {
                   organizationId: params.scope.orgId,
-                  paymentMethod: { in: ORG_FUNDED_PAYMENT_METHODS },
+                  ...orgFundedLegsWhere(),
                 },
                 select: {
                   id: true,
@@ -282,7 +279,9 @@ export async function listAppointmentsScoped(
         _count: {
           select: {
             occurrences: { where: { deletedAt: null } },
-            payment: { where: { paymentStatus: "SUCCEEDED", deletedAt: null } },
+            payments: {
+              where: { paymentStatus: "SUCCEEDED", deletedAt: null },
+            },
           },
         },
         // The open move, so a booking being rescheduled reads "Being moved".
@@ -299,7 +298,7 @@ export async function listAppointmentsScoped(
             consultationPlan: {
               select: {
                 title: true,
-                consultantProfile: {
+                expertProfile: {
                   select: {
                     user: { select: { id: true, name: true, email: true } },
                   },
@@ -313,7 +312,7 @@ export async function listAppointmentsScoped(
             },
           },
         },
-        subscription: {
+        mentorship: {
           select: {
             status: true,
             bookingSource: true,
@@ -321,11 +320,11 @@ export async function listAppointmentsScoped(
             planEndsAt: true,
             schedulingPeriodStartsAt: true,
             schedulingTimezone: true,
-            subscriptionPlan: {
+            mentorshipPlan: {
               select: {
                 title: true,
                 durationInMonths: true,
-                consultantProfile: {
+                expertProfile: {
                   select: {
                     user: { select: { id: true, name: true, email: true } },
                   },
@@ -345,7 +344,7 @@ export async function listAppointmentsScoped(
             webinarPlan: {
               select: {
                 title: true,
-                consultantProfile: {
+                expertProfile: {
                   select: {
                     user: { select: { id: true, name: true, email: true } },
                   },
@@ -360,7 +359,7 @@ export async function listAppointmentsScoped(
             classPlan: {
               select: {
                 title: true,
-                consultantProfile: {
+                expertProfile: {
                   select: {
                     user: { select: { id: true, name: true, email: true } },
                   },
@@ -372,12 +371,12 @@ export async function listAppointmentsScoped(
         trial: {
           select: {
             status: true,
-            consulteeProfile: {
+            learnerProfile: {
               select: {
                 user: { select: { id: true, name: true, email: true } },
               },
             },
-            consultantProfile: {
+            expertProfile: {
               select: {
                 user: { select: { id: true, name: true, email: true } },
               },
@@ -426,24 +425,24 @@ export async function listAppointmentsScoped(
     items: items.map((a) => {
       const expertUserId = (
         a.consultation?.consultationPlan ??
-        a.subscription?.subscriptionPlan ??
+        a.mentorship?.mentorshipPlan ??
         a.webinar?.webinarPlan ??
         a.class?.classPlan
-      )?.consultantProfile?.user.id;
+      )?.expertProfile?.user.id;
       return {
         ...a,
         occurrences: latestById.get(a.id) ?? a.occurrences,
         parkedSessions: parked.get(a.id) ?? 0,
-        planEnded: planEndedOf(a.subscription, now),
+        planEnded: planEndedOf(a.mentorship, now),
         // Org lists flag sessions an OWNER of this org delivered on its money
-        // (the `payment` include is already this org's funded rails only).
+        // (the `payments` include is already this org's funded rails only).
         relatedParty:
           !!owners &&
           !!expertUserId &&
           owners.has(expertUserId) &&
-          "payment" in a &&
-          Array.isArray(a.payment) &&
-          a.payment.length > 0,
+          "payments" in a &&
+          Array.isArray(a.payments) &&
+          a.payments.length > 0,
       };
     }),
     total,

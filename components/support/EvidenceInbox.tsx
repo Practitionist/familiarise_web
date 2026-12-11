@@ -179,6 +179,7 @@ export function EvidenceRequest({
     if (pending || !body.trim()) return;
     setConfirming(false);
     setPending(true);
+    // Random v4, not newId(): an idempotency key.
     turnId.current ??= crypto.randomUUID();
     try {
       const response = await fetch(`/api/support/evidence/${requestId}`, {

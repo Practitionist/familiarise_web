@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { userId: session.user.id },
     select: { id: true },
   });
@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
   }
 
   const frozen = await prisma.payoutAccount.updateMany({
-    where: { consultantProfileId: profile.id, payoutsFrozenAt: null },
+    where: { expertProfileId: profile.id, payoutsFrozenAt: null },
     data: { payoutsFrozenAt: new Date() },
   });
   await recordSystemEventSafe({

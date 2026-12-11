@@ -30,8 +30,8 @@ it.each(["UNREGISTERED", null])(
       payment: {
         findUnique: async () => ({
           id: "pay_1",
-          amount: 100_000,
-          taxAmount: 0,
+          amountPaise: 100_000,
+          taxAmountPaise: 0,
           currency: "INR",
           paymentStatus: "SUCCEEDED",
           deletedAt: null,
@@ -51,7 +51,7 @@ it.each(["UNREGISTERED", null])(
             email: "priya@example.com",
             address: null,
             city: null,
-            consulteeProfile: { billingStateCode: "06" },
+            learnerProfile: { billingStateCode: "06" },
           },
         }),
       },
@@ -76,11 +76,11 @@ function turnoverDb(sums: {
     payment: {
       aggregate: async (args: { where: unknown }) => {
         wheres.push(args.where);
-        return { _sum: { amount: sums.charged, taxAmount: 0 } };
+        return { _sum: { amountPaise: sums.charged, taxAmountPaise: 0 } };
       },
     },
     referralCreditUsage: {
-      aggregate: async () => ({ _sum: { amount: sums.credits } }),
+      aggregate: async () => ({ _sum: { amountPaise: sums.credits } }),
     },
     refund: {
       aggregate: async () => ({ _sum: { amountPaise: sums.refunded } }),
@@ -166,7 +166,7 @@ it("counts every rail confirmed at checkout and leaves out only development mock
     deletedAt: null,
     capturedAt: null,
     createdAt: sold,
-    taxAmount: 0,
+    taxAmountPaise: 0,
     ...over,
   });
   const db = railsDb(
@@ -178,33 +178,42 @@ it("counts every rail confirmed at checkout and leaves out only development mock
         paymentIntent: "order_live1",
         isMockPayment: false,
         capturedAt: sold,
-        amount: 118_000,
-        taxAmount: 18_000,
+        amountPaise: 118_000,
+        taxAmountPaise: 18_000,
       }),
-      // Organisation wallet and invoice bookings, which checkout stores with the mock flag.
+      // Organisation wallet and invoice bookings: no instrument, stored with the mock flag.
       row({
         id: "wallet",
-        paymentMethod: "WALLET",
+        paymentMethod: "NONE",
         paymentIntent: "org_wallet_1",
         isMockPayment: true,
-        amount: 59_000,
-        taxAmount: 9_000,
+        amountPaise: 59_000,
+        taxAmountPaise: 9_000,
       }),
       row({
         id: "invoice",
-        paymentMethod: "INVOICE",
+        paymentMethod: "NONE",
         paymentIntent: "org_invoice_1",
         isMockPayment: true,
-        amount: 23_600,
-        taxAmount: 3_600,
+        amountPaise: 23_600,
+        taxAmountPaise: 3_600,
       }),
       // A ₹300 booking paid wholly with referral credit.
       row({
         id: "credits",
-        paymentMethod: "CREDITS",
+        paymentMethod: "NONE",
         paymentIntent: "free_1",
         isMockPayment: true,
-        amount: 0,
+        amountPaise: 0,
+      }),
+      // A licensed seat: no instrument either, but the licence invoice is the sale.
+      row({
+        id: "licence",
+        paymentMethod: "NONE",
+        paymentIntent: "org_license_1",
+        isMockPayment: true,
+        amountPaise: 118_000,
+        legs: [{ source: "LICENSE", amountPaise: 0 }],
       }),
       // The dev Mock Pay button: no gateway, no sale.
       row({
@@ -212,10 +221,10 @@ it("counts every rail confirmed at checkout and leaves out only development mock
         paymentMethod: "CARD",
         paymentIntent: "order_mock_1",
         isMockPayment: true,
-        amount: 500_000,
+        amountPaise: 500_000,
       }),
     ],
-    [{ paymentId: "credits", amount: 30_000 }],
+    [{ paymentId: "credits", amountPaise: 30_000 }],
     [
       { paymentId: "wallet", status: "SUCCEEDED", amountPaise: 10_000 },
       { paymentId: "mock", status: "SUCCEEDED", amountPaise: 200_000 },

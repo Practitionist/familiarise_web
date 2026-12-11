@@ -48,9 +48,9 @@ async function scheduledTrial() {
   const asLearner = () => {
     sessionUser.current = {
       id: buyer.userId,
-      role: "CONSULTEE",
-      consulteeProfileId: buyer.consulteeProfileId,
-      consultantProfileId: null,
+      role: "LEARNER",
+      learnerProfileId: buyer.learnerProfileId,
+      expertProfileId: null,
       name: "Learner",
     };
   };
@@ -58,8 +58,8 @@ async function scheduledTrial() {
     sessionUser.current = {
       id: host.userId,
       role: "CONSULTANT",
-      consulteeProfileId: null,
-      consultantProfileId: host.consultantProfileId,
+      learnerProfileId: null,
+      expertProfileId: host.expertProfileId,
       name: "Expert",
     };
   };

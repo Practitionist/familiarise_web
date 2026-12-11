@@ -23,12 +23,12 @@ import {
 } from "../fixtures/earnings-release-world";
 import { releaseEarningsFromHold } from "@/scripts/earnings/release-earnings";
 
-const consultantEarnings = prisma.consultantEarnings as unknown as Table;
+const expertEarnings = prisma.expertEarnings as unknown as Table;
 const organizationEarnings = prisma.organizationEarnings as unknown as Table;
 
 const payment: Row = {
   id: "pay_1",
-  amount: 100_000,
+  amountPaise: 100_000,
   appointmentId: null,
   refundOwedKey: null,
   refunds: [],
@@ -36,11 +36,7 @@ const payment: Row = {
 
 function seedWithRefund(refund: Row) {
   payment.refunds = [refund];
-  seedEarnings(
-    { consultantEarnings, organizationEarnings },
-    "PENDING",
-    payment,
-  );
+  seedEarnings({ expertEarnings, organizationEarnings }, "PENDING", payment);
 }
 
 beforeEach(() => jest.clearAllMocks());
@@ -72,14 +68,14 @@ it.each([
     releasedCount: n,
     organizationEarningsReleased: n,
   });
-  expect(consultantEarnings.rows[0].status).toBe(n ? "READY" : "PENDING");
+  expect(expertEarnings.rows[0].status).toBe(n ? "READY" : "PENDING");
   expect(organizationEarnings.rows[0].status).toBe(n ? "READY" : "PENDING");
 });
 
 it("the claim also keeps an earning whose booking owes a miss PENDING", async () => {
   seedWithRefund({ amountPaise: 5_000, status: "FAILED", cascadedAt: null });
   await releaseEarningsFromHold();
-  const claim = consultantEarnings.updateMany.mock.calls[0][0];
+  const claim = expertEarnings.updateMany.mock.calls[0][0];
   expect((claim.where as { payment: { OR: unknown } }).payment.OR).toEqual([
     { appointmentId: null },
     {

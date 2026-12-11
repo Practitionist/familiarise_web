@@ -25,19 +25,19 @@ jest.mock("../../../lib/novu", () => {
 
 import { confirmExistingAppointment } from "../../../lib/payments/webhooks/handlers";
 
-async function seedTrialPlan(host: SeededHost, trialPriceInPaise: number) {
-  return prisma.subscriptionPlan.create({
+async function seedTrialPlan(host: SeededHost, trialPricePaise: number) {
+  return prisma.mentorshipPlan.create({
     data: {
       title: "Trial pick plan",
-      price: BigInt(400_000),
-      consultantProfileId: host.consultantProfileId,
+      pricePaise: BigInt(400_000),
+      expertProfileId: host.expertProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,
       totalSessions: 4,
       trialEnabled: true,
       trialDurationMinutes: 30,
-      trialPriceInPaise: BigInt(trialPriceInPaise),
+      trialPricePaise: BigInt(trialPricePaise),
     },
   });
 }
@@ -45,15 +45,15 @@ async function seedTrialPlan(host: SeededHost, trialPriceInPaise: number) {
 async function pick(
   host: SeededHost,
   plan: { id: string },
-  buyer: { userId: string; consulteeProfileId: string },
+  buyer: { userId: string; learnerProfileId: string },
   startsAt: Date,
   paid: boolean,
 ) {
   return prisma.$transaction((tx) =>
     bookTrialInTx(tx, {
-      consulteeProfileId: buyer.consulteeProfileId,
-      consultantProfileId: host.consultantProfileId,
-      subscriptionPlanId: plan.id,
+      learnerProfileId: buyer.learnerProfileId,
+      expertProfileId: host.expertProfileId,
+      mentorshipPlanId: plan.id,
       organizationId: null,
       consulteeUserId: buyer.userId,
       consultantUserId: host.userId,
@@ -91,7 +91,7 @@ describe("trial buyer pick", () => {
 
     const confirmed = await prisma.appointmentOccurrence.count({
       where: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         startsAt,
         isTentative: false,
         deletedAt: null,
@@ -101,7 +101,7 @@ describe("trial buyer pick", () => {
     // The loser's trial rolled back with its session.
     expect(
       await prisma.trial.count({
-        where: { consultantProfileId: host.consultantProfileId },
+        where: { expertProfileId: host.expertProfileId },
       }),
     ).toBe(1);
   });

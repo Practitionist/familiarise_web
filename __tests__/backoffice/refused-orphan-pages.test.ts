@@ -179,7 +179,7 @@ const admin = {
 };
 const learner = {
   session: { id: "s2", userId: "u-l" },
-  user: { id: "u-l", role: "CONSULTEE", banned: false },
+  user: { id: "u-l", role: "LEARNER", banned: false },
 };
 
 const saveCursors = (cursors: string[]) => {

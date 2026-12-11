@@ -8,7 +8,6 @@ import {
   assertChargeableTotal,
   deriveCheckoutAmount,
 } from "@/lib/payments/pricing/derive-checkout-amount";
-import { validateDiscountCurrency } from "@/lib/payments/validation/currency-guards";
 import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
 
 /**
@@ -33,17 +32,15 @@ async function lockCodeStillPricingOrder(
       isActive: true,
       expiresAt: true,
       discountType: true,
-      discountValue: true,
-      maxDiscount: true,
-      currency: true,
+      percentBps: true,
+      amountPaise: true,
+      maxDiscountPaise: true,
       maxUses: true,
       currentUses: true,
     },
   });
   const usableCode =
-    liveCode?.isActive &&
-    !(liveCode.expiresAt && judgedAt > liveCode.expiresAt) &&
-    validateDiscountCurrency(liveCode, priced.currency)
+    liveCode?.isActive && !(liveCode.expiresAt && judgedAt > liveCode.expiresAt)
       ? liveCode
       : null;
   // With a code the total before referral credits moves one-for-one with the discount, so
@@ -82,7 +79,7 @@ export async function settleCheckoutLegs(
   tx: Tx,
   input: CheckoutCommitInput,
   carried: {
-    payment: { id: string; amount: number; expiresAt: Date | null };
+    payment: { id: string; amountPaise: number; expiresAt: Date | null };
   },
 ) {
   const { userId, mintedOrder, isOrgSponsoredPayment } = input;
@@ -97,7 +94,7 @@ export async function settleCheckoutLegs(
   // payment-intent id in `sourceRef` so refund / reconciliation
   // jobs can join back to the gateway txn without scanning the
   // Payment table. `amount` is the post-credit gateway charge,
-  // mirroring the field-level comment on `Payment.amount`, so this
+  // mirroring the field-level comment on `Payment.amountPaise`, so this
   // one leg alone carries the funding identity: the REFERRAL_CREDIT
   // leg `applyCreditsToPayment` writes further down in this same TX
   // is excluded from the sum rather than added to it (#1347).

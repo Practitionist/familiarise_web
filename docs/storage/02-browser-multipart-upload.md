@@ -79,19 +79,19 @@ The part size is 16 MiB (16,777,216 bytes), fixed, with at most 128 parts, which
 
 `components/uploads/` holds `UploadDropzone` (drag, click or keyboard; the accepted types and size cap are shown in the hint), `UploadRow` (name, size, a progress bar, a state label and one primary action) and the hooks that drive it (`useMultipartUpload`, `useSingleUpload`). Every uploader uses one set of row states. Small single `PUT` uploads render with the same `UploadRow`.
 
-| State        | Shown as                                                              | Action         |
-| ------------ | --------------------------------------------------------------------- | -------------- |
-| `queued`     | "Waiting"                                                             | Remove         |
-| `checking`   | "Checking the file"                                                   | none           |
-| `uploading`  | percent and bytes                                                     | Pause, Cancel  |
-| `resumable`  | "Paused at N%" (after reload, network loss or a pause)                | Resume, Cancel |
-| `assembling` | "Putting the file together"                                           | none           |
-| `verifying`  | "Checking the video"                                                  | none           |
-| `failed`     | the error and whether retrying can help                               | Retry, Remove  |
-| `rejected`   | the reason and the fix ("This file is HEVC. Export it as H.264 MP4.") | Remove         |
-| `done`       | "Uploaded"                                                            | Dismiss        |
+| State        | Shown as                                                                                   | Action         |
+| ------------ | ------------------------------------------------------------------------------------------ | -------------- |
+| `queued`     | "Waiting"                                                                                  | Remove         |
+| `checking`   | "Checking the file", and while the file itself is read, that a large file can take a while | none           |
+| `uploading`  | percent and bytes                                                                          | Pause, Cancel  |
+| `resumable`  | "Paused at N%" (after reload, network loss or a pause)                                     | Resume, Cancel |
+| `assembling` | "Putting the file together"                                                                | none           |
+| `verifying`  | "Checking the video"                                                                       | none           |
+| `failed`     | the error and whether retrying can help                                                    | Retry, Remove  |
+| `rejected`   | the reason and the fix ("This file is HEVC. Export it as H.264 MP4.")                      | Remove         |
+| `done`       | "Uploaded"                                                                                 | Dismiss        |
 
-Three behaviours of the row are worth knowing. Dismiss clears a finished row from the screen and nothing else; the session is already `DONE`. Cancel clears the row only after the server confirms the abort, or answers `UPLOAD_CLOSED` or `NOT_FOUND` (nothing is left to cancel); on any other failure the row stays `resumable` with the error and Cancel stays available, so a failed cancel never hides a live session. Retry on a row restored from an earlier visit reads the session first: an `OPEN` session goes back to `resumable` and asks for the file, and any other status goes straight to verify. An unmount aborts the browser's own work but leaves the server session alone, so the host can return and resume.
+Three behaviours of the row are worth knowing. Dismiss clears a finished row from the screen and nothing else; the session is already `DONE`. Cancel clears the row only after the server confirms the abort, or answers `UPLOAD_CLOSED` or `NOT_FOUND` (nothing is left to cancel); on any other failure the row stays `resumable` with the error and Cancel stays available, so a failed cancel never hides a live session. Retry on a row restored from an earlier visit reads the session first (the row says "Checking the file" without the note about reading the whole file, because only the session is read): an `OPEN` session goes back to `resumable` and asks for the file, and any other status goes straight to verify. An unmount aborts the browser's own work but leaves the server session alone, so the host can return and resume.
 
 ## The session state machine
 

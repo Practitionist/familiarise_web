@@ -92,7 +92,7 @@ const matured = new Date(0);
 const notYet = new Date("2999-01-01");
 
 type Row = FakeEarning & {
-  consultantProfileId: string;
+  expertProfileId: string;
   payment: { refunds: unknown[]; disputes: unknown[] };
 };
 
@@ -104,10 +104,10 @@ function earning(
   return {
     id,
     paymentId: "pay-1",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     status,
     preHoldStatus: null,
-    holdUntil: matured,
+    holdUntilAt: matured,
     payment: { refunds: [], disputes: [] },
     ...over,
   };
@@ -120,7 +120,7 @@ function storeWith(rows: Row[]) {
     ...store.db,
     user: {
       update: jest.fn(async () => ({})),
-      findUnique: jest.fn(async () => ({ consultantProfileId: "cp-1" })),
+      findUnique: jest.fn(async () => ({ expertProfile: { id: "cp-1" } })),
     },
     session: { deleteMany: jest.fn(async () => ({ count: 1 })) },
     collaborator: { findMany: jest.fn(async () => []) },
@@ -209,9 +209,11 @@ describe("releaseHeldEarnings restores the recorded prior", () => {
     [EarningStatus.PENDING, matured, EarningStatus.PENDING],
     [EarningStatus.READY, notYet, EarningStatus.READY],
   ])(
-    "a row held from %s (holdUntil %s) returns to %s",
-    async (from, holdUntil, to) => {
-      const { store, tx } = await opsHeld([earning("e1", from, { holdUntil })]);
+    "a row held from %s (holdUntilAt %s) returns to %s",
+    async (from, holdUntilAt, to) => {
+      const { store, tx } = await opsHeld([
+        earning("e1", from, { holdUntilAt }),
+      ]);
 
       const out = await releaseHeldEarnings(tx, "e1", "review clean", "adm-1");
 
@@ -226,8 +228,8 @@ describe("releaseHeldEarnings restores the recorded prior", () => {
 
   it("a row with no recorded prior returns to PENDING even when matured, so the release job's guards decide READY", async () => {
     const { store, tx } = storeWith([
-      earning("matured-row", HELD, { holdUntil: matured }),
-      earning("waiting-row", HELD, { holdUntil: notYet }),
+      earning("matured-row", HELD, { holdUntilAt: matured }),
+      earning("waiting-row", HELD, { holdUntilAt: notYet }),
     ]);
     for (const id of ["matured-row", "waiting-row"]) {
       await placeEarningsHolds(store.db as never, "consultant", [id], {

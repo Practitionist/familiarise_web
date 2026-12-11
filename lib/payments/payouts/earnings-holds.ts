@@ -22,7 +22,7 @@ export type EarningsSide = "consultant" | "org";
 
 export type EarningsHoldDb = Pick<
   Tx,
-  "consultantEarnings" | "organizationEarnings" | "earningsHold"
+  "expertEarnings" | "organizationEarnings" | "earningsHold"
 >;
 
 /** Statuses a hold may freeze; a HELD row only gains another hold. */
@@ -61,12 +61,12 @@ interface Rail {
   ): Promise<number>;
   holdWhere(ids: string[]): Prisma.EarningsHoldWhereInput;
   holdRow(id: string):
-    | { consultantEarningsId: string }
+    | { expertEarningsId: string }
     | {
         organizationEarningsId: string;
       };
   idOf(hold: {
-    consultantEarningsId: string | null;
+    expertEarningsId: string | null;
     organizationEarningsId: string | null;
   }): string | null;
 }
@@ -89,20 +89,20 @@ function railOf(db: EarningsHoldDb, side: EarningsSide): Rail {
   if (side === "consultant") {
     return {
       read: (ids) =>
-        db.consultantEarnings.findMany({
+        db.expertEarnings.findMany({
           where: { id: { in: ids } },
           select: HELD_ROW_SELECT,
         }),
       cas: async (where, data) =>
         (
-          await db.consultantEarnings.updateMany({
+          await db.expertEarnings.updateMany({
             where: statusWhere(where),
             data,
           })
         ).count,
-      holdWhere: (ids) => ({ consultantEarningsId: { in: ids } }),
-      holdRow: (id) => ({ consultantEarningsId: id }),
-      idOf: (h) => h.consultantEarningsId,
+      holdWhere: (ids) => ({ expertEarningsId: { in: ids } }),
+      holdRow: (id) => ({ expertEarningsId: id }),
+      idOf: (h) => h.expertEarningsId,
     };
   }
   return {
@@ -181,7 +181,7 @@ export async function placeEarningsHolds(
       sourceRef: hold.sourceRef,
       releasedAt: null,
     },
-    select: { consultantEarningsId: true, organizationEarningsId: true },
+    select: { expertEarningsId: true, organizationEarningsId: true },
   });
   const skip = new Set(already.map(rail.idOf));
   let pending = [...new Set(ids)].filter((id) => !skip.has(id));
@@ -211,6 +211,8 @@ export interface ReleaseMatch {
   reasons: EarningsHoldReason[];
   /** Omitted: every active hold of those reasons. */
   sourceRef?: string;
+  /** Only holds placed under one of these sources. */
+  sourceRefs?: readonly string[];
   /** Holds whose source starts with this stay: another owner releases them. */
   exceptSourceRefPrefix?: string;
 }
@@ -250,6 +252,9 @@ export async function releaseEarningsHolds(
       ...rail.holdWhere(ids),
       reason: { in: match.reasons },
       ...(match.sourceRef !== undefined && { sourceRef: match.sourceRef }),
+      ...(match.sourceRefs !== undefined && {
+        sourceRef: { in: [...match.sourceRefs] },
+      }),
       ...(match.exceptSourceRefPrefix !== undefined && {
         NOT: { sourceRef: { startsWith: match.exceptSourceRefPrefix } },
       }),
@@ -257,7 +262,7 @@ export async function releaseEarningsHolds(
     },
     select: {
       id: true,
-      consultantEarningsId: true,
+      expertEarningsId: true,
       organizationEarningsId: true,
     },
   });
@@ -274,7 +279,7 @@ export async function releaseEarningsHolds(
 
   const stillHeld = await db.earningsHold.findMany({
     where: { ...rail.holdWhere(released), releasedAt: null },
-    select: { consultantEarningsId: true, organizationEarningsId: true },
+    select: { expertEarningsId: true, organizationEarningsId: true },
   });
   const blocked = new Set(stillHeld.map(rail.idOf));
   const free = released.filter((id) => !blocked.has(id));

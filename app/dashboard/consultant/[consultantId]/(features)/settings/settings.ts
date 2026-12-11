@@ -147,7 +147,7 @@ export const getInitialWeeklySlots = (
   const formattedWeeklySlots: SlotsType = {};
   for (const slot of consultant.availabilityWindowsWeekly) {
     if (!slot || !hasWeeklyRowLocalColumns(slot)) {
-      console.warn("Weekly slot without local columns:", slot?.id);
+      console.warn("Weekly slot without usable local columns");
       continue;
     }
     const day = slot.localStartDay.toLowerCase();
@@ -274,7 +274,7 @@ export const consultantSettingsQueryKey = (consultantId: string) =>
 /** The "Booking mode" settings; a null cap means no limit. */
 export interface BookingRequestSettings {
   bookingMode: BookingMode;
-  acceptingRequests: boolean;
+  isAcceptingRequests: boolean;
   maxOpenRequests: number | null;
   /** The most live 1:1 plan clients at once; null means no limit. */
   maxActivePlanClients: number | null;
@@ -285,7 +285,7 @@ export const getInitialBookingRequestSettings = (
   consultant: TConsultantProfile,
 ): BookingRequestSettings => ({
   bookingMode: consultant?.bookingMode ?? BookingMode.INSTANT,
-  acceptingRequests: consultant?.acceptingRequests ?? true,
+  isAcceptingRequests: consultant?.isAcceptingRequests ?? true,
   maxOpenRequests: consultant?.maxOpenRequests ?? null,
   maxActivePlanClients: consultant?.maxActivePlanClients ?? null,
 });
@@ -306,9 +306,9 @@ export function bookingRequestSettingsChange(
     change.set.bookingMode = next.bookingMode;
     change.expect.bookingMode = shown.bookingMode;
   }
-  if (shown.acceptingRequests !== next.acceptingRequests) {
-    change.set.acceptingRequests = next.acceptingRequests;
-    change.expect.acceptingRequests = shown.acceptingRequests;
+  if (shown.isAcceptingRequests !== next.isAcceptingRequests) {
+    change.set.isAcceptingRequests = next.isAcceptingRequests;
+    change.expect.isAcceptingRequests = shown.isAcceptingRequests;
   }
   if (shown.maxOpenRequests !== next.maxOpenRequests) {
     change.set.maxOpenRequests = next.maxOpenRequests;

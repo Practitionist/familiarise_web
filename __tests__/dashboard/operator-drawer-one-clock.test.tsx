@@ -66,10 +66,10 @@ const appointment = {
   issueType: null,
   payment: {
     id: "p1",
-    amount: 50_000,
+    amountPaise: 50_000,
     currency: "INR",
     status: "SUCCEEDED",
-    gateway: "DODO_PAYMENTS",
+    gateway: "STRIPE",
     expiresAt: null,
   },
   reschedule: null,
@@ -80,7 +80,7 @@ const opsView = {
   appointmentId: ID,
   type: "CONSULTATION",
   classId: null,
-  subscriptionId: null,
+  mentorshipId: null,
   sessions: [
     {
       id: "s1",
@@ -141,6 +141,6 @@ it("prints the row, Scheduled At and every session in IST, with UTC on hover", a
   expect(within(drawer).getByText("4:00 pm IST")).toBeInTheDocument();
   expect(drawer.textContent).not.toMatch(/\d{1,2}\/\d{1,2}\/\d{4}/);
   // The payment card names its gateway and status in words, not enum tokens.
-  expect(within(drawer).getByText("Dodo Payments")).toBeInTheDocument();
-  expect(drawer.textContent).not.toMatch(/DODO_PAYMENTS|SUCCEEDED/);
+  expect(within(drawer).getByText("Stripe")).toBeInTheDocument();
+  expect(drawer.textContent).not.toMatch(/STRIPE|SUCCEEDED/);
 });

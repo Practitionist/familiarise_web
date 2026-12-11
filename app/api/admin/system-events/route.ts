@@ -7,7 +7,7 @@
  * errors live here; clean prose lives in the org-visible audit log).
  *
  * ADMIN only (`systemJobs.manage`). Cursor-paginated on `(createdAt DESC, id DESC)` using the
- * `system_events_createdAt_idx` covering indexes. Query filters:
+ * `SystemEvent_createdAt_idx` covering indexes. Query filters:
  *   - `severity` — INFO | WARN | ERROR
  *   - `category` — DATA_EXPORT | HRIS_SYNC | WEBHOOK | PAYOUT | CRON ...
  *   - `organizationId` — scope to one tenant

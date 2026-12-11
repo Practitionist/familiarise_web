@@ -16,7 +16,7 @@ import {
 export type BatchPhase = "upcoming" | "running" | "completed" | "unscheduled";
 
 export interface BatchCardPlan {
-  price: number;
+  pricePaise: number;
   totalSessions: number;
   sessionsPerWeek: number;
   maxParticipants: number;
@@ -135,7 +135,7 @@ export function deriveBatchCards(
       const endsAt = ends.at(-1) ?? null;
       const phase = phaseOf(cls, startsAt, endsAt, now);
       const enrolment = classEnrolmentFrom({
-        pricePaise: plan.price,
+        pricePaise: plan.pricePaise,
         N: plan.totalSessions,
         lateJoinUntilSession: plan.lateJoinUntilSession,
         sessions: cls.appointment?.occurrences ?? [],

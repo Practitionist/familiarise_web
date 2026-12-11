@@ -4,7 +4,7 @@
  * handleDigitalProductPurchaseSuccess, idempotent per gatewayOrderId.
  */
 import { refusalJson } from "@/lib/errors/refusal-json";
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import type { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
@@ -14,7 +14,7 @@ import {
   createRazorpayOrder,
 } from "@/lib/payments/core/razorpay";
 import { savedCardCustomerId } from "@/lib/payments/core/saved-card-customer";
-import { deriveDigitalProductChargeForBuyer } from "@/lib/payments/pricing/digital-product-price";
+import { deriveDigitalProductCharge } from "@/lib/payments/pricing/digital-product-price";
 import type { digitalProductChargeNotesSchema } from "@/lib/payments/webhooks/digital-product-purchase";
 import { ownProductNotice } from "@/lib/digital-products/constants";
 import {
@@ -27,10 +27,17 @@ import {
   lockDigitalProductPurchase,
 } from "@/utils/appointmentlock";
 import { reportSentryError } from "@/lib/observability/report";
+import { parseRequestBody } from "@/lib/api/parse";
+import { purchaseDigitalProductSchema } from "@/schemas/digital-products";
+import {
+  EXPERT_VIA_COOKIE,
+  parseViaToken,
+} from "@/lib/referrals/attribution-token-shape";
+import { resolveExpertSource } from "@/lib/referrals/attribution";
 
 type RouteParams = { params: Promise<{ productId: string }> };
 
-export async function POST(_request: Request, { params }: RouteParams) {
+export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const auth = await requireApiAuth();
     if (auth.error) return auth.error;
@@ -61,14 +68,31 @@ export async function POST(_request: Request, { params }: RouteParams) {
         { status: 409 },
       );
     }
+    const acknowledged = parseRequestBody(
+      purchaseDigitalProductSchema,
+      await request.json().catch(() => null),
+      "Tick the box to confirm the refund window ends when you first play or download a file.",
+      { code: "REFUND_ACK_REQUIRED" },
+    );
+    if (acknowledged.error) return acknowledged.error;
+    // The buyer's acknowledgement is stored on the purchase this request creates; a resumed order keeps its own.
+    const acknowledgedAt = new Date();
 
     // Resolved before the lock so a slow Customer call holds nothing.
-    const [customerId, { buyerCountry, derived }] = await Promise.all([
+    const sellerProfileId = sale.product.expertProfileId;
+    const [customerId, derived, attributionSource] = await Promise.all([
       savedCardCustomerId(buyerId),
-      deriveDigitalProductChargeForBuyer({
-        pricePaise: sale.product.pricePaise,
-        buyerId,
-      }),
+      deriveDigitalProductCharge(sale.product.pricePaise),
+      // An expert's product takes the own-link fee for a buyer the expert brought; an organisation's keeps its rate card.
+      sellerProfileId
+        ? resolveExpertSource(prisma, {
+            buyerUserId: buyerId,
+            expertProfileId: sellerProfileId,
+            viaToken: parseViaToken(
+              request.cookies.get(EXPERT_VIA_COOKIE)?.value,
+            ),
+          }).then((source) => source ?? "MARKETPLACE")
+        : null,
     ]);
 
     // Read, mint and create under one lock so a second caller resumes, never re-mints.
@@ -124,7 +148,6 @@ export async function POST(_request: Request, { params }: RouteParams) {
           userId: buyerId,
           originalAmountPaise: String(derived.originalAmount),
           taxAmountPaise: String(derived.taxAmount),
-          buyerCountry,
           gstRegime: derived.gstRegime,
         };
         const order = await createRazorpayOrder({
@@ -166,6 +189,8 @@ export async function POST(_request: Request, { params }: RouteParams) {
                 gatewayOrderId: order.id,
                 amountPaise: derived.amount,
                 status: "PENDING",
+                refundWindowAcknowledgedAt: acknowledgedAt,
+                attributionSource,
               },
               select: { id: true },
             });

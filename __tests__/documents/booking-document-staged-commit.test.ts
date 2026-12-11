@@ -70,7 +70,7 @@ jest.mock("@/lib/prisma", () => {
   const person = (id: string) => ({
     id: `p-${id}`,
     userId: id,
-    user: { name: id },
+    user: { name: id, erasedAt: null },
   });
   const endsAt = new Date(Date.now() + 3 * DAY);
   const booking = {
@@ -84,10 +84,10 @@ jest.mock("@/lib/prisma", () => {
       requestedBy: person("l"),
       consultationPlan: {
         title: "Mock interview",
-        consultantProfile: person("e"),
+        expertProfile: person("e"),
       },
     },
-    subscription: null,
+    mentorship: null,
     trial: null,
     occurrences: [{ startsAt: new Date(endsAt.getTime() - 3600_000), endsAt }],
     statusHistory: [],
@@ -184,7 +184,7 @@ async function uploadReply(): Promise<string> {
     id: "doc-l",
     appointmentId: "apt-1",
     storagePath: "appointments/apt-1/consultee-p-l/learner.pdf",
-    uploadedByRole: "CONSULTEE",
+    uploadedByRole: "LEARNER",
     reviewStatus: "PENDING",
     versionNo: 1,
     rootDocumentId: null,

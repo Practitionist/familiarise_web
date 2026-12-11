@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { unstable_cache } from "next/cache";
 import prisma from "@/lib/prisma";
 import { Prisma, type OrgPlanVisibility } from "@prisma/client";
@@ -92,7 +93,7 @@ type InsensitiveContains = { contains: string; mode: "insensitive" };
 type PlanSearchMatch =
   | { title: InsensitiveContains }
   | { description: InsensitiveContains }
-  | { consultantProfile: { user: { name: InsensitiveContains } } }
+  | { expertProfile: { user: { name: InsensitiveContains } } }
   | { topics: { some: { name: InsensitiveContains } } };
 
 /**
@@ -100,14 +101,14 @@ type PlanSearchMatch =
  * Prisma.WebinarPlanWhereInput and Prisma.ClassPlanWhereInput.
  */
 export interface PlanWhereClause {
-  consultantProfileId?: string;
+  expertProfileId?: string;
   language?: string;
   level?: string;
-  price?: { gte?: number; lte?: number };
+  pricePaise?: { gte?: number; lte?: number };
   /** Free-text search: a plan matches when any one of these does. */
   OR?: PlanSearchMatch[];
   topics?: { some: { id: { in: string[] } } };
-  consultantProfile?: { domainId: string };
+  expertProfile?: { domainId: string };
   visibility?: { in: OrgPlanVisibility[] };
   /** #catalog-archive — `null` keeps withdrawn plans out of public lists. */
   archivedAt?: null;
@@ -117,8 +118,8 @@ export interface PlanWhereClause {
 /** A verified, live owner, or none: an org may own a webinar or class plan. */
 type ListedOwner = {
   OR: [
-    { consultantProfile: null },
-    { consultantProfile: typeof publicExpertProfileWhere },
+    { expertProfile: null },
+    { expertProfile: typeof publicExpertProfileWhere },
   ];
 };
 
@@ -150,8 +151,8 @@ export function buildPlanWhereClause(
           AND: [
             {
               OR: [
-                { consultantProfile: null },
-                { consultantProfile: publicExpertProfileWhere },
+                { expertProfile: null },
+                { expertProfile: publicExpertProfileWhere },
               ],
             },
           ],
@@ -159,7 +160,7 @@ export function buildPlanWhereClause(
   };
 
   if (filters.consultantId) {
-    where.consultantProfileId = filters.consultantId;
+    where.expertProfileId = filters.consultantId;
   }
   if (filters.language) {
     where.language = filters.language;
@@ -173,7 +174,7 @@ export function buildPlanWhereClause(
     const price: { gte?: number; lte?: number } = {};
     if (filters.minPrice !== undefined) price.gte = filters.minPrice;
     if (filters.maxPrice !== undefined) price.lte = filters.maxPrice;
-    where.price = price;
+    where.pricePaise = price;
   }
   if (filters.search) {
     // People search by what they want to learn or who teaches it, so the
@@ -185,7 +186,7 @@ export function buildPlanWhereClause(
     where.OR = [
       { title: match },
       { description: match },
-      { consultantProfile: { user: { name: match } } },
+      { expertProfile: { user: { name: match } } },
       { topics: { some: { name: match } } },
     ];
   }
@@ -196,7 +197,7 @@ export function buildPlanWhereClause(
     }
   }
   if (filters.domainId) {
-    where.consultantProfile = { domainId: filters.domainId };
+    where.expertProfile = { domainId: filters.domainId };
   }
 
   return where;
@@ -208,7 +209,7 @@ export function buildPlanWhereClause(
  */
 export interface PlanOrderByClause {
   createdAt?: Prisma.SortOrder;
-  price?: Prisma.SortOrder;
+  pricePaise?: Prisma.SortOrder;
   title?: Prisma.SortOrder;
 }
 
@@ -219,8 +220,8 @@ export function buildPlanOrderBy(
   sort: string | null,
 ): PlanOrderByClause | undefined {
   if (sort === "newest") return { createdAt: "desc" };
-  if (sort === "price-asc") return { price: "asc" };
-  if (sort === "price-desc") return { price: "desc" };
+  if (sort === "price-asc") return { pricePaise: "asc" };
+  if (sort === "price-desc") return { pricePaise: "desc" };
   if (sort === "title-asc") return { title: "asc" };
   if (sort === "title-desc") return { title: "desc" };
   return undefined;
@@ -238,7 +239,7 @@ export async function isOwnerListView(
     reportSentryError(error, { subsystem: "plans", expected: true });
     return null;
   });
-  return session?.user?.consultantProfileId === filters.consultantId;
+  return session?.user?.expertProfileId === filters.consultantId;
 }
 
 /** A list filtered to one expert may be that expert's own view, so it is never shared. */
@@ -256,7 +257,7 @@ export function planListCacheHeaders(
 }
 
 export function paginatedResponse(
-  data: unknown[],
+  data: object[],
   total: number,
   page: number,
   limit: number,
@@ -264,7 +265,8 @@ export function paginatedResponse(
 ) {
   return NextResponse.json(
     {
-      data,
+      // Every row is a webinar or class plan: its price names the settlement currency.
+      data: data.map(withSettlementCurrency),
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     },
     {
@@ -317,6 +319,7 @@ async function webinarTrendingRankUncached(
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
   const plansForRanking = await prisma.webinarPlan.findMany({
+    relationLoadStrategy: "join",
     where,
     select: {
       id: true,
@@ -364,6 +367,7 @@ async function classTrendingRankUncached(
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
   const plansForRanking = await prisma.classPlan.findMany({
+    relationLoadStrategy: "join",
     where,
     select: {
       id: true,

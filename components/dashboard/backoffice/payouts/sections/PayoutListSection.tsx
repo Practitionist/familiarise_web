@@ -77,7 +77,7 @@ const columns: ResponsiveColumn<Payout>[] = [
     header: "Amount",
     cell: (p) => (
       <span className="text-sm font-semibold tabular-nums">
-        {formatCurrencyAmount(p.amount, p.currency)}
+        {formatCurrencyAmount(p.amountPaise, p.currency)}
       </span>
     ),
   },
@@ -127,7 +127,7 @@ function exportCsv(rows: Payout[], name: string) {
       p.id,
       p.consultantName,
       p.consultantEmail ?? "",
-      (p.amount / 100).toFixed(2),
+      (p.amountPaise / 100).toFixed(2),
       p.currency,
       p.status,
     ]

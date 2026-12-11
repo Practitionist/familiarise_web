@@ -37,13 +37,12 @@ async function seedPlan(shape: {
   const host = await seedHost();
   const buyer = await seedConsultee();
   const periodStart = new Date(Date.now() - 20 * DAY_MS);
-  const { subscriptionId, appointmentId } = await seedPaidSubscription(
-    host,
-    buyer,
-    periodStart,
-    { sessionsPerWeek: 2, totalSessions: shape.totalSessions },
-  );
-  await prisma.subscription.update({
+  const { mentorshipId: subscriptionId, appointmentId } =
+    await seedPaidSubscription(host, buyer, periodStart, {
+      sessionsPerWeek: 2,
+      totalSessions: shape.totalSessions,
+    });
+  await prisma.mentorship.update({
     where: { id: subscriptionId },
     data: { status: "APPROVED" },
   });
@@ -63,7 +62,7 @@ async function seedPlan(shape: {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus,
         ...(completionStatus === "COMPLETED" && { completedAt: startsAt }),
       },
@@ -85,16 +84,16 @@ async function seedPlan(shape: {
   );
   const tranches = shape.totalSessions / 2;
   for (let k = 0; k < tranches; k++) {
-    await prisma.consultantEarnings.create({
+    await prisma.expertEarnings.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         paymentId: payment.id,
-        grossAmount: BigInt(100_000),
+        grossAmountPaise: BigInt(100_000),
         platformFeePaise: BigInt(20_000),
-        consultantSharePaise: BigInt(80_000),
+        expertSharePaise: BigInt(80_000),
         cycleOrdinal: k,
         status: "PENDING",
-        holdUntil: k <= shape.stampedThrough ? STAMPED : null,
+        holdUntilAt: k <= shape.stampedThrough ? STAMPED : null,
       },
     });
   }
@@ -150,12 +149,12 @@ async function race(
 
 const datedTranches = async (paymentId: string) =>
   (
-    await prisma.consultantEarnings.findMany({
+    await prisma.expertEarnings.findMany({
       where: { paymentId },
       orderBy: { cycleOrdinal: "asc" },
-      select: { holdUntil: true },
+      select: { holdUntilAt: true },
     })
-  ).map((t) => t.holdUntil !== null);
+  ).map((t) => t.holdUntilAt !== null);
 
 describe.each([
   {

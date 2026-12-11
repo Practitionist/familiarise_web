@@ -15,7 +15,7 @@ jest.mock("../../lib/prisma", () => ({
     membership: { findMany: jest.fn(async () => []) },
     // No ended room is waiting for Stream's record.
     meeting: { findMany: jest.fn(async () => []) },
-    consultantReview: { findMany: jest.fn(async () => []) },
+    expertReview: { findMany: jest.fn(async () => []) },
   },
 }));
 
@@ -34,15 +34,15 @@ const consultation = (
   consultation: {
     consultationPlan: {
       title: "Career consultation",
-      consultantProfileId: `cp_${id}`,
-      consultantProfile: {
+      expertProfileId: `cp_${id}`,
+      expertProfile: {
         verificationStatus,
         deletedAt,
         user: { name: `Expert ${id}` },
       },
     },
   },
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: null,
@@ -68,11 +68,11 @@ it("marks only a VERIFIED, live profile as public, and ships no status", async (
   );
   const select = findMany.mock.calls[0][0].select;
   for (const profile of [
-    select.consultation.select.consultationPlan.select.consultantProfile,
-    select.subscription.select.subscriptionPlan.select.consultantProfile,
-    select.trial.select.consultantProfile,
-    select.webinar.select.webinarPlan.select.consultantProfile,
-    select.class.select.classPlan.select.consultantProfile,
+    select.consultation.select.consultationPlan.select.expertProfile,
+    select.mentorship.select.mentorshipPlan.select.expertProfile,
+    select.trial.select.expertProfile,
+    select.webinar.select.webinarPlan.select.expertProfile,
+    select.class.select.classPlan.select.expertProfile,
   ]) {
     expect(profile.select).toMatchObject({
       verificationStatus: true,

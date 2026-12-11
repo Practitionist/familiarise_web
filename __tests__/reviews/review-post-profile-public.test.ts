@@ -11,7 +11,7 @@ import { NextRequest } from "next/server";
 
 const mockCreate = jest.fn();
 const tx = {
-  consultantReview: { findMany: jest.fn(async () => []), create: mockCreate },
+  expertReview: { findMany: jest.fn(async () => []), create: mockCreate },
 };
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
@@ -19,7 +19,7 @@ jest.mock("@/lib/prisma", () => ({
 }));
 jest.mock("@/lib/auth-server", () => ({
   getSession: async () => ({
-    user: { id: "u_daniel", consulteeProfileId: "ce_daniel" },
+    user: { id: "u_daniel", learnerProfileId: "ce_daniel" },
   }),
 }));
 jest.mock("@/lib/rate-limit", () => ({
@@ -36,7 +36,7 @@ jest.mock("@/lib/reviews", () => ({
   resolveRatingCausePatch: () => ({}),
   resolveReviewableSession: async () => ({
     appointmentId: "appt_held",
-    consultantProfileId: "cp_michael",
+    expertProfileId: "cp_michael",
     track: "ONE_TO_ONE",
     ratingUnitId: null,
     title: "Career consultation",
@@ -64,17 +64,17 @@ function createdRow(verificationStatus: string, deletedAt: Date | null) {
     rating: 5,
     reviewDescription: null,
     isAnonymous: false,
-    consultantProfileId: "cp_michael",
+    expertProfileId: "cp_michael",
     updatedAt: new Date("2026-11-20T10:00:00.000Z"),
     replyDeletedAt: null,
     excludedFromAggregateAt: null,
-    consultantProfile: {
+    expertProfile: {
       userId: "u_michael",
       verificationStatus,
       deletedAt,
       user: { name: "Michael Anderson" },
     },
-    consulteeProfile: { user: { name: "Daniel Brown", image: null } },
+    learnerProfile: { user: { name: "Daniel Brown", image: null } },
   };
 }
 
@@ -97,11 +97,11 @@ it.each([
     const body = await res.json();
     expect(body.profileIsPublic).toBe(expected);
     // The answer is projected away from the row: the status itself is not published.
-    expect(body.consultantProfile).toEqual({
+    expect(body.expertProfile).toEqual({
       user: { name: "Michael Anderson" },
     });
     expect(
-      mockCreate.mock.calls[0][0].select.consultantProfile.select,
+      mockCreate.mock.calls[0][0].select.expertProfile.select,
     ).toMatchObject({ verificationStatus: true, deletedAt: true });
   },
 );

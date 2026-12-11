@@ -6,6 +6,7 @@
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
 import { reverseCreditBalance } from "@/lib/referrals/credit-reversal";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 export const POST = withOpsAction(
   "referrals.manage",
@@ -80,9 +81,9 @@ export const POST = withOpsAction(
             select: {
               id: true,
               paymentId: true,
-              amount: true,
-              originalAmount: true,
-              restoredAmount: true,
+              amountPaise: true,
+              originalAmountPaise: true,
+              restoredAmountPaise: true,
               createdAt: true,
             },
             orderBy: { createdAt: "desc" },
@@ -94,7 +95,7 @@ export const POST = withOpsAction(
       return {
         target: { kind: "ReferralCredit", id: creditId },
         response: {
-          credit: updated,
+          credit: withSettlementCurrency(updated),
           reversedAmountPaise: reversedPaise,
         },
         before: {

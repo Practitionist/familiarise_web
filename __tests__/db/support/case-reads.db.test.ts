@@ -98,7 +98,7 @@ async function seedCollaborator(
   const invitation = await prisma.collaborator.create({
     data: {
       ...plan,
-      consultantProfileId: member.consultantProfileId,
+      expertProfileId: member.expertProfileId,
       collaboratorType: "webinarPlanId" in plan ? "WEBINAR" : "CLASS",
       role,
       tier:
@@ -181,7 +181,7 @@ it("reads a case's decisions, remedies, holds, evidence requests and recipients 
       proposedById: admin.userId,
       amountPaise: BigInt(40_000),
       reason: "The session dropped halfway",
-      approved: true,
+      isApproved: true,
       decidedAt: new Date(),
       decidedById: admin.userId,
       refundId: refund.id,
@@ -204,13 +204,13 @@ it("reads a case's decisions, remedies, holds, evidence requests and recipients 
       toValue: paymentId,
     },
   });
-  await prisma.consultantEarnings.create({
+  await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId,
-      grossAmount: BigInt(PRICE_PAISE),
+      grossAmountPaise: BigInt(PRICE_PAISE),
       platformFeePaise: BigInt(20_000),
-      consultantSharePaise: BigInt(80_000),
+      expertSharePaise: BigInt(80_000),
       status: "HELD",
       holds: { create: { reason: "SUPPORT_CASE", sourceRef: supportCase.id } },
     },
@@ -281,7 +281,7 @@ it("counts only confirmed delivery seats, the plan owner, accepted presenters an
   const unseated = await seedUser();
   const seat = {
     appointmentId: webinar.appointmentId,
-    role: "CONSULTANT",
+    role: "EXPERT",
   } as const;
   await prisma.appointmentParticipant.createMany({
     data: [
@@ -298,9 +298,9 @@ it("counts only confirmed delivery seats, the plan owner, accepted presenters an
   const classPlan = await prisma.classPlan.create({
     data: {
       title: "Database tier class",
-      price: BigInt(50_000),
+      pricePaise: BigInt(50_000),
       totalSessions: 4,
-      consultantProfileId: classHost.consultantProfileId,
+      expertProfileId: classHost.expertProfileId,
     },
   });
   const cls = await prisma.class.create({
@@ -365,9 +365,9 @@ it.each([
     const { userId } = await seedUser();
     const payment = await prisma.payment.create({
       data: {
-        amount: BigInt(0),
-        originalAmount: BigInt(30_000),
-        paymentMethod: "credits",
+        amountPaise: BigInt(0),
+        originalAmountPaise: BigInt(30_000),
+        paymentMethod: "NONE",
         paymentIntent: `free_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",
@@ -377,18 +377,18 @@ it.each([
     await prisma.referralCredit.create({
       data: {
         userId,
-        amount: BigInt(30_000),
-        usedAmount: BigInt(stillUsed),
-        remainingAmount: BigInt(30_000 - stillUsed),
+        amountPaise: BigInt(30_000),
+        usedAmountPaise: BigInt(stillUsed),
+        remainingAmountPaise: BigInt(30_000 - stillUsed),
         source: "REFEREE_BONUS",
         state: "VESTED",
         vestedAt: new Date(),
         usages: {
           create: {
             paymentId: payment.id,
-            amount: BigInt(stillUsed),
-            originalAmount: BigInt(30_000),
-            restoredAmount: BigInt(30_000 - stillUsed),
+            amountPaise: BigInt(stillUsed),
+            originalAmountPaise: BigInt(30_000),
+            restoredAmountPaise: BigInt(30_000 - stillUsed),
           },
         },
       },

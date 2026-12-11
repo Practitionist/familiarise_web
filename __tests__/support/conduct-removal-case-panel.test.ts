@@ -7,19 +7,19 @@ const mockAppointment = {
   appointmentType: "CLASS",
   occurrences: [{ startsAt: new Date("2026-11-20T10:00:00Z") }],
   consultation: null,
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: {
     status: "SCHEDULED",
     classPlan: {
       title: "Beginner Class",
-      consultantProfile: { user: { name: "Ananya Anderson" } },
+      expertProfile: { user: { name: "Ananya Anderson" } },
     },
   },
   participants: [
-    { userId: "u-learner", role: "CONSULTEE", status: "CANCELLED" },
-    { userId: "u-other", role: "CONSULTEE", status: "CONFIRMED" },
+    { userId: "u-learner", role: "LEARNER", status: "CANCELLED" },
+    { userId: "u-other", role: "LEARNER", status: "CONFIRMED" },
   ],
 };
 jest.mock("@/lib/prisma", () => ({

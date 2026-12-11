@@ -70,6 +70,7 @@ import { stageBell } from "@/lib/novu/stage-bell";
 import type { StagedEmailBundleEntry } from "@/lib/novu/stage-then-attempt";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { goHref } from "@/lib/dashboard/go";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 export interface ModerationReportRef {
   id: string;
@@ -472,15 +473,18 @@ async function holdBannedConsultantEarnings(
   tx: Tx,
   targetUserId: string,
 ): Promise<number | undefined> {
-  const target = await tx.user.findUnique({
-    where: { id: targetUserId },
-    select: { consultantProfileId: true },
-  });
-  if (!target?.consultantProfileId) return undefined;
+  const target = await tx.user
+    .findUnique({
+      where: { id: targetUserId },
+      select: PERSONA_PROFILE_SELECT,
+      relationLoadStrategy: "join",
+    })
+    .then((row) => row && { ...row, ...personaProfileIds(row) });
+  if (!target?.expertProfileId) return undefined;
 
-  const holdable = await tx.consultantEarnings.findMany({
+  const holdable = await tx.expertEarnings.findMany({
     where: {
-      consultantProfileId: target.consultantProfileId,
+      expertProfileId: target.expertProfileId,
       status: { in: [...HOLDABLE_EARNING_STATUSES, EarningStatus.HELD] },
     },
     select: { id: true },
@@ -524,7 +528,7 @@ async function unverifyProfiles(
   const { staffUserId } = input;
   // Both fields: explore + the booking gate filter on verificationStatus,
   // while isVerified is the projected display flag.
-  const updated = await tx.consultantProfile.updateManyAndReturn({
+  const updated = await tx.expertProfile.updateManyAndReturn({
     where: { userId: targetUserId },
     data: { isVerified: false, verificationStatus: "REJECTED" },
     select: { id: true },
@@ -558,9 +562,9 @@ async function softDeleteReview(
   reviewId: string | null,
 ): Promise<TransactionalEffectResult> {
   if (!reviewId) return {};
-  const review = await tx.consultantReview.findUnique({
+  const review = await tx.expertReview.findUnique({
     where: { id: reviewId },
-    select: { consultantProfileId: true, deletedAt: true, removedBy: true },
+    select: { expertProfileId: true, deletedAt: true, removedBy: true },
   });
   if (!review) return {};
   // Already taken down by moderation: nothing to do. An AUTHOR's withdrawal is
@@ -569,16 +573,16 @@ async function softDeleteReview(
   // and reason are the report's ModerationAction row (#1562).
   if (review.deletedAt && review.removedBy === "MODERATION") return {};
   // CAS'd in the WHERE rather than trusting the read above.
-  const removed = await tx.consultantReview.updateMany({
+  const removed = await tx.expertReview.updateMany({
     where: { id: reviewId, OR: [{ deletedAt: null }, { removedBy: "AUTHOR" }] },
     data: { deletedAt: new Date(), removedBy: "MODERATION" },
   });
   if (removed.count === 0) return {};
   // #705 — one implementation of the rating rule, never an inlined `_avg`.
-  await recomputeConsultantRating(tx, review.consultantProfileId);
+  await recomputeConsultantRating(tx, review.expertProfileId);
   return {
     reviewRemoved: true,
-    reviewRemovedConsultantProfileId: review.consultantProfileId,
+    reviewRemovedConsultantProfileId: review.expertProfileId,
   };
 }
 
@@ -588,11 +592,11 @@ async function excludeReviewFromAggregate(
 ): Promise<TransactionalEffectResult> {
   const { reviewId } = report;
   if (!reviewId) return {};
-  const review = await tx.consultantReview.findUnique({
+  const review = await tx.expertReview.findUnique({
     where: { id: reviewId },
     select: {
-      consultantProfileId: true,
-      consultantProfile: { select: { userId: true } },
+      expertProfileId: true,
+      expertProfile: { select: { userId: true } },
     },
   });
   if (!review) {
@@ -601,7 +605,7 @@ async function excludeReviewFromAggregate(
       { httpStatus: 409 },
     );
   }
-  const updated = await tx.consultantReview.updateMany({
+  const updated = await tx.expertReview.updateMany({
     where: {
       id: reviewId,
       excludedFromAggregateAt: null,
@@ -615,8 +619,8 @@ async function excludeReviewFromAggregate(
       { httpStatus: 409 },
     );
   }
-  await recomputeConsultantRating(tx, review.consultantProfileId);
-  const expertUserId = review.consultantProfile.userId;
+  await recomputeConsultantRating(tx, review.expertProfileId);
+  const expertUserId = review.expertProfile.userId;
   const statementReason = moderationStatementOfReasons({
     actionType: "REVIEW_EXCLUDED_FROM_AGGREGATE",
     reportId: report.id,
@@ -642,7 +646,7 @@ async function excludeReviewFromAggregate(
   });
   return {
     reviewExcludedFromAggregate: true,
-    reviewRemovedConsultantProfileId: review.consultantProfileId,
+    reviewRemovedConsultantProfileId: review.expertProfileId,
     expertUserId,
     stagedBells: excludedBell ? [excludedBell] : [],
     stagedEmails: [
@@ -738,7 +742,7 @@ async function runUnpaidSalesEnding(
     const { endUnverifiedExpertSales } =
       await import("@/lib/booking/unverified-expert-notices");
     const outcome = await endUnverifiedExpertSales({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       actorUserId: staffUserId,
     });
     summary.payLinksClosed = outcome.payLinksClosed;
@@ -933,12 +937,9 @@ export async function persistActionSideEffects(
   try {
     await write();
   } catch (first) {
-    // #1270 review — this row IS the outbox. `retry-moderation-enforcement`
-    // selects on `sideEffects.stream === "failed"`, so losing this write does
-    // not merely lose a status field: it loses the queue entry, and a ban that
-    // never reached Stream is then never retried and never surfaced. Swallowing
-    // it, as this used to, made the one durable record of an unlanded
-    // enforcement the most disposable thing in the flow.
+    // This row IS the outbox: `drain-vendor-revocations` selects on
+    // `sideEffects.stream === "failed"`, so a lost write loses the queue entry
+    // and a ban that never reached Stream is never retried or surfaced.
     captureModerationError(first);
     try {
       await write();

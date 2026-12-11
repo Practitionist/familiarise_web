@@ -132,7 +132,7 @@ const learner = {
   session: { id: "s2", userId: "u-l" },
   user: {
     id: "u-l",
-    role: "CONSULTEE",
+    role: "USER",
     banned: false,
     onboardingCompleted: true,
   },
@@ -215,6 +215,24 @@ const detail = {
       createdAt: NOW,
       resolvedAt: null,
       reporter: { id: "u-r", name: "Riya", email: "riya@example.com" },
+    },
+  ],
+  reviews: [
+    {
+      id: "rv-1",
+      rating: 1,
+      body: "Rubbish",
+      revisionNo: 1,
+      createdAt: NOW,
+      replyBody: "Sorry to hear it",
+      repliedAt: NOW,
+      replyRemovedAt: null,
+      reportReason: "Abusive about the seller",
+      reportedAt: NOW,
+      reportResolvedAt: null,
+      removedAt: null,
+      removalReason: null,
+      buyer: { id: "u-b", name: "Kiran", email: "kiran@example.com" },
     },
   ],
 };
@@ -641,6 +659,7 @@ describe("Products pages", () => {
         category: "VIDEO",
         reported: true,
         takenDown: false,
+        reviewReported: false,
       },
       page: 1,
     });
@@ -668,6 +687,22 @@ describe("Products pages", () => {
       expect(html).toContain("Riya");
       expect(html).toContain("Take down");
       expect(html).not.toContain("products/dp-1/");
+    }
+  });
+
+  it("lists a review with its report reason and the doors its state allows", async () => {
+    mockSession.mockReturnValue(operator("ADMIN"));
+    const html = await detailPage();
+    for (const text of [
+      "Kiran",
+      "Rubbish",
+      "Sorry to hear it",
+      "Abusive about the seller",
+      ">Remove<",
+      ">Dismiss report<",
+      ">Remove reply<",
+    ]) {
+      expect(html).toContain(text);
     }
   });
 

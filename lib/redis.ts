@@ -11,32 +11,56 @@ const USE_MOCK_REDIS = process.env.NODE_ENV === "test";
 
 type RedisClient = Redis | MockRedis;
 
-let redis: RedisClient;
+// The maintenance phase mirror's attempt is aborted after 1 s, so a stalled Upstash
+// never holds a job or a publish and no request stays in flight behind its caller.
+const MAINTENANCE_REDIS_TIMEOUT_MS = 1_000;
 
-if (USE_MOCK_REDIS) {
-  console.log(
-    JSON.stringify({
-      event: "redis_mock_enabled",
-      reason: "NODE_ENV=test",
-      timestamp: new Date().toISOString(),
-    }),
-  );
-  redis = getMockRedis();
-} else {
-  if (
-    !process.env.UPSTASH_REDIS_REST_URL ||
-    !process.env.UPSTASH_REDIS_REST_TOKEN
-  ) {
+/**
+ * The shared client; one that sends each command once, for a write whose reply is the value
+ * it replaced (`SET ... GET`); and the maintenance mirror's single, time-bound attempt.
+ * Single attempt needs `retries: 0`: the SDK's `retry: false` still resends once.
+ */
+function createClients(): {
+  shared: RedisClient;
+  singleAttempt: RedisClient;
+  maintenance: RedisClient;
+} {
+  if (USE_MOCK_REDIS) {
+    console.log(
+      JSON.stringify({
+        event: "redis_mock_enabled",
+        reason: "NODE_ENV=test",
+        timestamp: new Date().toISOString(),
+      }),
+    );
+    const mock = getMockRedis();
+    return { shared: mock, singleAttempt: mock, maintenance: mock };
+  }
+
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) {
     throw new Error(
       "UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN must be set ",
     );
   }
-
-  redis = new Redis({
-    url: process.env.UPSTASH_REDIS_REST_URL,
-    token: process.env.UPSTASH_REDIS_REST_TOKEN,
-  });
+  return {
+    shared: new Redis({ url, token }),
+    singleAttempt: new Redis({ url, token, retry: { retries: 0 } }),
+    maintenance: new Redis({
+      url,
+      token,
+      retry: { retries: 0 },
+      signal: () => AbortSignal.timeout(MAINTENANCE_REDIS_TIMEOUT_MS),
+    }),
+  };
 }
+
+const {
+  shared: redis,
+  singleAttempt: redisSingleAttempt,
+  maintenance: maintenanceRedis,
+} = createClients();
 
 // ============================================================================
 // Circuit Breaker Pattern
@@ -295,6 +319,7 @@ export async function acquireLock(
 ): Promise<string | null> {
   return withCircuitBreaker(
     async () => {
+      // Random v4, not newId(): a lock token only its holder can present.
       const token = crypto.randomUUID();
       const result = await redis.set(key, token, { nx: true, px: ttl });
       return result === "OK" ? token : null;
@@ -392,4 +417,5 @@ export function resetRedisForTesting(): void {
   }
 }
 
+export { maintenanceRedis, redisSingleAttempt };
 export default redis;

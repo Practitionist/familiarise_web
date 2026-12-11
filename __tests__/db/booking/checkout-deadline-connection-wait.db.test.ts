@@ -109,14 +109,14 @@ beforeEach(() => {
   Object.assign(commitWrites, { conflictFirst: false, written: [] });
 });
 
-const walletBalance = async (billingAccountId: string) =>
+const walletBalancePaise = async (billingAccountId: string) =>
   Number(
     (
       await prisma.billingAccount.findUniqueOrThrow({
         where: { id: billingAccountId },
-        select: { walletBalance: true },
+        select: { walletBalancePaise: true },
       })
-    ).walletBalance,
+    ).walletBalancePaise,
   );
 
 it("a ₹1,500 wallet booking whose connection arrives past the deadline answers the busy retry and debits nothing; its retry books once", async () => {
@@ -125,7 +125,7 @@ it("a ₹1,500 wallet booking whose connection arrives past the deadline answers
   const plan = await seedConsultationPlan(host, "Wallet consultation");
   await prisma.consultationPlan.update({
     where: { id: plan.id },
-    data: { price: BigInt(150_000) },
+    data: { pricePaise: BigInt(150_000) },
   });
   const buyer = await seedBuyer();
   const { orgId, billingAccountId } = await seedWalletMember(
@@ -145,7 +145,7 @@ it("a ₹1,500 wallet booking whose connection arrives past the deadline answers
   const post = () => postCheckout(checkout, body);
   const rostered = () =>
     prisma.consultation.count({
-      where: { requestedById: buyer.consulteeProfileId },
+      where: { requestedById: buyer.learnerProfileId },
     });
 
   mockClock.passAt = 1;
@@ -157,7 +157,7 @@ it("a ₹1,500 wallet booking whose connection arrives past the deadline answers
     retryAfter: 5,
   });
   expect(mockClock.attempts).toBe(1);
-  expect(await walletBalance(billingAccountId)).toBe(1_000_000);
+  expect(await walletBalancePaise(billingAccountId)).toBe(1_000_000);
   expect(await prisma.payment.count({ where: { userId: buyer.userId } })).toBe(
     0,
   );
@@ -170,15 +170,19 @@ it("a ₹1,500 wallet booking whose connection arrives past the deadline answers
   expect(retried.status).toBe(200);
   const payments = await prisma.payment.findMany({
     where: { userId: buyer.userId },
-    select: { paymentStatus: true, amount: true, clientIdempotencyKey: true },
+    select: {
+      paymentStatus: true,
+      amountPaise: true,
+      clientIdempotencyKey: true,
+    },
   });
   expect(payments).toHaveLength(1);
   expect(payments[0]).toMatchObject({
     paymentStatus: "SUCCEEDED",
     clientIdempotencyKey: body.clientIdempotencyKey,
   });
-  expect(await walletBalance(billingAccountId)).toBe(
-    1_000_000 - payments[0].amount,
+  expect(await walletBalancePaise(billingAccountId)).toBe(
+    1_000_000 - payments[0].amountPaise,
   );
   expect(await rostered()).toBe(1);
 });
@@ -194,7 +198,6 @@ it("a free seat whose connection arrives past the deadline takes no seat; its re
       seatCheckoutInput(webinar, key),
       buyer.userId,
       false,
-      "IN",
       {},
       checkoutDeadline(),
     ),
@@ -228,7 +231,6 @@ it("a retried free-seat attempt whose connection arrives past the deadline keeps
       seatCheckoutInput(webinar, `free-seat-${randomUUID()}`),
       buyer.userId,
       false,
-      "IN",
       {},
       checkoutDeadline(),
     ),
@@ -254,7 +256,6 @@ it("a card commit whose connection arrives past the deadline holds nothing; its 
       consultationCheckout(plan.id, futureAt(5, 11), `card-${randomUUID()}`),
       buyer.userId,
       false,
-      "IN",
       {},
       checkoutDeadline(),
     ),
@@ -269,7 +270,7 @@ it("a card commit whose connection arrives past the deadline holds nothing; its 
   ).toEqual([{ paymentStatus: "EXPIRED", clientIdempotencyKey: null }]);
   expect(
     await prisma.consultation.count({
-      where: { requestedById: buyer.consulteeProfileId },
+      where: { requestedById: buyer.learnerProfileId },
     }),
   ).toBe(0);
 });

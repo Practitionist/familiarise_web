@@ -55,8 +55,12 @@ const mockFindByKey = (dedupeKey?: string) => {
 const mockPayments: Record<string, Record<string, unknown>> = {
   "pay-A": { paymentIntent: "order_A", userId: "buyer-A" },
   "pay-B": { paymentIntent: "order_B", userId: "buyer-B" },
-  "pay-C": { paymentIntent: "free_C", userId: "buyer-C", amount: 0 },
-  "pay-D": { paymentIntent: "order_D", userId: "buyer-D", amount: 5_000_000 },
+  "pay-C": { paymentIntent: "free_C", userId: "buyer-C", amountPaise: 0 },
+  "pay-D": {
+    paymentIntent: "order_D",
+    userId: "buyer-D",
+    amountPaise: 5_000_000,
+  },
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -76,8 +80,8 @@ jest.mock("../../lib/prisma", () => ({
           ? {
               id: where.id,
               paymentStatus: "SUCCEEDED",
-              amount: 5_000,
-              originalAmount: 5_000,
+              amountPaise: 5_000,
+              originalAmountPaise: 5_000,
               // The spent refund counts against its own payment's balance.
               refunds:
                 mockStore.spent?.paymentId === where.id && !mockStore.failed
@@ -89,10 +93,10 @@ jest.mock("../../lib/prisma", () => ({
                     ]
                   : [],
               disputes: [],
-              creditUsages: [{ amount: 5_000 }],
+              creditUsages: [{ amountPaise: 5_000 }],
               refundOwedKey: null,
               appointmentId: "appt-1",
-              appointment: { classId: "class-1", subscriptionId: null },
+              appointment: { classId: "class-1", mentorshipId: null },
               ...row,
             }
           : null;
@@ -111,7 +115,7 @@ jest.mock("../../lib/prisma", () => ({
               paymentId: spent.paymentId,
               metadata: null,
               payment: {
-                amount: 5_000,
+                amountPaise: 5_000,
                 ...payment,
                 refunds: [
                   { amountPaise: spent.amountPaise, status: "SUCCEEDED" },

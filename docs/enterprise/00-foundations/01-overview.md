@@ -49,8 +49,8 @@ that mirrors `StaffProfile` and `AdminProfile`, and it exists for any user who
 operates at least one org. `POST /api/organizations` provisions one inside the
 creation transaction, and `prisma/scripts/backfill-org-workspace-profiles.ts`
 covers existing OWNERs. It stores operator workspace preferences
-(`defaultLandingOrganizationId`, `locale`, `currencyDisplayCode`; the
-`notificationRoutingMode` column is unread until the next schema batch drops it), while public directory and co-branding presentation live on
+(`defaultLandingOrganizationId`, `locale`; notification
+channels are the operator's personal switches), while public directory and co-branding presentation live on
 `OrgBrandingProfile` (`logo`, `bannerImage`, `primaryColor`, `secondaryColor`,
 `description`, `industry`, `website`, `sizeBucket`, `directoryType`). The profile id surfaces on the BetterAuth
 session and backs the operator home at
@@ -95,7 +95,7 @@ sequenceDiagram
   Note over ES: bps snapshot frozen onto the rows —<br/>a later RateCard bump never rewrites this
   ES->>L: postLedgerTxn(booking:<paymentId>)
   L->>L: assert Σ DEBIT == Σ CREDIT (else throw)
-  Note over L: Dr funding leg == Cr PLATFORM_FEE +<br/>CONSULTANT_PAYABLE (+ ORG_PAYABLE if HOST) + GST_PAYABLE
+  Note over L: Dr funding leg == Cr PLATFORM_FEE +<br/>EXPERT_PAYABLE (+ ORG_PAYABLE if HOST) + GST_PAYABLE
   L-->>ES: balanced txn (idempotent on key)
   Note over ES,L: ConsultantEarnings (+OrganizationEarnings if expert is<br/>a HOST member) now PENDING — money owed, not yet sent
   ES-->>CO: earnings created
@@ -132,7 +132,7 @@ ongoing state of an earnings row after this booking — `PENDING` to `PAID` to
 [earnings-lifecycle](../../finance/40-payouts/02-earnings-lifecycle.md).
 
 > **Why the ledger posts after checkout rather than inside it.** The
-> `walletBalance` debit that happens during checkout moves only the cache. The
+> `walletBalancePaise` debit that happens during checkout moves only the cache. The
 > authoritative `Dr WALLET` leg is posted by `earnings-service` once the full
 > three-way split is known, so the journal balances in a single shot keyed on
 > `booking:<paymentId>`. A single-consultant booking posts its journal inline,
@@ -159,7 +159,7 @@ the journey — each entry links to the band doc that carries the full story.
 - **#771 / #772 — three single-entry logs → one double-entry journal.**
   `WalletEntry` + `FundingLedgerEntry` + `SettlementLedgerEntry` were
   replaced by `LedgerTransaction` / `LedgerEntry` / `LedgerAccount` +
-  `WalletTopUp`; `walletBalance` became a derived cache asserted by the
+  `WalletTopUp`; `walletBalancePaise` became a derived cache asserted by the
   reconciler. See [money-model-overview](../../finance/20-ledger/01-double-entry-model.md).
 - **#776 — v1 money core (+ #785 review hardening).** The reversal engine,
   credit notes, refund-cascade unification and idempotency keys (its O(1)
@@ -206,7 +206,7 @@ sponsor/buyer organization whose member booked the session, while
 `Payment.hostOrganizationId` (`@relation("PaymentHostOrg")`) identifies the
 supply/host organization whose expert delivered it. On the host side,
 `OrganizationEarnings` carries the composite unique constraint
-`@@unique([paymentId, organizationId, consultantProfileId, role, cycleOrdinal])` so
+`@@unique([paymentId, organizationId, expertProfileId, role, cycleOrdinal])` so
 multi-collaborator group sessions (`role`: `OWNER | COLLABORATOR`) where multiple
 collaborators belong to the same host org — as well as recurring subscription cycles
 (`cycleOrdinal`) — each get their own distinct `OrganizationEarnings` row.
@@ -222,7 +222,7 @@ carries one per over-cap metered batch, keyed by `batchKey` (the batch's
 `UsageLedgerEntry` id; unique with `bookingUtilizationId`), so a subscription that
 goes over cap on several allocations carries several. Each splits into `basePaise`
 plus `surchargePaise`, which sum to `marginalPaise`. Meanwhile, the append-only entitlement consumption log is
-`UsageLedgerEntry` (`engagementsConsumed`, `minutesConsumed`, `priceAtBookingPaise`,
+`UsageLedgerEntry` (`engagementsConsumed`, `priceAtBookingPaise`,
 `wasOverage`), whose signed `engagementsConsumed` sum across a period is reconciled
 nightly against `ProgramAssignment.engagementsUsed`.
 
@@ -300,7 +300,6 @@ erDiagram
         bool    requiresPO
         int     paymentTermsDays "India Net-60 default"
         string  invoiceNumberPrefix
-        string  billingContactEmail
         string  supportContactEmail
         string  billingAccountId FK
     }
@@ -328,8 +327,8 @@ erDiagram
         string         ownerOrgId  UK
         FundingSource  fundingSource
         Currency       currency
-        bigint         walletBalance "paise (WALLET only); derived cache"
-        bigint         creditLimit   "paise (INVOICE only)"
+        bigint         walletBalancePaise "paise (WALLET only); derived cache"
+        bigint         creditLimitPaise   "paise (INVOICE only)"
         bigint         minBalancePaise "low-balance alert floor"
         datetime       autoTopUpLastFiredAt "alert cooldown stamp"
     }
@@ -355,7 +354,6 @@ erDiagram
         ProgramType   type         "LICENSED_SEAT | CREDIT_POOL"
         ProgramStatus status
         json          coveredPlanTypes
-        json          allowedCategories
         date          configLockedAt "money-config lock (set at 1st assignment)"
         date          archivedAt     "soft-delete"
     }
@@ -378,7 +376,6 @@ erDiagram
         string   membershipId        FK
         string   paymentId           FK "nullable"
         int      engagementsConsumed "signed (+consume / -reverse)"
-        int      minutesConsumed     "nullable"
         bigint   priceAtBookingPaise
         bool     wasOverage
         string   notes
@@ -406,7 +403,7 @@ erDiagram
         int    priceAtBookingPaise
         int    platformBpsAtBooking
         int    orgBpsAtBooking
-        int    consultantBpsAtBooking
+        int    expertBpsAtBooking
         date   reversedAt
     }
     Payment {
@@ -422,20 +419,20 @@ erDiagram
     }
     OrganizationEarnings {
         string        id                   PK
-        string        paymentId            FK "UK (paymentId, organizationId, consultantProfileId, role, cycleOrdinal)"
+        string        paymentId            FK "UK (paymentId, organizationId, expertProfileId, role, cycleOrdinal)"
         string        organizationId       FK "onDelete: Restrict"
-        string        consultantProfileId  FK "nullable; onDelete: Restrict"
+        string        expertProfileId  FK "nullable; onDelete: Restrict"
         EarningRole   role                 "OWNER | COLLABORATOR"
         int           cycleOrdinal         "nullable; subscription cycle index"
         bigint        grossAmountPaise
         bigint        platformFeePaise
         bigint        orgSharePaise
-        bigint        consultantSharePaise
+        bigint        expertSharePaise
         bigint        refundedAmountPaise
         string        rateCardIdApplied    "snapshot"
         int           platformBpsApplied   "snapshot"
         int           orgBpsApplied        "snapshot"
-        int           consultantBpsApplied "snapshot"
+        int           expertBpsApplied "snapshot"
         EarningStatus status
         string        orgPayoutId          FK "nullable"
     }
@@ -470,7 +467,7 @@ erDiagram
         int            netPayoutPaise
         int            tdsAmountPaise
         string         tdsSectionApplied "194O default"
-        date           mustPayByDate     "MSME 43B(h) deadline"
+        date           mustPayByAt     "MSME 43B(h) deadline"
         PayoutStatus   status
         string         gatewayPayoutId   UK
         string         idempotencyKey    UK
@@ -486,10 +483,10 @@ erDiagram
         string       id                 PK
         string       organizationId     FK
         string       userId             FK
-        MemberRole   role
+        OrgRole   role
         MemberStatus status
-        string       consulteeProfileId FK
-        string       consultantProfileId FK
+        string       learnerProfileId FK
+        string       expertProfileId FK
         string       rateCardOverrideId FK
         PayoutRecipient payoutRecipient
     }
@@ -497,9 +494,7 @@ erDiagram
         string                  id                           PK
         string                  userId                       UK
         string                  defaultLandingOrganizationId
-        NotificationRoutingMode notificationRoutingMode
         string                  locale
-        string                  currencyDisplayCode
     }
     OrgDataExportJob {
         string              id                      PK
@@ -535,7 +530,7 @@ erDiagram
         string id PK "kind|org|consultant|currency"
         LedgerAccountKind kind
         string organizationId FK "nullable"
-        string consultantProfileId FK "nullable"
+        string expertProfileId FK "nullable"
         Currency currency
     }
     LedgerTransaction {
@@ -556,7 +551,7 @@ erDiagram
 On the money model, the three single-entry logs (`WalletEntry`,
 `FundingLedgerEntry`, and `SettlementLedgerEntry`) were replaced in #772 by the
 double-entry journal — `LedgerTransaction`, `LedgerEntry`, and `LedgerAccount` —
-together with `WalletTopUp`. `BillingAccount.walletBalance` is now a derived cache
+together with `WalletTopUp`. `BillingAccount.walletBalancePaise` is now a derived cache
 of the org's `WALLET` account, asserted by the reconciler. See the
 [money and ledger band](../../finance/20-ledger/01-double-entry-model.md) for the
 full picture.
@@ -633,36 +628,36 @@ flowchart TD
     subgraph IAM["Identity & Access"]
         Membership["Membership\nrole · status"]
         Invitation["Invitation"]
-        SSOSettings["OrganizationSSOSettings\nenforceSSO · ssoEnforcedAt · defaultRoleForAutoJoin"]
+        SSOSettings["OrganizationSSOSettings\nenforceSSO · ssoEnforcedAt · defaultPersonaForAutoJoin"]
         DomainClaim["OrgDomainClaim\n@@unique([organizationId, domain])\npartial UK on verified domain"]
         SsoProvider["SsoProvider"]
     end
     subgraph BILLING["Commercial / Sponsor Side"]
-        BA["BillingAccount\nfundingSource · walletBalance (cache)\nminBalancePaise · autoTopUpLastFiredAt"]
+        BA["BillingAccount\nfundingSource · walletBalancePaise (cache)\nminBalancePaise · autoTopUpLastFiredAt"]
         Contract["Contract\nkind (INITIAL|RENEWAL|AMENDMENT)\nstatus · autoRenew · supersededBy (chain)"]
         BillSub["BillingSubscription\nactiveSeatCount"]
         PO["PurchaseOrder"]
         TopUp["WalletTopUp\nproviderOrderId"]
         Invoice["OrganizationInvoice\nGST · IRN · lineItems[] · dunning"]
         InvCounter["OrgInvoiceCounter"]
-        RateCard["RateCard\nplatformBps · orgBps · consultantBps"]
+        RateCard["RateCard\nplatformBps · orgBps · expertBps"]
         Pay["Payment\norganizationId (buyer) · hostOrganizationId (supply)"]
     end
     subgraph PROGRAMS["Programs & Entitlements"]
         Program["Program\ntype: LICENSED_SEAT | CREDIT_POOL\nconfigLockedAt · archivedAt"]
         LicSeat["LicensedSeatConfig\noverageSurchargeBps · maxOveragePerCyclePaise"]
-        CreditPool["CreditPoolConfig\ncreditBudgetPerCycle (1 credit = ₹1)\npriceCapPerEngagementPaise · overageSurchargeBps · maxOveragePerCyclePaise"]
+        CreditPool["CreditPoolConfig\ncreditBudgetPaise\npriceCapPerEngagementPaise · overageSurchargeBps · maxOveragePerCyclePaise"]
         Assignment["ProgramAssignment\nstatus · engagementsUsed · consumedPaise\nrolledTo (chain)"]
         BookUtil["BookingUtilization\nbps snapshot"]
         Overage["OverageEvent\nbase+surcharge=marginal · chargeStatus"]
     end
     subgraph SUPPLY["Supply / Host Side"]
         PayoutAcct["OrganizationPayoutAccount"]
-        OrgEarn["OrganizationEarnings\n@@unique([paymentId, organizationId, consultantProfileId, role, cycleOrdinal])\nbps snapshot · status"]
-        OrgPayout["OrganizationPayout\ntds · mustPayByDate"]
+        OrgEarn["OrganizationEarnings\n@@unique([paymentId, organizationId, expertProfileId, role, cycleOrdinal])\nbps snapshot · status"]
+        OrgPayout["OrganizationPayout\ntds · mustPayByAt"]
     end
     subgraph LEDGER["Ledger (double-entry, immutable)"]
-        UsageLedger["UsageLedgerEntry\nengagementsConsumed · minutesConsumed\npriceAtBookingPaise · wasOverage"]
+        UsageLedger["UsageLedgerEntry\nengagementsConsumed\npriceAtBookingPaise · wasOverage"]
         Account["LedgerAccount\n10+ kinds · deterministic id"]
         Txn["LedgerTransaction\nidempotencyKey · kind"]
         Entry["LedgerEntry\nDEBIT/CREDIT · amountPaise"]
@@ -728,7 +723,7 @@ Every doc below defers to the following files when the prose drifts:
 - `lib/enterprise/role-transitions.ts` — `isBlockedRoleTransition`, the
   single source of truth for the disjoint LEARNER ↔ EXPERT rule.
 - `lib/labels/personal-dashboard.ts` — `resolvePersonalDashboardHref`
-  (priority: `orgWorkspaceProfile → consultantProfile → consulteeProfile`).
+  (priority: `orgWorkspaceProfile → consultantProfile → learnerProfile`).
 - `lib/labels/org-errors.ts` — humanized copy for `ORG_NOT_VERIFIED`
   and `ROLE_TRANSITION_BLOCKED` (surfaced via `humanizeOrgError`).
 - `lib/profiles/ensure-consultee-profile.ts` — lazy
@@ -736,7 +731,7 @@ Every doc below defers to the following files when the prose drifts:
   request-for-approval, and LEARNER invite accept.
 - `lib/auth.ts` (the `customSession` hook) — the live session payload;
   also the `databaseHooks.user.create.after` hook, which no longer
-  force-creates a `ConsulteeProfile` on signup.
+  force-creates a `LearnerProfile` on signup.
 - `lib/auth-helpers.ts` — `requireOrgAccess`, whose `permission` option
   names a key of the org permission matrix. `ORG_ROLE_RANK` lives in
   `lib/auth/role-ranks.ts` and is a display order, never an
@@ -779,12 +774,12 @@ The customSession hook flattens each active membership into:
   organizationName,
   organizationSlug,
   organizationLogo,
-  role,                // MemberRole
+  role,                // OrgRole
   departmentLabel,
   canSponsor,
   canHost,
   fundingSource,       // FundingSource | null
-  walletBalance        // int paise | null
+  walletBalancePaise        // int paise | null
 }
 ```
 
@@ -794,8 +789,8 @@ via `deriveCapabilityKind(canSponsor, canHost)` and reads fundingSource
 directly — labels come from `lib/labels/org-labels.ts`.
 
 At the user level (outside the `organizationMemberships[]` list) the
-session also carries the four profile-id FKs — `consultantProfileId`,
-`consulteeProfileId`, `staffProfileId`, `adminProfileId`,
+session also carries the four profile-id FKs — `expertProfileId`,
+`learnerProfileId`, `staffProfileId`, `adminProfileId`,
 `orgWorkspaceProfileId` — surfaced from `lib/auth.ts` so client code can
 resolve the "Personal Dashboard" href via
 `resolvePersonalDashboardHref` without re-querying the DB.
@@ -817,7 +812,7 @@ across `prisma migrate reset`). Source: `prisma/seedFiles/14a-create-organizatio
 
 **Tour owner:** `tour-owner@familiarise.dev`, password from
 `SEED_PASSWORD` (default: the seed default in `prisma/seedFiles/1a-create-users.ts`). Created with
-`UserRole = ORG_WORKSPACE` and `OrgWorkspaceProfile`; OWNER of `wipro` so
+`PlatformRole = ORG_OPERATOR` and `OrgWorkspaceProfile`; OWNER of `wipro` so
 the operator portfolio (`/dashboard/org-workspace/<id>/home`) renders
 populated on first sign-in.
 

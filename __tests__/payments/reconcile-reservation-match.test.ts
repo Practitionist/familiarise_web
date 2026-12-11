@@ -141,8 +141,7 @@ jest.mock("../../lib/payments/discovery/refund-discovery", () => ({
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   // Passthrough — the lock machinery has its own suite; these tests own the
   // matcher semantics.
-  withCronLock: (_key: string, _opts: unknown, fn: () => Promise<unknown>) =>
-    fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
   LONG_JOB_TTL_MS: 35 * 60_000,
 }));
 
@@ -931,7 +930,7 @@ describe("reconcilePendingRefunds — stranded-refund backstop", () => {
           amountPaise: 4_000,
           reason: null,
           metadata: null,
-          payment: { amount: 10_000 },
+          payment: { amountPaise: 10_000 },
         },
         {
           id: "ref_broken",
@@ -939,7 +938,7 @@ describe("reconcilePendingRefunds — stranded-refund backstop", () => {
           amountPaise: 1_000,
           reason: null,
           metadata: { cascadeRedriveAttempts: 2 },
-          payment: { amount: 1_000 },
+          payment: { amountPaise: 1_000 },
         },
       ]);
     mockApplyRefundCascade

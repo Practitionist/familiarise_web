@@ -59,7 +59,7 @@ export async function POST(request: Request) {
   try {
     const row = await joinEventWaitlist({
       userId,
-      viewerConsultantProfileId: auth.session.user.consultantProfileId ?? null,
+      viewerConsultantProfileId: auth.session.user.expertProfileId ?? null,
       session: auth.session,
       kind: body.data.kind,
       eventId: body.data.eventId,

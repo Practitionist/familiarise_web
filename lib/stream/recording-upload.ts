@@ -5,8 +5,6 @@
  * PLATFORM `Recording` the existing player, retention and erasure handle.
  */
 
-import { randomUUID } from "node:crypto";
-
 import {
   MultipartUploadStatus,
   type OccurrenceOutcome,
@@ -14,15 +12,16 @@ import {
   RecordingOrigin,
   RecordingStatus,
   RecordingStorageType,
+  MeetingEndReason,
 } from "@prisma/client";
 
 import { liveLearnerSeat } from "@/lib/booking/participants";
 import type { FileErrorCode } from "@/lib/documents/file-errors";
 import { lockAppointment } from "@/lib/documents/upload-pipeline";
 import { resolveAppointmentOrgId } from "@/lib/meetings/call-provisioning";
-import type { MeetingEndReason } from "@/lib/meetings/end-reasons";
 import { findOrCreateOccurrenceMeetingTx } from "@/lib/meetings/occurrence-meeting";
-import prisma, { type PrismaLike } from "@/lib/prisma";
+import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
+import { stageRecordingUploadClosedNotice } from "@/lib/storage/upload-closed-notice";
 import { probeMp4 } from "@/lib/storage/mp4-probe";
 import {
   insertRecordingUpload,
@@ -64,13 +63,14 @@ import {
   generateRecordingTitle,
   getMeetingOwnershipInfo,
 } from "@/lib/stream/recording-utils";
+import { newId } from "@/lib/ids/new-id";
 
 /** Uploaded recordings a session may hold; one the host removed (EXPIRED) frees its slot. */
 const MAX_UPLOADED_RECORDINGS_PER_SESSION = 5;
 /** The server probe's whole budget; the edge times a request out near 26 s. */
 const PROBE_TIMEOUT_MS = 15_000;
 /** A Meeting created for an upload has no Stream call: it is born ended and settled, so no sweep reads Stream for it. */
-const UPLOAD_ROOM_END: MeetingEndReason = "stream_not_found";
+const UPLOAD_ROOM_END = MeetingEndReason.STREAM_NOT_FOUND;
 /** Outcomes that mean nothing took place to record. */
 const NOT_HELD_OUTCOMES: ReadonlySet<OccurrenceOutcome> = new Set([
   "HOST_ABSENT",
@@ -93,11 +93,11 @@ const PLAYABLE: RecordingStatus[] = [
 ];
 
 const planSelect = {
-  consultantProfileId: true,
+  expertProfileId: true,
   recordingEnabled: true,
   title: true,
   organizationId: true,
-  consultantProfile: { select: { user: { select: { name: true } } } },
+  expertProfile: { select: { user: { select: { name: true } } } },
 } satisfies Prisma.ConsultationPlanSelect;
 
 const groupPlanSelect = {
@@ -105,9 +105,9 @@ const groupPlanSelect = {
   collaborators: {
     where: {
       status: "ACCEPTED" as const,
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
-    select: { consultantProfileId: true, role: true },
+    select: { expertProfileId: true, role: true },
   },
 } satisfies Prisma.WebinarPlanSelect;
 
@@ -125,7 +125,7 @@ const uploadGateSelect = {
   hostCancelledAt: true,
   completionStatus: true,
   outcome: true,
-  consultantProfileId: true,
+  expertProfileId: true,
   meeting: {
     select: {
       id: true,
@@ -176,20 +176,19 @@ const uploadGateSelect = {
       },
       class: { select: { id: true, classPlan: { select: groupPlanSelect } } },
       consultation: { select: { consultationPlan: { select: planSelect } } },
-      subscription: {
+      mentorship: {
         select: {
-          ...retentionAppointment.subscription.select,
-          subscriptionPlan: {
+          ...retentionAppointment.mentorship.select,
+          mentorshipPlan: {
             select: {
-              ...retentionAppointment.subscription.select.subscriptionPlan
-                .select,
+              ...retentionAppointment.mentorship.select.mentorshipPlan.select,
               ...planSelect,
             },
           },
         },
       },
       trial: {
-        select: { id: true, subscriptionPlan: { select: planSelect } },
+        select: { id: true, mentorshipPlan: { select: planSelect } },
       },
       participants: { where: liveLearnerSeat(), select: { userId: true } },
     },
@@ -209,7 +208,7 @@ function loadUploadGates(
 
 type UploadGateRow = Awaited<ReturnType<typeof loadUploadGates>>[number];
 
-type UploadRefusal = Extract<
+export type UploadRefusal = Extract<
   FileErrorCode,
   | "FORBIDDEN"
   | "RECORDING_NOT_ENABLED"
@@ -226,7 +225,7 @@ type UploadRefusal = Extract<
 >;
 
 interface UploadGateInput {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   attested: boolean;
   now: Date;
   /** When a recording of this session would be deleted; null for not yet scheduled. */
@@ -259,7 +258,7 @@ export function uploadGateRefusal(
 ): UploadRefusal | null {
   const { isOwner, recordingEnabled } = getMeetingOwnershipInfo(
     { occurrence: row },
-    input.consultantProfileId,
+    input.expertProfileId,
   );
   if (!isOwner) return "FORBIDDEN";
   if (!recordingEnabled) return "RECORDING_NOT_ENABLED";
@@ -323,7 +322,7 @@ function retentionOf(
 }
 
 async function callerProfileId(userId: string): Promise<string | null> {
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { userId },
     select: { id: true },
   });
@@ -377,7 +376,7 @@ export async function openRecordingUpload(
   const [row] = await loadUploadGates(prisma, { id: body.occurrenceId });
   if (!row) return { kind: "not-found" };
   const gateInput: UploadGateInput = {
-    consultantProfileId: await callerProfileId(userId),
+    expertProfileId: await callerProfileId(userId),
     attested: body.attested,
     now,
     retentionDeadline: await retentionOf(prisma, row, now),
@@ -400,8 +399,8 @@ export async function openRecordingUpload(
   }
   if (refusal) return { kind: "refused", code: refusal };
 
-  const sessionId = randomUUID();
-  const recordingId = randomUUID();
+  const sessionId = newId();
+  const recordingId = newId();
   const storageKey = recordingUploadKey(recordingId, sessionId);
   let r2UploadId: string;
   try {
@@ -472,8 +471,16 @@ async function announce(occurrenceId: string, recordingId: string) {
 async function rejected(
   session: UploadSession,
   reason: UploadRejectReason,
+  notifyUploader: boolean,
 ): Promise<VerifyOutcome> {
-  return (await rejectUpload(session, reason))
+  const stage = notifyUploader
+    ? (tx: Tx) =>
+        stageRecordingUploadClosedNotice(tx, session, {
+          outcome: "rejected",
+          reason,
+        })
+    : undefined;
+  return (await rejectUpload(session, reason, stage))
     ? { kind: "rejected", reason }
     : { kind: "closed" };
 }
@@ -487,7 +494,10 @@ async function rejected(
 export async function verifyRecordingUpload(
   session: UploadSession,
   userId: string,
+  /** Set by the sweep, which verifies after the uploader has left: a rejection or refusal tells them. */
+  opts: { notifyUploader?: boolean } = {},
 ): Promise<VerifyOutcome> {
+  const notifyUploader = opts.notifyUploader ?? false;
   const { occurrenceId, recordingId } = session;
   if (!occurrenceId || !recordingId) return { kind: "closed" };
   switch (session.status) {
@@ -518,7 +528,7 @@ export async function verifyRecordingUpload(
   try {
     const head = await headR2Object({ key: session.storageKey, signal });
     if (!head || head.contentLength !== session.sizeBytes) {
-      return rejected(session, "SIZE_MISMATCH");
+      return rejected(session, "SIZE_MISMATCH", notifyUploader);
     }
     probe = await probeMp4({
       size: session.sizeBytes,
@@ -543,7 +553,7 @@ export async function verifyRecordingUpload(
   } finally {
     clearTimeout(timer);
   }
-  if (!probe.ok) return rejected(session, probe.reason);
+  if (!probe.ok) return rejected(session, probe.reason, notifyUploader);
   const video = probe;
 
   const [anchor] = await prisma.appointmentOccurrence.findMany({
@@ -556,6 +566,24 @@ export async function verifyRecordingUpload(
   let outcome: VerifyOutcome;
   try {
     outcome = await prisma.$transaction(async (tx) => {
+      // Settles ABORTED once; the sweep's verify tells the uploader in the same transaction.
+      const refuse = async (
+        code: UploadRefusal | "NOT_FOUND",
+      ): Promise<VerifyOutcome> => {
+        const aborted = await settleAssembledUploadTx(
+          tx,
+          session.id,
+          "ABORTED",
+        );
+        if (aborted !== 1) throw new UploadSettledElsewhere();
+        if (notifyUploader) {
+          await stageRecordingUploadClosedNotice(tx, session, {
+            outcome: "refused",
+            code,
+          });
+        }
+        return { kind: "refused", code };
+      };
       await lockAppointment(tx, anchor.appointmentId);
       // A concurrent verify of this upload may have committed while this one waited.
       const current = await tx.multipartUpload.findUnique({
@@ -569,7 +597,7 @@ export async function verifyRecordingUpload(
       const [row] = await loadUploadGates(tx, { id: occurrenceId });
       const refusal: UploadRefusal | "NOT_FOUND" | null = row
         ? uploadGateRefusal(row, {
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             // Open refused a group upload without the attestation, so the session carries it.
             attested: true,
             now,
@@ -577,15 +605,7 @@ export async function verifyRecordingUpload(
             selfUploadId: session.id,
           })
         : "NOT_FOUND";
-      if (!row || refusal) {
-        const aborted = await settleAssembledUploadTx(
-          tx,
-          session.id,
-          "ABORTED",
-        );
-        if (aborted !== 1) throw new UploadSettledElsewhere();
-        return { kind: "refused", code: refusal ?? "NOT_FOUND" };
-      }
+      if (!row || refusal) return refuse(refusal ?? "NOT_FOUND");
       const meeting =
         row.meeting ??
         (
@@ -599,22 +619,14 @@ export async function verifyRecordingUpload(
           })
         ).meeting;
       // A room saved by a visit that won the insert race may be recording by now.
-      if (meeting.isRecording) {
-        const aborted = await settleAssembledUploadTx(
-          tx,
-          session.id,
-          "ABORTED",
-        );
-        if (aborted !== 1) throw new UploadSettledElsewhere();
-        return { kind: "refused", code: "RECORDING_IN_PROGRESS" };
-      }
+      if (meeting.isRecording) return refuse("RECORDING_IN_PROGRESS");
       const meetingId = meeting.id;
       const group = consentRegimeFor(row.appointment) === "ACKNOWLEDGE";
       await tx.recording.create({
         data: {
           id: recordingId,
           title: generateRecordingTitle(row.appointment, row.startsAt),
-          recordingUrl: "",
+          recordingUrl: null,
           durationInMinutes: Math.max(
             0,
             Math.round(video.durationSeconds / 60),
@@ -675,19 +687,23 @@ export async function loadUploadSlots(
   const slots: UploadSlot[] = [];
   for (const [ordinal, row] of byOrdinal) {
     const own = row.multipartUploads.find((u) => u.uploadedById === userId);
+    const retentionDeadline = await retentionOf(prisma, row, now, chainEnds);
     slots.push({
       ordinal,
       occurrenceId: row.id,
       regime: consentRegimeFor(row.appointment),
       refusal: uploadGateRefusal(row, {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         attested: true,
         now,
-        retentionDeadline: await retentionOf(prisma, row, now, chainEnds),
+        retentionDeadline,
         selfUploadId: own?.id ?? null,
       }),
       hasRecording: (row.meeting?.recordings.length ?? 0) > 0,
       liveUploadId: own?.id ?? null,
+      uploadedCount: row.meeting?._count.recordings ?? 0,
+      uploadLimit: MAX_UPLOADED_RECORDINGS_PER_SESSION,
+      addUntil: retentionDeadline?.toISOString() ?? null,
     });
   }
   return slots;

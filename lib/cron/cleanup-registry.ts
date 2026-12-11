@@ -13,7 +13,7 @@ import { parseDateParam } from "@/lib/cron/date-param";
 import { adminActorId } from "@/lib/cron/run-context";
 import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
 import type { JobCategory } from "@/lib/cron/job-categories";
-import { reportSentryError } from "@/lib/observability/report";
+import { reminderRunNeedsAttention } from "@/lib/digital-products/review-reminder-result";
 import type { FrozenWallet } from "@/lib/payments/wallet-freeze";
 import type { Tx } from "@/lib/prisma";
 import type {
@@ -260,7 +260,6 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           const {
             cleanupAbandonedPayments,
             cleanupExpiredApprovalPendingPayments,
-            disconnectDatabase,
             remindApprovalPaymentsDue,
           } = await import("@/scripts/payments/cleanup-abandoned-payments");
           const limit = parseLimitParam(req);
@@ -272,41 +271,24 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
                   const second = Math.ceil((limit - first) / 2);
                   return [first, second, limit - first - second];
                 })();
-          try {
-            const paymentResult = await cleanupAbandonedPayments({
-              limit: perPass[0],
-            });
-            const consultationResult =
-              await cleanupExpiredApprovalPendingPayments({
-                limit: perPass[1],
-              });
-            const reminderResult = await remindApprovalPaymentsDue({
-              limit: perPass[2],
-            });
-            const overallSuccess =
-              paymentResult.success &&
-              consultationResult.success &&
-              reminderResult.success;
-            return {
-              paymentCleanup: paymentResult,
-              consultationCleanup: consultationResult,
-              paymentReminders: reminderResult,
-              overallSuccess,
-            };
-          } finally {
-            try {
-              await disconnectDatabase();
-            } catch (disconnectError) {
-              reportSentryError(disconnectError, {
-                subsystem: "cron",
-                tags: { job: "cleanup-abandoned-payments", task: "disconnect" },
-              });
-              console.error(
-                "Disconnect after abandoned-payments failed:",
-                disconnectError,
-              );
-            }
-          }
+          const paymentResult = await cleanupAbandonedPayments({
+            limit: perPass[0],
+          });
+          const consultationResult =
+            await cleanupExpiredApprovalPendingPayments({ limit: perPass[1] });
+          const reminderResult = await remindApprovalPaymentsDue({
+            limit: perPass[2],
+          });
+          const overallSuccess =
+            paymentResult.success &&
+            consultationResult.success &&
+            reminderResult.success;
+          return {
+            paymentCleanup: paymentResult,
+            consultationCleanup: consultationResult,
+            paymentReminders: reminderResult,
+            overallSuccess,
+          };
         },
         summarize: (r) => ({
           paymentSuccess: r.paymentCleanup.success,
@@ -715,10 +697,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
-  // @cleanup-twin dispatch-outbound-webhooks
-  "dispatch-outbound-webhooks": {
+  // @cleanup-twin drain-webhook-outbox
+  "drain-webhook-outbox": {
     meta: {
-      title: "Dispatch outbound webhooks",
+      title: "Drain webhook outbox",
       description: "Deliver queued organisation webhooks",
       category: "Messaging",
       manualRun: "inline",
@@ -732,7 +714,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     },
     build: () =>
       cleanupRoute({
-        job: "dispatch-outbound-webhooks",
+        job: "drain-webhook-outbox",
         run: async (req) => {
           const { dispatchOutboundWebhooks } =
             await import("@/scripts/cleanup/dispatch-outbound-webhooks");
@@ -908,7 +890,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Expire recordings",
       description:
-        "Queue recording retention, abandoned upload and recordings bucket cleanup",
+        "Queue recording retention, expiry notices, abandoned upload and recordings bucket cleanup",
       category: "Recordings",
       manualRun: "inline",
     },
@@ -1469,7 +1451,6 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           cookiePreferencesPruned: r.cookiePreferencesPruned,
           unconfirmedNewsletterPruned: r.unconfirmedNewsletterPruned,
           meetingPresencePruned: r.meetingPresencePruned,
-          meetingAttendancePruned: r.meetingAttendancePruned,
           streamRevocationRetriesPruned: r.streamRevocationRetriesPruned,
           hasMore: r.hasMore,
         }),
@@ -1485,7 +1466,6 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             r.cookiePreferencesPruned +
             r.unconfirmedNewsletterPruned +
             r.meetingPresencePruned +
-            r.meetingAttendancePruned +
             r.streamRevocationRetriesPruned,
         }),
         failureMessage: "System job execution prune failed",
@@ -1692,6 +1672,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             r.byStatus.FEE_MISMATCH +
             r.byStatus.UNMATCHED +
             r.rejectedRows +
+            r.foreignLines +
             r.settlementsHeld +
             r.postedMismatches >
             0 ||
@@ -1754,7 +1735,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           // A reused same-day verdict already raised its drift response.
           if (
             report.summary.status !== "RUNNING" &&
-            !report.ok &&
+            !report.isBalanced &&
             !report.reused
           )
             await respondToLedgerDrift(report);
@@ -1773,7 +1754,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           runId: r.runId,
           status: r.status,
-          ok: r.report.ok,
+          ok: r.report.isBalanced,
           // Every finding the run raised, and the ones the checked-in baseline
           // does not excuse. A green night has a non-zero total and a zero
           // unbaselined count.
@@ -1781,7 +1762,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           unbaselinedCount: r.report.summary?.unbaselinedCount ?? 0,
           frozenWallets: r.frozenWallets.length,
         }),
-        needsAttention: (r) => r.status !== "RUNNING" && !r.report.ok,
+        needsAttention: (r) => r.status !== "RUNNING" && !r.report.isBalanced,
         items: (r) => ({
           processed: r.report.summary?.discrepanciesCount ?? 0,
           errors: r.report.summary?.unbaselinedCount ?? 0,
@@ -1987,16 +1968,22 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           failedCount: r.failedCount,
           unresolvableCount: r.unresolvableCount,
           retiredCount: r.retiredCount,
-          deadLettered: r.deadLettered,
           closedOrdersRead: r.closedOrdersRead,
           lateCaptures: r.lateCaptures,
+          capturedOutsideWindow: r.capturedOutsideWindow,
+          heldForRefund: r.heldForRefund,
+          newFailures: r.newFailures,
+          repeatFailures: r.repeatFailures,
+          heldFailures: r.heldFailures,
           errors: r.errors.slice(0, 5),
         }),
         needsAttention: (r) =>
           r.succeededCount > 0 ||
           r.unresolvableCount > 0 ||
           r.retiredCount > 0 ||
-          r.lateCaptures.length > 0,
+          r.lateCaptures.length > 0 ||
+          r.capturedOutsideWindow.length > 0 ||
+          r.heldForRefund.length > 0,
         failureMessage: "Failed to reconcile payment status",
       }),
   },
@@ -2209,6 +2196,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           stuck: r.stuck,
           errors: r.errors,
           owed: r.owed,
+          newFailures: r.newFailures,
+          repeatFailures: r.repeatFailures,
+          heldFailures: r.heldFailures,
           hasMore: r.hasMore,
         }),
         // A failed owed attempt answers 207 too; the summary's `failed` keeps it partial, not attention.
@@ -2294,10 +2284,48 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
-  // @cleanup-twin retry-failed-emails
-  "retry-failed-emails": {
+  // @cleanup-twin remind-product-reviews
+  "remind-product-reviews": {
     meta: {
-      title: "Retry failed emails",
+      title: "Product review reminders",
+      description:
+        "Tell each buyer once that they can rate a product they opened 5 to 30 days ago and have not reviewed",
+      category: "Cleanup",
+      manualRun: "inline",
+    },
+    idle: {
+      alwaysRun:
+        "Hourly and bounded; its one read of due purchases is the probe.",
+    },
+    build: () =>
+      cleanupRoute({
+        job: "remind-product-reviews",
+        run: async (req) => {
+          const { remindProductReviews, REVIEW_REMINDER_BATCH } =
+            await import("@/lib/digital-products/review-reminders");
+          return remindProductReviews({
+            limit: parseLimitParamOrDefault(req, REVIEW_REMINDER_BATCH),
+          });
+        },
+        summarize: (r) => ({
+          scanned: r.scanned,
+          reminded: r.reminded,
+          failed: r.failed,
+          expired: r.expired,
+          expiredHasMore: r.expiredHasMore,
+          hasMore: r.hasMore,
+        }),
+        // A purchase that aged out unreminded is a lost reminder, flagged once per run.
+        needsAttention: reminderRunNeedsAttention,
+        items: (r) => ({ processed: r.reminded, errors: r.failed }),
+        failureMessage: "Failed to send product review reminders",
+      }),
+  },
+
+  // @cleanup-twin drain-email-outbox
+  "drain-email-outbox": {
+    meta: {
+      title: "Drain email outbox",
       description: "Resend emails whose delivery failed",
       category: "Messaging",
       manualRun: "inline",
@@ -2311,7 +2339,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     },
     build: () =>
       cleanupRoute({
-        job: "retry-failed-emails",
+        job: "drain-email-outbox",
         run: async (req) => {
           const { retryFailedEmails } =
             await import("@/jobs/email/retry-failed-emails");
@@ -2334,10 +2362,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
-  // @cleanup-twin retry-moderation-enforcement
-  "retry-moderation-enforcement": {
+  // @cleanup-twin drain-vendor-revocations
+  "drain-vendor-revocations": {
     meta: {
-      title: "Retry moderation enforcement",
+      title: "Drain vendor revocations",
       description: "Re-apply chat moderation writes that failed at Stream",
       category: "Messaging",
       manualRun: "inline",
@@ -2351,7 +2379,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     },
     build: () =>
       cleanupRoute({
-        job: "retry-moderation-enforcement",
+        job: "drain-vendor-revocations",
         run: async () => {
           const { retryModerationEnforcement } =
             await import("@/scripts/cleanup/retry-moderation-enforcement");
@@ -2834,8 +2862,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         },
         summarize: (r) => ({
           scanned: r.scanned,
+          redriven: r.redriven,
           recovered: r.recovered,
           stillFailing: r.stillFailing,
+          newFailures: r.newFailures,
+          repeatFailures: r.repeatFailures,
         }),
         status: (r) => (r.stillFailing > 0 ? 207 : 200),
         failureMessage: "Failed to sweep stuck webhook events",

@@ -3,12 +3,7 @@
 
 import { reportSentryError } from "@/lib/observability/report";
 import prisma from "@/lib/prisma";
-import {
-  type Currency,
-  type GstRegime,
-  PaymentGateway,
-  PaymentStatus,
-} from "@prisma/client";
+import { type GstRegime, PaymentGateway, PaymentStatus } from "@prisma/client";
 
 /**
  * Manages payment intent creation and cleanup with proper error handling
@@ -28,17 +23,15 @@ export async function tombstoneAbortedGatewayOrder(input: {
   originalAmount: number;
   taxAmount: number;
   gstRegime: GstRegime;
-  currency: Currency;
   reason: string;
 }): Promise<boolean> {
   try {
     await prisma.payment.create({
       data: {
-        amount: input.amount,
-        originalAmount: input.originalAmount,
-        taxAmount: input.taxAmount,
+        amountPaise: input.amount,
+        originalAmountPaise: input.originalAmount,
+        taxAmountPaise: input.taxAmount,
         gstRegime: input.gstRegime,
-        currency: input.currency,
         paymentMethod: "CARD",
         paymentIntent: input.paymentIntent,
         paymentGateway: PaymentGateway.RAZORPAY,

@@ -52,8 +52,6 @@ function generateDisputeId(gateway: PaymentGateway): string {
       return `dp_${faker.string.alphanumeric(24)}`;
     case "RAZORPAY":
       return `disp_${faker.string.alphanumeric(14)}`;
-    case "CARD":
-      return `card_disp_${faker.string.alphanumeric(12)}`;
     default:
       return `disp_${faker.string.alphanumeric(16)}`;
   }
@@ -122,7 +120,7 @@ const OPEN_DISPUTE_STATUSES: DisputeStatus[] = [
 
 /**
  * #1757 — an open dispute's deadline sits 30–90 days out, never in the past:
- * a seeded dueBy a week away was CRITICAL by the next reset's second week and
+ * a seeded dueAt a week away was CRITICAL by the next reset's second week and
  * kept alert-dispute-deadlines paging on rows nobody can answer. Terminal and
  * under-review statuses carry no deadline.
  */
@@ -162,8 +160,7 @@ export async function createDisputes(): Promise<void> {
     },
     select: {
       id: true,
-      amount: true,
-      currency: true,
+      amountPaise: true,
       paymentGateway: true,
     },
     take: NUM_DISPUTES * 3,
@@ -189,21 +186,20 @@ export async function createDisputes(): Promise<void> {
       const gateway: PaymentGateway = payment.paymentGateway;
       const disputeId = generateDisputeId(gateway);
       const evidence = generateEvidence(reasonCode, status);
-      const dueBy = resolveSeedDueBy(i, status, now);
+      const dueAt = resolveSeedDueBy(i, status, now);
 
       // Charge refundable status
       const isChargeRefundable = !["CHARGE_REFUNDED", "LOST"].includes(status);
 
       await prisma.dispute.create({
         data: {
-          amountPaise: payment.amount,
-          currency: payment.currency,
+          amountPaise: payment.amountPaise,
           reason,
           status,
           disputeId,
           paymentGateway: gateway,
           evidence,
-          dueBy,
+          dueAt,
           isChargeRefundable: isChargeRefundable,
           paymentId: payment.id,
           createdAt: faker.date.recent({ days: 45 }),

@@ -135,9 +135,9 @@ export function PaymentsPage({
           <BookingCell booking={payment.booking} basePath={basePath} />
           <p
             className="break-all font-mono text-[11px] text-muted-foreground/70"
-            title={payment.paymentIntent}
+            title={`Order ID ${payment.paymentIntent}`}
           >
-            {payment.paymentIntent}
+            {payment.gatewayPaymentId ?? payment.paymentIntent}
           </p>
         </div>
       ),
@@ -149,7 +149,7 @@ export function PaymentsPage({
       cell: (payment) => (
         <div>
           <p className="text-sm text-foreground">
-            {formatCurrencyAmount(payment.amount, payment.currency)}
+            {formatCurrencyAmount(payment.amountPaise, payment.currency)}
           </p>
           <p className="text-xs text-muted-foreground">
             {gatewayLabel(payment.paymentGateway)}
@@ -235,7 +235,7 @@ export function PaymentsPage({
           <FilterBar
             search={{
               label: "Search payments",
-              placeholder: "Search payment ID...",
+              placeholder: "Order ID, payment ID, email or amount",
               value: search,
               onChange: (value) => {
                 setSearch(value);
@@ -282,7 +282,7 @@ export function PaymentsPage({
                 options: [
                   { value: "all", label: "All Types" },
                   { value: "CONSULTATION", label: "Consultation" },
-                  { value: "SUBSCRIPTION", label: "Subscription" },
+                  { value: "MENTORSHIP", label: "Subscription" },
                   { value: "WEBINAR", label: "Webinar" },
                   { value: "CLASS", label: "Class" },
                 ],

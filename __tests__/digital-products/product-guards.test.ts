@@ -10,7 +10,7 @@
  */
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
-    session: { user: { id: "u_owner", consultantProfileId: "cp_owner" } },
+    session: { user: { id: "u_owner", expertProfileId: "cp_owner" } },
   }),
   requireApiSession: async () => ({ error: true }),
 }));
@@ -47,7 +47,7 @@ const state: { status: string; assets: Asset[]; sold: boolean } = {
 };
 const product = () => ({
   id: "dp_1",
-  consultantProfileId: "cp_owner",
+  expertProfileId: "cp_owner",
   slug: "guide-1",
   status: state.status,
   category: "DOCUMENT",
@@ -70,11 +70,18 @@ function makeTx() {
     },
     digitalProduct: {
       findUnique: async () => ({ status: state.status }),
+      findUniqueOrThrow: async () => ({
+        id: "dp_1",
+        status: state.status,
+        pricePaise: 9900,
+        publishedAt: new Date("2026-10-01T00:00:00Z"),
+        updatedAt: new Date(),
+      }),
       findFirst: async () =>
         verified() > 0
           ? {
               id: "dp_1",
-              consultantProfileId: "cp_owner",
+              expertProfileId: "cp_owner",
               organizationId: null,
             }
           : null,
@@ -82,8 +89,13 @@ function makeTx() {
       updateMany: async ({
         where,
       }: {
-        where: { status: { in: string[] } };
+        where: { status?: string | { in: string[] } };
       }) => {
+        // A listing edit: the owner's PATCH.
+        if (typeof where.status !== "object") {
+          purgesAtCommit = revalidatePath.mock.calls.length;
+          return { count: 1 };
+        }
         if (publishGate) await publishGate;
         if (!where.status.in.includes(state.status) || verified() === 0) {
           return { count: 0 };
@@ -94,6 +106,10 @@ function makeTx() {
     },
     digitalProductPurchase: {
       findFirst: async () => (state.sold ? { id: "dpp_1" } : null),
+    },
+    digitalProductPriceChange: {
+      findFirst: async () => null,
+      createMany: async () => ({ count: 1 }),
     },
     digitalProductAsset: {
       count: async ({ where }: { where: { id: { not: string } } }) =>
@@ -124,10 +140,6 @@ jest.mock("../../lib/prisma", () => ({
     },
     digitalProduct: {
       findFirst: async () => product(),
-      update: async () => {
-        purgesAtCommit = revalidatePath.mock.calls.length;
-        return { id: "dp_1", status: state.status, updatedAt: new Date() };
-      },
       updateMany: async () => {
         if (state.status === "ARCHIVED") return { count: 0 };
         state.status = "ARCHIVED";
@@ -271,7 +283,7 @@ it("purges the public pages only after a committed takedown or archive", async (
       updateMany: async () => ({ count }),
       count: async () => 1,
       findUniqueOrThrow: async () => ({
-        consultantProfileId: "cp_owner",
+        expertProfileId: "cp_owner",
         slug: "guide-1",
       }),
     },

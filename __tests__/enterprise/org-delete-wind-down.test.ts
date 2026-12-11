@@ -37,7 +37,7 @@ jest.mock("../../lib/prisma", () => ({
         organization: {
           findUnique: async () => ({
             deletedAt: null,
-            billingAccount: { walletBalance: 0 },
+            billingAccount: { walletBalancePaise: 0 },
             _count: {
               contracts: 0,
               invoices: 0,

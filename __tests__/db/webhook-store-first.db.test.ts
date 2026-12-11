@@ -28,7 +28,7 @@ async function storeAndDispatch(receivedAt?: Date) {
   const { payload, raw } = unreadableCapture();
   const eventId = `payment.captured:${payload.payment.entity.id}:dbtier`;
   const { isNew, claim } = await logWebhookEvent(
-    "razorpay",
+    "RAZORPAY",
     eventId,
     "payment.captured",
     payload,
@@ -50,7 +50,7 @@ async function storeAndDispatch(receivedAt?: Date) {
 it("leaves a fresh unreadable money event stored, unprocessed and retryable", async () => {
   const { row, payload } = await storeAndDispatch();
 
-  expect(row.processed).toBe(false);
+  expect(row.isProcessed).toBe(false);
   expect(row.error).toMatch(/^schema mismatch: payment\.captured/);
   expect(row.payload).toEqual(payload);
 });
@@ -60,7 +60,7 @@ it("marks it permanent once it is older than the retry window", async () => {
     new Date(Date.now() - 25 * HOUR_MS),
   );
 
-  expect(row.processed).toBe(false);
+  expect(row.isProcessed).toBe(false);
   expect(row.error).toMatch(/^permanent: schema mismatch: payment\.captured/);
   expect(row.payload).toEqual(payload);
 });

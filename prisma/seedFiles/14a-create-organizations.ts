@@ -32,9 +32,8 @@
 import { faker } from "@faker-js/faker";
 import bcrypt from "bcrypt";
 import {
-  Currency,
   FundingSource,
-  MemberRole,
+  OrgRole,
   MemberStatus,
   OrgStatus,
   ProgramStatus,
@@ -45,10 +44,10 @@ import {
   OrgInvoiceStatus,
   IrpStatus,
   PayoutRecipient,
-  ResidencyStatus,
   MsmeStatus,
   PoStatus,
-  UserRole,
+  Persona,
+  PlatformRole,
   OrgDirectoryType,
   OrgSizeBucket,
 } from "@prisma/client";
@@ -58,9 +57,29 @@ import { PURPOSE_CODES } from "../../lib/compliance/purpose-codes";
 import { gatewayCashAccount } from "../../lib/payments/ledger/gateway-account";
 import { postLedgerTxn } from "../../lib/payments/ledger/post";
 import type { UserWithProfiles } from "./1a-create-users";
+import { calendarDay } from "./utils";
 import { DEFAULT_SEED_PASSWORD, assertSeedPasswordSafeForEnv } from "./config";
 
-// The tour owner is ORG_WORKSPACE (not an operator): it shares the seed default.
+/**
+ * A membership's persona with its one profile link, as the CHECK
+ * `membership_persona_matches_profile` requires. A MEMBER row must hold the
+ * persona, so a missing profile there is a seed bug, not a null link.
+ */
+function learnerSeat(profileId: string | null | undefined, required: boolean) {
+  if (profileId)
+    return { persona: Persona.LEARNER, learnerProfileId: profileId };
+  if (required)
+    throw new Error("A seeded learner MEMBER needs a learner profile");
+  return { persona: null };
+}
+
+function expertSeat(profileId: string | null | undefined) {
+  return profileId
+    ? { persona: Persona.EXPERT, expertProfileId: profileId }
+    : { persona: null };
+}
+
+// The tour owner is ORG_OPERATOR (not a back-office operator): it shares the seed default.
 const RAW_SEED_PASSWORD = process.env.SEED_PASSWORD?.trim();
 const SEED_PASSWORD = RAW_SEED_PASSWORD || DEFAULT_SEED_PASSWORD;
 
@@ -76,6 +95,13 @@ function slugify(name: string): string {
     .slice(0, 40);
 }
 
+interface SeedAddress {
+  line1: string;
+  line2?: string;
+  city: string;
+  pincode: string;
+}
+
 async function createRootOrg(params: {
   name: string;
   slug: string;
@@ -84,6 +110,8 @@ async function createRootOrg(params: {
   status?: OrgStatus;
   gstin?: string;
   gstStateCode?: string;
+  /** The registered address every issued invoice prints; the state is gstStateCode. */
+  address: SeedAddress;
   /** Plaintext PAN. Encrypted into panEncrypted+panLast4 inside the seeder. */
   pan?: string;
   billingEmail?: string;
@@ -135,6 +163,11 @@ async function createRootOrg(params: {
         create: {
           gstin: params.gstin ?? null,
           gstStateCode: params.gstStateCode ?? null,
+          registeredAddressLine1: params.address.line1,
+          registeredAddressLine2: params.address.line2 ?? null,
+          registeredCity: params.address.city,
+          registeredPostalCode: params.address.pincode,
+          registeredCountryCode: "IN",
           ...panFields,
         },
       },
@@ -143,8 +176,6 @@ async function createRootOrg(params: {
       paymentTermsDays: 60,
       requiresPO: params.canSponsor ? true : false,
       dataResidencyRegion: "IN",
-      contractCurrency: Currency.INR,
-      reportingCurrency: Currency.INR,
     },
   });
 }
@@ -166,10 +197,10 @@ export async function createOrganizations(
 
   // Partition users: first 6 learners, next 5 consultants, etc.
   const consultees = users
-    .filter((u) => u.consulteeProfile)
+    .filter((u) => u.learnerProfile)
     .slice(0, Math.min(users.length, 15));
   const consultants = users
-    .filter((u) => u.consultantProfile)
+    .filter((u) => u.expertProfile)
     .slice(0, Math.min(users.length, 12)); // 12 = 5 LearnPro + 5 IIT + 1 solo + 1 IIT owner
 
   // -------------------------------------------------------- CONSENT ARTIFACTS
@@ -212,7 +243,7 @@ export async function createOrganizations(
   }
 
   // ---------------------------------------------------- TOUR OWNER (#723)
-  // Dedicated ORG_WORKSPACE account with deterministic credentials so tour
+  // Dedicated ORG_OPERATOR account with deterministic credentials so tour
   // scripts and integration tests can sign in without hunting for the
   // right seed user. Idempotent so re-running `npm run db:seed` doesn't
   // dup. Adopts the canonical Wipro org as its OWNER membership.
@@ -245,6 +276,11 @@ async function seedWipro(
     canHost: false,
     gstin: "29AABCW1234K1Z5",
     gstStateCode: "KA",
+    address: {
+      line1: "Doddakannelli, Sarjapur Road",
+      city: "Bengaluru",
+      pincode: "560035",
+    },
     pan: "AABCW1234K",
     billingEmail: "ap@wipro.com",
     industry: "IT Services",
@@ -257,9 +293,8 @@ async function seedWipro(
     data: {
       ownerOrgId: org.id,
       billingEmail: "ap@wipro.com",
-      currency: Currency.INR,
       fundingSource: FundingSource.INVOICE,
-      creditLimit: 1_00_00_000 * 100, // ₹1 Cr in paise
+      creditLimitPaise: 1_00_00_000 * 100, // ₹1 Cr in paise
     },
   });
   await prisma.organization.update({
@@ -272,11 +307,10 @@ async function seedWipro(
     data: {
       organizationId: org.id,
       poNumber: "WIP-PO-2026-0042",
-      poDate: faker.date.recent({ days: 30 }),
-      validUntil: faker.date.future({ years: 1 }),
+      poDate: calendarDay(faker.date.recent({ days: 30 })),
+      validUntil: calendarDay(faker.date.future({ years: 1 })),
       totalAmountPaise: 50_00_000 * 100, // ₹50L
       remainingAmountPaise: 50_00_000 * 100,
-      currency: Currency.INR,
       status: PoStatus.ACTIVE,
     },
   });
@@ -324,10 +358,10 @@ async function seedWipro(
     data: {
       userId: owner.id,
       organizationId: org.id,
-      role: MemberRole.OWNER,
+      role: OrgRole.OWNER,
       status: MemberStatus.ACTIVE,
       departmentLabel: "Corporate-Ops",
-      consulteeProfileId: owner.consulteeProfile?.id ?? null,
+      ...learnerSeat(owner.learnerProfile?.id, false),
       payoutRecipient: PayoutRecipient.SELF,
     },
   });
@@ -343,10 +377,10 @@ async function seedWipro(
       data: {
         userId: user.id,
         organizationId: org.id,
-        role: MemberRole.LEARNER,
+        role: OrgRole.MEMBER,
         status: MemberStatus.ACTIVE,
         departmentLabel: idx === 0 ? "EMEA-Product" : "India-Engineering",
-        consulteeProfileId: user.consulteeProfile?.id ?? null,
+        ...learnerSeat(user.learnerProfile?.id, true),
       },
     });
     const engagements = idx === 0 ? 3 : 1;
@@ -390,16 +424,20 @@ async function seedWipro(
       invoiceNumber: "WIPRO-2026-0001",
       fiscalYear: 2026,
       status: OrgInvoiceStatus.DRAFT,
-      displayCurrency: Currency.INR,
-      inrEquivalentPaise: 1_00_000 * 100,
       subtotalPaise: 1_00_000 * 100,
       igstPaise: 18_000 * 100,
       totalPaise: 1_18_000 * 100,
-      taxRate: 0.18,
       hsnCode: "999293",
       placeOfSupply: "KA",
-      reverseCharge: false,
-      gstin: "29AABCW1234K1Z5",
+      isReverseCharge: false,
+      // A draft carries the parties it was created with; issuing copies them again.
+      buyerGstin: "29AABCW1234K1Z5",
+      buyerLegalName: "Wipro Limited",
+      buyerAddressLine1: "Doddakannelli, Sarjapur Road",
+      buyerCity: "Bengaluru",
+      buyerPostalCode: "560035",
+      buyerCountryCode: "IN",
+      buyerStateCode: "29",
       irn: null,
       irpStatus: IrpStatus.PENDING,
       dueDate: faker.date.soon({ days: 91 }),
@@ -449,6 +487,11 @@ async function seedLearnPro(
     slug: "learnpro-academy",
     canSponsor: false,
     canHost: true,
+    address: {
+      line1: "4th Floor, 21 Residency Road",
+      city: "Bengaluru",
+      pincode: "560025",
+    },
     industry: "Education Services",
     website: "https://learnpro.example",
     description: "Coaching agency aggregating independent experts.",
@@ -462,7 +505,7 @@ async function seedLearnPro(
       ownerOrgId: org.id,
       platformBps: 1000, // 10%
       orgBps: 1000, // 10%
-      consultantBps: 8000, // 80%
+      expertBps: 8000, // 80%
     },
   });
 
@@ -470,7 +513,6 @@ async function seedLearnPro(
     data: {
       organizationId: org.id,
       accountHolderName: "LearnPro Academy Pvt Ltd",
-      accountNumberEncrypted: Buffer.from("LP-1234567890").toString("base64"),
       accountNumberLast4: "7890",
       bankName: "HDFC Bank",
       ifscCode: "HDFC0001234",
@@ -486,36 +528,33 @@ async function seedLearnPro(
     data: {
       userId: owner.id,
       organizationId: org.id,
-      role: MemberRole.OWNER,
+      role: OrgRole.OWNER,
       status: MemberStatus.ACTIVE,
       departmentLabel: "Management",
-      consultantProfileId: owner.consultantProfile?.id ?? null,
+      ...expertSeat(owner.expertProfile?.id),
       payoutRecipient: PayoutRecipient.SELF,
     },
   });
 
   for (let idx = 0; idx < agencyConsultants.length; idx++) {
     const user = agencyConsultants[idx];
-    if (!user.consultantProfile) continue;
-    await prisma.consultantProfile.update({
-      where: { id: user.consultantProfile.id },
+    if (!user.expertProfile) continue;
+    await prisma.expertProfile.update({
+      where: { id: user.expertProfile.id },
       data: {
-        residencyStatus: ResidencyStatus.RESIDENT,
-        tdsSection: "194J",
-        tdsRateBps: 1000, // 10% (#781 §C — bps)
         msmeStatus: idx < 2 ? MsmeStatus.MICRO : MsmeStatus.NONE,
         udyamNumber: idx < 2 ? `UDYAM-KA-01-000000${idx + 1}` : null,
         writtenAgreementWithFamiliarise: true,
-        providerCountry: "IN",
       },
     });
     await prisma.membership.create({
       data: {
         userId: user.id,
         organizationId: org.id,
-        role: MemberRole.EXPERT,
+        role: OrgRole.MEMBER,
         status: MemberStatus.ACTIVE,
-        consultantProfileId: user.consultantProfile.id,
+        persona: Persona.EXPERT,
+        expertProfileId: user.expertProfile.id,
         payoutRecipient: PayoutRecipient.SELF,
         rateCardOverrideId: idx === 0 ? rateCard.id : null,
       },
@@ -525,7 +564,7 @@ async function seedLearnPro(
   await prisma.orgAuditLog.create({
     data: {
       organizationId: org.id,
-      // OrgAuditCategory.MEMBER is unrelated to MemberRole.LEARNER — this
+      // OrgAuditCategory.MEMBER is unrelated to OrgRole.LEARNER — this
       // category bucket describes "membership lifecycle events" across all
       // roles, not just learners.
       category: "MEMBER",
@@ -556,6 +595,12 @@ async function seedIit(params: {
     canHost: true,
     gstin: "33AAACT5678M1Z9",
     gstStateCode: "TN",
+    address: {
+      line1: "Indian Institute of Technology Madras",
+      line2: "Sardar Patel Road, Adyar",
+      city: "Chennai",
+      pincode: "600036",
+    },
     pan: "AAACT5678M",
     billingEmail: "dean-academics@iitm.ac.in",
     industry: "Higher Education",
@@ -571,9 +616,8 @@ async function seedIit(params: {
     data: {
       ownerOrgId: org.id,
       billingEmail: "dean-academics@iitm.ac.in",
-      currency: Currency.INR,
       fundingSource: FundingSource.WALLET,
-      walletBalance: 0,
+      walletBalancePaise: 0,
     },
   });
   await prisma.organization.update({
@@ -600,11 +644,11 @@ async function seedIit(params: {
       type: ProgramType.CREDIT_POOL,
       name: "IIT Student Coaching Pool",
       status: ProgramStatus.ACTIVE,
-      coveredPlanTypes: ["CONSULTATION", "SUBSCRIPTION"],
+      coveredPlanTypes: ["CONSULTATION", "MENTORSHIP"],
       creditPoolConfig: {
         create: {
           cycle: "MONTHLY",
-          creditBudgetPerCycle: 10_000, // 10k credits = ₹10k / month
+          creditBudgetPaise: 10_000 * 100, // ₹10k / month
           priceCapPerEngagementPaise: 5_000 * 100, // ₹5K per-engagement cap
         },
       },
@@ -612,7 +656,7 @@ async function seedIit(params: {
   });
 
   // #772 B3/B6 — wallet movements are double-entry journal postings; the org's
-  // WALLET LedgerAccount is the source of truth and walletBalance is its derived
+  // WALLET LedgerAccount is the source of truth and walletBalancePaise is its derived
   // cache. Seed 3 confirmed top-ups (Dr CASH / Cr WALLET) + 5 booking debits
   // (Dr WALLET / Cr PLATFORM_FEE) so reconcile sees a balanced journal whose
   // WALLET balance equals the cache.
@@ -621,12 +665,13 @@ async function seedIit(params: {
   const now = new Date();
 
   for (let i = 0; i < 3; i++) {
-    const orderId = `order_iit_topup_${i + 1}_${faker.string.alphanumeric(8)}`;
+    const topUpKey = `we_iit_topup_${i + 1}_${faker.string.alphanumeric(8)}`;
     await prisma.walletTopUp.create({
       data: {
         billingAccountId: billingAccount.id,
-        providerOrderId: orderId,
-        providerPaymentId: `pay_${faker.string.alphanumeric(14)}`,
+        clientIdempotencyKey: topUpKey,
+        gatewayOrderId: `order_${faker.string.alphanumeric(14)}`,
+        gatewayPaymentId: `pay_${faker.string.alphanumeric(14)}`,
         amountPaise: TOPUP_PAISE,
         status: "CONFIRMED",
         confirmedAt: now,
@@ -634,7 +679,7 @@ async function seedIit(params: {
       },
     });
     await postLedgerTxn(prisma, {
-      idempotencyKey: `topup:${orderId}`,
+      idempotencyKey: `topup:${topUpKey}`,
       kind: "TOPUP",
       postings: [
         {
@@ -643,7 +688,7 @@ async function seedIit(params: {
           amountPaise: TOPUP_PAISE,
         },
         {
-          account: { kind: "WALLET", organizationId: org.id, currency: "INR" },
+          account: { kind: "WALLET", organizationId: org.id },
           direction: "CREDIT",
           amountPaise: TOPUP_PAISE,
         },
@@ -657,12 +702,12 @@ async function seedIit(params: {
       kind: "BOOKING",
       postings: [
         {
-          account: { kind: "WALLET", organizationId: org.id, currency: "INR" },
+          account: { kind: "WALLET", organizationId: org.id },
           direction: "DEBIT",
           amountPaise: DEBIT_PAISE,
         },
         {
-          account: { kind: "PLATFORM_FEE", currency: "INR" },
+          account: { kind: "PLATFORM_FEE" },
           direction: "CREDIT",
           amountPaise: DEBIT_PAISE,
         },
@@ -672,19 +717,19 @@ async function seedIit(params: {
 
   await prisma.billingAccount.update({
     where: { id: billingAccount.id },
-    data: { walletBalance: TOPUP_PAISE * 3 - DEBIT_PAISE * 5 },
+    data: { walletBalancePaise: TOPUP_PAISE * 3 - DEBIT_PAISE * 5 },
   });
 
   // OWNER membership (dean / org admin; payoutRecipient=ORGANIZATION for internal salaried)
-  if (params.owner.consultantProfile) {
+  if (params.owner.expertProfile) {
     await prisma.membership.create({
       data: {
         userId: params.owner.id,
         organizationId: org.id,
-        role: MemberRole.OWNER,
+        role: OrgRole.OWNER,
         status: MemberStatus.ACTIVE,
         departmentLabel: "Academic-Leadership",
-        consultantProfileId: params.owner.consultantProfile.id,
+        ...expertSeat(params.owner.expertProfile?.id),
         payoutRecipient: PayoutRecipient.ORGANIZATION,
       },
     });
@@ -692,14 +737,15 @@ async function seedIit(params: {
 
   // Internal professors (payoutRecipient=ORGANIZATION → salaried)
   for (const prof of params.internalProfessors) {
-    if (!prof.consultantProfile) continue;
+    if (!prof.expertProfile) continue;
     await prisma.membership.create({
       data: {
         userId: prof.id,
         organizationId: org.id,
-        role: MemberRole.EXPERT,
+        role: OrgRole.MEMBER,
         status: MemberStatus.ACTIVE,
-        consultantProfileId: prof.consultantProfile.id,
+        persona: Persona.EXPERT,
+        expertProfileId: prof.expertProfile.id,
         payoutRecipient: PayoutRecipient.ORGANIZATION,
         departmentLabel: "Academic-Faculty",
       },
@@ -708,14 +754,15 @@ async function seedIit(params: {
 
   // External consultants (payoutRecipient=SELF)
   for (const ext of params.externalConsultants) {
-    if (!ext.consultantProfile) continue;
+    if (!ext.expertProfile) continue;
     await prisma.membership.create({
       data: {
         userId: ext.id,
         organizationId: org.id,
-        role: MemberRole.EXPERT,
+        role: OrgRole.MEMBER,
         status: MemberStatus.ACTIVE,
-        consultantProfileId: ext.consultantProfile.id,
+        persona: Persona.EXPERT,
+        expertProfileId: ext.expertProfile.id,
         payoutRecipient: PayoutRecipient.SELF,
         departmentLabel: "External-Panel",
       },
@@ -731,9 +778,9 @@ async function seedIit(params: {
       data: {
         userId: student.id,
         organizationId: org.id,
-        role: MemberRole.LEARNER,
+        role: OrgRole.MEMBER,
         status: MemberStatus.ACTIVE,
-        consulteeProfileId: student.consulteeProfile?.id ?? null,
+        ...learnerSeat(student.learnerProfile?.id, true),
         departmentLabel: "CSE-UG-2026",
       },
     });
@@ -752,7 +799,6 @@ async function seedIit(params: {
     data: {
       organizationId: org.id,
       accountHolderName: "IIT Madras Research Funds",
-      accountNumberEncrypted: Buffer.from("IIT-98765432100").toString("base64"),
       accountNumberLast4: "2100",
       bankName: "State Bank of India",
       ifscCode: "SBIN0001234",
@@ -771,7 +817,7 @@ async function seedIit(params: {
 // ---------------------------------------------------------------------------
 
 async function seedSoloConsultant(user: UserWithProfiles) {
-  if (!user.consultantProfile) return;
+  if (!user.expertProfile) return;
 
   const org = await createRootOrg({
     name: `${user.name}'s Coaching`,
@@ -779,6 +825,11 @@ async function seedSoloConsultant(user: UserWithProfiles) {
     canSponsor: false,
     canHost: true,
     status: OrgStatus.ACTIVE,
+    address: {
+      line1: faker.location.streetAddress(),
+      city: "Pune",
+      pincode: "411001",
+    },
     industry: "Independent Coaching",
   });
 
@@ -786,9 +837,9 @@ async function seedSoloConsultant(user: UserWithProfiles) {
     data: {
       userId: user.id,
       organizationId: org.id,
-      role: MemberRole.OWNER,
+      role: OrgRole.OWNER,
       status: MemberStatus.ACTIVE,
-      consultantProfileId: user.consultantProfile.id,
+      ...expertSeat(user.expertProfile?.id),
       payoutRecipient: PayoutRecipient.SELF,
     },
   });
@@ -833,7 +884,7 @@ async function seedConsentArtifacts(users: UserWithProfiles[]) {
 }
 
 // ---------------------------------------------------------------------------
-// Tour owner — dedicated ORG_WORKSPACE with deterministic credentials (#723)
+// Tour owner — dedicated ORG_OPERATOR with deterministic credentials
 // ---------------------------------------------------------------------------
 
 const TOUR_OWNER_EMAIL = "tour-owner@familiarise.dev";
@@ -846,7 +897,7 @@ async function seedTourOwner(): Promise<void> {
 
   // Adopt the canonical Wipro org as this owner's primary org. Skip the
   // seed if Wipro didn't materialize (smaller seed mode) — the tour
-  // matrix only needs an ORG_WORKSPACE attached to *some* seed org.
+  // matrix only needs an ORG_OPERATOR attached to *some* seed org.
   const wipro = await prisma.organization.findUnique({
     where: { slug: "wipro" },
     select: { id: true, name: true },
@@ -863,12 +914,12 @@ async function seedTourOwner(): Promise<void> {
   // 1. User row (idempotent via email upsert)
   const user = await prisma.user.upsert({
     where: { email: TOUR_OWNER_EMAIL },
-    update: { role: UserRole.ORG_WORKSPACE },
+    update: { role: PlatformRole.ORG_OPERATOR },
     create: {
       email: TOUR_OWNER_EMAIL,
       name: "Tour Owner",
       emailVerified: true,
-      role: UserRole.ORG_WORKSPACE,
+      role: PlatformRole.ORG_OPERATOR,
       onboardingCompleted: true,
       timezone: "Asia/Kolkata",
       country: "India",
@@ -899,18 +950,14 @@ async function seedTourOwner(): Promise<void> {
     });
   }
 
-  // 3. OrgWorkspaceProfile + User.orgWorkspaceProfileId link (mirror the runtime
-  // lazy-create at app/api/organizations/route.ts:288).
+  // 3. OrgWorkspaceProfile (the runtime creates it in POST /api/organizations).
   const orgWorkspace = await prisma.orgWorkspaceProfile.upsert({
     where: { userId: user.id },
     create: { userId: user.id },
     update: {},
     select: { id: true },
   });
-  await prisma.user.updateMany({
-    where: { id: user.id, orgWorkspaceProfileId: null },
-    data: { orgWorkspaceProfileId: orgWorkspace.id },
-  });
+  void orgWorkspace;
 
   // 4. OWNER membership in Wipro (idempotent — skip if already present)
   const existingMembership = await prisma.membership.findFirst({
@@ -922,7 +969,7 @@ async function seedTourOwner(): Promise<void> {
       data: {
         userId: user.id,
         organizationId: wipro.id,
-        role: MemberRole.OWNER,
+        role: OrgRole.OWNER,
         status: MemberStatus.ACTIVE,
         departmentLabel: "Tour-Owner",
         payoutRecipient: PayoutRecipient.SELF,
@@ -942,22 +989,22 @@ async function seedTourOwner(): Promise<void> {
 async function reconcileSeededIsIndependent(): Promise<void> {
   const hosted = await prisma.membership.findMany({
     where: {
-      role: MemberRole.EXPERT,
+      persona: Persona.EXPERT,
       status: MemberStatus.ACTIVE,
       organization: { canHost: true },
-      consultantProfileId: { not: null },
+      expertProfileId: { not: null },
     },
-    select: { consultantProfileId: true },
-    distinct: ["consultantProfileId"],
+    select: { expertProfileId: true },
+    distinct: ["expertProfileId"],
   });
 
   const ids = hosted
-    .map((m) => m.consultantProfileId)
+    .map((m) => m.expertProfileId)
     .filter((id): id is string => Boolean(id));
 
   if (ids.length === 0) return;
 
-  const { count } = await prisma.consultantProfile.updateMany({
+  const { count } = await prisma.expertProfile.updateMany({
     where: { id: { in: ids }, isIndependent: true },
     data: { isIndependent: false },
   });

@@ -203,12 +203,12 @@ const {
 const pendingPayment = {
   id: "pay1",
   paymentIntent: "pi_capture_1",
-  amount: 10000,
+  amountPaise: 10000,
   paymentStatus: "PENDING",
   userId: "u1",
   currency: "INR",
   appointmentId: "appt1",
-  user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+  user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
 };
 
 function orderPaidEvent(

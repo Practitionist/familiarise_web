@@ -6,16 +6,21 @@
  * a cancelled DRAFT returns all of it in the invoice PATCH route.
  */
 
-import type { Currency } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
-import { prorate } from "@/lib/payments/utils/money";
+import { istCalendarDay } from "@/lib/compliance/ist-period";
+
+/** A PO with no `validUntil`, or one whose IST calendar day has not yet ended. */
+export const unexpiredPurchaseOrder = (now: Date) =>
+  ({
+    OR: [{ validUntil: null }, { validUntil: { gte: istCalendarDay(now) } }],
+  }) satisfies Prisma.PurchaseOrderWhereInput;
 
 export async function drawPurchaseOrder(
   tx: Tx,
   input: {
     purchaseOrderId: string;
     organizationId: string;
-    currency: Currency;
     amountPaise: number;
     now: Date;
   },
@@ -25,9 +30,8 @@ export async function drawPurchaseOrder(
       id: input.purchaseOrderId,
       organizationId: input.organizationId,
       status: "ACTIVE",
-      currency: input.currency,
       remainingAmountPaise: { gte: input.amountPaise },
-      OR: [{ validUntil: null }, { validUntil: { gte: input.now } }],
+      ...unexpiredPurchaseOrder(input.now),
     },
     data: { remainingAmountPaise: { decrement: input.amountPaise } },
   });
@@ -39,7 +43,6 @@ export async function drawCoveringPurchaseOrder(
   tx: Tx,
   input: {
     organizationId: string;
-    currency: Currency;
     amountPaise: number;
     now: Date;
   },
@@ -48,9 +51,8 @@ export async function drawCoveringPurchaseOrder(
     where: {
       organizationId: input.organizationId,
       status: "ACTIVE",
-      currency: input.currency,
       remainingAmountPaise: { gte: input.amountPaise },
-      OR: [{ validUntil: null }, { validUntil: { gte: input.now } }],
+      ...unexpiredPurchaseOrder(input.now),
     },
     orderBy: { poDate: "asc" },
     select: { id: true },
@@ -64,31 +66,20 @@ export async function drawCoveringPurchaseOrder(
 }
 
 /**
- * Return the share of a PO draw a credit note frees: its total, or for a
- * tax-free commercial note its subtotal grossed up at the invoice's rate.
- * Capped at what the PO has spent, so `purchase_order_amounts_coherent` holds.
+ * Return the share of a PO draw a credit note frees: what it took off the
+ * invoice, the tax it left unreversed included. Capped at what the PO has
+ * spent, so `purchase_order_amounts_coherent` holds.
  */
 export async function restorePurchaseOrderForCredit(
   tx: Tx,
   input: {
-    invoice: {
-      purchaseOrderId: string | null;
-      totalPaise: number;
-      subtotalPaise: number;
-    };
-    credit: {
-      totalPaise: number;
-      subtotalPaise: number;
-      isCommercial: boolean;
-    };
+    invoice: { purchaseOrderId: string | null; totalPaise: number };
+    freedPaise: number;
   },
 ): Promise<number> {
-  const { invoice, credit } = input;
+  const { invoice, freedPaise } = input;
   if (!invoice.purchaseOrderId) return 0;
-  const freed = credit.isCommercial
-    ? grossedUpSubtotal(credit.subtotalPaise, invoice)
-    : credit.totalPaise;
-  const want = Math.min(freed, invoice.totalPaise);
+  const want = Math.min(freedPaise, invoice.totalPaise);
   if (want <= 0) return 0;
   // CAS on the balance read, so a concurrent draw or restore re-reads it.
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -113,19 +104,5 @@ export async function restorePurchaseOrderForCredit(
   }
   throw new Error(
     `PurchaseOrder ${invoice.purchaseOrderId} kept moving while a credit restored its draw`,
-  );
-}
-
-/** A tax-free commercial note's subtotal at the invoice's gross rate. */
-function grossedUpSubtotal(
-  subtotalPaise: number,
-  invoice: { totalPaise: number; subtotalPaise: number },
-): number {
-  if (invoice.subtotalPaise <= 0) return 0;
-  return prorate(
-    subtotalPaise,
-    invoice.totalPaise,
-    invoice.subtotalPaise,
-    "round",
   );
 }

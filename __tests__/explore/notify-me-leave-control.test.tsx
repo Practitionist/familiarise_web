@@ -12,12 +12,6 @@ jest.mock("next/navigation", () => ({
 jest.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "u-1" } }, isPending: false }),
 }));
-jest.mock("@/hooks/useCurrency", () => ({
-  useCurrency: () => ({
-    formatPrice: (p: number) => `₹${p / 100}`,
-    formatPriceExact: (p: number) => `₹${p / 100}`,
-  }),
-}));
 jest.mock("@/components/events/FreeCancellationLine", () => ({
   FreeCancellationLine: () => null,
 }));
@@ -41,7 +35,7 @@ function webinar(isWaiting: boolean) {
     <ClientWebinarRegistration
       webinarPlanId="plan-1"
       webinarId="web-1"
-      price={50_000}
+      pricePaise={50_000}
       nextSessionDate={startsAt}
       sessionStatus="Upcoming"
       isRegistered={false}
@@ -86,7 +80,7 @@ it("keeps the leave control on a class batch that has a seat again", () => {
       plan={
         {
           id: "plan-1",
-          price: 50_000,
+          pricePaise: 50_000,
           maxParticipants: 2,
           classes: [
             {

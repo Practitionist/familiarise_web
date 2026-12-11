@@ -120,13 +120,13 @@ const quarterlySummarySchema = z.object({
 
 const consultantBreakdownSchema = z.object({
   deducteeKey: z.string(),
-  consultantProfileId: z.string().nullable(),
+  expertProfileId: z.string().nullable(),
   organizationId: z.string().nullable(),
   userId: z.string().nullable(),
   consultantName: z.string().nullable(),
   consultantEmail: z.string().nullable(),
   panLast4: z.string().nullable(),
-  panVerified: z.boolean(),
+  isPanVerified: z.boolean(),
   /** Paise. */
   totalCredited: z.number(),
   /** Paise. */
@@ -239,7 +239,7 @@ function RecordFilingDialog({
   const [filingDate, setFilingDate] = useState(() => istDateKey(new Date()));
   const [ackNumber, setAckNumber] = useState("");
   const [reason, setReason] = useState("");
-  const [reportedInForm26Q, setReportedInForm26Q] = useState(true);
+  const [isReportedInForm26Q, setReportedInForm26Q] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const filingMutation = useMutation({
@@ -248,7 +248,7 @@ function RecordFilingDialog({
       quarter: number;
       filingDate: string;
       ackNumber?: string;
-      reportedInForm26Q: boolean;
+      isReportedInForm26Q: boolean;
       reason: string;
     }) => {
       const res = await fetch("/api/admin/tds", {
@@ -320,7 +320,7 @@ function RecordFilingDialog({
               Form 26Q (Form 140) Status
             </Label>
             <Select
-              value={reportedInForm26Q ? "FILED" : "PENDING"}
+              value={isReportedInForm26Q ? "FILED" : "PENDING"}
               onValueChange={(v) => setReportedInForm26Q(v === "FILED")}
             >
               <SelectTrigger id="tds-reported-flag">
@@ -364,7 +364,7 @@ function RecordFilingDialog({
                 quarter,
                 filingDate,
                 ackNumber: ackNumber.trim() || undefined,
-                reportedInForm26Q,
+                isReportedInForm26Q,
                 reason: reason.trim(),
               });
             }}
@@ -505,7 +505,7 @@ export default function AdminTDSPage() {
         selectedFY,
         c.consultantName ?? "Unnamed Expert",
         c.consultantEmail ?? "",
-        c.userId ?? c.consultantProfileId ?? "",
+        c.userId ?? c.expertProfileId ?? "",
         c.panLast4 ? `XXXXXX${c.panLast4}` : "Missing",
         (c.totalCredited / 100).toFixed(2),
         (c.totalTDS / 100).toFixed(2),
@@ -696,7 +696,7 @@ export default function AdminTDSPage() {
           perPage={CONSULTANTS_PAGE_SIZE}
           rowKey={(c) =>
             c.deducteeKey ??
-            c.consultantProfileId ??
+            c.expertProfileId ??
             c.userId ??
             String(c.totalCredited)
           }
@@ -768,7 +768,7 @@ function buildConsultantTdsColumns(basePath: string) {
             </Link>
           ) : (
             <span className="font-medium">
-              {c.consultantName || c.consultantProfileId || "—"}
+              {c.consultantName || c.expertProfileId || "—"}
             </span>
           )}
           {c.consultantEmail && (
@@ -783,7 +783,7 @@ function buildConsultantTdsColumns(basePath: string) {
         c.panLast4 ? (
           <span className="font-mono text-xs">
             XXXXXX{c.panLast4}{" "}
-            {c.panVerified && (
+            {c.isPanVerified && (
               <Badge variant="outline" className="ml-1 text-[10px]">
                 Verified
               </Badge>

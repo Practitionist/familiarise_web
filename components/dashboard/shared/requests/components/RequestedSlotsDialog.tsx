@@ -233,7 +233,7 @@ export function RequestedSlotsDialog({
       setValidationResult(null);
 
       const eventType =
-        requestType === AppointmentsType.SUBSCRIPTION
+        requestType === AppointmentsType.MENTORSHIP
           ? "subscription"
           : "consultation";
 

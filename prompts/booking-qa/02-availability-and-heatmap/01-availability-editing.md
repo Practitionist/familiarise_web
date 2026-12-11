@@ -136,7 +136,7 @@ Rules for this file:
 
 **Steps (as H4, `evaluate_script`):**
 
-1. POST `/api/scheduling/availability/custom` with `{ consultantProfileId: H4, startsAt: "<D+8>T04:30:00Z", endsAt: "<D+8>T06:30:00Z" }`. Keep `data.id` as A.
+1. POST `/api/scheduling/availability/custom` with `{ expertProfileId: H4, startsAt: "<D+8>T04:30:00Z", endsAt: "<D+8>T06:30:00Z" }`. Keep `data.id` as A.
 2. POST the adjacent `06:30Z`–`08:30Z` on D+8.
 3. POST an overlapping `05:30Z`–`07:30Z` on D+8.
 4. POST an off-grid `04:45Z`–`06:45Z` on D+9.

@@ -23,11 +23,11 @@ jest.mock("../../lib/prisma", () => ({
         id: "appt-1",
         appointmentType: mockConduct.type,
         classId: null,
-        subscriptionId: null,
+        mentorshipId: null,
         occurrences: [],
         _count: { occurrences: 0 },
-        payment: [],
-        webinar: { webinarPlan: { price: mockConduct.price } },
+        payments: [],
+        webinar: { webinarPlan: { pricePaise: mockConduct.price } },
         class: null,
         participants: [
           ...(mockConduct.freeRemoved
@@ -38,8 +38,8 @@ jest.mock("../../lib/prisma", () => ({
                   removedByUserId: "host-1",
                   payment: {
                     paymentIntent: "free_1",
-                    amount: 0,
-                    originalAmount: 0,
+                    amountPaise: 0,
+                    originalAmountPaise: 0,
                   },
                 },
               ]
@@ -50,8 +50,8 @@ jest.mock("../../lib/prisma", () => ({
             removedByUserId: null,
             payment: {
               paymentIntent: "order_1",
-              amount: 50_000,
-              originalAmount: 50_000,
+              amountPaise: 50_000,
+              originalAmountPaise: 50_000,
             },
           },
           {
@@ -60,8 +60,8 @@ jest.mock("../../lib/prisma", () => ({
             removedByUserId: null,
             payment: {
               paymentIntent: "order_2",
-              amount: 50_000,
-              originalAmount: 50_000,
+              amountPaise: 50_000,
+              originalAmountPaise: 50_000,
             },
           },
         ],
@@ -125,5 +125,18 @@ it("offers a free seat on an event since priced the support path, as checkout wo
   const view = await readBookingOps("appt-1");
   expect(view?.removedSeats).toEqual([
     expect.objectContaining({ userId: "u-free", paidSeat: true }),
+  ]);
+});
+
+it("keeps a free seat on a still-free event free", async () => {
+  Object.assign(mockConduct, {
+    standing: false,
+    type: "WEBINAR",
+    freeRemoved: true,
+    price: 0,
+  });
+  const view = await readBookingOps("appt-1");
+  expect(view?.removedSeats).toEqual([
+    expect.objectContaining({ userId: "u-free", paidSeat: false }),
   ]);
 });

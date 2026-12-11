@@ -16,6 +16,8 @@ type RefundRow = {
   dedupeKey: string | null;
   refundId: string;
   metadata: Record<string, unknown>;
+  /** The seat decision column; null until the refund settles with an intent. */
+  endsSeat: boolean | null;
 };
 const mockState = {
   refunds: [] as RefundRow[],
@@ -37,13 +39,11 @@ const live = () =>
 const paymentRow = () => ({
   id: "pay-1",
   userId: "buyer-1",
-  amount: 50_000,
+  amountPaise: 50_000,
   currency: "INR",
   paymentStatus: "SUCCEEDED",
   paymentGateway: "RAZORPAY",
   paymentIntent: "pay_abc",
-  displayCurrencyAtCheckout: null,
-  exchangeRateAtCheckout: null,
   organizationId: null,
   refundOwedKey: null,
   refunds: mockState.refunds.map((r) => ({
@@ -214,6 +214,7 @@ const reserved = (
     dedupeKey: `ops:${id}`,
     refundId: `rfnd_${id}`,
     metadata: { source: "app", seatIntent: seatIntentOf(intent) },
+    endsSeat: null,
   };
   mockState.refunds.push(row);
   return row;
@@ -269,7 +270,9 @@ it("an ambiguous gateway error keeps the intent on the PENDING row; a replay tou
   // The webhook settles it: the decision, the stamp and the revocation intent share its transaction.
   const { tx, seat } = await settle(own?.id ?? "");
   expect(seat?.endsSeat).toBe(true);
-  expect(own?.metadata).toMatchObject({ endsSeat: true });
+  // The decision is the column, never a metadata key.
+  expect(own?.endsSeat).toBe(true);
+  expect(own?.metadata).not.toHaveProperty("endsSeat");
   expect(mockStampSeat).toHaveBeenCalledWith(
     tx,
     { paymentId: "pay-1" },
@@ -292,7 +295,7 @@ it.each<[string, "SUCCEEDED" | "FAILED", boolean]>([
     reserved("r-100", 10_000, { keepSeatIfPartial: true });
 
     expect((await settle("r-100")).seat?.endsSeat).toBe(false);
-    expect(row("r-100")?.metadata).toMatchObject({ endsSeat: false });
+    expect(row("r-100")?.endsSeat).toBe(false);
     expect(mockStampSeat).not.toHaveBeenCalled();
 
     // A FAILED ₹400 has nothing left to settle; a SUCCEEDED one settles and decides.
@@ -341,7 +344,7 @@ it("a keepSeat refund of the whole payment keeps the seat when it settles", asyn
   reserved("r-500", 50_000, { keepSeat: true });
 
   expect((await settle("r-500")).seat?.endsSeat).toBe(false);
-  expect(row("r-500")?.metadata).toMatchObject({ endsSeat: false });
+  expect(row("r-500")?.endsSeat).toBe(false);
   expect(mockStampSeat).not.toHaveBeenCalled();
 });
 
@@ -363,9 +366,12 @@ it("a stored decision is answered as is, and nothing is applied again", async ()
   await settle("r-500");
   jest.clearAllMocks();
 
+  // The decision is read back from the column; a recompute would see the full refund and agree, so flip it to prove the read.
+  const stored = row("r-500");
+  if (stored) stored.endsSeat = false;
   await expect(
     prisma.$transaction((tx: Tx) => settleRefundSeatTx(tx, "r-500")),
-  ).resolves.toEqual({ endsSeat: true, revocationGeneration: null });
+  ).resolves.toEqual({ endsSeat: false, revocationGeneration: null });
   expect(mockStampSeat).not.toHaveBeenCalled();
   expect(mockIntentInTx).not.toHaveBeenCalled();
 });
@@ -397,6 +403,7 @@ const webhookSettlesFirst = () => {
     dedupeKey: null,
     refundId: "rfnd_web",
     metadata: {},
+    endsSeat: null,
   });
 };
 
@@ -420,8 +427,8 @@ it("a webhook row that settled before our bind inherits the reservation's intent
         keepSeat: false,
         keepSeatIfPartial: false,
       },
-      endsSeat: true,
     }),
+    endsSeat: true,
   });
   expect(mockStampSeat).toHaveBeenCalledTimes(1);
   expect(mockIntentInTx).toHaveBeenCalledWith(expect.anything(), {

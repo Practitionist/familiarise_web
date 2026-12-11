@@ -13,12 +13,12 @@ const futureEnd = new Date(futureStart.getTime() + 60 * 60 * 1000);
 function consultationDetail(
   overrides: Partial<{
     consultationId: string;
-    consultantProfileId: string;
+    expertProfileId: string;
   }> = {},
 ): TAppointmentDetail {
   const consultationId =
     overrides.consultationId ?? "329c0b89-0648-4f8e-82e4-25811cdea440";
-  const consultantProfileId = overrides.consultantProfileId ?? "cp-uuid-1";
+  const consultantProfileId = overrides.expertProfileId ?? "cp-uuid-1";
   return {
     appointment: {
       id: "appt-uuid-1",
@@ -45,14 +45,14 @@ function consultationDetail(
         consultationPlan: {
           title: "Career chat",
           durationInHours: 2,
-          consultantProfile: {
+          expertProfile: {
             id: consultantProfileId,
             userId: "user-consultant-1",
             user: { id: "user-consultant-1", name: "Expert", image: null },
           },
         },
       },
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
       trial: null,
@@ -65,7 +65,7 @@ function subscriptionDetail(): TAppointmentDetail {
   return {
     appointment: {
       id: "appt-sub-1",
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       occurrences: [
         {
           id: "slot-s1",
@@ -79,17 +79,17 @@ function subscriptionDetail(): TAppointmentDetail {
         },
       ],
       consultation: null,
-      subscription: {
+      mentorship: {
         id: "clxxxxxxxxxxxxxxxxxxxxxxx",
         requestedBy: {
           id: "consultee-1",
           userId: "user-consultee-1",
           user: { id: "user-consultee-1", name: "Buyer", image: null },
         },
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Weekly coaching",
           sessionDurationInHours: 1,
-          consultantProfile: {
+          expertProfile: {
             id: "cp-uuid-1",
             userId: "user-consultant-1",
             user: { id: "user-consultant-1", name: "Expert", image: null },
@@ -125,10 +125,10 @@ describe("buildRescheduleSubject event context", () => {
   });
 
   it("returns null when there is no consultant to draw a grid for", () => {
-    const detail = consultationDetail({ consultantProfileId: "" });
+    const detail = consultationDetail({ expertProfileId: "" });
     // Empty consultant id → falsy → null
     (
-      detail.appointment.consultation!.consultationPlan!.consultantProfile as {
+      detail.appointment.consultation!.consultationPlan!.expertProfile as {
         id: string;
       }
     ).id = "";

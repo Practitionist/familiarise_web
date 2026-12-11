@@ -37,6 +37,7 @@ import {
   DIGITAL_PRODUCT_SALE_PREFIX,
   notSettledElsewhereWhere,
 } from "@/lib/payments/webhooks/auto-refund-marker";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /** The `SystemEvent.category` every orphaned-payment row is filed under. */
 const EVENT_CATEGORY = "PAYMENT";
@@ -88,7 +89,7 @@ export interface OrphanedPaymentsAlertResult {
   orphanedPayments: Array<{
     id: string;
     paymentIntent: string | null;
-    amount: number;
+    amountPaise: number;
     currency: string;
     gateway: string;
     userEmail: string | null;
@@ -118,8 +119,7 @@ async function recordOrphanedPayment(payment: {
   id: string;
   paymentIntent: string | null;
   gatewayPaymentId: string | null;
-  amount: number;
-  currency: string;
+  amountPaise: number;
   paymentGateway: string;
   createdAt: Date;
   user: { email: string | null; name: string | null } | null;
@@ -139,7 +139,7 @@ async function recordOrphanedPayment(payment: {
     severity: "ERROR",
     message:
       `SUCCEEDED payment ${payment.id} has no appointment — ` +
-      `customer charged ${payment.currency} ${(payment.amount / 100).toFixed(2)} and nothing was booked`,
+      `customer charged ${SETTLEMENT_CURRENCY} ${(payment.amountPaise / 100).toFixed(2)} and nothing was booked`,
     context: {
       paymentId: payment.id,
       // The gateway ids are what an operator reconciles against; without them
@@ -147,8 +147,8 @@ async function recordOrphanedPayment(payment: {
       paymentIntent: payment.paymentIntent,
       gatewayPaymentId: payment.gatewayPaymentId,
       gateway: payment.paymentGateway,
-      amountPaise: Number(payment.amount),
-      currency: payment.currency,
+      amountPaise: Number(payment.amountPaise),
+      currency: SETTLEMENT_CURRENCY,
       // Present in the row, never rendered to an org, so the PII boundary the
       // SystemEvent docstring draws holds.
       userEmail: payment.user?.email ?? null,
@@ -210,7 +210,7 @@ async function alertOrphanedPaymentsUnlocked(
           0,
         )
       : 0;
-    return refundedAmount < payment.amount;
+    return refundedAmount < payment.amountPaise;
   });
 
   const sideChargeCount = await prisma.payment.count({
@@ -232,7 +232,7 @@ async function alertOrphanedPaymentsUnlocked(
 
   // Format for logging and return
   const formattedOrphaned = orphanedPayments.map((payment) => {
-    totalAmount += payment.amount;
+    totalAmount += payment.amountPaise;
     criticalCount++;
 
     // Log each orphaned payment as CRITICAL. The log is kept as the tail of the
@@ -243,7 +243,7 @@ async function alertOrphanedPaymentsUnlocked(
       `   User: ${payment.user?.name || "Unknown"} (${payment.user?.email || "no email"})`,
     );
     console.error(
-      `   Amount: ${payment.currency} ${(payment.amount / 100).toFixed(2)}`,
+      `   Amount: ${SETTLEMENT_CURRENCY} ${(payment.amountPaise / 100).toFixed(2)}`,
     );
     console.error(`   Gateway: ${payment.paymentGateway}`);
     console.error(`   Payment Intent: ${payment.paymentIntent}`);
@@ -254,8 +254,8 @@ async function alertOrphanedPaymentsUnlocked(
     return {
       id: payment.id,
       paymentIntent: payment.paymentIntent,
-      amount: payment.amount,
-      currency: payment.currency,
+      amountPaise: payment.amountPaise,
+      currency: SETTLEMENT_CURRENCY,
       gateway: payment.paymentGateway,
       userEmail: payment.user?.email || null,
       createdAt: payment.createdAt,
@@ -336,11 +336,4 @@ async function alertOrphanedPaymentsUnlocked(
     errors,
     timestamp: new Date().toISOString(),
   };
-}
-
-/**
- * Disconnect from database - call this when done
- */
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

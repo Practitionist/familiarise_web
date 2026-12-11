@@ -8,10 +8,10 @@
  * leaving controls missing with no reason.
  */
 
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 import type { OrgSurface } from "@/lib/auth/org-permissions";
 
-let mockRole: MemberRole = "MANAGER";
+let mockRole: OrgRole = "MANAGER";
 
 // The real permission matrix, with the viewer's role swapped per test.
 jest.mock("../../app/dashboard/organization/[orgId]/useOrgRole", () => {
@@ -22,7 +22,8 @@ jest.mock("../../app/dashboard/organization/[orgId]/useOrgRole", () => {
     useOrgRole: () => ({
       role: mockRole,
       isLoading: false,
-      can: (surface: OrgSurface) => hasOrgPermission(mockRole, surface),
+      can: (surface: OrgSurface) =>
+        hasOrgPermission({ role: mockRole }, surface),
     }),
     useRequireOrgAccess: () => ({ allowed: true, isLoading: false }),
   };
@@ -145,7 +146,7 @@ describe("Billing for a reader without billing.manage", () => {
   const READ_ONLY_LINE =
     "Paying or requesting an invoice needs the Owner or Billing admin role";
 
-  it.each<MemberRole>(["MANAGER", "MAINTAINER"])(
+  it.each<OrgRole>(["MANAGER", "MAINTAINER"])(
     "tells a %s who can act",
     async (role) => {
       mockRole = role;

@@ -105,14 +105,14 @@ async function seedConsultation() {
 }
 
 /** What the buyer's checkout left: their payment rows and the consultations holding the host's time. */
-async function leftBehind(userId: string, consulteeProfileId: string) {
+async function leftBehind(userId: string, learnerProfileId: string) {
   return {
     payments: await prisma.payment.findMany({
       where: { userId },
       select: { paymentIntent: true, paymentStatus: true },
     }),
     holds: await prisma.consultation.count({
-      where: { requestedById: consulteeProfileId },
+      where: { requestedById: learnerProfileId },
     }),
   };
 }
@@ -126,10 +126,10 @@ describe("a card checkout whose gateway order already exists", () => {
     const orderId = orderAnsweredLeaving(deadline, 1_500);
 
     await expect(
-      handleCheckout(input, buyer.userId, false, "IN", {}, deadline),
+      handleCheckout(input, buyer.userId, false, {}, deadline),
     ).rejects.toBeInstanceOf(CheckoutDeadlineError);
 
-    expect(await leftBehind(buyer.userId, buyer.consulteeProfileId)).toEqual({
+    expect(await leftBehind(buyer.userId, buyer.learnerProfileId)).toEqual({
       payments: [{ paymentIntent: orderId, paymentStatus: "EXPIRED" }],
       holds: 0,
     });
@@ -157,13 +157,12 @@ describe("a card checkout whose gateway order already exists", () => {
       consultationCheckout(plan.id, futureAt(5, 11), `slow-${randomUUID()}`),
       buyer.userId,
       false,
-      "IN",
       {},
       deadline,
     ).catch((error: unknown) => error);
 
     expect(isTransactionExpired(failure)).toBe(true);
-    expect(await leftBehind(buyer.userId, buyer.consulteeProfileId)).toEqual({
+    expect(await leftBehind(buyer.userId, buyer.learnerProfileId)).toEqual({
       payments: [{ paymentIntent: orderId, paymentStatus: "EXPIRED" }],
       holds: 0,
     });
@@ -181,7 +180,7 @@ it("a gateway order that answers after its wait leaves no row and no hold to swe
     ),
   ).rejects.toBeInstanceOf(CheckoutDeadlineError);
 
-  expect(await leftBehind(buyer.userId, buyer.consulteeProfileId)).toEqual({
+  expect(await leftBehind(buyer.userId, buyer.learnerProfileId)).toEqual({
     payments: [],
     holds: 0,
   });
@@ -231,7 +230,6 @@ it("a paid seat whose commit the deadline refuses writes nothing, so the same ke
       seatCheckoutInput(webinar, key),
       buyer.userId,
       false,
-      "IN",
       {},
       deadline,
     ),

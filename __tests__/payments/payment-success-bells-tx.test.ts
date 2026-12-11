@@ -53,10 +53,10 @@ const APPOINTMENT_ROW = {
   consultation: {
     consultationPlan: {
       title: "Intro call",
-      consultantProfile: { user: { id: "host-1", name: "Arjun" } },
+      expertProfile: { user: { id: "host-1", name: "Arjun" } },
     },
   },
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,
@@ -65,9 +65,9 @@ const APPOINTMENT_ROW = {
 const PAYMENT = {
   id: "pay-1",
   userId: "booker-1",
-  amount: 150_000,
+  amountPaise: 150_000,
   currency: "INR",
-  user: { id: "booker-1", name: "Riya", consulteeProfile: null },
+  user: { id: "booker-1", name: "Riya", learnerProfile: null },
 } as unknown as PaymentWithUser;
 
 function confirmationTx() {

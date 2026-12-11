@@ -84,7 +84,7 @@ type Rows = Parameters<typeof serve>[0];
 function serveRows(consultations: Rows, subscriptions: Rows) {
   const models = {
     consultation: serve(consultations),
-    subscription: serve(subscriptions),
+    mentorship: serve(subscriptions),
     trial: serve([]),
   };
   for (const [model, rows] of Object.entries(models)) {
@@ -97,7 +97,7 @@ const readTab = async (type: InboxType): Promise<RequestsInboxPayload> =>
   JSON.parse(
     JSON.stringify(
       await readRequestsInbox({
-        consultantProfileId: CP,
+        expertProfileId: CP,
         type,
         sort: "priority",
         page: 1,
@@ -119,8 +119,8 @@ function serveRoute(body?: unknown) {
 beforeEach(() => {
   serveRows([], [paidUnallocatedSubscription]);
   db.membership.findMany.mockResolvedValue([]);
-  db.consultantProfile = {
-    findUnique: jest.fn(async () => ({ acceptingRequests: true })),
+  db.expertProfile = {
+    findUnique: jest.fn(async () => ({ isAcceptingRequests: true })),
   };
   serveRoute();
 });
@@ -137,7 +137,7 @@ const renderWithQueries = (ui: ReactElement) =>
   );
 
 async function renderPreview() {
-  renderWithQueries(<RequestsInboxPreview consultantProfileId={CP} />);
+  renderWithQueries(<RequestsInboxPreview expertProfileId={CP} />);
   // Two reads in a row: the subscription tab waits on the consultation counts.
   await waitFor(
     () => expect(screen.queryByText("Loading requests")).toBeNull(),
@@ -174,7 +174,7 @@ async function openRequests(search: Record<string, string> = {}) {
 }
 
 it("lists the paid plan the Home count includes", async () => {
-  expect(await countRequestsToAnswer({ consultantProfileId: CP })).toBe(1);
+  expect(await countRequestsToAnswer({ expertProfileId: CP })).toBe(1);
   await renderPreview();
   expect(screen.queryByText("No requests to answer")).toBeNull();
   expect(screen.getByText(/Weekly coaching/)).toBeTruthy();
@@ -186,7 +186,7 @@ describe("a pay link waiting on its buyer beside an unplaced paid plan", () => {
   );
 
   it("is counted once, and Home lists only the plan", async () => {
-    expect(await countRequestsToAnswer({ consultantProfileId: CP })).toBe(1);
+    expect(await countRequestsToAnswer({ expertProfileId: CP })).toBe(1);
     await renderPreview();
     expect(screen.getByText(/Weekly coaching/)).toBeTruthy();
     expect(screen.queryByText(/Career chat/)).toBeNull();
@@ -208,8 +208,8 @@ describe("a pay link waiting on its buyer beside an unplaced paid plan", () => {
 it("leaves out the expert's own move with times, as the count does", async () => {
   serveRows(
     [
-      movingConsultation("CONSULTANT", true),
-      { ...movingConsultation("CONSULTEE", true), id: "c-learner-move" },
+      movingConsultation("EXPERT", true),
+      { ...movingConsultation("LEARNER", true), id: "c-learner-move" },
     ],
     [],
   );
@@ -222,7 +222,7 @@ it("leaves out the expert's own move with times, as the count does", async () =>
 describe("the tab a Requests link without `type` opens", () => {
   it("is the first tab with rows when nothing waits on the expert", async () => {
     serveRows([awaitingConsultation], []);
-    expect(await countRequestsToAnswer({ consultantProfileId: CP })).toBe(0);
+    expect(await countRequestsToAnswer({ expertProfileId: CP })).toBe(0);
     expect((await openRequests()).landingType).toBe("consultation");
     expect(
       landingInboxType(
@@ -292,7 +292,7 @@ describe("an inbox body the renderers cannot draw", () => {
 
   it("shows Retry on Home's card", async () => {
     serveRoute(await truncated());
-    renderWithQueries(<RequestsInboxPreview consultantProfileId={CP} />);
+    renderWithQueries(<RequestsInboxPreview expertProfileId={CP} />);
     expect(
       await screen.findByText("Requests could not be read.", undefined, {
         timeout: 5000,
@@ -305,7 +305,7 @@ describe("an inbox body the renderers cannot draw", () => {
     stubDesktopMatchMedia();
     serveRoute(await truncated());
     renderWithQueries(
-      <RequestsInbox consultantProfileId={CP} viewerZone="Asia/Kolkata" />,
+      <RequestsInbox expertProfileId={CP} viewerZone="Asia/Kolkata" />,
     );
     expect(
       await screen.findByText("Requests could not be read.", undefined, {

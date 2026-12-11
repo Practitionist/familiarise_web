@@ -159,7 +159,7 @@ describe("core checkout/refund client (lib/payments/core/razorpay.ts)", () => {
   });
 
   it.each(["RAZORPAYX_KEY_ID", "RAZORPAY_KEY_ID"] as const)(
-    "live RazorpayX key via %s without the egress proxy → boots, reports once, payouts still refuse",
+    "live RazorpayX key via %s without the egress proxy → boots with no Sentry report, payouts still refuse",
     async (keyVar) => {
       delete process.env.RAZORPAYX_KEY_ID;
       process.env[keyVar] = "rzp_live_xkey";
@@ -171,11 +171,7 @@ describe("core checkout/refund client (lib/payments/core/razorpay.ts)", () => {
       }));
 
       expect(() => requireCoreModule()).not.toThrow();
-      requireCoreModule();
-      expect(report).toHaveBeenCalledTimes(1);
-      expect(report.mock.calls[0][0]).toMatchObject({
-        code: "RAZORPAYX_EGRESS_NOT_CONFIGURED",
-      });
+      expect(report).not.toHaveBeenCalled();
 
       const { RazorpayPayoutsService } = requirePayoutsFactory();
       await expect(
@@ -223,7 +219,7 @@ describe("RazorpayX payouts client (lib/payments/payouts/razorpay-payouts.ts)", 
     expect(thrown.code).toBe("RAZORPAYX_TEST_KEYS_IN_LIVE_MODE");
   });
 
-  it("ENABLE_LIVE_PAYOUTS=true + test key arriving via the RAZORPAY_KEY_ID fallback → throws too", () => {
+  it("ENABLE_LIVE_PAYOUTS=true never falls back to the collection key, test or live", () => {
     process.env.ENABLE_LIVE_PAYOUTS = "true";
     seedPayoutCreds("fallback");
 
@@ -231,9 +227,8 @@ describe("RazorpayX payouts client (lib/payments/payouts/razorpay-payouts.ts)", 
       requirePayoutsFactory().getRazorpayPayoutsService(),
     );
 
-    expect(thrown.message).toMatch(/falling back to RAZORPAY_KEY_ID/);
-    expect(thrown.message).toMatch(/rzp_test_via_fallback/);
-    expect(thrown.code).toBe("RAZORPAYX_TEST_KEYS_IN_LIVE_MODE");
+    expect(thrown.message).toMatch(/RAZORPAYX_KEY_ID/);
+    expect(thrown.code).toBe("RAZORPAYX_LIVE_SETTINGS_MISSING");
   });
 
   it("flag off + test key → constructs fine (dev/preview/sandbox-smoke posture)", () => {

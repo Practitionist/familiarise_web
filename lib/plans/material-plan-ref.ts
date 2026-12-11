@@ -9,11 +9,11 @@ import { batchLabel, scopeLabel, scopeOf } from "./material-scope";
  */
 
 export type MaterialPlanType =
-  "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS";
+  "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
 
 export interface MaterialPlanRefInput {
   consultationPlan?: { id: string; title: string } | null;
-  subscriptionPlan?: { id: string; title: string } | null;
+  mentorshipPlan?: { id: string; title: string } | null;
   webinarPlan?: { id: string; title: string } | null;
   classPlan?: { id: string; title: string } | null;
 }
@@ -34,11 +34,11 @@ export function resolveMaterialPlanRef(
       planType: "CONSULTATION",
     };
   }
-  if (material.subscriptionPlan) {
+  if (material.mentorshipPlan) {
     return {
-      planId: material.subscriptionPlan.id,
-      title: material.subscriptionPlan.title,
-      planType: "SUBSCRIPTION",
+      planId: material.mentorshipPlan.id,
+      title: material.mentorshipPlan.title,
+      planType: "MENTORSHIP",
     };
   }
   if (material.webinarPlan) {

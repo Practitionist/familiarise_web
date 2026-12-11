@@ -5,7 +5,7 @@ SET LOCAL lock_timeout = '3s';
 
 -- CreateTable
 CREATE TABLE "OrgDataExportArtifact" (
-    "exportJobId" TEXT NOT NULL,
+    "exportJobId" UUID NOT NULL,
     "attemptStartedAt" TIMESTAMPTZ(3) NOT NULL,
     "bucket" TEXT NOT NULL,
     "storagePath" TEXT NOT NULL,

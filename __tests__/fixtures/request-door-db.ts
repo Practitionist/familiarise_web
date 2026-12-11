@@ -3,7 +3,7 @@ import { namedWeeklyWindow } from "./request-door-hours";
 /** The expert as the request route reads them; read through a getter, so a case's edit is seen. */
 export interface RequestDoorProfile {
   id: string;
-  acceptingRequests: boolean;
+  isAcceptingRequests: boolean;
   verificationStatus: string;
   deletedAt: Date | null;
   bookingMode: "REQUEST" | "INSTANT";
@@ -15,7 +15,7 @@ export interface RequestDoorProfile {
 export function requestDoorProfile(): RequestDoorProfile {
   return {
     id: "cp_1",
-    acceptingRequests: true,
+    isAcceptingRequests: true,
     verificationStatus: "VERIFIED",
     deletedAt: null,
     bookingMode: "REQUEST",
@@ -39,15 +39,15 @@ export function requestDoorDb(
   const created = () => ({
     id: "req_1",
     requestedAt: new Date(),
-    consultationPlan: { title: "Plan", consultantProfile: profileOf() },
+    consultationPlan: { title: "Plan", expertProfile: profileOf() },
     requestedBy: { user: { name: "Sam" } },
     appointment: { id: "apt_1", organizationId: null, occurrences: [] },
   });
   const db: Record<string, unknown> = {
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: jest.fn(async () => ({ id: "cs_1", user: {} })),
     },
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async () => ({
         bookingMode: profileOf().bookingMode,
       })),
@@ -57,12 +57,12 @@ export function requestDoorDb(
       findFirst: jest.fn(async () => ({
         id: "plan_1",
         title: "Plan",
-        consultantProfileId: profileOf().id,
+        expertProfileId: profileOf().id,
         visibility: "PUBLIC",
         organizationId: null,
         archivedAt: null,
         // A snapshot: what the route read before its locks.
-        consultantProfile: { ...profileOf() },
+        expertProfile: { ...profileOf() },
       })),
     },
     consultation: {
@@ -70,14 +70,14 @@ export function requestDoorDb(
       create: jest.fn(async () => created()),
       findUnique: jest.fn(async () => null),
     },
-    subscription: { count: (...a: unknown[]) => counts.subscription(...a) },
+    mentorship: { count: (...a: unknown[]) => counts.subscription(...a) },
     trial: { count: (...a: unknown[]) => counts.trial(...a) },
     // The share-locked standing read answers with the profile's own facts.
     $queryRaw: jest.fn(async () => [
       {
         verificationStatus: profileOf().verificationStatus,
         deletedAt: profileOf().deletedAt,
-        acceptingRequests: profileOf().acceptingRequests,
+        isAcceptingRequests: profileOf().isAcceptingRequests,
         bookingMode: profileOf().bookingMode,
         maxOpenRequests: profileOf().maxOpenRequests,
       },

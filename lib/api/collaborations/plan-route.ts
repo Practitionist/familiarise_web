@@ -75,7 +75,7 @@ export function planCollaborationHandlers(planType: PlanType) {
 
       const data = await inviteCollaborator({
         ref,
-        consultantProfileId: body.consultantProfileId,
+        expertProfileId: body.expertProfileId,
         role: body.role,
         sharePercent: body.sharePercent,
         invitedByProfileId: access.callerProfileId,

@@ -22,18 +22,18 @@ const routeFile = (url: string) =>
   );
 
 const proposal = (initiatorRole: RescheduleSide, times = 1) => ({
-  initiatedById: initiatorRole === "CONSULTANT" ? "expert" : "learner",
+  initiatedById: initiatorRole === "EXPERT" ? "expert" : "learner",
   initiatorRole,
   proposedTimes: Array.from({ length: times }, () => ({})),
 });
 
 describe("reschedule answers: what each viewer may send", () => {
   it.each([
-    ["learner", "CONSULTEE", "CONSULTANT", ["accept", "decline"]],
-    ["expert", "CONSULTANT", "CONSULTANT", ["withdraw"]],
-    ["expert", "CONSULTANT", "CONSULTEE", ["accept", "decline"]],
-    ["learner", "CONSULTEE", "CONSULTEE", ["withdraw"]],
-    ["operator", null, "CONSULTANT", []],
+    ["learner", "LEARNER", "EXPERT", ["accept", "decline"]],
+    ["expert", "EXPERT", "EXPERT", ["withdraw"]],
+    ["expert", "EXPERT", "LEARNER", ["accept", "decline"]],
+    ["learner", "LEARNER", "LEARNER", ["withdraw"]],
+    ["operator", null, "EXPERT", []],
   ] as const)(
     "%s (%s) on a %s proposal may send %j",
     (viewerId, viewerSide, initiatorRole, expected) => {
@@ -60,8 +60,8 @@ describe("reschedule answers: what each viewer may send", () => {
   it("a preference-only proposal can be declined, not accepted; a suspended member sends nothing", () => {
     const input = {
       viewerId: "learner",
-      viewerSide: "CONSULTEE" as const,
-      proposal: proposal("CONSULTANT", 0),
+      viewerSide: "LEARNER" as const,
+      proposal: proposal("EXPERT", 0),
     };
     expect(rescheduleAnswersFor(input)).toEqual(["decline"]);
     expect(rescheduleAnswersFor({ ...input, readOnly: true })).toEqual([]);

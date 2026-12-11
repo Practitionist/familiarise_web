@@ -13,6 +13,7 @@ import {
   presentationBadge,
 } from "@/lib/dashboard/earnings-state";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 type PageProps = {
   params: Promise<{ consultantId: string; payoutId: string }>;
@@ -40,16 +41,17 @@ export default async function PayoutDetailPage({
 
   const payout = await readConsultantPayoutDetail({
     payoutId,
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
   });
   if (!payout) notFound();
 
-  const money = (paise: number) => formatCurrencyAmount(paise, payout.currency);
+  const money = (paise: number) =>
+    formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
   const presentation = derivePayoutPresentation({
     status: payout.status,
-    amount: payout.amountPaise,
-    tdsDeducted: payout.tdsPaise,
-    netAmount: payout.netPaise,
+    amountPaise: payout.amountPaise,
+    tdsAmountPaise: payout.tdsPaise,
+    netAmountPaise: payout.netPaise,
     recoveredPaise: payout.recoveredPaise,
     tdsRateAppliedBps: payout.tdsRateBps,
     processedAt: payout.processedAt,

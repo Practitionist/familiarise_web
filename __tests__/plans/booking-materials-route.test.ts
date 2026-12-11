@@ -32,11 +32,9 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 const plan = {
-  consultantProfile: { id: "host-profile", userId: "host" },
+  expertProfile: { id: "host-profile", userId: "host" },
   organizationId: null,
-  collaborators: [
-    { tier: "PRESENTER", consultantProfile: { userId: "cohost" } },
-  ],
+  collaborators: [{ tier: "PRESENTER", expertProfile: { userId: "cohost" } }],
 };
 
 /** Batch A of a class plan; learner-a holds its live seat. */
@@ -46,12 +44,12 @@ const classBooking = {
     appointmentType: "CLASS",
     organizationId: null,
     consultation: null,
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar: null,
     class: { classPlan: plan },
-    participants: [{ userId: "learner-a", role: "CONSULTEE" }],
-    payment: [],
+    participants: [{ userId: "learner-a", role: "LEARNER" }],
+    payments: [],
     rescheduleRequests: [],
   },
 };
@@ -60,18 +58,18 @@ const classBooking = {
 const oneToOneBooking = {
   appointment: {
     id: "appt-1",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     organizationId: null,
     consultation: null,
-    subscription: {
+    mentorship: {
       requestedBy: { userId: "learner-1" },
-      subscriptionPlan: { consultantProfile: { userId: "host" } },
+      mentorshipPlan: { expertProfile: { userId: "host" } },
     },
     trial: null,
     webinar: null,
     class: null,
     participants: [],
-    payment: [],
+    payments: [],
     rescheduleRequests: [],
   },
 };
@@ -92,7 +90,7 @@ beforeEach(() => {
     args.where.id === "appt-a"
       ? {
           consultation: null,
-          subscription: null,
+          mentorship: null,
           trial: null,
           webinar: null,
           class: {
@@ -104,7 +102,7 @@ beforeEach(() => {
         }
       : {
           consultation: null,
-          subscription: { subscriptionPlanId: "sub-plan" },
+          mentorship: { mentorshipPlanId: "sub-plan" },
           trial: null,
           webinar: null,
           class: null,

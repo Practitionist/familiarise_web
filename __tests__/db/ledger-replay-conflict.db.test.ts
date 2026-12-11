@@ -14,9 +14,9 @@ async function seedPendingPayment(): Promise<string> {
   const { userId } = await seedUser();
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(AMOUNT_PAISE),
-      originalAmount: BigInt(AMOUNT_PAISE),
-      paymentMethod: "card",
+      amountPaise: BigInt(AMOUNT_PAISE),
+      originalAmountPaise: BigInt(AMOUNT_PAISE),
+      paymentMethod: "CARD",
       paymentIntent: `order_db_${randomUUID()}`,
       clientIdempotencyKey: randomUUID(),
       paymentGateway: "RAZORPAY",

@@ -30,7 +30,7 @@ import { currentTeam, lockPlanRow } from "../../../lib/collaborators/team";
 const invite = (planId: string, consultantProfileId: string) =>
   prisma.collaborator.create({
     data: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       collaboratorType: "WEBINAR",
       webinarPlanId: planId,
       role: "GUEST_SPEAKER",
@@ -53,7 +53,7 @@ describe("a webinar re-time", () => {
       startsAt: futureAt(6, 9),
     });
     const member = await seedHost();
-    await accept((await invite(webinar.planId, member.consultantProfileId)).id);
+    await accept((await invite(webinar.planId, member.expertProfileId)).id);
     const newStart = futureAt(9, 14);
     jest.mocked(notifyAppointmentRescheduled).mockClear();
 
@@ -84,9 +84,9 @@ describe("the plan lock", () => {
     const classPlan = await prisma.classPlan.create({
       data: {
         title: `Database tier class ${randomUUID().slice(0, 8)}`,
-        price: BigInt(10_000),
+        pricePaise: BigInt(10_000),
         totalSessions: 4,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     // Rows as JSON: the client decorates each row object it returns.
@@ -110,18 +110,18 @@ describe("the plan lock", () => {
   it("refuses a move whose slot batch missed a member of the team", async () => {
     const { planId, host } = await seedWebinar();
     const member = await seedHost();
-    await accept((await invite(planId, member.consultantProfileId)).id);
+    await accept((await invite(planId, member.expertProfileId)).id);
 
     await expect(
       prisma.$transaction((tx) =>
-        lockPlanForMove(tx, "WEBINAR", planId, [host.consultantProfileId]),
+        lockPlanForMove(tx, "WEBINAR", planId, [host.expertProfileId]),
       ),
     ).rejects.toBeInstanceOf(HostTimeHeldError);
     await expect(
       prisma.$transaction((tx) =>
         lockPlanForMove(tx, "WEBINAR", planId, [
-          host.consultantProfileId,
-          member.consultantProfileId,
+          host.expertProfileId,
+          member.expertProfileId,
         ]),
       ),
     ).resolves.toBeUndefined();
@@ -133,7 +133,7 @@ describe("the plan lock", () => {
       startsAt: futureAt(6, 9),
     });
     const invitee = await seedHost();
-    const pending = await invite(webinar.planId, invitee.consultantProfileId);
+    const pending = await invite(webinar.planId, invitee.expertProfileId);
     const newStart = futureAt(9, 14);
 
     const teamRead = () =>
@@ -166,7 +166,7 @@ describe("the plan lock", () => {
     expect(settledValues([team]).fulfilled).toEqual([
       [
         expect.objectContaining({
-          consultantProfileId: invitee.consultantProfileId,
+          expertProfileId: invitee.expertProfileId,
         }),
       ],
     ]);

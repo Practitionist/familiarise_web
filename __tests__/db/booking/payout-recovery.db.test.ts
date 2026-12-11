@@ -20,7 +20,7 @@ jest.mock("../../../lib/redis", () => ({
 }));
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../../lib/feature-flags", () => ({
   ...jest.requireActual("../../../lib/feature-flags"),
@@ -102,7 +102,7 @@ async function seedPayee() {
   const buyer = await seedConsultee();
   const account = await prisma.payoutAccount.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       provider: "RAZORPAY",
       accountType: "BANK_ACCOUNT",
       razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
@@ -116,9 +116,9 @@ async function seedPayee() {
 async function seedCardPayment(userId: string) {
   return prisma.payment.create({
     data: {
-      amount: BigInt(50_000),
-      originalAmount: BigInt(50_000),
-      paymentMethod: "card",
+      amountPaise: BigInt(50_000),
+      originalAmountPaise: BigInt(50_000),
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -133,15 +133,15 @@ async function seedCardPayment(userId: string) {
 /** One READY earning of the expert on a fresh card payment. */
 async function seedReadyEarning(consultantProfileId: string, userId: string) {
   const payment = await seedCardPayment(userId);
-  const row = await prisma.consultantEarnings.create({
+  const row = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(50_000),
+      grossAmountPaise: BigInt(50_000),
       platformFeePaise: BigInt(10_000),
-      consultantSharePaise: BigInt(SHARE),
+      expertSharePaise: BigInt(SHARE),
       status: "READY",
-      holdUntil: new Date(Date.now() - 60_000),
+      holdUntilAt: new Date(Date.now() - 60_000),
     },
   });
   return { paymentId: payment.id, earningId: row.id };
@@ -151,8 +151,8 @@ async function seedReadyEarning(consultantProfileId: string, userId: string) {
 async function batch(consultantProfileId: string) {
   const run = await createPayoutBatch([consultantProfileId]);
   expect(run).toMatchObject({ minted: 1, failed: 0 });
-  return prisma.consultantPayout.findFirstOrThrow({
-    where: { consultantProfileId, batchId: run.batchId },
+  return prisma.expertPayout.findFirstOrThrow({
+    where: { expertProfileId: consultantProfileId, batchId: run.batchId },
   });
 }
 
@@ -163,12 +163,12 @@ async function stageStuck(
 ) {
   mine.add(payoutId);
   const submittedAt = new Date(Date.now() - TWO_DAYS_MS);
-  await prisma.consultantPayout.update({
+  await prisma.expertPayout.update({
     where: { id: payoutId },
     data: {
       status: "PROCESSING",
-      netAmount: BigInt(SHARE),
-      tdsDeducted: BigInt(0),
+      netAmountPaise: BigInt(SHARE),
+      tdsAmountPaise: BigInt(0),
       tdsDeductedAt: submittedAt,
       debitAccountHash: debitAccountFingerprint(),
       failureReason:
@@ -177,24 +177,21 @@ async function stageStuck(
     },
   });
   // The first send recorded the fund account of the payout's account.
-  await prisma.$executeRaw`UPDATE "ConsultantPayout" p SET "sentFundAccountId" = a."razorpayFundAccId" FROM "PayoutAccount" a WHERE a.id = p."payoutAccountId" AND p.id = ${payoutId}`;
+  await prisma.$executeRaw`UPDATE "ExpertPayout" p SET "sentFundAccountId" = a."razorpayFundAccId" FROM "PayoutAccount" a WHERE a.id = p."payoutAccountId" AND p.id = ${payoutId}`;
   // The account was last written before the first submission, and the row has sat a day past the stuck threshold.
-  await prisma.$executeRaw`UPDATE "PayoutAccount" SET "updatedAt" = ${new Date(submittedAt.getTime() - TWO_DAYS_MS)} WHERE "consultantProfileId" = (SELECT "consultantProfileId" FROM "ConsultantPayout" WHERE id = ${payoutId})`;
-  await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${submittedAt} WHERE id = ${payoutId}`;
+  await prisma.$executeRaw`UPDATE "PayoutAccount" SET "updatedAt" = ${new Date(submittedAt.getTime() - TWO_DAYS_MS)} WHERE "expertProfileId" = (SELECT "expertProfileId" FROM "ExpertPayout" WHERE id = ${payoutId})`;
+  await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${submittedAt} WHERE id = ${payoutId}`;
 }
 
 const payoutOf = (id: string) =>
-  prisma.consultantPayout.findUniqueOrThrow({ where: { id } });
+  prisma.expertPayout.findUniqueOrThrow({ where: { id } });
 const earningOf = (id: string) =>
-  prisma.consultantEarnings.findUniqueOrThrow({ where: { id } });
+  prisma.expertEarnings.findUniqueOrThrow({ where: { id } });
 
 it("a staged payout the gateway never received is sent again in place, with the staged amount under its own key", async () => {
   const { host, buyer } = await seedPayee();
-  const earning = await seedReadyEarning(
-    host.consultantProfileId,
-    buyer.userId,
-  );
-  const payout = await batch(host.consultantProfileId);
+  const earning = await seedReadyEarning(host.expertProfileId, buyer.userId);
+  const payout = await batch(host.expertProfileId);
   await stageStuck(payout.id);
   createPayout.mockResolvedValue({ id: `pout_${randomUUID()}` });
 
@@ -208,7 +205,7 @@ it("a staged payout the gateway never received is sent again in place, with the 
   expect(await payoutOf(payout.id)).toMatchObject({
     status: "PROCESSING",
     retryCount: 1,
-    netAmount: SHARE,
+    netAmountPaise: SHARE,
   });
   expect((await payoutOf(payout.id)).providerPayoutId).not.toBeNull();
   expect(await earningOf(earning.earningId)).toMatchObject({
@@ -219,11 +216,8 @@ it("a staged payout the gateway never received is sent again in place, with the 
 
 it("at the ceiling a confirmed none parks the payout for a person: nothing fails, nothing is released", async () => {
   const { host, buyer } = await seedPayee();
-  const earning = await seedReadyEarning(
-    host.consultantProfileId,
-    buyer.userId,
-  );
-  const payout = await batch(host.consultantProfileId);
+  const earning = await seedReadyEarning(host.expertProfileId, buyer.userId);
+  const payout = await batch(host.expertProfileId);
   await stageStuck(payout.id, { retryCount: 2 });
 
   const run = await handleStuckPayouts({ limit: 500 });
@@ -231,7 +225,7 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
   expect(createPayout).not.toHaveBeenCalled();
   expect(run.parked).toContain(payout.id);
   const parked = await payoutOf(payout.id);
-  expect(parked).toMatchObject({ status: "PROCESSING", netAmount: SHARE });
+  expect(parked).toMatchObject({ status: "PROCESSING", netAmountPaise: SHARE });
   expect(parked.needsReconciliationAt).toBeInstanceOf(Date);
   expect(parked.failureReason).toMatch(
     /^NEEDS_RECONCILIATION RETRY_CEILING.*HTTP 503/,
@@ -239,7 +233,7 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
 
   // A later run asks the gateway nothing about it and leaves the mark as it was.
   listPayouts.mockClear();
-  await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - TWO_DAYS_MS)} WHERE id = ${payout.id}`;
+  await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - TWO_DAYS_MS)} WHERE id = ${payout.id}`;
   await handleStuckPayouts({ limit: 500 });
   expect(listPayouts.mock.calls.map(([q]) => q.referenceId)).not.toContain(
     payout.id,
@@ -259,7 +253,7 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
   });
   expect(await payoutOf(payout.id)).toMatchObject({
     status: "FAILED",
-    netAmount: null,
+    netAmountPaise: SHARE,
     needsReconciliationAt: null,
   });
   expect(await earningOf(earning.earningId)).toMatchObject({
@@ -271,18 +265,15 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
 
 it("a gateway id the gateway does not know holds the payout and marks it for an operator, who fails it and returns the earnings", async () => {
   const { host, buyer } = await seedPayee();
-  const earning = await seedReadyEarning(
-    host.consultantProfileId,
-    buyer.userId,
-  );
-  const payout = await batch(host.consultantProfileId);
+  const earning = await seedReadyEarning(host.expertProfileId, buyer.userId);
+  const payout = await batch(host.expertProfileId);
   await stageStuck(payout.id);
   const providerPayoutId = `pout_${randomUUID()}`;
-  await prisma.consultantPayout.update({
+  await prisma.expertPayout.update({
     where: { id: payout.id },
     data: { providerPayoutId },
   });
-  await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - TWO_DAYS_MS)} WHERE id = ${payout.id}`;
+  await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - TWO_DAYS_MS)} WHERE id = ${payout.id}`;
   fetchPayout.mockImplementation(async (id: string) => {
     if (id !== providerPayoutId) throw new Error("not this suite's payout");
     throw new RazorpayXHttpError(
@@ -321,14 +312,14 @@ it("a gateway id the gateway does not know holds the payout and marks it for an 
 
 it("a payout the bank returns after it completed freezes the account it was sent to; the next batch pays the expert's other account", async () => {
   const { host, buyer, account } = await seedPayee();
-  await seedReadyEarning(host.consultantProfileId, buyer.userId);
-  const payout = await batch(host.consultantProfileId);
+  await seedReadyEarning(host.expertProfileId, buyer.userId);
+  const payout = await batch(host.expertProfileId);
   const providerPayoutId = `pout_${randomUUID()}`;
-  await prisma.consultantPayout.update({
+  await prisma.expertPayout.update({
     where: { id: payout.id },
     data: { status: "COMPLETED", providerPayoutId, processedAt: new Date() },
   });
-  await prisma.consultantEarnings.updateMany({
+  await prisma.expertEarnings.updateMany({
     where: { payoutId: payout.id },
     data: { status: "PAID", paidAt: new Date() },
   });
@@ -345,7 +336,7 @@ it("a payout the bank returns after it completed freezes the account it was sent
   ).toMatchObject({ payoutsFrozenAt: expect.any(Date) });
 
   // The returned earning is READY again, and the frozen default account is skipped.
-  const skipped = await createPayoutBatch([host.consultantProfileId]);
+  const skipped = await createPayoutBatch([host.expertProfileId]);
   expect(skipped).toMatchObject({ minted: 0, failed: 0 });
 
   // The expert's other verified account, already past its cooling-off, becomes the default: it is paid.
@@ -355,7 +346,7 @@ it("a payout the bank returns after it completed freezes the account it was sent
   });
   const other = await prisma.payoutAccount.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       provider: "RAZORPAY",
       accountType: "BANK_ACCOUNT",
       razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
@@ -363,18 +354,35 @@ it("a payout the bank returns after it completed freezes the account it was sent
       isDefault: true,
     },
   });
-  const next = await batch(host.consultantProfileId);
-  expect(next).toMatchObject({ payoutAccountId: other.id, amount: SHARE });
+  const next = await batch(host.expertProfileId);
+  expect(next).toMatchObject({ payoutAccountId: other.id, amountPaise: SHARE });
+});
+
+it("an approved payout whose account was submitted again since is not sent; its earnings return to the next batch", async () => {
+  const { host, buyer, account } = await seedPayee();
+  const earning = await seedReadyEarning(host.expertProfileId, buyer.userId);
+  const payout = await batch(host.expertProfileId);
+  expect(payout.status).toBe("APPROVED");
+  await prisma.payoutAccount.update({
+    where: { id: account.id },
+    data: { payoutsAllowedFromAt: new Date(Date.now() + TWO_DAYS_MS) },
+  });
+
+  await processPayoutById(payout.id);
+
+  expect(createPayout).not.toHaveBeenCalled();
+  expect((await payoutOf(payout.id)).status).toBe("FAILED");
+  expect(await earningOf(earning.earningId)).toMatchObject({
+    status: "READY",
+    payoutId: null,
+  });
 });
 
 it("an owed refund leaves alone an open payout that was claimed before, with its earnings", async () => {
   const { host, buyer } = await seedPayee();
-  const earning = await seedReadyEarning(
-    host.consultantProfileId,
-    buyer.userId,
-  );
-  const payout = await batch(host.consultantProfileId);
-  await prisma.consultantPayout.update({
+  const earning = await seedReadyEarning(host.expertProfileId, buyer.userId);
+  const payout = await batch(host.expertProfileId);
+  await prisma.expertPayout.update({
     where: { id: payout.id },
     data: { retryCount: 1 },
   });
@@ -413,7 +421,6 @@ describe("the organisation rail", () => {
       data: {
         organizationId: org.id,
         accountHolderName: "Host org",
-        accountNumberEncrypted: "",
         accountNumberLast4: "4321",
         bankName: "Test Bank",
         ifscCode: "TEST0000001",
@@ -455,10 +462,10 @@ describe("the organisation rail", () => {
         grossAmountPaise: BigInt(50_000),
         platformFeePaise: BigInt(10_000),
         orgSharePaise: BigInt(SHARE),
-        consultantSharePaise: BigInt(0),
+        expertSharePaise: BigInt(0),
         status: over.status === "COMPLETED" ? "PAID" : "BATCHED",
         orgPayoutId: payout.id,
-        holdUntil: null,
+        holdUntilAt: null,
       },
     });
     mine.add(payout.id);
@@ -577,14 +584,14 @@ describe("the first send's destination is recorded on the payout", () => {
     createPayout.mockRejectedValueOnce(new Error("ETIMEDOUT"));
   /** A day passes, the account's metadata is edited and the debit account is rotated. */
   async function laterOnARotatedAccount(
-    table: "ConsultantPayout" | "OrganizationPayout",
+    table: "ExpertPayout" | "OrganizationPayout",
     payoutId: string,
     editAccount: () => Promise<unknown>,
   ) {
     await editAccount();
     const dayAgo = new Date(Date.now() - TWO_DAYS_MS);
-    if (table === "ConsultantPayout") {
-      await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${dayAgo} WHERE id = ${payoutId}`;
+    if (table === "ExpertPayout") {
+      await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${dayAgo} WHERE id = ${payoutId}`;
     } else {
       await prisma.$executeRaw`UPDATE "OrganizationPayout" SET "updatedAt" = ${dayAgo} WHERE id = ${payoutId}`;
     }
@@ -621,11 +628,11 @@ describe("the first send's destination is recorded on the payout", () => {
     async function sentAndParked() {
       const { host, buyer, account } = await seedPayee();
       const earning = await seedReadyEarning(
-        host.consultantProfileId,
+        host.expertProfileId,
         buyer.userId,
       );
-      const payout = await batch(host.consultantProfileId);
-      await prisma.consultantPayout.update({
+      const payout = await batch(host.expertProfileId);
+      await prisma.expertPayout.update({
         where: { id: payout.id },
         data: { status: "APPROVED", approvedBy: "admin_dbtier" },
         select: { id: true },
@@ -639,7 +646,7 @@ describe("the first send's destination is recorded on the payout", () => {
         providerPayoutId: null,
         sentFundAccountId: account.razorpayFundAccId,
       });
-      await laterOnARotatedAccount("ConsultantPayout", payout.id, () =>
+      await laterOnARotatedAccount("ExpertPayout", payout.id, () =>
         prisma.payoutAccount.update({
           where: { id: account.id },
           data: { bankName: "Renamed branch" },
@@ -649,7 +656,12 @@ describe("the first send's destination is recorded on the payout", () => {
       expect((await payoutOf(payout.id)).needsReconciliationAt).toBeInstanceOf(
         Date,
       );
-      return { account, earning, payoutId: payout.id, net: sent.netAmount! };
+      return {
+        account,
+        earning,
+        payoutId: payout.id,
+        net: sent.netAmountPaise!,
+      };
     }
 
     it("binds the transfer to the recorded destination and settles it normally", async () => {
@@ -695,7 +707,7 @@ describe("the first send's destination is recorded on the payout", () => {
         }),
       ).rejects.toMatchObject({ code: "GATEWAY_PAYOUT_DESTINATION_MISMATCH" });
 
-      await prisma.consultantPayout.update({
+      await prisma.expertPayout.update({
         where: { id: s.payoutId },
         data: { sentFundAccountId: null },
         select: { id: true },
@@ -726,7 +738,6 @@ describe("the first send's destination is recorded on the payout", () => {
         data: {
           organizationId: org.id,
           accountHolderName: "Host org",
-          accountNumberEncrypted: "",
           accountNumberLast4: "4321",
           bankName: "Test Bank",
           ifscCode: "TEST0000001",
@@ -745,9 +756,9 @@ describe("the first send's destination is recorded on the payout", () => {
           grossAmountPaise: BigInt(50_000),
           platformFeePaise: BigInt(10_000),
           orgSharePaise: BigInt(SHARE),
-          consultantSharePaise: BigInt(0),
+          expertSharePaise: BigInt(0),
           status: "READY",
-          holdUntil: null,
+          holdUntilAt: null,
         },
         select: { id: true },
       });

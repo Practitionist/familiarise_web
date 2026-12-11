@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS } from "./harness";
+import { learnerSeat } from "../seed";
 
 const DAY_MS = 24 * HOUR_MS;
 
@@ -11,7 +12,7 @@ async function seedFundedMember(
   userId: string,
   funding: Pick<
     Prisma.BillingAccountUncheckedCreateInput,
-    "fundingSource" | "walletBalance"
+    "fundingSource" | "walletBalancePaise"
   > & { name: string; slug: string },
   program: Omit<Prisma.ProgramUncheckedCreateInput, "contractId">,
 ) {
@@ -42,7 +43,12 @@ async function seedFundedMember(
     data: { ...program, contractId: contract.id },
   });
   const membership = await prisma.membership.create({
-    data: { userId, organizationId: org.id, role: "LEARNER" },
+    data: {
+      userId,
+      organizationId: org.id,
+      role: "MEMBER",
+      ...(await learnerSeat(userId)),
+    },
   });
   const assignment = await prisma.programAssignment.create({
     data: {
@@ -89,14 +95,14 @@ export async function seedWalletMember(userId: string, balancePaise: number) {
       name: "Wallet org",
       slug: "wallet",
       fundingSource: "WALLET",
-      walletBalance: BigInt(balancePaise),
+      walletBalancePaise: BigInt(balancePaise),
     },
     {
       type: "CREDIT_POOL",
       name: "Pool",
       coveredPlanTypes: ["CONSULTATION"],
       creditPoolConfig: {
-        create: { cycle: "MONTHLY", creditBudgetPerCycle: 100_000 },
+        create: { cycle: "MONTHLY", creditBudgetPaise: 10_000_000 },
       },
     },
   );
@@ -105,7 +111,7 @@ export async function seedWalletMember(userId: string, balancePaise: number) {
 
 /** A card-paid parent's unpaid ₹236 member overage (₹200 surcharge and its GST), as allocation records one. */
 export async function seedUnpaidMemberOverage(
-  parent: { id: string; amount: number },
+  parent: { id: string; amountPaise: number },
   userId: string,
 ) {
   const { assignmentId } = await seedLicensedMember(userId, 0);
@@ -113,15 +119,15 @@ export async function seedUnpaidMemberOverage(
     data: {
       programAssignmentId: assignmentId,
       paymentId: parent.id,
-      priceAtBookingPaise: parent.amount,
+      priceAtBookingPaise: parent.amountPaise,
       wasOverage: true,
     },
   });
   const side = await prisma.payment.create({
     data: {
-      amount: BigInt(23_600),
-      originalAmount: BigInt(20_000),
-      taxAmount: BigInt(3_600),
+      amountPaise: BigInt(23_600),
+      originalAmountPaise: BigInt(20_000),
+      taxAmountPaise: BigInt(3_600),
       paymentMethod: "CARD",
       paymentIntent: `overage:${parent.id}`,
       paymentGateway: "RAZORPAY",
@@ -147,7 +153,7 @@ export async function seedUnpaidMemberOverage(
 
 /** The payment's expert earnings with their active holds. */
 export const earningsOf = (paymentId: string) =>
-  prisma.consultantEarnings.findMany({
+  prisma.expertEarnings.findMany({
     where: { paymentId },
     orderBy: { cycleOrdinal: "asc" },
     include: {

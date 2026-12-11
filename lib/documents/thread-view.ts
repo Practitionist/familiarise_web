@@ -62,7 +62,7 @@ export interface ThreadRow {
   id: string;
   rootDocumentId: string | null;
   versionNo: number;
-  uploadedByRole: "CONSULTEE" | "CONSULTANT";
+  uploadedByRole: "LEARNER" | "EXPERT";
   originalName: string;
   mimeType: string;
   fileSize: number;
@@ -122,7 +122,7 @@ function versionLabel(
   rootId: string,
   viewerRole: DocumentPartyRole,
 ): ThreadVersionView["label"] {
-  if (row.uploadedByRole === "CONSULTANT") {
+  if (row.uploadedByRole === "EXPERT") {
     return row.id === rootId ? "Shared file" : "Expert reply";
   }
   return viewerRole === "learner" ? "Your version" : "Learner version";
@@ -136,9 +136,9 @@ function buildThread(
   const versions = [...rows].sort((a, b) => a.versionNo - b.versionNo);
   const root = versions.find((v) => v.id === rootId) ?? versions[0]!;
   const latest = versions.at(-1)!;
-  const learnerRows = versions.filter((v) => v.uploadedByRole === "CONSULTEE");
+  const learnerRows = versions.filter((v) => v.uploadedByRole === "LEARNER");
   const latestLearner = learnerRows.at(-1) ?? null;
-  const kind = root.uploadedByRole === "CONSULTANT" ? "shared" : "submission";
+  const kind = root.uploadedByRole === "EXPERT" ? "shared" : "submission";
   const status: ThreadStatus =
     kind === "shared" || !latestLearner
       ? "SHARED"
@@ -161,7 +161,7 @@ function buildThread(
       }
       if (
         ctx.writable &&
-        latest.uploadedByRole === "CONSULTEE" &&
+        latest.uploadedByRole === "LEARNER" &&
         latest.reviewStatus === "PENDING"
       ) {
         actions.push("withdraw_latest");
@@ -211,7 +211,7 @@ function buildThread(
     latestVersionNo: latest.versionNo,
     updatedAt: latest.uploadedAt.toISOString(),
     versions: versions.map((v) => {
-      const byLearner = v.uploadedByRole === "CONSULTEE";
+      const byLearner = v.uploadedByRole === "LEARNER";
       return {
         id: v.id,
         versionNo: v.versionNo,

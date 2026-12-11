@@ -32,7 +32,7 @@ import { createRescheduleProposals } from "./seedFiles/6c-create-reschedule-prop
 import { recomputeAllMenteesHelped } from "./seedFiles/6d-recompute-mentees-helped";
 
 // Phase 7: Engagement
-import { createNewsletterSubscribers } from "./seedFiles/7a-create-newsletter-subscribers";
+import { createNewsletterMailingListMembers } from "./seedFiles/7a-create-newsletter-mailing-list-members";
 import { createConsultantReviews } from "./seedFiles/7b-create-consultant-reviews";
 
 // Phase 8: Payments
@@ -68,25 +68,15 @@ import { createOrgAppointmentsAndFeedback } from "./seedFiles/14c-seed-org-appoi
 // Phase 15: Statutory lookups
 import { createTdsRates } from "./seedFiles/15a-create-tds-rates";
 import { createPlatformCancellationPolicy } from "./seedFiles/15b-create-cancellation-policy";
+import { seedTargetRefusal } from "./seedFiles/seed-target";
 
-/** The seed writes through DATABASE_URL, so the operator must confirm its host (a socket URL's `?host=`). */
 function assertSeedTarget(): void {
-  const raw = process.env.DATABASE_URL;
-  let host = "";
-  try {
-    const url = raw ? new URL(raw) : null;
-    host = url ? url.hostname || (url.searchParams.get("host") ?? "") : "";
-  } catch {
-    host = "";
-  }
-  if (!host) {
-    console.error("Seed refused: DATABASE_URL is missing or not a valid URL.");
-    process.exit(1);
-  }
-  if (process.env.SEED_TARGET_CONFIRM !== host) {
-    console.error(
-      "Seed refused: set SEED_TARGET_CONFIRM to the host in DATABASE_URL to confirm this database.",
-    );
+  const refusal = seedTargetRefusal(
+    process.env.DATABASE_URL,
+    process.env.SEED_TARGET_CONFIRM,
+  );
+  if (refusal) {
+    console.error(`Seed refused: ${refusal}`);
     process.exit(1);
   }
 }
@@ -104,8 +94,8 @@ async function seed() {
     // Phase 1: Core entities (users and profiles)
     console.log("\n[Phase 1] Creating users and profiles...");
     const users = await createUsers();
-    const consultants = users.filter((user) => user.role === "CONSULTANT");
-    const consultees = users.filter((user) => user.role === "CONSULTEE");
+    const consultants = users.filter((user) => Boolean(user.expertProfile));
+    const consultees = users.filter((user) => Boolean(user.learnerProfile));
     const admins = users.filter((user) => user.role === "ADMIN");
     const staff = users.filter((user) => user.role === "STAFF");
 
@@ -167,18 +157,18 @@ async function seed() {
     console.log("Creating reschedule proposals...");
     await createRescheduleProposals();
 
-    // `totalMenteesHelped` is a stored column with no seed value (see
+    // `learnersHelpedCount` is a stored column with no seed value (see
     // 1a-create-users.ts), so the derived figure is written here — the first
     // moment a delivered session exists. Without it a dev database shows every
     // consultant as 0 until the hourly auto-complete pass first runs, which on
     // a freshly seeded database may be never.
-    console.log("Deriving totalMenteesHelped from delivered sessions...");
+    console.log("Deriving learnersHelpedCount from delivered sessions...");
     await recomputeAllMenteesHelped();
 
     // Phase 7: Engagement data
     console.log("\n[Phase 7] Creating engagement data...");
-    console.log("Creating newsletter subscribers...");
-    await createNewsletterSubscribers();
+    console.log("Creating newsletter mailing-list members...");
+    await createNewsletterMailingListMembers();
 
     console.log("Creating consultant reviews...");
     await createConsultantReviews(consultants);

@@ -19,12 +19,14 @@ import {
 } from "@/lib/backoffice/ops-action-log";
 import {
   getMaintenanceState,
+  MaintenancePublishError,
   setMaintenanceState,
   type MaintenanceState,
 } from "@/lib/maintenance";
 import { signMaintenanceBypassCookie } from "@/lib/maintenance-edge";
 import { REDIS_KEYS } from "@/lib/maintenance-keys";
 import { mayWriteProductionState } from "@/lib/production-state";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import prisma from "@/lib/prisma";
 import {
   withCronLock,
@@ -68,6 +70,39 @@ const patchSchema = z.object({
   estimatedEnd: z.string().datetime({ offset: true }).optional(),
 });
 const endSchema = z.object({ reason: z.string().trim().min(5).max(1000) });
+
+/**
+ * Run the transition, then `afterCommit` once it committed, including when only its mirror
+ * publish failed; a rollback skips it, so vendor state follows only a committed window.
+ */
+async function commitTransition<T>(
+  phase: MaintenancePhase,
+  config: Parameters<typeof setMaintenanceState>[1],
+  afterCommit: () => Promise<T>,
+): Promise<T> {
+  try {
+    await setMaintenanceState(phase, config);
+  } catch (error) {
+    if (error instanceof MaintenancePublishError) await afterCommit();
+    throw error;
+  }
+  return afterCommit();
+}
+
+/** Open the OFFLINE incident and record it on the committed window that has none yet. */
+async function openOfflineIncident(reason: string): Promise<string | null> {
+  const incidentId = await createIncident("Platform Maintenance", reason);
+  if (incidentId)
+    await prisma.maintenanceWindow.updateMany({
+      where: {
+        organizationId: null,
+        phase: "OFFLINE",
+        betterstackIncidentId: null,
+      },
+      data: { betterstackIncidentId: incidentId },
+    });
+  return incidentId;
+}
 
 async function activateOffline(actor: OpsActor, reason: string) {
   const window = await prisma.maintenanceWindow.findFirstOrThrow({
@@ -212,16 +247,16 @@ async function startMaintenance(request: NextRequest) {
     const urgentDisputes = await prisma.dispute.findMany({
       where: {
         status: { in: ["NEEDS_RESPONSE", "WARNING_NEEDS_RESPONSE"] },
-        dueBy: { gte: new Date(), lte: bufferEnd },
+        dueAt: { gte: new Date(), lte: bufferEnd },
       },
-      select: { id: true, dueBy: true, amountPaise: true, currency: true },
-      orderBy: { dueBy: "asc" },
+      select: { id: true, dueAt: true, amountPaise: true },
+      orderBy: { dueAt: "asc" },
     });
     if (urgentDisputes.length > 0) {
       return NextResponse.json(
         {
           error: `${urgentDisputes.length} dispute(s) have response deadlines within the maintenance window. Resolve them first or pass bypassDisputeCheck: true to override.`,
-          disputes: urgentDisputes,
+          disputes: urgentDisputes.map(withSettlementCurrency),
         },
         { status: 409 },
       );
@@ -238,20 +273,20 @@ async function startMaintenance(request: NextRequest) {
       auth.actor,
     );
   }
+  // Random v4, not newId(): a bearer secret.
   const bypassSecret = crypto.randomUUID();
   const bypassCookieToken = await signMaintenanceBypassCookie(bypassSecret);
-  const betterstackIncidentId =
-    targetPhase === "OFFLINE"
-      ? await createIncident("Platform Maintenance", reason)
-      : null;
-
-  await setMaintenanceState(targetPhase, {
-    reason,
-    estimatedEnd: estimatedEndDate?.toISOString(),
-    bypassSecret,
-    actor: auth.actor,
-    betterstackIncidentId,
-  });
+  const betterstackIncidentId = await commitTransition(
+    targetPhase,
+    {
+      reason,
+      estimatedEnd: estimatedEndDate?.toISOString(),
+      bypassSecret,
+      actor: auth.actor,
+    },
+    async () =>
+      targetPhase === "OFFLINE" ? openOfflineIncident(reason) : null,
+  );
 
   if (targetPhase === "OFFLINE") {
     const incomplete = await activateOffline(auth.actor, reason);
@@ -291,9 +326,12 @@ async function recoverOfflineMaintenance(currentState: MaintenanceState) {
       },
       { status: 503 },
     );
-  if (currentState.betterstackIncidentId)
-    await resolveIncident(currentState.betterstackIncidentId);
   return null;
+}
+
+async function resolveOfflineIncident(state: MaintenanceState) {
+  if (state.betterstackIncidentId)
+    await resolveIncident(state.betterstackIncidentId);
 }
 
 /**
@@ -337,31 +375,35 @@ async function updateMaintenance(request: NextRequest) {
       ? (currentState.estimatedEnd ?? undefined)
       : new Date(estimatedEnd).toISOString();
 
-  let betterstackIncidentId = currentState.betterstackIncidentId;
-  if (
+  const entersOffline =
     currentPhase !== MaintenancePhase.OFFLINE &&
-    targetPhase === MaintenancePhase.OFFLINE
-  ) {
-    betterstackIncidentId = await createIncident(
-      "Platform Maintenance",
-      reason,
-    );
-  } else if (
+    targetPhase === MaintenancePhase.OFFLINE;
+  const leavesOffline =
     currentPhase === MaintenancePhase.OFFLINE &&
-    targetPhase !== MaintenancePhase.OFFLINE
-  ) {
+    targetPhase !== MaintenancePhase.OFFLINE;
+  if (leavesOffline) {
     const incomplete = await recoverOfflineMaintenance(currentState);
     if (incomplete) return incomplete;
-    betterstackIncidentId = null;
   }
 
-  await setMaintenanceState(targetPhase, {
-    reason,
-    estimatedEnd: nextEstimatedEnd,
-    bypassSecret: currentState.bypassSecret ?? undefined,
-    betterstackIncidentId,
-    actor: auth.actor,
-  });
+  const betterstackIncidentId = await commitTransition(
+    targetPhase,
+    {
+      reason,
+      estimatedEnd: nextEstimatedEnd,
+      bypassSecret: currentState.bypassSecret ?? undefined,
+      betterstackIncidentId: leavesOffline
+        ? null
+        : currentState.betterstackIncidentId,
+      actor: auth.actor,
+    },
+    async () => {
+      if (entersOffline) return openOfflineIncident(reason);
+      if (!leavesOffline) return currentState.betterstackIncidentId;
+      await resolveOfflineIncident(currentState);
+      return null;
+    },
+  );
 
   if (targetPhase === "OFFLINE") {
     const incomplete = await activateOffline(auth.actor, reason);
@@ -423,12 +465,11 @@ async function endMaintenance(request: NextRequest) {
       { status: 503 },
     );
   }
-  if (currentState.betterstackIncidentId)
-    await resolveIncident(currentState.betterstackIncidentId);
-  await setMaintenanceState(MaintenancePhase.OFF, {
-    actor: auth.actor,
-    auditReason: parsed.data.reason,
-  });
+  await commitTransition(
+    MaintenancePhase.OFF,
+    { actor: auth.actor, auditReason: parsed.data.reason },
+    () => resolveOfflineIncident(currentState),
+  );
   return NextResponse.json({ phase: "OFF", recovery, chat });
 }
 
@@ -467,6 +508,19 @@ async function control(
         { error: "Maintenance change lock is unavailable" },
         { status: 503 },
       );
+    if (error instanceof MaintenancePublishError) {
+      captureThrottled("maintenance:publish", error, {
+        subsystem: "maintenance",
+      });
+      return NextResponse.json(
+        {
+          error:
+            "The maintenance change is saved, but the edge has not received it yet. Retry the same action to publish it.",
+          code: "MAINTENANCE_PUBLISH_PENDING",
+        },
+        { status: 503 },
+      );
+    }
     captureThrottled("maintenance:control", error, {
       subsystem: "maintenance",
     });

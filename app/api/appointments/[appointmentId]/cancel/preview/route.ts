@@ -31,15 +31,16 @@ import {
 import { quoteBookingRefund } from "@/lib/payments/operations/cancellation-policy";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import prisma from "@/lib/prisma";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // A money read: never cached (repo rule for edited money GETs).
 const NO_STORE = { headers: { "Cache-Control": "no-store" } };
 
 /** The plan fields `resolveCancelActor` reads. */
 const CANCEL_ACTOR_PLAN_SELECT = {
-  consultantProfileId: true,
+  expertProfileId: true,
   organizationId: true,
-  consultantProfile: { select: { user: { select: { id: true } } } },
+  expertProfile: { select: { user: { select: { id: true } } } },
 } as const;
 
 /** Every Appointment field the quote reads. */
@@ -51,7 +52,7 @@ async function loadPreviewAppointment(appointmentId: string) {
       organizationId: true,
       organization: { select: { name: true } },
       consultationId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       webinarId: true,
       classId: true,
       consultation: {
@@ -61,11 +62,11 @@ async function loadPreviewAppointment(appointmentId: string) {
           consultationPlan: { select: CANCEL_ACTOR_PLAN_SELECT },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           requestedById: true,
           requestedBy: { select: { user: { select: { id: true } } } },
-          subscriptionPlan: { select: CANCEL_ACTOR_PLAN_SELECT },
+          mentorshipPlan: { select: CANCEL_ACTOR_PLAN_SELECT },
         },
       },
       webinar: {
@@ -100,6 +101,8 @@ async function quoteWholeEventRefund(
     estimatedRefundPaise: quote.owedPaise,
     /** Paid seats — the attendees who are owed something, not the roster. */
     attendeeCount: quote.seats,
+    /** Paid seats whose refund a person decides, because a refund on their payment records no purpose. */
+    supportSeatCount: quote.parkedSeats,
     currency: quote.currency,
   };
 }
@@ -121,7 +124,7 @@ async function quoteIndividualBooking(
   const bookingRef = {
     appointmentId: appointment.id,
     consultationId: appointment.consultationId,
-    subscriptionId: appointment.subscriptionId,
+    mentorshipId: appointment.mentorshipId,
     classId: appointment.classId,
     webinarId: appointment.webinarId,
   };
@@ -134,7 +137,7 @@ async function quoteIndividualBooking(
   if (windowRefusal) throw windowRefusal;
   // The cancel itself refuses while a consultation's or a plan's void waits for its verdict, with the same sentence.
   if (
-    (appointment.consultationId || appointment.subscriptionId) &&
+    (appointment.consultationId || appointment.mentorshipId) &&
     ctx.paidPayment &&
     !isPriceFreePayment(ctx.paidPayment)
   ) {
@@ -143,7 +146,7 @@ async function quoteIndividualBooking(
       readerUserId,
       action: pendingVoidCancelAction({
         class: null,
-        subscription: appointment.subscriptionId,
+        mentorship: appointment.mentorshipId,
       }),
     });
     if (pending) {
@@ -164,7 +167,7 @@ async function quoteIndividualBooking(
       deletedAt: null,
     },
     orderBy: { createdAt: "asc" },
-    select: { id: true, currency: true, paymentIntent: true },
+    select: { id: true, paymentIntent: true },
   });
 
   // #1319 — the notice tier, the proration and the clamp are the POST route's
@@ -182,7 +185,7 @@ async function quoteIndividualBooking(
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
     unsettledVoid: ctx.unsettledVoidIds.length > 0,
-    isSubscription: !!appointment.subscriptionId,
+    isSubscription: !!appointment.mentorshipId,
     isConsultantInitiated,
     // #1500 — a booking funded entirely by referral credit. The rail alone is not
     // enough: `free_` with a non-zero amount is a mixed payment and settles on the
@@ -216,7 +219,7 @@ async function quoteIndividualBooking(
       fundingRail === "CREDITS" &&
       (ctx.paidPayment?.amountPaise ?? 0) === 0 &&
       creditUsedPaise === 0,
-    currency: bookingPayment?.currency ?? "INR",
+    currency: SETTLEMENT_CURRENCY,
     hoursUntilNextSession: ctx.hoursUntilNextSession,
     // Only true when proration actually moves the number — an untouched
     // subscription refunds off the whole price, like every other booking.
@@ -272,6 +275,7 @@ async function wholeEventPreview(kind: "class" | "webinar", eventId: string) {
     fundingRail: null,
     wholeEvent: true,
     attendeeCount: quote.attendeeCount,
+    supportSeatCount: quote.supportSeatCount,
   };
 }
 
@@ -313,12 +317,15 @@ export async function GET(
     // back. It reads only the caller's seat, so it precedes the whole-event
     // cancel authorization, which an attendee never passes.
     const seatEvent = groupEventOf(appointment);
-    if (
-      seatEvent &&
-      new URL(request.url).searchParams.get("scope") === "seat"
-    ) {
+    const searchParams = new URL(request.url).searchParams;
+    if (seatEvent && searchParams.get("scope") === "seat") {
+      // `&mode=exit` quotes the class exit right, the plan its DELETE commits.
+      const exit =
+        seatEvent.kind === "class" && searchParams.get("mode") === "exit";
       return NextResponse.json(
-        await quoteSeatLeave(seatEvent.kind, seatEvent.id, session.user.id),
+        await quoteSeatLeave(seatEvent.kind, seatEvent.id, session.user.id, {
+          exit,
+        }),
         NO_STORE,
       );
     }

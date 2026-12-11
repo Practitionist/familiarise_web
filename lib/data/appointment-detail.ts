@@ -40,6 +40,10 @@ import {
   bookingAnomalies,
   scheduleAnomalyReport,
 } from "@/lib/appointments/report-anomalies";
+import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 // `timezone` lets the detail page show the other party's wall clock for the
 // next session; it names a zone, never a location.
@@ -101,10 +105,9 @@ const LIVE_REFUND_STATUSES: RefundStatus[] = ["PENDING", "SUCCEEDED", "FAILED"];
  */
 const paymentDisplaySelect = {
   id: true,
-  amount: true,
+  amountPaise: true,
   // #1675 — the pay-link copy names the base and the GST on top of it.
-  taxAmount: true,
-  currency: true,
+  taxAmountPaise: true,
   paymentStatus: true,
   paymentMethod: true,
   paymentGateway: true,
@@ -144,13 +147,13 @@ const collaboratorsInclude = {
   select: {
     role: true,
     tier: true,
-    consultantProfile: consultantProfileSelect,
+    expertProfile: consultantProfileSelect,
   },
 } as const;
 
 const LIFECYCLE_HISTORY_ENTITIES: BookingHistoryEntity[] = [
   "CONSULTATION",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
   "TRIAL",
   "WEBINAR",
   "CLASS",
@@ -199,15 +202,15 @@ async function loadAppointmentDetail(appointmentId: string) {
       consultation: {
         include: {
           consultationPlan: {
-            include: { consultantProfile: hostProfileSelect },
+            include: { expertProfile: hostProfileSelect },
           },
           requestedBy: consultationPayerSelect,
         },
       },
-      subscription: {
+      mentorship: {
         include: {
-          subscriptionPlan: {
-            include: { consultantProfile: hostProfileSelect },
+          mentorshipPlan: {
+            include: { expertProfile: hostProfileSelect },
           },
           requestedBy: consulteeProfileSelect,
         },
@@ -216,7 +219,7 @@ async function loadAppointmentDetail(appointmentId: string) {
         include: {
           webinarPlan: {
             include: {
-              consultantProfile: hostProfileSelect,
+              expertProfile: hostProfileSelect,
               collaborators: collaboratorsInclude,
             },
           },
@@ -226,7 +229,7 @@ async function loadAppointmentDetail(appointmentId: string) {
         include: {
           classPlan: {
             include: {
-              consultantProfile: hostProfileSelect,
+              expertProfile: hostProfileSelect,
               collaborators: collaboratorsInclude,
             },
           },
@@ -234,17 +237,17 @@ async function loadAppointmentDetail(appointmentId: string) {
       },
       trial: {
         include: {
-          consulteeProfile: consulteeProfileSelect,
+          learnerProfile: consulteeProfileSelect,
           // The trial's delivering expert, who answers its reschedules.
-          consultantProfile: consultantProfileSelect,
-          subscriptionPlan: {
-            include: { consultantProfile: hostProfileSelect },
+          expertProfile: consultantProfileSelect,
+          mentorshipPlan: {
+            include: { expertProfile: hostProfileSelect },
           },
         },
       },
       // Display-fields allowlist (#946 pattern) — the counterpart to the
       // booking must not receive gateway ids / tax internals.
-      payment: {
+      payments: {
         select: {
           ...paymentDisplaySelect,
           // #1428 — the tentative-hold deadline shown on the detail page;
@@ -324,15 +327,15 @@ async function loadAppointmentDetail(appointmentId: string) {
   const sides = {
     requester:
       appointment.consultation?.requestedBy.userId ??
-      appointment.subscription?.requestedBy.userId ??
-      appointment.trial?.consulteeProfile.userId ??
+      appointment.mentorship?.requestedBy.userId ??
+      appointment.trial?.learnerProfile.userId ??
       null,
     hosts: [
-      appointment.consultation?.consultationPlan.consultantProfile.userId,
-      appointment.subscription?.subscriptionPlan.consultantProfile.userId,
-      appointment.trial?.subscriptionPlan.consultantProfile.userId,
-      appointment.webinar?.webinarPlan.consultantProfile?.userId,
-      appointment.class?.classPlan.consultantProfile?.userId,
+      appointment.consultation?.consultationPlan.expertProfile.userId,
+      appointment.mentorship?.mentorshipPlan.expertProfile.userId,
+      appointment.trial?.mentorshipPlan.expertProfile.userId,
+      appointment.webinar?.webinarPlan.expertProfile?.userId,
+      appointment.class?.classPlan.expertProfile?.userId,
     ],
   };
   const { consultation } = appointment;
@@ -343,21 +346,21 @@ async function loadAppointmentDetail(appointmentId: string) {
           {
             ...consultation,
             appointment: {
-              payment: appointment.payment.filter((p) => !p.deletedAt),
+              payments: appointment.payments.filter((p) => !p.deletedAt),
             },
           },
           new Date(),
         )
       : null;
-  const { subscription, webinar, trial } = appointment;
+  const { mentorship: subscription, webinar, trial } = appointment;
   const cls = appointment.class;
   // The expert the booking page names and links to, as `mapAppointmentDetail` picks them.
   const host =
-    trial?.subscriptionPlan.consultantProfile ??
-    consultation?.consultationPlan.consultantProfile ??
-    subscription?.subscriptionPlan.consultantProfile ??
-    webinar?.webinarPlan.consultantProfile ??
-    cls?.classPlan.consultantProfile ??
+    trial?.mentorshipPlan.expertProfile ??
+    consultation?.consultationPlan.expertProfile ??
+    subscription?.mentorshipPlan.expertProfile ??
+    webinar?.webinarPlan.expertProfile ??
+    cls?.classPlan.expertProfile ??
     null;
   const { _count: parked, ...row } = appointment;
   // A second read only when a session is parked, so each one can say so.
@@ -368,20 +371,20 @@ async function loadAppointmentDetail(appointmentId: string) {
   const detail = toPlain({
     reminderExpiresAt: reminder?.expiresAt.toISOString() ?? null,
     expertProfileIsPublic: host ? isPublicExpertProfile(host) : false,
-    appointment: {
+    appointment: withPlanCurrency({
       ...row,
       parkedSessions: parked.occurrences,
       occurrences: row.occurrences.map((o) => markParked(o, parkedIds)),
-      payment: appointment.payment.map(({ paymentIntent, ...p }) => ({
-        ...p,
+      payments: appointment.payments.map(({ paymentIntent, ...p }) => ({
+        ...withSettlementCurrency(p),
         gatewayOrderMinted: !isPreMintIntent(paymentIntent),
       })),
       consultation: consultation && {
         ...consultation,
         consultationPlan: {
           ...consultation.consultationPlan,
-          consultantProfile: withoutProfileFacts(
-            consultation.consultationPlan.consultantProfile,
+          expertProfile: withoutProfileFacts(
+            consultation.consultationPlan.expertProfile,
           ),
         },
         requestedBy: {
@@ -389,21 +392,21 @@ async function loadAppointmentDetail(appointmentId: string) {
           user: withoutEmail(consultation.requestedBy.user),
         },
       },
-      subscription: subscription && {
+      mentorship: subscription && {
         ...subscription,
-        subscriptionPlan: {
-          ...subscription.subscriptionPlan,
-          consultantProfile: withoutProfileFacts(
-            subscription.subscriptionPlan.consultantProfile,
+        mentorshipPlan: {
+          ...subscription.mentorshipPlan,
+          expertProfile: withoutProfileFacts(
+            subscription.mentorshipPlan.expertProfile,
           ),
         },
       },
       trial: trial && {
         ...trial,
-        subscriptionPlan: {
-          ...trial.subscriptionPlan,
-          consultantProfile: withoutProfileFacts(
-            trial.subscriptionPlan.consultantProfile,
+        mentorshipPlan: {
+          ...trial.mentorshipPlan,
+          expertProfile: withoutProfileFacts(
+            trial.mentorshipPlan.expertProfile,
           ),
         },
       },
@@ -411,18 +414,18 @@ async function loadAppointmentDetail(appointmentId: string) {
         ...webinar,
         webinarPlan: {
           ...webinar.webinarPlan,
-          consultantProfile:
-            webinar.webinarPlan.consultantProfile &&
-            withoutProfileFacts(webinar.webinarPlan.consultantProfile),
+          expertProfile:
+            webinar.webinarPlan.expertProfile &&
+            withoutProfileFacts(webinar.webinarPlan.expertProfile),
         },
       },
       class: cls && {
         ...cls,
         classPlan: {
           ...cls.classPlan,
-          consultantProfile:
-            cls.classPlan.consultantProfile &&
-            withoutProfileFacts(cls.classPlan.consultantProfile),
+          expertProfile:
+            cls.classPlan.expertProfile &&
+            withoutProfileFacts(cls.classPlan.expertProfile),
         },
       },
       statusHistory: appointment.statusHistory.map(
@@ -431,7 +434,7 @@ async function loadAppointmentDetail(appointmentId: string) {
           by: historyActorSide(actorUserId, sides),
         }),
       ),
-    },
+    }),
   });
   // The read carries the live proposal, so a lost session can be judged here.
   scheduleAnomalyReport(
@@ -453,7 +456,7 @@ export type TAppointmentDetail = NonNullable<
 
 /** Every party to the appointment: the requesting consultee (or trial consultee,
  *  or a slot participant), the plan's consultant, and ACCEPTED collaborators.
- *  Capability-based — participation, not UserRole (#org-appts). Platform
+ *  Capability-based — participation, not PlatformRole (#org-appts). Platform
  *  ADMIN/STAFF are handled by the caller via isPrivileged. */
 /**
  * #705 — which side of the session this user is on, or null if neither.
@@ -468,7 +471,7 @@ export function appointmentRaterRole(
 ): AppointmentFeedbackRole | null {
   const { consulteeUserIds, consultantUserIds } = participantUserIds(detail);
   if (consultantUserIds.includes(userId)) return "PROVIDER";
-  if (consulteeUserIds.includes(userId)) return "CONSULTEE";
+  if (consulteeUserIds.includes(userId)) return "LEARNER";
   return null;
 }
 
@@ -498,9 +501,7 @@ function isPresenter(userId: string, detail: TAppointmentDetail): boolean {
   return [
     ...(appointment.webinar?.webinarPlan?.collaborators ?? []),
     ...(appointment.class?.classPlan?.collaborators ?? []),
-  ].some(
-    (c) => c.tier === "PRESENTER" && c.consultantProfile?.userId === userId,
-  );
+  ].some((c) => c.tier === "PRESENTER" && c.expertProfile?.userId === userId);
 }
 
 /**
@@ -548,7 +549,7 @@ export type DetailViewer = {
 export type DetailVisibility = {
   /** Every attendee's seat is in `participants`. */
   rosterVisible: boolean;
-  /** Every attendee's payment is in `payment`. */
+  /** Every attendee's payment is in `payments`. */
   paymentsVisible: boolean;
   appointment: {
     /** The withdraw route accepts this viewer for the open reschedule. */
@@ -577,14 +578,14 @@ export function scopeAppointmentDetail<T extends TAppointmentDetail>(
   detail: T,
   viewer: DetailViewer,
 ): T & DetailVisibility {
-  const { webinarId, classId, payment, participants } = detail.appointment;
+  const { webinarId, classId, payments, participants } = detail.appointment;
   const privileged = viewer.privileged === true;
   const isGroup = !!webinarId || !!classId;
   const everyPayment = !isGroup || privileged || viewer.managesGroupPlan;
   const everySeat = everyPayment || isPresenter(viewer.userId, detail);
   const rows = everyPayment
-    ? payment
-    : payment.filter((p) => p.userId === viewer.userId);
+    ? payments
+    : payments.filter((p) => p.userId === viewer.userId);
   const scopedParticipants = everySeat
     ? participants
     : participants.filter((p) => p.userId === viewer.userId);
@@ -601,14 +602,14 @@ export function scopeAppointmentDetail<T extends TAppointmentDetail>(
         }),
       ),
       participants: scopedParticipants,
-      payment: rows.map((p) =>
+      payments: rows.map((p) =>
         privileged || p.userId === viewer.userId ? p : withoutReceipt(p),
       ),
     },
   };
 }
 
-type PaymentDisplayRow = TAppointmentDetail["appointment"]["payment"][number];
+type PaymentDisplayRow = TAppointmentDetail["appointment"]["payments"][number];
 
 function withoutReceipt(p: PaymentDisplayRow): PaymentDisplayRow {
   return {
@@ -627,21 +628,21 @@ function participantUserIds(detail: TAppointmentDetail) {
   const { appointment } = detail;
   const consulteeUserIds = [
     appointment.consultation?.requestedBy?.userId,
-    appointment.subscription?.requestedBy?.userId,
-    appointment.trial?.consulteeProfile?.userId,
+    appointment.mentorship?.requestedBy?.userId,
+    appointment.trial?.learnerProfile?.userId,
     ...appointment.participants.map((seat) => seat.userId),
   ];
   const consultantUserIds = [
-    appointment.consultation?.consultationPlan?.consultantProfile?.userId,
-    appointment.subscription?.subscriptionPlan?.consultantProfile?.userId,
-    appointment.webinar?.webinarPlan?.consultantProfile?.userId,
-    appointment.class?.classPlan?.consultantProfile?.userId,
-    appointment.trial?.subscriptionPlan?.consultantProfile?.userId,
+    appointment.consultation?.consultationPlan?.expertProfile?.userId,
+    appointment.mentorship?.mentorshipPlan?.expertProfile?.userId,
+    appointment.webinar?.webinarPlan?.expertProfile?.userId,
+    appointment.class?.classPlan?.expertProfile?.userId,
+    appointment.trial?.mentorshipPlan?.expertProfile?.userId,
     ...(appointment.webinar?.webinarPlan?.collaborators ?? []).map(
-      (c) => c.consultantProfile?.userId,
+      (c) => c.expertProfile?.userId,
     ),
     ...(appointment.class?.classPlan?.collaborators ?? []).map(
-      (c) => c.consultantProfile?.userId,
+      (c) => c.expertProfile?.userId,
     ),
   ];
   return { consulteeUserIds, consultantUserIds };

@@ -70,7 +70,7 @@ describe("unique violations by constraint (real Postgres)", () => {
           startsAt: futureAt(8, 9),
           endsAt: new Date(futureAt(8, 9).getTime() + HOUR_MS),
           isTentative: true,
-          consultantProfileId: booking.host.consultantProfileId,
+          expertProfileId: booking.host.expertProfileId,
         },
       }),
     );
@@ -83,15 +83,15 @@ describe("unique violations by constraint (real Postgres)", () => {
     const plan = await prisma.consultationPlan.create({
       data: {
         title: "Ordinal clash",
-        price: BigInt(0),
-        consultantProfileId: host.consultantProfileId,
+        pricePaise: BigInt(0),
+        expertProfileId: host.expertProfileId,
         durationInHours: 1,
       },
     });
     const consultation = await prisma.consultation.create({
       data: {
         consultationPlanId: plan.id,
-        requestedById: (await seedConsultee()).consulteeProfileId,
+        requestedById: (await seedConsultee()).learnerProfileId,
         status: "PENDING",
       },
     });
@@ -109,7 +109,7 @@ describe("unique violations by constraint (real Postgres)", () => {
         startsAt: futureAt(8, 9),
         endsAt: futureAt(8, 10),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     const starts = [

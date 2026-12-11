@@ -122,7 +122,7 @@ describe("an enrolled operator", () => {
 it("leaves a consumer session alone", async () => {
   mockGetSession.mockResolvedValue({
     session: { id: "s2", userId: "u1" },
-    user: { id: "u1", role: "CONSULTEE", banned: false },
+    user: { id: "u1", role: "LEARNER", banned: false },
   });
   expect((await getUser("u1")).status).toBe(200);
 });

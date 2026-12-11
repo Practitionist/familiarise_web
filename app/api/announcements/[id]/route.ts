@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
 import prisma from "@/lib/prisma";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 
 import { getSession } from "@/lib/auth-server";
 import { ANNOUNCEMENTS_TAG } from "@/lib/cache-tags";
@@ -34,7 +34,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     // route accepted the call regardless.
     if (
       !hasBackofficePermission(
-        session.user.role as UserRole,
+        session.user.role as PlatformRole,
         "announcements.manage",
       )
     ) {
@@ -73,16 +73,32 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const { startDate, endDate, ...fields } = parsed.data;
+    const toDate = (value: string | null) => (value ? new Date(value) : null);
+    // announcement_date_order holds on the stored dates merged with this edit.
+    const nextStart =
+      startDate === undefined
+        ? existingAnnouncement.startDate
+        : toDate(startDate);
+    const nextEnd =
+      endDate === undefined ? existingAnnouncement.endDate : toDate(endDate);
+    if (nextStart && nextEnd && nextEnd.getTime() <= nextStart.getTime()) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Validation failed",
+          details: [
+            { path: ["endDate"], message: "endDate must be after startDate" },
+          ],
+        },
+        { status: 400 },
+      );
+    }
     const announcement = await prisma.announcement.update({
       where: { id },
       data: {
         ...fields,
-        ...(startDate !== undefined && {
-          startDate: startDate ? new Date(startDate) : null,
-        }),
-        ...(endDate !== undefined && {
-          endDate: endDate ? new Date(endDate) : null,
-        }),
+        ...(startDate !== undefined && { startDate: nextStart }),
+        ...(endDate !== undefined && { endDate: nextEnd }),
       },
     });
 
@@ -126,7 +142,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     // route accepted the call regardless.
     if (
       !hasBackofficePermission(
-        session.user.role as UserRole,
+        session.user.role as PlatformRole,
         "announcements.manage",
       )
     ) {

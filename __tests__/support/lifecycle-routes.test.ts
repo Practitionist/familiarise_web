@@ -111,7 +111,7 @@ import { POST as postAppeal } from "../../app/api/support/appeals/route";
 const db = jest.mocked(prisma, { shallow: false });
 const signedIn = (role: string) => ({
   session: {
-    user: { id: role === "CONSULTEE" ? "customer" : "staff", role },
+    user: { id: role === "LEARNER" ? "customer" : "staff", role },
     session: { createdAt: new Date(0) },
   },
 });
@@ -125,7 +125,7 @@ const caseParams = { params: Promise.resolve({ caseId: "case-1" }) };
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.mocked(requireApiAuth).mockResolvedValue(signedIn("CONSULTEE") as never);
+  jest.mocked(requireApiAuth).mockResolvedValue(signedIn("LEARNER") as never);
   jest.mocked(readSupportCaseForViewer).mockResolvedValue({
     id: "case-1",
     filedByOrganizationNotice: false,
@@ -388,7 +388,7 @@ describe("POST /api/support/appeals", () => {
       caseId: "case-1",
       decidedById: "staff",
       appealUntil: new Date(Date.now() + 86_400_000),
-      supportCase: {
+      case: {
         id: "case-1",
         organizationId: null,
         ownershipScope: "PERSONAL",

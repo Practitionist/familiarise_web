@@ -36,9 +36,9 @@ async function paidSeat(
   // Checkout writes the seat and its payment row in one transaction when it takes the hold.
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(PRICE),
-      originalAmount: BigInt(PRICE),
-      paymentMethod: "card",
+      amountPaise: BigInt(PRICE),
+      originalAmountPaise: BigInt(PRICE),
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -55,7 +55,7 @@ async function paidSeat(
     data: {
       appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment.id,
       createdAt: heldAt,

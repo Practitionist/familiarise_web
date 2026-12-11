@@ -18,7 +18,7 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...args: unknown[]) => mockConsultation.findMany(...args),
       count: (...args: unknown[]) => mockConsultation.count(...args),
     },
-    subscription: {
+    mentorship: {
       findMany: jest.fn(async () => []),
       count: jest.fn(async () => 0),
     },
@@ -50,7 +50,7 @@ it("drops Remind when the pay window closes while the inbox stays open", async (
   mockConsultation.findMany.mockImplementation(served.findMany);
   mockConsultation.count.mockImplementation(served.count);
   const { rows } = await readRequestsInbox({
-    consultantProfileId: CP,
+    expertProfileId: CP,
     type: "consultation",
     sort: "priority",
     page: 1,

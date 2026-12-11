@@ -20,6 +20,7 @@ import { withCronLock } from "@/lib/cron/with-cron-lock";
 import {
   startDeadline,
   SWEEP_START_DEADLINE_MS,
+  untilAborted,
 } from "@/lib/cron/run-deadline";
 import {
   createRunFailureReporter,
@@ -83,10 +84,10 @@ export async function detectConsultantNoShows(opts?: {
   return withCronLock(
     "detect-consultant-no-shows",
     { failMode: "closed" },
-    () =>
+    ({ signal }) =>
       detectConsultantNoShowsUnlocked(
         maxCandidates,
-        pastDeadline,
+        untilAborted(pastDeadline, signal),
         settleDeadlineAt,
       ),
   );
@@ -129,7 +130,7 @@ function noShowCandidateWhere(graceCutoff: Date) {
   return {
     status: AppointmentStatus.APPROVED,
     appointment: {
-      payment: {
+      payments: {
         some: {
           paymentStatus: PaymentStatus.SUCCEEDED,
           // E2E-audit P1 fix — amount > 0 used to exclude fully
@@ -185,8 +186,8 @@ function findNoShowCandidates(
       consultationPlan: {
         select: {
           title: true,
-          consultantProfileId: true,
-          consultantProfile: {
+          expertProfileId: true,
+          expertProfile: {
             select: { userId: true, user: { select: { name: true } } },
           },
         },
@@ -269,8 +270,7 @@ export function evaluateConsultantNoShow(
   graceCutoff: Date,
   intervals: ReadonlyMap<string, readonly PresenceInterval[]>,
 ): NoShowParty | null {
-  const consultantUserId =
-    consultation.consultationPlan?.consultantProfile?.userId;
+  const consultantUserId = consultation.consultationPlan?.expertProfile?.userId;
   const consulteeUserId = consultation.requestedBy?.userId;
   const appointmentId = consultation.appointment?.id;
   if (!consultantUserId || !consulteeUserId || !appointmentId) {
@@ -522,8 +522,4 @@ async function detectConsultantNoShowsUnlocked(
     errors,
     timestamp: new Date().toISOString(),
   };
-}
-
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

@@ -58,8 +58,7 @@ export function PendingInvitationCard({
     changed && sameTerms(changed.replaced, listed) ? changed.terms : listed;
 
   const owner =
-    collab.webinarPlan?.consultantProfile ??
-    collab.classPlan?.consultantProfile;
+    collab.webinarPlan?.expertProfile ?? collab.classPlan?.expertProfile;
   const hostName = owner?.user.name ?? null;
   const inviterName = collab.invitedBy?.user.name ?? null;
 

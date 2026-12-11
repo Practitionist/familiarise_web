@@ -29,11 +29,16 @@ import {
   decidedStamp,
   disputeKeepsBookingFrozen,
 } from "@/lib/payments/dispute-status";
+import { toSettlementCurrency } from "@/lib/payments/validation/currency-guards";
 import { ensurePlanFrozenForDispute } from "@/lib/booking/dispute-freeze";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
-import { startDeadline, startDeadlineShare } from "@/lib/cron/run-deadline";
+import {
+  startDeadline,
+  startDeadlineShare,
+  untilAborted,
+} from "@/lib/cron/run-deadline";
 import {
   discoverGatewayDisputes,
   type DisputeDiscoveryRun,
@@ -79,24 +84,24 @@ async function resolveRazorpayDisputePayment(
     disputeId: string;
     payment: {
       id: string;
-      amount: number;
+      amountPaise: number;
       gatewayPaymentId: string | null;
     } | null;
   },
   gatewayPaymentId: string | null,
-): Promise<{ id: string; amount: number } | null> {
+): Promise<{ id: string; amountPaise: number } | null> {
   const linked = dispute.payment;
   if (
     linked &&
     linked.gatewayPaymentId &&
     linked.gatewayPaymentId === gatewayPaymentId
   ) {
-    return { id: linked.id, amount: linked.amount };
+    return { id: linked.id, amountPaise: linked.amountPaise };
   }
   if (gatewayPaymentId) {
     const byGatewayId = await prisma.payment.findFirst({
       where: { gatewayPaymentId },
-      select: { id: true, amount: true },
+      select: { id: true, amountPaise: true },
     });
     if (byGatewayId) return byGatewayId;
     try {
@@ -110,7 +115,7 @@ async function resolveRazorpayDisputePayment(
       if (orderId) {
         const byOrder = await prisma.payment.findFirst({
           where: { paymentIntent: orderId },
-          select: { id: true, amount: true },
+          select: { id: true, amountPaise: true },
         });
         if (byOrder) return byOrder;
       }
@@ -165,7 +170,7 @@ function nearDeadlineDisputeWhere(
 ): Prisma.DisputeWhereInput {
   return {
     ...OPEN_RAZORPAY_DISPUTE_WHERE,
-    dueBy: { lte: approachingDeadline },
+    dueAt: { lte: approachingDeadline },
   };
 }
 
@@ -176,7 +181,7 @@ function staleDisputeWhere(
   return {
     ...OPEN_RAZORPAY_DISPUTE_WHERE,
     updatedAt: { lt: staleThreshold },
-    OR: [{ dueBy: null }, { dueBy: { gt: approachingDeadline } }],
+    OR: [{ dueAt: null }, { dueAt: { gt: approachingDeadline } }],
   };
 }
 
@@ -191,18 +196,21 @@ export async function reconcileDisputes(
   return withCronLock(
     "reconcile-disputes",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => reconcileDisputesUnlocked(opts),
+    ({ signal }) => reconcileDisputesUnlocked(opts, signal),
   );
 }
 
-async function reconcileDisputesUnlocked(opts: {
-  limit?: number;
-  startedAt?: number;
-}): Promise<DisputeReconciliationResult> {
+async function reconcileDisputesUnlocked(
+  opts: { limit?: number; startedAt?: number },
+  signal: AbortSignal,
+): Promise<DisputeReconciliationResult> {
   const startedAt = opts.startedAt ?? Date.now();
-  const pastDeadline = startDeadline(startedAt);
+  const pastDeadline = untilAborted(startDeadline(startedAt), signal);
   // The poll stops starting disputes at half the run's start budget, so it never starves discovery.
-  const pollOutOfTime = startDeadlineShare(0.5, startedAt);
+  const pollOutOfTime = untilAborted(
+    startDeadlineShare(0.5, startedAt),
+    signal,
+  );
   const approachingDeadline = new Date(Date.now() + APPROACHING_DEADLINE_MS);
   const staleThreshold = new Date(Date.now() - STALE_THRESHOLD_MS);
   const urgentThreshold = new Date(Date.now() + 48 * 60 * 60 * 1000);
@@ -216,10 +224,10 @@ async function reconcileDisputesUnlocked(opts: {
   // updatedAt rotates a limited run.
   const query = {
     include: { payment: true },
-    orderBy: [{ updatedAt: "asc" }, { dueBy: "asc" }],
+    orderBy: [{ updatedAt: "asc" }, { dueAt: "asc" }],
   } satisfies Omit<Prisma.DisputeFindManyArgs, "where">;
   // A bounded run reserves a third for the stale cohort, since UNDER_REVIEW rows keep
-  // a past dueBy for weeks; whichever cohort is short hands its share to the other.
+  // a past dueAt for weeks; whichever cohort is short hands its share to the other.
   const limit = opts.limit;
   const staleReserve =
     limit !== undefined && limit >= 2 ? Math.ceil(limit / 3) : 0;
@@ -260,7 +268,7 @@ async function reconcileDisputesUnlocked(opts: {
     dispute: (typeof disputesToReconcile)[number],
     newStatus: DisputeStatus,
     gatewayDispute: Awaited<ReturnType<typeof getRazorpayDispute>>,
-    payment: { id: string; amount: number },
+    payment: { id: string; amountPaise: number },
   ): Promise<boolean> {
     const verdicts = VERDICT_STATUSES.has(newStatus)
       ? await import("@/app/api/webhooks/utils")
@@ -281,7 +289,7 @@ async function reconcileDisputesUnlocked(opts: {
               ),
               evidence: gatewayDispute.evidence as Prisma.InputJsonValue,
               isChargeRefundable: gatewayDispute.isChargeRefundable,
-              dueBy: gatewayDispute.dueBy,
+              dueAt: gatewayDispute.dueAt,
             },
           });
           if (count === 0) return null;
@@ -293,7 +301,7 @@ async function reconcileDisputesUnlocked(opts: {
                   disputeId: dispute.disputeId,
                   amountPaise: dispute.amountPaise,
                   paymentId: payment.id,
-                  payment: { amount: payment.amount },
+                  payment: { amountPaise: payment.amountPaise },
                 },
                 newStatus,
                 gatewayDispute.amountDeductedPaise,
@@ -332,16 +340,18 @@ async function reconcileDisputesUnlocked(opts: {
     try {
       // Check if dispute is urgent
       if (
-        dispute.dueBy &&
-        dispute.dueBy.getTime() < urgentThreshold.getTime()
+        dispute.dueAt &&
+        dispute.dueAt.getTime() < urgentThreshold.getTime()
       ) {
         urgentCount++;
         console.warn(
-          `⚠️ URGENT: Dispute ${dispute.disputeId} due by ${dispute.dueBy.toISOString()}`,
+          `⚠️ URGENT: Dispute ${dispute.disputeId} due by ${dispute.dueAt.toISOString()}`,
         );
       }
 
       const gatewayDispute = await getRazorpayDispute(dispute.disputeId);
+      // Its figures are paise only in INR, so any other currency fails the dispute before a write.
+      toSettlementCurrency(gatewayDispute.currency);
       const settlementPayment = await resolveRazorpayDisputePayment(
         dispute,
         gatewayDispute.paymentId,
@@ -395,11 +405,11 @@ async function reconcileDisputesUnlocked(opts: {
         );
         reconciledCount++;
       } else {
-        // Update dueBy and evidence even if status unchanged
+        // Update dueAt and evidence even if status unchanged
         await prisma.dispute.updateMany({
           where: casWhere,
           data: {
-            dueBy: gatewayDispute.dueBy,
+            dueAt: gatewayDispute.dueAt,
             evidence: gatewayDispute.evidence as Prisma.InputJsonValue,
             isChargeRefundable: gatewayDispute.isChargeRefundable,
           },
@@ -480,11 +490,4 @@ async function reconcileDisputesUnlocked(opts: {
     errors,
     timestamp: new Date().toISOString(),
   };
-}
-
-/**
- * Disconnect from database - call this when done
- */
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

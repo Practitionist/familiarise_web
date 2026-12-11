@@ -29,7 +29,7 @@ const row = (
   planTitle: "Systems",
   organizationName: null,
   expert: { id: "u-ravi", name: "Ravi", email: "ravi@example.com" },
-  consultantProfileId: "cp-ravi",
+  expertProfileId: "cp-ravi",
   roleLabel: "Co-host",
   sharePercent: 25,
   status: "ACCEPTED",
@@ -87,7 +87,7 @@ it("names the expert and whoever ended a collaboration, each linked to their bac
 
 it("opens the earnings door on the expert's own rows, for an operator who may hold earnings only", async () => {
   expect(await page("ADMIN")).toContain(
-    'href="/dashboard/admin/money/earnings?consultantProfileId=cp-ravi"',
+    'href="/dashboard/admin/money/earnings?expertProfileId=cp-ravi"',
   );
   const staff = await page("STAFF");
   expect(staff).not.toContain("money/earnings");

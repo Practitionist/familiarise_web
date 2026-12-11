@@ -42,10 +42,10 @@ The wallet debit lives in `lib/api/organizations/wallet.ts#walletDebit` and is t
 
 ```sql
 UPDATE "BillingAccount"
-SET "walletBalance" = "walletBalance" - :amountPaise
+SET "walletBalancePaise" = "walletBalancePaise" - :amountPaise
 WHERE "id" = :billingAccountId
-  AND "walletBalance" IS NOT NULL
-  AND "walletBalance" >= :amountPaise
+  AND "walletBalancePaise" IS NOT NULL
+  AND "walletBalancePaise" >= :amountPaise
 ```
 
 The `>= :amountPaise` predicate **is** the lock: Postgres takes a row-level write lock for the UPDATE, so two concurrent debits can't both satisfy it. Zero rows updated → `WalletInsufficientFundsError`. This moves only the **cache** ([money model §4](../../finance/20-ledger/01-double-entry-model.md)); the authoritative `Dr WALLET` leg posts later inside the `booking:<paymentId>` transaction, where the full split is known. Both run in the same Prisma transaction as the rest of checkout, so any downstream failure rolls back the decrement.
@@ -56,7 +56,7 @@ The claim helper is `lib/api/organizations/program-helpers.ts#claimProgramAssign
 
 ## Booking utilization (counter + usage ledger in lock-step)
 
-`recordBookingUtilization` runs as one transaction. It first claims cap headroom with a guarded conditional UPDATE (`updateMany WHERE engagementsUsed <= cap - :n`, so the cap check and the increment can't race), then create `BookingUtilization` + its `UsageLedgerEntry` twin (`consumedPaise` is the CREDIT_POOL twin, metered against `creditBudgetPerCycle × 100`). When the guarded update matches zero rows the booking is over-cap: either checkout refuses (`BLOCK` → `ProgramAssignmentLimitError`) or the overage path bills it (`wasOverage = true`, persists an `OverageEvent`). The reconciler's `PROGRAM_ASSIGNMENT_ENGAGEMENTS_DRIFT` is the backstop ([ledger integrity](../../finance/20-ledger/06-integrity-and-reconciliation.md)).
+`recordBookingUtilization` runs as one transaction. It first claims cap headroom with a guarded conditional UPDATE (`updateMany WHERE engagementsUsed <= cap - :n`, so the cap check and the increment can't race), then create `BookingUtilization` + its `UsageLedgerEntry` twin (`consumedPaise` is the CREDIT_POOL twin, metered against `creditBudgetPaise`). When the guarded update matches zero rows the booking is over-cap: either checkout refuses (`BLOCK` → `ProgramAssignmentLimitError`) or the overage path bills it (`wasOverage = true`, persists an `OverageEvent`). The reconciler's `PROGRAM_ASSIGNMENT_ENGAGEMENTS_DRIFT` is the backstop ([ledger integrity](../../finance/20-ledger/06-integrity-and-reconciliation.md)).
 
 **The race, drawn.** Picture the last covered seat on a Wipro learner's BLOCK assignment (`coveredEngagementsPerCycle - engagementsUsed == 1`) and two browser tabs hitting _Book_ in the same millisecond. Both transactions read the same stable config and the same `engagementsUsed`; the correctness hinges entirely on the conditional UPDATE, because Postgres takes a row-level write lock the instant the first `updateMany` touches the row. The second transaction blocks on that lock, and when it unblocks it re-evaluates `WHERE engagementsUsed <= cap - 1` against the _already-incremented_ value — which no longer matches — so it gets `count === 0` and throws. There is no read-then-write window to lose:
 
@@ -146,7 +146,7 @@ The server never accepts a client-supplied key — it reuses the `razorpay_order
 
 ## Invoices
 
-The subscription cron computes `invoiceNumber` from `subscriptionId + billingCycleIndex`. Its atomic claim, `updateMany WHERE nextInvoiceDate <= now`, prevents a double invocation, and `OrganizationInvoice.invoiceNumber @unique` rejects any second insert with a `P2002` that is logged as `subs.invoice.skipped`.
+The subscription cron computes `invoiceNumber` from `subscriptionId + billingCycleIndex`. Its atomic claim, `updateMany WHERE nextInvoiceAt <= now`, prevents a double invocation, and `OrganizationInvoice.invoiceNumber @unique` rejects any second insert with a `P2002` that is logged as `subs.invoice.skipped`.
 
 ## Cron claim gates (#777/#779 lifecycle crons)
 
@@ -191,7 +191,7 @@ This is the same shape every lifecycle cron in the table above uses (`autoRenewe
 
 ## Emails (Resend)
 
-Outbound email sets `X-Entity-Ref-ID` from immutable content — `orgId + mustPayByDate` for the MSME alert, `invoiceId` for a receipt, and `organizationId + ssoProviderId` for SSO activation — so Resend dedupes a re-send automatically.
+Outbound email sets `X-Entity-Ref-ID` from immutable content — `orgId + mustPayByAt` for the MSME alert, `invoiceId` for a receipt, and `organizationId + ssoProviderId` for SSO activation — so Resend dedupes a re-send automatically.
 
 ---
 

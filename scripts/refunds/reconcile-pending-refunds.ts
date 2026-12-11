@@ -9,7 +9,8 @@ import {
   refundNoticeKind,
   refundNoticeOverride,
 } from "@/lib/payments/operations/refund-cause";
-import { startDeadline } from "@/lib/cron/run-deadline";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
+import { refundMetadataObject } from "@/schemas/refund-metadata";
 import {
   compareLeastRecentlyReconciled,
   LEAST_RECENTLY_RECONCILED,
@@ -66,6 +67,7 @@ import {
   discoverGatewayRefunds,
   type RefundDiscoveryRun,
 } from "@/lib/payments/discovery/refund-discovery";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // Threshold: Only reconcile refunds older than 1 hour
 const RECONCILIATION_THRESHOLD_MS = 60 * 60 * 1000;
@@ -250,17 +252,21 @@ export async function reconcilePendingRefunds(
   return withCronLock(
     "reconcile-pending-refunds",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => reconcilePendingRefundsUnlocked(opts),
+    ({ signal }) => reconcilePendingRefundsUnlocked(opts, signal),
   );
 }
 
 async function reconcilePendingRefundsUnlocked(
-  opts: ReconcilePendingRefundsOptions = {},
+  opts: ReconcilePendingRefundsOptions,
+  signal: AbortSignal,
 ): Promise<RefundReconciliationResult> {
   const startedAt = opts.startedAt ?? Date.now();
-  const pastDeadline = startDeadline(startedAt);
+  const pastDeadline = untilAborted(startDeadline(startedAt), signal);
   // Reserve time for settled-cascade recovery and durable failure notices.
-  const pendingDeadline = () => Date.now() >= startedAt + 8_000;
+  const pendingDeadline = untilAborted(
+    () => Date.now() >= startedAt + 8_000,
+    signal,
+  );
   const limit = opts.limit ?? 10;
   const thresholdDate = new Date(Date.now() - RECONCILIATION_THRESHOLD_MS);
   const errors: string[] = [];
@@ -361,15 +367,15 @@ async function reconcilePendingRefundsUnlocked(
         const bound = await bindGatewayRefundToPlaceholder(
           refund.id,
           matchingRefund,
-          prismaMetadataObject(refund.metadata),
+          refundMetadataObject(refund.metadata),
           {
             paymentId,
             amountPaise: refund.amountPaise,
-            paymentAmountPaise: refund.payment.amount,
+            paymentAmountPaise: refund.payment.amountPaise,
             reason: refund.reason ?? "Gateway refund reconciled",
             userId: refund.payment.userId,
             organizationId: refund.payment.organizationId,
-            currency: refund.currency,
+            currency: SETTLEMENT_CURRENCY,
             paymentIntent: refund.payment.paymentIntent,
             gatewayPaymentId: refund.payment.gatewayPaymentId,
           },
@@ -434,7 +440,7 @@ async function reconcilePendingRefundsUnlocked(
             data: {
               status: RefundStatus.FAILED,
               metadata: {
-                ...(refund.metadata as object),
+                ...refundMetadataObject(refund.metadata),
                 reconciliation_error:
                   "No refund carrying this reservation id found at gateway after 24 hours",
                 reconciled_at: new Date().toISOString(),
@@ -506,7 +512,7 @@ async function reconcilePendingRefundsUnlocked(
           userId: refund.payment.userId,
           paymentId: refund.payment.id,
           amountPaise: refund.amountPaise,
-          currency: refund.currency,
+          currency: SETTLEMENT_CURRENCY,
           required: refundNoticeKind(refund.reason) !== null,
         };
         const receipt = await prepareRefundProcessedEmail(receiptArgs).catch(
@@ -535,7 +541,7 @@ async function reconcilePendingRefundsUnlocked(
                 refund.payment.id,
                 tx,
                 refund.amountPaise,
-                refund.payment.amount,
+                refund.payment.amountPaise,
                 refund.id,
               );
               await settleRefundSeatTx(tx, refund.id);
@@ -544,7 +550,7 @@ async function reconcilePendingRefundsUnlocked(
                 {
                   ...notificationScope(refund.payment.organizationId),
                   amount: refund.amountPaise,
-                  currency: refund.currency,
+                  currency: SETTLEMENT_CURRENCY,
                   // The payer's money view, matching the other money bells.
                   dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                 },
@@ -630,7 +636,7 @@ async function reconcilePendingRefundsUnlocked(
     ? { scanned: 0, redriven: 0, failed: 0, deadLettered: [] }
     : await redriveStrandedRefunds(
         limit,
-        () => Date.now() >= startedAt + 12_000,
+        untilAborted(() => Date.now() >= startedAt + 12_000, signal),
       );
   totalProcessed += backstop.scanned;
 
@@ -642,7 +648,9 @@ async function reconcilePendingRefundsUnlocked(
       errors: discoveryErrors,
       checkpoint: position,
       ...counts
-    } = await discoverGatewayRefunds(() => Date.now() >= startedAt + 14_000);
+    } = await discoverGatewayRefunds(
+      untilAborted(() => Date.now() >= startedAt + 14_000, signal),
+    );
     discovery = counts;
     checkpoint = position;
     errors.push(...discoveryErrors);
@@ -954,7 +962,7 @@ async function redriveStrandedRefunds(
       amountPaise: true,
       reason: true,
       metadata: true,
-      payment: { select: { amount: true } },
+      payment: { select: { amountPaise: true } },
     },
     orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
   });
@@ -977,7 +985,7 @@ async function redriveStrandedRefunds(
               refund.paymentId,
               tx,
               refund.amountPaise,
-              refund.payment.amount,
+              refund.payment.amountPaise,
               refund.id,
             );
           },
@@ -1053,12 +1061,6 @@ async function recordRedriveFailure(refund: {
   }
 }
 
-function prismaMetadataObject(metadata: unknown): Record<string, unknown> {
-  return metadata && typeof metadata === "object" && !Array.isArray(metadata)
-    ? (metadata as Record<string, unknown>)
-    : {};
-}
-
 // #779 §A — default failure reason when the gateway metadata carries none.
 const REFUND_FAILED_DEFAULT_REASON = "Gateway rejected the refund";
 
@@ -1087,7 +1089,8 @@ export async function notifyFailedRefunds(): Promise<FailedRefundNotifyResult> {
   return withCronLock(
     "reconcile-pending-refunds",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => notifyFailedRefundsUnlocked(),
+    ({ signal }) =>
+      notifyFailedRefundsUnlocked(10, untilAborted(startDeadline(), signal)),
   );
 }
 
@@ -1134,7 +1137,7 @@ async function notifyFailedRefundsUnlocked(
       }
       // Prefer a gateway-supplied reason carried in metadata; fall back to the
       // existing operator `reason` only as failure context, else default copy.
-      const meta = (refund.metadata ?? {}) as Record<string, unknown>;
+      const meta = refundMetadataObject(refund.metadata);
       const gatewayReason =
         typeof meta.failure_reason === "string"
           ? meta.failure_reason
@@ -1148,7 +1151,7 @@ async function notifyFailedRefundsUnlocked(
         userId: refund.payment.userId,
         paymentId: refund.paymentId,
         amountPaise: refund.amountPaise,
-        currency: refund.currency,
+        currency: SETTLEMENT_CURRENCY,
       };
       const failedNotice = await prepareRefundFailedEmail(failedArgs).catch(
         () => null,
@@ -1172,7 +1175,7 @@ async function notifyFailedRefundsUnlocked(
           {
             ...notificationScope(refund.payment.organizationId),
             amount: refund.amountPaise,
-            currency: refund.currency,
+            currency: SETTLEMENT_CURRENCY,
             reason: failureReason,
             dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
           },
@@ -1210,11 +1213,4 @@ async function notifyFailedRefundsUnlocked(
   if (failures.length > 0)
     throw new Error(`Failed refund notices: ${failures.join("; ")}`);
   return { scanned: failed.length, notified };
-}
-
-/**
- * Disconnect from database - call this when done
- */
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

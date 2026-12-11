@@ -56,7 +56,7 @@ import {
 
 export type { HistoryEdgeInput, OpenRescheduleInput };
 
-export type Viewer = "CONSULTANT" | "CONSULTEE" | "ORG_ADMIN";
+export type Viewer = "EXPERT" | "LEARNER" | "ORG_ADMIN";
 
 // The tones moved to lib/ui/tone.ts (#1527); re-exported so importers keep working.
 export { TONE_CLASS, type Tone } from "@/lib/ui/tone";
@@ -150,8 +150,8 @@ export type OccurrenceInput = {
 };
 
 export type PaymentInput = PaymentDisplayLike & {
-  amount: bigint | number | string;
-  taxAmount?: bigint | number | string | null;
+  amountPaise: bigint | number | string;
+  taxAmountPaise?: bigint | number | string | null;
   currency: string;
   createdAt: Date | string;
   expiresAt?: Date | string | null;
@@ -258,7 +258,7 @@ export interface BookingPresentation {
   /**
    * #1675 — the header's one session-count story: "<held> of <plan> sessions
    * scheduled" once the plan size is known, else the bare held count. The
-   * header uses this for SUBSCRIPTION/CLASS instead of a second, conflicting
+   * header uses this for MENTORSHIP/CLASS instead of a second, conflicting
    * count next to the money line.
    */
   sessionProgress: string;
@@ -289,7 +289,7 @@ const toDateOrNull = (v: Date | string | null | undefined): Date | null =>
 // imported: that script loads Prisma.
 const REQUEST_HOLD_MS: Record<string, number> = {
   CONSULTATION: 48 * 60 * 60 * 1000,
-  SUBSCRIPTION: 30 * 24 * 60 * 60 * 1000,
+  MENTORSHIP: 30 * 24 * 60 * 60 * 1000,
 };
 
 /** The deadline a PENDING request's held slots release at. */
@@ -323,7 +323,7 @@ function allocationWait(
   paid: boolean,
   now: Date,
 ): "CYCLE_1" | "NEXT_CYCLE" | null {
-  if (normalizeStatus(input.appointmentType) !== "SUBSCRIPTION") return null;
+  if (normalizeStatus(input.appointmentType) !== "MENTORSHIP") return null;
   const status = normalizeStatus(input.request?.status);
   if (status === "PENDING" && paid && live.length === 0) return "CYCLE_1";
   const upcoming = live.some((o) => occurrenceEnd(o) >= now.getTime());
@@ -550,7 +550,7 @@ function deriveMoney(
 ): MoneyState {
   const c = input.names.consultant;
   const p = input.names.payer;
-  const you = viewer === "CONSULTEE";
+  const you = viewer === "LEARNER";
   const paid = input.payments.find((x) => x.paymentStatus === "SUCCEEDED");
   const pending = input.payments.find((x) => x.paymentStatus === "PENDING");
   // A gateway order that existed can still capture late, and that capture is
@@ -575,7 +575,7 @@ function deriveMoney(
   const coPayLine =
     coPay.length > 0
       ? ` + ${money(
-          coPay.reduce((s, x) => s + Number(x.amount), 0),
+          coPay.reduce((s, x) => s + Number(x.amountPaise), 0),
           coPay[0].currency,
         )} co-pay`
       : "";
@@ -607,12 +607,12 @@ function deriveMoney(
         ? build(
             "DISPUTED",
             "Under review",
-            `${money(paid.amount, paid.currency)} · under review by your bank · ${when}`,
+            `${money(paid.amountPaise, paid.currency)} · under review by your bank · ${when}`,
           )
         : build(
             "DISPUTED",
             "Disputed",
-            `${money(paid.amount, paid.currency)} · disputed · ${when}`,
+            `${money(paid.amountPaise, paid.currency)} · disputed · ${when}`,
           );
     }
     // Refunds: the same rule the seat roster and the Payments API use (#1627).
@@ -620,7 +620,7 @@ function deriveMoney(
     // gone, #1752); a partial one, settled or in flight, leaves it standing.
     const shown = paymentDisplayStatus({
       paymentStatus: "SUCCEEDED",
-      amount: paid.amount,
+      amountPaise: paid.amountPaise,
       refunds: input.refunds,
     });
     const sum = (status: string) =>
@@ -633,10 +633,10 @@ function deriveMoney(
       return build(
         "REFUNDED",
         "Refunded",
-        `${money(paid.amount, paid.currency)} refunded${rail ? ` · ${rail}` : ""}`,
+        `${money(paid.amountPaise, paid.currency)} refunded${rail ? ` · ${rail}` : ""}`,
       );
     }
-    if (pendingRefund > 0 && back + pendingRefund >= Number(paid.amount)) {
+    if (pendingRefund > 0 && back + pendingRefund >= Number(paid.amountPaise)) {
       return build(
         "REFUND_PENDING",
         "Refund pending",
@@ -644,7 +644,7 @@ function deriveMoney(
       );
     }
     if (shown === "PARTIALLY_REFUNDED" || pendingRefund > 0) {
-      const parts = [`${money(paid.amount, paid.currency)} paid`];
+      const parts = [`${money(paid.amountPaise, paid.currency)} paid`];
       if (back > 0) parts.push(`${money(back, paid.currency)} refunded`);
       if (pendingRefund > 0)
         parts.push(`${money(pendingRefund, paid.currency)} refund on its way`);
@@ -657,11 +657,11 @@ function deriveMoney(
       const org = input.sponsorOrgName ?? "the organisation";
       return build("SPONSORED", "Sponsored", `Sponsored by ${org}${coPayLine}`);
     }
-    if (Number(paid.amount) === 0) return build("FREE", "Free", "Free");
+    if (Number(paid.amountPaise) === 0) return build("FREE", "Free", "Free");
     return build(
       "PAID",
       "Paid",
-      `${money(paid.amount, paid.currency)}${rail ? ` · ${rail}` : ""} · ${when}${coPayLine}`,
+      `${money(paid.amountPaise, paid.currency)}${rail ? ` · ${rail}` : ""} · ${when}${coPayLine}`,
     );
   }
 
@@ -674,7 +674,7 @@ function deriveMoney(
     return build(
       "DUE",
       "Due",
-      `${money(pending.amount, pending.currency)} due${rail ? ` · ${rail}` : ""}${until}`,
+      `${money(pending.amountPaise, pending.currency)} due${rail ? ` · ${rail}` : ""}${until}`,
     );
   }
   // A held trial or checkout whose order is minted only on the pay page.
@@ -783,8 +783,8 @@ function deriveNext(
   const move = input.reschedule;
   if (booking === "BEING_MOVED" && move) {
     const counterparty =
-      (move.by === "REQUESTER" && viewer === "CONSULTANT") ||
-      (move.by === "CONSULTANT" && viewer === "CONSULTEE");
+      (move.by === "REQUESTER" && viewer === "EXPERT") ||
+      (move.by === "CONSULTANT" && viewer === "LEARNER");
     return counterparty
       ? {
           kind: "RESPOND_TO_MOVE",
@@ -793,7 +793,7 @@ function deriveNext(
         }
       : none;
   }
-  if (viewer === "CONSULTANT") {
+  if (viewer === "EXPERT") {
     if (booking === "REQUESTED")
       return { kind: "APPROVE_OR_DECLINE", label: "Approve", deadline };
     // #1775 — the deadline is the pay order's own clock (the live PENDING
@@ -820,11 +820,11 @@ function deriveNext(
       return { kind: "JOIN", label: "Join" };
     return none;
   }
-  if (viewer === "CONSULTEE") {
+  if (viewer === "LEARNER") {
     if (booking === "AWAITING_PAYMENT" && moneyState.state === "DUE") {
       const pending = input.payments.find((x) => x.paymentStatus === "PENDING");
       let amount = "";
-      if (pending) amount = money(pending.amount, pending.currency);
+      if (pending) amount = money(pending.amountPaise, pending.currency);
       else if (input.plan)
         amount = money(input.plan.pricePaise, input.plan.currency);
       return {
@@ -889,7 +889,7 @@ function lapsedTimelineEvent(
     at: toDateOrNull(again.createdAt),
     actor: p,
     label:
-      viewer === "CONSULTEE" ? "You requested again" : `${p} requested again`,
+      viewer === "LEARNER" ? "You requested again" : `${p} requested again`,
     done: true,
   };
 }
@@ -907,8 +907,8 @@ function deriveTimeline(
   const c = input.names.consultant;
   const p = input.names.payer;
   const me = (name: string, isMe: boolean) => (isMe ? "you" : name);
-  const payer = me(p, viewer === "CONSULTEE");
-  const consultant = me(c, viewer === "CONSULTANT");
+  const payer = me(p, viewer === "LEARNER");
+  const consultant = me(c, viewer === "EXPERT");
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   // The timeline names when the booking was made, not the hold clock a move restarts.
   const requestedAt = toDateOrNull(
@@ -917,7 +917,7 @@ function deriveTimeline(
   const requested: TimelineEvent = {
     at: requestedAt,
     actor: p,
-    label: viewer === "CONSULTEE" ? "Requested (you)" : `Requested by ${p}`,
+    label: viewer === "LEARNER" ? "Requested (you)" : `Requested by ${p}`,
     done: true,
   };
   // "Approved" only when the history shows the expert approving a request.
@@ -990,7 +990,7 @@ function deriveTimeline(
   // A trial or a pay-first checkout is booked by the learner: no request, no approval.
   const booked: TimelineEvent = {
     ...requested,
-    label: viewer === "CONSULTEE" ? "Booked (you)" : `Booked by ${p}`,
+    label: viewer === "LEARNER" ? "Booked (you)" : `Booked by ${p}`,
   };
   const payFirst =
     normalizeStatus(input.appointmentType) === "TRIAL" ||
@@ -1101,7 +1101,7 @@ function refundTimeline(input: BookingPresentationInput): TimelineEvent[] {
       };
     }
     if (status === "SUCCEEDED") {
-      const partial = Number(r.amountPaise) < Number(paid.amount);
+      const partial = Number(r.amountPaise) < Number(paid.amountPaise);
       return {
         at,
         actor: "",
@@ -1182,7 +1182,7 @@ export function deriveBookingPresentation(
   );
   // Money in but nothing confirmed: rows still tentative, or a single-sitting
   // kind with no live row at all (a subscription/class allocates lazily).
-  const lazy = ["SUBSCRIPTION", "CLASS"].includes(
+  const lazy = ["MENTORSHIP", "CLASS"].includes(
     normalizeStatus(input.appointmentType),
   );
   const settled = !(

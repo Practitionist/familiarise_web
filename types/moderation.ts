@@ -47,7 +47,7 @@ export interface ModerationReportReviewSubject {
   id: string;
   rating: number;
   reviewDescription: string | null;
-  consultantProfile: { user: { name: string | null } };
+  expertProfile: { user: { name: string | null } };
 }
 
 /** One row of `ModerationReport.actions`, as the detail route returns it. */

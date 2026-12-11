@@ -32,19 +32,19 @@ import {
 
 const payment: Row = {
   id: "pay_1",
-  amount: 100_000,
+  amountPaise: 100_000,
   organizationId: "org_sponsor",
   appointmentId: null,
   refunds: [],
   refundOwedKey: "plan-end:sub_1:pay:pay_1",
 };
-const consultantEarnings = prisma.consultantEarnings as unknown as Table;
+const expertEarnings = prisma.expertEarnings as unknown as Table;
 const organizationEarnings = prisma.organizationEarnings as unknown as Table;
-const consultantRows = consultantEarnings.rows;
+const consultantRows = expertEarnings.rows;
 const orgRows = organizationEarnings.rows;
 
 function seed(status: "PENDING" | "PENDING_TRUST") {
-  seedEarnings({ consultantEarnings, organizationEarnings }, status, payment);
+  seedEarnings({ expertEarnings, organizationEarnings }, status, payment);
 }
 
 beforeEach(() => {
@@ -74,7 +74,7 @@ it("holds both arms past their hold while the marker is set, releases them once 
   });
   expect(consultantRows[0].status).toBe("PENDING");
   expect(orgRows[0].status).toBe("PENDING");
-  for (const table of [consultantEarnings, organizationEarnings]) {
+  for (const table of [expertEarnings, organizationEarnings]) {
     const claim = table.updateMany.mock.calls[0][0];
     expect(claim.where).toMatchObject({ payment: { refundOwedKey: null } });
   }
@@ -101,5 +101,5 @@ it("a sponsor's trust-park release parks an owed payment's matured rows as PENDI
 });
 
 function prismaLike() {
-  return { consultantEarnings, organizationEarnings } as never;
+  return { expertEarnings, organizationEarnings } as never;
 }

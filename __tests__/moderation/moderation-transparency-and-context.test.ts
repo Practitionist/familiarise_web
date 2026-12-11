@@ -84,7 +84,7 @@ jest.mock("../../lib/prisma", () => ({
     get moderationReport() {
       return mockModerationReport;
     },
-    get consultantReview() {
+    get expertReview() {
       return mockConsultantReview;
     },
     get user() {
@@ -151,7 +151,7 @@ jest.mock("../../lib/api/appointment-access", () => ({
 }));
 
 jest.mock("../../lib/data/appointment-detail", () => ({
-  appointmentRaterRole: jest.fn().mockReturnValue("CONSULTEE"),
+  appointmentRaterRole: jest.fn().mockReturnValue("LEARNER"),
   heldOccurrence: jest.fn().mockReturnValue({}),
 }));
 
@@ -227,8 +227,8 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       mockConsultantReview.findFirst.mockResolvedValue({
         id: reviewId,
         reviewDescription: "Unfair review",
-        consulteeProfile: { userId: authorUserId },
-        consultantProfile: { userId: consultantUserId },
+        learnerProfile: { userId: authorUserId },
+        expertProfile: { userId: consultantUserId },
         appointment: { organizationId: null },
       });
 
@@ -254,8 +254,8 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       mockConsultantReview.findFirst.mockResolvedValue({
         id: reviewId,
         reviewDescription: "Unfair review",
-        consulteeProfile: { userId: authorUserId },
-        consultantProfile: { userId: consultantUserId },
+        learnerProfile: { userId: authorUserId },
+        expertProfile: { userId: consultantUserId },
         appointment: { organizationId: null },
       });
       mockModerationReport.findFirst.mockResolvedValue(null);
@@ -381,9 +381,9 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       mockAppointment.findUnique.mockResolvedValue({
         id: "apt-1",
         occurrences: [{ completionStatus: "COMPLETED" }],
-        consultantReviews: [{ createdAt: new Date("2026-10-07T10:00:00Z") }],
+        expertReviews: [{ createdAt: new Date("2026-10-07T10:00:00Z") }],
         supportCases: [{ id: "case-open-1" }],
-        payment: [
+        payments: [
           {
             refunds: [
               {
@@ -491,7 +491,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
   describe("Moderation side-effects reporter disposition & target notice copy", () => {
     it("stages reporter disposition bell inside tx and sends non-threatening content removal copy with per-action dedupeKey", async () => {
       mockConsultantReview.findUnique.mockResolvedValue({
-        consultantProfileId: "prof-1",
+        expertProfileId: "prof-1",
         deletedAt: null,
         removedBy: null,
       });
@@ -561,8 +561,8 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       mockStageTrigger.mockClear();
       mockNotifyModerationWarning.mockClear();
       mockConsultantReview.findUnique.mockResolvedValue({
-        consultantProfileId: "prof-1",
-        consultantProfile: { userId: "expert-1" },
+        expertProfileId: "prof-1",
+        expertProfile: { userId: "expert-1" },
       });
     });
 

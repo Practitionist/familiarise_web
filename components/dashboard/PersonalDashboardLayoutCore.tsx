@@ -46,8 +46,8 @@ export interface PersonalDashboardUser {
   role?: string | null;
   name?: string | null;
   image?: string | null;
-  consultantProfileId?: string | null;
-  consulteeProfileId?: string | null;
+  expertProfileId?: string | null;
+  learnerProfileId?: string | null;
 }
 
 export interface PersonalDashboardExtras {
@@ -468,8 +468,8 @@ export function PersonalDashboardLayoutCore<P>({
     typeof session?.user?.image === "string" ? session.user.image : null;
   const operatorTree = OPERATOR_TREE[userDetails?.role ?? ""] ?? null;
   const ownsProfile =
-    userDetails?.consultantProfileId === routeParam ||
-    userDetails?.consulteeProfileId === routeParam;
+    userDetails?.expertProfileId === routeParam ||
+    userDetails?.learnerProfileId === routeParam;
   const operatorView = !!operatorTree && !ownsProfile;
   const { account, identity } = personalShellPeople({
     viewer: {

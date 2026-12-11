@@ -12,6 +12,7 @@ import {
   sanitisePublicReviews,
 } from "@/lib/data/review-public";
 import { publicCertificationSelect } from "@/lib/data/consultant-public";
+import { isId } from "@/schemas/common/id";
 
 /**
  * Server-side data access for the expert detail page.
@@ -19,14 +20,13 @@ import { publicCertificationSelect } from "@/lib/data/consultant-public";
  */
 
 export const getConsultantDetail = cache(async (consultantId: string) => {
+  if (!isId(consultantId)) return null;
   // Public expert detail page — explicit allowlist `select` instead of bare
-  // `include` so we (a) never leak India statutory PII (panNumber, tdsRate,
-  // ibanOrAccount, swiftBic, residencyStatus, etc.) onto a public route, and
-  // (b) avoid the "Decimal cannot be passed to Client Components" runtime
-  // error from `tdsRate: Decimal?` (added by the enterprise compliance
-  // scaffolds). Add new fields here only if the public profile actually
-  // renders them. Surfaced during May 2026 enterprise readiness audit.
-  const consultant = await prisma.consultantProfile.findUnique({
+  // `include` so we never leak India statutory PII (udyamNumber, MSME status,
+  // etc.) onto a public route. Add new fields here only if the public profile
+  // actually renders them.
+  const consultant = await prisma.expertProfile.findUnique({
+    relationLoadStrategy: "join",
     where: {
       id: consultantId,
       verificationStatus: "VERIFIED",
@@ -64,12 +64,12 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
       profileCompletionPercentage: true,
       isVerified: true,
       verificationStatus: true,
-      totalMenteesHelped: true,
+      learnersHelpedCount: true,
       domainId: true,
       scheduleType: true,
       // #1703 D1/D4 — the CTA and the badge read these; not PII.
       bookingMode: true,
-      acceptingRequests: true,
+      isAcceptingRequests: true,
       userId: true,
       isIndependent: true,
       createdAt: true,
@@ -91,7 +91,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
               { startDate: "desc" as const },
             ],
           },
-          education: {
+          educations: {
             orderBy: { endYear: "desc" as const },
           },
           certifications: {
@@ -108,11 +108,17 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
       // #1527 Q4 — this feeds ExpertPricing, the main buy surface: only plans
       // a buyer can purchase (not DRAFT, archived or ORG_ONLY). The page has
       // no owner preview; authors see drafts in their planner.
-      consultationPlans: { where: oneOnOnePlanDiscoverableWhere() },
-      subscriptionPlans: {
+      // The pricing toggle opens on the first option, so both lists are ordered
+      // by the length it sorts on, with the id as the tie-break.
+      consultationPlans: {
         where: oneOnOnePlanDiscoverableWhere(),
+        orderBy: [{ durationInHours: "asc" }, { id: "asc" }],
+      },
+      mentorshipPlans: {
+        where: oneOnOnePlanDiscoverableWhere(),
+        orderBy: [{ durationInMonths: "asc" }, { id: "asc" }],
         include: {
-          subscriptionContents: {
+          mentorshipContents: {
             orderBy: { order: "asc" as const },
           },
         },
@@ -155,7 +161,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
   };
 
   // The Prisma client extension at lib/prisma.ts:121-124 converts BigInt
-  // `price` → Number for all four plan models. But the rows returned by
+  // `pricePaise` → Number for all four plan models. But the rows returned by
   // the extended client are Proxy-wrapped; Next.js's RSC serializer
   // flags them as "objects with symbol properties (nodejs.util.inspect.custom)".
   // JSON round-trip strips every non-serializable artifact (Proxies,
@@ -180,17 +186,19 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
 
 export const getConsultantReviews = cache(
   async (consultantProfileId: string) => {
-    const reviews = await prisma.consultantReview.findMany({
+    const reviews = await prisma.expertReview.findMany({
+      relationLoadStrategy: "join",
       // #693 — moderation-removed reviews stay hidden from the public page
-      where: { consultantProfileId, deletedAt: null },
+      where: { expertProfileId: consultantProfileId, deletedAt: null },
       take: 20,
       // #1300 — the ALLOWLIST, not a bare `include`. `sanitisePublicReviews` only
       // strips the anonymous reviewer and a removed reply; swapping the sanitiser
       // while leaving the projection wide still shipped `removedBy`,
-      // `revisionNo`, `ratedOccurrenceAt` and the reviewer's whole ConsulteeProfile
+      // `revisionNo`, `ratedOccurrenceAt` and the reviewer's whole LearnerProfile
       // row into this page's client props.
       select: publicReviewSelect,
-      orderBy: { rating: "desc" },
+      // Ties on rating fall back to newest first, so the 20 shown do not depend on the plan.
+      orderBy: [{ rating: "desc" }, { createdAt: "desc" }],
     });
     // The reviewer chose to be unnamed; that has to hold in the payload.
     return sanitisePublicReviews(reviews);
@@ -206,9 +214,12 @@ export const getConsultantReviews = cache(
  */
 export const getConsultantReviewTracks = cache(
   async (consultantProfileId: string): Promise<TReviewTrackPresence> => {
-    const rows = await prisma.consultantReview.groupBy({
+    const rows = await prisma.expertReview.groupBy({
       by: ["track"],
-      where: { consultantProfileId, deletedAt: null, track: { not: null } },
+      where: {
+        expertProfileId: consultantProfileId,
+        deletedAt: null,
+      },
     });
     const present = new Set(rows.map((r) => r.track));
     return {

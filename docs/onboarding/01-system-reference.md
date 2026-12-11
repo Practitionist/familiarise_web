@@ -10,22 +10,22 @@
 
 The platform wires a user to one or more profile models. Each row has
 a matching FK on `User` (all nullable, all `@unique`). The wizard writes
-`ConsultantProfile` / `ConsulteeProfile`; `OrgWorkspaceProfile` is written by
-the org-create transaction; operator profiles come from `createOperator()`.
+`ConsultantProfile` / `LearnerProfile`; `OrgWorkspaceProfile` is written by
+the org-create transaction; operator profiles come from `createBackofficeUser()`.
 
-| Profile               | Purpose                                                                                                                             | FK on `User`            | Created by                                                                                                                                                  |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ConsultantProfile`   | Platform expert — domains, availability, earnings.                                                                                  | `consultantProfileId`   | `/form/onboarding` (CONSULTANT), or the wizard's add mode for an onboarded learner / org operator.                                                          |
-| `ConsulteeProfile`    | Platform learner — goals, career stage, aboutMe.                                                                                    | `consulteeProfileId`    | `/form/onboarding` (CONSULTEE), or **lazily** via `ensureConsulteeProfile(db, userId)` from checkout, slot request-for-approval, and LEARNER invite accept. |
-| `StaffProfile`        | Platform operator (support / moderation / ops).                                                                                     | `staffProfileId`        | `createOperator()` (operators arrive already onboarded).                                                                                                    |
-| `AdminProfile`        | Platform admin.                                                                                                                     | `adminProfileId`        | `createOperator()`.                                                                                                                                         |
-| `OrgWorkspaceProfile` | One row per user who operates an org. Mirrors `StaffProfile` / `AdminProfile` structure. Backs `/dashboard/org-workspace/:id/home`. | `orgWorkspaceProfileId` | `POST /api/organizations` (inside the create transaction).                                                                                                  |
+| Profile               | Purpose                                                                                                                             | FK on `User`            | Created by                                                                                                                                                |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ConsultantProfile`   | Platform expert — domains, availability, earnings.                                                                                  | `expertProfileId`       | `/form/onboarding` (CONSULTANT), or the wizard's add mode for an onboarded learner / org operator.                                                        |
+| `LearnerProfile`      | Platform learner — goals, career stage, aboutMe.                                                                                    | `learnerProfileId`      | `/form/onboarding` (LEARNER), or **lazily** via `ensureConsulteeProfile(db, userId)` from checkout, slot request-for-approval, and LEARNER invite accept. |
+| `StaffProfile`        | Platform operator (support / moderation / ops).                                                                                     | `staffProfileId`        | `createBackofficeUser()` (operators arrive already onboarded).                                                                                            |
+| `AdminProfile`        | Platform admin.                                                                                                                     | `adminProfileId`        | `createBackofficeUser()`.                                                                                                                                 |
+| `OrgWorkspaceProfile` | One row per user who operates an org. Mirrors `StaffProfile` / `AdminProfile` structure. Backs `/dashboard/org-workspace/:id/home`. | `orgWorkspaceProfileId` | `POST /api/organizations` (inside the create transaction).                                                                                                |
 
-### Lazy ConsulteeProfile (Arch-4)
+### Lazy LearnerProfile (Arch-4)
 
 The BetterAuth signup hook in `lib/auth.ts`
 (`databaseHooks.user.create.after`) **no longer force-creates a
-`ConsulteeProfile`**. Instead, the helper
+`LearnerProfile`**. Instead, the helper
 `lib/profiles/ensure-consultee-profile.ts::ensureConsulteeProfile(db,
 userId)` upserts one on first consumer action. It is invoked from:
 
@@ -37,7 +37,7 @@ userId)` upserts one on first consumer action. It is invoked from:
   idempotent — it upserts regardless of whether one already exists.
 
 This means a fresh signup who never takes a consumer action will have
-`consulteeProfileId = null` until one of the above triggers fires. UI
+`learnerProfileId = null` until one of the above triggers fires. UI
 code should treat the FK as optional and use
 `resolvePersonalDashboardHref` (`lib/labels/personal-dashboard.ts`) to
 decide the "Personal Dashboard" target.
@@ -143,8 +143,8 @@ stateDiagram-v2
   [*] --> NotOnboarded: email verified / SSO JIT
   NotOnboarded --> Wizard: no org membership
   NotOnboarded --> Gate: invite accept or active membership
-  Wizard --> Onboarded: CONSULTANT / CONSULTEE submit (one tx)
-  Wizard --> Onboarded: ORG_WORKSPACE via POST /api/organizations (one tx)
+  Wizard --> Onboarded: CONSULTANT / LEARNER submit (one tx)
+  Wizard --> Onboarded: ORG_OPERATOR via POST /api/organizations (one tx)
   Gate --> Onboarded: DOB 18+ and consent (one tx)
   Onboarded --> AddMode: learner or org operator invited as EXPERT
   AddMode --> Onboarded: addConsultantIdentity
@@ -153,7 +153,7 @@ stateDiagram-v2
 The guards share one predicate, `isFullyOnboarded` (`utils/onboarding-shared.ts`):
 `onboardingCompleted` plus the consultant profile for CONSULTANT and the staff
 profile for STAFF. Consultee and org-workspace profiles are lazy, so an
-onboarded CONSULTEE or invited operator never loops back into the wizard.
+onboarded LEARNER or invited operator never loops back into the wizard.
 
 ### Consultant (5 steps)
 
@@ -169,26 +169,26 @@ onboarded CONSULTEE or invited operator never loops back into the wizard.
 
 | Step | Component                 | What It Collects                                                                                      |
 | ---- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
-| 0    | `PersonalInfoAndRoleForm` | Name, email, phone, DOB (18+), role=CONSULTEE, gender, city, country, bio, linkedinUrl                |
+| 0    | `PersonalInfoAndRoleForm` | Name, email, phone, DOB (18+), role=LEARNER, gender, city, country, bio, linkedinUrl                  |
 | 1    | `ConsulteeAgreementForm`  | Terms + privacy (+ optional marketing) → Submit; the button is disabled while the submit is in flight |
 
 Profile enrichment (career stage, aboutMe, goals) happens later in the
 consultee dashboard Settings tab and through the lazy `ensureConsulteeProfile()`
 path (§0); every consultee profile field is optional on the server.
 
-### Organisation owner (ORG_WORKSPACE)
+### Organisation owner (ORG_OPERATOR)
 
 | Step | Component                                                                          | What It Collects                                   |
 | ---- | ---------------------------------------------------------------------------------- | -------------------------------------------------- |
-| 0    | `PersonalInfoAndRoleForm`                                                          | Name, phone, DOB (18+), role=ORG_WORKSPACE         |
+| 0    | `PersonalInfoAndRoleForm`                                                          | Name, phone, DOB (18+), role=ORG_OPERATOR          |
 | 1    | `ConsulteeAgreementForm`                                                           | Terms + privacy (+ optional marketing)             |
 | 2    | `CreateOrganizationWizard` ("Organisation setup", full-bleed, its own 4–5 screens) | Org info, billing / revenue split, invites, review |
 
 Nothing is written server-side until launch. The Review step sends
 `POST /api/organizations` with an `onboarding` block (`OrgOnboardingSchema`:
 name, phone, timezone, DOB, consent). The route admits a not-yet-onboarded
-CONSULTEE-default account only with that block, and in **one** transaction
-claims onboarding (role `ORG_WORKSPACE`, DOB, server-stamped consent), creates
+LEARNER-default account only with that block, and in **one** transaction
+claims onboarding (role `ORG_OPERATOR`, DOB, server-stamped consent), creates
 the organization, billing account and OWNER membership, and links the
 `OrgWorkspaceProfile`. A lost claim (second tab) is `409 ALREADY_ONBOARDED`
 and creates no organization. Backing out of the org wizard simply returns to
@@ -209,8 +209,8 @@ email; anyone else is sent to the wizard.
   `403 ONBOARDING_REQUIRED` with `gateHref`, for every role, and the invite
   page redirects there and back.
 - **EXPERT invite, brand-new user:** the gate onboards them (role stays the
-  CONSULTEE default), accept then answers `NOT_A_CONSULTANT`, and the invite
-  page links to `?add=CONSULTANT`, which the server page admits because
+  LEARNER default), accept then answers `NOT_A_CONSULTANT`, and the invite
+  page links to `?add=EXPERT`, which the server page admits because
   `canAddConsultantIdentity` now holds.
 - **SSO JIT:** `requireOnboarded` and the wizard layout send a
   not-yet-onboarded user with an ACTIVE membership to the gate, so JIT members
@@ -227,7 +227,7 @@ failed load never overwrites the stored draft, and the action refuses writes
 once onboarding is complete (except in add mode). Step transitions save after
 800 ms; the professional and verification steps also save field edits after
 2 s. Drafts idle for 90 days are deleted by the `expire-onboarding-drafts`
-registry job (weekly), through `scripts/cleanup/expire-onboarding-drafts.ts`. Each bounded slice repeats the idle-age predicate at deletion, so an autosave after selection survives. Unfinished work returns `hasMore`; see [housekeeping bounds](../maintenance/housekeeping-bounds.md).
+registry job (weekly), through `scripts/cleanup/expire-onboarding-drafts.ts`. Each bounded slice repeats the idle-age predicate at deletion, so an autosave after selection survives. Unfinished work returns `hasMore`; see [housekeeping bounds](../jobs/housekeeping-bounds.md).
 
 ---
 
@@ -239,7 +239,7 @@ All components live under `app/form/onboarding/`.
 
 `page.tsx` is a server component: the layout's `requireNotOnboarded` has run,
 and the page decides add mode from the live session (`canAddConsultantIdentity`)
-plus `?add=CONSULTANT`, never from the URL alone. It renders the client
+plus `?add=EXPERT`, never from the URL alone. It renders the client
 `OnboardingWizard`.
 
 ```
@@ -301,7 +301,7 @@ Layout:
 | `bio`         | textarea      | No       | max 160 chars                                                         |
 | `linkedinUrl` | url           | No       | URL format or empty                                                   |
 | `dateOfBirth` | date          | Yes      | `DateOfBirthSchema` (18+); neutral helper, inline refusal if under 18 |
-| `role`        | radio buttons | Yes      | CONSULTANT, CONSULTEE, ORG_WORKSPACE (operators never use the wizard) |
+| `role`        | radio buttons | Yes      | CONSULTANT, LEARNER, ORG_OPERATOR (operators never use the wizard)    |
 
 ### 3.3 Step 1 Consultant: `ConsultantProfessionalStep`
 
@@ -413,7 +413,7 @@ Layer 2: Server Schemas (utils/onboarding.ts)
   ├── *ProfileCreateObjectSchema              ({ create: Base...Schema })
   ├── OnboardingConsentSchema                 (termsAccepted/privacyAccepted literal(true), marketingConsent?)
   ├── OnboardingGateSchema / OrgOnboardingSchema (consent + DateOfBirthSchema)
-  └── OnboardingDataSchema                    (discriminatedUnion on role: CONSULTANT | CONSULTEE)
+  └── OnboardingDataSchema                    (discriminatedUnion on role: CONSULTANT | LEARNER)
 
 Layer 3: Form Schemas (utils/onboarding.ts)
   React-hook-form compatible, progressive fill
@@ -466,9 +466,9 @@ CONSULTANT branch:
   role: literal("CONSULTANT")
   consultantProfile: { create: BaseConsultantProfileCreateInputSchema }
 
-CONSULTEE branch:
-  role: literal("CONSULTEE")
-  consulteeProfile: { create: BaseConsulteeProfileCreateInputSchema }
+LEARNER branch:
+  role: literal("LEARNER")
+  learnerProfile: { create: BaseConsulteeProfileCreateInputSchema }
 
 Every branch also merges OnboardingConsentSchema:
   termsAccepted: literal(true)
@@ -510,7 +510,7 @@ The flat intersection type used by `OnboardingWizard.tsx` for cumulative form st
 ```typescript
 type OnboardingFormData = Omit<consultantFormFields, "role"> & // all consultant fields
   Partial<Omit<consulteeFormFields, "role">> & // optional consultee fields
-  Partial<Omit<orgWorkspaceFormFields, "role">> & { role: UserRole };
+  Partial<Omit<orgWorkspaceFormFields, "role">> & { role: PlatformRole };
 ```
 
 This is an intersection, not a union — it has ALL possible fields. The discriminated union is only used for validation.
@@ -580,7 +580,7 @@ This is an intersection, not a union — it has ALL possible fields. The discrim
       offeringFormats: [],
     }
   },
-  consulteeProfile: undefined,
+  learnerProfile: undefined,
   termsAccepted: true,
   privacyAccepted: true,
 }
@@ -609,7 +609,7 @@ This is an intersection, not a union — it has ALL possible fields. The discrim
        → customSlots: [...] → slotsOfAvailabilityCustom: { create: [...] }
        → Throws if domain.id missing
 
-   CONSULTEE:
+   LEARNER:
      Direct field mapping (aboutMe, goals, careerStage, etc.)
 ```
 
@@ -656,14 +656,14 @@ Step 3: TRANSACTION (maxWait: 15s, timeout: 45s)
   │   user columns, role and server-stamped consent; count 0 → claim lost
   ├─ upsertProfileByRole() → creates/updates role-specific profile
   │   ├─ CONSULTANT: upsertConsultantProfile(userId, data, tx, timezone)
-  │   │   ├─ consultantProfile.upsert (with domain connect, subDomains, tags)
+  │   │   ├─ expertProfile.upsert (with domain connect, subDomains, tags)
   │   │   └─ syncAvailabilitySlots (delete old + validate + create new)
-  │   └─ CONSULTEE: upsertConsulteeProfile(userId, data, tx)
-  ├─ persistProfessionalBackground(userId, consultantProfileId, body, tx)
+  │   └─ LEARNER: upsertConsulteeProfile(userId, data, tx)
+  ├─ persistProfessionalBackground(userId, expertProfileId, body, tx)
   │   ├─ workExperiences: null=skip, []=delete all, [items]=replace
   │   ├─ educationHistory: same semantics
   │   ├─ certificationsList: same semantics
-  │   └─ achievements: same semantics (consultant-only, keyed by consultantProfileId)
+  │   └─ achievements: same semantics (consultant-only, keyed by expertProfileId)
   ├─ recordOnboardingConsent() — one artifact per missing purpose
   └─ User.update with the profile FK + full include
 
@@ -673,7 +673,7 @@ A P2002 on User.phone → PHONE_TAKEN routed to the phone field.
 
 Step 4: POST-TRANSACTION (consultant only)
   └─ shouldSubmitVerification(body) — LinkedIn + ≥1 persistable document?
-      ├─ YES → submitVerificationRequest(userId, consultantProfileId, body, name, email)
+      ├─ YES → submitVerificationRequest(userId, expertProfileId, body, name, email)
       │     ├─ Update User.linkedinUrl
       │     ├─ Create ConsultantProfileVerification (status: PENDING)
       │     ├─ Create/link ProfileVerificationDocument records
@@ -700,7 +700,7 @@ Step 5: RETURN
 
 ### Availability Slot Sync
 
-`syncAvailabilitySlots(consultantProfileId, scheduleType, profileData, tx, timezone?)`
+`syncAvailabilitySlots(expertProfileId, scheduleType, profileData, tx, timezone?)`
 
 Both arms delete every row of both tables and recreate the chosen arm inside the onboarding transaction. Validation is no longer inline: the rows go through `assertWeeklyWindows` / `assertCustomWindows` from `lib/scheduling/availability-contract.ts`, the rule set the settings PUT and the per-row routes share (30 minutes to 12 hours, time order, pairwise overlap, no already-ended custom window, and at least one window for the chosen type). The wire schema (`ConsultantProfileCreateObjectSchema`) refuses the empty set before the transaction starts, so a direct caller cannot onboard an unbookable consultant. Adjacent entries are folded into one row on save (#1320) and weekly rows carry the frozen `utcOffsetMinutes` plus the dual-written local columns (#872). The full rule table and where each path enforces it live in [03-availability-contract.md](03-availability-contract.md).
 
@@ -708,7 +708,7 @@ Both arms delete every row of both tables and recreate the chosen arm inside the
 
 ### Professional Background Persistence
 
-`persistProfessionalBackground(userId, consultantProfileId, body, tx)`
+`persistProfessionalBackground(userId, expertProfileId, body, tx)`
 
 Uses `validateProfessionalBackground(body)` from `onboarding-shared.ts`:
 
@@ -760,14 +760,14 @@ Runs **after** the main transaction commits, through the one submission writer i
 | ------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `User`                          | All roles            | CAS claim (name, email, role, timezone, DOB, consent timestamps, `onboardingCompleted`), then the profile FK |
 | `ConsultantProfile`             | Consultant           | Upsert (domain, scalars, rating=0)                                                                           |
-| `ConsulteeProfile`              | Consultee            | Upsert (aboutMe, goals, etc.)                                                                                |
+| `LearnerProfile`                | Consultee            | Upsert (aboutMe, goals, etc.)                                                                                |
 | `ConsentArtifact`               | All completion paths | One row per missing sign-up purpose (+ marketing), `version = TERMS_VERSION`                                 |
 | `AvailabilityWindowWeekly`      | Consultant           | Delete all + create new                                                                                      |
 | `AvailabilityWindowCustom`      | Consultant           | Delete all + create new                                                                                      |
 | `WorkExperience`                | All roles            | Delete all + create new (keyed by userId)                                                                    |
 | `Education`                     | All roles            | Delete all + create new (keyed by userId)                                                                    |
 | `Certification`                 | All roles            | Update rows the list names by id, create the rest, delete the others; their files go after commit            |
-| `Achievement`                   | Consultant           | Delete all + create new (keyed by consultantProfileId)                                                       |
+| `Achievement`                   | Consultant           | Delete all + create new (keyed by expertProfileId)                                                           |
 | `ConsultantProfileVerification` | Consultant (post-tx) | Create                                                                                                       |
 | `ProfileVerificationDocument`   | Consultant (post-tx) | Create/update                                                                                                |
 
@@ -779,7 +779,7 @@ Runs **after** the main transaction commits, through the one submission writer i
 id             String    @id @default(cuid())
 name           String
 email          String    @unique
-role           UserRole? @default(CONSULTEE)
+role           PlatformRole? @default(LEARNER)
 onboardingCompleted  Boolean?  @default(false)
 timezone       String?
 dateOfBirth    DateTime?
@@ -787,8 +787,8 @@ gender         Gender?
 city, country  String?
 linkedinUrl    String?
 bio            String?   @db.VarChar(160)
-consultantProfileId  String?  @unique
-consulteeProfileId   String?  @unique
+expertProfileId  String?  @unique
+learnerProfileId   String?  @unique
 staffProfileId       String?  @unique
 adminProfileId       String?  @unique
 orgWorkspaceProfileId    String?  @unique    // one row per user who operates an org
@@ -816,12 +816,12 @@ scheduleType        ScheduleType
 domainId            String    (FK → Domain)
 userId              String    @unique (FK → User)
 isVerified          Boolean   @default(false)
-verificationStatus  ConsultantVerificationStatus  @default(PENDING_VERIFICATION)
+verificationStatus  ExpertVerificationStatus  @default(PENDING_VERIFICATION)
 profileCompletionPercentage  Int  @default(0)
-totalMenteesHelped  Int  @default(0)
+learnersHelpedCount  Int  @default(0)
 ```
 
-#### ConsulteeProfile
+#### LearnerProfile
 
 ```
 id                String    @id @default(uuid())
@@ -873,7 +873,7 @@ startTimeUtc          Int        @db.SmallInt    // 0-1439 (minutes since midnig
 endDay                DayOfWeek
 endTimeUtc            Int        @db.SmallInt    // 0-1439
 utcOffsetMinutes      Int        @default(0) @db.SmallInt  // e.g. 330 for IST, -300 for EST
-consultantProfileId   String     (FK)
+expertProfileId   String     (FK)
 ```
 
 #### AvailabilityWindowCustom
@@ -882,7 +882,7 @@ consultantProfileId   String     (FK)
 id                    String     @id @default(uuid())
 startsAt              DateTime   @db.Timestamptz
 endsAt                DateTime   @db.Timestamptz
-consultantProfileId   String     (FK)
+expertProfileId   String     (FK)
 ```
 
 #### WorkExperience
@@ -941,7 +941,7 @@ description           String?         @db.Text
 url                   String?
 imageUrl              String?
 achievementType       AchievementType @default(OTHER)
-consultantProfileId   String          (FK)
+expertProfileId   String          (FK)
 ```
 
 #### Domain / SubDomain / Tag
@@ -957,7 +957,7 @@ Tag:       { id, name, domainId }   → unique(name, domainId), M2M with Consult
 ```
 id                    String    @id @default(uuid())
 status                ProfileVerificationStatus  @default(PENDING)
-consultantProfileId   String    (FK)
+expertProfileId   String    (FK)
 submittedAt           DateTime  @default(now())
 notes                 String?   @db.Text     // applicant notes
 reviewedAt            DateTime?
@@ -994,20 +994,20 @@ Rationale for every column above is in [05-schema-reference.md](05-schema-refere
 
 ## 9. Enums Reference
 
-| Enum                           | Values                                                                            |
-| ------------------------------ | --------------------------------------------------------------------------------- |
-| `UserRole`                     | `CONSULTANT`, `CONSULTEE`, `ADMIN`, `STAFF`, `ORG_WORKSPACE`                      |
-| `ScheduleType`                 | `WEEKLY`, `CUSTOM`                                                                |
-| `DayOfWeek`                    | `MONDAY`, `TUESDAY`, `WEDNESDAY`, `THURSDAY`, `FRIDAY`, `SATURDAY`, `SUNDAY`      |
-| `Gender`                       | `MALE`, `FEMALE`, `NON_BINARY`, `PREFER_NOT_TO_SAY`                               |
-| `CareerStage`                  | `STUDENT`, `EARLY_CAREER`, `MID_CAREER`, `SENIOR`, `EXECUTIVE`                    |
-| `BudgetPreference`             | `BUDGET`, `MODERATE`, `PREMIUM`, `FLEXIBLE`                                       |
-| `OfferingFormat`               | `ONE_ON_ONE`, `GROUP`, `ASYNC_REVIEW`                                             |
-| `AdminLevel`                   | `SUPER_ADMIN`, `ADMIN`, `MODERATOR`                                               |
-| `AchievementType`              | `AWARD`, `PUBLICATION`, `PROJECT`, `TALK`, `OPEN_SOURCE`, `OTHER`                 |
-| `ConsultantVerificationStatus` | `PENDING_VERIFICATION`, `UNDER_REVIEW`, `VERIFIED`, `REJECTED`                    |
-| `ProfileVerificationStatus`    | `PENDING`, `APPROVED`, `REJECTED`, `NEEDS_INFO`, `SUPERSEDED`                     |
-| `VerificationDocumentIssue`    | `UNCLEAR_SCAN`, `EXPIRED`, `NAME_MISMATCH`, `MISSING_PAGE`, `WRONG_TYPE`, `OTHER` |
+| Enum                        | Values                                                                            |
+| --------------------------- | --------------------------------------------------------------------------------- |
+| `PlatformRole`              | `CONSULTANT`, `LEARNER`, `ADMIN`, `STAFF`, `ORG_OPERATOR`                         |
+| `ScheduleType`              | `WEEKLY`, `CUSTOM`                                                                |
+| `DayOfWeek`                 | `MONDAY`, `TUESDAY`, `WEDNESDAY`, `THURSDAY`, `FRIDAY`, `SATURDAY`, `SUNDAY`      |
+| `Gender`                    | `MALE`, `FEMALE`, `NON_BINARY`, `PREFER_NOT_TO_SAY`                               |
+| `CareerStage`               | `STUDENT`, `EARLY_CAREER`, `MID_CAREER`, `SENIOR`, `EXECUTIVE`                    |
+| `BudgetPreference`          | `BUDGET`, `MODERATE`, `PREMIUM`, `FLEXIBLE`                                       |
+| `OfferingFormat`            | `ONE_ON_ONE`, `GROUP`, `ASYNC_REVIEW`                                             |
+| `AdminLevel`                | `SUPER_ADMIN`, `ADMIN`, `MODERATOR`                                               |
+| `AchievementType`           | `AWARD`, `PUBLICATION`, `PROJECT`, `TALK`, `OPEN_SOURCE`, `OTHER`                 |
+| `ExpertVerificationStatus`  | `PENDING_VERIFICATION`, `UNDER_REVIEW`, `VERIFIED`, `REJECTED`                    |
+| `ProfileVerificationStatus` | `PENDING`, `APPROVED`, `REJECTED`, `NEEDS_INFO`, `SUPERSEDED`                     |
+| `VerificationDocumentIssue` | `UNCLEAR_SCAN`, `EXPIRED`, `NAME_MISMATCH`, `MISSING_PAGE`, `WRONG_TYPE`, `OTHER` |
 
 ---
 
@@ -1066,7 +1066,7 @@ The rules below are the availability contract (`lib/scheduling/availability-cont
 
 1. **Domain is conditionally required.** In `consultantFormFields`, `domain` is optional (progressive form fill). But `buildConsultantServerProfile()` throws if `domain.id` is missing. This is by design — the form fills progressively, and validation at submission catches the missing field.
 
-2. **Operators never use the wizard.** STAFF and ADMIN accounts come from `createOperator()` already onboarded; the server payload schema has no operator branch, and onboarding is self-only.
+2. **Operators never use the wizard.** STAFF and ADMIN accounts come from `createBackofficeUser()` already onboarded; the server payload schema has no operator branch, and onboarding is self-only.
 
 3. **Verification is post-transaction and conditional.** `submitVerificationRequest()` runs after the main transaction commits, but only when the package is complete (LinkedIn + ≥1 persistable document — see decision #12). If submission itself fails, the user profile is still created. The client receives `verificationWarning` to display a warning toast.
 
@@ -1093,7 +1093,7 @@ The rules below are the availability contract (`lib/scheduling/availability-cont
 
 13. **The consultee flow is intentionally two screens.** Demand-side users must reach marketplace value with one form + consent; every profile field is optional server-side, and enrichment is owned by the dashboard Settings tab + lazy `ensureConsulteeProfile()`.
 
-14. **EXPERT invites stay strict, and the wizard's add mode is the way through.** Accepting an EXPERT invitation requires an existing `ConsultantProfile` (`NOT_A_CONSULTANT` otherwise). A brand-new user passes the gate first, so they are onboarded by the time accept refuses. An onboarded learner or org operator opens `/form/onboarding?add=CONSULTANT` (the invite page links there): `requireNotOnboarded` admits the session and the server page enables add mode when `canAddConsultantIdentity` holds, the wizard runs the consultant steps with step 0 pre-filled and the role fixed, and `addConsultantIdentity` links the new profile without nulling any other link — a `CONSULTEE` becomes a `CONSULTANT`, an `ORG_WORKSPACE` keeps its role. The full matrix is in [02-identity-and-org-permutations.md](02-identity-and-org-permutations.md).
+14. **EXPERT invites stay strict, and the wizard's add mode is the way through.** Accepting an EXPERT invitation requires an existing `ConsultantProfile` (`NOT_A_CONSULTANT` otherwise). A brand-new user passes the gate first, so they are onboarded by the time accept refuses. An onboarded learner or org operator opens `/form/onboarding?add=EXPERT` (the invite page links there): `requireNotOnboarded` admits the session and the server page enables add mode when `canAddConsultantIdentity` holds, the wizard runs the consultant steps with step 0 pre-filled and the role fixed, and `addConsultantIdentity` links the new profile without nulling any other link — a `LEARNER` becomes a `CONSULTANT`, an `ORG_OPERATOR` keeps its role. The full matrix is in [02-identity-and-org-permutations.md](02-identity-and-org-permutations.md).
 15. **One gate for invitees and SSO members.** Invite accept and SSO JIT both finish onboarding at `/onboarding/gate` (DOB 18+ and consent), never in the B2C wizard. Accept itself writes no onboarding state.
 
 16. **Availability has one contract, and shrinking it is reported, not refused.** Every availability write (onboarding, settings PUT, per-row routes) validates through `lib/scheduling/availability-contract.ts`; the WEEKLY↔CUSTOM switch stays a hard block while anything is booked (now including trials and open reschedule requests, checked again inside the transaction with a CAS on `scheduleType`); narrowing hours within a type succeeds and the response carries `uncoveredUpcoming` for the settings toast. `profileCompletionPercentage` is computed (`lib/profiles/profile-completion.ts`, #698 OB-1) rather than seeded. Details in [03-availability-contract.md](03-availability-contract.md).
@@ -1197,8 +1197,8 @@ Until product analytics lands (#378), read the funnel from the draft table and
 the user row. Run read-only against a replica or with `SET TRANSACTION READ ONLY`:
 
 ```sql
--- Where in-progress users are, by role and step, and how long they have idled.
-SELECT d.role,
+-- Where in-progress users are, by onboarding path and step, and how long they have idled.
+SELECT d.path,
        d."currentStep",
        count(*)                                   AS users,
        count(*) FILTER (WHERE d."updatedAt" < now() - interval '7 days') AS idle_7d,
@@ -1206,8 +1206,8 @@ SELECT d.role,
 FROM "OnboardingDraft" d
 JOIN "User" u ON u.id = d."userId"
 WHERE u."onboardingCompleted" IS NOT TRUE
-GROUP BY d.role, d."currentStep"
-ORDER BY d.role, d."currentStep";
+GROUP BY d.path, d."currentStep"
+ORDER BY d.path, d."currentStep";
 
 -- Completion over the last 30 days: verified sign-ups vs onboarded, by role.
 SELECT u.role,
@@ -1227,14 +1227,14 @@ shows only live in-progress users.
 
 ## Deprecated & Superseded Approaches
 
-- **Provisional ORG_WORKSPACE handoff** (`setOnboardingRoleAction`,
+- **Provisional ORG_OPERATOR handoff** (`setOnboardingRoleAction`,
   `resetOnboardingRoleAction`, `completeOrgWorkspaceOnboardingAction`):
   committed the role at step 0 and the onboarding flag after launch, leaving a
   half-onboarded window and allowing a second org. Replaced by the single
   org-create transaction.
 - **STAFF/ADMIN wizard branches and `PATCH /api/form/onboarding/[id]`**: never
   reachable from the UI; the PATCH route let operators onboard other users.
-  Operators are created by `createOperator()`; onboarding is self-only.
+  Operators are created by `createBackofficeUser()`; onboarding is self-only.
 - **Accept-time onboarding flip** (`onboardingCompleted = true` inside invite
   accept, with no DOB or profile): caused the operator redirect loop. Replaced
   by the gate.

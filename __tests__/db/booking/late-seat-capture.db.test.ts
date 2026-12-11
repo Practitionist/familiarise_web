@@ -34,9 +34,9 @@ async function heldSeatOn(startsAt?: Date) {
   const price = BigInt(50_000);
   const payment = await prisma.payment.create({
     data: {
-      amount: price,
-      originalAmount: price,
-      paymentMethod: "card",
+      amountPaise: price,
+      originalAmountPaise: price,
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "PENDING",
@@ -51,7 +51,7 @@ async function heldSeatOn(startsAt?: Date) {
     data: {
       appointmentId: webinar.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "HELD",
       paymentId: payment.id,
     },
@@ -119,9 +119,9 @@ async function heldSeatOnClassUnderWay() {
   const price = BigInt(CLASS_UNDER_WAY.price);
   const payment = await prisma.payment.create({
     data: {
-      amount: price,
-      originalAmount: price,
-      paymentMethod: "card",
+      amountPaise: price,
+      originalAmountPaise: price,
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "PENDING",
@@ -136,7 +136,7 @@ async function heldSeatOnClassUnderWay() {
     data: {
       appointmentId: cls.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "HELD",
       paymentId: payment.id,
     },

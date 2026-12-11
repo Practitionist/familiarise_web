@@ -47,7 +47,7 @@ async function seedInvoicedSale(amount = 99_999, taxAmount = 15_254) {
   const paymentId = booking.payment.id;
   await prisma.payment.update({
     where: { id: paymentId },
-    data: { taxAmount: BigInt(taxAmount), gstRegime: "REGISTERED" },
+    data: { taxAmountPaise: BigInt(taxAmount), gstRegime: "REGISTERED" },
   });
   const { consumerInvoiceId } = await prisma.$transaction((tx) =>
     mintConsumerInvoice(tx, { paymentId }),

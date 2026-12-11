@@ -44,8 +44,8 @@ export type InboxSort = (typeof INBOX_SORTS)[number];
 /**
  * Sorts on the request clock page through SQL keyset cursors over every row
  * when the view reads one source. The ranked sorts order by derived fields
- * (bucket, money, the effective deadline), and several sources cannot be
- * merged at the column's precision, so those page an in-memory window.
+ * (bucket, money, the effective deadline), and a view over several sources
+ * has no single SQL order, so those page an in-memory window.
  */
 export const INBOX_CURSOR_SORTS = ["new", "old"] as const;
 export type InboxCursorSort = (typeof INBOX_CURSOR_SORTS)[number];
@@ -429,7 +429,7 @@ export function isRequestToAnswer(row: {
   const own = row.proposal;
   const ownMoveWithTimes =
     own?.status === "PENDING_REVIEW" &&
-    own.initiatorRole === "CONSULTANT" &&
+    own.initiatorRole === "EXPERT" &&
     own.proposedTimes.length > 0;
   return (
     (row.kind === "consultation" || row.kind === "subscription") &&
@@ -442,7 +442,7 @@ export const INBOX_DEFAULT_SORT: InboxSort = "priority";
 export const INBOX_DEFAULT_LIMIT = 20;
 
 export interface InboxQueryArgs {
-  consultantProfileId: string;
+  expertProfileId: string;
   /** "personal" or an organisation id, as the URL carries it. */
   scope: string;
   type: InboxType;
@@ -485,7 +485,7 @@ export function decodeInboxCursor(
 export function inboxQueryKey(args: InboxQueryArgs) {
   return [
     "requests-inbox",
-    args.consultantProfileId,
+    args.expertProfileId,
     args.scope,
     args.type,
     args.chip,
@@ -499,7 +499,7 @@ export function inboxQueryKey(args: InboxQueryArgs) {
 /** The HTTP twin's query string for the same arguments. */
 export function inboxQueryString(args: InboxQueryArgs): string {
   const params = new URLSearchParams({
-    consultantProfileId: args.consultantProfileId,
+    expertProfileId: args.expertProfileId,
     orgScope: args.scope,
     type: args.type,
     sort: args.sort,

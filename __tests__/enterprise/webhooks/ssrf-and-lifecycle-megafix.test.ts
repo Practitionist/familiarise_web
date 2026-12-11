@@ -2,28 +2,25 @@
  * @jest-environment node
  */
 
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import * as Sentry from "@sentry/nextjs";
-
-// Digital product erasure has its own suite; these scrubs own no products.
-// The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
-// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("../../../lib/compliance/erasure/profile-files", () =>
-  jest.requireActual("../../fixtures/profile-files-erasure-stub"),
-);
-jest.mock("../../../lib/storage/multipart-upload", () => ({
-  abortUserUploadsTx: jest.fn(async () => []),
-  releaseErasedUserUploads: jest.fn(async () => []),
-  retryErasedUserUploads: jest.fn(async () => []),
-}));
-jest.mock("../../../lib/compliance/erasure/mail-footprint", () => ({
-  scrubMailFootprintTx: jest.fn(),
-}));
+import "../../fixtures/erasure-side-legs-free";
 jest.mock("../../../lib/digital-products/erasure", () => ({
   scrubDigitalProductsTx: jest.fn(async () => []),
   purgeErasedCreatorFiles: jest.fn(async () => []),
 }));
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import * as Sentry from "@sentry/nextjs";
+import { revalidatePath } from "next/cache";
+
+// The scrub's purge needs a Next request scope.
+jest.mock("next/cache", () => ({
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
+
+// Digital product erasure has its own suite; these scrubs own no products.
+// The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
+// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
 jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
 jest.mock("@sentry/nextjs", () => ({
   captureException: jest.fn(),
@@ -104,7 +101,7 @@ function makeWorkerPrisma(rows: Array<ReturnType<typeof makeDeliveryRow>>) {
 
   return {
     prisma: {
-      outboundWebhookDelivery: {
+      webhookOutbox: {
         findMany: jest.fn().mockResolvedValue(rows),
         updateMany: jest.fn().mockImplementation((args) => {
           if (args.data?.status !== "IN_FLIGHT") {
@@ -246,7 +243,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     });
     const claimCalls: Array<Record<string, unknown>> = [];
     const stub = makeWorkerPrisma([staleRow]);
-    stub.prisma.outboundWebhookDelivery.updateMany.mockImplementation(
+    stub.prisma.webhookOutbox.updateMany.mockImplementation(
       (args: Record<string, unknown>) => {
         const data = args.data as { status?: string };
         if (data?.status === "IN_FLIGHT") {
@@ -284,7 +281,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     });
     expect(stub.deliveryUpdates[0]).toMatchObject({
       where: { id: "del-stale-inflight", status: "IN_FLIGHT" },
-      data: expect.objectContaining({ status: "SUCCESS" }),
+      data: expect.objectContaining({ status: "SENT" }),
     });
   });
 
@@ -362,12 +359,12 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     }
   });
 
-  it("caps dispatch-outbound-webhooks batch limit at 15 in Netlify cron-tick", () => {
+  it("caps drain-webhook-outbox batch limit at 15 in Netlify cron-tick", () => {
     const cronTickSrc = readFileSync(
       path.resolve(process.cwd(), "lib/cron/schedule.ts"),
       "utf8",
     );
-    expect(cronTickSrc).toContain('"dispatch-outbound-webhooks": 15');
+    expect(cronTickSrc).toContain('"drain-webhook-outbox": 15');
   });
 
   it("includes role and previousStatus on DPDP scrubUser member.removed webhook payload", async () => {
@@ -380,26 +377,27 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     const txStub = {
       ...supportScrubModels(),
       user: {
-        findUnique: jest.fn().mockResolvedValue({ consultantProfileId: null }),
+        findUnique: jest.fn().mockResolvedValue({ expertProfileId: null }),
         update: jest.fn().mockResolvedValue({}),
       },
       membership: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       programAssignment: { ...zeroCount(), ...emptyFind() },
       payoutAccount: zeroCount(),
       // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
-      consultantProfile: {
+      expertProfile: {
         ...zeroCount(),
         findFirst: jest.fn().mockResolvedValue(null),
       },
-      consulteeProfile: zeroCount(),
+      learnerProfile: zeroCount(),
       trial: { ...zeroCount(), count: jest.fn().mockResolvedValue(0) },
       consultation: { ...zeroCount(), count: jest.fn().mockResolvedValue(0) },
-      subscription: { count: jest.fn().mockResolvedValue(0) },
+      mentorship: { count: jest.fn().mockResolvedValue(0) },
       appointment: { count: jest.fn().mockResolvedValue(0) },
       collaborator: emptyFind(),
-      erasureRequest: { findFirst: jest.fn().mockResolvedValue(null) },
+      erasureRequest: { updateManyAndReturn: jest.fn().mockResolvedValue([]) },
       session: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       account: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      passkey: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       appointmentWaitlist: {
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
@@ -411,7 +409,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
       webhookEndpoint: {
         findMany: jest.fn().mockResolvedValue([{ id: "ep-1" }]),
       },
-      outboundWebhookDelivery: {
+      webhookOutbox: {
         createMany: jest.fn().mockImplementation((args) => {
           dispatched.push(...args.data);
           return Promise.resolve({ count: args.data.length });
@@ -432,6 +430,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
           {
             id: "mem-erase-1",
             organizationId: "org-1",
+            organization: { slug: "org-one" },
             role: "EXPERT",
             status: "ACTIVE",
           },
@@ -447,6 +446,9 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
 
     await scrubUser(dbStub as never, "u-erase");
 
+    expect(revalidatePath).toHaveBeenCalledWith(
+      "/explore/enterprise/organisations/org-one",
+    );
     expect(dispatched).toHaveLength(1);
     expect(dispatched[0]).toMatchObject({
       eventType: "member.removed",

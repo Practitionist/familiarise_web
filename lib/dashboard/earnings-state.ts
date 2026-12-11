@@ -40,11 +40,11 @@ export const SEGMENT_LABEL: Record<EarningBucket, string> = {
 
 export interface EarningRowInput {
   status: EarningStatus;
-  holdUntil: Date | string | null;
+  holdUntilAt: Date | string | null;
   /** The earning's active holds; a DISPUTE one names the payment review. */
   holds?: ReadonlyArray<{ reason: EarningsHoldReason }>;
-  consultantSharePaise: number;
-  refundedShareAmount?: number;
+  expertSharePaise: number;
+  refundedSharePaise?: number;
   /** The sponsoring organisation when the booking was org-funded. */
   sponsorOrgName?: string | null;
 }
@@ -66,9 +66,9 @@ export interface DeriveEarningOptions {
 
 export interface PayoutRowInput {
   status: PayoutStatus;
-  amount: number;
-  tdsDeducted: number;
-  netAmount: number | null;
+  amountPaise: number;
+  tdsAmountPaise: number;
+  netAmountPaise: number | null;
   /** An earlier clawback netted from this payout; 0 when none stands. */
   recoveredPaise: number;
   tdsRateAppliedBps: number | null;
@@ -164,7 +164,7 @@ export function deriveEarningPresentation(
         availableOn: null,
       };
     case "PENDING": {
-      const availableOn = toDateOrNull(e.holdUntil);
+      const availableOn = toDateOrNull(e.holdUntilAt);
       let line = "available after your sessions";
       if (availableOn) {
         line =
@@ -336,22 +336,43 @@ export function nextPayoutCopy(now: Date, livePayoutsEnabled: boolean): string {
 }
 
 /**
- * What a payout row is worth to the bank. `netAmount` is nulled on the
- * failure/reversal paths (payout-service.ts) and a later COMPLETED can leave
- * it null, so the fallback is the same arithmetic the row and the tile use.
+ * A FAILED payout keeps the amounts it was submitted with, in case the gateway
+ * confirms it late; nothing was withheld, so the expert is shown none of them.
+ */
+export function shownToExpert<
+  T extends Pick<
+    PayoutRowInput,
+    "status" | "tdsAmountPaise" | "netAmountPaise" | "tdsRateAppliedBps"
+  > & { tdsFinancialYear: string | null },
+>(payout: T): T {
+  if (payout.status !== "FAILED") return payout;
+  return {
+    ...payout,
+    tdsAmountPaise: 0,
+    netAmountPaise: null,
+    tdsRateAppliedBps: null,
+    tdsFinancialYear: null,
+  };
+}
+
+/**
+ * What a payout row is worth to the bank. `netAmountPaise` is null until the
+ * payout is staged and on the cancelled and returned ones, so the fallback is
+ * the same arithmetic the row and the tile use.
  */
 export const payoutNet = (
   p: Pick<
     PayoutRowInput,
-    "amount" | "tdsDeducted" | "netAmount" | "recoveredPaise"
+    "amountPaise" | "tdsAmountPaise" | "netAmountPaise" | "recoveredPaise"
   >,
-): number => p.netAmount ?? p.amount - p.tdsDeducted - p.recoveredPaise;
+): number =>
+  p.netAmountPaise ?? p.amountPaise - p.tdsAmountPaise - p.recoveredPaise;
 
 /** Share → TDS at the stamped rate (s.194-O) → net, for the walk sheet. */
 export function moneyWalk(p: PayoutRowInput): MoneyWalk {
   return {
-    share: p.amount,
-    tds: p.tdsDeducted,
+    share: p.amountPaise,
+    tds: p.tdsAmountPaise,
     tdsRateBps: p.tdsRateAppliedBps ?? 0,
     recovered: p.recoveredPaise,
     net: payoutNet(p),
@@ -360,13 +381,13 @@ export function moneyWalk(p: PayoutRowInput): MoneyWalk {
 
 /** The soonest future hold among Pending rows; trust-parked rows wait on the organisation, not a date. */
 export function nextClearDate(
-  rows: ReadonlyArray<Pick<EarningRowInput, "status" | "holdUntil">>,
+  rows: ReadonlyArray<Pick<EarningRowInput, "status" | "holdUntilAt">>,
   now: Date,
 ): Date | null {
   let soonest: Date | null = null;
   for (const row of rows) {
-    if (row.status === "PENDING_TRUST" || !row.holdUntil) continue;
-    const at = toDate(row.holdUntil);
+    if (row.status === "PENDING_TRUST" || !row.holdUntilAt) continue;
+    const at = toDate(row.holdUntilAt);
     if (at > now && (!soonest || at < soonest)) soonest = at;
   }
   return soonest;
@@ -374,7 +395,7 @@ export function nextClearDate(
 
 /** What the consultant will actually receive from a row: the share less what was refunded. */
 const netShare = (e: EarningRowInput) =>
-  e.consultantSharePaise - (e.refundedShareAmount ?? 0);
+  e.expertSharePaise - (e.refundedSharePaise ?? 0);
 
 /** The tile sums; Paid out is what reached the bank, after TDS. */
 export function sumEarningBuckets(

@@ -3,7 +3,7 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
 import { stampSessionEnds } from "@/lib/auth/session-access-log";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { sendOperatorSetupLink } from "@/lib/auth/operators";
 import { sendSecurityEventEmail } from "@/lib/auth/security-email";
 
@@ -55,7 +55,7 @@ export const DELETE = withOpsAction(
       }
       // A userId is a userId: without this the Team page would be a way to
       // strip a customer's second factor.
-      if (!isOperatorRole(target.role)) {
+      if (!isBackofficeRole(target.role)) {
         throw new OpsRefusal(
           "NOT_AN_OPERATOR",
           "That account is not a staff member or administrator.",

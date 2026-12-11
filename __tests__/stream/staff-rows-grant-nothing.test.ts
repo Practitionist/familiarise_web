@@ -40,17 +40,17 @@ const mockDb = {
           : [],
     ),
   },
-  consultantProfile: {
+  expertProfile: {
     findUnique: jest.fn(async () => ({
       userId: "u-host",
-      totalMenteesHelped: 0,
+      learnersHelpedCount: 0,
       webinarPlans: [],
       classPlans: [],
     })),
     update: jest.fn(),
   },
   consultation: { findMany: jest.fn(async () => []) },
-  subscription: { findMany: jest.fn(async () => []) },
+  mentorship: { findMany: jest.fn(async () => []) },
   trial: { findMany: jest.fn(async () => []) },
 };
 
@@ -89,7 +89,7 @@ describe("a collaborator's own participant row, once the collaboration has ended
       }) => ({
         webinarPlan: {
           organization: null,
-          consultantProfile: { userId: "u-host", deletedAt: null },
+          expertProfile: { userId: "u-host", deletedAt: null },
           collaborators: [],
         },
         appointment: {

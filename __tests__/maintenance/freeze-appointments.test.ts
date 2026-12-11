@@ -129,7 +129,7 @@ describe("top-up refund respects the wallet floor (#1093 §2)", () => {
     expect(utilsSource).toContain("shortfallPaise");
     expect(utilsSource).toContain('"ORG_RECEIVABLE"');
     expect(utilsSource).not.toContain(
-      "data: { walletBalance: { decrement: refundAmt } }",
+      "data: { walletBalancePaise: { decrement: refundAmt } }",
     );
   });
 });

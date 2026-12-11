@@ -17,7 +17,7 @@ type PaymentRow = {
 };
 
 type CollaboratorRow = {
-  consultantProfileId: string;
+  expertProfileId: string;
   status: string;
   tier: string;
 };
@@ -50,7 +50,7 @@ const payments: PaymentRow[] = [
 
 type AppointmentArgs = {
   select: {
-    payment: { where: Partial<PaymentRow>; select: unknown };
+    payments: { where: Partial<PaymentRow>; select: unknown };
     webinar: {
       select: {
         webinarPlan: {
@@ -70,7 +70,7 @@ function fakeDb(
   } = {},
 ) {
   const appointmentFindMany = jest.fn(async (args: AppointmentArgs) => {
-    const { where } = args.select.payment;
+    const { where } = args.select.payments;
     const rows = payments.filter((p) =>
       Object.entries(where).every(
         ([key, value]) => p[key as keyof PaymentRow] === value,
@@ -88,17 +88,17 @@ function fakeDb(
         id: "appt-1",
         participants: [{ userId: "consultant-1" }],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: options.webinarCollaborators
           ? {
               webinarPlan: {
-                consultantProfileId: "host-profile",
+                expertProfileId: "host-profile",
                 collaborators,
               },
             }
           : null,
         class: null,
-        payment: rows.map((p) => ({
+        payments: rows.map((p) => ({
           hostOrganizationId: p.hostOrganizationId,
         })),
       },
@@ -106,7 +106,7 @@ function fakeDb(
   });
   return {
     appointment: { findMany: appointmentFindMany },
-    consultantProfile: {
+    expertProfile: {
       findMany: jest.fn(async () => options.profiles ?? []),
     },
   };
@@ -123,7 +123,7 @@ describe("deliveringPartiesByAppointment", () => {
     expect(db.appointment.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         select: expect.objectContaining({
-          payment: {
+          payments: {
             where: { paymentStatus: "SUCCEEDED", deletedAt: null },
             select: { hostOrganizationId: true },
           },
@@ -140,10 +140,10 @@ describe("deliveringPartiesByAppointment", () => {
 
   it("uses the same payment eligibility as bookingPartyWhere", () => {
     const paymentArm = bookingPartyWhere("u-1").OR?.find(
-      (arm) => "payment" in arm,
+      (arm) => "payments" in arm,
     );
     expect(paymentArm).toEqual({
-      payment: { some: { userId: "u-1", ...CAPTURED_PAYMENT_WHERE } },
+      payments: { some: { userId: "u-1", ...CAPTURED_PAYMENT_WHERE } },
     });
   });
 
@@ -151,17 +151,17 @@ describe("deliveringPartiesByAppointment", () => {
     const db = fakeDb({
       webinarCollaborators: [
         {
-          consultantProfileId: "presenter-profile",
+          expertProfileId: "presenter-profile",
           status: "ACCEPTED",
           tier: "PRESENTER",
         },
         {
-          consultantProfileId: "crew-profile",
+          expertProfileId: "crew-profile",
           status: "ACCEPTED",
           tier: "CREW",
         },
         {
-          consultantProfileId: "pending-presenter",
+          expertProfileId: "pending-presenter",
           status: "PENDING",
           tier: "PRESENTER",
         },

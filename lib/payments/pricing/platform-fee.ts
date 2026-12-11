@@ -61,9 +61,9 @@ export function feeBpsForSource(
 export function liveFeeWaiverWhere(
   consultantProfileId: string,
   now: Date,
-): Prisma.ConsultantFeeWaiverWhereInput {
+): Prisma.ExpertFeeWaiverWhereInput {
   return {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     sessionsRemaining: { gt: 0 },
     expiresAt: { gt: now },
   };
@@ -77,9 +77,9 @@ async function carriesPromo(tx: Tx, paymentId: string): Promise<boolean> {
   const payment = await tx.payment.findUnique({
     where: { id: paymentId },
     select: {
-      amount: true,
-      originalAmount: true,
-      taxAmount: true,
+      amountPaise: true,
+      originalAmountPaise: true,
+      taxAmountPaise: true,
       discountCodeId: true,
       welcomeDiscountPaise: true,
       legs: {
@@ -94,7 +94,8 @@ async function carriesPromo(tx: Tx, paymentId: string): Promise<boolean> {
   }
   return (
     payment.discountCodeId !== null &&
-    payment.originalAmount + payment.taxAmount - payment.amount > 0
+    payment.originalAmountPaise + payment.taxAmountPaise - payment.amountPaise >
+      0
   );
 }
 
@@ -109,13 +110,13 @@ export async function consumeFeeWaiver(
   now: Date = new Date(),
 ): Promise<boolean> {
   const live = liveFeeWaiverWhere(consultantProfileId, now);
-  const waiver = await tx.consultantFeeWaiver.findFirst({
+  const waiver = await tx.expertFeeWaiver.findFirst({
     where: live,
     orderBy: { expiresAt: "asc" },
     select: { id: true },
   });
   if (!waiver || (await carriesPromo(tx, paymentId))) return false;
-  const claimed = await tx.consultantFeeWaiver.updateMany({
+  const claimed = await tx.expertFeeWaiver.updateMany({
     where: { id: waiver.id, ...live },
     data: { sessionsRemaining: { decrement: 1 } },
   });
@@ -138,8 +139,8 @@ async function resolveSource(
   if (payment.attributionSource) return payment.attributionSource;
   const owned = await db.expertCustomerRelationship.findUnique({
     where: {
-      consultantProfileId_buyerUserId: {
-        consultantProfileId,
+      expertProfileId_buyerUserId: {
+        expertProfileId: consultantProfileId,
         buyerUserId: payment.userId,
       },
     },

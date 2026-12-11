@@ -42,8 +42,8 @@ import { buildSupportContext } from "../../../lib/support/context";
 import {
   classSeriesLedgers,
   releasedSeatOwedTx,
+  stampWholeEventRefundsOwed,
 } from "../../../lib/payments/operations/event-refunds";
-import { seriesCancelRefundPaise } from "../../../lib/booking/class-series";
 
 refundOnRowsEachTest();
 
@@ -78,7 +78,7 @@ const capture = async (cls: Cls, userId: string, capturedAt: Date) => {
       planId: cls.classPlanId,
       eventId: cls.classId,
     },
-    Number(order.amount),
+    Number(order.amountPaise),
     undefined,
     { captureTime: { kind: "signed_event", at: capturedAt } },
   );
@@ -131,7 +131,7 @@ async function rebuyAfterSession1() {
   // 10:20: the lapsed buyer buys again, for session 2 only, and pays.
   await checkout(cls, lapsed.userId);
   const rebought = await orderOf(cls, lapsed.userId);
-  expect(Number(rebought.amount)).toBe(PRICE / 2);
+  expect(Number(rebought.amountPaise)).toBe(PRICE / 2);
   await capture(cls, lapsed.userId, new Date());
   return { cls, first, session1, lapsed, control };
 }
@@ -199,10 +199,20 @@ it("a series cancel and a release owe the re-bought seat the session it paid for
   });
   const rebought = await orderOf(cls, lapsed.userId);
 
-  const ledger = (await classSeriesLedgers(cls.classId)).get(rebought.id);
-  expect(seriesCancelRefundPaise(ledger!, rebought.amount)).toBe(
-    BigInt(PRICE / 2),
+  // The series cancel's own stamp sizes the re-bought seat from the hold it paid.
+  const plans = await prisma.$transaction(async (tx) =>
+    stampWholeEventRefundsOwed(tx, {
+      kind: "class",
+      eventId: cls.classId,
+      reason: "host cancelled",
+      ledgers: await classSeriesLedgers(cls.classId, tx),
+      releasedAt: new Date(),
+    }),
   );
+  expect(plans.get(rebought.id)).toMatchObject({
+    kind: "owe",
+    marker: { amountPaise: PRICE / 2 },
+  });
 
   const owed = await prisma.$transaction((tx) =>
     releasedSeatOwedTx(tx, {

@@ -17,15 +17,15 @@ const base = (over: Record<string, unknown>) => ({
     requestedBy: { user: { name: "Lee" } },
     consultationPlan: {
       title: "Call",
-      consultantProfile: { user: { name: "Ana" } },
+      expertProfile: { user: { name: "Ana" } },
     },
   },
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: null,
   participants: [],
-  payment: [],
+  payments: [],
   rescheduleRequests: [],
   ...over,
 });
@@ -55,7 +55,7 @@ it("a booking with an open move reads Being moved", async () => {
         status: "PENDING_REVIEW",
         reason: null,
         expiresAt: new Date(Date.now() + 24 * HOUR),
-        initiatorRole: "CONSULTANT",
+        initiatorRole: "EXPERT",
         initiatedById: "u-ana",
         proposedTimes: [
           {
@@ -75,11 +75,11 @@ it("a pay-first hold whose link lapsed reads Cancelled, as the lists do", async 
       ...(base({}).consultation as Record<string, unknown>),
       bookingSource: "DIRECT_CHECKOUT",
     },
-    payment: [
+    payments: [
       {
         paymentStatus: "EXPIRED",
         expiresAt: new Date(Date.now() - HOUR),
-        amount: 50_000,
+        amountPaise: 50_000,
         currency: "INR",
         deletedAt: null,
         userId: "u-lee",
@@ -104,11 +104,11 @@ describe("without payments.read", () => {
         ...(base({}).consultation as Record<string, unknown>),
         bookingSource: "DIRECT_CHECKOUT",
       },
-      payment: [
+      payments: [
         {
           paymentStatus: "EXPIRED",
           expiresAt: new Date(Date.now() - HOUR),
-          amount: 50_000,
+          amountPaise: 50_000,
           currency: "INR",
           deletedAt: null,
           userId: "u-lee",
@@ -138,7 +138,7 @@ describe("without payments.read", () => {
           status: "PENDING_REVIEW",
           reason: null,
           expiresAt: new Date(Date.now() + 24 * HOUR),
-          initiatorRole: "CONSULTANT",
+          initiatorRole: "EXPERT",
           initiatedById: "u-ana",
           proposedTimes: [],
         },
@@ -171,11 +171,11 @@ describe("a whole-booking move that lapsed before cleanup", () => {
           deletedAt: null,
         },
       ],
-      payment: [
+      payments: [
         {
           paymentStatus: "SUCCEEDED",
           expiresAt: null,
-          amount: 50_000,
+          amountPaise: 50_000,
           currency: "INR",
           deletedAt: null,
           userId: "u-lee",
@@ -189,7 +189,7 @@ describe("a whole-booking move that lapsed before cleanup", () => {
           reason: null,
           expiresAt: new Date(Date.now() - HOUR),
           originStatus: "APPROVED",
-          initiatorRole: "CONSULTANT",
+          initiatorRole: "EXPERT",
           initiatedById: "u-ana",
           proposedTimes: [],
         },
@@ -209,11 +209,11 @@ describe("a cancelled booking whose refund landed", () => {
         ...(base({}).consultation as Record<string, unknown>),
         status: "CANCELLED",
       },
-      payment: [
+      payments: [
         {
           paymentStatus: "SUCCEEDED",
           expiresAt: null,
-          amount: 50_000,
+          amountPaise: 50_000,
           currency: "INR",
           deletedAt: null,
           userId: "u-lee",

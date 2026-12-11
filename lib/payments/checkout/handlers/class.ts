@@ -59,7 +59,7 @@ export async function handleClassCheckout(
     where: { id: data.eventId },
     include: {
       classPlan: {
-        include: { consultantProfile: true },
+        include: { expertProfile: true },
       },
       appointment: {
         include: {
@@ -87,7 +87,7 @@ export async function handleClassCheckout(
   }
 
   const plan = classInstance.classPlan;
-  const consultantUserId = plan.consultantProfile?.userId;
+  const consultantUserId = plan.expertProfile?.userId;
   // #1554 — one wrapper per class; its live occurrences are the sessions.
   const wrapper = classInstance.appointment;
   const sessions = wrapper?.occurrences ?? [];
@@ -149,7 +149,7 @@ export async function handleClassCheckout(
   const heldAt = new Date();
   const enrolment = assertClassEnrolmentOpen(
     classEnrolmentFrom({
-      pricePaise: plan.price,
+      pricePaise: plan.pricePaise,
       N: plan.totalSessions,
       lateJoinUntilSession: plan.lateJoinUntilSession,
       sessions: sessionRows,
@@ -166,7 +166,7 @@ export async function handleClassCheckout(
   // Class participants attend every session on the consultant's occurrences;
   // the seat is one participant row on the wrapper (#1554), never new rows.
   // #1852 — the seat carries its own payer org (see handleWebinarCheckout).
-  await recordParticipants(tx, wrapper.id, [{ userId, role: "CONSULTEE" }], {
+  await recordParticipants(tx, wrapper.id, [{ userId, role: "LEARNER" }], {
     holdStartedAt: heldAt,
     status: _skipPayment ? "CONFIRMED" : "HELD",
     organizationId: payerOrganizationId,

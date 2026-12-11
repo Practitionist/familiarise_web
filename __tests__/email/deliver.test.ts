@@ -27,7 +27,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: (...args: unknown[]) => mockPolicyUser(...args) },
-    failedEmail: {
+    emailOutbox: {
       create: (...args: unknown[]) => mockCreate(...args),
       // A write filtered on status is a settle; an unfiltered one is the anchor stamp.
       updateMany: (args: { where?: { status?: unknown } }) =>
@@ -114,7 +114,7 @@ describe("stage + attempt (#1654)", () => {
   it("stages inside the caller's transaction, then a successful attempt marks SENT with the Resend id", async () => {
     const txCreate = jest.fn().mockResolvedValue({ id: "fe-tx" });
     const tx = {
-      failedEmail: { create: txCreate },
+      emailOutbox: { create: txCreate },
       // #1647 — the suppression read goes through the same transaction.
       emailSuppression: { findUnique: jest.fn().mockResolvedValue(null) },
     } as never;
@@ -327,7 +327,7 @@ describe("per-recipient daily cap", () => {
 describe("attempt-time recipient recheck and first-attempt anchor", () => {
   const guarded: RenderedEmail = {
     ...message,
-    deliveryPolicy: { userId: "user-1", category: "appointments" },
+    deliveryPolicy: { userId: "user-1", category: "APPOINTMENTS" },
   };
   const account = {
     email: "user@example.com",
@@ -349,7 +349,7 @@ describe("attempt-time recipient recheck and first-attempt anchor", () => {
     expect(result.success).toBe(true);
     expect(mockCreate.mock.calls[0][0].data).toMatchObject({
       deliveryUserId: "user-1",
-      deliveryCategory: "appointments",
+      deliveryCategory: "APPOINTMENTS",
     });
     expect(mockPolicyUser).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "user-1" } }),
@@ -464,7 +464,7 @@ describe("attempt-time recipient recheck and first-attempt anchor", () => {
     expect(mockCreate.mock.calls[0][0].data).toMatchObject({
       status: "PENDING",
       deliveryUserId: "user-1",
-      deliveryCategory: "appointments",
+      deliveryCategory: "APPOINTMENTS",
     });
   });
 });

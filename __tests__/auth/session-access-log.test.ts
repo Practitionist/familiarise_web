@@ -177,7 +177,7 @@ describe("end stamps at scale and after erasure", () => {
   it("links a created row only to a live, unerased user, under a share lock", async () => {
     await recordSessionEnds(client, [live], "REVOKED", NOW);
     expect(joined(0).sql).toMatch(
-      /SELECT u\."id" FROM users u\s+WHERE u\."id" = \? AND u\."erasedAt" IS NULL\s+FOR SHARE/,
+      /SELECT u\."id" FROM "User" u\s+WHERE u\."id" = \? AND u\."erasedAt" IS NULL\s+FOR SHARE/,
     );
     expect(joined(0).values).toContain("u1");
   });

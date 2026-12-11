@@ -61,7 +61,7 @@ flowchart LR
     CLIENTS["Server clients and breaker<br/>lib/stream-client.ts"]
   end
   subgraph PG["Postgres"]
-    TABLES["Meeting, MeetingPresence, Recording,<br/>WebhookEvent, StreamRevocationRetry,<br/>PlatformVideoConfig"]
+    TABLES["Meeting, MeetingPresence, Recording,<br/>WebhookEvent, StreamRevocationOutbox,<br/>PlatformVideoConfig"]
   end
   subgraph Vendors["Vendors"]
     STREAM["Stream Chat and Video"]
@@ -100,7 +100,7 @@ The responsibilities, in the order a request meets them:
 
 ### 4.1 Meeting
 
-A `Meeting` has no status column. Its state is read from `endedAt`, `endedReason`, the occurrence window and Stream. The typed end reasons live in `lib/meetings/end-reasons.ts`, and the database refuses any other value through the sidecar CHECK `meeting_ended_reason_known` in `prisma/sql/check-constraints.sql`.
+A `Meeting` has no status column. Its state is read from `endedAt`, `endedReason`, the occurrence window and Stream. The end reason is the enum `MeetingEndReason`, so the database refuses any other value; `lib/meetings/end-reasons.ts` gives each value its policy.
 
 ```mermaid
 stateDiagram-v2
@@ -140,12 +140,14 @@ Only a `READY` row on `STREAM_S3` storage with a live Stream URL can be claimed 
 ```mermaid
 stateDiagram-v2
   [*] --> PENDING: Stream refused a synchronous removal
-  PENDING --> SUCCEEDED: drain sweep removes the access, or Postgres has re-granted it
-  PENDING --> FAILED: drain attempt failed, next try after backoff
-  FAILED --> SUCCEEDED: a later drain succeeds
-  FAILED --> FAILED: attempts reach 6, nextRetryAt cleared, one Sentry error
-  FAILED --> PENDING: a new revocation for the same target re-arms the row
-  SUCCEEDED --> [*]
+  PENDING --> SENT: drain sweep removes the access, or Postgres has re-granted it
+  PENDING --> RETRY: drain attempt failed, next try after backoff
+  RETRY --> SENT: a later drain succeeds
+  RETRY --> RETRY: seat, refund or erasure row past 6 attempts, retried daily
+  RETRY --> DEAD_LETTER: a capped kind fails its 6th attempt, one Sentry error
+  RETRY --> PENDING: a new revocation for the same target re-arms the row
+  DEAD_LETTER --> PENDING: a new revocation for the same target re-arms the row
+  SENT --> [*]
 ```
 
 The kinds are `COLLAB_REVOKE`, `EVENT_CHANNEL_REMOVE`, `DM_REMOVE`, `ORG_REVOKE`, `SEAT_ACCESS_REVOKE` (an ended seat's channel, DM and room access, keyed by appointment) and `REFUND_ACCESS_REVOKE` (a refund's seats, keyed by the `Refund` row), plus `ERASURE_REVOKE` for DPDP erasure, which is written by the erasure scrub rather than by `access-revocation.ts`. The attempt cap is `REVOCATION_ATTEMPT_CAP = 6` in `lib/stream/revocation-retry-policy.ts`, and the waits between attempts come from `lib/retry/backoff.ts`: 1 minute, 5 minutes, 30 minutes, 2 hours, then 8 hours. Seat, refund and erasure rows do not give up at the cap; they retry once a day, and the ops digest counts them.
@@ -246,7 +248,7 @@ sequenceDiagram
   participant U as Cancel route
   participant P as Postgres
   participant V as Stream
-  participant Q as StreamRevocationRetry
+  participant Q as StreamRevocationOutbox
   participant D as Drain sweep (every 30 min)
   participant C as Membership reconciler (daily window)
   U->>P: commit the cancellation
@@ -273,7 +275,7 @@ sequenceDiagram
   V-->>W: user.unread_message_reminder (at the app's reminder interval while messages stay unread)
   W->>P: receipt row, then handleUnreadMessageReminder
   W->>P: one transaction: IdempotencyRecord for user and window, bell row, email row
-  O->>O: drain-notification-outbox and retry-failed-emails deliver
+  O->>O: drain-notification-outbox and drain-email-outbox deliver
 ```
 
 The digest names counterparts, counts and session dates, and never message text, because the event schema does not declare the text. The enforcer of "one per user per window" is the unique `IdempotencyRecord` on scope `stream.chat-digest`, the window start and the user. The app's `reminders_interval` and `CHAT_DIGEST_WINDOW_MS` are both 30 minutes (ADR-09).
@@ -282,8 +284,8 @@ The digest names counterparts, counts and session dates, and never message text,
 
 Entry is decided at join time by Postgres predicates. Leaving is the hard part, because Stream keeps membership until told otherwise.
 
-1. **Intent first, then removal on the action.** The cancel route and the seat-leave path call `revokeEndedSeatAccess`, and a refund that ends a seat calls `revokeRefundedSeatAccess` (its intent is written before the seat is stamped refunded), after their commit; the seat-leave path writes its intent before any refund work. The parked-consultation sweep only writes the intent and leaves the removal to the retry sweep, so no Stream call spends its money job's budget. Each writes a `StreamRevocationRetry` intent before any lookup or Stream call, then removes the user from the event channel, from every direct-message channel the ended booking no longer justifies (checking `isDmContextEligible` first, so a DM that another booking still justifies is kept), and from every room the appointment provisioned. The request spends at most 8 seconds on Stream and the sweep finishes the rest. `/join`, seat-holder adds and room provisioning re-check the seat after writing membership (`fenceSeatGrants`), so a grant racing a cancel cannot restore access. If that re-check cannot be read, `/join` refuses a non-host with 503 `SEAT_UNVERIFIED` and a retry row is persisted; hosts are admitted. Staff (the plan owner, accepted collaborators, occurrence hosts) are never removed by the drive. Collaborator removal and organisation-member removal use the same pattern.
-2. **Durable retry.** Any removal Stream refuses becomes a `StreamRevocationRetry` row. The `retry-moderation-enforcement` job drains the queue every 30 minutes on the Netlify ticker, stops starting rows at its 16-second start deadline, resumes a seat's room removal from a saved per-room cursor (`resumeAfter`), re-checks eligibility before acting, and gives up after six attempts with one Sentry error, except that seat, refund and erasure rows retry daily past the cap. Without Stream's keys nothing is attempted and the rows stay owed, and the sweep warns Sentry at most once a day. The same holds for organisation-member removal: `revokeMemberStreamAccess` reports the removal incomplete, so an `ORG_REVOKE` row is queued and stays owed until the keys are back.
+1. **Intent first, then removal on the action.** The cancel route and the seat-leave path call `revokeEndedSeatAccess`, and a refund that ends a seat calls `revokeRefundedSeatAccess` (its intent is written before the seat is stamped refunded), after their commit; the seat-leave path writes its intent before any refund work. The parked-consultation sweep only writes the intent and leaves the removal to the retry sweep, so no Stream call spends its money job's budget. Each writes a `StreamRevocationOutbox` intent before any lookup or Stream call, then removes the user from the event channel, from every direct-message channel the ended booking no longer justifies (checking `isDmContextEligible` first, so a DM that another booking still justifies is kept), and from every room the appointment provisioned. The request spends at most 8 seconds on Stream and the sweep finishes the rest. `/join`, seat-holder adds and room provisioning re-check the seat after writing membership (`fenceSeatGrants`), so a grant racing a cancel cannot restore access. If that re-check cannot be read, `/join` refuses a non-host with 503 `SEAT_UNVERIFIED` and a retry row is persisted; hosts are admitted. Staff (the plan owner, accepted collaborators, occurrence hosts) are never removed by the drive. Collaborator removal and organisation-member removal use the same pattern.
+2. **Durable retry.** Any removal Stream refuses becomes a `StreamRevocationOutbox` row. The `drain-vendor-revocations` job drains the queue every 30 minutes on the Netlify ticker, stops starting rows at its 16-second start deadline, resumes a seat's room removal from a saved per-room cursor (`resumeAfter`), re-checks eligibility before acting, and gives up after six attempts with one Sentry error, except that seat, refund and erasure rows retry daily past the cap. Without Stream's keys nothing is attempted and the rows stay owed, and the sweep warns Sentry at most once a day. The same holds for organisation-member removal: `revokeMemberStreamAccess` reports the removal incomplete, so an `ORG_REVOKE` row is queued and stays owed until the keys are back.
 3. **Daily reconciler.** `reconcile-stream-memberships` walks webinar, class and collaborator channels, in 50-channel slices on the hours 00:20, 01:20 and 02:20 UTC, resuming from a persisted checkpoint. It removes members the channel's own access predicate no longer admits. It skips direct messages entirely, so a DM's only backstops are steps 1 and 2. It also refuses to act on a channel where more than half the members would go, because that is more likely a bad read than a real revocation, and it never removes the support user, `system-` users or staff.
 
 The client no longer takes part in revocation. The old session-flag gates that waited for the affected user's browser to resync were deleted.
@@ -313,7 +315,7 @@ Only numbers that exist in code are stated here. Where a target is a goal rather
 | :---------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Stream is down or slow when someone joins | The room shows a designed "video provider unavailable" face with a retry button (`app/meetings/[id]/join-failure.ts`, `app/meetings/[id]/components/JoinFailureCard.tsx`). A full room shows its own face. | The join route answers 503 on an open breaker, a Stream 5xx or a 429, and does not page Sentry for provider outages. The user retries. The 15-second video timeout and the breaker bound how long a request waits. If the outage swallowed a session, the outcome sweep can classify `PLATFORM_OUTAGE` using Stream participant sessions and declared incident windows.                             |
 | A webhook never arrives                   | A dashboard card may lag. An ended room still ends through the host's own End.                                                                                                                             | `recordMeetingEndedSynchronously` stamps the end on the host path. `reconcile-orphaned-sessions` (`lib/meetings/reconcile-orphaned-sessions.ts`) stamps rooms whose end never came. The outcome sweep asks Stream for lost leaves. The receipt sweeper re-drives events that arrived but were not processed.                                                                                        |
-| Stream returns 5xx when removing a member | The cancelled user may remain in a channel for a while; the cancellation itself is already committed.                                                                                                      | A `StreamRevocationRetry` row is queued and drained every 30 minutes, with 1 min, 5 min, 30 min, 2 h and 8 h waits; seat, refund and erasure rows then retry daily, and other kinds give up at six attempts. The membership reconciler is the backstop for event and collaborator channels.                                                                                                         |
+| Stream returns 5xx when removing a member | The cancelled user may remain in a channel for a while; the cancellation itself is already committed.                                                                                                      | A `StreamRevocationOutbox` row is queued and drained every 30 minutes, with 1 min, 5 min, 30 min, 2 h and 8 h waits; seat, refund and erasure rows then retry daily, and other kinds give up at six attempts. The membership reconciler is the backstop for event and collaborator channels.                                                                                                        |
 | The R2 copy fails                         | Nothing yet. The recording stays playable from Stream's copy until it lapses.                                                                                                                              | The row returns to `READY` and is retried with waits of 15 min, 1 h, 6 h and 24 h, up to `MAX_TRANSFER_ATTEMPTS = 12`. A stale claim older than 15 minutes is reclaimed. Each run emits at most one bounded Sentry message for remaining READY Stream sources expiring within 72 hours or with at least three attempts. Only one recording is copied per run, inside a fail-closed 15-minute lease. |
 | Stream's copy cannot be deleted           | Nothing. The viewer plays the R2 object.                                                                                                                                                                   | The row keeps its Stream pointer and `recordingUrl`, counts as a failure, and the daily expiry job retries it. Erasure keeps the admin request `IN_PROGRESS` and the pointers on the row until Stream confirms.                                                                                                                                                                                     |
 | The extension cannot reach Stream         | The host sees "saved, room has not picked it up yet, try again".                                                                                                                                           | `503 EXTEND_SYNC_PENDING`; the retry re-mirrors from Postgres without adding time twice.                                                                                                                                                                                                                                                                                                            |
@@ -332,7 +334,7 @@ must still be verified on the published deployment.
 | Job                                                               | Configured cadence (UTC) | Execution                                  |
 | ----------------------------------------------------------------- | ------------------------ | ------------------------------------------ |
 | `sweep-stuck-webhook-events`                                      | Every 15 minutes         | Bounded HTTP sweep                         |
-| `retry-moderation-enforcement`                                    | Every 30 minutes         | Revocation retry queue                     |
+| `drain-vendor-revocations`                                        | Every 30 minutes         | Revocation retry queue                     |
 | `reconcile-stream-memberships`                                    | 00:20, 01:20, 02:20      | Bounded HTTP sweep                         |
 | `stream-control-plane-drift`                                      | 01:15 daily              | Read-only HTTP check                       |
 | `auto-complete-appointments`, `detect-consultant-no-shows`        | Every 30 minutes         | Outcome sweeps                             |
@@ -429,7 +431,7 @@ The brief gave 63 findings. Checked against code and the live Stream app, it ove
 ## Deprecated & Superseded Approaches
 
 - **Extending a session by moving `AppointmentOccurrence.endsAt`, with the counter in Stream `custom`:** superseded by `Meeting.extendedSeconds` (ADR-04). Delete any extend-path write to `endsAt`.
-- **Client-cooperative revocation** (a browser sync gate and a session flag deciding when a removed user left a channel): superseded by synchronous removal, `StreamRevocationRetry` and the daily reconciler (ADR-10).
+- **Client-cooperative revocation** (a browser sync gate and a session flag deciding when a removed user left a channel): superseded by synchronous removal, `StreamRevocationOutbox` and the daily reconciler (ADR-10).
 - **Closing every open presence at the end stamp as fact:** superseded by the Stream witness (ADR-06).
 - **A webhook mirror of attendance, patched from Stream:** presence and `MeetingAttendance` rows built from join and leave webhooks, with assumed closes resolved from Stream's latest session. Superseded by Stream's settled record, stored once (ADR-06 as revised on 2026-11-22).
 - **Supabase Storage as a recording destination, and R2-only deletes that left Stream's copy for 14 days:** superseded by the R2 pull model and the Stream-copy delete (ADR-11).

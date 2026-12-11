@@ -26,11 +26,11 @@ export async function GET(req: NextRequest) {
     }
 
     // Get consultant profile
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
     });
 
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json(
         { error: "Consultant profile not found" },
         { status: 404 },
@@ -97,7 +97,7 @@ export async function GET(req: NextRequest) {
       scopeResolution.scope,
     )?.organizationId;
 
-    const payload = await buildConsultantEarningsPayload(consultantProfile.id, {
+    const payload = await buildConsultantEarningsPayload(expertProfile.id, {
       status: status || undefined,
       limit,
       offset,
@@ -107,9 +107,7 @@ export async function GET(req: NextRequest) {
 
     // #1675 PR-Y2 — the setup steps the Earnings banner links to, from the
     // same derivation the Get-paid page renders; a plain read after the payload.
-    const payoutRequirements = await readPayoutRequirements(
-      consultantProfile.id,
-    );
+    const payoutRequirements = await readPayoutRequirements(expertProfile.id);
 
     // #776 §B honesty flag, ported from the org payouts page. With
     // ENABLE_LIVE_PAYOUTS off, a BATCHED earning is reserved at the platform,

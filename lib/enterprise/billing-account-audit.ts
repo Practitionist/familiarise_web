@@ -6,15 +6,13 @@ import { FUNDING_SOURCE_LABEL } from "@/lib/labels/org-labels";
 
 type AuditedFields = {
   fundingSource: FundingSource;
-  currency: string;
-  creditLimit: number | null;
+  creditLimitPaise: number | null;
   minBalancePaise: number | null;
 };
 
 const audited = (ba: AuditedFields) => ({
   fundingSource: ba.fundingSource,
-  currency: ba.currency,
-  creditLimit: ba.creditLimit,
+  creditLimitPaise: ba.creditLimitPaise,
   minBalancePaise: ba.minBalancePaise,
 });
 

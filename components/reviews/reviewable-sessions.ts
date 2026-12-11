@@ -31,7 +31,7 @@ export type ReviewableSessionRow = z.infer<
 /** Sessions the signed-in learner may review; a 401 means there is nothing to offer. */
 export async function fetchReviewableSessions(
   filter:
-    | { consultantProfileId: string }
+    | { expertProfileId: string }
     | { appointmentId: string }
     | { unreviewed: "1" },
 ): Promise<ReviewableSessionRow[]> {

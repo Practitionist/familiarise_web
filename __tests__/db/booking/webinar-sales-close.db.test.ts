@@ -48,7 +48,7 @@ const ordersOf = (appointmentId: string, userId: string) =>
 
 const seatsOf = (appointmentId: string, userId: string) =>
   prisma.appointmentParticipant.count({
-    where: { appointmentId, userId, role: "CONSULTEE" },
+    where: { appointmentId, userId, role: "LEARNER" },
   });
 
 it("holds a seat a minute before the start", async () => {

@@ -38,7 +38,7 @@ export const ORG_ERROR_COPY: Record<string, string> = {
   NOT_A_CONSULTANT:
     "This account has no expert profile yet. Set one up first, which takes a few minutes, then accept the invitation again.",
   // Symmetric to NOT_A_CONSULTANT — the org dashboard refuses to
-  // lazy-create a ConsulteeProfile for a stranger being added as
+  // lazy-create a LearnerProfile for a stranger being added as
   // Learner. The target must already have a consumer-side identity on
   // Familiarise (most users do by default, but consultant-only or SSO-
   // provisioned accounts may not).
@@ -52,6 +52,8 @@ export const ORG_ERROR_COPY: Record<string, string> = {
     "This purchase order doesn't have enough remaining budget for the invoice. Reduce the invoice total or add a new PO.",
   PO_BALANCE_INSUFFICIENT:
     "This purchase order doesn't have enough remaining budget for the invoice. Reduce the invoice total or add a new PO.",
+  ADDRESS_INCOMPLETE: "Enter address line 1, the city and the country.",
+  INVALID_PINCODE: "Enter the 6-digit PIN code of the registered address.",
   // Why: domain-claim gates on SSO provider registration. Operators
   // pasting the wrong corporate domain saw a 422 with no actionable
   // copy; these strings point them at the exact recovery flow.

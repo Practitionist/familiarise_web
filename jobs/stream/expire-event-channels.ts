@@ -1,4 +1,5 @@
 /** Freeze ended event channels and dormant DMs, then request retention deletion. */
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import prisma from "../../lib/prisma";
@@ -64,6 +65,12 @@ export interface ExpireEventChannelsResult {
   deferred: number;
 }
 
+const DM_USER_SELECT = {
+  id: true,
+  erasedAt: true,
+} satisfies Prisma.UserSelect;
+type DmUser = Prisma.UserGetPayload<{ select: typeof DM_USER_SELECT }>;
+
 interface DmPairRow {
   channelId: string;
   lastActivityAt: Date;
@@ -72,7 +79,8 @@ interface DmPairRow {
   consultationIds: string[];
   subscriptionIds: string[];
   organizationId: string | null;
-  inactiveOrganization: boolean;
+  /** A deactivated organisation or an erased person: the chat never reopens. */
+  staysFrozen: boolean;
 }
 
 interface EventRow {
@@ -93,7 +101,7 @@ function readEndedAppointments(after: string | null, now: Date) {
   const planCollaboratorsSelect = {
     where: {
       status: "ACCEPTED" as const,
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     select: { id: true },
   };
@@ -324,7 +332,7 @@ async function loadDmPairs(): Promise<{
   const bookingSelect = {
     id: true,
     chatFrozenAt: true,
-    requestedBy: { select: { user: { select: { id: true } } } },
+    requestedBy: { select: { user: { select: DM_USER_SELECT } } },
   } as const;
 
   const [consultations, subscriptions] = await Promise.all([
@@ -337,7 +345,7 @@ async function loadDmPairs(): Promise<{
         consultationPlan: {
           select: {
             organizationId: true,
-            consultantProfile: { select: { user: { select: { id: true } } } },
+            expertProfile: { select: { user: { select: DM_USER_SELECT } } },
           },
         },
         appointment: {
@@ -352,16 +360,16 @@ async function loadDmPairs(): Promise<{
         },
       },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: { status: dmEligibleStatusFilter() },
       take: MAX_DM_PAIRS_PER_RUN,
       orderBy: { requestedAt: "desc" },
       select: {
         ...bookingSelect,
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             organizationId: true,
-            consultantProfile: { select: { user: { select: { id: true } } } },
+            expertProfile: { select: { user: { select: DM_USER_SELECT } } },
           },
         },
         appointment: {
@@ -383,23 +391,23 @@ async function loadDmPairs(): Promise<{
   const add = (
     kind: "consultation" | "subscription",
     bookingId: string,
-    consultantUserId: string | undefined,
-    consulteeUserId: string | undefined,
+    consultant: DmUser | undefined,
+    consultee: DmUser | undefined,
     orgId: string | null,
     lastActivityAt: Date | null,
     chatFrozenAt: Date | null,
   ) => {
     if (
-      !consultantUserId ||
-      !consulteeUserId ||
+      !consultant ||
+      !consultee ||
       !lastActivityAt ||
       lastActivityAt < lookbackFrom ||
-      consultantUserId === consulteeUserId
+      consultant.id === consultee.id
     )
       return;
     const channelId = getDmChannelId(
-      consultantUserId,
-      consulteeUserId,
+      consultant.id,
+      consultee.id,
       orgId ?? undefined,
     );
 
@@ -415,7 +423,9 @@ async function loadDmPairs(): Promise<{
         consultationIds: kind === "consultation" ? [bookingId] : [],
         subscriptionIds: kind === "subscription" ? [bookingId] : [],
         organizationId: orgId,
-        inactiveOrganization: orgId !== null && inactive.has(orgId),
+        staysFrozen:
+          (orgId !== null && inactive.has(orgId)) ||
+          Boolean(consultant.erasedAt ?? consultee.erasedAt),
       });
       return;
     }
@@ -439,8 +449,8 @@ async function loadDmPairs(): Promise<{
     add(
       "consultation",
       c.id,
-      c.consultationPlan?.consultantProfile?.user?.id,
-      c.requestedBy?.user?.id,
+      c.consultationPlan?.expertProfile?.user,
+      c.requestedBy?.user,
       bookingOrgId(c),
       c.appointment?.occurrences[0]?.endsAt ?? null,
       c.chatFrozenAt,
@@ -453,8 +463,8 @@ async function loadDmPairs(): Promise<{
     add(
       "subscription",
       sub.id,
-      sub.subscriptionPlan?.consultantProfile?.user?.id,
-      sub.requestedBy?.user?.id,
+      sub.mentorshipPlan?.expertProfile?.user,
+      sub.requestedBy?.user,
       bookingOrgId(sub),
       latest,
       sub.chatFrozenAt,
@@ -536,7 +546,7 @@ function classifyDmPairs(
       // which is how the 2026-08-23 burst happened.
       if (pair.chatFrozenAt) alreadyFrozen++;
       else toFreeze.push(pair);
-    } else if (pair.chatFrozenAt && !pair.inactiveOrganization) {
+    } else if (pair.chatFrozenAt && !pair.staysFrozen) {
       // Active again, and the ledger says we froze them. This is the branch the
       // whole design turns on.
       toUnfreeze.push(pair);
@@ -887,7 +897,7 @@ async function writeDmLedger(
           data: { chatFrozenAt: stamp },
         }),
       subscriptionIds.length > 0 &&
-        prisma.subscription.updateMany({
+        prisma.mentorship.updateMany({
           where: { id: { in: subscriptionIds } },
           data: { chatFrozenAt: stamp },
         }),

@@ -30,8 +30,8 @@ async function seedPlan(host: SeededHost) {
   return prisma.classPlan.create({
     data: {
       title: "Database tier class",
-      price: BigInt(50_000),
-      consultantProfileId: host.consultantProfileId,
+      pricePaise: BigInt(50_000),
+      expertProfileId: host.expertProfileId,
     },
   });
 }
@@ -55,7 +55,7 @@ async function seedBatch(
       startsAt,
       endsAt: new Date(startsAt.getTime() + HOUR_MS),
       isTentative: true,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   return { ...klass, appointmentId: appointment.id };
@@ -74,7 +74,7 @@ describe("setRecordingSource", () => {
     const host = await seedHost();
     const owner = {
       role: "USER",
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     };
     const plan = await seedPlan(host);
     const held = await seedBatch(host, plan.id, -30);
@@ -100,7 +100,7 @@ describe("setRecordingSource", () => {
     await expect(
       set(null, {
         role: "USER",
-        consultantProfileId: stranger.consultantProfileId,
+        expertProfileId: stranger.expertProfileId,
       }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(await pinOf(target.id)).toBe(held.id);
@@ -125,7 +125,7 @@ describe("setRecordingSource", () => {
     const host = await seedHost();
     const owner = {
       role: "USER",
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     };
     const plan = await seedPlan(host);
     const first = await seedBatch(host, plan.id, -30);
@@ -150,7 +150,7 @@ describe("loadRecordingSource", () => {
     const host = await seedHost();
     const owner = {
       role: "USER",
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     };
     const plan = await seedPlan(host);
     const sameMinute = new Date(Date.now() - 30 * DAY_MS);
@@ -166,7 +166,7 @@ describe("loadRecordingSource", () => {
         data: {
           appointmentId,
           userId: (await seedConsultee()).userId,
-          role: "CONSULTEE",
+          role: "LEARNER",
           status,
         },
       });
@@ -174,7 +174,7 @@ describe("loadRecordingSource", () => {
       data: {
         appointmentId: busy.appointmentId,
         userId: host.userId,
-        role: "CONSULTANT",
+        role: "EXPERT",
         status: "CONFIRMED",
       },
     });

@@ -68,8 +68,7 @@ export async function findTentativeOccurrenceIdsForEvent(
   db: {
     appointment?: Partial<Pick<(typeof prisma)["appointment"], "findMany">>;
   },
-  where:
-    { webinarId: string } | { classId: string } | { subscriptionId: string },
+  where: { webinarId: string } | { classId: string } | { mentorshipId: string },
 ): Promise<string[]> {
   const rows =
     (await db.appointment?.findMany?.({

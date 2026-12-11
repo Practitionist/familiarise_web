@@ -55,9 +55,12 @@ const offsetPagination = z.object({
 export const paymentListItemSchema = z.object({
   id: z.string(),
   /** Paise. */
-  amount: z.number(),
+  amountPaise: z.number(),
   currency: z.string(),
+  /** The gateway order id (`order_…`). */
   paymentIntent: z.string(),
+  /** The gateway payment id (`pay_…`); null until a capture exists. */
+  gatewayPaymentId: z.string().nullable(),
   paymentGateway: z.nativeEnum(PaymentGateway),
   paymentStatus: z.nativeEnum(PaymentStatus),
   isMockPayment: z.boolean(),
@@ -118,7 +121,7 @@ export const disputeListItemSchema = z.object({
   status: z.nativeEnum(DisputeStatus),
   reason: z.string().nullable(),
   paymentGateway: z.nativeEnum(PaymentGateway),
-  dueBy: z.string().nullable(),
+  dueAt: z.string().nullable(),
   createdAt: z.string(),
   payment: moneyRowPaymentSchema,
 });
@@ -147,24 +150,24 @@ export const disputeListPageSchema = z.object({
 /** One expert payout as `getOperatorPayouts` returns it. */
 export const payoutListItemSchema = z.object({
   id: z.string(),
-  consultantProfileId: z.string(),
+  expertProfileId: z.string(),
   consultantUserId: z.string(),
   consultantName: z.string(),
   consultantEmail: z.string().nullable(),
   /** Paise. */
-  amount: z.number(),
+  amountPaise: z.number(),
   currency: z.string(),
   status: z.nativeEnum(PayoutStatus),
   method: z.nativeEnum(PayoutMethod),
   provider: z.nativeEnum(PaymentGateway),
-  kind: z.string().nullable(),
+  isInstant: z.boolean(),
   earningsCount: z.number().int().nonnegative(),
   approvedAt: z.string().nullable(),
   processedAt: z.string().nullable(),
   failureReason: z.string().nullable(),
   createdAt: z.string(),
   /** The MSME statutory pay-by date; null for a vendor that is not MSME. */
-  mustPayByDate: z.string().nullable(),
+  mustPayByAt: z.string().nullable(),
 });
 export type PayoutListItem = z.infer<typeof payoutListItemSchema>;
 
@@ -224,7 +227,7 @@ export const HOME_TILE_LIST_QUERY = {
   disputes: `?status=${OPEN_DISPUTES_FILTER}`,
 } as const;
 
-/** The expert an Earnings link opens on (`?consultantProfileId=`); anything else is no filter. */
+/** The expert an Earnings link opens on (`?expertProfileId=`); anything else is no filter. */
 export const earningsExpertParam = z
   .string()
   .trim()
@@ -237,12 +240,12 @@ export const earningsExpertParam = z
 export const earningListItemSchema = z.object({
   id: z.string(),
   paymentId: z.string(),
-  consultantProfileId: z.string(),
+  expertProfileId: z.string(),
   /** Paise. */
-  consultantSharePaise: z.number(),
+  expertSharePaise: z.number(),
   status: z.nativeEnum(EarningStatus),
-  holdUntil: z.string().nullable(),
-  consultantProfile: z.object({
+  holdUntilAt: z.string().nullable(),
+  expertProfile: z.object({
     userId: z.string(),
     user: z.object({
       name: z.string().nullable(),

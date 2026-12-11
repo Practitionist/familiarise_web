@@ -48,7 +48,7 @@ export interface RestorableRequest {
   releasedOccurrenceIds: string[];
   appointment: {
     consultationId: string | null;
-    subscriptionId: string | null;
+    mentorshipId: string | null;
   } | null;
 }
 
@@ -68,7 +68,7 @@ type RestoreTx = Tx;
  */
 async function readRescheduleOrigin(
   tx: Pick<Tx, "bookingStatusHistory">,
-  entity: "CONSULTATION" | "SUBSCRIPTION",
+  entity: "CONSULTATION" | "MENTORSHIP",
   entityId: string,
   request: Pick<RestorableRequest, "createdAt" | "originStatus">,
 ): Promise<string | undefined> {
@@ -139,7 +139,7 @@ export async function settleParentAfterReschedule(
     appointmentId: request.appointmentId,
     reason: meta.reason,
   };
-  const reportMissingOrigin = (entity: "CONSULTATION" | "SUBSCRIPTION") =>
+  const reportMissingOrigin = (entity: "CONSULTATION" | "MENTORSHIP") =>
     reportSentryMessage("Reschedule restore found no origin history row", {
       subsystem: "bookings",
       op: `${meta.op}-origin`,
@@ -189,20 +189,20 @@ export async function settleParentAfterReschedule(
   // parent actually sits in PENDING — i.e., this proposal was a whole-booking
   // flip; partial proposals left the parent APPROVED and must not be touched
   // (#448). The CAS keeps the concurrent-answer race modelled.
-  const subscriptionId = request.appointment?.subscriptionId;
+  const subscriptionId = request.appointment?.mentorshipId;
   if (subscriptionId) {
-    const sub = await tx.subscription.findUnique({
+    const sub = await tx.mentorship.findUnique({
       where: { id: subscriptionId },
       select: { status: true },
     });
     if (sub?.status === "PENDING") {
       const origin = await readRescheduleOrigin(
         tx,
-        "SUBSCRIPTION",
+        "MENTORSHIP",
         subscriptionId,
         request,
       );
-      if (origin === undefined) reportMissingOrigin("SUBSCRIPTION");
+      if (origin === undefined) reportMissingOrigin("MENTORSHIP");
       // No origin row and the parent sits in PENDING: the request row cannot
       // tell a whole-booking flip from a PARTIAL proposal on a never-approved
       // subscription (#448 leaves that parent untouched), so the safe
@@ -356,9 +356,9 @@ export async function parkParentForUnrestoredEnding(
         where: { id: request.appointment.consultationId },
         select: { status: true },
       })
-    : request.appointment?.subscriptionId
-      ? await tx.subscription.findUnique({
-          where: { id: request.appointment.subscriptionId },
+    : request.appointment?.mentorshipId
+      ? await tx.mentorship.findUnique({
+          where: { id: request.appointment.mentorshipId },
           select: { status: true },
         })
       : null;

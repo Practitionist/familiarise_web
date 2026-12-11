@@ -60,7 +60,7 @@ function retentionCandidateWhere(cutoff: Date): Prisma.AppointmentWhereInput {
         },
       },
       { consultation: { cancelledAt: { lt: cutoff } } },
-      { subscription: { cancelledAt: { lt: cutoff } } },
+      { mentorship: { cancelledAt: { lt: cutoff } } },
       {
         AND: [
           { occurrences: { some: liveDocumentSessionWhere } },

@@ -14,7 +14,7 @@ import type { CollaboratorTier } from "@prisma/client";
 const mockSeatScopeDb = {
   appointment: { findUnique: jest.fn() },
   webinarPlan: { findUnique: jest.fn() },
-  consultantProfile: { findFirst: jest.fn() },
+  expertProfile: { findFirst: jest.fn() },
   collaborator: { findFirst: jest.fn() },
   membership: { findUnique: jest.fn(), count: jest.fn() },
 };
@@ -34,8 +34,8 @@ jest.mock("../../lib/auth-helpers", () => ({
 type SeatWhere = { userId?: string; role?: { not?: string } } | undefined;
 
 const SEATS = [
-  { userId: "buyer-a", role: "CONSULTEE" },
-  { userId: "buyer-b", role: "CONSULTEE" },
+  { userId: "buyer-a", role: "LEARNER" },
+  { userId: "buyer-b", role: "LEARNER" },
   // Written while this expert was on the team; the collaboration has ended.
   { userId: "former-user", role: "COLLABORATOR" },
 ];
@@ -62,18 +62,18 @@ const seats = (where: SeatWhere) =>
 
 function seedWebinar(organizationId: string | null = null) {
   mockSeatScopeDb.webinarPlan.findUnique.mockResolvedValue({
-    consultantProfileId: "host-profile",
+    expertProfileId: "host-profile",
     organizationId,
     archivedAt: null,
     organization: organizationId ? { status: "ACTIVE" } : null,
   });
-  mockSeatScopeDb.consultantProfile.findFirst.mockImplementation(
+  mockSeatScopeDb.expertProfile.findFirst.mockImplementation(
     async (args: { where: { userId: string } }) =>
       PROFILES[args.where.userId] ? { id: PROFILES[args.where.userId] } : null,
   );
   mockSeatScopeDb.collaborator.findFirst.mockImplementation(
-    async (args: { where: { consultantProfileId: string } }) =>
-      TEAM[args.where.consultantProfileId] ?? null,
+    async (args: { where: { expertProfileId: string } }) =>
+      TEAM[args.where.expertProfileId] ?? null,
   );
   // The named expert holds no active membership of the owning organisation.
   mockSeatScopeDb.membership.count.mockResolvedValue(0);
@@ -82,7 +82,7 @@ function seedWebinar(organizationId: string | null = null) {
     async (args: {
       select?: { participants: { where: SeatWhere } };
       include?: {
-        payment?: { where?: SeatWhere };
+        payments?: { where?: SeatWhere };
         participants?: { where: SeatWhere };
       };
     }) => {
@@ -92,7 +92,7 @@ function seedWebinar(organizationId: string | null = null) {
             id: "seat",
           })),
           consultation: null,
-          subscription: null,
+          mentorship: null,
           webinar: { webinarPlanId: "plan-1" },
           class: null,
         };
@@ -101,9 +101,9 @@ function seedWebinar(organizationId: string | null = null) {
       return {
         id: "appt-1",
         webinarId: "web-1",
-        ...(include.payment && {
-          payment: seats(include.payment.where)
-            .filter((s) => s.role === "CONSULTEE")
+        ...(include.payments && {
+          payments: seats(include.payments.where)
+            .filter((s) => s.role === "LEARNER")
             .map((s) => ({ userId: s.userId })),
         }),
         ...(include.participants && {
@@ -116,7 +116,7 @@ function seedWebinar(organizationId: string | null = null) {
 
 async function readAs(id: string, role = "CONSULTANT") {
   mockSeatScopeAuth.mockResolvedValue({
-    session: { user: { id, role, consultantProfileId: PROFILES[id] } },
+    session: { user: { id, role, expertProfileId: PROFILES[id] } },
   });
   const { GET } =
     await import("../../app/api/scheduling/appointments/[appointmentId]/route");
@@ -125,7 +125,7 @@ async function readAs(id: string, role = "CONSULTANT") {
   });
   const body = (await res.json()) as {
     data?: {
-      payment?: { userId: string }[];
+      payments?: { userId: string; currency?: string }[];
       participants?: { userId: string }[];
     };
   };
@@ -137,13 +137,15 @@ beforeEach(() => jest.clearAllMocks());
 describe("appointment detail seat scope", () => {
   it("an attendee never receives another buyer's payment or seat", async () => {
     seedWebinar();
-    const { status, data } = await readAs("buyer-a", "CONSULTEE");
+    const { status, data } = await readAs("buyer-a", "LEARNER");
     expect(status).toBe(200);
-    expect(data?.payment?.map((p) => p.userId)).toEqual(["buyer-a"]);
+    expect(data?.payments?.map((p) => p.userId)).toEqual(["buyer-a"]);
     expect(data?.participants?.map((p) => p.userId)).toEqual(["buyer-a"]);
     const read = mockSeatScopeDb.appointment.findUnique.mock.calls[1][0];
-    expect(read.include.payment.where).toEqual({ userId: "buyer-a" });
-    expect(read.include.payment.select.user.select).not.toHaveProperty("email");
+    expect(read.include.payments.where).toEqual({ userId: "buyer-a" });
+    expect(read.include.payments.select.user.select).not.toHaveProperty(
+      "email",
+    );
     expect(read.include.participants.include.user.select).not.toHaveProperty(
       "email",
     );
@@ -153,7 +155,11 @@ describe("appointment detail seat scope", () => {
     seedWebinar();
     const { status, data } = await readAs("host-user");
     expect(status).toBe(200);
-    expect(data?.payment?.map((p) => p.userId)).toEqual(["buyer-a", "buyer-b"]);
+    expect(data?.payments?.map((p) => p.userId)).toEqual([
+      "buyer-a",
+      "buyer-b",
+    ]);
+    expect(data?.payments?.map((p) => p.currency)).toEqual(["INR", "INR"]);
     expect(data?.participants?.map((p) => p.userId)).toEqual([
       "buyer-a",
       "buyer-b",
@@ -193,7 +199,7 @@ describe("appointment detail seat scope", () => {
 
   it("a stranger is refused", async () => {
     seedWebinar();
-    const { status } = await readAs("stranger", "CONSULTEE");
+    const { status } = await readAs("stranger", "LEARNER");
     expect(status).toBe(403);
   });
 });

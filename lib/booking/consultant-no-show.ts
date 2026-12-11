@@ -43,6 +43,7 @@ import {
 } from "./transitions";
 import { recordExpertStrike } from "./expert-reliability";
 import { readOverlappingOutages } from "./outage-windows";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // A decided, held or parked sibling makes the booking ops-owned. A settled incident void is history, not a decision on its rebook.
 export const DECIDED_OR_PARKED = {
@@ -139,8 +140,8 @@ const CLAIM_SELECT = {
   consultationPlan: {
     select: {
       title: true,
-      consultantProfileId: true,
-      consultantProfile: {
+      expertProfileId: true,
+      expertProfile: {
         select: { userId: true, user: { select: { name: true } } },
       },
     },
@@ -150,10 +151,10 @@ const CLAIM_SELECT = {
     select: {
       id: true,
       organizationId: true,
-      payment: {
+      payments: {
         where: PAID,
         orderBy: { createdAt: "asc" },
-        select: { id: true, currency: true },
+        select: { id: true },
       },
       occurrences: {
         orderBy: { startsAt: "asc" },
@@ -190,14 +191,14 @@ export interface NoShowClaim {
   occurrenceIds: string[];
   /** Their booked times, which an outage declared since the verdict must not overlap. */
   windows: { startsAt: Date; endsAt: Date }[];
-  consultantProfileId: string;
+  expertProfileId: string;
   consultantUserId: string;
   consulteeUserId: string;
   consultantName: string;
   consulteeName: string;
   planTitle: string;
   startsAt: Date;
-  payment: { id: string; currency: string };
+  payment: { id: string };
 }
 
 /** A session of the booking as a refusal names it. */
@@ -250,13 +251,13 @@ export function judgeNoShowClaim(
   strikeOccurrenceId: string,
   by: "evidence" | "operator",
 ): NoShowJudgement {
-  const consultantUserId = row.consultationPlan?.consultantProfile?.userId;
+  const consultantUserId = row.consultationPlan?.expertProfile?.userId;
   const consulteeUserId = row.requestedBy?.userId;
   const appointment = row.appointment;
   if (!consultantUserId || !consulteeUserId || !appointment) {
     return { bar: { reason: "BOOKING_MISSING" } };
   }
-  const payment = appointment.payment[0];
+  const payment = appointment.payments[0];
   if (row.status !== AppointmentStatus.APPROVED) {
     return {
       bar: {
@@ -321,11 +322,11 @@ export function judgeNoShowClaim(
         startsAt: o.startsAt,
         endsAt: o.endsAt,
       })),
-      consultantProfileId: row.consultationPlan.consultantProfileId,
+      expertProfileId: row.consultationPlan.expertProfileId,
       consultantUserId,
       consulteeUserId,
       consultantName:
-        row.consultationPlan.consultantProfile.user?.name ?? "Consultant",
+        row.consultationPlan.expertProfile.user?.name ?? "Consultant",
       consulteeName: row.requestedBy.user?.name ?? "Consultee",
       planTitle: row.consultationPlan.title ?? "Consultation",
       startsAt: proposal[0].startsAt,
@@ -380,7 +381,7 @@ export interface SessionNoShowRefund {
   consulteeUserId: string;
   consultantName: string;
   planTitle: string;
-  payment: { id: string; currency: string };
+  payment: { id: string };
 }
 
 /**
@@ -402,7 +403,7 @@ export async function readSessionNoShow(
   const appointment = row?.appointment;
   const consulteeUserId = row?.requestedBy?.userId;
   if (!row || !appointment || !consulteeUserId) return null;
-  const payment = appointment.payment[0];
+  const payment = appointment.payments[0];
   return {
     status: row.status,
     otherSessions: appointment.occurrences.filter(
@@ -415,7 +416,7 @@ export async function readSessionNoShow(
           organizationId: appointment.organizationId,
           consulteeUserId,
           consultantName:
-            row.consultationPlan?.consultantProfile?.user?.name ?? "Consultant",
+            row.consultationPlan?.expertProfile?.user?.name ?? "Consultant",
           planTitle: row.consultationPlan?.title ?? "Consultation",
           payment,
         }
@@ -509,7 +510,7 @@ export async function claimNoShowTx(
     where: {
       id: claim.consultationId,
       appointment: {
-        payment: { some: PAID },
+        payments: { some: PAID },
         occurrences: { some: strike, none: CLAIM_VETO },
       },
     },
@@ -518,7 +519,7 @@ export async function claimNoShowTx(
     actorUserId,
     reason: "#471 consultant no-show — auto-cancelled + refunded",
     data: {
-      cancellationReason: CancellationReason.CONSULTANT_UNAVAILABLE,
+      cancellationReason: CancellationReason.EXPERT_UNAVAILABLE,
       cancellationNotes: "#471 consultant no-show — auto-cancelled + refunded",
       cancelledAt: now,
     },
@@ -564,7 +565,7 @@ export async function claimNoShowTx(
   // One another door already owes is reported instead (first writer wins).
   const held = await stampOwedOrHeld(tx, noShowRefundOwed(claim.payment.id));
   await recordExpertStrike(tx, {
-    consultantProfileId: claim.consultantProfileId,
+    expertProfileId: claim.expertProfileId,
     organizationId: claim.organizationId,
     cause: "CONSULTANT_NO_SHOW",
     appointmentId: claim.appointmentId,
@@ -669,11 +670,7 @@ async function notifyNoShowParties(
       reason: "Consultant did not attend the scheduled session.",
       refundText:
         refundedPaise > 0
-          ? refundNoticeText(
-              refundedPaise,
-              claim.payment.currency,
-              refund.pending,
-            )
+          ? refundNoticeText(refundedPaise, SETTLEMENT_CURRENCY, refund.pending)
           : undefined,
       refundUserIds: [claim.consulteeUserId],
       dashboardUrl,
@@ -700,7 +697,7 @@ async function notifyNoShowRefund(
   await notifyRefundProcessed(party.consulteeUserId, {
     ...notificationScope(party.organizationId),
     amount: refundedPaise,
-    currency: party.payment.currency,
+    currency: SETTLEMENT_CURRENCY,
     reason: "consultant no-show",
     appointmentType: "consultation",
     consultantName: party.consultantName,
@@ -711,7 +708,7 @@ async function notifyNoShowRefund(
       userId: party.consulteeUserId,
       paymentId: party.payment.id,
       amountPaise: refundedPaise,
-      currency: party.payment.currency,
+      currency: SETTLEMENT_CURRENCY,
       planTitle: party.planTitle,
     },
     { budgetMs: EMAIL_BUDGET_MS.JOB },

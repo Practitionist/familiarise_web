@@ -38,9 +38,9 @@ export * from "@/lib/explore/organisation-types";
  * whenever memberships are written without recomputing it.
  */
 const EXPERT_MEMBERSHIP_WHERE = {
-  role: "EXPERT",
+  persona: "EXPERT",
   status: "ACTIVE",
-  consultantProfile: {
+  expertProfile: {
     verificationStatus: "VERIFIED",
     deletedAt: null,
   },
@@ -142,6 +142,7 @@ async function rankByExpertCount(
   take: number,
 ): Promise<string[]> {
   const rows = await prisma.organization.findMany({
+    relationLoadStrategy: "join",
     where,
     select: {
       id: true,
@@ -236,6 +237,7 @@ export async function getOrganisationsPage(
     // matches — see readByIds. (#1121)
     const pageRows = await readByIds(rankedIds, () =>
       prisma.organization.findMany({
+        relationLoadStrategy: "join",
         where: { id: { in: rankedIds } },
         select: orgListSelect,
       }),
@@ -248,6 +250,7 @@ export async function getOrganisationsPage(
   } else {
     [rows, total] = await Promise.all([
       prisma.organization.findMany({
+        relationLoadStrategy: "join",
         where,
         select: orgListSelect,
         orderBy: orderByForSort(filters.sort),

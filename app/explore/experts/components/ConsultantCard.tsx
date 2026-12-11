@@ -72,7 +72,7 @@ const BadgeRow = ({
 );
 
 interface SubscriptionPlanCardData {
-  price: number;
+  pricePaise: number;
   durationInMonths: number;
   sessionsPerWeek: number | null;
   emailSupport: string | null;
@@ -112,7 +112,7 @@ const SubscriptionPlanCard = ({ plan }: { plan: SubscriptionPlanCardData }) => {
     <div className="bg-card rounded-xl p-5 border border-border">
       <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
         <div className="text-2xl sm:text-3xl font-bold text-foreground">
-          <BuyerPrice paise={plan.price} />
+          <BuyerPrice paise={plan.pricePaise} />
         </div>
         <div className="text-xs sm:text-sm text-muted-foreground font-medium bg-muted px-2 sm:px-3 py-1 rounded-full whitespace-nowrap">
           {formatDuration(plan.durationInMonths)}
@@ -164,7 +164,7 @@ export const ConsultantCard = memo(function ConsultantCard({
   const profileHref = `/explore/experts/${consultant.id}`;
 
   const sortedPlans =
-    consultant.subscriptionPlans
+    consultant.mentorshipPlans
       ?.slice()
       .sort((a, b) => a.durationInMonths - b.durationInMonths) || [];
 
@@ -186,7 +186,7 @@ export const ConsultantCard = memo(function ConsultantCard({
     trialPlans.length > 0
       ? {
           priceInPaise: Math.min(
-            ...trialPlans.map((plan) => plan.trialPriceInPaise ?? 0),
+            ...trialPlans.map((plan) => plan.trialPricePaise ?? 0),
           ),
         }
       : null;
@@ -422,7 +422,7 @@ export const ConsultantCard = memo(function ConsultantCard({
                   1:1 session from
                 </span>
                 <span className="text-lg font-semibold text-foreground">
-                  {formatBuyerPriceLabel(cheapestSession.price)}
+                  {formatBuyerPriceLabel(cheapestSession.pricePaise)}
                   <span className="ml-1 text-sm font-normal text-muted-foreground">
                     / {cheapestSession.durationInHours}{" "}
                     {cheapestSession.durationInHours === 1 ? "hour" : "hours"}

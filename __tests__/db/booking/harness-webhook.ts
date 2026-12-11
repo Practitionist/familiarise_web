@@ -1,6 +1,6 @@
 /**
  * Signed Razorpay deliveries through the real webhook route on the database tier, the stuck-event sweeper's
- * re-drive of the row the route stored, and a buyer's lapsed webinar hold to capture. A suite using it mocks
+ * re-drive of the row the route stored, and a buyer's lapsed webinar or class hold to capture. A suite using it mocks
  * `next/server` with {@link afterCollectorMock}, so the route's after() work runs when the case says, and the
  * gateway barrel with `orderGatewayMock`.
  */
@@ -11,7 +11,7 @@ import { handleCheckout } from "../../../lib/payments/checkout";
 import { seatCheckoutInput, seedSeatBuyer, seedWebinar } from "./harness-seats";
 import { refundedPaise } from "./harness-refunds";
 import { seedHost } from "./harness";
-import { CLASS_UNDER_WAY, seedClassUnderWay } from "./harness-class-series";
+import { classCheckoutInput, seedClassUnderWay } from "./harness-class-series";
 
 const WEBHOOK_SECRET = "dbtier_razorpay_webhook_secret";
 
@@ -64,7 +64,7 @@ function capturedPayment(args: {
     created_at: unixSeconds(args.startedAt),
   };
 }
-type CapturedPayment = ReturnType<typeof capturedPayment>;
+export type CapturedPayment = ReturnType<typeof capturedPayment>;
 
 /** A `payment.captured` event for `payment`, signed by the gateway at `capturedAt`. */
 function capturedEvent(payment: CapturedPayment, capturedAt: Date) {
@@ -210,7 +210,7 @@ export async function deliverSigned(
 export const storedCaptureRows = (paymentId: string) =>
   prisma.webhookEvent.findMany({
     where: { eventId: { startsWith: `payment.captured:${paymentId}:` } },
-    select: { eventId: true, processed: true, error: true, payload: true },
+    select: { eventId: true, isProcessed: true, error: true, payload: true },
   });
 
 /** Ages one payment's stored capture rows past the sweeper's window and lets the real sweeper re-drive them. */
@@ -221,7 +221,7 @@ export async function redriveStored(paymentId: string) {
     data: {
       receivedAt: longAgo,
       claimedAt: null,
-      processed: false,
+      isProcessed: false,
       processedAt: null,
       error: null,
     },
@@ -233,6 +233,98 @@ export async function redriveStored(paymentId: string) {
 
 const MIN = 60_000;
 export const SEAT_PRICE = 50_000;
+
+export const gatewayId = (prefix: string) =>
+  `${prefix}_${randomUUID().replaceAll("-", "").slice(0, 14)}`;
+
+/** A signed `payment.captured` for a ₹500 payment on `orderId`, which the gateway also answers for. */
+export function capturedOn(orderId: string, currency = "INR") {
+  const payment = {
+    ...capturedPayment({
+      orderId,
+      paymentId: gatewayId("pay"),
+      amountPaise: SEAT_PRICE,
+      notes: {},
+      startedAt: new Date(Date.now() - MIN),
+    }),
+    currency,
+  };
+  gatewayOrders.set(orderId, payment);
+  return { payment, event: capturedEvent(payment, new Date()) };
+}
+
+export type GatewayRefundStatus = "pending" | "processed" | "failed";
+const REFUND_EVENT_OF: Record<GatewayRefundStatus, string> = {
+  pending: "refund.created",
+  processed: "refund.processed",
+  failed: "refund.failed",
+};
+
+/** A refund of `payment` at the gateway, in the payment's own currency. */
+export const gatewayRefund = (
+  payment: CapturedPayment,
+  amount: number,
+  status: GatewayRefundStatus,
+  id: string = gatewayId("rfnd"),
+) => ({
+  id,
+  entity: "refund",
+  amount,
+  currency: payment.currency,
+  payment_id: payment.id,
+  notes: {} as Record<string, string>,
+  receipt: null as string | null,
+  status,
+  speed_requested: "normal",
+  speed_processed: status === "processed" ? "normal" : null,
+  created_at: unixSeconds(new Date()),
+});
+export type GatewayRefund = ReturnType<typeof gatewayRefund>;
+
+/** The event the gateway signs for `refund` at its status, with the refunded payment embedded. */
+export const refundEventOf = (
+  payment: CapturedPayment,
+  refund: GatewayRefund,
+) => ({
+  entity: "event",
+  account_id: "acc_dbtier",
+  event: REFUND_EVENT_OF[refund.status],
+  contains: ["refund", "payment"],
+  created_at: unixSeconds(new Date()),
+  payload: {
+    refund: { entity: refund },
+    payment: { entity: { ...payment, captured: true } },
+  },
+});
+
+/** Every row Stuck work lists under "Captures no booking can take". */
+export async function unappliedQueueItems() {
+  const { readNeedsAttention } =
+    await import("../../../lib/backoffice/needs-attention");
+  const queue = (await readNeedsAttention()).find(
+    (q) => q.key === "unappliedCaptures",
+  );
+  if (!queue?.items) throw new Error("unappliedCaptures read failed");
+  return [...queue.items.oldest, ...queue.items.newest];
+}
+
+/** The stored rows of one gateway refund's events. */
+export const storedRefundRows = (gatewayRefundId: string) =>
+  prisma.webhookEvent.findMany({
+    where: { eventId: { contains: `:${gatewayRefundId}:` } },
+    select: { eventId: true, isProcessed: true, error: true },
+  });
+
+/** The notes the last checkout minted its gateway order with, as the gateway returns them. */
+function lastCheckoutNotes() {
+  const gateway = jest.requireMock("../../../lib/payments/index") as {
+    createPaymentIntent: jest.Mock;
+  };
+  return gateway.createPaymentIntent.mock.calls.at(-1)?.[0].metadata as Record<
+    string,
+    string
+  >;
+}
 
 /**
  * A buyer's ₹500 webinar seat bought through the real checkout, then moved in time: the webinar starts at
@@ -249,11 +341,7 @@ export async function webinarHold(at: {
     seatCheckoutInput(webinar, `capture-time-${randomUUID()}`),
     buyer.userId,
   );
-  const gateway = jest.requireMock("../../../lib/payments/index") as {
-    createPaymentIntent: jest.Mock;
-  };
-  const notes = gateway.createPaymentIntent.mock.calls.at(-1)?.[0]
-    .metadata as Record<string, string>;
+  const notes = lastCheckoutNotes();
   await prisma.appointmentOccurrence.updateMany({
     where: { appointmentId: webinar.appointmentId },
     data: {
@@ -281,14 +369,14 @@ export async function webinarHold(at: {
 function atGateway(
   appointmentId: string,
   buyer: { userId: string },
-  order: { id: string; paymentIntent: string; amount: number },
+  order: { id: string; paymentIntent: string; amountPaise: number },
   notes: Record<string, string>,
   at: { paymentStartedAt: Date },
 ) {
   const payment = capturedPayment({
     orderId: order.paymentIntent,
     paymentId: `pay_${randomUUID().replaceAll("-", "").slice(0, 14)}`,
-    amountPaise: SEAT_PRICE,
+    amountPaise: order.amountPaise,
     notes,
     startedAt: at.paymentStartedAt,
   });
@@ -306,44 +394,65 @@ export type SeatHold = ReturnType<typeof atGateway>;
 export type WebinarHold = Awaited<ReturnType<typeof webinarHold>>;
 
 /**
- * A ₹500 seat held on a class whose first three sessions have run and that allows no late join; the hold ended
- * at `expiresAt` and the gateway payment started at `paymentStartedAt`.
+ * A buyer's seat on a verified host's two-session class at `price`, bought through the real checkout while
+ * both sessions were ahead, then moved in time: session 1 starts at `startsAt` and closes enrolment, the hold
+ * ran from `heldFrom` to `expiresAt`, and the gateway payment started at `paymentStartedAt`.
  */
-export async function classHold(at: {
+export async function classSeatHold(at: {
+  price: number;
+  startsAt: Date;
+  heldFrom: Date;
   expiresAt: Date;
   paymentStartedAt: Date;
-}): Promise<SeatHold> {
-  const cls = await seedClassUnderWay(await seedHost(), {
-    ...CLASS_UNDER_WAY,
-    price: SEAT_PRICE,
+}) {
+  const host = await seedHost();
+  await prisma.expertProfile.update({
+    where: { id: host.expertProfileId },
+    data: { verificationStatus: "VERIFIED" },
+  });
+  const cls = await seedClassUnderWay(host, {
+    price: at.price,
+    sessions: 2,
+    delivered: 0,
+  });
+  const { classPlanId } = await prisma.class.findUniqueOrThrow({
+    where: { id: cls.classId },
+    select: { classPlanId: true },
   });
   const buyer = await seedSeatBuyer();
-  const price = BigInt(SEAT_PRICE);
-  const order = await prisma.payment.create({
-    data: {
-      amount: price,
-      originalAmount: price,
-      paymentMethod: "card",
-      paymentIntent: `order_dbtier_${randomUUID()}`,
-      paymentGateway: "RAZORPAY",
-      paymentStatus: "PENDING",
-      userId: buyer.userId,
-      appointmentId: cls.appointmentId,
-      expiresAt: at.expiresAt,
-      createdAt: new Date(at.expiresAt.getTime() - 15 * MIN),
-      legs: { create: [{ source: "CARD", amountPaise: price }] },
-    },
+  await handleCheckout(
+    classCheckoutInput(
+      { classPlanId, classId: cls.classId },
+      `class-capture-${randomUUID()}`,
+    ),
+    buyer.userId,
+  );
+  const notes = lastCheckoutNotes();
+  const [first, second] = cls.occurrenceIds;
+  for (const [id, startsAt] of [
+    [first, at.startsAt],
+    [second, new Date(at.startsAt.getTime() + 7 * 24 * 60 * MIN)],
+  ] as const) {
+    await prisma.appointmentOccurrence.update({
+      where: { id },
+      data: { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
+    });
+  }
+  const order = await prisma.payment.findFirstOrThrow({
+    where: { userId: buyer.userId, appointmentId: cls.appointmentId },
   });
-  await prisma.appointmentParticipant.create({
-    data: {
-      appointmentId: cls.appointmentId,
-      userId: buyer.userId,
-      role: "CONSULTEE",
-      status: "HELD",
-      paymentId: order.id,
-    },
+  await prisma.payment.update({
+    where: { id: order.id },
+    data: { expiresAt: at.expiresAt, createdAt: at.heldFrom },
   });
-  return atGateway(cls.appointmentId, buyer, order, {}, at);
+  await prisma.appointmentParticipant.updateMany({
+    where: { appointmentId: cls.appointmentId, userId: buyer.userId },
+    data: { createdAt: at.heldFrom, holdStartedAt: at.heldFrom },
+  });
+  return {
+    cls,
+    ...atGateway(cls.appointmentId, buyer, order, notes, at),
+  };
 }
 
 /** The buyer's seats on the event and the money refunded on the order. */

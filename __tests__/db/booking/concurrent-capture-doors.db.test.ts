@@ -72,7 +72,7 @@ const capture = (
   handlePaymentSuccess(
     booking.payment!.paymentIntent,
     booking.captureMetadata,
-    Number(booking.payment!.amount),
+    Number(booking.payment!.amountPaise),
   );
 
 /** Resolves once some backend waits on an advisory lock. */
@@ -108,7 +108,7 @@ it("the second door waits on the order's advisory lock, then finds it confirmed"
   });
   expect(row.paymentStatus).toBe("SUCCEEDED");
   expect(
-    await prisma.consultantEarnings.count({ where: { paymentId: payment.id } }),
+    await prisma.expertEarnings.count({ where: { paymentId: payment.id } }),
   ).toBe(1);
   expect(
     await prisma.ledgerTransaction.count({

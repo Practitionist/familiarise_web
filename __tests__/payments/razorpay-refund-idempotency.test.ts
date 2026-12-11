@@ -17,6 +17,7 @@ process.env.RAZORPAY_SECRET = "rzp_test_secret";
 
 const rzp = {
   ordersFetchPayments: jest.fn(),
+  paymentsFetchMultipleRefund: jest.fn(),
 };
 
 jest.mock("razorpay", () => {
@@ -24,7 +25,10 @@ jest.mock("razorpay", () => {
     orders: {
       fetchPayments: (...a: unknown[]) => rzp.ordersFetchPayments(...a),
     },
-    payments: {},
+    payments: {
+      fetchMultipleRefund: (...a: unknown[]) =>
+        rzp.paymentsFetchMultipleRefund(...a),
+    },
   }));
 });
 
@@ -34,7 +38,10 @@ jest.mock("@/lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => mockReportSentryError(...a),
 }));
 
-import { createRazorpayRefund } from "@/lib/payments/core/razorpay";
+import {
+  createRazorpayRefund,
+  listRazorpayRefunds,
+} from "@/lib/payments/core/razorpay";
 import { RefundError } from "@/lib/payments/core/types";
 
 const fetchMock = jest.fn();
@@ -205,6 +212,18 @@ describe("request shape", () => {
     expect(bodyOf().amount).toBe(5000);
   });
 
+  it("asks for normal speed on every refund, so the dashboard's default speed never applies", async () => {
+    fetchMock.mockResolvedValue(okResponse());
+
+    await createRazorpayRefund({
+      paymentIntentId: "order_1",
+      amount: 5000,
+      idempotencyKey: "clx3k2j9a0000abcd1234efgh",
+    });
+
+    expect(bodyOf().speed).toBe("normal");
+  });
+
   it("sends the amount in paise for a partial refund", async () => {
     fetchMock.mockResolvedValue(okResponse());
 
@@ -231,6 +250,12 @@ describe("409 concurrent duplicate", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Razorpay refuses a changed body under a key it has seen.
+    const sent = fetchMock.mock.calls.map(
+      (c) => (c[1] as { body: string }).body,
+    );
+    expect(sent[1]).toBe(sent[0]);
+    expect(bodyOf(1).speed).toBe("normal");
     expect(result.refundId).toBe("rfnd_original");
   });
 
@@ -365,5 +390,24 @@ describe("network faults", () => {
 
     await expect(createRazorpayRefund(params)).rejects.toThrow();
     expect(faultReports()).toHaveLength(1);
+  });
+});
+
+describe("a failed refund list", () => {
+  it("is left to a caller that reports once per run, and reported here for any other caller", async () => {
+    mockReportSentryError.mockClear();
+    rzp.paymentsFetchMultipleRefund.mockRejectedValue(
+      new TypeError("fetch failed"),
+    );
+
+    await expect(
+      listRazorpayRefunds("pay_list_fault", 100, 0, {
+        failureReportedByCaller: true,
+      }),
+    ).rejects.toThrow();
+    expect(mockReportSentryError).not.toHaveBeenCalled();
+
+    await expect(listRazorpayRefunds("pay_list_fault", 100)).rejects.toThrow();
+    expect(mockReportSentryError).toHaveBeenCalledTimes(1);
   });
 });

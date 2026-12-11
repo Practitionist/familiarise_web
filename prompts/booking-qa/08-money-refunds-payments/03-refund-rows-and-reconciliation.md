@@ -11,7 +11,7 @@
 **Setup:** run after 03–07 and 08-a/08-b. Collect every refund on a QA payment:
 
 ```sql
-SELECT r."dedupeKey", r.status, r."amountPaise", r."paymentId", r."createdAt", p.amount, p."appointmentId"
+SELECT r."dedupeKey", r.status, r."amountPaise", r."paymentId", r."createdAt", p."amountPaise", p."appointmentId"
 FROM "Refund" r JOIN "Payment" p ON p.id = r."paymentId"
 WHERE p."userId" IN (:b1, :b2, :b3, :b4, :dr, :il) AND r."createdAt" > :runStart
 ORDER BY r."createdAt";
@@ -45,17 +45,17 @@ A `FAILED` row may have a null key (a failed reservation gives up its key to the
 
 ```sql
 -- refunds never exceed the charge
-SELECT p.id, p.amount, sum(r."amountPaise") AS refunded
+SELECT p.id, p."amountPaise", sum(r."amountPaise") AS refunded
 FROM "Payment" p JOIN "Refund" r ON r."paymentId" = p.id AND r.status IN ('PENDING','SUCCEEDED')
-WHERE p."userId" IN (:buyers) GROUP BY p.id, p.amount HAVING sum(r."amountPaise") > p.amount;
+WHERE p."userId" IN (:buyers) GROUP BY p.id, p."amountPaise" HAVING sum(r."amountPaise") > p."amountPaise";
 -- no refund on a zero payment
-SELECT r.id FROM "Refund" r JOIN "Payment" p ON p.id = r."paymentId" WHERE p.amount = 0 AND r."amountPaise" > 0 AND p."userId" IN (:buyers);
+SELECT r.id FROM "Refund" r JOIN "Payment" p ON p.id = r."paymentId" WHERE p."amountPaise" = 0 AND r."amountPaise" > 0 AND p."userId" IN (:buyers);
 -- one journal per settled refund
 SELECT r.id, count(t.id) FROM "Refund" r LEFT JOIN "LedgerTransaction" t ON t."idempotencyKey" = 'refund:' || r."refundId"
 WHERE r.status = 'SUCCEEDED' AND r."paymentId" IN (:qaPayments) GROUP BY r.id HAVING count(t.id) <> 1;
 ```
 
-**Expect:** zero rows from each query. For each refunded payment, `ConsultantEarnings.refundedShareAmount / consultantSharePaise` ≈ refunded / amount: a partial refund (CO-72's 50 % cancel) reverses `floor(consultantSharePaise × refunded / amount)`; record the figures on an odd share, and whether a later refund that completes the payment ends the share at exactly zero; a settled refund has `cascadedAt` set.
+**Expect:** zero rows from each query. For each refunded payment, `ConsultantEarnings.refundedSharePaise / consultantSharePaise` ≈ refunded / amount: a partial refund (CO-72's 50 % cancel) reverses `floor(consultantSharePaise × refunded / amount)`; record the figures on an odd share, and whether a later refund that completes the payment ends the share at exactly zero; a settled refund has `cascadedAt` set.
 
 **Probe further:** any `SUCCEEDED` payment with no live booking and no refund is a P0 (charged, nothing delivered).
 
@@ -67,7 +67,7 @@ WHERE r.status = 'SUCCEEDED' AND r."paymentId" IN (:qaPayments) GROUP BY r.id HA
 
 **Steps:** R-04 before; cancel through the UI; R-04 after; MQ-1.
 
-**Expect:** one `Refund` `SUCCEEDED`, `amountPaise = amount`, `cascadedAt` set; earnings `refundedShareAmount = consultantSharePaise` and `status = REFUNDED` (record if it stays `PENDING` with a zero net); one `refund:<refundId>` journal; `refundOwedKey` null; a `ConsumerCreditNote` (MO-35).
+**Expect:** one `Refund` `SUCCEEDED`, `amountPaise = amount`, `cascadedAt` set; earnings `refundedSharePaise = consultantSharePaise` and `status = REFUNDED` (record if it stays `PENDING` with a zero net); one `refund:<refundId>` journal; `refundOwedKey` null; a `ConsumerCreditNote` (MO-35).
 
 **Cross-check:** H1 Earnings no longer counts the booking toward "Cleared, less refunds, waiting for a payout"; staff Money → Refunds lists the refund.
 
@@ -161,7 +161,7 @@ WHERE i."paymentId" IN (:p31, :p32);
 **Steps:** for each buyer open `/dashboard/consultee/[consulteeId]/payments` (the segment is the consultee profile id; record if a user id also works). Read the Needs you band, History (default range, "Last 30 days", "Last 90 days") and Credits. Open each row's detail (`…/payments/[paymentId]`). Compare with:
 
 ```sql
-SELECT p.id, p.amount, p."paymentStatus", p."createdAt", p."capturedAt", p.description,
+SELECT p.id, p."amountPaise", p."paymentStatus", p."createdAt", p."capturedAt", p.description,
        (SELECT json_agg(json_build_object('amt', r."amountPaise", 'st', r.status, 'at', r."createdAt")) FROM "Refund" r WHERE r."paymentId" = p.id) AS refunds
 FROM "Payment" p WHERE p."userId" = :uid AND p."deletedAt" IS NULL ORDER BY p."createdAt" DESC;
 ```
@@ -191,9 +191,9 @@ FROM "Payment" p WHERE p."userId" = :uid AND p."deletedAt" IS NULL ORDER BY p."c
 **Steps:** open `/dashboard/consultant/[cid]/earnings` (Summary, Activity, Analytics). Compare with:
 
 ```sql
-SELECT e.status, count(*), sum(e."grossAmount") gross, sum(e."platformFeePaise") fee,
-       sum(e."consultantSharePaise") share, sum(e."refundedShareAmount") refunded, min(e."holdUntil"), max(e."holdUntil")
-FROM "ConsultantEarnings" e WHERE e."consultantProfileId" = :h1 GROUP BY e.status;
+SELECT e.status, count(*), sum(e."grossAmountPaise") gross, sum(e."platformFeePaise") fee,
+       sum(e."expertSharePaise") share, sum(e."refundedSharePaise") refunded, min(e."holdUntilAt"), max(e."holdUntilAt")
+FROM "ExpertEarnings" e WHERE e."expertProfileId" = :h1 GROUP BY e.status;
 ```
 
 **Expect:** lifetime gross, fee and net equal the SQL sums (net of refunds where the page says "less refunds"); the "Clears after your sessions and the hold" bucket = `PENDING`/`HELD` rows; "Cleared, less refunds, waiting for a payout" = `READY` minus refunds; the next release date = the earliest `holdUntil` in IST. The free booking adds nothing; the org-funded one counts like a card booking. Export the FY CSV and check its totals match.
@@ -226,10 +226,10 @@ FROM "ConsultantEarnings" e WHERE e."consultantProfileId" = :h1 GROUP BY e.statu
 
 **Why it matters:** a refund shown in a different currency or rate from the charge looks like lost money.
 
-**Setup:** a B2 (London) booking paid with a display currency other than INR if checkout offers one (`displayCurrency`); otherwise INR, and record that GBP isn't offered.
+**Setup:** a B2 (London) booking. Prices read in INR only; record that no currency selector is offered.
 
-**Steps:** cancel at ≥ 24 h. R-04 plus `Refund.displayCurrency`, `exchangeRateAtRefund`.
+**Steps:** cancel at ≥ 24 h. R-04 (the `Refund` row has no display-currency or rate column).
 
-**Expect:** the charge and refund are in INR paise in the DB; the UI states amounts in one consistent currency per screen; if a display currency is shown, the refund line uses the checkout rate or says the bank's rate may differ (record the copy).
+**Expect:** the charge and refund are in INR paise in the DB, and every screen states them in INR.
 
 **Probe further:** does B2 see "₹" next to a GBP figure, or mixed symbols on one screen?

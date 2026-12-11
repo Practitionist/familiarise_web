@@ -22,7 +22,7 @@ jest.mock("../../lib/prisma", () =>
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
-  withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 const driveRefundOwed = jest.fn(async (..._a: unknown[]) => ({
@@ -64,7 +64,7 @@ type CohortRead = {
 /** The unanswered-PENDING cohort read: its where names "no partial refund marker". */
 const isStalePendingRead = (args: CohortRead) =>
   args.where?.status === AppointmentStatus.PENDING &&
-  JSON.stringify(args.where.appointment?.payment ?? null).includes('"none"');
+  JSON.stringify(args.where.appointment?.payments ?? null).includes('"none"');
 /** The awaiting-payment cohort read: oldest `updatedAt` first. */
 const isPaymentPendingRead = (args: CohortRead) =>
   args.orderBy?.updatedAt === "asc";
@@ -90,7 +90,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   consultations.findMany.mockResolvedValue([]);
   consultations.updateMany.mockResolvedValue({ count: 1 });
-  (prisma.subscription.findMany as jest.Mock).mockResolvedValue([]);
+  (prisma.mentorship.findMany as jest.Mock).mockResolvedValue([]);
   (prisma.appointment.findMany as jest.Mock).mockResolvedValue([]);
 });
 
@@ -156,7 +156,7 @@ it("starts no arm once the run's deadline has passed", async () => {
   });
 
   expect(consultations.findMany).not.toHaveBeenCalled();
-  expect(prisma.subscription.findMany).not.toHaveBeenCalled();
+  expect(prisma.mentorship.findMany).not.toHaveBeenCalled();
   expect(result).toMatchObject({ success: true, consultationsExpired: 0 });
 });
 
@@ -215,7 +215,7 @@ it("the stale-slot release checks the deadline before each booking's transaction
             appointmentId,
             startsAt: at,
             endsAt: at,
-            consultantProfileId: "cp-1",
+            expertProfileId: "cp-1",
           }))
         : [],
   );

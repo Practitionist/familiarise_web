@@ -55,7 +55,7 @@ function txStub(payment: Record<string, unknown>, parked: boolean) {
       findUniqueOrThrow: jest.fn().mockResolvedValue(payment),
       findUnique: jest.fn().mockResolvedValue(payment),
     },
-    consultantEarnings: {
+    expertEarnings: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     organizationInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -85,9 +85,9 @@ function cardPayment(earnings: unknown[]) {
   return {
     id: "pay-1",
     appointmentId: "appt-1",
-    amount: AMOUNT,
-    originalAmount: AMOUNT - TAX,
-    taxAmount: TAX,
+    amountPaise: AMOUNT,
+    originalAmountPaise: AMOUNT - TAX,
+    taxAmountPaise: TAX,
     createdAt: new Date(),
     organizationId: null,
     billingAccountId: null,
@@ -143,9 +143,9 @@ it("a booked payment keeps the fee, GST and payable reversal and never reads the
     cardPayment([
       {
         id: "earn-1",
-        consultantProfileId: "cp-1",
-        consultantSharePaise: 80_000,
-        refundedShareAmount: 0,
+        expertProfileId: "cp-1",
+        expertSharePaise: 80_000,
+        refundedSharePaise: 0,
         status: "PENDING",
         payoutId: null,
       },
@@ -164,7 +164,7 @@ it("a booked payment keeps the fee, GST and payable reversal and never reads the
     expect.arrayContaining([
       "CREDIT:GATEWAY_CLEARING",
       "DEBIT:GST_PAYABLE",
-      "DEBIT:CONSULTANT_PAYABLE",
+      "DEBIT:EXPERT_PAYABLE",
       "DEBIT:PLATFORM_FEE",
     ]),
   );
@@ -179,7 +179,7 @@ it("createEarningsFromPayment refuses a parked capture before writing anything",
     appointmentId: null,
     userId: "user-1",
     createdAt: new Date(),
-    appointment: { consultantProfile: { id: "cp-1" } },
+    appointment: { expertProfile: { id: "cp-1" } },
   } as unknown as CreateEarningsParams["payment"];
 
   await expect(

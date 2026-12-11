@@ -50,7 +50,7 @@ type Event = {
 type Program = {
   type: "CREDIT_POOL" | "LICENSED_SEAT";
   overageBehavior: "BLOCK" | "CHARGE_ORG" | "CHARGE_MEMBER";
-  creditBudgetPerCycle?: number;
+  creditBudgetPaise?: number;
   priceCapPerEngagementPaise?: number | null;
   coveredEngagementsPerCycle?: number | null;
 };
@@ -69,7 +69,7 @@ const uniqueViolation = () =>
 function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
   const config = {
     overageBehavior: program.overageBehavior,
-    creditBudgetPerCycle: program.creditBudgetPerCycle ?? 0,
+    creditBudgetPaise: program.creditBudgetPaise ?? 0,
     priceCapPerEngagementPaise: program.priceCapPerEngagementPaise ?? null,
     coveredEngagementsPerCycle: program.coveredEngagementsPerCycle ?? null,
     overageSurchargeBps: null,
@@ -99,8 +99,8 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
   const orgPayment = {
     id: "pay-1",
     organizationId: "org-1",
-    amount: parentLeg === "LICENSE" ? 0 : 1_200_000,
-    originalAmount: 1_200_000,
+    amountPaise: parentLeg === "LICENSE" ? 0 : 1_200_000,
+    originalAmountPaise: 1_200_000,
     currency: "INR",
     paymentGateway: "RAZORPAY",
     createdAt: new Date(0),
@@ -121,19 +121,19 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
     paymentId: "pay-1",
     status: "PENDING",
     preHoldStatus: null,
-    holdUntil: null,
+    holdUntilAt: null,
   });
 
   const tx = txDouble({
     ...holds.db,
-    subscription: {
+    mentorship: {
       findUnique: jest.fn(async () => ({
         id: "sub-1",
-        subscriptionPlanId: "plan-1",
+        mentorshipPlanId: "plan-1",
         sessionsTotal: 12,
-        subscriptionPlan: { totalSessions: 12, price: 1_200_000 },
+        mentorshipPlan: { totalSessions: 12, pricePaise: 1_200_000 },
         appointment: {
-          payment: [orgPayment],
+          payments: [orgPayment],
           occurrences: s.live.map((id) => ({ id })),
         },
       })),
@@ -286,10 +286,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
       aggregate: jest.fn(async () => ({
         _sum: {
           basePaise: s.events
-            .filter(
-              (e) =>
-                !["REVERSED", "BLOCKED", "FAILED"].includes(e.chargeStatus),
-            )
+            .filter((e) => !["REVERSED", "FAILED"].includes(e.chargeStatus))
             .reduce((a, e) => a + e.basePaise, 0),
           surchargePaise: 0,
         },
@@ -336,7 +333,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
           where: { paymentId_source: { source: string } };
         }) =>
           where.paymentId_source.source === parentLeg
-            ? { amountPaise: orgPayment.amount }
+            ? { amountPaise: orgPayment.amountPaise }
             : null,
       ),
       update: jest.fn(async () => ({})),
@@ -357,7 +354,7 @@ describe("a CREDIT_POOL subscription meters each batch per session", () => {
       {
         type: "CREDIT_POOL",
         overageBehavior: "BLOCK",
-        creditBudgetPerCycle: 12_000,
+        creditBudgetPaise: 1_200_000,
         priceCapPerEngagementPaise: 100_000,
       },
       "WALLET",
@@ -377,7 +374,7 @@ describe("a CREDIT_POOL subscription meters each batch per session", () => {
       {
         type: "CREDIT_POOL",
         overageBehavior: "CHARGE_ORG",
-        creditBudgetPerCycle: 2_500,
+        creditBudgetPaise: 250_000,
       },
       "WALLET",
     );
@@ -401,7 +398,7 @@ describe("a CREDIT_POOL subscription meters each batch per session", () => {
       {
         type: "CREDIT_POOL",
         overageBehavior: "BLOCK",
-        creditBudgetPerCycle: 12_000,
+        creditBudgetPaise: 1_200_000,
       },
       "WALLET",
     );
@@ -460,7 +457,7 @@ describe("a re-bought class seat reverses only its own sale", () => {
       {
         type: "CREDIT_POOL",
         overageBehavior: "BLOCK",
-        creditBudgetPerCycle: 12_000,
+        creditBudgetPaise: 1_200_000,
       },
       "WALLET",
     );
@@ -527,7 +524,7 @@ describe("a credit pool's partial refunds return the whole price between them", 
       {
         type: "CREDIT_POOL",
         overageBehavior: "BLOCK",
-        creditBudgetPerCycle: 12_000,
+        creditBudgetPaise: 1_200_000,
       },
       "WALLET",
     );

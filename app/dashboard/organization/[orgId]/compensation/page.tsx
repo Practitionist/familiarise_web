@@ -118,7 +118,7 @@ export default async function MyArrangementPage({
   } = await getMyArrangementData({
     orgId,
     payoutRecipient: member.payoutRecipient,
-    consultantProfileId: member.consultantProfileId,
+    expertProfileId: member.expertProfileId,
     rateCardOverrideId: member.rateCardOverrideId,
   });
 
@@ -135,14 +135,14 @@ export default async function MyArrangementPage({
         description={`How ${access.org.name} compensates you for sessions hosted under their brand.`}
       />
       <DashboardContent>
-        {member.consultantProfileId && (
+        {member.expertProfileId && (
           <Section title={`Your earnings under ${access.org.name}`}>
             <OrgScopedEarnings orgId={orgId} orgName={access.org.name} />
           </Section>
         )}
 
         {/* #754 — upcoming org-hosted sessions */}
-        {member.consultantProfileId && upcomingSessions.length > 0 && (
+        {member.expertProfileId && upcomingSessions.length > 0 && (
           <section>
             <div className="mb-3">
               <h2 className="text-lg font-medium">
@@ -200,7 +200,7 @@ export default async function MyArrangementPage({
                           Pre-payment sessions show "—". */}
                         {s.earning
                           ? formatCurrencyAmount(
-                              s.earning.consultantSharePaise,
+                              s.earning.expertSharePaise,
                               "INR",
                             )
                           : "—"}
@@ -305,11 +305,7 @@ export default async function MyArrangementPage({
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
             <SplitCard label="Platform" bps={rateCard.platformBps} />
             <SplitCard label="Organisation" bps={rateCard.orgBps} />
-            <SplitCard
-              label="Your share"
-              bps={rateCard.consultantBps}
-              emphasised
-            />
+            <SplitCard label="Your share" bps={rateCard.expertBps} emphasised />
           </div>
           {member.payoutRecipient === "ORGANIZATION" && (
             <p className="mt-3 text-xs text-muted-foreground">
@@ -323,11 +319,7 @@ export default async function MyArrangementPage({
             , the organisation takes{" "}
             {formatCurrencyAmount(Math.round(rateCard.orgBps * 10), "INR")},
             your share is{" "}
-            {formatCurrencyAmount(
-              Math.round(rateCard.consultantBps * 10),
-              "INR",
-            )}
-            .
+            {formatCurrencyAmount(Math.round(rateCard.expertBps * 10), "INR")}.
           </p>
         </section>
 
@@ -349,7 +341,7 @@ export default async function MyArrangementPage({
                   <span className="text-xs text-muted-foreground">
                     Platform {bpsPercent(card.platformBps)} · Organisation{" "}
                     {bpsPercent(card.orgBps)} · Your share{" "}
-                    {bpsPercent(card.consultantBps)}
+                    {bpsPercent(card.expertBps)}
                   </span>
                 </li>
               ))}
@@ -425,10 +417,10 @@ export default async function MyArrangementPage({
                           )}
                         </td>
                         <td className="px-4 py-2 text-right whitespace-nowrap">
-                          {formatCurrencyAmount(e.grossAmount, "INR")}
+                          {formatCurrencyAmount(e.grossAmountPaise, "INR")}
                         </td>
                         <td className="px-4 py-2 text-right whitespace-nowrap">
-                          {formatCurrencyAmount(e.consultantSharePaise, "INR")}
+                          {formatCurrencyAmount(e.expertSharePaise, "INR")}
                         </td>
                         <td className="px-4 py-2 text-xs whitespace-nowrap">
                           {EARNING_STATUS_LABEL[e.status] ??
@@ -460,7 +452,7 @@ export default async function MyArrangementPage({
           </section>
         )}
 
-        {!member.consultantProfileId && (
+        {!member.expertProfileId && (
           <div className="rounded-lg border bg-muted/40 p-4 text-sm">
             You don't have an expert profile yet. Once you create one on your
             personal dashboard, sessions you host under this org will show up

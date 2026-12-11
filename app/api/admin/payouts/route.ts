@@ -91,16 +91,16 @@ export const POST = withOpsAction(
       const run = await createPayoutBatch(body.consultantProfileIds, {
         createdBy: actor.userId,
       });
-      const payouts = await prisma.consultantPayout.findMany({
+      const payouts = await prisma.expertPayout.findMany({
         where: { batchId: run.batchId },
-        include: { consultantProfile: PARTY_PROFILE_SELECT },
+        include: { expertProfile: PARTY_PROFILE_SELECT },
       });
       return {
         target: { kind: "PayoutBatch", id: run.batchId },
         after: {
           minted: run.minted,
           failed: run.failed,
-          totalPaise: payouts.reduce((s, p) => s + Number(p.amount), 0),
+          totalPaise: payouts.reduce((s, p) => s + Number(p.amountPaise), 0),
         },
         response: {
           success: true,
@@ -110,8 +110,8 @@ export const POST = withOpsAction(
           payoutsCreated: payouts.length,
           payouts: payouts.map((p) => ({
             id: p.id,
-            consultantName: p.consultantProfile.user.name,
-            amount: p.amount,
+            consultantName: p.expertProfile.user.name,
+            amountPaise: p.amountPaise,
             status: p.status,
           })),
         },

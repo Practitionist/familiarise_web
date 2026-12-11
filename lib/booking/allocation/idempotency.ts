@@ -98,7 +98,7 @@ export async function replayOutcome(
           select: { status: true },
         })
       : eventType === "subscription"
-        ? await db.subscription.findUnique({
+        ? await db.mentorship.findUnique({
             where: { id: eventId },
             select: { status: true },
           })
@@ -128,7 +128,7 @@ export async function loadIdempotentBatchAppointments(
     select: {
       id: true,
       consultationId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       webinarId: true,
       classId: true,
     },
@@ -345,12 +345,12 @@ export async function replayPartialCounts(
   // #1766 — a subscription's total is the frozen entitlement, not the plan.
   const subscriptionRow =
     eventType === "subscription"
-      ? await db.subscription.findUnique({
+      ? await db.mentorship.findUnique({
           where: { id: eventId },
           select: {
             sessionsTotal: true,
             sessionsRefunded: true,
-            subscriptionPlan: { select: { totalSessions: true } },
+            mentorshipPlan: { select: { totalSessions: true } },
           },
         })
       : null;

@@ -90,7 +90,7 @@ const mockDb = {
     }
     return [];
   }),
-  failedEmail: {
+  emailOutbox: {
     groupBy: jest.fn(async () => []),
     count: jest.fn(async () => 0),
     findMany: jest.fn(async () => []),
@@ -99,7 +99,7 @@ const mockDb = {
     count: jest.fn(async () => 0),
     findMany: jest.fn(async () => []),
   },
-  outboundWebhookDelivery: {
+  webhookOutbox: {
     count: jest.fn(async () => 0),
     findMany: jest.fn(async () => []),
   },
@@ -112,14 +112,16 @@ const mockDb = {
     aggregate: jest.fn(async () => ({ _max: { receivedAt: null } })),
   },
   payment: {
-    aggregate: jest.fn(async () => ({ _sum: { amount: 0, taxAmount: 0 } })),
+    aggregate: jest.fn(async () => ({
+      _sum: { amountPaise: 0, taxAmountPaise: 0 },
+    })),
     findFirst: jest.fn(async () => null),
   },
   referralCreditUsage: {
-    aggregate: jest.fn(async () => ({ _sum: { amount: 0 } })),
+    aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
   },
   refund: { aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })) },
-  streamRevocationRetry: {
+  streamRevocationOutbox: {
     count: jest.fn(async (_args?: unknown) => 0),
     findMany: jest.fn(async (_args?: unknown) => [] as { id: string }[]),
     aggregate: jest.fn(async (_args?: unknown) => ({
@@ -148,8 +150,8 @@ const originalEnv = process.env;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockDb.streamRevocationRetry.count.mockResolvedValue(0);
-  mockDb.streamRevocationRetry.findMany.mockResolvedValue([]);
+  mockDb.streamRevocationOutbox.count.mockResolvedValue(0);
+  mockDb.streamRevocationOutbox.findMany.mockResolvedValue([]);
   standingSkip = null;
   process.env = {
     ...originalEnv,
@@ -192,26 +194,46 @@ describe("daily ops digest", () => {
     standingSkip = { lastSeen: ago(60 * 60_000), firstSeen: ago(40 * DAY_MS) };
     const result = await run();
     expect(result.headline).toBe("0 new, 1 standing");
-    expect(result.standingSkips).toEqual([
-      {
-        jobName: "irp-uploader",
-        tier: "paging",
-        reason: "PLATFORM_GSTIN not configured",
-        firstSeenAt: ago(40 * DAY_MS).toISOString(),
-      },
-    ]);
     expect(sentEmail().text).toContain(
       "Config skips: irp-uploader: PLATFORM_GSTIN not configured, 40 days (paging)",
     );
   });
 
-  it("keeps a GST job's skip out of the paging summary while unregistered", async () => {
+  it("lists a GST job's skip as expected, not standing, while unregistered", async () => {
     delete process.env.PLATFORM_GSTIN;
     standingSkip = { lastSeen: ago(60 * 60_000), firstSeen: ago(40 * DAY_MS) };
     const result = await run();
-    expect(result.standingSkips).toEqual([]);
+    expect(result.headline).toBe("All clear");
     expect(sentEmail().text).toContain(
       "Expected while unregistered for GST: irp-uploader.",
+    );
+  });
+
+  it.each([
+    ["false", "All clear", "Expected until payouts go live"],
+    ["true", "0 new, 1 standing", "Live payouts are on"],
+  ])(
+    "lists a live RazorpayX key with no proxy, payouts on = %s",
+    async (livePayouts, headline, line) => {
+      process.env.RAZORPAYX_KEY_ID = "rzp_live_payouts_key";
+      delete process.env.RAZORPAYX_EGRESS_PROXY_URL;
+      process.env.ENABLE_LIVE_PAYOUTS = livePayouts;
+      const result = await run();
+      expect(result.headline).toBe(headline);
+      expect(sentEmail().text).toContain(
+        `${line}: RAZORPAYX_EGRESS_PROXY_URL not configured`,
+      );
+    },
+  );
+
+  it("does not borrow the collection key for the proxy item once live payouts are on", async () => {
+    delete process.env.RAZORPAYX_KEY_ID;
+    process.env.RAZORPAY_KEY_ID = "rzp_live_key";
+    delete process.env.RAZORPAYX_EGRESS_PROXY_URL;
+    process.env.ENABLE_LIVE_PAYOUTS = "true";
+    await run();
+    expect(sentEmail().text).not.toContain(
+      "RAZORPAYX_EGRESS_PROXY_URL not configured",
     );
   });
 
@@ -237,17 +259,17 @@ describe("daily ops digest", () => {
   });
 
   it("lists access revocations still owed past their retry cap, the newly crossed ones as new", async () => {
-    mockDb.streamRevocationRetry.count.mockImplementation(
+    mockDb.streamRevocationOutbox.count.mockImplementation(
       async (args?: unknown) => {
         const { where } = args as { where: { attempts: unknown } };
         return typeof where.attempts === "number" ? 1 : 3;
       },
     );
-    mockDb.streamRevocationRetry.findMany.mockResolvedValue([{ id: "rev-1" }]);
+    mockDb.streamRevocationOutbox.findMany.mockResolvedValue([{ id: "rev-1" }]);
     const result = await run();
-    expect(mockDb.streamRevocationRetry.count).toHaveBeenCalledWith({
+    expect(mockDb.streamRevocationOutbox.count).toHaveBeenCalledWith({
       where: {
-        status: { in: ["PENDING", "FAILED"] },
+        status: { in: ["PENDING", "RETRY", "IN_FLIGHT"] },
         kind: {
           in: [
             "SEAT_ACCESS_REVOKE",
@@ -268,13 +290,18 @@ describe("daily ops digest", () => {
   });
 
   it("counts the collaborator revocations still owed and gives the age of the oldest", async () => {
-    mockDb.streamRevocationRetry.aggregate.mockResolvedValueOnce({
+    mockDb.streamRevocationOutbox.aggregate.mockResolvedValueOnce({
       _count: { _all: 2 },
       _min: { createdAt: new Date(now.getTime() - 3 * 86_400_000) },
     });
     const result = await run();
-    expect(mockDb.streamRevocationRetry.aggregate).toHaveBeenCalledWith({
-      where: { kind: "COLLAB_REVOKE", status: { in: ["PENDING", "FAILED"] } },
+    expect(mockDb.streamRevocationOutbox.aggregate).toHaveBeenCalledWith({
+      where: {
+        kind: "COLLAB_REVOKE",
+        status: {
+          in: ["PENDING", "RETRY", "IN_FLIGHT", "FAILED", "DEAD_LETTER"],
+        },
+      },
       _count: { _all: true },
       _min: { createdAt: true },
     });
@@ -286,7 +313,7 @@ describe("daily ops digest", () => {
 
   it("records an unset heartbeat URL instead of throwing, and never calls Sentry", async () => {
     delete process.env.BETTERSTACK_DIGEST_HEARTBEAT_URL;
-    mockDb.failedEmail.count.mockRejectedValueOnce(new Error("pool timeout"));
+    mockDb.emailOutbox.count.mockRejectedValueOnce(new Error("pool timeout"));
     const result = await run();
     expect(result).toMatchObject({
       success: true,

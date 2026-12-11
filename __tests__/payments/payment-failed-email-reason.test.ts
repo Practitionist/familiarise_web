@@ -27,10 +27,10 @@ const db = {
       consultation: {
         id: "c1",
         consultationPlan: {
-          consultantProfile: { user: { name: "Asha Rao" } },
+          expertProfile: { user: { name: "Asha Rao" } },
         },
       },
-      subscription: null,
+      mentorship: null,
     })),
   },
 } as unknown as Parameters<typeof preparePaymentFailedEmail>[1];
@@ -38,7 +38,7 @@ const db = {
 const payment = {
   id: "pay_1",
   appointmentId: "appt_1",
-  amount: 150_000,
+  amountPaise: 150_000,
   currency: "INR",
   user: { email: "learner@example.com", name: "Learner" },
   description: "Career mentorship – 4 sessions",

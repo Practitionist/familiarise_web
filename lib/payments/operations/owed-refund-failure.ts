@@ -8,6 +8,10 @@ import { PaymentStatus, Prisma, RefundStatus } from "@prisma/client";
 import { z } from "zod";
 
 import type { Tx } from "@/lib/prisma";
+import {
+  refundMetadataSchema,
+  type HandSettledOwed,
+} from "@/schemas/refund-metadata";
 import { recordSystemError } from "@/lib/enterprise/system-events";
 import {
   REFUNDABLE_BALANCE_SELECT,
@@ -16,6 +20,31 @@ import {
 
 /** Rupees with two decimals, for operator copy. */
 export const rupees = (paise: number) => `₹${(paise / 100).toFixed(2)}`;
+
+/** Every marker column as it reads once the marker is gone. */
+export const CLEARED_MARKER = {
+  refundOwedKey: null,
+  refundOwedPaise: null,
+  refundOwedReason: null,
+  refundOwedAt: null,
+  refundOwedAttempts: 0,
+  refundOwedNextAt: null,
+} as const;
+
+const RESTORED = ":restored:";
+
+/** The key a failed hand refund gives its settled owed refund back under; a give-back given back again nests. */
+export const restoredOwedKey = (settledKey: string, refundRowId: string) =>
+  `${settledKey}${RESTORED}${refundRowId}`;
+
+/** The refund whose give-back an owed key is (the last one to give it back), or null for a door's own key. */
+export function restoredOwedKeyOwner(owedKey: string): string | null {
+  const at = owedKey.lastIndexOf(RESTORED);
+  return at < 0 ? null : owedKey.slice(at + RESTORED.length);
+}
+
+/** The door's own key under any give-backs. */
+export const owedKeyBase = (owedKey: string) => owedKey.split(RESTORED)[0];
 
 /** Failed drives after which an operator refunds by hand. */
 export const MAX_REFUND_OWED_ATTEMPTS = 3;
@@ -26,30 +55,16 @@ export const MAX_REFUND_OWED_ATTEMPTS = 3;
  */
 export const REFUND_OWED_BACKOFF_MS = [60 * 60_000, 4 * 60 * 60_000] as const;
 
-/** What an operator's hand refund did to the owed refund, as its Refund row's metadata records it. */
-export const handSettledOwedSchema = z.object({
-  key: z.string(),
-  reason: z.string(),
-  /** The owed amount as stamped; null is the full remaining balance. */
-  owedPaise: z.number().nullable(),
-  settledPaise: z.number(),
-  /** Zero when the marker was cleared; otherwise what the marker still owes and retries. */
-  stillOwedPaise: z.number(),
-  /** The operator-facing summary. */
-  note: z.string(),
-});
-export type HandSettledOwed = z.infer<typeof handSettledOwedSchema>;
-
 /** A failed hand refund's metadata: what it settled, and whether that was given back. */
-export const FAILED_HAND_REFUND = z
-  .object({
-    settledOwed: handSettledOwedSchema,
-    settledOwedRestored: z.boolean().optional(),
-    settledOwedRestoredPaise: z.number().optional(),
-    settledOwedRestoredKey: z.string().optional(),
-    settledOwedResettled: z.boolean().optional(),
+export const FAILED_HAND_REFUND = refundMetadataSchema
+  .pick({
+    settledOwed: true,
+    settledOwedRestored: true,
+    settledOwedRestoredPaise: true,
+    settledOwedRestoredKey: true,
+    settledOwedResettled: true,
   })
-  .passthrough();
+  .required({ settledOwed: true });
 
 /** Re-reads a failed hand refund's restore takes against a marker other hand refunds keep moving. */
 const RESTORE_ATTEMPTS = 3;
@@ -144,7 +159,7 @@ async function planOwedRestore(
   const payment = await tx.payment.findUnique({
     where: { id: paymentId },
     select: {
-      amount: true,
+      amountPaise: true,
       paymentStatus: true,
       deletedAt: true,
       refundOwedKey: true,
@@ -153,7 +168,7 @@ async function planOwedRestore(
     },
   });
   if (!payment) return { kind: "nothing" };
-  const refundable = owedBalancePaise(Number(payment.amount), payment);
+  const refundable = owedBalancePaise(Number(payment.amountPaise), payment);
   const owedNow =
     payment.refundOwedPaise === null ? null : Number(payment.refundOwedPaise);
   if (payment.refundOwedKey === settled.key) {
@@ -188,7 +203,7 @@ async function planOwedRestore(
   }
   const paise = Math.max(0, Math.min(settled.settledPaise, refundable));
   if (paise === 0) return { kind: "nothing" };
-  const key = `${settled.key}:restored:${refundRowId}`;
+  const key = restoredOwedKey(settled.key, refundRowId);
   const now = new Date();
   return {
     kind: "write",

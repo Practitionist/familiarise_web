@@ -35,9 +35,9 @@ jest.mock("../../lib/data/lapsed-pay-links", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consulteeProfile: { findUnique: jest.fn() },
+    learnerProfile: { findUnique: jest.fn() },
     consultation: { findMany: jest.fn() },
-    subscription: { findMany: jest.fn() },
+    mentorship: { findMany: jest.fn() },
     payment: { findMany: jest.fn() },
     trial: { findMany: jest.fn() },
   },
@@ -45,7 +45,7 @@ jest.mock("../../lib/prisma", () => ({
 
 const mockedAuth = requireApiAuth as jest.Mock;
 const mockedConsultations = prisma.consultation.findMany as jest.Mock;
-const mockedSubscriptions = prisma.subscription.findMany as jest.Mock;
+const mockedSubscriptions = prisma.mentorship.findMany as jest.Mock;
 const mockedGatewayPayments = prisma.payment.findMany as jest.Mock;
 const mockedTrials = prisma.trial.findMany as jest.Mock;
 
@@ -55,21 +55,21 @@ const approvedAt = new Date(Date.now() + 60 * 60 * 1000);
 const dueAt = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000);
 
 function frozenPayment(amount: number, currency = "INR") {
-  return [{ amount, currency }];
+  return [{ amountPaise: amount, currency }];
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockedAuth.mockResolvedValue({
     session: {
-      user: { id: "user-1", role: "USER", consulteeProfileId: "consultee-1" },
+      user: { id: "user-1", role: "USER", learnerProfileId: "consultee-1" },
     },
   });
   mockedConsultations.mockResolvedValue([]);
   mockedSubscriptions.mockResolvedValue([]);
   mockedGatewayPayments.mockResolvedValue([]);
   mockedTrials.mockResolvedValue([]);
-  (prisma.consulteeProfile.findUnique as jest.Mock).mockResolvedValue({
+  (prisma.learnerProfile.findUnique as jest.Mock).mockResolvedValue({
     id: "consultee-1",
     userId: "user-1",
   });
@@ -83,7 +83,7 @@ async function getPendingPayments() {
   return (await res.json()).pendingPayments as Array<{
     id: string;
     type: string;
-    amount: number;
+    amountPaise: number;
     currency: string;
   }>;
 }
@@ -97,12 +97,12 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
         id: "cons-1",
         updatedAt: approvedAt,
         pendingPaymentUrl: "order_123",
-        appointment: { id: "appt-1", payment: frozenPayment(350_000) },
+        appointment: { id: "appt-1", payments: frozenPayment(350_000) },
         consultationPlan: {
           title: "Career Clarity",
-          price: 400_000,
+          pricePaise: 400_000,
           priceCurrency: "INR",
-          consultantProfile: { user: { name: "Advisor" } },
+          expertProfile: { user: { name: "Advisor" } },
         },
       },
     ]);
@@ -110,7 +110,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
     const items = await getPendingPayments();
 
     const item = items.find((i) => i.id === "cons-1");
-    expect(item?.amount).toBe(350_000);
+    expect(item?.amountPaise).toBe(350_000);
     expect(item?.currency).toBe("INR");
   });
 
@@ -120,19 +120,19 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
         id: "cons-2",
         updatedAt: approvedAt,
         pendingPaymentUrl: null,
-        appointment: { id: "appt-2", payment: [] },
+        appointment: { id: "appt-2", payments: [] },
         consultationPlan: {
           title: "Career Clarity",
-          price: 400_000,
+          pricePaise: 400_000,
           priceCurrency: "INR",
-          consultantProfile: { user: { name: "Advisor" } },
+          expertProfile: { user: { name: "Advisor" } },
         },
       },
     ]);
 
     const items = await getPendingPayments();
 
-    expect(items.find((i) => i.id === "cons-2")?.amount).toBe(400_000);
+    expect(items.find((i) => i.id === "cons-2")?.amountPaise).toBe(400_000);
   });
 
   it("an approval-pending subscription shows its appointment's frozen amount and currency", async () => {
@@ -143,13 +143,13 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
         pendingPaymentUrl: "order_456",
         appointment: {
           id: "appt-s1",
-          payment: frozenPayment(1_250_000),
+          payments: frozenPayment(1_250_000),
         },
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Weekly Mentoring",
-          price: 999_999, // repriced down after acceptance
+          pricePaise: 999_999, // repriced down after acceptance
           priceCurrency: "INR",
-          consultantProfile: { user: { name: "Mentor" } },
+          expertProfile: { user: { name: "Mentor" } },
         },
       },
     ]);
@@ -157,11 +157,11 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
     const items = await getPendingPayments();
 
     const item = items.find((i) => i.id === "sub-1");
-    expect(item?.amount).toBe(1_250_000);
+    expect(item?.amountPaise).toBe(1_250_000);
     expect(item?.currency).toBe("INR");
   });
 
-  it("a paid trial awaiting payment shows the frozen trial charge, not the current trialPriceInPaise", async () => {
+  it("a paid trial awaiting payment shows the frozen trial charge, not the current trialPricePaise", async () => {
     mockedTrials.mockResolvedValue([
       {
         id: "trial-1",
@@ -169,19 +169,19 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
         paymentDueAt: dueAt,
         pendingPaymentUrl: "order_789",
         appointment: { id: "appt-t1" },
-        payment: { amount: 100_000, currency: "INR" },
-        subscriptionPlan: {
+        payment: { amountPaise: 100_000, currency: "INR" },
+        mentorshipPlan: {
           title: "Deep Dive",
-          trialPriceInPaise: 200_000, // repriced after acceptance
+          trialPricePaise: 200_000, // repriced after acceptance
           priceCurrency: "INR",
-          consultantProfile: { user: { name: "Guide" } },
+          expertProfile: { user: { name: "Guide" } },
         },
       },
     ]);
 
     const items = await getPendingPayments();
 
-    expect(items.find((i) => i.id === "trial-1")?.amount).toBe(100_000);
+    expect(items.find((i) => i.id === "trial-1")?.amountPaise).toBe(100_000);
   });
 
   it("a free trial (no payment ever minted) still quotes zero via the plan fallback", async () => {
@@ -193,23 +193,23 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
         pendingPaymentUrl: null,
         appointment: { id: "appt-t2" },
         payment: null,
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Taster",
-          trialPriceInPaise: 0,
+          trialPricePaise: 0,
           priceCurrency: "INR",
-          consultantProfile: { user: { name: "Guide" } },
+          expertProfile: { user: { name: "Guide" } },
         },
       },
     ]);
 
     const items = await getPendingPayments();
 
-    expect(items.find((i) => i.id === "trial-free")?.amount).toBe(0);
+    expect(items.find((i) => i.id === "trial-free")?.amountPaise).toBe(0);
   });
 });
 
 describe("pending-payments join-loads its four reads", () => {
-  it("each read opts into one-statement join loading and the Payment read selects no Decimal column", async () => {
+  it("each read opts into one-statement join loading", async () => {
     await getPendingPayments();
 
     for (const mocked of [
@@ -220,9 +220,6 @@ describe("pending-payments join-loads its four reads", () => {
     ]) {
       expect(mocked.mock.calls[0][0].relationLoadStrategy).toBe("join");
     }
-    const paymentArgs = mockedGatewayPayments.mock.calls[0][0];
-    expect(paymentArgs.include).toBeUndefined();
-    expect(paymentArgs.select).not.toHaveProperty("exchangeRateAtCheckout");
   });
 });
 
@@ -232,13 +229,13 @@ describe("pending-payments names the referral credit a cancel gives back", () =>
   const usage = (
     amount: number,
     credit: { state: string; expiresAt: Date | null; reversedAt: Date | null },
-  ) => ({ amount, credit });
+  ) => ({ amountPaise: amount, credit });
 
   it("sums only the usages a buyer cancel returns to the balance", async () => {
     mockedGatewayPayments.mockResolvedValue([
       {
         id: "pay-1",
-        amount: 279_000,
+        amountPaise: 279_000,
         currency: "INR",
         expiresAt: later,
         createdAt: new Date(),
@@ -268,7 +265,7 @@ describe("pending-payments names the referral credit a cancel gives back", () =>
     const select = mockedGatewayPayments.mock.calls[0][0].select;
     expect(select.creditUsages).toEqual({
       select: {
-        amount: true,
+        amountPaise: true,
         credit: {
           select: { state: true, expiresAt: true, reversedAt: true },
         },

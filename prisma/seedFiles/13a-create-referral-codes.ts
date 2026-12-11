@@ -13,14 +13,20 @@ export async function createReferralCodes() {
     create: { id: "singleton", monthlyBudgetPaise: 3_000_000 },
     update: {},
   });
-  if ((await prisma.platformFeeSchedule.count()) === 0) {
+  // Maker and checker are real accounts: both columns hold user ids.
+  const [maker, checker] = await prisma.user.findMany({
+    select: { id: true },
+    orderBy: { email: "asc" },
+    take: 2,
+  });
+  if (maker && checker && (await prisma.platformFeeSchedule.count()) === 0) {
     await prisma.platformFeeSchedule.create({
       data: {
         marketplaceBps: 2000,
         ownLinkBps: 1000,
         effectiveFrom: new Date("2026-01-01T00:00:00Z"),
-        makerUserId: "seed-maker",
-        checkerUserId: "seed-checker",
+        makerUserId: maker.id,
+        checkerUserId: checker.id,
         approvedAt: new Date("2026-01-01T00:00:00Z"),
         reason: "Launch take rates",
       },
@@ -83,8 +89,7 @@ export async function createReferralCodes() {
     try {
       const status = faker.helpers.arrayElement([
         "SIGNED_UP",
-        "QUALIFIED",
-        "REWARDED",
+        "VESTED",
       ] as const);
 
       await prisma.referral.create({
@@ -92,16 +97,13 @@ export async function createReferralCodes() {
           referralCodeId: referralCodes[i].id,
           referredUserId: usersWithoutCodes[i].id,
           status,
-          ...(status === "QUALIFIED" || status === "REWARDED"
+          ...(status === "VESTED"
             ? {
                 qualifiedAt: faker.date.recent({ days: 14 }),
-                qualifyingAction: "first_paid_booking",
-              }
-            : {}),
-          ...(status === "REWARDED"
-            ? {
-                referrerRewardAmount: 50000,
-                refereeRewardAmount: 20000,
+                qualifyingAction: "FIRST_PAID_BOOKING",
+                vestedAt: faker.date.recent({ days: 7 }),
+                referrerRewardAmountPaise: 50000,
+                refereeRewardAmountPaise: 20000,
               }
             : {}),
         },
@@ -114,24 +116,24 @@ export async function createReferralCodes() {
 
   // Create some referral credits for users who earned rewards
   const rewardedReferrals = await prisma.referral.findMany({
-    where: { status: "REWARDED" },
+    where: { status: "VESTED" },
     include: { referralCode: true },
   });
 
-  // `remainingAmount` is a stored derived column: it must always equal
-  // `amount - usedAmount`. The seed used to pick a random remainingAmount and
-  // leave usedAmount at its 0 default, which produced rows the runtime treats
+  // `remainingAmountPaise` is a stored derived column: it must always equal
+  // `amountPaise - usedAmountPaise`. The seed used to pick a random remainingAmountPaise and
+  // leave usedAmountPaise at its 0 default, which produced rows the runtime treats
   // as impossible — a credit showing less balance than it has consumed. Three
   // such rows were live on the shared database and blocked the
   // referral_credit_balance_consistent CHECK from applying.
   //
-  // Derive usedAmount from the chosen remaining instead, and stamp usedAt when
+  // Derive usedAmountPaise from the chosen remaining instead, and stamp usedAt when
   // the credit is fully consumed, matching what reverseCreditsForPayment and
   // the checkout consumption path maintain.
   const seedCredit = (amount: number, remaining: number) => ({
-    amount,
-    usedAmount: amount - remaining,
-    remainingAmount: remaining,
+    amountPaise: amount,
+    usedAmountPaise: amount - remaining,
+    remainingAmountPaise: remaining,
     ...(remaining === 0 ? { usedAt: faker.date.recent({ days: 30 }) } : {}),
   });
 
@@ -142,7 +144,6 @@ export async function createReferralCodes() {
         data: {
           userId: referral.referralCode.userId,
           ...seedCredit(50000, faker.helpers.arrayElement([50000, 30000, 0])),
-          currency: "INR",
           source: "REFERRAL_BONUS",
           expiresAt: faker.date.soon({ days: 182 }),
         },
@@ -154,7 +155,6 @@ export async function createReferralCodes() {
         data: {
           userId: referral.referredUserId,
           ...seedCredit(20000, faker.helpers.arrayElement([20000, 10000, 0])),
-          currency: "INR",
           source: "REFEREE_BONUS",
           expiresAt: faker.date.soon({ days: 182 }),
         },

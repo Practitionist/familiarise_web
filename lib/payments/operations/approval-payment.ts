@@ -14,14 +14,15 @@
 
 import prisma from "@/lib/prisma";
 import { APPROVAL_PAYMENT_EXPIRATION_MS } from "@/lib/payments/constants";
-import { validatePlanCurrency } from "@/lib/payments/validation/currency-guards";
 import { deriveCheckoutAmount } from "@/lib/payments/pricing/derive-checkout-amount";
 import {
   currentGstRegime,
   type GstRegime,
 } from "@/lib/payments/tax/gst-regime";
-import { detectBuyerCountry } from "@/lib/payments/tax/buyer-country";
-import { appointmentTypeToServiceType } from "@/lib/payments/tax/tax-engine";
+import {
+  appointmentTypeToServiceType,
+  CONSUMER_TAX_COUNTRY,
+} from "@/lib/payments/tax/tax-engine";
 import { tombstoneAbortedGatewayOrder } from "@/lib/payments/checkout/gateway-intent";
 import { returnDiscountUse } from "@/lib/payments/checkout/discount-use";
 import { tombstonePriorIntent } from "@/lib/payments/operations/prior-intent-tombstone";
@@ -34,7 +35,6 @@ import { sumPaise } from "@/lib/payments/utils/money";
 import { consumerStateCodeSchema } from "@/schemas/checkout";
 import {
   AppointmentStatus,
-  Currency,
   PaymentGateway,
   PaymentStatus,
   TrialStatus,
@@ -56,6 +56,7 @@ import {
   agreedConsultationPricePaise,
   agreedTrialPricePaise,
 } from "@/lib/booking/sold-terms";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // ============================================================================
 // Type Definitions
@@ -99,8 +100,7 @@ export interface ApprovalPaymentResult {
   paymentId: string;
   checkoutUrl: string;
   /** What the buyer is charged: list price plus GST (#1583 C-P0-01). */
-  amount: number;
-  currency: Currency;
+  amountPaise: number;
   /** When the pay-link stops being payable; what the client is told. */
   expiresAt: Date;
 }
@@ -342,14 +342,14 @@ export async function createApprovalPaymentIntent(
     // BUG-D: Validate user has consultee profile (required for webhook to succeed)
     const user = await prisma.user.findUnique({
       where: { id: params.userId },
-      include: { consulteeProfile: true },
+      include: { learnerProfile: true },
     });
 
     if (!user) {
       throw new Error("User not found");
     }
 
-    if (!user.consulteeProfile) {
+    if (!user.learnerProfile) {
       throw new Error(
         "User does not have a consultee profile. Please complete profile setup first.",
       );
@@ -357,22 +357,18 @@ export async function createApprovalPaymentIntent(
 
     // #1583 C-P0-01 — the same taxed figure checkout derives, computed before
     // the reuse decision below so a live row is compared against it.
-    const buyerCountry = detectBuyerCountry({ userCountry: user.country });
-    // A domestic buyer's saved state is the invoice's place of supply; an invalid one counts as missing.
+    // The buyer's saved state is the invoice's place of supply; an invalid one counts as missing.
     const savedState = consumerStateCodeSchema.safeParse(
-      user.consulteeProfile.billingStateCode,
+      user.learnerProfile.billingStateCode,
     );
-    const consumerStateCode =
-      buyerCountry === "IN" && savedState.success ? savedState.data : null;
+    const consumerStateCode = savedState.success ? savedState.data : null;
     const {
-      amount,
+      amountPaise: amount,
       originalAmount,
       taxAmount,
-      isInternational,
       gstRegime,
-      currency,
       plan,
-    } = await calculateAmount(params, buyerCountry);
+    } = await calculateAmount(params);
 
     // FIX Issue #7 / #1181 — duplicate-payment guard, now live for every
     // approval arm: the walk below reads the payments hanging off the
@@ -407,11 +403,9 @@ export async function createApprovalPaymentIntent(
         }
         remintIntoPaymentId = existingPayment.id;
       } else if (
-        existingPayment.amount !== amount ||
-        existingPayment.originalAmount !== originalAmount ||
-        existingPayment.taxAmount !== taxAmount ||
-        existingPayment.isInternational !== isInternational ||
-        existingPayment.buyerCountry !== buyerCountry ||
+        existingPayment.amountPaise !== amount ||
+        existingPayment.originalAmountPaise !== originalAmount ||
+        existingPayment.taxAmountPaise !== taxAmount ||
         (existingPayment.gstRegime ?? gstRegime) !== gstRegime
       ) {
         // #1583 C-P0-01 — a live row frozen at a different pricing state (a
@@ -431,8 +425,7 @@ export async function createApprovalPaymentIntent(
           paymentIntentId: existingPayment.paymentIntent,
           paymentId: existingPayment.id,
           checkoutUrl: existingPayment.paymentIntent,
-          amount: existingPayment.amount,
-          currency: existingPayment.currency,
+          amountPaise: existingPayment.amountPaise,
           expiresAt:
             existingPayment.expiresAt ??
             (await payDeadlineOf(params, new Date())),
@@ -448,15 +441,13 @@ export async function createApprovalPaymentIntent(
       throw new ApprovalTooCloseToStartError();
     }
     const description = `Payment for ${params.appointmentType.toLowerCase()} - ${plan.title}`;
+    // Random v4, not newId(): a unique placeholder for the gateway reference.
     const preMintIntent = `${PRE_MINT_INTENT_PREFIX}${globalThis.crypto.randomUUID()}`;
     const pricing = {
-      amount,
+      amountPaise: amount,
       originalAmount,
       taxAmount,
-      buyerCountry,
-      isInternational,
       gstRegime,
-      currency,
     };
 
     // The row is durable before the gateway is called, so a crash between the two leaves a
@@ -497,7 +488,7 @@ export async function createApprovalPaymentIntent(
     try {
       paymentResponse = await createPaymentIntent({
         amount,
-        currency,
+        currency: SETTLEMENT_CURRENCY,
         metadata,
         paymentGateway: params.paymentGateway,
         isMockPayment: false,
@@ -516,7 +507,6 @@ export async function createApprovalPaymentIntent(
         originalAmount,
         taxAmount,
         gstRegime,
-        currency,
         reason,
       });
 
@@ -576,8 +566,7 @@ export async function createApprovalPaymentIntent(
       paymentIntentId: paymentResponse.id,
       paymentId,
       checkoutUrl: paymentResponse.client_secret,
-      amount,
-      currency,
+      amountPaise: amount,
       expiresAt: holdExpiresAt,
     };
   } finally {
@@ -591,17 +580,14 @@ export async function createApprovalPaymentIntent(
 
 /** The figures a pre-mint row is written with, before its gateway order exists. */
 interface PreMintFields {
-  amount: number;
+  amountPaise: number;
   originalAmount: number;
   taxAmount: number;
-  buyerCountry: string;
-  isInternational: boolean;
   gstRegime: GstRegime;
-  currency: Currency;
   preMintIntent: string;
   holdExpiresAt: Date;
   description: string;
-  /** The buyer's GST state from their profile; null when abroad or none is saved. */
+  /** The buyer's GST state from their profile; null when none is saved. */
   consumerStateCode: string | null;
   /** The expert whose standing the claim re-reads under a share lock. */
   expertProfileId: string;
@@ -626,16 +612,14 @@ async function createPreMintRow(
         data: {
           // `amount` carries GST like checkout; `originalAmount` stays the list
           // price, which is what earnings read as the base.
-          amount: fields.amount,
-          originalAmount: fields.originalAmount,
-          taxAmount: fields.taxAmount,
-          buyerCountry: fields.buyerCountry,
-          isInternational: fields.isInternational,
+          amountPaise: fields.amountPaise,
+          originalAmountPaise: fields.originalAmount,
+          taxAmountPaise: fields.taxAmount,
+          buyerCountry: CONSUMER_TAX_COUNTRY,
           gstRegime: fields.gstRegime,
           consumerStateCode: fields.consumerStateCode,
-          currency: fields.currency,
           description: fields.description,
-          paymentMethod: "card",
+          paymentMethod: "CARD",
           paymentIntent: fields.preMintIntent,
           paymentGateway: params.paymentGateway,
           paymentStatus: PaymentStatus.PENDING,
@@ -647,13 +631,14 @@ async function createPreMintRow(
           // (confirm the existing row, never create a twin). Null only
           // when the caller genuinely had no appointment to offer.
           appointmentId: params.appointmentId ?? null,
+          // Random v4, not newId(): an idempotency key.
           clientIdempotencyKey: `approval:${globalThis.crypto.randomUUID()}`,
           // Always CARD: the approval flow charges the buyer even when an org is
           // tagged. Nested so a Payment can never exist legless.
           legs: {
             create: {
               source: "CARD",
-              amountPaise: fields.amount,
+              amountPaise: fields.amountPaise,
               sourceRef: fields.preMintIntent,
             },
           },
@@ -702,15 +687,11 @@ async function claimRowForRemint(
         paymentIntent: fields.preMintIntent,
         paymentStatus: PaymentStatus.PENDING,
         expiresAt: fields.holdExpiresAt,
-        amount: fields.amount,
-        originalAmount: fields.originalAmount,
-        taxAmount: fields.taxAmount,
-        buyerCountry: fields.buyerCountry,
-        isInternational: fields.isInternational,
+        amountPaise: fields.amountPaise,
+        originalAmountPaise: fields.originalAmount,
+        taxAmountPaise: fields.taxAmount,
+        buyerCountry: CONSUMER_TAX_COUNTRY,
         gstRegime: fields.gstRegime,
-        // A buyer now abroad has no Indian place of supply, so a state from an earlier mint is dropped.
-        ...(fields.buyerCountry === "IN" ? {} : { consumerStateCode: null }),
-        currency: fields.currency,
         description: fields.description,
         paymentGateway: fields.paymentGateway,
         gatewayPaymentId: null,
@@ -766,7 +747,7 @@ async function claimRowForRemint(
       data: {
         paymentId: existing.id,
         source: "CARD",
-        amountPaise: fields.amount,
+        amountPaise: fields.amountPaise,
         sourceRef: fields.preMintIntent,
       },
     });
@@ -781,8 +762,7 @@ async function claimRowForRemint(
       id: true,
       paymentStatus: true,
       paymentIntent: true,
-      amount: true,
-      currency: true,
+      amountPaise: true,
       expiresAt: true,
     },
   });
@@ -799,8 +779,7 @@ async function claimRowForRemint(
         paymentIntentId: fresh.paymentIntent,
         paymentId: fresh.id,
         checkoutUrl: fresh.paymentIntent,
-        amount: fresh.amount,
-        currency: fresh.currency,
+        amountPaise: fresh.amountPaise,
         expiresAt: fresh.expiresAt ?? fields.holdExpiresAt,
       },
     };
@@ -833,13 +812,11 @@ async function expirePreMintRow(
 /** The taxed figure and its parts, derived exactly as checkout derives them. */
 interface ApprovalAmount {
   /** Charged to the buyer: list price plus tax. */
-  amount: number;
+  amountPaise: number;
   /** The list price, before tax — the consultant's earnings base. */
   originalAmount: number;
   taxAmount: number;
-  isInternational: boolean;
   gstRegime: GstRegime;
-  currency: Currency;
   /** `expertProfileId` is the plan's expert, whose standing every claim re-reads. */
   plan: { title: string; expertProfileId: string };
 }
@@ -865,28 +842,25 @@ function planPricePaise(value: bigint | number, label: string): number {
  */
 async function priceWithTax(
   basePaise: number,
-  buyerCountry: string,
   appointmentType: CreateApprovalPaymentParams["appointmentType"],
 ): Promise<
   Pick<
     ApprovalAmount,
-    "amount" | "originalAmount" | "taxAmount" | "isInternational" | "gstRegime"
+    "amountPaise" | "originalAmount" | "taxAmount" | "gstRegime"
   >
 > {
   const derived = await deriveCheckoutAmount({
     basePaise,
-    buyerCountry,
     gstRegime: currentGstRegime(),
     // A trial is a taster of a subscription plan, so it is taxed as one.
     serviceType: appointmentTypeToServiceType(
-      appointmentType === "TRIAL" ? "SUBSCRIPTION" : appointmentType,
+      appointmentType === "TRIAL" ? "MENTORSHIP" : appointmentType,
     ),
   });
   return {
-    amount: derived.amount,
+    amountPaise: derived.amount,
     originalAmount: derived.originalAmount,
     taxAmount: derived.taxAmount,
-    isInternational: derived.isInternational,
     gstRegime: derived.gstRegime,
   };
 }
@@ -896,22 +870,20 @@ async function priceWithTax(
  */
 async function calculateAmount(
   params: CreateApprovalPaymentParams,
-  buyerCountry: string,
 ): Promise<ApprovalAmount> {
   if (params.appointmentType === "TRIAL") {
     // A trial is priced at the trial price it was requested on (the plan's
-    // trialPriceInPaise for a row that predates the column), not the plan price.
+    // trialPricePaise for a row that predates the column), not the plan price.
     const trial = await prisma.trial.findUnique({
       where: { id: params.trialId },
       select: {
         agreedPricePaise: true,
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
-            trialPriceInPaise: true,
+            trialPricePaise: true,
             trialEnabled: true,
-            priceCurrency: true,
-            consultantProfile: {
+            expertProfile: {
               select: { id: true, ...publicProfileFacts },
             },
           },
@@ -922,9 +894,9 @@ async function calculateAmount(
     if (!trial) {
       throw new Error("Trial not found");
     }
-    const plan = trial.subscriptionPlan;
+    const plan = trial.mentorshipPlan;
     // Every mint and re-mint prices here, so an unverified or deleted expert's link is never issued.
-    if (!isPublicExpertProfile(plan.consultantProfile)) {
+    if (!isPublicExpertProfile(plan.expertProfile)) {
       throw expertNotVerifiedError(MINT_LABEL.TRIAL);
     }
     if (!plan.trialEnabled) {
@@ -937,19 +909,14 @@ async function calculateAmount(
       throw new Error("Cannot create a payment intent for a free trial");
     }
 
-    const currency = plan.priceCurrency;
-    validatePlanCurrency(currency); // see the note on the CONSULTATION branch
-
     return {
       ...(await priceWithTax(
-        planPricePaise(trialPricePaise, "trialPriceInPaise"),
-        buyerCountry,
+        planPricePaise(trialPricePaise, "trialPricePaise"),
         params.appointmentType,
       )),
-      currency,
       plan: {
         title: `${plan.title} — trial`,
-        expertProfileId: plan.consultantProfile.id,
+        expertProfileId: plan.expertProfile.id,
       },
     };
   }
@@ -962,9 +929,8 @@ async function calculateAmount(
       consultationPlan: {
         select: {
           title: true,
-          price: true,
-          priceCurrency: true,
-          consultantProfile: { select: { id: true, ...publicProfileFacts } },
+          pricePaise: true,
+          expertProfile: { select: { id: true, ...publicProfileFacts } },
         },
       },
     },
@@ -974,22 +940,16 @@ async function calculateAmount(
     throw new Error("Consultation not found");
   }
   const plan = consultation.consultationPlan;
-  if (!isPublicExpertProfile(plan.consultantProfile)) {
+  if (!isPublicExpertProfile(plan.expertProfile)) {
     throw expertNotVerifiedError(MINT_LABEL.CONSULTATION);
   }
-
-  const currency = plan.priceCurrency;
-  // Every stage below treats the amount as INR paise, so a non-INR plan must refuse here.
-  validatePlanCurrency(currency);
 
   return {
     ...(await priceWithTax(
       planPricePaise(agreedConsultationPricePaise(consultation), "plan price"),
-      buyerCountry,
       params.appointmentType,
     )),
-    currency,
-    plan: { title: plan.title, expertProfileId: plan.consultantProfile.id },
+    plan: { title: plan.title, expertProfileId: plan.expertProfile.id },
   };
 }
 
@@ -1068,15 +1028,11 @@ export interface ExistingApprovalPayment {
   /** A checkout's code; a pay link applies none, so a re-mint drops it. */
   discountCodeId: string | null;
   paymentGateway: PaymentGateway;
-  amount: number;
+  amountPaise: number;
   /** The frozen pricing state; a live row is reused only when all of it matches. */
-  originalAmount: number;
-  taxAmount: number;
-  isInternational: boolean;
-  /** Place of supply on the invoice; two countries can carry one tax figure. */
-  buyerCountry: string | null;
+  originalAmountPaise: number;
+  taxAmountPaise: number;
   gstRegime: GstRegime | null;
-  currency: Currency;
   expiresAt: Date | null;
   /**
    * Whether the request this payment belongs to can still be paid for — an
@@ -1125,13 +1081,10 @@ const EXISTING_PAYMENT_SELECT = {
   gatewayPaymentId: true,
   discountCodeId: true,
   paymentGateway: true,
-  amount: true,
-  originalAmount: true,
-  taxAmount: true,
-  isInternational: true,
-  buyerCountry: true,
+  amountPaise: true,
+  originalAmountPaise: true,
+  taxAmountPaise: true,
   gstRegime: true,
-  currency: true,
   expiresAt: true,
 } as const;
 
@@ -1201,13 +1154,13 @@ export async function findExistingLivePayment(params: {
       include: {
         appointment: {
           include: {
-            payment: true,
+            payments: true,
           },
         },
       },
     });
 
-    const payment = consultation?.appointment?.payment?.find((p) =>
+    const payment = consultation?.appointment?.payments?.find((p) =>
       REUSABLE_STATUSES.includes(p.paymentStatus),
     );
 
@@ -1219,13 +1172,10 @@ export async function findExistingLivePayment(params: {
       gatewayPaymentId: payment.gatewayPaymentId,
       discountCodeId: payment.discountCodeId,
       paymentGateway: payment.paymentGateway,
-      amount: payment.amount,
-      originalAmount: payment.originalAmount,
-      taxAmount: payment.taxAmount,
-      isInternational: payment.isInternational,
-      buyerCountry: payment.buyerCountry,
+      amountPaise: payment.amountPaise,
+      originalAmountPaise: payment.originalAmountPaise,
+      taxAmountPaise: payment.taxAmountPaise,
       gstRegime: payment.gstRegime,
-      currency: payment.currency,
       expiresAt: payment.expiresAt,
       requestIsPayable:
         consultation?.status === AppointmentStatus.APPROVED_PENDING_PAYMENT,

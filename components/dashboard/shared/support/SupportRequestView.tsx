@@ -393,6 +393,7 @@ function TicketRequest({
       reopen?: boolean;
     }) => {
       const turnKey = `${reopen ? "reopen" : "reply"}:${message}`;
+      // Random v4, not newId(): an idempotency key.
       const clientTurnId =
         pendingTurns.current.get(turnKey) ?? crypto.randomUUID();
       pendingTurns.current.set(turnKey, clientTurnId);
@@ -637,7 +638,7 @@ function TicketRequest({
             <ContextCard
               icon={CreditCard}
               title={formatCurrencyAmount(
-                data.payment.amount,
+                data.payment.amountPaise,
                 data.payment.currency,
               )}
               detail={day(data.payment.createdAt)}

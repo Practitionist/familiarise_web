@@ -26,7 +26,6 @@ import { reportSentryError } from "@/lib/observability/report";
 import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
 import { numericStateCode } from "@/lib/compliance/state-codes";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
-import { deriveGstBreakdown } from "@/lib/compliance/gst";
 import {
   DIGITAL_PRODUCT_SAC_CODES,
   TAX_CONSTANTS,
@@ -90,11 +89,10 @@ export interface ConsumerInvoiceTax {
 export function deriveConsumerInvoiceTax(params: {
   /** Tax-inclusive amount the buyer was charged, paise. */
   totalPaise: number;
-  /** The tax component of that amount, paise (`Payment.taxAmount`). */
+  /** The tax component of that amount, paise (`Payment.taxAmountPaise`). */
   taxAmountPaise: number;
   buyerStateCode: string | null;
   supplierStateCode: string | null;
-  buyerCountry: string;
 }): ConsumerInvoiceTax {
   const totalPaise = params.totalPaise;
   const taxAmountPaise = params.taxAmountPaise;
@@ -104,39 +102,6 @@ export function deriveConsumerInvoiceTax(params: {
 
   const buyerState = numericStateCode(null, params.buyerStateCode);
   const supplierState = numericStateCode(null, params.supplierStateCode);
-
-  // Cross-border supply of services: zero-rated only under a live LUT, and
-  // taxable at 18% IGST otherwise. That gate already exists and is the single
-  // place the LUT is read, so delegate rather than re-implement it, then map
-  // the result into this shape.
-  if (params.buyerCountry !== "IN") {
-    const gst = deriveGstBreakdown({
-      subtotalPaise: taxableValuePaise,
-      supplierStateCode: params.supplierStateCode,
-      buyerStateCode: params.buyerStateCode,
-      buyerCountry: params.buyerCountry,
-      hsnCode: TAX_CONSTANTS.HSN_CODES.CONSULTING,
-    });
-    // Take the CLASSIFICATION from the gate (zero-rated under a live LUT, or
-    // taxable as IGST without one) but keep the AMOUNTS anchored to what the
-    // buyer was charged, so `taxable + heads == total` still holds exactly. A
-    // rate-recomputed head would make the document disagree with the payment,
-    // and the register's own arithmetic check exists to surface the residual
-    // case where an export was charged nothing while no LUT was on file.
-    const zeroRated = gst.reason === "ZERO_RATED_EXPORT";
-    return {
-      taxableValuePaise,
-      cgstPaise: 0,
-      sgstPaise: 0,
-      igstPaise: zeroRated ? 0 : taxAmountPaise,
-      totalPaise: zeroRated ? taxableValuePaise : totalPaise,
-      placeOfSupply: gst.placeOfSupply,
-      placeOfSupplySource: buyerState
-        ? "DECLARED_AT_CHECKOUT"
-        : "SUPPLIER_DEFAULT_12_2_B",
-      reason: gst.reason,
-    };
-  }
 
   // s.12(2)(b): no address of the recipient on record ⇒ the supply is placed
   // at the supplier's location, which makes it intra-state. New domestic B2C
@@ -219,7 +184,7 @@ export const CREDIT_NOTE_REFUND_STATUSES: RefundStatus[] = [
 export const CONSUMER_INVOICEABLE_PAYMENT_WHERE = {
   billableToOrgInvoiceId: null,
   legs: { none: { source: { in: [...ORG_FUNDED_LEG_SOURCES] } } },
-  OR: [{ amount: { gt: 0 } }, { creditUsages: { some: {} } }],
+  OR: [{ amountPaise: { gt: 0 } }, { creditUsages: { some: {} } }],
   // Only a supply priced while registered gets a tax invoice; a null stamp predates it.
   gstRegime: "REGISTERED",
 } satisfies Prisma.PaymentWhereInput;
@@ -269,19 +234,17 @@ export async function mintConsumerInvoice(
     where: { id: params.paymentId },
     select: {
       id: true,
-      amount: true,
-      taxAmount: true,
-      currency: true,
+      amountPaise: true,
+      taxAmountPaise: true,
       paymentStatus: true,
       deletedAt: true,
-      buyerCountry: true,
       gstRegime: true,
       consumerStateCode: true,
       billableToOrgInvoiceId: true,
       createdAt: true,
       userId: true,
       legs: { select: { source: true } },
-      creditUsages: { select: { originalAmount: true } },
+      creditUsages: { select: { originalAmountPaise: true } },
       digitalProductPurchase: {
         select: { product: { select: { category: true } } },
       },
@@ -297,7 +260,7 @@ export async function mintConsumerInvoice(
           email: true,
           address: true,
           city: true,
-          consulteeProfile: { select: { billingStateCode: true } },
+          learnerProfile: { select: { billingStateCode: true } },
         },
       },
     },
@@ -341,15 +304,15 @@ export async function mintConsumerInvoice(
   // pre-credit consideration — a platform-issued credit is a discount we fund,
   // not a reduction of the value supplied. Reconstruct it exactly.
   const creditsAppliedPaise = payment.creditUsages.reduce(
-    (sum, usage) => sum + usage.originalAmount,
+    (sum, usage) => sum + usage.originalAmountPaise,
     0,
   );
-  const totalPaise = payment.amount + creditsAppliedPaise;
+  const totalPaise = payment.amountPaise + creditsAppliedPaise;
   if (totalPaise <= 0) return { consumerInvoiceId: null };
 
   const declaredStateCode = payment.consumerStateCode;
   const profileStateCode =
-    payment.user.consulteeProfile?.billingStateCode ?? null;
+    payment.user.learnerProfile?.billingStateCode ?? null;
   const buyerStateCode = declaredStateCode ?? profileStateCode;
 
   // getPlatformSupplier() only returns a GSTIN from the registered office's state.
@@ -358,10 +321,9 @@ export async function mintConsumerInvoice(
 
   const tax = deriveConsumerInvoiceTax({
     totalPaise,
-    taxAmountPaise: payment.taxAmount,
+    taxAmountPaise: payment.taxAmountPaise,
     buyerStateCode,
     supplierStateCode,
-    buyerCountry: payment.buyerCountry ?? "IN",
   });
 
   // The derivation only knows whether it HAD a buyer state; which record it
@@ -405,7 +367,6 @@ export async function mintConsumerInvoice(
       sgstPaise: tax.sgstPaise,
       igstPaise: tax.igstPaise,
       totalPaise: tax.totalPaise,
-      currency: payment.currency,
       // A digital product sale carries its category's SAC; every other supply is coaching.
       sacCode: payment.digitalProductPurchase
         ? DIGITAL_PRODUCT_SAC_CODES[
@@ -416,7 +377,7 @@ export async function mintConsumerInvoice(
       // The supply happened when the buyer paid, not when we got around to
       // documenting it; `issuedAt` is always now (a back-dated issue date on a
       // gapless series is a Rule 46 breach).
-      supplyDate: payment.createdAt,
+      suppliedAt: payment.createdAt,
       issuedAt,
       needsBuyerAddress:
         totalPaise >= RULE_46_ADDRESS_THRESHOLD_PAISE &&
@@ -588,7 +549,7 @@ export async function mintConsumerCreditNote(
     where: { paymentId: params.paymentId },
     select: {
       id: true,
-      supplyDate: true,
+      suppliedAt: true,
       taxableValuePaise: true,
       cgstPaise: true,
       sgstPaise: true,
@@ -714,7 +675,7 @@ export async function mintConsumerCreditNote(
   if (derived.outcome === "NOTHING_TO_CREDIT") {
     return { consumerCreditNoteId: null };
   }
-  const commercial = isPastGstCreditNoteCutoff(invoice.supplyDate, params.now);
+  const commercial = isPastGstCreditNoteCutoff(invoice.suppliedAt, params.now);
   const amounts = commercial
     ? {
         ...derived.amounts,

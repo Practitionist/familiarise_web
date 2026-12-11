@@ -17,13 +17,10 @@ import {
   slotIdSchema,
   STREAM_SERVER_TRUSTED,
 } from "@/lib/meetings/call-provisioning";
-import {
-  endBlocksRejoin,
-  type MeetingEndReason,
-} from "@/lib/meetings/end-reasons";
+import { endBlocksRejoin } from "@/lib/meetings/end-reasons";
 import { getMaintenanceState } from "@/lib/maintenance";
 import { findOrCreateOccurrenceMeeting } from "@/lib/meetings/occurrence-meeting";
-import { Meeting } from "@prisma/client";
+import { Meeting, MeetingEndReason } from "@prisma/client";
 import { upsertUsersToStream } from "@/actions/stream/chat/user.action";
 import { streamLogger } from "@/lib/stream-logger";
 import {
@@ -50,7 +47,7 @@ interface MeetingSlot {
 const streamCallIdSchema = z.string().min(1, "Stream Call ID is required");
 
 /** Stamped when the host closes a room before the scheduled slot ends. */
-const ENDED_EARLY_REASON: MeetingEndReason = "ended_early";
+const ENDED_EARLY_REASON = MeetingEndReason.ENDED_EARLY;
 
 class MeetingRefusal extends Error {}
 
@@ -140,7 +137,7 @@ async function refuseMeetingCreation(
         select: {
           deletedAt: true,
           consultation: { select: { status: true } },
-          subscription: { select: { status: true } },
+          mentorship: { select: { status: true } },
           webinar: { select: { status: true } },
           class: { select: { status: true } },
           trial: { select: { status: true } },
@@ -167,7 +164,7 @@ async function refuseMeetingCreation(
     }
     const bookingStatus =
       appt.consultation?.status ??
-      appt.subscription?.status ??
+      appt.mentorship?.status ??
       appt.webinar?.status ??
       appt.class?.status ??
       appt.trial?.status ??
@@ -233,8 +230,8 @@ async function readAppointmentOrganizationId(
       consultation: {
         select: { consultationPlan: { select: { organizationId: true } } },
       },
-      subscription: {
-        select: { subscriptionPlan: { select: { organizationId: true } } },
+      mentorship: {
+        select: { mentorshipPlan: { select: { organizationId: true } } },
       },
       webinar: {
         select: { webinarPlan: { select: { organizationId: true } } },
@@ -243,7 +240,7 @@ async function readAppointmentOrganizationId(
         select: { classPlan: { select: { organizationId: true } } },
       },
       trial: {
-        select: { subscriptionPlan: { select: { organizationId: true } } },
+        select: { mentorshipPlan: { select: { organizationId: true } } },
       },
     },
   });

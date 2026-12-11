@@ -39,7 +39,7 @@ export interface OrgFundingContext {
   organizationId: string;
   callerMembershipId: string;
   programAssignmentId: string | null;
-  appointmentType: "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS";
+  appointmentType: "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
   billingAccountId: string | null;
 }
 
@@ -47,7 +47,7 @@ export interface OrgFundingContext {
  * The org money state RE-READ under the lock. Everything rail-dependent is
  * derived from this, never from the pre-lock value: `PATCH
  * /api/organizations/[orgId]/billing-account` can flip `fundingSource` and
- * resize `creditLimit` at any moment behind a FINANCE_MUTATORS permission, with
+ * resize `creditLimitPaise` at any moment behind a FINANCE_MUTATORS permission, with
  * no coordination with a checkout in flight.
  */
 export interface OrgFundingRead {
@@ -79,16 +79,16 @@ export async function revalidateInsideLock(
     const user = await tx.user.findUnique({
       where: { id: userId },
       include: {
-        consulteeProfile: true,
+        learnerProfile: true,
         // For the self-booking guard below. A user may hold both profiles —
-        // ConsultantProfile and ConsulteeProfile are independent 1:1s and
+        // ConsultantProfile and LearnerProfile are independent 1:1s and
         // deliberately not mutually exclusive (ADR 18, and the roles doc says
         // so outright), which is exactly what makes the guard necessary.
-        consultantProfile: { select: { id: true } },
+        expertProfile: { select: { id: true } },
       },
     });
 
-    if (!user?.consulteeProfile) {
+    if (!user?.learnerProfile) {
       throw new Error("User profile not found");
     }
 
@@ -100,7 +100,7 @@ export async function revalidateInsideLock(
       data.eventId,
     );
 
-    assertNotSelfBooking(user.consultantProfile?.id, plan);
+    assertNotSelfBooking(user.expertProfile?.id, plan);
 
     // #1319 (B2B gap 3) — the org gate chain ran BEFORE the locks, so an org
     // suspended, a membership revoked, an assignment rolled or a consent
@@ -113,7 +113,7 @@ export async function revalidateInsideLock(
     // outside the pre-lock gate, so `fundingSource` stayed whatever it was
     // seconds earlier. The dangerous direction is LICENSE → WALLET: `isOrgLicensedPayment`
     // stays true, so the leg is written as a 0-value LICENSE leg while
-    // `Payment.amount` holds the full price — and `payment_legs_sum_to_amount`
+    // `Payment.amountPaise` holds the full price — and `payment_legs_sum_to_amount`
     // explicitly carves that shape out, so the booking commits, earnings accrue
     // at full value and the org is never charged. Everything below is derived
     // from what this read returns.
@@ -147,7 +147,7 @@ export async function revalidateInsideLock(
       // the account even if one appeared (or vanished) between the two reads.
       const billingAccount = await tx.billingAccount.findFirst({
         where: { ownerOrgId: orgContext.organizationId },
-        select: { id: true, fundingSource: true, creditLimit: true },
+        select: { id: true, fundingSource: true, creditLimitPaise: true },
       });
       // An account that was there pre-lock and is gone now (sponsorship turned
       // off mid-flight) would otherwise leave the caller debiting and stamping
@@ -166,12 +166,12 @@ export async function revalidateInsideLock(
       }
       // Same fold as the pre-lock gate (#687): the explicit ceiling, capped by
       // the governance ceiling while the org is unverified. Recomputed rather
-      // than carried, because `creditLimit` is editable at any moment too — and
+      // than carried, because `creditLimitPaise` is editable at any moment too — and
       // the in-transaction re-check compares the org's accrual against exactly
       // this number, so a stale one is a credit-limit hole, not a cosmetic one.
       const freshGovernanceLimit =
         org.status === "ACTIVE" ? null : getInvoiceCreditLimitPaise();
-      const freshExplicitLimit = billingAccount?.creditLimit ?? null;
+      const freshExplicitLimit = billingAccount?.creditLimitPaise ?? null;
       freshOrgFunding = {
         fundingSource: billingAccount?.fundingSource ?? "PERSONAL",
         billingAccountId: billingAccount?.id ?? null,
@@ -184,7 +184,7 @@ export async function revalidateInsideLock(
       };
       const membership = await tx.membership.findUnique({
         where: { id: orgContext.callerMembershipId },
-        select: { id: true, status: true, role: true },
+        select: { id: true, status: true, persona: true },
       });
       if (membership?.status !== "ACTIVE") {
         throw Object.assign(
@@ -281,15 +281,13 @@ export async function revalidateInsideLock(
     // consultants; zero rows keep the sponsor network open. Checked under
     // the distributed lock to close the check-then-book race.
     if (programId) {
-      const panel = await tx.programConsultantAllowlist.findMany({
+      const panel = await tx.programExpertAllowlist.findMany({
         where: { programId },
-        select: { consultantProfileId: true },
+        select: { expertProfileId: true },
       });
       if (
         panel.length > 0 &&
-        !panel.some(
-          (row) => row.consultantProfileId === plan.consultantProfileId,
-        )
+        !panel.some((row) => row.expertProfileId === plan.expertProfileId)
       ) {
         throw Object.assign(
           new Error(
@@ -300,15 +298,15 @@ export async function revalidateInsideLock(
       }
     }
 
-    // ADR 18 — exclusiveEngagement blocks the consultant's independent
+    // ADR 18 — isExclusive blocks the consultant's independent
     // plans (no org ownership) while an ACTIVE membership declares
     // exclusivity. Org-owned plans stay bookable. The "hide" half
     // (marketplace visibility filtering) remains future work per the ADR.
-    if (plan.consultantProfileId && !plan.organizationId) {
+    if (plan.expertProfileId && !plan.organizationId) {
       const exclusive = await tx.membership.findFirst({
         where: {
-          consultantProfileId: plan.consultantProfileId,
-          exclusiveEngagement: true,
+          expertProfileId: plan.expertProfileId,
+          isExclusive: true,
           status: "ACTIVE",
         },
         select: { id: true },
@@ -331,7 +329,7 @@ export async function revalidateInsideLock(
           // FIX: Fetch plan to get consultant user ID for filtering
           const consultationPlan = await tx.consultationPlan.findUnique({
             where: { id: data.planId },
-            include: { consultantProfile: { include: { user: true } } },
+            include: { expertProfile: { include: { user: true } } },
           });
           if (!consultationPlan) throw new Error("Consultation plan not found");
 
@@ -341,9 +339,9 @@ export async function revalidateInsideLock(
             tx,
             data,
             userId,
-            consultationPlan.consultantProfile.user.id,
+            consultationPlan.expertProfile.user.id,
             orgContext?.organizationId ?? null,
-            consultationPlan.consultantProfile.id,
+            consultationPlan.expertProfile.id,
           );
 
           // Consultee-side conflict check.
@@ -378,13 +376,13 @@ export async function revalidateInsideLock(
         }
         break;
       }
-      case "SUBSCRIPTION": {
+      case "MENTORSHIP": {
         // Only validate if there are slots
         if (data.startsAt && data.endsAt) {
           // FIX: Fetch plan to get consultant user ID for filtering
-          const subscriptionPlan = await tx.subscriptionPlan.findUnique({
+          const subscriptionPlan = await tx.mentorshipPlan.findUnique({
             where: { id: data.planId },
-            include: { consultantProfile: { include: { user: true } } },
+            include: { expertProfile: { include: { user: true } } },
           });
           if (!subscriptionPlan) throw new Error("Subscription plan not found");
 
@@ -393,9 +391,9 @@ export async function revalidateInsideLock(
             tx,
             data,
             userId,
-            subscriptionPlan.consultantProfile.user.id,
+            subscriptionPlan.expertProfile.user.id,
             orgContext?.organizationId ?? null,
-            subscriptionPlan.consultantProfile.id,
+            subscriptionPlan.expertProfile.id,
           );
 
           // Consultee-side conflict check for direct-slot subscriptions.
@@ -423,7 +421,7 @@ export async function revalidateInsideLock(
           include: {
             webinarPlan: {
               include: {
-                consultantProfile: true,
+                expertProfile: true,
               },
             },
             appointment: {
@@ -443,7 +441,7 @@ export async function revalidateInsideLock(
         if (!webinar) throw new Error("Webinar not found");
 
         const plan = webinar.webinarPlan;
-        const consultantUserId = plan.consultantProfile?.userId;
+        const consultantUserId = plan.expertProfile?.userId;
         const capacity = getWebinarCapacity({
           webinar,
           plan,
@@ -486,7 +484,7 @@ export async function revalidateInsideLock(
           where: { id: data.eventId },
           include: {
             classPlan: {
-              include: { consultantProfile: true },
+              include: { expertProfile: true },
             },
             appointment: {
               include: {
@@ -502,7 +500,7 @@ export async function revalidateInsideLock(
 
         if (!classInstance) throw new Error("Class not found");
 
-        const ownerUserId = classInstance.classPlan.consultantProfile?.userId;
+        const ownerUserId = classInstance.classPlan.expertProfile?.userId;
         const capacity = getClassCapacity({
           classInstance,
           plan: classInstance.classPlan,

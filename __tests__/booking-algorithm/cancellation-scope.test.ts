@@ -72,7 +72,7 @@ function policyRow(
     id,
     organizationId: null,
     version: 1,
-    consultantInitiatedBps: 10_000,
+    expertInitiatedBps: 10_000,
     tiers,
   };
 }
@@ -85,7 +85,9 @@ function subscriptionRow() {
   return {
     id: WRAPPER,
     cancellationPolicy: null,
-    payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+    payments: [
+      { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+    ],
     occurrences: [
       {
         startsAt: hoursFromNow(-48),
@@ -120,7 +122,7 @@ describe("bookingAppointmentFilter", () => {
     expect(
       bookingAppointmentFilter({
         appointmentId: WRAPPER,
-        subscriptionId: "sub-1",
+        mentorshipId: "sub-1",
       }),
     ).toEqual({ id: WRAPPER });
   });
@@ -149,7 +151,7 @@ describe("resolveBookingRefundContext", () => {
 
     const ctx = await resolveBookingRefundContext({
       appointmentId: WRAPPER,
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
     });
 
     expect(ctx.paidPayment).toEqual({
@@ -164,7 +166,7 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue(subscriptionRow());
 
     const ctx = await resolveBookingRefundContext({
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
     });
 
     // Session 1 is 48h in the past. Reading the earliest slot outright gave a
@@ -176,7 +178,7 @@ describe("resolveBookingRefundContext", () => {
   it("counts what has been delivered and what is still owed", async () => {
     mockAppointmentFindFirst.mockResolvedValue(subscriptionRow());
 
-    const ctx = await resolveBookingRefundContext({ subscriptionId: "sub-1" });
+    const ctx = await resolveBookingRefundContext({ mentorshipId: "sub-1" });
 
     // The caller refuses to auto-refund a partly-consumed plan on this (#1006).
     expect(ctx.sessionsCompleted).toBe(1);
@@ -187,7 +189,9 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payments: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+      ],
       occurrences: [
         {
           startsAt: hoursFromNow(30),
@@ -198,7 +202,7 @@ describe("resolveBookingRefundContext", () => {
       ],
     });
 
-    const ctx = await resolveBookingRefundContext({ subscriptionId: "sub-1" });
+    const ctx = await resolveBookingRefundContext({ mentorshipId: "sub-1" });
 
     expect(ctx.sessionsRemaining).toBe(1);
     expect(ctx.sessionsCompleted).toBe(0);
@@ -209,7 +213,9 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payments: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+      ],
       occurrences: [
         {
           startsAt: hoursFromNow(-5),
@@ -244,7 +250,9 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payments: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+      ],
       occurrences: [
         {
           startsAt: releasedStart,
@@ -261,7 +269,7 @@ describe("resolveBookingRefundContext", () => {
       ],
     });
 
-    const ctx = await resolveBookingRefundContext({ subscriptionId: "sub-1" });
+    const ctx = await resolveBookingRefundContext({ mentorshipId: "sub-1" });
 
     expect(ctx.hoursUntilNextSession).toBeCloseTo(1, 5);
   });
@@ -270,7 +278,9 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payments: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+      ],
       occurrences: [
         {
           startsAt: hoursFromNow(-5),
@@ -287,7 +297,7 @@ describe("resolveBookingRefundContext", () => {
       ],
     });
 
-    const ctx = await resolveBookingRefundContext({ subscriptionId: "sub-1" });
+    const ctx = await resolveBookingRefundContext({ mentorshipId: "sub-1" });
 
     expect(ctx.hoursUntilNextSession).toBeGreaterThan(1.9);
     expect(ctx.hoursUntilNextSession).toBeLessThan(2.1);
@@ -297,11 +307,13 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payments: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+      ],
       occurrences: [],
     });
 
-    const ctx = await resolveBookingRefundContext({ subscriptionId: "sub-1" });
+    const ctx = await resolveBookingRefundContext({ mentorshipId: "sub-1" });
 
     // null, not a negative number: "never scheduled" and "already started" are
     // different facts and only the caller can decide what each is worth.
@@ -315,11 +327,13 @@ describe("resolveBookingRefundContext", () => {
       cancellationPolicy: policyRow("policy-paid", [
         { hoursBefore: 48, refundBps: 9_000 },
       ]),
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payments: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+      ],
       occurrences: [],
     });
 
-    const ctx = await resolveBookingRefundContext({ subscriptionId: "sub-1" });
+    const ctx = await resolveBookingRefundContext({ mentorshipId: "sub-1" });
 
     expect(ctx.policy.policyId).toBe("policy-paid");
     expect(ctx.policy.tiers).toEqual([{ hoursBefore: 48, refundPct: 90 }]);
@@ -329,11 +343,13 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payments: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+      ],
       occurrences: [],
     });
 
-    const ctx = await resolveBookingRefundContext({ subscriptionId: "sub-1" });
+    const ctx = await resolveBookingRefundContext({ mentorshipId: "sub-1" });
 
     expect(ctx.policy).toEqual(PLATFORM_DEFAULT_TERMS);
   });
@@ -348,7 +364,7 @@ describe("resolveBookingRefundContext", () => {
     expect(mockAppointmentFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         select: expect.objectContaining({
-          payment: expect.objectContaining({
+          payments: expect.objectContaining({
             where: expect.objectContaining({ userId: "user-7" }),
           }),
         }),
@@ -394,14 +410,14 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [
-        { id: "pay-1", amount: 100_000, refunds: [], disputes: [] },
-        { id: "pay-2", amount: 40_000, refunds: [], disputes: [] },
+      payments: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+        { id: "pay-2", amountPaise: 40_000, refunds: [], disputes: [] },
       ],
       occurrences: [],
     });
 
-    const ctx = await resolveBookingRefundContext({ subscriptionId: "sub-1" });
+    const ctx = await resolveBookingRefundContext({ mentorshipId: "sub-1" });
 
     expect(ctx.paidPayment?.id).toBe("pay-1");
     expect(mockRecordSystemError).toHaveBeenCalledWith(
@@ -418,11 +434,13 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payments: [
+        { id: "pay-1", amountPaise: 100_000, refunds: [], disputes: [] },
+      ],
       occurrences: [],
     });
 
-    await resolveBookingRefundContext({ subscriptionId: "sub-1" });
+    await resolveBookingRefundContext({ mentorshipId: "sub-1" });
 
     expect(mockRecordSystemError).not.toHaveBeenCalled();
   });
@@ -434,9 +452,9 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [
-        { id: "pay-a", amount: 10_000, refunds: [], disputes: [] },
-        { id: "pay-b", amount: 10_000, refunds: [], disputes: [] },
+      payments: [
+        { id: "pay-a", amountPaise: 10_000, refunds: [], disputes: [] },
+        { id: "pay-b", amountPaise: 10_000, refunds: [], disputes: [] },
       ],
       occurrences: [],
     });
@@ -452,7 +470,9 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: "appt-c1",
       cancellationPolicy: null,
-      payment: [{ id: "pay-c", amount: 250_000, refunds: [], disputes: [] }],
+      payments: [
+        { id: "pay-c", amountPaise: 250_000, refunds: [], disputes: [] },
+      ],
       occurrences: [
         {
           startsAt: hoursFromNow(5),
@@ -482,10 +502,10 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [
+      payments: [
         {
           id: "pay-1",
-          amount: 100_000,
+          amountPaise: 100_000,
           refunds: [
             { amountPaise: 20_000, status: "SUCCEEDED" },
             { amountPaise: 5_000, status: "PENDING" },
@@ -505,7 +525,7 @@ describe("resolveBookingRefundContext", () => {
       occurrences: [],
     });
 
-    const ctx = await resolveBookingRefundContext({ subscriptionId: "sub-1" });
+    const ctx = await resolveBookingRefundContext({ mentorshipId: "sub-1" });
 
     // Callers tier the gross but must clamp to this, or the refund operation
     // rejects the whole request instead of paying the remainder.
@@ -517,10 +537,10 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [
+      payments: [
         {
           id: "pay-1",
-          amount: 100_000,
+          amountPaise: 100_000,
           refunds: [{ amountPaise: 100_000, status: "SUCCEEDED" }],
           disputes: [{ amountPaise: 100_000, status: "LOST" }],
         },
@@ -528,7 +548,7 @@ describe("resolveBookingRefundContext", () => {
       occurrences: [],
     });
 
-    const ctx = await resolveBookingRefundContext({ subscriptionId: "sub-1" });
+    const ctx = await resolveBookingRefundContext({ mentorshipId: "sub-1" });
 
     expect(ctx.paidPayment?.refundablePaise).toBe(0);
   });
@@ -541,17 +561,17 @@ describe("resolveBookingRefundContext", () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payments: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
       occurrences: [],
     });
     expect(
-      (await resolveBookingRefundContext({ subscriptionId: "s" })).slotsTotal,
+      (await resolveBookingRefundContext({ mentorshipId: "s" })).slotsTotal,
     ).toBe(0);
 
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      payments: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
       occurrences: [
         {
           startsAt: hoursFromNow(48),
@@ -562,7 +582,7 @@ describe("resolveBookingRefundContext", () => {
       ],
     });
     const cancelled = await resolveBookingRefundContext({
-      subscriptionId: "s",
+      mentorshipId: "s",
     });
     expect(cancelled.slotsTotal).toBe(1);
     expect(cancelled.sessionsRemaining).toBe(0);
@@ -577,8 +597,8 @@ describe("resolveBookingRefundContext", () => {
     ) => ({
       id: WRAPPER,
       cancellationPolicy: null,
-      payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
-      subscription,
+      payments: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
+      mentorship: subscription,
       occurrences: [
         {
           id: "occ-void",
@@ -630,7 +650,7 @@ describe("resolveBookingRefundContext", () => {
         voidedRow({}, [], {
           sessionsTotal: 4,
           sessionsRefunded: 0,
-          subscriptionPlan: { totalSessions: 4 },
+          mentorshipPlan: { totalSessions: 4 },
         }),
         [],
       ],
@@ -646,11 +666,11 @@ describe("resolveBookingRefundContext", () => {
   it("skips a soft-deleted wrapper", async () => {
     mockAppointmentFindFirst.mockResolvedValue(null);
 
-    await resolveBookingRefundContext({ subscriptionId: "sub-1" });
+    await resolveBookingRefundContext({ mentorshipId: "sub-1" });
 
     expect(mockAppointmentFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { subscriptionId: "sub-1", deletedAt: null },
+        where: { mentorshipId: "sub-1", deletedAt: null },
       }),
     );
   });

@@ -125,7 +125,7 @@ async function loadConsultationCandidates(
         select: {
           requestedBy: { select: { userId: true } },
           consultationPlan: {
-            select: { consultantProfile: { select: { userId: true } } },
+            select: { expertProfile: { select: { userId: true } } },
           },
         },
       },
@@ -136,7 +136,7 @@ async function loadConsultationCandidates(
   return appointments.flatMap((appointment) => {
     const consulteeUserId = appointment.consultation?.requestedBy.userId;
     const consultantUserId =
-      appointment.consultation?.consultationPlan.consultantProfile.userId;
+      appointment.consultation?.consultationPlan.expertProfile.userId;
     if (!consulteeUserId || !consultantUserId) return [];
     if (appointment.occurrences.length === 0) return [];
 
@@ -159,10 +159,10 @@ async function loadSubscriptionCandidates(
 ): Promise<Candidate[]> {
   const appointments = await prisma.appointment.findMany({
     where: {
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       deletedAt: null,
       rescheduleRequests: { none: {} },
-      subscription: { status: "APPROVED" },
+      mentorship: { status: "APPROVED" },
       occurrences: {
         some: {
           deletedAt: null,
@@ -175,11 +175,11 @@ async function loadSubscriptionCandidates(
       id: true,
       organizationId: true,
       occurrences: slotWindow(cutoff),
-      subscription: {
+      mentorship: {
         select: {
           requestedBy: { select: { userId: true } },
-          subscriptionPlan: {
-            select: { consultantProfile: { select: { userId: true } } },
+          mentorshipPlan: {
+            select: { expertProfile: { select: { userId: true } } },
           },
         },
       },
@@ -188,9 +188,9 @@ async function loadSubscriptionCandidates(
   });
 
   return appointments.flatMap((appointment) => {
-    const consulteeUserId = appointment.subscription?.requestedBy.userId;
+    const consulteeUserId = appointment.mentorship?.requestedBy.userId;
     const consultantUserId =
-      appointment.subscription?.subscriptionPlan.consultantProfile.userId;
+      appointment.mentorship?.mentorshipPlan.expertProfile.userId;
     if (!consulteeUserId || !consultantUserId) return [];
     if (appointment.occurrences.length === 0) return [];
 
@@ -234,7 +234,7 @@ async function openProposal(
   if (!expiresAt) return false;
 
   const initiatedById =
-    args.initiatorRole === "CONSULTEE"
+    args.initiatorRole === "LEARNER"
       ? candidate.consulteeUserId
       : candidate.consultantUserId;
 
@@ -300,9 +300,9 @@ async function resolvedProposal(
     Date.now() - faker.number.int({ min: 9, max: 30 }) * DAY_MS,
   );
   const initiatorRole: RescheduleInitiatorRole =
-    status === "DECLINED" ? "CONSULTANT" : "CONSULTEE";
+    status === "DECLINED" ? "EXPERT" : "LEARNER";
   const initiatedById =
-    initiatorRole === "CONSULTEE"
+    initiatorRole === "LEARNER"
       ? candidate.consulteeUserId
       : candidate.consultantUserId;
 
@@ -388,11 +388,11 @@ export async function createRescheduleProposals(): Promise<void> {
 
   for (const candidate of consultationCandidates) {
     if (opened.length >= NUM_OPEN_CONSULTATION) break;
-    // CONSULTEE-initiated and awaiting the consultant: the state the requests
+    // LEARNER-initiated and awaiting the consultant: the state the requests
     // queue and the proposal banner are built for.
     const created = await openProposal(candidate, {
       status: "PENDING_REVIEW",
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
     });
     if (created) opened.push(candidate);
   }
@@ -405,7 +405,7 @@ export async function createRescheduleProposals(): Promise<void> {
     if (openedSubscription >= NUM_OPEN_SUBSCRIPTION) break;
     const created = await openProposal(candidate, {
       status: "PENDING_REVIEW",
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
     });
     if (created) {
       opened.push(candidate);

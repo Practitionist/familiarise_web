@@ -17,8 +17,8 @@ const SEAT = "4b2b90f1-d5c7-4ddd-b83a-bfc192f11668";
 const INVOICE_PAID = "02c5e4ca-5f1c-429a-b90e-30f30949de4a";
 const INVOICE_VOID = "42515ad7-7a00-4406-abaf-efc3944dfec6";
 const MEMBER_GONE = "23cf0e23-76ed-4576-8150-2aacc4788e7c";
-const USER_KAREN = "cmu15kint0048c7yoh84ez6nn";
-const USER_ERASED = "cmu15kint0048c7yoh84ezzzz";
+const USER_KAREN = "0193b2c4-cd57-743f-8b56-355ff02750a4";
+const USER_ERASED = "0193b2c4-0f42-7d4c-803d-df9f6de4c7dc";
 
 const at = new Date("2026-11-01T10:00:00Z");
 const row = (
@@ -39,6 +39,31 @@ const row = (
   details,
   createdAt: at,
 });
+
+/** A billing snapshot pair; rows written before the paise rename name the limit `creditLimit`. */
+const billingRow = (
+  id: string,
+  key: "creditLimitPaise" | "creditLimit",
+  from: number | null,
+  to: number | null,
+) => {
+  const snapshot = (limit: number | null) => ({
+    currency: "INR",
+    [key]: limit,
+    fundingSource: "INVOICE",
+    minBalancePaise: null,
+  });
+  return row(
+    id,
+    "INVOICE",
+    "BILLING_ACCOUNT_UPDATED",
+    "BillingAccount updated",
+    {
+      from: snapshot(from),
+      to: snapshot(to),
+    },
+  );
+};
 
 /** Stored rows as the shared database holds them. */
 const AUDIT_ROWS = [
@@ -84,20 +109,9 @@ const AUDIT_ROWS = [
     "Invoice WIPRO-2026-0007: ISSUED → VOID (FORGIVE)",
     { to: "VOID", from: "ISSUED", mode: "FORGIVE", invoiceId: INVOICE_VOID },
   ),
-  row("r6", "INVOICE", "BILLING_ACCOUNT_UPDATED", "BillingAccount updated", {
-    from: {
-      currency: "INR",
-      creditLimit: 1030000000,
-      fundingSource: "INVOICE",
-      minBalancePaise: null,
-    },
-    to: {
-      currency: "INR",
-      creditLimit: 1000000000,
-      fundingSource: "INVOICE",
-      minBalancePaise: null,
-    },
-  }),
+  billingRow("r6", "creditLimitPaise", 1030000000, 1000000000),
+  billingRow("r6-legacy", "creditLimit", 100000, 200000),
+  billingRow("r6-legacy-unlimited", "creditLimit", null, 200000),
   row("r7", "SETTINGS", "SETTINGS_CHANGED", "Organization record updated", {
     patch: { expectedVersion: 9, streamRecordingRetentionDays: null },
   }),
@@ -114,7 +128,7 @@ const AUDIT_ROWS = [
     "MEMBER",
     "MEMBER_REMOVED",
     `Removed member ${MEMBER_GONE} (soft delete)`,
-    { role: "LEARNER", previousStatus: "ACTIVE" },
+    { role: "MEMBER", persona: "LEARNER", previousStatus: "ACTIVE" },
     MEMBER_GONE,
   ),
   row(
@@ -122,7 +136,7 @@ const AUDIT_ROWS = [
     "MEMBER",
     "MEMBER_ADDED",
     `Added ${USER_KAREN} as LEARNER`,
-    { role: "LEARNER", departmentLabel: null },
+    { role: "MEMBER", persona: "LEARNER", departmentLabel: null },
     MEMBER_GONE,
   ),
   row(
@@ -130,7 +144,7 @@ const AUDIT_ROWS = [
     "MEMBER",
     "MEMBER_ADDED",
     `Added ${USER_ERASED} as LEARNER`,
-    { role: "LEARNER", departmentLabel: null },
+    { role: "MEMBER", persona: "LEARNER", departmentLabel: null },
     MEMBER_GONE,
   ),
 ];
@@ -142,6 +156,8 @@ const EXPECTED = [
   "Bank transfer QA2240UTR2 of ₹708.00 recorded against invoice WIPRO-2026-0005",
   "Invoice WIPRO-2026-0007 for ₹1,180.00 voided and written off",
   "Billing settings changed: credit limit ₹1,03,00,000.00 → ₹1,00,00,000.00",
+  "Billing settings changed: credit limit ₹1,000.00 → ₹2,000.00",
+  "Billing settings changed: credit limit unlimited → ₹2,000.00",
   "Organisation settings changed: recording retention",
   "Aarav Anderson's role changed: Manager → Billing admin",
   "A member (Learner) was removed from the organisation",
@@ -196,7 +212,8 @@ jest.mock("../../lib/prisma", () => ({
           .filter((id) => PEOPLE.has(id))
           .map((id) => ({
             id,
-            role: "LEARNER",
+            role: "MEMBER",
+            persona: "LEARNER",
             user: { name: PEOPLE.get(id), email: `${id}@x.test` },
           }));
       },

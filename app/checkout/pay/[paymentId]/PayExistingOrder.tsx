@@ -26,7 +26,7 @@ export function PayExistingOrder({
   order: ExistingRazorpayOrder;
   description: string;
   needsBuyerState: boolean;
-  taxContext: { billingStateCode: string | null; isInternational: boolean };
+  taxContext: { billingStateCode: string | null };
 }>) {
   const router = useRouter();
   const { toast } = useToast();
@@ -70,11 +70,7 @@ export function PayExistingOrder({
           description={description}
           onBeforeCheckout={saveBuyerState}
           onPaymentSuccess={() => {
-            toast({
-              title: "Payment received",
-              description: "We're confirming your booking now.",
-            });
-            // The booking page would render the pre-capture state; this step waits for it.
+            // The confirming step reads the capture from the server; the booking page would show the pre-capture state.
             router.push(checkoutSuccessPath(order.orderId));
           }}
           onPaymentError={(error) => {

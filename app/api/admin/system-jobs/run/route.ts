@@ -19,7 +19,7 @@ import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import { opsReasonSchema } from "@/lib/backoffice/ops-reason";
 import { reportSentryError } from "@/lib/observability/report";
 import { scheduleAfter } from "@/lib/api/after-safe";
-import { getMaintenanceState } from "@/lib/maintenance-edge";
+import { readMaintenancePhase } from "@/lib/maintenance-cron";
 import { FINANCIAL_JOB_NAMES } from "@/lib/cron/financial-jobs";
 import {
   CLEANUP_JOB_BUILDERS,
@@ -37,6 +37,7 @@ import {
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { withRunContext } from "@/lib/cron/run-context";
 import { isWindowedTarget, latestWindowStart } from "@/lib/cron/schedule";
+import { newId } from "@/lib/ids/new-id";
 
 const runJobSchema = z.object({
   jobId: z.string().min(1, "Missing or invalid jobId"),
@@ -65,7 +66,7 @@ async function admitRunRequest(input: {
   reason: string;
   windowStart: Date | null;
 }): Promise<{ request: AdminRunRequest; created: boolean }> {
-  const id = randomUUID();
+  const id = newId();
   try {
     const request = await prisma.$transaction(async (tx) => {
       const row = await tx.adminRunRequest.create({
@@ -137,6 +138,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       );
     }
     const { jobId, reason } = parsed.data;
+    // Random v4, not newId(): an idempotency key.
     const idempotencyKey = parsed.data.idempotencyKey ?? randomUUID();
 
     const entry = Object.hasOwn(CLEANUP_JOB_BUILDERS, jobId)
@@ -150,14 +152,23 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       );
     }
 
-    // Where jobs may run, checking maintenance first keeps a deferred payout run from a silent refusal;
-    // elsewhere the handler answers its 409 production-only refusal instead.
+    // Where jobs may run, the Postgres-backed phase is checked before a run request is persisted,
+    // so a deferred payout run is refused at once; elsewhere the handler answers its 409 instead.
     const mayRun = jobsMayRunHere();
-    const maintenanceState = mayRun ? await getMaintenanceState() : null;
-    if (
-      maintenanceState?.phase === "DEGRADED" &&
-      FINANCIAL_JOB_NAMES.has(handlers.job)
-    ) {
+    const phase = mayRun
+      ? await readMaintenancePhase(handlers.job, { bypassCache: true })
+      : "OFF";
+    if (phase === null) {
+      return NextResponse.json(
+        {
+          error:
+            "System jobs are paused because the maintenance status could not be read. Try again shortly.",
+          code: "MAINTENANCE_STATE_UNREADABLE",
+        },
+        { status: 503 },
+      );
+    }
+    if (phase === "DEGRADED" && FINANCIAL_JOB_NAMES.has(handlers.job)) {
       return NextResponse.json(
         {
           error: `Job "${jobId}" is blocked during DEGRADED maintenance to protect payment integrity. End maintenance mode first.`,
@@ -166,7 +177,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         { status: 503 },
       );
     }
-    if (maintenanceState?.phase === "OFFLINE") {
+    if (phase === "OFFLINE") {
       return NextResponse.json(
         {
           error: `All system jobs are blocked during OFFLINE maintenance. End maintenance mode first.`,
@@ -226,7 +237,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     // The audit row's id is fixed up front so the run's execution row can point at it.
-    const opsActionLogId = randomUUID();
+    const opsActionLogId = newId();
     const logRun = (status: AdminRunAuditStatus, httpStatus?: number) =>
       recordOpsAction(prisma, {
         id: opsActionLogId,
@@ -242,8 +253,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         reportSentryError(logErr, { subsystem: "admin", op: "ops-log" }),
       );
     const run = () =>
-      withRunContext({ triggeredBy: `admin:${user.id}`, opsActionLogId }, () =>
-        handlers.invoke(manualRunRequest(jobId, windowStart ?? null)),
+      withRunContext(
+        { trigger: "ADMIN", triggeredByUserId: user.id, opsActionLogId },
+        () => handlers.invoke(manualRunRequest(jobId, windowStart ?? null)),
       );
 
     let res: NextResponse;

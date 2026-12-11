@@ -45,7 +45,7 @@ function paidSeatWhere(userId?: string) {
         participants: {
           some: {
             ...(userId ? { userId } : {}),
-            role: "CONSULTEE" as const,
+            role: "LEARNER" as const,
             status: { in: [...LIVE_SEAT_STATUSES] },
           },
         },
@@ -57,7 +57,7 @@ function paidSeatWhere(userId?: string) {
 /** A trial is the plan's front door: once its call is confirmed or held, the consultee reads what a subscriber does. */
 function heldTrialWhere(userId?: string) {
   return {
-    ...(userId ? { consulteeProfile: { userId } } : {}),
+    ...(userId ? { learnerProfile: { userId } } : {}),
     status: { in: TRIAL_ACCESS_STATUSES },
     appointment: { is: { deletedAt: null } },
   };
@@ -72,8 +72,8 @@ export function learnerMaterialWhere(
   return {
     OR: [
       { consultationPlan: { consultations: { some: paidRequest } } },
-      { subscriptionPlan: { subscriptions: { some: paidRequest } } },
-      { subscriptionPlan: { trials: { some: heldTrialWhere(userId) } } },
+      { mentorshipPlan: { mentorships: { some: paidRequest } } },
+      { mentorshipPlan: { trials: { some: heldTrialWhere(userId) } } },
       // Whole offering or one session of every run: a live seat on any run.
       { webinarId: null, webinarPlan: { webinars: { some: paidSeat } } },
       { webinar: { is: paidSeat } },
@@ -93,9 +93,9 @@ export const NO_LEARNER_ENTITLED = {
     consultations: { none: paidRequestWhere() },
   } satisfies Prisma.ConsultationPlanWhereInput,
   subscription: {
-    subscriptions: { none: paidRequestWhere() },
+    mentorships: { none: paidRequestWhere() },
     trials: { none: heldTrialWhere() },
-  } satisfies Prisma.SubscriptionPlanWhereInput,
+  } satisfies Prisma.MentorshipPlanWhereInput,
   webinar: {
     webinars: { none: paidSeatWhere() },
   } satisfies Prisma.WebinarPlanWhereInput,
@@ -108,16 +108,16 @@ export const NO_LEARNER_ENTITLED = {
 export function hostMaterialWhere(
   userId: string,
 ): Prisma.PlanMaterialWhereInput {
-  const owns = { consultantProfile: { userId } };
+  const owns = { expertProfile: { userId } };
   const cohost = {
     collaborators: {
-      some: { status: "ACCEPTED" as const, consultantProfile: { userId } },
+      some: { status: "ACCEPTED" as const, expertProfile: { userId } },
     },
   };
   return {
     OR: [
       { consultationPlan: owns },
-      { subscriptionPlan: owns },
+      { mentorshipPlan: owns },
       { webinarPlan: { OR: [owns, cohost] } },
       { classPlan: { OR: [owns, cohost] } },
     ],

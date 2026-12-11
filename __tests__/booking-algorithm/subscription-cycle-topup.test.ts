@@ -11,60 +11,12 @@
 import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
-
-// The in-transaction availability re-read has its own suite; these isolate the allocator.
-jest.mock("../../lib/booking/allocation/coverage", () => ({
-  assertSlotsStillPublished: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
-    collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-    $transaction: jest.fn(),
-    consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
-    webinar: { findUnique: jest.fn() },
-    class: { findUnique: jest.fn() },
-    appointment: {
-      findMany: jest.fn(),
-      findUnique: jest.fn(),
-      findFirst: jest.fn(),
-    },
-    appointmentOccurrence: { count: jest.fn(), findFirst: jest.fn() },
-    rescheduleRequest: { findFirst: jest.fn() },
-  },
-  ALLOCATION_TX_MAX_WAIT_MS: 8000,
-  ALLOCATION_TX_TIMEOUT_MS: 30000,
-}));
-
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  lockAutoAllocate: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-key", value: "mock-value" }),
-  unlockAutoAllocate: jest.fn().mockResolvedValue(undefined),
-  lockConsulteeBooking: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-consultee-key", value: "mock-value" }),
-  unlockConsulteeBooking: jest.fn().mockResolvedValue(undefined),
-  tryLockSlotBatch: jest.fn().mockResolvedValue({ ok: true, grant: [] }),
-  extendSlotInterval: jest.fn().mockResolvedValue(true),
-  unlockSlotInterval: jest.fn().mockResolvedValue(undefined),
-}));
-
-const mockValidateFn = jest.fn();
-const mockRevalidateConflictsFn = jest.fn();
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ...jest.requireActual(
-    "../../utils/scheduling-engine/ScheduleValidationService",
-  ),
-  ScheduleValidationService: jest.fn().mockImplementation(() => ({
-    validate: mockValidateFn,
-    revalidateConflicts: mockRevalidateConflictsFn,
-  })),
-}));
+import "../fixtures/allocator-world";
+import "../fixtures/allocator-coverage-free";
+import {
+  mockRevalidateConflictsFn,
+  mockValidateFn,
+} from "../fixtures/allocator-world";
 
 import prisma from "@/lib/prisma";
 import { allocate } from "@/lib/booking/allocation";
@@ -73,7 +25,7 @@ import { SOLD_TERMS_DEFAULTS } from "../fixtures/booking.mockData";
 
 const mockPrisma = prisma as unknown as {
   $transaction: jest.Mock;
-  subscription: { findUnique: jest.Mock };
+  mentorship: { findUnique: jest.Mock };
   appointment: {
     findMany: jest.Mock;
     findUnique: jest.Mock;
@@ -116,7 +68,7 @@ const wrapper = {
   id: WRAPPER_ID,
   organizationId: null,
   cancellationPolicyId: null,
-  payment: [],
+  payments: [],
   participants: [{ userId: "consultee-1" }],
   occurrences: CYCLE_ONE,
 };
@@ -128,14 +80,14 @@ const subscription = {
   schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
   schedulingPeriodEndsAt: new Date("2025-01-12T23:59:59Z"),
   schedulingTimezone: "UTC",
-  subscriptionPlan: {
+  mentorshipPlan: {
     title: "Intensive",
-    consultantProfileId: "consultant-profile-1",
+    expertProfileId: "consultant-profile-1",
     durationInMonths: 3,
     sessionsPerWeek: 4,
     sessionDurationInHours: 1,
     totalSessions: 12,
-    consultantProfile: {
+    expertProfile: {
       user: { id: "consultant-1", name: "Consultant", timezone: "UTC" },
       scheduleType: ScheduleType.WEEKLY,
       availabilityWindowsWeekly: [],
@@ -150,11 +102,11 @@ const subscription = {
 const mockTx = {
   // The expert-standing read under a share lock; no row reads as standing.
   $queryRaw: jest.fn(async () => []),
-  subscription: {
+  mentorship: {
     findUnique: jest.fn().mockResolvedValue(subscription),
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
   },
-  consultantProfile: {
+  expertProfile: {
     findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
   },
   appointment: {
@@ -207,7 +159,7 @@ beforeEach(() => {
   mockPrisma.$transaction.mockImplementation(
     (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
   );
-  mockPrisma.subscription.findUnique.mockResolvedValue(subscription);
+  mockPrisma.mentorship.findUnique.mockResolvedValue(subscription);
   mockPrisma.appointment.findMany.mockResolvedValue([wrapper]);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointmentOccurrence.count.mockResolvedValue(4);

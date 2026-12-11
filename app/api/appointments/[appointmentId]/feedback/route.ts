@@ -111,7 +111,7 @@ export async function GET(
         where: asProvider
           ? {
               appointmentId: { in: scopeIds },
-              raterRole: "CONSULTEE",
+              raterRole: "LEARNER",
               deletedAt: null,
             }
           : {
@@ -189,7 +189,7 @@ export async function POST(
     // pollute the org quality aggregate with a rating they never earned.
     // #705 — and WHICH side they are on. A consultant rating their own session
     // used to be indistinguishable from an attendee's rating and landed in the
-    // org quality average; the aggregate now filters on CONSULTEE, so an
+    // org quality average; the aggregate now filters on LEARNER, so an
     // unattributable row fails closed instead of counting.
     const raterRole = appointmentRaterRole(auth.userId, auth.detail);
     if (!raterRole) {
@@ -230,7 +230,7 @@ export async function POST(
         // calls, which never happened at all.
         ...heldOccurrence(auth.userId),
       },
-      select: { id: true, consultantProfileId: true },
+      select: { id: true, expertProfileId: true },
     });
     if (!slot) {
       // A stale rating row, not a fault: answered as a refusal so it never
@@ -274,7 +274,7 @@ export async function POST(
           },
         ],
       },
-      select: { consultantProfileId: true },
+      select: { expertProfileId: true },
     });
 
     // `updatedAt` is stamped HERE, not by `@updatedAt`. Prisma populates that
@@ -335,8 +335,8 @@ export async function POST(
               appointmentId,
               userId: auth.userId,
               organizationId: auth.organizationId,
-              consultantProfileId: slot.consultantProfileId,
-              coPresenterProfileId: presenter?.consultantProfileId ?? null,
+              expertProfileId: slot.expertProfileId,
+              coPresenterProfileId: presenter?.expertProfileId ?? null,
               rating: body.data.rating,
               comment: body.data.comment,
               ...resolveRatingCausePatch(

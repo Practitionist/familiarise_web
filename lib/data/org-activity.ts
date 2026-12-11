@@ -1,4 +1,4 @@
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { auditRowScope } from "@/lib/enterprise/audit-visibility";
@@ -16,7 +16,7 @@ import { describeAuditRows } from "@/lib/enterprise/audit-describe";
  */
 export async function getOrgActivityFeed(
   orgId: string,
-  role: MemberRole,
+  role: OrgRole,
   zone: string,
   limit = 5,
 ) {

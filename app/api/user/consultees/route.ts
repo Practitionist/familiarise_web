@@ -32,9 +32,9 @@ export async function GET(request: NextRequest) {
     // public-field selection, as on the single-learner read.
     const consultees =
       session.user.role === "ADMIN"
-        ? await prisma.consulteeProfile.findMany({
+        ? await prisma.learnerProfile.findMany({
             include: {
-              consultantReviews: { where: { deletedAt: null } },
+              expertReviews: { where: { deletedAt: null } },
               user: {
                 select: {
                   id: true,
@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
             skip,
             take: limit,
           })
-        : await prisma.consulteeProfile.findMany({
+        : await prisma.learnerProfile.findMany({
             select: {
               id: true,
               userId: true,

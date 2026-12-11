@@ -39,7 +39,8 @@ import {
   type EndedSessions,
 } from "@/lib/auth/session-access-log";
 import {
-  applyMembershipRoleEffects,
+  applyMembershipPersonaEffects,
+  type PersonaEffectResult,
   auditPayoutRecipientChange,
   recomputeIndependenceAcross,
 } from "@/lib/api/organizations/membership-transitions";
@@ -54,27 +55,11 @@ import { scheduleAfter } from "@/lib/api/after-safe";
 import { getAppUrl } from "@/lib/url";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import {
-  MEMBER_ROLE_LABEL,
   MEMBER_STATUS_LABEL,
+  MemberRoleSchema,
+  PersonaSchema,
+  memberRoleLabel,
 } from "@/lib/labels/org-labels";
-
-// Mirror the full Prisma MemberRole enum. The earlier hand-rolled list
-// omitted BILLING_ADMIN — invitable but un-PATCH-able
-// here, so OWNERs couldn't promote a MAINTAINER to BILLING_ADMIN via
-// the dashboard ("Invalid body" 400). Caught during the 2026-06 role
-// audit. We could import lib/labels/org-labels.ts:MemberRoleSchema to
-// share the source — kept local for now to avoid cross-cutting churn,
-// but the values MUST stay in sync with the Prisma enum + the shared
-// schema or we re-introduce the same drift bug.
-const MemberRoleSchema = z.enum([
-  "OWNER",
-  "MAINTAINER",
-  "BILLING_ADMIN",
-  "MANAGER",
-  "EXPERT",
-  "LEARNER",
-  "SUPPORT",
-]);
 
 const MemberStatusSchema = z.enum([
   "PENDING",
@@ -86,21 +71,24 @@ const MemberStatusSchema = z.enum([
 const PatchBodySchema = z
   .object({
     role: MemberRoleSchema.optional(),
+    // null removes the persona; absent leaves it.
+    persona: PersonaSchema.nullable().optional(),
     status: MemberStatusSchema.optional(),
     departmentLabel: z.string().max(100).nullable().optional(),
-    // #729 — explicit EXPERT payout routing. Only applied when the effective
-    // role is EXPERT (otherwise ignored); overrides the role-change default.
+    // Explicit expert payout routing. Only applied when the effective
+    // persona is EXPERT (otherwise ignored); overrides the persona default.
     payoutRecipient: z.enum(["SELF", "ORGANIZATION"]).optional(),
   })
   .refine(
     (v) =>
       v.role !== undefined ||
+      v.persona !== undefined ||
       v.status !== undefined ||
       v.departmentLabel !== undefined ||
       v.payoutRecipient !== undefined,
     {
       message:
-        "PATCH body must contain at least one of role/status/departmentLabel/payoutRecipient",
+        "PATCH body must contain at least one of role/persona/status/departmentLabel/payoutRecipient",
     },
   );
 
@@ -127,8 +115,8 @@ export async function GET(
       user: {
         select: { id: true, name: true, email: true, image: true },
       },
-      consulteeProfile: { select: { id: true } },
-      consultantProfile: { select: { id: true } },
+      learnerProfile: { select: { id: true } },
+      expertProfile: { select: { id: true } },
     },
   });
   if (!membership) {
@@ -136,7 +124,7 @@ export async function GET(
   }
 
   const isSelf = membership.id === access.member.id;
-  if (!isSelf && !hasOrgPermission(access.member.role, "members.read")) {
+  if (!isSelf && !hasOrgPermission(access.member, "members.read")) {
     return NextResponse.json(
       { error: "Insufficient role to view other members" },
       { status: 403 },
@@ -146,8 +134,7 @@ export async function GET(
   // #1851 — payout routing and the rate-card override are finance data; the
   // member list already hides them without `payouts.read`, and the detail
   // now matches it (MANAGER and SUPPORT read members, not their pay).
-  const canSeePay =
-    isSelf || hasOrgPermission(access.member.role, "payouts.read");
+  const canSeePay = isSelf || hasOrgPermission(access.member, "payouts.read");
   return NextResponse.json({
     membership: canSeePay
       ? membership
@@ -164,17 +151,25 @@ type MemberRow = Awaited<
   ReturnType<typeof prisma.membership.findUniqueOrThrow>
 >;
 
+/** The role and persona a PATCH leaves the row with. */
+function nextGrant(patch: MemberPatch, current: MemberRow) {
+  return {
+    role: patch.role ?? current.role,
+    persona: patch.persona === undefined ? current.persona : patch.persona,
+  };
+}
+
 /** The non-status columns a PATCH writes. */
 function memberUpdateData(
   patch: MemberPatch,
-  currentRole: MemberRow["role"],
-  roleEffects: Awaited<ReturnType<typeof applyMembershipRoleEffects>> | null,
+  current: MemberRow,
+  personaEffects: PersonaEffectResult | null,
 ) {
-  // #729 — an explicit payout-recipient choice counts only when the resulting
-  // role is EXPERT, and wins over the role-change default below it.
+  // An explicit payout-recipient choice counts only when the resulting
+  // persona is EXPERT, and wins over the persona default below it.
   const explicitPayout =
     patch.payoutRecipient !== undefined &&
-    (patch.role ?? currentRole) === "EXPERT"
+    nextGrant(patch, current).persona === "EXPERT"
       ? patch.payoutRecipient
       : undefined;
   return {
@@ -182,11 +177,7 @@ function memberUpdateData(
     ...(patch.departmentLabel !== undefined && {
       departmentLabel: patch.departmentLabel,
     }),
-    ...(roleEffects && {
-      consulteeProfileId: roleEffects.consulteeProfileId,
-      consultantProfileId: roleEffects.consultantProfileId,
-      payoutRecipient: roleEffects.payoutRecipient,
-    }),
+    ...personaEffects,
     ...(explicitPayout !== undefined && { payoutRecipient: explicitPayout }),
   };
 }
@@ -221,9 +212,14 @@ async function auditMemberChange(
     });
   }
   const details = {
-    from: { role: current.role, status: current.status },
+    from: {
+      role: current.role,
+      persona: current.persona,
+      status: current.status,
+    },
     to: {
-      role: patch.role ?? current.role,
+      role: updated.role,
+      persona: updated.persona,
       status: patch.status ?? current.status,
     },
   };
@@ -233,7 +229,7 @@ async function auditMemberChange(
         ...base,
         category: "MEMBER",
         action: AUDIT_ACTIONS.MEMBER.ROLE_CHANGE,
-        description: `Role: ${MEMBER_ROLE_LABEL[current.role]} → ${MEMBER_ROLE_LABEL[patch.role ?? current.role]}`,
+        description: `Role: ${memberRoleLabel(current.role, current.persona)} → ${memberRoleLabel(updated.role, updated.persona)}`,
         details,
       },
     });
@@ -293,6 +289,7 @@ async function emitMembershipStatusWebhook(
     nextStatus: MemberPatch["status"];
     userId: string;
     role: MemberRow["role"];
+    persona: MemberRow["persona"];
   },
 ): Promise<void> {
   if (!args.statusChanged) return;
@@ -305,6 +302,7 @@ async function emitMembershipStatusWebhook(
         membershipId: args.memberId,
         userId: args.userId,
         role: args.role,
+        persona: args.persona,
         previousStatus: "ACTIVE",
         reason: "suspended",
       },
@@ -321,6 +319,7 @@ async function emitMembershipStatusWebhook(
         membershipId: args.memberId,
         userId: args.userId,
         role: args.role,
+        persona: args.persona,
         previousStatus: "SUSPENDED",
         source: "reactivated",
       },
@@ -341,26 +340,27 @@ async function applyRoleAndStatusTransitions(
     statusChanged: boolean;
   },
 ): Promise<{
-  roleEffects: Awaited<ReturnType<typeof applyMembershipRoleEffects>> | null;
+  personaEffects: PersonaEffectResult | null;
   ended: EndedSessions[];
 }> {
   const { current, patch, actor, orgId, memberId } = args;
-  let roleEffects: Awaited<
-    ReturnType<typeof applyMembershipRoleEffects>
-  > | null = null;
+  let personaEffects: PersonaEffectResult | null = null;
   let ended: EndedSessions[] = [];
 
-  if (args.roleChanged && patch.role !== undefined) {
+  if (args.roleChanged) {
+    const to = nextGrant(patch, current);
     await assertRoleChangeAllowed(tx, {
       membership: current,
-      to: patch.role,
+      to,
       actor,
       org: args.org,
     });
-    roleEffects = await applyMembershipRoleEffects(tx, {
-      userId: current.userId,
-      role: patch.role,
-    });
+    if (to.persona !== current.persona) {
+      personaEffects = await applyMembershipPersonaEffects(tx, {
+        userId: current.userId,
+        persona: to.persona,
+      });
+    }
   }
 
   if (args.statusChanged && patch.status !== undefined) {
@@ -382,7 +382,7 @@ async function applyRoleAndStatusTransitions(
     }
   }
 
-  return { roleEffects, ended };
+  return { personaEffects, ended };
 }
 
 export async function PATCH(
@@ -412,12 +412,10 @@ export async function PATCH(
 
   const touchesPeople =
     patch.role !== undefined ||
+    patch.persona !== undefined ||
     patch.status !== undefined ||
     patch.departmentLabel !== undefined;
-  if (
-    touchesPeople &&
-    !hasOrgPermission(access.member.role, "members.manage")
-  ) {
+  if (touchesPeople && !hasOrgPermission(access.member, "members.manage")) {
     return NextResponse.json(
       { error: "Insufficient role to manage members" },
       { status: 403 },
@@ -425,7 +423,7 @@ export async function PATCH(
   }
   if (
     patch.payoutRecipient !== undefined &&
-    !hasOrgPermission(access.member.role, "members.payoutRecipient.change")
+    !hasOrgPermission(access.member, "members.payoutRecipient.change")
   ) {
     return NextResponse.json(
       {
@@ -445,6 +443,7 @@ export async function PATCH(
   if (patch.status === "REMOVED") {
     if (
       patch.role !== undefined ||
+      patch.persona !== undefined ||
       patch.departmentLabel !== undefined ||
       patch.payoutRecipient !== undefined
     ) {
@@ -494,8 +493,10 @@ export async function PATCH(
           // Even a label-only edit on an OWNER, MAINTAINER or BILLING_ADMIN row needs an OWNER.
           if (touchesPeople) assertActorMayManage(actor, current.role);
 
+          // A role or persona edit; both run through the same guard.
+          const grant = nextGrant(patch, current);
           const roleChanged =
-            patch.role !== undefined && patch.role !== current.role;
+            grant.role !== current.role || grant.persona !== current.persona;
           const statusChanged =
             patch.status !== undefined && patch.status !== current.status;
 
@@ -513,8 +514,8 @@ export async function PATCH(
           stagedSessionEnds = transitions.ended;
           const otherData = memberUpdateData(
             patch,
-            current.role,
-            transitions.roleEffects,
+            current,
+            transitions.personaEffects,
           );
           const updated =
             Object.keys(otherData).length > 0
@@ -548,6 +549,7 @@ export async function PATCH(
             nextStatus: patch.status,
             userId: updated.userId,
             role: updated.role,
+            persona: updated.persona,
           });
 
           if (roleChanged) {
@@ -562,22 +564,25 @@ export async function PATCH(
                 membershipId: memberId,
                 kind: "ROLE_CHANGED",
                 orgName: access.org.name,
-                roleBefore: current.role,
-                roleAfter: patch.role,
+                roleBefore: memberRoleLabel(current.role, current.persona),
+                roleAfter: memberRoleLabel(updated.role, updated.persona),
                 actorName,
                 dashboardUrl,
               },
               tx,
             );
-            if (patch.role !== undefined) {
+            {
               stagedRoleBells =
                 (await notifyOrgRoleChanged(
                   current.userId,
                   {
                     organizationId: orgId,
                     orgName: access.org.name,
-                    previousRole: current.role,
-                    newRole: patch.role,
+                    previousRole: memberRoleLabel(
+                      current.role,
+                      current.persona,
+                    ),
+                    newRole: memberRoleLabel(updated.role, updated.persona),
                     changedByName: actorName,
                     dashboardUrl,
                   },

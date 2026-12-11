@@ -61,7 +61,7 @@ export function excludeNonDmDirectBooking() {
         appointment: {
           is: {
             participants: {
-              some: { role: "CONSULTEE" as const, status: "REFUNDED" as const },
+              some: { role: "LEARNER" as const, status: "REFUNDED" as const },
             },
           },
         },

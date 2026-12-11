@@ -1,6 +1,6 @@
 /**
- * Mid-session decline discard for 1:1 sessions: a DECLINED consent decided at
- * or before the recording ended means the recording must not exist anywhere.
+ * Recordings of 1:1 sessions that must not exist anywhere: one where a consent
+ * was DECLINED at or before the recording ended, or whose learner or expert has been erased.
  */
 
 import {
@@ -9,6 +9,7 @@ import {
   RecordingStatus,
 } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { oneToOneAppointmentOf } from "@/lib/compliance/erasure/one-to-one-bookings";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { streamLogger } from "@/lib/stream-logger";
 import { consentRegimeFor } from "@/lib/stream/recording-consent";
@@ -16,7 +17,7 @@ import type { AppointmentWithOwnership } from "@/lib/stream/recording-utils";
 import { purgeExpiredRecordingAssets } from "@/lib/stream/recording-retention";
 
 /** True for a 1:1 meeting where someone declined at or before `endTime`. */
-export async function wasDeclinedDuringRecording(
+async function wasDeclinedDuringRecording(
   meetingId: string,
   appointment: AppointmentWithOwnership | null | undefined,
   endTime: Date,
@@ -31,6 +32,35 @@ export async function wasDeclinedDuringRecording(
     },
   });
   return declined > 0;
+}
+
+/** True for a 1:1 meeting whose learner or expert has been erased; Stream's ready event can arrive days after. */
+async function hasErasedParty(
+  meetingId: string,
+  appointment: AppointmentWithOwnership | null | undefined,
+): Promise<boolean> {
+  if (consentRegimeFor(appointment) !== "OPT_OUT") return false;
+  const erased = await prisma.meeting.count({
+    where: {
+      id: meetingId,
+      occurrence: {
+        appointment: oneToOneAppointmentOf({ erasedAt: { not: null } }),
+      },
+    },
+  });
+  return erased > 0;
+}
+
+/** Why a ready recording must be discarded instead of kept; null to keep it. */
+export async function recordingDiscardReason(
+  meetingId: string,
+  appointment: AppointmentWithOwnership | null | undefined,
+  endTime: Date,
+): Promise<"DECLINED" | "ERASED" | null> {
+  if (await wasDeclinedDuringRecording(meetingId, appointment, endTime)) {
+    return "DECLINED";
+  }
+  return (await hasErasedParty(meetingId, appointment)) ? "ERASED" : null;
 }
 
 const DECLINED_ROW_SELECT = {
@@ -80,10 +110,11 @@ async function stampDeclinedFilename(
  * Expire any row for this file, delete its assets and Stream's copy. Safe to
  * retry: rows already EXPIRED are skipped and a recording Stream no longer has is a no-op.
  */
-export async function discardDeclinedRecording(args: {
+export async function discardRecording(args: {
   meetingId: string;
   streamCallId: string;
   filename: string;
+  reason: "DECLINED" | "ERASED";
 }): Promise<void> {
   // Expire before deleting: a copy finishing concurrently then misses its
   // TRANSFERRING CAS and deletes its own upload.
@@ -103,9 +134,9 @@ export async function discardDeclinedRecording(args: {
     },
     data: {
       status: RecordingStatus.EXPIRED,
-      recordingUrl: "",
+      recordingUrl: null,
       removedAt: new Date(),
-      removalReason: "DECLINED",
+      removalReason: args.reason === "DECLINED" ? "DECLINED" : null,
     },
     select: DECLINED_ROW_SELECT,
   });
@@ -122,10 +153,13 @@ export async function discardDeclinedRecording(args: {
     }
     const purged = await purgeExpiredRecordingAssets(row, failures);
     if (!purged.success) {
-      streamLogger.warn("Declined recording assets left for the expiry sweep", {
-        recordingId: row.id,
-        error: purged.error,
-      });
+      streamLogger.warn(
+        "Discarded recording assets left for the expiry sweep",
+        {
+          recordingId: row.id,
+          error: purged.error,
+        },
+      );
     }
   }
   failures.flush();
@@ -140,11 +174,12 @@ export async function discardDeclinedRecording(args: {
     });
     if (!deleted.success) {
       throw new Error(
-        deleted.error ?? "Stream copy of a declined recording not deleted",
+        deleted.error ?? "Stream copy of a discarded recording not deleted",
       );
     }
   }
-  streamLogger.info("Discarded recording after a mid-session decline", {
+  streamLogger.info("Discarded recording", {
+    reason: args.reason,
     streamCallId: args.streamCallId,
     filename: args.filename,
   });

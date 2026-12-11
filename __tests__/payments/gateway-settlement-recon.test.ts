@@ -38,6 +38,10 @@ const mockReportCalls: Array<{ day: string; skip: number }> = [];
 const mockFailingDays = new Set<string>();
 /** Settlement entity amounts by id; an id that is absent cannot be read. */
 const mockSettlements = new Map<string, number>();
+/** The currency every settlement entity is answered in; undefined omits it, as the gateway does. */
+const mockSettlementCurrency: { value: string | undefined } = {
+  value: undefined,
+};
 const mockCheckpoint: { value: string | null } = { value: null };
 const mockReport = jest.fn();
 const mockStanding = jest.fn();
@@ -102,19 +106,19 @@ const mockRefunds = [{ id: "r1", refundId: "rfnd_1", amountPaise: 9_000 }];
 const mockTopUps = [
   {
     id: "tu1",
-    providerPaymentId: "pay_t",
+    gatewayPaymentId: "pay_t",
     amountPaise: 9_000,
     status: "CONFIRMED",
   },
   {
     id: "tu2",
-    providerPaymentId: "pay_tx",
+    gatewayPaymentId: "pay_tx",
     amountPaise: 9_000,
     status: "CONFIRMED",
   },
   {
     id: "tu3",
-    providerPaymentId: "pay_tf",
+    gatewayPaymentId: "pay_tf",
     amountPaise: 9_000,
     status: "FAILED",
   },
@@ -127,6 +131,12 @@ function mockByPayId<T extends { providerPaymentId: string }>(
 ): T[] {
   return rows.filter((r) =>
     where.providerPaymentId.in.includes(r.providerPaymentId),
+  );
+}
+type TopUpPayIdWhere = { where: { gatewayPaymentId: { in: string[] } } };
+function mockTopUpsByPayId({ where }: TopUpPayIdWhere) {
+  return mockTopUps.filter((r) =>
+    where.gatewayPaymentId.in.includes(r.gatewayPaymentId),
   );
 }
 
@@ -256,11 +266,11 @@ jest.mock("../../lib/prisma", () => ({
     },
     payment: {
       findMany: jest.fn(async () => [
-        { id: "p1", gatewayPaymentId: "pay_1", amount: 100_000 },
+        { id: "p1", gatewayPaymentId: "pay_1", amountPaise: 100_000 },
       ]),
     },
     walletTopUp: {
-      findMany: jest.fn(async (a: PayIdWhere) => mockByPayId(mockTopUps, a)),
+      findMany: jest.fn(async (a: TopUpPayIdWhere) => mockTopUpsByPayId(a)),
     },
     organizationInvoice: {
       findMany: jest.fn(async (a: PayIdWhere) => mockByPayId(mockInvoices, a)),
@@ -315,9 +325,11 @@ const mockDeadline: { afterReports: number } = { afterReports: Infinity };
 jest.mock("../../lib/cron/run-deadline", () => ({
   startDeadline: () => () =>
     mockReportCalls.length >= mockDeadline.afterReports,
+  untilAborted: (deadline: () => boolean) => deadline,
 }));
+const mockWithCronLock = jest.fn();
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_n: string, _o: unknown, fn: () => Promise<unknown>) => fn(),
+  withCronLock: (...a: unknown[]) => mockWithCronLock(...a),
   readJobCheckpoint: async () => mockCheckpoint.value,
 }));
 jest.mock("../../lib/payments/core/razorpay", () => ({
@@ -340,7 +352,12 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
         const amount = mockSettlements.get(id);
         if (amount === undefined)
           throw new Error("The id provided does not exist");
-        return { id, entity: "settlement", amount };
+        return {
+          id,
+          entity: "settlement",
+          amount,
+          currency: mockSettlementCurrency.value,
+        };
       }),
     },
   }),
@@ -349,6 +366,14 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
 jest.mock("../../lib/payments/ledger/post", () => ({
   ...jest.requireActual("../../lib/payments/ledger/post"),
   postLedgerTxn: (db: unknown, input: PostInput) => mockPost(db, input),
+}));
+const mockCleanupRoute = jest.fn<
+  object,
+  [{ needsAttention: (result: unknown) => boolean }]
+>(() => ({}));
+jest.mock("../../lib/cron/cleanup-route", () => ({
+  ...jest.requireActual("../../lib/cron/cleanup-route"),
+  cleanupRoute: (options: never) => mockCleanupRoute(options),
 }));
 jest.mock("../../lib/observability/report", () => ({
   reportSentryMessage: (...a: unknown[]) => mockReport(...a),
@@ -376,6 +401,7 @@ const continuation = (result: RunResult) =>
       after: string | null;
       stale: boolean;
       held: string[];
+      foreign: string[];
     };
     failedDays: string[];
     reread: Array<{ key: string; skip: number }>;
@@ -399,11 +425,15 @@ const settledOn = (date: string) =>
   Math.floor(Date.parse(`${date}T10:00:00+05:30`) / 1000);
 
 beforeEach(() => {
+  mockWithCronLock.mockImplementation(
+    jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  );
   mockLines.length = 0;
   mockPagesByDay.clear();
   mockReportCalls.length = 0;
   mockSettlements.clear();
   mockCheckpoint.value = null;
+  mockSettlementCurrency.value = undefined;
   mockDeadline.afterReports = Infinity;
   mockFailingDays.clear();
   for (const key of [...mockJournals.keys()]) {
@@ -506,6 +536,57 @@ it("books the missing fee, flags the mismatch once, and settles the net to CASH 
     done: true,
   });
   expect(mockPost).not.toHaveBeenCalled();
+});
+
+it("a run that loses its lease after storing mismatched lines still warns once: later runs skip the stored lines", async () => {
+  const now = new Date("2026-10-20T02:30:00Z");
+  const base = { settlement_id: "setl_1", settled_at: settledOn("2026-10-19") };
+  mockPagesByDay.set("2026-10-19", [
+    [
+      {
+        ...base,
+        entity_id: "pay_1",
+        type: "payment",
+        amount: 100_000,
+        fee: 2_360,
+        tax: 360,
+        credit: 97_640,
+        debit: 0,
+      },
+      {
+        ...base,
+        entity_id: "rfnd_1",
+        type: "refund",
+        amount: 10_000,
+        fee: 0,
+        tax: 0,
+        credit: 0,
+        debit: 10_000,
+      },
+    ],
+  ]);
+  mockSettlements.set("setl_1", 87_640);
+  mockWithCronLock.mockImplementationOnce(
+    async (
+      _job: string,
+      _opts: unknown,
+      fn: (lease: { signal: AbortSignal }) => Promise<unknown>,
+    ) => {
+      await fn({ signal: new AbortController().signal });
+      throw new Error("lease lost after the run stored its lines");
+    },
+  );
+
+  await expect(runReconcileGatewaySettlements(Date.now(), now)).rejects.toThrow(
+    "lease lost",
+  );
+
+  expect(mockReport).toHaveBeenCalledWith(
+    "Razorpay settlement lines disagree with the books",
+    expect.objectContaining({
+      extra: expect.objectContaining({ AMOUNT_MISMATCH: 1 }),
+    }),
+  );
 });
 
 describe("a fee booked by the webhook after the page lookups were read", () => {
@@ -822,6 +903,185 @@ describe("the walk, the completeness check and the later passes", () => {
         ],
       }),
     );
+  });
+
+  it("a line not in INR books no fee, stores no line, and keeps its settlement open on every later run", async () => {
+    mockCheckpoint.value = readThrough("2026-10-18");
+    mockPagesByDay.set("2026-10-19", [
+      [
+        payment("pay_a", "2026-10-19", 60_000),
+        ...["USD", " "].map((currency, i) => ({
+          ...payment(`pay_foreign_${i}`, "2026-10-19", 100_000),
+          currency,
+          fee: 2_900,
+          tax: 0,
+        })),
+        {
+          ...payment("pay_usd_alone", "2026-10-19", 100_000),
+          currency: "USD",
+          settlement_id: "setl_foreign",
+        },
+      ],
+    ]);
+    // The INR line alone adds up to the settlement.
+    mockSettlements.set("setl_2026-10-19", 60_000);
+
+    const first = await runReconcileGatewaySettlements(Date.now(), now);
+
+    expect(first).toMatchObject({
+      inserted: 1,
+      feesPosted: 0,
+      foreignLines: 3,
+      settlementsPosted: 0,
+      settlementsHeld: 2,
+    });
+    expect(mockLines.map((l) => l.entityId)).toEqual(["pay_a"]);
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(mockStanding).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: "reconcile-gateway-settlements:foreign-lines",
+        ids: ["pay_foreign_0", "pay_foreign_1", "pay_usd_alone"],
+      }),
+    );
+
+    // Ten days on, the report day is not read again.
+    carryOn(first);
+    mockPagesByDay.clear();
+    const later = await runReconcileGatewaySettlements(
+      Date.now(),
+      new Date("2026-10-30T02:30:00Z"),
+    );
+    expect(later).toMatchObject({ settlementsPosted: 0, settlementsHeld: 2 });
+    expect(mockPost).not.toHaveBeenCalled();
+
+    // The journals an operator posted by hand end it.
+    carryOn(later);
+    mockJournals.set("settlement:setl_2026-10-19", 60_000);
+    mockJournals.set("settlement:setl_foreign", 0);
+    const closed = await runReconcileGatewaySettlements(
+      Date.now(),
+      new Date("2026-10-31T02:30:00Z"),
+    );
+    expect(closed).toMatchObject({ settlementsHeld: 0, postedMismatches: 0 });
+  });
+
+  it("a run that only met a line not in INR asks for attention, with or without a settlement to hold", async () => {
+    const { CLEANUP_JOB_BUILDERS } = jest.requireActual<
+      typeof import("../../lib/cron/cleanup-registry")
+    >("../../lib/cron/cleanup-registry");
+    CLEANUP_JOB_BUILDERS["reconcile-gateway-settlements"].build();
+    const [{ needsAttention }] = mockCleanupRoute.mock.calls[0];
+
+    for (const [settlement_id, held] of [
+      ["setl_foreign", 1],
+      [null, 0],
+    ] as const) {
+      mockCheckpoint.value = readThrough("2026-10-18");
+      mockPagesByDay.set("2026-10-19", [
+        [
+          {
+            ...payment("pay_usd", "2026-10-19", 100_000),
+            currency: "USD",
+            settlement_id,
+          },
+        ],
+      ]);
+      const result = await runReconcileGatewaySettlements(Date.now(), now);
+      expect(result).toMatchObject({ foreignLines: 1, settlementsHeld: held });
+      expect(needsAttention(result)).toBe(true);
+    }
+  });
+
+  it("a manual run holds a settlement whose line not in INR only an earlier run saw", async () => {
+    mockCheckpoint.value = JSON.stringify({
+      ...JSON.parse(readThrough("2026-10-18")),
+      settle: {
+        from: null,
+        after: null,
+        stale: false,
+        foreign: ["setl_2026-10-05"],
+      },
+    });
+    mockPagesByDay.set("2026-10-5", [[payment("pay_m", "2026-10-05", 5_000)]]);
+    mockSettlements.set("setl_2026-10-05", 5_000);
+
+    const result = await runReconcileGatewaySettlements(Date.now(), now, {
+      date: "2026-10-05",
+    });
+
+    expect(result).toMatchObject({ settlementsPosted: 0, settlementsHeld: 1 });
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it("a settlement a manual run found with a line not in INR stays held on the scheduled runs", async () => {
+    mockCheckpoint.value = readThrough("2026-10-18");
+    mockPagesByDay.set("2026-10-5", [
+      [
+        payment("pay_m", "2026-10-05", 5_000),
+        { ...payment("pay_usd", "2026-10-05", 900), currency: "USD" },
+      ],
+    ]);
+    mockSettlements.set("setl_2026-10-05", 5_000);
+    const manual = await runReconcileGatewaySettlements(Date.now(), now, {
+      date: "2026-10-05",
+    });
+    expect(continuation(manual)).toMatchObject({ read: "2026-10-18" });
+
+    carryOn(manual);
+    const later = await runReconcileGatewaySettlements(Date.now(), now);
+
+    expect(later).toMatchObject({ settlementsPosted: 0, settlementsHeld: 1 });
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it("a hundred later holds do not displace the hold of an older settlement with a line not in INR", async () => {
+    const older = ["setl_2026-10-05"];
+    for (let i = 0; i < 100; i++) older.push(`setl_usd_${i}`);
+    mockCheckpoint.value = readThrough("2026-10-18");
+    mockPagesByDay.set("2026-10-19", [
+      [
+        payment("pay_m", "2026-10-05", 5_000),
+        ...older.map((settlement_id, i) => ({
+          ...payment(`pay_usd_${i}`, "2026-10-19", 900),
+          currency: "USD",
+          settlement_id,
+        })),
+      ],
+    ]);
+    mockSettlements.set("setl_2026-10-05", 5_000);
+
+    let result = await runReconcileGatewaySettlements(Date.now(), now);
+    expect(result.stoppedShort).toEqual([]);
+    mockPagesByDay.clear();
+    for (let i = 0; i < 2; i++) {
+      carryOn(result);
+      result = await runReconcileGatewaySettlements(Date.now(), now);
+    }
+
+    expect(continuation(result).settle.foreign).toEqual(older);
+    expect(result).toMatchObject({
+      settlementsPosted: 0,
+      settlementsHeld: 101,
+    });
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it("holds a settlement whose entity is not in INR, and reads a padded inr line as INR", async () => {
+    mockCheckpoint.value = readThrough("2026-10-18");
+    mockPagesByDay.set("2026-10-19", [
+      [{ ...payment("pay_a", "2026-10-19", 60_000), currency: " inr " }],
+    ]);
+    mockSettlements.set("setl_2026-10-19", 60_000);
+    mockSettlementCurrency.value = "USD";
+
+    const result = await runReconcileGatewaySettlements(Date.now(), now);
+
+    expect(result).toMatchObject({
+      inserted: 1,
+      foreignLines: 0,
+      settlementsPosted: 0,
+      settlementsHeld: 1,
+    });
   });
 
   it("an unposted settlement whose stored lines net to zero is resolved only when the gateway also says zero", async () => {

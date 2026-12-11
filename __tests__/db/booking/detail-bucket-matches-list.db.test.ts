@@ -45,11 +45,11 @@ async function booking(shape: {
 }
 
 async function buckets(
-  consultee: { userId: string; consulteeProfileId: string },
+  consultee: { userId: string; learnerProfileId: string },
   appointmentId: string,
 ) {
   const now = new Date();
-  const events = await readConsulteeEvents(consultee.consulteeProfileId, {
+  const events = await readConsulteeEvents(consultee.learnerProfileId, {
     kind: "personal",
   });
   const row = mapConsulteeEvents(events, now).find(

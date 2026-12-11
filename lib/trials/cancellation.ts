@@ -49,6 +49,8 @@ import {
   holdHoursFor,
   stampConsultantHolds,
 } from "@/lib/payments/payouts/earnings-hold";
+import { NO_ROW_ID } from "@/schemas/common/id";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type TrialRefundOutcome = {
   refundPct: number;
@@ -121,15 +123,17 @@ export async function softCancelTrialAppointmentInTx(
 }
 
 /**
- * Stamp `holdUntil` on any unstamped trial earnings once the trial refund has
+ * Stamp `holdUntilAt` on any unstamped trial earnings once the trial refund has
  * settled (or when a 0% policy tier owes no refund), so retained earnings on
- * a late cancel do not stay parked with `holdUntil: null` forever while
+ * a late cancel do not stay parked with `holdUntilAt: null` forever while
  * ensuring a failed or pending refund never releases earnings prematurely.
+ * A throw leaves them unstamped: a caller that already cleared the refund
+ * marker must keep a durable report, as `retry-auto-refunds` does.
  */
 export async function stampTrialEarningsOnCancel(
   tx: {
-    consultantEarnings?: Pick<
-      Tx["consultantEarnings"],
+    expertEarnings?: Pick<
+      Tx["expertEarnings"],
       "findMany" | "findFirst" | "aggregate" | "updateMany"
     >;
     organizationEarnings?: Pick<Tx["organizationEarnings"], "updateMany">;
@@ -146,29 +150,29 @@ export async function stampTrialEarningsOnCancel(
     whereScope = { payment: { appointmentId: args.appointmentId } };
   }
   if (!whereScope) return 0;
-  const holdUntil = computeHoldUntil({
+  const holdUntilAt = computeHoldUntil({
     capturedAt: now,
     lastOccurrenceEndsAt: null,
-    holdHours: holdHoursFor("SUBSCRIPTION"),
+    holdHours: holdHoursFor("MENTORSHIP"),
   });
-  const stamped = tx.consultantEarnings
+  const stamped = tx.expertEarnings
     ? await stampConsultantHolds(
-        { consultantEarnings: tx.consultantEarnings },
+        { expertEarnings: tx.expertEarnings },
         {
           ...whereScope,
-          holdUntil: null,
+          holdUntilAt: null,
           status: { in: ["PENDING", "PENDING_TRUST"] },
         },
-        holdUntil,
+        holdUntilAt,
       )
     : 0;
   await tx.organizationEarnings?.updateMany?.({
     where: {
       ...whereScope,
-      holdUntil: null,
+      holdUntilAt: null,
       status: { in: ["PENDING", "PENDING_TRUST"] },
     },
-    data: { holdUntil },
+    data: { holdUntilAt },
   });
   return stamped;
 }
@@ -244,7 +248,7 @@ export async function quoteTrialRefund(
       deletedAt: null,
       paymentStatus: PaymentStatus.SUCCEEDED,
       // #1161 — NO `amount: { gt: 0 }` here. That filter made a credit-funded
-      // trial (a `free_` intent, `Payment.amount === 0`) unquotable, so the
+      // trial (a `free_` intent, `Payment.amountPaise === 0`) unquotable, so the
       // cancel dialog read "nothing was paid for this" and `refundCancelledTrial`
       // returned before ever touching the credits rail: the referral credits the
       // buyer spent were consumed and never restored. The filter is exactly the
@@ -254,12 +258,11 @@ export async function quoteTrialRefund(
         ? { id: paymentId }
         : appointmentId
           ? { appointmentId }
-          : { id: "__none__" }),
+          : { id: NO_ROW_ID }),
     },
     select: {
       id: true,
-      amount: true,
-      currency: true,
+      amountPaise: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,
     },
@@ -267,7 +270,7 @@ export async function quoteTrialRefund(
 
   if (!payment) return null;
 
-  const grossPaise = Number(payment.amount);
+  const grossPaise = Number(payment.amountPaise);
   const refundablePaise = refundableBalancePaise(grossPaise, payment);
   // Same notice, ladder and clamp as every other booking; a trial with no
   // appointment yet has no session at all, which reads as full notice.
@@ -305,7 +308,7 @@ export async function quoteTrialRefund(
     estimatedRefundPaise,
     grossPaise,
     refundablePaise,
-    currency: payment.currency,
+    currency: SETTLEMENT_CURRENCY,
     fundingRail: fundingRailForIntent(payment.paymentIntent),
     hoursUntilNextSession: Number.isFinite(quote.noticeHours)
       ? quote.noticeHours

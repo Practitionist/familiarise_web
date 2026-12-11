@@ -72,7 +72,7 @@ jest.mock("../../../lib/redis", () => ({
 }));
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../../lib/feature-flags", () => ({
   ...jest.requireActual("../../../lib/feature-flags"),
@@ -160,9 +160,9 @@ async function seedParentWithFailedOverage(buyerUserId: string) {
   });
   const parent = await prisma.payment.create({
     data: {
-      amount: BigInt(PRICE),
-      originalAmount: BigInt(PRICE),
-      paymentMethod: "wallet",
+      amountPaise: BigInt(PRICE),
+      originalAmountPaise: BigInt(PRICE),
+      paymentMethod: "NONE",
       paymentIntent: `wallet_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -186,9 +186,9 @@ async function seedParentWithFailedOverage(buyerUserId: string) {
   });
   const side = await prisma.payment.create({
     data: {
-      amount: BigInt(200_000),
-      originalAmount: BigInt(193_898),
-      taxAmount: BigInt(6_102),
+      amountPaise: BigInt(200_000),
+      originalAmountPaise: BigInt(193_898),
+      taxAmountPaise: BigInt(6_102),
       paymentMethod: "CARD",
       paymentIntent: `overage:${parent.id}`,
       paymentGateway: "RAZORPAY",
@@ -271,7 +271,7 @@ async function memberPays(o: Overage) {
  */
 async function loseFirstSendThenRetryInPlace(
   payoutId: string,
-  table: "ConsultantPayout" | "OrganizationPayout",
+  table: "ExpertPayout" | "OrganizationPayout",
   firstSend: () => Promise<unknown>,
   run: () => Promise<void>,
 ) {
@@ -303,7 +303,7 @@ describe("the consultant rail", () => {
     const buyer = await seedConsultee();
     await prisma.payoutAccount.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         provider: "RAZORPAY",
         accountType: "BANK_ACCOUNT",
         razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
@@ -313,26 +313,26 @@ describe("the consultant rail", () => {
       select: { id: true },
     });
     const overage = await seedParentWithFailedOverage(buyer.userId);
-    const earning = await prisma.consultantEarnings.create({
+    const earning = await prisma.expertEarnings.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         paymentId: overage.parentId,
-        grossAmount: BigInt(PRICE),
+        grossAmountPaise: BigInt(PRICE),
         platformFeePaise: BigInt(PRICE - SHARE),
-        consultantSharePaise: BigInt(SHARE),
+        expertSharePaise: BigInt(SHARE),
         status: "READY",
-        holdUntil: new Date(Date.now() - 60_000),
+        holdUntilAt: new Date(Date.now() - 60_000),
       },
       select: { id: true },
     });
-    const run = await createPayoutBatch([host.consultantProfileId]);
+    const run = await createPayoutBatch([host.expertProfileId]);
     expect(run).toMatchObject({ minted: 1, failed: 0 });
-    const payout = await prisma.consultantPayout.findFirstOrThrow({
-      where: { consultantProfileId: host.consultantProfileId },
-      select: { id: true, amount: true },
+    const payout = await prisma.expertPayout.findFirstOrThrow({
+      where: { expertProfileId: host.expertProfileId },
+      select: { id: true, amountPaise: true },
     });
-    expect(payout.amount).toBe(SHARE);
-    await prisma.consultantPayout.update({
+    expect(payout.amountPaise).toBe(SHARE);
+    await prisma.expertPayout.update({
       where: { id: payout.id },
       data: { status: "APPROVED", approvedBy: "admin_dbtier" },
       select: { id: true },
@@ -341,13 +341,13 @@ describe("the consultant rail", () => {
     return { buyer, overage, payoutId: payout.id, earningId: earning.id };
   }
   const payoutOf = (id: string) =>
-    prisma.consultantPayout.findUniqueOrThrow({
+    prisma.expertPayout.findUniqueOrThrow({
       where: { id },
-      select: { status: true, netAmount: true, providerPayoutId: true },
+      select: { status: true, netAmountPaise: true, providerPayoutId: true },
     });
   const linked = async (earningId: string, payoutId: string) =>
     expect(
-      await prisma.consultantEarnings.findUniqueOrThrow({
+      await prisma.expertEarnings.findUniqueOrThrow({
         where: { id: earningId },
         select: { status: true, payoutId: true },
       }),
@@ -383,14 +383,14 @@ describe("the consultant rail", () => {
     expect(createPayout).not.toHaveBeenCalled();
     expect(await payoutOf(s.payoutId)).toMatchObject({
       status: "PROCESSING",
-      netAmount: null,
+      netAmountPaise: null,
       providerPayoutId: null,
     });
     await linked(s.earningId, s.payoutId);
 
     // A day on, the gateway holds nothing for it: never staged, it returns to APPROVED with its earnings.
     await memberPays(s.overage);
-    await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
+    await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
     await handleStuckPayouts({ limit: 500 });
     expect((await payoutOf(s.payoutId)).status).toBe("APPROVED");
     await linked(s.earningId, s.payoutId);
@@ -416,12 +416,12 @@ describe("the consultant rail", () => {
     expect(mockAfterGate).toBeNull();
     expect(createPayout).not.toHaveBeenCalled();
     expect(
-      await prisma.consultantPayout.findUniqueOrThrow({
+      await prisma.expertPayout.findUniqueOrThrow({
         where: { id: s.payoutId },
         select: {
           status: true,
           tdsDeductedAt: true,
-          netAmount: true,
+          netAmountPaise: true,
           sentFundAccountId: true,
           providerPayoutId: true,
         },
@@ -429,14 +429,14 @@ describe("the consultant rail", () => {
     ).toMatchObject({
       status: "PROCESSING",
       tdsDeductedAt: null,
-      netAmount: null,
+      netAmountPaise: null,
       sentFundAccountId: null,
       providerPayoutId: null,
     });
     await linked(s.earningId, s.payoutId);
 
     await memberPays(s.overage);
-    await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
+    await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
     await handleStuckPayouts({ limit: 500 });
     await processPayoutById(s.payoutId);
     await processPayoutById(s.payoutId);
@@ -451,14 +451,14 @@ describe("the consultant rail", () => {
     const s = await seedBatched();
     await loseFirstSendThenRetryInPlace(
       s.payoutId,
-      "ConsultantPayout",
+      "ExpertPayout",
       () => processPayoutById(s.payoutId),
       () => memberRetries(s.overage, s.buyer.userId),
     );
 
     expect(createPayout).toHaveBeenCalledTimes(1);
     expect(
-      await prisma.consultantPayout.findUniqueOrThrow({
+      await prisma.expertPayout.findUniqueOrThrow({
         where: { id: s.payoutId },
         select: { status: true, providerPayoutId: true, retryCount: true },
       }),
@@ -470,7 +470,7 @@ describe("the consultant rail", () => {
     await linked(s.earningId, s.payoutId);
 
     await memberPays(s.overage);
-    await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
+    await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
     await handleStuckPayouts({ limit: 500 });
 
     expect(createPayout).toHaveBeenCalledTimes(2);
@@ -489,7 +489,6 @@ describe("the organisation rail", () => {
       data: {
         organizationId: org.id,
         accountHolderName: "Host org",
-        accountNumberEncrypted: "",
         accountNumberLast4: "4321",
         bankName: "Test Bank",
         ifscCode: "TEST0000001",
@@ -508,9 +507,9 @@ describe("the organisation rail", () => {
         grossAmountPaise: BigInt(PRICE),
         platformFeePaise: BigInt(PRICE - SHARE),
         orgSharePaise: BigInt(SHARE),
-        consultantSharePaise: BigInt(0),
+        expertSharePaise: BigInt(0),
         status: "READY",
-        holdUntil: null,
+        holdUntilAt: null,
       },
       select: { id: true },
     });
@@ -671,7 +670,7 @@ describe("the organisation rail", () => {
       run: async () => {
         await prisma.overageEvent.update({
           where: { id: s.overage.overageId },
-          data: { chargeAttemptCount: { increment: 0 } },
+          data: { basePaise: { increment: 0 } },
           select: { id: true },
         });
       },
@@ -700,9 +699,9 @@ describe("the organisation rail", () => {
     });
     const accrualPayment = await prisma.payment.create({
       data: {
-        amount: BigInt(50_000),
-        originalAmount: BigInt(50_000),
-        paymentMethod: "ENTERPRISE_INVOICE_ACCRUAL",
+        amountPaise: BigInt(50_000),
+        originalAmountPaise: BigInt(50_000),
+        paymentMethod: "NONE",
         paymentIntent: `overage_accrual_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",

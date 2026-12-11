@@ -7,6 +7,12 @@ const mockStageNotices = jest.fn(async (..._args: unknown[]) => ({}));
 const mockGrant = jest.fn(async (..._args: unknown[]) => undefined);
 const mockSendOwed = jest.fn(async (..._args: unknown[]) => undefined);
 const mockWithHostSlotBatch = jest.fn();
+// The purge helpers revalidate the programs tag, which needs a Next request scope.
+jest.mock("next/cache", () => ({
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
+
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("@/lib/collaborators/notifications", () => ({
   stageCollaboratorNotifications: (...args: unknown[]) =>
@@ -33,7 +39,7 @@ jest.mock("@/lib/booking/host-slot-batch", () => ({
 
 type Invitation = {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   webinarPlanId: string | null;
   classPlanId: string | null;
   status: string;
@@ -43,9 +49,7 @@ type Invitation = {
   acceptedAt: Date | null;
   updatedAt: Date;
 };
-type Where = Partial<
-  Pick<Invitation, "id" | "consultantProfileId" | "role">
-> & {
+type Where = Partial<Pick<Invitation, "id" | "expertProfileId" | "role">> & {
   status?: string | { in: string[] };
   revenueShareBps?: number;
   updatedAt?: { gte: Date };
@@ -66,7 +70,6 @@ const eligible = () => ({
   userId: "u-guest",
   deletedAt: null as Date | null,
   verificationStatus: "VERIFIED",
-  residencyStatus: "RESIDENT",
   taxInfo: null as { isIndianResident: boolean } | null,
   user: {
     id: "u-guest",
@@ -77,7 +80,7 @@ const eligible = () => ({
 });
 const pending = (): Invitation => ({
   id: "c-1",
-  consultantProfileId: "cp-guest",
+  expertProfileId: "cp-guest",
   webinarPlanId: "plan-1",
   classPlanId: null,
   status: "PENDING",
@@ -90,7 +93,7 @@ const pending = (): Invitation => ({
 
 const world = {
   invitation: pending(),
-  plan: { archivedAt: null as Date | null, consultantProfileId: "cp-host" },
+  plan: { archivedAt: null as Date | null, expertProfileId: "cp-host" },
   invitee: eligible(),
   seat: null as { id: string } | null,
   heldWindows: [] as Window[],
@@ -119,7 +122,7 @@ const mockTx = {
   $queryRaw: mockLock,
   $executeRaw: mockLock,
   webinarPlan: { findUnique: jest.fn(async () => world.plan) },
-  consultantProfile: { findUnique: jest.fn(async () => world.invitee) },
+  expertProfile: { findUnique: jest.fn(async () => world.invitee) },
   appointmentParticipant: {
     findFirst: jest.fn(async () => world.seat),
     create: jest.fn(),
@@ -183,7 +186,7 @@ const accept = (
 ) =>
   respondToInvitation({
     collaboratorId: "c-1",
-    consultantProfileId: "cp-guest",
+    expertProfileId: "cp-guest",
     userId: "u-guest",
     response: "ACCEPTED",
     seenTerms,
@@ -191,7 +194,7 @@ const accept = (
 const decline = (consultantProfileId = "cp-guest") =>
   respondToInvitation({
     collaboratorId: "c-1",
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     userId: "u-guest",
     response: "DECLINED",
   });
@@ -211,7 +214,7 @@ const statementOrder = () =>
 beforeEach(() => {
   Object.assign(world, {
     invitation: pending(),
-    plan: { archivedAt: null, consultantProfileId: "cp-host" },
+    plan: { archivedAt: null, expertProfileId: "cp-host" },
     invitee: eligible(),
     seat: null,
     heldWindows: [session("appt-1", 10), session("appt-2", 14)],
@@ -231,7 +234,7 @@ describe("accepting an invitation", () => {
   it("joins the team with the seen terms, holding the calendar at every session, and grants access once after the commit", async () => {
     await expect(accept()).resolves.toEqual({
       id: "c-1",
-      consultantProfileId: "cp-guest",
+      expertProfileId: "cp-guest",
       role: "CO_HOST",
       tier: "PRESENTER",
       status: "ACCEPTED",
@@ -244,7 +247,7 @@ describe("accepting an invitation", () => {
     expect(mockTx.collaborator.updateMany).toHaveBeenCalledWith({
       where: {
         id: "c-1",
-        consultantProfileId: "cp-guest",
+        expertProfileId: "cp-guest",
         status: "PENDING",
         role: "CO_HOST",
         revenueShareBps: 2500,
@@ -358,7 +361,7 @@ describe("accepting an invitation", () => {
   });
 
   it("answers NOT_FOUND for an invitation addressed to another expert", async () => {
-    world.invitation.consultantProfileId = "cp-other";
+    world.invitation.expertProfileId = "cp-other";
     await expect(accept()).rejects.toMatchObject({
       code: "NOT_FOUND",
       httpStatus: 404,
@@ -435,11 +438,6 @@ describe("accepting an invitation", () => {
   });
 
   it.each<[string, () => void, string]>([
-    [
-      "is non-resident on their profile",
-      () => (world.invitee.residencyStatus = "NON_RESIDENT"),
-      "NOT_PAYABLE",
-    ],
     [
       "is non-resident on their tax record",
       () => (world.invitee.taxInfo = { isIndianResident: false }),
@@ -527,7 +525,7 @@ describe("declining an invitation", () => {
     });
     expect(mockTx.collaborator.updateManyAndReturn).toHaveBeenCalledWith({
       where: {
-        consultantProfileId: "cp-guest",
+        expertProfileId: "cp-guest",
         id: "c-1",
         status: { in: ["PENDING"] },
       },

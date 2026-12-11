@@ -56,8 +56,8 @@ const mockTx = {
   payment: {
     findFirst: jest.fn(async () => ({
       id: "pay-1",
-      amount: mockSeat.amount,
-      originalAmount: mockSeat.listPaise,
+      amountPaise: mockSeat.amount,
+      originalAmountPaise: mockSeat.listPaise,
       paymentIntent: mockSeat.paymentIntent,
       refundOwedKey: null,
       createdAt: mockSeat.boughtAt,
@@ -66,19 +66,24 @@ const mockTx = {
     })),
     updateMany: (args: Parameters<typeof mockStamp>[0]) => mockStamp(args),
     // No owed refund on the payment for the seat's sessions.
-    findUnique: jest.fn(async () => ({
-      refundOwedKey: null,
-      refundOwedPaise: null,
-    })),
-    // The balance the share reads under the payment row's lock: nothing returned yet.
-    findUniqueOrThrow: jest.fn(async () => ({ refunds: [], disputes: [] })),
+    findMany: jest.fn(async () => [
+      { id: "pay-1", refundOwedKey: null, refundOwedPaise: null },
+    ]),
   },
+  // The removed seat's row, read with every seat the share sizes.
   appointmentParticipant: {
-    findUnique: jest.fn(async () => ({
-      createdAt: mockSeat.boughtAt,
-      sessionsPurchased: mockSeat.sessionsPurchased,
-    })),
+    findMany: jest.fn(async () => [
+      {
+        appointmentId: "appt-1",
+        userId: "learner-1",
+        createdAt: mockSeat.boughtAt,
+        holdStartedAt: null,
+        sessionsPurchased: mockSeat.sessionsPurchased,
+      },
+    ]),
   },
+  // No dispute on the payment.
+  dispute: { findMany: jest.fn(async () => []) },
   appointment: {
     findMany: jest.fn(async () => [
       {
@@ -95,7 +100,7 @@ const mockTx = {
   },
   refund: { findMany: jest.fn(async () => []) },
   // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-  consultantEarnings: { findMany: jest.fn(async () => []) },
+  expertEarnings: { findMany: jest.fn(async () => []) },
   organizationEarnings: { findMany: jest.fn(async () => []) },
   systemEvent: {
     create: jest.fn(async (_args: { data: unknown }) => ({})),

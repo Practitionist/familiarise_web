@@ -1,8 +1,6 @@
 /**
- * #1675 item 4 — the consultant earnings list typed `holdUntil` but never
- * rendered it, so an earner could not see when a PENDING row would release.
- * Pins, through the query container, that a PENDING row renders
- * "available on <date>" from `earnings-state.ts` rather than an inline rule.
+ * Through the query container, a PENDING earnings row renders "available on
+ * <date>" from its `holdUntilAt`, by `earnings-state.ts` and no inline rule.
  */
 
 (
@@ -14,7 +12,7 @@ jest.mock("../../components/payouts/IndiaOnlyPayoutNotice", () => ({
 }));
 // The panel refetches only for the profile owner (the route is session-scoped).
 jest.mock("../../lib/auth-client", () => ({
-  useSession: () => ({ data: { user: { consultantProfileId: "c_1" } } }),
+  useSession: () => ({ data: { user: { expertProfileId: "c_1" } } }),
 }));
 
 import React, { act } from "react";
@@ -27,7 +25,7 @@ const AT = "2026-09-19T12:00:00.000Z";
 
 const response = {
   summary: {
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
     totalEarnings: 1000,
     pendingEarnings: 1000,
     readyEarnings: 0,
@@ -37,7 +35,7 @@ const response = {
     pendingTrustEarnings: 0,
   },
   eligibility: {
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
     isEligible: false,
     readyAmount: 0,
     minimumAmount: 50000,
@@ -46,19 +44,18 @@ const response = {
   earnings: [
     {
       id: "earn_1",
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
       paymentId: "pay_1",
       payoutId: null,
-      grossAmount: 1200,
+      grossAmountPaise: 1200,
       platformFeePaise: 200,
-      consultantSharePaise: 1000,
-      refundedShareAmount: 0,
+      expertSharePaise: 1000,
+      refundedSharePaise: 0,
       role: "OWNER",
       shareBps: 10000,
-      appointmentOccurrenceId: null,
       status: "PENDING",
       // A future hold; a matured one reads "releasing shortly".
-      holdUntil: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+      holdUntilAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
       paidAt: null,
       preHoldStatus: null,
       holds: [],
@@ -69,8 +66,8 @@ const response = {
       sponsorOrgName: null,
       payment: {
         id: "pay_1",
-        amount: 1200,
-        originalAmount: 1200,
+        amountPaise: 1200,
+        originalAmountPaise: 1200,
         currency: "INR",
         createdAt: AT,
         paymentMethod: "CARD",

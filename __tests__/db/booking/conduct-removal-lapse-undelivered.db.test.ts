@@ -57,9 +57,9 @@ async function seedClass(shape: { delivered: number; underWay?: boolean }) {
   const plan = await prisma.classPlan.create({
     data: {
       title: `Database tier class ${randomUUID().slice(0, 8)}`,
-      price: BigInt(SEAT),
+      pricePaise: BigInt(SEAT),
       totalSessions: SESSIONS,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const cls = await prisma.class.create({
@@ -85,7 +85,7 @@ async function seedClass(shape: { delivered: number; underWay?: boolean }) {
         startsAt: start,
         endsAt: new Date(start.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: held ? "COMPLETED" : "SCHEDULED",
       },
     });
@@ -94,7 +94,7 @@ async function seedClass(shape: { delivered: number; underWay?: boolean }) {
     data: {
       appointmentId: appointment.id,
       userId: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       status: "CONFIRMED",
     },
   });
@@ -109,9 +109,9 @@ async function seatOn(
   const buyer = await seedSeatBuyer();
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(seat.paise),
-      originalAmount: BigInt(seat.paise),
-      paymentMethod: "card",
+      amountPaise: BigInt(seat.paise),
+      originalAmountPaise: BigInt(seat.paise),
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -127,22 +127,22 @@ async function seatOn(
     data: {
       appointmentId: event.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment.id,
       sessionsPurchased: seat.sessions,
       createdAt: seat.boughtAt,
     },
   });
-  await prisma.consultantEarnings.create({
+  await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: event.host.consultantProfileId,
+      expertProfileId: event.host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(seat.paise),
+      grossAmountPaise: BigInt(seat.paise),
       platformFeePaise: BigInt(seat.paise / 5),
-      consultantSharePaise: BigInt(seat.paise - seat.paise / 5),
+      expertSharePaise: BigInt(seat.paise - seat.paise / 5),
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   return { userId: buyer.userId, paymentId: payment.id };

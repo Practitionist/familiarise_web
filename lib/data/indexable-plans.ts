@@ -26,10 +26,7 @@ export async function listIndexableEventPlanIds(now: Date): Promise<{
   };
   const common = {
     ...eventPlanDiscoverableWhere(),
-    OR: [
-      { consultantProfile: null },
-      { consultantProfile: publicExpertProfileWhere },
-    ],
+    OR: [{ expertProfile: null }, { expertProfile: publicExpertProfileWhere }],
   };
   const [webinars, classes] = await Promise.all([
     prisma.webinarPlan.findMany({

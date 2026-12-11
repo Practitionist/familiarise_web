@@ -63,7 +63,7 @@ The platform is 28 subsystems in six areas. Each row links the documentation tha
 |                                       | Moderation and abuse                                                  | No folder yet; see [moderation enforcement decision](docs/decisions/2026-07-11-moderation-enforcement-and-peer-chat-block.md) and [rate limiting and abuse](docs/authentication/rate-limiting-and-abuse.md) |
 |                                       | Compliance, privacy and consent                                       | [`docs/compliance/`](docs/compliance/00-overview.md)                                                                                                                                                        |
 | **Platform operations (4)**           | Backoffice and admin                                                  | No folder yet; see [backoffice single tree decision](docs/decisions/2026-09-27-backoffice-single-tree-and-capability.md)                                                                                    |
-|                                       | Background jobs, maintenance and recovery                             | [`docs/maintenance/`](docs/maintenance/README.md), [jobs that did not run](docs/start-here/08-how-we-know-a-job-did-not-run.md)                                                                             |
+|                                       | Background jobs, maintenance and recovery                             | [`docs/jobs/`](docs/jobs/README.md), [`docs/maintenance/`](docs/maintenance/README.md), [jobs that did not run](docs/start-here/08-how-we-know-a-job-did-not-run.md)                                        |
 |                                       | Observability and incidents                                           | [`docs/observability/`](docs/observability/README.md)                                                                                                                                                       |
 |                                       | Infrastructure, deployment and CI/CD                                  | [`docs/deployment/`](docs/deployment/README.md), [SRE orientation](docs/start-here/09-infra-and-maintenance-sre-orientation.md), [environment split](docs/start-here/10-environment-split.md)               |
 
@@ -146,11 +146,11 @@ npm run dev
 
 Create a `.env` file from [`.env.sample`](.env.sample) and never commit `.env` or any secret. `.env.sample` is the single place where every variable is described. It is split into groups that match the subsections below (database, authentication, payments, tax and compliance, video and chat, email and notifications, storage, observability, infrastructure and jobs, feature flags, seed, build and platform-provided), and each variable has a one-line comment saying what it is, which subsystem reads it, whether it is required or optional, and whether it is a secret. Every value in it is a placeholder. The test `__tests__/maintenance/env-sample-coverage.test.ts` fails when code reads a key that `.env.sample` does not list, so add a new key there in the same change. Fixed values such as the support mailbox, the sending domains and the invoice prefix are constants in `lib/company.ts`, not environment variables.
 
-Every deploy context shares one database, so a deploy preview is new code pointed at live data; the [environment split](docs/start-here/10-environment-split.md) says which keys differ between local, previews, the branch deploy and production. The inventory of every production secret, with where it lives and how to rotate it, is the [secret rotation runbook](docs/maintenance/19-secret-rotation-runbook.md). Netlify secrets are write-only, so keep each value in the password manager. The groups below explain the variables whose purpose or source is not obvious from the name.
+Every deploy context shares one database, so a deploy preview is new code pointed at live data; the [environment split](docs/start-here/10-environment-split.md) says which keys differ between local, previews, the branch deploy and production. The inventory of every production secret, with where it lives and how to rotate it, is the [secret rotation runbook](docs/maintenance/09-secret-rotation-runbook.md). Netlify secrets are write-only, so keep each value in the password manager. The groups below explain the variables whose purpose or source is not obvious from the name.
 
 ### Database and Supabase
 
-- **`DATABASE_URL` and `DIRECT_URL`** (secret): both come from the Supabase dashboard's connection settings. `DATABASE_URL` is the pooled Supavisor string the app uses at runtime; `DIRECT_URL` is the direct connection used for schema work. Set `PG_POOL_MAX=1` on Netlify, because each function invocation holds one connection.
+- **`DATABASE_URL` and `DIRECT_URL`** (secret): both come from the Supabase dashboard's connection settings. `DATABASE_URL` is the pooled Supavisor string the app uses at runtime; `DIRECT_URL` is the direct connection used for schema work. The pool size needs no setting on Netlify (it is always 1, because each function instance serves one request) or on Vercel, Cloud Run and Fly (5 by default); any other production host must set `PG_POOL_MAX`.
 - **`NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`:** the project URL is public. The service-role key is a server-only secret that bypasses row security, so it must never get a `NEXT_PUBLIC_` prefix.
 - **Production, preview and local** all point at the same Supabase project today, so a local `.env` reads and writes the shared data. See the [environment split](docs/start-here/10-environment-split.md).
 
@@ -172,8 +172,8 @@ Every deploy context shares one database, so a deploy preview is new code pointe
 
 ### Tax, compliance and encryption
 
-- **`PLATFORM_GSTIN`:** the platform's GSTIN, issued after GST registration. Leave it empty until then; the GST jobs record a config skip meanwhile, which the health check treats as expected. Set it before the live Razorpay keys.
-- **`PLATFORM_LUT_NUMBER` and `PLATFORM_LUT_VALID_TILL`:** the Letter of Undertaking for zero-rated exports, with the date as `YYYY-MM-DD`. Without both, exports are taxed at 18% IGST.
+- **`PLATFORM_GSTIN`:** the platform's GSTIN, issued after GST registration. Leave it empty at launch and until then: the platform launches unregistered with individual buyers, and organisations buy only after registration. The GST jobs record a config skip meanwhile, which the health check treats as expected. Set it only after registration.
+- **`PLATFORM_LUT_NUMBER` and `PLATFORM_LUT_VALID_TILL`:** the Letter of Undertaking for zero-rated exports, with the date as `YYYY-MM-DD`. Without both, exports are taxed at 18% IGST. Launch needs neither: the owner decided on 11 December 2026 to launch in India with every buyer taxed as a buyer in India, so no sale is an export (planned; today's code still reads them).
 - **`CLEARTAX_API_KEY`, `CLEARTAX_GSP_TOKEN` and `CLEARTAX_ENV`:** from ClearTax. The e-invoice uploader stays dormant until all of them and `PLATFORM_GSTIN` are set.
 - **`PAN_ENCRYPTION_KEY` and `ERASURE_SALT`** (secrets): generate each with `openssl rand -hex 32`. The PAN key has no previous slot and no re-encrypt script, so changing it leaves every stored consultant PAN unreadable. The salt only changes future pseudonyms when rotated.
 
@@ -205,7 +205,7 @@ Every deploy context shares one database, so a deploy preview is new code pointe
 
 ### Infrastructure and jobs (Netlify, Upstash and `CRON_SECRET`)
 
-- **`CRON_SECRET`** (secret): generate it with `openssl rand -hex 32`. It gates every `/api/cleanup/*` route and the Netlify ticker, and the same value is also stored in the Better Stack and Sentry monitor headers, so a rotation touches all three places. See the [secret rotation runbook](docs/maintenance/19-secret-rotation-runbook.md).
+- **`CRON_SECRET`** (secret): generate it with `openssl rand -hex 32`. It gates every `/api/cleanup/*` route and the Netlify ticker, and the same value is also stored in the Better Stack and Sentry monitor headers, so a rotation touches all three places. See the [secret rotation runbook](docs/maintenance/09-secret-rotation-runbook.md).
 - **`CRON_TICK_BASE_URL`:** optional. Where the ticker posts; it defaults to the deploy URL Netlify provides.
 - **`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`:** from the Upstash console, REST API section. The platform reaches Redis over REST only. Do not set `REDIS_URL` on Netlify. Local, previews and production share one Redis database today.
 - **`UPSTASH_MANAGEMENT_API_KEY`, `UPSTASH_EMAIL`, `UPSTASH_DATABASE_ID` and `UPSTASH_MONTHLY_COMMAND_CAP`:** optional, for the usage line in the daily digest. They are Upstash account credentials, not the database REST token.
@@ -216,7 +216,7 @@ The feature flags (`ENABLE_*`, `TDS_ENGINE`, `RATE_CARD_SCOPED_RESOLUTION`), the
 
 ### Payment rails
 
-Razorpay is the only live rail (INR settlement); Stripe was removed from the code on 2026-10-04. `DODO_PAYMENTS` exists only as a `PaymentGateway` enum value. There is no client, checkout path, webhook handler, payout submitter or timeline behind it, and it throws `UnsupportedGatewayError` if it ever reaches gateway routing, a refund or a payout. Dodo has never moved money and appears in no reconciliation or filing. The other options were evaluated and are either rejected or deferred with a revisit trigger; none has code. See [the gateway decision](docs/decisions/2026-11-09-payment-gateways-one-rail.md) and [the gateway page](docs/finance/10-money-in/04-razorpay-gateway-and-currency.md).
+Razorpay is the only live rail (INR settlement); Stripe was removed from the code on 2026-10-04. `STRIPE` remains a `PaymentGateway` enum value only as a historical label. There is no client, checkout path, webhook handler, payout submitter or timeline behind it, and it throws `UnsupportedGatewayError` if it ever reaches gateway routing, a refund or a payout. The other options were evaluated and are either rejected or deferred with a revisit trigger; none has code. See [the gateway decision](docs/decisions/2026-11-09-payment-gateways-one-rail.md) and [the gateway page](docs/finance/10-money-in/04-razorpay-gateway-and-currency.md).
 
 ### Production vs local checklist
 
@@ -235,12 +235,12 @@ When deploying to production (Netlify), ensure:
 Taking the platform from sandbox to real money is a short ordered list of owner steps. This is the highlights version; the full checklist, with the proof for every step, is [the money go-live checklist](docs/finance/70-operations/07-go-live-checklist.md), and the agent-facing index is the [go-live skill](.claude/skills/go-live/SKILL.md). Do these in order, because some steps only make sense after an earlier one.
 
 1. **Resume the paused job fleet.** The scheduled jobs are deliberately paused until launch, and nothing runs on schedule until the Upstash key `ops:active_cron_platform` is deleted or set to `netlify`. The resume steps are in [the pause decision](docs/decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md#how-to-resume-go-live-or-any-time).
-2. **Run the pre-launch secret rotation.** Several credentials were exposed before launch, and Netlify secrets are write-only, so follow the ordered procedures in the [secret rotation runbook](docs/maintenance/19-secret-rotation-runbook.md).
-3. **Set `PLATFORM_GSTIN` before the Razorpay live keys.** Until it is set, the GST jobs record a config skip that the ops digest notes as expected and the health check ignores; once it is set, any config skip pages. See [1.2 Keys and the test-key guard](docs/finance/70-operations/07-go-live-checklist.md#12-keys-and-the-test-key-guard).
+2. **Run the pre-launch secret rotation.** Several credentials were exposed before launch, and Netlify secrets are write-only, so follow the ordered procedures in the [secret rotation runbook](docs/maintenance/09-secret-rotation-runbook.md).
+3. **Leave `PLATFORM_GSTIN` unset at launch, and set it when GST registration is granted.** The platform launches unregistered: no GST is charged and no tax invoice is minted. Until it is set, the GST jobs record a config skip that the ops digest notes as expected and the health check ignores; once it is set, any config skip pages. See [1.2 Keys and the test-key guard](docs/finance/70-operations/07-go-live-checklist.md#12-keys-and-the-test-key-guard).
 4. **Make the daily ops digest read clean.** The latest digest email must show no config skips and no paused or muted monitor. See [Part 3](docs/finance/70-operations/07-go-live-checklist.md#part-3-the-daily-ops-digest-reads-clean).
 5. **Set `EMAIL_DELIVERY_MODE=live`.** Any other value holds every email to a domain other than ours and the allowlist. The digest's "Settings" line shows the current value ([Part 3](docs/finance/70-operations/07-go-live-checklist.md#part-3-the-daily-ops-digest-reads-clean)).
-6. **Clear the sandbox identities.** Razorpay rejects every test-mode customer, contact and fund-account id under a live key, so run the purge once, in the cutover window, and never again after live traffic. See [1.5 Clear sandbox identities from the database](docs/finance/70-operations/07-go-live-checklist.md#15-clear-sandbox-identities-from-the-database).
-7. **Switch to the Razorpay live keys and prove them with two live ₹1 tests**, a checkout and a full refund ([1.2](docs/finance/70-operations/07-go-live-checklist.md#12-keys-and-the-test-key-guard) and [1.6](docs/finance/70-operations/07-go-live-checklist.md#16-proof-for-collection-two-live-1-tests)).
+6. **Check for sandbox identities.** Razorpay rejects every test-mode customer, contact and fund-account id under a live key. Production is wiped and rebuilt before the live keys, so a read-only count of stored ids must read `0`, `0`, `0` before the live keys and nothing is cleared; the reset applies only if the count finds rows and no live key was ever set on that database. See [1.5 Clear sandbox identities from the database](docs/finance/70-operations/07-go-live-checklist.md#15-clear-sandbox-identities-from-the-database).
+7. **Create the payment alerts, switch to the Razorpay live keys and prove them with the live ₹1 tests.** The four Sentry alert rules and their test notifications come first ([1.7](docs/finance/70-operations/07-go-live-checklist.md#17-sentry-alerts-for-payments)), then the live keys ([1.2](docs/finance/70-operations/07-go-live-checklist.md#12-keys-and-the-test-key-guard)), then a ₹1 paid trial by UPI and by card, each refunded in full, with no tax invoice while unregistered ([1.6](docs/finance/70-operations/07-go-live-checklist.md#16-proof-for-collection-the-live-1-tests)). The rollback keeps the live keys ([1.8](docs/finance/70-operations/07-go-live-checklist.md#18-rollback-that-keeps-the-live-keys)).
 8. **Unpause the eight Better Stack Telemetry alerts after the go-live data reset and once every money gauge reads zero.** They were created paused because seeded and QA money rows would fire them, and the digest cannot see them, so tick each one off. See [2.1 Pre-flip checks](docs/finance/70-operations/07-go-live-checklist.md#21-pre-flip-checks) and the [Better Stack setup guide](docs/maintenance/00-betterstack-setup.md).
 9. **Buy the Better Stack responder seat** (phone and SMS paging) and the Telemetry bundle, then add phone and SMS to the four money backlog alerts. Also in [2.1 Pre-flip checks](docs/finance/70-operations/07-go-live-checklist.md#21-pre-flip-checks).
 10. **Buy static egress for RazorpayX (QuotaGuard) at the first live payout.** Live RazorpayX APIs answer only allowlisted IPs and Netlify has none, so every payout call refuses without `RAZORPAYX_EGRESS_PROXY_URL`. See the "Static egress" item in [2.1 Pre-flip checks](docs/finance/70-operations/07-go-live-checklist.md#21-pre-flip-checks).
@@ -253,7 +253,7 @@ These constraints explain why the product statement says experts are paid in INR
 
 - **Learners can pay from anywhere.** International cards are accepted, Razorpay converts at the buyer's bank, and the platform settles in INR only. Enforcement is described in [the gateway page](docs/finance/10-money-in/04-razorpay-gateway-and-currency.md).
 - **Experts must be able to receive INR in India.** TDS is withheld under Section 194-O, which applies only to residents. Paying a non-resident would need Section 195 withholding, treaty relief and a Form 15CA/15CB filing per remittance, none of which exists, and RazorpayX cannot pay a foreign bank account. `processSinglePayout` therefore refuses a non-resident payee, and consultant onboarding says so. See [TDS withholding](docs/finance/40-payouts/06-tds-withholding.md).
-- **Tax invoices need `PLATFORM_GSTIN`** (step 3), and zero-rated exports need a valid Letter of Undertaking, otherwise they are taxed at 18% IGST.
+- **Tax invoices need `PLATFORM_GSTIN`** (step 3), and zero-rated exports need a valid Letter of Undertaking, otherwise they are taxed at 18% IGST (launch sells only to buyers taxed as buyers in India, so no export is planned at launch).
 
 ## Docker Commands
 
@@ -300,7 +300,7 @@ npm run start        # Start production server
 npm run lint         # Run ESLint
 npm run format:write # Format with Prettier
 npm run studio       # Open Prisma Studio
-npm run db:push      # Push schema to database
+npm run db:migrate:dev -- --create-only --name <what>  # Write a migration against a LOCAL database only
 ```
 
 ### Database (Prisma)
@@ -309,8 +309,9 @@ npm run db:push      # Push schema to database
 # Generate client after schema changes
 npx prisma generate
 
-# Push schema changes to Supabase
-npx prisma db push
+# A schema change is a migration folder in prisma/migrations, written against a local
+# database and applied to dev, then production, by .github/workflows/db-migrate.yml
+# with the owner's approval (docs/prisma/README.md). Never `prisma db push`.
 
 # Open database GUI
 npx prisma studio

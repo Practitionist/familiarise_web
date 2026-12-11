@@ -11,6 +11,7 @@ import {
 } from "./case-topic";
 import { slaStateOf, type SlaClock } from "./sla";
 import { fromOperatorWallTime } from "@/lib/time/operator-zone";
+import { searchId } from "@/schemas/common/id";
 
 /**
  * Back-office Support inbox filters over the canonical SupportCase table.
@@ -160,7 +161,7 @@ function inboxViewWhere(
     case "needs-reply":
       return [
         CASE_OPEN_WHERE,
-        { activeChannel: "HUMAN", awaitingUserSince: null },
+        { activeChannel: "HUMAN", awaitingUserSinceAt: null },
       ];
     case "evidence-overdue":
       return [
@@ -240,12 +241,13 @@ export function inboxCaseWhere(
   if (window) and.push(window);
   if (f.q) {
     const contains = { contains: f.q, mode: "insensitive" as const };
+    const id = searchId(f.q);
     and.push({
       OR: [
         { title: contains },
         { description: contains },
         { referenceNumber: contains },
-        { id: contains },
+        ...(id ? [{ id }] : []),
         { requester: { OR: [{ name: contains }, { email: contains }] } },
       ],
     });

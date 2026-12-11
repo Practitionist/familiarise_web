@@ -33,11 +33,14 @@ import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { AppointmentsType, AppointmentStatus, Prisma } from "@prisma/client";
 import { toPlain } from "@/lib/data/serialize";
 import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
+import {
   markParked,
   PARKED_SESSIONS_COUNT,
   parkedSessionIds,
 } from "@/lib/booking/awaiting-decision";
-import { exactKeysetBand } from "@/lib/db/exact-keyset";
 import {
   bookingAnomalies,
   scheduleAnomalyReport,
@@ -57,8 +60,8 @@ import {
 
 export interface GetConsultantAppointmentsArgs {
   type?: AppointmentsType;
-  consultantProfileId?: string | null;
-  consulteeProfileId?: string | null;
+  expertProfileId?: string | null;
+  learnerProfileId?: string | null;
   userId?: string | null;
   statuses?: {
     consultation?: string;
@@ -72,7 +75,7 @@ export interface GetConsultantAppointmentsArgs {
     webinarId?: string | null;
     classId?: string | null;
     consultationId?: string | null;
-    subscriptionId?: string | null;
+    mentorshipId?: string | null;
   };
   /// #674 org scope resolved upstream (`resolveOrgScope`). Required: this
   /// read spans every tenant when unfiltered, so the caller has to say which
@@ -112,18 +115,15 @@ const pastRowWhere = (now: Date): Prisma.AppointmentWhereInput => ({
 
 const NEWEST_FIRST = [{ createdAt: "desc" as const }, { id: "desc" as const }];
 
-/** Rows after the cursor row, newest-created first, at the column's microseconds. */
-async function olderThan(
+/** Rows after the cursor row in `(createdAt, id)` order, newest-created first. */
+const olderThan = (
   cursor: AppointmentsCursor,
-): Promise<Prisma.AppointmentWhereInput> {
-  const band = await exactKeysetBand("Appointment", "desc", {
-    id: cursor.id,
-    at: cursor.createdAt,
-  });
-  return {
-    OR: [{ createdAt: { lt: band.boundary } }, { id: { in: band.ids } }],
-  };
-}
+): Prisma.AppointmentWhereInput => ({
+  OR: [
+    { createdAt: { lt: cursor.createdAt } },
+    { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+  ],
+});
 
 /**
  * Read the appointment list (sorted by first slot start time). Returns the
@@ -147,17 +147,17 @@ export function withPublicRequesterForStaff(
   row: ConsultantListAppointment,
   viewer: {
     role?: string | null;
-    consulteeProfileId?: string | null;
-    consultantProfileId?: string | null;
+    learnerProfileId?: string | null;
+    expertProfileId?: string | null;
   },
 ) {
-  const request = row.consultation ?? row.subscription;
+  const request = row.consultation ?? row.mentorship;
   const hostProfileId =
-    row.consultation?.consultationPlan.consultantProfile.id ??
-    row.subscription?.subscriptionPlan.consultantProfile.id;
+    row.consultation?.consultationPlan.expertProfile.id ??
+    row.mentorship?.mentorshipPlan.expertProfile.id;
   const isParty =
-    (!!request && request.requestedBy.id === viewer.consulteeProfileId) ||
-    (!!hostProfileId && hostProfileId === viewer.consultantProfileId);
+    (!!request && request.requestedBy.id === viewer.learnerProfileId) ||
+    (!!hostProfileId && hostProfileId === viewer.expertProfileId);
   if (!isStaffNonParty(viewer.role, isParty)) return row;
   return {
     ...row,
@@ -165,9 +165,9 @@ export function withPublicRequesterForStaff(
       ...row.consultation,
       requestedBy: publicRequester(row.consultation.requestedBy),
     },
-    subscription: row.subscription && {
-      ...row.subscription,
-      requestedBy: publicRequester(row.subscription.requestedBy),
+    mentorship: row.mentorship && {
+      ...row.mentorship,
+      requestedBy: publicRequester(row.mentorship.requestedBy),
     },
   };
 }
@@ -183,8 +183,8 @@ export async function readConsultantAppointmentsPage(
 ): Promise<ConsultantAppointmentsPage> {
   const {
     type,
-    consultantProfileId,
-    consulteeProfileId,
+    expertProfileId: consultantProfileId,
+    learnerProfileId,
     userId,
     statuses,
     startDate,
@@ -207,7 +207,7 @@ export async function readConsultantAppointmentsPage(
     eventIds?.webinarId ||
     eventIds?.classId ||
     eventIds?.consultationId ||
-    eventIds?.subscriptionId,
+    eventIds?.mentorshipId,
   );
   // Every list read is bounded unless a date range or an event id already
   // narrows it. Unscheduled rows are live: they still need a decision.
@@ -245,17 +245,23 @@ export async function readConsultantAppointmentsPage(
       OR: [
         {
           consultation: {
-            consultationPlan: { consultantProfileId, ...planHost },
+            consultationPlan: {
+              expertProfileId: consultantProfileId,
+              ...planHost,
+            },
           },
         },
         {
-          subscription: {
-            subscriptionPlan: { consultantProfileId, ...planHost },
+          mentorship: {
+            mentorshipPlan: {
+              expertProfileId: consultantProfileId,
+              ...planHost,
+            },
           },
         },
         {
           webinar: {
-            webinarPlan: { consultantProfileId, ...planHost },
+            webinarPlan: { expertProfileId: consultantProfileId, ...planHost },
           },
         },
         {
@@ -265,7 +271,7 @@ export async function readConsultantAppointmentsPage(
               ...planHost,
               collaborators: {
                 some: {
-                  consultantProfileId,
+                  expertProfileId: consultantProfileId,
                   status: "ACCEPTED",
                 },
               },
@@ -274,7 +280,7 @@ export async function readConsultantAppointmentsPage(
         },
         {
           class: {
-            classPlan: { consultantProfileId, ...planHost },
+            classPlan: { expertProfileId: consultantProfileId, ...planHost },
           },
         },
         {
@@ -284,7 +290,7 @@ export async function readConsultantAppointmentsPage(
               ...planHost,
               collaborators: {
                 some: {
-                  consultantProfileId,
+                  expertProfileId: consultantProfileId,
                   status: "ACCEPTED",
                 },
               },
@@ -295,17 +301,17 @@ export async function readConsultantAppointmentsPage(
     });
   }
 
-  if (consulteeProfileId) {
+  if (learnerProfileId) {
     userFilterClauses.push({
       OR: [
         {
           consultation: {
-            requestedBy: { id: consulteeProfileId },
+            requestedBy: { id: learnerProfileId },
           },
         },
         {
-          subscription: {
-            requestedBy: { id: consulteeProfileId },
+          mentorship: {
+            requestedBy: { id: learnerProfileId },
           },
         },
         {
@@ -313,7 +319,7 @@ export async function readConsultantAppointmentsPage(
             some: {
               ...liveParticipant(),
               ...NOT_COLLABORATOR_ROW,
-              user: { consulteeProfileId },
+              user: { learnerProfile: { id: learnerProfileId } },
             },
           },
         },
@@ -347,8 +353,8 @@ export async function readConsultantAppointmentsPage(
   if (eventIds?.consultationId) {
     whereClause.consultation = { id: eventIds.consultationId };
   }
-  if (eventIds?.subscriptionId) {
-    whereClause.subscription = { id: eventIds.subscriptionId };
+  if (eventIds?.mentorshipId) {
+    whereClause.mentorship = { id: eventIds.mentorshipId };
   }
 
   // FIX #551: Apply status filters that were previously parsed but never used.
@@ -363,17 +369,21 @@ export async function readConsultantAppointmentsPage(
   }
   if (statuses?.subscription) {
     statusFilters.push({
-      subscription: { status: statuses.subscription as AppointmentStatus },
+      mentorship: { status: statuses.subscription as AppointmentStatus },
     });
   }
   if (statuses?.webinar) {
     statusFilters.push({
-      webinar: { status: statuses.webinar as Prisma.EnumWebinarStatusFilter },
+      webinar: {
+        status: statuses.webinar as Prisma.EnumScheduledEventStatusFilter,
+      },
     });
   }
   if (statuses?.class) {
     statusFilters.push({
-      class: { status: statuses.class as Prisma.EnumClassStatusFilter },
+      class: {
+        status: statuses.class as Prisma.EnumScheduledEventStatusFilter,
+      },
     });
   }
   if (statusFilters.length > 0) {
@@ -402,8 +412,8 @@ export async function readConsultantAppointmentsPage(
     where: { status: "ACCEPTED" as const },
     select: {
       ...planCollaboratorScalars,
-      consultantProfileId: true,
-      consultantProfile: {
+      expertProfileId: true,
+      expertProfile: {
         select: { id: true, userId: true, user: { select: hostUserSelect } },
       },
     },
@@ -413,8 +423,8 @@ export async function readConsultantAppointmentsPage(
   // payments of the buyer this read is filtered to, never another attendee's.
   const groupEventPayer: Prisma.PaymentWhereInput[] = [
     ...(userId ? [{ userId }] : []),
-    ...(consulteeProfileId
-      ? [{ user: { consulteeProfile: { id: consulteeProfileId } } }]
+    ...(learnerProfileId
+      ? [{ user: { learnerProfile: { id: learnerProfileId } } }]
       : []),
   ];
 
@@ -422,7 +432,7 @@ export async function readConsultantAppointmentsPage(
     // Live buyer seats gate the host's Timings action on a webinar or class.
     _count: {
       select: {
-        participants: { where: { ...liveParticipant(), role: "CONSULTEE" } },
+        participants: { where: { ...liveParticipant(), role: "LEARNER" } },
         // A session parked for ops: the row reads "Waiting on a decision".
         ...PARKED_SESSIONS_COUNT,
       },
@@ -459,7 +469,7 @@ export async function readConsultantAppointmentsPage(
       },
     },
     // The newest payment rows, so a pay-first hold reads its own pay window.
-    payment: {
+    payments: {
       where: {
         deletedAt: null,
         OR: [
@@ -473,8 +483,7 @@ export async function readConsultantAppointmentsPage(
         id: true,
         paymentStatus: true,
         expiresAt: true,
-        amount: true,
-        currency: true,
+        amountPaise: true,
         createdAt: true,
       },
     },
@@ -482,7 +491,7 @@ export async function readConsultantAppointmentsPage(
       include: {
         consultationPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               select: {
                 id: true,
                 userId: true,
@@ -498,12 +507,12 @@ export async function readConsultantAppointmentsPage(
         },
       },
     },
-    subscription: {
+    mentorship: {
       select: {
         id: true,
-        subscriptionPlan: {
+        mentorshipPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               select: {
                 id: true,
                 userId: true,
@@ -533,7 +542,7 @@ export async function readConsultantAppointmentsPage(
       include: {
         webinarPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               select: {
                 id: true,
                 userId: true,
@@ -549,7 +558,7 @@ export async function readConsultantAppointmentsPage(
       include: {
         classPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               select: {
                 id: true,
                 userId: true,
@@ -580,7 +589,7 @@ export async function readConsultantAppointmentsPage(
         AND: [
           whereClause,
           pastRowWhere(now),
-          ...(cursor ? [await olderThan(cursor)] : []),
+          ...(cursor ? [olderThan(cursor)] : []),
         ],
       },
       { take },
@@ -626,9 +635,10 @@ export async function readConsultantAppointmentsPage(
     appointments.filter((row) => row._count.occurrences > 0).map((r) => r.id),
   );
   const stamped = appointments.map((row) => ({
-    ...row,
+    ...withPlanCurrency(row),
     parkedSessions: row._count.occurrences,
     occurrences: row.occurrences.map((o) => markParked(o, parkedIds)),
+    payments: row.payments.map(withSettlementCurrency),
   }));
   const sorted = stamped.sort((a, b) => {
     const aTime = a.occurrences?.[0]?.startsAt;

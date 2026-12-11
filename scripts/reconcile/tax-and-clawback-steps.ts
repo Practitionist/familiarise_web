@@ -257,7 +257,7 @@ export async function walletOverageGstFindings(
     }),
     db.payment.findMany({
       where: { id: { in: paymentIds } },
-      select: { id: true, taxAmount: true },
+      select: { id: true, taxAmountPaise: true },
     }),
   ]);
   const gstByPayment = new Map<string, number>();
@@ -271,7 +271,7 @@ export async function walletOverageGstFindings(
     gstByPayment.set(pid, (gstByPayment.get(pid) ?? 0) + signed);
   }
   const taxAmountByPayment = new Map(
-    payments.map((p) => [p.id, sumPaise(p.taxAmount)]),
+    payments.map((p) => [p.id, sumPaise(p.taxAmountPaise)]),
   );
 
   for (const [paymentId, meta] of expectedByPayment) {
@@ -363,7 +363,7 @@ async function dropLapsedRecoveries(
   };
   const lapsed =
     rail === "CONSULTANT"
-      ? await db.consultantPayout.findMany({ where, select: { id: true } })
+      ? await db.expertPayout.findMany({ where, select: { id: true } })
       : await db.organizationPayout.findMany({
           where,
           select: { id: true },
@@ -399,7 +399,7 @@ async function staleForRail(
     where: {
       ...(accountIds ? { accountId: { in: accountIds } } : {}),
       ...(rail === "CONSULTANT"
-        ? { account: { kind: "CONSULTANT_RECEIVABLE" } }
+        ? { account: { kind: "EXPERT_RECEIVABLE" } }
         : {
             account: {
               kind: "ORG_PAYABLE",
@@ -412,7 +412,7 @@ async function staleForRail(
       direction: true,
       amountPaise: true,
       createdAt: true,
-      account: { select: { consultantProfileId: true, organizationId: true } },
+      account: { select: { expertProfileId: true, organizationId: true } },
       transaction: { select: { idempotencyKey: true, payoutId: true } },
     },
   });
@@ -420,7 +420,7 @@ async function staleForRail(
   for (const e of entries) {
     const payeeId =
       rail === "CONSULTANT"
-        ? e.account.consultantProfileId
+        ? e.account.expertProfileId
         : e.account.organizationId;
     if (!payeeId) continue;
     const list = byPayee.get(payeeId) ?? [];

@@ -21,7 +21,7 @@
  *     in-ledger through the reversal engine's BOOKING source.
  *
  * #1161 — this IS the universal front door now. The third rail, a booking
- * fully covered by referral credits (`free_` intent, `Payment.amount === 0`),
+ * fully covered by referral credits (`free_` intent, `Payment.amountPaise === 0`),
  * settles here: no gateway leg, and no card money to move — but not nothing.
  * The booking-time posting debited PLATFORM_PROMO for the credit funding and
  * credited the consultant/org payables, GST and the platform fee, and
@@ -124,7 +124,10 @@ import {
   settleOwedByHand,
   type OwedMarkerInput,
 } from "./refund-owed";
-import { type HandSettledOwed } from "./owed-refund-failure";
+import {
+  refundMetadataSchema,
+  type HandSettledOwed,
+} from "@/schemas/refund-metadata";
 import { paysTopUpsTx } from "./top-up-attribution";
 
 import {
@@ -137,6 +140,7 @@ import {
   isInternalFundedIntent,
   isPriceFreePayment,
 } from "@/lib/payments/funding-rail";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * #1589 N-P0-01 — the payer's notice for a refund that never touches the
@@ -152,7 +156,7 @@ type StagedRefundNotice = {
 };
 
 function refundReceiptArgs(
-  payment: { id: string; userId: string; currency: string },
+  payment: { id: string; userId: string },
   amountPaise: number,
   reason: string | null | undefined,
 ) {
@@ -160,7 +164,7 @@ function refundReceiptArgs(
     userId: payment.userId,
     paymentId: payment.id,
     amountPaise,
-    currency: payment.currency,
+    currency: SETTLEMENT_CURRENCY,
     required: refundNoticeKind(reason) !== null,
   };
 }
@@ -171,7 +175,6 @@ async function stageRefundNotice(
     id: string;
     userId: string;
     organizationId: string | null;
-    currency: string;
   },
   amountPaise: number,
   reason: string | null | undefined,
@@ -182,7 +185,7 @@ async function stageRefundNotice(
     {
       ...notificationScope(payment.organizationId),
       amount: amountPaise,
-      currency: payment.currency,
+      currency: SETTLEMENT_CURRENCY,
       // #1527 — the recipient is always the payer.
       dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
     },
@@ -283,7 +286,7 @@ async function refundBookingPaymentOnRail(
       paymentIntent: true,
       refundOwedKey: true,
       userId: true,
-      amount: true,
+      amountPaise: true,
     },
   });
   if (!payment) {
@@ -415,7 +418,7 @@ async function withDedupe(
 /**
  * #1161 — restore the referral credits behind a fully-credit-funded booking.
  *
- * There is no card money to move: `Payment.amount` is 0 and the value lives in
+ * There is no card money to move: `Payment.amountPaise` is 0 and the value lives in
  * the consumed `ReferralCreditUsage` rows. But the booking was not free — the
  * booking-time posting debited PLATFORM_PROMO and credited the payables, and
  * ConsultantEarnings accrued on the gross. So alongside the credit restoration
@@ -440,12 +443,11 @@ async function refundFreeCreditPayment(
       id: true,
       userId: true,
       organizationId: true,
-      currency: true,
       paymentStatus: true,
       paymentGateway: true,
       paymentIntent: true,
-      amount: true,
-      originalAmount: true,
+      amountPaise: true,
+      originalAmountPaise: true,
     },
   });
   if (!payment) {
@@ -464,8 +466,8 @@ async function refundFreeCreditPayment(
   if (
     isPriceFreePayment({
       paymentIntent: payment.paymentIntent,
-      amountPaise: Number(payment.amount),
-      listPricePaise: Number(payment.originalAmount),
+      amountPaise: Number(payment.amountPaise),
+      listPricePaise: Number(payment.originalAmountPaise),
     })
   ) {
     throw new RefundValidationError(
@@ -496,10 +498,13 @@ async function refundFreeCreditPayment(
         // No usage at all is a 100% discount, whose journal still reverses here.
         const usages = await tx.referralCreditUsage.aggregate({
           where: { paymentId: payment.id },
-          _sum: { amount: true },
+          _sum: { amountPaise: true },
           _count: { _all: true },
         });
-        if (usages._count._all > 0 && Number(usages._sum.amount ?? 0) <= 0) {
+        if (
+          usages._count._all > 0 &&
+          Number(usages._sum.amountPaise ?? 0) <= 0
+        ) {
           throw new RefundValidationError(
             `Payment ${payment.id} has no credit left to restore`,
             "ALREADY_FULLY_REFUNDED",
@@ -513,9 +518,11 @@ async function refundFreeCreditPayment(
           data: {
             paymentId: payment.id,
             amountPaise: 0,
-            currency: payment.currency,
             reason: input.reason,
             status: RefundStatus.SUCCEEDED,
+            // The whole restoration stamps the seat REFUNDED below, in this transaction.
+            endsSeat: true,
+            // Random v4, not newId(): a unique placeholder for the gateway reference.
             refundId: `credits_${globalThis.crypto.randomUUID()}`,
             dedupeKey: input.dedupeKey ?? null,
             ...(input.supportRecommendationId
@@ -630,19 +637,18 @@ export async function restoreSessionCredits(input: {
       id: true,
       userId: true,
       organizationId: true,
-      currency: true,
       paymentStatus: true,
       paymentGateway: true,
       paymentIntent: true,
       createdAt: true,
       appointmentId: true,
-      appointment: { select: { classId: true, subscriptionId: true } },
+      appointment: { select: { classId: true, mentorshipId: true } },
       refundOwedKey: true,
     },
   });
   if (
     !payment?.appointmentId ||
-    (!payment.appointment?.classId && !payment.appointment?.subscriptionId)
+    (!payment.appointment?.classId && !payment.appointment?.mentorshipId)
   ) {
     throw new RefundValidationError(
       "This payment is not for a class seat or a subscription, so it has no session credits to restore.",
@@ -682,10 +688,13 @@ export async function restoreSessionCredits(input: {
           revocationGeneration = null;
           const usages = await tx.referralCreditUsage.findMany({
             where: { paymentId: payment.id },
-            select: { amount: true, originalAmount: true },
+            select: { amountPaise: true, originalAmountPaise: true },
           });
-          const creditValue = usages.reduce((s, u) => s + u.originalAmount, 0);
-          const stillUsed = usages.reduce((s, u) => s + u.amount, 0);
+          const creditValue = usages.reduce(
+            (s, u) => s + u.originalAmountPaise,
+            0,
+          );
+          const stillUsed = usages.reduce((s, u) => s + u.amountPaise, 0);
           if (creditValue <= 0 || stillUsed <= 0) {
             throw new RefundValidationError(
               `Payment ${payment.id} has no credit left to return`,
@@ -717,9 +726,9 @@ export async function restoreSessionCredits(input: {
             data: {
               paymentId: payment.id,
               amountPaise: 0,
-              currency: payment.currency,
               reason: input.reason,
               status: RefundStatus.SUCCEEDED,
+              // Random v4, not newId(): a unique placeholder for the gateway reference.
               refundId: `credits_${globalThis.crypto.randomUUID()}`,
               dedupeKey: input.dedupeKey,
               paymentGateway: payment.paymentGateway,
@@ -745,16 +754,21 @@ export async function restoreSessionCredits(input: {
           // Whole once no usage row of the payment is still consumed, read after this return wrote them.
           const completes =
             (await tx.referralCreditUsage.count({
-              where: { paymentId: payment.id, amount: { gt: 0 } },
+              where: { paymentId: payment.id, amountPaise: { gt: 0 } },
             })) === 0;
           // Only operators return session credits, so this settles the owed refund by hand.
           const settledOwed = await settleOwedByHand(tx, payment.id, {
             kind: completes ? "whole" : "credits-part",
           });
-          // Kept on the row, so a keyed replay answers the real amount.
-          await tx.refund.update({
-            where: { id: refundRow.id },
+          // Kept on the row, so a keyed replay answers the real amount and the seat decision.
+          const decided = await tx.refund.updateMany({
+            where: {
+              id: refundRow.id,
+              status: RefundStatus.SUCCEEDED,
+              endsSeat: null,
+            },
             data: {
+              endsSeat: completes,
               metadata: {
                 initiatedByUserId: input.initiatedByUserId,
                 source: completes ? "free-credit" : "free-credit-partial",
@@ -764,6 +778,11 @@ export async function restoreSessionCredits(input: {
               } as Prisma.InputJsonValue,
             },
           });
+          if (decided.count !== 1) {
+            throw new Error(
+              `Refund ${refundRow.id} changed while its seat was decided`,
+            );
+          }
           createdRefundId = refundRow.id;
           await reverseFreeCreditSettlement(tx, {
             paymentId: payment.id,
@@ -880,11 +899,11 @@ async function subscriptionCreditBounds(
   const row = await tx.appointment.findUnique({
     where: { id: appointmentId },
     select: {
-      subscription: {
+      mentorship: {
         select: {
           status: true,
           sessionsTotal: true,
-          subscriptionPlan: { select: { totalSessions: true } },
+          mentorshipPlan: { select: { totalSessions: true } },
         },
       },
     },
@@ -896,8 +915,8 @@ async function subscriptionCreditBounds(
       completionStatus: { in: ["COMPLETED", "UNVERIFIED"] },
     },
   });
-  const total = row?.subscription ? sessionsTotalOf(row.subscription) : 0;
-  const status = row?.subscription?.status;
+  const total = row?.mentorship ? sessionsTotalOf(row.mentorship) : 0;
+  const status = row?.mentorship?.status;
   const seatLive = status !== "CANCELLED" && status !== "COMPLETED";
   return {
     ledger: {
@@ -909,14 +928,15 @@ async function subscriptionCreditBounds(
   };
 }
 
+const RESTORED_PAISE = refundMetadataSchema.pick({ restoredPaise: true });
+
 async function restoredOn(refundId: string): Promise<number> {
   const row = await prisma.refund.findUnique({
     where: { id: refundId },
     select: { metadata: true },
   });
-  const value = (row?.metadata as { restoredPaise?: unknown } | null)
-    ?.restoredPaise;
-  return typeof value === "number" ? value : 0;
+  const parsed = RESTORED_PAISE.safeParse(row?.metadata);
+  return (parsed.success && parsed.data.restoredPaise) || 0;
 }
 
 const LIVE_SESSION = new Set<string>(["SCHEDULED", "COMPLETED", "UNVERIFIED"]);
@@ -997,13 +1017,13 @@ function assertReturnable(
  * In-ledger settlement of a fully-credit-funded cancellation (#1161).
  *
  * `applyRefundCascade` cannot serve this payment: its proportional machinery
- * divides by `Payment.amount`, which is 0 here (its zero-amount branch exists
+ * divides by `Payment.amountPaise`, which is 0 here (its zero-amount branch exists
  * precisely to short-circuit that, and only releases utilization). So this is
  * the ratio-1 special case, shaped like the cascade's Step 9 and mirroring —
  * leg for leg — how the credit funding was originally booked
  * (earnings-service.ts): the journal debited PLATFORM_PROMO for the
  * REFERRAL_CREDIT legs (or DISCOUNT on legacy rows without legs) and credited
- * CONSULTANT_PAYABLE per party, ORG_PAYABLE per org, GST_PAYABLE and the
+ * EXPERT_PAYABLE per party, ORG_PAYABLE per org, GST_PAYABLE and the
  * platform fee. The reversal credits PLATFORM_PROMO back and debits those
  * payables, with PLATFORM_FEE absorbing the residual so the txn balances to
  * the paise.
@@ -1053,23 +1073,23 @@ async function reverseFreeCreditSettlement(
   const payment = await tx.payment.findUniqueOrThrow({
     where: { id: input.paymentId },
     select: {
-      originalAmount: true,
-      taxAmount: true,
+      originalAmountPaise: true,
+      taxAmountPaise: true,
       createdAt: true,
       legs: { select: { source: true, amountPaise: true } },
       earnings: {
         select: {
           id: true,
-          consultantProfileId: true,
-          consultantSharePaise: true,
-          refundedShareAmount: true,
+          expertProfileId: true,
+          expertSharePaise: true,
+          refundedSharePaise: true,
           status: true,
           payoutId: true,
           payout: {
             select: {
               status: true,
-              amount: true,
-              tdsDeducted: true,
+              amountPaise: true,
+              tdsAmountPaise: true,
               clawbackInitiatedAt: true,
             },
           },
@@ -1107,7 +1127,9 @@ async function reverseFreeCreditSettlement(
   const discountBack =
     promoLegs > 0
       ? 0
-      : fundingStage(payment.originalAmount + (payment.taxAmount ?? 0));
+      : fundingStage(
+          payment.originalAmountPaise + (payment.taxAmountPaise ?? 0),
+        );
 
   await mintConsumerCreditNote(tx, {
     paymentId: input.paymentId,
@@ -1129,10 +1151,7 @@ async function reverseFreeCreditSettlement(
   const consultantClawbacks = new Map<string, PendingConsultantClawback>();
   for (const earnings of payment.earnings) {
     // The row's refunded total is what is already posted; the final stage asks its exact unreversed rest.
-    const delta = stage(
-      earnings.consultantSharePaise,
-      earnings.refundedShareAmount,
-    );
+    const delta = stage(earnings.expertSharePaise, earnings.refundedSharePaise);
     // #CASC — the shared writer repeats the cap and legal-source predicate in
     // the WHERE and asserts the transition itself, so a concurrent refund wins.
     const reversal = await applyCappedEarningReversal(tx, earnings, delta);
@@ -1141,7 +1160,7 @@ async function reverseFreeCreditSettlement(
       console.warn(
         `Earnings ${earnings.id}: credit-funded cancel CAS lost, ` +
           `${reversal.reversedPaise} paise applied of ${delta} ` +
-          `(${reversal.refundedShareAmount}/${earnings.consultantSharePaise}).`,
+          `(${reversal.refundedSharePaise}/${earnings.expertSharePaise}).`,
       );
     }
     if (earnings.payoutId && reversal.reversedPaise > 0) {
@@ -1150,10 +1169,10 @@ async function reverseFreeCreditSettlement(
       // APPLIED paise; skipped at 0 so a refused CAS nets no withholding out.
       await recordTdsReversal(tx, {
         payoutId: earnings.payoutId,
-        consultantProfileId: earnings.consultantProfileId,
+        expertProfileId: earnings.expertProfileId,
         earningsId: earnings.id,
         refundAmountPaise: reversal.reversedPaise,
-        paymentAmountPaise: earnings.consultantSharePaise,
+        paymentAmountPaise: earnings.expertSharePaise,
         refundId: input.refundId,
       });
     }
@@ -1265,7 +1284,7 @@ async function reverseFreeCreditSettlement(
     (s, o) => s + (appliedByOrgEarning.get(o.id) ?? 0),
     0,
   );
-  const taxPaise = payment.taxAmount ?? 0;
+  const taxPaise = payment.taxAmountPaise ?? 0;
   const gstRev =
     taxPaise > 0 && isPastGstCreditNoteCutoff(payment.createdAt)
       ? 0
@@ -1284,8 +1303,8 @@ async function reverseFreeCreditSettlement(
     if (delta > 0) {
       debits.push({
         account: {
-          kind: "CONSULTANT_PAYABLE",
-          consultantProfileId: earnings.consultantProfileId,
+          kind: "EXPERT_PAYABLE",
+          expertProfileId: earnings.expertProfileId,
         },
         direction: "DEBIT",
         amountPaise: delta,
@@ -1385,12 +1404,9 @@ async function refundInternalFundedPayment(
       id: true,
       userId: true,
       organizationId: true,
-      amount: true,
-      currency: true,
+      amountPaise: true,
       paymentStatus: true,
       paymentGateway: true,
-      displayCurrencyAtCheckout: true,
-      exchangeRateAtCheckout: true,
     },
   });
   if (!payment) {
@@ -1430,7 +1446,8 @@ async function refundInternalFundedPayment(
           select: { amountPaise: true },
         });
         const refundable =
-          payment.amount - priorRefunds.reduce((a, r) => a + r.amountPaise, 0);
+          payment.amountPaise -
+          priorRefunds.reduce((a, r) => a + r.amountPaise, 0);
         if (refundable <= 0) {
           throw new RefundValidationError(
             `Payment ${payment.id} has no refundable balance`,
@@ -1464,10 +1481,10 @@ async function refundInternalFundedPayment(
           data: {
             paymentId: payment.id,
             amountPaise: requested,
-            currency: payment.currency,
             reason: input.reason,
             status: RefundStatus.PENDING,
             // No gateway ever mints an id for these, so the row owns its own.
+            // Random v4, not newId(): a unique placeholder for the gateway reference.
             refundId: `internal_${globalThis.crypto.randomUUID()}`,
             dedupeKey: input.dedupeKey ?? null,
             ...(input.supportRecommendationId
@@ -1478,8 +1495,6 @@ async function refundInternalFundedPayment(
                 }
               : {}),
             paymentGateway: payment.paymentGateway,
-            exchangeRateAtRefund: payment.exchangeRateAtCheckout,
-            displayCurrency: payment.displayCurrencyAtCheckout,
             metadata: {
               initiatedByUserId: input.initiatedByUserId ?? null,
               source: "internal-funded",
@@ -1510,7 +1525,7 @@ async function refundInternalFundedPayment(
           payment.id,
           tx,
           requested,
-          payment.amount,
+          payment.amountPaise,
           refundRow.id,
         );
 

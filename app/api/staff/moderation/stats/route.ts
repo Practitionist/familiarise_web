@@ -8,6 +8,7 @@ import prisma from "@/lib/prisma";
 import {
   PENDING_CONSULTANT_VERIFICATION_WHERE,
   PENDING_REPORT_WHERE,
+  REPORTED_REVIEW_WHERE,
 } from "@/lib/backoffice/queue-predicates";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
@@ -54,17 +55,11 @@ export async function GET(req: NextRequest) {
             resolvedAt: { gte: startOfToday },
           },
         }),
-        prisma.consultantProfileVerification.count({
+        prisma.expertProfileVerification.count({
           where: PENDING_CONSULTANT_VERIFICATION_WHERE,
         }),
-        // "Reviews to Check" is a moderation queue, and a review only enters
-        // one by being reported — `ConsultantReview` carries no status, flag
-        // or moderatedAt column of its own. This used to be an unfiltered
-        // count of every review row ever written, which is not a queue and
-        // would never reach zero.
-        prisma.moderationReport.count({
-          where: { status: "PENDING", type: "REVIEW" },
-        }),
+        // The same rows the Reported reviews tab lists, so the two agree.
+        prisma.expertReview.count({ where: REPORTED_REVIEW_WHERE }),
       ]);
 
     // Get report type breakdown

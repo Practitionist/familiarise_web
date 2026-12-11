@@ -119,8 +119,8 @@ if (
 ### Why Signature Verification Alone Is Not Enough
 
 1. **The signature covers only `(order_id, payment_id)`** — it says nothing about the captured `amount`, `notes`, or whether the payment is `"captured"` vs still `"authorized"`.
-2. Therefore, `/api/checkout/verify-signature` fetches the authoritative payment from Razorpay (`await razorpayClient.payments.fetch(razorpay_payment_id)`), parses it through `razorpayFetchedPaymentSchema`, verifies `gatewayPayment.status === "captured"`, and passes `gatewayPayment.amount` and `gatewayPayment.notes` into `routeCapturedPayment`.
-3. Inside `handlePaymentSuccess`, the **capture-amount parity check** verifies that `capturedAmountPaise === payment.amount` before confirming the booking or crediting any wallet/invoice.
+2. Therefore, `/api/checkout/verify-signature` fetches the authoritative payment from Razorpay (`await razorpayClient.payments.fetch(razorpay_payment_id)`), parses it through `razorpayFetchedPaymentSchema`, verifies `gatewayPayment.status === "captured"`, and passes `gatewayPayment.amount` (as `amountPaise`) and `gatewayPayment.notes` into `routeCapturedPayment`.
+3. Inside `handlePaymentSuccess`, the **capture-amount parity check** verifies that `capturedAmountPaise === payment.amountPaise` before confirming the booking or crediting any wallet/invoice.
 
 ---
 
@@ -146,5 +146,5 @@ Razorpay Orders have **no cancel endpoint** (`orders` remain in `created` or `at
 
 ## 7. GST & Tax Invoicing Note
 
-- Our checkout pricing (`determineTax` in [`lib/payments/tax/tax-engine.ts`](../../../../../lib/payments/tax/tax-engine.ts), SAC `999293`) adds **18% GST** on top of the base price for Indian buyers (and for non-Indian buyers when `hasValidPlatformLut()` is `false`), or charges **0% GST** for international exports under a valid platform LUT (`buyerCountry !== "IN"` with `hasValidPlatformLut()`). Never back-calculate GST from a gross total with `amount / 1.18`.
+- Our checkout pricing (`determineTax` in [`lib/payments/tax/tax-engine.ts`](../../../../../lib/payments/tax/tax-engine.ts), SAC `999293`) adds **18% GST** on top of the base price for every buyer once the platform is GST-registered, and nothing before; every consumer is taxed as a buyer in India. Never back-calculate GST from a gross total with `amount / 1.18`.
 - **Never use `razorpay.invoices.create()` (`POST /v1/invoices`) for GST invoices**: official Razorpay docs explicitly state _"You can only create non-GST Invoices via APIs"_ (`tax_rate`, `sac_code`, `hsn_code` cannot be set via API). See [`gst-invoicing.md`](gst-invoicing.md).

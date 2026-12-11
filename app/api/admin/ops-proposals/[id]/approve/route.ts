@@ -16,6 +16,7 @@ import {
 import { reportSentryError } from "@/lib/observability/report";
 import { POST as refundIssue } from "@/app/api/admin/refunds/issue/route";
 import { POST as legacyRefund } from "@/app/api/admin/refunds/route";
+import { POST as parkedCaptureRefund } from "@/app/api/admin/refunds/parked-capture/route";
 import { POST as invoiceVoid } from "@/app/api/admin/organizations/[orgId]/invoices/[invoiceId]/void/route";
 import { POST as invoiceIssue } from "@/app/api/admin/organizations/[orgId]/invoices/[invoiceId]/issue/route";
 import { POST as invoiceBankTransfer } from "@/app/api/admin/organizations/[orgId]/invoices/[invoiceId]/payments/route";
@@ -31,6 +32,7 @@ const PROPOSABLE_DOORS: ReadonlyMap<string, ProposableOpsDoor> = new Map(
   [
     refundIssue,
     legacyRefund,
+    parkedCaptureRefund,
     invoiceVoid,
     invoiceIssue,
     invoiceBankTransfer,

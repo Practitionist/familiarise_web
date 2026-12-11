@@ -117,7 +117,6 @@ interface TurnResult {
   resolved: boolean;
   accepted?: boolean;
   actions: SupportAction[];
-  outcomeId?: string | null;
   replyByAt?: string | null;
   threadId?: string;
   appointmentOccurrenceId?: string | null;
@@ -301,14 +300,12 @@ export function supportHandoffIndex(
 /** What one thread's page shows beyond its messages: the last answer's cards and reply-by line, and the turns that did not send. */
 type ThreadPage = {
   actions: SupportAction[];
-  outcomeId: string | null;
   replyByAt: string | null;
   failedTurns: Record<string, { body: string; vars: TurnVars }>;
 };
 
 const EMPTY_PAGE: ThreadPage = {
   actions: [],
-  outcomeId: null,
   replyByAt: null,
   failedTurns: {},
 };
@@ -340,7 +337,6 @@ export function useSupportThread(
   const queryKey: ThreadKey = supportKeys.thread(appointmentId, occurrenceId);
   const {
     actions: lastActions,
-    outcomeId: lastOutcomeId,
     replyByAt: lastReplyByAt,
     failedTurns,
   } = pages[hashKey(queryKey)] ?? EMPTY_PAGE;
@@ -486,9 +482,6 @@ export function useSupportThread(
         patchPage(sentFrom, (page) => ({
           ...page,
           actions: result.actions ?? [],
-          ...(result.outcomeId !== undefined && {
-            outcomeId: result.outcomeId ?? null,
-          }),
           ...(result.replyByAt !== undefined && {
             replyByAt: result.replyByAt ?? null,
           }),
@@ -657,6 +650,7 @@ export function useSupportThread(
         {
           ...vars,
           binding,
+          // Random v4, not newId(): an idempotency key.
           clientTurnId: vars.clientTurnId ?? crypto.randomUUID(),
         },
         { onSettled: () => (inFlight.current = false) },
@@ -720,7 +714,6 @@ export function useSupportThread(
     failedTurns,
     retryTurn,
     lastActions,
-    lastOutcomeId,
     // Null once the team has replied or the case is settled: no reply is owed then.
     waitingLine:
       isHuman &&

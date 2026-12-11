@@ -113,8 +113,6 @@ export const availabilityGridLimiter = makeLimiter(
   "1 m",
   "rl:availability-grid",
 );
-/** 30 per minute per IP — GET /api/currency */
-export const currencyLimiter = makeLimiter(30, "1 m", "rl:currency");
 /** 30 per minute — GET /api/participants/{class,webinar}/[id] */
 export const participantReadLimiter = makeLimiter(30, "1 m", "rl:participants");
 /** 10 per minute — event mutations: /api/bookings/* POST/PATCH */

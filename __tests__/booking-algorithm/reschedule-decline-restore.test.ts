@@ -48,7 +48,7 @@ interface NotifyRow {
     organizationId: string | null;
     appointmentType: string;
     consultation: unknown;
-    subscription: unknown;
+    mentorship: unknown;
   };
 }
 
@@ -63,12 +63,12 @@ interface Store {
     createdAt: Date;
     appointment: {
       consultationId: string | null;
-      subscriptionId: string | null;
+      mentorshipId: string | null;
     };
   };
   slots: SlotRow[];
   consultation: { id: string; status: string } | null;
-  subscription: { id: string; status: string } | null;
+  mentorship: { id: string; status: string } | null;
   /** The from-status on the reschedule's PENDING re-stamp; undefined = no row. */
   origin?: string;
   notify: NotifyRow;
@@ -143,14 +143,14 @@ function makeTx() {
         return { count: 1 };
       }),
     },
-    subscription: {
+    mentorship: {
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
-        state.subscription && state.subscription.id === where.id
-          ? { status: state.subscription.status }
+        state.mentorship && state.mentorship.id === where.id
+          ? { status: state.mentorship.status }
           : null,
       ),
       updateMany: jest.fn(async ({ where, data }: StatusCas) => {
-        const row = state.subscription;
+        const row = state.mentorship;
         if (!row || row.id !== where.id) return { count: 0 };
         if (where.status?.in && !where.status.in.includes(row.status)) {
           return { count: 0 };
@@ -175,7 +175,7 @@ function snapshot() {
     request: { ...state.request },
     slots: state.slots.map((s) => ({ ...s })),
     consultation: state.consultation ? { ...state.consultation } : null,
-    subscription: state.subscription ? { ...state.subscription } : null,
+    mentorship: state.mentorship ? { ...state.mentorship } : null,
   };
 }
 
@@ -183,7 +183,7 @@ function rollback(saved: ReturnType<typeof snapshot>) {
   state.request = saved.request;
   state.slots = saved.slots;
   state.consultation = saved.consultation;
-  state.subscription = saved.subscription;
+  state.mentorship = saved.mentorship;
 }
 
 /** Run one transaction on a fresh tx stub, restoring the store if it throws. */
@@ -317,7 +317,7 @@ function consultationSide() {
     requestedBy: { user: { id: INITIATOR, name: "Consultee" } },
     consultationPlan: {
       title: "Plan",
-      consultantProfile: { user: { id: CONSULTANT, name: "Consultant" } },
+      expertProfile: { user: { id: CONSULTANT, name: "Consultant" } },
     },
   };
 }
@@ -326,7 +326,7 @@ function seed(
   overrides: Partial<{
     slots: SlotRow[];
     consultationId: string | null;
-    subscriptionId: string | null;
+    mentorshipId: string | null;
     consultationStatus: string;
     subscriptionStatus: string;
     origin: string;
@@ -338,7 +338,7 @@ function seed(
     overrides.consultationId === undefined
       ? "cons-1"
       : overrides.consultationId;
-  const subscriptionId = overrides.subscriptionId ?? null;
+  const subscriptionId = overrides.mentorshipId ?? null;
   const releasedOccurrenceIds = slots.map((s) => s.id);
 
   state = {
@@ -350,7 +350,7 @@ function seed(
       appointmentId: "appt-1",
       openForAppointmentId: "appt-1",
       createdAt: at("2026-09-19T10:00:00Z"),
-      appointment: { consultationId, subscriptionId },
+      appointment: { consultationId, mentorshipId: subscriptionId },
     },
     slots,
     // The common case: the request was APPROVED when the reschedule opened.
@@ -361,7 +361,7 @@ function seed(
           status: overrides.consultationStatus ?? "PENDING",
         }
       : null,
-    subscription: subscriptionId
+    mentorship: subscriptionId
       ? {
           id: subscriptionId,
           status: overrides.subscriptionStatus ?? "PENDING",
@@ -371,14 +371,14 @@ function seed(
       appointment: {
         id: "appt-1",
         organizationId: null,
-        appointmentType: consultationId ? "CONSULTATION" : "SUBSCRIPTION",
+        appointmentType: consultationId ? "CONSULTATION" : "MENTORSHIP",
         consultation: consultationId ? consultationSide() : null,
-        subscription: subscriptionId
+        mentorship: subscriptionId
           ? {
               requestedBy: { user: { id: INITIATOR, name: "Consultee" } },
-              subscriptionPlan: {
+              mentorshipPlan: {
                 title: "Plan",
-                consultantProfile: {
+                expertProfile: {
                   user: { id: CONSULTANT, name: "Consultant" },
                 },
               },
@@ -396,7 +396,7 @@ function seed(
       ...state.request,
       appointment: {
         consultationId,
-        subscriptionId,
+        mentorshipId: subscriptionId,
         ...state.notify.appointment,
       },
     }),
@@ -653,7 +653,7 @@ describe("a decline restores the booking it declined to move", () => {
   it("restores a whole subscription's released sessions too", async () => {
     seed({
       consultationId: null,
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       slots: [session("s1", 2), session("s2", 1, "2026-10-08T09:00:00.000Z")],
     });
 
@@ -662,7 +662,7 @@ describe("a decline restores the booking it declined to move", () => {
       "SCHEDULED",
       "SCHEDULED",
     ]);
-    expect(state.subscription?.status).toBe("APPROVED");
+    expect(state.mentorship?.status).toBe("APPROVED");
   });
 
   it("tells the counterparty their original time is back", async () => {

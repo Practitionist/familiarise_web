@@ -40,13 +40,13 @@ async function bothReads(host: SeededHost) {
   sessionUser.current = { id: host.userId };
   const res = await canSwitch(
     new NextRequest(
-      `http://localhost/api/user/consultants/${host.consultantProfileId}/can-switch-schedule`,
+      `http://localhost/api/user/consultants/${host.expertProfileId}/can-switch-schedule`,
     ),
-    { params: Promise.resolve({ id: host.consultantProfileId }) },
+    { params: Promise.resolve({ id: host.expertProfileId }) },
   );
   const route = (await res.json()) as { canSwitch: boolean; details?: string };
   const inTx = await prisma.$transaction((tx) =>
-    checkActiveAppointments(host.consultantProfileId, tx, "scheduleSwitch"),
+    checkActiveAppointments(host.expertProfileId, tx, "scheduleSwitch"),
   );
   expect(route.canSwitch).toBe(!inTx.hasActive);
   expect(route.details).toBe(inTx.details);
@@ -58,9 +58,9 @@ async function seedClass(host: SeededHost, starts: Date[]) {
   const plan = await prisma.classPlan.create({
     data: {
       title: "Database tier class",
-      price: BigInt(10_000),
+      pricePaise: BigInt(10_000),
       totalSessions: Math.max(starts.length, 1),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const cls = await prisma.class.create({
@@ -77,7 +77,7 @@ async function seedClass(host: SeededHost, starts: Date[]) {
       startsAt,
       endsAt: new Date(startsAt.getTime() + HOUR_MS),
       isTentative: false,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       completionStatus: "COMPLETED" as const,
     })),
   });

@@ -1,9 +1,13 @@
-import { readJsonBody } from "@/lib/api/parse";
+import {
+  openOneOnOnePlanCreate,
+  oneOnOnePlanListResponse,
+  readOneOnOnePlanList,
+} from "@/lib/api/plans/one-on-one-plan-request";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
 import { planConsultantSelect } from "@/lib/api/plans/consultant-projection";
 import { NextRequest, NextResponse } from "next/server";
-import { SubscriptionPlanSchema } from "@/schemas/plans";
+import { SubscriptionPlanBodySchema } from "@/schemas/plans";
 import { planPublishFeasibility } from "@/lib/booking/feasibility";
 import { MAX_SUBSCRIPTION_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 import {
@@ -11,56 +15,30 @@ import {
   faqCreateNested,
   planContentInclude,
 } from "@/lib/api/plans/content";
-import { findOrCreateTopics, transformTopicsToStrings } from "@/lib/topics";
+import { findOrCreateTopics } from "@/lib/topics";
+import { planJson } from "@/lib/api/plans/plan-json";
 import { subscriptionPlanTotals } from "@/lib/booking/entitlement";
-import {
-  oneOnOnePlanListCacheHeaders,
-  oneOnOnePlanListWhere,
-} from "@/lib/api/plans/visibility";
+
 import { getMinTrialPriceInPaise } from "@/lib/trials/pricing-config";
 import {
   assertSubscriptionPlanFloor,
   planEditRefusal,
 } from "@/lib/api/plans/plan-edit-guard";
 
-import { getSession } from "@/lib/auth-server";
 import * as Sentry from "@sentry/nextjs";
 export async function GET(request: NextRequest) {
   try {
-    const { searchParams } = new URL(request.url);
-    const consultantId = searchParams.get("consultantId");
-    // Bounded: see consultations GET — no caller asks for more than 10.
-    const page = Math.max(
-      1,
-      Number.parseInt(searchParams.get("page") || "1") || 1,
-    );
-    const limit = Math.min(
-      50,
-      Math.max(1, Number.parseInt(searchParams.get("limit") || "10") || 10),
-    );
-    const skip = (page - 1) * limit;
-
-    // #726 — public marketplace must not surface ORG_ONLY plans; #1527 Q4 —
-    // nor drafts, except to the owner's planner (the only consultantId caller).
-    // A failed session read degrades to the public list, never a 500.
-    const viewer = consultantId
-      ? await getSession().catch((error: unknown) => {
-          Sentry.captureException(error, { tags: { subsystem: "plans" } });
-          return null;
-        })
-      : null;
-    const where = oneOnOnePlanListWhere(
-      consultantId,
-      viewer?.user?.consultantProfileId,
-    );
+    const list = await readOneOnOnePlanList(new URL(request.url).searchParams);
+    const { where, skip, limit } = list;
 
     const [subscriptionPlans, total] = await Promise.all([
-      prisma.subscriptionPlan.findMany({
+      prisma.mentorshipPlan.findMany({
+        relationLoadStrategy: "join",
         where,
         include: {
-          consultantProfile: { select: planConsultantSelect },
+          expertProfile: { select: planConsultantSelect },
           topics: true,
-          subscriptionContents: {
+          mentorshipContents: {
             orderBy: { order: "asc" },
           },
           // The offering editor hydrates from this list and PUTs the whole FAQ
@@ -70,28 +48,13 @@ export async function GET(request: NextRequest) {
         skip,
         take: limit,
       }),
-      prisma.subscriptionPlan.count({ where }),
+      prisma.mentorshipPlan.count({ where }),
     ]);
 
     // Transform topics from objects to strings
-    const transformedPlans = subscriptionPlans.map(transformTopicsToStrings);
+    const transformedPlans = subscriptionPlans.map(planJson);
 
-    return NextResponse.json(
-      {
-        data: transformedPlans,
-        meta: {
-          total,
-          page,
-          limit,
-          totalPages: Math.ceil(total / limit),
-        },
-      },
-      {
-        status: 200,
-        // Public marketplace list — CDN-cached like the sibling plan lists.
-        headers: oneOnOnePlanListCacheHeaders(consultantId),
-      },
-    );
+    return oneOnOnePlanListResponse(transformedPlans, list, total);
   } catch (error) {
     console.error("Error fetching subscription plans:", error);
     Sentry.captureException(
@@ -107,47 +70,12 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    // Authentication check
-    const session = await getSession();
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 },
-      );
-    }
-
-    const read = await readJsonBody(request);
-    if (read.error) return read.error;
-    const body = read.body;
-    const { consultantProfileId, ...planData } = body;
-
-    if (!consultantProfileId) {
-      return NextResponse.json(
-        { error: "Consultant profile ID is required" },
-        { status: 400 },
-      );
-    }
-
-    // Verify ownership - user must own this consultant profile
-    const consultantProfile = await prisma.consultantProfile.findFirst({
-      where: {
-        id: consultantProfileId,
-        userId: session.user.id,
-      },
-    });
-
-    if (!consultantProfile) {
-      return NextResponse.json(
-        {
-          error:
-            "You do not have permission to create plans for this consultant profile",
-        },
-        { status: 403 },
-      );
-    }
+    const opened = await openOneOnOnePlanCreate(request);
+    if (!opened.ok) return opened.response;
+    const { expertProfileId: consultantProfileId, planData } = opened;
 
     // Validate input with Zod schema
-    const validationResult = SubscriptionPlanSchema.safeParse(planData);
+    const validationResult = SubscriptionPlanBodySchema.safeParse(planData);
     if (!validationResult.success) {
       return NextResponse.json(
         {
@@ -167,16 +95,15 @@ export async function POST(request: NextRequest) {
     // Sessions = weeks × sessions a week; a weeks plan derives its months.
     const sessionDurationInHours = validatedData.sessionDurationInHours ?? 1.0;
     const durationInWeeks = validatedData.durationInWeeks ?? null;
-    const { durationInMonths, totalSessions, totalHours } =
-      subscriptionPlanTotals({
-        sessionsPerWeek: validatedData.sessionsPerWeek || 1,
-        durationInMonths: validatedData.durationInMonths,
-        durationInWeeks,
-        sessionDurationInHours,
-      });
+    const { durationInMonths, totalSessions } = subscriptionPlanTotals({
+      sessionsPerWeek: validatedData.sessionsPerWeek || 1,
+      durationInMonths: validatedData.durationInMonths,
+      durationInWeeks,
+      sessionDurationInHours,
+    });
 
     assertSubscriptionPlanFloor({
-      pricePaise: Math.round(validatedData.price),
+      pricePaise: Math.round(validatedData.pricePaise),
       sessionDurationInHours,
       totalSessions,
       durationInWeeks,
@@ -184,7 +111,7 @@ export async function POST(request: NextRequest) {
 
     // A published plan must be deliverable from the expert's published hours.
     const feasibility = await planPublishFeasibility(prisma, {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       sessionsPerWeek: validatedData.sessionsPerWeek,
       sessionMinutes: Math.round(sessionDurationInHours * 60),
       perDayCap: MAX_SUBSCRIPTION_SESSIONS_PER_DAY,
@@ -200,11 +127,11 @@ export async function POST(request: NextRequest) {
     // checkout is wired (the wiring PR flips the default to ₹100).
     const trialEnabled = validatedData.trialEnabled ?? false;
     const trialDurationMinutes = validatedData.trialDurationMinutes ?? 30;
-    const trialPriceInPaise = validatedData.trialPriceInPaise ?? 0;
+    const trialPricePaise = validatedData.trialPricePaise ?? 0;
 
     if (trialEnabled) {
       const floor = await getMinTrialPriceInPaise();
-      if (trialPriceInPaise < floor) {
+      if (trialPricePaise < floor) {
         return NextResponse.json(
           { error: `Trial price must be at least ₹${floor / 100}` },
           { status: 400 },
@@ -213,7 +140,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Handle subscription contents (roadmap)
-    const subscriptionContents = body.subscriptionContents as
+    const subscriptionContents = planData.mentorshipContents as
       | Array<{
           title: string;
           description: string;
@@ -226,18 +153,16 @@ export async function POST(request: NextRequest) {
         }>
       | undefined;
 
-    const newSubscriptionPlan = await prisma.subscriptionPlan.create({
+    const newSubscriptionPlan = await prisma.mentorshipPlan.create({
       data: {
         title: validatedData.title,
         description: validatedData.description,
         durationInMonths,
         durationInWeeks,
-        price: Math.round(validatedData.price),
-        priceCurrency: validatedData.priceCurrency,
+        pricePaise: Math.round(validatedData.pricePaise),
         sessionsPerWeek: validatedData.sessionsPerWeek,
         sessionDurationInHours,
         totalSessions,
-        totalHours,
         emailSupport: validatedData.emailSupport,
         language: validatedData.language,
         level: validatedData.level,
@@ -253,13 +178,13 @@ export async function POST(request: NextRequest) {
         status: validatedData.status,
         trialEnabled,
         trialDurationMinutes,
-        trialPriceInPaise,
-        consultantProfile: { connect: { id: consultantProfileId } },
+        trialPricePaise,
+        expertProfile: { connect: { id: consultantProfileId } },
         topics:
           topicIds.length > 0
             ? { connect: topicIds.map((id) => ({ id })) }
             : undefined,
-        subscriptionContents:
+        mentorshipContents:
           subscriptionContents && subscriptionContents.length > 0
             ? curriculumCreateNested(
                 subscriptionContents.map((c) => ({
@@ -270,10 +195,10 @@ export async function POST(request: NextRequest) {
             : undefined,
       },
       include: {
-        consultantProfile: PROFILE_OWNER_SELECT,
+        expertProfile: PROFILE_OWNER_SELECT,
         topics: true,
         faqs: { orderBy: { order: "asc" } },
-        subscriptionContents: {
+        mentorshipContents: {
           orderBy: { order: "asc" },
         },
       },
@@ -282,7 +207,7 @@ export async function POST(request: NextRequest) {
     // Transform topics to strings in response
     return NextResponse.json(
       {
-        data: transformTopicsToStrings(newSubscriptionPlan),
+        data: planJson(newSubscriptionPlan),
         feasibilityWarnings: feasibility.warnings,
       },
       { status: 201 },

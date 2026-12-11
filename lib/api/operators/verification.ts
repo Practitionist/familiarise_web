@@ -43,14 +43,14 @@ export async function getVerificationQueue({
   status,
   paging: { page, limit, skip },
 }: OperatorVerificationFilters): Promise<OperatorVerificationResult> {
-  const where: Prisma.ConsultantProfileVerificationWhereInput = { status };
+  const where: Prisma.ExpertProfileVerificationWhereInput = { status };
 
   const [verifications, total, statusCounts] = await Promise.all([
-    prisma.consultantProfileVerification.findMany({
+    prisma.expertProfileVerification.findMany({
       relationLoadStrategy: "join",
       where,
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
             userId: true,
@@ -88,7 +88,7 @@ export async function getVerificationQueue({
                   },
                   orderBy: { issueDate: "desc" },
                 },
-                education: {
+                educations: {
                   select: {
                     id: true,
                     institution: true,
@@ -123,8 +123,8 @@ export async function getVerificationQueue({
       take: limit,
       skip,
     }),
-    prisma.consultantProfileVerification.count({ where }),
-    prisma.consultantProfileVerification.groupBy({
+    prisma.expertProfileVerification.count({ where }),
+    prisma.expertProfileVerification.groupBy({
       by: ["status"],
       _count: { id: true },
     }),
@@ -132,7 +132,7 @@ export async function getVerificationQueue({
 
   // Filter out verifications with missing profile data (defensive)
   const validVerifications = verifications.filter(
-    (v) => v.consultantProfile && v.consultantProfile.user,
+    (v) => v.expertProfile && v.expertProfile.user,
   );
 
   const formattedVerifications: VerificationItem[] = validVerifications.map(
@@ -146,26 +146,26 @@ export async function getVerificationQueue({
       // Flatten consultantProfile + user into the "consultant" shape the
       // frontend expects.
       consultant: {
-        profileId: v.consultantProfile.id,
-        userId: v.consultantProfile.user.id,
-        name: v.consultantProfile.user.name,
-        email: v.consultantProfile.user.email,
-        image: v.consultantProfile.user.image,
-        linkedinUrl: v.consultantProfile.user.linkedinUrl,
-        bio: v.consultantProfile.user.bio ?? null,
-        domain: v.consultantProfile.domain?.name ?? "",
-        subDomains: v.consultantProfile.subDomains.map((s) => ({
+        profileId: v.expertProfile.id,
+        userId: v.expertProfile.user.id,
+        name: v.expertProfile.user.name,
+        email: v.expertProfile.user.email,
+        image: v.expertProfile.user.image,
+        linkedinUrl: v.expertProfile.user.linkedinUrl,
+        bio: v.expertProfile.user.bio ?? null,
+        domain: v.expertProfile.domain?.name ?? "",
+        subDomains: v.expertProfile.subDomains.map((s) => ({
           id: s.id,
           name: s.name,
         })),
-        experience: v.consultantProfile.experience,
-        headline: v.consultantProfile.headline,
-        description: v.consultantProfile.description ?? null,
+        experience: v.expertProfile.experience,
+        headline: v.expertProfile.headline,
+        description: v.expertProfile.description ?? null,
         isVerified: v.status === "APPROVED",
         verificationStatus: v.status,
         // Map Prisma field names onto the shape the
         // `VerificationReviewModal` already consumes.
-        workExperiences: v.consultantProfile.user.workExperiences.map((w) => ({
+        workExperiences: v.expertProfile.user.workExperiences.map((w) => ({
           id: w.id,
           company: w.company,
           title: w.title,
@@ -173,7 +173,7 @@ export async function getVerificationQueue({
           endDate: w.endDate ? w.endDate.toISOString() : null,
           current: w.isCurrent,
         })),
-        education: v.consultantProfile.user.education.map((e) => ({
+        education: v.expertProfile.user.educations.map((e) => ({
           id: e.id,
           institution: e.institution,
           degree: e.degree,
@@ -181,7 +181,7 @@ export async function getVerificationQueue({
           startYear: e.startYear ?? 0,
           endYear: e.endYear ?? null,
         })),
-        certifications: v.consultantProfile.user.certifications.map((c) => ({
+        certifications: v.expertProfile.user.certifications.map((c) => ({
           id: c.id,
           name: c.name,
           issuer: c.issuingOrganization,

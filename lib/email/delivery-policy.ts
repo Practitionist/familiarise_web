@@ -10,7 +10,7 @@ export interface EmailDeliveryPolicy {
   category: PreferenceCategory | null;
 }
 
-/** The `FailedEmail` columns a policy is stored in. */
+/** The `EmailOutbox` columns a policy is stored in. */
 export interface EmailDeliveryColumns {
   deliveryUserId: string | null;
   deliveryCategory: PreferenceCategory | null;

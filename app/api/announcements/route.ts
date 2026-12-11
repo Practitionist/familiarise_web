@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { unstable_cache, revalidateTag } from "next/cache";
 import prisma from "@/lib/prisma";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 import { stagePages } from "@/lib/novu/outbox";
 import { bellAudience, MAX_BELL_AUDIENCE } from "@/lib/novu/policy";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
@@ -117,7 +117,7 @@ export async function POST(request: NextRequest) {
     // route accepted the call regardless.
     if (
       !hasBackofficePermission(
-        session.user.role as UserRole,
+        session.user.role as PlatformRole,
         "announcements.manage",
       )
     ) {

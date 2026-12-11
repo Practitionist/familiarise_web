@@ -83,7 +83,7 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
       where: {
         ...LIVE_TENTATIVE_SLOT,
         appointment: {
-          payment: {
+          payments: {
             some: {
               paymentStatus: PaymentStatus.SUCCEEDED,
             },
@@ -99,15 +99,15 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
           // `tentativeReason` column would let us reconcile all event types.
           OR: [
             { consultationId: { not: null } },
-            { subscriptionId: { not: null } },
+            { mentorshipId: { not: null } },
           ],
           NOT: {
             OR: [
               { consultation: { status: "PENDING" } },
-              { subscription: { status: "PENDING" } },
+              { mentorship: { status: "PENDING" } },
               // A capture parked for auto-refund (a double-booking loser) never confirms its slots.
               {
-                payment: {
+                payments: {
                   some: {
                     description: { startsWith: AUTO_REFUND_PENDING_PREFIX },
                   },
@@ -120,7 +120,7 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
       include: {
         appointment: {
           include: {
-            payment: { select: { id: true, paymentStatus: true } },
+            payments: { select: { id: true, paymentStatus: true } },
             consultation: { select: { id: true } },
           },
         },
@@ -221,7 +221,7 @@ function readDoubleBookingPage(
             NOT: {
               OR: [
                 { consultation: { status: "PENDING" } },
-                { subscription: { status: "PENDING" } },
+                { mentorship: { status: "PENDING" } },
               ],
             },
           },
@@ -239,7 +239,7 @@ function readDoubleBookingPage(
             include: {
               consultationPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     include: {
                       user: { select: { id: true, name: true, email: true } },
                     },
@@ -248,11 +248,11 @@ function readDoubleBookingPage(
               },
             },
           },
-          subscription: {
+          mentorship: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     include: {
                       user: { select: { id: true, name: true, email: true } },
                     },
@@ -265,7 +265,7 @@ function readDoubleBookingPage(
             include: {
               webinarPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     include: {
                       user: { select: { id: true, name: true, email: true } },
                     },
@@ -278,7 +278,7 @@ function readDoubleBookingPage(
             include: {
               classPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     include: {
                       user: { select: { id: true, name: true, email: true } },
                     },
@@ -289,7 +289,7 @@ function readDoubleBookingPage(
           },
           trial: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 include: {
                   user: { select: { id: true, name: true, email: true } },
                 },
@@ -376,7 +376,7 @@ async function detectDoubleBookings(): Promise<{
       Array<{
         slot: (typeof confirmedSlots)[0];
         consultantId: string;
-        consultantProfileId: string;
+        expertProfileId: string;
         consultantName: string;
       }>
     >();
@@ -385,23 +385,23 @@ async function detectDoubleBookings(): Promise<{
       // FIX #625: Resolve consultant from all 5 appointment types
       const {
         consultation,
-        subscription,
+        mentorship: subscription,
         webinar,
         class: classEvent,
         trial,
       } = slot.appointment;
 
-      const consultantProfile =
-        consultation?.consultationPlan.consultantProfile ||
-        subscription?.subscriptionPlan.consultantProfile ||
-        webinar?.webinarPlan.consultantProfile ||
-        classEvent?.classPlan.consultantProfile ||
-        trial?.consultantProfile;
+      const expertProfile =
+        consultation?.consultationPlan.expertProfile ||
+        subscription?.mentorshipPlan.expertProfile ||
+        webinar?.webinarPlan.expertProfile ||
+        classEvent?.classPlan.expertProfile ||
+        trial?.expertProfile;
 
-      if (!consultantProfile) continue;
+      if (!expertProfile) continue;
 
-      const consultantId = consultantProfile.user.id;
-      const consultantName = consultantProfile.user.name || "Unknown";
+      const consultantId = expertProfile.user.id;
+      const consultantName = expertProfile.user.name || "Unknown";
 
       if (!slotsByConsultant.has(consultantId)) {
         slotsByConsultant.set(consultantId, []);
@@ -409,7 +409,7 @@ async function detectDoubleBookings(): Promise<{
       slotsByConsultant.get(consultantId)!.push({
         slot,
         consultantId,
-        consultantProfileId: consultantProfile.id,
+        expertProfileId: expertProfile.id,
         consultantName,
       });
     }
@@ -458,12 +458,12 @@ async function detectDoubleBookings(): Promise<{
           if (!alreadyRecorded) {
             await recordSystemErrorSafe({
               category: "BOOKING",
-              summary: `double-booking detected for consultant ${current.consultantProfileId}`,
+              summary: `double-booking detected for consultant ${current.expertProfileId}`,
               err: new Error(
                 `Overlapping occurrences ${current.slot.id} / ${next.slot.id}`,
               ),
               context: {
-                consultantProfileId: current.consultantProfileId,
+                consultantProfileId: current.expertProfileId,
                 occurrenceIds: [current.slot.id, next.slot.id],
                 appointmentIds: doubleBooking.appointments,
               },
@@ -652,11 +652,4 @@ async function logParticipantDrift(): Promise<void> {
         },
       }),
   );
-}
-
-/**
- * Disconnect from database - call this when done
- */
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

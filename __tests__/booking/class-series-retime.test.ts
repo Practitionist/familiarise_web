@@ -52,8 +52,8 @@ const hosted = {
     classPlan: {
       id: "plan-1",
       title: "Spanish B1",
-      consultantProfileId: "profile-1",
-      consultantProfile: { user: { id: "host", name: "Priya" } },
+      expertProfileId: "profile-1",
+      expertProfile: { user: { id: "host", name: "Priya" } },
     },
   },
 } as unknown as HostedClass;
@@ -70,13 +70,13 @@ beforeEach(() => {
       id: "occ-1",
       startsAt: onGrid(72),
       endsAt: new Date(onGrid(72).getTime() + HOUR),
-      consultantProfileId: "profile-1",
+      expertProfileId: "profile-1",
     },
     {
       id: "occ-2",
       startsAt: onGrid(120),
       endsAt: new Date(onGrid(120).getTime() + HOUR),
-      consultantProfileId: "profile-1",
+      expertProfileId: "profile-1",
     },
   ]);
 });
@@ -110,6 +110,22 @@ it("refuses overlapping new times", async () => {
       actorUserId: "host",
     }),
   ).rejects.toMatchObject({ code: "EVENT_TIME_INVALID" });
+});
+
+it("refuses two new times at the same instant with the overlap message", async () => {
+  // What a client that skipped the scheduler's collision check would send.
+  const start = onGrid(200);
+  await expect(
+    retimeClassSeries({
+      hosted,
+      starts: [start, new Date(start.getTime())],
+      actorUserId: "host",
+    }),
+  ).rejects.toMatchObject({
+    code: "EVENT_TIME_INVALID",
+    message: "Two of the new times overlap. Space the sessions apart.",
+  });
+  expect(withEventCheckoutLock).not.toHaveBeenCalled();
 });
 
 it("refuses a class that isn't published", async () => {

@@ -17,7 +17,7 @@ import prisma from "@/lib/prisma";
 import { spendableCreditsWhere } from "@/lib/referrals/service";
 import { scopeToWhereOrgId, type Scope } from "@/lib/api/scope/parse";
 import { refundedPaise } from "@/lib/appointments/seat-payments";
-import { ORG_FUNDED_PAYMENT_METHODS } from "@/lib/payments/org-funded";
+import { notOrgFundedLegsWhere } from "@/lib/payments/org-funded";
 import {
   isSponsoredPayment,
   paymentDiscountBreakdown,
@@ -41,6 +41,11 @@ import {
   BUYER_PAYMENT_DISPLAY_SELECT,
   DISCOUNT_CODE_SUMMARY_SELECT,
 } from "@/lib/data/payments-select";
+import {
+  SETTLEMENT_CURRENCY,
+  withSettlementCurrency,
+  type SettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 /** A Date on the server seed, an ISO string after a JSON refetch. */
 type Stamp = Date | string;
@@ -55,9 +60,9 @@ export interface ConsulteePaymentRefund {
 
 export interface ConsulteePaymentRow {
   id: string;
-  amount: number;
-  originalAmount: number;
-  taxAmount: number;
+  amountPaise: number;
+  originalAmountPaise: number;
+  taxAmountPaise: number;
   currency: string;
   /** The raw `PaymentStatus`; the words a row shows come from the presentation. */
   status: string;
@@ -70,7 +75,12 @@ export interface ConsulteePaymentRow {
   planTitle: string;
   consultantName: string;
   organizationId: string | null;
-  discount: { code: string; type: string; value: number } | null;
+  discount: {
+    code: string;
+    type: string;
+    percentBps: number | null;
+    amountPaise: number | null;
+  } | null;
   /** Paise each pre-tax discount took off the list price. */
   discountBreakdown: PaymentDiscountBreakdown;
   refunds: ConsulteePaymentRefund[];
@@ -92,23 +102,23 @@ export interface ConsulteePaymentRow {
 
 export interface ConsulteeCreditRow {
   id: string;
-  amount: number;
+  amountPaise: number;
   source: string;
-  usedAmount: number;
-  remainingAmount: number;
+  usedAmountPaise: number;
+  remainingAmountPaise: number;
   expiresAt: Stamp | null;
   createdAt: Stamp;
 }
 
 export interface ConsulteeCreditUsageRow {
   id: string;
-  amount: number;
+  amountPaise: number;
   createdAt: Stamp;
   credit: { source: string };
   payment: {
     id: string;
-    amount: number;
-    currency: string;
+    amountPaise: number;
+    currency: SettlementCurrency;
     createdAt: Stamp;
   } | null;
 }
@@ -127,9 +137,8 @@ export interface ConsulteePaymentsPayload {
 const planSelect = {
   select: {
     title: true,
-    price: true,
-    priceCurrency: true,
-    consultantProfile: {
+    pricePaise: true,
+    expertProfile: {
       select: { user: { select: { name: true } } },
     },
   },
@@ -237,7 +246,7 @@ function historyWhere(
   // removed row (#781 §B), as the seat-payments read already treats it.
   return {
     userId,
-    user: { consulteeProfileId: consulteeId },
+    user: { learnerProfile: { id: consulteeId } },
     parentPaymentId: null,
     deletedAt: null,
     ...scopeToWhereOrgId(scope),
@@ -282,14 +291,14 @@ export function paymentRowSelect(userId: string) {
             consultationPlan: planSelect,
           },
         },
-        subscription: {
+        mentorship: {
           select: {
             status: true,
             requestedAt: true,
             bookingSource: true,
             // #1766 — the frozen entitlement drives the plan-size copy.
             sessionsTotal: true,
-            subscriptionPlan: {
+            mentorshipPlan: {
               select: { ...planSelect.select, totalSessions: true },
             },
           },
@@ -298,7 +307,7 @@ export function paymentRowSelect(userId: string) {
         class: { select: { status: true, classPlan: planSelect } },
         // The payer's own event seat, which the booking page reads too.
         participants: {
-          where: { ...liveParticipant(userId), role: "CONSULTEE" as const },
+          where: { ...liveParticipant(userId), role: "LEARNER" as const },
           select: { status: true },
           take: 1,
         },
@@ -307,8 +316,8 @@ export function paymentRowSelect(userId: string) {
             status: true,
             requestedAt: true,
             paymentDueAt: true,
-            subscriptionPlan: {
-              select: { ...planSelect.select, trialPriceInPaise: true },
+            mentorshipPlan: {
+              select: { ...planSelect.select, trialPricePaise: true },
             },
           },
         },
@@ -365,9 +374,9 @@ function toPaymentInput(
     consumerInvoice: p.consumerInvoice,
     legs: p.legs,
     refunds: p.refunds,
-    amount: p.amount,
-    taxAmount: p.taxAmount,
-    currency: p.currency,
+    amountPaise: p.amountPaise,
+    taxAmountPaise: p.taxAmountPaise,
+    currency: SETTLEMENT_CURRENCY,
     createdAt: p.createdAt,
     expiresAt: p.expiresAt,
     gatewayOrderMinted:
@@ -378,8 +387,8 @@ function toPaymentInput(
 function planRow(a: Lifecycle | null) {
   return (
     a?.consultation?.consultationPlan ??
-    a?.subscription?.subscriptionPlan ??
-    a?.trial?.subscriptionPlan ??
+    a?.mentorship?.mentorshipPlan ??
+    a?.trial?.mentorshipPlan ??
     a?.webinar?.webinarPlan ??
     a?.class?.classPlan ??
     null
@@ -390,8 +399,7 @@ export function toRow(p: PaymentRecord): ConsulteePaymentRow {
   const a = p.appointment;
   const request = a ? lifecycleOf(a) : null;
   const plan = planRow(a);
-  const consultantName =
-    plan?.consultantProfile?.user?.name ?? "The consultant";
+  const consultantName = plan?.expertProfile?.user?.name ?? "The consultant";
   const source = a ? bookingSourceOf(a) : null;
   const holdExpiresAt = holdDeadlineOf({
     payments: [p],
@@ -419,10 +427,10 @@ export function toRow(p: PaymentRecord): ConsulteePaymentRow {
   };
   return {
     id: p.id,
-    amount: p.amount,
-    originalAmount: p.originalAmount,
-    taxAmount: p.taxAmount,
-    currency: p.currency,
+    amountPaise: p.amountPaise,
+    originalAmountPaise: p.originalAmountPaise,
+    taxAmountPaise: p.taxAmountPaise,
+    currency: SETTLEMENT_CURRENCY,
     status: p.paymentStatus,
     paymentMethod: p.paymentMethod,
     paymentGateway: p.paymentGateway,
@@ -436,7 +444,8 @@ export function toRow(p: PaymentRecord): ConsulteePaymentRow {
       ? {
           code: p.discountCode.code,
           type: p.discountCode.discountType,
-          value: p.discountCode.discountValue,
+          percentBps: p.discountCode.percentBps,
+          amountPaise: p.discountCode.amountPaise,
         }
       : null,
     discountBreakdown: paymentDiscountBreakdown({
@@ -489,14 +498,22 @@ export async function readConsulteePayments(args: {
       // so total − used = remaining.
       prisma.referralCredit.aggregate({
         where: spendableCreditsWhere(userId),
-        _sum: { amount: true, usedAmount: true, remainingAmount: true },
+        _sum: {
+          amountPaise: true,
+          usedAmountPaise: true,
+          remainingAmountPaise: true,
+        },
       }),
       prisma.referralCreditUsage.findMany({
         where: { credit: { userId } },
         include: {
           credit: { select: { source: true } },
           payment: {
-            select: { id: true, amount: true, currency: true, createdAt: true },
+            select: {
+              id: true,
+              amountPaise: true,
+              createdAt: true,
+            },
           },
         },
         orderBy: { createdAt: "desc" },
@@ -513,12 +530,15 @@ export async function readConsulteePayments(args: {
     total,
     page: query.page,
     pageSize: query.pageSize,
-    credits,
-    creditUsages,
+    credits: credits.map(withSettlementCurrency),
+    creditUsages: creditUsages.map((u) => ({
+      ...u,
+      payment: u.payment && withSettlementCurrency(u.payment),
+    })),
     creditSummary: {
-      total: sum(creditAgg._sum.amount),
-      used: sum(creditAgg._sum.usedAmount),
-      remaining: sum(creditAgg._sum.remainingAmount),
+      total: sum(creditAgg._sum.amountPaise),
+      used: sum(creditAgg._sum.usedAmountPaise),
+      remaining: sum(creditAgg._sum.remainingAmountPaise),
     },
   };
 }
@@ -553,16 +573,15 @@ export async function readConsulteeMoneySummary(args: {
     prisma.payment.findMany({
       where: {
         userId,
-        user: { consulteeProfileId: consulteeId },
+        user: { learnerProfile: { id: consulteeId } },
         parentPaymentId: null,
         deletedAt: null,
         paymentStatus: "SUCCEEDED",
         createdAt: { gte: since },
-        paymentMethod: { notIn: ORG_FUNDED_PAYMENT_METHODS },
+        ...notOrgFundedLegsWhere(),
       },
       select: {
-        amount: true,
-        currency: true,
+        amountPaise: true,
         refunds: {
           where: { deletedAt: null, status: "SUCCEEDED" },
           select: { amountPaise: true, status: true },
@@ -571,13 +590,13 @@ export async function readConsulteeMoneySummary(args: {
     }),
     prisma.referralCredit.aggregate({
       where: spendableCreditsWhere(userId),
-      _sum: { remainingAmount: true },
+      _sum: { remainingAmountPaise: true },
     }),
   ]);
   const byCurrency = new Map<string, number>();
   for (const p of paid) {
-    const currency = p.currency || "INR";
-    const net = Number(p.amount) - refundedPaise(p);
+    const currency = SETTLEMENT_CURRENCY;
+    const net = Number(p.amountPaise) - refundedPaise(p);
     byCurrency.set(currency, (byCurrency.get(currency) ?? 0) + net);
   }
   return {
@@ -585,7 +604,7 @@ export async function readConsulteeMoneySummary(args: {
       currency,
       paise,
     })),
-    creditBalancePaise: Number(creditAgg._sum.remainingAmount ?? 0),
+    creditBalancePaise: Number(creditAgg._sum.remainingAmountPaise ?? 0),
   };
 }
 
@@ -617,7 +636,6 @@ export async function readConsulteeFailedRefunds(
     },
     select: {
       amountPaise: true,
-      currency: true,
       createdAt: true,
       payment: {
         select: {
@@ -641,6 +659,6 @@ export async function readConsulteeFailedRefunds(
     .map((r) => ({
       paymentId: r.payment.parentPaymentId ?? r.payment.id,
       amountPaise: Number(r.amountPaise),
-      currency: r.currency,
+      currency: SETTLEMENT_CURRENCY,
     }));
 }

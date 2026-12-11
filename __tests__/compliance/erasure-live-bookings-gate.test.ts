@@ -86,11 +86,16 @@ jest.mock("../../lib/prisma", () => {
           userId: "learner-1",
           status: "PENDING",
         })),
-        update: jest.fn(async () => ({})),
+        updateMany: jest.fn(async () => ({ count: 1 })),
       },
+      vendorErasureOutbox: {
+        updateMany: jest.fn(async () => ({ count: 0 })),
+        findMany: jest.fn(async () => []),
+      },
+      streamRevocationOutbox: { findMany: jest.fn(async () => []) },
       membership: { findMany: jest.fn(async () => []) },
-      consultantPayout: zero,
-      consultantEarnings: zero,
+      expertPayout: zero,
+      expertEarnings: zero,
       dispute: zero,
       organizationInvoice: zero,
       // The learner's own bookings name the requester; the hosted ones name the plan or the expert.
@@ -99,17 +104,17 @@ jest.mock("../../lib/prisma", () => {
           "consultationPlan" in where ? 0 : live.consultations,
         ),
       },
-      subscription: {
+      mentorship: {
         count: jest.fn(async ({ where }: CountArgs) =>
-          "subscriptionPlan" in where ? 0 : live.plans,
+          "mentorshipPlan" in where ? 0 : live.plans,
         ),
       },
       trial: {
         count: jest.fn(async ({ where }: CountArgs) =>
-          "consultantProfileId" in where ? hosted.trials : live.trials,
+          "expertProfileId" in where ? hosted.trials : live.trials,
         ),
       },
-      consultantProfile: {
+      expertProfile: {
         findFirst: jest.fn(async () =>
           hosted.profile ? { id: "expert-profile" } : null,
         ),
@@ -196,7 +201,7 @@ it("refuses an expert whose webinar or co-hosted session is under way, until it 
   // hosts or on a webinar or class they co-host by an accepted invitation.
   const acceptedCoHost = {
     collaborators: {
-      some: { consultantProfileId: "expert-profile", status: "ACCEPTED" },
+      some: { expertProfileId: "expert-profile", status: "ACCEPTED" },
     },
   };
   expect(mockUnderWayCount).toHaveBeenCalledWith({
@@ -210,7 +215,7 @@ it("refuses an expert whose webinar or co-hosted session is under way, until it 
           appointment: {
             deletedAt: null,
             webinar: {
-              webinarPlan: { consultantProfileId: "expert-profile" },
+              webinarPlan: { expertProfileId: "expert-profile" },
             },
           },
         },
@@ -310,7 +315,7 @@ it("refuses a learner who still holds a seat on a class or webinar until its las
       participants: {
         some: expect.objectContaining({
           userId: "learner-1",
-          role: "CONSULTEE",
+          role: "LEARNER",
         }),
       },
       occurrences: {
@@ -344,7 +349,7 @@ it("refuses a learner whose class or webinar seat checkout is still awaiting pay
       participants: {
         some: {
           userId: "learner-1",
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: "HELD",
           payment: {
             is: {

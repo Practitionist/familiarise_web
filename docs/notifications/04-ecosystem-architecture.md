@@ -43,9 +43,9 @@ flowchart TB
             P1_T4["emails/organizations/\nOrgInvitationEmail"]
         end
         P1_RENDER["renderEmail()\nreact-email → {html, text}"]
-        P1_STAGE["stage()\nPENDING FailedEmail row\nbefore any send"]
+        P1_STAGE["stage()\nPENDING EmailOutbox row\nbefore any send"]
         P1_ATTEMPT["attempt()\ninline send under a budget\nidempotency key + AbortSignal"]
-        P1_RELAY["retry-failed-emails\nticker every 15 min at :05\nbackoff ladder"]
+        P1_RELAY["drain-email-outbox\nticker every 15 min at :05\nbackoff ladder"]
         P1_RENDER --> P1_STAGE --> P1_ATTEMPT
         P1_STAGE -. "timed out / transient" .-> P1_RELAY
     end
@@ -75,14 +75,13 @@ flowchart TB
         P3_CONFIRM["GET /api/newsletter/confirm\nHMAC-signed, 48h link\nPENDING → SUBSCRIBED + consent artifact, sends welcome"]
         P3_UNSUB["GET|POST /api/newsletter/unsubscribe\nHMAC-signed, timeless token\nRFC 8058 one-click, withdraws consent"]
         P3_SEND["POST /api/admin/newsletter/broadcast\nAdmin-only, audience filter, preview,\ntest and warm-up modes, 2,000 cap\n100/call, auto-appends\nunsubscribe footer + headers"]
-        P3_DB[("NewsletterSubscriber table\nemail, name, status, source, tags\nconfirmedAt, unsubscribedAt")]
+        P3_DB[("NewsletterMailingListMember model\nemail, name, status, source, tags\nconfirmedAt, unsubscribedAt")]
     end
 
     subgraph STUBS["DEFERRED — STUBS"]
         direction TB
         STUB_CK["ConvertKit / Kit\nNo code yet — deferred until\nthe list outgrows the Resend batch API"]
-        STUB_CMS["Directus CMS\napp/api/webhooks/directus/\nLogs webhook, returns 200\nTODO: blog → broadcast"]
-        STUB_PUSH["Push Notifications\nSchema: pushEnabled field\nNo FCM integration"]
+        STUB_PUSH["Push Notifications\nNo schema field\nNo FCM integration"]
     end
 
     subgraph PROMO["PROMOTIONAL — NOT CONNECTED"]
@@ -149,7 +148,6 @@ flowchart TB
     P3_SEND --> DEL_RESEND
 
     %% Stubs
-    STUB_CMS -.->|"future: blog webhook"| STUB_CK
 
     %% Delivery
     DEL_RESEND --> DEL_EMAIL
@@ -187,12 +185,12 @@ flowchart TB
 1. Business logic calls a send function (e.g., `sendWelcomeEmail()`) in `lib/email/index.ts` or `lib/email/senders/*.ts`
 2. The function renders its React Email element via `renderEmail()` (`lib/email/render.ts`) into `{html, text}`
 3. The function calls `deliver()` (`lib/email/deliver.ts`), the single send core, with the entity anchor it knows and its budget from `EMAIL_BUDGET_MS`
-4. `deliver()` first stages the rendered message as a `PENDING` `FailedEmail` row (`stage()`), then attempts one send via `resend.emails.send()` under a row-scoped Idempotency-Key (`<EMAIL_TYPE>/failed-email/<row.id>`) and an `AbortSignal` for the budget (`attempt()`); success marks the row `SENT` with the Resend id, a terminal failure dead-letters it, a transient failure or a timeout leaves it `PENDING` for the relay
+4. `deliver()` first stages the rendered message as a `PENDING` `EmailOutbox` row (`stage()`), then attempts one send via `resend.emails.send()` under a row-scoped Idempotency-Key (`<EMAIL_TYPE>/failed-email/<row.id>`) and an `AbortSignal` for the budget (`attempt()`); success marks the row `SENT` with the Resend id, a terminal failure dead-letters it, a transient failure or a timeout leaves it `PENDING` for the relay
 5. A caller inside a database transaction (the payment webhook) calls `stage()` inside the transaction and `attempt()` after the commit, so a rollback takes the row with it
-6. `jobs/email/retry-failed-emails.ts` is the relay: the Netlify ticker runs it every fifteen minutes through `/api/cleanup/retry-failed-emails`, paced under Resend's rate limit; no GitHub Actions workflow schedules it
+6. `jobs/email/retry-failed-emails.ts` is the relay: the Netlify ticker runs it every fifteen minutes through `/api/cleanup/drain-email-outbox`, paced under Resend's rate limit; no GitHub Actions workflow schedules it
 7. Resend reports what happened after acceptance to `POST /api/webhooks/resend`, which stores every signed event as an `EmailEvent` row and, for a permanent bounce or a complaint, writes the address to `EmailSuppression`; `stage()` and the relay dead-letter a message to a suppressed address with `suppressed:<REASON>` instead of sending it
 
-The delivery events close the loop that the outbox opened. A `FailedEmail` row records that a message was handed to Resend and under which id; the `EmailEvent` rows for that id record whether it was delivered, delayed, bounced or complained about, and the suppression list built from those events is consulted before the next message to the same address is staged. The receiver is idempotent on the svix id, answers 200 for a duplicate, and only reaches production because Resend's event hook is registered against the production URL; the wiring steps are in [05-pre-production-checklist.md](05-pre-production-checklist.md).
+The delivery events close the loop that the outbox opened. A `EmailOutbox` row records that a message was handed to Resend and under which id; the `EmailEvent` rows for that id record whether it was delivered, delayed, bounced or complained about, and the suppression list built from those events is consulted before the next message to the same address is staged. The receiver is idempotent on the svix id, answers 200 for a duplicate, and only reaches production because Resend's event hook is registered against the production URL; the wiring steps are in [05-pre-production-checklist.md](05-pre-production-checklist.md).
 
 **Templates and senders:** `emails/` holds 52 React Email templates and 3 shared components (`EmailLogo`, `EmailFooter`, `EmailLayout`). Each email type, its `From` address, its template and its trigger are listed in [../email/README.md](../email/README.md), which is the single catalogue.
 
@@ -214,7 +212,7 @@ Every sending address is built on the `EMAIL_TRANSACTIONAL_DOMAIN` and `EMAIL_NE
 4. Novu Cloud deduplicates a resend on the `Idempotency-Key` header (derived from the row's `transactionId`, `firstAttemptAt`, recipients and payload) and runs the family's single in-app step, which pushes to the subscriber's WebSocket and appears in the bell.
 5. The app filters recipients by bell policy in Postgres when it stages the row and once more before the first attempt of each generation.
 
-**Events and families:** all 102 events and the 16 families that carry them are listed in [02-workflows-and-api.md](./02-workflows-and-api.md#workflow-families). They are not repeated here.
+**Events and families:** all 108 events and the 16 families that carry them are listed in [02-workflows-and-api.md](./02-workflows-and-api.md#workflow-families). They are not repeated here.
 
 **Delivery audit trail:** the `NotificationOutbox` row is the record of what was staged, sent, retried or dead-lettered, with its `lastError` reason. The Novu activity feed keeps only 24 hours on the Free plan, so it is not the audit trail.
 
@@ -253,7 +251,7 @@ Every sending address is built on the `EMAIL_TRANSACTIONAL_DOMAIN` and `EMAIL_NE
 ```
 Subscribe (double opt-in, see lib/newsletter/service.ts):
   User enters email on site → POST /api/newsletter
-    → upserts a NewsletterSubscriber row with status PENDING (re-subscribe resets it)
+    → upserts a NewsletterMailingListMember row with status PENDING (re-subscribe resets it)
     → sendNewsletterConfirmEmail() with an HMAC-signed, 48-hour confirm link
     → returns {success: true}
 
@@ -269,13 +267,13 @@ Send:
   Admin calls POST /api/admin/newsletter/broadcast
       {mode: preview | test | warmup | all, audience?, limit?, subject, htmlBody, textBody?, reason}
     → Auth check (newsletter.send, ADMIN only; a send needs a reason and writes an OpsActionLog row)
-    → test: the admin's own address; otherwise listSendableSubscribers(audience)
+    → test: the admin's own address; otherwise listSendableMailingListMembers(audience)
       from lib/newsletter/service.ts, most recently confirmed first
     → findSuppressed() drops every address on EmailSuppression and
       heldRecipientDomain() drops every address the pre-launch guard holds
     → preview returns the counts; warmup keeps the first `limit`; more than
       2,000 sendable recipients answers 422 AUDIENCE_TOO_LARGE
-    → For each batch of 100: a FailedEmailBatch row is upserted under the
+    → For each batch of 100: a EmailBatchOutbox row is upserted under the
       batch's idempotency key, then resend.batch.send() via getResendClient()
       from lib/email; a failed send leaves the row PENDING for the relay
     → Each email gets: unsubscribe footer + List-Unsubscribe header
@@ -290,7 +288,7 @@ Unsubscribe:
     → Show HTML confirmation page
 ```
 
-**Database model:** the `NewsletterSubscriber` model in `prisma/schema.prisma`, stored in the `NewsletterSubscriber` table (`email`, `name`, `status`, `source`, `tags`, `userId`, `confirmedAt`, `unsubscribedAt`, consent proof). There are no token columns because both links are stateless HMACs; the model comments in `prisma/schema.prisma` describe each field.
+**Database model:** the `NewsletterMailingListMember` model in `prisma/schema.prisma`, stored in the `NewsletterSubscriber` table (kept through `@@map` until the cutover) (`email`, `name`, `status`, `source`, `tags`, `userId`, `confirmedAt`, `unsubscribedAt`, consent proof). There are no token columns because both links are stateless HMACs; the model comments in `prisma/schema.prisma` describe each field.
 
 ---
 
@@ -390,14 +388,14 @@ flowchart LR
     subgraph CRONS["Scheduled Jobs"]
         C1["appointment-reminders\nGET /api/cleanup/appointment-reminders\nEvery 15 minutes\nAuth: Bearer CRON_SECRET"]
         C2["auto-complete-appointments\nGET /api/cleanup/auto-complete-appointments\nEvery 30 minutes\nAuth: Bearer CRON_SECRET"]
-        C3["retry-failed-emails\nPOST /api/cleanup/retry-failed-emails\nTicker every 15 minutes at :05 (limit 20)\nAuth: Bearer CRON_SECRET"]
+        C3["drain-email-outbox\nPOST /api/cleanup/drain-email-outbox\nTicker every 15 minutes at :05 (limit 20)\nAuth: Bearer CRON_SECRET"]
         C4["drain-notification-outbox\nPOST /api/cleanup/drain-notification-outbox\nTicker every 10 minutes at :05 (limit 100)\nAuth: Bearer CRON_SECRET"]
     end
 
     subgraph LOGIC["Logic"]
         L1["Query slots starting in 23-25h,\n45-75min and 5-21min\nPaid seats only for group events\nDeduplicate by occurrence and window"]
         L2["Find SCHEDULED events\nwhere all slots ended 1h+ ago\nUpdate status → COMPLETED"]
-        L3["FailedEmail PENDING/RETRY due rows\nre-send verbatim, 8/s\nSENT / RETRY / DEAD_LETTER"]
+        L3["EmailOutbox PENDING/RETRY due rows\nre-send verbatim, 8/s\nSENT / RETRY / DEAD_LETTER"]
         L4["NotificationOutbox PENDING/RETRY due rows\nnotBefore passed\nSENT / RETRY / DEAD_LETTER"]
     end
 
@@ -439,7 +437,7 @@ The two relays are the outbox halves of the design: every email and every Novu t
 | React Email templates                          | `emails/` (52 templates, 3 shared components)                                                          |
 | Novu client + service + workflows + subscriber | `lib/novu/*.ts`                                                                                        |
 | Novu templates as code and sync                | `lib/novu/templates/`, `scripts/novu/sync-workflows.ts` (`npm run novu:sync`, `npm run novu:check`)    |
-| Outbox relays on the ticker                    | `retry-failed-emails` (every 15 min at `:05`), `drain-notification-outbox` (every 10 min at `:05`)     |
+| Outbox relays on the ticker                    | `drain-email-outbox` (every 15 min at `:05`), `drain-notification-outbox` (every 10 min at `:05`)      |
 | Novu step-failure probe                        | `jobs/notifications/novu-step-failure-probe.ts` (every 2 h at `:10`, reads the last 4 h)               |
 | Novu inbox + bell icon + HMAC hook             | `components/notifications/NotificationInbox.tsx`, `hooks/useNovuSubscriberSync.ts`                     |
 | Notification Preferences Panel                 | `components/notifications/NotificationPreferencesPanel.tsx` (every role, operators included)           |
@@ -451,12 +449,6 @@ The two relays are the outbox halves of the design: every email and every Novu t
 | Stream webhook                                 | `app/api/stream/webhooks/route.ts`                                                                     |
 | Announcements + opt-in inbox fan-out           | `app/api/announcements/route.ts`                                                                       |
 | Resend delivery events and suppression         | `app/api/webhooks/resend/route.ts`                                                                     |
-
-### STUB (placeholder code, no functionality)
-
-| Component            | File                                 | What It Does Now        | When to Implement  |
-| -------------------- | ------------------------------------ | ----------------------- | ------------------ |
-| Directus CMS webhook | `app/api/webhooks/directus/route.ts` | Logs event, returns 200 | When blog launches |
 
 ### NEEDS AN OPERATOR STEP (code complete)
 
@@ -506,7 +498,7 @@ The two relays are the outbox halves of the design: every email and every Novu t
 
 ## Deprecated & Superseded Approaches
 
-- **Novu as a multi-channel orchestrator.** Earlier versions of this map showed a Novu email step, push channel and digest steps, a hand-built dashboard workflow per event, and a "Tier 1/2/3" list of 40 workflow ids. Novu is now in-app only, workflows are 16 families written from `lib/novu/templates/`, and there are 102 events. Delete any residual reference to a Novu email step or a per-event workflow.
+- **Novu as a multi-channel orchestrator.** Earlier versions of this map showed a Novu email step, push channel and digest steps, a hand-built dashboard workflow per event, and a "Tier 1/2/3" list of 40 workflow ids. Novu is now in-app only, workflows are 16 families written from `lib/novu/templates/`, and there are 108 events. Delete any residual reference to a Novu email step or a per-event workflow.
 - **Maintenance notifications.** The `maintenance-*` events were removed; see [the decision record](../decisions/2026-11-06-notification-single-preference-owner.md).
 - **Novu as the delivery audit trail.** The Novu activity feed (24 hours on Free) was once treated as the delivery log. `NotificationOutbox` is the audit trail now.
 - **Cron by GitHub Actions.** Earlier notes scheduled reminders, auto-complete and the relays from GitHub Actions or as an unbounded backstop. They run on the ticker, and no Actions workflow schedules a registry job.

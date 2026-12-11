@@ -44,7 +44,7 @@ interface PendingPayment {
   type: "consultation" | "subscription" | "webinar" | "class" | "trial";
   title: string;
   consultantName: string;
-  amount: number;
+  amountPaise: number;
   currency: string;
   paymentUrl: string;
   approvedAt: string;
@@ -94,12 +94,15 @@ export async function fetchPendingPayments(
  * an approved, unpaid request is AWAITING_PAYMENT and its action is "Pay ₹X".
  */
 function rowPresentation(payment: PendingPayment, viewerZone: string) {
+  // The wire label "subscription" is the MENTORSHIP appointment type.
+  const appointmentType =
+    payment.type === "subscription" ? "MENTORSHIP" : payment.type.toUpperCase();
   return deriveBookingPresentation(
     {
-      appointmentType: payment.type.toUpperCase(),
+      appointmentType,
       request: {
         status: "APPROVED_PENDING_PAYMENT",
-        kind: payment.type.toUpperCase(),
+        kind: appointmentType,
         requestedAt: payment.approvedAt,
       },
       occurrences: [],
@@ -111,7 +114,9 @@ function rowPresentation(payment: PendingPayment, viewerZone: string) {
           paymentGateway: "RAZORPAY",
           receiptUrl: null,
           consumerInvoice: null,
-          amount: payment.amount,
+          // A pay-link the learner pays by card; no org leg.
+          legs: [],
+          amountPaise: payment.amountPaise,
           currency: payment.currency || "INR",
           createdAt: payment.approvedAt,
           expiresAt: payment.expiresAt,
@@ -124,7 +129,7 @@ function rowPresentation(payment: PendingPayment, viewerZone: string) {
       holdExpiresAt: payment.expiresAt,
       names: { payer: "you", consultant: payment.consultantName },
     },
-    "CONSULTEE",
+    "LEARNER",
     { viewerZone },
   );
 }
@@ -480,7 +485,7 @@ export function PendingPaymentsWidget({
             viewerZone,
           );
           const amountText = formatCurrencyAmount(
-            payment.amount,
+            payment.amountPaise,
             payment.currency || "INR",
           );
           const payLabel =

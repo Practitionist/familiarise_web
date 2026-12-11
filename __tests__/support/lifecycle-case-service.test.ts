@@ -29,6 +29,7 @@ jest.mock("../../lib/prisma", () => {
     },
     supportCaseMessage: {
       findUnique: jest.fn(),
+      findFirst: jest.fn(async () => null),
       findMany: jest.fn(),
       create: jest.fn(),
     },
@@ -62,6 +63,7 @@ import {
   createOrReuseSupportCase,
   patchSupportCaseLifecycle,
   readSupportCaseForViewer,
+  REPEATED_INTAKE_NOTE,
 } from "../../lib/support/case-service";
 
 const db = jest.mocked(prisma, { shallow: false });
@@ -92,7 +94,7 @@ const record = (overrides: Record<string, unknown> = {}) => ({
   legalHoldAt: null,
   createdAt: now,
   updatedAt: now,
-  awaitingUserSince: null,
+  awaitingUserSinceAt: null,
   pausedSeconds: 0,
   lastMessageAt: now,
   messageSeq: 1,
@@ -330,6 +332,52 @@ describe("matching intake on a resolved case", () => {
       .mockResolvedValueOnce({ ...row, activeChannel: "HUMAN" } as never);
     await createOrReuseSupportCase(intake, now);
     expect(eventKinds()).toEqual(["CHANNEL_CHANGED"]);
+  });
+});
+
+describe("repeating an intake the case already holds", () => {
+  const intake = {
+    title: "Payments & billing",
+    description: "Customer ask: Money deducted but booking not confirmed",
+    category: "PAYMENT_FAILED",
+    requesterUserId: "customer",
+    submitterUserId: "customer",
+    activeChannel: "HUMAN" as const,
+  };
+  const reuse = () => {
+    const row = resolved();
+    db.supportCase.findFirst.mockResolvedValueOnce(row as never);
+    db.supportCase.findUnique.mockResolvedValueOnce(row as never);
+    db.supportCase.findUniqueOrThrow
+      .mockResolvedValueOnce({ messageSeq: 2 } as never)
+      .mockResolvedValueOnce(row as never);
+  };
+  const appendedBody = () =>
+    db.supportCaseMessage.create.mock.calls[0][0].data.body;
+
+  it("adds a one-line note instead of a second copy of the brief", async () => {
+    reuse();
+    db.supportCaseMessage.findFirst.mockResolvedValueOnce({
+      id: "earlier-brief",
+    } as never);
+    const result = await createOrReuseSupportCase(intake, now);
+    expect(result.reused).toBe(true);
+    expect(db.supportCaseMessage.findFirst).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        authorUserId: "customer",
+        sender: "USER",
+        isInternal: false,
+        body: intake.description,
+      }),
+      select: { id: true },
+    });
+    expect(appendedBody()).toBe(REPEATED_INTAKE_NOTE);
+  });
+
+  it("still appends a different answer in full", async () => {
+    reuse();
+    await createOrReuseSupportCase(intake, now);
+    expect(appendedBody()).toBe(intake.description);
   });
 });
 
@@ -578,7 +626,7 @@ it("keeps channel, legal-hold and purge events off the customer timeline", async
   );
   const view = await readSupportCaseForViewer("case", {
     userId: "customer",
-    role: "CONSULTEE",
+    role: "USER",
     isStaff: false,
   });
   expect(view?.events).toEqual([

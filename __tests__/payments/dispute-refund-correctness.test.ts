@@ -117,12 +117,12 @@ const store: {
   payments: Map<string, Row>;
   disputes: Row[];
   refunds: Row[];
-  consultantEarnings: Row[];
+  expertEarnings: Row[];
 } = {
   payments: new Map(),
   disputes: [],
   refunds: [],
-  consultantEarnings: [],
+  expertEarnings: [],
 };
 
 function txStub() {
@@ -172,6 +172,7 @@ function txStub() {
         return data;
       }),
     },
+    parkedCapture: { findUnique: jest.fn(async () => null) },
     refund: {
       findUnique: jest.fn(
         async ({ where }: { where: Row }) =>
@@ -184,7 +185,7 @@ function txStub() {
       }),
       update: jest.fn(async () => ({})),
     },
-    consultantEarnings: {
+    expertEarnings: {
       updateMany: jest.fn(async () => ({ count: 0 })),
       findMany: jest.fn(async () => []),
     },
@@ -222,7 +223,7 @@ beforeEach(() => {
   store.payments.clear();
   store.disputes.length = 0;
   store.refunds.length = 0;
-  store.consultantEarnings.length = 0;
+  store.expertEarnings.length = 0;
 });
 
 describe("PM-4 — handleDisputeCreated pages when it can't link the dispute", () => {
@@ -393,7 +394,7 @@ describe("PM-13 — handleRefundCreated drops orphan refund.failed", () => {
       id: "pay_b2c",
       paymentIntent: "order_b2c",
       userId: "user_2",
-      amount: 10000,
+      amountPaise: 10000,
     });
 
     await handleRefundCreated(
@@ -415,7 +416,7 @@ describe("PM-13 — handleRefundCreated drops orphan refund.failed", () => {
       // A refund is booked only on a payment that was captured.
       paymentStatus: "SUCCEEDED",
       userId: "user_3",
-      amount: 10000,
+      amountPaise: 10000,
       organizationId: null,
     });
 

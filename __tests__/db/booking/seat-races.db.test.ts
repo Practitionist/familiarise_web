@@ -236,7 +236,7 @@ async function heldOrConfirmedSeats(appointmentId: string): Promise<number> {
   return prisma.appointmentParticipant.count({
     where: {
       appointmentId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: { in: ["HELD", "CONFIRMED"] },
     },
   });
@@ -248,8 +248,8 @@ describe("whole-event cancel × seat checkout", () => {
     sessionUser.current = {
       id: webinar.host.userId,
       role: "CONSULTANT",
-      consultantProfileId: webinar.host.consultantProfileId,
-      consulteeProfileId: null,
+      expertProfileId: webinar.host.expertProfileId,
+      learnerProfileId: null,
       name: "Host",
     };
     return webinar;
@@ -491,9 +491,9 @@ describe("rejoining a free seat", () => {
     // Seeded as the pre-history rows are: a ₹0 payment and a CANCELLED seat, no SEAT row.
     const payment = await prisma.payment.create({
       data: {
-        amount: BigInt(0),
-        originalAmount: BigInt(0),
-        paymentMethod: "CREDITS",
+        amountPaise: BigInt(0),
+        originalAmountPaise: BigInt(0),
+        paymentMethod: "NONE",
         paymentIntent: `free_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",
@@ -506,7 +506,7 @@ describe("rejoining a free seat", () => {
       data: {
         appointmentId: webinar.appointmentId,
         userId: buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CANCELLED",
         paymentId: payment.id,
       },

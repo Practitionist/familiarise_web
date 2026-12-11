@@ -48,6 +48,9 @@ export const NOVU_WORKFLOWS = {
   PLATFORM_FEEDBACK_UPDATE: "platform-feedback-update",
   NEW_REVIEW_RECEIVED: "new-review-received",
   REVIEW_EXCLUDED_FROM_RATING: "review-excluded-from-rating",
+  PRODUCT_REVIEW_RECEIVED: "product-review-received",
+  PRODUCT_REVIEW_REPLIED: "product-review-replied",
+  PRODUCT_REVIEW_REMINDER: "product-review-reminder",
 
   // Trials
   TRIAL_SESSION_SCHEDULED: "trial-session-scheduled",
@@ -88,6 +91,8 @@ export const NOVU_WORKFLOWS = {
   RECORDING_AVAILABLE: "recording-available",
   RECORDING_FAILED: "recording-failed",
   RECORDING_REMOVED: "recording-removed",
+  RECORDING_EXPIRING: "recording-expiring",
+  UPLOAD_CLOSED: "upload-closed",
 
   // Documents
   DOCUMENT_UPLOADED: "document-uploaded",
@@ -119,6 +124,7 @@ export const NOVU_WORKFLOWS = {
   ORG_INVITE_ACCEPTED: "org-invite-accepted",
   ORG_ROLE_CHANGED: "org-role-changed",
   ORG_MEMBER_REMOVED: "org-member-removed",
+  ORG_DEACTIVATED: "org-deactivated",
   ORG_INVOICE_ISSUED: "org-invoice-issued",
   ORG_INVOICE_PAID: "org-invoice-paid",
   ORG_INVOICE_OVERDUE: "org-invoice-overdue",
@@ -451,6 +457,27 @@ export type ReviewPayload = {
   dashboardUrl: string;
 };
 
+/** The seller side of a digital product, when a buyer reviews it; `productUrl` is its page. Never a rating, text or name. */
+export type ProductReviewReceivedPayload = NotificationScope & {
+  reviewId: string;
+  productTitle: string;
+  productUrl: string;
+};
+
+/** A review's author, when the seller first replies to it. Never the reply text or a name. */
+export type ProductReviewRepliedPayload = NotificationScope & {
+  reviewId: string;
+  productTitle: string;
+  productUrl: string;
+};
+
+/** A buyer who opened a product and has not rated it; `libraryUrl` is where they rate it. */
+export type ProductReviewReminderPayload = NotificationScope & {
+  purchaseId: string;
+  productTitle: string;
+  libraryUrl: string;
+};
+
 export type TrialPayload = {
   consultantName: string;
   consulteeName: string;
@@ -599,6 +626,23 @@ export type RecordingRemovedPayload = NotificationScope & {
   dashboardUrl: string;
 };
 
+export type RecordingExpiringPayload = NotificationScope & {
+  recordingTitle: string;
+  /** The last day it can be watched, in the recipient's words ("12 Dec 2026"). */
+  expiresOn: string;
+  dashboardUrl: string;
+};
+
+/** An upload the person started that a sweep closed while they were away. */
+export type UploadClosedPayload = NotificationScope & {
+  fileName: string;
+  /** What it was for: "your session on 3 Dec" or a product title. */
+  target: string;
+  outcome: "expired" | "rejected";
+  reason?: string;
+  dashboardUrl: string;
+};
+
 export type RecordingFailedPayload = {
   streamCallId: string;
   dashboardUrl: string;
@@ -607,7 +651,7 @@ export type RecordingFailedPayload = {
 export type DocumentUploadedPayload = NotificationScope & {
   appointmentId: string;
   documentId: string;
-  uploadedByRole: "CONSULTEE" | "CONSULTANT";
+  uploadedByRole: "LEARNER" | "EXPERT";
   fileName: string;
   isThreaded: boolean;
   versionNo: number;
@@ -982,6 +1026,12 @@ export type OrgMemberRemovedPayload = OrgNotificationScope & {
   orgName: string;
   removedByName?: string;
   reason?: string | null;
+  dashboardUrl: string;
+};
+
+export type OrgDeactivatedPayload = OrgNotificationScope & {
+  orgName: string;
+  deactivatedByName: string;
   dashboardUrl: string;
 };
 

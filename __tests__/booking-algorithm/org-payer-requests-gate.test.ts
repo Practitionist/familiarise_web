@@ -96,7 +96,7 @@ const UNSCHEDULED = `/dashboard/organization/${ORG}/appointments?tab=unscheduled
 describe("who may open the org Requests page", () => {
   it("an EXPERT member still gets the allocation surface", async () => {
     mockRequireOrgAccess.mockResolvedValue(
-      grant({ role: "EXPERT", consultantProfileId: "consultant-1" }),
+      grant({ role: "EXPERT", expertProfileId: "consultant-1" }),
     );
 
     const mounted = mountedComponents(await renderPage());
@@ -110,7 +110,7 @@ describe("who may open the org Requests page", () => {
     "a %s who does not deliver is sent to Appointments › Unscheduled",
     async (role) => {
       mockRequireOrgAccess.mockResolvedValue(
-        grant({ role, consultantProfileId: null }),
+        grant({ role, expertProfileId: null }),
       );
 
       // No allocation controls: choosing times is still the expert's act.
@@ -123,7 +123,7 @@ describe("who may open the org Requests page", () => {
 
   it("a LEARNER with no consultant profile is still sent home", async () => {
     mockRequireOrgAccess.mockResolvedValue(
-      grant({ role: "LEARNER", consultantProfileId: null }),
+      grant({ role: "LEARNER", expertProfileId: null }),
     );
 
     await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
@@ -134,7 +134,7 @@ describe("who may open the org Requests page", () => {
 
   it("a SUPPORT is sent home — operations.read is not the payer role", async () => {
     mockRequireOrgAccess.mockResolvedValue(
-      grant({ role: "SUPPORT", consultantProfileId: null }),
+      grant({ role: "SUPPORT", expertProfileId: null }),
     );
 
     await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT");
@@ -152,12 +152,7 @@ describe("canActForOrg (#1527 decision 8)", () => {
       expect(canActForOrg(role, "cancel")).toBe(true);
       expect(canActForOrg(role, "reschedule")).toBe(true);
     }
-    for (const role of [
-      "BILLING_ADMIN",
-      "EXPERT",
-      "LEARNER",
-      "SUPPORT",
-    ] as const) {
+    for (const role of ["BILLING_ADMIN", "MEMBER", "SUPPORT"] as const) {
       expect(canActForOrg(role, "cancel")).toBe(false);
       expect(canActForOrg(role, "reschedule")).toBe(false);
     }

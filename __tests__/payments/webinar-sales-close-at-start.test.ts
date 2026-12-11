@@ -29,10 +29,10 @@ function webinarStarting(startsInMs: number): Tx {
         id: "web-1",
         status: "SCHEDULED",
         webinarPlan: {
-          price: 50_000,
+          pricePaise: 50_000,
           maxParticipants: 50,
           refundWindowHours: 24,
-          consultantProfile: { userId: "host-1" },
+          expertProfile: { userId: "host-1" },
         },
         appointment: {
           id: "appt-web",

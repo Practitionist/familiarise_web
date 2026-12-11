@@ -60,15 +60,22 @@ describe("pricing levers invariants", () => {
           : null;
       const discount =
         modifier === "percent-code"
-          ? { discountType: "PERCENTAGE" as const, discountValue: 25 }
+          ? {
+              discountType: "PERCENTAGE" as const,
+              percentBps: 2500,
+              amountPaise: null,
+            }
           : modifier === "fixed-code"
-            ? { discountType: "FIXED_AMOUNT" as const, discountValue: 30_000 }
+            ? {
+                discountType: "FIXED_AMOUNT" as const,
+                percentBps: null,
+                amountPaise: 30_000,
+              }
             : null;
       const creditCapBps = rail.fundsPromo ? rail.platformBps : 0;
 
       const d = await deriveCheckoutAmount({
         basePaise: list,
-        buyerCountry: "IN",
         gstRegime: regime,
         discount,
         welcomeDiscount: welcome,
@@ -119,7 +126,7 @@ describe("pricing levers invariants", () => {
         discountPercent: discount?.discountType === "PERCENTAGE" ? 0.25 : 0,
         discountAmount:
           discount?.discountType === "FIXED_AMOUNT"
-            ? discount.discountValue
+            ? (discount.amountPaise ?? undefined)
             : undefined,
         creditsApplied: creditsPaise,
         welcomeDiscount: welcome,
@@ -134,38 +141,38 @@ describe("pricing levers invariants", () => {
   it.each([
     [
       "a code that took something off",
-      { discountCodeId: "dc_1", amount: 99_330 },
+      { discountCodeId: "dc_1", amountPaise: 99_330 },
       false,
     ],
     [
       "a code that took nothing off",
-      { discountCodeId: "dc_1", amount: 118_000 },
+      { discountCodeId: "dc_1", amountPaise: 118_000 },
       true,
     ],
     [
       "a welcome discount",
-      { welcomeDiscountPaise: 15_822, amount: 99_330 },
+      { welcomeDiscountPaise: 15_822, amountPaise: 99_330 },
       false,
     ],
     [
       "a referral credit leg",
-      { legs: [{ amountPaise: 5_000 }], amount: 113_000 },
+      { legs: [{ amountPaise: 5_000 }], amountPaise: 113_000 },
       false,
     ],
-    ["no promo", { amount: 118_000 }, true],
+    ["no promo", { amountPaise: 118_000 }, true],
   ])(
     "spends a fee waiver at capture only without promo: %s",
     async (_name, row, spends) => {
       const updateMany = jest.fn(async () => ({ count: 1 }));
       const tx = {
-        consultantFeeWaiver: {
+        expertFeeWaiver: {
           findFirst: async () => ({ id: "w_1" }),
           updateMany,
         },
         payment: {
           findUnique: async () => ({
-            originalAmount: 100_000,
-            taxAmount: 18_000,
+            originalAmountPaise: 100_000,
+            taxAmountPaise: 18_000,
             discountCodeId: null,
             welcomeDiscountPaise: null,
             legs: [],
@@ -210,7 +217,6 @@ describe("pricing levers invariants", () => {
   it("prices the ₹1,000 marketplace referral order of the decision record", async () => {
     const d = await deriveCheckoutAmount({
       basePaise: 100_000,
-      buyerCountry: "IN",
       gstRegime: "REGISTERED",
       welcomeDiscount: { bps: 2000, maxPaise: 50_000, minOrderPaise: 0 },
       creditCapBps: 2000,

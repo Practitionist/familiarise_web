@@ -153,7 +153,7 @@ describe("the room after the call is ended by someone else", () => {
   });
 
   it("still shows a guest the ended-by-host screen", async () => {
-    sessionUser = { id: "guest", role: "CONSULTEE" };
+    sessionUser = { id: "guest", role: "LEARNER" };
     callingState = "left";
     endedAt = new Date("2026-09-12T18:16:30.317Z");
 
@@ -198,7 +198,7 @@ describe("the room after the call is ended by someone else", () => {
 
     act(() => root.unmount());
     root = createRoot(host);
-    sessionUser = { id: "guest", role: "CONSULTEE" };
+    sessionUser = { id: "guest", role: "LEARNER" };
     await render();
     expect(host.querySelector('[data-testid="mute-all-button"]')).toBeNull();
   });
@@ -229,7 +229,7 @@ describe("MeetingRoom backstage isolation for 1-to-Many sessions", () => {
   });
 
   it("hides CallLayout from waiting attendees before Go Live while keeping StageControls visible", async () => {
-    sessionUser = { id: "guest", role: "CONSULTEE" };
+    sessionUser = { id: "guest", role: "LEARNER" };
     isCallLive = false;
 
     await render();
@@ -261,7 +261,7 @@ describe("MeetingRoom backstage isolation for 1-to-Many sessions", () => {
   });
 
   it("renders CallLayout for attendees once the host transitions the call to live", async () => {
-    sessionUser = { id: "guest", role: "CONSULTEE" };
+    sessionUser = { id: "guest", role: "LEARNER" };
     isCallLive = true;
 
     await render();

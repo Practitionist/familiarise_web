@@ -8,12 +8,12 @@ The consultee dashboard's appointments list (`GET /api/appointments`) takes **~2
 
 ## Measurements (warm, already-compiled dev server, remote Supabase)
 
-| Endpoint | Time |
-|---|---|
-| `GET /api/health` (light DB ping) | ~0.46 s |
-| `GET /api/announcements` | ~0.12 s |
-| `GET /api/appointments?perPage=10` | ~2.3–2.4 s |
-| `GET /api/appointments?perPage=1` | ~2.27 s (**same as perPage=10**) |
+| Endpoint                           | Time                             |
+| ---------------------------------- | -------------------------------- |
+| `GET /api/health` (light DB ping)  | ~0.46 s                          |
+| `GET /api/announcements`           | ~0.12 s                          |
+| `GET /api/appointments?perPage=10` | ~2.3–2.4 s                       |
+| `GET /api/appointments?perPage=1`  | ~2.27 s (**same as perPage=10**) |
 
 `perPage=1` costing the same as `perPage=10` proves the cost is fixed per-request (query shape / round-trips), not row count or payload size. The ~0.46s health ping is the baseline remote round-trip; the appointments endpoint is ~5× that.
 
@@ -32,15 +32,25 @@ const [total, items] = await prisma.$transaction([
   prisma.appointment.count({ where }),
   prisma.appointment.findMany({
     include: {
-      consultation:  { select: { consultationPlan: { select: { title: true } }, requestedBy: { select: { user: { select: { id, name, email } } } } } },
-      subscription:  { select: { subscriptionPlan: { select: { title: true } }, requestedBy: { select: { user: { select: { id, name, email } } } } } },
-      webinar:       { select: { webinarPlan: { select: { title: true } } } },
-      class:         { select: { classPlan: { select: { title: true } } } },
+      consultation: {
+        select: {
+          consultationPlan: { select: { title: true } },
+          requestedBy: { select: { user: { select: { id, name, email } } } },
+        },
+      },
+      mentorship: {
+        select: {
+          mentorshipPlan: { select: { title: true } },
+          requestedBy: { select: { user: { select: { id, name, email } } } },
+        },
+      },
+      webinar: { select: { webinarPlan: { select: { title: true } } } },
+      class: { select: { classPlan: { select: { title: true } } } },
       // + consultant/consultee -> user, organization
-      organization:  { select: { id, name, slug } },
+      organization: { select: { id, name, slug } },
     },
   }),
-])
+]);
 ```
 
 The `findMany` fans out **LEFT JOINs across all 6 event types** for every row, and the `count` adds another scan — all gated behind the two earlier sequential round-trips.
@@ -50,7 +60,7 @@ The `findMany` fans out **LEFT JOINs across all 6 event types** for every row, a
 - **Parallelize independent reads**: run `requireApiAuth` membership/profile lookups and the list query concurrently with `Promise.all` where they don't depend on each other (membership feeds the `where`, but the session + any static lookups can overlap).
 - **Trim nested includes**: only one of `consultation/subscription/webinar/class` is non-null per appointment; consider selecting the title via a lighter projection or a discriminated fetch rather than including all six relation trees on every row.
 - **Defer/skip `count`** on first paint (or cache it) — pagination total isn't needed before the first rows render.
-- **Verify indexes** on the `where` columns used for scoping (consulteeProfileId/consultantProfileId/organizationId + status + startsAt) so neither `count` nor `findMany` scans.
+- **Verify indexes** on the `where` columns used for scoping (learnerProfileId/consultantProfileId/organizationId + status + startsAt) so neither `count` nor `findMany` scans.
 - Confirm whether the remote-DB round-trip count can be reduced (the 3 sequential awaits are the bulk of wall-clock at ~0.46s each).
 
 ## How to reproduce

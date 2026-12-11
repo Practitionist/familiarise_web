@@ -16,6 +16,16 @@ const mockPlaceEarningsHolds = jest.fn(async () => ["placed"]);
 
 jest.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEvent: (...a: unknown[]) => mockRecordSystemEvent(...(a as [])),
+  // Several events in one insert on the transaction: each reaches the same recorder, strict on `tx`.
+  recordSystemEventsTx: async (tx: unknown, events: object[]) => {
+    for (const e of events) {
+      await (mockRecordSystemEvent as jest.Mock)({
+        db: tx,
+        strict: true,
+        ...e,
+      });
+    }
+  },
   recordSystemError: jest.fn(async () => undefined),
   recordSystemErrorSafe: jest.fn(async () => undefined),
 }));
@@ -124,7 +134,7 @@ jest.mock("../../lib/prisma", () => ({
           ? [
               {
                 id: "pay-1",
-                amount: store.amount,
+                amountPaise: store.amount,
                 refundOwedKey: store.marker?.key ?? null,
                 refundOwedPaise: store.marker?.paise ?? null,
                 refunds: store.refunds,
@@ -148,7 +158,7 @@ import {
   readRefundNeedsHuman,
 } from "@/lib/backoffice/needs-human";
 import { TOP_UP_SETTLED_PREFIX } from "@/lib/payments/operations/top-up-attribution";
-import { settleTopUpsIntoSeatShareTx } from "@/lib/backoffice/top-up-hold";
+import { settleTopUpsIntoSeatSharesTx } from "@/lib/backoffice/top-up-hold";
 import { returnsUndeliveredSessionsOf } from "@/lib/booking/class-series";
 import type { Tx } from "@/lib/prisma";
 
@@ -182,7 +192,7 @@ function txWith(opts: {
         id: "pay-1",
         refundOwedKey: opts.heldKey,
         refundOwedPaise: opts.heldPaise === undefined ? 1_000 : opts.heldPaise,
-        amount: opts.amount ?? 100_000,
+        amountPaise: opts.amount ?? 100_000,
         refunds: opts.refunds ?? [],
         disputes: [],
       })),
@@ -190,7 +200,7 @@ function txWith(opts: {
     systemEvent: {
       findFirst: jest.fn(async () => (opts.standing ? { id: "evt-1" } : null)),
     },
-    consultantEarnings: { findMany: jest.fn(async () => [{ id: "ce-1" }]) },
+    expertEarnings: { findMany: jest.fn(async () => [{ id: "ce-1" }]) },
     organizationEarnings: { findMany: jest.fn(async () => [{ id: "oe-1" }]) },
   } as unknown as Tx;
 }
@@ -434,7 +444,16 @@ describe("the needs-human list of held top-ups", () => {
     store.refunds = [
       {
         ...refund("ops:hand", 20_000),
-        metadata: { settledOwed: { key: HELD_KEY, settledPaise: 20_000 } },
+        metadata: {
+          settledOwed: {
+            key: HELD_KEY,
+            reason: "ops",
+            owedPaise: null,
+            settledPaise: 20_000,
+            stillOwedPaise: 0,
+            note: "settled by hand",
+          },
+        },
       },
     ];
     expect(await read()).toEqual([
@@ -451,7 +470,16 @@ describe("the needs-human list of held top-ups", () => {
     store.refunds = [
       {
         ...refund("ops:hand", 30_000),
-        metadata: { settledOwed: { key: HELD_KEY, settledPaise: 10_000 } },
+        metadata: {
+          settledOwed: {
+            key: HELD_KEY,
+            reason: "ops",
+            owedPaise: null,
+            settledPaise: 10_000,
+            stillOwedPaise: 0,
+            note: "settled by hand",
+          },
+        },
       },
     ];
     expect(await read()).toEqual([]);
@@ -592,14 +620,15 @@ describe("settling held top-ups inside a released seat's share", () => {
       ...prismaMock.payment,
       findUnique: async () => ({ refunds: [], disputes: [] }),
     },
-    consultantEarnings: { findMany: async () => [] },
+    expertEarnings: { findMany: async () => [] },
     organizationEarnings: { findMany: async () => [] },
   } as unknown as Tx;
   const settle = () =>
-    settleTopUpsIntoSeatShareTx(tx, "pay-1", {
-      counts: (key) => returnsUndeliveredSessionsOf(key, "pay-1"),
-      cause: "payment dispute lost",
-    });
+    settleTopUpsIntoSeatSharesTx(
+      tx,
+      [{ paymentId: "pay-1", cause: "payment dispute lost" }],
+      (key) => returnsUndeliveredSessionsOf(key, "pay-1"),
+    );
 
   beforeEach(() => {
     store.events = [

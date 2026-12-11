@@ -68,7 +68,10 @@ function buildConflictScope(
   };
   const consultantClauses = consultantProfileId
     ? [
-        { consultantProfileId, appointment: { deletedAt: null } },
+        {
+          expertProfileId: consultantProfileId,
+          appointment: { deletedAt: null },
+        },
         {
           appointment: {
             deletedAt: null,
@@ -93,11 +96,11 @@ const PRESENTER_COLLABORATORS_SELECT = {
   where: {
     status: "ACCEPTED" as const,
     tier: "PRESENTER" as const,
-    consultantProfile: { deletedAt: null },
+    expertProfile: { deletedAt: null },
   },
   select: {
-    consultantProfileId: true,
-    consultantProfile: { select: { userId: true } },
+    expertProfileId: true,
+    expertProfile: { select: { userId: true } },
   },
 };
 
@@ -108,18 +111,18 @@ type ExtendAccessShape = {
   appointment?: {
     appointmentType?: string | null;
     consultation?: {
-      consultationPlan?: { consultantProfileId?: string | null } | null;
+      consultationPlan?: { expertProfileId?: string | null } | null;
     } | null;
-    subscription?: {
-      subscriptionPlan?: { consultantProfileId?: string | null } | null;
+    mentorship?: {
+      mentorshipPlan?: { expertProfileId?: string | null } | null;
     } | null;
     webinar?: {
-      webinarPlan?: { consultantProfileId?: string | null } | null;
+      webinarPlan?: { expertProfileId?: string | null } | null;
     } | null;
     class?: {
-      classPlan?: { consultantProfileId?: string | null } | null;
+      classPlan?: { expertProfileId?: string | null } | null;
     } | null;
-    trial?: { consultantProfileId?: string | null } | null;
+    trial?: { expertProfileId?: string | null } | null;
   } | null;
 };
 
@@ -129,11 +132,11 @@ function resolveHostProfileId(
 ): string | null {
   return (
     occurrenceConsultantProfileId ??
-    appt?.consultation?.consultationPlan?.consultantProfileId ??
-    appt?.subscription?.subscriptionPlan?.consultantProfileId ??
-    appt?.webinar?.webinarPlan?.consultantProfileId ??
-    appt?.class?.classPlan?.consultantProfileId ??
-    appt?.trial?.consultantProfileId ??
+    appt?.consultation?.consultationPlan?.expertProfileId ??
+    appt?.mentorship?.mentorshipPlan?.expertProfileId ??
+    appt?.webinar?.webinarPlan?.expertProfileId ??
+    appt?.class?.classPlan?.expertProfileId ??
+    appt?.trial?.expertProfileId ??
     null
   );
 }
@@ -145,7 +148,7 @@ function resolveAppointmentType(
   if (appt?.webinar) return "WEBINAR";
   if (appt?.class) return "CLASS";
   if (appt?.consultation) return "CONSULTATION";
-  if (appt?.subscription) return "SUBSCRIPTION";
+  if (appt?.mentorship) return "MENTORSHIP";
   if (appt?.trial) return "TRIAL";
   return null;
 }
@@ -160,16 +163,16 @@ async function hasExtensionScheduleConflict(
       webinar?: {
         webinarPlan?: {
           collaborators?: {
-            consultantProfileId: string;
-            consultantProfile?: { userId?: string | null } | null;
+            expertProfileId: string;
+            expertProfile?: { userId?: string | null } | null;
           }[];
         } | null;
       } | null;
       class?: {
         classPlan?: {
           collaborators?: {
-            consultantProfileId: string;
-            consultantProfile?: { userId?: string | null } | null;
+            expertProfileId: string;
+            expertProfile?: { userId?: string | null } | null;
           }[];
         } | null;
       } | null;
@@ -209,8 +212,8 @@ async function hasExtensionScheduleConflict(
   for (const collab of presenterCollaborators) {
     try {
       await assertConsultantAvailableForWindows(db, {
-        consultantProfileId: collab.consultantProfileId,
-        consultantUserId: collab.consultantProfile?.userId ?? undefined,
+        expertProfileId: collab.expertProfileId,
+        consultantUserId: collab.expertProfile?.userId ?? undefined,
         windows: [{ startsAt: slotStartsAt, endsAt: conflictHorizon }],
         excludeAppointmentIds: [occurrence.appointmentId],
       });
@@ -408,7 +411,7 @@ export async function POST(
             completionStatus: true,
             outcome: true,
             deletedAt: true,
-            consultantProfileId: true,
+            expertProfileId: true,
             appointment: {
               select: {
                 participants: {
@@ -493,7 +496,7 @@ export async function POST(
     }
 
     const consultantProfileId = resolveHostProfileId(
-      occurrence.consultantProfileId,
+      occurrence.expertProfileId,
       appt,
     );
     const isGroupCohort = Boolean(
@@ -522,7 +525,7 @@ export async function POST(
       occurrence.appointment?.webinar?.webinarPlan?.collaborators ??
       occurrence.appointment?.class?.classPlan?.collaborators ??
       []
-    ).map((c) => c.consultantProfileId);
+    ).map((c) => c.expertProfileId);
     const extensionWindow = {
       startsAt: new Date(Math.max(currentRoomEndsAt.getTime(), Date.now())),
       endsAt: conflictHorizon,

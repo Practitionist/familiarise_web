@@ -236,7 +236,7 @@ describe("Event Channel Actions", () => {
         id: "web-race",
         webinarPlan: {
           title: "Raced Webinar",
-          consultantProfile: { user: { id: "consultant-1" } },
+          expertProfile: { user: { id: "consultant-1" } },
         },
         appointment: {
           participants: [{ userId: "user-3" }],
@@ -276,7 +276,7 @@ describe("Event Channel Actions", () => {
         id: "web-race-2",
         webinarPlan: {
           title: "Raced Webinar 2",
-          consultantProfile: { user: { id: "consultant-1" } },
+          expertProfile: { user: { id: "consultant-1" } },
         },
         appointment: {
           participants: [{ userId: "user-3" }],
@@ -316,7 +316,7 @@ describe("Event Channel Actions", () => {
         id: "web-123",
         webinarPlan: {
           title: "Test Webinar",
-          consultantProfile: {
+          expertProfile: {
             user: { id: "consultant-1" },
           },
         },
@@ -405,7 +405,7 @@ describe("Event Channel Actions", () => {
         id: "class-123",
         classPlan: {
           title: "Test Class",
-          consultantProfile: {
+          expertProfile: {
             user: { id: "consultant-1" },
           },
         },
@@ -436,8 +436,8 @@ describe("Event Channel Actions", () => {
         id: "class-123",
         classPlan: {
           title: "Test Class",
-          consultantProfile: { user: { id: "consultant-1" } },
-          collaborators: [{ consultantProfile: { userId: "cohost-1" } }],
+          expertProfile: { user: { id: "consultant-1" } },
+          collaborators: [{ expertProfile: { userId: "cohost-1" } }],
         },
         appointments: [],
       });
@@ -453,7 +453,7 @@ describe("Event Channel Actions", () => {
       const include = mockPrisma.class.findUnique.mock.calls[0][0].include;
       expect(include.classPlan.include.collaborators.where).toEqual({
         status: "ACCEPTED",
-        consultantProfile: { deletedAt: null },
+        expertProfile: { deletedAt: null },
       });
     });
 
@@ -462,7 +462,7 @@ describe("Event Channel Actions", () => {
         id: "class-123",
         classPlan: {
           title: "Test Class",
-          consultantProfile: null,
+          expertProfile: null,
         },
         appointments: [],
       });
@@ -480,7 +480,7 @@ describe("Event Channel Actions", () => {
         id: "cons-123",
         consultationPlan: {
           title: "Test Consultation",
-          consultantProfile: {
+          expertProfile: {
             user: { id: "consultant-1" },
           },
         },
@@ -507,7 +507,7 @@ describe("Event Channel Actions", () => {
         id: "cons-123",
         consultationPlan: {
           title: "Test Consultation",
-          consultantProfile: {
+          expertProfile: {
             user: { id: "consultant-1" },
           },
         },
@@ -523,11 +523,11 @@ describe("Event Channel Actions", () => {
     });
 
     it("should fetch subscription data", async () => {
-      mockPrisma.subscription.findUnique.mockResolvedValue({
+      mockPrisma.mentorship.findUnique.mockResolvedValue({
         id: "sub-123",
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Test Subscription",
-          consultantProfile: {
+          expertProfile: {
             user: { id: "consultant-1" },
           },
         },
@@ -546,7 +546,7 @@ describe("Event Channel Actions", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(mockPrisma.subscription.findUnique).toHaveBeenCalled();
+      expect(mockPrisma.mentorship.findUnique).toHaveBeenCalled();
     });
   });
 
@@ -614,13 +614,15 @@ describe("Event Channel Actions", () => {
 
     it("should return success with 0 channels when user has no events", async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
-        consultantProfileId: null,
-        consulteeProfileId: "consultee-123",
+        expertProfileId: null,
+        learnerProfileId: "consultee-123",
+        expertProfile: null,
+        learnerProfile: { id: "consultee-123" },
       });
       mockPrisma.webinar.findMany.mockResolvedValue([]);
       mockPrisma.class.findMany.mockResolvedValue([]);
       mockPrisma.consultation.findMany.mockResolvedValue([]);
-      mockPrisma.subscription.findMany.mockResolvedValue([]);
+      mockPrisma.mentorship.findMany.mockResolvedValue([]);
 
       const { syncUserEventChannels } =
         await import("../../actions/stream/chat/event-channel.action");
@@ -633,8 +635,10 @@ describe("Event Channel Actions", () => {
 
     it("should sync user to all their event channels", async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
-        consultantProfileId: "consultant-123",
-        consulteeProfileId: null,
+        expertProfileId: "consultant-123",
+        learnerProfileId: null,
+        expertProfile: { id: "consultant-123" },
+        learnerProfile: null,
       });
 
       // Mock consultant webinars
@@ -652,7 +656,7 @@ describe("Event Channel Actions", () => {
       ]);
 
       // Mock subscriptions
-      mockPrisma.subscription.findMany.mockResolvedValue([]);
+      mockPrisma.mentorship.findMany.mockResolvedValue([]);
 
       // Mock successful channel operations
       mockCache.getMembershipCached.mockReturnValue(false);
@@ -676,8 +680,10 @@ describe("Event Channel Actions", () => {
     // every COMPLETED booking, forever — are not paid on dashboard load.
     it("creates no channels — the add pass is retired", async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
-        consultantProfileId: null,
-        consulteeProfileId: "consultee-123",
+        expertProfileId: null,
+        learnerProfileId: "consultee-123",
+        expertProfile: null,
+        learnerProfile: { id: "consultee-123" },
       });
 
       mockPrisma.webinar.findMany.mockResolvedValue([]);
@@ -687,17 +693,17 @@ describe("Event Channel Actions", () => {
         {
           id: "cons-1",
           consultationPlan: {
-            consultantProfile: { user: { id: "consultant-a" } },
+            expertProfile: { user: { id: "consultant-a" } },
           },
         },
         {
           id: "cons-2",
           consultationPlan: {
-            consultantProfile: { user: { id: "consultant-b" } },
+            expertProfile: { user: { id: "consultant-b" } },
           },
         },
       ]);
-      mockPrisma.subscription.findMany.mockResolvedValue([]);
+      mockPrisma.mentorship.findMany.mockResolvedValue([]);
       mockCache.getMembershipCached.mockReturnValue(false);
 
       const { syncUserEventChannels } =
@@ -725,8 +731,10 @@ describe("Event Channel Actions", () => {
   describe("getWebinarIdsForUser", () => {
     it("should return hosted webinars for consultant", async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
-        consultantProfileId: "consultant-123",
-        consulteeProfileId: null,
+        expertProfileId: "consultant-123",
+        learnerProfileId: null,
+        expertProfile: { id: "consultant-123" },
+        learnerProfile: null,
       });
       mockPrisma.webinar.findMany.mockResolvedValue([
         { id: "webinar-1" },
@@ -734,7 +742,7 @@ describe("Event Channel Actions", () => {
       ]);
       mockPrisma.class.findMany.mockResolvedValue([]);
       mockPrisma.consultation.findMany.mockResolvedValue([]);
-      mockPrisma.subscription.findMany.mockResolvedValue([]);
+      mockPrisma.mentorship.findMany.mockResolvedValue([]);
 
       mockCache.getMembershipCached.mockReturnValue(true); // Skip actual sync
 
@@ -746,7 +754,7 @@ describe("Event Channel Actions", () => {
       expect(mockPrisma.webinar.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
-            webinarPlan: { consultantProfileId: "consultant-123" },
+            webinarPlan: { expertProfileId: "consultant-123" },
           },
         }),
       );
@@ -754,15 +762,17 @@ describe("Event Channel Actions", () => {
 
     it("should return attended webinars for consultee", async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
-        consultantProfileId: null,
-        consulteeProfileId: "consultee-123",
+        expertProfileId: null,
+        learnerProfileId: "consultee-123",
+        expertProfile: null,
+        learnerProfile: { id: "consultee-123" },
       });
       mockPrisma.webinar.findMany.mockResolvedValueOnce([
         { id: "appointment-webinar" },
       ]);
       mockPrisma.class.findMany.mockResolvedValue([]);
       mockPrisma.consultation.findMany.mockResolvedValue([]);
-      mockPrisma.subscription.findMany.mockResolvedValue([]);
+      mockPrisma.mentorship.findMany.mockResolvedValue([]);
 
       mockCache.getMembershipCached.mockReturnValue(true);
 
@@ -779,8 +789,10 @@ describe("Event Channel Actions", () => {
   describe("getClassIdsForUser", () => {
     it("should return hosted classes for consultant", async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
-        consultantProfileId: "consultant-123",
-        consulteeProfileId: null,
+        expertProfileId: "consultant-123",
+        learnerProfileId: null,
+        expertProfile: { id: "consultant-123" },
+        learnerProfile: null,
       });
       mockPrisma.webinar.findMany.mockResolvedValue([]);
       mockPrisma.class.findMany.mockResolvedValue([
@@ -788,7 +800,7 @@ describe("Event Channel Actions", () => {
         { id: "class-2" },
       ]);
       mockPrisma.consultation.findMany.mockResolvedValue([]);
-      mockPrisma.subscription.findMany.mockResolvedValue([]);
+      mockPrisma.mentorship.findMany.mockResolvedValue([]);
 
       mockCache.getMembershipCached.mockReturnValue(true);
 
@@ -800,7 +812,7 @@ describe("Event Channel Actions", () => {
       expect(mockPrisma.class.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
-            classPlan: { consultantProfileId: "consultant-123" },
+            classPlan: { expertProfileId: "consultant-123" },
           },
         }),
       );
@@ -810,8 +822,10 @@ describe("Event Channel Actions", () => {
   describe("getConsultationIdsForUser", () => {
     it("should return consultations for user with both profiles", async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
-        consultantProfileId: "consultant-123",
-        consulteeProfileId: "consultee-123",
+        expertProfileId: "consultant-123",
+        learnerProfileId: "consultee-123",
+        expertProfile: { id: "consultant-123" },
+        learnerProfile: { id: "consultee-123" },
       });
       mockPrisma.webinar.findMany.mockResolvedValue([]);
       mockPrisma.class.findMany.mockResolvedValue([]);
@@ -819,7 +833,7 @@ describe("Event Channel Actions", () => {
         { id: "cons-1" },
         { id: "cons-2" },
       ]);
-      mockPrisma.subscription.findMany.mockResolvedValue([]);
+      mockPrisma.mentorship.findMany.mockResolvedValue([]);
 
       mockCache.getMembershipCached.mockReturnValue(true);
 
@@ -846,13 +860,15 @@ describe("Event Channel Actions", () => {
 
     it("should return empty array when user has no profiles", async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
-        consultantProfileId: null,
-        consulteeProfileId: null,
+        expertProfileId: null,
+        learnerProfileId: null,
+        expertProfile: null,
+        learnerProfile: null,
       });
       mockPrisma.webinar.findMany.mockResolvedValue([]);
       mockPrisma.class.findMany.mockResolvedValue([]);
       mockPrisma.consultation.findMany.mockResolvedValue([]);
-      mockPrisma.subscription.findMany.mockResolvedValue([]);
+      mockPrisma.mentorship.findMany.mockResolvedValue([]);
 
       mockCache.getMembershipCached.mockReturnValue(true);
 
@@ -868,13 +884,15 @@ describe("Event Channel Actions", () => {
   describe("getSubscriptionIdsForUser", () => {
     it("should return subscriptions filtered by status", async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
-        consultantProfileId: null,
-        consulteeProfileId: "consultee-123",
+        expertProfileId: null,
+        learnerProfileId: "consultee-123",
+        expertProfile: null,
+        learnerProfile: { id: "consultee-123" },
       });
       mockPrisma.webinar.findMany.mockResolvedValue([]);
       mockPrisma.class.findMany.mockResolvedValue([]);
       mockPrisma.consultation.findMany.mockResolvedValue([]);
-      mockPrisma.subscription.findMany.mockResolvedValue([
+      mockPrisma.mentorship.findMany.mockResolvedValue([
         { id: "sub-1" },
         { id: "sub-2" },
       ]);
@@ -886,7 +904,7 @@ describe("Event Channel Actions", () => {
 
       await syncUserEventChannels("subscribed-user");
 
-      expect(mockPrisma.subscription.findMany).toHaveBeenCalledWith(
+      expect(mockPrisma.mentorship.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
             // Asserted against the shared constant, not a literal. These two
@@ -930,13 +948,15 @@ describe("Event Channel Actions", () => {
 
     it("revokes a stale DM sitting past the first page", async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
-        consultantProfileId: null,
-        consulteeProfileId: "consultee-123",
+        expertProfileId: null,
+        learnerProfileId: "consultee-123",
+        expertProfile: null,
+        learnerProfile: { id: "consultee-123" },
       });
       mockPrisma.webinar.findMany.mockResolvedValue([]);
       mockPrisma.class.findMany.mockResolvedValue([]);
       mockPrisma.consultation.findMany.mockResolvedValue([]);
-      mockPrisma.subscription.findMany.mockResolvedValue([]);
+      mockPrisma.mentorship.findMany.mockResolvedValue([]);
 
       // 41 memberships, none of them expected. The old walk saw the first 30.
       const removeMembers = jest.fn().mockResolvedValue({});
@@ -964,13 +984,15 @@ describe("Event Channel Actions", () => {
 
     it("sorts by created_at so offset paging is not walking a moving list", async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
-        consultantProfileId: null,
-        consulteeProfileId: "consultee-123",
+        expertProfileId: null,
+        learnerProfileId: "consultee-123",
+        expertProfile: null,
+        learnerProfile: { id: "consultee-123" },
       });
       mockPrisma.webinar.findMany.mockResolvedValue([]);
       mockPrisma.class.findMany.mockResolvedValue([]);
       mockPrisma.consultation.findMany.mockResolvedValue([]);
-      mockPrisma.subscription.findMany.mockResolvedValue([]);
+      mockPrisma.mentorship.findMany.mockResolvedValue([]);
       mockStreamClient.queryChannels.mockResolvedValue([]);
 
       const { syncUserEventChannels } =
@@ -989,13 +1011,15 @@ describe("Event Channel Actions", () => {
 
     it("reports a partial reconcile instead of claiming a clean sweep", async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
-        consultantProfileId: null,
-        consulteeProfileId: "consultee-123",
+        expertProfileId: null,
+        learnerProfileId: "consultee-123",
+        expertProfile: null,
+        learnerProfile: { id: "consultee-123" },
       });
       mockPrisma.webinar.findMany.mockResolvedValue([]);
       mockPrisma.class.findMany.mockResolvedValue([]);
       mockPrisma.consultation.findMany.mockResolvedValue([]);
-      mockPrisma.subscription.findMany.mockResolvedValue([]);
+      mockPrisma.mentorship.findMany.mockResolvedValue([]);
       // More memberships than Stream's offset ceiling will ever serve.
       serveCappedPages(3000, (i) => `webinar-kept-${i}`);
 
@@ -1021,7 +1045,7 @@ describe("Event Channel Actions", () => {
         id: "web-big",
         webinarPlan: {
           title: "Sold Out Webinar",
-          consultantProfile: { user: { id: "consultant-1" } },
+          expertProfile: { user: { id: "consultant-1" } },
         },
         appointment: {
           participants: Array.from({ length: seats }, (_, i) => ({
@@ -1128,13 +1152,16 @@ describe("Event Channel Actions", () => {
       peak = 0;
       process.env.PG_POOL_MAX = "1";
       mockPrisma.user.findUnique.mockImplementation(
-        slow({ consultantProfileId: "cp-1", consulteeProfileId: "ce-1" }),
+        slow({
+          expertProfile: { id: "cp-1" },
+          learnerProfile: { id: "ce-1" },
+        }),
       );
       for (const findMany of [
         mockPrisma.webinar.findMany,
         mockPrisma.class.findMany,
         mockPrisma.consultation.findMany,
-        mockPrisma.subscription.findMany,
+        mockPrisma.mentorship.findMany,
         mockPrisma.webinarPlan.findMany,
         mockPrisma.classPlan.findMany,
         mockPrisma.collaborator.findMany,
@@ -1150,7 +1177,7 @@ describe("Event Channel Actions", () => {
       mockPrisma.webinar.findMany.mockReset();
       mockPrisma.class.findMany.mockReset();
       mockPrisma.consultation.findMany.mockReset();
-      mockPrisma.subscription.findMany.mockReset();
+      mockPrisma.mentorship.findMany.mockReset();
       mockPrisma.webinarPlan.findMany.mockImplementation(async () => []);
       mockPrisma.classPlan.findMany.mockImplementation(async () => []);
       mockPrisma.collaborator.findMany.mockImplementation(async () => []);
@@ -1168,7 +1195,7 @@ describe("Event Channel Actions", () => {
       expect(mockPrisma.webinar.findMany).toHaveBeenCalledTimes(3);
       expect(mockPrisma.class.findMany).toHaveBeenCalledTimes(3);
       expect(mockPrisma.consultation.findMany).toHaveBeenCalledTimes(2);
-      expect(mockPrisma.subscription.findMany).toHaveBeenCalledTimes(2);
+      expect(mockPrisma.mentorship.findMany).toHaveBeenCalledTimes(2);
       expect(mockPrisma.webinarPlan.findMany).toHaveBeenCalledTimes(1);
       expect(mockPrisma.classPlan.findMany).toHaveBeenCalledTimes(1);
       expect(mockPrisma.collaborator.findMany).toHaveBeenCalledTimes(1);

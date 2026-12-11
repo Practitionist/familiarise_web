@@ -6,7 +6,7 @@
  * The shared player: with no URL in hand it fetches one; when the source
  * fails it fetches a fresh link without unmounting the video, resumes where
  * the viewer was, and shows the error (with Retry only when retrying could
- * help) once a second failure follows.
+ * help) once a second failure follows, with the caller's note only then.
  */
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
@@ -168,4 +168,58 @@ it("a Retry superseded by a newer link request does not reload the old source", 
   } finally {
     load.mockRestore();
   }
+});
+
+it("shows the caller's note only once the video is unplayable, and none without one", async () => {
+  const note = "Ask the seller about this video.";
+  const twoFailures = async (title: string) => {
+    const video = screen.getByLabelText<HTMLVideoElement>(title);
+    await act(async () => {
+      fireEvent.error(video);
+    });
+    await act(async () => {
+      fireEvent.error(screen.getByLabelText<HTMLVideoElement>(title));
+    });
+  };
+  const unplayable =
+    "The video couldn't load. Try again, or open it in a new tab.";
+
+  // A recording plays without a note: its unplayable state adds nothing.
+  const plain = render(
+    <MediaPlayer
+      title="Session 1"
+      initialUrl={link("old")}
+      fetchPlaybackUrl={jest.fn().mockResolvedValue(link("broken"))}
+    />,
+  );
+  await twoFailures("Session 1");
+  expect(screen.getByText(unplayable)).toBeTruthy();
+  expect(screen.queryByText(note)).toBeNull();
+  plain.unmount();
+
+  const fetchPlaybackUrl = jest
+    .fn<Promise<string>, [AbortSignal]>()
+    .mockResolvedValueOnce(link("broken"));
+  render(
+    <MediaPlayer
+      title="Lesson 5"
+      initialUrl={link("old")}
+      fetchPlaybackUrl={fetchPlaybackUrl}
+      unplayableNote={<span>{note}</span>}
+    />,
+  );
+  expect(screen.queryByText(note)).toBeNull();
+  await twoFailures("Lesson 5");
+  expect(screen.getByText(unplayable)).toBeTruthy();
+  expect(screen.getByText(note)).toBeTruthy();
+
+  // A refusal is not the unplayable state, so its error carries no note.
+  fetchPlaybackUrl.mockRejectedValueOnce(
+    new PlaybackRefusal("You don't own this product.", false),
+  );
+  await act(async () => {
+    fireEvent.click(screen.getByText("Retry"));
+  });
+  expect(screen.getByText("You don't own this product.")).toBeTruthy();
+  expect(screen.queryByText(note)).toBeNull();
 });

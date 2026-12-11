@@ -20,7 +20,7 @@ import { purgeReviewSurfaces } from "@/lib/data/public-cache";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { applyRateLimit, reviewWriteLimiter } from "@/lib/rate-limit";
 import { UpdateReviewSchema } from "@/schemas/feedbacks";
-import { readJsonBody } from "@/lib/api/parse";
+import { malformedIdResponse, readJsonBody } from "@/lib/api/parse";
 
 export async function GET(
   req: NextRequest,
@@ -28,8 +28,10 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+    const malformed = malformedIdResponse(id);
+    if (malformed) return malformed;
 
-    const review = await prisma.consultantReview.findFirst({
+    const review = await prisma.expertReview.findFirst({
       where: { id, deletedAt: null },
       select: publicReviewSelect,
     });
@@ -52,28 +54,36 @@ export async function GET(
   }
 }
 
+/** A review write: the caller is signed in and within the review write limit; `id` is the review in the route. */
+async function openReviewWrite(params: Promise<{ id: string }>) {
+  const authResult = await requireApiAuth();
+  if (authResult.error)
+    return { ok: false as const, response: authResult.error };
+  const { session } = authResult;
+
+  const limited = await applyRateLimit(
+    reviewWriteLimiter,
+    `reviews:${session.user.id}`,
+  );
+  if (limited) return { ok: false as const, response: limited };
+
+  return { ok: true as const, session, id: (await params).id };
+}
+
 export async function PUT(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const authResult = await requireApiAuth();
-    if (authResult.error) return authResult.error;
-    const { session } = authResult;
+    const opened = await openReviewWrite(params);
+    if (!opened.ok) return opened.response;
+    const { session, id } = opened;
 
-    const limited = await applyRateLimit(
-      reviewWriteLimiter,
-      `reviews:${session.user.id}`,
-    );
-    if (limited) return limited;
-
-    const { id } = await params;
-
-    const review = await prisma.consultantReview.findUnique({
+    const review = await prisma.expertReview.findUnique({
       where: { id: id },
       select: {
-        consulteeProfileId: true,
-        consultantProfileId: true,
+        learnerProfileId: true,
+        expertProfileId: true,
         deletedAt: true,
       },
     });
@@ -82,7 +92,7 @@ export async function PUT(
       return NextResponse.json({ error: "Review not found" }, { status: 404 });
     }
 
-    if (!checkOwnership(session, review.consulteeProfileId, "consultee")) {
+    if (!checkOwnership(session, review.learnerProfileId, "consultee")) {
       return forbiddenResponse("You can only update your own reviews");
     }
 
@@ -100,7 +110,7 @@ export async function PUT(
     const updatedReview = await withSerializableRetry(() =>
       prisma.$transaction(
         async (tx) => {
-          const current = await tx.consultantReview.findUnique({
+          const current = await tx.expertReview.findUnique({
             where: { id: id },
             select: {
               deletedAt: true,
@@ -118,12 +128,12 @@ export async function PUT(
               (body.reviewDescription ?? null) !==
                 (current.reviewDescription ?? null));
           if (textChanged) {
-            const bumped = await tx.consultantReview.update({
+            const bumped = await tx.expertReview.update({
               where: { id: id },
               data: { revisionNo: { increment: 1 }, editedAt: new Date() },
               select: { revisionNo: true },
             });
-            await tx.consultantReviewRevision.create({
+            await tx.expertReviewRevision.create({
               data: {
                 reviewId: id,
                 revisionNo: bumped.revisionNo - 1,
@@ -135,7 +145,7 @@ export async function PUT(
             });
           }
 
-          const updated = await tx.consultantReview.update({
+          const updated = await tx.expertReview.update({
             where: { id: id },
             data: {
               rating: body.rating,
@@ -149,7 +159,7 @@ export async function PUT(
             select: publicReviewSelect,
           });
 
-          await recomputeConsultantRating(tx, review.consultantProfileId);
+          await recomputeConsultantRating(tx, review.expertProfileId);
 
           return updated;
         },
@@ -157,7 +167,7 @@ export async function PUT(
       ),
     );
 
-    purgeReviewSurfaces(review.consultantProfileId);
+    purgeReviewSurfaces(review.expertProfileId);
 
     return NextResponse.json(sanitisePublicReview(updatedReview), {
       status: 200,
@@ -189,23 +199,15 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const authResult = await requireApiAuth();
-    if (authResult.error) return authResult.error;
-    const { session } = authResult;
+    const opened = await openReviewWrite(params);
+    if (!opened.ok) return opened.response;
+    const { session, id } = opened;
 
-    const limited = await applyRateLimit(
-      reviewWriteLimiter,
-      `reviews:${session.user.id}`,
-    );
-    if (limited) return limited;
-
-    const { id } = await params;
-
-    const review = await prisma.consultantReview.findUnique({
+    const review = await prisma.expertReview.findUnique({
       where: { id: id },
       select: {
-        consulteeProfileId: true,
-        consultantProfileId: true,
+        learnerProfileId: true,
+        expertProfileId: true,
         deletedAt: true,
         removedBy: true,
       },
@@ -215,7 +217,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Review not found" }, { status: 404 });
     }
 
-    if (!checkOwnership(session, review.consulteeProfileId, "consultee")) {
+    if (!checkOwnership(session, review.learnerProfileId, "consultee")) {
       return forbiddenResponse("You can only delete your own reviews");
     }
 
@@ -234,7 +236,7 @@ export async function DELETE(
     await withSerializableRetry(() =>
       prisma.$transaction(
         async (tx) => {
-          const removed = await tx.consultantReview.updateMany({
+          const removed = await tx.expertReview.updateMany({
             // Idempotent and race-safe: the second of two concurrent deletes
             // writes nothing rather than overwriting the first one's timestamp
             // and its attribution.
@@ -242,13 +244,13 @@ export async function DELETE(
             data: { deletedAt: new Date(), removedBy: "AUTHOR" },
           });
           if (removed.count === 0) return;
-          await recomputeConsultantRating(tx, review.consultantProfileId);
+          await recomputeConsultantRating(tx, review.expertProfileId);
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       ),
     );
 
-    purgeReviewSurfaces(review.consultantProfileId);
+    purgeReviewSurfaces(review.expertProfileId);
 
     return NextResponse.json(
       { message: "Review deleted successfully" },

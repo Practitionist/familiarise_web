@@ -73,7 +73,7 @@ const user = (id: string, name: string) => ({ id, name, image: null });
 /** A six-session REQUEST-mode subscription, Rachel → Ethan. */
 function subscriptionDetail(over: {
   status: string;
-  payment?: TAppointmentDetail["appointment"]["payment"];
+  payments?: TAppointmentDetail["appointment"]["payments"];
   /** Sessions placed so far; six held rows when omitted. */
   sessions?: number;
 }): TAppointmentDetail {
@@ -90,7 +90,7 @@ function subscriptionDetail(over: {
   return {
     appointment: {
       id: "appt-1",
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       organizationId: null,
       organization: null,
       deletedAt: null,
@@ -98,7 +98,7 @@ function subscriptionDetail(over: {
       webinar: null,
       class: null,
       trial: null,
-      subscription: {
+      mentorship: {
         id: "sub-1",
         status: over.status,
         requestedAt: new Date(NOW - DAY),
@@ -107,13 +107,13 @@ function subscriptionDetail(over: {
           over.status === "APPROVED_PENDING_PAYMENT"
             ? "https://rzp.io/l/x"
             : null,
-        subscriptionPlan: {
+        mentorshipPlan: {
           id: "plan-1",
           title: "Comprehensive Subscription",
-          price: 600_000,
+          pricePaise: 600_000,
           priceCurrency: "INR",
           totalSessions: 6,
-          consultantProfile: {
+          expertProfile: {
             id: "cp-1",
             userId: "u-ethan",
             user: user("u-ethan", "Ethan"),
@@ -125,7 +125,7 @@ function subscriptionDetail(over: {
           user: user("u-rachel", "Rachel Anderson"),
         },
       },
-      payment: over.payment ?? [],
+      payments: over.payments ?? [],
       rescheduleRequests: [],
       occurrences,
       participants: [],
@@ -196,12 +196,12 @@ describe("consultee · AWAITING_PAYMENT subscription", () => {
     viewerId = "u-rachel";
     currentDetail = subscriptionDetail({
       status: "APPROVED_PENDING_PAYMENT",
-      payment: [
+      payments: [
         {
           id: "pay-1",
           userId: "u-rachel",
-          amount: 708_000,
-          taxAmount: 108_000,
+          amountPaise: 708_000,
+          taxAmountPaise: 108_000,
           currency: "INR",
           paymentStatus: "PENDING",
           paymentMethod: "CARD",
@@ -216,7 +216,7 @@ describe("consultee · AWAITING_PAYMENT subscription", () => {
           disputes: [],
           childPayments: [],
         },
-      ] as unknown as TAppointmentDetail["appointment"]["payment"],
+      ] as unknown as TAppointmentDetail["appointment"]["payments"],
     });
     const html = render("consultee");
     expect(html).toContain("Awaiting payment");
@@ -270,11 +270,11 @@ describe("consultee · COMPLETED subscription", () => {
     currentReviewable = [
       {
         appointmentId: "appt-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         consultantName: "Ethan",
         track: "ONE_TO_ONE",
         ratingUnitId: null,
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         title: "Comprehensive Subscription",
         heldAt: new Date(NOW - DAY).toISOString(),
         reviewed: false,
@@ -293,12 +293,12 @@ describe("consultee · COMPLETED subscription", () => {
 function confirmedOneOfFour(): TAppointmentDetail {
   const paid = subscriptionDetail({
     status: "APPROVED",
-    payment: [
+    payments: [
       {
         id: "pay-1",
         userId: "u-rachel",
-        amount: 708_000,
-        taxAmount: 108_000,
+        amountPaise: 708_000,
+        taxAmountPaise: 108_000,
         currency: "INR",
         paymentStatus: "SUCCEEDED",
         paymentMethod: "CARD",
@@ -313,19 +313,16 @@ function confirmedOneOfFour(): TAppointmentDetail {
         disputes: [],
         childPayments: [],
       },
-    ] as unknown as TAppointmentDetail["appointment"]["payment"],
+    ] as unknown as TAppointmentDetail["appointment"]["payments"],
   });
-  const sub = paid.appointment.subscription as unknown as Record<
-    string,
-    unknown
-  >;
+  const sub = paid.appointment.mentorship as unknown as Record<string, unknown>;
   sub.sessionsTotal = 4;
   sub.sessionsRefunded = 0;
   sub.schedulingPeriodStartsAt = new Date(NOW);
   sub.schedulingTimezone = "UTC";
-  (sub.subscriptionPlan as Record<string, unknown>).totalSessions = 4;
-  (sub.subscriptionPlan as Record<string, unknown>).sessionsPerWeek = 2;
-  (sub.subscriptionPlan as Record<string, unknown>).durationInMonths = 1;
+  (sub.mentorshipPlan as Record<string, unknown>).totalSessions = 4;
+  (sub.mentorshipPlan as Record<string, unknown>).sessionsPerWeek = 2;
+  (sub.mentorshipPlan as Record<string, unknown>).durationInMonths = 1;
   paid.appointment.occurrences = [
     { ...paid.appointment.occurrences[0], isTentative: false },
   ];
@@ -363,12 +360,12 @@ describe("consultant · paid subscription with no session scheduled yet", () => 
     currentDetail = subscriptionDetail({
       status: "PENDING",
       sessions: 0,
-      payment: [
+      payments: [
         {
           id: "pay-1",
           paymentStatus: "SUCCEEDED",
-          amount: 708_000,
-          taxAmount: 108_000,
+          amountPaise: 708_000,
+          taxAmountPaise: 108_000,
           currency: "INR",
           paymentMethod: "RAZORPAY",
           paymentGateway: "RAZORPAY",
@@ -383,7 +380,7 @@ describe("consultant · paid subscription with no session scheduled yet", () => 
           disputes: [],
           childPayments: [],
         },
-      ] as unknown as TAppointmentDetail["appointment"]["payment"],
+      ] as unknown as TAppointmentDetail["appointment"]["payments"],
     });
     const html = render("consultant").replace(/<!-- -->/g, "");
     expect(html).toMatch(/\d+h \d+m to schedule/);
@@ -398,17 +395,17 @@ function hostedWebinarDetail(): TAppointmentDetail {
     appointment: {
       ...base.appointment,
       appointmentType: "WEBINAR",
-      subscription: null,
+      mentorship: null,
       webinar: {
         id: "web-1",
         status: "SCHEDULED",
         webinarPlan: {
           id: "wp-1",
           title: "Expert Workshop Webinar",
-          price: 0,
+          pricePaise: 0,
           priceCurrency: "INR",
-          consultantProfileId: "cp-1",
-          consultantProfile: {
+          expertProfileId: "cp-1",
+          expertProfile: {
             id: "cp-1",
             userId: "u-ethan",
             user: user("u-ethan", "Ethan"),
@@ -482,7 +479,7 @@ function endedConsultationDetail(): TAppointmentDetail {
       organizationId: null,
       organization: null,
       deletedAt: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
       trial: null,
@@ -495,9 +492,9 @@ function endedConsultationDetail(): TAppointmentDetail {
         consultationPlan: {
           id: "plan-c",
           title: "Career strategy",
-          price: 150_000,
+          pricePaise: 150_000,
           priceCurrency: "INR",
-          consultantProfile: {
+          expertProfile: {
             id: "cp-1",
             userId: "u-ethan",
             user: user("u-ethan", "Ethan"),
@@ -509,7 +506,7 @@ function endedConsultationDetail(): TAppointmentDetail {
           user: user("u-rachel", "Rachel Anderson"),
         },
       },
-      payment: [],
+      payments: [],
       rescheduleRequests: [],
       occurrences: [
         {

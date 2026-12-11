@@ -34,6 +34,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import CheckoutSuccessPage from "../../app/checkout/checkout-success/page";
+import { LATE_CAPTURE_ANSWERS } from "../fixtures/late-capture-status-answers";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -100,27 +101,39 @@ describe("checkout-success terminal states", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("renders the failure card only for an explicit FAILED answer", async () => {
-    global.fetch = jest
-      .fn()
-      .mockResolvedValue(
-        verifyAnswer(400, { error: "Payment not completed", status: "FAILED" }),
-      ) as unknown as typeof fetch;
+  // The page is reached only after the gateway reported a payment, so no status answer reads as failed.
+  it.each(["FAILED", "EXPIRED"])(
+    "keeps polling on a %s answer and ends on still confirming, never the failure card",
+    async (status) => {
+      const fetchMock = jest
+        .fn()
+        .mockResolvedValue(
+          verifyAnswer(400, { error: "Payment not completed", status }),
+        );
+      global.fetch = fetchMock as unknown as typeof fetch;
 
-    await act(async () => {
-      root.render(<CheckoutSuccessPage />);
-    });
-    await step(0);
+      await act(async () => {
+        root.render(<CheckoutSuccessPage />);
+      });
+      for (let i = 0; i < 10; i++) await step(20_000);
 
-    expect(container.textContent).toContain("Payment Verification Failed");
-  });
+      expect(fetchMock).toHaveBeenCalledTimes(10);
+      expect(
+        container.querySelector('[data-testid="checkout-still-confirming"]'),
+      ).not.toBeNull();
+      expect(container.textContent).not.toMatch(
+        /failed|not completed|payment received|we have your payment/i,
+      );
+      expect(push).not.toHaveBeenCalled();
+    },
+  );
 
-  // #1586 P1-J08 — the SUBSCRIPTION card headlined "Activated!" over a
-  // request the consultant had not approved.
+  // The MENTORSHIP card must not headline "Activated!" over a request the
+  // consultant had not approved.
   it("never says Activated for a REQUESTED subscription", async () => {
     global.fetch = jest.fn().mockResolvedValue(
       verifyAnswer(200, {
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         status: "SUCCEEDED",
         // #1675 — the dashboard's state names; a paid request is REQUESTED.
         bookingState: "REQUESTED",
@@ -206,7 +219,7 @@ describe("checkout-success terminal states", () => {
     await step(0);
     await step(1);
 
-    expect(push).not.toHaveBeenCalledWith("/checkout/checkout-failure");
+    expect(push).not.toHaveBeenCalled();
   });
 
   // A trial paid from the pay page lands here while its capture is still landing.
@@ -259,9 +272,239 @@ describe("checkout-success terminal states", () => {
     });
     for (let i = 0; i < 10; i++) await step(20_000);
 
-    expect(push).not.toHaveBeenCalledWith("/checkout/checkout-failure");
+    expect(push).not.toHaveBeenCalled();
     expect(
       container.querySelector('[data-testid="checkout-still-confirming"]'),
     ).not.toBeNull();
+  });
+  it("an ended session asks the buyer to sign in back to this payment, never the failure page", async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(
+        verifyAnswer(401, { code: "UNAUTHORIZED", error: "Unauthorized" }),
+      );
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await act(async () => {
+      root.render(<CheckoutSuccessPage />);
+    });
+    for (let i = 0; i < 3; i++) await step(20_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Sign in to see this payment");
+    expect(container.textContent).not.toMatch(
+      /failed|not completed|try again|contact your bank|payment received/i,
+    );
+    const signIn = container.querySelector<HTMLAnchorElement>(
+      'a[href^="/auth/signin"]',
+    );
+    expect(
+      new URL(signIn!.href, "https://x.test").searchParams.get("callbackUrl"),
+    ).toBe("/checkout/checkout-success?payment_intent=order_1");
+  });
+
+  // The page reads the order's server state, never the browser's word that it paid.
+  it("never says a payment was received while the server has no capture", async () => {
+    global.fetch = jest.fn().mockResolvedValue(
+      verifyAnswer(400, {
+        error: "Payment not completed",
+        status: "PENDING",
+      }),
+    ) as unknown as typeof fetch;
+
+    await act(async () => {
+      root.render(<CheckoutSuccessPage />);
+    });
+    for (let i = 0; i < 10; i++) await step(20_000);
+
+    expect(
+      container.querySelector('[data-testid="checkout-still-confirming"]'),
+    ).not.toBeNull();
+    expect(container.textContent).not.toMatch(
+      /payment received|we have your payment/i,
+    );
+  });
+  // No status answer sends a buyer the gateway reported paid to the failure page.
+  describe("answers that prove nothing about the charge", () => {
+    const cutAfterHeaders = {
+      ok: true,
+      status: 200,
+      headers: { get: () => "application/json" },
+      json: async () => {
+        throw new TypeError("network error");
+      },
+    };
+
+    it.each([
+      ["a JSON 502", () => verifyAnswer(502, { error: "Bad gateway" })],
+      ["a 429", () => verifyAnswer(429, { code: "RATE_LIMITED" })],
+      ["a 200 cut after its headers", () => cutAfterHeaders],
+      [
+        "no answer at all",
+        () => {
+          throw new TypeError("Failed to fetch");
+        },
+      ],
+    ])(
+      "%s keeps polling and ends on still confirming",
+      async (_case, answer) => {
+        const fetchMock = jest.fn(async () => answer());
+        global.fetch = fetchMock as unknown as typeof fetch;
+
+        await act(async () => {
+          root.render(<CheckoutSuccessPage />);
+        });
+        for (let i = 0; i < 10; i++) await step(30_000);
+
+        expect(fetchMock).toHaveBeenCalledTimes(10);
+        expect(push).not.toHaveBeenCalled();
+        expect(
+          container.querySelector('[data-testid="checkout-still-confirming"]'),
+        ).not.toBeNull();
+        expect(container.textContent).not.toMatch(
+          /failed|not completed|payment received|we have your payment/i,
+        );
+      },
+    );
+
+    it.each([
+      [403, { error: "Unauthorized access to payment" }],
+      [404, { error: "Payment not found" }],
+    ])(
+      "a %i says the payment cannot be shown here, without claiming or failing it",
+      async (status, body) => {
+        const fetchMock = jest.fn(async () => verifyAnswer(status, body));
+        global.fetch = fetchMock as unknown as typeof fetch;
+
+        await act(async () => {
+          root.render(<CheckoutSuccessPage />);
+        });
+        for (let i = 0; i < 3; i++) await step(30_000);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(push).not.toHaveBeenCalled();
+        expect(container.textContent).toContain(
+          "We could not show this payment here",
+        );
+        expect(container.textContent).toContain("Payment ID: order_1");
+        expect(container.querySelector('a[href="/dashboard"]')).not.toBeNull();
+        expect(container.textContent).not.toMatch(
+          /failed|not completed|payment received|we have your payment/i,
+        );
+      },
+    );
+  });
+
+  it("renders the identical card for a 403 and a 404, so the buyer learns nothing about whose order it is", async () => {
+    const cardFor = async (status: number, body: Record<string, unknown>) => {
+      global.fetch = jest.fn(async () =>
+        verifyAnswer(status, body),
+      ) as unknown as typeof fetch;
+      await act(async () => {
+        root.render(<CheckoutSuccessPage key={status} />);
+      });
+      await step(0);
+      return container.innerHTML;
+    };
+
+    const forbidden = await cardFor(403, {
+      error: "Unauthorized access to payment",
+    });
+    const missing = await cardFor(404, { error: "Payment not found" });
+
+    expect(forbidden).toContain("We could not show this payment here");
+    expect(missing).toBe(forbidden);
+  });
+
+  // Each answer is what the status route returns on Postgres (late-capture-status-answer.db.test.ts).
+  describe("a payment that lands after its hold expired", () => {
+    const holdExpiredCopy = (paid: string, refund: string) =>
+      `${paid} arrived after this checkout had ended, so nothing was booked. ${refund} It usually reaches your account in 5 to 7 working days. You can book again.`;
+    const REFUNDING = "We are refunding it in full automatically.";
+    const REFUNDED = "We have refunded it in full.";
+
+    it("keeps polling past the expired row until the capture lands, then says the refund is coming", async () => {
+      const fetchMock = jest
+        .fn()
+        .mockResolvedValueOnce(
+          verifyAnswer(400, LATE_CAPTURE_ANSWERS.expiredNotCaptured),
+        )
+        .mockResolvedValue(
+          verifyAnswer(200, LATE_CAPTURE_ANSWERS.onBookingRefundPending),
+        );
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      await act(async () => {
+        root.render(<CheckoutSuccessPage />);
+      });
+      await step(0);
+      expect(container.textContent).not.toMatch(/failed|payment received/i);
+      await step(1500);
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(container.textContent).toContain(
+        holdExpiredCopy("Your payment", REFUNDING),
+      );
+      expect(container.textContent).toContain(
+        "Payment received, refund started",
+      );
+      expect(container.textContent).toContain("Refund pending");
+      expect(container.textContent).not.toMatch(
+        /slot was taken|someone else|being confirmed|failed/i,
+      );
+    });
+
+    it.each([
+      [
+        "a replaced-order tombstone whose refund is not made yet",
+        LATE_CAPTURE_ANSWERS.onTombstoneRefundPending,
+        "Your payment",
+        "Refund pending",
+      ],
+      [
+        "a booking whose refund the gateway still holds",
+        LATE_CAPTURE_ANSWERS.onBookingRefundHeld,
+        "Your payment of ₹1,500.00",
+        "Refund pending",
+      ],
+      [
+        "a ₹1,200 capture on a ₹1,500 order",
+        LATE_CAPTURE_ANSWERS.onBookingPartCaptureHeld,
+        "Your payment of ₹1,200.00",
+        "Refund pending",
+      ],
+      [
+        "a refund the gateway settled",
+        LATE_CAPTURE_ANSWERS.onBookingRefunded,
+        "Your payment of ₹1,500.00",
+        "Refunded",
+      ],
+    ])(
+      "%s reads the hold-expired card",
+      async (_case, answer, paid, statusText) => {
+        const fetchMock = jest
+          .fn()
+          .mockResolvedValue(verifyAnswer(200, answer));
+        global.fetch = fetchMock as unknown as typeof fetch;
+
+        await act(async () => {
+          root.render(<CheckoutSuccessPage />);
+        });
+        await step(0);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(container.textContent).toContain(
+          holdExpiredCopy(
+            paid,
+            statusText === "Refunded" ? REFUNDED : REFUNDING,
+          ),
+        );
+        expect(container.textContent).toContain(statusText);
+        expect(container.textContent).not.toMatch(
+          /slot was taken|being confirmed|failed/i,
+        );
+      },
+    );
   });
 });

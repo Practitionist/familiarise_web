@@ -149,7 +149,6 @@ function setupHappyClaim() {
     amountPaise: 250000, // ₹2,500
     currency: "INR",
     paymentGateway: "RAZORPAY",
-    payoutReference: null,
     orgPayoutAccount: SNAPSHOT_ACCOUNT,
   });
 }
@@ -289,7 +288,6 @@ describe("processOrgPayout — live submission gating", () => {
         amountPaise: 250000,
         currency: "INR",
         paymentGateway: "RAZORPAY",
-        payoutReference: null,
         orgPayoutAccount: SNAPSHOT_ACCOUNT,
       })
       // second call: inside markPayoutFailedFromSubmission
@@ -330,7 +328,11 @@ describe("processOrgPayout — live submission gating", () => {
     expect(mockedPrisma.organizationEarnings.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { orgPayoutId: PAYOUT_ID, status: "BATCHED" },
-        data: { status: "READY", orgPayoutId: null },
+        data: {
+          status: "READY",
+          orgPayoutId: null,
+          releasedFromPayoutId: PAYOUT_ID,
+        },
       }),
     );
   });

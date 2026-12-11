@@ -22,7 +22,7 @@ type TClassSessionWithSchedule = PrismaClass & {
 export type TClassPlanDetailsData = Omit<
   Prisma.ClassPlanGetPayload<{
     include: {
-      consultantProfile: {
+      expertProfile: {
         select: ConsultantPublicScalars & {
           user: { select: { id: true; name: true; image: true } };
           domain: true;
@@ -35,10 +35,10 @@ export type TClassPlanDetailsData = Omit<
       faqs: true;
     };
   }>,
-  "classes" | "price"
+  "classes" | "pricePaise"
 > & {
-  // price is number at runtime via the extended client (#780)
-  price: number;
+  // pricePaise is number at runtime via the extended client
+  pricePaise: number;
   classes: TClassSessionWithSchedule[];
   type: "class";
   imageUrl: string;

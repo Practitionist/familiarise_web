@@ -9,7 +9,7 @@
 
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 const earnings = new Map<string, { status: string; payoutId: string | null }>();
-const payouts: { consultantProfileId: string; createdAt: Date }[] = [];
+const payouts: { expertProfileId: string; createdAt: Date }[] = [];
 const billedOrgs = new Set<string>();
 const ORGS = ["org-a", "org-b", "org-c", "org-d"];
 
@@ -24,14 +24,14 @@ jest.mock("../../lib/prisma", () => {
       )
       .map(([id]) => ({
         id,
-        consultantSharePaise: 100_000,
-        refundedShareAmount: 0,
+        expertSharePaise: 100_000,
+        refundedSharePaise: 0,
       }));
   const tx = {
-    consultantEarnings: {
+    expertEarnings: {
       findMany: jest.fn(
-        async ({ where }: { where: { consultantProfileId: string } }) =>
-          readyFor(where.consultantProfileId),
+        async ({ where }: { where: { expertProfileId: string } }) =>
+          readyFor(where.expertProfileId),
       ),
       updateMany: jest.fn(
         async ({
@@ -46,11 +46,11 @@ jest.mock("../../lib/prisma", () => {
         },
       ),
     },
-    consultantPayout: {
+    expertPayout: {
       create: jest.fn(
-        async ({ data }: { data: { consultantProfileId: string } }) => {
+        async ({ data }: { data: { expertProfileId: string } }) => {
           payouts.push({
-            consultantProfileId: data.consultantProfileId,
+            expertProfileId: data.expertProfileId,
             createdAt: new Date(),
           });
           return { id: `payout-${payouts.length}`, ...data };
@@ -63,30 +63,30 @@ jest.mock("../../lib/prisma", () => {
   return {
     __esModule: true,
     default: {
-      consultantEarnings: {
+      expertEarnings: {
         groupBy: jest.fn(
           async ({
             where,
           }: {
             where: {
-              consultantProfile?: {
+              expertProfile?: {
                 payouts: { none: { createdAt: { gte: Date } } };
               };
             };
           }) => {
-            const since = where.consultantProfile?.payouts.none.createdAt.gte;
+            const since = where.expertProfile?.payouts.none.createdAt.gte;
             return ["cp-1", "cp-2", "cp-3", "cp-4"]
               .filter((cp) => readyFor(cp).length > 0)
               .filter(
                 (cp) =>
                   !since ||
                   !payouts.some(
-                    (p) => p.consultantProfileId === cp && p.createdAt >= since,
+                    (p) => p.expertProfileId === cp && p.createdAt >= since,
                   ),
               )
               .map((consultantProfileId) => ({
-                consultantProfileId,
-                _sum: { consultantSharePaise: 100_000 },
+                expertProfileId: consultantProfileId,
+                _sum: { expertSharePaise: 100_000 },
               }));
           },
         ),
@@ -98,7 +98,7 @@ jest.mock("../../lib/prisma", () => {
           accountType: "BANK_ACCOUNT",
         })),
       },
-      consultantProfile: {
+      expertProfile: {
         findUnique: jest.fn(async () => ({
           msmeStatus: "NONE",
           writtenAgreementWithFamiliarise: false,
