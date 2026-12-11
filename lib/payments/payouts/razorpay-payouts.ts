@@ -1033,12 +1033,15 @@ export function missingLivePayoutSettings(): string[] {
   ) {
     missing.push("RAZORPAYX_EGRESS_PROXY_URL");
   }
+  // A collection secret, current or still in its rotation grace, must never verify a payout.
   const webhookSecret = process.env.RAZORPAYX_WEBHOOK_SECRET?.trim();
-  if (
-    webhookSecret &&
-    webhookSecret === process.env.RAZORPAY_WEBHOOK_SECRET?.trim()
-  ) {
-    missing.push("RAZORPAYX_WEBHOOK_SECRET (same as RAZORPAY_WEBHOOK_SECRET)");
+  for (const name of [
+    "RAZORPAY_WEBHOOK_SECRET",
+    "RAZORPAY_WEBHOOK_SECRET_PREVIOUS",
+  ] as const) {
+    if (webhookSecret && webhookSecret === process.env[name]?.trim()) {
+      missing.push(`RAZORPAYX_WEBHOOK_SECRET (same as ${name})`);
+    }
   }
   return missing;
 }

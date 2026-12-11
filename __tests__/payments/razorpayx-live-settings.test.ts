@@ -73,14 +73,18 @@ describe("live payouts use only the RazorpayX settings", () => {
     },
   );
 
-  it("holds every payout when both products share one webhook secret", async () => {
-    process.env.RAZORPAYX_WEBHOOK_SECRET = COLLECTION.RAZORPAY_WEBHOOK_SECRET;
+  it.each(["RAZORPAY_WEBHOOK_SECRET", "RAZORPAY_WEBHOOK_SECRET_PREVIOUS"])(
+    "holds every payout when the RazorpayX webhook secret is the collection's %s",
+    async (name) => {
+      process.env[name] = "shared_webhook_secret";
+      process.env.RAZORPAYX_WEBHOOK_SECRET = "shared_webhook_secret";
 
-    const held = await preflight().assertPayoutBalance(100_000);
+      const held = await preflight().assertPayoutBalance(100_000);
 
-    expect(held).toMatchObject({ ok: false });
-    expect(held.reason).toContain("RAZORPAYX_WEBHOOK_SECRET");
-  });
+      expect(held).toMatchObject({ ok: false });
+      expect(held.reason).toContain("RAZORPAYX_WEBHOOK_SECRET");
+    },
+  );
 
   it("never answers with the collection pair, which stays the fallback while payouts are off", () => {
     delete process.env.RAZORPAYX_KEY_ID;
