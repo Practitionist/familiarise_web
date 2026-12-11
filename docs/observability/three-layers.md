@@ -129,7 +129,7 @@ The console is partly built (issue #2424, ADR-13 and its 2026-10-28 amendment). 
 | Sentry search link               | `sentrySearchHref` in `lib/observability/sentry-issues.ts`                                                |
 | Job metrics reader               | `lib/backoffice/job-run-metrics.ts`                                                                       |
 | Run record and outcomes          | `lib/cron/run-record.ts`, `lib/cron/run-outcome.ts`, `lib/cron/run-context.ts`                            |
-| Job metrics card                 | `components/dashboard/backoffice/JobRunMetrics.tsx`                                                       |
+| Job metrics card                 | `components/dashboard/backoffice/system-health/JobRunsDrawer.tsx`                                         |
 | Tests                            | `__tests__/backoffice/entity-trace.test.ts`, `__tests__/backoffice/job-run-metrics.test.ts`               |
 
 ## Deprecated & Superseded Approaches
