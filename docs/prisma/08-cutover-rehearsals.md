@@ -30,15 +30,15 @@ URL whose host is not `localhost` or `127.0.0.1`.
    to come, and it must never reach a pull request.
 3. **Then any of the scripts**, from the scratch worktree:
 
-| Rehearsal                              | Command                                                 | Time                                    | Heavy lock      |
-| -------------------------------------- | ------------------------------------------------------- | --------------------------------------- | --------------- |
-| 1, 2 and the 9 dry run, without Docker | `scripts/dev/cutover-rehearsals/01-02-native.sh`        | seconds                                 | no              |
-| 3, the migration gate                  | `scripts/dev/cutover-rehearsals/03-gate.sh`             | 2 minutes                               | no              |
-| 4, a migration that fails halfway      | `scripts/dev/cutover-rehearsals/04-failed-migration.sh` | 1 minute                                | no              |
-| 5, dump and restore                    | `scripts/dev/cutover-rehearsals/05-dump-restore.sh`     | 30 seconds                              | no              |
-| 6, the database tier on the history    | `scripts/dev/cutover-rehearsals/06-db-tier.sh history`  | the tier, about 30 minutes; not yet run | takes it itself |
-| 7, booking to refund and a payout      | `scripts/dev/cutover-rehearsals/07-money-path.sh`       | 1 minute                                | takes it itself |
-| 8, Asia/Kolkata against UTC            | `scripts/dev/cutover-rehearsals/08-time-zone.sh`        | 3 minutes                               | takes it itself |
+| Rehearsal                              | Command                                                 | Time                                                          | Heavy lock      |
+| -------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------- | --------------- |
+| 1, 2 and the 9 dry run, without Docker | `scripts/dev/cutover-rehearsals/01-02-native.sh`        | seconds                                                       | no              |
+| 3, the migration gate                  | `scripts/dev/cutover-rehearsals/03-gate.sh`             | 2 minutes                                                     | no              |
+| 4, a migration that fails halfway      | `scripts/dev/cutover-rehearsals/04-failed-migration.sh` | 1 minute                                                      | no              |
+| 5, dump and restore                    | `scripts/dev/cutover-rehearsals/05-dump-restore.sh`     | 30 seconds                                                    | no              |
+| 6, the database tier on the history    | `scripts/dev/cutover-rehearsals/06-db-tier.sh history`  | the tier, about 30 minutes; run on GitHub instead (section 6) | takes it itself |
+| 7, booking to refund and a payout      | `scripts/dev/cutover-rehearsals/07-money-path.sh`       | 1 minute                                                      | takes it itself |
+| 8, Asia/Kolkata against UTC            | `scripts/dev/cutover-rehearsals/08-time-zone.sh`        | 3 minutes                                                     | takes it itself |
 
 Each writes a result file to `/tmp/fw-rehearsals` (`REH_OUT` overrides it), and
 the full logs beside it. The shared helpers are in `lib.sh`; the two scenario
@@ -242,9 +242,38 @@ time of the real database, and `pg_dump` run against Supabase from outside it.
 **What it proves.** That the tier's tests pass on a database built by
 `migrate deploy`, with the same tests CI runs on the `db push` plus sidecars build.
 
-**Not yet run.** The run is long (the tier is about 224 suites) and it holds the
-heavy lock for the whole run, so it was stopped twice on 11 December 2026 when
-merge-blocking jobs were queued behind it. Nothing from it is recorded here.
+**Result: run on GitHub, 11 December 2026, not locally.** The run is long (about
+15 minutes on GitHub, more than 25 on a laptop) and holds the local heavy lock for its
+whole length, so the local script was stopped twice, and the run was done on GitHub
+instead (below). The history build passed all but two tests, and both failures are
+differences the migrations are expected to make:
+
+|        | Integration branch, built with `db push` and the sidecars | Scratch branch, built with `migrate deploy` |
+| ------ | --------------------------------------------------------- | ------------------------------------------- |
+| Suites | 222 of 222 passed                                         | 222 of 224 passed                           |
+| Tests  | 1,568 of 1,568 passed                                     | 1,585 of 1,587 passed                       |
+
+The scratch branch has two more suites and 19 more tests because it carries the
+tooling branch's own database tests, which the integration branch does not yet have.
+
+The two failures:
+
+1. **`session-time-zone.db.test.ts`, "runs in UTC on a database whose own setting is
+   UTC".** The database-level UTC setting is `database-settings.sql`, which the plan
+   deliberately leaves out of the migrations (the owner's step, runbook step 6), so
+   the migration-built database has none. After the cutover, the CI job that builds
+   the tier's database from the migrations needs one more step,
+   `ALTER DATABASE ci SET timezone TO 'UTC'`, or the test must read the server
+   default instead.
+2. **`rehearsal-9-checks.db.test.ts`, "reads btree_gist in public as not yet
+   moved".** The test builds the old way and expects the extension in `public`;
+   the history already carries the hand edit that puts it in `extensions`. It is
+   rewritten when the hand edit lands (runbook step 5).
+
+Alongside, on the same scratch branch the plan's own unit test
+(`cutover-migration-plan.test.ts`) fails, which is problem 1 in section 9, and the
+three guarded steps (sidecar guard and rehearsals 1, 2 and 9's dry run) were
+allowed to fail so that the tier could run.
 
 **How to run it.** Two ways, the second preferred:
 
@@ -253,7 +282,7 @@ merge-blocking jobs were queued behind it. Nothing from it is recorded here.
   runs `jest -c jest.db.config.ts --maxWorkers=1 --coverage=false` with a clean
   environment (`TZ=UTC`, `CI=true`, a dummy auth secret and only the two database
   URLs), under the heavy lock.
-- **On GitHub, without the local lock.** On the scratch branch, `ci.yaml` is
+- **On GitHub, without the local lock (what was done).** On the scratch branch, `ci.yaml` is
   edited in three places: the step "Push schema + sidecars" runs
   `prisma migrate deploy` instead of `db push` and the sidecars, and the sidecar
   guard and the two cutover-rehearsal steps get `continue-on-error: true` so a

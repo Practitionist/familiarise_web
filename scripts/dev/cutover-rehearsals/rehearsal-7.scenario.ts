@@ -7,7 +7,7 @@
  * `jest -c jest.db.config.ts --testMatch <this file>`, so the database tier's guard still applies.
  */
 import "../../../__tests__/db/booking/harness-cancel-route";
-import { randomUUID } from "node:crypto";
+import { newId } from "../../../lib/ids/new-id";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { sessionUser } from "../../../__tests__/db/booking/harness-session";
@@ -25,7 +25,7 @@ jest.mock("../../../lib/payments/operations/booking-refund", () =>
 );
 // The gateway's refund call is the only vendor edge of the refund path.
 const gatewayRefund = jest.fn(async (p: { amount: number }) => ({
-  refundId: `rfnd_rehearsal_${randomUUID()}`,
+  refundId: `rfnd_rehearsal_${newId()}`,
   amount: p.amount,
   currency: "INR",
   status: "SUCCEEDED",
@@ -244,7 +244,7 @@ describe("rehearsal 7", () => {
         expertProfileId: host.expertProfileId,
         provider: "RAZORPAY",
         accountType: "BANK_ACCOUNT",
-        razorpayFundAccId: `fa_rehearsal_${randomUUID()}`,
+        razorpayFundAccId: `fa_rehearsal_${newId()}`,
         isVerified: true,
         isDefault: true,
       },
@@ -268,7 +268,7 @@ describe("rehearsal 7", () => {
       where: { expertProfileId: host.expertProfileId, batchId: run.batchId },
     });
     bankCreatePayout.mockResolvedValue({
-      id: `pout_rehearsal_${randomUUID()}`,
+      id: `pout_rehearsal_${newId()}`,
       status: "processing",
     });
     await processPayoutById(payout.id);

@@ -7,7 +7,7 @@
  * Not a jest test file by name: scripts/dev/cutover-rehearsals/08-time-zone.sh runs it with
  * `jest -c jest.db.config.ts --testMatch <this file>`.
  */
-import { randomUUID } from "node:crypto";
+import { newId } from "../../../lib/ids/new-id";
 import { writeFileSync } from "node:fs";
 
 jest.mock("../../../lib/redis", () => ({
@@ -54,7 +54,7 @@ it("reads and writes the same data in this session's zone", async () => {
   // lib/prisma reuses globalThis.prisma outside production, so the shared client is dropped first.
   delete (globalThis as { prisma?: unknown }).prisma;
   jest.resetModules();
-  const fresh = <T>(path: string) => jest.requireActual<T>(path);
+  const fresh = <T extends object>(path: string) => jest.requireActual<T>(path);
   const prisma = fresh<{ default: typeof basePrisma }>(
     "../../../lib/prisma",
   ).default;
@@ -111,13 +111,12 @@ it("reads and writes the same data in this session's zone", async () => {
     Number(echoed[0].ep) - INSTANT.getTime() / 1000;
 
   // Write a Date through Prisma, read it back through Prisma and as epoch seconds.
-  const id = randomUUID();
+  const id = newId();
   await prisma.user.create({
     data: {
       id,
       name: "Rehearsal 8",
       email: `${id}@rehearsal.example.invalid`,
-      role: "USER",
       createdAt: INSTANT,
     },
   });
