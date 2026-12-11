@@ -1,6 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
 import { reportSentryError } from "@/lib/observability/report";
-import { razorpayKeyMode } from "@/lib/payments/core/razorpay-key-mode";
 import { isUnknownIdAnswer } from "@/lib/payments/core/razorpay-unknown-id";
 import Razorpay from "razorpay";
 import { createHash } from "node:crypto";
@@ -86,24 +85,6 @@ import {
         "RAZORPAY",
       );
     }
-  }
-  // A live RazorpayX key (resolved as in resolveRazorpayXCredentials) without the egress proxy is
-  // reported once per process at load; collections keep booting and each payout call refuses.
-  if (
-    process.env.NEXT_PHASE !== "phase-production-build" &&
-    razorpayKeyMode(
-      process.env.RAZORPAYX_KEY_ID || process.env.RAZORPAY_KEY_ID,
-    ) === "live" &&
-    !process.env.RAZORPAYX_EGRESS_PROXY_URL
-  ) {
-    reportSentryError(
-      new PaymentError(
-        "RazorpayX live key in use but RAZORPAYX_EGRESS_PROXY_URL is unset; payouts will refuse",
-        "RAZORPAYX_EGRESS_NOT_CONFIGURED",
-        "RAZORPAY",
-      ),
-      { subsystem: "payments", op: "razorpayx-egress-boot-check" },
-    );
   }
 }
 
