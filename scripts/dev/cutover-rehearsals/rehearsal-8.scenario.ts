@@ -125,7 +125,7 @@ it("reads and writes the same data in this session's zone", async () => {
     select: { createdAt: true },
   });
   const stored = await prisma.$queryRaw<{ ep: string }[]>`
-    SELECT extract(epoch FROM "createdAt")::text AS ep FROM "users" WHERE id = ${id}`;
+    SELECT extract(epoch FROM "createdAt")::text AS ep FROM "User" WHERE id = ${id}::uuid`;
   results.writeThenReadMinusInstantSeconds = {
     viaPrisma: (back.createdAt.getTime() - INSTANT.getTime()) / 1000,
     storedEpoch: Number(stored[0].ep) - INSTANT.getTime() / 1000,

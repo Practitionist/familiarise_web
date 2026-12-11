@@ -255,7 +255,7 @@ describe("rehearsal 7", () => {
     });
     await prisma.expertEarnings.update({
       where: { id: earning.id },
-      data: { status: "READY", holdUntil: new Date(Date.now() - 60_000) },
+      data: { status: "READY", holdUntilAt: new Date(Date.now() - 60_000) },
     });
     say("earning before the batch", {
       status: "READY",
