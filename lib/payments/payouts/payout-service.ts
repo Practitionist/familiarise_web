@@ -52,6 +52,7 @@ import {
   recoverClawbackOnPayout,
   recoverablePaise,
   releaseClawbackRecovery,
+  retakeClawbackRecovery,
   voidClawbacksRaisedOnPayout,
 } from "./clawback-recovery";
 import { postConsultantPayoutClawback } from "@/lib/payments/operations/reversal-engine";
@@ -1649,13 +1650,6 @@ async function handleProcessSinglePayoutError(
         status: PayoutStatus.FAILED,
         failureReason: errorMessage.slice(0, 500),
         retryCount: { increment: 1 },
-        tdsAmountPaise: 0,
-        netAmountPaise: null,
-        tdsRateAppliedBps: null,
-        tdsFinancialYear: null,
-        tdsCatchUpFy: null,
-        tdsCarryPaise: 0,
-        tdsCreditPaise: 0,
       },
     });
     if (failed.count === 0) return;
@@ -1843,7 +1837,10 @@ async function processSinglePayout(
             include: APPROVED_PAYOUT_INCLUDE,
           });
           const account = current ? payableDestination(current) : null;
-          if (!account) return { kind: "refused" };
+          // Details submitted again since mint make an approved payout wait too: its earnings return to the next batch.
+          if (!account || payoutAccountHold(account) !== null) {
+            return { kind: "refused" };
+          }
           await lockMemberOveragesForSend(tx, {
             earnings: { some: { payoutId: payout.id } },
           });
@@ -2045,7 +2042,7 @@ async function holdRetriedPayoutTheGatewayHolds(
   };
 }
 
-/** A staged payout that never left withheld nothing. */
+/** A payout cancelled, or returned before it completed, withheld nothing. A FAILED one keeps its staged amounts, because the gateway may still confirm it. */
 const NOTHING_WITHHELD = {
   tdsAmountPaise: 0,
   netAmountPaise: null,
@@ -2093,7 +2090,6 @@ async function failUnsentConsultantPayoutTx(
       status: PayoutStatus.FAILED,
       failureReason: reason.slice(0, 500),
       needsReconciliationAt: null,
-      ...NOTHING_WITHHELD,
     },
   });
   if (failed.count === 0) return null;
@@ -2900,7 +2896,7 @@ async function completeConsultantPayoutInTx(
       payoutId: matched.id,
       postings: buildPayoutCompletionPostings({
         payableAccount: {
-          kind: "CONSULTANT_PAYABLE",
+          kind: "EXPERT_PAYABLE",
           expertProfileId: matched.expertProfileId,
         },
         grossPayablePaise: matched.amountPaise - recoveredPaise,
@@ -2964,6 +2960,7 @@ async function completeConsultantPayoutInTx(
 async function failOrCancelConsultantPayoutInTx(
   tx: Tx,
   payoutId: string,
+  outcome: "FAILED" | "CANCELLED" | "REVERSED",
 ): Promise<void> {
   await tx.expertEarnings.updateMany({
     where: { payoutId, status: EarningStatus.BATCHED },
@@ -2978,25 +2975,20 @@ async function failOrCancelConsultantPayoutInTx(
     where: { payoutId },
   });
 
-  await tx.expertPayout.update({
-    where: { id: payoutId },
-    data: {
-      tdsAmountPaise: 0,
-      netAmountPaise: null,
-      tdsRateAppliedBps: null,
-      tdsFinancialYear: null,
-      tdsCatchUpFy: null,
-      tdsCarryPaise: 0,
-      tdsCreditPaise: 0,
-    },
-  });
+  if (outcome !== "FAILED") {
+    await tx.expertPayout.update({
+      where: { id: payoutId },
+      data: NOTHING_WITHHELD,
+    });
+  }
 
   await releaseClawbackRecovery(tx, payoutId);
 }
 
 /**
- * The gateway paid a payout we had already failed and released: re-attach the
- * earnings still READY under it, and the completion shortfall claws back the rest.
+ * The gateway paid a payout we had already failed and released: it completes on
+ * the amounts it was submitted with. The earnings still READY re-attach, the
+ * clawback it netted is taken again, and the completion shortfall claws back the rest.
  */
 async function completeLocallyFailedPayoutInTx(
   tx: Tx,
@@ -3008,6 +3000,22 @@ async function completeLocallyFailedPayoutInTx(
   },
 ): Promise<StagedConsultantPayoutNotice | null> {
   const { payoutId, providerPayoutId } = input;
+  const staged = await tx.expertPayout.findUniqueOrThrow({
+    where: { id: payoutId },
+    select: { expertProfileId: true, tdsCatchUpFy: true },
+  });
+  // One live payout per year holds the TDS catch-up; a payout made since then may have taken it.
+  const catchUpTaken =
+    !!staged.tdsCatchUpFy &&
+    (await tx.expertPayout.findFirst({
+      where: {
+        id: { not: payoutId },
+        expertProfileId: staged.expertProfileId,
+        tdsCatchUpFy: staged.tdsCatchUpFy,
+        status: { in: [PayoutStatus.PROCESSING, PayoutStatus.COMPLETED] },
+      },
+      select: { id: true },
+    })) !== null;
   const { count } = await tx.expertPayout.updateMany({
     where: {
       id: payoutId,
@@ -3017,6 +3025,7 @@ async function completeLocallyFailedPayoutInTx(
     data: {
       status: PayoutStatus.COMPLETED,
       processedAt: new Date(),
+      ...(catchUpTaken ? { tdsCatchUpFy: null } : {}),
       ...(input.gatewayUtr ? { gatewayUtr: input.gatewayUtr } : {}),
       ...(input.stampProviderId ? { providerPayoutId } : {}),
     },
@@ -3039,6 +3048,7 @@ async function completeLocallyFailedPayoutInTx(
     (s, e) => s + Math.max(0, e.expertSharePaise - e.refundedSharePaise),
     0,
   );
+  await retakeClawbackRecovery(tx, payoutId);
   await completeConsultantPayoutInTx(tx, row);
 
   const context = {
@@ -3046,7 +3056,8 @@ async function completeLocallyFailedPayoutInTx(
     providerPayoutId,
     reattachedEarnings: reattached.count,
     clawbackPaise: Math.max(0, row.amountPaise - reattachedPaise),
-    note: "TDS and clawback recovery staged at submission were cleared on failure; check the cash leg against the gateway amount",
+    submittedPaise: row.netAmountPaise,
+    tdsPaise: row.tdsAmountPaise,
   };
   await recordSystemEventSafe({
     db: tx,
@@ -3068,6 +3079,14 @@ async function completeLocallyFailedPayoutInTx(
     amountPaise: row.amountPaise,
     currency: SETTLEMENT_CURRENCY,
     method: row.method,
+    ...(row.tdsAmountPaise > 0
+      ? {
+          withheldText: formatNotificationMoney(
+            row.tdsAmountPaise,
+            SETTLEMENT_CURRENCY,
+          ),
+        }
+      : {}),
   });
 }
 
@@ -3228,7 +3247,7 @@ export async function handlePayoutWebhook(
           payoutStatus === PayoutStatus.FAILED ||
           payoutStatus === PayoutStatus.CANCELLED
         ) {
-          await failOrCancelConsultantPayoutInTx(tx, matched.id);
+          await failOrCancelConsultantPayoutInTx(tx, matched.id, payoutStatus);
           stagedNotice = await stageConsultantPayoutNotice(tx, {
             expertProfileId: matched.expertProfileId,
             payoutId: matched.id,
@@ -3335,7 +3354,7 @@ export async function markConsultantPayoutReversed(
               payoutId: payout.id,
               postings: buildPayoutReversalPostings({
                 payableAccount: {
-                  kind: "CONSULTANT_PAYABLE",
+                  kind: "EXPERT_PAYABLE",
                   expertProfileId: payout.expertProfileId,
                 },
                 grossPayablePaise: payout.amountPaise - recoveredPaise,
@@ -3441,7 +3460,7 @@ export async function markConsultantPayoutReversed(
           },
         });
         if (claimPreSettlement.count > 0) {
-          await failOrCancelConsultantPayoutInTx(tx, payout.id);
+          await failOrCancelConsultantPayoutInTx(tx, payout.id, "REVERSED");
           stagedNotice = await stageConsultantPayoutNotice(tx, {
             expertProfileId: payout.expertProfileId,
             payoutId: payout.id,

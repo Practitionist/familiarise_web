@@ -29,7 +29,7 @@ An admin session for the Supabase MCP is not needed; the lane reads through the 
 | SFR-06-03 | Operator | Delete review, moderation and feedback fixtures: `ModerationAction`, `ModerationReport`, `ConsultantReview` (revisions go with it), `AppointmentFeedback`, `PlatformFeedback`. | Immutability triggers allow the parent delete; counts match. | [SUBSYSTEM] |
 | SFR-06-04 | Operator | Restore every touched `ConsultantProfile` score row by explicit update to the recorded values, including `ratingAggregatedAt`, then re-read. | The row equals the baseline from lane 01 and lane 04. A value that cannot be restored (for example a lost original) is listed under residue. | [SUBSYSTEM] |
 | SFR-06-05 | Operator | Restore the flipped dispute and every `excludedFromAggregateAt` flag and organisation id edit. | The dispute row equals the baseline; excluded-row counts equal the lane 01 counts; `AppointmentFeedback` rows with an organisation id equal the baseline count. | [SUBSYSTEM] |
-| SFR-06-06 | Operator | Revert two-factor enrolment with the SQL in the shared setup section 5. Operators cannot self-disable by design (the API disable returns 403 `TWO_FACTOR_REQUIRED`), so SQL is the only route. | Zero `"twoFactor"` rows for the operators and `twoFactorEnabled` false; the secrets file and jars are deleted. | [SUBSYSTEM] |
+| SFR-06-06 | Operator | Revert two-factor enrolment with the SQL in the shared setup section 5. Operators cannot self-disable by design (the API disable returns 403 `TWO_FACTOR_REQUIRED`), so SQL is the only route. | Zero `"TwoFactor"` rows for the operators and `twoFactorEnabled` false; the secrets file and jars are deleted. | [SUBSYSTEM] |
 | SFR-06-07 | Agent | Remove uploaded support attachments through the Storage API with the service-role key, by the object paths recorded in the lane reports (including objects whose database row was already deleted), and list the bucket by prefix to confirm none remains for the run. Never delete with SQL on the storage tables. | No object created since the run started remains in the support bucket. | [SUBSYSTEM] |
 | SFR-06-08 | Operator | Sweep `"FailedEmail"` for rows referencing the run (recipient, subject, body) and delete them. | A queued retry would re-send mail, so the table must hold no run row. | [SUBSYSTEM] |
 | SFR-06-09 | Agent | Global sweep: for every base table in the public schema, find text, varchar, json, jsonb and array columns and count rows that contain `{RUN_TAG}`. | The generated query returns zero rows in every table. | [SUBSYSTEM] |
@@ -60,9 +60,9 @@ Because `[` and `]` are not special in `like`, the tag matches literally. Report
 
 ## Database assertions
 
-- `select count(*) from "SupportTicket"` equals the lane 01 baseline.
+- `select count(*) from "SupportCase"` equals the lane 01 baseline.
 - Score rows, dispute row and exclusion counts equal their baselines.
-- `select count(*) from "twoFactor" where "userId" in (<operators>)` is zero.
+- `select count(*) from "TwoFactor" where "userId" in (<operators>)` is zero.
 
 ## Cleanup
 

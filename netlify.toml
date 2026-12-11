@@ -1,6 +1,8 @@
 [build]
-  # Build command for production
-  command = "npm run build"
+  # Build command for production. Once prisma/migrations/migration_lock.toml exists, a read-only
+  # `prisma migrate status` refuses the build while the database lacks a migration
+  # (scripts/ci/migrate-gate.ts); before that the guard is false and only `npm run build` runs.
+  command = "if [ -f prisma/migrations/migration_lock.toml ]; then node_modules/.bin/tsx scripts/ci/migrate-gate.ts --build; fi && npm run build"
   publish = ".next"
 
 [build.environment]

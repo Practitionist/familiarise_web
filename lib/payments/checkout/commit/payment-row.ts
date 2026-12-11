@@ -19,6 +19,7 @@ import {
   type PriorSeatPayment,
 } from "@/lib/payments/checkout/seats";
 import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
+import { CONSUMER_TAX_COUNTRY } from "@/lib/payments/tax/tax-engine";
 import { checkoutRequestFingerprint } from "@/lib/payments/operations/checkout-replay";
 
 /** The checkout's payment; `rejoined` when a left free seat revived on its earlier payment. */
@@ -68,8 +69,6 @@ export async function writeCheckoutPayment(
     taxAmount,
     discountCodeId,
     consulteeBillingStateCode,
-    buyerCountry: detectedBuyerCountry,
-    isInternational,
     attributionSource,
     attributionReferralId,
     platformFeeBps,
@@ -139,8 +138,7 @@ export async function writeCheckoutPayment(
       isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment,
     discountCodeId,
     expiresAt: skipPayment ? null : holdExpiresAt,
-    buyerCountry: detectedBuyerCountry,
-    isInternational,
+    buyerCountry: CONSUMER_TAX_COUNTRY,
     consumerStateCode:
       validatedData.consumerStateCode ?? consulteeBillingStateCode ?? null,
     organizationId,

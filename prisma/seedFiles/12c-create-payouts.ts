@@ -24,7 +24,7 @@ export const SEED_PAYOUT_STATUS_WEIGHTS = [
 
 /**
  * #1757 — the journal a COMPLETED consultant payout must carry (`payout:<id>`,
- * the shape handlePayoutWebhook posts): Dr CONSULTANT_PAYABLE / Cr CASH. Seeded
+ * the shape handlePayoutWebhook posts): Dr EXPERT_PAYABLE / Cr CASH. Seeded
  * payouts withhold no TDS, so cash equals the gross payable.
  */
 export function buildSeedPayoutPostings(input: {
@@ -34,7 +34,7 @@ export function buildSeedPayoutPostings(input: {
   return [
     {
       account: {
-        kind: "CONSULTANT_PAYABLE",
+        kind: "EXPERT_PAYABLE",
         expertProfileId: input.expertProfileId,
       },
       direction: "DEBIT",

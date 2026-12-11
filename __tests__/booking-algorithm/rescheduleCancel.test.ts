@@ -422,8 +422,8 @@ describe("CancelAppointmentSchema", () => {
       "FINANCIAL_REASONS",
       "PERSONAL_EMERGENCY",
       "NO_LONGER_NEEDED",
-      "CONSULTANT_UNAVAILABLE",
-      "CONSULTANT_EMERGENCY",
+      "EXPERT_UNAVAILABLE",
+      "EXPERT_EMERGENCY",
       "PAYMENT_FAILED",
       "EXPIRED",
       "OTHER",
@@ -1772,7 +1772,7 @@ describe("Cancel Route Handler - POST", () => {
       makeConsultationAppointment(),
     );
 
-    const req = makeCancelRequest("apt-1", { reason: "CONSULTANT_EMERGENCY" });
+    const req = makeCancelRequest("apt-1", { reason: "EXPERT_EMERGENCY" });
     await cancelHandler(req, makeParams("apt-1"));
 
     expect(notifyAppointmentCancelled).toHaveBeenCalledWith(

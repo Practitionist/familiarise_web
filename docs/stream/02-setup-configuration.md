@@ -848,7 +848,7 @@ Error: User not found
 2. **Verify user exists in database:**
 
    ```sql
-   SELECT id, name FROM "User" WHERE id = 'user_id';
+   SELECT id, name FROM "User" WHERE id = '<user-uuid>';
    ```
 
 3. **Check Prisma connection:**

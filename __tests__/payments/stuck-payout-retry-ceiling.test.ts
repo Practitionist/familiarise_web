@@ -1001,7 +1001,7 @@ describe("an operator resolves a parked payout", () => {
     expect(out.status).toBe("FAILED");
     expect(mockPayout).toMatchObject({
       status: "FAILED",
-      netAmountPaise: null,
+      netAmountPaise: 1_190_000,
     });
     expect(mockPayout.failureReason).toMatch(
       /^Operator confirmed not paid: no debit under this reference/,

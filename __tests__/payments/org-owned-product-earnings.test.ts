@@ -240,7 +240,7 @@ describe("an organisation-owned product sale", () => {
     expect(amount(journal, "CREDIT", `ORG_PAYABLE|${ORG}|_|INR`)).toBe(45_000);
     expect(amount(journal, "CREDIT", "GST_PAYABLE|_|_|INR")).toBe(9_000);
     expect(
-      lines(journal).some((l) => l.accountId.startsWith("CONSULTANT_PAYABLE")),
+      lines(journal).some((l) => l.accountId.startsWith("EXPERT_PAYABLE")),
     ).toBe(false);
     expect(sum(journal, "DEBIT")).toBe(sum(journal, "CREDIT"));
   });
@@ -312,9 +312,9 @@ describe("a consultant-owned product sale (unchanged)", () => {
       }),
     ]);
     const journal = created.ledger[0];
-    expect(
-      amount(journal, "CREDIT", `CONSULTANT_PAYABLE|_|${AUTHOR}|INR`),
-    ).toBe(40_000);
+    expect(amount(journal, "CREDIT", `EXPERT_PAYABLE|_|${AUTHOR}|INR`)).toBe(
+      40_000,
+    );
     expect(sum(journal, "DEBIT")).toBe(sum(journal, "CREDIT"));
   });
 

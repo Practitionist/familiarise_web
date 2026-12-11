@@ -126,7 +126,7 @@ describe("PayExistingOrder buyer state", () => {
             order={order}
             description="Booking payment"
             needsBuyerState
-            taxContext={{ billingStateCode, isInternational: false }}
+            taxContext={{ billingStateCode }}
           />,
         );
       });
@@ -181,7 +181,7 @@ describe("PayExistingOrder return", () => {
           }}
           description="Trial session"
           needsBuyerState={false}
-          taxContext={{ billingStateCode: "29", isInternational: false }}
+          taxContext={{ billingStateCode: "29" }}
         />,
       );
     });
@@ -240,7 +240,7 @@ describe("PayExistingOrder after a captured payment", () => {
             }}
             description="Trial session"
             needsBuyerState={false}
-            taxContext={{ billingStateCode: "29", isInternational: false }}
+            taxContext={{ billingStateCode: "29" }}
           />,
         );
       });

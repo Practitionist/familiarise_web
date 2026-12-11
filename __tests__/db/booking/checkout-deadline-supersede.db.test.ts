@@ -65,7 +65,6 @@ it("a deadline that stops the checkout after the supersede leaves the old hold r
       consultationCheckout(plan.id, window, retryKey),
       buyer.userId,
       false,
-      "IN",
       {},
       spentBeforeCommit(),
     ),

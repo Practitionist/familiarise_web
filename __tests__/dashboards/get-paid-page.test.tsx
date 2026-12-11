@@ -17,7 +17,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     payoutAccount: {
       findUnique: jest.fn().mockResolvedValue(null),
-      findFirst: jest.fn(),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "pa-new" }),
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn(),
       create: jest.fn(),
@@ -47,11 +47,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import prisma from "@/lib/prisma";
 import { getRazorpayPayoutsService } from "@/lib/payments/payouts/razorpay-payouts";
 import { settleReversePennyDrop } from "@/lib/payments/payouts/reverse-penny-drop";
-import { payoutRequirements } from "@/lib/payments/payouts/payout-requirements";
+import {
+  PAYOUT_ACCOUNT_WAIT_COPY,
+  payoutRequirements,
+} from "@/lib/payments/payouts/payout-requirements";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 import { payoutSetupNeeded } from "@/lib/data/needs-you";
 import { deriveConsultantActionItems } from "@/lib/dashboard/action-items";
 import { GetPaidView } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/GetPaidClient";
+import { verifiedAccountMessage } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/ReversePennyDrop";
+import { PayoutAccountPanel } from "@/app/dashboard/organization/[orgId]/payouts/PayoutAccountPanel";
 import type { PayoutSetup } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/get-paid-api";
 
 const FULL_ACCOUNT = "765432123456789";
@@ -141,6 +146,29 @@ describe("Y2-2 Get-paid page faces", () => {
       "Without a PAN the law makes us withhold more tax (Section 194-O)",
     );
     expect(html).toContain("Not added");
+    expect(html).toContain(PAYOUT_ACCOUNT_WAIT_COPY);
+  });
+
+  it("the ₹1 result names the account that paid, and says so when payouts still go elsewhere", () => {
+    const proven = { accountNumberLast4: "4321" };
+    expect(verifiedAccountMessage({ ...proven, isDefault: true })).toBe(
+      "Payouts will go to •••• 4321.",
+    );
+    expect(verifiedAccountMessage({ ...proven, isDefault: false })).toBe(
+      "•••• 4321 is verified and saved. Payouts still go to your current account.",
+    );
+  });
+
+  it("an organisation reads the wait on its form too", () => {
+    const client = new QueryClient();
+    client.setQueryData(["org-payout-account", "org-1"], null);
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <PayoutAccountPanel orgId="org-1" canEdit />
+      </QueryClientProvider>,
+    );
+    expect(html).toContain("Save account");
+    expect(html).toContain(PAYOUT_ACCOUNT_WAIT_COPY);
   });
 
   it("unverified → penny-drop copy and Check again; verified → masked tail and Change", () => {
@@ -201,8 +229,7 @@ describe("Y2-2 reverse penny drop persists a reference-only row", () => {
       createFundAccount: jest.fn().mockResolvedValue({ id: "fa_1" }),
     };
     (getRazorpayPayoutsService as jest.Mock).mockReturnValue(svc);
-    // No matching row, then no current default → the new account is default.
-    (prisma.payoutAccount.findFirst as jest.Mock).mockResolvedValue(null);
+    // No account yet → the new account is default.
     (prisma.$transaction as jest.Mock).mockImplementation(
       (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
     );

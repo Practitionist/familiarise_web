@@ -1,5 +1,11 @@
 import { z } from "zod";
+import { humanizeOrgError } from "@/lib/labels/org-errors";
 import { SelfServiceFundingSourceSchema } from "@/lib/labels/org-labels";
+import {
+  RegisteredAddressFormSchema,
+  registeredAddressBody,
+  registeredAddressIssue,
+} from "@/schemas/registered-address";
 
 export const orgInfoSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(100),
@@ -23,6 +29,15 @@ export const billingSchema = z.object({
   paymentTermsDays: z.coerce.number<number>().int().min(1).max(120),
   // The org is invoiced B2B, so its GST state picks the tax head.
   gstStateCode: z.string().regex(/^\d{2}$/, "Choose your GST state"),
+  // Optional here; the first invoice needs it. Once started, it must be whole.
+  registeredAddress: RegisteredAddressFormSchema.superRefine((form, ctx) => {
+    const issue = registeredAddressBody(form)
+      ? registeredAddressIssue(form)
+      : null;
+    if (issue) {
+      ctx.addIssue({ code: "custom", message: humanizeOrgError(issue) });
+    }
+  }),
 });
 
 // Basis points (integers summing to 10000) replace float percentages.

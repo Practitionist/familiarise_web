@@ -74,7 +74,7 @@ The independent-expert path takes the stamped fee instead: Grace Anderson, an in
 
 **Cross-organisation bookings.** When the buyer organisation differs from the host (`Payment.organizationId` is not `hostOrganizationId`), the buyer's rail funds the debit and the host's card sets the split. Each collaborator on a multi-expert event resolves their own host organisation's card without the seller's contract scope, so one tenant's contract never selects another tenant's card.
 
-**The earnings rows are caches.** `ConsultantEarnings` and `OrganizationEarnings` carry the amounts and the applied basis points, so payout reads one row instead of re-summing the journal. The reconciler asserts that the cached amounts equal the booking journal's `PLATFORM_FEE`, `CONSULTANT_PAYABLE` and `ORG_PAYABLE` credits (`EARNINGS_LEDGER_DRIFT`). `OrganizationEarnings` is unique on `(paymentId, organizationId, expertProfileId, role, cycleOrdinal)`, which lets several experts of one host organisation earn from one group session and gives each recurring subscription cycle its own row.
+**The earnings rows are caches.** `ConsultantEarnings` and `OrganizationEarnings` carry the amounts and the applied basis points, so payout reads one row instead of re-summing the journal. The reconciler asserts that the cached amounts equal the booking journal's `PLATFORM_FEE`, `EXPERT_PAYABLE` and `ORG_PAYABLE` credits (`EARNINGS_LEDGER_DRIFT`). `OrganizationEarnings` is unique on `(paymentId, organizationId, expertProfileId, role, cycleOrdinal)`, which lets several experts of one host organisation earn from one group session and gives each recurring subscription cycle its own row.
 
 ## Overage: when a booking passes the cap
 

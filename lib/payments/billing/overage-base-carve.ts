@@ -462,8 +462,8 @@ async function recarveDraftedBase(
 }
 
 /** Takes the restored base off the accrual leg, or throws so the caller's transaction rolls back. */
-async function carveAccrualLeg(
-  tx: Tx,
+export async function carveAccrualLeg(
+  tx: Pick<Tx, "paymentLeg">,
   parentId: string,
   basePaise: number,
 ): Promise<void> {

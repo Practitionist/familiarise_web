@@ -9,7 +9,7 @@
  * Pins the four properties the gap report calls out:
  *
  *   1. it posts exactly ONE balanced journal, and the journal is a receivable
- *      (`Dr CONSULTANT_RECEIVABLE / Cr CONSULTANT_PAYABLE`) rather than the org
+ *      (`Dr EXPERT_RECEIVABLE / Cr EXPERT_PAYABLE`) rather than the org
  *      rail's `Dr CASH / Cr ORG_PAYABLE` — the consultant rail has no
  *      reverse-transfer, so a CASH debit would assert money the platform does
  *      not hold;
@@ -154,7 +154,7 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the posting itself", () => {
     // The cash never came back, so CASH must not move.
     expect(arg.postings.map((p) => p.account.kind)).not.toContain("CASH");
     expect(debit).toEqual({
-      account: { kind: "CONSULTANT_RECEIVABLE", expertProfileId: "cp_xyz" },
+      account: { kind: "EXPERT_RECEIVABLE", expertProfileId: "cp_xyz" },
       direction: "DEBIT",
       amountPaise: 50_000,
     });
@@ -163,7 +163,7 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the posting itself", () => {
       "PLATFORM_FEE",
     );
     expect(credit).toEqual({
-      account: { kind: "CONSULTANT_PAYABLE", expertProfileId: "cp_xyz" },
+      account: { kind: "EXPERT_PAYABLE", expertProfileId: "cp_xyz" },
       direction: "CREDIT",
       amountPaise: 50_000,
     });
@@ -172,7 +172,7 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the posting itself", () => {
     // consultant, and NOT to the org-scoped id `getOrgReceivables` reads — so
     // the receivable never leaks into an org's receivables page.
     expect(ledgerAccountId(debit.account)).toBe(
-      "CONSULTANT_RECEIVABLE|_|cp_xyz|INR",
+      "EXPERT_RECEIVABLE|_|cp_xyz|INR",
     );
     expect(
       ledgerAccountId({ kind: "ORG_RECEIVABLE", organizationId: "org-1" }),

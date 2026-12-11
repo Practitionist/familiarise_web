@@ -162,7 +162,10 @@ export async function authorizeImageSubject(
           response: imageUploadError("FORBIDDEN", subject.target),
         };
       }
-      return { ok: true, owner: { target: subject.target, planType, planId } };
+      return {
+        ok: true,
+        owner: { target: subject.target, planType, planId, userId },
+      };
     }
     case "ORG_LOGO":
     case "ORG_BANNER": {

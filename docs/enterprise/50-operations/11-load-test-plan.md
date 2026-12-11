@@ -8,13 +8,13 @@ type: how-to
 
 # Load test plan
 
-> **Run ONLY after the database split; never against the shared database.** Production, previews and dev share one Supabase project today. A load test against it loads production's connection pooler and writes rows next to real data. The split is described in [the database split plan](../../deployment/db-split-plan.md) and is gated on the Supabase Pro upgrade and real customers. Nothing on this page has been run.
+> **Run ONLY after the database split; never against the shared database.** Production, previews and dev share one Supabase project today. A load test against it loads production's connection pooler and writes rows next to real data. The split is described in [the database split plan](../../deployment/db-split-plan.md); the dev half (`familiarise-dev`) is what this plan needs, and it is gated on the cutover to versioned migrations. Nothing on this page has been run.
 
 This plan sets the stages, routes, pass criteria and abort rules for the first staged load test of the whole site. It is separate from the booking race harness in [the load gate runbook](09-load-gate-runbook.md): that harness proves booking correctness under concurrency (chaos scenarios 6, 14c and 17), while this plan measures whether the database path survives user-shaped read traffic. The reasoning behind the numbers is in [the capacity ladder](08-capacity-ladder.md) and [the ticker scale-path decision](../../decisions/2026-10-31-ticker-scale-path-and-queue.md): each SQL statement costs about 95 ms between Netlify in Singapore and Supabase in Mumbai, each function instance holds one connection (`PG_POOL_MAX=1`), and Supabase Micro admits 200 pooler clients. The first ceiling is expected at roughly 300 to 500 concurrent users.
 
 ## Prerequisites
 
-1. The database split is done and verified, so the target deploy reads and writes the dev project only.
+1. The database split is done and verified, so the target deploy reads and writes `familiarise-dev` only.
 2. The target is a Netlify deploy preview or branch deploy, never the production hostname. `.github/workflows/load-test.yml` takes any `base_url`; the stricter host allowlist lives in `.github/workflows/load-gate.yml`.
 3. The dev project is seeded with the cast in `prisma/seedFiles/`, so every virtual user signs in as a seeded user and reads a seeded expert.
 4. The Supabase plan under test is the plan production will run: Pro with Micro compute. Record the compute size in the results, because Micro admits 200 pooler clients and Small admits 400 (Supabase compute and disk page).

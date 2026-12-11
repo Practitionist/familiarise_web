@@ -8,7 +8,8 @@
  *
  * confirmTopUp now stamps `capturedAt` + `gatewayPaymentId` OUTSIDE the tx, so a
  * captured-but-uncredited top-up keeps those even after a rollback. This job finds
- * those rows and re-runs the (idempotent) confirm to land the credit.
+ * those rows and re-runs the (idempotent) confirm to land the credit. A late capture
+ * owed back to the card is one of those rows until its refund has gone through.
  */
 import type { Prisma } from "@prisma/client";
 import prisma, { type PrismaLike } from "@/lib/prisma";
@@ -113,8 +114,13 @@ async function sweepOrphanedTopupCapturesUnlocked(
         gatewayPaymentId: t.gatewayPaymentId!,
         amountPaise: t.amountPaise,
       });
-      // confirmed=false ⇒ a concurrent path already CONFIRMED it (not stuck).
-      if (result.confirmed) {
+      // confirmed=false ⇒ a concurrent path already CONFIRMED it, or its card refund is still pending (not stuck).
+      if (result.lateCaptureRefund?.refundIssued === false) {
+        stillFailing++;
+        errors.push(
+          `${t.clientIdempotencyKey}: the late capture's card refund could not be sent`,
+        );
+      } else if (result.confirmed) {
         recredited++;
         console.log(`✅ Re-credited captured top-up ${t.clientIdempotencyKey}`);
       }
