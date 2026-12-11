@@ -22,6 +22,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { assertWalletFundingSwitchable } from "@/lib/api/organizations/wallet";
@@ -39,8 +40,7 @@ const FundingSourceSchema = z.enum([
   "INVOICE",
 ]);
 
-// INR only: wallet top-ups forward `BillingAccount.currency` verbatim into
-// `createRazorpayOrder`, and every stored amount is INR paise.
+// Accepted for old clients and ignored: no row stores a currency, and every amount is INR paise.
 const CurrencySchema = z.literal("INR");
 
 // Wallet minimum balance is a notify-only floor (the cron emails finance below it).
@@ -102,7 +102,9 @@ export async function GET(
       { status: 404 },
     );
   }
-  return NextResponse.json({ billingAccount: org.billingAccount });
+  return NextResponse.json({
+    billingAccount: withSettlementCurrency(org.billingAccount),
+  });
 }
 
 export async function PATCH(
@@ -231,7 +233,6 @@ export async function PATCH(
           ...(body.billingEmail !== undefined && {
             billingEmail: body.billingEmail,
           }),
-          ...(body.currency !== undefined && { currency: body.currency }),
           ...(body.fundingSource !== undefined && {
             fundingSource: body.fundingSource,
             // Initialize walletBalancePaise when moving TO wallet, clear
@@ -270,7 +271,9 @@ export async function PATCH(
       return next;
     });
 
-    return NextResponse.json({ billingAccount: updated });
+    return NextResponse.json({
+      billingAccount: withSettlementCurrency(updated),
+    });
   } catch (err) {
     if (err instanceof Error && "httpStatus" in err) {
       const status = typeof err.httpStatus === "number" ? err.httpStatus : 500;

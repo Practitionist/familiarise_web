@@ -541,7 +541,6 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
           invoiceNumber: "INV-2026-001",
           totalPaise: 125000,
           status: "ISSUED",
-          displayCurrency: "INR",
           organizationId: "org_1",
           organization: { name: "Acme Corp" },
         })),
@@ -551,7 +550,6 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         invoiceNumber: "INV-2026-001",
         totalPaise: 125000,
         status: "ISSUED",
-        displayCurrency: "INR",
         organizationId: "org_1",
         providerPaymentId: null,
         organization: { name: "Acme Corp" },
@@ -604,6 +602,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
             invoiceNumber: "INV-2026-001",
             paidPaise: 125000,
             paymentId: "pay_inv_1",
+            currency: "INR",
           }),
         }),
       );

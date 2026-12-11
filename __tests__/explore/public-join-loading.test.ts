@@ -178,7 +178,12 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
       "findMany",
       () => getFeaturedReviews(),
     ],
-    ["home stats by domain", "domain", "findMany", () => getHomeStats()],
+    [
+      "home stats by domain",
+      "expertiseDomain",
+      "findMany",
+      () => getHomeStats(),
+    ],
     [
       "organisation page",
       "organization",

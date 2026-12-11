@@ -6,6 +6,10 @@ import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { sumPaise } from "@/lib/payments/utils/money";
+import {
+  SETTLEMENT_CURRENCY,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 const QuerySchema = z.object({
   status: z.nativeEnum(DisputeStatus).optional(),
@@ -55,7 +59,6 @@ export async function GET(
           id: true,
           disputeId: true,
           amountPaise: true,
-          currency: true,
           reason: true,
           status: true,
           dueAt: true,
@@ -80,8 +83,7 @@ export async function GET(
       prisma.dispute.count({
         where: { ...scope, status: { notIn: DISPUTE_INACTIVE_FOR_GATING } },
       }),
-      prisma.dispute.groupBy({
-        by: ["currency"],
+      prisma.dispute.aggregate({
         where: { ...scope, status: { in: ["LOST", "CHARGE_REFUNDED"] } },
         _sum: { amountPaise: true },
       }),
@@ -97,7 +99,7 @@ export async function GET(
       let relationship = "HOST";
       if (buyer) relationship = host ? "BUYER_AND_HOST" : "BUYER";
       return {
-        ...dispute,
+        ...withSettlementCurrency(dispute),
         reason: buyer ? reason : null,
         payment: buyer ? { id: payment.id } : null,
         relationship,
@@ -112,10 +114,15 @@ export async function GET(
     stats: {
       totalCount: allCount,
       openCount,
-      lostAmounts: lostAmounts.map((row) => ({
-        currency: row.currency,
-        amountPaise: sumPaise(row._sum.amountPaise),
-      })),
+      lostAmounts:
+        lostAmounts._sum.amountPaise === null
+          ? []
+          : [
+              {
+                currency: SETTLEMENT_CURRENCY,
+                amountPaise: sumPaise(lostAmounts._sum.amountPaise),
+              },
+            ],
     },
   });
 }

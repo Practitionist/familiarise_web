@@ -32,7 +32,6 @@
 import { faker } from "@faker-js/faker";
 import bcrypt from "bcrypt";
 import {
-  Currency,
   FundingSource,
   OrgRole,
   MemberStatus,
@@ -45,7 +44,6 @@ import {
   OrgInvoiceStatus,
   IrpStatus,
   PayoutRecipient,
-  ResidencyStatus,
   MsmeStatus,
   PoStatus,
   Persona,
@@ -97,6 +95,13 @@ function slugify(name: string): string {
     .slice(0, 40);
 }
 
+interface SeedAddress {
+  line1: string;
+  line2?: string;
+  city: string;
+  pincode: string;
+}
+
 async function createRootOrg(params: {
   name: string;
   slug: string;
@@ -105,6 +110,8 @@ async function createRootOrg(params: {
   status?: OrgStatus;
   gstin?: string;
   gstStateCode?: string;
+  /** The registered address every issued invoice prints; the state is gstStateCode. */
+  address: SeedAddress;
   /** Plaintext PAN. Encrypted into panEncrypted+panLast4 inside the seeder. */
   pan?: string;
   billingEmail?: string;
@@ -156,6 +163,11 @@ async function createRootOrg(params: {
         create: {
           gstin: params.gstin ?? null,
           gstStateCode: params.gstStateCode ?? null,
+          registeredAddressLine1: params.address.line1,
+          registeredAddressLine2: params.address.line2 ?? null,
+          registeredCity: params.address.city,
+          registeredPostalCode: params.address.pincode,
+          registeredCountryCode: "IN",
           ...panFields,
         },
       },
@@ -164,8 +176,6 @@ async function createRootOrg(params: {
       paymentTermsDays: 60,
       requiresPO: params.canSponsor ? true : false,
       dataResidencyRegion: "IN",
-      contractCurrency: Currency.INR,
-      reportingCurrency: Currency.INR,
     },
   });
 }
@@ -266,6 +276,11 @@ async function seedWipro(
     canHost: false,
     gstin: "29AABCW1234K1Z5",
     gstStateCode: "KA",
+    address: {
+      line1: "Doddakannelli, Sarjapur Road",
+      city: "Bengaluru",
+      pincode: "560035",
+    },
     pan: "AABCW1234K",
     billingEmail: "ap@wipro.com",
     industry: "IT Services",
@@ -278,7 +293,6 @@ async function seedWipro(
     data: {
       ownerOrgId: org.id,
       billingEmail: "ap@wipro.com",
-      currency: Currency.INR,
       fundingSource: FundingSource.INVOICE,
       creditLimitPaise: 1_00_00_000 * 100, // ₹1 Cr in paise
     },
@@ -297,7 +311,6 @@ async function seedWipro(
       validUntil: calendarDay(faker.date.future({ years: 1 })),
       totalAmountPaise: 50_00_000 * 100, // ₹50L
       remainingAmountPaise: 50_00_000 * 100,
-      currency: Currency.INR,
       status: PoStatus.ACTIVE,
     },
   });
@@ -411,16 +424,20 @@ async function seedWipro(
       invoiceNumber: "WIPRO-2026-0001",
       fiscalYear: 2026,
       status: OrgInvoiceStatus.DRAFT,
-      displayCurrency: Currency.INR,
-      inrEquivalentPaise: 1_00_000 * 100,
       subtotalPaise: 1_00_000 * 100,
       igstPaise: 18_000 * 100,
       totalPaise: 1_18_000 * 100,
-      taxRate: 0.18,
       hsnCode: "999293",
       placeOfSupply: "KA",
       isReverseCharge: false,
-      gstin: "29AABCW1234K1Z5",
+      // A draft carries the parties it was created with; issuing copies them again.
+      buyerGstin: "29AABCW1234K1Z5",
+      buyerLegalName: "Wipro Limited",
+      buyerAddressLine1: "Doddakannelli, Sarjapur Road",
+      buyerCity: "Bengaluru",
+      buyerPostalCode: "560035",
+      buyerCountryCode: "IN",
+      buyerStateCode: "29",
       irn: null,
       irpStatus: IrpStatus.PENDING,
       dueDate: faker.date.soon({ days: 91 }),
@@ -470,6 +487,11 @@ async function seedLearnPro(
     slug: "learnpro-academy",
     canSponsor: false,
     canHost: true,
+    address: {
+      line1: "4th Floor, 21 Residency Road",
+      city: "Bengaluru",
+      pincode: "560025",
+    },
     industry: "Education Services",
     website: "https://learnpro.example",
     description: "Coaching agency aggregating independent experts.",
@@ -491,7 +513,6 @@ async function seedLearnPro(
     data: {
       organizationId: org.id,
       accountHolderName: "LearnPro Academy Pvt Ltd",
-      accountNumberEncrypted: Buffer.from("LP-1234567890").toString("base64"),
       accountNumberLast4: "7890",
       bankName: "HDFC Bank",
       ifscCode: "HDFC0001234",
@@ -521,7 +542,6 @@ async function seedLearnPro(
     await prisma.expertProfile.update({
       where: { id: user.expertProfile.id },
       data: {
-        residencyStatus: ResidencyStatus.RESIDENT,
         msmeStatus: idx < 2 ? MsmeStatus.MICRO : MsmeStatus.NONE,
         udyamNumber: idx < 2 ? `UDYAM-KA-01-000000${idx + 1}` : null,
         writtenAgreementWithFamiliarise: true,
@@ -575,6 +595,12 @@ async function seedIit(params: {
     canHost: true,
     gstin: "33AAACT5678M1Z9",
     gstStateCode: "TN",
+    address: {
+      line1: "Indian Institute of Technology Madras",
+      line2: "Sardar Patel Road, Adyar",
+      city: "Chennai",
+      pincode: "600036",
+    },
     pan: "AAACT5678M",
     billingEmail: "dean-academics@iitm.ac.in",
     industry: "Higher Education",
@@ -590,7 +616,6 @@ async function seedIit(params: {
     data: {
       ownerOrgId: org.id,
       billingEmail: "dean-academics@iitm.ac.in",
-      currency: Currency.INR,
       fundingSource: FundingSource.WALLET,
       walletBalancePaise: 0,
     },
@@ -640,12 +665,13 @@ async function seedIit(params: {
   const now = new Date();
 
   for (let i = 0; i < 3; i++) {
-    const orderId = `order_iit_topup_${i + 1}_${faker.string.alphanumeric(8)}`;
+    const topUpKey = `we_iit_topup_${i + 1}_${faker.string.alphanumeric(8)}`;
     await prisma.walletTopUp.create({
       data: {
         billingAccountId: billingAccount.id,
-        providerOrderId: orderId,
-        providerPaymentId: `pay_${faker.string.alphanumeric(14)}`,
+        clientIdempotencyKey: topUpKey,
+        gatewayOrderId: `order_${faker.string.alphanumeric(14)}`,
+        gatewayPaymentId: `pay_${faker.string.alphanumeric(14)}`,
         amountPaise: TOPUP_PAISE,
         status: "CONFIRMED",
         confirmedAt: now,
@@ -653,7 +679,7 @@ async function seedIit(params: {
       },
     });
     await postLedgerTxn(prisma, {
-      idempotencyKey: `topup:${orderId}`,
+      idempotencyKey: `topup:${topUpKey}`,
       kind: "TOPUP",
       postings: [
         {
@@ -662,7 +688,7 @@ async function seedIit(params: {
           amountPaise: TOPUP_PAISE,
         },
         {
-          account: { kind: "WALLET", organizationId: org.id, currency: "INR" },
+          account: { kind: "WALLET", organizationId: org.id },
           direction: "CREDIT",
           amountPaise: TOPUP_PAISE,
         },
@@ -676,12 +702,12 @@ async function seedIit(params: {
       kind: "BOOKING",
       postings: [
         {
-          account: { kind: "WALLET", organizationId: org.id, currency: "INR" },
+          account: { kind: "WALLET", organizationId: org.id },
           direction: "DEBIT",
           amountPaise: DEBIT_PAISE,
         },
         {
-          account: { kind: "PLATFORM_FEE", currency: "INR" },
+          account: { kind: "PLATFORM_FEE" },
           direction: "CREDIT",
           amountPaise: DEBIT_PAISE,
         },
@@ -773,7 +799,6 @@ async function seedIit(params: {
     data: {
       organizationId: org.id,
       accountHolderName: "IIT Madras Research Funds",
-      accountNumberEncrypted: Buffer.from("IIT-98765432100").toString("base64"),
       accountNumberLast4: "2100",
       bankName: "State Bank of India",
       ifscCode: "SBIN0001234",
@@ -800,6 +825,11 @@ async function seedSoloConsultant(user: UserWithProfiles) {
     canSponsor: false,
     canHost: true,
     status: OrgStatus.ACTIVE,
+    address: {
+      line1: faker.location.streetAddress(),
+      city: "Pune",
+      pincode: "411001",
+    },
     industry: "Independent Coaching",
   });
 

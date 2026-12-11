@@ -50,7 +50,17 @@ jest.mock("../../lib/prisma", () => ({
         status: mockRequestStatus,
       }),
       update: (...args: unknown[]) => mockErasureRequestUpdate(...args),
+      // No outbox step is owed here, so the conditional completion always matches.
+      updateMany: async (...args: unknown[]) => {
+        await mockErasureRequestUpdate(...args);
+        return { count: 1 };
+      },
     },
+    vendorErasureOutbox: {
+      updateMany: async () => ({ count: 0 }),
+      findMany: async () => [],
+    },
+    streamRevocationOutbox: { findMany: async () => [] },
     recording: {
       findMany: (...args: unknown[]) => mockFindMany(...args),
       updateMany: (...args: unknown[]) => mockUpdateMany(...args),
@@ -61,7 +71,10 @@ jest.mock("../../lib/prisma", () => ({
     },
     recordingConsent: { updateMany: async () => ({ count: 0 }) },
     // The erasure retry finds no aborted upload sessions to release.
-    multipartUpload: { findMany: async () => [] },
+    multipartUpload: {
+      findMany: async () => [],
+      updateManyAndReturn: async () => [],
+    },
   },
 }));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));

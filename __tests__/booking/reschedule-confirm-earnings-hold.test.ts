@@ -175,7 +175,7 @@ function confirmingTx() {
     appointment: {
       findUnique: jest.fn(async () => ({
         appointmentType: "CONSULTATION",
-        payment: [{ id: "pay-1" }],
+        payments: [{ id: "pay-1" }],
       })),
     },
     // The released row is gone; the new session is the last live one.

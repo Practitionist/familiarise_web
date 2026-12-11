@@ -35,8 +35,7 @@ function InvoiceBody({
   orgId,
   invoice,
 }: Readonly<{ orgId: string; invoice: OrgInvoiceDetail }>) {
-  const money = (paise: number) =>
-    formatCurrencyAmount(paise, invoice.displayCurrency);
+  const money = (paise: number) => formatCurrencyAmount(paise, "INR");
   const tax = invoice.igstPaise + invoice.cgstPaise + invoice.sgstPaise;
   // DRAFTs have no legal number yet; the PDF route refuses them.
   const hasPdf = invoice.status !== "DRAFT";

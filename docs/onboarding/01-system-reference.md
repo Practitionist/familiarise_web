@@ -818,7 +818,7 @@ userId              String    @unique (FK → User)
 isVerified          Boolean   @default(false)
 verificationStatus  ExpertVerificationStatus  @default(PENDING_VERIFICATION)
 profileCompletionPercentage  Int  @default(0)
-totalMenteesHelped  Int  @default(0)
+learnersHelpedCount  Int  @default(0)
 ```
 
 #### LearnerProfile

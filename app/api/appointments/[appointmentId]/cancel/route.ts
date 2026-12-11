@@ -316,13 +316,13 @@ async function replayCommittedCancel(
 ) {
   const select = {
     status: true,
-    cancelledBy: true,
+    cancelledById: true,
     cancelledAt: true,
     cancellationReason: true,
   } as const;
   let request: {
     status: string;
-    cancelledBy: string | null;
+    cancelledById: string | null;
     cancelledAt: Date | null;
     cancellationReason: CancellationReason | null;
   } | null = null;
@@ -337,7 +337,7 @@ async function replayCommittedCancel(
       select,
     });
   }
-  if (request?.status !== "CANCELLED" || request.cancelledBy !== userId) {
+  if (request?.status !== "CANCELLED" || request.cancelledById !== userId) {
     return null;
   }
   const payments = await prisma.payment.findMany({
@@ -875,7 +875,7 @@ export async function POST(
       cancellationReason: (validatedData.reason as CancellationReason) || null,
       cancellationNotes: validatedData.notes || null,
       cancelledAt: new Date(),
-      cancelledBy: session.user.id,
+      cancelledById: session.user.id,
     };
 
     // Audit attribution for every BookingStatusHistory row this cancel writes

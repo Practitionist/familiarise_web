@@ -58,7 +58,7 @@ describe("recomputeEarningsHold", () => {
       appointment: {
         findUnique: jest.fn(async () => ({
           appointmentType: "MENTORSHIP",
-          payment: [{ id: "pay-1" }],
+          payments: [{ id: "pay-1" }],
         })),
       },
       appointmentOccurrence: {

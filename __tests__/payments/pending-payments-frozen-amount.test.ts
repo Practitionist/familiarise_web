@@ -97,7 +97,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
         id: "cons-1",
         updatedAt: approvedAt,
         pendingPaymentUrl: "order_123",
-        appointment: { id: "appt-1", payment: frozenPayment(350_000) },
+        appointment: { id: "appt-1", payments: frozenPayment(350_000) },
         consultationPlan: {
           title: "Career Clarity",
           pricePaise: 400_000,
@@ -120,7 +120,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
         id: "cons-2",
         updatedAt: approvedAt,
         pendingPaymentUrl: null,
-        appointment: { id: "appt-2", payment: [] },
+        appointment: { id: "appt-2", payments: [] },
         consultationPlan: {
           title: "Career Clarity",
           pricePaise: 400_000,
@@ -143,7 +143,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
         pendingPaymentUrl: "order_456",
         appointment: {
           id: "appt-s1",
-          payment: frozenPayment(1_250_000),
+          payments: frozenPayment(1_250_000),
         },
         mentorshipPlan: {
           title: "Weekly Mentoring",

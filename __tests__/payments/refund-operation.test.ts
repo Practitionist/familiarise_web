@@ -1849,6 +1849,8 @@ describe("applyRefundCascade — booking on a forgiven (VOID) invoice", () => {
         invoiceNumberPrefix: null,
       })),
     };
+    // The invoice's one rate covers this booking's line.
+    tx.invoiceLineItem = { findFirst: jest.fn(async () => null) };
     tx.creditNote = {
       findUnique: jest.fn(async () => null),
       aggregate: jest.fn(async () => ({

@@ -87,7 +87,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
       (prisma.appointment.findFirst as jest.Mock).mockResolvedValueOnce({
         id: "apt-1",
         cancellationPolicy: null,
-        payment: [
+        payments: [
           {
             id: "pay-1",
             amountPaise: 10000,
@@ -140,7 +140,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
       (prisma.appointment.findFirst as jest.Mock).mockResolvedValueOnce({
         id: "apt-1",
         cancellationPolicy: null,
-        payment: [
+        payments: [
           {
             id: "pay-1",
             amountPaise: 10000,

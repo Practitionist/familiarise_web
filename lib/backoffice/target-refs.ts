@@ -24,7 +24,7 @@ async function resolvePeopleAndPayments(idsOf: Ids, refs: Refs) {
       OR: [
         ...(userIds.length ? [{ id: { in: userIds } }] : []),
         ...(paymentIds.length
-          ? [{ Payment: { some: { id: { in: paymentIds } } } }]
+          ? [{ payments: { some: { id: { in: paymentIds } } } }]
           : []),
       ],
     },
@@ -32,14 +32,14 @@ async function resolvePeopleAndPayments(idsOf: Ids, refs: Refs) {
       id: true,
       name: true,
       email: true,
-      Payment: {
+      payments: {
         where: { id: { in: paymentIds } },
         select: { id: true, appointment: { select: BOOKING_TITLE_SELECT } },
       },
     },
   });
   const wanted = new Set(userIds);
-  for (const { Payment: payments, ...person } of users) {
+  for (const { payments, ...person } of users) {
     if (wanted.has(person.id)) {
       refs.set(targetKey("User", person.id), { person, booking: null });
     }

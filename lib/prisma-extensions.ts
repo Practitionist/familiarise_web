@@ -69,7 +69,6 @@ export const moneyResultExtensions = {
     clawbackAmountPaise: f("clawbackAmountPaise"),
   },
   organizationInvoice: {
-    inrEquivalentPaise: f("inrEquivalentPaise"),
     subtotalPaise: f("subtotalPaise"),
     igstPaise: f("igstPaise"),
     cgstPaise: f("cgstPaise"),
@@ -171,7 +170,10 @@ export const moneyResultExtensions = {
     totalPaise: f("totalPaise"),
   },
   tdsAdjustment: { amountPaise: f("amountPaise") },
-  discountCode: { maxDiscountPaise: fn("maxDiscountPaise") },
+  discountCode: {
+    maxDiscountPaise: fn("maxDiscountPaise"),
+    amountPaise: fn("amountPaise"),
+  },
   referralProgramConfig: {
     monthlyBudgetPaise: f("monthlyBudgetPaise"),
     currentMonthSpentPaise: f("currentMonthSpentPaise"),

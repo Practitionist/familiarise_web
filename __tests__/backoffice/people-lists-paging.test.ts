@@ -66,7 +66,7 @@ const ROWS: Record<string, unknown[]> = {
           bio: null,
           workExperiences: [],
           certifications: [],
-          education: [],
+          educations: [],
         },
         domain: { id: "d-1", name: "Careers" },
         subDomains: [],

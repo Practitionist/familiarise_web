@@ -49,7 +49,6 @@ export const APPROVED = {
   id: "po_1",
   expertProfileId: "cprof_1",
   amount: 500000,
-  currency: "INR",
   provider: "RAZORPAY",
   method: "BANK_TRANSFER",
   idempotencyKey: null,

@@ -328,7 +328,7 @@ function bookingRows(opts: {
     {
       id: APPT,
       cancellationPolicy: null,
-      payment: opts.noPayment
+      payments: opts.noPayment
         ? []
         : [
             {
@@ -1148,7 +1148,7 @@ describe("the refund is bound to the click", () => {
     txStub.consultation.updateMany.mockResolvedValue({ count: 0 });
     mockConsultationFindUnique.mockResolvedValue({
       status: "CANCELLED",
-      cancelledBy: CONSULTEE_USER,
+      cancelledById: CONSULTEE_USER,
       cancelledAt: new Date(),
       cancellationReason: null,
     });

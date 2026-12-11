@@ -100,6 +100,7 @@ import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { formatNotificationMoney } from "@/lib/novu/humanize";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface SettleCancelledSessionsResult {
   success: boolean;
@@ -374,7 +375,6 @@ async function settleOne(
     select: {
       id: true,
       amountPaise: true,
-      currency: true,
       userId: true,
       createdAt: true,
     },
@@ -393,7 +393,6 @@ async function settleOne(
 type SeatPayment = {
   id: string;
   amountPaise: number;
-  currency: string;
   userId: string;
 };
 
@@ -629,7 +628,7 @@ async function refundAndTell(
     });
     const formattedAmount = formatNotificationMoney(
       refund.amountRefundedPaise,
-      payment.currency,
+      SETTLEMENT_CURRENCY,
     );
     const dashboardUrl = goHref("client", "appointments");
     // A refund still settling at the gateway has started; only a settled one is on its way.
@@ -658,7 +657,7 @@ async function refundAndTell(
         reason: args.reason,
         refundText: refundNoticeText(
           refund.amountRefundedPaise,
-          payment.currency,
+          SETTLEMENT_CURRENCY,
           pending,
         ),
         refundUserIds: [payment.userId],

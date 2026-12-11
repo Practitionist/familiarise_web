@@ -24,7 +24,6 @@ const leftFreeSeat: PriorSeatPayment = {
   originalAmountPaise: 0,
   taxAmountPaise: 0,
   gstRegime: null,
-  currency: "INR",
   paymentGateway: "RAZORPAY",
   paymentStatus: "SUCCEEDED",
   refunds: [],

@@ -13,6 +13,7 @@ import {
   CreateOrgInvoiceSchema,
   notifyCreatedOrgInvoice,
 } from "@/lib/payments/billing/create-org-invoice";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { getAppUrl } from "@/lib/url";
 
 export const POST = withOpsAction(
@@ -54,7 +55,7 @@ export const POST = withOpsAction(
           status: invoice.status,
           totalPaise: invoice.totalPaise,
         },
-        response: { invoice },
+        response: { invoice: withSettlementCurrency(invoice) },
         status: 201,
         afterCommit: () =>
           notifyCreatedOrgInvoice(getAppUrl(), params.orgId, created, body),

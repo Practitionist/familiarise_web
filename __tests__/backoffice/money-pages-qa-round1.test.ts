@@ -103,7 +103,7 @@ jest.mock("../../lib/prisma", () => ({
           id: "user-1",
           name: "Priya Anderson",
           email: "p@example.test",
-          Payment: [{ id: "pay-1", appointment: null }],
+          payments: [{ id: "pay-1", appointment: null }],
         },
       ]),
     },

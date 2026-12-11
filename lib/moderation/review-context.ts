@@ -95,7 +95,7 @@ export async function readReviewReportContext(
         where: { deletedAt: null, status: { notIn: ["RESOLVED", "CLOSED"] } },
         select: { id: true },
       },
-      payment: {
+      payments: {
         select: {
           refunds: {
             where: { deletedAt: null },
@@ -112,14 +112,14 @@ export async function readReviewReportContext(
 
   if (!appointment) return null;
 
-  const refunds = appointment.payment
+  const refunds = appointment.payments
     .flatMap((p) => p.refunds)
     .toSorted((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 
   const refundCount = refunds.length;
   const latestRefund = refunds[0] ?? null;
   const latestRefundStatus = latestRefund?.status ?? null;
-  const hasDispute = appointment.payment.some((p) => p.disputes.length > 0);
+  const hasDispute = appointment.payments.some((p) => p.disputes.length > 0);
   const openSupportCount = appointment.supportCases.length;
   const signals: string[] = [];
 

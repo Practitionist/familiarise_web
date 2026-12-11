@@ -91,7 +91,7 @@ export function agedParkedConsultationWhere(
   return {
     status: { in: CANCELLABLE_PARKED },
     appointment: {
-      payment: {
+      payments: {
         some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
       },
       rescheduleRequests: {
@@ -260,7 +260,7 @@ async function cancelOneParked(
             fromIn: CANCELLABLE_PARKED,
             data: {
               cancelledAt: now,
-              cancelledBy: null,
+              cancelledById: null,
               cancellationReason: consultantInitiated
                 ? CancellationReason.CONSULTANT_UNAVAILABLE
                 : CancellationReason.OTHER,

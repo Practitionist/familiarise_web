@@ -97,5 +97,5 @@ Revisit this decision only if the platform needs to settle in a currency
 with a different minor-unit convention (more or fewer than two decimal
 places), at which point "paise" stops being the universal unit and the
 scaling factor has to become per-currency. The ledger is INR-only today
-(the `*_currency_inr` CHECKs in `prisma/sql/check-constraints.sql` enforce it at write time), so that condition does
+(no money row stores a currency; `docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`), so that condition does
 not yet hold.

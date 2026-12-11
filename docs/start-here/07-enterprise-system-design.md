@@ -2102,14 +2102,14 @@ sequenceDiagram
 
 #### 7.4.2. External legs and recovery
 
-`VendorErasureOutbox` records NOVU, STREAM, or RAZORPAY work; `StreamRevocationOutbox` records the Stream principal and collaborator-plan revocations. The transaction inserts these rows before external calls. Immediate attempts run after local commit. Failed rows carry attempts, next retry time, last error, and completion time.
+`VendorErasureOutbox` records NOVU, STREAM, RAZORPAY, or STORAGE work; `StreamRevocationOutbox` records the Stream principal and collaborator-plan revocations. The transaction inserts these rows before external calls. Immediate attempts run after local commit. Failed rows carry attempts, next retry time, last error, and completion time.
 
 The retry implementation is `scripts/cleanup/retry-moderation-enforcement.ts`. Although its job name is shared with moderation enforcement, it drains the erasure retry tables as well. `netlify/functions/cron-tick.mts` schedules `drain-vendor-revocations` every thirty minutes; `lib/cron/cleanup-registry.ts` maps its HTTP twin to the same core function. When all open retry rows for an erasure request have succeeded, the sweep advances the request from `IN_PROGRESS` to `COMPLETED`. Errors and capped/old retries must remain visible to operators rather than silently changing the request to complete.
 
 | Local state                 | Vendor state                    | Erasure request             | Recovery                                                           |
 | --------------------------- | ------------------------------- | --------------------------- | ------------------------------------------------------------------ |
 | Not scrubbed                | N/A                             | PENDING                     | Retry admin action after gates are cleared                         |
-| Scrub transaction committed | Immediate call succeeds         | COMPLETED                   | No further action                                                  |
+| Scrub transaction committed | Immediate calls succeed         | IN_PROGRESS for about 3 h   | Sweep takes the closing stored-file check, then completes it       |
 | Scrub transaction committed | Vendor fails or is unconfigured | IN_PROGRESS                 | Retry sweep after backoff; investigate missing credentials         |
 | User already pseudonymized  | Prior vendor state uncertain    | IN_PROGRESS/open obligation | Idempotent re-run retries processor operations                     |
 | Retry limit/age reached     | Vendor still uncertain          | Needs operator attention    | Review vendor logs and reconcile by reference; never infer success |
@@ -2383,7 +2383,7 @@ sequenceDiagram
   Worker->>Worker: resolve public HTTPS address + sign exact body
   Worker->>Receiver: POST, no redirects, bounded timeout
   alt 2xx
-    Worker->>DB: SUCCESS + deliveredAt, reset endpoint failure count
+    Worker->>DB: SENT + deliveredAt, reset endpoint failure count
   else permanent 4xx
     Worker->>DB: FAILED, audit delivery failure
   else timeout / network / 5xx / 408 / 429
@@ -2396,7 +2396,7 @@ Security controls are layered. Endpoint creation and each delivery validate the 
 
 `lib/enterprise/outbound-webhooks/signing.ts` uses HMAC-SHA256 over the timestamp and exact JSON body. Each attempt is signed with a fresh timestamp and the receiver's replay window is five minutes. Secret rotation dual-signs with old and new values for 24 hours. Transient retry backoff is jittered; permanent 4xx is terminal FAILED; exhausted transient attempts are DEAD_LETTER. A worker recovers stale `IN_FLIGHT` rows and uses a guarded claim so overlapping ticks do not double-send.
 
-**Documentation drift:** `docs/enterprise/40-compliance-and-data/04-outbound-webhooks.md` still says 9-hour replay tolerance, 10-second timeout, and describes exhausted retries as FAILED. Code uses five minutes, 4.5 seconds, and DEAD_LETTER for exhausted transient attempts. Reconcile the contract and operational tables to source. Endpoint and prior rotation secrets are stored in schema string fields; evaluate field-level protection and ensure event/audit logs do not expose the stored secret. Current worker events include endpoint URLs in some diagnostics, so ensure query strings cannot carry bearer data before logging them.
+**Open risk:** endpoint and prior rotation secrets are stored in schema string fields; evaluate field-level protection and ensure event/audit logs do not expose the stored secret. Current worker events include endpoint URLs in some diagnostics, so ensure query strings cannot carry bearer data before logging them.
 
 The signed body includes an event type, creation time, delivery identifier, and event-specific data. Secret rotation is an operator action gated to OWNER and returns the new secret once. Receivers must accept either signature during the grace interval and deduplicate the delivery identifier. Redelivery should retain the original logical event identity or clearly create a new attempt identity according to the receiver contract. Pausing or disabling the endpoint stops queued work; document that the row fails and requires explicit re-delivery after reactivation.
 

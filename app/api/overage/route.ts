@@ -1,6 +1,7 @@
 import { requireApiAuth } from "@/lib/auth-helpers";
 import prisma from "@/lib/prisma";
 import { NextResponse } from "next/server";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * #775 — list the caller's outstanding CHARGE_MEMBER overage charges.
@@ -25,7 +26,6 @@ export async function GET() {
     select: {
       id: true,
       marginalPaise: true,
-      currency: true,
       chargeStatus: true,
       createdAt: true,
       programAssignment: {
@@ -48,7 +48,7 @@ export async function GET() {
     charges: rows.map((r) => ({
       id: r.id,
       amountPaise: r.marginalPaise,
-      currency: r.currency,
+      currency: SETTLEMENT_CURRENCY,
       status: r.chargeStatus,
       programName: r.programAssignment.program.name,
       orgName: r.programAssignment.program.contract.organization.name,

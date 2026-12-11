@@ -37,7 +37,7 @@ const unsent = (
   decidedAt: new Date("2026-11-01T10:00:00Z"),
   createdAt: new Date("2026-11-01T09:00:00Z"),
   refund: refundStatus ? { status: refundStatus } : null,
-  supportCase: {
+  case: {
     referenceNumber: `FAM-2026-${String(n + 8).padStart(6, "0")}`,
   },
   payment: {

@@ -87,13 +87,13 @@ describe("expiry sweep × live reschedule proposals", () => {
         .find(
           (args) =>
             args?.where?.status === AppointmentStatus.PENDING &&
-            JSON.stringify(args.where.appointment?.payment).includes('"none"'),
+            JSON.stringify(args.where.appointment?.payments).includes('"none"'),
         );
 
       expect(cohortRead).toBeDefined();
       expect(cohortRead.where.appointment).toMatchObject({
         rescheduleRequests: { none: openStatusFilter },
-        payment: {
+        payments: {
           none: expect.objectContaining({
             paymentStatus: PaymentStatus.SUCCEEDED,
             deletedAt: null,
@@ -203,7 +203,7 @@ describe("expiry sweep × live reschedule proposals", () => {
             '"status":"APPROVED"',
           ) &&
           JSON.stringify(args.where.AND).includes(
-            '"NOT":{"appointment":{"payment":{"some"',
+            '"NOT":{"appointment":{"payments":{"some"',
           ),
       );
     expect(approvedReads).toHaveLength(1);
@@ -214,7 +214,7 @@ describe("expiry sweep × live reschedule proposals", () => {
           {
             NOT: {
               appointment: {
-                payment: {
+                payments: {
                   some: expect.objectContaining({
                     paymentStatus: PaymentStatus.SUCCEEDED,
                     deletedAt: null,
@@ -276,7 +276,7 @@ describe("expiry sweep × live reschedule proposals", () => {
     (prisma.appointment.findMany as jest.Mock).mockResolvedValue([
       {
         id: "apt-stale",
-        payment: [{ id: "pay-1", paymentStatus: "SUCCEEDED" }],
+        payments: [{ id: "pay-1", paymentStatus: "SUCCEEDED" }],
       },
     ]);
     refundBookingPayment.mockResolvedValue({ status: "SUCCEEDED" });

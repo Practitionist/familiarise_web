@@ -116,7 +116,7 @@ function refundProcessedSpec(
   const appUrl = getAppUrl();
   return {
     emailType: MONEY_EMAIL_TYPES.REFUND_PROCESSED,
-    category: "payments",
+    category: "PAYMENTS",
     ...(args.required ? { requiredFor: [args.userId] } : {}),
     from: SENDERS.payments,
     entityRef: `payment:${args.paymentId}`,
@@ -251,7 +251,7 @@ function refundFailedSpec(args: RefundFailedEmailArgs): RecipientEmailSpec {
   const support = supportEmail();
   return {
     emailType: MONEY_EMAIL_TYPES.REFUND_FAILED,
-    category: "payments",
+    category: "PAYMENTS",
     from: SENDERS.payments,
     entityRef: `payment:${args.paymentId}`,
     traceRenderFailure: true,
@@ -319,7 +319,7 @@ export const sendOrgPayoutFailedEmail =
         userIds: args.recipientUserIds,
         spec: {
           emailType: MONEY_EMAIL_TYPES.ORG_PAYOUT_FAILED,
-          category: "orgBilling",
+          category: "ORG_BILLING",
           from: SENDERS.finance,
           entityRef: `orgPayout:${args.payoutId}`,
           traceRenderFailure: true,
@@ -361,7 +361,7 @@ function orgInvoiceOverdueSpec(
   const amountText = money(args.totalPaise, args.currency);
   return {
     emailType: MONEY_EMAIL_TYPES.ORG_INVOICE_OVERDUE,
-    category: "orgBilling",
+    category: "ORG_BILLING",
     from: SENDERS.finance,
     entityRef: `orgInvoice:${args.invoiceId}`,
     traceRenderFailure: true,
@@ -427,7 +427,7 @@ export const sendOrgWalletLowEmail =
         userIds: args.recipientUserIds,
         spec: {
           emailType: MONEY_EMAIL_TYPES.ORG_WALLET_LOW,
-          category: "orgBilling",
+          category: "ORG_BILLING",
           from: SENDERS.finance,
           entityRef: `org:${args.organizationId}`,
           subject: () => `${args.orgName}'s wallet is running low`,
@@ -467,7 +467,7 @@ export const sendOrgOverageDueEmail =
         userIds: [args.userId],
         spec: {
           emailType: MONEY_EMAIL_TYPES.ORG_PROGRAM_OVERAGE_DUE,
-          category: "orgBilling",
+          category: "ORG_BILLING",
           from: SENDERS.finance,
           entityRef: `overage:${args.overageEventId}`,
           subject: () => "Payment due for your recent booking",
@@ -538,7 +538,7 @@ function buildPayoutStatusEmail(args: PayoutStatusEmailArgs): {
     userIds,
     spec: {
       emailType: MONEY_EMAIL_TYPES.PAYOUT_STATUS,
-      category: args.orgName ? "orgBilling" : "payments",
+      category: args.orgName ? "ORG_BILLING" : "PAYMENTS",
       from: SENDERS.finance,
       entityRef: args.orgName
         ? `orgPayout:${args.payoutId}`
@@ -589,7 +589,7 @@ function buildClawbackNoticeEmail(args: ClawbackNoticeEmailArgs): {
     userIds: args.recipientUserIds,
     spec: {
       emailType: MONEY_EMAIL_TYPES.PAYOUT_CLAWBACK,
-      category: args.organization ? "orgBilling" : "payments",
+      category: args.organization ? "ORG_BILLING" : "PAYMENTS",
       from: SENDERS.finance,
       entityRef: `clawback:${args.journalId}`,
       traceRenderFailure: true,
@@ -722,7 +722,7 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
     userIds: args.recipientUserIds,
     spec: {
       emailType: MONEY_EMAIL_TYPES.ORG_BILLING_RECEIPT,
-      category: "orgBilling",
+      category: "ORG_BILLING",
       from: SENDERS.finance,
       entityRef,
       traceRenderFailure: true,
@@ -805,7 +805,7 @@ function buildOrgOperationalEmail(args: OrgOperationalEmailArgs): {
       ? money(args.expectedTotalPaise, currency)
       : undefined;
   const category =
-    args.kind === "MEMBER_OVERAGE_TIMED_OUT" ? "orgBilling" : "orgProgram";
+    args.kind === "MEMBER_OVERAGE_TIMED_OUT" ? "ORG_BILLING" : "ORG_PROGRAM";
 
   return {
     userIds: args.recipientUserIds,
@@ -904,7 +904,7 @@ function buildReferralBonusEmail(args: ReferralBonusEmailArgs): {
     userIds: [args.userId],
     spec: {
       emailType: `REFERRAL_${args.kind}`,
-      category: "payments",
+      category: "PAYMENTS",
       from: SENDERS.payments,
       entityRef:
         args.kind === "CREDITS_APPLIED"

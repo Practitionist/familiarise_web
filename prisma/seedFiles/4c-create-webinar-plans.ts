@@ -29,7 +29,6 @@ export async function createWebinarPlans(consultants: UserWithProfiles[]) {
             expertProfileId: consultant.expertProfile.id,
             title: "Introduction Webinar",
             description: pick(WEBINAR_DESCRIPTIONS, i),
-            priceCurrency: "INR",
             certificateProvided: false,
             durationInHours: 1,
             pricePaise: faker.number.int({ min: 150000, max: 300000 }), // ₹1500-₹3000 in paise
@@ -60,7 +59,6 @@ export async function createWebinarPlans(consultants: UserWithProfiles[]) {
             expertProfileId: consultant.expertProfile.id,
             title: "Advanced Topics Webinar",
             description: pick(WEBINAR_DESCRIPTIONS, i),
-            priceCurrency: "INR",
             certificateProvided: false,
             durationInHours: 2,
             pricePaise: faker.number.int({ min: 250000, max: 500000 }), // ₹2500-₹5000 in paise
@@ -91,7 +89,6 @@ export async function createWebinarPlans(consultants: UserWithProfiles[]) {
             expertProfileId: consultant.expertProfile.id,
             title: "Expert Workshop Webinar",
             description: pick(WEBINAR_DESCRIPTIONS, i),
-            priceCurrency: "INR",
             certificateProvided: false,
             durationInHours: 3,
             pricePaise: faker.number.int({ min: 350000, max: 700000 }), // ₹3500-₹7000 in paise

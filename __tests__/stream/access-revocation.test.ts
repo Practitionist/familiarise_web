@@ -52,7 +52,7 @@ const mockRevocationPrisma = {
             (w.updatedAt === undefined ||
               w.updatedAt.getTime() === row.updatedAt.getTime()),
         );
-        if (!hit || row.status === "SUCCEEDED") continue;
+        if (!hit || row.status === "SENT") continue;
         row.resumeAfter = data.resumeAfter;
         row.updatedAt = new Date(row.updatedAt.getTime() + 1);
         count++;
@@ -82,7 +82,7 @@ const mockRevocationPrisma = {
             targets.some(
               (t) => t.planId === r.planId && t.userId === r.userId,
             ) &&
-            r.status !== "SUCCEEDED",
+            r.status !== "SENT",
         )
         .map((r) => ({ ...r }));
     }),
@@ -234,7 +234,7 @@ const settledCalls = () =>
       ([args]) =>
         args as { where: Record<string, unknown>; data: { status: string } },
     )
-    .filter((args) => args.data.status === "SUCCEEDED");
+    .filter((args) => args.data.status === "SENT");
 
 const webinarRoster = {
   appointment: {
@@ -625,7 +625,7 @@ describe("refund revocation", () => {
         kind: "SEAT_ACCESS_REVOKE",
         planId: "appt-1",
         userId: "client-1",
-        status: "SUCCEEDED",
+        status: "SENT",
         resumeAfter: null,
         updatedAt: new Date(1_000),
       },
@@ -1474,7 +1474,7 @@ describe("a writer settles only the intent generation it wrote", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           erasureRequestId: null,
-          status: { in: ["PENDING", "FAILED"] },
+          status: { in: ["PENDING", "RETRY", "IN_FLIGHT"] },
           nextRetryAt: seatRow?.nextRetryAt,
           OR: [
             { planId: "appt-1", userId: "client-1" },

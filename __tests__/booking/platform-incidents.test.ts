@@ -262,7 +262,7 @@ function occ(
           holdStartedAt: null,
         },
       ],
-      payment: [{ id: "pay-1", userId: "u1" }],
+      payments: [{ id: "pay-1", userId: "u1" }],
       ...appointment,
     },
   };
@@ -409,7 +409,7 @@ describe("the retroactive void", () => {
       deletedAt: null,
     });
     db.appointment.findUnique.mockResolvedValue({
-      payment: [{ id: "pay-1" }],
+      payments: [{ id: "pay-1" }],
       mentorship: {
         status: "APPROVED",
         sessionsTotal: 12,

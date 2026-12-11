@@ -220,6 +220,7 @@ interface RazorpayDisputeEntity {
   id: string;
   payment_id?: string;
   status: string;
+  currency?: string;
   respond_by?: number | null;
   evidence?: Record<string, unknown> | null;
   is_charge_refundable?: boolean;
@@ -235,6 +236,8 @@ interface RazorpayDisputeEntity {
  */
 export type RazorpayDisputeResult = DisputeResult & {
   paymentId: string | null;
+  /** The code as the gateway sent it; undefined when the entity omits it. */
+  currency?: string;
   /** Paise Razorpay pulled from the balance; null when the entity omits it. */
   amountDeductedPaise: number | null;
 };
@@ -283,6 +286,7 @@ export async function getRazorpayDispute(
     // respond_by is unix seconds, like the webhook entity.
     dueAt: entity.respond_by ? new Date(entity.respond_by * 1000) : undefined,
     paymentId: entity.payment_id ?? null,
+    currency: entity.currency,
     amountDeductedPaise: entity.amount_deducted ?? null,
   };
 }

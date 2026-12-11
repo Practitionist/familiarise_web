@@ -2,6 +2,7 @@ import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
 import { reportSentryError } from "@/lib/observability/report";
 import { findUserIssues } from "@/lib/observability/sentry-issues";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import {
   personNamesMatch,
   verifiedPayoutHolderName,
@@ -115,19 +116,20 @@ export async function readUser360(userId: string) {
     }),
   );
   const payments = await section("payments", () =>
-    prisma.payment.findMany({
-      where: { userId },
-      orderBy: newestFirst,
-      take: TAKE,
-      select: {
-        id: true,
-        amountPaise: true,
-        currency: true,
-        paymentStatus: true,
-        paymentGateway: true,
-        createdAt: true,
-      },
-    }),
+    prisma.payment
+      .findMany({
+        where: { userId },
+        orderBy: newestFirst,
+        take: TAKE,
+        select: {
+          id: true,
+          amountPaise: true,
+          paymentStatus: true,
+          paymentGateway: true,
+          createdAt: true,
+        },
+      })
+      .then((rows) => rows.map(withSettlementCurrency)),
   );
   const tickets = await section("tickets", () =>
     prisma.supportCase.findMany({

@@ -88,7 +88,7 @@ const accountRow = {
   adultConfirmedAt: null,
   razorpayCustomerId: null,
   workExperiences: [],
-  education: [],
+  educations: [],
   certifications: [],
   cookiePreferences: null,
   notificationPreferences: null,

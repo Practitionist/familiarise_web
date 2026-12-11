@@ -72,7 +72,7 @@ const ROW_SELECT = {
   appointment: {
     select: {
       organizationId: true,
-      payment: { select: { organizationId: true } },
+      payments: { select: { organizationId: true } },
       consultation: {
         select: { consultationPlan: { select: { title: true } } },
       },
@@ -103,7 +103,7 @@ export function toOwnReviewRow(r: ReviewRecord): OwnReviewRow {
   const replyLive = r.replyBody !== null && r.replyDeletedAt === null;
   const isOrgSponsored = Boolean(
     r.appointment?.organizationId ||
-    r.appointment?.payment?.some((p) => Boolean(p.organizationId)),
+    r.appointment?.payments?.some((p) => Boolean(p.organizationId)),
   );
   return {
     id: r.id,

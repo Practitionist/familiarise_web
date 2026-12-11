@@ -7,7 +7,6 @@ import type { CheckoutInput } from "@/schemas/checkout";
 import {
   type BookingMode,
   type ExpertVerificationStatus,
-  type Currency,
   type OfferingPlanStatus,
   type OrgPlanVisibility,
 } from "@prisma/client";
@@ -24,10 +23,7 @@ import {
 } from "@/lib/payments/pricing/derive-checkout-amount";
 import { appointmentTypeToServiceType } from "@/lib/payments/tax/tax-engine";
 import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
-import {
-  validatePlanCurrency,
-  validateDiscountCurrency,
-} from "@/lib/payments/validation/currency-guards";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
 import { planSaleRefusal } from "@/lib/api/plans/visibility";
 import { classEnrolmentFrom } from "@/lib/booking/class-enrolment";
@@ -82,7 +78,6 @@ export async function calculateAmountAndValidate(
   return await prisma.$transaction(async (tx) => {
     let amount = 0;
     let plan;
-    let priceCurrency: Currency = "INR";
     let classSessionsQuoted: number | null = null;
     let subscriptionSchedulingPeriod: { startsAt: Date; endsAt: Date } | null =
       null;
@@ -192,7 +187,6 @@ export async function calculateAmountAndValidate(
           plan.expertProfile.id,
         );
         amount = plan.pricePaise;
-        priceCurrency = plan.priceCurrency;
         break;
 
       case "MENTORSHIP":
@@ -238,7 +232,6 @@ export async function calculateAmountAndValidate(
           },
         );
         amount = plan.pricePaise;
-        priceCurrency = plan.priceCurrency;
         break;
 
       case "WEBINAR": {
@@ -308,7 +301,6 @@ export async function calculateAmountAndValidate(
         }
 
         amount = plan.pricePaise;
-        priceCurrency = plan.priceCurrency;
         break;
       }
 
@@ -387,7 +379,6 @@ export async function calculateAmountAndValidate(
         );
         amount = enrolment.basePaise;
         classSessionsQuoted = enrolment.remaining;
-        priceCurrency = plan.priceCurrency;
         break;
       }
 
@@ -444,27 +435,10 @@ export async function calculateAmountAndValidate(
 
         discountCodeId = discount.id;
 
-        // Validate FIXED_AMOUNT discount currency matches plan currency (INR for MVP)
-        if (
-          !validateDiscountCurrency(
-            {
-              discountType: discount.discountType,
-              currency: discount.currency,
-            },
-            priceCurrency,
-          )
-        ) {
-          // #1586 J32 — its prose matched the "discount code" AVAILABILITY
-          // pattern and told the buyer the plan was gone.
-          throw Object.assign(
-            new Error("Discount code currency does not match plan currency"),
-            { httpStatus: 400, code: "DISCOUNT_CURRENCY_MISMATCH" },
-          );
-        }
-
         appliedDiscount = {
           discountType: discount.discountType,
-          discountValue: discount.discountValue,
+          percentBps: discount.percentBps,
+          amountPaise: discount.amountPaise,
           maxDiscountPaise: discount.maxDiscountPaise,
         };
 
@@ -479,12 +453,6 @@ export async function calculateAmountAndValidate(
         );
       }
     }
-
-    // Use priceCurrency extracted from plan (set in the switch above)
-    const currency = priceCurrency;
-
-    // Validate plan currency (MVP: all plans must be INR)
-    validatePlanCurrency(currency);
 
     // #1319 — list price, then discount, then GST on the discounted base, then
     // referral credits against the tax-inclusive total. That sequence is now a
@@ -542,7 +510,7 @@ export async function calculateAmountAndValidate(
       amount,
       originalAmount,
       taxAmount,
-      currency,
+      currency: SETTLEMENT_CURRENCY,
       discountCodeId,
       learnerProfileId: user.learnerProfile.id,
       // #1365 — the buyer's remembered GST state, resolved in the same lookup

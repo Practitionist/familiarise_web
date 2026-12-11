@@ -35,7 +35,6 @@ const sharedDefaults = {
   description: "",
   imageUrl: null as string | null,
   price: 0,
-  priceCurrency: "INR",
   language: "English",
   level: PlanLevel.BEGINNER,
   prerequisites: "",
@@ -414,7 +413,6 @@ export const digitalProductFormSchema = z.object({
         Math.round(rupees * 100) >= DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE,
       DIGITAL_PRODUCT_PRICE_RULE,
     ),
-  priceCurrency: z.literal("INR"),
   // Written by the cover-image route, never by the form's save.
   coverImagePath: z.string().nullable().optional(),
 });
@@ -426,7 +424,6 @@ export const DIGITAL_PRODUCT_DEFAULTS: DigitalProductFormValues = {
   description: "",
   category: DigitalProductCategory.DOCUMENT,
   price: 0,
-  priceCurrency: "INR",
   coverImagePath: null,
 };
 

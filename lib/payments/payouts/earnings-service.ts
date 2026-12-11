@@ -1361,7 +1361,6 @@ async function createMultiPartyConsultantEarnings(
           p.expertProfileId,
           holdUntilAt,
         ),
-        currency: "INR",
       },
     });
     if (isOwner) {
@@ -1452,7 +1451,6 @@ async function createSingleOwnerConsultantEarnings(
       cycleOrdinal: k,
       status: initialEarningStatus,
       holdUntilAt: null,
-      currency: "INR" as const,
     });
     const first = await tx.expertEarnings.create({
       data: trancheData(0, rows[0]),
@@ -1479,7 +1477,6 @@ async function createSingleOwnerConsultantEarnings(
         consultantProfileId,
         holdUntilAt,
       ),
-      currency: "INR",
     },
   });
   return earnings.id;
@@ -1529,7 +1526,6 @@ async function createPrimaryAndCollabOrgEarnings(
           refundedAmountPaise: 0,
           status: initialEarningStatus,
           holdUntilAt,
-          currency: "INR",
           rateCardIdApplied: p.orgSplit.rateCardIdApplied,
           platformBpsApplied: p.orgSplit.platformBps,
           orgBpsApplied: p.orgSplit.orgBps,
@@ -1557,7 +1553,6 @@ async function createPrimaryAndCollabOrgEarnings(
         refundedAmountPaise: 0,
         status: initialEarningStatus,
         holdUntilAt,
-        currency: "INR",
         rateCardIdApplied: orgSplit.rateCardIdApplied,
         platformBpsApplied: orgSplit.platformBps,
         orgBpsApplied: orgSplit.orgBps,
@@ -2438,7 +2433,6 @@ export async function getConsultantEarnings(
             id: true,
             amountPaise: true,
             originalAmountPaise: true,
-            currency: true,
             createdAt: true,
             // The sponsor (legs are the funding truth; the instrument tells a
             // legless free row from a gateway one) and the plan title the row is named by.
@@ -2834,7 +2828,6 @@ export async function getOrgEarnings(
             id: true,
             amountPaise: true,
             originalAmountPaise: true,
-            currency: true,
             createdAt: true,
             appointment: {
               select: {

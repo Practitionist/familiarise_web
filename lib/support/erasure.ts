@@ -109,7 +109,7 @@ export async function scrubSupportPiiTx(
         {
           authorUserId: null,
           sender: "USER",
-          supportCase: { submitterUserId: userId, ownershipScope: "PERSONAL" },
+          case: { submitterUserId: userId, ownershipScope: "PERSONAL" },
         },
       ],
     },

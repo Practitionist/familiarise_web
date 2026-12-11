@@ -29,7 +29,7 @@ export function unverifiedUserPurgeWhere(now: Date): Prisma.UserWhereInput {
     adminProfile: { is: null },
     orgWorkspaceProfile: { is: null },
     accounts: { every: { providerId: "credential" } },
-    Payment: { none: {} },
+    payments: { none: {} },
     consumerInvoices: { none: {} },
     appointmentParticipations: { none: {} },
     referralCredits: { none: {} },

@@ -15,10 +15,17 @@ import {
   GatewayCallTimeoutError,
 } from "./types";
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
-import { assertInrSettlement } from "@/lib/payments/validation/currency-guards";
+import {
+  assertInrSettlement,
+  GatewayCurrencyError,
+  requireGatewayCurrency,
+  SETTLEMENT_CURRENCY,
+  toSettlementCurrency,
+} from "@/lib/payments/validation/currency-guards";
 import { normalizeRazorpayContact } from "@/lib/payments/razorpay-prefill";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import {
+  gatewayCurrencySchema,
   razorpayListedRefundPageSchema,
   razorpayListedRefundSchema,
   razorpayOrderEntitySchema,
@@ -449,7 +456,7 @@ export async function createRazorpayOrder(
       id: order.id,
       client_secret: order.id,
       amount: Number(order.amount),
-      currency: order.currency,
+      currency: toSettlementCurrency(order.currency),
       status: order.status,
       ...(effectiveCustomerId ? { customerId: effectiveCustomerId } : {}),
     };
@@ -704,7 +711,8 @@ export async function readRazorpayOrderHolding(
     if (
       !Number.isSafeInteger(amountPaise) ||
       amountPaise <= 0 ||
-      captured.currency !== "INR"
+      gatewayCurrencySchema.safeParse(captured.currency).data !==
+        SETTLEMENT_CURRENCY
     ) {
       throw new Error(
         `Order ${orderId} captured ${String(captured.amount)} ${captured.currency}, not positive whole INR paise`,
@@ -899,6 +907,32 @@ async function postRefund({
   }
 }
 
+/**
+ * A refund as Razorpay answers it, whichever call it came from. One not in
+ * `expectedCurrency`, its capture's own, throws before any caller can read it.
+ */
+function refundResultOf(
+  refund: {
+    id: string;
+    amount?: number | string;
+    currency?: string | null;
+    status: string | null;
+    notes?: unknown;
+  },
+  expectedCurrency: string = SETTLEMENT_CURRENCY,
+): RefundResult {
+  requireGatewayCurrency(refund.currency, expectedCurrency);
+  return {
+    refundId: refund.id,
+    amount: Number(refund.amount), // already in smallest currency unit
+    currency: expectedCurrency,
+    status: mapGatewayRefundStatus(refund.status),
+    metadata: refund.notes
+      ? (refund.notes as Record<string, unknown>)
+      : undefined,
+  };
+}
+
 type RazorpaySdkClient = NonNullable<ReturnType<typeof getRazorpayClient>>;
 
 /** The order's captured payment; refusing an order with nothing captured. */
@@ -942,6 +976,7 @@ export async function createRazorpayRefund({
   metadata,
   idempotencyKey,
   receipt,
+  expectedCurrency,
   failureReportedByCaller,
 }: RefundParams): Promise<RefundResult> {
   const razorpayClient = getRazorpayClient();
@@ -983,17 +1018,11 @@ export async function createRazorpayRefund({
       receipt,
     });
 
-    return {
-      refundId: refund.id,
-      amount: Number(refund.amount), // already in smallest currency unit
-      currency: refund.currency?.toUpperCase() || "INR",
-      status: mapGatewayRefundStatus(refund.status),
-      metadata: refund.notes
-        ? (refund.notes as Record<string, unknown>)
-        : undefined,
-    };
+    return refundResultOf(refund, expectedCurrency);
   } catch (error) {
     console.error("Razorpay refund creation failed:", error);
+    // Not a refusal of the request: the gateway did create this refund.
+    if (error instanceof GatewayCurrencyError) throw error;
     // NO_PAYMENT_FOUND/etc are our own pre-gateway validation (thrown above in
     // this same try), not a gateway fault — tag by origin so the dashboard
     // doesn't conflate "Razorpay is down" with "this order has no payment".
@@ -1031,17 +1060,10 @@ export async function getRazorpayRefund(
       razorpayClient.refunds.fetch(refundId),
     );
 
-    return {
-      refundId: refund.id,
-      amount: Number(refund.amount), // already in smallest currency unit
-      currency: refund.currency?.toUpperCase() || "INR",
-      status: mapGatewayRefundStatus(refund.status),
-      metadata: refund.notes
-        ? (refund.notes as Record<string, unknown>)
-        : undefined,
-    };
+    return refundResultOf(refund);
   } catch (error) {
     console.error("Razorpay refund retrieval failed:", error);
+    if (error instanceof GatewayCurrencyError) throw error;
     const refundError = handleRazorpayRefundError(error);
     // An id the gateway has no record of, by either answer, is a modelled
     // outcome the reconciler reports once per run, not a fault per poll.
@@ -1141,15 +1163,10 @@ export async function listRazorpayRefunds(
         }),
     );
 
-    return refundsResponse.items.map((refund) => ({
-      refundId: refund.id,
-      amount: Number(refund.amount), // already in smallest currency unit
-      currency: refund.currency?.toUpperCase() || "INR",
-      status: mapGatewayRefundStatus(refund.status),
-      metadata: refund.notes || undefined,
-    }));
+    return refundsResponse.items.map((refund) => refundResultOf(refund));
   } catch (error) {
     console.error("Razorpay refunds list failed:", error);
+    if (error instanceof GatewayCurrencyError) throw error;
     const refundError = handleRazorpayRefundError(error);
     // The reconciler reports an unknown id once per run, not per row.
     if (

@@ -147,9 +147,9 @@ export function orgOwnedAppointmentWhere(
         organizationId: orgId,
         organization: { is: { status: { in: ORG_SCOPE_READABLE_STATUSES } } },
         OR: [
-          { payment: { none: {} } },
+          { payments: { none: {} } },
           {
-            payment: {
+            payments: {
               some: { organizationId: orgId, ...orgFundedLegsWhere() },
             },
           },
@@ -254,7 +254,7 @@ export async function listAppointmentsScoped(
         // org's money, so it must not be presented as a seat this org bought.
         ...(params.scope.kind === "org"
           ? {
-              payment: {
+              payments: {
                 where: {
                   organizationId: params.scope.orgId,
                   ...orgFundedLegsWhere(),
@@ -279,7 +279,9 @@ export async function listAppointmentsScoped(
         _count: {
           select: {
             occurrences: { where: { deletedAt: null } },
-            payment: { where: { paymentStatus: "SUCCEEDED", deletedAt: null } },
+            payments: {
+              where: { paymentStatus: "SUCCEEDED", deletedAt: null },
+            },
           },
         },
         // The open move, so a booking being rescheduled reads "Being moved".
@@ -433,14 +435,14 @@ export async function listAppointmentsScoped(
         parkedSessions: parked.get(a.id) ?? 0,
         planEnded: planEndedOf(a.mentorship, now),
         // Org lists flag sessions an OWNER of this org delivered on its money
-        // (the `payment` include is already this org's funded rails only).
+        // (the `payments` include is already this org's funded rails only).
         relatedParty:
           !!owners &&
           !!expertUserId &&
           owners.has(expertUserId) &&
-          "payment" in a &&
-          Array.isArray(a.payment) &&
-          a.payment.length > 0,
+          "payments" in a &&
+          Array.isArray(a.payments) &&
+          a.payments.length > 0,
       };
     }),
     total,

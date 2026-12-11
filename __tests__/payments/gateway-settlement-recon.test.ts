@@ -38,6 +38,10 @@ const mockReportCalls: Array<{ day: string; skip: number }> = [];
 const mockFailingDays = new Set<string>();
 /** Settlement entity amounts by id; an id that is absent cannot be read. */
 const mockSettlements = new Map<string, number>();
+/** The currency every settlement entity is answered in; undefined omits it, as the gateway does. */
+const mockSettlementCurrency: { value: string | undefined } = {
+  value: undefined,
+};
 const mockCheckpoint: { value: string | null } = { value: null };
 const mockReport = jest.fn();
 const mockStanding = jest.fn();
@@ -102,19 +106,19 @@ const mockRefunds = [{ id: "r1", refundId: "rfnd_1", amountPaise: 9_000 }];
 const mockTopUps = [
   {
     id: "tu1",
-    providerPaymentId: "pay_t",
+    gatewayPaymentId: "pay_t",
     amountPaise: 9_000,
     status: "CONFIRMED",
   },
   {
     id: "tu2",
-    providerPaymentId: "pay_tx",
+    gatewayPaymentId: "pay_tx",
     amountPaise: 9_000,
     status: "CONFIRMED",
   },
   {
     id: "tu3",
-    providerPaymentId: "pay_tf",
+    gatewayPaymentId: "pay_tf",
     amountPaise: 9_000,
     status: "FAILED",
   },
@@ -127,6 +131,12 @@ function mockByPayId<T extends { providerPaymentId: string }>(
 ): T[] {
   return rows.filter((r) =>
     where.providerPaymentId.in.includes(r.providerPaymentId),
+  );
+}
+type TopUpPayIdWhere = { where: { gatewayPaymentId: { in: string[] } } };
+function mockTopUpsByPayId({ where }: TopUpPayIdWhere) {
+  return mockTopUps.filter((r) =>
+    where.gatewayPaymentId.in.includes(r.gatewayPaymentId),
   );
 }
 
@@ -260,7 +270,7 @@ jest.mock("../../lib/prisma", () => ({
       ]),
     },
     walletTopUp: {
-      findMany: jest.fn(async (a: PayIdWhere) => mockByPayId(mockTopUps, a)),
+      findMany: jest.fn(async (a: TopUpPayIdWhere) => mockTopUpsByPayId(a)),
     },
     organizationInvoice: {
       findMany: jest.fn(async (a: PayIdWhere) => mockByPayId(mockInvoices, a)),
@@ -342,7 +352,12 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
         const amount = mockSettlements.get(id);
         if (amount === undefined)
           throw new Error("The id provided does not exist");
-        return { id, entity: "settlement", amount };
+        return {
+          id,
+          entity: "settlement",
+          amount,
+          currency: mockSettlementCurrency.value,
+        };
       }),
     },
   }),
@@ -409,6 +424,7 @@ beforeEach(() => {
   mockReportCalls.length = 0;
   mockSettlements.clear();
   mockCheckpoint.value = null;
+  mockSettlementCurrency.value = undefined;
   mockDeadline.afterReports = Infinity;
   mockFailingDays.clear();
   for (const key of [...mockJournals.keys()]) {
@@ -878,6 +894,83 @@ describe("the walk, the completeness check and the later passes", () => {
         ],
       }),
     );
+  });
+
+  it("a line not in INR books no fee, stores no line, and keeps its settlement open on every later run", async () => {
+    mockCheckpoint.value = readThrough("2026-10-18");
+    mockPagesByDay.set("2026-10-19", [
+      [
+        payment("pay_a", "2026-10-19", 60_000),
+        ...["USD", " "].map((currency, i) => ({
+          ...payment(`pay_foreign_${i}`, "2026-10-19", 100_000),
+          currency,
+          fee: 2_900,
+          tax: 0,
+        })),
+        {
+          ...payment("pay_usd_alone", "2026-10-19", 100_000),
+          currency: "USD",
+          settlement_id: "setl_foreign",
+        },
+      ],
+    ]);
+    // The INR line alone adds up to the settlement.
+    mockSettlements.set("setl_2026-10-19", 60_000);
+
+    const first = await runReconcileGatewaySettlements(Date.now(), now);
+
+    expect(first).toMatchObject({
+      inserted: 1,
+      feesPosted: 0,
+      foreignLines: 3,
+      settlementsPosted: 0,
+      settlementsHeld: 1,
+    });
+    expect(mockLines.map((l) => l.entityId)).toEqual(["pay_a"]);
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(mockStanding).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: "reconcile-gateway-settlements:foreign-lines",
+        ids: ["pay_foreign_0", "pay_foreign_1", "pay_usd_alone"],
+      }),
+    );
+
+    // Ten days on, the report day is not read again.
+    carryOn(first);
+    mockPagesByDay.clear();
+    const later = await runReconcileGatewaySettlements(
+      Date.now(),
+      new Date("2026-10-30T02:30:00Z"),
+    );
+    expect(later).toMatchObject({ settlementsPosted: 0, settlementsHeld: 1 });
+    expect(mockPost).not.toHaveBeenCalled();
+
+    // The journal an operator posted by hand ends it.
+    carryOn(later);
+    mockJournals.set("settlement:setl_2026-10-19", 60_000);
+    const closed = await runReconcileGatewaySettlements(
+      Date.now(),
+      new Date("2026-10-31T02:30:00Z"),
+    );
+    expect(closed).toMatchObject({ settlementsHeld: 0, postedMismatches: 0 });
+  });
+
+  it("holds a settlement whose entity is not in INR, and reads a padded inr line as INR", async () => {
+    mockCheckpoint.value = readThrough("2026-10-18");
+    mockPagesByDay.set("2026-10-19", [
+      [{ ...payment("pay_a", "2026-10-19", 60_000), currency: " inr " }],
+    ]);
+    mockSettlements.set("setl_2026-10-19", 60_000);
+    mockSettlementCurrency.value = "USD";
+
+    const result = await runReconcileGatewaySettlements(Date.now(), now);
+
+    expect(result).toMatchObject({
+      inserted: 1,
+      foreignLines: 0,
+      settlementsPosted: 0,
+      settlementsHeld: 1,
+    });
   });
 
   it("an unposted settlement whose stored lines net to zero is resolved only when the gateway also says zero", async () => {

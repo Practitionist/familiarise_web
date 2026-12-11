@@ -24,7 +24,7 @@ export function futureAt(days: number, hourUtc: number, minute = 0): Date {
 /** A verified expert: only a verified expert takes a new booking or payment. */
 export async function seedHost() {
   const { userId } = await seedUser("USER", "consultant");
-  const domain = await prisma.domain.create({
+  const domain = await prisma.expertiseDomain.create({
     data: { name: `db-tier-${randomUUID()}` },
   });
   const profile = await prisma.expertProfile.create({

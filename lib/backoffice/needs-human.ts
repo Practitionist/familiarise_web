@@ -1,5 +1,6 @@
 import { EarningsHoldReason, type AppointmentStatus } from "@prisma/client";
 import { z } from "zod";
+import { refundMetadataSchema } from "@/schemas/refund-metadata";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import {
@@ -404,7 +405,7 @@ export async function readUnsentSupportRefunds(now = new Date()) {
       decidedAt: true,
       createdAt: true,
       refund: { select: { status: true } },
-      supportCase: { select: { referenceNumber: true } },
+      case: { select: { referenceNumber: true } },
       payment: {
         select: {
           appointment: {
@@ -427,7 +428,7 @@ export async function readUnsentSupportRefunds(now = new Date()) {
   });
   return rows.map((row) => ({
     id: row.id,
-    message: `Support case ${row.supportCase.referenceNumber}: an approved refund of ${inr(Number(row.amountPaise))} ${row.refund ? "failed" : "was never sent"}. Retry or void it on the case.${planNote(row.sessionsRemoved, row.payment.appointment?.mentorship ?? null, now)}`,
+    message: `Support case ${row.case.referenceNumber}: an approved refund of ${inr(Number(row.amountPaise))} ${row.refund ? "failed" : "was never sent"}. Retry or void it on the case.${planNote(row.sessionsRemoved, row.payment.appointment?.mentorship ?? null, now)}`,
     details: planRefs(
       row.sessionsRemoved,
       row.payment.appointment?.mentorship ?? null,
@@ -443,9 +444,9 @@ export async function readUnsentSupportRefunds(now = new Date()) {
 }
 
 /** The part of a hand refund that settled an owed marker first (`settleOwedByHand`). */
-const settledOwedMetaSchema = z.object({
-  settledOwed: z.object({ key: z.string(), settledPaise: z.number() }),
-});
+const settledOwedMetaSchema = refundMetadataSchema
+  .pick({ settledOwed: true })
+  .required();
 
 /** Whether a key is a holding marker's own, or that marker given back under its `:restored:` key after a failed hand refund. */
 function isHoldingKey(key: string, heldKeys: ReadonlySet<string>): boolean {

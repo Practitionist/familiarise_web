@@ -1,11 +1,12 @@
-import type { Currency } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
-import { deriveGstBreakdown, orgBuyerCountry } from "@/lib/compliance/gst";
+import { orgBuyerCountry } from "@/lib/compliance/gst";
+import { numericStateCode } from "@/lib/compliance/state-codes";
 import { lutNumberForSupply } from "@/lib/compliance/lut";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
+import { dispatchInvoiceIssued } from "@/lib/payments/billing/invoice-issued-event";
 import { notifyOrgInvoiceIssued } from "@/lib/novu/org-workflows";
 import { sendOrgBillingEmail } from "@/lib/email/senders/money";
 import { reportSentryError } from "@/lib/observability/report";
@@ -18,11 +19,23 @@ import { generateOrgInvoiceNumber } from "@/lib/payments/billing/invoice-numberi
 import { postInvoiceIssuedJournal } from "@/lib/payments/billing/org-invoice-journal";
 import { transitionOrgInvoice } from "@/lib/enterprise/transitions";
 import { drawPurchaseOrder } from "@/lib/payments/billing/purchase-order-draw";
-import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
+import {
+  getPlatformSupplier,
+  isPlatformGstRegistered,
+} from "@/lib/pdf/supplier";
+import {
+  assertIssuableParties,
+  INVOICE_PARTIES_ORG_SELECT,
+  invoiceParties,
+  orgInvoiceGst,
+  type InvoiceParties,
+  snapshotInvoiceParties,
+} from "@/lib/payments/billing/invoice-parties";
 import {
   GST_REGISTRATION_REQUIRED,
   GST_INVOICE_REGISTRATION_MESSAGE,
 } from "@/lib/payments/tax/gst-regime";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const LineItemSchema = z.object({
   description: z.string().min(1).max(500),
@@ -31,29 +44,30 @@ const LineItemSchema = z.object({
   unitPrice: z.coerce.number().int().min(0).max(10_000_000_000),
 });
 
-export const CreateOrgInvoiceSchema = z.object({
-  purchaseOrderId: z.string().min(1).nullable().optional(),
-  contractId: z.string().min(1).nullable().optional(),
-  displayCurrency: z.enum(["INR", "USD", "EUR", "GBP"]).default("INR"),
-  items: z.array(LineItemSchema).min(1),
-  // Caller-provided so the composer can render NET-30 or NET-60 per contract terms.
-  dueDate: z.coerce.date(),
-  billingCycleStart: z.coerce.date().nullable().optional(),
-  billingCycleEnd: z.coerce.date().nullable().optional(),
-  // A DRAFT invoice isn't billed; some callers review before issuing.
-  issueImmediately: z.boolean().default(false),
-});
+export const CreateOrgInvoiceSchema = z
+  .object({
+    purchaseOrderId: z.string().min(1).nullable().optional(),
+    contractId: z.string().min(1).nullable().optional(),
+    items: z.array(LineItemSchema).min(1),
+    // Caller-provided so the composer can render NET-30 or NET-60 per contract terms.
+    dueDate: z.coerce.date(),
+    billingCycleStart: z.coerce.date().nullable().optional(),
+    billingCycleEnd: z.coerce.date().nullable().optional(),
+    // A DRAFT invoice isn't billed; some callers review before issuing.
+    issueImmediately: z.boolean().default(false),
+  })
+  .strict();
 
 export type CreateOrgInvoiceInput = z.infer<typeof CreateOrgInvoiceSchema>;
 
-/** Refuses a PO the org's invoice may not draw on: foreign, not ACTIVE, or in another currency. */
+/** Refuses a PO the org's invoice may not draw on: foreign or not ACTIVE. */
 async function assertInvoiceablePurchaseOrder(
   tx: Tx,
-  args: { orgId: string; purchaseOrderId: string; currency: Currency },
+  args: { orgId: string; purchaseOrderId: string },
 ): Promise<void> {
   const po = await tx.purchaseOrder.findUnique({
     where: { id: args.purchaseOrderId },
-    select: { organizationId: true, status: true, currency: true },
+    select: { organizationId: true, status: true },
   });
   if (po?.organizationId !== args.orgId) {
     throw new OpsRefusal(
@@ -66,13 +80,6 @@ async function assertInvoiceablePurchaseOrder(
     throw new OpsRefusal(
       "PO_NOT_ACTIVE",
       `PurchaseOrder is ${po.status}; only ACTIVE POs can be invoiced against`,
-    );
-  }
-  // The draw-down spends paise-for-paise, so the currencies must match.
-  if (po.currency !== args.currency) {
-    throw new OpsRefusal(
-      "PO_CURRENCY_MISMATCH",
-      `PurchaseOrder is denominated in ${po.currency}; this invoice is in ${args.currency}. A PO can only be drawn down by an invoice in its own currency.`,
     );
   }
 }
@@ -98,7 +105,10 @@ export async function createOrgInvoice(
       name: true,
       slug: true,
       taxInfo: {
-        select: { gstStateCode: true, gstin: true, hsnDefault: true },
+        select: {
+          ...INVOICE_PARTIES_ORG_SELECT.taxInfo.select,
+          hsnDefault: true,
+        },
       },
       dataResidencyRegion: true,
       billingAccountId: true,
@@ -133,7 +143,6 @@ export async function createOrgInvoice(
     await assertInvoiceablePurchaseOrder(tx, {
       orgId,
       purchaseOrderId: input.purchaseOrderId,
-      currency: input.displayCurrency,
     });
   }
   if (input.contractId) {
@@ -148,15 +157,6 @@ export async function createOrgInvoice(
         400,
       );
     }
-  }
-
-  // INR-only: the GST breakdown below sums in displayCurrency with no FX conversion.
-  if (input.displayCurrency !== "INR") {
-    throw new OpsRefusal(
-      "CURRENCY_UNSUPPORTED",
-      "Non-INR invoices are not yet supported.",
-      400,
-    );
   }
 
   const subtotal = input.items.reduce(
@@ -187,13 +187,19 @@ export async function createOrgInvoice(
       403,
     );
   }
-  const gst = deriveGstBreakdown({
+  // A draft carries what the organisation has now; issuing needs every particular.
+  const parties = invoiceParties(org, getPlatformSupplier());
+  if (input.issueImmediately) {
+    assertIssuableParties(parties, orgBuyerCountry(org));
+  }
+  const issuedAt = new Date();
+  const gst = orgInvoiceGst({
     subtotalPaise: subtotal,
+    parties,
+    org,
     supplierStateCode: supplierState,
-    buyerStateCode,
-    buyerGstin: org.taxInfo?.gstin ?? null,
-    buyerCountry: orgBuyerCountry(org),
     hsnCode: org.taxInfo?.hsnDefault,
+    now: issuedAt,
   });
   if (
     !Number.isSafeInteger(subtotal) ||
@@ -206,7 +212,6 @@ export async function createOrgInvoice(
     );
   }
 
-  const issuedAt = new Date();
   // The counter row reserves the next seq under (org, fiscal year).
   const { invoiceNumber, fiscalYear } = await generateOrgInvoiceNumber(
     tx,
@@ -222,7 +227,6 @@ export async function createOrgInvoice(
     const drawn = await drawPurchaseOrder(tx, {
       purchaseOrderId: input.purchaseOrderId,
       organizationId: orgId,
-      currency: input.displayCurrency,
       amountPaise: gst.totalPaise,
       now: issuedAt,
     });
@@ -243,19 +247,16 @@ export async function createOrgInvoice(
       invoiceNumber,
       fiscalYear,
       status: input.issueImmediately ? "ISSUED" : "DRAFT",
-      displayCurrency: input.displayCurrency,
-      inrEquivalentPaise: gst.totalPaise,
       subtotalPaise: gst.subtotalPaise,
       igstPaise: gst.igstPaise,
       cgstPaise: gst.cgstPaise,
       sgstPaise: gst.sgstPaise,
       totalPaise: gst.totalPaise,
-      taxRate: gst.igstPaise + gst.cgstPaise + gst.sgstPaise > 0 ? 0.18 : 0,
       hsnCode: gst.hsnCode,
       placeOfSupply: gst.placeOfSupply,
       isReverseCharge: gst.reverseCharge,
-      gstin: org.taxInfo?.gstin ?? null,
-      lutNumber: lutNumberForSupply(gst.reason),
+      ...parties,
+      lutNumber: lutNumberForSupply(gst.reason, issuedAt),
       irpStatus: "PENDING",
       autoGenerated: false,
       issuedAt: input.issueImmediately ? issuedAt : null,
@@ -296,19 +297,13 @@ export async function createOrgInvoice(
 
   // Integrators only see invoices they must act on; a DRAFT fires on its later ISSUED PATCH.
   if (input.issueImmediately) {
-    await dispatchWebhookEvent({
-      prisma: tx,
-      organizationId: orgId,
-      eventType: "invoice.issued",
-      payload: {
-        invoiceId: created.id,
-        invoiceNumber: created.invoiceNumber,
-        totalPaise: created.totalPaise,
-        displayCurrency: created.displayCurrency,
-        dueDate: created.dueDate.toISOString(),
-        purchaseOrderId: created.purchaseOrderId,
-        contractId: created.contractId,
-      },
+    await dispatchInvoiceIssued(tx, orgId, {
+      invoiceId: created.id,
+      invoiceNumber: created.invoiceNumber,
+      totalPaise: created.totalPaise,
+      dueDate: created.dueDate,
+      purchaseOrderId: created.purchaseOrderId,
+      contractId: created.contractId,
     });
   }
 
@@ -329,7 +324,6 @@ export async function notifyCreatedOrgInvoice(
     invoiceId: created.invoice.id,
     invoiceNumber: created.invoice.invoiceNumber,
     totalPaise: created.invoice.totalPaise,
-    currency: input.displayCurrency,
     dueDate: input.dueDate,
     orgName: created.orgName,
   });
@@ -339,7 +333,6 @@ export interface IssuedOrgInvoiceNotice {
   invoiceId: string;
   invoiceNumber: string;
   totalPaise: number;
-  currency: Currency;
   dueDate: Date;
   orgName: string;
 }
@@ -362,7 +355,7 @@ export async function notifyIssuedOrgInvoice(
           invoiceNumber: notice.invoiceNumber,
           orgName: notice.orgName,
           totalPaise: notice.totalPaise,
-          currency: notice.currency,
+          currency: SETTLEMENT_CURRENCY,
           dueDate: notice.dueDate.toISOString(),
           dashboardUrl,
           pdfUrl: `${origin}/api/organizations/${orgId}/billing-account/invoices/${notice.invoiceId}/pdf`,
@@ -378,7 +371,7 @@ export async function notifyIssuedOrgInvoice(
           orgName: notice.orgName,
           kind: "INVOICE_ISSUED",
           amountPaise: notice.totalPaise,
-          currency: notice.currency,
+          currency: SETTLEMENT_CURRENCY,
           invoiceId: notice.invoiceId,
           invoiceNumber: notice.invoiceNumber,
           dueDate: notice.dueDate,
@@ -391,6 +384,99 @@ export async function notifyIssuedOrgInvoice(
   } catch (notifyErr) {
     console.error("[org-invoice] post-commit notify failed:", notifyErr);
   }
+}
+
+/**
+ * The tax heads a draft issues with, checked against the issue-day parties:
+ * intra-state is CGST plus SGST, inter-state IGST, an export zero-rated only
+ * under a LUT valid at `now`. A draft raised before the buyer had a GST state
+ * carries no place of supply and is split now; a draft whose reviewed heads
+ * no longer hold is refused.
+ */
+function issueDayTaxHeads(
+  draft: {
+    placeOfSupply: string | null;
+    subtotalPaise: number;
+    igstPaise: number;
+    cgstPaise: number;
+    sgstPaise: number;
+    totalPaise: number;
+    hsnCode: string;
+    /** The lines that bill a booking; a manual or licence invoice has none. */
+    lineItems: { payment: { taxAmountPaise: number } | null }[];
+  },
+  parties: InvoiceParties,
+  org: { dataResidencyRegion: string },
+  now: Date,
+): Pick<
+  Prisma.OrganizationInvoiceUncheckedUpdateManyInput,
+  "placeOfSupply" | "igstPaise" | "cgstPaise" | "sgstPaise" | "lutNumber"
+> {
+  const expected = orgInvoiceGst({
+    subtotalPaise: draft.subtotalPaise,
+    taxPaise: draft.igstPaise + draft.cgstPaise + draft.sgstPaise,
+    parties,
+    org,
+    supplierStateCode: parties.supplierStateCode,
+    hsnCode: draft.hsnCode,
+    now,
+  });
+  // One zero-rated booking puts the whole draft under the LUT, even beside
+  // bookings that paid IGST.
+  const zeroRated =
+    expected.reason === "ZERO_RATED_EXPORT" ||
+    expected.reason === "EXPORT_LUT_LAPSED" ||
+    (orgBuyerCountry(org) !== "IN" &&
+      draft.lineItems.some((l) => l.payment?.taxAmountPaise === 0));
+  const lutNumber = zeroRated
+    ? lutNumberForSupply("ZERO_RATED_EXPORT", now)
+    : null;
+  if (zeroRated && lutNumber === null) {
+    throw new OpsRefusal(
+      "INVOICE_LUT_NOT_VALID",
+      "This draft was zero-rated under a LUT that is not valid today. Issue it once a LUT is in force.",
+    );
+  }
+  // A booking's IGST was posted when it was priced, so a draft that bills bookings keeps it.
+  if (
+    expected.reason === "EXPORT_IGST_CHARGED" &&
+    draft.lineItems.length === 0
+  ) {
+    throw new OpsRefusal(
+      "INVOICE_LUT_NOW_IN_FORCE",
+      "This draft charges IGST on an export, but a LUT is in force today, so the supply is zero-rated. Cancel the draft and raise a new invoice.",
+    );
+  }
+  const sameHeads =
+    expected.totalPaise === draft.totalPaise &&
+    expected.igstPaise === draft.igstPaise &&
+    expected.cgstPaise === draft.cgstPaise &&
+    expected.sgstPaise === draft.sgstPaise;
+  if (orgBuyerCountry(org) !== "IN") {
+    if (sameHeads) {
+      return { placeOfSupply: expected.placeOfSupply, lutNumber };
+    }
+  } else if (
+    sameHeads &&
+    numericStateCode(null, draft.placeOfSupply) === expected.placeOfSupply
+  ) {
+    return { lutNumber };
+  } else if (
+    draft.placeOfSupply === null &&
+    expected.totalPaise === draft.totalPaise
+  ) {
+    return {
+      placeOfSupply: expected.placeOfSupply,
+      igstPaise: expected.igstPaise,
+      cgstPaise: expected.cgstPaise,
+      sgstPaise: expected.sgstPaise,
+      lutNumber,
+    };
+  }
+  throw new OpsRefusal(
+    "INVOICE_BUYER_STATE_CHANGED",
+    "The tax on this draft no longer matches the organisation's GST state. Cancel the draft and raise a new invoice.",
+  );
 }
 
 /**
@@ -415,12 +501,23 @@ export async function issueDraftOrgInvoice(
       status: true,
       invoiceNumber: true,
       totalPaise: true,
-      displayCurrency: true,
       purchaseOrderId: true,
       dueDate: true,
       createdAt: true,
       contractId: true,
-      organization: { select: { name: true, requiresPO: true } },
+      placeOfSupply: true,
+      subtotalPaise: true,
+      igstPaise: true,
+      cgstPaise: true,
+      sgstPaise: true,
+      hsnCode: true,
+      lineItems: {
+        where: { paymentId: { not: null } },
+        select: { payment: { select: { taxAmountPaise: true } } },
+      },
+      organization: {
+        select: { name: true, requiresPO: true, dataResidencyRegion: true },
+      },
     },
   });
   if (!invoice) {
@@ -455,17 +552,23 @@ export async function issueDraftOrgInvoice(
     );
   }
 
+  const parties = await snapshotInvoiceParties(tx, orgId);
+  assertIssuableParties(parties, orgBuyerCountry(invoice.organization));
   const issuedAt = new Date();
+  const taxHeads = issueDayTaxHeads(
+    invoice,
+    parties,
+    invoice.organization,
+    issuedAt,
+  );
   if (drawNew && purchaseOrderId) {
     await assertInvoiceablePurchaseOrder(tx, {
       orgId,
       purchaseOrderId,
-      currency: invoice.displayCurrency,
     });
     const drawn = await drawPurchaseOrder(tx, {
       purchaseOrderId,
       organizationId: orgId,
-      currency: invoice.displayCurrency,
       amountPaise: invoice.totalPaise,
       now: issuedAt,
     });
@@ -484,7 +587,7 @@ export async function issueDraftOrgInvoice(
   await transitionOrgInvoice(tx, {
     where: { id: invoiceId, organizationId: orgId },
     to: "ISSUED",
-    data: { issuedAt, dueDate, purchaseOrderId },
+    data: { issuedAt, dueDate, purchaseOrderId, ...parties, ...taxHeads },
     audit: {
       organizationId: orgId,
       actorMembershipId: args.actorMembershipId,
@@ -495,25 +598,18 @@ export async function issueDraftOrgInvoice(
     },
   });
   await postInvoiceIssuedJournal(tx, invoiceId);
-  await dispatchWebhookEvent({
-    prisma: tx,
-    organizationId: orgId,
-    eventType: "invoice.issued",
-    payload: {
-      invoiceId,
-      invoiceNumber: invoice.invoiceNumber,
-      totalPaise: invoice.totalPaise,
-      displayCurrency: invoice.displayCurrency,
-      dueDate: dueDate.toISOString(),
-      purchaseOrderId,
-      contractId: invoice.contractId,
-    },
+  await dispatchInvoiceIssued(tx, orgId, {
+    invoiceId,
+    invoiceNumber: invoice.invoiceNumber,
+    totalPaise: invoice.totalPaise,
+    dueDate,
+    purchaseOrderId,
+    contractId: invoice.contractId,
   });
   return {
     invoiceId,
     invoiceNumber: invoice.invoiceNumber,
     totalPaise: invoice.totalPaise,
-    currency: invoice.displayCurrency,
     dueDate,
     orgName: invoice.organization.name,
     purchaseOrderId,

@@ -178,7 +178,8 @@ it("does not let the buyer's own open order exhaust a one-use code; another buye
     maxUses: 1,
     currentUses: 1,
     discountType: "PERCENTAGE",
-    discountValue: 10,
+    percentBps: 1000,
+    amountPaise: null,
     maxDiscountPaise: null,
     currency: null,
   });

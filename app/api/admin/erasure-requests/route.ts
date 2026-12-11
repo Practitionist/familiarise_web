@@ -12,6 +12,10 @@ import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { openFilterSchema, readPageParams } from "@/lib/backoffice/list-paging";
+import {
+  describeOwedSteps,
+  OWED_STEPS_INCLUDE,
+} from "@/lib/compliance/erasure/request-completion";
 import { OPEN_ERASURE_WHERE } from "@/lib/backoffice/queue-predicates";
 
 export async function GET(req: NextRequest) {
@@ -40,9 +44,20 @@ export async function GET(req: NextRequest) {
       take: limit,
       include: {
         user: { select: { id: true, name: true, email: true, erasedAt: true } },
+        ...OWED_STEPS_INCLUDE,
       },
     }),
     prisma.erasureRequest.count({ where }),
   ]);
-  return NextResponse.json({ data: requests, total, page, pageSize: limit });
+  const data = requests.map(
+    ({ vendorErasureRetries, streamRevocationRetries, ...request }) => ({
+      ...request,
+      // Why an open request is still open.
+      owedSteps: describeOwedSteps(
+        vendorErasureRetries,
+        streamRevocationRetries,
+      ),
+    }),
+  );
+  return NextResponse.json({ data, total, page, pageSize: limit });
 }

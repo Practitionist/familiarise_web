@@ -49,7 +49,7 @@ const classBooking = {
     webinar: null,
     class: { classPlan: plan },
     participants: [{ userId: "learner-a", role: "LEARNER" }],
-    payment: [],
+    payments: [],
     rescheduleRequests: [],
   },
 };
@@ -69,7 +69,7 @@ const oneToOneBooking = {
     webinar: null,
     class: null,
     participants: [],
-    payment: [],
+    payments: [],
     rescheduleRequests: [],
   },
 };

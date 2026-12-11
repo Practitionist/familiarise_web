@@ -110,7 +110,7 @@ describe("a workspace operator's channels are only their personal switches", () 
       ["op1"],
     );
     expect(allowedRecipients).toEqual(inAppEnabled ? ["op1"] : []);
-    expect(await isEmailAllowed("op1", "orgBilling")).toBe(emailEnabled);
+    expect(await isEmailAllowed("op1", "ORG_BILLING")).toBe(emailEnabled);
     for (const [args] of mockFindMany.mock.calls) {
       expect(args.select).not.toHaveProperty("orgWorkspaceProfile");
     }

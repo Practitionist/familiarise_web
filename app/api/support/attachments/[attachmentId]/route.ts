@@ -47,7 +47,7 @@ export async function DELETE(_req: NextRequest, context: Context) {
       deletedAt: null,
     },
     include: {
-      supportCase: {
+      case: {
         select: { decisions: { take: 1, select: { id: true } }, status: true },
       },
     },
@@ -66,8 +66,8 @@ export async function DELETE(_req: NextRequest, context: Context) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (
     row.completedAt ||
-    row.supportCase.decisions.length ||
-    row.supportCase.status === "CLOSED"
+    row.case.decisions.length ||
+    row.case.status === "CLOSED"
   )
     return NextResponse.json(
       {

@@ -215,10 +215,8 @@ export async function PUT(
   }
   const body = parsed.data;
 
+  // Bank data is reference-only: the full number goes to RazorpayX once and is never stored.
   const last4 = body.accountNumber.slice(-4);
-  // #1771 row 7 — bank data is reference-only: the full number goes to RazorpayX
-  // once and is never stored. The column stays NOT NULL until the #1729 drop.
-  const noStoredAccountNumber = "";
 
   const result = await prisma.$transaction(async (tx) => {
     const existing = await tx.organizationPayoutAccount.findUnique({
@@ -249,7 +247,6 @@ export async function PUT(
       create: {
         organizationId: orgId,
         accountHolderName: body.accountHolderName,
-        accountNumberEncrypted: noStoredAccountNumber,
         accountNumberLast4: last4,
         bankName: body.bankName,
         ifscCode: body.ifscCode ?? null,
@@ -260,7 +257,6 @@ export async function PUT(
       },
       update: {
         accountHolderName: body.accountHolderName,
-        accountNumberEncrypted: noStoredAccountNumber,
         accountNumberLast4: last4,
         bankName: body.bankName,
         ifscCode: body.ifscCode ?? null,

@@ -264,7 +264,6 @@ export function spendableCreditsWhere(
 ): PrismaNamespace.ReferralCreditWhereInput {
   return {
     userId,
-    currency: "INR",
     state: "VESTED",
     remainingAmountPaise: { gt: 0 },
     OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
@@ -310,7 +309,6 @@ export async function releasableHeldCreditsPaise(
       paymentId: { in: paymentIds },
       credit: {
         userId,
-        currency: "INR",
         state: "VESTED",
         reversedAt: null,
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
@@ -451,7 +449,6 @@ const restorableCredit = {
     state: true,
     vestedAt: true,
     userId: true,
-    currency: true,
     source: true,
     configVersion: true,
     reversedAt: true,
@@ -464,7 +461,6 @@ type RestorableCredit = Pick<
   | "state"
   | "vestedAt"
   | "userId"
-  | "currency"
   | "source"
   | "configVersion"
   | "reversedAt"
@@ -551,7 +547,6 @@ async function restoreUsageToCredit(
         amountPaise: give,
         usedAmountPaise: 0,
         remainingAmountPaise: give,
-        currency: credit.currency,
         source: credit.source,
         state: "VESTED",
         vestedAt: credit.vestedAt ? now : null,

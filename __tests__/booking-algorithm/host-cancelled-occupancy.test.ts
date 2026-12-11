@@ -53,7 +53,7 @@ async function gridFor(completion: "SCHEDULED" | "CANCELLED") {
   const appointment = {
     id: "apt-class",
     class: { status: "SCHEDULED" },
-    payment: [],
+    payments: [],
     occurrences: [session(completion)],
   };
   (prisma.appointment.findMany as jest.Mock).mockImplementation(

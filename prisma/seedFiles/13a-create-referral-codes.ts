@@ -138,7 +138,6 @@ export async function createReferralCodes() {
         data: {
           userId: referral.referralCode.userId,
           ...seedCredit(50000, faker.helpers.arrayElement([50000, 30000, 0])),
-          currency: "INR",
           source: "REFERRAL_BONUS",
           expiresAt: faker.date.soon({ days: 182 }),
         },
@@ -150,7 +149,6 @@ export async function createReferralCodes() {
         data: {
           userId: referral.referredUserId,
           ...seedCredit(20000, faker.helpers.arrayElement([20000, 10000, 0])),
-          currency: "INR",
           source: "REFEREE_BONUS",
           expiresAt: faker.date.soon({ days: 182 }),
         },

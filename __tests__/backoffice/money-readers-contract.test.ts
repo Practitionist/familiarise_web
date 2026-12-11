@@ -103,14 +103,14 @@ jest.mock("../../lib/prisma", () => ({
       // The target read asks for each buyer's payments; the approver read does not.
       findMany: async (args: {
         where: { id?: { in: string[] } };
-        select: { Payment?: unknown };
+        select: { payments?: unknown };
       }) => {
         mockCalls.user = [...(mockCalls.user ?? []), args];
-        if (args.select.Payment) {
+        if (args.select.payments) {
           return [
             {
               ...mockBuyer,
-              Payment: [{ id: "pay-1", appointment: mockAppointment }],
+              payments: [{ id: "pay-1", appointment: mockAppointment }],
             },
           ];
         }

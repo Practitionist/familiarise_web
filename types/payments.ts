@@ -84,7 +84,8 @@ export interface PaymentDetail {
   discountCode: {
     code: string;
     discountType: string;
-    discountValue: number;
+    percentBps: number | null;
+    amountPaise: number | null;
   } | null;
   refunds: PaymentDetailRefund[];
   disputes: PaymentDetailDispute[];

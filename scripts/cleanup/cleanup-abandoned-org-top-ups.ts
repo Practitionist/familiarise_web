@@ -19,10 +19,7 @@ import prisma from "../../lib/prisma";
 import type { PrismaLike } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
-import {
-  confirmTopUp,
-  parseMintedOrderId,
-} from "@/lib/api/organizations/wallet";
+import { confirmTopUp } from "@/lib/api/organizations/wallet";
 import { readRazorpayOrderHolding } from "@/lib/payments/core/razorpay";
 
 const DEFAULT_GRACE_HOURS = 48; // exceeds Razorpay 24h webhook exponential retry SLA
@@ -31,12 +28,12 @@ const DEFAULT_GRACE_HOURS = 48; // exceeds Razorpay 24h webhook exponential retr
 function abandonedTopUpWhere(cutoff: Date): Prisma.WalletTopUpWhereInput {
   return {
     status: "PENDING",
-    providerPaymentId: null,
+    gatewayPaymentId: null,
     // A captured row whose confirm rolled back belongs to sweep-orphaned-topup-captures.
     capturedAt: null,
     createdAt: { lt: cutoff },
     // Only a minted order can be proven empty; the rest never leave the table.
-    notes: { contains: "razorpay_order=order_" },
+    gatewayOrderId: { not: null },
   };
 }
 
@@ -95,17 +92,16 @@ type Outcome = "reaped" | "confirmed" | "kept";
 
 async function settleOne(c: {
   id: string;
-  providerOrderId: string;
+  clientIdempotencyKey: string;
   amountPaise: number;
-  notes: string | null;
+  gatewayOrderId: string | null;
 }): Promise<Outcome> {
-  const orderId = parseMintedOrderId(c.notes);
-  if (!orderId) return "kept";
-  const holding = await readRazorpayOrderHolding(orderId);
+  if (!c.gatewayOrderId) return "kept";
+  const holding = await readRazorpayOrderHolding(c.gatewayOrderId);
   if (holding.kind === "captured") {
     const { confirmed } = await confirmTopUp(prisma, {
-      providerOrderId: c.providerOrderId,
-      providerPaymentId: holding.paymentId,
+      clientIdempotencyKey: c.clientIdempotencyKey,
+      gatewayPaymentId: holding.paymentId,
       amountPaise: holding.amountPaise,
     });
     return confirmed ? "confirmed" : "kept";
@@ -116,7 +112,7 @@ async function settleOne(c: {
     where: {
       id: c.id,
       status: "PENDING",
-      providerPaymentId: null,
+      gatewayPaymentId: null,
       capturedAt: null,
     },
     data: { status: "FAILED" },
@@ -142,9 +138,9 @@ async function cleanupAbandonedOrgTopUpsUnlocked(
       select: {
         id: true,
         billingAccountId: true,
-        providerOrderId: true,
+        clientIdempotencyKey: true,
         amountPaise: true,
-        notes: true,
+        gatewayOrderId: true,
       },
     });
 
@@ -154,11 +150,11 @@ async function cleanupAbandonedOrgTopUpsUnlocked(
         const outcome = await settleOne(c);
         counts[outcome] += 1;
         console.log(
-          `   WalletTopUp ${c.id} (billingAccount ${c.billingAccountId}, order ${c.providerOrderId}): ${outcome}`,
+          `   WalletTopUp ${c.id} (billingAccount ${c.billingAccountId}, top-up ${c.clientIdempotencyKey}): ${outcome}`,
         );
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        errors.push(`${c.providerOrderId}: ${message}`);
+        errors.push(`${c.clientIdempotencyKey}: ${message}`);
       } finally {
         try {
           await prisma.$executeRaw`UPDATE "WalletTopUp" SET "lastReconciledAt" = now() WHERE id = ${c.id}`;

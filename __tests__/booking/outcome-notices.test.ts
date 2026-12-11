@@ -73,7 +73,7 @@ const consultation: OutcomePartiesRow = {
   webinar: null,
   class: null,
   participants: [seat("learner")],
-  payment: [cardPayment("learner", 150_000)],
+  payments: [cardPayment("learner", 150_000)],
 };
 
 /** A live learner seat as `PARTIES_SELECT` reads it, funded by `pay-<user>`. */
@@ -262,7 +262,7 @@ it("names each group seat's refund destination from its own funding: the organis
     consultation: null,
     class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
     participants: [seat("sponsored"), seat("carded")],
-    payment: [sponsored, cardPayment("carded", 50_000)],
+    payments: [sponsored, cardPayment("carded", 50_000)],
   } satisfies OutcomePartiesRow);
   findUsers.mockResolvedValue([]);
   ZONES.sponsored = "Asia/Kolkata";
@@ -314,7 +314,7 @@ it("promises a session's refund only to a seat that held it, and tells a seat ta
     consultation: null,
     class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
     participants: [seat("early"), seat("late", late)],
-    payment: [cardPayment("early", 80_000), lateWallet],
+    payments: [cardPayment("early", 80_000), lateWallet],
   } satisfies OutcomePartiesRow);
   findUsers.mockResolvedValue([]);
   ZONES.early = "Asia/Kolkata";
@@ -361,7 +361,7 @@ it("promises nothing more to a seat already refunded for this session, and still
     consultation: null,
     class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
     participants: [seat("refunded"), seat("partial")],
-    payment: [refunded, partial],
+    payments: [refunded, partial],
   } satisfies OutcomePartiesRow);
   findUsers.mockResolvedValue([]);
   ZONES.refunded = "Asia/Kolkata";
@@ -404,7 +404,7 @@ it("tells a seat whose refund for this session is still in progress that it is b
     consultation: null,
     class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
     participants: [seat("moving")],
-    payment: [moving],
+    payments: [moving],
   } satisfies OutcomePartiesRow);
   findUsers.mockResolvedValue([]);
   ZONES.moving = "Asia/Kolkata";
@@ -438,7 +438,7 @@ it("scopes each group seat's notice to that seat's own organisation, and the hos
       seat("sponsored", BOOKED, "org-sponsor"),
       seat("personal", BOOKED, null),
     ],
-    payment: [
+    payments: [
       cardPayment("sponsored", 50_000),
       cardPayment("personal", 50_000),
     ],

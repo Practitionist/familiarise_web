@@ -31,9 +31,9 @@ const PUBLIC_WHOLESALE = new Set([
   "WorkExperience",
   "Education",
   "Certification",
-  "Domain",
-  "SubDomain",
-  "Tag",
+  "ExpertiseDomain",
+  "ExpertiseSubDomain",
+  "ExpertiseTag",
   // The buy surface and the published calendar.
   "ConsultationPlan",
   "MentorshipPlan",

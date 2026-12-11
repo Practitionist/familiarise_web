@@ -484,7 +484,7 @@ describe("overturn: refund first, through the bounded door", () => {
     const block = (await intents(webinar.appointmentId, userId)).find(
       (r) => r.kind === "CONDUCT_CALL_BLOCK",
     );
-    expect(block?.status).toBe("SUCCEEDED");
+    expect(block?.status).toBe("SENT");
   });
 
   it("a lapse refund that lands before the admin acts leaves the approval nothing to send", async () => {

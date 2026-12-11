@@ -60,7 +60,7 @@ const openSeatIntents = (appointmentId: string, userId: string) =>
       kind: "SEAT_ACCESS_REVOKE",
       planId: appointmentId,
       userId,
-      status: { not: "SUCCEEDED" },
+      status: { not: "SENT" },
     },
   });
 

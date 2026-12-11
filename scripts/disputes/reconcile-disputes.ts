@@ -29,6 +29,7 @@ import {
   decidedStamp,
   disputeKeepsBookingFrozen,
 } from "@/lib/payments/dispute-status";
+import { toSettlementCurrency } from "@/lib/payments/validation/currency-guards";
 import { ensurePlanFrozenForDispute } from "@/lib/booking/dispute-freeze";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
@@ -349,6 +350,8 @@ async function reconcileDisputesUnlocked(
       }
 
       const gatewayDispute = await getRazorpayDispute(dispute.disputeId);
+      // Its figures are paise only in INR, so any other currency fails the dispute before a write.
+      toSettlementCurrency(gatewayDispute.currency);
       const settlementPayment = await resolveRazorpayDisputePayment(
         dispute,
         gatewayDispute.paymentId,

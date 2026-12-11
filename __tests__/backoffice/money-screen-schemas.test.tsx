@@ -34,7 +34,19 @@ const CASES: [string, z.ZodTypeAny, unknown, unknown][] = [
   [
     "erasure requests",
     pageOf(erasureSchema),
-    { data: [], ...page },
+    {
+      data: [
+        {
+          id: "e1",
+          status: "IN_PROGRESS",
+          requestedAt: "2026-11-17T00:00:00.000Z",
+          reason: null,
+          owedSteps: ["STORAGE (PENDING): Stored files deleted"],
+          user: { id: "u1", name: null, email: "u1@example.invalid" },
+        },
+      ],
+      ...page,
+    },
     { data: [{ id: "e1", status: "PENDING" }], ...page },
   ],
   [

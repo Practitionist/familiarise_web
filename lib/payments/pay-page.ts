@@ -33,6 +33,7 @@ import {
   expertUnavailablePayMessage,
   lateCapturePayMessage,
 } from "@/lib/booking/closed-sale-copy";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface PayPageOrder {
   orderId: string;
@@ -84,7 +85,6 @@ const PAY_PAGE_SELECT = {
   amountPaise: true,
   originalAmountPaise: true,
   taxAmountPaise: true,
-  currency: true,
   description: true,
   expiresAt: true,
   buyerCountry: true,
@@ -294,14 +294,14 @@ function openState(row: PayPageRow): PayPageState {
       orderId: row.paymentIntent,
       paymentId: row.id,
       amount: row.amountPaise,
-      currency: row.currency,
+      currency: SETTLEMENT_CURRENCY,
       status: row.paymentStatus,
     },
     summary: {
       amount: row.amountPaise,
       taxAmount: row.taxAmountPaise,
       originalAmount: row.originalAmountPaise,
-      currency: row.currency,
+      currency: SETTLEMENT_CURRENCY,
       description: row.description,
       expiresAt: row.expiresAt,
     },

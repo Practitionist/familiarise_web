@@ -11,6 +11,7 @@ import { supportError } from "@/lib/api/support-http";
 import { assertBodySize } from "@/lib/validation/limits";
 import { reportSentryError } from "@/lib/observability/report";
 import { readJsonBody } from "@/lib/api/parse";
+import { PLATFORM_FEEDBACK_CATEGORY_LABEL } from "@/lib/labels/session-labels";
 export async function GET() {
   try {
     const session = await getSession();
@@ -99,7 +100,7 @@ export async function POST(req: NextRequest) {
       const feedbackPayload = {
         feedbackId: feedback.id,
         userName: session.user.name || "Someone",
-        category: feedback.category || undefined,
+        category: PLATFORM_FEEDBACK_CATEGORY_LABEL[feedback.category],
         message: feedback.description || feedback.title || "New feedback",
       };
       const results = await Promise.all(
