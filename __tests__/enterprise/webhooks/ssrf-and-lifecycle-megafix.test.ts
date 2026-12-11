@@ -391,7 +391,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
       learnerProfile: zeroCount(),
       trial: { ...zeroCount(), count: jest.fn().mockResolvedValue(0) },
       consultation: { ...zeroCount(), count: jest.fn().mockResolvedValue(0) },
-      mentorship: { ...zeroCount(), count: jest.fn().mockResolvedValue(0) },
+      mentorship: { count: jest.fn().mockResolvedValue(0) },
       appointment: { count: jest.fn().mockResolvedValue(0) },
       collaborator: emptyFind(),
       erasureRequest: { updateManyAndReturn: jest.fn().mockResolvedValue([]) },

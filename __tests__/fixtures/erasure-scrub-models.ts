@@ -5,7 +5,7 @@ export function quietBookingModels() {
     learnerProfile: { updateMany: none() },
     trial: { updateMany: none(), count: jest.fn(async () => 0) },
     consultation: { updateMany: none(), count: jest.fn(async () => 0) },
-    mentorship: { updateMany: none(), count: jest.fn(async () => 0) },
+    mentorship: { count: jest.fn(async () => 0) },
     appointment: { count: jest.fn(async () => 0) },
   };
 }

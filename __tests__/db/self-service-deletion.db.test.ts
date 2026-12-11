@@ -561,6 +561,44 @@ const reportAgainst =
     return () => prisma.moderationReport.count({ where: { id } });
   };
 
+/** A moderation report the person filed about somebody else. */
+const reportBy = (status: ModerationReportStatus) => async (userId: string) => {
+  const target = await seedUser();
+  const { id } = await prisma.moderationReport.create({
+    data: {
+      type: "PROFILE",
+      reason: "Impersonation",
+      status,
+      reportedById: userId,
+      targetUserId: target.userId,
+    },
+  });
+  return () => prisma.moderationReport.count({ where: { id } });
+};
+
+/** A report the person filed about somebody else's product. */
+const productReportBy = (resolvedAt: Date | null) => async (userId: string) => {
+  const seller = await seedUser();
+  await productReport(new Date())(seller.userId);
+  const { id } = await prisma.digitalProductReport.create({
+    data: {
+      reason: "Copied from my book",
+      resolvedAt,
+      reporter: { connect: { id: userId } },
+      product: {
+        connect: {
+          id: (
+            await prisma.digitalProduct.findFirstOrThrow({
+              where: { expertProfile: { userId: seller.userId } },
+            })
+          ).id,
+        },
+      },
+    },
+  });
+  return () => prisma.digitalProductReport.count({ where: { id } });
+};
+
 /** Files a privacy complaint by the person. */
 const complaint = async (userId: string) => {
   const { id } = await prisma.dpdpGrievance.create({
@@ -630,6 +668,15 @@ it.each([
   ["keeps a report under review", reportAgainst("UNDER_REVIEW"), 1],
   ["keeps an escalated report", reportAgainst("ESCALATED"), 1],
   ["lets a decided report go", reportAgainst("DISMISSED"), 0],
+  ["keeps a report they filed that nobody opened", reportBy("PENDING"), 1],
+  ["keeps a report they filed, escalated", reportBy("ESCALATED"), 1],
+  ["lets a decided report they filed go", reportBy("DISMISSED"), 0],
+  ["keeps an open product report they filed", productReportBy(null), 1],
+  [
+    "lets a settled product report they filed go",
+    productReportBy(new Date()),
+    0,
+  ],
 ])("the removal of the account row %s", async (_case, file, left) => {
   const { userId } = await seedUser();
   const remaining = await file(userId);

@@ -117,12 +117,14 @@ import {
   oneToOneAppointmentOf,
   oneToOneRecordingOf,
 } from "./one-to-one-bookings";
+import { scrubBookingWordsTx, scrubUnbookedPlansTx } from "./own-words";
 import { scrubProfileRecordsTx } from "./profile-records";
 import {
   claimOpenRequestTx,
   openSelfServiceRequestTx,
 } from "./request-completion";
 import { LATE_WRITE_WINDOW_MS, storedFilesConfirmableAt } from "./storage-hold";
+import { retireReferralCodeTx, scrubTaxIdentityTx } from "./tax-and-referral";
 import { recordVendorStep, type VendorStepOutcome } from "./vendor-step";
 import {
   abortUserUploadsTx,
@@ -1393,8 +1395,6 @@ export async function scrubUser(
       });
     }
 
-    // #1598 P4-P0-05 — the consultee's own free text: profile goals, trial
-    // notes and booking request notes are what they wrote about themselves.
     await tx.learnerProfile.updateMany({
       where: { userId },
       data: {
@@ -1406,19 +1406,11 @@ export async function scrubUser(
         budgetPreference: null,
       },
     });
-    await tx.trial.updateMany({
-      where: { learnerProfile: { userId } },
-      data: { notes: null },
-    });
-    await tx.consultation.updateMany({
-      where: { requestedBy: { userId } },
-      data: { requestNotes: null },
-    });
-    await tx.mentorship.updateMany({
-      where: { requestedBy: { userId } },
-      data: { requestNotes: null },
-    });
+    await scrubBookingWordsTx(tx, userId);
+    await scrubUnbookedPlansTx(tx, userId);
     await scrubProfileRecordsTx(tx, userId);
+    await scrubTaxIdentityTx(tx, userId);
+    await retireReferralCodeTx(tx, userId);
     supportAttachmentPathsToRemove = await scrubSupportPiiTx(tx, userId, now);
     productsToPurge = await scrubDigitalProductsTx(tx, userId, now);
     // A verify that commits later loses its ABORTED session's claim, so it creates no recording and publishes no product file.

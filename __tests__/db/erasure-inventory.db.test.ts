@@ -4,37 +4,14 @@
  * code does what that list says.
  */
 import { randomUUID } from "node:crypto";
-import prisma, { type Db, type Tx } from "../../lib/prisma";
+import "../fixtures/erasure-vendors-succeed";
+import prisma from "../../lib/prisma";
 import { CASCADES, COLUMNS, type Subject } from "../fixtures/erasure-inventory";
+import { clientOf, seedSubject } from "./erasure-harness";
 import { relaxedInsert } from "./relaxed-insert-harness";
 import { inRolledBackTransaction } from "./rollback-harness";
 import { seedDualRole } from "./booking/harness";
-
-jest.mock(
-  "../../lib/supabase-storage-core",
-  () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
-);
-jest.mock("../../lib/storage/r2-client", () => ({
-  ...jest.requireActual("../../lib/storage/r2-client"),
-  isR2Configured: () => true,
-  listR2Keys: async () => ({ keys: [], truncated: false }),
-  deleteR2Object: async () => ({ success: true }),
-}));
-jest.mock("../../lib/stream-client", () => ({
-  ...jest.requireActual("../fixtures/erasure-stream-client-stub"),
-  withStreamCircuitBreaker: (run: () => unknown) => run(),
-}));
-jest.mock("../../lib/novu/subscriber", () => ({
-  deleteSubscriber: async () => true,
-}));
-jest.mock("../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("../../lib/payments/core/razorpay"),
-  deleteRazorpayCustomerTokens: async () => undefined,
-  eraseRazorpayCustomerPii: async () => undefined,
-}));
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
-  getRazorpayPayoutsService: () => ({}),
-}));
+import { seedUser } from "./seed";
 
 import { hasRetainedHistory } from "../../lib/compliance/erasure/account-removal";
 import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
@@ -66,7 +43,7 @@ async function cascadingKeys() {
   return rows.filter((row) => !isJoinTable(row.table));
 }
 
-/** The text, JSON and binary columns of those tables and of any that names an account or a profile. */
+/** The text, JSON and binary columns of those tables and of any that names an account, a profile or an event plan. */
 async function textColumns() {
   return prisma.$queryRawUnsafe<
     { table: string; column: string; type: string }[]
@@ -76,6 +53,8 @@ async function textColumns() {
       UNION SELECT to_regclass('"User"')
       UNION SELECT conrelid FROM pg_constraint WHERE contype = 'f' AND confrelid IN
         (to_regclass('"User"'), to_regclass('"ExpertProfile"'), to_regclass('"LearnerProfile"'))
+      UNION SELECT conrelid FROM pg_constraint WHERE contype = 'f' AND confdeltype = 'c' AND confrelid IN
+        (to_regclass('"WebinarPlan"'), to_regclass('"ClassPlan"'))
     )
     SELECT t.relname AS "table", a.attname AS "column", y.typname AS type
       FROM tables JOIN pg_class t ON t.oid = tables.oid
@@ -115,45 +94,6 @@ it("decides about every text column under an account, once", async () => {
   );
 });
 
-/** A person with both profiles and one of each thing they own that other rows hang off, and nothing that must stay. */
-async function seedSubject(tx: Tx): Promise<Subject> {
-  const user = await tx.user.create({
-    data: { name: "Subject", email: `${randomUUID()}@db-tier.example.invalid` },
-  });
-  const domain = await tx.expertiseDomain.create({
-    data: { name: `db-tier-${randomUUID()}` },
-  });
-  const expert = await tx.expertProfile.create({
-    data: { userId: user.id, domainId: domain.id, scheduleType: "WEEKLY" },
-  });
-  const learner = await tx.learnerProfile.create({ data: { userId: user.id } });
-  const plan = {
-    title: "Subject's plan",
-    pricePaise: BigInt(1),
-    expertProfileId: expert.id,
-  };
-  const consultationPlan = await tx.consultationPlan.create({ data: plan });
-  const mentorshipPlan = await tx.mentorshipPlan.create({ data: plan });
-  const product = await tx.digitalProduct.create({
-    data: {
-      ...plan,
-      pricePaise: BigInt(0),
-      slug: `db-tier-${randomUUID()}`,
-      description: "A product",
-      category: "DOCUMENT",
-    },
-  });
-  return {
-    user: user.id,
-    expert: expert.id,
-    learner: learner.id,
-    consultationPlan: consultationPlan.id,
-    mentorshipPlan: mentorshipPlan.id,
-    product: product.id,
-    report: randomUUID(),
-  };
-}
-
 const PARENTS: Record<string, keyof Subject> = {
   User: "user",
   ExpertProfile: "expert",
@@ -190,18 +130,9 @@ it("keeps the account row for every row that must outlive it, and for no other",
 const MARK = "zqxj";
 const marked = (type: string) => {
   if (type.startsWith("_")) return [MARK];
+  if (type === "bytea") return Buffer.from(MARK);
   return type.startsWith("json") ? JSON.stringify(MARK) : MARK;
 };
-
-/** The transaction as a client, so the scrub's own transaction runs inside the one the test rolls back. */
-function clientOf(tx: Tx): Db {
-  return new Proxy(tx, {
-    get: (target, key) =>
-      key === "$transaction"
-        ? (run: (inner: Tx) => unknown) => run(tx)
-        : Reflect.get(target, key),
-  }) as unknown as Db;
-}
 
 it("clears every column the list says it clears", async () => {
   const { userId, expertProfileId, learnerProfileId } = await seedDualRole();
@@ -219,6 +150,9 @@ it("clears every column the list says it clears", async () => {
     mentorshipPlan: randomUUID(),
     product: randomUUID(),
     report: randomUUID(),
+    booking: randomUUID(),
+    stranger: (await seedUser()).userId,
+    classPlan: randomUUID(),
   };
   const seeded: Record<string, string> = {
     User: userId,
@@ -231,6 +165,7 @@ it("clears every column the list says it clears", async () => {
   });
 
   const left = await inRolledBackTransaction(async (tx) => {
+    await relaxedInsert(tx, "Appointment", { id: subject.booking });
     for (const { table, entry, columns } of targets) {
       const values = Object.fromEntries(
         columns.map((column) => [

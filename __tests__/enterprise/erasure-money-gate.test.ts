@@ -81,10 +81,7 @@ const tx = {
     updateMany: jest.fn(async () => ({ count: 1 })),
     count: jest.fn(async () => 0),
   },
-  mentorship: {
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    count: jest.fn(async () => 0),
-  },
+  mentorship: { count: jest.fn(async () => 0) },
   appointment: { count: jest.fn(async () => 0) },
   session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   account: { deleteMany: jest.fn(async () => ({ count: 0 })) },
@@ -199,14 +196,6 @@ describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
     expect(tx.learnerProfile.updateMany).toHaveBeenCalledWith({
       where: { userId: "u1" },
       data: expect.objectContaining({ goals: null, aboutMe: null }),
-    });
-    expect(tx.trial.updateMany).toHaveBeenCalledWith({
-      where: { learnerProfile: { userId: "u1" } },
-      data: { notes: null },
-    });
-    expect(tx.consultation.updateMany).toHaveBeenCalledWith({
-      where: { requestedBy: { userId: "u1" } },
-      data: { requestNotes: null },
     });
   });
 

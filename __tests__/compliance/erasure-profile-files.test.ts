@@ -98,6 +98,15 @@ jest.mock("../../lib/observability/report", () => ({
   ...jest.requireActual("../../lib/observability/report"),
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
 }));
+// These legs have their own suite, on Postgres.
+jest.mock("../../lib/compliance/erasure/own-words", () => ({
+  scrubBookingWordsTx: jest.fn(),
+  scrubUnbookedPlansTx: jest.fn(),
+}));
+jest.mock("../../lib/compliance/erasure/tax-and-referral", () => ({
+  scrubTaxIdentityTx: jest.fn(),
+  retireReferralCodeTx: jest.fn(),
+}));
 jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
   scrubMailFootprintTx: jest.fn(),
 }));

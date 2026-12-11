@@ -11,8 +11,12 @@ export interface Subject {
   learner: string;
   consultationPlan: string;
   mentorshipPlan: string;
+  classPlan: string;
   product: string;
   report: string;
+  booking: string;
+  /** Somebody else. */
+  stranger: string;
 }
 
 /**
@@ -160,7 +164,10 @@ export interface Columns {
   row?: (subject: Subject) => Record<string, unknown>;
   /** The scrub deletes the row. */
   deleted?: string;
-  /** The scrub removes or replaces the value. */
+  /**
+   * The scrub removes or replaces the value. Words on a booking stay while they are evidence, and
+   * so do a booked plan's and a used referral code (`erasure-clears-or-keeps.db.test.ts`).
+   */
   cleared?: string;
   /** The value stays: the columns, then why. */
   kept?: Record<string, string>;
@@ -174,10 +181,12 @@ const PLAN_TEXT =
   "title subtitle slug description prerequisites materialProvided learningOutcomes targetAudience whatsIncluded";
 const planColumns: Columns = {
   row: byExpert,
-  cleared: "imageUrl",
+  cleared: `imageUrl ${PLAN_TEXT}`,
   kept: { language: "The language a session is held in" },
-  undecided: { [PLAN_TEXT]: "The expert's own words may name them" },
 };
+const onPlan = (plan: "consultationPlan" | "mentorshipPlan" | "classPlan") => ({
+  row: (s: Subject) => ({ [`${plan}Id`]: s[plan] }),
+});
 const moneyRecord = (columns: string): Columns => ({
   kept: { [columns]: "A money or tax record the law makes us keep" },
 });
@@ -198,8 +207,7 @@ export const COLUMNS: Record<string, Columns> = {
   },
   ExpertProfile: {
     cleared:
-      "description headline websiteUrl twitterUrl githubUrl videoIntroUrl coverImagePath videoIntroPath mentoringStyle languages toolsAndTechnologies",
-    undecided: { udyamNumber: "A business registration, only needed for tax" },
+      "description headline websiteUrl twitterUrl githubUrl videoIntroUrl coverImagePath videoIntroPath mentoringStyle languages toolsAndTechnologies udyamNumber",
   },
   LearnerProfile: {
     cleared: "aboutMe goals preferredLanguage skillsToDevelop",
@@ -288,7 +296,11 @@ export const COLUMNS: Record<string, Columns> = {
     kept: { "clientActionId responseClientId": "One-time ids" },
   },
   ModerationReport: {
-    row: (s) => ({ id: s.report, reportedById: s.user }),
+    row: (s) => ({
+      id: s.report,
+      reportedById: s.user,
+      targetUserId: s.stranger,
+    }),
     cleared: "reason description contentText",
     kept: {
       "contentUrl streamMessageId streamChannelCid":
@@ -306,25 +318,27 @@ export const COLUMNS: Record<string, Columns> = {
     cleared: "reason",
   },
   Consultation: {
-    row: (s) => ({ requestedById: s.learner, status: "COMPLETED" }),
-    cleared: "requestNotes",
+    row: (s) => ({
+      requestedById: s.learner,
+      cancelledById: s.user,
+      status: "COMPLETED",
+    }),
+    cleared: "requestNotes cancellationNotes",
     kept: {
       "pendingPaymentUrl requestIdempotencyKey requestFingerprint":
         "Payment references",
     },
-    undecided: {
-      cancellationNotes: "Either side's words, evidence for a refund",
-    },
   },
   Mentorship: {
-    row: (s) => ({ requestedById: s.learner, status: "COMPLETED" }),
-    cleared: "requestNotes",
+    row: (s) => ({
+      requestedById: s.learner,
+      cancelledById: s.user,
+      status: "COMPLETED",
+    }),
+    cleared: "requestNotes cancellationNotes",
     kept: {
       pendingPaymentUrl: "A payment reference",
       schedulingTimezone: "A region",
-    },
-    undecided: {
-      cancellationNotes: "Either side's words, evidence for a refund",
     },
   },
   Trial: {
@@ -337,10 +351,19 @@ export const COLUMNS: Record<string, Columns> = {
     cleared: "ipHash userAgent",
     kept: { "voidReason heldReason": "Codes" },
   },
-  ConsultationPlan: planColumns,
-  MentorshipPlan: planColumns,
+  ConsultationPlan: {
+    ...planColumns,
+    row: (s) => ({ ...byExpert(s), id: s.consultationPlan }),
+  },
+  MentorshipPlan: {
+    ...planColumns,
+    row: (s) => ({ ...byExpert(s), id: s.mentorshipPlan }),
+  },
   WebinarPlan: planColumns,
-  ClassPlan: planColumns,
+  ClassPlan: {
+    ...planColumns,
+    row: (s) => ({ ...byExpert(s), id: s.classPlan }),
+  },
   DigitalProduct: {
     row: byExpert,
     cleared: "coverImagePath",
@@ -365,14 +388,14 @@ export const COLUMNS: Record<string, Columns> = {
     },
     undecided: { originalName: "A file name may name them" },
   },
-  PlanFaq: {
-    undecided: { "question answer": "The expert's own words may name them" },
-  },
+  PlanFaq: { ...onPlan("consultationPlan"), deleted: "question answer" },
   MentorshipContent: {
-    undecided: {
-      "title description contentType contentUrl sectionLabel outcomes":
-        "The expert's own words may name them",
-    },
+    ...onPlan("mentorshipPlan"),
+    deleted: "title description contentType contentUrl sectionLabel outcomes",
+  },
+  ClassContent: {
+    ...onPlan("classPlan"),
+    deleted: "title description contentType contentUrl sectionLabel outcomes",
   },
   PlanMaterial: othersRecord(
     "fileName originalName mimeType storagePath description",
@@ -414,24 +437,28 @@ export const COLUMNS: Record<string, Columns> = {
     "A review stays, without its author",
   ),
   AppointmentFeedback: {
-    undecided: { comment: "Their own words about a session" },
+    row: (s) => ({ userId: s.user, appointmentId: s.booking }),
+    cleared: "comment",
   },
   RescheduleRequest: {
-    kept: { "releasedSessions originStatus": "The booking's state" },
-    undecided: { "reason resolutionNote": "Either side's words" },
+    row: (s) => ({
+      initiatedById: s.user,
+      initiatorRole: "LEARNER",
+      appointmentId: s.booking,
+    }),
+    cleared: "reason",
+    kept: {
+      "releasedSessions originStatus resolutionNote": "The booking's state",
+    },
   },
   ReferralCode: {
-    kept: { "capYear capWeek": "Dates" },
-    undecided: {
-      "code customCode": "Starts with their name or is their own choice",
-    },
+    row: byUser,
+    deleted: "code customCode capYear capWeek",
   },
   ExpertTaxInfo: {
-    kept: { country: "A country" },
-    undecided: {
-      "panEncrypted panLast4 gstin":
-        "Tax identity, only needed with a tax record",
-    },
+    row: byExpert,
+    deleted: "panEncrypted panLast4 gstin",
+    kept: { country: "Goes with the row; a country" },
   },
   Invitation: {
     undecided: { email: "The invitee's address, which may be the person's" },

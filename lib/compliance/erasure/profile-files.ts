@@ -64,7 +64,7 @@ const LIVE_COLLABORATION: Prisma.CollaboratorWhereInput = {
 };
 
 /** The user's personal plans. A material tagged with an organisation keeps its whole plan, folders included. */
-function personalPlanOf(userId: string) {
+export function personalPlanOf(userId: string) {
   return {
     expertProfile: { userId },
     organizationId: null,
