@@ -67,7 +67,7 @@ async function seedTwoCyclePlan() {
       data: {
         expertProfileId: host.expertProfileId,
         paymentId: payment.id,
-        grossAmount: BigInt(200_000),
+        grossAmountPaise: BigInt(200_000),
         platformFeePaise: BigInt(40_000),
         expertSharePaise: BigInt(140_000),
         cycleOrdinal,

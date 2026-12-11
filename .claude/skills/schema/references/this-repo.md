@@ -319,15 +319,20 @@ readers and writers).
 
 ## Row ids
 
-Every application-minted row id is a UUIDv7, and random v4 is kept for secrets.
-TypeScript mints a row id with `newId()` from `lib/ids/new-id.ts`. A raw SQL
-insert calls `uuidv7()` uncast, so the same statement fills a `text` id column
-today and a `uuid` one after the retype. `crypto.randomUUID()` stays only where
-the value is a secret, token, nonce or idempotency key, each with a one-line
-reason. `scripts/ci/check-uuid-v4-mints.ts` (the CI "Row-id guard") counts every
-random-v4 call per file against its list and fails on any other. The schema
-defaults themselves move to `@default(uuid(7)) @db.Uuid` in the cutover
-baseline. Portable background: `id-strategy.md`. Record:
+Every id column is a native `uuid`, and every application row id is a UUIDv7.
+The schema gives every primary key `@default(uuid(7)) @db.Uuid`, and every
+foreign key and soft reference that holds a row id `@db.Uuid`; an id-named
+column that stays `text` (a vendor id, a client key, a label, the deterministic
+`LedgerAccount.id`) is listed with its reason in
+`__tests__/schema/uuid-row-ids.test.ts`, which fails on any other. Better Auth
+runs with `advanced.database.generateId: "uuid"`, so it omits ids and Prisma's
+default fills them. TypeScript that must know an id before the insert mints it
+with `newId()` from `lib/ids/new-id.ts`; a raw SQL insert calls `uuidv7()`
+uncast. `crypto.randomUUID()` stays only where the value is a secret, token,
+nonce or idempotency key, each with a one-line reason, and
+`scripts/ci/check-uuid-v4-mints.ts` (the CI "Row-id guard") counts every
+random-v4 call per file against its list. A link token is its own column, never
+the row id (`Invitation.token`). Portable background: `id-strategy.md`. Record:
 `docs/decisions/2026-12-08-uuidv7-row-ids.md`.
 
 ## Indexes and uniques
@@ -350,7 +355,7 @@ arbiter and the route handles its refusal. Record:
 The procedure until the cutover is short, and the ordering is what matters.
 
 Edit `prisma/schema.prisma`, keeping to the freeze: additive only, money columns
-as `BigInt` paise named with a `Paise` suffix (`*Minor` only where the currency varies; a renamed field keeps its column with `@map` until the cutover, and a rename that changes a JSON key, query parameter or enum value adds its rows to `docs/api/wire-change-ledger.md` in the same pull request), and enums declared below the models that use them. Add any
+as `BigInt` paise named with a `Paise` suffix (`*Minor` only where the currency varies; a field has no `@map`, so the column carries the field name, and a rename that changes a JSON key, query parameter or enum value adds its rows to `docs/api/wire-change-ledger.md` in the same pull request), and enums declared below the models that use them. Add any
 constraint or trigger the change needs to the appropriate file in `prisma/sql/`
 rather than assuming `db push` will carry it. Update the seed suite so it
 populates the new shape from the first day, because new tables are written from every code path rather than backfilled. Run the type-check and the affected
@@ -467,18 +472,19 @@ additive (expand) changes are acceptable at that point; anything destructive wai
 for the release that stopped using the object. Treat "merged to `dev`" and "live
 in production" as the same event for the database.
 
-## Ids are format-agnostic until the UUIDv7 cutover
+## Ids in code
 
-Today's rows carry cuids and uuids; after the cutover every id is a UUIDv7 in a `uuid` column. Code written now must work on both:
+Every id is a uuid in a `uuid` column, so code must never treat one as free text:
 
-- Check an id with `isId` or `idSchema` from `schemas/common/id.ts`. Never add `.cuid()`, `.uuid()` or another id regex.
-- A search box never runs `contains`, `startsWith` or `endsWith` on an id column. Take `const qId = searchId(q)` (or `searchUserId` for a `userId` column), add `...(qId ? [{ id: qId }] : [])`, and keep partial matches on readable fields.
-- A route that reads by a caller's path or query id calls `malformedIdResponse(id)` from `lib/api/parse.ts` first: a `uuid` column raises `P2023` on a malformed value instead of matching no row.
-- Raw SQL never casts an id parameter so that it is compared with an id column as text (`= ANY(${ids}::text[])`, `${id}::text`); write `= ANY(${ids})` and let Postgres type it from the column. Mint ids in SQL with `uuidv7()` uncast (see "Row ids"), never `gen_random_uuid()` or `SELECT ${randomUUID()}`.
-- The one exception is an `unnest` that carries per-row values: it needs a typed array (`unnest(${ids}::text[], ...)`), so it matches with `p."id"::text = v.id` and keeps `p."id" = ANY(${ids})` for the index, as `stampRefundsOwed` in `lib/payments/operations/refund-owed.ts` does.
-- Leave `prisma/sql` alone for this: its four `text` id parameters change with the baseline.
+- Check an id with `isId` or `idSchema` from `schemas/common/id.ts` (uuid only). Never add `.cuid()`, `.uuid()` or another id regex.
+- A search box never runs `contains`, `startsWith` or `endsWith` on an id column: a `uuid` column has no `LIKE`. Take `const qId = searchId(q)`, add `...(qId ? [{ id: qId }] : [])`, and keep partial matches on readable fields. The compiler refuses this only for a filter written in place: one shared through a variable (`const contains = { contains: q, mode }`, then `{ id: contains }`) compiles and fails on Postgres.
+- A route that reads by a caller's path or query id calls `malformedIdResponse(id)` from `lib/api/parse.ts` first: a `uuid` column raises SQLSTATE `22P02` on a malformed value instead of matching no row. One that still reaches the database answers 400 `INVALID_ID` through `apiError` or `refusalJson` (`isInvalidUuidInput` in `lib/db/pg-errors.ts`), and `beforeSend` keeps it out of Sentry's errors in a caller's request only: a job, a webhook or an erasure reports it as an error. Never catch `P2007` per route. A new machine door (a webhook, a job route) goes on the list in `lib/observability/caller-request.ts`.
+- A filter that must match nothing uses `NO_ROW_ID` from `schemas/common/id.ts`, never `""` or a string sentinel. An id from a `text` column, a Stream user list, a gateway reference or a storage path passes `isId` before it reaches a filter, because one non-uuid value fails the whole statement.
+- Raw SQL never casts an id parameter to `text` (`= ANY(${ids}::text[])`, `${id}::text`); write `= ANY(${ids})` and let Postgres type it from the column. A value read from JSON (`->>`) is `text` and needs `::uuid` before it is compared with or assigned to an id column. Mint ids in SQL with `uuidv7()` uncast.
+- An `unnest` that carries per-row values needs a typed array; `stampRefundsOwed` in `lib/payments/operations/refund-owed.ts` matches with `p."id"::text = v.id` and keeps `p."id" = ANY(${ids})` for the index.
+- A sidecar function that takes or holds an id declares it `uuid`.
 
-The rules, the evidence and the cutover list: `docs/decisions/2026-12-08-id-format-agnostic-code.md`.
+The rules and the evidence: `docs/decisions/2026-12-08-id-format-agnostic-code.md`.
 
 ## The cutover to versioned migrations
 
@@ -496,7 +502,7 @@ and a database rebuilt from that baseline would come up without the money
 invariants or the overlap constraint. The three SQL files must be appended to
 the baseline migration, or committed as a migration that immediately follows it.
 
-The renames made before launch ran against mock data as `@map` and `@@map` with no DDL. The type changes and the id change to UUIDv7 are planned for the cutover baseline and have not run; they will use a reseed. `references/live-data-playbook.md` shows how each would run on production data, and section 18 there lists the shortcuts not to copy after launch.
+The renames made before launch ran against mock data as `@map` and `@@map` with no DDL; the cutover baseline removes those maps (`docs/decisions/2026-12-11-baseline-drops-maps.md`), so every table, column and enum type carries its Prisma name and only an enum value with stored text such as `call_ended` keeps a `@map`. The type changes and the id change to UUIDv7 are planned for the cutover baseline and have not run; they will use a reseed. `references/live-data-playbook.md` shows how each would run on production data, and section 18 there lists the shortcuts not to copy after launch.
 
 The baseline pull requests land on the `feat/cutover-baseline` branch, never on
 `dev`, because an add, a rename or a CHECK cannot reach a database that lacks it

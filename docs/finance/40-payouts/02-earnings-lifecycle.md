@@ -115,7 +115,7 @@ A service-complaint hold works the same way and adds a rule about who may releas
 
 ## Refunds reverse an earning; they never delete it
 
-A refund never deletes an earning and never subtracts from its principal columns. It increments a cumulative refunded column, `refundedShareAmount` on `ConsultantEarnings` and `refundedAmountPaise` on `OrganizationEarnings`, and moves the row to REFUNDED only when the cumulative figure reaches the full share. Every payout computation reads `share − refunded` directly off the row.
+A refund never deletes an earning and never subtracts from its principal columns. It increments a cumulative refunded column, `refundedSharePaise` on `ConsultantEarnings` and `refundedAmountPaise` on `OrganizationEarnings`, and moves the row to REFUNDED only when the cumulative figure reaches the full share. Every payout computation reads `share − refunded` directly off the row.
 
 Two concurrent partial refunds must not both read the same stale cumulative figure, so all bounded reversals go through `lib/payments/payouts/earning-reversal-cas.ts`. `applyCappedEarningReversal` and `applyCappedOrgEarningReversal` pin the status and the cumulative figure they read in the `WHERE`, write the absolute value `min(share, alreadyRefunded + request)`, and on a lost race re-read once and take only the residual. A row whose status is not in `REFUNDABLE_UNPAID_EARNING_SOURCE` (`PENDING`, `PENDING_TRUST`, `READY`, `HELD`) is refused unless the caller forces it. Partial refunds are proportional: refunding 40 percent of a payment reverses 40 percent of every linked earning.
 

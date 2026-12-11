@@ -195,7 +195,7 @@ interface ConsultantEarningRow {
   preHoldStatus?: EarningStatus | null;
   holdUntilAt?: Date | null;
   expertSharePaise: number;
-  refundedShareAmount: number;
+  refundedSharePaise: number;
   expertProfileId: string;
   payoutId: string | null;
   /** The payout as the batched-earnings read saw it. */
@@ -444,7 +444,7 @@ function ce(
     preHoldStatus: null,
     holdUntilAt: null,
     expertSharePaise: 8_000,
-    refundedShareAmount: 0,
+    refundedSharePaise: 0,
     expertProfileId: "cp_1",
     payoutId: null,
     ...over,
@@ -593,7 +593,7 @@ describe("FIN-15 — a partial loss leaves the remainder payable", () => {
 
     expect(rowOf("ce_1")).toMatchObject({
       status: "READY",
-      refundedShareAmount: 4_000, // floor(8000 × 0.5)
+      refundedSharePaise: 4_000, // floor(8000 × 0.5)
     });
     expect(rowOf("oe_1")).toMatchObject({
       status: "READY",
@@ -604,14 +604,14 @@ describe("FIN-15 — a partial loss leaves the remainder payable", () => {
 
   test("a full loss reverses the whole remaining share and terminalises the row", async () => {
     seedPayment(10_000);
-    store.expertEarnings.push(ce({ id: "ce_1", refundedShareAmount: 500 }));
+    store.expertEarnings.push(ce({ id: "ce_1", refundedSharePaise: 500 }));
     await openDispute(10_000);
 
     await loseWithFigure();
 
     expect(rowOf("ce_1")).toMatchObject({
       status: "REFUNDED",
-      refundedShareAmount: 8_000,
+      refundedSharePaise: 8_000,
     });
   });
 });
@@ -626,7 +626,7 @@ describe("FIN-27 — Razorpay `closed` is a loss only for what it deducted", () 
 
     expect(rowOf("ce_1")).toMatchObject({
       status: "READY",
-      refundedShareAmount: 0,
+      refundedSharePaise: 0,
     });
   });
 
@@ -639,7 +639,7 @@ describe("FIN-27 — Razorpay `closed` is a loss only for what it deducted", () 
 
     expect(rowOf("ce_1")).toMatchObject({
       status: "REFUNDED",
-      refundedShareAmount: 8_000,
+      refundedSharePaise: 8_000,
     });
   });
 });
@@ -704,7 +704,7 @@ describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
         paymentId: "pay_db_1",
         status: "PAID",
         expertSharePaise: 6_000,
-        refundedShareAmount: 0,
+        refundedSharePaise: 0,
         expertProfileId: "cp_1",
         payoutId: "payout_1",
       },
@@ -713,7 +713,7 @@ describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
         paymentId: "pay_db_1",
         status: "PAID",
         expertSharePaise: 2_000,
-        refundedShareAmount: 0,
+        refundedSharePaise: 0,
         expertProfileId: "cp_2",
         payoutId: null,
       },
@@ -744,7 +744,7 @@ describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
       paymentId: "pay_db_1",
       status: "PAID",
       expertSharePaise: 6_000,
-      refundedShareAmount: 0,
+      refundedSharePaise: 0,
       expertProfileId: "cp_1",
       payoutId: "payout_1",
     });

@@ -102,7 +102,9 @@ beforeEach(() => {
     slow(() => [{ company: "Acme" }]),
   );
   for (const loader of loaders) loader.mockImplementation(slow(() => []));
-  loaders[0].mockImplementation(slow(() => ({ id: "cp-1", user: {} })));
+  loaders[0].mockImplementation(
+    slow(() => ({ id: "0190a000-0000-7000-8000-000000000001", user: {} })),
+  );
 });
 afterAll(() => {
   process.env.PG_POOL_MAX = ORIGINAL_POOL;
@@ -150,7 +152,12 @@ it("explore metadata: one read in flight, four counts and four list reads", asyn
 });
 
 it("expert page: its four loaders run one at a time", async () => {
-  await ExpertProfile({ params: Promise.resolve({ consultantId: "cp-1" }) });
+  await ExpertProfile({
+    params: Promise.resolve({
+      consultantId: "0190a000-0000-7000-8000-000000000001",
+    }),
+  });
   expect(peak).toBe(1);
-  for (const loader of loaders) expect(loader).toHaveBeenCalledWith("cp-1");
+  for (const loader of loaders)
+    expect(loader).toHaveBeenCalledWith("0190a000-0000-7000-8000-000000000001");
 });

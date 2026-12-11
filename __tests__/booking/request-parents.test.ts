@@ -37,14 +37,14 @@ it("locks the tagged organisation's row after the accounts and the learner's pro
   await lockRequestParentsInTx(tx, { ...PARENTS, organizationId: "org_1" });
 
   expect(statements.map(({ sql }) => tableOf(sql))).toEqual([
-    "users",
-    "ConsulteeProfile",
-    "organizations",
+    "User",
+    "LearnerProfile",
+    "Organization",
     "ConsultationPlan",
   ]);
   const organisation = statements[2];
   expect(organisation.sql).toBe(
-    'SELECT 1 FROM "organizations" WHERE "id" = ? FOR KEY SHARE',
+    'SELECT 1 FROM "Organization" WHERE "id" = ? FOR KEY SHARE',
   );
   expect(organisation.values).toEqual(["org_1"]);
 });
@@ -60,7 +60,7 @@ it("takes every lock as a key share, the strength the inserts' foreign keys take
   });
 
   expect(statements).toHaveLength(4);
-  expect(tableOf(statements[3].sql)).toBe("SubscriptionPlan");
+  expect(tableOf(statements[3].sql)).toBe("MentorshipPlan");
   for (const { sql } of statements) expect(sql).toMatch(/ FOR KEY SHARE$/);
 });
 
@@ -70,8 +70,8 @@ it("locks no organisation row for a request tagged with none", async () => {
   await lockRequestParentsInTx(tx, { ...PARENTS, organizationId: null });
 
   expect(statements.map(({ sql }) => tableOf(sql))).toEqual([
-    "users",
-    "ConsulteeProfile",
+    "User",
+    "LearnerProfile",
     "ConsultationPlan",
   ]);
 });

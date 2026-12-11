@@ -128,7 +128,7 @@ async function seedEndedPlan() {
     data: {
       expertProfileId: host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(PRICE),
+      grossAmountPaise: BigInt(PRICE),
       platformFeePaise: BigInt(20_000),
       expertSharePaise: BigInt(70_000),
       cycleOrdinal: 0,

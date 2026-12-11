@@ -45,7 +45,7 @@ describe("GET /api/admin/payouts/trend", () => {
     await GET();
 
     const call = mockedFindMany.mock.calls[0][0];
-    expect(call.select).toEqual({ createdAt: true, amount: true });
+    expect(call.select).toEqual({ createdAt: true, amountPaise: true });
     const since = call.where.createdAt.gte as Date;
     const daysAgo = (Date.now() - since.getTime()) / (1000 * 60 * 60 * 24);
     // 6 full days back from the start of today, so this should land between
@@ -60,8 +60,8 @@ describe("GET /api/admin/payouts/trend", () => {
       Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()),
     );
     mockedFindMany.mockResolvedValue([
-      { createdAt: todayUtc, amount: 10_000 },
-      { createdAt: todayUtc, amount: 5_000 },
+      { createdAt: todayUtc, amountPaise: 10_000 },
+      { createdAt: todayUtc, amountPaise: 5_000 },
     ]);
 
     const res = await GET();

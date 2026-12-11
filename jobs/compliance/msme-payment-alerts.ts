@@ -79,7 +79,7 @@ async function runMsmePaymentAlertsUnlocked(): Promise<{
       select: {
         id: true,
         mustPayByAt: true,
-        amount: true, // ConsultantPayout stores paise in `amount`
+        amountPaise: true,
         status: true,
         expertProfileId: true,
       },
@@ -99,7 +99,7 @@ async function runMsmePaymentAlertsUnlocked(): Promise<{
     ...selfRows.map((r) => ({
       id: r.id,
       mustPayByAt: r.mustPayByAt,
-      amountPaise: r.amount,
+      amountPaise: r.amountPaise,
       status: r.status as string,
       ownerId: r.expertProfileId,
     })),

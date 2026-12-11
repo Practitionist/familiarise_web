@@ -22,7 +22,7 @@ mcp__supabase__execute_sql({
   project_id: "pzmbxqdgibfkhjwzeprf",
   query: `
     SELECT id, status, "canSponsor", "canHost"
-    FROM "organizations"
+    FROM "Organization"
     WHERE slug = 'wipro';
   `
 })
@@ -37,7 +37,7 @@ are mixed-case Prisma defaults). When in doubt, check `shared-setup.md`
 ### INSERT-seed (fresh test org — operator-run)
 ```sql
 -- operator-run in the Supabase SQL editor; project pzmbxqdgibfkhjwzeprf
-    INSERT INTO "organizations"
+    INSERT INTO "Organization"
       (id, slug, name, status, "canSponsor", "canHost", "rootId", "createdAt", "updatedAt")
     VALUES (
       gen_random_uuid()::text,
@@ -55,7 +55,7 @@ are mixed-case Prisma defaults). When in doubt, check `shared-setup.md`
 ### DELETE-cleanup (operator-run)
 ```sql
 -- operator-run in the Supabase SQL editor; project pzmbxqdgibfkhjwzeprf
-DELETE FROM "organizations" WHERE slug LIKE 'test-2026-%' AND "createdAt" < NOW() - INTERVAL '2 hours';
+DELETE FROM "Organization" WHERE slug LIKE 'test-2026-%' AND "createdAt" < NOW() - INTERVAL '2 hours';
 ```
 
 Cleanup runs at the **end of the case** that spawned the row, not
@@ -156,8 +156,8 @@ mcp__supabase__execute_sql({
   query: `
     SELECT m.role, m.status, u.email, o.slug
     FROM "Membership" m
-    JOIN users u ON u.id = m."userId"
-    JOIN "organizations" o ON o.id = m."organizationId"
+    JOIN "User" u ON u.id = m."userId"
+    JOIN "Organization" o ON o.id = m."organizationId"
     WHERE u.email = 'founder@wipro.test' AND o.slug = 'wipro';
   `
 })

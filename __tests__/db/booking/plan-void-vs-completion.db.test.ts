@@ -88,7 +88,7 @@ async function seedPlan(shape: {
       data: {
         expertProfileId: host.expertProfileId,
         paymentId: payment.id,
-        grossAmount: BigInt(100_000),
+        grossAmountPaise: BigInt(100_000),
         platformFeePaise: BigInt(20_000),
         expertSharePaise: BigInt(80_000),
         cycleOrdinal: k,

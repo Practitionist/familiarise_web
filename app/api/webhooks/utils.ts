@@ -128,6 +128,7 @@ import {
   attemptStaged as attemptStagedEmails,
   type StagedRecipientEmail,
 } from "@/lib/email/send-to-recipients";
+import { isId } from "@/schemas/common/id";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // Re-export payment handlers from lib (architectural fix)
@@ -1152,7 +1153,7 @@ export async function handleRefundCreated(
         const mappedNewStatus = mapGatewayRefundStatus(status);
         if (
           typeof notes?.reservationId === "string" &&
-          notes.reservationId.length > 0 &&
+          isId(notes.reservationId) &&
           tx.refund.findFirst
         ) {
           const reservation = await tx.refund.findFirst({
@@ -2127,17 +2128,17 @@ export async function settleLostDispute(
     select: {
       id: true,
       expertSharePaise: true,
-      refundedShareAmount: true,
+      refundedSharePaise: true,
       expertProfileId: true,
       payoutId: true,
       status: true,
-      // Only a COMPLETED payout has cash to claw back; gross `amount` and
-      // `tdsDeducted` scale the recovery to NET.
+      // Only a COMPLETED payout has cash to claw back; gross `amountPaise` and
+      // `tdsAmountPaise` scale the recovery to NET.
       payout: {
         select: {
           status: true,
-          amount: true,
-          tdsDeducted: true,
+          amountPaise: true,
+          tdsAmountPaise: true,
         },
       },
     },
@@ -2174,10 +2175,10 @@ export async function settleLostDispute(
     }
 
     // A PAID share already left in a COMPLETED payout: book the NET
-    // (amount - tdsDeducted) as a receivable; the withheld tax is
+    // (amount - tdsAmountPaise) as a receivable; the withheld tax is
     // reversed separately by recordTdsReversal.
-    const payoutGross = Number(earning.payout?.amount ?? 0);
-    const payoutTds = Number(earning.payout?.tdsDeducted ?? 0);
+    const payoutGross = Number(earning.payout?.amountPaise ?? 0);
+    const payoutTds = Number(earning.payout?.tdsAmountPaise ?? 0);
     const netClawbackPaise =
       payoutGross > 0
         ? prorate(
@@ -3034,7 +3035,7 @@ export async function handleRazorpayPayoutWebhook(
     select: { id: true, status: true, organizationId: true },
   });
 
-  if (!orgPayout && payoutData.reference_id) {
+  if (!orgPayout && payoutData.reference_id && isId(payoutData.reference_id)) {
     const candidate = prismaClient.organizationPayout.findFirst
       ? await prismaClient.organizationPayout.findFirst({
           where: { id: payoutData.reference_id, gatewayPayoutId: null },

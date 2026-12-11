@@ -49,6 +49,7 @@ import {
   holdHoursFor,
   stampConsultantHolds,
 } from "@/lib/payments/payouts/earnings-hold";
+import { NO_ROW_ID } from "@/schemas/common/id";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type TrialRefundOutcome = {
@@ -257,7 +258,7 @@ export async function quoteTrialRefund(
         ? { id: paymentId }
         : appointmentId
           ? { appointmentId }
-          : { id: "__none__" }),
+          : { id: NO_ROW_ID }),
     },
     select: {
       id: true,

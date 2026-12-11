@@ -272,7 +272,7 @@ it("renders copyable short Payout IDs with full-ID titles across Payouts, Pendin
             consultantUserId: "user-2",
             consultantName: "Aarav Anderson",
             consultantEmail: "aarav.anderson@gmail.com",
-            amount: 75_000,
+            amountPaise: 75_000,
             currency: "INR",
             status: url.includes("status=PENDING") ? "PENDING" : "COMPLETED",
             method: "BANK_TRANSFER",

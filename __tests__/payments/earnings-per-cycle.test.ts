@@ -26,7 +26,7 @@ jest.mock("../../lib/api/organizations/rate-card", () => ({
 }));
 
 type EarningsCreate = {
-  grossAmount: number;
+  grossAmountPaise: number;
   platformFeePaise: number;
   expertSharePaise: number;
   cycleOrdinal: number | null;
@@ -144,7 +144,7 @@ it("10 sessions at 3 per week → 4 tranches summing exactly to the fee and the 
     created.reduce((s, r) => s + (r[k] as number), 0);
   expect(sum("platformFeePaise")).toBe(fee);
   expect(sum("expertSharePaise")).toBe(pool);
-  expect(sum("grossAmount")).toBe(gross);
+  expect(sum("grossAmountPaise")).toBe(gross);
 
   // Tranches 1 and 2 hold 3 sessions, tranche 3 holds the short tail of 1;
   // tranche 0 is 3 sessions plus the floored remainder.

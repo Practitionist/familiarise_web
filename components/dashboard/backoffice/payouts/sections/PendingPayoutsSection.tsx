@@ -122,7 +122,7 @@ const columns: ResponsiveColumn<Payout>[] = [
     header: "Amount",
     cell: (payout) => (
       <span className="text-sm font-semibold text-foreground">
-        {formatCurrencyAmount(payout.amount, payout.currency)}
+        {formatCurrencyAmount(payout.amountPaise, payout.currency)}
       </span>
     ),
   },
@@ -326,7 +326,7 @@ export default function PendingPayoutsSection() {
             }
           }}
           title={dialogType === "approve" ? "Approve payout" : "Reject payout"}
-          description={`${formatCurrencyAmount(selectedPayout.amount, selectedPayout.currency)} to ${selectedPayout.consultantName}.`}
+          description={`${formatCurrencyAmount(selectedPayout.amountPaise, selectedPayout.currency)} to ${selectedPayout.consultantName}.`}
           confirmLabel={dialogType === "approve" ? "Approve" : "Reject"}
           tone={dialogType === "reject" ? "destructive" : "default"}
           requireReason={{
@@ -336,7 +336,8 @@ export default function PendingPayoutsSection() {
                 : "Reason for rejecting",
           }}
           requireTyped={
-            dialogType === "approve" && needsTypedConfirm(selectedPayout.amount)
+            dialogType === "approve" &&
+            needsTypedConfirm(selectedPayout.amountPaise)
               ? "APPROVE"
               : undefined
           }

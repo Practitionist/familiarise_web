@@ -88,13 +88,13 @@ export type QuarterRecord = {
   orgPayoutId?: string | null;
   tdsSection: string | null;
   tdsRateBps?: number | null;
-  cumulativeAmountCredited: bigint | number;
-  tdsDeducted: bigint | number;
+  cumulativeAmountCreditedPaise: bigint | number;
+  tdsAmountPaise: bigint | number;
   isReversal: boolean;
   isReportedInForm26Q: boolean;
   payout?: {
     id: string;
-    amount: number;
+    amountPaise: number;
     status: string;
   } | null;
   orgPayout?: {
@@ -168,12 +168,12 @@ function createEmptyDeducteeAcc(
 }
 
 function accumulateReversalRecord(acc: Acc, r: QuarterRecord): void {
-  acc.reversalPaise += Number(r.tdsDeducted);
+  acc.reversalPaise += Number(r.tdsAmountPaise);
   if (!r.tdsRateBps || r.tdsRateBps <= 0) {
     return;
   }
   const baseReduction = Math.round(
-    (Math.abs(Number(r.tdsDeducted)) * 10_000) / r.tdsRateBps,
+    (Math.abs(Number(r.tdsAmountPaise)) * 10_000) / r.tdsRateBps,
   );
   const hasCompletedLinkedPayout =
     r.payout?.status === "COMPLETED" || r.orgPayout?.status === "COMPLETED";
@@ -192,7 +192,7 @@ function accumulatePositiveRecord(
   r: QuarterRecord,
   cum: number,
 ): void {
-  acc.tdsNetPaise += Number(r.tdsDeducted);
+  acc.tdsNetPaise += Number(r.tdsAmountPaise);
   if (r.payout) {
     acc.hasLinkedPayouts = true;
     if (
@@ -200,7 +200,7 @@ function accumulatePositiveRecord(
       !acc.seenPayoutIds.has(`c:${r.payout.id}`)
     ) {
       acc.seenPayoutIds.add(`c:${r.payout.id}`);
-      acc.linkedCompletedBasePaise += r.payout.amount;
+      acc.linkedCompletedBasePaise += r.payout.amountPaise;
     }
     return;
   }
@@ -217,9 +217,9 @@ function accumulatePositiveRecord(
   }
   if (acc.prevCumulativePaise > 0) {
     acc.unlinkedPositiveBasePaise += Math.max(0, cum - acc.prevCumulativePaise);
-  } else if (r.tdsRateBps && r.tdsRateBps > 0 && Number(r.tdsDeducted) > 0) {
+  } else if (r.tdsRateBps && r.tdsRateBps > 0 && Number(r.tdsAmountPaise) > 0) {
     acc.unlinkedPositiveBasePaise += Math.round(
-      (Math.max(0, Number(r.tdsDeducted)) * 10_000) / r.tdsRateBps,
+      (Math.max(0, Number(r.tdsAmountPaise)) * 10_000) / r.tdsRateBps,
     );
   } else if (acc.firstUnlinkedCumPaise === null) {
     acc.firstUnlinkedCumPaise = cum;
@@ -228,12 +228,12 @@ function accumulatePositiveRecord(
 
 /**
  * #1481 — Derive each deductee's quarterly `amountCreditedPaise` directly from
- * the sum of linked `COMPLETED` payouts (`ConsultantPayout.amount` and
+ * the sum of linked `COMPLETED` payouts (`ConsultantPayout.amountPaise` and
  * `OrganizationPayout.netPayoutPaise`) on non-reversal `TDSRecord`s in the
  * quarter, net of any reversal base reductions.
  *
  * Previously, `windowMaxCumulativePaise - baseline` used the high-water mark of
- * `cumulativeAmountCredited`, which dropped subsequent payouts whenever a TDS
+ * `cumulativeAmountCreditedPaise`, which dropped subsequent payouts whenever a TDS
  * reversal lowered the running cumulative below a prior watermark. We retain
  * `windowMaxCumulativePaise` only as a fallback for unlinked legacy rows.
  */
@@ -256,7 +256,7 @@ export function accumulateByDeductee(
       byDeductee.set(key, acc);
     }
     acc.prevCumulativePaise = prevCumulativeByDeductee.get(deducteeKey) ?? 0;
-    const cum = Number(r.cumulativeAmountCredited);
+    const cum = Number(r.cumulativeAmountCreditedPaise);
     acc.windowMaxCumulativePaise = Math.max(acc.windowMaxCumulativePaise, cum);
     if (!r.isReportedInForm26Q) {
       if (r.isReversal) {
@@ -291,13 +291,13 @@ async function loadQuarterBaselines(
         quarter: { lt: quarter },
         expertProfileId: { in: consultantIds },
       },
-      _max: { cumulativeAmountCredited: true },
+      _max: { cumulativeAmountCreditedPaise: true },
     });
     for (const b of rows) {
       if (!b.expertProfileId) continue;
       baselineByDeductee.set(
         tdsDeducteeKey("CONSULTANT", b.expertProfileId),
-        Number(b._max.cumulativeAmountCredited ?? 0),
+        Number(b._max.cumulativeAmountCreditedPaise ?? 0),
       );
     }
   }
@@ -309,13 +309,13 @@ async function loadQuarterBaselines(
         quarter: { lt: quarter },
         organizationId: { in: organizationIds },
       },
-      _max: { cumulativeAmountCredited: true },
+      _max: { cumulativeAmountCreditedPaise: true },
     });
     for (const b of rows) {
       if (!b.organizationId) continue;
       baselineByDeductee.set(
         tdsDeducteeKey("ORGANIZATION", b.organizationId),
-        Number(b._max.cumulativeAmountCredited ?? 0),
+        Number(b._max.cumulativeAmountCreditedPaise ?? 0),
       );
     }
   }
@@ -534,7 +534,7 @@ export async function runTdsReturnDraftExport(
         where: { financialYear, quarter },
         orderBy: [
           { createdAt: "asc" },
-          { cumulativeAmountCredited: "asc" },
+          { cumulativeAmountCreditedPaise: "asc" },
           { id: "asc" },
         ],
         select: {
@@ -544,12 +544,12 @@ export async function runTdsReturnDraftExport(
           orgPayoutId: true,
           tdsSection: true,
           tdsRateBps: true,
-          cumulativeAmountCredited: true,
-          tdsDeducted: true,
+          cumulativeAmountCreditedPaise: true,
+          tdsAmountPaise: true,
           isReversal: true,
           isReportedInForm26Q: true,
           payout: {
-            select: { id: true, amount: true, status: true },
+            select: { id: true, amountPaise: true, status: true },
           },
           orgPayout: {
             select: { id: true, netPayoutPaise: true, status: true },

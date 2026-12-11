@@ -294,10 +294,10 @@ export async function overlappingOccupyingPairs(
     SELECT count(*)::int AS pairs
     FROM "AppointmentOccurrence" a
     JOIN "AppointmentOccurrence" b
-      ON a."consultantProfileId" = b."consultantProfileId"
+      ON a."expertProfileId" = b."expertProfileId"
      AND a.id < b.id
      AND tstzrange(a."startsAt", a."endsAt") && tstzrange(b."startsAt", b."endsAt")
-    WHERE a."consultantProfileId" = ${consultantProfileId}
+    WHERE a."expertProfileId" = ${consultantProfileId}
       AND a."deletedAt" IS NULL AND b."deletedAt" IS NULL
       AND a."hostCancelledAt" IS NULL AND b."hostCancelledAt" IS NULL
       AND a."completionStatus" <> 'CANCELLED' AND b."completionStatus" <> 'CANCELLED'`);

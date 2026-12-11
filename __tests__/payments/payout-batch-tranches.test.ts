@@ -17,25 +17,25 @@ const tranches = [
     id: "t0",
     status: "READY",
     expertSharePaise: 30_000,
-    refundedShareAmount: 0,
+    refundedSharePaise: 0,
   },
   {
     id: "t1",
     status: "READY",
     expertSharePaise: 30_000,
-    refundedShareAmount: 0,
+    refundedSharePaise: 0,
   },
   {
     id: "t2",
     status: "READY",
     expertSharePaise: 30_000,
-    refundedShareAmount: 10_000,
+    refundedSharePaise: 10_000,
   },
   {
     id: "t3",
     status: "PENDING",
     expertSharePaise: 30_000,
-    refundedShareAmount: 0,
+    refundedSharePaise: 0,
   },
 ];
 
@@ -140,10 +140,10 @@ it("three READY tranches of one payment batch as one payout, net of the refunded
 
   expect(mockPayoutCreate).toHaveBeenCalledTimes(1);
   const { data } = mockPayoutCreate.mock.calls[0][0] as {
-    data: { amount: number; expertProfileId: string };
+    data: { amountPaise: number; expertProfileId: string };
   };
   expect(data.expertProfileId).toBe(CONSULTANT);
-  expect(data.amount).toBe(30_000 + 30_000 + 20_000);
+  expect(data.amountPaise).toBe(30_000 + 30_000 + 20_000);
 
   expect(mockEarningsUpdateMany).toHaveBeenCalledWith(
     expect.objectContaining({

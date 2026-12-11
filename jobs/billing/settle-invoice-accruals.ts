@@ -229,7 +229,7 @@ export async function settleInvoiceAccruals(
       });
     } finally {
       try {
-        await prisma.$executeRaw`UPDATE "organizations" SET "lastAccrualRollupAt" = now() WHERE id = ${row.id}`;
+        await prisma.$executeRaw`UPDATE "Organization" SET "lastAccrualRollupAt" = now() WHERE id = ${row.id}`;
       } catch (error) {
         orgFailed = true;
         failures.push({

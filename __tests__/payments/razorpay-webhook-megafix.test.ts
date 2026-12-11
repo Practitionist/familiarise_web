@@ -257,7 +257,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         "fund_account.validation.failed",
         {
           id: "fav_null_fa",
-          reference_id: "org_payout_acct_99",
+          reference_id: "0190a000-0000-7000-8000-000000000002",
           fund_account: undefined,
           status: "failed",
         },
@@ -265,7 +265,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
 
       expect(db.organizationPayoutAccount.updateMany).toHaveBeenCalledWith({
         where: {
-          id: "org_payout_acct_99",
+          id: "0190a000-0000-7000-8000-000000000002",
           status: "PENDING_VERIFICATION",
         },
         data: {
@@ -614,7 +614,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       db.organizationPayout = {
         findUnique: jest.fn(async () => null),
         findFirst: jest.fn(async () => ({
-          id: "org_payout_1",
+          id: "0190a000-0000-7000-8000-000000000001",
           status: "PROCESSING",
           organizationId: "org_1",
         })),
@@ -626,16 +626,19 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       await handleRazorpayPayoutWebhook("payout.cancelled", {
         id: "pout_rzpx_1",
         status: "cancelled",
-        reference_id: "org_payout_1",
+        reference_id: "0190a000-0000-7000-8000-000000000001",
         failure_reason: "Cancelled on dashboard",
       });
 
       expect(db.organizationPayout.updateMany).toHaveBeenCalledWith({
-        where: { id: "org_payout_1", gatewayPayoutId: null },
+        where: {
+          id: "0190a000-0000-7000-8000-000000000001",
+          gatewayPayoutId: null,
+        },
         data: { gatewayPayoutId: "pout_rzpx_1" },
       });
       expect(payoutsMod.markOrgPayoutFailed).toHaveBeenCalledWith(
-        "org_payout_1",
+        "0190a000-0000-7000-8000-000000000001",
         "Cancelled on dashboard",
       );
     });
@@ -648,9 +651,9 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
           id: "cp_processing_1",
           expertProfileId: "prof_1",
           providerPayoutId: "pout_queued_1",
-          amount: 75000,
-          tdsDeducted: 7500,
-          netAmount: 67500,
+          amountPaise: 75000,
+          tdsAmountPaise: 7500,
+          netAmountPaise: 67500,
           tdsRateAppliedBps: 1000,
           tdsFinancialYear: "2026-27",
           method: "UPI",

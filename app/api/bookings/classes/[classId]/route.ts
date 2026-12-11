@@ -17,6 +17,7 @@ import {
   UNTOUCHED_EVENT,
 } from "@/lib/booking/offering-delete";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 export async function GET(
   request: NextRequest,
@@ -124,7 +125,7 @@ export async function PUT(
           ? {}
           : {
               classPlan: {
-                expertProfileId: session.user.expertProfileId ?? "__none__",
+                expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
               },
             }),
       },
@@ -201,7 +202,7 @@ export async function DELETE(
         ? {}
         : {
             classPlan: {
-              expertProfileId: session.user.expertProfileId ?? "__none__",
+              expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
             },
           }),
     };

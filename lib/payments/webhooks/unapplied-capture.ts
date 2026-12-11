@@ -66,10 +66,10 @@ export async function materialiseParkedCaptures(
     INSERT INTO "ParkedCapture" ("id","gatewayPaymentId","gatewayOrderId","paymentId","reason","currency","amountMinor","createdAt","updatedAt")
     SELECT DISTINCT ON (e."correlationId") uuidv7(),
       substring(e."correlationId" FROM ${Prisma.raw(String(UNAPPLIED_CAPTURE_PREFIX.length + 1))}),
-      NULLIF(e."context"->>'orderId', ''), e."context"->>'paymentId',
+      NULLIF(e."context"->>'orderId', ''), (e."context"->>'paymentId')::uuid,
       (e."context"->>'reason')::"ParkedCaptureReason", e."context"->>'currency',
       (e."context"->>'amount')::bigint, e."createdAt", now()
-    FROM "system_events" e
+    FROM "SystemEvent" e
     WHERE e."correlationId" IN (${Prisma.join(keys)}) AND e."context"->>'reason' IS NOT NULL
     ORDER BY e."correlationId", e."createdAt"
     ON CONFLICT ("gatewayPaymentId") DO NOTHING`;

@@ -12,6 +12,7 @@ import { parseRequestBody } from "@/lib/api/parse";
 import { reportSentryError } from "@/lib/observability/report";
 import { PARKED_PAYOUT_WHERE } from "@/lib/payments/payouts/shared-lifecycle";
 import { adminOrgPayoutsQuerySchema } from "@/schemas/payouts";
+import { isId } from "@/schemas/common/id";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET(req: NextRequest) {
@@ -71,7 +72,9 @@ export async function GET(req: NextRequest) {
       ...new Set(
         rows.flatMap((r) => [r.createdBy, r.orgApprovedBy, r.approvedBy]),
       ),
-    ].filter((id): id is string => Boolean(id));
+    ]
+      // A payout the cron drafted names a label, not a user.
+      .filter((id): id is string => id !== null && isId(id));
     const users = userIds.length
       ? await prisma.user.findMany({
           where: { id: { in: userIds } },

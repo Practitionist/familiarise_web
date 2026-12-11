@@ -357,9 +357,9 @@ For a class, the same appointment structure is created during allocation (1 appo
 
 **Earnings creation:** When payment succeeds (webhook), `createEarningsFromPayment()` in `lib/payments/payouts/earnings-service.ts` creates a `ConsultantEarnings` record:
 
-- `grossAmount`: Full payment amount (in paise)
-- `platformFee`: `grossAmount x 20%` (from `PAYOUT_CONSTANTS.PLATFORM_FEE_PERCENTAGE`)
-- `consultantShare`: `grossAmount - platformFee` (80%)
+- `grossAmountPaise`: Full payment amount (in paise)
+- `platformFee`: `grossAmountPaise x 20%` (from `PAYOUT_CONSTANTS.PLATFORM_FEE_PERCENTAGE`)
+- `consultantShare`: `grossAmountPaise - platformFee` (80%)
 - `status`: PENDING
 - `holdUntilAt`: `now() + HOLD_PERIOD_HOURS[type]`
 
@@ -444,7 +444,7 @@ Payment Rs 1,000 for a class with:
   - Co-instructor B (15% share)
 
 Step 1: Platform fee calculated ONCE on total gross
-  grossAmount = Rs 1,000
+  grossAmountPaise = Rs 1,000
   platformFee = Rs 1,000 x 20% = Rs 200
   totalConsultantPool = Rs 1,000 - Rs 200 = Rs 800
 
@@ -454,7 +454,7 @@ Step 2: Pool split among participants by share percentage
   Collab B (15%): consultantShare = Rs 120
 ```
 
-Each party gets their own `ConsultantEarnings` record with `role = OWNER` or `COLLABORATOR` and `sharePercentage` set accordingly. **Important implementation detail:** only the owner's record carries the `grossAmount` and `platformFee` values; collaborator records have `grossAmount = 0` and `platformFee = 0`, with only `consultantShare` populated (see `earnings-service.ts:124-125`).
+Each party gets their own `ConsultantEarnings` record with `role = OWNER` or `COLLABORATOR` and `sharePercentage` set accordingly. **Important implementation detail:** only the owner's record carries the `grossAmountPaise` and `platformFee` values; collaborator records have `grossAmount = 0` and `platformFee = 0`, with only `consultantShare` populated (see `earnings-service.ts:124-125`).
 
 ### 7c. Access & Permissions
 
@@ -487,7 +487,7 @@ See `docs/booking/08-cancellation-flow.md` for full details.
 - PENDING milestones (session completed, in hold): Refundable
 - PENDING milestones (session not completed): Refundable immediately
 
-Existing `refundedShareAmount` field on `ConsultantEarnings` tracks partial refund amounts.
+Existing `refundedSharePaise` field on `ConsultantEarnings` tracks partial refund amounts.
 
 ---
 

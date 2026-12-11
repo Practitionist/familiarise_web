@@ -37,7 +37,7 @@ const earning = (
   status,
   holdUntilAt: IN_5D,
   expertSharePaise: 80_000,
-  refundedShareAmount: 0,
+  refundedSharePaise: 0,
   ...over,
 });
 
@@ -46,9 +46,9 @@ const payout = (
   over: Partial<PayoutRowInput> = {},
 ): PayoutRowInput => ({
   status,
-  amount: 100_000,
-  tdsDeducted: 100,
-  netAmount: 99_900,
+  amountPaise: 100_000,
+  tdsAmountPaise: 100,
+  netAmountPaise: 99_900,
   recoveredPaise: 0,
   tdsRateAppliedBps: 10,
   processedAt: "2026-09-14T20:05:00Z",
@@ -170,13 +170,13 @@ describe("nextPayoutCopy and the tile sums", () => {
 
   it("Available nets refunds, Pending gathers the waiting states, trust-parked money has its own sum, Paid out is net of TDS", () => {
     const rows = [
-      earning("READY", { refundedShareAmount: 5_000 }),
+      earning("READY", { refundedSharePaise: 5_000 }),
       earning("BATCHED"),
       earning("PENDING"),
       earning("HELD"),
       earning("PENDING_TRUST"),
       earning("PAID"),
-      earning("REFUNDED", { refundedShareAmount: 80_000 }),
+      earning("REFUNDED", { refundedSharePaise: 80_000 }),
     ];
     const payouts = [payout("COMPLETED"), payout("FAILED"), payout("PENDING")];
     expect(sumEarningBuckets(rows, payouts)).toEqual({
@@ -185,7 +185,7 @@ describe("nextPayoutCopy and the tile sums", () => {
       paidOut: 99_900,
       awaitingOrg: 80_000,
     });
-    expect(moneyWalk(payout("COMPLETED", { netAmount: null }))).toEqual({
+    expect(moneyWalk(payout("COMPLETED", { netAmountPaise: null }))).toEqual({
       share: 100_000,
       tds: 100,
       tdsRateBps: 10,
@@ -197,7 +197,7 @@ describe("nextPayoutCopy and the tile sums", () => {
   it("a partly refunded trust-parked row counts only its remaining share", () => {
     expect(
       sumEarningBuckets(
-        [earning("PENDING_TRUST", { refundedShareAmount: 30_000 })],
+        [earning("PENDING_TRUST", { refundedSharePaise: 30_000 })],
         [],
       ).awaitingOrg,
     ).toBe(50_000);
@@ -225,13 +225,19 @@ describe("nextPayoutCopy and the tile sums", () => {
     expect(
       sumEarningBuckets(
         [earning("READY", { expertSharePaise: 0 })],
-        [payout("COMPLETED", { amount: 0, tdsDeducted: 0, netAmount: 0 })],
+        [
+          payout("COMPLETED", {
+            amountPaise: 0,
+            tdsAmountPaise: 0,
+            netAmountPaise: 0,
+          }),
+        ],
       ),
     ).toEqual({ available: 0, pending: 0, paidOut: 0, awaitingOrg: 0 });
     // refundEarnings caps the reversal at the share (earnings-service.ts), so
     // the floor a row can reach is exactly zero.
     expect(
-      sumEarningBuckets([earning("READY", { refundedShareAmount: 80_000 })], [])
+      sumEarningBuckets([earning("READY", { refundedSharePaise: 80_000 })], [])
         .available,
     ).toBe(0);
   });

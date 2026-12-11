@@ -643,7 +643,7 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
       select: {
         status: true,
         expertSharePaise: true,
-        refundedShareAmount: true,
+        refundedSharePaise: true,
       },
     });
     const dispute = await prisma.dispute.findUniqueOrThrow({
@@ -667,7 +667,7 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
       earnings: earnings.map((e) => ({
         status: e.status,
         share: Number(e.expertSharePaise),
-        reversed: Number(e.refundedShareAmount),
+        reversed: Number(e.refundedSharePaise),
       })),
       creditNotes: creditNotes.map((c) => Number(c.totalPaise)),
       refundable: await refundableOf(plan.appointmentId),

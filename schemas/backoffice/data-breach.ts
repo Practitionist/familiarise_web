@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { idSchema } from "@/schemas/common/id";
 
 /** How affected people can be told of a breach. */
 export const BREACH_NOTICE_CHANNELS = ["EMAIL", "IN_APP", "SMS"] as const;
@@ -26,7 +27,7 @@ const instant = z.string().datetime({ offset: true });
 
 /** A new breach: who is affected, what happened, and when the team became aware. */
 export const breachIntakeSchema = z.object({
-  affectedUserIds: z.array(z.string().min(1)).min(1),
+  affectedUserIds: z.array(idSchema).min(1),
   rootCause: z.string().trim().min(1).max(5000),
   /** When the team became aware, not when the breach is being logged. */
   detectedAt: instant,

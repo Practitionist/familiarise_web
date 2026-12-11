@@ -4,6 +4,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server.js";
 import * as Sentry from "@sentry/core";
 import { z } from "zod";
+import { idSchema } from "@/schemas/common/id";
 import {
   hasItemFailures,
   jobOutcome,
@@ -275,7 +276,7 @@ const runTriggerSchema = z.discriminatedUnion("trigger", [
   z.object({ trigger: z.literal("CRON"), triggeredByUserId: z.undefined() }),
   z.object({
     trigger: z.literal("ADMIN"),
-    triggeredByUserId: z.string().regex(/^[A-Za-z0-9_-]+$/),
+    triggeredByUserId: idSchema,
   }),
 ]);
 

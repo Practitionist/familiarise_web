@@ -21,7 +21,7 @@ DROP TRIGGER IF EXISTS ledger_txn_balanced ON "LedgerEntry";
 -- SPLIT
 CREATE OR REPLACE FUNCTION assert_ledger_txn_balanced() RETURNS trigger AS $$
 DECLARE
-  txn_id text;
+  txn_id uuid;
   imbalance bigint;
 BEGIN
   txn_id := COALESCE(NEW."transactionId", OLD."transactionId");

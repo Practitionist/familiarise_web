@@ -5,7 +5,7 @@
  * the old per-row WalletEntry log; balance movements ARE journal postings.
  *
  * Atomicity: the `walletDebit` helper uses a raw SQL
- *   `UPDATE ... WHERE "walletBalance" >= :amount`
+ *   `UPDATE ... WHERE "walletBalancePaise" >= :amount`
  * conditional update to prevent overdraft under concurrent transactions —
  * the same pattern the old seat-helpers.ts used for acquireSeat.
  *

@@ -69,7 +69,7 @@ const STUCK_PAYOUT: Row = {
   status: "PROCESSING",
   retryCount: 0,
   // Claimed but never staged: the stuck job re-arms such a row.
-  netAmount: null,
+  netAmountPaise: null,
   updatedAt: new Date(0),
   expertProfile: { user: { name: "Asha", email: "asha@x.com" } },
 };
@@ -247,7 +247,7 @@ describe("#1407 — retry reset loses the CAS", () => {
         id: "po_stuck_1",
         status: "PROCESSING",
         providerPayoutId: null,
-        netAmount: null,
+        netAmountPaise: null,
         needsReconciliationAt: null,
       },
       data: { status: "APPROVED", retryCount: { increment: 1 } },

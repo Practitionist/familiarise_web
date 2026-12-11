@@ -92,7 +92,7 @@ async function seedRefundedPlan() {
       data: {
         expertProfileId: host.expertProfileId,
         paymentId: payment.id,
-        grossAmount: BigInt(PRICE / 3),
+        grossAmountPaise: BigInt(PRICE / 3),
         platformFeePaise: BigInt(8_000),
         expertSharePaise: BigInt(32_000),
         cycleOrdinal,

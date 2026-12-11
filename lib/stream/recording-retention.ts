@@ -22,6 +22,7 @@ import {
   createRunFailureReporter,
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
+import { isId } from "@/schemas/common/id";
 export const retentionProgressSchema = z.object({
   due: z.string().nullable(),
   lapsed: z.string().nullable(),
@@ -1112,7 +1113,9 @@ async function deleteSettledUploads(run: StorageRun): Promise<void> {
  */
 export async function namedRecordingKeys(keys: string[]): Promise<Set<string>> {
   const attemptIds = [
-    ...new Set(keys.flatMap((key) => ATTEMPT_KEY.exec(key)?.[1] ?? [])),
+    ...new Set(
+      keys.flatMap((key) => ATTEMPT_KEY.exec(key)?.[1] ?? []).filter(isId),
+    ),
   ];
   const [recordings, uploads, transferring] = await prisma.$transaction(
     async (tx) => {

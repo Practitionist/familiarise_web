@@ -71,7 +71,7 @@ describe("the role split in the schema", () => {
     );
     expect(checks).toMatch(/ADD CONSTRAINT "membership_member_has_persona"/);
     expect(checks).toMatch(
-      /ALTER TABLE "invitations" ADD CONSTRAINT "invitation_member_has_persona"\s+CHECK \("role" <> 'MEMBER' OR "persona" IS NOT NULL\)/,
+      /ALTER TABLE "Invitation" ADD CONSTRAINT "invitation_member_has_persona"\s+CHECK \("role" <> 'MEMBER' OR "persona" IS NOT NULL\)/,
     );
   });
 

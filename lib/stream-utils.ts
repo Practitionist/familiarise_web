@@ -9,9 +9,9 @@ function digest(value: string, chars: number): string {
 }
 
 /**
- * Personal ids are `dm-<a>-<b>` while they fit in 64 characters (two cuids give 54). A pair with a
- * 36-character uuid always overflows (65 with a cuid, 76 with another uuid), so it takes the
- * deterministic `dmh-` form instead of throwing, which would break the whole sync run for that user.
+ * Personal ids are `dm-<a>-<b>` only while they fit in 64 characters. Two 36-character uuid user ids
+ * give 76, so every personal DM takes the deterministic `dmh-` form (44 characters) instead of
+ * throwing, which would break the whole sync run for that user.
  */
 function fitOrHash(channelId: string, hashInput: string): string {
   if (channelId.length <= STREAM_CHANNEL_ID_MAX) return channelId;

@@ -11,7 +11,7 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
+import { InvitationAcceptBodySchema } from "@/schemas/organizations";
 import { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
@@ -42,34 +42,29 @@ import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 
-const AcceptBodySchema = z.object({
-  invitationId: z.string().min(1),
-  /** #1854 — the invitee agreed to the sign-up purposes on the accept page. */
-  grantConsent: z.literal(true).optional(),
-});
-
 export async function POST(req: NextRequest) {
   const auth = await requireApiAuth();
   if (auth.error) return auth.error;
 
   const raw = await req.json().catch(() => null);
-  const parsed = AcceptBodySchema.safeParse(raw);
+  const parsed = InvitationAcceptBodySchema.safeParse(raw);
   if (!parsed.success) {
     return NextResponse.json(
       { error: "Invalid body", detail: parsed.error.flatten() },
       { status: 400 },
     );
   }
-  const { invitationId, grantConsent } = parsed.data;
+  const { token, grantConsent } = parsed.data;
 
   // Verify the invitation against the authenticated user's email before
   // doing anything mutative. Preventing accept-by-id-guessing means a
   // stolen URL from a user's inbox still can't be redeemed by someone
   // else's account.
   const invitation = await prisma.invitation.findUnique({
-    where: { id: invitationId },
+    where: { token },
     select: {
       id: true,
+      token: true,
       organizationId: true,
       email: true,
       role: true,
@@ -113,7 +108,7 @@ export async function POST(req: NextRequest) {
         error: "Finish setting up your account to join this organization.",
         code: "ONBOARDING_REQUIRED",
         gateHref: `/onboarding/gate?callbackUrl=${encodeURIComponent(
-          `/organizations/invite/${inv.id}`,
+          `/organizations/invite/${inv.token}`,
         )}`,
       },
       { status: 403 },
@@ -222,7 +217,7 @@ export async function POST(req: NextRequest) {
       // Atomic claim — only the first concurrent accept wins. Follow-up
       // retries get count=0 and fall into the 409 branch below.
       const claim = await tx.invitation.updateMany({
-        where: { id: invitationId, status: "PENDING" },
+        where: { id: inv.id, status: "PENDING" },
         data: { status: "ACCEPTED", userId },
       });
       if (claim.count === 0) {

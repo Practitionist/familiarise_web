@@ -37,7 +37,7 @@ import {
   computeHoldUntil,
   withNewExpertHold,
   holdHoursFor,
-  resolveEarningsAnchor,
+  lastLiveOccurrenceEnd,
 } from "./earnings-hold";
 import { calculateRevenueSplit } from "@/lib/collaborators/revenue-split";
 import {
@@ -152,10 +152,7 @@ export interface PartySettlement {
 
 export interface PreplannedEarningsContext {
   resolvedPayment: ResolvedEarningsPayment;
-  anchor: {
-    lastOccurrenceEndsAt: Date | null;
-    appointmentOccurrenceId: string | null;
-  };
+  lastOccurrenceEndsAt: Date | null;
   orgSplit: OrgEarningsSplit | null;
   parkForTrust: boolean;
   splits: RevenueSplit[];
@@ -1211,11 +1208,9 @@ export async function planEarningsForPayment(
     payment.appointment,
   );
 
-  const anchor = await resolveEarningsAnchor(
-    db,
-    payment.appointmentId,
-    appointmentType,
-  );
+  const lastOccurrenceEndsAt = payment.appointmentId
+    ? await lastLiveOccurrenceEnd(db, payment.appointmentId)
+    : null;
 
   const parkForTrust = await checkSponsorTrustPark(db, payment);
 
@@ -1273,7 +1268,7 @@ export async function planEarningsForPayment(
 
   return {
     resolvedPayment,
-    anchor,
+    lastOccurrenceEndsAt,
     orgSplit,
     parkForTrust,
     splits,
@@ -1321,7 +1316,6 @@ async function createMultiPartyConsultantEarnings(
     partySettlements: PartySettlement[];
     paymentId: string;
     grossAmount: number;
-    appointmentOccurrenceId: string | null;
     initialEarningStatus: EarningStatus;
     holdUntilAt: Date | null;
   },
@@ -1331,7 +1325,6 @@ async function createMultiPartyConsultantEarnings(
     partySettlements,
     paymentId,
     grossAmount,
-    appointmentOccurrenceId,
     initialEarningStatus,
     holdUntilAt,
   } = params;
@@ -1348,12 +1341,11 @@ async function createMultiPartyConsultantEarnings(
       data: {
         expertProfileId: p.expertProfileId,
         paymentId,
-        grossAmount: p.grossSlicePaise,
+        grossAmountPaise: p.grossSlicePaise,
         platformFeePaise: p.platformFeePaise,
         expertSharePaise: p.expertSharePaise,
         role: p.role,
         shareBps: shareBpsList[i] ?? 0,
-        appointmentOccurrenceId,
         status: initialEarningStatus,
         // The new-expert days follow each payee, never the owner's standing.
         holdUntilAt: await withNewExpertHold(
@@ -1397,7 +1389,6 @@ async function createSingleOwnerConsultantEarnings(
     grossAmount: number;
     platformFeePaise: number;
     totalConsultantPool: number;
-    appointmentOccurrenceId: string | null;
     initialEarningStatus: EarningStatus;
     holdUntilAt: Date | null;
     tranches: PreplannedEarningsContext["tranches"];
@@ -1409,7 +1400,6 @@ async function createSingleOwnerConsultantEarnings(
     grossAmount,
     platformFeePaise,
     totalConsultantPool,
-    appointmentOccurrenceId,
     initialEarningStatus,
     holdUntilAt,
     tranches,
@@ -1444,10 +1434,9 @@ async function createSingleOwnerConsultantEarnings(
     ) => ({
       expertProfileId: consultantProfileId,
       paymentId,
-      grossAmount: row.gross,
+      grossAmountPaise: row.gross,
       platformFeePaise: row.fee,
       expertSharePaise: row.share,
-      appointmentOccurrenceId,
       cycleOrdinal: k,
       status: initialEarningStatus,
       holdUntilAt: null,
@@ -1467,10 +1456,9 @@ async function createSingleOwnerConsultantEarnings(
     data: {
       expertProfileId: consultantProfileId,
       paymentId,
-      grossAmount,
+      grossAmountPaise: grossAmount,
       platformFeePaise,
       expertSharePaise: totalConsultantPool,
-      appointmentOccurrenceId,
       status: initialEarningStatus,
       holdUntilAt: await withNewExpertHold(
         tx,
@@ -1949,7 +1937,6 @@ async function settleSingleOwnerEarningsInTx(
     appointmentType: AppointmentType;
     scope: { id: string; kind: "webinar" | "class" } | null;
     grossAmount: number;
-    appointmentOccurrenceId: string | null;
     initialEarningStatus: EarningStatus;
     holdUntilAt: Date | null;
     preplanned?: PreplannedEarningsContext | null;
@@ -1962,7 +1949,6 @@ async function settleSingleOwnerEarningsInTx(
     appointmentType,
     scope,
     grossAmount,
-    appointmentOccurrenceId,
     initialEarningStatus,
     holdUntilAt,
     preplanned,
@@ -2005,7 +1991,6 @@ async function settleSingleOwnerEarningsInTx(
     grossAmount,
     platformFeePaise,
     totalConsultantPool,
-    appointmentOccurrenceId,
     initialEarningStatus,
     holdUntilAt,
     tranches,
@@ -2044,10 +2029,6 @@ async function executeEarningsCreationInTx(
     planId: string | null;
     scope: { id: string; kind: "webinar" | "class" } | null;
     grossAmount: number;
-    anchor: {
-      lastOccurrenceEndsAt: Date | null;
-      appointmentOccurrenceId: string | null;
-    };
     holdUntilAt: Date | null;
     teamAt: Date;
     preplanned?: PreplannedEarningsContext | null;
@@ -2061,7 +2042,6 @@ async function executeEarningsCreationInTx(
     planId,
     scope,
     grossAmount,
-    anchor,
     holdUntilAt,
     teamAt,
     preplanned,
@@ -2112,7 +2092,6 @@ async function executeEarningsCreationInTx(
       appointmentType,
       scope,
       grossAmount,
-      appointmentOccurrenceId: anchor.appointmentOccurrenceId,
       initialEarningStatus,
       holdUntilAt,
       preplanned,
@@ -2144,7 +2123,6 @@ async function executeEarningsCreationInTx(
       partySettlements,
       paymentId: payment.id,
       grossAmount,
-      appointmentOccurrenceId: anchor.appointmentOccurrenceId,
       initialEarningStatus,
       holdUntilAt,
     });
@@ -2237,18 +2215,16 @@ export async function createEarningsFromPayment(
   }
 
   const grossAmount = payment.originalAmountPaise;
-  const anchor = hasPreplanned
-    ? preplanned.anchor
-    : await resolveEarningsAnchor(
-        outerTx ?? prisma,
-        payment.appointmentId,
-        appointmentType,
-      );
+  const lastOccurrenceEndsAt = hasPreplanned
+    ? preplanned.lastOccurrenceEndsAt
+    : payment.appointmentId
+      ? await lastLiveOccurrenceEnd(outerTx ?? prisma, payment.appointmentId)
+      : null;
   const holdUntilAt = payment.appointment?.trial
     ? null
     : computeHoldUntil({
         capturedAt: new Date(),
-        lastOccurrenceEndsAt: anchor.lastOccurrenceEndsAt,
+        lastOccurrenceEndsAt,
         holdHours: holdHoursFor(appointmentType),
       });
 
@@ -2262,7 +2238,6 @@ export async function createEarningsFromPayment(
         planId,
         scope,
         grossAmount,
-        anchor,
         holdUntilAt,
         teamAt,
         preplanned,
@@ -2597,7 +2572,7 @@ async function reverseSingleConsultantEarning(
     return;
   }
 
-  const alreadyRefunded = earnings.refundedShareAmount ?? 0;
+  const alreadyRefunded = earnings.refundedSharePaise ?? 0;
   const maxReversible = Math.max(
     0,
     earnings.expertSharePaise - alreadyRefunded,
@@ -2640,7 +2615,7 @@ async function reverseSingleConsultantEarning(
       console.warn(
         `Earnings ${earnings.id} already reversed by a concurrent refund path; ` +
           `${paidReversal.reversedPaise} paise applied here ` +
-          `(${paidReversal.refundedShareAmount}/${earnings.expertSharePaise}).`,
+          `(${paidReversal.refundedSharePaise}/${earnings.expertSharePaise}).`,
       );
     }
     return;
@@ -2656,7 +2631,7 @@ async function reverseSingleConsultantEarning(
     console.warn(
       `Earnings ${earnings.id} CAS lost to a concurrent refund path; ` +
         `${reversal.reversedPaise} paise applied here ` +
-        `(${reversal.refundedShareAmount}/${earnings.expertSharePaise}).`,
+        `(${reversal.refundedSharePaise}/${earnings.expertSharePaise}).`,
     );
   }
 }

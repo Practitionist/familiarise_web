@@ -16,7 +16,7 @@ export async function isUserErasedForShare(
 ): Promise<boolean> {
   const [row] = ErasedRowsSchema.parse(
     await tx.$queryRaw(
-      Prisma.sql`SELECT "erasedAt" FROM users WHERE "id" = ${userId} FOR SHARE`,
+      Prisma.sql`SELECT "erasedAt" FROM "User" WHERE "id" = ${userId} FOR SHARE`,
     ),
   );
   return row?.erasedAt !== null;

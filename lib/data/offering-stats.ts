@@ -233,7 +233,7 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
   const grouped = await prisma.expertEarnings.groupBy({
     by: ["paymentId"],
     where: { expertProfileId: consultantProfileId },
-    _sum: { expertSharePaise: true, refundedShareAmount: true },
+    _sum: { expertSharePaise: true, refundedSharePaise: true },
   });
   if (grouped.length === 0) {
     return {
@@ -248,7 +248,7 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
   let lifetime = 0;
   for (const g of grouped) {
     const net =
-      sumPaise(g._sum.expertSharePaise) - sumPaise(g._sum.refundedShareAmount);
+      sumPaise(g._sum.expertSharePaise) - sumPaise(g._sum.refundedSharePaise);
     netByPayment.set(g.paymentId, net);
     lifetime += net;
   }

@@ -91,7 +91,7 @@ export async function readPendingAges(
       )} AS "refundsOwed",
       ${ageOf(
         Prisma.sql`SELECT min(u) FROM (
-          SELECT ${due.payoutUpdated} AS u FROM "ConsultantPayout"
+          SELECT ${due.payoutUpdated} AS u FROM "ExpertPayout"
             WHERE status IN ('APPROVED', 'PROCESSING')
           UNION ALL
           SELECT ${due.payoutUpdated} FROM "OrganizationPayout"
@@ -101,14 +101,14 @@ export async function readPendingAges(
       ${ageOf(
         Prisma.sql`SELECT min(due) FROM (
           SELECT ${due.invoice} AS due FROM "OrganizationInvoice" i
-            JOIN "organizations" o ON o.id = i."organizationId"
+            JOIN "Organization" o ON o.id = i."organizationId"
             WHERE i.status = 'ISSUED' AND i."markedOverdueAt" IS NULL
               AND o.status::text IN (${dunnable})
           UNION ALL
           SELECT ${due.lastNotice}
               + ${reminderSecs}
             FROM "OrganizationInvoice" i
-            JOIN "organizations" o ON o.id = i."organizationId"
+            JOIN "Organization" o ON o.id = i."organizationId"
             WHERE i.status = 'OVERDUE' AND i."dunningReminderCount" < ${MAX_REMINDERS}
               AND o.status::text IN (${dunnable})) d
           WHERE due < ${epochParam(now)}`,
@@ -128,7 +128,7 @@ export async function readPendingAges(
         now,
       )} AS "webhookEvents",
       ${ageOf(
-        Prisma.sql`SELECT ${due.email} FROM "FailedEmail"
+        Prisma.sql`SELECT ${due.email} FROM "EmailOutbox"
           WHERE status IN ('PENDING', 'RETRY')`,
         now,
       )} AS "emailRetries",

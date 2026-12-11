@@ -397,7 +397,7 @@ export async function seedWaiter(
 ) {
   const { userId } = await seedUser("USER", "learner");
   return prisma.appointmentWaitlist.create({
-    data: { appointmentId, userId, planKind, planId: "db-tier-plan" },
+    data: { appointmentId, userId, planKind, planId: randomUUID() },
     select: { id: true },
   });
 }

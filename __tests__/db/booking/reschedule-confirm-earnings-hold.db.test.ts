@@ -93,7 +93,7 @@ async function establish(host: SeededHost) {
     data: {
       expertProfileId: host.expertProfileId,
       paymentId: earlier.payment!.id,
-      grossAmount: BigInt(2_500_000),
+      grossAmountPaise: BigInt(2_500_000),
       platformFeePaise: BigInt(500_000),
       expertSharePaise: BigInt(2_000_000),
       status: "READY",
@@ -131,10 +131,9 @@ async function paidBooking() {
     data: {
       expertProfileId: host.expertProfileId,
       paymentId,
-      grossAmount: BigInt(50_000),
+      grossAmountPaise: BigInt(50_000),
       platformFeePaise: BigInt(10_000),
       expertSharePaise: BigInt(40_000),
-      appointmentOccurrenceId: booking.occurrenceId,
       status: "PENDING",
       holdUntilAt: original,
     },
@@ -343,7 +342,7 @@ it("a subscription's reschedule request leaves a delivered cycle's stamped tranc
     data: {
       expertProfileId: host.expertProfileId,
       paymentId: booking.payment!.id,
-      grossAmount: BigInt(25_000),
+      grossAmountPaise: BigInt(25_000),
       platformFeePaise: BigInt(5_000),
       expertSharePaise: BigInt(20_000),
       cycleOrdinal: 0,

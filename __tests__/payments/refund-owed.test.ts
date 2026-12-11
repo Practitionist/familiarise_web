@@ -220,7 +220,7 @@ const mockDb = {
     findMany: jest.fn(async () => [{ expertProfileId: "cp-1" }]),
     findFirst: jest.fn(async () => ({ createdAt: new Date(0) })),
     aggregate: jest.fn(async () => ({
-      _sum: { expertSharePaise: 9e9, refundedShareAmount: 0 },
+      _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
     })),
   },
   // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.

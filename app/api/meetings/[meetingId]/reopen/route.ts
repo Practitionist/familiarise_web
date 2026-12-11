@@ -33,6 +33,7 @@ import {
 } from "@/lib/stream/call-cid";
 import { assertValidGetOrCreateCall } from "@/lib/stream/video-contracts";
 import { reportSentryError } from "@/lib/observability/report";
+import { isId } from "@/schemas/common/id";
 
 const PLAN_OWNER_SELECT = { select: { expertProfileId: true } } as const;
 
@@ -178,10 +179,12 @@ async function findMeetingForReopen(callId: string) {
       where: { streamCallId: callId },
       select: REOPEN_SELECT,
     })) ??
-    (await prisma.meeting.findUnique({
-      where: { id: callId },
-      select: REOPEN_SELECT,
-    })) ??
+    (isId(callId)
+      ? await prisma.meeting.findUnique({
+          where: { id: callId },
+          select: REOPEN_SELECT,
+        })
+      : null) ??
     (occurrenceId
       ? await prisma.meeting.findUnique({
           where: { appointmentOccurrenceId: occurrenceId },

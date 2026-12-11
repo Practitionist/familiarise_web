@@ -56,13 +56,13 @@ jest.mock("../../lib/prisma", () => {
     },
     $queryRaw: jest.fn(async (query: { text: string }) => {
       if (
-        query.text.includes('WHERE a."subscriptionId" =') &&
+        query.text.includes('WHERE a."mentorshipId" =') &&
         !query.text.includes('p."refundOwedKey" IS NULL')
       )
         return withNoRefundOwedMarker(
           mockApprovedPaymentIds.map((id) => ({ id })),
         );
-      if (query.text.includes('JOIN "Subscription"')) return [];
+      if (query.text.includes('JOIN "Mentorship"')) return [];
       return withNoRefundOwedMarker(await paymentRows());
     }),
     $executeRaw: jest.fn((query: { values: unknown[] }) =>

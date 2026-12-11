@@ -20,8 +20,8 @@ Journeys that create the money are owned by 03–07 (for example CO-01 books, CO
 - **IL — an IIT Madras learner** (not in `_shared` personas; needed for the WALLET / CREDIT_POOL rail, MO-25). Find one, then sign in with the seed default password:
 
   ```sql
-  SELECT u.email, u.id, m.role, m.status FROM "Membership" m JOIN "users" u ON u.id = m."userId"
-  JOIN "organizations" o ON o.id = m."organizationId"
+  SELECT u.email, u.id, m.role, m.status FROM "Membership" m JOIN "User" u ON u.id = m."userId"
+  JOIN "Organization" o ON o.id = m."organizationId"
   WHERE o.name = 'Indian Institute of Technology Madras' AND m.role = 'LEARNER' AND m.status = 'ACTIVE' LIMIT 3;
   ```
 
@@ -44,15 +44,15 @@ FROM "ConsumerCreditNote" n JOIN "ConsumerInvoice" i ON i.id = n."consumerInvoic
 
 -- MQ-3 org money for one payment
 SELECT "organizationId", "hostOrganizationId", "billingAccountId", "paymentIntent", "billableToOrgInvoiceId" FROM "Payment" WHERE id = :pid;
-SELECT "organizationId", "grossAmountPaise", "platformFeePaise", "orgSharePaise", "consultantSharePaise", "refundedAmountPaise",
-       "platformBpsApplied", "orgBpsApplied", "consultantBpsApplied", status, "holdUntil" FROM "OrganizationEarnings" WHERE "paymentId" = :pid;
+SELECT "organizationId", "grossAmountPaise", "platformFeePaise", "orgSharePaise", "expertSharePaise", "refundedAmountPaise",
+       "platformBpsApplied", "orgBpsApplied", "expertBpsApplied", status, "holdUntil" FROM "OrganizationEarnings" WHERE "paymentId" = :pid;
 
 -- MQ-4 refund-owed state for one payment
 SELECT "refundOwedKey", "refundOwedPaise", "refundOwedReason", "refundOwedAt", "refundOwedAttempts", "refundOwedNextAt", description FROM "Payment" WHERE id = :pid;
 
 -- MQ-5 holds on one payment's earnings
-SELECT h.reason, h."sourceRef", h."placedAt", h."releasedAt", h.note, e.status, e."preDisputeStatus"
-FROM "EarningsHold" h JOIN "ConsultantEarnings" e ON e.id = h."consultantEarningsId" WHERE e."paymentId" = :pid;
+SELECT h.reason, h."sourceRef", h."placedAt", h."releasedAt", h.note, e.status, e."preHoldStatus"
+FROM "EarningsHold" h JOIN "ExpertEarnings" e ON e.id = h."expertEarningsId" WHERE e."paymentId" = :pid;
 ```
 
 If a column in MQ-1 (`LedgerTransaction.kind`, `PaymentLeg.amountPaise`) doesn't exist, drop it and record; the ids and keys are what matter.

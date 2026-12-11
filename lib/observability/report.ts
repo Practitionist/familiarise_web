@@ -6,6 +6,7 @@
 
 import * as Sentry from "@sentry/core";
 import type { SeverityLevel } from "@sentry/core";
+import { isCallersMalformedIdNow } from "@/lib/observability/caller-request";
 import { isExpectedError } from "@/lib/observability/expected";
 import {
   isDeadlock,
@@ -264,7 +265,12 @@ export function reportSentryError(error: unknown, opts: ReportOpts): string {
     Object.keys(pgTags).length > 0
       ? { ...pgTags, ...context.tags }
       : context.tags;
-  if (!opts.expected && !isExpectedError(error) && opts.level !== "info") {
+  if (
+    !opts.expected &&
+    !isExpectedError(error) &&
+    !isCallersMalformedIdNow(error) &&
+    opts.level !== "info"
+  ) {
     console.error(
       safeJsonStringify({
         event: "observability.fault",

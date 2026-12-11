@@ -181,7 +181,7 @@ export async function createPayouts(): Promise<void> {
             expertProfileId: consultantProfileId,
             provider,
             providerPayoutId: null,
-            amount: totalAmount,
+            amountPaise: totalAmount,
             status,
             method,
             batchId: generateBatchId(createdAt),
@@ -239,13 +239,13 @@ export async function createPayouts(): Promise<void> {
     by: ["status"],
     _count: true,
     _sum: {
-      amount: true,
+      amountPaise: true,
     },
   });
 
   console.log("\nPayouts by Status:");
   for (const item of statusSummary) {
-    const totalAmount = sumPaise(item._sum.amount);
+    const totalAmount = sumPaise(item._sum.amountPaise);
     console.log(
       `  ${item.status}: ${item._count} payouts (Total: ${(totalAmount / 100).toFixed(2)} INR)`,
     );

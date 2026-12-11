@@ -383,17 +383,19 @@ export async function preparePaymentFailedEmail(
       },
     },
   } as const;
-  const appointment = await db.appointment.findUnique({
-    where: { id: payment.appointmentId || "" },
-    select: {
-      consultation: {
-        select: { id: true, consultationPlan: consultantUserSelect },
-      },
-      mentorship: {
-        select: { id: true, mentorshipPlan: consultantUserSelect },
-      },
-    },
-  });
+  const appointment = payment.appointmentId
+    ? await db.appointment.findUnique({
+        where: { id: payment.appointmentId },
+        select: {
+          consultation: {
+            select: { id: true, consultationPlan: consultantUserSelect },
+          },
+          mentorship: {
+            select: { id: true, mentorshipPlan: consultantUserSelect },
+          },
+        },
+      })
+    : null;
 
   if (!appointment) {
     reportSentryError(
