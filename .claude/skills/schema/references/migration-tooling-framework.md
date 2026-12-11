@@ -130,18 +130,18 @@ dropped before the retry.
 
 **Destructive DDL outside a `_contract` folder.**
 
-| Class                             | Examples                                                                           |
-| --------------------------------- | ---------------------------------------------------------------------------------- |
-| `DROP`                            | a table, column, type, default, constraint, index, trigger, view, function, policy |
-| `RENAME`                          | a column, table, constraint, index, type, or enum value                            |
-| Type change                       | `ALTER COLUMN … TYPE`; narrowing cannot be told from the text                      |
-| `SET NOT NULL`                    | on a column or a domain                                                            |
-| Required column without a default | `ADD COLUMN … NOT NULL` with no `DEFAULT` or `GENERATED`                           |
-| `TRUNCATE`                        | removes rows                                                                       |
-| Dynamic SQL in a `DO` block       | `EXECUTE` hides the statement from the gate                                        |
-| Unbounded row change              | a `DELETE` or `UPDATE` with no `WHERE` of its own, in a CTE or a `DO` block too    |
-| Public grant                      | `GRANT … TO` a role the public API uses, or to `PUBLIC`                            |
-| Disabled guard                    | `DISABLE TRIGGER`, `DISABLE ROW LEVEL SECURITY`                                    |
+| Class                             | Examples                                                                                                  |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `DROP`                            | a table, column, type, default, constraint, index, trigger, view, function, policy                        |
+| `RENAME`                          | a column, table, constraint, index, type, or enum value                                                   |
+| Type change                       | `ALTER COLUMN … TYPE`; narrowing cannot be told from the text                                             |
+| `SET NOT NULL`                    | on a column or a domain                                                                                   |
+| Required column without a default | `ADD COLUMN … NOT NULL` with no `DEFAULT` or `GENERATED`                                                  |
+| `TRUNCATE`                        | removes rows                                                                                              |
+| Dynamic SQL in a `DO` block       | `EXECUTE` hides the statement from the gate                                                               |
+| Unbounded row change              | a `DELETE` or `UPDATE` with no `WHERE` of its own, in a CTE or a `DO` block too                           |
+| Public grant                      | `GRANT … TO` a role the public API uses, or to `PUBLIC`                                                   |
+| Disabled guard                    | `DISABLE TRIGGER`, `DISABLE ROW LEVEL SECURITY`, `ENABLE REPLICA TRIGGER`, `SET session_replication_role` |
 
 Three readings keep the gate usable:
 

@@ -29,7 +29,7 @@ The first draft of the cutover enforced "expand only on an automatic run" throug
 | Dynamic SQL in a `DO` block       | `DO $$ … EXECUTE '…' … $$`                                                                                                                     | The gate cannot read what it runs.                                                     |
 | Unbounded row change              | `DELETE FROM "t"`, `UPDATE "t" SET …`, or either in a CTE, with no `WHERE` of its own                                                          | It removes or overwrites every row.                                                    |
 | Data API grant                    | `GRANT … TO anon`, `authenticated` or `PUBLIC`, in `ALTER DEFAULT PRIVILEGES` too                                                              | It undoes the Data API lockdown.                                                       |
-| Disabled guard                    | `DISABLE TRIGGER`, `DISABLE ROW LEVEL SECURITY`                                                                                                | It switches off the ledger and refund guards, or row-level security.                   |
+| Disabled guard                    | `DISABLE TRIGGER`, `DISABLE ROW LEVEL SECURITY`, `ENABLE REPLICA TRIGGER` or `RULE`, `SET session_replication_role`                            | It switches off the ledger and refund guards, or row-level security.                   |
 
 Four interpretations are deliberate, and the owner confirmed them on 2026-12-08:
 

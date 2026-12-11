@@ -350,19 +350,32 @@ function grantsToDataApi(t: string[], i: number): boolean {
   );
 }
 
+/** The guard-disabling clause at `i`, or null; in the replica role ordinary triggers do not fire. */
+function disabledGuard(t: string[], i: number): string | null {
+  const next = t[i + 1];
+  if (t[i] === "DISABLE" && next === "TRIGGER") return "DISABLE TRIGGER";
+  if (t[i] === "DISABLE" && next === "ROW") return "DISABLE ROW LEVEL SECURITY";
+  if (t[i] === "ENABLE" && next === "REPLICA")
+    return `ENABLE REPLICA ${t[i + 2] ?? ""}`;
+  if (t[i] !== "SET") return null;
+  const name = next === "LOCAL" || next === "SESSION" ? t[i + 2] : next;
+  return name === "SESSION_REPLICATION_ROLE" ||
+    name === '"session_replication_role"'
+    ? "SET session_replication_role"
+    : null;
+}
+
 /** Unbounded row changes, Data API grants and disabled guards in code that runs at once. */
 function rowAndAccessActions(code: string): string[] {
   const t = tokens(code);
   const found = new Set<string>();
-  t.forEach((word, i) => {
+  t.forEach((_word, i) => {
     const change = unboundedRowChange(t, i);
     if (change) found.add(change);
     if (grantsToDataApi(t, i))
       found.add("GRANT to anon, authenticated or PUBLIC");
-    if (word === "DISABLE" && t[i + 1] === "TRIGGER")
-      found.add("DISABLE TRIGGER");
-    if (word === "DISABLE" && t[i + 1] === "ROW")
-      found.add("DISABLE ROW LEVEL SECURITY");
+    const disabled = disabledGuard(t, i);
+    if (disabled) found.add(disabled);
   });
   return [...found];
 }
