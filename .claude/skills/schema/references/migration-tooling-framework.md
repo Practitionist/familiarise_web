@@ -139,7 +139,7 @@ dropped before the retry.
 | Required column without a default | `ADD COLUMN … NOT NULL` with no `DEFAULT` or `GENERATED`                                                  |
 | `TRUNCATE`                        | removes rows                                                                                              |
 | Dynamic SQL in a `DO` block       | `EXECUTE` hides the statement from the gate                                                               |
-| Unbounded row change              | a `DELETE` or `UPDATE` with no `WHERE` of its own, in a CTE or a `DO` block too                           |
+| Unbounded row change              | a `DELETE` or `UPDATE` with no `WHERE` of its own, in a CTE or a `DO` block too; any `MERGE` with either  |
 | Public grant                      | `GRANT … TO` a role the public API uses, or to `PUBLIC`                                                   |
 | Disabled guard                    | `DISABLE TRIGGER`, `DISABLE ROW LEVEL SECURITY`, `ENABLE REPLICA TRIGGER`, `SET session_replication_role` |
 
@@ -178,7 +178,10 @@ turned off: the gate owns them, and only the gate knows the `_contract` suffix.
 
 **History against the schema.** The ORM diffs "the database the history
 builds" against "the schema file" on a throwaway shadow database (always a
-local container, because the diff wipes it). Anything but the objects the schema
+local container, because the diff wipes it). Give it a fixed name of its own
+and refuse any other, and refuse a run whose primary URL has that name:
+comparing hosts is not enough, because one server has several loopback names.
+Anything but the objects the schema
 language cannot express means a migration is missing.
 
 **What it cannot see.** A tightened `CHECK` predicate or a tightened guard
@@ -215,8 +218,9 @@ A `workflow_dispatch` workflow with two jobs:
 2. **Migrate, in the picked environment.** Then, in order:
    1. Check the database URL belongs to this environment: an environment secret
       falls back to a repository secret of the same name, so a missing one
-      would silently reach another database. Compare the URL against an
-      identifier set as an environment variable (the provider's project id).
+      would silently reach another database. Parse the URL and compare the
+      project it names with an identifier set as an environment variable (the
+      provider's project id); a text search also matches a password.
    2. Install with install scripts disabled, so no dependency code runs with the
       database secret in the environment.
    3. Run the gate: only a pending-only history proceeds, and pending contracts

@@ -1,4 +1,4 @@
-/** The support, moderation report, digital product, waitlist and referral models `scrubUser` touches, answering as for a user with no history. */
+/** The support, profile record, moderation report, digital product, waitlist and referral models `scrubUser` touches, answering as for a user with no history. */
 export function supportScrubModels() {
   const none = () => jest.fn(async () => ({ count: 0 }));
   return {
@@ -23,5 +23,14 @@ export function supportScrubModels() {
     appointmentWaitlist: { deleteMany: none() },
     windowBackupInterest: { deleteMany: none() },
     referral: { updateMany: none() },
+    workExperience: { deleteMany: none() },
+    education: { deleteMany: none() },
+    achievement: { deleteMany: none() },
+    onboardingDraft: { deleteMany: none() },
+    twoFactor: { deleteMany: none() },
+    expertProfileVerification: { updateMany: none() },
+    platformFeedback: { updateMany: none() },
+    staffProfile: { updateMany: none() },
+    adminProfile: { updateMany: none() },
   };
 }

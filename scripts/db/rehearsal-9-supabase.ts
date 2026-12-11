@@ -34,7 +34,7 @@ import {
 } from "./cutover-rehearsal";
 import {
   baselineSql,
-  historyMigrations,
+  deployedHistory,
   type Migration,
 } from "./cutover-history";
 import {
@@ -392,7 +392,7 @@ async function runSupabase(
   await recreateDatabase(server, PUSHED_DB);
   report.oldWayMs = await buildOldWay(server, schemaSql);
 
-  const history = historyMigrations(schemaSql);
+  const history = deployedHistory(schemaSql);
   report.handEdits = history.applied;
   const skip = await withClient(target.direct, async (db) => {
     await db.query("SET statement_timeout = '10min'");
@@ -475,7 +475,7 @@ async function runLocalDryRun(server: URL): Promise<RehearsalReport> {
   await recreateDatabase(server, PUSHED_DB);
   await recreateDatabase(server, HISTORY9_DB);
   report.oldWayMs = await buildOldWay(server, schemaSql);
-  const history = historyMigrations(schemaSql);
+  const history = deployedHistory(schemaSql);
   report.handEdits = history.applied;
   report.build = await withClient(databaseUrl(server, HISTORY9_DB), (db) =>
     applyMigrations(db, history.migrations),

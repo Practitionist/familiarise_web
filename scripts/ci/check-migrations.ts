@@ -12,7 +12,7 @@
  *
  * `--files-only` skips that diff, which needs a local shadow database.
  *
- * Usage: SHADOW_DATABASE_URL=<localhost url> tsx scripts/ci/check-migrations.ts [<base-ref>] [--files-only]
+ * Usage: SHADOW_DATABASE_URL=<localhost migrations_shadow url> tsx scripts/ci/check-migrations.ts [<base-ref>] [--files-only]
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -21,6 +21,7 @@ import path from "node:path";
 import { z } from "zod";
 
 import { stripSqlComments } from "../db/sidecar-objects";
+import { shadowRefusal } from "./database-target";
 import { gitBin } from "./git-bin";
 
 const ROOT = path.join(__dirname, "..", "..");
@@ -295,8 +296,10 @@ function tokens(code: string): string[] {
   );
 }
 
-/** The words of the statement or CTE that starts at `i`, without its nested parentheses. */
-function clauseWords(t: string[], i: number): string[] {
+const CLAUSE_END = ["RETURNING", "LOOP"];
+
+/** The words of the statement or CTE that starts at `i`, up to one of `ends`, without its nested parentheses. */
+function clauseWords(t: string[], i: number, ends = CLAUSE_END): string[] {
   const words: string[] = [];
   let depth = 0;
   for (let j = i + 1; j < t.length && t[j] !== ";"; j++) {
@@ -305,7 +308,7 @@ function clauseWords(t: string[], i: number): string[] {
       if (depth === 0) break;
       depth--;
     } else if (depth === 0) {
-      if (t[j] === "RETURNING" || t[j] === "LOOP") break;
+      if (ends.includes(t[j])) break;
       words.push(t[j]);
     }
   }
@@ -318,7 +321,7 @@ const NOT_A_ROW_UPDATE = new Set(["FOR", "KEY", "ON", "BEFORE", "AFTER", "OR"]);
 /** The DELETE FROM or UPDATE … SET at `i` that names no WHERE of its own, or null. */
 function unboundedRowChange(t: string[], i: number): string | null {
   const isDelete = t[i] === "DELETE" && t[i + 1] === "FROM";
-  // `UPDATE SET` is an upsert's or a MERGE's action on rows already chosen.
+  // `UPDATE SET` is an upsert's action on rows already chosen, or a MERGE's (mergeActions).
   const mayUpdate =
     t[i] === "UPDATE" &&
     t[i + 1] !== "SET" &&
@@ -328,6 +331,16 @@ function unboundedRowChange(t: string[], i: number): string | null {
   if (words.includes("WHERE") || (mayUpdate && !words.includes("SET")))
     return null;
   return `${t[i]} without WHERE`;
+}
+
+/** The DELETE and UPDATE actions of the MERGE at `i`; its ON clause may match every row. */
+function mergeActions(t: string[], i: number): string[] {
+  if (t[i] !== "MERGE") return [];
+  const words = clauseWords(t, i, []);
+  if (!words.includes("USING")) return [];
+  return ["DELETE", "UPDATE"]
+    .filter((action) => words.includes(action))
+    .map((action) => `MERGE with ${action}`);
 }
 
 const DATA_API_ROLES = new Set([
@@ -374,6 +387,7 @@ function rowAndAccessActions(code: string): string[] {
     if (change) found.add(change);
     if (grantsToDataApi(t, i))
       found.add("GRANT to anon, authenticated or PUBLIC");
+    for (const merge of mergeActions(t, i)) found.add(merge);
     const disabled = disabledGuard(t, i);
     if (disabled) found.add(disabled);
   });
@@ -709,9 +723,12 @@ function schemaDiffErrors(folders: string[]): string[] {
     return [
       "SHADOW_DATABASE_URL is unset, so the history-versus-schema diff could not run",
     ];
-  // migrate diff wipes the shadow database, so it is only ever a local container.
-  if (!/@(?:localhost|127\.0\.0\.1):\d+\//.test(shadow))
-    return ["SHADOW_DATABASE_URL must point at localhost; refusing"];
+  // migrate diff wipes the shadow database.
+  const refusal = shadowRefusal(shadow, [
+    process.env.DATABASE_URL,
+    process.env.DIRECT_URL,
+  ]);
+  if (refusal) return [refusal];
   const diff = spawnSync(
     path.join(ROOT, "node_modules", ".bin", "prisma"),
     [

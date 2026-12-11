@@ -39,7 +39,7 @@ die() {
 
 # The installed binaries only: npx could fetch and run a package on demand.
 BIN=node_modules/.bin
-for tool in prisma jest; do
+for tool in prisma jest tsx; do
   [[ -x "$BIN/$tool" ]] || die "missing $BIN/$tool: install or link node_modules in $ROOT first"
 done
 command -v docker >/dev/null || die "docker is not installed"
@@ -177,6 +177,12 @@ CLIENT_SCHEMA="$(client_schema_check prisma/schema.prisma)" ||
 docker exec "$NAME" psql -U postgres -d ci -v ON_ERROR_STOP=1 -q -c "ALTER DATABASE ci SET timezone TO 'UTC'" ||
   die "could not set the database time zone"
 echo "migration history applied"
+
+# The diff wipes its shadow database. Without CI set, no base ref is needed here: CI compares with one.
+docker exec "$NAME" createdb -U postgres migrations_shadow ||
+  die "could not create the shadow database"
+env -u CI SHADOW_DATABASE_URL="${DATABASE_URL%/ci}/migrations_shadow" \
+  "$BIN/tsx" scripts/ci/check-migrations.ts || die "the migration gate failed"
 
 MARKER=fw-dbtier-jest-start
 if [[ "$LOG_STATEMENTS" == true ]]; then

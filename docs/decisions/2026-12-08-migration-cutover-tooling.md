@@ -1,7 +1,7 @@
 # ADR: The migration cutover tooling lands first, inert, and the baseline comes last
 
 - **Status**: Accepted (owner decisions 2026-12-07; the open questions decided 2026-12-08). The tooling is built; it does nothing until `prisma/migrations/migration_lock.toml` exists.
-- **Date**: 2026-12-08; rule 8 added 2026-12-11
+- **Date**: 2026-12-08; rules 8 and 9 added 2026-12-11
 - **Author**: Platform engineering
 - **Related**: issue #3265 (the infrastructure tracker, Phase 4); issue #3257 (the infrastructure brief); pull request #2721 (the first cutover draft, whose tooling this rebuilds); `docs/prisma/02-schema-freeze-and-migration-cutover.md`; `.claude/skills/schema/references/migration-tooling-framework.md` (the portable recipe); `.claude/skills/schema/references/ci-migrations.md` (this repository's wiring); `.claude/skills/schema/references/runbook-cutover.md`
 - **Supersedes**: the folder-name-only contract gate and the push-triggered `db-migrate.yml` of #2721.
@@ -27,7 +27,7 @@ The first draft of the cutover enforced "expand only on an automatic run" throug
 | Required column without a default | `ADD COLUMN … NOT NULL` with no `DEFAULT` or `GENERATED`                                                                                       | The previous release inserts without the column. The test treats it as `SET NOT NULL`. |
 | `TRUNCATE`                        | `TRUNCATE "t"`                                                                                                                                 | It removes data.                                                                       |
 | Dynamic SQL in a `DO` block       | `DO $$ … EXECUTE '…' … $$`                                                                                                                     | The gate cannot read what it runs.                                                     |
-| Unbounded row change              | `DELETE FROM "t"`, `UPDATE "t" SET …`, or either in a CTE, with no `WHERE` of its own                                                          | It removes or overwrites every row.                                                    |
+| Unbounded row change              | `DELETE FROM "t"`, `UPDATE "t" SET …`, or either in a CTE, with no `WHERE` of its own; any `MERGE` with a `DELETE` or `UPDATE` action          | It removes or overwrites every row.                                                    |
 | Data API grant                    | `GRANT … TO anon`, `authenticated` or `PUBLIC`, in `ALTER DEFAULT PRIVILEGES` too                                                              | It undoes the Data API lockdown.                                                       |
 | Disabled guard                    | `DISABLE TRIGGER`, `DISABLE ROW LEVEL SECURITY`, `ENABLE REPLICA TRIGGER` or `RULE`, `SET session_replication_role`                            | It switches off the ledger and refund guards, or row-level security.                   |
 
@@ -59,7 +59,7 @@ Four interpretations are deliberate, and the owner confirmed them on 2026-12-08:
 
 - **The migration.** `.github/workflows/db-migrate.yml` runs by `workflow_dispatch` only. It has two jobs:
   - A preflight job with no environment. It refuses while the lock file is absent, and picks the environment by ref: `prod` is `database-production`, `dev` is `database-dev`, and any other branch is refused.
-  - A migrate job in that environment. It checks that `DIRECT_URL` names the environment's `DATABASE_PROJECT_REF` variable, because an environment secret falls back to the repository secret of the same name. Then it runs the gate, `migrate deploy`, `migrate status`, `check-db-sidecars.ts`, and the environment's `NETLIFY_BUILD_HOOK_URL`, so the refused build starts again.
+  - A migrate job in that environment. It checks that the project in `DIRECT_URL` equals the environment's `DATABASE_PROJECT_REF` variable (rule 9), because an environment secret falls back to the repository secret of the same name. Then it runs the gate, `migrate deploy`, `migrate status`, `check-db-sidecars.ts`, and the environment's `NETLIFY_BUILD_HOOK_URL`, so the refused build starts again.
 
 - **Expand and contract.** An empty dispatch input applies expand migrations only. Pending `_contract` folders apply only when the input names every one of them, because `migrate deploy` applies everything pending (owner-confirmed 2026-12-08). The DDL gate guarantees that an ordinary folder is expand-only. The meaning of the suffix, and a rename worked through three deploys, are in `migration-tooling-framework.md`, section 1.
 
@@ -142,6 +142,14 @@ Rehearsal 3 found states the gate let through. The owner approved closing them o
 - **A base ref is required in CI.** `check-migrations.ts` fails when migrations exist and it gets none. `db-migrate.yml` passes the head of its last successful run on the branch, so an edit made since the last migration is refused before `migrate deploy` ignores it.
 - **The deploy gate refuses a database that holds tables but no migration history.** `migrate status` describes it like an empty one, and `migrate deploy` then stops with `P3005`.
 
+### 9. The tooling proves which database it is about to touch
+
+An external review on 2026-12-11 found three ways the tooling could act on the wrong database or pass a destructive change. Each was reproduced first.
+
+- **The shadow database has one fixed name.** `migrate diff --from-migrations` wipes its shadow database. With the primary at `127.0.0.1` and the shadow at `localhost`, one database under two names, the check erased a populated table and reported success. `check-migrations.ts` now accepts only a database named `migrations_shadow` on a loopback host, and refuses when `DATABASE_URL` or `DIRECT_URL` has that name. CI and `scripts/dev/db-tier-local.sh` create it.
+- **One parser says which database a URL names.** `scripts/ci/database-target.ts` uses the driver's own parser (`pg-connection-string`), reads the project from a Supabase host or a `postgres.<ref>` user, and reads nothing from a URL whose query moves the target. `db-migrate.yml` refuses unless that project equals `DATABASE_PROJECT_REF`, and the Netlify build refuses when `DATABASE_URL` and `DIRECT_URL` differ.
+- **A `MERGE` that deletes or updates is contract-only.** Its `ON` clause can match every row, and `WHEN NOT MATCHED BY SOURCE THEN DELETE` removes whatever the source lacks, so no reading of its conditions makes it safe.
+
 ## What is deliberately not here
 
 These items belong to later cutover pull requests:
@@ -174,6 +182,8 @@ The history itself, its generator, the `extensions` move and the CI switch lande
 - **The `squawk-action` GitHub Action, and a pinned binary download.** Rejected: the npm package needs no extra action and no hand-kept checksum.
 - **Squawk over the whole history on every run.** Rejected: an applied file cannot be edited, so a new rule in a later Squawk version would fail files nobody may fix.
 - **A hard-coded base such as `origin/prod` in `db-migrate.yml`.** Rejected: it would treat every migration already on `dev` as new, so an edit to one would pass.
+- **Matching `DATABASE_PROJECT_REF` anywhere in the URL.** Superseded by rule 9: a URL of another project with the ref in its password passed.
+- **Comparing the shadow's host and port with the primary's.** Rejected in favour of a fixed name: a forwarded port or a host alias hides that two servers are one.
 - **An optional base ref in CI.** Superseded by rule 8: the script skipped the check silently.
 - **The folder name as the only contract gate (#2721).** Superseded by rule 1.
 - **A push-triggered `db-migrate.yml` with one database secret (#2721).** Superseded by `workflow_dispatch` per database environment with the owner's approval, so a production migration rebuilds production.
