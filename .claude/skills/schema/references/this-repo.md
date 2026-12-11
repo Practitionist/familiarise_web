@@ -124,6 +124,17 @@ it builds from the history; `db-migrate.yml` runs it after every
 A missing object on a fully migrated database means someone changed the
 database outside the history: restore it with a new migration.
 
+Anyone can run it by hand, read-only, against any database: it reads only the
+catalog and the time zone settings, and writes nothing. It connects with
+`DATABASE_URL`, from the shell or from `.env` (a shell value wins), so
+`npm run db:check` checks the dev project from a checkout whose `.env` names
+it, and `DATABASE_URL=<url> npm run db:check` checks any other. It prints one
+of three things:
+
+- `check-db-sidecars: ok (1223 declared objects present — 496 constraints, 678 indexes, 23 triggers, 1 views, 25 functions; session and database time zone UTC)`, exit 0. The counts grow with the history.
+- `check-db-sidecars: FAILED — N of M declared objects are missing from the database:`, then one line per object, such as `- trigger "payment_legs_sum_to_amount" on "PaymentLeg" (declared in prisma/migrations/0_baseline_05_payment_guards)`, and a hint to run `prisma migrate status`; or `check-db-sidecars: FAILED — <time zone problem>` naming its fix. Exit 1.
+- `check-db-sidecars: DATABASE_URL unset — skipping` with a warning, exit 0, when no URL is set. Read the output, not only the exit code.
+
 The database tier also runs the property checks in
 `scripts/db/rehearsal-9-checks.ts` (`__tests__/db/rehearsal-9-checks.db.test.ts`)
 on the history-built database: row-level security on every table with no

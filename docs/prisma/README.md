@@ -163,6 +163,20 @@ the shared server connection and leaks to other clients. The mechanism in full
 is in `.claude/skills/schema/references/this-repo.md`, section "Session time
 zone".
 
+## Checking a database by hand
+
+`npm run db:check` runs `scripts/ci/check-db-sidecars.ts`, the same check CI and
+`db-migrate.yml` run after `migrate deploy`. It is read-only: it reads the
+catalog and the time zone settings and writes nothing, so it is safe against
+either project. It connects with `DATABASE_URL` from the shell or `.env`, so
+`DATABASE_URL=<url> npm run db:check` checks any database. A pass prints
+`check-db-sidecars: ok (<N> declared objects present — …; session and database time zone UTC)`
+and exits 0. A failure prints `check-db-sidecars: FAILED — …` with one line per
+missing object and the migration that declared it, or the time zone problem
+and its fix, and exits 1. With no `DATABASE_URL` it prints a skip warning and
+exits 0, so read the output. It proves what the migrations left; run
+`npx prisma migrate status` beside it to see which migrations ran.
+
 ## Drift
 
 `.github/workflows/db-live-drift.yml` runs daily against the dev project,

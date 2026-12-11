@@ -133,6 +133,7 @@ describe("schema scripts", () => {
     expect(scripts["db:migrate:dev"]).toBe(
       "npx tsx scripts/dev/migrate-dev.ts",
     );
+    expect(scripts["db:check"]).toBe("npx tsx scripts/ci/check-db-sidecars.ts");
   });
 
   it("the reset applied the once-staged block, so nothing is left commented", () => {

@@ -4,7 +4,9 @@
  * renames applied, and its session and database time zone are UTC.
  * `prisma migrate status` proves which migrations ran; this proves what they left.
  *
- * Exits 0 with a warning when DATABASE_URL is unset.
+ * Read-only: it only reads the catalog and the time zone settings. By hand, against
+ * any database: `DATABASE_URL=<url> npm run db:check`. Exits 0 with a warning when
+ * DATABASE_URL is unset.
  */
 // CI writes the secret to .env as a file, and only Next loads that implicitly.
 import "dotenv/config";

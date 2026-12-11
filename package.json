@@ -7,6 +7,7 @@
     "build:analyze": "npm run db:generate && ANALYZE=true next build",
     "db:generate": "prisma generate",
     "db:pull": "prisma db pull",
+    "db:check": "npx tsx scripts/ci/check-db-sidecars.ts",
     "db:migrate:dev": "npx tsx scripts/dev/migrate-dev.ts",
     "db:recompute-ratings": "npx tsx -r dotenv/config scripts/db/recompute-consultant-ratings.ts",
     "novu:sync": "npx tsx -r dotenv/config scripts/novu/sync-workflows.ts",
