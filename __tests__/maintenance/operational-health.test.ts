@@ -442,6 +442,20 @@ describe("digest verdicts on the probe", () => {
         },
       ],
     });
+    // The reason read stays inside the job's own budget.
+    expect(prisma.systemJobExecution.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [
+            {
+              jobName: job.jobName,
+              startedAt: { gte: minutesAgo(job.maxAgeMinutes) },
+              endedAt: minutesAgo(30),
+            },
+          ],
+        }),
+      }),
+    );
   });
 
   it("answers 503 when the digest found the release lag overdue", async () => {

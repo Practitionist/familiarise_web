@@ -35,6 +35,7 @@ function skipCandidates(jobs: readonly JobVerdict[]) {
             jobName: job.jobName,
             tier: job.tier,
             lastSeenAt: job.lastConfigSkipAt,
+            maxAgeMinutes: job.maxAgeMinutes,
           },
         ]
       : [],
@@ -49,15 +50,19 @@ async function promptConfigSkips(
   db: Db,
   skipWhere: Prisma.SystemJobExecutionWhereInput,
   jobs: readonly JobVerdict[],
+  now: Date,
 ) {
   const candidates = skipCandidates(jobs);
   if (candidates.length === 0) return [];
-  // The skip rows the verdicts were dated from, so a skip older than a day keeps its reason.
+  // The skip rows the verdicts were dated from, read back only as far as each job's budget.
   const rows = await db.systemJobExecution.findMany({
     where: {
       ...skipWhere,
       OR: candidates.map((job) => ({
         jobName: job.jobName,
+        startedAt: {
+          gte: new Date(now.getTime() - job.maxAgeMinutes * 60_000),
+        },
         endedAt: new Date(job.lastSeenAt),
       })),
     },
@@ -68,7 +73,10 @@ async function promptConfigSkips(
       skipResultSchema.safeParse(
         rows.find((row) => row.jobName === job.jobName)?.result,
       ).data?.reason ?? null;
-    return isExpectedConfigSkip(reason) ? [] : [{ ...job, reason }];
+    const { jobName, tier, lastSeenAt } = job;
+    return isExpectedConfigSkip(reason)
+      ? []
+      : [{ jobName, tier, reason, lastSeenAt }];
   });
 }
 
@@ -173,6 +181,7 @@ export async function GET(request: NextRequest) {
           prisma,
           configSkipWhere(environment),
           report.jobs,
+          now,
         )
       : [];
     const digest = await readDigestVerdicts(prisma, environment);
