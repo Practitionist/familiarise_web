@@ -140,7 +140,7 @@ Use bounded once-per-run Sentry reports. Native workers use the generic Core SDK
 | OFF                           | Normal admission                                                                                       |
 | DEGRADED                      | Reads remain available; classified money mutations and financial jobs are held                         |
 | OFFLINE                       | Non-exempt traffic and cleanup work are held; webhook/health/admin recovery exemptions remain explicit |
-| Missing/unreadable edge state | Mutations fail closed; it is never silently interpreted as OFF                                         |
+| Missing/unreadable edge state | Money and booking writes fail closed after a one-minute grace; it is never interpreted as OFF          |
 
 Activation requires an explicit phase and reason. OFFLINE setup drains calls and freezes channels in bounded passes, preserves acknowledgements and discount snapshots, and exposes retryable errors/backlog. It does not implicitly cancel bookings. Booking remediation is a separate preview, confirmation and durable request, processed after maintenance admission permits it. Every PATCH, including ETA-only changes, retains an operator reason. ETA expiry never reopens traffic.
 
