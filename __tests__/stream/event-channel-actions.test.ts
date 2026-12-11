@@ -1183,7 +1183,7 @@ describe("Event Channel Actions", () => {
       mockPrisma.collaborator.findMany.mockImplementation(async () => []);
     });
 
-    it("keeps one read in flight across every sync read", async () => {
+    it("keeps one read in flight across the webinar, class, DM and hosted-plan loaders", async () => {
       const { syncUserEventChannels } =
         await import("../../actions/stream/chat/event-channel.action");
 
