@@ -6,7 +6,7 @@
 holds the migrations that build the whole database from nothing, and
 `prisma/migrations/migration_lock.toml` switches the migration tooling on
 (`.claude/skills/schema/references/ci-migrations.md`). The baseline's
-folders were generated, never edited: `scripts/db/cutover-history.ts` wrote them
+folders were generated, never edited: `cutover-history.ts` wrote them
 from `prisma/schema.prisma` and `prisma/sql/`, and CI fails when the two differ.
 
 ## 1. The plan in four sentences
@@ -17,7 +17,7 @@ expression unique indexes, the two overlap exclusion constraints, the money-guar
 triggers and their functions, the `demand` view and the Data API lockdown. At
 the cutover, a database must be buildable from the migration history alone, so
 every one of those statements has to live in exactly one migration. The plan in
-`scripts/db/cutover-migration-plan.ts` names twelve migrations after
+`cutover-migration-plan.ts` names twelve migrations after
 `0_baseline` and says which one owns each of the 491 statements in the eight
 migrated files. A thirteenth turns on row-level security for every table. One
 command generates all fourteen in the shape the DDL gate accepts.
@@ -115,7 +115,7 @@ the pair as a replacement.
 
 ## 5. What enforces the plan
 
-- **`__tests__/db/cutover-migration-plan.test.ts`** (unit tier, every CI run)
+- **`cutover-migration-plan.test.ts`** (unit tier, every CI run)
   checks six things:
   - every statement of today's `prisma/sql` lands in exactly one planned
     migration;
@@ -130,13 +130,13 @@ the pair as a replacement.
     refuses a skipped table that is not a model in `prisma/schema.prisma`;
   - every dollar-quoted body reaches its rendered migration byte for byte;
   - the rendered migrations pass `lintHistory`, the DDL gate, with no exception.
-- **`scripts/db/cutover-rehearsal.ts`** (CI's database job) fails when
+- **`cutover-rehearsal.ts`** (CI's database job) fails when
   `prisma/migrations` is not exactly what `cutover-history.ts` generates, so a
   change to the schema or a sidecar cannot merge without its history.
 - **`__tests__/schema/row-level-security.test.ts`** (unit tier) fails when a
   table the history creates, or a table in `schema.prisma` (join tables
   included), has no `ENABLE ROW LEVEL SECURITY` in the history.
-- **`__tests__/db/cutover-migration-plan.db.test.ts`** (DB tier, Postgres 17 in
+- **`cutover-migration-plan.db.test.ts`** (DB tier, Postgres 17 in
   CI) runs each rendered migration again on the CI database inside its own
   transaction, then rolls it back. This proves the SQL executes as rendered,
   against the schema the history built.
@@ -200,7 +200,7 @@ Two things are left as they are:
 - **The `SystemJobExecution` clean-up** (`WITH ranked_running … UPDATE`) in
   `0_baseline_11_platform_guards` is a no-op on an empty database, and it
   guarantees that the unique index after it can build.
-- **`prisma/sql/known-drift.json` is not SQL** and is not planned. It is read
+- **`known-drift.json` is not SQL** and is not planned. It is read
   by `scripts/ci/check-db-live-drift.ts` and the push preflight, so it goes
   with their rewrite when `db push` is removed.
 
@@ -226,7 +226,7 @@ its whole amount while none is recorded.
 
 ## 8. Rehearsals 1 and 2: build from empty, then diff the catalogs
 
-`scripts/db/cutover-rehearsal.ts` runs both on a throwaway Postgres 17 server
+`cutover-rehearsal.ts` runs both on a throwaway Postgres 17 server
 and refuses any host but `localhost`. It never runs `prisma db push`, and it
 never reads `.env` URLs into Prisma.
 
@@ -251,7 +251,7 @@ never reads `.env` URLs into Prisma.
    - functions, with their `search_path` setting, grants and a hash of the body;
    - views, enums and domains, sequences, and default privileges.
 
-   Every difference not listed in `scripts/db/cutover-rehearsal-allowlist.json`
+   Every difference not listed in `cutover-rehearsal-allowlist.json`
    fails the run, and so does an allowlist entry that matches nothing. An entry
    names the category, the side (`history-only` or `push-only`), the exact line
    and a reason. The file holds three lines, all for the `btree_gist` move:
@@ -289,7 +289,7 @@ zone is a database setting, not a catalog object, so it is not compared.
 Rehearsals 1 and 2 cannot show what Supabase adds: its roles, its default
 privileges, its `extensions` schema and its poolers. Rehearsal 9 builds the
 history on an empty throwaway project and checks those. It is the proof that
-decision 3 waits on. `scripts/db/rehearsal-9-supabase.ts` runs it, the checks
+decision 3 waits on. the retired rehearsal 9 runner runs it, the checks
 are in `scripts/db/rehearsal-9-checks.ts`, and the owner's steps are in the
 runbook (`.claude/skills/schema/references/runbook-cutover.md`, "Rehearsal 9").
 
@@ -401,3 +401,4 @@ runbook. Until it runs, decision 3 is not confirmed.
 - **Hand edits on cutover day.** The plan was one render command followed by four
   edits made by hand. `cutover-history.ts` makes them, so the history can be
   regenerated after any schema change and CI can compare it.
+- **The deleted planning and rehearsal tooling.** `cutover-migration-plan.ts`, `cutover-history.ts`, `cutover-rehearsal.ts`, `cutover-rehearsal-allowlist.json`, `rehearsal-9-supabase.ts`, the two `cutover-migration-plan` test files and `known-drift.json` no longer exist; the baseline folders are committed under `prisma/migrations`, `.github/workflows/db-migrate.yml` builds a project from them, and `npm run db:check` asserts the sidecar objects. Sections 2 to 9 describe how the history was planned, generated and rehearsed, not tooling to run.
