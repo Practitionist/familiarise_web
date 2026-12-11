@@ -208,10 +208,10 @@ export const OnboardingBaseSchema = z.object({
  */
 export const OnboardingConsentSchema = z.object({
   termsAccepted: z.literal(true, {
-    errorMap: () => ({ message: "Accept the terms of service to continue" }),
+    error: "Accept the terms of service to continue",
   }),
   privacyAccepted: z.literal(true, {
-    errorMap: () => ({ message: "Accept the privacy policy to continue" }),
+    error: "Accept the privacy policy to continue",
   }),
   marketingConsent: z.boolean().optional(),
 });
@@ -546,18 +546,18 @@ export function validateOnboardingData(data: unknown):
       success: false;
       error: string;
       /** The raw issues, so the caller can route the first one to its field. */
-      issues: { path: (string | number)[]; message: string }[];
+      issues: { path: PropertyKey[]; message: string }[];
     } {
   const validationResult = OnboardingDataSchema.safeParse(data);
 
   if (!validationResult.success) {
-    const errorMessage = validationResult.error.errors
+    const errorMessage = validationResult.error.issues
       .map((e) => `Field '${e.path.join(".")}': ${e.message}`)
       .join("; ");
     return {
       success: false,
       error: `Invalid input: ${errorMessage}`,
-      issues: validationResult.error.errors.map((e) => ({
+      issues: validationResult.error.issues.map((e) => ({
         path: e.path,
         message: e.message,
       })),

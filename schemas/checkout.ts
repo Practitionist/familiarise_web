@@ -19,7 +19,10 @@ export const BUYER_STATE_REQUIRED_MESSAGE =
   "Select your billing state. It is needed for your GST invoice.";
 
 export const consumerStateCodeSchema = z
-  .string({ required_error: BUYER_STATE_REQUIRED_MESSAGE })
+  .string({
+    error: (issue) =>
+      issue.input === undefined ? BUYER_STATE_REQUIRED_MESSAGE : undefined,
+  })
   .length(2)
   .refine((code) => GST_STATE_CODES.has(code), {
     message: "Not a valid GST state code",
@@ -287,7 +290,7 @@ export const paymentMetadataSchema = z
     appointmentId: z.string(),
     appointmentType: z.string(),
   })
-  .and(z.record(z.string()));
+  .and(z.record(z.string(), z.string()));
 
 // Response schemas
 export const checkoutSuccessResponseSchema = z.object({
