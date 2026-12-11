@@ -53,7 +53,7 @@ For example, an expert whose account ends in 3333 enters a second account at the
 
 If the change was not the payee's, the payee can freeze payouts from the confirm page, and only a platform administrator can lift the freeze. Each payout records the account it was created for and is sent only there, so changing the default afterwards does not redirect an existing payout. On both rails, a payout whose account was submitted again after the payout was created is not sent: it fails, and its earnings go into a batch after the wait.
 
-**The rule the owner decided on 11 December 2026 (planned for the organisation route; issue #3366).** Every submission of payout bank details waits 48 hours before that account can be paid, with the notice and the freeze link, except a payee's first account while no money is owed to them. Today the expert path already waits whenever an account becomes the default. The organisation route (`app/api/organizations/[orgId]/payout-account/route.ts`) decides itself whether a submission is a change and waits only then, which the planned change replaces with an unconditional wait ([decision record](../../decisions/2026-12-11-payout-bank-details-wait-48-hours.md)).
+The owner's decision is in the [payout details record](../../decisions/2026-12-11-payout-bank-details-wait-48-hours.md).
 
 ## What switches live disbursement
 
