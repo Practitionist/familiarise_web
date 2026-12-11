@@ -249,7 +249,7 @@ Database: Appointment + AppointmentOccurrence records created
 
 Worked example. Priya publishes a class of 12 sessions, 2 a week, 60 minutes, from her IST calendar. She picks "Tue and Fri at 19:00, from Tue 1 Dec". The scheduler lists 1, 4, 8, 11, 15… Dec at 19:00 IST (13:30 UTC), and flags 11 Dec as Busy because a 1:1 is booked at 19:00 that day. She moves Fridays to 19:30, the list is clean, and "Schedule 12 sessions" saves 24 half-hour atoms through the allocator.
 
-Three weeks in, with 8 seats sold, she needs evenings back. "Move upcoming sessions" asks for one new time for each of the 6 sessions still 24 hours or more away. She picks "Sat at 10:00", and the 6 sessions move in place. Learners are told and may leave with a full refund until `retimeBy`. Nobody's sessions are cancelled, so no miss is recorded.
+Three weeks in, with 8 seats sold, she needs evenings back. "Move upcoming sessions" asks for one new time for each of the 6 sessions still 24 hours or more away. She picks "Sat at 10:00", and the 6 sessions move in place. Learners are told and may leave with a full refund until `retimeDeadlineAt`. Nobody's sessions are cancelled, so no miss is recorded.
 
 ### 4c. Slot Math
 
@@ -361,7 +361,7 @@ For a class, the same appointment structure is created during allocation (1 appo
 - `platformFee`: `grossAmount x 20%` (from `PAYOUT_CONSTANTS.PLATFORM_FEE_PERCENTAGE`)
 - `consultantShare`: `grossAmount - platformFee` (80%)
 - `status`: PENDING
-- `holdUntil`: `now() + HOLD_PERIOD_HOURS[type]`
+- `holdUntilAt`: `now() + HOLD_PERIOD_HOURS[type]`
 
 **Hold periods** (from `lib/payments/payouts/constants.ts`):
 
@@ -384,7 +384,7 @@ PENDING (in hold) -> READY (hold expired) -> PAID (in payout batch)
 
 | Job                   | Schedule       | What It Does                                                |
 | --------------------- | -------------- | ----------------------------------------------------------- |
-| `release-earnings`    | Hourly         | PENDING -> READY when `holdUntil <= now()`                  |
+| `release-earnings`    | Hourly         | PENDING -> READY when `holdUntilAt <= now()`                |
 | `create-payout-batch` | Monday 8PM UTC | Groups READY earnings by consultant, creates Payout records |
 | `process-payouts`     | Monday 9PM UTC | Sends APPROVED payouts to RazorpayX/Stripe Connect          |
 

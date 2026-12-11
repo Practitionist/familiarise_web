@@ -106,12 +106,12 @@ async function pollWebhookProcessed(
   for (let i = 0; i < maxAttempts; i++) {
     const ev = await prisma.webhookEvent.findUnique({
       where: { eventId },
-      select: { processed: true, error: true },
+      select: { isProcessed: true, error: true },
     });
-    if (ev && (ev.processed || ev.error !== null)) {
+    if (ev && (ev.isProcessed || ev.error !== null)) {
       return {
         settled: true,
-        processed: ev.processed === true && ev.error === null,
+        processed: ev.isProcessed === true && ev.error === null,
         error: ev.error,
       };
     }

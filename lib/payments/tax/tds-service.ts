@@ -187,7 +187,7 @@ const PRIOR_REVERSAL_SELECT = {
   financialYear: true,
   quarter: true,
   tdsDeducted: true,
-  reportedInForm26Q: true,
+  isReportedInForm26Q: true,
   challanNumber: true,
 } as const;
 
@@ -196,7 +196,7 @@ type PriorReversal = {
   financialYear: string;
   quarter: number;
   tdsDeducted: number;
-  reportedInForm26Q: boolean;
+  isReportedInForm26Q: boolean;
   challanNumber: string | null;
 };
 
@@ -227,7 +227,7 @@ async function writeReversalRow(
     where: {
       id: same.id,
       tdsDeducted: same.tdsDeducted,
-      reportedInForm26Q: false,
+      isReportedInForm26Q: false,
       challanNumber: null,
     },
     data: { tdsDeducted: { decrement: tdsToReverse } },
@@ -325,11 +325,11 @@ export async function recordTdsReversal(
   if (tdsToReverse <= 0) return null;
 
   // FY/quarter policy (pending CA sign-off): an unfiled original is corrected in
-  // place (copy its FY+quarter); a filed original (reportedInForm26Q) is adjusted
+  // place (copy its FY+quarter); a filed original (isReportedInForm26Q) is adjusted
   // against the current quarter's liability (IST-aware now), since a correction
   // statement for a filed quarter is a manual CA action, not an automated rewrite.
   const filed =
-    original.reportedInForm26Q === true || Boolean(original.challanNumber);
+    original.isReportedInForm26Q === true || Boolean(original.challanNumber);
   const financialYear = filed
     ? getIndianFinancialYear()
     : original.financialYear;
@@ -516,7 +516,7 @@ export async function recordOrgTdsReversal(
   // original is corrected in place; a filed one is adjusted against the current
   // quarter, because a correction statement for a filed quarter is a manual CA
   // action rather than an automated rewrite.
-  const filed = original.reportedInForm26Q === true;
+  const filed = original.isReportedInForm26Q === true;
   const financialYear = filed
     ? getIndianFinancialYear()
     : original.financialYear;
@@ -580,7 +580,7 @@ export async function getTDSSummary(financialYear: string) {
   });
 
   const unfiled = await prisma.tDSRecord.count({
-    where: { financialYear, reportedInForm26Q: false },
+    where: { financialYear, isReportedInForm26Q: false },
   });
 
   return {

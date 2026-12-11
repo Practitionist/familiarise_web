@@ -412,7 +412,7 @@ model SupportCase {
   closedAt               DateTime? @db.Timestamptz(3)
   deletedAt              DateTime? @db.Timestamptz(3)
   firstAgentReplyAt      DateTime? @db.Timestamptz(3)
-  awaitingUserSince      DateTime? @db.Timestamptz(3)
+  awaitingUserSinceAt      DateTime? @db.Timestamptz(3)
   pausedSeconds          Int       @default(0)
 
   messageSeq    Int       @default(0)
@@ -585,9 +585,9 @@ model SupportFinancialRecommendation {
   decidedById     String?
   decidedBy       User?       @relation("SupportRecommendationDecider", fields: [decidedById], references: [id], onDelete: Restrict)
   decisionReason  String?     @db.Text
-  approved        Boolean?
+  isApproved        Boolean?
   /// Marks the funded seat REFUNDED once the refund is sent (no session or recording access; group seats resell); never cancels the booking or its sessions.
-  releaseSeat     Boolean     @default(false)
+  releasesSeat     Boolean     @default(false)
   /// Subscription sessions this remedy removes from the plan when approved
   /// (Subscription.sessionsRefunded); null = a money-only remedy.
   sessionsRemoved Int?
@@ -1402,7 +1402,7 @@ model Membership {
   /// membership sets this flag, the consultant's independent (non-org-owned)
   /// plans cannot be booked — see lib/payments/checkout/pricing.ts. The "hide" half (filtering those
   /// plans out of marketplace listings) remains future work per the ADR.
-  exclusiveEngagement Boolean @default(false)
+  isExclusive Boolean @default(false)
 
   // Entitlement tracking
   programAssignments ProgramAssignment[]
@@ -2095,7 +2095,7 @@ model OrganizationPayoutAccount {
   version    Int                    @default(1)
 
   /// Mint skips this account until then; stamped when the destination changes.
-  payoutsAllowedAfter DateTime? @db.Timestamptz(3)
+  payoutsAllowedFromAt DateTime? @db.Timestamptz(3)
   /// The org froze payouts from the change email; only an admin clears it.
   payoutsFrozenAt     DateTime? @db.Timestamptz(3)
 
@@ -2142,7 +2142,7 @@ model OrganizationEarnings {
   expertBpsApplied   Int?    @map("consultantBpsApplied")
 
   status        EarningStatus
-  holdUntil     DateTime?      @db.Timestamptz(3)
+  holdUntilAt     DateTime?      @db.Timestamptz(3)
   // The status the first active EarningsHold froze; the last release restores it.
   preHoldStatus EarningStatus? @map("preDisputeStatus")
   holds         EarningsHold[]
@@ -2217,7 +2217,7 @@ model OrganizationPayout {
   /// Fund account the first send was addressed to, stamped once with debitAccountHash by its transaction;
   /// the operator's bind and every retry compare against it, never the account row as it reads now.
   sentFundAccountId     String?
-  mustPayByDate         DateTime?           @db.Timestamptz(3) // derived from MSME 15/45-day rule
+  mustPayByAt         DateTime?           @db.Timestamptz(3) // derived from MSME 15/45-day rule
   failureReason              String?
   /// Sends attempted after the first. `retryStagedOrgPayout` increments it by compare-and-set to
   /// record each retry in place; the stuck-payout job reads it against
@@ -2336,7 +2336,7 @@ model OrganizationInvoice {
   // GST
   hsnCode       String  @default("999293") @db.VarChar(8)
   placeOfSupply String? @db.VarChar(2)
-  reverseCharge Boolean @default(false)
+  isReverseCharge Boolean @default(false)
   lutNumber     String? // zero-rated exports
 
   // The parties as they stood on the day of issue; every reader prints these, never live data.
@@ -3067,7 +3067,7 @@ model LedgerReconciliationReport {
   // expectedPaise, actualPaise, deltaPaise, details }. Empty array when
   // clean.
   findings      Json
-  ok            Boolean
+  isBalanced            Boolean
   // ms for the full reconcile run — useful for tracking whether the
   // auditor itself is getting slow enough to need partitioning.
   durationMs    Int
@@ -3076,7 +3076,7 @@ model LedgerReconciliationReport {
   triggeredById String?
 
   @@index([runAt])
-  @@index([ok, runAt])
+  @@index([isBalanced, runAt])
   @@map("ledger_reconciliation_reports")
 }
 
@@ -3263,7 +3263,7 @@ model ExpertProfile {
   bookingMode          BookingMode @default(INSTANT)
   // #1703 D4 — the pause toggle and the optional open-PENDING cap (null = off);
   // the request route refuses with a typed 409 when either bites.
-  acceptingRequests    Boolean     @default(true)
+  isAcceptingRequests    Boolean     @default(true)
   maxOpenRequests      Int?
   /// The most distinct buyers with a live 1:1 plan this expert takes at once;
   /// null = no limit. Private: public surfaces get only a "fully booked" flag.
@@ -4348,7 +4348,7 @@ model Webinar {
   maxParticipants Int?
 
   /// Set by a host re-time: attendees may leave with a full refund until then.
-  retimeBy DateTime? @db.Timestamptz(3)
+  retimeDeadlineAt DateTime? @db.Timestamptz(3)
 
   webinarPlan   WebinarPlan @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   webinarPlanId String
@@ -4489,7 +4489,7 @@ model Class {
   feedbackSummary String? @db.Text
 
   /// Set by a host re-time: attendees may leave with a full refund until then.
-  retimeBy DateTime? @db.Timestamptz(3)
+  retimeDeadlineAt DateTime? @db.Timestamptz(3)
 
   classPlan   ClassPlan @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   classPlanId String
@@ -5805,7 +5805,7 @@ model DigitalProductDownload {
   asset      DigitalProductAsset    @relation(fields: [assetId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   assetId    String
   // A playback grant rather than a file download.
-  streamed   Boolean                @default(false)
+  isStreamed   Boolean                @default(false)
   createdAt  DateTime               @default(now()) @db.Timestamptz(3)
 
   @@index([purchaseId, createdAt])
@@ -6431,7 +6431,7 @@ model Dispute {
   // genuinely do not know their submission time, and the UI says so rather
   // than inventing one.
   evidenceSubmittedAt DateTime?      @db.Timestamptz(3)
-  dueBy               DateTime?      @db.Timestamptz(3) // Deadline to respond to dispute
+  dueAt               DateTime?      @db.Timestamptz(3) // Deadline to respond to dispute
   isChargeRefundable  Boolean        @default(true)
 
   payment   Payment @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
@@ -6448,7 +6448,7 @@ model Dispute {
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([status])
-  @@index([dueBy])
+  @@index([dueAt])
   @@index([paymentId, status])
   @@index([assignedToUserId])
   // Finance date-range exports + evidence-deadline sweeps.
@@ -6529,7 +6529,7 @@ model ExpertEarnings {
   /// #1569 — max(capture time, last live occurrence endsAt) + the hold hours;
   /// recomputed when a reschedule moves the call. #1766 — NULL = tranche not
   /// yet delivered; stamped by the completion path.
-  holdUntil            DateTime?      @db.Timestamptz(3)
+  holdUntilAt            DateTime?      @db.Timestamptz(3)
   paidAt               DateTime?      @db.Timestamptz(3)
   // The status the first active EarningsHold froze; the last release restores it.
   preHoldStatus        EarningStatus? @map("preDisputeStatus")
@@ -6551,7 +6551,7 @@ model ExpertEarnings {
   // DISTINCT sidecar unique consultant_earnings_occurrence_key in prisma/sql;
   // no @@unique/@@index on that set here (#1268, #1766).
   @@index([expertProfileId, status])
-  @@index([status, holdUntil])
+  @@index([status, holdUntilAt])
   @@index([payoutId])
   @@index([paymentId])
   @@map("ConsultantEarnings")
@@ -6634,7 +6634,7 @@ model ExpertPayout {
   // MSME 43B(h) settlement deadline; mirrors OrganizationPayout. #776 — the
   // consultant is the supplier here, so the deadline derives from the
   // consultant's own msmeStatus/writtenAgreement, not the buyer org's.
-  mustPayByDate DateTime? @db.Timestamptz(3)
+  mustPayByAt DateTime? @db.Timestamptz(3)
 
   // Processing
   failureReason String?
@@ -6718,7 +6718,7 @@ model PayoutAccount {
   isDefault  Boolean @default(false)
 
   /// Mint skips this account as the default until then; stamped when the default changes.
-  payoutsAllowedAfter DateTime? @db.Timestamptz(3)
+  payoutsAllowedFromAt DateTime? @db.Timestamptz(3)
   /// The payee froze payouts from the change email; only an admin clears it.
   payoutsFrozenAt     DateTime? @db.Timestamptz(3)
 
@@ -6744,9 +6744,9 @@ model ExpertTaxInfo {
   expertProfileId  String         @unique @map("consultantProfileId")
   panEncrypted     Bytes? // AES-256-GCM encrypted PAN. Format: [12B IV][ciphertext][16B auth tag]
   panLast4         String?        @db.VarChar(4) // Cleartext last 4 chars for masked display
-  panVerified      Boolean        @default(false)
+  isPanVerified      Boolean        @default(false)
   gstin            String? @db.VarChar(15) // GSTIN for registered consultants
-  gstinVerified    Boolean        @default(false)
+  isGstinVerified    Boolean        @default(false)
   country          String         @default("IN") @db.VarChar(2) // ISO 3166-1 alpha-2
   isIndianResident Boolean        @default(true)
   /// #1132 — limb 1 of the 194-O ₹5L exemption: only INDIVIDUAL/HUF get a
@@ -6793,7 +6793,7 @@ model TDSRecord {
   isReversal Boolean @default(false)
 
   // Filing status
-  reportedInForm26Q Boolean   @default(false)
+  isReportedInForm26Q Boolean   @default(false)
   form26QFilingDate DateTime? @db.Date
 
   // PM-24 — TRACES filing artifacts (#676). Schema frozen now; population
@@ -6834,7 +6834,7 @@ model TDSRecord {
   @@unique([expertProfileId, financialYear, quarter, payoutId, isReversal])
   @@unique([organizationId, financialYear, quarter, orgPayoutId, isReversal])
   @@index([financialYear, quarter])
-  @@index([reportedInForm26Q])
+  @@index([isReportedInForm26Q])
   @@index([payoutId])
   @@index([orgPayoutId])
 }
@@ -6998,7 +6998,7 @@ model TdsAdjustment {
   amountPaise   BigInt
   reason        String?
 
-  reportedInForm26Q Boolean @default(false)
+  isReportedInForm26Q Boolean @default(false)
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 
@@ -7047,7 +7047,7 @@ model IdempotencyRecord {
   completedAt DateTime? @db.Timestamptz(3)
   /// Lease on an in-flight key. Reserved: nothing writes or reads it yet; the
   /// claim still uses expiresAt.
-  lockedUntil DateTime? @db.Timestamptz(3)
+  lockedUntilAt DateTime? @db.Timestamptz(3)
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   /// Swept by the cleanup-auth-tokens cron; 24h is longer than any client
@@ -7065,7 +7065,7 @@ model WebhookEvent {
   eventType   String
   payload     Json
   signature   String?
-  processed   Boolean   @default(false)
+  isProcessed   Boolean   @default(false)
   processedAt DateTime? @db.Timestamptz(3)
   error       String?
   receivedAt  DateTime  @default(now()) @db.Timestamptz(3)
@@ -7084,7 +7084,7 @@ model WebhookEvent {
   deferCount  Int       @default(0)
 
   @@index([provider])
-  @@index([processed])
+  @@index([isProcessed])
   @@index([eventType])
   @@index([receivedAt])
 }
@@ -7274,7 +7274,7 @@ model ReferralCreditUsage {
 model ReferralProgramConfig {
   id                        String   @id @default("singleton")
   isActive                  Boolean  @default(true)
-  paused                    Boolean  @default(false)
+  isPaused                    Boolean  @default(false)
   // 0 = programme effectively off until ops sets a budget.
   monthlyBudgetPaise        BigInt   @default(0)
   currentPeriod             String   @default("") // "YYYY-MM" of the active budget window
@@ -7708,12 +7708,10 @@ enum ModerationActionType {
   USER_BANNED
   PROFILE_UNVERIFIED
   NO_ACTION
-  // #1270 — the inverse of USER_BANNED. A permanent ban deactivates the target
-  // on Stream, and nothing ever undid that, so a reversed ban left an account
-  // that could sign in but never chat again. Recording the reversal here keeps
+  // The inverse of USER_BANNED: it reactivates the target on Stream, and keeps
   // the whole enforcement history on one report.
   USER_REINSTATED
-  // #1562 — direct staff acts on reviews and feedback that have no report behind them.
+  // Direct staff acts on reviews and feedback that have no report behind them.
   REVIEW_REMOVED
   REVIEW_REPLY_REMOVED
   REVIEW_EXCLUDED_FROM_AGGREGATE
@@ -8279,7 +8277,7 @@ model NotificationOutbox {
   transactionId  String                 @unique
   entityRef      String?
   // #1654 — quiet-hours / zoned deferral: the relay skips the row until this instant.
-  notBefore      DateTime?              @db.Timestamptz(3)
+  notBeforeAt      DateTime?              @db.Timestamptz(3)
   status         OutboxStatus           @default(PENDING)
   attempts       Int                    @default(0)
   nextRetryAt    DateTime?              @db.Timestamptz(3)

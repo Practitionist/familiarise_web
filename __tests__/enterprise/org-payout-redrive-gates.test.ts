@@ -322,7 +322,7 @@ function addPayout(id: string, over: Row = {}): Row {
     orgPayoutAccount: {
       status: "VERIFIED",
       razorpayFundAccountId: "fa_org",
-      payoutsAllowedAfter: null,
+      payoutsAllowedFromAt: null,
       payoutsFrozenAt: null,
       updatedAt: new Date(Date.now() - 72 * HOUR),
     },
@@ -1131,7 +1131,7 @@ describe("before the claim, a refusing account check fails the payout", () => {
     [
       "changed after mint",
       {
-        payoutsAllowedAfter: new Date(
+        payoutsAllowedFromAt: new Date(
           Date.now() - 2 * HOUR + PAYOUT_ACCOUNT_COOLING_OFF_MS,
         ),
       },
@@ -1181,7 +1181,7 @@ describe("before the claim, a refusing account check fails the payout", () => {
     [
       "an account change",
       (a: Row) => {
-        a.payoutsAllowedAfter = new Date(
+        a.payoutsAllowedFromAt = new Date(
           Date.now() + PAYOUT_ACCOUNT_COOLING_OFF_MS,
         );
       },
@@ -1361,7 +1361,7 @@ const changes: Array<[string, (a: Row) => void]> = [
   [
     "an account change",
     (a) => {
-      a.payoutsAllowedAfter = new Date(
+      a.payoutsAllowedFromAt = new Date(
         Date.now() + PAYOUT_ACCOUNT_COOLING_OFF_MS,
       );
     },

@@ -26,7 +26,7 @@ const update = jest.fn(
     id: args.where.id,
     runAt: new Date(),
     durationMs: 0,
-    ok: false,
+    isBalanced: false,
   }),
 );
 
@@ -50,7 +50,7 @@ const models: Record<string, unknown> = {
       id: "rep_1",
       runAt: new Date(),
       durationMs: 0,
-      ok: false,
+      isBalanced: false,
     }),
     update,
   }),

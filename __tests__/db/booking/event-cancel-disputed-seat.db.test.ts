@@ -727,7 +727,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
         expertSharePaise: BigInt(640_000),
         cycleOrdinal: 0,
         status: "PENDING",
-        holdUntil: null,
+        holdUntilAt: null,
       },
     });
 
@@ -1283,7 +1283,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
         expertSharePaise: BigInt(640_000),
         cycleOrdinal: 0,
         status: "PENDING",
-        holdUntil: null,
+        holdUntilAt: null,
       },
     });
     await handleDisputeUpdated(seat.disputeId, "lost", null, null, TAKEN);

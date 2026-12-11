@@ -321,7 +321,7 @@ describe("the consultant rail", () => {
         platformFeePaise: BigInt(PRICE - SHARE),
         expertSharePaise: BigInt(SHARE),
         status: "READY",
-        holdUntil: new Date(Date.now() - 60_000),
+        holdUntilAt: new Date(Date.now() - 60_000),
       },
       select: { id: true },
     });
@@ -509,7 +509,7 @@ describe("the organisation rail", () => {
         orgSharePaise: BigInt(SHARE),
         expertSharePaise: BigInt(0),
         status: "READY",
-        holdUntil: null,
+        holdUntilAt: null,
       },
       select: { id: true },
     });

@@ -171,10 +171,10 @@ export async function getOperatorPayouts(
         _count: { select: { earnings: true } },
       },
       // #863 — MSME §43B(h): pay micro/small vendors within their statutory
-      // window first. Order by mustPayByDate ascending (soonest deadline on top,
+      // window first. Order by mustPayByAt ascending (soonest deadline on top,
       // nulls last), then newest. Gives ops a due-date-first work queue.
       orderBy: [
-        { mustPayByDate: { sort: "asc", nulls: "last" } },
+        { mustPayByAt: { sort: "asc", nulls: "last" } },
         { createdAt: "desc" },
         { id: "asc" },
       ],
@@ -206,7 +206,7 @@ export async function getOperatorPayouts(
       failureReason: p.failureReason,
       createdAt: p.createdAt,
       // #863 — MSME statutory pay-by date (null for non-MSME vendors).
-      mustPayByDate: p.mustPayByDate,
+      mustPayByAt: p.mustPayByAt,
     })),
     stats,
     pagination: {

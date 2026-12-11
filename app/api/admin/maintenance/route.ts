@@ -247,10 +247,10 @@ async function startMaintenance(request: NextRequest) {
     const urgentDisputes = await prisma.dispute.findMany({
       where: {
         status: { in: ["NEEDS_RESPONSE", "WARNING_NEEDS_RESPONSE"] },
-        dueBy: { gte: new Date(), lte: bufferEnd },
+        dueAt: { gte: new Date(), lte: bufferEnd },
       },
-      select: { id: true, dueBy: true, amountPaise: true },
-      orderBy: { dueBy: "asc" },
+      select: { id: true, dueAt: true, amountPaise: true },
+      orderBy: { dueAt: "asc" },
     });
     if (urgentDisputes.length > 0) {
       return NextResponse.json(

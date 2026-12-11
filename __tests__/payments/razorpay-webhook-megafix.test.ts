@@ -448,7 +448,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         paymentId: "pay_shared",
         status: "HELD",
         preHoldStatus: "READY",
-        holdUntil: null,
+        holdUntilAt: null,
       });
       for (const sourceRef of ["disp_row_1", "disp_row_2"]) {
         holds.holds.push({

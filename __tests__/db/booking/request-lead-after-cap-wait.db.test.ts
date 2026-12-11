@@ -250,7 +250,7 @@ describe("a priced 1:1 request that waits", () => {
       await publishEveryHour(host);
       await prisma.expertProfile.update({
         where: { id: host.expertProfileId },
-        data: { acceptingRequests: true, bookingMode: "REQUEST" },
+        data: { isAcceptingRequests: true, bookingMode: "REQUEST" },
       });
       const plan = await prisma.consultationPlan.create({
         data: {

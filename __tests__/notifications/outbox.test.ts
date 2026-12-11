@@ -120,7 +120,7 @@ function row(overrides: Partial<StagedTrigger> = {}): StagedTrigger {
     transactionId: `appointment-booked:${"a".repeat(32)}`,
     attempts: 0,
     status: "PENDING",
-    notBefore: null,
+    notBeforeAt: null,
     firstAttemptAt: null,
     ...overrides,
   };
@@ -279,9 +279,9 @@ describe("stageTrigger + attemptTrigger", () => {
     });
   });
 
-  it("holds a row whose notBefore is in the future for the drain", async () => {
+  it("holds a row whose notBeforeAt is in the future for the drain", async () => {
     const result = await attemptTrigger(
-      row({ notBefore: new Date(Date.now() + 60 * 60 * 1000) }),
+      row({ notBeforeAt: new Date(Date.now() + 60 * 60 * 1000) }),
     );
 
     expect(result).toMatchObject({ success: true, outcome: "PENDING" });
@@ -1127,7 +1127,7 @@ describe("runNotificationDrainTick", () => {
           { status: "RETRY", nextRetryAt: { lte: now } },
         ],
       },
-      { OR: [{ notBefore: null }, { notBefore: { lte: now } }] },
+      { OR: [{ notBeforeAt: null }, { notBeforeAt: { lte: now } }] },
     ],
   };
 

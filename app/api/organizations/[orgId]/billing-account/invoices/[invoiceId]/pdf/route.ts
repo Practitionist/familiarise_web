@@ -137,7 +137,7 @@ export async function GET(
       hsnCode: invoice.hsnCode,
       placeOfSupply: invoice.placeOfSupply,
       gstin: parties.buyer.gstin,
-      reverseCharge: invoice.reverseCharge,
+      reverseCharge: invoice.isReverseCharge,
       issuedAt: invoice.issuedAt,
       dueDate: invoice.dueDate,
       paidAt: invoice.paidAt,

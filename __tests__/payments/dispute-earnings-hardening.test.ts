@@ -184,7 +184,7 @@ interface DisputeRow {
   paymentId: string;
   evidence?: unknown;
   paymentGateway?: string;
-  dueBy?: Date | null;
+  dueAt?: Date | null;
   updatedAt?: Date;
 }
 
@@ -193,7 +193,7 @@ interface ConsultantEarningRow {
   paymentId: string;
   status: EarningStatus;
   preHoldStatus?: EarningStatus | null;
-  holdUntil?: Date | null;
+  holdUntilAt?: Date | null;
   expertSharePaise: number;
   refundedShareAmount: number;
   expertProfileId: string;
@@ -207,7 +207,7 @@ interface OrgEarningRow {
   paymentId: string;
   status: EarningStatus;
   preHoldStatus?: EarningStatus | null;
-  holdUntil?: Date | null;
+  holdUntilAt?: Date | null;
   orgSharePaise: number;
   refundedAmountPaise: number;
   organizationId: string;
@@ -442,7 +442,7 @@ function ce(
     paymentId: "pay_db_1",
     status: "READY",
     preHoldStatus: null,
-    holdUntil: null,
+    holdUntilAt: null,
     expertSharePaise: 8_000,
     refundedShareAmount: 0,
     expertProfileId: "cp_1",
@@ -458,7 +458,7 @@ function oe(
     paymentId: "pay_db_1",
     status: "READY",
     preHoldStatus: null,
-    holdUntil: null,
+    holdUntilAt: null,
     orgSharePaise: 2_000,
     refundedAmountPaise: 0,
     organizationId: "org_1",
@@ -657,7 +657,7 @@ describe("FIN-08 — the poll and the webhook settle a verdict identically", () 
       status: "lost",
       evidence: {},
       isChargeRefundable: false,
-      dueBy: undefined,
+      dueAt: undefined,
       paymentId: "pay_charge_1",
       amountDeductedPaise: 5_000,
     });

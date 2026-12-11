@@ -46,7 +46,7 @@ const plan = {
     userId: "cons-user",
     deletedAt: null,
     verificationStatus: "VERIFIED",
-    acceptingRequests: true,
+    isAcceptingRequests: true,
     user: { id: "cons-user", timezone: "Asia/Kolkata" },
   },
 };
@@ -162,7 +162,7 @@ it("a pause flipped while the order is minted is refused by the commit, which to
             ...plan,
             expertProfile: {
               ...plan.expertProfile,
-              acceptingRequests: false,
+              isAcceptingRequests: false,
             },
           }
         : plan,

@@ -311,7 +311,7 @@ async function createVerifiedAccount(
     });
     return { account: created, stamp: next };
   });
-  if (stamp.payoutsAllowedAfter) {
+  if (stamp.payoutsAllowedFromAt) {
     await emailPayoutAccountChanged([payeeUserId], consultantPayoutFreezeUrl());
   }
   return { status: "verified", account };

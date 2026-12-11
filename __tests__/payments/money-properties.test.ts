@@ -278,7 +278,7 @@ describe("allocateCycleClawback", () => {
         expertSharePaise: r.share,
         refundedShareAmount: Math.floor(r.share * r.refundedFrac),
         status: r.status,
-        holdUntil: r.undelivered ? null : new Date("2026-01-01T00:00:00Z"),
+        holdUntilAt: r.undelivered ? null : new Date("2026-01-01T00:00:00Z"),
       })),
     );
 

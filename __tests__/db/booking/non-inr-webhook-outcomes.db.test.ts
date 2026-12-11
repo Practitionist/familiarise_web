@@ -40,13 +40,13 @@ async function deliver(event: string, payload: Record<string, unknown>) {
   );
   const row = await prisma.webhookEvent.findUniqueOrThrow({
     where: { eventId },
-    select: { processed: true, error: true, deferCount: true },
+    select: { isProcessed: true, error: true, deferCount: true },
   });
   return { ...row, terminal: isTerminalWebhookError(row.error) };
 }
 
-const DEAD_LETTERED = { processed: false, terminal: true, deferCount: 0 };
-const WAITING = { processed: false, error: null, deferCount: 1 };
+const DEAD_LETTERED = { isProcessed: false, terminal: true, deferCount: 0 };
+const WAITING = { isProcessed: false, error: null, deferCount: 1 };
 
 const refundPayload = (over: Record<string, unknown>) => ({
   refund: {
@@ -232,7 +232,7 @@ describe("a speed change whose refund has no row", () => {
     }
     for (const currency of ["usd", undefined]) {
       expect(await speedChange({ payment_id, currency })).toMatchObject({
-        processed: true,
+        isProcessed: true,
         error: null,
       });
     }
@@ -271,7 +271,7 @@ describe("a USD refund whose capture may still be parked waits", () => {
       },
     });
     expect(await deliver("refund.processed", event)).toMatchObject({
-      processed: true,
+      isProcessed: true,
       error: null,
     });
     expect(
@@ -298,7 +298,7 @@ describe("a capture's currency code", () => {
         "payment.captured",
         capturePayload({ order_id: orderId, currency }),
       ),
-    ).toMatchObject({ processed: true, error: null });
+    ).toMatchObject({ isProcessed: true, error: null });
     expect(await topUpStatus(topUpId)).toBe("CONFIRMED");
   });
 

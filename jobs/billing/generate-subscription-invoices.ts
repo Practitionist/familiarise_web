@@ -286,7 +286,7 @@ async function generateSubscriptionInvoices(
                 buyerCountry !== "IN" || parties.buyerStateCode
                   ? gst.placeOfSupply
                   : null,
-              reverseCharge: gst.reverseCharge,
+              isReverseCharge: gst.reverseCharge,
               lutNumber: lutNumberForSupply(gst.reason, issuedAt),
               ...parties,
               lineItems: {

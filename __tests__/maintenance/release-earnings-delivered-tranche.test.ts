@@ -66,7 +66,7 @@ function planPayment(over: Row = {}): Row {
 const earning = (id: string, payment: Row, over: Row = {}): Row => ({
   id,
   status: "PENDING",
-  holdUntil: PAST,
+  holdUntilAt: PAST,
   cycleOrdinal: null,
   expertSharePaise: 80_000,
   expertProfile: { user: { name: "C", email: "c@x" } },
@@ -79,13 +79,13 @@ function seed(payment: Row, extra: Row[] = []) {
     0,
     expertEarnings.rows.length,
     earning("delivered", payment, { cycleOrdinal: 0 }),
-    earning("undelivered", payment, { cycleOrdinal: 1, holdUntil: null }),
+    earning("undelivered", payment, { cycleOrdinal: 1, holdUntilAt: null }),
     ...extra,
   );
   organizationEarnings.rows.splice(0, organizationEarnings.rows.length, {
     id: "plan_org",
     status: "PENDING",
-    holdUntil: PAST,
+    holdUntilAt: PAST,
     orgSharePaise: 10_000,
     organization: { name: "Host org" },
     payment,
@@ -190,7 +190,7 @@ it("the claim keeps a tranche whose stamp a void cleared after the read", async 
     const read = expertEarnings.rows
       .filter((r) => r.id === "delivered")
       .map((r) => ({ ...r }));
-    expertEarnings.rows[0].holdUntil = null;
+    expertEarnings.rows[0].holdUntilAt = null;
     return read;
   });
 

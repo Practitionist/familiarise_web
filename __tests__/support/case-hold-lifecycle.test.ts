@@ -53,7 +53,7 @@ const existing = {
   problemCaseId: null,
   appealOfDecisionId: null,
   appealOfModerationActionId: null,
-  awaitingUserSince: null,
+  awaitingUserSinceAt: null,
   pausedSeconds: 0,
   resolvedAt: null,
   externalRequesterEmail: null,

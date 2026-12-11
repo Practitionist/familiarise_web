@@ -51,7 +51,7 @@ export const consultantPublicScalars = {
   scheduleType: true,
   // #1703 D1/D4 — how the consultant takes bookings; not PII.
   bookingMode: true,
-  acceptingRequests: true,
+  isAcceptingRequests: true,
   maxOpenRequests: true,
   isIndependent: true,
   createdAt: true,
@@ -182,7 +182,7 @@ export const consultantPublicApiSchema = z
     learnersHelpedCount: z.number().nullish(),
     scheduleType: z.string().nullish(),
     bookingMode: z.string().nullish(),
-    acceptingRequests: z.boolean().nullish(),
+    isAcceptingRequests: z.boolean().nullish(),
     maxOpenRequests: z.number().int().nullish(),
     isIndependent: z.boolean().nullish(),
     createdAt: z.union([z.string(), z.date()]).optional(),

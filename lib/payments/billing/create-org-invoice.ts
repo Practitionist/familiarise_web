@@ -255,7 +255,7 @@ export async function createOrgInvoice(
       totalPaise: gst.totalPaise,
       hsnCode: gst.hsnCode,
       placeOfSupply: gst.placeOfSupply,
-      reverseCharge: gst.reverseCharge,
+      isReverseCharge: gst.reverseCharge,
       ...parties,
       lutNumber: lutNumberForSupply(gst.reason, issuedAt),
       irpStatus: "PENDING",

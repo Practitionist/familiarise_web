@@ -1196,7 +1196,7 @@ async function settleEndedPlan(
               await tx.supportFinancialRecommendation.findFirst({
                 where: {
                   payment: { appointmentId },
-                  approved: true,
+                  isApproved: true,
                   voidedAt: null,
                   sessionsRemoved: { not: null },
                   OR: [

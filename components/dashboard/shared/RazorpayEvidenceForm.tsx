@@ -39,14 +39,14 @@ const SUMMARY_MAX = 1000;
 
 const without = (list: Doc[], id: string) => list.filter((d) => d.id !== id);
 
-function useCountdown(dueBy: string | null): string | null {
+function useCountdown(dueAt: string | null): string | null {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(t);
   }, []);
-  if (!dueBy) return null;
-  const ms = new Date(dueBy).getTime() - now;
+  if (!dueAt) return null;
+  const ms = new Date(dueAt).getTime() - now;
   if (ms <= 0) return "The evidence deadline has passed.";
   const days = Math.floor(ms / 86_400_000);
   const hours = Math.floor((ms % 86_400_000) / 3_600_000);
@@ -66,16 +66,16 @@ async function readError(res: Response, fallback: string): Promise<string> {
  */
 export function RazorpayEvidenceForm({
   disputeId,
-  dueBy,
+  dueAt,
   queryKey,
 }: Readonly<{
   disputeId: string;
-  dueBy: string | null;
+  dueAt: string | null;
   queryKey: readonly unknown[];
 }>) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const countdown = useCountdown(dueBy);
+  const countdown = useCountdown(dueAt);
   const [docs, setDocs] = useState<Docs>(EMPTY);
   const [otherType, setOtherType] = useState("");
   const [summary, setSummary] = useState("");

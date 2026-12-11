@@ -35,7 +35,7 @@ const earning = (
   over: Partial<EarningRowInput> = {},
 ): EarningRowInput => ({
   status,
-  holdUntil: IN_5D,
+  holdUntilAt: IN_5D,
   expertSharePaise: 80_000,
   refundedShareAmount: 0,
   ...over,
@@ -95,12 +95,12 @@ describe("deriveEarningPresentation — every EarningStatus lands in one bucket"
     expect(held.line).toBe("On hold — payment under review");
     expect(held.bucket).toBe("PENDING");
     expect(
-      deriveEarningPresentation(earning("PENDING", { holdUntil: null }), LIVE)
+      deriveEarningPresentation(earning("PENDING", { holdUntilAt: null }), LIVE)
         .line,
     ).toBe("available after your sessions");
     expect(
       deriveEarningPresentation(
-        earning("PENDING", { holdUntil: "2026-09-01T00:00:00Z" }),
+        earning("PENDING", { holdUntilAt: "2026-09-01T00:00:00Z" }),
         LIVE,
       ).line,
     ).toBe("releasing shortly");
@@ -208,16 +208,16 @@ describe("nextPayoutCopy and the tile sums", () => {
     expect(
       nextClearDate(
         [
-          earning("PENDING_TRUST", { holdUntil: IN_2D }),
-          earning("PENDING", { holdUntil: "2026-09-19T00:00:00Z" }),
-          earning("HELD", { holdUntil: null }),
+          earning("PENDING_TRUST", { holdUntilAt: IN_2D }),
+          earning("PENDING", { holdUntilAt: "2026-09-19T00:00:00Z" }),
+          earning("HELD", { holdUntilAt: null }),
           earning("PENDING"),
         ],
         NOW,
       ),
     ).toEqual(IN_5D);
     expect(
-      nextClearDate([earning("PENDING_TRUST", { holdUntil: IN_2D })], NOW),
+      nextClearDate([earning("PENDING_TRUST", { holdUntilAt: IN_2D })], NOW),
     ).toBeNull();
   });
 

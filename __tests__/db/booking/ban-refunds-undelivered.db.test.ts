@@ -116,7 +116,7 @@ async function seedPlan(shape: {
         expertSharePaise: BigInt(240_000),
         cycleOrdinal,
         status: "PENDING",
-        holdUntil:
+        holdUntilAt:
           cycleOrdinal < deliveredTranches ? new Date(now + 7 * DAY_MS) : null,
       },
     });
@@ -176,7 +176,7 @@ async function expectPlanEnded(plan: {
   // Every tranche the refund left has its hold started, so none is stranded.
   expect(
     await prisma.expertEarnings.count({
-      where: { paymentId: plan.paymentId, holdUntil: null },
+      where: { paymentId: plan.paymentId, holdUntilAt: null },
     }),
   ).toBe(0);
 }

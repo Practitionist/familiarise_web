@@ -25,7 +25,7 @@ const mockRecommendations: {
   id?: string;
   paymentId: string;
   amountPaise: number;
-  approved: boolean | null;
+  isApproved: boolean | null;
 }[] = [];
 const mockUserFindMany = jest.fn();
 const mockRecFindMany = jest.fn();
@@ -89,16 +89,16 @@ jest.mock("../../lib/prisma", () => ({
       findMany: async (args: {
         where: {
           paymentId: { in: string[] };
-          approved: boolean;
+          isApproved: boolean;
           id?: { not: string };
         };
       }) => {
         mockRecFindMany(args);
-        const { paymentId, approved, id } = args.where;
+        const { paymentId, isApproved: approved, id } = args.where;
         return mockRecommendations.filter(
           (r) =>
             paymentId.in.includes(r.paymentId) &&
-            r.approved === approved &&
+            r.isApproved === approved &&
             (id === undefined || r.id !== id.not),
         );
       },
@@ -172,10 +172,10 @@ describe("istDayStart", () => {
 describe("committedSupportPaiseByPayment", () => {
   it("sums approved remedies per payment across operators", async () => {
     mockRecommendations.push(
-      { paymentId: "pay-1", amountPaise: 200_000, approved: true },
-      { paymentId: "pay-1", amountPaise: 100_000, approved: true },
-      { paymentId: "pay-1", amountPaise: 900_000, approved: false },
-      { paymentId: "pay-2", amountPaise: 50_000, approved: true },
+      { paymentId: "pay-1", amountPaise: 200_000, isApproved: true },
+      { paymentId: "pay-1", amountPaise: 100_000, isApproved: true },
+      { paymentId: "pay-1", amountPaise: 900_000, isApproved: false },
+      { paymentId: "pay-2", amountPaise: 50_000, isApproved: true },
     );
     const committed = await committedSupportPaiseByPayment(prisma, [
       "pay-1",
@@ -196,10 +196,30 @@ describe("committedSupportPaiseByPayment", () => {
 
   it("leaves out only the excluded recommendation", async () => {
     mockRecommendations.push(
-      { id: "rec-1", paymentId: "pay-1", amountPaise: 200_000, approved: true },
-      { id: "rec-2", paymentId: "pay-1", amountPaise: 100_000, approved: true },
-      { id: "rec-3", paymentId: "pay-1", amountPaise: 900_000, approved: null },
-      { id: "rec-4", paymentId: "pay-2", amountPaise: 50_000, approved: true },
+      {
+        id: "rec-1",
+        paymentId: "pay-1",
+        amountPaise: 200_000,
+        isApproved: true,
+      },
+      {
+        id: "rec-2",
+        paymentId: "pay-1",
+        amountPaise: 100_000,
+        isApproved: true,
+      },
+      {
+        id: "rec-3",
+        paymentId: "pay-1",
+        amountPaise: 900_000,
+        isApproved: null,
+      },
+      {
+        id: "rec-4",
+        paymentId: "pay-2",
+        amountPaise: 50_000,
+        isApproved: true,
+      },
     );
     mockRecFindMany.mockClear();
     const committed = await committedSupportPaiseByPayment(
@@ -214,7 +234,7 @@ describe("committedSupportPaiseByPayment", () => {
     expect(mockRecFindMany).toHaveBeenCalledWith({
       where: {
         paymentId: { in: ["pay-1", "pay-2"] },
-        approved: true,
+        isApproved: true,
         id: { not: "rec-1" },
       },
       select: { paymentId: true, amountPaise: true },
@@ -228,7 +248,7 @@ describe("committedSupportPaiseByPayment", () => {
     for (const [args] of mockRecFindMany.mock.calls)
       expect(args.where).toEqual({
         paymentId: { in: ["pay-1"] },
-        approved: true,
+        isApproved: true,
       });
     expect(mockRecFindMany).toHaveBeenCalledTimes(2);
   });
@@ -309,9 +329,9 @@ describe("readSupportSpend", () => {
 
     it("sums several partial refunds on one payment", async () => {
       mockRecommendations.push(
-        { paymentId: "pay-1", amountPaise: 100_000, approved: true },
-        { paymentId: "pay-1", amountPaise: 120_000, approved: true },
-        { paymentId: "pay-1", amountPaise: 130_000, approved: true },
+        { paymentId: "pay-1", amountPaise: 100_000, isApproved: true },
+        { paymentId: "pay-1", amountPaise: 120_000, isApproved: true },
+        { paymentId: "pay-1", amountPaise: 130_000, isApproved: true },
       );
       mockOpsRows.push(
         refund("staff-1", "pay-1", 100_000, ago(1)),
@@ -432,8 +452,8 @@ describe("readSupportSpend", () => {
 
   it("reports per-payment usage: support remedies counted, platform cancels shown apart", async () => {
     mockRecommendations.push(
-      { paymentId: "pay-1", amountPaise: 300_000, approved: true },
-      { paymentId: "pay-1", amountPaise: 150_000, approved: true },
+      { paymentId: "pay-1", amountPaise: 300_000, isApproved: true },
+      { paymentId: "pay-1", amountPaise: 150_000, isApproved: true },
     );
     mockOpsRows.push(
       refund("staff-1", "pay-1", 300_000, ago(30)),

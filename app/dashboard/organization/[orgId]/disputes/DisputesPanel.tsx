@@ -22,7 +22,7 @@ interface DisputeItem {
   currency: string;
   reason: string | null;
   status: string;
-  dueBy: string | null;
+  dueAt: string | null;
   createdAt: string;
   updatedAt: string;
   payment: { id: string } | null;
@@ -113,7 +113,7 @@ const columns: ResponsiveColumn<DisputeItem>[] = [
     key: "due",
     header: "Due by",
     cell: (d) =>
-      d.dueBy ? new Date(d.dueBy).toLocaleDateString("en-IN") : "—",
+      d.dueAt ? new Date(d.dueAt).toLocaleDateString("en-IN") : "—",
   },
   {
     key: "status",

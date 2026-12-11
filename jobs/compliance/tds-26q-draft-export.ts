@@ -3,7 +3,7 @@
  * 26Q for earlier years. Aggregates TDSRecord rows for the requested FY+quarter into a
  * deductee-wise draft, prints the MASKED draft for the filing workflow, and
  * writes the full-PAN CSV the chartered accountant imports into the private
- * Supabase bucket. Portal serialization (FVU) and the reportedInForm26Q stamp
+ * Supabase bucket. Portal serialization (FVU) and the isReportedInForm26Q stamp
  * remain deliberate follow-ups gated on CA sign-off of the section mapping.
  *
  * #1354 — both withholding rails are in scope now. Host-organisation payouts
@@ -91,7 +91,7 @@ export type QuarterRecord = {
   cumulativeAmountCredited: bigint | number;
   tdsDeducted: bigint | number;
   isReversal: boolean;
-  reportedInForm26Q: boolean;
+  isReportedInForm26Q: boolean;
   payout?: {
     id: string;
     amount: number;
@@ -258,7 +258,7 @@ export function accumulateByDeductee(
     acc.prevCumulativePaise = prevCumulativeByDeductee.get(deducteeKey) ?? 0;
     const cum = Number(r.cumulativeAmountCredited);
     acc.windowMaxCumulativePaise = Math.max(acc.windowMaxCumulativePaise, cum);
-    if (!r.reportedInForm26Q) {
+    if (!r.isReportedInForm26Q) {
       if (r.isReversal) {
         accumulateReversalRecord(acc, r);
       } else {
@@ -547,7 +547,7 @@ export async function runTdsReturnDraftExport(
           cumulativeAmountCredited: true,
           tdsDeducted: true,
           isReversal: true,
-          reportedInForm26Q: true,
+          isReportedInForm26Q: true,
           payout: {
             select: { id: true, amount: true, status: true },
           },
@@ -557,7 +557,9 @@ export async function runTdsReturnDraftExport(
         },
       });
 
-      const alreadyReported = records.filter((r) => r.reportedInForm26Q).length;
+      const alreadyReported = records.filter(
+        (r) => r.isReportedInForm26Q,
+      ).length;
 
       const byDeductee = accumulateByDeductee(records);
       const consultantIds = [...byDeductee.values()]
@@ -600,7 +602,7 @@ export async function runTdsReturnDraftExport(
       const draft = buildTdsReturnDraft(rows, financialYear, quarter);
       if (alreadyReported > 0) {
         draft.warnings.push(
-          `${alreadyReported} record(s) in scope are stamped reportedInForm26Q and were excluded — amendatory filings are manual.`,
+          `${alreadyReported} record(s) in scope are stamped isReportedInForm26Q and were excluded — amendatory filings are manual.`,
         );
       }
 

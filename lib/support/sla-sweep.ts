@@ -88,7 +88,7 @@ interface SlaSweepCandidate {
   statutoryDueAt?: Date | null;
   resolvedAt: Date | null;
   reopenedAt: Date | null;
-  awaitingUserSince: Date | null;
+  awaitingUserSinceAt: Date | null;
   pausedSeconds: number;
   escalationContactEmail: string | null;
 }
@@ -152,7 +152,7 @@ function slaNoticeTransitions(
     statutoryDueAt?: Date | null;
     resolvedAt: Date | null;
     reopenedAt: Date | null;
-    awaitingUserSince: Date | null;
+    awaitingUserSinceAt: Date | null;
     pausedSeconds: number;
   },
   now: Date,
@@ -229,7 +229,7 @@ function slaNoticeCaseWhere(now: Date): Prisma.SupportCaseWhereInput {
       },
       {
         resolvedAt: null,
-        awaitingUserSince: null,
+        awaitingUserSinceAt: null,
         resolutionDueAt: { gte: breachCutoff, lte: resWarnHorizon },
       },
       {
@@ -267,7 +267,7 @@ async function fetchSlaSweepCandidates(
     statutoryDueAt: c.statutoryDueAt,
     resolvedAt: c.resolvedAt,
     reopenedAt: c.reopenedAt,
-    awaitingUserSince: c.awaitingUserSince,
+    awaitingUserSinceAt: c.awaitingUserSinceAt,
     pausedSeconds: c.pausedSeconds,
     escalationContactEmail:
       c.ownershipScope === "PERSONAL"
@@ -685,11 +685,11 @@ async function autoCloseResolvedRows(
  */
 async function pageCriticalDisputeDeadlines(
   now: Date,
-  disputes: { id: string; disputeId: string; dueBy: Date | null }[],
+  disputes: { id: string; disputeId: string; dueAt: Date | null }[],
   errors: string[],
 ): Promise<void> {
   const critical = disputes.filter(
-    (d) => d.dueBy && d.dueBy.getTime() - now.getTime() <= DISPUTE_CRITICAL_MS,
+    (d) => d.dueAt && d.dueAt.getTime() - now.getTime() <= DISPUTE_CRITICAL_MS,
   );
   if (critical.length === 0) return;
   const message = `${critical.length} dispute(s) due within 12 h or past due with no response`;
@@ -711,7 +711,7 @@ async function pageCriticalDisputeDeadlines(
             disputes: critical.map((d) => ({
               id: d.id,
               disputeId: d.disputeId,
-              dueBy: d.dueBy?.toISOString(),
+              dueAt: d.dueAt?.toISOString(),
             })),
           },
         }),
@@ -730,20 +730,20 @@ type DisputeAlertPair = {
     amountPaise: number;
     reason: string;
   };
-  dueBy: Date;
+  dueAt: Date;
   window: "24" | "72";
   dedupeKey: string;
 };
 
 async function stageDisputeDeadlineAlert(
-  { d, dueBy, window, dedupeKey }: DisputeAlertPair,
+  { d, dueAt, window, dedupeKey }: DisputeAlertPair,
   admins: OperatorRow[],
   errors: string[],
   stagedBells: StagedTrigger[],
 ): Promise<number> {
   const recipients = admins.map((admin) => admin.id);
 
-  const dueByIso = dueBy.toISOString();
+  const dueByIso = dueAt.toISOString();
   const subject = `[Dispute Due T-${window}h] ${d.disputeId}`;
   const escapedDisputeId = escapeHtml(d.disputeId);
 
@@ -754,7 +754,7 @@ async function stageDisputeDeadlineAlert(
       amount: d.amountPaise,
       currency: SETTLEMENT_CURRENCY,
       reason: d.reason,
-      dueBy: dueByIso,
+      dueAt: dueByIso,
       windowHours: Number(window),
       dashboardUrl: `${getAppUrl()}/dashboard/admin/disputes/${d.id}`,
     };
@@ -828,7 +828,7 @@ async function stageDisputeDeadlineAlert(
 function disputeDeadlineWhere(now: Date): Prisma.DisputeWhereInput {
   return {
     status: { in: ["NEEDS_RESPONSE", "WARNING_NEEDS_RESPONSE"] },
-    dueBy: {
+    dueAt: {
       gte: new Date(now.getTime() - DISPUTE_LOOKBACK_MS),
       lte: new Date(now.getTime() + DISPUTE_HORIZON_MS),
     },
@@ -846,7 +846,7 @@ async function processDisputeDeadlineAlerts(
   const actionableDisputes =
     (await prisma.dispute.findMany({
       where: disputeDeadlineWhere(now),
-      orderBy: { dueBy: "asc" },
+      orderBy: { dueAt: "asc" },
       take: DISPUTE_WINDOW_CAP,
     })) ?? [];
 
@@ -855,11 +855,11 @@ async function processDisputeDeadlineAlerts(
   if (admins.length === 0) return 0;
 
   const pairs = actionableDisputes.flatMap((d) => {
-    if (!d.dueBy) return [];
+    if (!d.dueAt) return [];
     const window: "24" | "72" =
-      d.dueBy.getTime() - now.getTime() <= 24 * HOUR_MS ? "24" : "72";
+      d.dueAt.getTime() - now.getTime() <= 24 * HOUR_MS ? "24" : "72";
     const dedupeKey = `dispute-due:${d.id}:${window}`;
-    return [{ d, dueBy: d.dueBy, window, dedupeKey }];
+    return [{ d, dueAt: d.dueAt, window, dedupeKey }];
   });
   // Matched on entityRef, not transactionId: stageBell derives the id from the policy-filtered admins.
   const alreadyStaged = new Set(

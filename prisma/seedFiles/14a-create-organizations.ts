@@ -429,7 +429,7 @@ async function seedWipro(
       totalPaise: 1_18_000 * 100,
       hsnCode: "999293",
       placeOfSupply: "KA",
-      reverseCharge: false,
+      isReverseCharge: false,
       // A draft carries the parties it was created with; issuing copies them again.
       buyerGstin: "29AABCW1234K1Z5",
       buyerLegalName: "Wipro Limited",

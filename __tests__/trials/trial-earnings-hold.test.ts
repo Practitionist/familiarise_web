@@ -2,16 +2,12 @@
  * @jest-environment node
  */
 
-/**
- * #1775 C-9 — a paid trial's earning is written undelivered (holdUntil null)
- * and completion stamps the hold; before this the trial had no earnings arm
- * at all and paged EARNINGS_UNACCRUABLE_NO_CONSULTANT after 24 h.
- */
+/** A paid trial's earning is written undelivered (holdUntilAt null), and completion stamps the hold. */
 
 import { readFileSync } from "fs";
 import { stampTrialEarningsHold } from "@/lib/trials/earnings-hold";
 
-it("a TRIAL payment resolves to a consultant and writes holdUntil null", () => {
+it("a TRIAL payment resolves to a consultant and writes holdUntilAt null", () => {
   const src = readFileSync(
     `${process.cwd()}/lib/payments/payouts/earnings-service.ts`,
     "utf8",
@@ -19,7 +15,7 @@ it("a TRIAL payment resolves to a consultant and writes holdUntil null", () => {
   expect(src).toContain('TRIAL: "MENTORSHIP"');
   expect(src).toContain("appointment.trial?.mentorshipPlan");
   expect(src).toMatch(
-    /const holdUntil = payment\.appointment\?\.trial\s*\? null/,
+    /const holdUntilAt = payment\.appointment\?\.trial\s*\? null/,
   );
 });
 
@@ -42,14 +38,14 @@ it("completion stamps only the rows still waiting", async () => {
     completedAt,
   );
   const [call] = updateMany.mock.calls as unknown as [
-    { where: unknown; data: { holdUntil: Date } },
+    { where: unknown; data: { holdUntilAt: Date } },
   ][];
   expect(call[0].where).toEqual({
     paymentId: "pay_trial",
-    holdUntil: null,
+    holdUntilAt: null,
     expertProfileId: "cp",
   });
-  expect(call[0].data.holdUntil.getTime()).toBeGreaterThan(
+  expect(call[0].data.holdUntilAt.getTime()).toBeGreaterThan(
     completedAt.getTime(),
   );
 });

@@ -29,7 +29,7 @@ export function earning(id: string) {
     paymentId: "pay-row-1",
     status: "READY" as never,
     preHoldStatus: null,
-    holdUntil: null,
+    holdUntilAt: null,
   };
 }
 
@@ -171,7 +171,7 @@ export const prismaStub = {
       }
       const row = {
         id: `evt-row-${world.events.size + 1}`,
-        processed: false,
+        isProcessed: false,
         error: null,
         claimedAt: null,
         receivedAt: new Date(),

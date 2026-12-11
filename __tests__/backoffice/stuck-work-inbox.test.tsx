@@ -25,13 +25,13 @@ const mockDisputes = [
     id: "d-late",
     paymentId: "p1",
     status: "NEEDS_RESPONSE",
-    dueBy: new Date(mockNow.getTime() - 42 * 24 * HOUR),
+    dueAt: new Date(mockNow.getTime() - 42 * 24 * HOUR),
   },
   {
     id: "d-soon",
     paymentId: "p2",
     status: "NEEDS_RESPONSE",
-    dueBy: new Date(mockNow.getTime() + 5 * HOUR),
+    dueAt: new Date(mockNow.getTime() + 5 * HOUR),
   },
 ];
 const mockEmpty = () => ({
@@ -44,7 +44,7 @@ const mockDb = {
   organizationPayout: mockEmpty(),
   organizationInvoice: mockEmpty(),
   dispute: {
-    findMany: mockRows(mockDisputes, "dueBy"),
+    findMany: mockRows(mockDisputes, "dueAt"),
     count: jest.fn(async () => 2),
   },
   webhookEvent: mockEmpty(),

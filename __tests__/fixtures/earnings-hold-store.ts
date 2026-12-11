@@ -14,7 +14,7 @@ export interface FakeEarning {
   paymentId: string;
   status: EarningStatus;
   preHoldStatus?: EarningStatus | null;
-  holdUntil?: Date | null;
+  holdUntilAt?: Date | null;
 }
 
 export interface FakeHold {

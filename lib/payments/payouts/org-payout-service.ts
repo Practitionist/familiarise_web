@@ -258,7 +258,7 @@ export async function getOrgPayoutEligibility(
 ): Promise<OrgPayoutEligibility> {
   const account = await prisma.organizationPayoutAccount.findUnique({
     where: { organizationId: orgId },
-    select: { status: true, payoutsAllowedAfter: true, payoutsFrozenAt: true },
+    select: { status: true, payoutsAllowedFromAt: true, payoutsFrozenAt: true },
   });
 
   if (!account) {
@@ -510,7 +510,7 @@ export async function createOrgPayoutBatch(
             const amountAfterTds =
               netPayout - tds.tdsAmountPaise - recoveredPaise;
             const tdsRateBps = tds.rateAppliedBps;
-            const mustPayByDate = resolvePayoutMsmeDeadline(
+            const mustPayByAt = resolvePayoutMsmeDeadline(
               orgForCompliance?.msmeInfo?.msmeStatus,
               orgForCompliance?.msmeInfo?.msmeWrittenAgreementOnFile,
             );
@@ -527,7 +527,7 @@ export async function createOrgPayoutBatch(
                 tdsAmountPaise: tds.tdsAmountPaise,
                 tdsRateAppliedBps: tdsRateBps,
                 tdsFinancialYear: getIndianFinancialYear(),
-                mustPayByDate,
+                mustPayByAt,
               },
             });
 
@@ -1181,7 +1181,7 @@ type OrgPayoutDestinationRow = {
   orgPayoutAccount: {
     status: string;
     razorpayFundAccountId: string | null;
-    payoutsAllowedAfter: Date | null;
+    payoutsAllowedFromAt: Date | null;
     payoutsFrozenAt: Date | null;
     updatedAt: Date;
   } | null;
@@ -1213,7 +1213,7 @@ async function readOrgPayoutDestinationRow(
         select: {
           status: true,
           razorpayFundAccountId: true,
-          payoutsAllowedAfter: true,
+          payoutsAllowedFromAt: true,
           payoutsFrozenAt: true,
           updatedAt: true,
         },
@@ -1252,7 +1252,7 @@ async function orgPayoutAccountRefusal(
         select: {
           status: true,
           razorpayFundAccountId: true,
-          payoutsAllowedAfter: true,
+          payoutsAllowedFromAt: true,
           payoutsFrozenAt: true,
           updatedAt: true,
         },

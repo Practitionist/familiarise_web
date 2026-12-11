@@ -1720,7 +1720,7 @@ describe("applyRefundCascade — #1766 one clawback over the tranches, newest fi
         refundedShareAmount: 0,
         status: "PENDING",
         cycleOrdinal: k,
-        holdUntil: holds[k],
+        holdUntilAt: holds[k],
       });
     }
   }

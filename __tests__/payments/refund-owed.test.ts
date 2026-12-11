@@ -1252,10 +1252,10 @@ describe("retry-auto-refunds: the owed cohort", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           paymentId: "t1",
-          holdUntil: null,
+          holdUntilAt: null,
           expertProfileId: "cp-1",
         }),
-        data: { holdUntil: expect.any(Date) },
+        data: { holdUntilAt: expect.any(Date) },
       }),
     );
   });

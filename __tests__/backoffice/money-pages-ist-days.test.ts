@@ -81,14 +81,14 @@ describe("TDS", () => {
         financialYear: "2025-26",
         quarter: 4,
         filingDate: "2026-04-01",
-        reportedInForm26Q: true,
+        isReportedInForm26Q: true,
         reason: "Filed the Q4 return on TRACES",
       },
       actor: { userId: "admin-1", role: "ADMIN" },
     });
     expect(updateMany.mock.calls[0][0]).toMatchObject({
       data: {
-        reportedInForm26Q: true,
+        isReportedInForm26Q: true,
         form26QFilingDate: new Date("2026-04-01T00:00:00.000Z"),
       },
     });

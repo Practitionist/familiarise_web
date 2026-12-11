@@ -19,7 +19,7 @@ const ACCRUED_EARNING_STATUSES: EarningStatus[] = [
 ];
 
 interface DefaultSwitchStamp {
-  payoutsAllowedAfter?: Date;
+  payoutsAllowedFromAt?: Date;
   payoutsFrozenAt?: Date;
 }
 
@@ -67,7 +67,7 @@ export async function consultantDefaultSwitchStamp(
     ...(firstEver
       ? {}
       : {
-          payoutsAllowedAfter: new Date(
+          payoutsAllowedFromAt: new Date(
             now.getTime() + PAYOUT_ACCOUNT_COOLING_OFF_MS,
           ),
         }),

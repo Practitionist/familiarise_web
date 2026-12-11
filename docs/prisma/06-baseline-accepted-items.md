@@ -273,7 +273,7 @@ The list is from a scan against `9ae6027d1` and uses the model spellings of that
 
 ## AC-J. Names
 
-Built on the baseline branch: AC-J2 to J6, J9 and J11 to J14 (record: `docs/decisions/2026-12-11-baseline-accepted-names.md`), and AC-J1 and J7 (record: `docs/decisions/2026-12-11-baseline-accepted-names-relations.md`). AC-J8 and J10 follow in their own pull request.
+Built on the baseline branch, each with its own record under `docs/decisions/`: AC-J2 to J6, J9 and J11 to J14 (`2026-12-11-baseline-accepted-names.md`), AC-J1 and J7 (`2026-12-11-baseline-accepted-names-relations.md`), and AC-J8 and J10 (`2026-12-11-baseline-accepted-names-instants-flags.md`).
 
 Each is a rename inside the baseline; where the entry says "relation", the database does not change. Counts of affected files are the audit's estimates, not re-measured, except where measured below; the compiler finds every one.
 

@@ -65,7 +65,7 @@ graph LR
 |  1. Domain State Mutation (CAS `updateMany` with expected prior status in `WHERE`)          |
 |  2. `stageBell(tx, ...)` -> `resolveRecipientBellPolicy(tx)` filters opted-out users       |
 |     and upserts one `NotificationOutbox` row per event (SINGLE, or MULTI <= 100):           |
-|     - `status = 'PENDING'`, `nextRetryAt = notBefore ?? NOW() + 60s`                        |
+|     - `status = 'PENDING'`, `nextRetryAt = notBeforeAt ?? NOW() + 60s`                        |
 |     - Deterministic `transactionId = <workflowId>:<sha256[:32]>` + `NotificationScope`      |
 |  3. `stage*Email(tx, ...)` / `stagePreparedEmails(tx, ...)` writes `EmailOutbox`:           |
 |     - Enforces `EMAIL_DELIVERY_MODE` guard + `EmailSuppression` + `NotificationPreference`  |
@@ -123,7 +123,7 @@ To guarantee atomicity with domain writes while strictly respecting `PG_POOL_MAX
 2. **Phase 1 — Atomic Outbox Staging Inside `$transaction(tx)`**:
    - **Emails**: `stage()` / `stagePreparedEmails(tx, prepared)` (`lib/email/deliver.ts`) evaluates `EMAIL_DELIVERY_MODE` and `EmailSuppression` on `tx`, writes `EmailOutbox` with `status: "PENDING"` and `nextRetryAt: new Date(Date.now() + 60_000)`, and generates a row-scoped `Idempotency-Key: <EMAIL_TYPE>/failed-email/<row.id>`.
    - **Reads before the transaction, one insert inside it**: the free trial request (`lib/trials/schedule-notices.ts`) reads its bell recipients, preferences and zones in one joined query (`bellRecipientZones` in `lib/novu/policy.ts`) and its suppressions in one query (`screenPreparedEmails`) before `$transaction`, then stages both bells with one `createManyAndReturn` (`stagePreparedBells`, `stageTriggerBatch`) and both emails with another (`stageScreenedEmails`). The rows still commit or roll back with the booking; `attempt()` rechecks the suppression before it sends. A bell row already staged under its `transactionId` is skipped and left to the relay.
-   - **In-App Bells**: `stageBell(tx, args)` (`lib/novu/stage-bell.ts`) queries `tx.user.findMany` via `resolveRecipientBellPolicy`, filters out recipients who opted out (`allNotifications: false`, `inAppEnabled: false`, or muted category column) unless the template is marked `required: true` (security, account, verification, moderation and compliance notices, which only erasure stops) or the send passes `required` (a notice about a change someone else made to the booking, written to the row as `payload.requiredNotice` so the first attempt honours it too; see [02-workflows-and-api.md](./02-workflows-and-api.md#required-notices-about-changes-someone-else-makes)), and upserts `NotificationOutbox` with `status: "PENDING"` and `nextRetryAt: notBefore ?? NOW() + 60s` (`INLINE_ATTEMPT_LEASE_MS`); `notBefore` is set only by a producer that schedules the notification. If every recipient opted out, `stageBell` returns `null` without writing an outbox row.
+   - **In-App Bells**: `stageBell(tx, args)` (`lib/novu/stage-bell.ts`) queries `tx.user.findMany` via `resolveRecipientBellPolicy`, filters out recipients who opted out (`allNotifications: false`, `inAppEnabled: false`, or muted category column) unless the template is marked `required: true` (security, account, verification, moderation and compliance notices, which only erasure stops) or the send passes `required` (a notice about a change someone else made to the booking, written to the row as `payload.requiredNotice` so the first attempt honours it too; see [02-workflows-and-api.md](./02-workflows-and-api.md#required-notices-about-changes-someone-else-makes)), and upserts `NotificationOutbox` with `status: "PENDING"` and `nextRetryAt: notBeforeAt ?? NOW() + 60s` (`INLINE_ATTEMPT_LEASE_MS`); `notBeforeAt` is set only by a producer that schedules the notification. If every recipient opted out, `stageBell` returns `null` without writing an outbox row.
    - **Bell attempt** (`attemptTrigger`, `lib/novu/outbox.ts`): a row is sent in generations. A generation's first attempt rechecks current policy (`currentBellRecipients`, including `erasedAt`) and freezes the allowed recipients into the row in the same conditional update that stamps `firstAttemptAt`. No recipient left dead-letters the row as `policy:audience_revoked` (expected, never alerted); a failed policy read leaves the row for a later attempt and never sends. Each attempt makes one Novu request for the first 100 frozen recipients, one event each under `<transactionId>:<sha256(recipient)[:16]>`: one recipient goes through `novu.trigger` (1 rate-limit token), more through `novu.triggerBulk` (100 tokens per request). The Idempotency-Key hashes `firstAttemptAt`, the recipients and the wire payload: `<recipient transactionId>:<digest>` or `<transactionId>:bulk:<digest>`.
      - **Unknown outcome** (timeout, network error, 5xx, `409` key in flight, `429`, an unreadable 2xx): the row retries with the same recipients and anchor, so the resend is byte-identical under the same key and Novu answers from its idempotency cache instead of ringing anyone twice. This was measured on 2026-11-07 in Novu Development: the relay, run locally against the disposable `localhost/ci` database with the Development key, triggered twice under one Idempotency-Key and Novu produced exactly one notification. Soft opt-outs are not re-read, but an erased or deleted user is always dropped even though that changes the body and key. A `429` waits at least its `Retry-After` (else `RateLimit-Reset`), and the relay starts no further wave that tick.
      - **Definitive response**: accepted recipients leave the row and the generation ends: `firstAttemptAt` and `lastError` return to null, so the next attempt rechecks policy and sends under a new key (Novu caches error responses for 24 h, so a reused key would replay the refusal). Retryable refusals (`error`, or a status the client does not know) stay. Terminal refusals (`trigger_not_active`, `invalid_recipients`, workflow not found, ...) move, in the same transaction, to their own `DEAD_LETTER` row (`<transactionId>:terminal:<digest>`, same workflow and payload; the digest is the first 16 hex characters of a sha256 over the sorted refused recipients, from `terminalSplitRow` in `lib/novu/outbox.ts`), so they stay in Needs attention after the rest succeed. These writes require the anchor the sent key was built on. A duplicate `transactionId` counts as delivered. The row is `SENT` when nothing is left and nothing was refused, and `DEAD_LETTER` when only terminal refusals are left. A row over 100 recipients sends its next 100 as a new generation on the following attempt without spending a retry.
@@ -177,9 +177,9 @@ t > 60,000ms [Phase 3: Cron Relay]  If Phase 2 timed out or container froze befo
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PENDING: Staged in $transaction(tx)<br/>(nextRetryAt = notBefore ?? now + 60s)
+    [*] --> PENDING: Staged in $transaction(tx)<br/>(nextRetryAt = notBeforeAt ?? now + 60s)
     PENDING --> SENT: Fast-path flushNotificationsAfter()<br/>succeeds within 60s lease
-    PENDING --> SENT: Cron relay drain succeeds<br/>(after 60s lease or scheduled notBefore)
+    PENDING --> SENT: Cron relay drain succeeds<br/>(after 60s lease or scheduled notBeforeAt)
     PENDING --> RETRY: Transient 429 / 5xx / timeout<br/>(attempts < 5, exponential backoff)
     RETRY --> SENT: Subsequent cron relay tick succeeds
     RETRY --> RETRY: Transient error (attempts < 5)
@@ -292,7 +292,7 @@ flowchart TD
     Split -->|"In-App Bell (lib/novu/)"| BellPolicy["resolveRecipientBellPolicy(workflowId, userIds, tx)"]
     BellPolicy --> CheckMasterBell{"allNotifications && inAppEnabled<br/>&& categoryColumn !== false?"}
     CheckMasterBell -->|"No (and not required)"| DropBell["Drop Recipient"]
-    CheckMasterBell -->|"Yes"| StageImmediate["Upsert NotificationOutbox<br/>(nextRetryAt = notBefore ?? now + 60s)"]
+    CheckMasterBell -->|"Yes"| StageImmediate["Upsert NotificationOutbox<br/>(nextRetryAt = notBeforeAt ?? now + 60s)"]
 
     Split -->|"Email (lib/email/)"| EmailPolicy["loadEmailRecipients(userIds, category, db)"]
     EmailPolicy --> CheckPrefEmail{"allNotifications && emailEnabled<br/>&& categoryColumn !== false?"}
@@ -324,7 +324,7 @@ The two relays acquire fail-closed Postgres leases (`withCronLock(..., { failMod
 
 - `FailedEmail_active_outbox_idx`: `ON "FailedEmail" ("nextRetryAt" ASC NULLS FIRST) WHERE "status" IN ('PENDING', 'RETRY')`
 - `FailedEmailBatch_active_outbox_idx`: `ON "FailedEmailBatch" ("nextRetryAt" ASC NULLS FIRST) WHERE "status" IN ('PENDING', 'RETRY')`
-- `NotificationOutbox_active_outbox_idx`: `ON "NotificationOutbox" ("nextRetryAt" ASC NULLS FIRST, "notBefore") WHERE "status" IN ('PENDING', 'RETRY')`
+- `NotificationOutbox_active_outbox_idx`: `ON "NotificationOutbox" ("nextRetryAt" ASC NULLS FIRST, "notBeforeAt") WHERE "status" IN ('PENDING', 'RETRY')`
 - `FailedEmail_sent_unscrubbed_updatedAt_idx`: `ON "FailedEmail" ("updatedAt") WHERE "status" = 'SENT' AND ("htmlBody" <> '' OR "textBody" IS NOT NULL)`
 
 ### Per-Tick Aggregated Telemetry & Sentry Quota Discipline

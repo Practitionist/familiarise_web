@@ -82,7 +82,7 @@ export function arrangeMarketplaceSubscription(listPaise: number): void {
       userId: HOST.userId,
       user: { id: HOST.userId },
       verificationStatus: "VERIFIED",
-      acceptingRequests: true,
+      isAcceptingRequests: true,
       deletedAt: null,
     },
   });
@@ -95,7 +95,7 @@ export function arrangeMarketplaceSubscription(listPaise: number): void {
 export function arrangeReferredFirstPurchase(): void {
   pricingTx.referralProgramConfig.findUnique.mockResolvedValue({
     isActive: true,
-    paused: false,
+    isPaused: false,
     monthlyBudgetPaise: 1_000_000,
     qualifyWindowDays: 30,
     discountBps: 1000,

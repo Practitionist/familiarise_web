@@ -336,7 +336,7 @@ describe("support partial refund priced in sessions", () => {
       paymentId,
       amountPaise: 150_000,
       reason: "The expert missed three sessions",
-      releaseSeat: false,
+      releasesSeat: false,
       sessions: 3,
     });
     const before = await prisma.mentorship.findUniqueOrThrow({
@@ -379,7 +379,7 @@ describe("support partial refund priced in sessions", () => {
       paymentId,
       amountPaise: 150_000,
       reason: "The expert missed three sessions",
-      releaseSeat: false,
+      releasesSeat: false,
       sessions: 3,
     });
     const recommendationId = rowId(recommendation);
@@ -431,7 +431,7 @@ describe("support partial refund priced in sessions", () => {
       await prisma.supportFinancialRecommendation.findUniqueOrThrow({
         where: { id: recommendationId },
       });
-    expect(voided).toMatchObject({ approved: false, sessionsRemoved: 3 });
+    expect(voided).toMatchObject({ isApproved: false, sessionsRemoved: 3 });
     expect(voided.voidedAt).not.toBeNull();
   });
 
@@ -448,7 +448,7 @@ describe("support partial refund priced in sessions", () => {
       paymentId,
       amountPaise,
       reason: "The expert missed sessions",
-      releaseSeat: false,
+      releasesSeat: false,
       sessions,
     });
 
@@ -585,7 +585,7 @@ describe("support partial refund priced in sessions", () => {
         paymentId,
         amountPaise: 160_000,
         reason: "The expert missed three sessions",
-        releaseSeat: false,
+        releasesSeat: false,
         sessions: 3,
       }),
     ).rejects.toEqual(expect.objectContaining({ code: "PREVIEW_CHANGED" }));
@@ -601,7 +601,7 @@ describe("support partial refund priced in sessions", () => {
       paymentId,
       amountPaise: 450_000,
       reason: "The expert missed nine sessions",
-      releaseSeat: false,
+      releasesSeat: false,
       sessions: 9,
     });
     await expect(attempt).rejects.toBeInstanceOf(CaseActionError);

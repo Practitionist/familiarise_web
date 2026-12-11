@@ -71,7 +71,7 @@ function mockTx(opts: MockOpts = {}) {
     paymentId: "parent1",
     status: "HELD",
     preHoldStatus: "PENDING",
-    holdUntil: null,
+    holdUntilAt: null,
   });
   holds.holds.push({
     id: "h1",

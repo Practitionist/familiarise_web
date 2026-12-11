@@ -27,14 +27,20 @@ export async function GET() {
   const ledger = await prisma.ledgerReconciliationReport.findFirst({
     where: { scope: "full" },
     orderBy: { runAt: "desc" },
-    select: { id: true, runAt: true, ok: true, scope: true, summary: true },
+    select: {
+      id: true,
+      runAt: true,
+      isBalanced: true,
+      scope: true,
+      summary: true,
+    },
   });
   const summary = ledgerSummarySchema.safeParse(ledger?.summary);
   const ledgerReport = ledger
     ? {
         id: ledger.id,
         runAt: ledger.runAt,
-        ok: ledger.ok,
+        isBalanced: ledger.isBalanced,
         scope: ledger.scope,
         status: summary.success ? summary.data.status : "UNKNOWN",
       }

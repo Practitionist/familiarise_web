@@ -170,7 +170,7 @@ describe("applyReversal — PAYOUT_CLAWBACK", () => {
           tdsRateBps: 10,
           tdsSection: "194O",
           cumulativeAmountCredited: 100_000,
-          reportedInForm26Q: false,
+          isReportedInForm26Q: false,
         }),
         findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {

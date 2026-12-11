@@ -339,7 +339,7 @@ export async function POST(req: NextRequest) {
         expertProfile: {
           select: {
             id: true,
-            acceptingRequests: true,
+            isAcceptingRequests: true,
             bookingMode: true,
             maxOpenRequests: true,
             verificationStatus: true,

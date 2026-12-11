@@ -349,7 +349,7 @@ commits first is always seen. A top-up that only appends sessions skips the chec
 The move for a sold event is the webinar re-time (`retimeWebinar` in
 `lib/booking/event-retime.ts`, the "Move to a new date" button) or, for a class,
 the series move (`retimeClassSeries`, "Move upcoming sessions"), which carry the
-24-hour notice and the `retimeBy` free leave. The series move reads a snapshot
+24-hour notice and the `retimeDeadlineAt` free leave. The series move reads a snapshot
 before its locks and re-reads the class status and its movable sessions inside
 the transaction, refusing with 409 `RETIME_NOT_ALLOWED` when they differ. The host's menu and the timings page apply the same rule
 through `allowsManageTimings`, but they are conveniences; the transaction is the

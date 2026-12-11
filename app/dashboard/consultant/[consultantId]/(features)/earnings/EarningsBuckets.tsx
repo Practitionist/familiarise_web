@@ -215,7 +215,7 @@ function downloadFyEarningsCsv(data: EarningsResponse) {
         onDay(t.createdAt),
         t.payoutId ?? t.id,
         normalizeTdsSection(t.tdsSection),
-        t.reportedInForm26Q
+        t.isReportedInForm26Q
           ? "Reported in Form 26Q (Form 140)"
           : "Pending Form 26Q (Form 140)",
         "",
@@ -579,7 +579,7 @@ const TDS_COLUMNS: ResponsiveColumn<TdsRow>[] = [
       }
       return (
         <span className="text-xs text-muted-foreground">
-          {row.reportedInForm26Q
+          {row.isReportedInForm26Q
             ? "Reported in Form 26Q (Form 140)"
             : "Pending Form 26Q (Form 140)"}
         </span>

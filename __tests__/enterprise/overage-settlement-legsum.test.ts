@@ -764,7 +764,7 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
       id: "ce_wallet_1",
       paymentId: "parent_wallet_1",
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     });
     const paymentUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
     const legUpdate = jest.fn().mockResolvedValue({});

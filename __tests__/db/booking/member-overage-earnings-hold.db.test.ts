@@ -173,7 +173,7 @@ describe("a licence-funded booking past its cap whose member pays the overage", 
     );
 
     // A freshly seeded expert is new, so the re-anchored date carries the three new-expert days.
-    const holdUntil = new Date(
+    const holdUntilAt = new Date(
       computeHoldUntil({
         capturedAt: earning.createdAt,
         lastOccurrenceEndsAt: new Date(startsAt.getTime() + HOUR_MS),
@@ -183,7 +183,7 @@ describe("a licence-funded booking past its cap whose member pays the overage", 
     );
     expect((await earningsOf(parent.id))[0]).toMatchObject({
       ...overageHeld(parent.id),
-      holdUntil,
+      holdUntilAt,
     });
     await handleOverageMemberSuccess(
       side!.paymentIntent,
@@ -191,7 +191,7 @@ describe("a licence-funded booking past its cap whose member pays the overage", 
     );
     expect((await earningsOf(parent.id))[0]).toMatchObject({
       ...released,
-      holdUntil,
+      holdUntilAt,
     });
   });
 
@@ -318,7 +318,7 @@ it("stamps a delivered subscription tranche while it is held, so paying the over
   for (const tranche of minted) {
     expect(tranche).toMatchObject({
       ...overageHeld(parent.id),
-      holdUntil: null,
+      holdUntilAt: null,
     });
   }
 
@@ -340,7 +340,7 @@ it("stamps a delivered subscription tranche while it is held, so paying the over
 
   for (const tranche of await earningsOf(parent.id)) {
     expect(tranche).toMatchObject(released);
-    expect(tranche.holdUntil).not.toBeNull();
+    expect(tranche.holdUntilAt).not.toBeNull();
   }
 });
 
@@ -359,8 +359,8 @@ describe("a delivered subscription tranche keeps its stamped date when a later c
     );
     const [tranche] = await earningsOf(parent.id);
     expect(tranche).toMatchObject({ cycleOrdinal: 0 });
-    expect(tranche.holdUntil).not.toBeNull();
-    return { host, appointmentId, parent, side, stamped: tranche.holdUntil };
+    expect(tranche.holdUntilAt).not.toBeNull();
+    return { host, appointmentId, parent, side, stamped: tranche.holdUntilAt };
   }
 
   /** The expert places cycle 2 ten days out; allocation re-anchors the appointment's holds. */
@@ -392,7 +392,7 @@ describe("a delivered subscription tranche keeps its stamped date when a later c
     expect((await earningsOf(parent.id))[0]).toMatchObject({
       ...released,
       cycleOrdinal: 0,
-      holdUntil: stamped,
+      holdUntilAt: stamped,
     });
   });
 
@@ -405,7 +405,7 @@ describe("a delivered subscription tranche keeps its stamped date when a later c
     expect((await earningsOf(parent.id))[0]).toMatchObject({
       ...released,
       cycleOrdinal: 0,
-      holdUntil: stamped,
+      holdUntilAt: stamped,
     });
   });
 });
@@ -431,13 +431,13 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
       orgSharePaise: BigInt(40_000),
       expertSharePaise: BigInt(280_000),
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   const orgHold = () =>
     prisma.organizationEarnings.findUniqueOrThrow({
       where: { id: orgEarning.id },
-      select: { status: true, holdUntil: true },
+      select: { status: true, holdUntilAt: true },
     });
   const first = await addSession(appointmentId, host.expertProfileId, {
     ordinal: 1,
@@ -447,24 +447,24 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
   await prisma.$transaction((tx) =>
     settleSubscriptionCycle(tx, { appointmentId, now: new Date() }),
   );
-  const stamped = (await earningsOf(parent.id))[0].holdUntil;
+  const stamped = (await earningsOf(parent.id))[0].holdUntilAt;
   expect(stamped).not.toBeNull();
-  expect((await orgHold()).holdUntil).not.toBeNull();
+  expect((await orgHold()).holdUntilAt).not.toBeNull();
   // The second tranche stands in for one already released to the expert.
   await prisma.expertEarnings.updateMany({
     where: { paymentId: parent.id, cycleOrdinal: 1 },
-    data: { status: "READY", holdUntil: stamped },
+    data: { status: "READY", holdUntilAt: stamped },
   });
   const holds = async () =>
     (await earningsOf(parent.id)).map((t) => ({
       cycleOrdinal: t.cycleOrdinal,
       status: t.status,
-      holdUntil: t.holdUntil,
+      holdUntilAt: t.holdUntilAt,
     }));
   const releasedTranche = {
     cycleOrdinal: 1,
     status: "READY",
-    holdUntil: stamped,
+    holdUntilAt: stamped,
   };
 
   // An incident over the delivered session voids it: its cycle is undelivered again.
@@ -494,10 +494,10 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
     }),
   ).toEqual({ completionStatus: "VOIDED" });
   expect(await holds()).toEqual([
-    { cycleOrdinal: 0, status: "PENDING", holdUntil: null },
+    { cycleOrdinal: 0, status: "PENDING", holdUntilAt: null },
     releasedTranche,
   ]);
-  expect(await orgHold()).toEqual({ status: "PENDING", holdUntil: null });
+  expect(await orgHold()).toEqual({ status: "PENDING", holdUntilAt: null });
 
   // The make-up is placed three days out; allocation re-anchors the appointment's holds and stamps neither row.
   const makeUp = await addSession(appointmentId, host.expertProfileId, {
@@ -506,8 +506,8 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
     completionStatus: "SCHEDULED",
   });
   await recomputeEarningsHold(prisma, appointmentId);
-  expect((await holds())[0].holdUntil).toBeNull();
-  expect((await orgHold()).holdUntil).toBeNull();
+  expect((await holds())[0].holdUntilAt).toBeNull();
+  expect((await orgHold()).holdUntilAt).toBeNull();
 
   // The make-up is delivered: completion stamps both rows from that session's end.
   await prisma.appointmentOccurrence.update({
@@ -527,10 +527,10 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
     {
       cycleOrdinal: 0,
       status: "PENDING",
-      holdUntil: new Date(fresh.getTime() + 3 * DAY_MS),
+      holdUntilAt: new Date(fresh.getTime() + 3 * DAY_MS),
     },
     releasedTranche,
   ]);
   // An organisation earning carries no new-expert days.
-  expect(await orgHold()).toEqual({ status: "PENDING", holdUntil: fresh });
+  expect(await orgHold()).toEqual({ status: "PENDING", holdUntilAt: fresh });
 });

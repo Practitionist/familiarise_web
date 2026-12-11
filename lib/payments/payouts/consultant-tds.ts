@@ -31,7 +31,7 @@ export type ConsultantTdsInput = {
   taxInfo: {
     taxEntityType?: string | null;
     panEncrypted?: Uint8Array | string | null;
-    panVerified: boolean;
+    isPanVerified: boolean;
   } | null;
   resolvedRate: ResolvedTdsRate;
   /** False after losing the one-catch-up-per-FY race; the payout then pays on its own gross. */
@@ -94,7 +94,7 @@ function subtractProportionalGrossRefund(
 
 // A PAN counts as on file for 194-O only once it is verified; an unverified PAN takes the no-PAN rate.
 function consultantPanOnFile(taxInfo: ConsultantTdsInput["taxInfo"]): boolean {
-  return !!taxInfo?.panEncrypted && taxInfo.panVerified === true;
+  return !!taxInfo?.panEncrypted && taxInfo.isPanVerified === true;
 }
 
 /**

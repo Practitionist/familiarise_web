@@ -4,7 +4,7 @@
  * A subscription's earnings are one row per cycle (`cycleOrdinal`), so a
  * partial refund is no longer a flat proportion of every row: the money comes
  * back out of the sessions that were NOT delivered, which are the newest
- * tranches. The order is (a) undelivered tranches (`holdUntil` NULL), newest
+ * tranches. The order is (a) undelivered tranches (`holdUntilAt` NULL), newest
  * first, (b) tranches whose hold is running or released, newest first, then
  * (c) rows already batched into a payout and (d) rows already PAID, so a
  * matured cycle is touched only once the undelivered ones are exhausted. Each
@@ -23,7 +23,7 @@ export interface ClawbackRow {
   expertSharePaise: number;
   refundedShareAmount: number;
   status: string;
-  holdUntil: Date | null;
+  holdUntilAt: Date | null;
 }
 
 export interface ClawbackAllocation {
@@ -34,7 +34,7 @@ export interface ClawbackAllocation {
 function rank(row: ClawbackRow): number {
   if (row.status === "PAID") return 3;
   if (row.status === "BATCHED") return 2;
-  return row.holdUntil === null ? 0 : 1;
+  return row.holdUntilAt === null ? 0 : 1;
 }
 
 export function allocateCycleClawback(

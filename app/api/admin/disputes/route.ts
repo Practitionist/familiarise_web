@@ -58,7 +58,7 @@ const disputeListSelect = (withEmail: boolean) =>
     reason: true,
     paymentGateway: true,
     paymentId: true,
-    dueBy: true,
+    dueAt: true,
     isChargeRefundable: true,
     evidenceSubmittedAt: true,
     assignedToUserId: true,
@@ -91,13 +91,13 @@ async function urgentByEvidence(): Promise<{
   evidence: UrgentEvidence;
 }> {
   const now = new Date();
-  const groups = (dueBy: Prisma.DateTimeNullableFilter) =>
+  const groups = (dueAt: Prisma.DateTimeNullableFilter) =>
     prisma.dispute.groupBy({
       by: ["status", "paymentGateway"],
       where: {
         ...OPEN_DISPUTE_WHERE,
         status: { in: ACTIONABLE_OPEN_STATUSES },
-        dueBy,
+        dueAt,
       },
       _count: { _all: true },
     });
@@ -113,9 +113,9 @@ async function urgentByEvidence(): Promise<{
   };
   let total = 0;
   // A group's due date stands for its whole bucket: just past for the overdue ones, now for the rest.
-  const fold = (rows: typeof overdue, dueBy: Date) => {
+  const fold = (rows: typeof overdue, dueAt: Date) => {
     for (const row of rows) {
-      const refusal = evidenceRefusal({ ...row, dueBy }, now.getTime());
+      const refusal = evidenceRefusal({ ...row, dueAt }, now.getTime());
       evidence[refusal ? EVIDENCE_BUCKET[refusal] : "open"] += row._count._all;
       total += row._count._all;
     }
@@ -144,7 +144,7 @@ async function loadDisputePage(params: {
       take: limit,
       orderBy: isActionableOpen
         ? [
-            { dueBy: { sort: "asc", nulls: "last" } },
+            { dueAt: { sort: "asc", nulls: "last" } },
             { createdAt: "desc" },
             { id: "desc" },
           ]
@@ -176,7 +176,7 @@ async function loadDisputePage(params: {
           skip,
           take: openTake,
           orderBy: [
-            { dueBy: { sort: "asc", nulls: "last" } },
+            { dueAt: { sort: "asc", nulls: "last" } },
             { createdAt: "desc" },
             { id: "desc" },
           ],
@@ -281,7 +281,7 @@ export async function GET(req: NextRequest) {
         status: d.status,
         reason: d.reason,
         paymentGateway: d.paymentGateway,
-        dueBy: d.dueBy?.toISOString() ?? null,
+        dueAt: d.dueAt?.toISOString() ?? null,
         createdAt: d.createdAt.toISOString(),
         payment: payment && {
           id: payment.id,

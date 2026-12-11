@@ -84,7 +84,7 @@ beforeEach(() => {
       userId: "u-host",
       deletedAt: null,
       verificationStatus: "VERIFIED",
-      acceptingRequests: true,
+      isAcceptingRequests: true,
       user: { id: "u-host" },
     },
   });

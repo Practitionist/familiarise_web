@@ -29,7 +29,7 @@ const totalMs = (spans: readonly TimeSpan[]) =>
 export async function readExpertDemand(
   profile: {
     id: string;
-    acceptingRequests: boolean;
+    isAcceptingRequests: boolean;
     bookingMode: ExpertDemand["bookingMode"];
     maxOpenRequests: number | null;
   },
@@ -110,7 +110,7 @@ export async function readExpertDemand(
     : null;
 
   return {
-    acceptingRequests: profile.acceptingRequests,
+    isAcceptingRequests: profile.isAcceptingRequests,
     bookingMode: profile.bookingMode,
     openRequests,
     maxOpenRequests: profile.maxOpenRequests,

@@ -191,7 +191,7 @@ This is the same shape every lifecycle cron in the table above uses (`autoRenewe
 
 ## Emails (Resend)
 
-Outbound email sets `X-Entity-Ref-ID` from immutable content — `orgId + mustPayByDate` for the MSME alert, `invoiceId` for a receipt, and `organizationId + ssoProviderId` for SSO activation — so Resend dedupes a re-send automatically.
+Outbound email sets `X-Entity-Ref-ID` from immutable content — `orgId + mustPayByAt` for the MSME alert, `invoiceId` for a receipt, and `organizationId + ssoProviderId` for SSO activation — so Resend dedupes a re-send automatically.
 
 ---
 

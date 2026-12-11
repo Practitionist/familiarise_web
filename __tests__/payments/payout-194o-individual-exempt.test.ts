@@ -31,7 +31,7 @@ const mockTaxInfo = jest.fn().mockResolvedValue({
   isIndianResident: true,
   taxEntityType: "INDIVIDUAL",
   panEncrypted: Buffer.from("pan"),
-  panVerified: true,
+  isPanVerified: true,
 });
 let mockTable: PayoutRow[] = [];
 let mockBasePriorGross: Record<string, number> = {};
@@ -242,8 +242,8 @@ it("withholds on its own gross after the crossing", async () => {
 });
 
 it.each([
-  ["unverified", { panEncrypted: Buffer.from("pan"), panVerified: false }],
-  ["absent", { panEncrypted: null, panVerified: false }],
+  ["unverified", { panEncrypted: Buffer.from("pan"), isPanVerified: false }],
+  ["absent", { panEncrypted: null, isPanVerified: false }],
 ])("a %s PAN takes the no-PAN rate", async (_label, pan) => {
   mockTaxInfo.mockResolvedValueOnce({
     isIndianResident: true,

@@ -132,7 +132,7 @@ export interface ConsultantTdsRecordRow {
   tdsSection: string | null;
   payoutId: string | null;
   isReversal: boolean;
-  reportedInForm26Q: boolean;
+  isReportedInForm26Q: boolean;
   form26QFilingDate: Date | null;
   challanNumber: string | null;
   certificateNumber: string | null;
@@ -240,7 +240,7 @@ async function readConsultantTdsRecords(
       tdsSection: true,
       payoutId: true,
       isReversal: true,
-      reportedInForm26Q: true,
+      isReportedInForm26Q: true,
       form26QFilingDate: true,
       challanNumber: true,
       certificateNumber: true,
@@ -373,7 +373,7 @@ async function getConsultantBucketTotals(
   const sums = sumEarningBuckets(
     byStatus.map((g) => ({
       status: g.status,
-      holdUntil: null,
+      holdUntilAt: null,
       expertSharePaise: sumPaise(g._sum.expertSharePaise),
       refundedShareAmount: sumPaise(g._sum.refundedShareAmount),
     })),

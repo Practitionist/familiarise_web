@@ -167,7 +167,7 @@ it("rejects empty requests without changing state or calling a vendor", async ()
 });
 it("names INR on each dispute that blocks the window", async () => {
   urgentDisputes.mockResolvedValueOnce([
-    { id: "d-1", dueBy: new Date(Date.now() + 3_600_000), amountPaise: 50_000 },
+    { id: "d-1", dueAt: new Date(Date.now() + 3_600_000), amountPaise: 50_000 },
   ]);
   const response = await POST(
     request({

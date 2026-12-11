@@ -122,9 +122,9 @@ export async function softCancelTrialAppointmentInTx(
 }
 
 /**
- * Stamp `holdUntil` on any unstamped trial earnings once the trial refund has
+ * Stamp `holdUntilAt` on any unstamped trial earnings once the trial refund has
  * settled (or when a 0% policy tier owes no refund), so retained earnings on
- * a late cancel do not stay parked with `holdUntil: null` forever while
+ * a late cancel do not stay parked with `holdUntilAt: null` forever while
  * ensuring a failed or pending refund never releases earnings prematurely.
  * A throw leaves them unstamped: a caller that already cleared the refund
  * marker must keep a durable report, as `retry-auto-refunds` does.
@@ -149,7 +149,7 @@ export async function stampTrialEarningsOnCancel(
     whereScope = { payment: { appointmentId: args.appointmentId } };
   }
   if (!whereScope) return 0;
-  const holdUntil = computeHoldUntil({
+  const holdUntilAt = computeHoldUntil({
     capturedAt: now,
     lastOccurrenceEndsAt: null,
     holdHours: holdHoursFor("MENTORSHIP"),
@@ -159,19 +159,19 @@ export async function stampTrialEarningsOnCancel(
         { expertEarnings: tx.expertEarnings },
         {
           ...whereScope,
-          holdUntil: null,
+          holdUntilAt: null,
           status: { in: ["PENDING", "PENDING_TRUST"] },
         },
-        holdUntil,
+        holdUntilAt,
       )
     : 0;
   await tx.organizationEarnings?.updateMany?.({
     where: {
       ...whereScope,
-      holdUntil: null,
+      holdUntilAt: null,
       status: { in: ["PENDING", "PENDING_TRUST"] },
     },
-    data: { holdUntil },
+    data: { holdUntilAt },
   });
   return stamped;
 }

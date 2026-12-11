@@ -258,7 +258,7 @@ export async function checkPayoutEligibility(
       id: true,
       provider: true,
       isVerified: true,
-      payoutsAllowedAfter: true,
+      payoutsAllowedFromAt: true,
       payoutsFrozenAt: true,
     },
   });
@@ -613,7 +613,7 @@ async function mintConsultantPayout(
             createdBy: resolvedCreatedBy,
             approvedAt: shouldAutoApprove ? new Date() : undefined,
             approvedBy: shouldAutoApprove ? "SYSTEM_AUTO_APPROVE" : undefined,
-            mustPayByDate: resolvePayoutMsmeDeadline(
+            mustPayByAt: resolvePayoutMsmeDeadline(
               msmeProfile?.msmeStatus,
               msmeProfile?.writtenAgreementWithFamiliarise,
             ),
@@ -994,7 +994,7 @@ type PayoutDestination = {
   razorpayFundAccId: string | null;
   accountType: string;
   isVerified: boolean;
-  payoutsAllowedAfter: Date | null;
+  payoutsAllowedFromAt: Date | null;
   payoutsFrozenAt: Date | null;
   updatedAt?: Date;
 };
@@ -1338,7 +1338,7 @@ export async function previewInstantPayout(
     }),
     prisma.expertTaxInfo.findUnique({
       where: { expertProfileId: consultantProfileId },
-      select: { panEncrypted: true, panVerified: true, taxEntityType: true },
+      select: { panEncrypted: true, isPanVerified: true, taxEntityType: true },
     }),
   ]);
   const readyPaise = Math.max(eligibility.readyAmount, 0);
@@ -3528,7 +3528,7 @@ export const CONSULTANT_PAYOUT_SELECT = {
   processedAt: true,
   gatewayUtr: true,
   failureReason: true,
-  mustPayByDate: true,
+  mustPayByAt: true,
   createdAt: true,
 } as const;
 

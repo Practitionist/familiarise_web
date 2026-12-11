@@ -102,7 +102,7 @@ export const payoutsTable = {
         razorpayFundAccId: "fa_1",
         accountType: "BANK_ACCOUNT",
         isVerified: true,
-        payoutsAllowedAfter: null,
+        payoutsAllowedFromAt: null,
         payoutsFrozenAt: null,
       },
       expertProfile: {
@@ -237,7 +237,7 @@ export const prismaStub = {
       id: "pa-1",
       provider: "RAZORPAY",
       accountType: "BANK_ACCOUNT",
-      payoutsAllowedAfter: null,
+      payoutsAllowedFromAt: null,
       payoutsFrozenAt: null,
     })),
   },
@@ -288,7 +288,7 @@ export function seedEarning(over: Row = {}): Row {
     expertSharePaise: 400_000,
     refundedShareAmount: 0,
     preHoldStatus: null,
-    holdUntil: null,
+    holdUntilAt: null,
     ...over,
   };
   // The payout relation reads live, so a relation filter sees the payout's current status.

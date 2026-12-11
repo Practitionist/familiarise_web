@@ -133,7 +133,7 @@ beforeEach(() => {
     expertProfileId: "cprof_1",
     isVerified: true,
     isDefault: id === "pa_other",
-    payoutsAllowedAfter: null,
+    payoutsAllowedFromAt: null,
     payoutsFrozenAt: null,
   }));
   mockPayout = {

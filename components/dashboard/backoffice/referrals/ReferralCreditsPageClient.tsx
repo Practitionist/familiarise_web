@@ -157,7 +157,7 @@ interface WaiversResponse {
 interface ReferralProgramConfigData {
   id: string;
   isActive: boolean;
-  paused: boolean;
+  isPaused: boolean;
   monthlyBudgetPaise: number;
   currentPeriod: string;
   currentMonthSpentPaise: number;
@@ -1723,7 +1723,7 @@ function ProgramEconomicsTabPanel({
 
   useEffect(() => {
     if (!cfg) return;
-    setPaused(cfg.paused);
+    setPaused(cfg.isPaused);
     setMonthlyBudgetINR(String(cfg.monthlyBudgetPaise / 100));
     setReferrerRewardINR(String(cfg.referrerRewardPaise / 100));
     setDiscountBps(String(cfg.discountBps));
@@ -1735,7 +1735,7 @@ function ProgramEconomicsTabPanel({
   const updateConfigMutation = useMutation({
     mutationFn: async (payload: {
       expectedVersion: number;
-      paused: boolean;
+      isPaused: boolean;
       monthlyBudgetPaise: number;
       referrerRewardPaise: number;
       discountBps: number;
@@ -1811,7 +1811,7 @@ function ProgramEconomicsTabPanel({
 
     updateConfigMutation.mutate({
       expectedVersion: cfg.version,
-      paused,
+      isPaused: paused,
       monthlyBudgetPaise,
       referrerRewardPaise,
       discountBps: parsedDiscountBps,
@@ -1840,8 +1840,8 @@ function ProgramEconomicsTabPanel({
             </div>
             {cfg && (
               <StatusBadge
-                label={cfg.paused ? "PAUSED" : "ACTIVE"}
-                tone={cfg.paused ? "warning" : "success"}
+                label={cfg.isPaused ? "PAUSED" : "ACTIVE"}
+                tone={cfg.isPaused ? "warning" : "success"}
               />
             )}
           </div>

@@ -109,7 +109,7 @@ const PatchBodySchema = z
     gstStateCode: z.string().length(2).nullable().optional(),
     ...REGISTERED_ADDRESS_PATCH_FIELDS,
     // MSME (MSMED Act) declaration — #1230. The payout deadline engine reads
-    // this satellite to compute the 15/45-day mustPayByDate on host-org
+    // this satellite to compute the 15/45-day mustPayByAt on host-org
     // payouts; until now nothing wrote it, so every org defaulted to NONE and
     // got 60-day terms where the statute mandates 15/45.
     msmeStatus: z.enum(["NONE", "MICRO", "SMALL", "MEDIUM"]).optional(),

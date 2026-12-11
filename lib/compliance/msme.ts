@@ -13,7 +13,7 @@
  *     ceiling: 43B(h) days WIN over a longer `defaultTermsDays`.
  *
  * Cron: `jobs/compliance/msme-payment-alerts.ts` sweeps rows where
- *   `mustPayByDate - now < 5 days AND status != SUCCEEDED`
+ *   `mustPayByAt - now < 5 days AND status != SUCCEEDED`
  * and surfaces them to finance for settlement.
  *
  * Udyam number format: UDYAM-XX-NN-NNNNNNN (19 chars).

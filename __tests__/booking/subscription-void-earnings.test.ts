@@ -145,16 +145,16 @@ describe("ops overturn to VOIDED on a plan", () => {
       where: expect.objectContaining({
         paymentId: { in: ["pay-1"] },
         cycleOrdinal: { gt: 0 },
-        holdUntil: { not: null },
+        holdUntilAt: { not: null },
       }),
-      data: { holdUntil: null },
+      data: { holdUntilAt: null },
     });
     expect(unstampOrg).toHaveBeenCalledWith({
       where: expect.objectContaining({
         paymentId: { in: ["pay-1"] },
-        holdUntil: { not: null },
+        holdUntilAt: { not: null },
       }),
-      data: { holdUntil: null },
+      data: { holdUntilAt: null },
     });
   });
 });
