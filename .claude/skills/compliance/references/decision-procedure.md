@@ -91,7 +91,17 @@ the operator can see what to settle.
 
 - Rewrites the user row to a pseudonym (`erased-<hash>@erased.invalid`,
   `name → "Erased User <8hex>"`).
-- Nulls PII on profiles, payout-account masked fields, and user-authored text.
+- Nulls PII on profiles, payout-account masked fields, and user-authored text,
+  and deletes work history, education, certificates and achievements.
+- After commit, under the bookings' locks, clears the person's own words on
+  bookings (`clearBookingWords` in `own-words.ts`) except where a
+  dispute, refund, support or moderation case ever touched the booking, and
+  the text of personal plans nobody booked. Never clears the other side's or
+  our staff's words, or `RescheduleRequest.resolutionNote`, a marker code reads.
+- Keeps the text of a report the person filed until staff decide it, and leaves
+  support evidence files to the 180-day evidence purge.
+- Deletes PAN, GSTIN and Udyam only without any tax record, and retires the
+  referral code (`tax-and-referral.ts`).
 - Flips memberships, program assignments and collaborators.
 - Hard-deletes sessions and accounts — immediate sign-out everywhere. Inside
   the transaction the scrub sets the user's `SessionAccessLog.userId` to null

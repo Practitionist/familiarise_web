@@ -34,16 +34,16 @@ The export has no rate limit.
 
 ## Erasure
 
-When an account is deleted, `supportRetainedHistoryCount()` (`lib/support/erasure.ts`) counts support rows that a hard delete cannot remove because other people's records reference them: the person's cases that have decisions, evidence, attachments, recommendations or event history (every case has events, so any case sends the account down the scrub path); evidence requests they received or sent; attachments they uploaded; decisions they made; recommendations they proposed or decided; and chat-access grants they opened and their cases with chat access; and moderation actions on reports they filed or that name them, because `ModerationAction.report` restricts its report. Any non-zero count sends the account down the scrub path, where only free text is cleared: for a report the person filed, `reason` (set to `[erased]`), `description` and `contentText`; for a report that names them, `contentText`; and `notes` on every action on those reports. The report's category, target, status, timestamps, actor ids and actions stay. The `SupportCaseEvent` guard trigger lets `note` become NULL and nothing else change, which is the only way the evidence purge writes it.
+When an account is deleted, `supportRetainedHistoryCount()` (`lib/support/erasure.ts`) counts support rows that a hard delete cannot remove because other people's records reference them: the person's cases that have decisions, evidence, attachments, recommendations or event history (every case has events, so any case sends the account down the scrub path); evidence requests they received or sent; attachments they uploaded; decisions they made; recommendations they proposed or decided; and chat-access grants they opened and their cases with chat access; and moderation actions on reports they filed or that name them, because `ModerationAction.report` restricts its report. Any non-zero count sends the account down the scrub path, where only free text is cleared: for a decided report the person filed, `reason` (set to `[erased]`), `description` and `contentText`; for a report that names them, `contentText`; and `notes` on every action on those reports. The report's category, target, status, timestamps, actor ids and actions stay. The `SupportCaseEvent` guard trigger lets `note` become NULL and nothing else change, which is the only way the evidence purge writes it.
 
 `scrubSupportPiiTx()` then, in the erasure transaction:
 
 - renames the person's cases to "Erased support request" with description "[erased]" and clears callback and external-requester fields;
 - replaces messages they wrote, and authorless customer messages on their personal cases, with "[erased]";
 - replaces their evidence answers and the prompts they wrote with "[erased]";
-- renames their attachments "[erased]" and tombstones them (`deletedAt`).
+- renames their attachments "[erased]".
 
-After commit, `removeSupportAttachmentObjects()` deletes the files with verified deletes. A failure reports to Sentry and returns "support_attachments: N file(s) not confirmed deleted — re-run required"; the daily storage reconciliation later removes tombstoned objects older than 7 days. Decision explanations stay. An erased user's id remains in `SupportCaseChatAccess.scopeUserIds`, because the append-only access log cannot be changed.
+The files themselves stay until the 180-day evidence purge below takes them with the rest of their case, so an erasure never removes evidence from a case that is open, recently closed, disputed or under legal hold. A report the person filed keeps its words until staff decide it; the decision then clears them. Decision explanations stay. An erased user's id remains in `SupportCaseChatAccess.scopeUserIds`, because the append-only access log cannot be changed.
 
 ## The 180-day evidence purge
 
