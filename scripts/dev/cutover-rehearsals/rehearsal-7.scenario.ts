@@ -278,7 +278,7 @@ describe("rehearsal 7", () => {
     say("payout after the send", {
       status: sent.status,
       bankCalls: bankCreatePayout.mock.calls.length,
-      net: sent.netAmount,
+      net: sent.netAmountPaise,
     });
     expect(bankCreatePayout).toHaveBeenCalledTimes(1);
 
