@@ -226,3 +226,30 @@ it("a late payment to an open wallet is credited", async () => {
     journals: ["TOPUP"],
   });
 });
+
+it("a refund still pending is waited for even after the organisation reopens", async () => {
+  const { topUp, capture, sweep, state } = await abandonedTopUp("DEACTIVATED");
+  createRefund.mockImplementationOnce(async () => {
+    const refund = gatewayRefund("PENDING", topUp);
+    gateway.push(refund);
+    return refund;
+  });
+  await capture();
+  const { billingAccount } = await prisma.walletTopUp.findUniqueOrThrow({
+    where: { id: topUp.id },
+    select: { billingAccount: { select: { ownerOrgId: true } } },
+  });
+  await prisma.organization.update({
+    where: { id: billingAccount.ownerOrgId },
+    data: { status: "ACTIVE" },
+  });
+
+  await sweep();
+
+  expect(createRefund).toHaveBeenCalledTimes(1);
+  expect(await state()).toMatchObject({ status: "FAILED", balance: 0 });
+
+  gateway[0].status = "SUCCEEDED";
+  await sweep();
+  expect(await state()).toEqual(RETURNED);
+});

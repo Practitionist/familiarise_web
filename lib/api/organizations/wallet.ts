@@ -633,8 +633,9 @@ export async function confirmTopUp(
   const lateCaptureRefund = reason
     ? { lateCaptureRefund: { reason, refundIssued: true } }
     : {};
-  // The gateway still holds part of the refund as pending.
-  if (reason && !back.returned) return { ...unchanged, ...lateCaptureRefund };
+  // A refund still in flight is waited for, even once the wallet could take the money: it may yet return it all.
+  if (back.pending || (reason && !back.returned))
+    return { ...unchanged, ...lateCaptureRefund };
   const settled = await settleTopUp(prisma, params, {
     refundReason: reason,
     refunds: back.refunds,

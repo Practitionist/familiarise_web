@@ -299,8 +299,16 @@ async function issueTopUpRefund(
 export async function returnLateCapture(
   topUp: RefundableTopUp,
   reason: string | null,
-): Promise<{ returned: boolean; refunds: WalletRefundLine[] }> {
-  const existing = await listRazorpayRefunds(topUp.gatewayPaymentId, 100);
+): Promise<{
+  returned: boolean;
+  /** The gateway holds a refund it has not finished either way. */
+  pending: boolean;
+  refunds: WalletRefundLine[];
+}> {
+  // Retried every 15 minutes: the sweep's run result is the one report.
+  const existing = await listRazorpayRefunds(topUp.gatewayPaymentId, 100, 0, {
+    failureReportedByCaller: true,
+  });
   const lines = existing.map((r) => lineOf(topUp, r, true));
   if (reason !== null) {
     const failedCount = existing.filter(
@@ -320,7 +328,11 @@ export async function returnLateCapture(
   }
   const refunds = lines.filter((l) => l.status === "SUCCEEDED");
   const returnedPaise = refunds.reduce((sum, l) => sum + l.amountPaise, 0);
-  return { returned: returnedPaise >= topUp.amountPaise, refunds };
+  return {
+    returned: returnedPaise >= topUp.amountPaise,
+    pending: lines.some((l) => l.status === "PENDING"),
+    refunds,
+  };
 }
 
 type Stop = NonNullable<RefundRemainingResult["stoppedOn"]>;
