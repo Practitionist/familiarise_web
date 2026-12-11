@@ -72,20 +72,22 @@ export async function releaseInvoiceBookings(
 
 /**
  * Returns a cancelled licence draft's period to the renewal job, which bills it
- * again. False when a later period has started, so this one can't be billed again.
+ * again. False when a later period has started or the contract that billed it was
+ * replaced, so this one can't be billed again on its own terms.
  */
 export async function releaseLicencePeriod(
   tx: Pick<Tx, "billingSubscription">,
   invoice: {
-    billingAccountId: string;
+    contractId: string | null;
     billingCycleStart: Date | null;
     billingCycleEnd: Date | null;
   },
 ): Promise<boolean> {
-  const { billingAccountId, billingCycleStart, billingCycleEnd } = invoice;
+  const { contractId, billingCycleStart, billingCycleEnd } = invoice;
   if (!billingCycleStart || !billingCycleEnd) return true;
+  if (!contractId) return false;
   const returned = await tx.billingSubscription.updateMany({
-    where: { billingAccountId, currentCycleStart: billingCycleEnd },
+    where: { contractId, currentCycleStart: billingCycleEnd },
     data: {
       currentCycleStart: billingCycleStart,
       currentCycleEnd: billingCycleEnd,

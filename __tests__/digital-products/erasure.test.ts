@@ -40,7 +40,11 @@ const updateMany = jest.fn(async () => ({ count: 1 }));
 const deleteMany = jest.fn(async () => ({ count: 1 }));
 const db = {
   digitalProduct: { updateMany, findMany: jest.fn(async () => [{ id: "p" }]) },
-  digitalProductAsset: { updateMany, findMany: jest.fn(async () => []) },
+  digitalProductAsset: {
+    updateMany,
+    findMany: jest.fn(async () => []),
+    count: jest.fn(async () => 0),
+  },
   digitalProductDownload: { deleteMany },
   digitalProductPurchase: { deleteMany },
   digitalProductReport: { updateMany },
@@ -124,28 +128,44 @@ it.each([["a refusal"], ["an error"]])(
   },
 );
 
-it("counts a bucket R2 says does not exist as holding no file", async () => {
-  const { listR2Keys } = jest.requireActual("../../lib/storage/r2-client");
-  for (const [name, value] of Object.entries({
-    R2_S3_ENDPOINT: "https://r2.test",
-    R2_BUCKET: "recordings",
-    R2_ACCESS_KEY_ID: "id",
-    R2_SECRET_ACCESS_KEY: "secret",
-  })) {
-    process.env[name] = value;
-  }
-  const fetched = jest.spyOn(globalThis, "fetch").mockImplementation(
-    async () =>
-      new Response("<Error><Code>NoSuchBucket</Code></Error>", {
-        status: 404,
-      }),
-  );
-  r2List.mockImplementationOnce(listR2Keys);
+describe("when R2 says the bucket does not exist", () => {
+  let fetched: jest.SpyInstance;
+  beforeEach(() => {
+    const { listR2Keys } = jest.requireActual("../../lib/storage/r2-client");
+    for (const [name, value] of Object.entries({
+      R2_S3_ENDPOINT: "https://r2.test",
+      R2_BUCKET: "recordings",
+      R2_ACCESS_KEY_ID: "id",
+      R2_SECRET_ACCESS_KEY: "secret",
+    })) {
+      process.env[name] = value;
+    }
+    fetched = jest.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response("<Error><Code>NoSuchBucket</Code></Error>", {
+          status: 404,
+        }),
+    );
+    r2List.mockImplementationOnce(listR2Keys);
+  });
+  afterEach(() => fetched.mockRestore());
 
-  await expect(purge()).resolves.toEqual([]);
+  it("counts a product no file was ever added to as empty", async () => {
+    await expect(purge()).resolves.toEqual([]);
 
-  expect(fetched).toHaveBeenCalledTimes(1);
-  fetched.mockRestore();
+    expect(fetched).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a product with any file on record owed, purged rows included, and stamps nothing", async () => {
+    db.digitalProductAsset.count.mockResolvedValueOnce(1);
+
+    await expect(purge()).resolves.toHaveLength(1);
+
+    expect(db.digitalProductAsset.count).toHaveBeenCalledWith({
+      where: { productId: "p" },
+    });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
 });
 
 it.each([

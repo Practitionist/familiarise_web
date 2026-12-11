@@ -85,7 +85,7 @@ A customer may cancel its own draft invoice. Doing so now clears `Payment.billab
 
 - **Rejected:** refusing to let a customer cancel a rollup draft, which takes away an ability it has today and needs no money rule.
 
-- **A cancelled licence draft returns its period.** The renewal run advances the subscription when it drafts, so the cancel puts the subscription back on the period the draft billed (`releaseLicencePeriod`) and the next run bills it once. If a later period has started, the cancel answers 409 and staff handle it.
+- **A cancelled licence draft returns its period.** The renewal run advances the subscription when it drafts, so the cancel puts the subscription back on the period the draft billed (`releaseLicencePeriod`) and the next run bills it once. If a later period has started, the cancel answers 409 and staff handle it. The renewal run stamps the contract on the invoice (`OrganizationInvoice.contractId`), and the cancel moves back only the subscription still on that contract: once the contract is replaced it answers the same 409, so an old period is never billed at the new rate.
 
 Enforced by `__tests__/db/enterprise/rollup-invoice-lifecycle.db.test.ts`.
 
