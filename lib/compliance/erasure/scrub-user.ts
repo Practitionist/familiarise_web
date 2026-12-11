@@ -117,6 +117,7 @@ import {
   oneToOneAppointmentOf,
   oneToOneRecordingOf,
 } from "./one-to-one-bookings";
+import { openSelfServiceRequestTx } from "./request-completion";
 import { LATE_WRITE_WINDOW_MS, storedFilesConfirmableAt } from "./storage-hold";
 import { recordVendorStep, type VendorStepOutcome } from "./vendor-step";
 import {
@@ -469,11 +470,6 @@ export function describeLiveBookings(counts: LiveBookings): string {
  *
  * Re-runnable by design: Novu deletion is idempotent, so calling this again on
  * an already-erased user is the retry path for a previously unconfirmed delete.
- *
- * `DELETE /api/user/[id]` has the same "not configured" conflation in its
- * `novuCleanup: "done"` field. It is left alone here because the fix belongs in
- * `deleteSubscriber`'s contract rather than in each caller, and changing that
- * return type is a wider change than a hotfix should carry.
  */
 export async function offboardNotificationVendor(
   userId: string,
@@ -1134,9 +1130,13 @@ export function purgePublicFootprint(footprint: PublicFootprint): void {
 
 // #780 — extended client, not bare PrismaClient, so the itx client passed to
 // dispatchWebhookEvent satisfies PrismaLike.
+//
+// `selfService` is the account holder's own deletion: the scrub opens the erasure
+// request itself, in its transaction, and stages the removal of the account row.
 export async function scrubUser(
   prisma: Db,
   userId: string,
+  { selfService = false }: { selfService?: boolean } = {},
 ): Promise<ScrubResult> {
   const existing = await prisma.user.findUnique({
     where: { id: userId },
@@ -1344,11 +1344,13 @@ export async function scrubUser(
     // scrub owes is a durable row in this transaction, before the side effect
     // is attempted. The post-commit attempt completes the row and the retry
     // sweep drains whatever it could not.
-    const request = await tx.erasureRequest.findFirst({
-      where: { userId, status: { in: ["PENDING", "IN_PROGRESS"] } },
-      orderBy: { requestedAt: "desc" },
-      select: { id: true },
-    });
+    const request = selfService
+      ? await openSelfServiceRequestTx(tx, userId, pseudonymousId)
+      : await tx.erasureRequest.findFirst({
+          where: { userId, status: { in: ["PENDING", "IN_PROGRESS"] } },
+          orderBy: { requestedAt: "desc" },
+          select: { id: true },
+        });
     erasureRequestId = request?.id ?? null;
     const ownsRevocationOutbox = Boolean(
       erasureRequestId && tx.streamRevocationOutbox?.createMany,
@@ -1395,10 +1397,10 @@ export async function scrubUser(
     }
 
     if (erasureRequestId && tx.vendorErasureOutbox?.createMany) {
-      const vendorStages: Array<{
-        vendor: ErasureVendor;
-        payload?: Record<string, unknown>;
-      }> = [{ vendor: "NOVU" }, { vendor: "STREAM" }, { vendor: "STORAGE" }];
+      const vendorStages: Pick<
+        Prisma.VendorErasureOutboxCreateManyInput,
+        "vendor" | "payload" | "nextRetryAt" | "lastError"
+      >[] = [{ vendor: "NOVU" }, { vendor: "STREAM" }, { vendor: "STORAGE" }];
       if (hasRazorpayWork) {
         vendorStages.push({
           vendor: "RAZORPAY",
@@ -1412,14 +1414,20 @@ export async function scrubUser(
           },
         });
       }
+      if (selfService) {
+        vendorStages.push({
+          vendor: "ACCOUNT",
+          nextRetryAt: new Date(now.getTime() + LATE_WRITE_WINDOW_MS),
+          lastError: "Removed once every other step is confirmed",
+        });
+      }
       // A step another scrub of this request already settled keeps its status.
       const requestId = erasureRequestId;
       await tx.vendorErasureOutbox.createMany({
         data: vendorStages.map((stage) => ({
+          ...stage,
           erasureRequestId: requestId,
-          vendor: stage.vendor,
           vendorRef: userId,
-          ...(stage.payload ? { payload: stage.payload } : {}),
         })),
         skipDuplicates: true,
       });
@@ -1430,6 +1438,8 @@ export async function scrubUser(
     endedSessions = (await revokeAllUserSessions(tx, userId)).ended;
     await detachSessionAccessLogs(tx, userId);
     await tx.account.deleteMany({ where: { userId } });
+    // A passkey is a sign-in method the account rows do not cover.
+    await tx.passkey.deleteMany({ where: { userId } });
 
     // Withdraw all active DPDP ConsentArtifact rows while preserving their
     // monotonic 7-year audit retention window (DPDP §6(4)-(6) + §12) and

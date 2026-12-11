@@ -1,5 +1,5 @@
-import type { Prisma } from "@prisma/client";
-import type { PrismaLike } from "@/lib/prisma";
+import type { ErasureVendor, Prisma } from "@prisma/client";
+import type { PrismaLike, Tx } from "@/lib/prisma";
 import { OUTBOX_OWED } from "@/lib/outbox/status";
 
 /** No Stream revocation or vendor erasure step is owed, dead-lettered ones included. */
@@ -27,6 +27,68 @@ export async function completeErasureRequestIfSettled(
     },
   });
   return count > 0;
+}
+
+/**
+ * The request a self-service deletion is recorded on, under way from the start: the person's own
+ * open one, else a new one. The scrub's write to the user row orders two callers, so they share it.
+ */
+export async function openSelfServiceRequestTx(
+  tx: Pick<Tx, "erasureRequest">,
+  userId: string,
+  pseudonymousId: string,
+): Promise<{ id: string }> {
+  const open = await tx.erasureRequest.findFirst({
+    where: { userId, status: { in: ["PENDING", "IN_PROGRESS"] } },
+    orderBy: { requestedAt: "desc" },
+    select: { id: true },
+  });
+  if (!open) {
+    return tx.erasureRequest.create({
+      data: {
+        userId,
+        status: "IN_PROGRESS",
+        notes: `Deleted by the account holder (pseudonymousId=${pseudonymousId.slice(0, 12)}…)`,
+      },
+      select: { id: true },
+    });
+  }
+  await tx.erasureRequest.updateMany({
+    where: { id: open.id, status: "PENDING" },
+    data: { status: "IN_PROGRESS" },
+  });
+  return open;
+}
+
+const OWED_LABEL: Record<ErasureVendor, string> = {
+  STREAM: "your messages and call history",
+  NOVU: "your notification profile",
+  RAZORPAY: "your saved payment details",
+  STORAGE: "your files and recordings",
+  ACCOUNT: "the rest of your account record, unless the law makes us keep it",
+};
+
+/** What the person deleting their own account is told: the request's status, and what is still being removed, in plain words. */
+export async function selfServiceErasureState(
+  db: PrismaLike,
+  userId: string,
+): Promise<{ status: "IN_PROGRESS" | "COMPLETED"; pending: string[] }> {
+  const request = await db.erasureRequest.findFirst({
+    where: { userId, status: { in: ["PENDING", "IN_PROGRESS"] } },
+    orderBy: { requestedAt: "desc" },
+    select: {
+      vendorErasureRetries: OWED_STEPS_INCLUDE.vendorErasureRetries,
+      streamRevocationRetries: OWED_STEPS_INCLUDE.streamRevocationRetries,
+    },
+  });
+  if (!request) return { status: "COMPLETED", pending: [] };
+  const labels = new Set(
+    request.vendorErasureRetries.map((row) => OWED_LABEL[row.vendor]),
+  );
+  if (request.streamRevocationRetries.length > 0) {
+    labels.add(OWED_LABEL.STREAM);
+  }
+  return { status: "IN_PROGRESS", pending: [...labels] };
 }
 
 /** Puts the request's dead-lettered vendor steps back in the retry sweep's queue. */
@@ -91,11 +153,12 @@ export function describeOwedSteps(
 export async function owedErasureSteps(
   db: PrismaLike,
   erasureRequestId: string,
+  { exceptVendor }: { exceptVendor?: ErasureVendor } = {},
 ): Promise<string[]> {
   const owed = { erasureRequestId, status: { in: [...OUTBOX_OWED] } };
   const [vendorSteps, revocations] = await Promise.all([
     db.vendorErasureOutbox.findMany({
-      where: owed,
+      where: exceptVendor ? { ...owed, vendor: { not: exceptVendor } } : owed,
       select: OWED_VENDOR_STEP,
       orderBy: { vendor: "asc" },
     }),

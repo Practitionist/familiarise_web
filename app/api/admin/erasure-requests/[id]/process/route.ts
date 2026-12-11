@@ -91,10 +91,21 @@ export async function POST(
     );
   }
 
+  const { userId } = request;
+  if (!userId) {
+    return NextResponse.json(
+      {
+        error:
+          "The account has already been removed. The retry sweep closes this request on its next run.",
+      },
+      { status: 409 },
+    );
+  }
+
   // #1598 P4-P0-05 — money still moving for this identity (payouts, unpaid
   // earnings, invoices on an org they solely own, contested disputes) has to
   // settle before the scrub; a typed 409 with the counts, never a scrub.
-  const inFlight = await moneyInFlightForUser(prisma, request.userId);
+  const inFlight = await moneyInFlightForUser(prisma, userId);
   if (hasMoneyInFlight(inFlight)) {
     return NextResponse.json(
       {
@@ -107,10 +118,7 @@ export async function POST(
     );
   }
 
-  const soleOwnedOrgs = await soleOwnerOrganizationsForUser(
-    prisma,
-    request.userId,
-  );
+  const soleOwnedOrgs = await soleOwnerOrganizationsForUser(prisma, userId);
   if (soleOwnedOrgs.length > 0) {
     return NextResponse.json(
       {
@@ -125,7 +133,7 @@ export async function POST(
 
   // Erasure never cancels a booking: what the user still hosts or holds would
   // outlive an account that can no longer sign in, so the operator ends it first.
-  const block = await erasureBookingBlock(prisma, request.userId);
+  const block = await erasureBookingBlock(prisma, userId);
   if (block) return bookingBlockResponse(block);
 
   // Move PENDING → IN_PROGRESS so a second admin clicking the same
@@ -141,7 +149,7 @@ export async function POST(
   await rearmDeadLetteredVendorErasure(prisma, id);
 
   try {
-    const result = await scrubUser(prisma, request.userId);
+    const result = await scrubUser(prisma, userId);
     if (result.vendorFailures.length > 0) {
       // Another attempt may have completed the request while this one ran.
       const stillOpen = await prisma.erasureRequest.updateMany({

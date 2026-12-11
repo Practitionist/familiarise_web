@@ -1,0 +1,108 @@
+import type { Db, PrismaLike } from "@/lib/prisma";
+import { detachSessionAccessLogs } from "@/lib/auth/session-access-log";
+import { isForeignKeyViolation } from "@/lib/db/pg-errors";
+import { supportRetainedHistoryCount } from "@/lib/support/erasure";
+import { owedErasureSteps } from "./request-completion";
+import type { VendorStepOutcome } from "./vendor-step";
+
+/** How long the ACCOUNT step waits before it looks again at the steps still owed. */
+const RECHECK_MS = 60 * 60 * 1000;
+
+/**
+ * Whether the erased account must stay as a pseudonymous row: money, tax, support or booking
+ * history hangs off it, or deleting it would take another record or a file's only pointer with it.
+ */
+export async function hasRetainedHistory(
+  db: PrismaLike,
+  userId: string,
+  erasureRequestId: string,
+): Promise<boolean> {
+  const ownPlan = { expertProfile: { userId } };
+  const counts = await Promise.all([
+    db.payment.count({ where: { userId } }),
+    db.referralCredit.count({ where: { userId } }),
+    db.appointmentParticipant.count({
+      where: { OR: [{ userId }, { removedByUserId: userId }] },
+    }),
+    db.programAssignment.count({ where: { membership: { userId } } }),
+    db.erasureRequest.count({
+      where: { userId, id: { not: erasureRequestId } },
+    }),
+    db.expertEarnings.count({ where: ownPlan }),
+    db.organizationEarnings.count({ where: ownPlan }),
+    db.expertPayout.count({ where: ownPlan }),
+    db.tDSRecord.count({ where: ownPlan }),
+    supportRetainedHistoryCount(db, userId),
+    db.consultation.count({
+      where: {
+        OR: [{ requestedBy: { userId } }, { consultationPlan: ownPlan }],
+      },
+    }),
+    db.mentorship.count({
+      where: { OR: [{ requestedBy: { userId } }, { mentorshipPlan: ownPlan }] },
+    }),
+    db.webinar.count({ where: { webinarPlan: ownPlan } }),
+    db.class.count({ where: { classPlan: ownPlan } }),
+    db.referral.count({ where: { referredUserId: userId } }),
+    // The scrub kept these plans' files; these plans cascade with the profile.
+    db.consultationPlan.count({
+      where: {
+        ...ownPlan,
+        OR: [{ organizationId: { not: null } }, { materials: { some: {} } }],
+      },
+    }),
+    db.mentorshipPlan.count({
+      where: {
+        ...ownPlan,
+        OR: [{ organizationId: { not: null } }, { materials: { some: {} } }],
+      },
+    }),
+  ]);
+  return counts.some((count) => count > 0);
+}
+
+/**
+ * The last step of a self-service deletion: removes the scrubbed account row once no other step
+ * is owed, because the rows under it are the only index to the files and vendor records. A row
+ * that a kept record points at stays, pseudonymous, and the step still ends as sent.
+ */
+export async function removeErasedAccount(
+  db: Db,
+  erasureRequestId: string,
+  userId: string,
+  now: Date,
+): Promise<VendorStepOutcome> {
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { erasedAt: true },
+  });
+  if (!user) return { kind: "sent" };
+  if (!user.erasedAt) {
+    return { kind: "failed", error: "The account has not been erased" };
+  }
+  const owed = await owedErasureSteps(db, erasureRequestId, {
+    exceptVendor: "ACCOUNT",
+  });
+  if (owed.length > 0) {
+    return {
+      kind: "held",
+      until: new Date(now.getTime() + RECHECK_MS),
+      reason: "Removed once every other step is confirmed",
+    };
+  }
+  if (await hasRetainedHistory(db, userId, erasureRequestId)) {
+    return { kind: "sent" };
+  }
+  try {
+    await db.$transaction(async (tx) => {
+      await tx.user.deleteMany({
+        where: { id: userId, erasedAt: { not: null } },
+      });
+      await detachSessionAccessLogs(tx, userId);
+    });
+  } catch (error) {
+    // A record that must outlive the account points at it, so the pseudonymous row stays.
+    if (!isForeignKeyViolation(error)) throw error;
+  }
+  return { kind: "sent" };
+}

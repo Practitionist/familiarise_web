@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { z } from "zod";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +24,8 @@ const SUBJECT_MIN = 3;
 const SUBJECT_MAX = 200;
 const DESCRIPTION_MIN = 10;
 const DESCRIPTION_MAX = 5000;
+
+const deletionResultSchema = z.object({ message: z.string() });
 
 /** The privacy complaint form, posted to `POST /api/compliance/grievances`. */
 export function GrievanceSection() {
@@ -155,9 +158,14 @@ export function DeleteAccountSection() {
             </li>
             <li>
               <strong>Your details are erased straight away:</strong> Your name,
-              email, phone, bio and payout bank details are erased, you are
-              signed out everywhere, and your saved cards and notification
-              profile are removed.
+              email, phone, bio and payout bank details are erased and you are
+              signed out everywhere.
+            </li>
+            <li>
+              <strong>The rest finishes on its own:</strong> Deleting your
+              files, messages, saved cards and notification profile takes a few
+              hours, longer if a service is down. We keep trying until each one
+              is confirmed; there is nothing more for you to do.
             </li>
             <li>
               <strong>Your files are deleted:</strong> Your profile photos,
@@ -212,7 +220,13 @@ export function DeleteAccountSection() {
                   data.error || "We couldn't delete your account.",
                 );
               }
-              toast({ title: "Account deleted" });
+              const result = deletionResultSchema.safeParse(
+                await res.json().catch(() => null),
+              );
+              toast({
+                title: "Account deleted",
+                description: result.data?.message,
+              });
               // The account is gone, so home beats a sign-in page with a dead session.
               await signOutEverywhere("/");
             }}

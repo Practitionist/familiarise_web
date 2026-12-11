@@ -7,38 +7,23 @@ import { DateOfBirthSchema, UNDER_AGE_MESSAGE } from "@/lib/compliance/age";
 
 import { getSession } from "@/lib/auth-server";
 import { requireApiAuth } from "@/lib/auth-helpers";
-import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
-import {
-  detachSessionAccessLogs,
-  stampSessionEnds,
-  type EndedSessions,
-} from "@/lib/auth/session-access-log";
 import { persistProfessionalBackground } from "@/utils/onboarding-server";
 import { deleteRemovedCertificateFiles } from "@/lib/profiles/certificate-file";
 import {
-  derivePseudonym,
-  eraseStreamPrincipalFootprint,
   erasureBookingBlock,
   ErasureBlockedByBookingsError,
   hasMoneyInFlight,
   moneyInFlightForUser,
-  purgePublicFootprint,
-  readPublicFootprint,
   scrubUser,
   soleOwnerOrganizationsForUser,
   type ErasureBookingBlock,
 } from "@/lib/compliance/erasure/scrub-user";
-import { deleteSubscriber } from "@/lib/novu/subscriber";
-import {
-  afterCollaborationEnded,
-  endCollaborationsForUser,
-} from "@/lib/collaborators/ending";
+import { isUnerasedUser } from "@/lib/compliance/erasure/live-owner";
+import { selfServiceErasureState } from "@/lib/compliance/erasure/request-completion";
 import { requireFreshSession } from "@/lib/auth/step-up";
 import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
-import { supportRetainedHistoryCount } from "@/lib/support/erasure";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { readJsonBody } from "@/lib/api/parse";
-import { isForeignKeyViolation } from "@/lib/db/pg-errors";
 import { optionalE164PhoneSchema } from "@/schemas/phone";
 /**
  * Convert empty strings to undefined so Prisma skips the field update.
@@ -341,253 +326,66 @@ function bookingBlockResponse(block: ErasureBookingBlock): NextResponse {
   );
 }
 
-async function evaluateUserDeletionEligibility(id: string): Promise<{
-  blockerResponse: NextResponse | null;
-  hasRetainedHistory: boolean;
-}> {
-  const [
-    soleOwnedOrgs,
-    inFlight,
-    paymentCount,
-    referralCreditCount,
-    seatCount,
-    removedSeatCount,
-    programAssignmentCount,
-    erasureRequestCount,
-    profile,
-    supportHistoryCount,
-    consultationRequestCount,
-    mentorshipRequestCount,
-    referredCount,
-    expertBookingCount,
-  ] = await Promise.all([
+/** The refusal the account's money, organisations or bookings call for; null when it can be deleted. */
+async function deletionBlocker(id: string): Promise<NextResponse | null> {
+  const [soleOwnedOrgs, inFlight] = await Promise.all([
     soleOwnerOrganizationsForUser(prisma, id),
     moneyInFlightForUser(prisma, id),
-    prisma.payment.count({ where: { userId: id } }),
-    prisma.referralCredit.count({ where: { userId: id } }),
-    prisma.appointmentParticipant.count({ where: { userId: id } }),
-    // Seats this user removed keep their block through a Restrict foreign key.
-    prisma.appointmentParticipant.count({ where: { removedByUserId: id } }),
-    typeof prisma.programAssignment?.count === "function"
-      ? prisma.programAssignment.count({
-          where: { membership: { userId: id } },
-        })
-      : Promise.resolve(0),
-    typeof prisma.erasureRequest?.count === "function"
-      ? prisma.erasureRequest.count({ where: { userId: id } })
-      : Promise.resolve(0),
-    prisma.expertProfile.findFirst({
-      where: { userId: id },
-      select: {
-        id: true,
-        _count: {
-          select: {
-            earnings: true,
-            organizationEarnings: true,
-            payouts: true,
-            tdsRecords: true,
-          },
-        },
-      },
-    }),
-    supportRetainedHistoryCount(prisma, id),
-    // A learner's requests and the referral that brought them keep their rows (Restrict).
-    prisma.consultation.count({ where: { requestedBy: { userId: id } } }),
-    prisma.mentorship.count({ where: { requestedBy: { userId: id } } }),
-    prisma.referral.count({ where: { referredUserId: id } }),
-    // A booking on any of the user's expert plans keeps the plan, and so the profile (Restrict).
-    Promise.all([
-      prisma.consultation.count({
-        where: { consultationPlan: { expertProfile: { userId: id } } },
-      }),
-      prisma.mentorship.count({
-        where: { mentorshipPlan: { expertProfile: { userId: id } } },
-      }),
-      prisma.webinar.count({
-        where: { webinarPlan: { expertProfile: { userId: id } } },
-      }),
-      prisma.class.count({
-        where: { classPlan: { expertProfile: { userId: id } } },
-      }),
-    ]).then((counts) => counts.reduce((sum, n) => sum + n, 0)),
   ]);
 
   if (hasMoneyInFlight(inFlight)) {
-    return {
-      blockerResponse: NextResponse.json(
-        {
-          error:
-            "Cannot delete account while payouts, unsettled earnings, open payment disputes, or unpaid sole-owner organization invoices are in flight. Please wait for settlement or resolve them first.",
-          code: "ERASURE_BLOCKED_MONEY_IN_FLIGHT",
-          counts: inFlight,
-        },
-        { status: 409 },
-      ),
-      hasRetainedHistory: false,
-    };
-  }
-
-  if (soleOwnedOrgs.length > 0) {
-    return {
-      blockerResponse: NextResponse.json(
-        {
-          error:
-            "Cannot delete account while you are the sole active owner of an organization. Transfer ownership or deactivate the organization first.",
-          code: "ERASURE_BLOCKED_SOLE_ORG_OWNER",
-          organizations: soleOwnedOrgs,
-        },
-        { status: 409 },
-      ),
-      hasRetainedHistory: false,
-    };
-  }
-
-  const block = await erasureBookingBlock(prisma, id);
-  if (block) {
-    return {
-      blockerResponse: bookingBlockResponse(block),
-      hasRetainedHistory: false,
-    };
-  }
-
-  const consultantMoneyCount = profile
-    ? profile._count.earnings +
-      (profile._count.organizationEarnings ?? 0) +
-      profile._count.payouts +
-      profile._count.tdsRecords
-    : 0;
-  return {
-    blockerResponse: null,
-    hasRetainedHistory:
-      paymentCount +
-        referralCreditCount +
-        seatCount +
-        removedSeatCount +
-        programAssignmentCount +
-        erasureRequestCount +
-        consultantMoneyCount +
-        supportHistoryCount +
-        consultationRequestCount +
-        mentorshipRequestCount +
-        referredCount +
-        expertBookingCount >
-      0,
-  };
-}
-
-async function tryEraseStreamFootprint(id: string): Promise<boolean> {
-  try {
-    await eraseStreamPrincipalFootprint(id);
-    return true;
-  } catch (streamError) {
-    Sentry.captureException(
-      streamError instanceof Error
-        ? streamError
-        : new Error(String(streamError)),
-      { tags: { subsystem: "stream", op: "user.delete" } },
-    );
-    return false;
-  }
-}
-
-async function executeRetainedUserScrub(id: string): Promise<NextResponse> {
-  const activeRequest = prisma.erasureRequest?.findFirst
-    ? await prisma.erasureRequest.findFirst({
-        where: { userId: id, status: { in: ["PENDING", "IN_PROGRESS"] } },
-        select: { id: true },
-      })
-    : null;
-  const scrubResult = await scrubUser(prisma, id);
-  const streamErased = activeRequest?.id
-    ? !scrubResult.vendorFailures.some((f) => f.startsWith("stream:"))
-    : await tryEraseStreamFootprint(id);
-  const novuErased = await deleteSubscriber(id);
-  return NextResponse.json({
-    message:
-      "Account erased (PII scrubbed; financial history retained per statutory retention)",
-    softDeleted: true,
-    novuCleanup: novuErased ? "done" : "pending",
-    streamCleanup: streamErased ? "done" : "pending",
-  });
-}
-
-async function executeUserHardDeleteOrFallbackScrub(
-  id: string,
-): Promise<NextResponse> {
-  const streamErased = await tryEraseStreamFootprint(id);
-  if (!streamErased) {
-    await scrubUser(prisma, id);
-    const novuErased = await deleteSubscriber(id);
-    return NextResponse.json({
-      message:
-        "Account erased (PII scrubbed; Stream cleanup pending retry before permanent removal)",
-      softDeleted: true,
-      novuCleanup: novuErased ? "done" : "pending",
-      streamCleanup: "pending",
-    });
-  }
-
-  const subjectPseudonymousId = derivePseudonym(id);
-  const now = new Date();
-  const auditRetainedUntil = new Date(now);
-  auditRetainedUntil.setUTCFullYear(auditRetainedUntil.getUTCFullYear() + 7);
-  let endedSessions: EndedSessions[] = [];
-  // The delete cascades the profile and memberships, so what the public pages show is read first.
-  const footprint = await readPublicFootprint(prisma, id);
-  const removedCollaborations = await prisma
-    .$transaction(async (tx) => {
-      // Read first, before any write: a booking or hosted session that
-      // appeared since the door's check stops the delete with nothing changed.
-      const block = await erasureBookingBlock(tx, id);
-      if (block) throw new ErasureBlockedByBookingsError(block);
-      const removed = await endCollaborationsForUser(tx, id, {
-        endedByUserId: null,
-      });
-      await tx.consentArtifact.updateMany({
-        where: { userId: id },
-        data: {
-          userId: null,
-          subjectPseudonymousId,
-          withdrawnAt: now,
-          auditRetainedUntil,
-        },
-      });
-      endedSessions = (await revokeAllUserSessions(tx, id)).ended;
-      // The user row goes first: a concurrent end stamp then waits on it and links nothing.
-      await tx.user.delete({ where: { id } });
-      await detachSessionAccessLogs(tx, id);
-      return removed;
-    })
-    .catch((error: unknown) => {
-      // A record that must outlive the account was written since the check; nothing was deleted.
-      if (isForeignKeyViolation(error)) return null;
-      throw error;
-    });
-  if (removedCollaborations === null) {
     return NextResponse.json(
       {
         error:
-          "Your account is linked to records we have to keep, so it could not be deleted just now. Try again, and it will be erased in place instead.",
-        code: "ERASURE_BLOCKED_RETAINED_RECORDS",
+          "Cannot delete account while payouts, unsettled earnings, open payment disputes, or unpaid sole-owner organization invoices are in flight. Please wait for settlement or resolve them first.",
+        code: "ERASURE_BLOCKED_MONEY_IN_FLIGHT",
+        counts: inFlight,
       },
       { status: 409 },
     );
   }
-  purgePublicFootprint(footprint);
-  // After commit, so a failed access-log write never fails the deletion.
-  await stampSessionEnds(endedSessions, { forgetUser: true });
 
-  await afterCollaborationEnded(removedCollaborations, "user.delete");
+  if (soleOwnedOrgs.length > 0) {
+    return NextResponse.json(
+      {
+        error:
+          "Cannot delete account while you are the sole active owner of an organization. Transfer ownership or deactivate the organization first.",
+        code: "ERASURE_BLOCKED_SOLE_ORG_OWNER",
+        organizations: soleOwnedOrgs,
+      },
+      { status: 409 },
+    );
+  }
 
-  const novuErased = await deleteSubscriber(id);
+  const block = await erasureBookingBlock(prisma, id);
+  return block ? bookingBlockResponse(block) : null;
+}
 
+/**
+ * Erases the account in place and records the rest as an erasure request, which the vendor sweep
+ * finishes: it retries every step and, when no record must be kept, removes the account row last.
+ */
+async function eraseOwnAccount(id: string): Promise<NextResponse> {
+  try {
+    await scrubUser(prisma, id, { selfService: true });
+  } catch (error) {
+    // Once the scrub has committed the account is gone, and the sweep owns what is left.
+    if (await isUnerasedUser(id)) throw error;
+    Sentry.captureException(error, {
+      tags: { subsystem: "compliance", op: "user.delete" },
+    });
+  }
+  const { status, pending } = await selfServiceErasureState(prisma, id);
   return NextResponse.json(
     {
-      message: "User deleted successfully",
-      novuCleanup: novuErased ? "done" : "pending",
-      streamCleanup: "done",
+      message:
+        pending.length > 0
+          ? `Your account is closed and your personal details are erased. We are still removing ${pending.join("; ")}. This finishes on its own, so there is nothing more to do.`
+          : "Your account is closed and your personal details are erased.",
+      status,
+      pending,
     },
-    { status: 200 },
+    { status: status === "COMPLETED" ? 200 : 202 },
   );
 }
 
@@ -613,19 +411,12 @@ export async function DELETE(
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    const { blockerResponse, hasRetainedHistory } =
-      await evaluateUserDeletionEligibility(id);
-    if (blockerResponse) {
-      return blockerResponse;
-    }
+    const blocker = await deletionBlocker(id);
+    if (blocker) return blocker;
 
-    if (hasRetainedHistory) {
-      return await executeRetainedUserScrub(id);
-    }
-
-    return await executeUserHardDeleteOrFallbackScrub(id);
+    return await eraseOwnAccount(id);
   } catch (error) {
-    // A booking landed after the checks above: the scrub or the delete rolled back whole.
+    // A booking landed after the checks above: the scrub rolled back whole.
     if (error instanceof ErasureBlockedByBookingsError) {
       return bookingBlockResponse(error.block);
     }

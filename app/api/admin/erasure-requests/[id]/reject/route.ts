@@ -32,13 +32,32 @@ export async function POST(
     );
   }
 
-  const request = await prisma.erasureRequest.findUnique({ where: { id } });
+  const request = await prisma.erasureRequest.findUnique({
+    where: { id },
+    select: {
+      status: true,
+      userId: true,
+      user: { select: { erasedAt: true } },
+    },
+  });
   if (!request) {
     return NextResponse.json({ error: "Request not found" }, { status: 404 });
   }
   if (request.status === "COMPLETED" || request.status === "REJECTED") {
     return NextResponse.json(
       { error: `Request is already ${request.status}` },
+      { status: 409 },
+    );
+  }
+
+  // A scrub cannot be undone, so refusing it now would leave a false record and stop the sweep.
+  if (!request.userId || request.user?.erasedAt) {
+    return NextResponse.json(
+      {
+        error:
+          "This person's data has already been erased, so the request can no longer be rejected.",
+        code: "ERASURE_ALREADY_DONE",
+      },
       { status: 409 },
     );
   }

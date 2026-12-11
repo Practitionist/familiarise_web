@@ -45,6 +45,7 @@ import {
 } from "@/lib/profiles/public-profile";
 import { nextRetryAt } from "@/lib/retry/backoff";
 import { OUTBOX_DRAINABLE } from "@/lib/outbox/status";
+import { removeErasedAccount } from "@/lib/compliance/erasure/account-removal";
 import { completeErasureRequestIfSettled } from "@/lib/compliance/erasure/request-completion";
 import {
   recordVendorStep,
@@ -426,7 +427,7 @@ async function executeErasureRevocationRow(
   row: {
     planType: string | null;
     planId: string;
-    erasureRequest: { userId: string };
+    userId: string;
   },
   deps: {
     principalPrefix: string;
@@ -440,7 +441,7 @@ async function executeErasureRevocationRow(
 ): Promise<string | null> {
   if (row.planId.startsWith(deps.principalPrefix)) {
     try {
-      await deps.eraseStreamPrincipalFootprint(row.erasureRequest.userId);
+      await deps.eraseStreamPrincipalFootprint(row.userId);
       return null;
     } catch (error_) {
       return errMsg(error_);
@@ -451,7 +452,7 @@ async function executeErasureRevocationRow(
   try {
     return await deps.driveCollaboratorRevocation(
       { planType, planId: row.planId },
-      row.erasureRequest.userId,
+      row.userId,
       Number.POSITIVE_INFINITY,
     );
   } catch (error_) {
@@ -607,7 +608,7 @@ type RevocationDrainRow = {
   userId: string | null;
   counterpartUserId: string | null;
   createdAt: Date;
-  erasureRequest: { userId: string } | null;
+  erasureRequest: { userId: string | null } | null;
 };
 
 type RevocationDrainDeps = Parameters<typeof executeErasureRevocationRow>[1] & {
@@ -624,12 +625,12 @@ async function redriveRevocationRow(
 ): Promise<string | null> {
   const { kind } = row;
   if (kind === "ERASURE_REVOKE") {
-    return row.erasureRequest
+    return row.erasureRequest?.userId
       ? executeErasureRevocationRow(
-          { ...row, erasureRequest: row.erasureRequest },
+          { ...row, userId: row.erasureRequest.userId },
           deps,
         )
-      : "Erasure retry has no erasure request";
+      : "Erasure retry has no user";
   }
   if (!row.userId) return `${kind} retry has no user`;
   return deps
@@ -731,9 +732,9 @@ async function drainVendorErasureRetries(
       vendorRef: true,
       payload: true,
       attempts: true,
-      erasureRequest: { select: { userId: true } },
     },
-    orderBy: { createdAt: "asc" },
+    // ACCOUNT is declared last, so a request's account row is reached after its other steps.
+    orderBy: [{ createdAt: "asc" }, { vendor: "asc" }],
     take: limit,
   });
   if (rows.length === 0) return;
@@ -746,7 +747,7 @@ async function drainVendorErasureRetries(
   } = await import("@/lib/compliance/erasure/scrub-user");
 
   for (const row of rows) {
-    const targetUserId = row.vendorRef || row.erasureRequest.userId;
+    const targetUserId = row.vendorRef;
     let outcome: VendorStepOutcome;
     try {
       let failures: string[] = [];
@@ -764,6 +765,13 @@ async function drainVendorErasureRetries(
       }
       if (row.vendor === "STORAGE") {
         outcome = await redriveErasedUserStoredFiles(prisma, targetUserId);
+      } else if (row.vendor === "ACCOUNT") {
+        outcome = await removeErasedAccount(
+          prisma,
+          row.erasureRequestId,
+          targetUserId,
+          now,
+        );
       } else if (failures.length > 0) {
         outcome = { kind: "failed", error: failures.join("; ") };
       } else {
