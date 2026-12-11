@@ -11,6 +11,7 @@ import {
   checkoutSchema,
   discountPriceChangedSchema,
   paymentMetadataSchema,
+  searchParamsSchema,
 } from "../../schemas/checkout";
 import {
   fundAccountValidationEntitySchema,
@@ -252,6 +253,7 @@ const ACCEPTED: Row[] = [
       totalUnchanged: false,
     },
   ],
+  ["a UTC time", searchParamsSchema, { startsAt: "2030-01-01T10:00:00Z" }],
 ];
 
 const REFUSED: Row[] = [
@@ -354,8 +356,13 @@ const REFUSED: Row[] = [
   ],
   [
     "a time with an offset",
-    checkoutSchema,
-    checkout({ startsAt: "2030-01-01T10:00:00+05:30" }),
+    searchParamsSchema,
+    { startsAt: "2030-01-01T10:00:00+05:30" },
+  ],
+  [
+    "a time without seconds",
+    searchParamsSchema,
+    { startsAt: "2030-01-01T10:00Z" },
   ],
   [
     "an unknown state code",
