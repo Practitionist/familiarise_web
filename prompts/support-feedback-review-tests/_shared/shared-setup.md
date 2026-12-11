@@ -87,7 +87,7 @@ The back office returns `428 TWO_FACTOR_REQUIRED` with header `X-Auth-Action: en
 
 ### Seed Operator TOTP Helper (Mandatory 2FA Enrolment)
 
-Seeded `STAFF` and `ADMIN` accounts already have `twoFactorEnabled = true` and a deterministic encrypted `"twoFactor"` row derived from `BETTER_AUTH_SECRET` and their email address via `prisma/seedFiles/seed-two-factor.ts`. Whenever signing in as a pre-enrolled seed operator (via browser UI or `POST /api/auth/two-factor/verify-totp`), compute the active 6-digit TOTP code on demand using `computeSeedOperatorTotp(email)`:
+Seeded `STAFF` and `ADMIN` accounts already have `twoFactorEnabled = true` and a deterministic encrypted `"TwoFactor"` row derived from `BETTER_AUTH_SECRET` and their email address via `prisma/seedFiles/seed-two-factor.ts`. Whenever signing in as a pre-enrolled seed operator (via browser UI or `POST /api/auth/two-factor/verify-totp`), compute the active 6-digit TOTP code on demand using `computeSeedOperatorTotp(email)`:
 
 ```bash
 npx tsx -e 'import { computeSeedOperatorTotp } from "./prisma/seedFiles/seed-two-factor"; console.log(computeSeedOperatorTotp("admin@familiarise.com"));'
@@ -132,14 +132,14 @@ if (process.argv[2]) console.log(totp(process.argv[2]));
 
 ### Reverting enrolment
 
-Operators cannot disable two-factor authentication themselves, by design. `POST /api/auth/two-factor/disable` returns `403` with `{"code":"TWO_FACTOR_REQUIRED","message":"Two-factor authentication is required for staff."}`. Revert in lane 06 with SQL, after confirming the exact column names with `information_schema.columns` for `"twoFactor"` and `users`:
+Operators cannot disable two-factor authentication themselves, by design. `POST /api/auth/two-factor/disable` returns `403` with `{"code":"TWO_FACTOR_REQUIRED","message":"Two-factor authentication is required for staff."}`. Revert in lane 06 with SQL, after confirming the exact column names with `information_schema.columns` for `"TwoFactor"` and `"User"`:
 
 ```sql
 delete from "TwoFactor" where "userId" in ('<staff id>','<admin id>');
-update users set "twoFactorEnabled" = false where id in ('<staff id>','<admin id>');
+update "User" set "twoFactorEnabled" = false where id in ('<staff id>','<admin id>');
 ```
 
-Then verify that both `"twoFactor"` rows are gone and `twoFactorEnabled` is false for both users, and delete the local secrets file.
+Then verify that both `"TwoFactor"` rows are gone and `twoFactorEnabled` is false for both users, and delete the local secrets file.
 
 ---
 

@@ -43,30 +43,32 @@ You have access to two MCP tools:
 
 | Prisma Model | Postgres Table | ID Type |
 |---|---|---|
-| `User` | `users` | `cuid()` (string) |
-| `Account` | `accounts` | `cuid()` |
-| `Session` | `sessions` | `cuid()` |
-| `ConsultantProfile` | `"ConsultantProfile"` | `uuid()` |
-| `ConsulteeProfile` | `"ConsulteeProfile"` | `uuid()` |
-| `StaffProfile` | `"StaffProfile"` | `uuid()` |
-| `WorkExperience` | `"WorkExperience"` | `uuid()` |
-| `Education` | `"Education"` | `uuid()` |
-| `Certification` | `"Certification"` | `uuid()` |
-| `Achievement` | `"Achievement"` | `uuid()` |
-| `Domain` | `"Domain"` | string |
-| `SubDomain` | `"SubDomain"` | string |
-| `Tag` | `"Tag"` | string |
-| `ConsultantProfileVerification` | `"ConsultantProfileVerification"` | `uuid()` |
-| `ProfileVerificationDocument` | `"ProfileVerificationDocument"` | `uuid()` |
+| `User` | `"User"` | `uuid(7)` |
+| `Account` | `"Account"` | `uuid(7)` |
+| `Session` | `"Session"` | `uuid(7)` |
+| `ExpertProfile` | `"ExpertProfile"` | `uuid(7)` |
+| `LearnerProfile` | `"LearnerProfile"` | `uuid(7)` |
+| `StaffProfile` | `"StaffProfile"` | `uuid(7)` |
+| `WorkExperience` | `"WorkExperience"` | `uuid(7)` |
+| `Education` | `"Education"` | `uuid(7)` |
+| `Certification` | `"Certification"` | `uuid(7)` |
+| `Achievement` | `"Achievement"` | `uuid(7)` |
+| `ExpertiseDomain` | `"ExpertiseDomain"` | `uuid(7)` |
+| `ExpertiseSubDomain` | `"ExpertiseSubDomain"` | `uuid(7)` |
+| `ExpertiseTag` | `"ExpertiseTag"` | `uuid(7)` |
+| `ExpertProfileVerification` | `"ExpertProfileVerification"` | `uuid(7)` |
+| `ProfileVerificationDocument` | `"ProfileVerificationDocument"` | `uuid(7)` |
+
+Every id column is a Postgres `uuid`, so a test row needs a valid uuid id (the cases below use fixed ones).
 
 ### Key Fields
 
-- `users.onboardingCompleted` — `Boolean`, default `false`
-- `users.role` — enum: `CONSULTANT`, `CONSULTEE`, `ORG_OPERATOR`, `STAFF`, `ADMIN` (`STAFF`/`ADMIN` exist only via the ADMIN Team page, never the wizard)
-- `users.bio` — `VARCHAR(160)`, max 160 chars
-- `ConsultantProfile.scheduleType` — enum: `WEEKLY`, `CUSTOM`
-- `ConsultantProfile.headline` — `VARCHAR(120)`, max 120 chars
-- `ConsulteeProfile.careerStage` — enum: `STUDENT`, `EARLY_CAREER`, `MID_CAREER`, `SENIOR`, `EXECUTIVE`
+- `"User".onboardingCompleted` — `Boolean`, default `false`
+- `"User".role` — enum `PlatformRole`: `USER`, `ORG_OPERATOR`, `STAFF`, `ADMIN` (`STAFF`/`ADMIN` exist only via the ADMIN Team page, never the wizard)
+- `"User".bio` — `VARCHAR(160)`, max 160 chars
+- `ExpertProfile.scheduleType` — enum: `WEEKLY`, `CUSTOM`
+- `ExpertProfile.headline` — `VARCHAR(120)`, max 120 chars
+- `LearnerProfile.careerStage` — enum: `STUDENT`, `EARLY_CAREER`, `MID_CAREER`, `SENIOR`, `EXECUTIVE`
 - `Achievement.achievementType` — enum: `AWARD`, `PUBLICATION`, `PROJECT`, `TALK`, `OPEN_SOURCE`, `OTHER`
 
 ### BetterAuth Session Setup
@@ -89,15 +91,15 @@ Bcrypt hash: $2b$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ012
 Before creating test users, query for domains/subdomains/tags that already exist in the database:
 
 ```sql
-SELECT id, name FROM "Domain" ORDER BY name LIMIT 10;
+SELECT id, name FROM "ExpertiseDomain" ORDER BY name LIMIT 10;
 ```
 
 ```sql
-SELECT id, name, "domainId" FROM "SubDomain" ORDER BY name LIMIT 20;
+SELECT id, name, "domainId" FROM "ExpertiseSubDomain" ORDER BY name LIMIT 20;
 ```
 
 ```sql
-SELECT id, name, "domainId" FROM "Tag" ORDER BY name LIMIT 20;
+SELECT id, name, "domainId" FROM "ExpertiseTag" ORDER BY name LIMIT 20;
 ```
 
 **Store these IDs** — you'll need them when verifying consultant profile domain selections.
@@ -105,28 +107,28 @@ SELECT id, name, "domainId" FROM "Tag" ORDER BY name LIMIT 20;
 If no domains exist, create test data:
 
 ```sql
-INSERT INTO "Domain" (id, name, "createdAt", "updatedAt")
-VALUES ('test-domain-onb-001', 'Technology & Engineering', NOW(), NOW())
+INSERT INTO "ExpertiseDomain" (id, name, "createdAt", "updatedAt")
+VALUES ('00000000-0000-7000-8000-00000000d001', 'Technology & Engineering', NOW(), NOW())
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO "SubDomain" (id, name, "domainId", "createdAt", "updatedAt")
+INSERT INTO "ExpertiseSubDomain" (id, name, "domainId", "createdAt", "updatedAt")
 VALUES
-  ('test-sub-onb-001', 'Software Engineering', 'test-domain-onb-001', NOW(), NOW()),
-  ('test-sub-onb-002', 'Data Science', 'test-domain-onb-001', NOW(), NOW()),
-  ('test-sub-onb-003', 'DevOps & Infrastructure', 'test-domain-onb-001', NOW(), NOW())
+  ('00000000-0000-7000-8000-00000000e001', 'Software Engineering', '00000000-0000-7000-8000-00000000d001', NOW(), NOW()),
+  ('00000000-0000-7000-8000-00000000e002', 'Data Science', '00000000-0000-7000-8000-00000000d001', NOW(), NOW()),
+  ('00000000-0000-7000-8000-00000000e003', 'DevOps & Infrastructure', '00000000-0000-7000-8000-00000000d001', NOW(), NOW())
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO "Tag" (id, name, "domainId", "createdAt", "updatedAt")
+INSERT INTO "ExpertiseTag" (id, name, "domainId", "createdAt", "updatedAt")
 VALUES
-  ('test-tag-onb-001', 'Python', 'test-domain-onb-001', NOW(), NOW()),
-  ('test-tag-onb-002', 'System Design', 'test-domain-onb-001', NOW(), NOW()),
-  ('test-tag-onb-003', 'Kubernetes', 'test-domain-onb-001', NOW(), NOW())
+  ('00000000-0000-7000-8000-00000000f001', 'Python', '00000000-0000-7000-8000-00000000d001', NOW(), NOW()),
+  ('00000000-0000-7000-8000-00000000f002', 'System Design', '00000000-0000-7000-8000-00000000d001', NOW(), NOW()),
+  ('00000000-0000-7000-8000-00000000f003', 'Kubernetes', '00000000-0000-7000-8000-00000000d001', NOW(), NOW())
 ON CONFLICT (id) DO NOTHING;
 ```
 
 ### Step 0.2: Test User Creation Template
 
-Use this template for every test phase. Change the ID suffix per phase.
+Use this template for every test phase. Replace `<NN>` with the two-digit phase number (`01` to `11`); user ids are `00000000-0000-7000-8000-00000000a0<NN>`, account ids `…b0<NN>` and session ids `…c0<NN>`, all valid uuids.
 
 ```sql
 -- Create test user
@@ -135,11 +137,11 @@ INSERT INTO "User" (
   "onboardingCompleted", timezone,
   "createdAt", "updatedAt"
 ) VALUES (
-  'test-onb-phase<N>',
+  '00000000-0000-7000-8000-00000000a0<NN>',
   'Phase<N> TestUser',
   'testonb-phase<N>@test.com',
   true,
-  '<ROLE>',       -- CONSULTEE or CONSULTANT (never STAFF/ADMIN)
+  'USER',         -- the platform role; the persona comes from the profile the flow creates (never STAFF/ADMIN)
   false,
   'America/New_York',
   NOW(), NOW()
@@ -151,9 +153,9 @@ INSERT INTO "Account" (
   password,
   "createdAt", "updatedAt"
 ) VALUES (
-  'test-acct-phase<N>',
-  'test-onb-phase<N>',
-  'test-onb-phase<N>',
+  '00000000-0000-7000-8000-00000000b0<NN>',
+  '00000000-0000-7000-8000-00000000a0<NN>',
+  '00000000-0000-7000-8000-00000000a0<NN>',
   'credential',
   '$2b$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ012',
   NOW(), NOW()
@@ -165,9 +167,9 @@ INSERT INTO "Session" (
   "ipAddress", "userAgent",
   "createdAt", "updatedAt"
 ) VALUES (
-  'test-sess-phase<N>',
+  '00000000-0000-7000-8000-00000000c0<NN>',
   'test-token-phase<N>',
-  'test-onb-phase<N>',
+  '00000000-0000-7000-8000-00000000a0<NN>',
   NOW() + INTERVAL '24 hours',
   '127.0.0.1', 'OnboardingTestAgent/1.0',
   NOW(), NOW()
@@ -180,12 +182,12 @@ Use this after every test phase:
 
 ```sql
 -- Cascading delete: user deletion cascades to profiles, experiences, sessions, accounts
-DELETE FROM "User" WHERE id = 'test-onb-phase<N>';
+DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a0<NN>';
 ```
 
 Verify cleanup:
 ```sql
-SELECT COUNT(*) FROM "User" WHERE id = 'test-onb-phase<N>';
+SELECT COUNT(*) FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a0<NN>';
 -- Should return 0
 ```
 
@@ -270,10 +272,10 @@ Create test user with `role = 'CONSULTEE'` using Phase 0 template (use `phase1` 
 
 ```sql
 SELECT u.name, u.email, u.role, u."onboardingCompleted", u.phone, u.city, u.country, u.bio, u.gender,
-       cp.id as "learnerProfileId", cp.occupation, cp."aboutMe", cp."careerStage", cp."currentCompany", cp.industry
+       cp.id as "learnerProfileId", cp."aboutMe", cp."careerStage"
 FROM "User" u
 LEFT JOIN "LearnerProfile" cp ON cp."userId" = u.id
-WHERE u.id = 'test-onb-phase1';
+WHERE u.id = '00000000-0000-7000-8000-00000000a001';
 ```
 
 **Verify:**
@@ -287,15 +289,15 @@ WHERE u.id = 'test-onb-phase1';
 
 Also verify no orphaned profiles:
 ```sql
-SELECT COUNT(*) FROM "ExpertProfile" WHERE "userId" = 'test-onb-phase1';
-SELECT COUNT(*) FROM "StaffProfile" WHERE "userId" = 'test-onb-phase1';
+SELECT COUNT(*) FROM "ExpertProfile" WHERE "userId" = '00000000-0000-7000-8000-00000000a001';
+SELECT COUNT(*) FROM "StaffProfile" WHERE "userId" = '00000000-0000-7000-8000-00000000a001';
 -- Both should be 0
 ```
 
 ### Step 1.8: Cleanup
 
 ```sql
-DELETE FROM "User" WHERE id = 'test-onb-phase1';
+DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a001';
 ```
 
 ---
@@ -359,7 +361,7 @@ Create test user with `role = 'CONSULTEE'`, suffix `phase2`.
 ### Step 2.6: Cleanup
 
 ```sql
-DELETE FROM "User" WHERE id = 'test-onb-phase2';
+DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a002';
 ```
 
 ---
@@ -525,7 +527,7 @@ Verify the "Experience & Credentials" tab is now active. You should see sections
 ### Step 3.6: Cleanup
 
 ```sql
-DELETE FROM "User" WHERE id = 'test-onb-phase3';
+DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a003';
 ```
 
 ---
@@ -559,7 +561,7 @@ Create test user with `role = 'CONSULTANT'`, suffix `phase4`.
 7. Cleanup
 
 ```sql
-DELETE FROM "User" WHERE id = 'test-onb-phase4';
+DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a004';
 ```
 
 ---
@@ -631,7 +633,7 @@ Take screenshot: **"phase5-achievements-after-cleanup"**
 ### Step 5.5: Cleanup
 
 ```sql
-DELETE FROM "User" WHERE id = 'test-onb-phase5';
+DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a005';
 ```
 
 ---
@@ -664,7 +666,7 @@ Create test user with `role = 'CONSULTEE'`, suffix `phase6`.
 ### Cleanup
 
 ```sql
-DELETE FROM "User" WHERE id = 'test-onb-phase6';
+DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a006';
 ```
 
 ---
@@ -707,7 +709,7 @@ Create test user with `role = 'CONSULTEE'`, suffix `phase7`.
 ### Cleanup
 
 ```sql
-DELETE FROM "User" WHERE id = 'test-onb-phase7';
+DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a007';
 ```
 
 ---
@@ -743,9 +745,9 @@ Create test user with `role = 'CONSULTEE'`, suffix `phase8`.
 SELECT
   id, name, email, role, "onboardingCompleted",
   phone, gender, city, country, bio,
-  "learnerProfileId"
-FROM "User"
-WHERE id = 'test-onb-phase8';
+  (SELECT lp.id FROM "LearnerProfile" lp WHERE lp."userId" = u.id) AS "learnerProfileId"
+FROM "User" u
+WHERE id = '00000000-0000-7000-8000-00000000a008';
 ```
 
 **Assert:**
@@ -762,10 +764,9 @@ WHERE id = 'test-onb-phase8';
 ```sql
 -- Verify consultee profile
 SELECT
-  id, occupation, "aboutMe", "careerStage",
-  "currentCompany", industry, "preferredLanguage"
+  id, "aboutMe", "careerStage", "preferredLanguage"
 FROM "LearnerProfile"
-WHERE "userId" = 'test-onb-phase8';
+WHERE "userId" = '00000000-0000-7000-8000-00000000a008';
 ```
 
 **Assert:**
@@ -777,16 +778,16 @@ WHERE "userId" = 'test-onb-phase8';
 
 ```sql
 -- Verify NO orphaned profiles for other roles
-SELECT COUNT(*) as consultant_count FROM "ExpertProfile" WHERE "userId" = 'test-onb-phase8';
-SELECT COUNT(*) as staff_count FROM "StaffProfile" WHERE "userId" = 'test-onb-phase8';
-SELECT COUNT(*) as admin_count FROM "AdminProfile" WHERE "userId" = 'test-onb-phase8';
+SELECT COUNT(*) as consultant_count FROM "ExpertProfile" WHERE "userId" = '00000000-0000-7000-8000-00000000a008';
+SELECT COUNT(*) as staff_count FROM "StaffProfile" WHERE "userId" = '00000000-0000-7000-8000-00000000a008';
+SELECT COUNT(*) as admin_count FROM "AdminProfile" WHERE "userId" = '00000000-0000-7000-8000-00000000a008';
 -- All should be 0
 ```
 
 ### Cleanup
 
 ```sql
-DELETE FROM "User" WHERE id = 'test-onb-phase8';
+DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a008';
 ```
 
 ---
@@ -824,7 +825,7 @@ Create test user with `role = 'CONSULTANT'`, suffix `phase9`.
 ### Cleanup
 
 ```sql
-DELETE FROM "User" WHERE id = 'test-onb-phase9';
+DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a009';
 ```
 
 ---
@@ -848,7 +849,7 @@ Create test user with `role = 'CONSULTEE'`, `onboardingCompleted = false`, suffi
 ### Cleanup
 
 ```sql
-DELETE FROM "User" WHERE id = 'test-onb-phase10';
+DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a010';
 ```
 
 ---
@@ -887,13 +888,13 @@ Create test user with `role = 'CONSULTEE'`, suffix `phase11`.
 6. Verify in DB that special characters are preserved:
 
 ```sql
-SELECT name, bio, city FROM "User" WHERE id = 'test-onb-phase11c';
+SELECT name, bio, city FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a11c';
 ```
 
 ### Cleanup
 
 ```sql
-DELETE FROM "User" WHERE id LIKE 'test-onb-phase11%';
+DELETE FROM "User" WHERE id IN ('00000000-0000-7000-8000-00000000a011', '00000000-0000-7000-8000-00000000a11b', '00000000-0000-7000-8000-00000000a11c');
 ```
 
 ---
@@ -904,13 +905,13 @@ After all phases, ensure no test data remains:
 
 ```sql
 -- Verify no test users remain
-SELECT id, name FROM "User" WHERE id LIKE 'test-onb-%';
+SELECT id, name FROM "User" WHERE id::text LIKE '00000000-0000-7000-8000-00000000a%';
 -- Should return 0 rows
 
 -- Clean up test domains if created
-DELETE FROM "Tag" WHERE id LIKE 'test-tag-onb-%';
-DELETE FROM "SubDomain" WHERE id LIKE 'test-sub-onb-%';
-DELETE FROM "Domain" WHERE id LIKE 'test-domain-onb-%';
+DELETE FROM "ExpertiseTag" WHERE id::text LIKE '00000000-0000-7000-8000-00000000f%';
+DELETE FROM "ExpertiseSubDomain" WHERE id::text LIKE '00000000-0000-7000-8000-00000000e%';
+DELETE FROM "ExpertiseDomain" WHERE id::text LIKE '00000000-0000-7000-8000-00000000d%';
 ```
 
 ---
