@@ -8,12 +8,13 @@ Read Wipro's funding setup before CO-12 and paste it in the report:
 
 ```sql
 SELECT o.id, o.name, o.status, o."canSponsor", o."canHost", b."fundingSource", b."walletBalancePaise", b."creditLimitPaise"
-FROM "Organization" o LEFT JOIN "BillingAccount" b ON b."organizationId" = o.id
+FROM "Organization" o LEFT JOIN "BillingAccount" b ON b."ownerOrgId" = o.id
 WHERE o.name ILIKE '%wipro%' OR o.name ILIKE '%learnpro%';
 
-SELECT pa.id, pa.status, pa."userId", p.name, p.status AS program_status, p."coveredPlanTypes"
+SELECT pa.id, pa.status, m."userId", p.name, p.status AS program_status, p."coveredPlanTypes"
 FROM "ProgramAssignment" pa JOIN "Program" p ON p.id = pa."programId"
-WHERE pa."userId" IN (:b4UserId, :drUserId);
+JOIN "Membership" m ON m.id = pa."membershipId"
+WHERE m."userId" IN (:b4UserId, :drUserId);
 ```
 
 If Wipro's `fundingSource` is `PERSONAL` or B4 has no active `ProgramAssignment` covering consultations, CO-12 can't take the org rail: mark it BLOCKED (fixture) and ask the owner whether to seed one. Never invent a program row yourself.

@@ -192,7 +192,7 @@ FROM "Payment" p WHERE p."userId" = :uid AND p."deletedAt" IS NULL ORDER BY p."c
 
 ```sql
 SELECT e.status, count(*), sum(e."grossAmountPaise") gross, sum(e."platformFeePaise") fee,
-       sum(e."expertSharePaise") share, sum(e."refundedSharePaise") refunded, min(e."holdUntil"), max(e."holdUntil")
+       sum(e."expertSharePaise") share, sum(e."refundedSharePaise") refunded, min(e."holdUntilAt"), max(e."holdUntilAt")
 FROM "ExpertEarnings" e WHERE e."expertProfileId" = :h1 GROUP BY e.status;
 ```
 
