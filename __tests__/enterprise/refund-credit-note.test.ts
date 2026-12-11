@@ -236,13 +236,12 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
         sgstPaise: 7_627,
       },
     });
-    tx.creditNote.aggregate.mockImplementation(async ({ where }) => ({
-      _sum: where.isCommercial
-        ? { subtotalPaise: null }
-        : {
-            totalPaise: issued.reduce((a, b) => a + b.totalPaise, 0),
-            subtotalPaise: issued.reduce((a, b) => a + b.subtotalPaise, 0),
-          },
+    tx.creditNote.aggregate.mockImplementation(async () => ({
+      _sum: {
+        totalPaise: issued.reduce((a, b) => a + b.totalPaise, 0),
+        subtotalPaise: issued.reduce((a, b) => a + b.subtotalPaise, 0),
+        unreversedTaxPaise: 0,
+      },
     }));
     tx._creditNoteCreate.mockImplementation(async ({ data }) => {
       issued.push(data);
@@ -260,8 +259,8 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
     const second = await mint("ref2");
     const third = await mint("ref3");
 
-    expect(first).toEqual({ creditNoteId: "cn-1" });
-    expect(second).toEqual({ creditNoteId: "cn-2" });
+    expect(first).toEqual({ creditNoteId: "cn-1", totalPaise: 60_000 });
+    expect(second).toEqual({ creditNoteId: "cn-2", totalPaise: 40_000 });
     expect(issued.map((n) => n.totalPaise)).toEqual([60_000, 40_000]);
     const clamped = tx._creditNoteCreate.mock.calls[1][0].data;
     expect(clamped.subtotalPaise + clamped.cgstPaise + clamped.sgstPaise).toBe(
@@ -269,55 +268,6 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
     );
     expect(third).toEqual({ creditNoteId: null, outcome: "FULLY_CREDITED" });
     expect(tx._creditNoteCreate).toHaveBeenCalledTimes(2);
-  });
-
-  it("mints two full 118,000p overage credit notes sequentially on a 236,000p invoice without clipping the second", async () => {
-    const issued: { totalPaise: number; subtotalPaise: number }[] = [];
-    const tx = mockTx({
-      payment: null,
-      invoice: {
-        id: "inv1",
-        organizationId: "org1",
-        status: "ISSUED",
-        issuedAt: new Date("2026-05-01T00:00:00.000Z"),
-        subtotalPaise: 200_000,
-        totalPaise: 236_000,
-        igstPaise: 0,
-        cgstPaise: 18_000,
-        sgstPaise: 18_000,
-      },
-    });
-    tx.creditNote.aggregate.mockImplementation(async ({ where }) => ({
-      _sum: where.isCommercial
-        ? { subtotalPaise: null }
-        : {
-            totalPaise: issued.reduce((a, b) => a + b.totalPaise, 0),
-            subtotalPaise: issued.reduce((a, b) => a + b.subtotalPaise, 0),
-          },
-    }));
-    tx._creditNoteCreate.mockImplementation(async ({ data }) => {
-      issued.push(data);
-      return { id: `cn-${issued.length}` };
-    });
-
-    const first = await mintInvoiceRefundCreditNote(tx as never, {
-      invoiceId: "inv1",
-      overageEventId: "oe1",
-      supplyPaymentId: "p1",
-      exactSubtotalPaise: 100_000,
-      reason: "overage 1",
-    });
-    const second = await mintInvoiceRefundCreditNote(tx as never, {
-      invoiceId: "inv1",
-      overageEventId: "oe2",
-      supplyPaymentId: "p2",
-      exactSubtotalPaise: 100_000,
-      reason: "overage 2",
-    });
-
-    expect(first).toEqual({ creditNoteId: "cn-1" });
-    expect(second).toEqual({ creditNoteId: "cn-2" });
-    expect(issued.map((n) => n.totalPaise)).toEqual([118_000, 118_000]);
   });
 
   it("rounds a pro-rata tax share of exactly x.5p up, as integer arithmetic does", async () => {
@@ -349,12 +299,7 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
     });
   });
 
-  it("preserves exactSubtotalPaise without 1-paise reverse-proration drift when unclamped (#1900)", async () => {
-    // Choose an odd subtotal where grossing up then reverse-prorating would drift by 1p
-    // without exactSubtotalPaise: e.g. invoice subtotal 300_000, cgst 27_000, sgst 27_000, total 354_000.
-    // For basePaise = 333, grossedUp = Math.round(333 * (1 + 54_000 / 300_000)) = Math.round(392.94) = 393.
-    // Reverse proration of 393: cgst = Math.round(393 * 27000 / 354000) = 30, sgst = 30 -> subtotal = 393 - 60 = 333,
-    // or for basePaise = 103: grossedUp = Math.round(103 * 1.18) = 122; reverse: cgst = Math.round(122 * 9 / 118) = 9, sgst = 9 -> 122 - 18 = 104 (!= 103).
+  it("credits a member-paid overage base to the paisa and reverses no tax", async () => {
     const tx = mockTx({
       payment: null,
       invoice: {
@@ -374,17 +319,18 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
       invoiceId: "inv1",
       overageEventId: "oe_exact",
       supplyPaymentId: "p1",
-      exactSubtotalPaise: 103,
-      reason: "exact base neutralisation",
+      untaxedPaise: 103,
+      reason: "overage base paid by the member",
     });
 
-    const created = tx._creditNoteCreate.mock.calls[0][0].data;
-    expect(created.subtotalPaise).toBe(103);
-    expect(
-      created.subtotalPaise +
-        created.cgstPaise +
-        created.sgstPaise +
-        created.igstPaise,
-    ).toBe(created.totalPaise);
+    expect(tx._creditNoteCreate.mock.calls[0][0].data).toMatchObject({
+      isCommercial: true,
+      reason: "overage base paid by the member",
+      subtotalPaise: 103,
+      cgstPaise: 0,
+      sgstPaise: 0,
+      totalPaise: 103,
+      unreversedTaxPaise: 0,
+    });
   });
 });

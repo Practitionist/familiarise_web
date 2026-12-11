@@ -62,7 +62,7 @@ export interface InvoiceParties {
 
 export const ORG_ADDRESS_REQUIRED = "ORG_ADDRESS_REQUIRED";
 export const ORG_ADDRESS_REQUIRED_MESSAGE =
-  "Add your organisation's registered address (line 1, city, postal code and country; in India also the GST state) in billing settings before an invoice can be issued.";
+  "Add your organisation's registered address (line 1, city and country; in India also the PIN code and the GST state) in billing settings before an invoice can be issued.";
 export const ORG_ADDRESS_COUNTRY_MISMATCH = "ORG_ADDRESS_COUNTRY_MISMATCH";
 export const ORG_ADDRESS_COUNTRY_MISMATCH_MESSAGE =
   "The registered address's country does not match how this organisation is billed: an organisation billed in India needs an address in India, and an export organisation one outside India.";
@@ -102,21 +102,16 @@ export function invoiceParties(
 
 /**
  * PURE. True when the buyer has the address an issued invoice must print: in
- * India a 6-digit PIN and a GST state, elsewhere any postal code and no GST state.
+ * India a 6-digit PIN and a GST state, elsewhere no GST state and, where the country has one, a postal code.
  */
 function buyerAddressWhole(parties: InvoiceParties): boolean {
   const { buyerAddressLine1, buyerCity, buyerPostalCode, buyerCountryCode } =
     parties;
-  if (
-    !buyerAddressLine1?.trim() ||
-    !buyerCity?.trim() ||
-    !buyerPostalCode?.trim() ||
-    !buyerCountryCode
-  ) {
+  if (!buyerAddressLine1?.trim() || !buyerCity?.trim() || !buyerCountryCode) {
     return false;
   }
   return buyerCountryCode === "IN"
-    ? INDIAN_PIN.test(buyerPostalCode) && parties.buyerStateCode !== null
+    ? INDIAN_PIN.test(buyerPostalCode ?? "") && parties.buyerStateCode !== null
     : parties.buyerStateCode === null;
 }
 
@@ -235,7 +230,8 @@ export interface PrintedParty {
   addressLine2: string | null;
   city: string;
   region: string | null;
-  postalCode: string;
+  /** Null where the country has no postcodes. */
+  postalCode: string | null;
   countryCode: string;
   /** The GST state; null for a buyer outside India. */
   stateCode: string | null;
@@ -272,9 +268,8 @@ export function printedInvoiceParties(
     !buyerLegalName ||
     !buyerAddressLine1 ||
     !buyerCity ||
-    !buyerPostalCode ||
     !buyerCountryCode ||
-    (buyerCountryCode === "IN" && !row.buyerStateCode) ||
+    (buyerCountryCode === "IN" && (!buyerPostalCode || !row.buyerStateCode)) ||
     !supplierName ||
     !supplierGstin ||
     !supplierAddress ||
@@ -286,6 +281,7 @@ export function printedInvoiceParties(
     .filter(Boolean)
     .join(", ");
   const place = [buyerCity, row.buyerRegion].filter(Boolean).join(", ");
+  const postcode = buyerPostalCode ? ` - ${buyerPostalCode}` : "";
   const country =
     buyerCountryCode === "IN" ? "" : `, ${countryName(buyerCountryCode)}`;
   return {
@@ -299,7 +295,7 @@ export function printedInvoiceParties(
       postalCode: buyerPostalCode,
       countryCode: buyerCountryCode,
       stateCode: row.buyerStateCode,
-      address: `${street}, ${place} - ${buyerPostalCode}${country}`,
+      address: `${street}, ${place}${postcode}${country}`,
     },
     supplier: {
       name: supplierName,

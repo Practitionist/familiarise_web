@@ -119,7 +119,8 @@ const dayKeySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
  * `settle.held` are held settlements kept in the cohort by id once their lines
  * are at or beyond the lookback's far edge, until they are posted.
  * `settle.foreign` are unposted settlements with a line not in INR: their
- * stored lines are never all of them, so no run posts one by itself.
+ * stored lines are never all of them, so no run posts one by itself. The list
+ * has no cap: an id dropped from it would let its settlement post.
  */
 const continuationSchema = z.object({
   read: dayKeySchema.nullable(),
@@ -132,7 +133,7 @@ const continuationSchema = z.object({
     after: z.string().nullable(),
     stale: z.boolean(),
     held: z.array(z.string()).max(MAX_HELD_RETRIES).default([]),
-    foreign: z.array(z.string()).max(MAX_HELD_RETRIES).default([]),
+    foreign: z.array(z.string()).default([]),
   }),
   failedDays: z.array(dayKeySchema).max(MAX_FAILED_DAYS).default([]),
   reread: z
@@ -209,7 +210,7 @@ interface SettlementReconResult {
   stoppedShort: StoppedShort[];
   /** True when every day up to yesterday is read and no settlement was left unexamined. */
   done: boolean;
-  /** The continuation record as JSON; absent on a manual run of one date. */
+  /** The continuation record as JSON; a manual run of one date gives it only to record a new `settle.foreign` id. */
   checkpoint?: string;
   byStatus: Record<GatewaySettlementLineStatus, number>;
 }
@@ -895,7 +896,7 @@ interface SettlementPass {
 /**
  * Posts one `settlement:<id>` journal for each settlement in the cohort whose
  * stored lines add up to the settlement entity's amount; any other settlement
- * is held, as is one of `foreignIds`, which has a line not in INR. One whose
+ * is held, as is every one of `foreignIds`, which has a line not in INR. One whose
  * lines net to zero is resolved without a journal only when the entity's amount
  * is zero too. The cohort is the settlements with a line in the window, plus the
  * `retryIds` and `foreignIds` with all their lines. Unposted settlements are
@@ -964,6 +965,17 @@ async function postSettlementJournals(
   // Unposted settlements stay open until posted, or until the gateway confirms a zero net.
   for (const { settlementId } of nets) {
     if (!posted.has(`settlement:${settlementId}`)) open.add(settlementId);
+  }
+  // One with no stored line of its own is in no group.
+  for (const settlementId of foreignIds) {
+    if (posted.has(`settlement:${settlementId}`)) continue;
+    if (nets.some((n) => n.settlementId === settlementId)) continue;
+    findings.held.push({
+      settlementId,
+      linesNetPaise: 0,
+      settlementAmountPaise: null,
+      oldestLineAt: null,
+    });
   }
   let fetched = 0;
   let last = after;
@@ -1071,9 +1083,15 @@ const foreignEntityIds = (findings: SettlementFindings): string[] => [
   ...new Set(findings.foreignLines.map((line) => line.entityId)),
 ];
 
-/** The settlements those rows belong to. */
-const foreignSettlementIds = (findings: SettlementFindings): string[] => [
-  ...new Set(findings.foreignLines.flatMap((line) => line.settlementId ?? [])),
+/** The settlements on record with a line not in INR, and those of this run's rows. */
+const foreignSettlementIds = (
+  state: Continuation,
+  findings: SettlementFindings,
+): string[] => [
+  ...new Set([
+    ...state.settle.foreign,
+    ...findings.foreignLines.flatMap((line) => line.settlementId ?? []),
+  ]),
 ];
 
 interface RunOutput {
@@ -1085,7 +1103,8 @@ interface RunOutput {
  * A manual run of one IST day: reads it from its first page and examines its
  * settlements from the first. It keeps no position, so a day past the page
  * bound or the settlement-read bound answers `done: false` with the bound and
- * how far it got, and repeating the run does not get further.
+ * how far it got, and repeating the run does not get further. It writes the
+ * continuation record only to add a settlement it found with a line not in INR.
  */
 async function reconcileOneDay(
   client: RazorpayClient,
@@ -1094,8 +1113,14 @@ async function reconcileOneDay(
 ): Promise<RunOutput> {
   const result = emptyResult();
   const findings = noFindings();
+  const state = await readContinuation();
   const read = await readDay(client, day, 0, isPastDeadline, result, findings);
   result.foreignLines = foreignEntityIds(findings).length;
+  const foreign = foreignSettlementIds(state, findings);
+  if (foreign.length > state.settle.foreign.length) {
+    state.settle.foreign = foreign;
+    result.checkpoint = JSON.stringify(state);
+  }
   if (read.complete && isPastDeadline()) {
     result.stoppedShort.push({
       bound: "deadline",
@@ -1114,7 +1139,7 @@ async function reconcileOneDay(
       isPastDeadline,
       result,
       findings,
-      { date: dayKey(day), foreignIds: foreignSettlementIds(findings) },
+      { date: dayKey(day), foreignIds: foreign },
     );
     result.done = examined.finished;
   }
@@ -1253,17 +1278,8 @@ async function reconcileFromContinuation(
   }
 
   result.foreignLines = foreignEntityIds(findings).length;
-  const foreign = [
-    ...new Set([...state.settle.foreign, ...foreignSettlementIds(findings)]),
-  ];
-  state.settle.foreign = foreign.slice(-MAX_HELD_RETRIES);
-  if (foreign.length > MAX_HELD_RETRIES) {
-    result.stoppedShort.push({
-      bound: "held-retries",
-      stage: "settlements",
-      reached: MAX_HELD_RETRIES,
-    });
-  }
+  const foreign = foreignSettlementIds(state, findings);
+  state.settle.foreign = foreign;
 
   let examined = false;
   if (!isPastDeadline()) {
@@ -1293,6 +1309,8 @@ async function reconcileFromContinuation(
       const kept = new Set(state.settle.held.filter((id) => pass.open.has(id)));
       const leavingBefore = lookbackStart + HELD_RETRY_MARGIN_DAYS * DAY_MS;
       for (const held of findings.held) {
+        // `settle.foreign` already keeps its own in the cohort.
+        if (foreign.includes(held.settlementId)) continue;
         if (kept.has(held.settlementId)) continue;
         if (held.oldestLineAt && held.oldestLineAt.getTime() >= leavingBefore) {
           continue;
@@ -1489,7 +1507,7 @@ async function reportSettlementFindings(
 /**
  * `startedAt` is when the request reached the route, so the drain deadline
  * counts the cold boot. `date` (YYYY-MM-DD, an IST day before today) reads that
- * one day from its first page and leaves the continuation record alone.
+ * one day from its first page and keeps no position.
  */
 export async function runReconcileGatewaySettlements(
   startedAt: number = Date.now(),

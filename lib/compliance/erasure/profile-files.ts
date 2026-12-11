@@ -9,16 +9,16 @@ import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
 import { profileFolder } from "@/lib/storage/profile-folders";
 import { storagePathFromPublicUrl } from "@/lib/storage/public-object-url";
 import { stagedFolder } from "@/lib/storage/upload-staging";
-import { isId } from "@/schemas/common/id";
 import { adminStorage, removeObjects } from "@/lib/supabase-storage-core";
 import type { PlanType } from "@/lib/supabase";
 
 /**
  * Erasure of the files a user's profile names: avatar and display image,
  * consultant cover and intro video, certificate files, verification documents,
- * and the materials of plans that leave with the user, with any staged upload
- * for the same folders. Every key carries its owner's id, so the after-commit
- * purge lists the owner's folders and needs no column the scrub has already nulled.
+ * the materials of plans that leave with the user and the files of their 1:1
+ * bookings, with any staged upload for the same folders. Every key carries its
+ * owner's or booking's id, so the after-commit purge lists those folders and needs
+ * no column the scrub has already nulled.
  */
 
 const PROFILE_IMAGES = "profile-images";
@@ -245,14 +245,10 @@ export async function scrubProfileFilesTx(
   };
 }
 
-/**
- * Every object in `folder`, and with `nested` every object one sub-folder down;
- * certificate files are minted in a folder per certification, every other key flat.
- */
+/** Every object under `folder`, sub-folders included. */
 async function listFolder(
   bucket: PurgeBucket,
   folder: string,
-  nested = false,
 ): Promise<string[]> {
   const paths: string[] = [];
   for (let offset = 0; ; offset += LIST_PAGE) {
@@ -266,64 +262,39 @@ async function listFolder(
     // A sub-folder lists with a null id and is not an object.
     for (const item of page) {
       if (item.id) paths.push(`${folder}/${item.name}`);
-      else if (nested)
-        paths.push(...(await listFolder(bucket, `${folder}/${item.name}`)));
+      else paths.push(...(await listFolder(bucket, `${folder}/${item.name}`)));
     }
     if (page.length < LIST_PAGE) return paths;
   }
 }
 
-/** The sub-folder names directly in `folder`. */
-async function listSubfolders(
-  bucket: PurgeBucket,
-  folder: string,
-): Promise<string[]> {
-  const names: string[] = [];
-  for (let offset = 0; ; offset += LIST_PAGE) {
-    const { data, error } = await adminStorage()
-      .from(bucket)
-      .list(folder, { limit: LIST_PAGE, offset });
-    if (error && BUCKET_MISSING.test(error.message)) return names;
-    if (error) throw error;
-    const page = data ?? [];
-    for (const item of page) if (!item.id) names.push(item.name);
-    if (page.length < LIST_PAGE) return names;
-  }
-}
-
 /**
- * Staged session documents the erasure covers: the whole booking where the user is the learner,
- * their own folder where they are the expert. Read from the staging bucket, which holds a day of uploads.
+ * The session-document folders the erasure covers: the whole booking where the user is the learner,
+ * their own folder where they are the expert. Named from the bookings, so a page of the bucket's
+ * folders can hide none, and listed whole, so a copy no row names is found.
  */
-async function stagedSessionFolders(db: Db, userId: string): Promise<string[]> {
-  // The bucket outlives the database, so a folder may name a booking no uuid column can hold.
-  const staged = (
-    await listSubfolders(
-      UPLOAD_STAGING_BUCKET,
-      stagedFolder(DOCUMENTS, "appointments"),
-    )
-  ).filter(isId);
-  if (staged.length === 0) return [];
+async function sessionDocumentFolders(
+  db: Db,
+  userId: string,
+  expertProfileId: string | null,
+): Promise<string[]> {
   const { asLearner, asExpert } = sessionDocumentParties(userId);
-  const booked = (party: Prisma.AppointmentWhereInput) =>
-    db.appointment.findMany({
-      where: { AND: [{ id: { in: staged } }, party] },
-      select: { id: true },
-    });
+  const booked = (where: Prisma.AppointmentWhereInput) =>
+    db.appointment.findMany({ where, select: { id: true } });
   const learned = await booked(asLearner);
-  const profile = await db.expertProfile.findUnique({
-    where: { userId },
-    select: { id: true },
-  });
-  const hosted = profile ? await booked(asExpert) : [];
+  const hosted = expertProfileId ? await booked(asExpert) : [];
   return [
     ...learned.map(({ id }) => `appointments/${id}`),
-    ...hosted.map(({ id }) => `appointments/${id}/consultant-${profile?.id}`),
-  ].map((folder) => stagedFolder(DOCUMENTS, folder));
+    ...hosted.map(
+      ({ id }) => `appointments/${id}/consultant-${expertProfileId}`,
+    ),
+  ];
 }
 
 /** Delete-then-list rounds per folder before the folder is left for the next retry. */
 const EMPTY_FOLDER_PASSES = 3;
+/** Folders emptied at once. */
+const FOLDER_CONCURRENCY = 10;
 
 /**
  * Deletes everything under `folder` until a fresh listing finds nothing. Offset
@@ -332,10 +303,9 @@ const EMPTY_FOLDER_PASSES = 3;
 async function emptyFolder(
   bucket: PurgeBucket,
   folder: string,
-  nested: boolean,
 ): Promise<boolean> {
   for (let pass = 0; pass < EMPTY_FOLDER_PASSES; pass++) {
-    const keys = await listFolder(bucket, folder, nested);
+    const keys = await listFolder(bucket, folder);
     if (keys.length === 0) return true;
     for (let i = 0; i < keys.length; i += REMOVE_CHUNK) {
       if (!(await removeObjects(bucket, keys.slice(i, i + REMOVE_CHUNK)))) {
@@ -343,10 +313,8 @@ async function emptyFolder(
       }
     }
   }
-  return (await listFolder(bucket, folder, nested)).length === 0;
+  return (await listFolder(bucket, folder)).length === 0;
 }
-
-const certificateFolder = (userId: string) => `certifications/${userId}`;
 
 /** The owner's folders in each bucket, from the ids that name them, and the staged copy of every one. */
 async function erasedFolders(
@@ -369,9 +337,10 @@ async function erasedFolders(
     ? [profileFolder("covers", profile.id), profileFolder("intro", profile.id)]
     : [];
   const documents = [
-    certificateFolder(userId),
+    `certifications/${userId}`,
     `verification/${userId}`,
     ...planFolders,
+    ...(await sessionDocumentFolders(db, userId, profile?.id ?? null)),
   ];
   return {
     [PROFILE_IMAGES]: images,
@@ -412,15 +381,6 @@ export async function purgeProfileFiles(
     };
     failures.push("profile_files: folders not resolved — re-run required");
   }
-  let stagingListed = true;
-  try {
-    folders[UPLOAD_STAGING_BUCKET].push(
-      ...(await stagedSessionFolders(db, userId)),
-    );
-  } catch (error) {
-    errors.push(error);
-    stagingListed = false;
-  }
   for (const bucket of PURGE_BUCKETS) {
     const keys = [
       ...new Set(
@@ -433,18 +393,16 @@ export async function purgeProfileFiles(
         removed = false;
       }
     }
-    let emptied = bucket !== UPLOAD_STAGING_BUCKET || stagingListed;
-    for (const folder of folders[bucket]) {
-      const nested =
-        (bucket === DOCUMENTS && folder === certificateFolder(userId)) ||
-        (bucket === UPLOAD_STAGING_BUCKET &&
-          (folder === stagedFolder(DOCUMENTS, certificateFolder(userId)) ||
-            folder.startsWith(`${stagedFolder(DOCUMENTS, "appointments")}/`)));
-      try {
-        if (!(await emptyFolder(bucket, folder, nested))) emptied = false;
-      } catch (error) {
-        errors.push(error);
-        emptied = false;
+    let emptied = true;
+    for (let i = 0; i < folders[bucket].length; i += FOLDER_CONCURRENCY) {
+      const settled = await Promise.allSettled(
+        folders[bucket]
+          .slice(i, i + FOLDER_CONCURRENCY)
+          .map((folder) => emptyFolder(bucket, folder)),
+      );
+      for (const result of settled) {
+        if (result.status === "rejected") errors.push(result.reason);
+        if (result.status === "rejected" || !result.value) emptied = false;
       }
     }
     if (!emptied || !removed) {

@@ -24,6 +24,11 @@ const US_ADDRESS = {
   registeredPostalCode: "94105",
   registeredCountryCode: "US",
 };
+const HK_ADDRESS = {
+  registeredAddressLine1: "1 Queen's Road Central",
+  registeredCity: "Hong Kong",
+  registeredCountryCode: "HK",
+};
 
 const SUPPLIER = {
   supplierName: "Practitionist (OPC) Private Limited",
@@ -113,10 +118,19 @@ describe("organization_tax_info_address_complete", () => {
   });
 
   // A CHECK that evaluates to NULL passes, so each column is tried null on its own.
+  it("refuses a null postal code in India", async () => {
+    const { orgId } = await seedOrg();
+    const error = await refusal(
+      prisma.organizationTaxInfo.create({
+        data: { organizationId: orgId, ...ADDRESS, registeredPostalCode: null },
+      }),
+    );
+    expect(isCheckViolation(error)).toBe(true);
+  });
+
   it.each([
     "registeredAddressLine1",
     "registeredCity",
-    "registeredPostalCode",
     "registeredCountryCode",
   ])("refuses a null %s, in India and abroad", async (column) => {
     for (const address of [ADDRESS, US_ADDRESS]) {
@@ -130,10 +144,13 @@ describe("organization_tax_info_address_complete", () => {
     }
   });
 
-  it("takes the same country codes as the PATCH", async () => {
+  it.each([
+    "organization_tax_info_address_complete",
+    "organization_invoice_parties_complete",
+  ])("%s takes the same country codes as the PATCH", async (check) => {
     const [{ sql }] = await prisma.$queryRaw<{ sql: string }[]>`
       SELECT pg_get_constraintdef(oid) AS sql FROM pg_constraint
-      WHERE conname = 'organization_tax_info_address_complete'`;
+      WHERE conname = ${check}`;
     const inSql = /'((?:[A-Z]{2} ){100,}[A-Z]{2})'/.exec(sql)?.[1].split(" ");
     const letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
     const inZod = letters
@@ -160,6 +177,7 @@ describe("organization_tax_info_address_complete", () => {
         registeredCountryCode: "GB",
       },
     ],
+    ["a Hong Kong address with no postal code", HK_ADDRESS],
     ["no address", {}],
   ])("accepts %s", async (_label, address) => {
     const { orgId } = await seedOrg();
@@ -201,6 +219,25 @@ describe("organization_invoice_parties_complete", () => {
       "an Indian buyer without a GST state",
       { ...PARTIES, buyerStateCode: null },
     ],
+    ["an Indian buyer without a PIN", { ...PARTIES, buyerPostalCode: null }],
+    [
+      "a blank postal code abroad",
+      {
+        ...US_PARTIES,
+        ...exportHeads,
+        buyerPostalCode: " ",
+        placeOfSupply: "96",
+      },
+    ],
+    [
+      "a country code ISO 3166-1 does not assign",
+      {
+        ...US_PARTIES,
+        ...exportHeads,
+        buyerCountryCode: "ZZ",
+        placeOfSupply: "96",
+      },
+    ],
     ["an Indian buyer with a ZIP", { ...PARTIES, buyerPostalCode: "94105" }],
     ["a buyer without a country", { ...PARTIES, buyerCountryCode: null }],
     [
@@ -233,7 +270,6 @@ describe("organization_invoice_parties_complete", () => {
     "buyerLegalName",
     "buyerAddressLine1",
     "buyerCity",
-    "buyerPostalCode",
     "buyerCountryCode",
     "supplierName",
     "supplierGstin",
@@ -259,6 +295,17 @@ describe("organization_invoice_parties_complete", () => {
     [
       "an issued export to a US buyer, placed at 96",
       { ...issued, ...US_PARTIES, ...exportHeads, placeOfSupply: "96" },
+    ],
+    [
+      "an issued export to a buyer with no postal code",
+      {
+        ...issued,
+        ...US_PARTIES,
+        ...exportHeads,
+        buyerCountryCode: "HK",
+        buyerPostalCode: null,
+        placeOfSupply: "96",
+      },
     ],
   ])("accepts %s", async (_label, extra) => {
     const ids = await seedOrg();

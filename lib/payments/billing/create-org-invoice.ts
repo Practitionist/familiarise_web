@@ -18,6 +18,7 @@ import {
 import { generateOrgInvoiceNumber } from "@/lib/payments/billing/invoice-numbering";
 import { postInvoiceIssuedJournal } from "@/lib/payments/billing/org-invoice-journal";
 import { transitionOrgInvoice } from "@/lib/enterprise/transitions";
+import { assertDraftEqualsBookings } from "@/lib/payments/billing/invoice-bookings-release";
 import { drawPurchaseOrder } from "@/lib/payments/billing/purchase-order-draw";
 import {
   getPlatformSupplier,
@@ -533,6 +534,7 @@ export async function issueDraftOrgInvoice(
       `Only a draft invoice can be issued; this one is ${invoice.status}.`,
     );
   }
+  await assertDraftEqualsBookings(tx, invoiceId);
   if (
     invoice.purchaseOrderId &&
     args.purchaseOrderId &&

@@ -72,6 +72,7 @@ const tx = {
     findFirst: invoiceFindFirst,
     updateMany: invoiceUpdateMany,
   },
+  invoiceLineItem: { findMany: jest.fn(async () => []) },
 };
 const dueSub = {
   id: "sub-1",

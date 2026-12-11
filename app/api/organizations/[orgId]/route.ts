@@ -398,13 +398,13 @@ function buildTaxInfoUpsert(
     ...(body.gstin !== undefined && { gstin: body.gstin }),
     ...(body.gstRegStatus !== undefined && { gstRegStatus: body.gstRegStatus }),
     ...(gstStateCode !== undefined && { gstStateCode }),
-    // The schema refine guarantees the whole address arrives together.
+    // The schema refine guarantees the whole address arrives together; a part it may omit is cleared.
     ...(hasAddress && {
       registeredAddressLine1: body.registeredAddressLine1,
       registeredAddressLine2: body.registeredAddressLine2 ?? null,
       registeredCity: body.registeredCity,
       registeredRegion: body.registeredRegion ?? null,
-      registeredPostalCode: body.registeredPostalCode,
+      registeredPostalCode: body.registeredPostalCode ?? null,
       registeredCountryCode: body.registeredCountryCode,
     }),
   };

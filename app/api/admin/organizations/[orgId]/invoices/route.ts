@@ -62,5 +62,5 @@ export const POST = withOpsAction(
       };
     },
   },
-  { stepUp: true },
+  { stepUp: true, strictBody: true },
 );
