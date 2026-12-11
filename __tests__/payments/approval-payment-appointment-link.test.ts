@@ -178,14 +178,6 @@ jest.mock("../../lib/redis", () => ({
   releaseLock: jest.fn(async () => undefined),
 }));
 
-// #1583 C-P0-01 — an export is zero-rated only under a valid platform LUT;
-// toggled per test so the non-IN pin is about the country, not the env.
-let lutValid = false;
-jest.mock("../../lib/compliance/lut", () => ({
-  __esModule: true,
-  hasValidPlatformLut: () => lutValid,
-}));
-
 // CodeRabbit r1 — the loser of a double-accept tombstones its minted order
 // (#1695). Boundary-mocked: the checkout module graph is not under test.
 const mockTombstone = jest.fn<Promise<boolean>, [Record<string, unknown>]>(
@@ -270,7 +262,6 @@ function taxedRow(extra: Record<string, unknown> = {}) {
     amountPaise: TAXED_PLAN_PAISE,
     originalAmountPaise: 500_000,
     taxAmountPaise: 90_000,
-    isInternational: false,
     buyerCountry: "IN",
     ...extra,
   };
@@ -281,7 +272,6 @@ const TAXED_PLAN_PAISE = 590_000;
 
 beforeEach(() => {
   state = freshState();
-  lutValid = false;
   jest.clearAllMocks();
   mockCreatePaymentIntent.mockResolvedValue({
     id: "order_new",
@@ -615,45 +605,6 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
     );
   });
 
-  // CodeRabbit r2 follow-up — two countries can carry one tax figure (both
-  // fail-closed exports), and the invoice's place of supply reads the country.
-  it("re-mints when only the frozen buyer country differs", async () => {
-    state.appointmentPayments = [
-      taxedRow({
-        id: "pay-gb",
-        buyerCountry: "GB",
-        expiresAt: new Date(Date.now() + 60_000),
-      }),
-    ];
-    const result = await createApprovalPaymentIntent(mintParams());
-
-    expect(result.paymentIntentId).toBe("order_new");
-    expect(mockedPaymentUpdate).toHaveBeenCalledTimes(2);
-    expect(mockedPaymentUpdate.mock.calls[0][0].data.buyerCountry).toBe("IN");
-  });
-
-  // CodeRabbit r2 — the same total under a different tax classification is a
-  // different sale; the reuse gate compares the whole frozen pricing state.
-  it("re-mints when the total matches but the tax classification differs", async () => {
-    state.appointmentPayments = [
-      taxedRow({
-        id: "pay-igst",
-        originalAmountPaise: 500_000,
-        taxAmountPaise: 90_000,
-        isInternational: true, // a fail-closed export at the same 18%
-        expiresAt: new Date(Date.now() + 60_000),
-      }),
-    ];
-
-    const result = await createApprovalPaymentIntent(mintParams());
-
-    expect(result.paymentIntentId).toBe("order_new");
-    expect(mockedPaymentUpdate).toHaveBeenCalledTimes(2);
-    expect(mockedPaymentUpdate.mock.calls[0][0].data.isInternational).toBe(
-      false,
-    );
-  });
-
   // CodeRabbit r2 — a capture landing between the pre-read and the re-mint
   // must not be reset to PENDING under a replaced order.
   it("a re-mint that loses its CAS to a capture mints no order and reports the row paid", async () => {
@@ -841,7 +792,6 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
       amountPaise: 295_000, // ₹2,500 trial plus 18% GST
       originalAmountPaise: 250_000,
       taxAmountPaise: 45_000,
-      isInternational: false,
       buyerCountry: "IN",
     };
 
@@ -889,7 +839,6 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
       amountPaise: 118_000,
       originalAmountPaise: 100_000,
       taxAmountPaise: 18_000,
-      isInternational: false,
       buyerCountry: "IN",
     });
     expect(created.legs.create.amountPaise).toBe(118_000);
@@ -899,8 +848,7 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
     expect(intentArg.metadata.taxAmount).toBe("18000");
   });
 
-  it("a non-IN buyer under a valid LUT is zero-rated and flagged international", async () => {
-    lutValid = true;
+  it("a buyer whose profile names another country is taxed as a buyer in India", async () => {
     state.user = {
       id: CUID,
       country: "GB",
@@ -910,11 +858,9 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
     await createApprovalPaymentIntent(mintParams());
 
     expect(mockedPaymentCreate.mock.calls[0][0].data).toMatchObject({
-      amountPaise: 100_000,
-      originalAmountPaise: 100_000,
-      taxAmountPaise: 0,
-      isInternational: true,
-      buyerCountry: "GB",
+      amountPaise: 118_000,
+      taxAmountPaise: 18_000,
+      buyerCountry: "IN",
     });
   });
 
@@ -923,7 +869,6 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
     // path schedules those directly); this pins the derivation the mint shares.
     const derived = await deriveCheckoutAmount({
       basePaise: 0,
-      buyerCountry: "IN",
       gstRegime: "REGISTERED",
     });
     expect(derived).toMatchObject({
@@ -995,7 +940,7 @@ describe("the approval mint snapshots the buyer's saved GST state", () => {
     ["IN", "29", "29"],
     ["IN", "99", null],
     ["IN", null, null],
-    ["GB", "29", null],
+    ["GB", "29", "29"],
   ])(
     "a %s buyer with saved state %s mints with consumerStateCode %s",
     async (country, saved, expected) => {
@@ -1019,20 +964,6 @@ describe("the approval mint snapshots the buyer's saved GST state", () => {
     expect(mockedPaymentUpdate).toHaveBeenCalledWith({
       where: { id: "pay-dead", paymentIntent: marker, consumerStateCode: null },
       data: { consumerStateCode: "29" },
-    });
-  });
-
-  it("a re-mint for a buyer now abroad drops the state from the earlier mint", async () => {
-    state.user = buyer("GB", "29");
-    state.appointmentPayments = [
-      taxedRow({ id: "pay-dead", paymentStatus: PaymentStatus.EXPIRED }),
-    ];
-
-    await createApprovalPaymentIntent(mintParams());
-
-    expect(mockedPaymentUpdate.mock.calls[0][0].data).toMatchObject({
-      buyerCountry: "GB",
-      consumerStateCode: null,
     });
   });
 });

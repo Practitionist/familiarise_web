@@ -249,7 +249,7 @@ const data: UseCasePageData = {
       {
         question: "How much does a session cost?",
         answer:
-          "Each expert sets their own price, and it is shown on their profile in rupees before you book. Our commission is already inside that number, so there is no separate booking fee. Buyers in India see 18% GST added at checkout because Indian law requires it; buyers outside India are zero-rated as an export of services.",
+          "Each expert sets their own price, and it is shown on their profile in rupees before you book. Our commission is already inside that number, so there is no separate booking fee. Any GST that applies is shown before you pay.",
       },
       {
         question: "I'm from a tier-2 or tier-3 college. Is this for me?",

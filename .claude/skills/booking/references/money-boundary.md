@@ -94,9 +94,7 @@ second production call site: `createApprovalPaymentIntent`
 (`lib/payments/operations/approval-payment.ts`) mints an approval pay-link
 through the same function, so a consultant-minted pay-link charges the same
 GST a direct checkout would, instead of the plan's raw pre-tax price with
-`taxAmountPaise` frozen at 0. `buyerCountry` comes from `detectBuyerCountry({
-userCountry: buyer.country })` rather than a request header, because the mint
-runs inside the consultant's approval action, not the buyer's own request; no
+`taxAmountPaise` frozen at 0. Every buyer is taxed as a buyer in India; no
 `discount` and no `useReferralCredits` are passed, so a pay-link is tax-only —
 discount codes and referral credits on the approval rail are a deliberate
 follow-up, not an oversight. `originalAmountPaise` stays the pre-tax list price
@@ -123,8 +121,8 @@ both inside a transaction. It works in **integer paise as plain `number`**,
 not BigInt. The fixed order of operations is why it is centralised: list price,
 discount, tax on the discounted base, then referral credits against the
 tax-inclusive total. It returns `originalAmount`, `discountPaise`,
-`discountedAmount`, `taxAmount`, `taxRate`, `isZeroRated`, `taxedAmount`,
-`creditsApplied`, `amount`, `isInternational` and `tax`. Its helpers
+`discountedAmount`, `taxAmount`, `taxRate`, `taxedAmount`, `creditsApplied`,
+`amount` and `tax`. Its helpers
 `computeDiscountPaise` (which multiplies before dividing, and throws outright on
 a negative `maxDiscountPaise`, or a code whose `percentBps` or `amountPaise` does not
 match its type (`isWellFormedDiscount`), since either would raise the price
