@@ -11,6 +11,7 @@ import {
 } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
+import { patchOf } from "@/schemas/common/patch";
 import { SubscriptionPlanBodySchema } from "@/schemas/plans";
 import {
   planPublishFeasibility,
@@ -157,8 +158,9 @@ export async function PUT(
     const body = read.body;
 
     // Validate input with Zod schema (partial for updates)
-    const validationResult =
-      SubscriptionPlanBodySchema.partial().safeParse(body);
+    const validationResult = patchOf(SubscriptionPlanBodySchema).safeParse(
+      body,
+    );
     if (!validationResult.success) {
       return NextResponse.json(
         {

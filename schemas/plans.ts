@@ -47,7 +47,6 @@ const optionalBulletList = (label: string) =>
   z
     .array(z.string().min(1, `${label} entry cannot be empty`))
     .max(12, `At most 12 ${label.toLowerCase()} entries`)
-    .default([])
     .refine(noDuplicatesRefinement, `Duplicate ${label.toLowerCase()} entries`)
     .refine(
       meaningfulArrayContentRefinement,
@@ -56,7 +55,8 @@ const optionalBulletList = (label: string) =>
     .refine(
       profanityFreeArrayRefinement,
       `${label} contains inappropriate language`,
-    );
+    )
+    .default([]);
 
 // ── Shared plan-field builders ─────────────────────────────────────────────
 // The four plan schemas are parallel by design; these builders keep them from
@@ -411,11 +411,11 @@ export const SubscriptionPlanSchema = z.object({
   // treats as "replace with nothing" — wiping the roadmap.
   mentorshipContents: z
     .array(SubscriptionContentSchema)
-    .default([])
     .refine((contents: z.infer<typeof SubscriptionContentSchema>[]) => {
       const titles = contents.map((c) => c.title.trim().toLowerCase());
       return new Set(titles).size === titles.length;
-    }, "Roadmap sessions must have unique titles"),
+    }, "Roadmap sessions must have unique titles")
+    .default([]),
   status: offeringPlanStatusSchema,
   ...recordingShape,
   ...planPositioningShape,
@@ -441,15 +441,12 @@ const BaseEventPlanSchema = z.object({
   language: z
     .string()
     .min(1, "Language is required")
-    .default("English")
     .refine(
       meaningfulContentRefinement,
       "Language contains nonsensical text or gibberish",
     )
-    .refine(
-      profanityFreeRefinement,
-      "Language contains inappropriate language",
-    ),
+    .refine(profanityFreeRefinement, "Language contains inappropriate language")
+    .default("English"),
   level: planLevelSchema,
   prerequisites: optionalFreeText("Prerequisites"),
   materialProvided: optionalFreeText("Materials"),
@@ -525,13 +522,14 @@ export const ClassPlanSchema = BaseEventPlanSchema.extend({
   classContents: z
     .array(ClassContentSchema)
     .min(1, "At least one class content item is required")
-    .default([])
     .refine((contents: z.infer<typeof ClassContentSchema>[]) => {
       const titles = contents.map((c: z.infer<typeof ClassContentSchema>) =>
         c.title.trim().toLowerCase(),
       );
       return new Set(titles).size === titles.length;
-    }, "Class contents must have unique titles"),
+    }, "Class contents must have unique titles")
+    // An absent list is read as empty, so it is refused like one.
+    .prefault([]),
   // Named for the manifest field that authors it. It was `startDate` here and
   // `schedulingStartDate` on the form, so the resolver stripped the value and
   // no class ever sent a start date to the API.

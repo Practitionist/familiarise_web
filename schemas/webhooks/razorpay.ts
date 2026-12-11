@@ -3,6 +3,7 @@ import { idSchema } from "@/schemas/common/id";
 
 export const razorpayNotesSchema = z
   .unknown()
+  .optional()
   .transform((val): Record<string, string> => {
     if (!val || typeof val !== "object" || Array.isArray(val)) {
       return {};
@@ -244,8 +245,10 @@ const razorpayListedDisputeSchema = z.object({
 
 export type RazorpayListedDispute = z.infer<typeof razorpayListedDisputeSchema>;
 
+/** Razorpay omits `items` and `count` when the dispute list is empty. */
 export const razorpayListedDisputePageSchema = z.object({
-  items: z.array(razorpayListedDisputeSchema),
+  entity: z.literal("collection").optional(),
+  items: z.array(razorpayListedDisputeSchema).default([]),
 });
 
 // Event payload schemas
@@ -352,7 +355,7 @@ export function readRazorpayIngress(raw: unknown): {
     .object({
       event: z.string().min(1),
       account_id: z.string().optional().catch(undefined),
-      payload: z.unknown(),
+      payload: z.unknown().optional(),
     })
     .safeParse(raw);
   if (!envelope.success) {

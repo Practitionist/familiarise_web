@@ -81,6 +81,7 @@ import {
 } from "@/lib/events/schedule-lock";
 import { planTotalSessions } from "@/lib/booking/entitlement";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
+import { patchOf } from "@/schemas/common/patch";
 // Schema for class content input (without Prisma-managed fields like createdAt, updatedAt, classPlanId)
 const ClassContentInputSchema = ClassContentSchema.omit({
   createdAt: true,
@@ -120,30 +121,32 @@ const PostClassWithPlanBodySchema = ClassPlanBodySchema.omit({
   classContents: z
     .array(ClassContentInputSchema)
     .min(1, "At least one class content item is required")
-    .default([])
     .refine((contents) => {
       const titles = contents.map((c) => c.title.trim().toLowerCase());
       return new Set(titles).size === titles.length;
-    }, "Class contents must have unique titles"),
+    }, "Class contents must have unique titles")
+    // An absent list is read as empty, so it is refused like one.
+    .prefault([]),
 });
 
 // Schema for PATCH request body
-// Makes most fields optional, requires plan 'id', adds 'classId'
-const PatchClassWithPlanBodySchema =
-  PostClassWithPlanBodySchema.partial().extend({
-    id: z.string().min(1, "Class Plan ID is required for update"), // Plan ID is required
-    classId: z.string().optional().nullable(), // Class Instance ID is optional
-    status: z.unknown().optional(),
-    // topics is already optional via partial()
-    // Add endDate specific to PATCH updates
-    endDate: z
-      .string()
-      .optional()
-      .nullable()
-      .refine((val) => !val || !isNaN(Date.parse(val)), {
-        message: "Invalid date format for endDate",
-      }),
-  });
+// Makes most fields optional (an absent one is left alone), requires plan 'id', adds 'classId'
+const PatchClassWithPlanBodySchema = patchOf(
+  PostClassWithPlanBodySchema,
+).extend({
+  id: z.string().min(1, "Class Plan ID is required for update"), // Plan ID is required
+  classId: z.string().optional().nullable(), // Class Instance ID is optional
+  status: z.unknown().optional(),
+  // topics is already optional via partial()
+  // Add endDate specific to PATCH updates
+  endDate: z
+    .string()
+    .optional()
+    .nullable()
+    .refine((val) => !val || !isNaN(Date.parse(val)), {
+      message: "Invalid date format for endDate",
+    }),
+});
 
 /** #1819 — a cutoff past the last session is a 400, not a silent clamp. */
 function lateJoinCutoffRefusal(
