@@ -2833,8 +2833,8 @@ async function completeConsultantPayoutInTx(
     },
   });
 
-  // #1898 — Re-verify sum(consultantSharePaise - refundedSharePaise) across
-  // the batch's earnings at completion time. If a late refund cascaded while
+  // Re-verify sum(expertSharePaise - refundedSharePaise) across the batch's
+  // earnings at completion time. If a late refund cascaded while
   // the payout was in flight at the gateway, accrue the shortfall into
   // clawbackAmountPaise and emit a WARN SystemEvent.
   const completionEarnings = await loadCompletionEarningsForShortfall(
