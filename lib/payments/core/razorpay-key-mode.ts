@@ -16,9 +16,13 @@ export function collectionsAreLive(): boolean {
 
 /** A live RazorpayX key (resolved as in `resolveRazorpayXCredentials`) with no egress proxy: every call refuses. */
 export function razorpayXEgressMissing(): boolean {
+  // Live payouts never fall back to the collection key, so it cannot stand in here either.
+  const collectionFallback =
+    process.env.ENABLE_LIVE_PAYOUTS === "true"
+      ? undefined
+      : process.env.RAZORPAY_KEY_ID;
   return (
-    razorpayKeyMode(
-      process.env.RAZORPAYX_KEY_ID || process.env.RAZORPAY_KEY_ID,
-    ) === "live" && !process.env.RAZORPAYX_EGRESS_PROXY_URL
+    razorpayKeyMode(process.env.RAZORPAYX_KEY_ID || collectionFallback) ===
+      "live" && !process.env.RAZORPAYX_EGRESS_PROXY_URL
   );
 }

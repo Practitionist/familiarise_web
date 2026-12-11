@@ -215,7 +215,7 @@ describe("daily ops digest", () => {
   ])(
     "lists a live RazorpayX key with no proxy, payouts on = %s",
     async (livePayouts, headline, line) => {
-      process.env.RAZORPAY_KEY_ID = "rzp_live_key";
+      process.env.RAZORPAYX_KEY_ID = "rzp_live_payouts_key";
       delete process.env.RAZORPAYX_EGRESS_PROXY_URL;
       process.env.ENABLE_LIVE_PAYOUTS = livePayouts;
       const result = await run();
@@ -225,6 +225,17 @@ describe("daily ops digest", () => {
       );
     },
   );
+
+  it("does not borrow the collection key for the proxy item once live payouts are on", async () => {
+    delete process.env.RAZORPAYX_KEY_ID;
+    process.env.RAZORPAY_KEY_ID = "rzp_live_key";
+    delete process.env.RAZORPAYX_EGRESS_PROXY_URL;
+    process.env.ENABLE_LIVE_PAYOUTS = "true";
+    await run();
+    expect(sentEmail().text).not.toContain(
+      "RAZORPAYX_EGRESS_PROXY_URL not configured",
+    );
+  });
 
   it.each([
     [
