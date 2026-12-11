@@ -160,11 +160,16 @@ export const erasureSchema = z.object({
   requestedAt: z.string(),
   reason: z.string().nullable(),
   owedSteps: z.array(z.string()),
-  user: z.object({
-    id: z.string(),
-    name: z.string().nullable(),
-    email: z.string(),
-  }),
+  /** The account holder deleted their own account; nothing waits on an admin. */
+  selfService: z.boolean(),
+  /** Null once the account row has been removed. */
+  user: z
+    .object({
+      id: z.string(),
+      name: z.string().nullable(),
+      email: z.string(),
+    })
+    .nullable(),
 });
 type Erasure = z.infer<typeof erasureSchema>;
 
@@ -191,12 +196,19 @@ function ErasureTab() {
   });
   const open = (e: Erasure) =>
     e.status === "PENDING" || e.status === "IN_PROGRESS";
+  const gaveUp = (e: Erasure) =>
+    e.owedSteps.some((step) => step.includes("(DEAD_LETTER)"));
   const columns: ResponsiveColumn<Erasure>[] = [
     {
       key: "user",
       header: "Person",
       primary: true,
-      cell: (e) => <PersonCell person={e.user} />,
+      cell: (e) =>
+        e.user ? (
+          <PersonCell person={e.user} />
+        ) : (
+          <span className="text-muted-foreground">Account removed</span>
+        ),
     },
     {
       key: "status",
@@ -207,6 +219,15 @@ function ErasureTab() {
             label={humanizeEnum(e.status)}
             tone={ERASURE_TONE[e.status] ?? "neutral"}
           />
+          {e.selfService && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Deleted by the account holder
+              {open(e) &&
+                (gaveUp(e)
+                  ? "; a step stopped retrying"
+                  : "; finishing on its own")}
+            </p>
+          )}
           {open(e) && e.owedSteps.length > 0 && (
             <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
               {e.owedSteps.map((step) => (
@@ -252,37 +273,56 @@ function ErasureTab() {
           />
         }
         rowActions={(e) =>
-          open(e) ? (
+          open(e) && e.user ? (
             <div className="flex gap-2">
               <ConfirmDialog
-                trigger={<Button size="sm">Process</Button>}
-                title={`Erase ${e.user.email}?`}
-                description="Their personal data is scrubbed for good. Refused while money is still moving for them or they still hold a live booking."
-                confirmLabel="Erase"
-                tone="destructive"
-                requireTyped="ERASE"
+                trigger={
+                  <Button size="sm">
+                    {e.selfService ? "Retry now" : "Process"}
+                  </Button>
+                }
+                {...(e.selfService
+                  ? {
+                      title: "Retry what is still owed?",
+                      description:
+                        "Their personal data is already scrubbed. This asks each service again and restarts any step that stopped retrying.",
+                      confirmLabel: "Retry",
+                    }
+                  : {
+                      title: `Erase ${e.user.email}?`,
+                      description:
+                        "Their personal data is scrubbed for good. Refused while money is still moving for them or they still hold a live booking.",
+                      confirmLabel: "Erase",
+                      tone: "destructive" as const,
+                      requireTyped: "ERASE",
+                    })}
                 onConfirm={async () => {
                   await postJson(`/api/admin/erasure-requests/${e.id}/process`);
                   invalidate("compliance-erasure");
                 }}
               />
-              <ConfirmDialog
-                trigger={
-                  <Button size="sm" variant="outline">
-                    Reject
-                  </Button>
-                }
-                title="Reject this erasure request?"
-                description="The reason is stored on the request; the law allows a refusal only on a lawful ground."
-                confirmLabel="Reject"
-                requireReason={{ label: "Lawful ground for refusing" }}
-                onConfirm={async ({ reason }) => {
-                  await postJson(`/api/admin/erasure-requests/${e.id}/reject`, {
-                    reason,
-                  });
-                  invalidate("compliance-erasure");
-                }}
-              />
+              {!e.selfService && e.status === "PENDING" && (
+                <ConfirmDialog
+                  trigger={
+                    <Button size="sm" variant="outline">
+                      Reject
+                    </Button>
+                  }
+                  title="Reject this erasure request?"
+                  description="The reason is stored on the request; the law allows a refusal only on a lawful ground."
+                  confirmLabel="Reject"
+                  requireReason={{ label: "Lawful ground for refusing" }}
+                  onConfirm={async ({ reason }) => {
+                    await postJson(
+                      `/api/admin/erasure-requests/${e.id}/reject`,
+                      {
+                        reason,
+                      },
+                    );
+                    invalidate("compliance-erasure");
+                  }}
+                />
+              )}
             </div>
           ) : null
         }

@@ -469,6 +469,30 @@ describe("row changes, grants and disabled guards", () => {
       'ALTER TABLE "t" ADD COLUMN "c" int, DISABLE ROW LEVEL SECURITY;',
     ],
     [
+      "MERGE with DELETE",
+      'MERGE INTO "t" USING "s" ON "t"."id" = "s"."id" WHEN NOT MATCHED BY SOURCE THEN DELETE;',
+    ],
+    [
+      "MERGE with UPDATE",
+      'MERGE INTO ONLY "t" AS x USING (SELECT 1 AS "id") s ON x."id" = s."id" WHEN MATCHED AND x."c" IS NULL THEN UPDATE SET "c" = 1;',
+    ],
+    [
+      "MERGE with DELETE",
+      'WITH s AS (SELECT 1 AS "id") MERGE INTO "t" USING s ON t.loop = s."id" WHEN MATCHED THEN DELETE;',
+    ],
+    [
+      "MERGE with DELETE",
+      'WITH gone AS (MERGE INTO "t" USING "s" ON true WHEN MATCHED THEN DELETE RETURNING "t"."id") SELECT * FROM gone;',
+    ],
+    [
+      "MERGE with DELETE",
+      'DO $$ BEGIN\n  -- tidy\n  MERGE INTO "t" USING "s" ON true WHEN MATCHED THEN DELETE;\nEND $$;',
+    ],
+    [
+      "MERGE with UPDATE",
+      'DO $$ BEGIN MERGE INTO "t" USING "s" ON true WHEN MATCHED THEN UPDATE SET "c" = 1; END $$;',
+    ],
+    [
       "SET session_replication_role",
       "SET LOCAL session_replication_role = replica;",
     ],
@@ -522,6 +546,9 @@ describe("row changes, grants and disabled guards", () => {
     'ALTER TABLE "t" ENABLE ROW LEVEL SECURITY;',
     'ALTER TABLE "t" ENABLE TRIGGER "guard";',
     'ALTER TABLE "t" ENABLE ALWAYS TRIGGER "guard";',
+    'MERGE INTO "t" USING (SELECT "id" FROM "u" FOR UPDATE) s ON "t"."id" = s."id" WHEN NOT MATCHED THEN INSERT ("id") VALUES (s."id") WHEN MATCHED THEN DO NOTHING;',
+    'DO $$ BEGIN MERGE INTO "t" USING "s" ON true WHEN NOT MATCHED THEN INSERT DEFAULT VALUES; UPDATE "u" SET "c" = 1 WHERE "id" = 1; END $$;',
+    "COMMENT ON TABLE \"t\" IS 'MERGE INTO t USING s WHEN MATCHED THEN DELETE';",
     'DO $$ BEGIN ALTER TABLE "t" ENABLE TRIGGER "guard"; END $$;',
     "SET LOCAL statement_timeout = '60s';",
     "COMMENT ON TABLE \"t\" IS 'SET session_replication_role; ENABLE REPLICA TRIGGER';",

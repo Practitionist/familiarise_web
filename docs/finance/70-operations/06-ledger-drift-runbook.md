@@ -15,17 +15,17 @@ The rule that governs every step: **a finding is an incident signal, never a thi
 
 ## Step 1: confirm what fired
 
-Read the newest report and its `summary.status` first. RUNNING means incomplete, with `ok: false` until completion; FAILED retains its checkpoint for the scheduled retry; an authenticated admin run restarts it as a fresh audit. Only a completed report provides a final clean/discrepant verdict. From the console use Reconcile, then the ledger run; over HTTP an admin session can call `GET /api/admin/reconcile-ledgers?onlyDirty=true`, which lists only reports with `ok = false`. From SQL:
+Read the newest report and its `summary.status` first. RUNNING means incomplete, with `ok: false` until completion; FAILED retains its checkpoint for the scheduled retry; an authenticated admin run restarts it as a fresh audit. Only a completed report provides a final clean/discrepant verdict. From the console use Reconcile, then the ledger run; over HTTP an admin session can call `GET /api/admin/reconcile-ledgers?onlyDirty=true`, which lists only reports with `isBalanced = false`. From SQL:
 
 ```sql
-SELECT id, "runAt", scope, ok,
+SELECT id, "runAt", scope, "isBalanced",
        summary->>'status' AS status,
        summary->>'nextStep' AS next_step,
        summary->>'unbaselinedCount' AS unbaselined,
        summary->>'baselinedCount'   AS baselined,
        summary->'baselineProblems'  AS baseline_problems,
        jsonb_array_length(findings::jsonb) AS findings
-FROM ledger_reconciliation_reports
+FROM "LedgerReconciliationReport"
 ORDER BY "runAt" DESC
 LIMIT 5;
 ```

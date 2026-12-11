@@ -346,7 +346,7 @@ The booking system sends notifications via Novu (the `lib/novu/` module; the tri
 ```sql
 SELECT id, "paymentStatus", "isMockPayment", "paymentIntent", "paymentGateway", "createdAt"
 FROM "Payment"
-WHERE "appointmentId" = 'your-appointment-id';
+WHERE "appointmentId" = '<appointment-uuid>';
 ```
 
 ### Common Debugging Workflow

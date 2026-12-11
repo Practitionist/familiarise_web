@@ -1,10 +1,10 @@
 # Plan: the SQL sidecars become the first migrations
 
 **Status: built, and not yet run on a hosted database.** `prisma/migrations`
-holds the 14 migrations that build the whole database from nothing, and
+holds the migrations that build the whole database from nothing, and
 `prisma/migrations/migration_lock.toml` switches the migration tooling on
-(`.claude/skills/schema/references/ci-migrations.md`). Until cutover day the
-history is generated, never edited: `scripts/db/cutover-history.ts` rewrites it
+(`.claude/skills/schema/references/ci-migrations.md`). The baseline's
+folders were generated, never edited: `scripts/db/cutover-history.ts` wrote them
 from `prisma/schema.prisma` and `prisma/sql/`, and CI fails when the two differ.
 
 ## 1. The plan in four sentences
@@ -179,9 +179,12 @@ five things:
 5. **Writes `migration_lock.toml`.**
 
 **The baseline freezes at the first later migration.** Once `prisma/migrations`
-holds a folder the command did not generate, it refuses to run. From cutover day
-a change is a new migration, and a new table's migration enables row-level
-security itself.
+holds a folder the command did not generate, it refuses to run. That is the
+state now: `20261211180000_erasure_request_outlives_account` is the first. A
+change is a new migration, and a new table's migration enables row-level
+security itself. The rehearsals then build the committed folders instead of the
+generated ones (`deployedHistory()`), and the catalog comparison with the
+schema and the sidecars is what catches a change without its migration.
 
 **Worked example.** A pull request adds a model `GiftCard` before the cutover.
 The author runs the command. `0_baseline` gains the `CREATE TABLE`, and
@@ -226,7 +229,7 @@ and refuses any host but `localhost`. It never runs `prisma db push`, and it
 never reads `.env` URLs into Prisma.
 
 1. **Build from empty (rehearsal 1).** It checks that `prisma/migrations` is what
-   `cutover-history.ts` generates, then creates `rehearsal_history`, applies the
+   `cutover-history.ts` generates (until a later migration freezes it), then creates `rehearsal_history`, applies the
    fourteen migrations in folder order, and times the build.
 2. **Build the old way and diff (rehearsal 2).** It creates `rehearsal_pushed`
    from the same schema SQL, then applies every replayed sidecar in

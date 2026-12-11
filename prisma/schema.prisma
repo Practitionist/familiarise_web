@@ -8352,8 +8352,9 @@ model TwoFactor {
 /// is the authoritative gate for "at most one open request per user".
 model ErasureRequest {
   id                      String                  @id @default(uuid(7)) @db.Uuid
-  userId                  String @db.Uuid
-  user                    User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  /// Null once the account row itself has been removed; the request stays as the evidence of the erasure.
+  userId                  String? @db.Uuid
+  user                    User?                   @relation(fields: [userId], references: [id], onDelete: SetNull)
   requestedAt             DateTime                @default(now()) @db.Timestamptz(3)
   completedAt             DateTime? @db.Timestamptz(3)
   status                  ErasureStatus           @default(PENDING)
@@ -8446,6 +8447,8 @@ enum ErasureVendor {
   RAZORPAY
   /// The erased user's stored files: Supabase Storage objects, R2 recordings and Stream's recording copies.
   STORAGE
+  /// The account row of a self-service deletion, removed after every other step unless a record must be kept.
+  ACCOUNT
 }
 
 /// Deliberately shared by every outbox table. PENDING and RETRY are due work, IN_FLIGHT is a claimed

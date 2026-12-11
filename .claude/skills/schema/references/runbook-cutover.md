@@ -70,8 +70,8 @@ the environment table and the verification are in
    idempotent migrations.** One command writes all fourteen migrations and the
    lock file from `prisma/schema.prisma` and `prisma/sql/`
    (`docs/prisma/07-sidecars-to-migrations-plan.md`, section 6):
-   `node_modules/.bin/tsx scripts/db/cutover-history.ts`. It has been run; run it
-   again after every schema-bearing pull request, and commit the result. Twelve
+   `node_modules/.bin/tsx scripts/db/cutover-history.ts`. It has been run, and
+   its output is frozen: a schema-bearing pull request adds its own migration. Twelve
    `0_baseline_NN_*` domain migrations follow the baseline (decided 2026-12-08;
    one object per migration and one combined file were rejected), and
    `0_baseline_13_row_level_security` turns on row-level security, with no
@@ -131,27 +131,30 @@ the environment table and the verification are in
    the mobile backend's reads of any renamed or dropped column fail.
 9. **Production, only when dev is healthy and the owner says go. [O]** The
    steps are in `docs/deployment/db-split-plan.md`, phase 2. In order:
-   upgrade the Supabase organisation to the Pro plan; back up `familiarise` with
-   `pg_dump` and prove the backup restores; switch maintenance on; wipe the
+   upgrade the Supabase organisation to the Pro plan; **fence the whole site**
+   ("The production fence" below), because a sign-up after the backup would be
+   lost and one after the rebuild would be a row nobody expects; check that no
+   other session is connected, back up `familiarise` with `pg_dump` and prove the
+   backup restores; wipe the
    database and the test files in storage (**the point of no return**: before
    it nothing in production has changed, after it the way back is restoring the
    proven backup and redeploying the previous build); remove the `pgjwt`
    extension and upgrade 15 to 17 in place while the project is empty; set UTC
-   (step 6); switch the Data API off; merge `dev` into `prod` and dispatch
+   (step 6); check that the Data API is still off; merge `dev` into `prod` and dispatch
    `db-migrate.yml` from `prod`; load the reference data the owner picked, with
    the first `ADMIN` account; publish maintenance again (the wipe deleted its
-   `MaintenanceWindow` row, and from the release build's start until the
-   republish only the edge mirror and the paused fleet hold the site, so rehearse
-   that interval on dev first); release, with the mobile backend's schema (step 8)
-   in the same window; maintenance off. The `database-production` environment
+   `MaintenanceWindow` row, and the fence is what holds the site until then);
+   release, with the mobile backend's schema (step 8) in the same window; run
+   Gate 1 behind the fence; **only then** take the fence down and switch
+   maintenance off. The `database-production` environment
    (deployment branch `prod`) and `database-dev` (deployment branch `dev`) each
    have the owner as required reviewer and their own secrets `DIRECT_URL` (that
    project's session pooler, port 5432) and `NETLIFY_BUILD_HOOK_URL` (that
    branch's Netlify build hook), and the variable `DATABASE_PROJECT_REF` (that
    project's ref); never set the variable at repository level. The workflow runs
    `migrate deploy`, `migrate status`, `check-db-sidecars.ts` and the `prod`
-   build hook (`ci-migrations.md`). Afterwards run Gate 1's queries
-   (`docs/finance/70-operations/07-go-live-checklist.md`): production held the
+   build hook (`ci-migrations.md`). Gate 1's queries are in
+   `docs/finance/70-operations/07-go-live-checklist.md`: production held the
    test rows, so each must return nothing.
 10. **The Netlify ordering is decided.** Once the lock file exists, the
     `production` and `branch-deploy` builds refuse to run while a migration is
@@ -171,6 +174,115 @@ the environment table and the verification are in
     pull request.
 13. **Run the first contract rehearsal.** Use the Referral contract in
     `expand-contract.md` as the first real destructive change.
+
+## The production fence
+
+The fence keeps every public writer out of production from before the final
+backup until Gate 1 has passed. It is **(planned)** and every step is **[O]**.
+Production has only test traffic today (Razorpay test keys, no customers), so a
+fenced hour costs nobody a booking.
+
+It is built at the host because nothing in the application can hold:
+
+- `lib/maintenance-edge.ts` lets `/api/auth/` and the webhooks through even when
+  OFFLINE, so a sign-up still writes.
+- The maintenance window is a database row, and the wipe deletes it.
+- Every old production deploy keeps a permanent URL whose functions still reach
+  production's database, and only the host can close those.
+
+### Put the fence up (before the backup)
+
+1. **Check that the job fleet is paused.** The Redis key
+   `ops:active_cron_platform` must read `paused-prelaunch`. The ticker runs when
+   it cannot read the key, so this is not enough by itself; the password also
+   refuses the ticker's calls.
+2. **Pause the site monitors.** In Better Stack pause the two HTTP monitors
+   (`familiarisenow.com` and `familiarisenow.com/api/health`), and in Sentry the
+   uptime monitor. Each would page on the password.
+3. **Set the password.** In the Netlify project's Password Protection settings,
+   set a basic password and choose **Protect all deploys**. Never choose the
+   non-production option: it leaves production open. A basic password for the
+   whole site is included in every Netlify Pro plan. Keep the password in the
+   owner's password manager and give it only to the operators.
+4. **Close the two doors Netlify does not guard.** Switch `familiarise`'s Data
+   API off in Supabase, and stop the mobile backend, which opens its own
+   connection to the database.
+5. **Prove it, without the password.** Every line must start with `401`. Netlify's
+   page does not say whether the password covers functions, so anything else
+   means stop.
+
+   ```sh
+   SITE=https://familiarisenow.com
+   OLD=https://<previous production deploy id>--<site name>.netlify.app
+   code() { curl -s -o /dev/null -w "%{http_code} $*\n" "$@"; }
+   code "$SITE/"
+   code "$SITE/api/health"
+   code -X POST -H 'content-type: application/json' -d '{}' "$SITE/api/auth/sign-up/email"
+   code -X POST "$SITE/api/webhooks/razorpay"
+   code "$SITE/.netlify/functions/recording-transfer-background"
+   code "$OLD/api/health"
+   code https://dev.familiarisenow.com/
+   ```
+
+   Then open the site in a browser, type the password, and check that it loads:
+   that is the operators' way in. `db-migrate.yml`, the Netlify build hook and
+   the builds do not go through the site, so they keep working.
+
+6. **Wait 15 minutes**, the longest a background function that was already
+   running can take.
+7. **Check that no other session is connected.** Read-only, over the direct
+   connection, before the dump and again after it. It must return no row:
+
+   ```sql
+   SELECT pid, usename, application_name, client_addr, state, backend_start
+   FROM pg_stat_activity
+   WHERE datname = current_database()
+     AND backend_type = 'client backend'
+     AND pid <> pg_backend_pid()
+     AND usename NOT LIKE 'supabase%'
+   ORDER BY backend_start;
+   ```
+
+   `supabase%` is Supabase's own services. A `postgres` row named `Supavisor`
+   is the pooler holding one of the app's connections idle: wait, and if it
+   stays, restart the project in the dashboard and run the query again. An
+   `authenticator` row means that the Data API is still on. Any other row is a
+   person or a program to find first.
+
+Rehearse steps 3 and 5 once on an ordinary day before the cutover. The password
+covers the whole site, production included, so take it off again afterwards.
+
+### What fails while the fence is up
+
+| Caller              | Route                         | What it sees | Does it retry?                                                                                                                                       | After the fence                                                                                  |
+| ------------------- | ----------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Razorpay, RazorpayX | `POST /api/webhooks/razorpay` | 401          | Yes, with growing gaps for 24 hours from the event. A webhook that fails for 24 hours is switched off, and Razorpay emails the alert address.        | If it was switched off, enable it in the Razorpay dashboard. Keep the fence under 24 hours.      |
+| Resend              | `POST /api/webhooks/resend`   | 401          | Yes: after 5 seconds, 5 minutes, 30 minutes, 2 hours, 5 hours, 10 hours and 10 hours. An endpoint that keeps failing is switched off, with an email. | If it was switched off, enable it in the Resend dashboard, where a message can also be replayed. |
+| Stream              | `POST /api/stream/webhooks`   | 401          | **No.** Stream retries only 408, 429, 5xx and network errors. The event is lost.                                                                     | Nothing: a lost event is about a test call whose rows the wipe removed.                          |
+| Site monitors       | `/`, `/api/health`            | 401          | They page, so step 2 pauses them.                                                                                                                    | Unpause them.                                                                                    |
+
+Novu sends this site no webhook, the repository has no Stripe receiver, and a
+visitor who signs in with a social account meets the password prompt. A
+Razorpay or Resend retry that lands after the fence comes down may name a row the
+wipe removed. It is test traffic, and it is why Gate 1's queries run once more
+immediately before the live keys.
+
+### Open the site again (after Gate 1)
+
+1. Gate 1's queries have passed on the rebuilt database, and the rest of
+   "Verification, phase 2" in `docs/deployment/db-split-plan.md` that runs behind
+   the fence has too.
+2. Turn the Netlify password protection off. Run step 5's commands again: the
+   first two now answer 200, or the maintenance page while maintenance is on.
+   Leave the Data API off for good.
+3. Enable any webhook a vendor switched off, and unpause the monitors.
+4. Switch maintenance off.
+
+Sources, read on 11 December 2026:
+[Netlify password protection](https://docs.netlify.com/manage/security/secure-access-to-sites/site-protection/),
+[Razorpay webhooks](https://razorpay.com/docs/webhooks/best-practices.md),
+[Stream webhooks](https://getstream.io/video/docs/api/webhooks/overview/),
+[Resend retries](https://resend.com/docs/webhooks/retries-and-replays).
 
 ## Rehearsal 9: the reset `familiarise-e2e` project
 

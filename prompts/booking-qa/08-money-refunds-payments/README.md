@@ -20,22 +20,22 @@ Journeys that create the money are owned by 03–07 (for example CO-01 books, CO
 - **IL — an IIT Madras learner** (not in `_shared` personas; needed for the WALLET / CREDIT_POOL rail, MO-25). Find one, then sign in with the seed default password:
 
   ```sql
-  SELECT u.email, u.id, m.role, m.status FROM "Membership" m JOIN "User" u ON u.id = m."userId"
+  SELECT u.email, u.id, m.persona, m.role, m.status FROM "Membership" m JOIN "User" u ON u.id = m."userId"
   JOIN "Organization" o ON o.id = m."organizationId"
-  WHERE o.name = 'Indian Institute of Technology Madras' AND m.role = 'LEARNER' AND m.status = 'ACTIVE' LIMIT 3;
+  WHERE o.name = 'Indian Institute of Technology Madras' AND m.persona = 'LEARNER' AND m.status = 'ACTIVE' LIMIT 3;
   ```
 
-  If none exists, MO-25 is BLOCKED. Don't add memberships. (Adjust `role`/`status` literals to the enum if the query errors; record.)
+  If none exists, MO-25 is BLOCKED. Don't add memberships. (Adjust `persona`/`status` literals to the enum if the query errors; record.)
 
 ## Folder queries (MQ)
 
 ```sql
 -- MQ-1 legs, journal and invoice for one payment
 SELECT l.source, l."amountPaise", l."sourceRef" FROM "PaymentLeg" l WHERE l."paymentId" = :pid;
-SELECT "idempotencyKey", kind, "createdAt" FROM "LedgerTransaction"
+SELECT "idempotencyKey", kind, "postedAt" FROM "LedgerTransaction"
 WHERE "idempotencyKey" = 'booking:' || :pid
-   OR ("idempotencyKey" IN (SELECT 'refund:' || r.id FROM "Refund" r WHERE r."paymentId" = :pid) AND "createdAt" > :runStart)
-ORDER BY "createdAt";
+   OR ("idempotencyKey" IN (SELECT 'refund:' || r.id FROM "Refund" r WHERE r."paymentId" = :pid) AND "postedAt" > :runStart)
+ORDER BY "postedAt";
 SELECT "invoiceNumber", "taxableValuePaise", "cgstPaise", "sgstPaise", "igstPaise", "totalPaise", "buyerStateCode", "needsBuyerAddress" FROM "ConsumerInvoice" WHERE "paymentId" = :pid;
 
 -- MQ-2 credit notes for one payment
@@ -45,7 +45,7 @@ FROM "ConsumerCreditNote" n JOIN "ConsumerInvoice" i ON i.id = n."consumerInvoic
 -- MQ-3 org money for one payment
 SELECT "organizationId", "hostOrganizationId", "billingAccountId", "paymentIntent", "billableToOrgInvoiceId" FROM "Payment" WHERE id = :pid;
 SELECT "organizationId", "grossAmountPaise", "platformFeePaise", "orgSharePaise", "expertSharePaise", "refundedAmountPaise",
-       "platformBpsApplied", "orgBpsApplied", "expertBpsApplied", status, "holdUntil" FROM "OrganizationEarnings" WHERE "paymentId" = :pid;
+       "platformBpsApplied", "orgBpsApplied", "expertBpsApplied", status, "holdUntilAt" FROM "OrganizationEarnings" WHERE "paymentId" = :pid;
 
 -- MQ-4 refund-owed state for one payment
 SELECT "refundOwedKey", "refundOwedPaise", "refundOwedReason", "refundOwedAt", "refundOwedAttempts", "refundOwedNextAt", description FROM "Payment" WHERE id = :pid;
