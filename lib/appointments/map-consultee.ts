@@ -37,6 +37,7 @@ import {
   trialHoldFacts,
 } from "./list-status-facts";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
+import { schedulableSessionsOf } from "@/lib/booking/entitlement";
 import { trialMeta } from "./trial-labels";
 import {
   toDate,
@@ -191,7 +192,11 @@ function mapSubscription(
     ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
-    group: groupProgress(occurrences, now),
+    // The total is the sold entitlement, as on the detail page and the host's count.
+    group: {
+      ...groupProgress(occurrences, now),
+      total: schedulableSessionsOf(s) ?? liveOccurrences(occurrences).length,
+    },
     meta: null,
     organizationId: target?.organizationId ?? null,
     pendingPaymentUrl: s.pendingPaymentUrl ?? null,
