@@ -2,11 +2,13 @@
 title: Pre-launch schema freeze and migration cutover
 type: how-to
 audience: the owner, and engineers who will run the cutover
-status: planned
+status: done
 last-reviewed: 2026-12-11
 ---
 
 # Pre-launch schema freeze and migration cutover
+
+> **Done, and kept as history (12 December 2026).** The cutover ran on 11 and 12 December 2026, and production went to a new project, `familiarise-prod`, rather than today's project wiped (`docs/deployment/db-split-plan.md`, "What actually happened"). The push scripts, the sidecar replay, the history generator and the rehearsal 1, 2, 5, 6 and 9 scripts this page names were deleted afterwards; git history holds them. The current workflow is `.claude/skills/schema/references/this-repo.md`.
 
 This page is the plan for the day this database stops being managed by `prisma db push` and starts being managed by versioned Prisma Migrate files. It records one owner decision, already locked: **the shape of the schema is frozen before launch, and after launch the schema only changes by additive expand and contract.** Everything below follows from that decision, and nothing here reopens it.
 
