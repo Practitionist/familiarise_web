@@ -25,7 +25,7 @@ const restrictMetaSchema = z.object({
 
 /**
  * A delete that lost a race to a new membership hits the Restrict FK. Any
- * other foreign key (a booking) is also P2003, so the refusing key must be a
+ * other foreign key (a booking) is also P2003, so the refusing key must be an
  * OrgMembership one.
  */
 export function isMembershipRestrictError(error: unknown): boolean {
@@ -39,7 +39,7 @@ export function isMembershipRestrictError(error: unknown): boolean {
   return (
     meta.success &&
     meta.data.driverAdapterError.cause.constraint.index.startsWith(
-      "Membership_",
+      "OrgMembership_",
     )
   );
 }

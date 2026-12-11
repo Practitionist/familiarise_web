@@ -710,6 +710,36 @@ These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach
 | The database: `ErasureRequest.userId`          | required, `ON DELETE RESTRICT`                                    | nullable, `ON DELETE SET NULL`                                                                                   |
 | The database: `ErasureVendor`                  | `STREAM`, `NOVU`, `RAZORPAY`, `STORAGE`                           | adds `ACCOUNT`                                                                                                   |
 
+### 6.19 The organisation membership model (`refactor/org-membership`)
+
+The record is `docs/decisions/2026-12-12-org-membership-rename.md`. The model `Membership` is `OrgMembership`, and each key that is a column's name or a Prisma relation field's name moves with it. A key a handler builds by hand to describe the concept does not move. There is no alias: an old key is ignored or refused.
+
+| Route or reader                                                                                                   | Dir      | Old                                       | New                                             |
+| ----------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------- | ----------------------------------------------- |
+| `GET /api/organizations/[orgId]/activity`                                                                         | qry      | `actorMembershipId`, `targetMembershipId` | `actorOrgMembershipId`, `targetOrgMembershipId` |
+| `GET /api/organizations/[orgId]/activity`, each row                                                               | res      | `actorMembershipId`, `targetMembershipId` | `actorOrgMembershipId`, `targetOrgMembershipId` |
+| `GET /api/organizations/[orgId]/audit`, `GET /api/organizations/[orgId]/audit/export`                             | qry      | `actorMembershipId`                       | `actorOrgMembershipId`                          |
+| `GET /api/organizations/[orgId]/data-exports`, each row                                                           | res      | `requestedByMembershipId`                 | `requestedByOrgMembershipId`                    |
+| `GET`, `PUT /api/organizations/[orgId]/expert-payout-routing`                                                     | req, res | `membershipId`                            | `orgMembershipId`                               |
+| `GET /api/organizations`, each row                                                                                | res      | `membershipId`                            | `orgMembershipId`                               |
+| `GET /api/organizations/[orgId]/programs/[programId]/assignments`                                                 | qry      | `membershipId`                            | `orgMembershipId`                               |
+| `POST /api/organizations/[orgId]/programs/[programId]/assignments`                                                | req      | `membershipId`, `membershipIds`           | `orgMembershipId`, `orgMembershipIds`           |
+| The assignment routes under `/programs/[programId]/` (list, create, `[assignmentId]`, supersede), each assignment | res      | `membershipId`, nested `membership`       | `orgMembershipId`, nested `orgMembership`       |
+| `GET /api/admin/organizations`, `GET /api/organizations/[orgId]` (inside `organization._count`)                   | res      | `_count.memberships`                      | `_count.orgMemberships`                         |
+| Audit rows' stored `details`, for consent grants and withdrawals                                                  | res      | `details.membershipId`                    | `details.orgMembershipId`                       |
+
+Left as they are, because a handler builds them by hand: the `membership` object in `GET /api/organizations/[orgId]`, `GET` and `PATCH /api/organizations/[orgId]/members/[memberId]` and `POST /api/organizations/invitations/accept`; `memberships` in `GET /api/user/dashboard-facets`; `organizationMemberships` in the session and in the user's privacy export file; `memberships` in the organisation people export file; the audit list's `actor` and `target`. The URL `/api/user/org-memberships` and the `/members` routes are unchanged.
+
+The database, for a direct reader such as a pinned mobile copy of the schema:
+
+| Group                | Old database name                                                                                                                                                                                                                         | New database name                                                                                                                                                                                       | Count |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| Table                | `Membership`                                                                                                                                                                                                                              | `OrgMembership`                                                                                                                                                                                         | 1     |
+| Columns              | `ProgramAssignment.membershipId`, `UsageLedgerEntry.membershipId`, `OrgAuditLog.actorMembershipId`, `OrgAuditLog.targetMembershipId`, `OrgDataExportJob.requestedByMembershipId`                                                          | `orgMembershipId`, `orgMembershipId`, `actorOrgMembershipId`, `targetOrgMembershipId`, `requestedByOrgMembershipId`                                                                                     | 5     |
+| Constraints, indexes | Every primary key, foreign key, index and unique name that starts `Membership_` or holds `membershipId`, `actorMembershipId` or `targetMembershipId`; the CHECKs `membership_persona_matches_profile` and `membership_member_has_persona` | The same names with `OrgMembership`, `orgMembershipId`, `actorOrgMembershipId` and `targetOrgMembershipId`; the CHECKs `org_membership_persona_matches_profile` and `org_membership_member_has_persona` | 22    |
+
+The migration is `20261212020000_rename_membership_to_org_membership_contract`. The mobile backend regenerates its schema copy and re-copies `check-constraints.sql` in the same window; its raw SQL that names `"Membership"` or `"membershipId"` follows.
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.
