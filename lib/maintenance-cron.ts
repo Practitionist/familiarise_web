@@ -122,14 +122,21 @@ function mirrorMatchesWindow(
   );
 }
 
-// The maintenance client aborts the read after 1 s with no retry, so the caller never waits past it.
-function readMirrorFromRedis(): Promise<unknown[]> {
-  return maintenanceRedis.mget<unknown[]>(
-    REDIS_KEYS.PHASE,
-    REDIS_KEYS.CONFIG,
-    REDIS_KEYS.REVISION,
-    REDIS_KEYS.INTENT,
-  );
+// Each attempt is aborted after 1 s and the client never resends, so the second is ours: a
+// fresh instance's first connection can outlast one attempt, and the caller waits at most 2 s.
+async function readMirrorFromRedis(): Promise<unknown[]> {
+  const read = () =>
+    maintenanceRedis.mget<unknown[]>(
+      REDIS_KEYS.PHASE,
+      REDIS_KEYS.CONFIG,
+      REDIS_KEYS.REVISION,
+      REDIS_KEYS.INTENT,
+    );
+  try {
+    return await read();
+  } catch {
+    return read();
+  }
 }
 
 // Imported lazily: lib/maintenance imports this module's cache invalidator.
