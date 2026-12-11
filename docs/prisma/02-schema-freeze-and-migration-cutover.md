@@ -100,7 +100,7 @@ Every baseline pull request (timestamptz and `@db.Date`, uuid 7, the audit drops
 
 ### Step 3. Generate `0_baseline`
 
-This step and step 4 are one command, `node_modules/.bin/tsx scripts/db/cutover-history.ts`, which writes the whole of `prisma/migrations` with its lock file (`07-sidecars-to-migrations-plan.md`, section 6). It has been run, and it must be run again after any change to the schema or a sidecar until cutover day. What it does for the baseline is below.
+This step and step 4 are one command, `node_modules/.bin/tsx scripts/db/cutover-history.ts`, which writes the whole of `prisma/migrations` with its lock file (`07-sidecars-to-migrations-plan.md`, section 6). It has been run, and the later migrations have frozen its output: a change to the schema or a sidecar is now a new migration. What it does for the baseline is below.
 
 ```sh
 mkdir -p prisma/migrations/0_baseline

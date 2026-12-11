@@ -70,8 +70,8 @@ the environment table and the verification are in
    idempotent migrations.** One command writes all fourteen migrations and the
    lock file from `prisma/schema.prisma` and `prisma/sql/`
    (`docs/prisma/07-sidecars-to-migrations-plan.md`, section 6):
-   `node_modules/.bin/tsx scripts/db/cutover-history.ts`. It has been run; run it
-   again after every schema-bearing pull request, and commit the result. Twelve
+   `node_modules/.bin/tsx scripts/db/cutover-history.ts`. It has been run, and
+   its output is frozen: a schema-bearing pull request adds its own migration. Twelve
    `0_baseline_NN_*` domain migrations follow the baseline (decided 2026-12-08;
    one object per migration and one combined file were rejected), and
    `0_baseline_13_row_level_security` turns on row-level security, with no
