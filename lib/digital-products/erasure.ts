@@ -1,5 +1,9 @@
 import type { Db, Tx } from "@/lib/prisma";
-import { deleteR2Object, listR2Keys } from "@/lib/storage/r2-client";
+import {
+  deleteR2Object,
+  listR2Keys,
+  R2NoSuchBucketError,
+} from "@/lib/storage/r2-client";
 import { reportSentryError } from "@/lib/observability/report";
 import { DIGITAL_PRODUCT_KEY_PREFIX } from "@/lib/digital-products/constants";
 import { digitalProductsBucket } from "@/lib/digital-products/storage";
@@ -76,25 +80,37 @@ async function emptyProductPrefix(
   productId: string,
 ): Promise<void> {
   const prefix = `${DIGITAL_PRODUCT_KEY_PREFIX}${productId}/`;
+  let refused: unknown;
+  // Set only past a refused key, so every other key is still tried once.
+  let startAfter: string | undefined;
   for (let round = 0; round < PURGE_ROUNDS; round++) {
     const { keys } = await listR2Keys({
       bucket,
       prefix,
       maxKeys: PURGE_PAGE,
+      startAfter,
       signal: AbortSignal.timeout(R2_TIMEOUT_MS),
     });
-    if (keys.length === 0) return;
+    if (keys.length === 0) {
+      if (refused) throw refused;
+      return;
+    }
     for (let i = 0; i < keys.length; i += DELETE_CONCURRENCY) {
-      const deleted = await Promise.all(
+      const deleted = await Promise.allSettled(
         keys
           .slice(i, i + DELETE_CONCURRENCY)
           .map((key) => deleteR2Object({ key, bucket })),
       );
-      const refused = deleted.find((res) => !res.success);
-      if (refused) throw new Error(refused.error ?? "R2 delete failed");
+      for (const result of deleted) {
+        if (result.status === "rejected") refused ??= result.reason;
+        else if (!result.value.success) {
+          refused ??= new Error(result.value.error ?? "R2 delete failed");
+        }
+      }
     }
+    if (refused) startAfter = keys.at(-1);
   }
-  throw new Error("Product files remain after every purge round");
+  throw refused ?? new Error("Product files remain after every purge round");
 }
 
 /**
@@ -115,7 +131,12 @@ export async function purgeErasedCreatorFiles(
   let firstError: unknown;
   for (const product of products) {
     try {
-      await emptyProductPrefix(digitalProductsBucket(), product.id);
+      await emptyProductPrefix(digitalProductsBucket(), product.id).catch(
+        (error: unknown) => {
+          // A bucket R2 says does not exist holds no file.
+          if (!(error instanceof R2NoSuchBucketError)) throw error;
+        },
+      );
       await prisma.digitalProductAsset.updateMany({
         where: { productId: product.id, purgedAt: null },
         data: { purgedAt: now },
