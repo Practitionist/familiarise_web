@@ -25,14 +25,19 @@ it.each([
   "lib/db/serializable-retry.ts",
   "prisma/sql/database-settings.sql",
   "scripts/ci/check-db-sidecars.ts",
+  "scripts/ci/check-migrations.ts",
+  "scripts/ci/database-target.ts",
+  "scripts/ci/migration-ddl-exceptions.json",
+  "prisma/migrations/0_baseline/migration.sql",
   "__tests__/db/session-time-zone.db.test.ts",
 ])("runs the database checks when %s changes", (file) => {
   expect(dbPathPattern().test(file)).toBe(true);
 });
 
-it.each(["lib/prisma-helpers.ts", "lib/payments/core/razorpay.ts"])(
-  "skips them for %s",
-  (file) => {
-    expect(dbPathPattern().test(file)).toBe(false);
-  },
-);
+it.each([
+  "lib/prisma-helpers.ts",
+  "lib/payments/core/razorpay.ts",
+  "scripts/ci/check-docs-drift.ts",
+])("skips them for %s", (file) => {
+  expect(dbPathPattern().test(file)).toBe(false);
+});

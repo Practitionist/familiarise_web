@@ -6,17 +6,23 @@ import { reportSentryError } from "@/lib/observability/report";
 import { NO_LEARNER_ENTITLED } from "@/lib/plans/material-access";
 import { planMaterialFolder } from "@/lib/plans/material-folder";
 import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
+import {
+  coverFolder,
+  type PlanImageType,
+} from "@/lib/storage/image-upload-policy";
 import { profileFolder } from "@/lib/storage/profile-folders";
 import { storagePathFromPublicUrl } from "@/lib/storage/public-object-url";
 import { stagedFolder } from "@/lib/storage/upload-staging";
 import { adminStorage, removeObjects } from "@/lib/supabase-storage-core";
 import type { PlanType } from "@/lib/supabase";
+import { personalPlanOf } from "./personal-plans";
 
 /**
  * Erasure of the files a user's profile names: avatar and display image,
  * consultant cover and intro video, certificate files, verification documents,
- * the materials of plans that leave with the user and the files of their 1:1
- * bookings, with any staged upload for the same folders. Every key carries its
+ * the covers of their own plans and products, the materials of plans that leave
+ * with the user and the files of their 1:1 bookings, with any staged upload for
+ * the same folders. Every key carries its
  * owner's or booking's id, so the after-commit purge lists those folders and needs
  * no column the scrub has already nulled.
  */
@@ -26,7 +32,9 @@ const PROFILE_MEDIA = "profile-media";
 const DOCUMENTS = "documents";
 type FileBucket =
   typeof PROFILE_IMAGES | typeof PROFILE_MEDIA | typeof DOCUMENTS;
-type PurgeBucket = FileBucket | typeof UPLOAD_STAGING_BUCKET;
+const PLAN_IMAGES = "plan-images";
+type PurgeBucket =
+  FileBucket | typeof PLAN_IMAGES | typeof UPLOAD_STAGING_BUCKET;
 /**
  * Staging first: once the owner's staged folders are empty an in-flight commit
  * has no source to copy, and a copy made before that is in the public listings.
@@ -35,6 +43,7 @@ const PURGE_BUCKETS: readonly PurgeBucket[] = [
   UPLOAD_STAGING_BUCKET,
   PROFILE_IMAGES,
   PROFILE_MEDIA,
+  PLAN_IMAGES,
   DOCUMENTS,
 ];
 
@@ -67,12 +76,7 @@ async function departingPlanIds(
   >,
   userId: string,
 ): Promise<Record<PlanType, string[]>> {
-  // A material tagged with an organisation keeps its whole plan, folder included.
-  const personal = {
-    expertProfile: { userId },
-    organizationId: null,
-    materials: { none: { organizationId: { not: null } } },
-  };
+  const personal = personalPlanOf(userId);
   const select = { id: true } as const;
   const [consultation, subscription, webinar, klass] = await Promise.all([
     db.consultationPlan.findMany({
@@ -139,9 +143,9 @@ function ownedObject(
 }
 
 /**
- * In the scrub transaction: collect the object paths, then null the cover,
- * intro video and certificate file columns and delete the verification
- * document and departing material rows. The caller nulls `User.image` and
+ * In the scrub transaction: collect the object paths, then null the cover and
+ * intro video columns and delete the certification, verification document and
+ * departing material rows. The caller nulls `User.image` and
  * `profileDisplayImage`, read before the transaction and passed in.
  */
 export async function scrubProfileFilesTx(
@@ -168,17 +172,7 @@ export async function scrubProfileFilesTx(
     where: { userId, fileStoragePath: { not: null } },
     select: { fileStoragePath: true },
   });
-  if (certificates.length > 0) {
-    await tx.certification.updateMany({
-      where: { userId, fileStoragePath: { not: null } },
-      data: {
-        fileStoragePath: null,
-        fileOriginalName: null,
-        fileMimeType: null,
-        fileSize: null,
-      },
-    });
-  }
+  await tx.certification.deleteMany({ where: { userId } });
 
   const verificationDocuments = await tx.profileVerificationDocument.findMany({
     where: {
@@ -291,6 +285,39 @@ async function sessionDocumentFolders(
   ];
 }
 
+/**
+ * Takes the cover off every personal plan and product of the user, sold or not, and answers the
+ * folders those covers are in. Run on each pass, so a cover set meanwhile is taken off too.
+ */
+async function takeDownCovers(db: Db, userId: string): Promise<string[]> {
+  const args = {
+    where: personalPlanOf(userId),
+    data: { imageUrl: null },
+    select: { id: true },
+  } as const;
+  const [webinars, classes, consultations, mentorships, products] =
+    await Promise.all([
+      db.webinarPlan.updateManyAndReturn(args),
+      db.classPlan.updateManyAndReturn(args),
+      db.consultationPlan.updateManyAndReturn(args),
+      db.mentorshipPlan.updateManyAndReturn(args),
+      db.digitalProduct.updateManyAndReturn({
+        where: { expertProfile: { userId }, organizationId: null },
+        data: { coverImagePath: null },
+        select: { id: true },
+      }),
+    ]);
+  const folders = (planType: PlanImageType, rows: { id: string }[]) =>
+    rows.map(({ id }) => coverFolder(planType, id));
+  return [
+    ...folders("webinar-plans", webinars),
+    ...folders("class-plans", classes),
+    ...folders("consultation-plans", consultations),
+    ...folders("subscription-plans", mentorships),
+    ...folders("digital-products", products),
+  ];
+}
+
 /** Delete-then-list rounds per folder before the folder is left for the next retry. */
 const EMPTY_FOLDER_PASSES = 3;
 /** Folders emptied at once. */
@@ -316,7 +343,10 @@ async function emptyFolder(
   return (await listFolder(bucket, folder)).length === 0;
 }
 
-/** The owner's folders in each bucket, from the ids that name them, and the staged copy of every one. */
+/**
+ * The owner's folders in each bucket, from the ids that name them, and the staged copy of every one;
+ * takes the owner's covers down, so no page names a file about to go.
+ */
 async function erasedFolders(
   db: Db,
   userId: string,
@@ -336,6 +366,7 @@ async function erasedFolders(
   const media = profile
     ? [profileFolder("covers", profile.id), profileFolder("intro", profile.id)]
     : [];
+  const covers = await takeDownCovers(db, userId);
   const documents = [
     `certifications/${userId}`,
     `verification/${userId}`,
@@ -345,9 +376,11 @@ async function erasedFolders(
   return {
     [PROFILE_IMAGES]: images,
     [PROFILE_MEDIA]: media,
+    [PLAN_IMAGES]: covers,
     [UPLOAD_STAGING_BUCKET]: [
       ...images.map((folder) => stagedFolder(PROFILE_IMAGES, folder)),
       ...media.map((folder) => stagedFolder(PROFILE_MEDIA, folder)),
+      ...covers.map((folder) => stagedFolder(PLAN_IMAGES, folder)),
       ...documents.map((folder) => stagedFolder(DOCUMENTS, folder)),
     ],
     [DOCUMENTS]: documents,
@@ -364,7 +397,7 @@ async function erasedFolders(
 export async function purgeProfileFiles(
   db: Db,
   userId: string,
-  collected?: ErasedProfileFiles,
+  collected: Partial<Record<PurgeBucket, string[]>> = {},
 ): Promise<string[]> {
   const failures: string[] = [];
   const errors: unknown[] = [];
@@ -376,17 +409,14 @@ export async function purgeProfileFiles(
     folders = {
       [PROFILE_IMAGES]: [],
       [PROFILE_MEDIA]: [],
+      [PLAN_IMAGES]: [],
       [DOCUMENTS]: [],
       [UPLOAD_STAGING_BUCKET]: [],
     };
     failures.push("profile_files: folders not resolved — re-run required");
   }
   for (const bucket of PURGE_BUCKETS) {
-    const keys = [
-      ...new Set(
-        bucket === UPLOAD_STAGING_BUCKET ? [] : (collected?.[bucket] ?? []),
-      ),
-    ];
+    const keys = [...new Set(collected[bucket] ?? [])];
     let removed = true;
     for (let i = 0; i < keys.length; i += REMOVE_CHUNK) {
       if (!(await removeObjects(bucket, keys.slice(i, i + REMOVE_CHUNK)))) {

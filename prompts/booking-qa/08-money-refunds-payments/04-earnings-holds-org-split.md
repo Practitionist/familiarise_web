@@ -100,7 +100,7 @@ New when `first_paid` is null or after `now() - interval '30 days'`, or `lifetim
 
 **Why it matters:** the release must wait for refunds in flight, refunds owed and undelivered sessions.
 
-**Setup:** three H1 earnings, each past `holdUntil` by owner-approved SQL (`UPDATE "ExpertEarnings" SET "holdUntil" = now() - interval '1 hour'`):
+**Setup:** three H1 earnings, each past `holdUntilAt` by owner-approved SQL (`UPDATE "ExpertEarnings" SET "holdUntilAt" = now() - interval '1 hour'`):
 
 - A: payment with a `PENDING` refund (MO-61 shape, or an owner-approved status write on a QA mock refund);
 - B: payment with `refundOwedKey` set (MO-58 emulation);

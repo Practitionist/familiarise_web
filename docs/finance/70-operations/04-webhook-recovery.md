@@ -13,14 +13,14 @@ Use this page when a Razorpay or RazorpayX event reached us but its effect never
 
 ## The four row shapes you will meet
 
-A `WebhookEvent` row is described by `processed`, `error`, `claimedAt` and `deferCount`. The sweep `sweep-stuck-webhook-events` (`scripts/cleanup/sweep-stuck-webhook-events.ts`) treats them as follows.
+A `WebhookEvent` row is described by `isProcessed`, `error`, `claimedAt` and `deferCount`. The sweep `sweep-stuck-webhook-events` (`scripts/cleanup/sweep-stuck-webhook-events.ts`) treats them as follows.
 
-| Shape                                                        | Meaning                                                                                                                               | What the sweep does                                                                                                                                                                         |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `processed = false`, `error` empty, `claimedAt` old or empty | Received but not finished: the handler crashed, or it deferred because a prerequisite row (the `Payment`, usually) was not there yet. | Reclaims the row and re-runs the handler.                                                                                                                                                   |
-| `error` set, not prefixed `permanent:` or `gave up:`         | A transient failure on an earlier try (the sweep writes `sweep-failed: ...` when its own re-drive throws).                            | Retries until the row is 168 hours old, then stamps it `gave up: still failing after 168h: <last error>`. A schema mismatch on a money event retries for 24 hours, then turns `permanent:`. |
-| `error` starts with `permanent:`                             | The payload failed validation or is otherwise unprocessable.                                                                          | Never retried by the sweep (`TERMINAL_ERROR_PREFIXES` in `lib/webhooks/event-log.ts`); the requeue door in step 3 is the way back.                                                          |
-| `error` starts with `gave up:`                               | A deferred event never became processable within 168 hours, or an errored one was still failing at 168 hours.                         | Never retried by the sweep; the requeue door in step 3 is the way back.                                                                                                                     |
+| Shape                                                          | Meaning                                                                                                                               | What the sweep does                                                                                                                                                                         |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `isProcessed = false`, `error` empty, `claimedAt` old or empty | Received but not finished: the handler crashed, or it deferred because a prerequisite row (the `Payment`, usually) was not there yet. | Reclaims the row and re-runs the handler.                                                                                                                                                   |
+| `error` set, not prefixed `permanent:` or `gave up:`           | A transient failure on an earlier try (the sweep writes `sweep-failed: ...` when its own re-drive throws).                            | Retries until the row is 168 hours old, then stamps it `gave up: still failing after 168h: <last error>`. A schema mismatch on a money event retries for 24 hours, then turns `permanent:`. |
+| `error` starts with `permanent:`                               | The payload failed validation or is otherwise unprocessable.                                                                          | Never retried by the sweep (`TERMINAL_ERROR_PREFIXES` in `lib/webhooks/event-log.ts`); the requeue door in step 3 is the way back.                                                          |
+| `error` starts with `gave up:`                                 | A deferred event never became processable within 168 hours, or an errored one was still failing at 168 hours.                         | Never retried by the sweep; the requeue door in step 3 is the way back.                                                                                                                     |
 
 A row counts as stuck once it is older than 6 minutes (`staleMinutes`) with no live claim. The claim is a compare-and-set stamp on `claimedAt` (`reclaimStaleProcessingWebhookEvent`): if a frozen function container thaws after the sweep took over, its completion write matches zero rows and is discarded, so a stale run can never overwrite the sweep's result.
 
@@ -31,13 +31,13 @@ The sweep runs on the five-minute ticker every 15 minutes at `:00` (see [schedul
 Run this read-only query against the production database (never in a transaction that writes):
 
 ```sql
-SELECT id, provider, "eventType", "eventId", processed, "deferCount",
+SELECT id, provider, "eventType", "eventId", "isProcessed", "deferCount",
        "claimedAt", "receivedAt", error
 FROM "WebhookEvent"
 WHERE "receivedAt" < now() - interval '6 minutes'
-  AND provider IN ('razorpay', 'stream', 'novu')
+  AND provider IN ('RAZORPAY', 'STREAM')
   AND ("claimedAt" IS NULL OR "claimedAt" < now() - interval '6 minutes')
-  AND ((processed = false AND error IS NULL)
+  AND (("isProcessed" = false AND error IS NULL)
        OR (error IS NOT NULL
            AND error NOT LIKE 'permanent:%' AND error NOT LIKE 'gave up:%'))
 ORDER BY "receivedAt" ASC
@@ -47,7 +47,7 @@ LIMIT 25;
 To find the events for one order or payment, search the payload text for the Razorpay `order_` or `pay_` id:
 
 ```sql
-SELECT id, provider, "eventType", processed, "deferCount", error, "receivedAt"
+SELECT id, provider, "eventType", "isProcessed", "deferCount", error, "receivedAt"
 FROM "WebhookEvent"
 WHERE payload::text LIKE '%' || 'pay_XXXXXXXX' || '%'
 ORDER BY "receivedAt" DESC
@@ -58,7 +58,7 @@ Impact depends on the event: a stuck `payment.captured` means a paid buyer witho
 
 ## Step 2: read the `deferCount`
 
-A handler answers a `DeferSignal` instead of failing when the row it needs has not arrived. A refund or dispute event commonly arrives before the capture event it belongs to. The row then reads `processed = false`, `error` empty, and `deferCount` grows on each sweep pass. To diagnose a high count:
+A handler answers a `DeferSignal` instead of failing when the row it needs has not arrived. A refund or dispute event commonly arrives before the capture event it belongs to. The row then reads `isProcessed = false`, `error` empty, and `deferCount` grows on each sweep pass. To diagnose a high count:
 
 1. Take the `pay_...` id from the payload (`payload.refund.entity.payment_id` or `payload.dispute.entity.payment_id`).
 2. Look for the payment:
@@ -87,7 +87,7 @@ Re-sending an event from the Razorpay dashboard is safe within one calendar year
 
 ## Step 4: verify
 
-Re-run the Step 1 query and confirm the row is gone from the stuck set (`processed = true` and `error` empty). Then check the business effect: the payment is `SUCCEEDED` and linked to an appointment, the refund row is `SUCCEEDED`, the wallet shows the credit. A clean `reconcile-ledgers` run is the final check that no money drift remains.
+Re-run the Step 1 query and confirm the row is gone from the stuck set (`isProcessed = true` and `error` empty). Then check the business effect: the payment is `SUCCEEDED` and linked to an appointment, the refund row is `SUCCEEDED`, the wallet shows the credit. A clean `reconcile-ledgers` run is the final check that no money drift remains.
 
 ## What the receiver does during an outage
 
