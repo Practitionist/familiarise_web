@@ -33,5 +33,5 @@ This is the one place where the history differs from the sidecars. Rehearsal 9 o
 
 ## Consequences
 
-- Until cutover day, a pull request that changes `prisma/schema.prisma` or `prisma/sql` runs the command and commits the result.
-- A pull request that regenerates the history after it has merged to its base is refused by the gate's applied-history check, which reads the base's folders as applied. Regenerate before the merge, or merge both changes together.
+- Until a later migration exists, a pull request that changes `prisma/schema.prisma` or `prisma/sql` runs the command and commits the result.
+- A pull request that regenerates the history after it has merged to its base is refused by the gate's applied-history check, which reads the base's folders as applied. Such a pull request adds a new migration instead, which freezes the baseline: the rehearsals then build from the committed files.

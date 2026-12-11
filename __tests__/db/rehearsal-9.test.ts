@@ -4,6 +4,10 @@
 
 /** Rehearsal 9: the refusal guard, the hand edits, the verdict and the checks' verdicts over canned catalog rows. */
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
 import {
   DENIED_PROJECT_REFS,
   loadAllowlist,
@@ -21,7 +25,12 @@ import {
   timezoneChecks,
   type Queryable,
 } from "@/scripts/db/rehearsal-9-checks";
-import { historyMigrations, withHandEdits } from "@/scripts/db/cutover-history";
+import {
+  deployedHistory,
+  historyMigrations,
+  withHandEdits,
+  writeHistory,
+} from "@/scripts/db/cutover-history";
 
 const REF = "abcdefghijklmnopqrst";
 const SHARED = DENIED_PROJECT_REFS[0];
@@ -178,6 +187,33 @@ describe("the hand edits", () => {
         "",
       ].join("\n"),
     });
+  });
+});
+
+describe("the history a deploy applies", () => {
+  it("is the committed files once a later migration freezes the baseline", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fw-history-"));
+    try {
+      writeHistory(historyMigrations('CREATE TABLE "T" ();').migrations, dir);
+      const grown = 'CREATE TABLE "T" ();\nCREATE TABLE "Later" ();';
+      expect(deployedHistory(grown, dir).drift).toContain(
+        "0_baseline/migration.sql is missing or out of date",
+      );
+
+      const later = path.join(dir, "20270101000000_later");
+      fs.mkdirSync(later);
+      fs.writeFileSync(path.join(later, "migration.sql"), "SELECT 1;");
+      const { migrations, drift } = deployedHistory(grown, dir);
+      expect(drift).toEqual([]);
+      expect(migrations).toHaveLength(15);
+      expect(migrations.at(-1)).toEqual({
+        folder: "20270101000000_later",
+        sql: "SELECT 1;",
+      });
+      expect(migrations[0].sql).not.toContain("Later");
+    } finally {
+      fs.rmSync(dir, { recursive: true });
+    }
   });
 });
 

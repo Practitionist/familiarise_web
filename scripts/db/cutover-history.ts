@@ -11,7 +11,11 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-import { LOCK_FILE, MIGRATIONS_DIR } from "../ci/check-migrations";
+import {
+  LOCK_FILE,
+  MIGRATIONS_DIR,
+  migrationFolders,
+} from "../ci/check-migrations";
 import { planProblems, renderMigrations } from "./cutover-migration-plan";
 
 const ROOT = path.join(__dirname, "..", "..");
@@ -145,6 +149,27 @@ export function historyDrift(
   return [...extra, ...stale, ...lock];
 }
 
+const GENERATED_FOLDER = /^0_baseline(?:_\d\d_\w+)?$/;
+
+/**
+ * The history a deploy applies, and how prisma/migrations differs from it. Once a later migration
+ * exists the baseline is frozen, so it is the committed files: `check-migrations.ts` refuses an edit.
+ */
+export function deployedHistory(
+  schemaSql: string,
+  dir: string = MIGRATIONS_DIR,
+): { migrations: Migration[]; applied: string[]; drift: string[] } {
+  const generated = historyMigrations(schemaSql);
+  const folders = migrationFolders(dir);
+  if (folders.every((f) => GENERATED_FOLDER.test(f)))
+    return { ...generated, drift: historyDrift(generated.migrations, dir) };
+  const migrations = folders.map((folder) => ({
+    folder,
+    sql: fs.readFileSync(path.join(dir, folder, "migration.sql"), "utf8"),
+  }));
+  return { migrations, applied: generated.applied, drift: [] };
+}
+
 /** Replaces the generated folders; refuses once a later migration exists, because the baseline is frozen then. */
 export function writeHistory(
   migrations: Migration[],
@@ -155,7 +180,7 @@ export function writeHistory(
     .readdirSync(dir, { withFileTypes: true })
     .filter((d) => d.isDirectory())
     .map((d) => d.name);
-  const later = folders.filter((f) => !/^0_baseline(?:_\d\d_\w+)?$/.test(f));
+  const later = folders.filter((f) => !GENERATED_FOLDER.test(f));
   if (later.length > 0)
     throw new Error(
       `refusing to rewrite the baseline: prisma/migrations already holds ${later.join(", ")}`,
@@ -169,15 +194,16 @@ export function writeHistory(
 }
 
 function main(): void {
-  const { migrations } = historyMigrations(baselineSql());
+  const schemaSql = baselineSql();
   if (!process.argv.includes("--check")) {
+    const { migrations } = historyMigrations(schemaSql);
     writeHistory(migrations);
     console.log(
       `cutover-history: wrote ${migrations.length} migrations and migration_lock.toml`,
     );
     return;
   }
-  const drift = historyDrift(migrations);
+  const { migrations, drift } = deployedHistory(schemaSql);
   for (const line of drift)
     console.error(`::error title=Cutover history::${line}`);
   if (drift.length > 0) {
