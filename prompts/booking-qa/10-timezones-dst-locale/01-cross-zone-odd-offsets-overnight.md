@@ -18,7 +18,7 @@
 -- N-1: bell rows for one booking, with the rendered times
 SELECT "workflowId", kind, recipients, payload->>'dateTime' AS "dateTime",
        payload->>'oldDateTime' AS "old", payload->>'newDateTime' AS "new",
-       payload->>'outcome' AS outcome, status, "notBefore", "createdAt"
+       payload->>'outcome' AS outcome, status, "notBeforeAt", "createdAt"
 FROM "NotificationOutbox" WHERE "entityRef" LIKE '%' || :entityId || '%' ORDER BY "createdAt";
 -- N-2: emails for one booking (subject is what the inbox shows)
 SELECT "emailType", recipient, subject, status, "createdAt"

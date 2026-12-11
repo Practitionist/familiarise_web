@@ -22,7 +22,10 @@ jest.mock(
   () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
 );
 jest.mock("@/lib/prisma", () => {
-  const none = { findMany: jest.fn(async () => []) };
+  const none = {
+    findMany: jest.fn(async () => []),
+    updateManyAndReturn: jest.fn(async () => []),
+  };
   const db: Record<string, unknown> = {
     user: {
       findUnique: jest.fn(async () => ({
@@ -51,6 +54,7 @@ jest.mock("@/lib/prisma", () => {
     mentorshipPlan: none,
     webinarPlan: none,
     classPlan: none,
+    digitalProduct: none,
     // The owner's share lock reads no row once the owner is erased.
     $queryRaw: jest.fn(async () => (mockState.erased ? [] : [{ id: "u1" }])),
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),

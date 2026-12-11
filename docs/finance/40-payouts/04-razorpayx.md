@@ -48,7 +48,7 @@ A contact (`POST /v1/contacts`) carries the payee's name, email and phone with t
 
 **Reverse penny drop** is for a UPI payee. `startReversePennyDrop` creates a validation with `validation_type: "upi_intent"` and the payee's profile id as the reference, and returns deep links and a QR code. The payee pays Rs 1 in their UPI app, RazorpayX refunds it at once and resolves the underlying bank account. Two paths can finish the flow: the client polling `settleReversePennyDrop`, and the `fund_account.validation.completed` webhook (`handleFundAccountValidationWebhook`). Both take the Redis lock `rpd:settle:<validationId>` so only one creates the contact and fund account and saves the verified reference-only account.
 
-A payee's first account can be paid at once. A change of default account starts a 48-hour cooling-off (see [how payouts work](01-how-payouts-work.md)).
+A payee's first account can be paid at once, but only while no money has accrued. A change of default account starts a 48-hour cooling-off (see [how payouts work](01-how-payouts-work.md)). **(Planned)** every submission of bank details will start it, except a first account while no money is owed ([decision record](../../decisions/2026-12-11-payout-bank-details-wait-48-hours.md)).
 
 ## Sending a payout
 

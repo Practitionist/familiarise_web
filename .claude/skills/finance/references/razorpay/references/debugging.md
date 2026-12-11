@@ -37,8 +37,8 @@ Production and staging troubleshooting runbooks for our Razorpay + RazorpayX int
    - In [`app/api/checkout/verify-signature/route.ts`](../../../../../app/api/checkout/verify-signature/route.ts), after verifying `HMAC-SHA256(order_id|payment_id, RAZORPAY_SECRET)`, the route calls `razorpayClient.payments.fetch(razorpay_payment_id)`.
    - If `gatewayPayment.status !== "captured"` (e.g., still `"authorized"` because of a capture delay), the route intentionally logs `"not captured — deferring to the webhook"` and returns `{ verified: true, pendingConfirmation: true }` without confirming the booking.
 2. **Check `WebhookEvent` table for `payment.captured:<pay_id>` or `order.paid:<order_id>`**:
-   - Look up `SELECT "eventId", "eventType", processed, error, "deferCount", "createdAt" FROM "WebhookEvent" WHERE "eventId" LIKE '%<order_id_or_pay_id>%';`
-   - If `processed = false` and `error` is non-null (and not prefixed with `permanent:`), `scripts/cleanup/sweep-stuck-webhook-events.ts` will re-drive `processRazorpayWebhookEvent`.
+   - Look up `SELECT "eventId", "eventType", "isProcessed", error, "deferCount", "receivedAt" FROM "WebhookEvent" WHERE "eventId" LIKE '%<order_id_or_pay_id>%';`
+   - If `isProcessed = false` and `error` is non-null (and not prefixed with `permanent:`), `scripts/cleanup/sweep-stuck-webhook-events.ts` will re-drive `processRazorpayWebhookEvent`.
 3. **Check for Capture-Amount Parity Mismatch**:
    - In `handlePaymentSuccess` (`lib/payments/webhooks/handlers.ts`), if `capturedAmountPaise !== payment.amountPaise`, the booking is refused and flagged for review/auto-refund.
 4. **Run the Payment Status Reconciler**:

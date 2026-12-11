@@ -224,7 +224,7 @@ INSERT INTO "ParkedCapture" ("id","gatewayPaymentId","gatewayOrderId","paymentId
 SELECT DISTINCT ON (e."correlationId") uuidv7(), substring(e."correlationId" FROM 19),
   COALESCE(e."context"->>'orderId',''), (e."context"->>'paymentId')::uuid, (e."context"->>'reason')::"ParkedCaptureReason",
   e."context"->>'currency', (e."context"->>'amount')::bigint, e."createdAt", now()
-FROM "system_events" e
+FROM "SystemEvent" e
 WHERE e."correlationId" LIKE 'unapplied-capture:%' AND e."context" ? 'reason'
 ORDER BY e."correlationId", e."createdAt"
 ON CONFLICT ("gatewayPaymentId") DO NOTHING;
