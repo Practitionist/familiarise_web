@@ -170,15 +170,15 @@ Price derivation, the chart of accounts (thirteen account kinds), the four confi
 
 - **Grace Anderson's `ConsultantEarnings`**: `grossAmountPaise = 200,000`, `platformFeePaise = 40,000` (20% of ₹2,000), `expertSharePaise = 160,000` (80% of ₹2,000 = **₹1,600.00**), `shareBps = 10000`, `status = PENDING` (`holdUntilAt = +48h`).
 
-| Ledger Account (`id`)                  |  Direction   |                   Amount (Paise) |    Amount (₹) | Explanation                                                     |
-| :------------------------------------- | :----------: | -------------------------------: | ------------: | :-------------------------------------------------------------- |
-| `CASH\|_\|\_\|INR`                     |  **DEBIT**   |                        `192,400` |     ₹1,924.00 | `CARD` leg captured via Razorpay                                |
-| `PLATFORM_PROMO\|_\|\_\|INR`           |  **DEBIT**   |                         `20,000` |       ₹200.00 | `REFERRAL_CREDIT` leg absorbed by platform                      |
-| `DISCOUNT\|_\|\_\|INR`                 |  **DEBIT**   |                         `20,000` |       ₹200.00 | Plug: `(original 200,000 + tax 32,400) - fundingDebits 212,400` |
-| `PLATFORM_FEE\|_\|\_\|INR`             |  **CREDIT**  |                         `40,000` |       ₹400.00 | 20% of `originalAmountPaise` (`200,000`)                        |
-| `CONSULTANT_PAYABLE\|_\|grace_cp\|INR` |  **CREDIT**  |                        `160,000` |     ₹1,600.00 | 80% of `originalAmountPaise` (`200,000`) owed to Grace          |
-| `GST_PAYABLE\|_\|\_\|INR`              |  **CREDIT**  |                         `32,400` |       ₹324.00 | 18% GST on `discountedAmount` (`180,000`)                       |
-| **Total**                              | **BALANCED** | **Dr `232,400` == Cr `232,400`** | **₹2,324.00** | Verified by `ledger_txn_balanced` trigger at COMMIT             |
+| Ledger Account (`id`)              |  Direction   |                   Amount (Paise) |    Amount (₹) | Explanation                                                     |
+| :--------------------------------- | :----------: | -------------------------------: | ------------: | :-------------------------------------------------------------- |
+| `CASH\|_\|\_\|INR`                 |  **DEBIT**   |                        `192,400` |     ₹1,924.00 | `CARD` leg captured via Razorpay                                |
+| `PLATFORM_PROMO\|_\|\_\|INR`       |  **DEBIT**   |                         `20,000` |       ₹200.00 | `REFERRAL_CREDIT` leg absorbed by platform                      |
+| `DISCOUNT\|_\|\_\|INR`             |  **DEBIT**   |                         `20,000` |       ₹200.00 | Plug: `(original 200,000 + tax 32,400) - fundingDebits 212,400` |
+| `PLATFORM_FEE\|_\|\_\|INR`         |  **CREDIT**  |                         `40,000` |       ₹400.00 | 20% of `originalAmountPaise` (`200,000`)                        |
+| `EXPERT_PAYABLE\|_\|grace_cp\|INR` |  **CREDIT**  |                        `160,000` |     ₹1,600.00 | 80% of `originalAmountPaise` (`200,000`) owed to Grace          |
+| `GST_PAYABLE\|_\|\_\|INR`          |  **CREDIT**  |                         `32,400` |       ₹324.00 | 18% GST on `discountedAmount` (`180,000`)                       |
+| **Total**                          | **BALANCED** | **Dr `232,400` == Cr `232,400`** | **₹2,324.00** | Verified by `ledger_txn_balanced` trigger at COMMIT             |
 
 ---
 
@@ -195,14 +195,14 @@ Price derivation, the chart of accounts (thirteen account kinds), the four confi
 - **`ConsultantEarnings` (Aarav Anderson)**: `expertSharePaise = floor(800,000 × 8000 / 10000) = 640,000` (**₹6,400.00**).
 - **`OrganizationEarnings` (LearnPro Academy)**: `platformFeePaise = 80,000` (**₹800.00**), `orgSharePaise = 800,000 - 80,000 - 640,000 = 80,000` (**₹800.00**, absorbs any rounding paisa), `expertSharePaise = 640,000`, `platformBpsApplied = 1000`, `orgBpsApplied = 1000`, `expertBpsApplied = 8000`.
 
-| Ledger Account (`id`)                  |  Direction   |                   Amount (Paise) |    Amount (₹) | Explanation                                              |
-| :------------------------------------- | :----------: | -------------------------------: | ------------: | :------------------------------------------------------- |
-| `CASH\|_\|\_\|INR`                     |  **DEBIT**   |                        `944,000` |     ₹9,440.00 | `CARD` leg paid by Daniel Brown                          |
-| `PLATFORM_FEE\|_\|\_\|INR`             |  **CREDIT**  |                         `80,000` |       ₹800.00 | 10% (`1000` bps) Platform Fee                            |
-| `ORG_PAYABLE\|learnpro\|\_\|INR`       |  **CREDIT**  |                         `80,000` |       ₹800.00 | 10% (`1000` bps) Host Org share to LearnPro Academy      |
-| `CONSULTANT_PAYABLE\|_\|aarav_cp\|INR` |  **CREDIT**  |                        `640,000` |     ₹6,400.00 | 80% (`8000` bps) Expert share to Aarav Anderson (`SELF`) |
-| `GST_PAYABLE\|_\|\_\|INR`              |  **CREDIT**  |                        `144,000` |     ₹1,440.00 | 18% GST                                                  |
-| **Total**                              | **BALANCED** | **Dr `944,000` == Cr `944,000`** | **₹9,440.00** | 3-way split settled cleanly                              |
+| Ledger Account (`id`)              |  Direction   |                   Amount (Paise) |    Amount (₹) | Explanation                                              |
+| :--------------------------------- | :----------: | -------------------------------: | ------------: | :------------------------------------------------------- |
+| `CASH\|_\|\_\|INR`                 |  **DEBIT**   |                        `944,000` |     ₹9,440.00 | `CARD` leg paid by Daniel Brown                          |
+| `PLATFORM_FEE\|_\|\_\|INR`         |  **CREDIT**  |                         `80,000` |       ₹800.00 | 10% (`1000` bps) Platform Fee                            |
+| `ORG_PAYABLE\|learnpro\|\_\|INR`   |  **CREDIT**  |                         `80,000` |       ₹800.00 | 10% (`1000` bps) Host Org share to LearnPro Academy      |
+| `EXPERT_PAYABLE\|_\|aarav_cp\|INR` |  **CREDIT**  |                        `640,000` |     ₹6,400.00 | 80% (`8000` bps) Expert share to Aarav Anderson (`SELF`) |
+| `GST_PAYABLE\|_\|\_\|INR`          |  **CREDIT**  |                        `144,000` |     ₹1,440.00 | 18% GST                                                  |
+| **Total**                          | **BALANCED** | **Dr `944,000` == Cr `944,000`** | **₹9,440.00** | 3-way split settled cleanly                              |
 
 ---
 
@@ -214,7 +214,7 @@ Price derivation, the chart of accounts (thirteen account kinds), the four confi
 
 #### How `payoutRecipient = ORGANIZATION` Changes the Split
 
-Because Andrew is salaried by **IIT Madras**, his 80% consultant share (`800,000` paise) is folded directly into **IIT Madras's `OrganizationEarnings`** (`orgSharePaise = 100,000 + 800,000 = 900,000` paise = **₹9,000.00**), and **no `CONSULTANT_PAYABLE` credit** is posted (Andrew's `ConsultantEarnings.expertSharePaise = 0`):
+Because Andrew is salaried by **IIT Madras**, his 80% consultant share (`800,000` paise) is folded directly into **IIT Madras's `OrganizationEarnings`** (`orgSharePaise = 100,000 + 800,000 = 900,000` paise = **₹9,000.00**), and **no `EXPERT_PAYABLE` credit** is posted (Andrew's `ConsultantEarnings.expertSharePaise = 0`):
 
 | Ledger Account (`id`)              |  Direction   |                       Amount (Paise) |     Amount (₹) | Explanation                                                             |
 | :--------------------------------- | :----------: | -----------------------------------: | -------------: | :---------------------------------------------------------------------- |
@@ -256,17 +256,17 @@ Because Andrew is salaried by **IIT Madras**, his 80% consultant share (`800,000
 
 #### Resulting `BOOKING` Journal Posting (`booking:<paymentId>`)
 
-| Ledger Account (`id`)                     |  Direction   |                   Amount (Paise) |    Amount (₹) | Explanation                                                     |
-| :---------------------------------------- | :----------: | -------------------------------: | ------------: | :-------------------------------------------------------------- |
-| `CASH\|_\|\_\|INR`                        |  **DEBIT**   |                        `118,000` |     ₹1,180.00 | `CARD` leg from Charlotte Brown                                 |
-| `PLATFORM_FEE\|_\|\_\|INR`                |  **CREDIT**  |                         `23,200` |       ₹232.00 | Primary `20,000` + Aarav slice `2,000` + Benjamin slice `1,200` |
-| `CONSULTANT_PAYABLE\|_\|grace_cp\|INR`    |  **CREDIT**  |                         `48,000` |       ₹480.00 | Owner Grace Anderson (60% of ₹800 pool)                         |
-| `CONSULTANT_PAYABLE\|_\|aarav_cp\|INR`    |  **CREDIT**  |                         `16,000` |       ₹160.00 | Co-host Aarav Anderson (80% of his ₹200 slice)                  |
-| `ORG_PAYABLE\|learnpro\|\_\|INR`          |  **CREDIT**  |                          `2,000` |        ₹20.00 | LearnPro Academy host share (10% of Aarav's ₹200 slice)         |
-| `CONSULTANT_PAYABLE\|_\|benjamin_cp\|INR` |  **CREDIT**  |                          `9,600` |        ₹96.00 | Moderator Benjamin Anderson (80% of his ₹120 slice)             |
-| `ORG_PAYABLE\|iit-madras\|\_\|INR`        |  **CREDIT**  |                          `1,200` |        ₹12.00 | IIT Madras host share (10% of Benjamin's ₹120 slice)            |
-| `GST_PAYABLE\|_\|\_\|INR`                 |  **CREDIT**  |                         `18,000` |       ₹180.00 | 18% GST                                                         |
-| **Total**                                 | **BALANCED** | **Dr `118,000` == Cr `118,000`** | **₹1,180.00** | 3 `ConsultantEarnings` rows + 2 `OrganizationEarnings` rows     |
+| Ledger Account (`id`)                 |  Direction   |                   Amount (Paise) |    Amount (₹) | Explanation                                                     |
+| :------------------------------------ | :----------: | -------------------------------: | ------------: | :-------------------------------------------------------------- |
+| `CASH\|_\|\_\|INR`                    |  **DEBIT**   |                        `118,000` |     ₹1,180.00 | `CARD` leg from Charlotte Brown                                 |
+| `PLATFORM_FEE\|_\|\_\|INR`            |  **CREDIT**  |                         `23,200` |       ₹232.00 | Primary `20,000` + Aarav slice `2,000` + Benjamin slice `1,200` |
+| `EXPERT_PAYABLE\|_\|grace_cp\|INR`    |  **CREDIT**  |                         `48,000` |       ₹480.00 | Owner Grace Anderson (60% of ₹800 pool)                         |
+| `EXPERT_PAYABLE\|_\|aarav_cp\|INR`    |  **CREDIT**  |                         `16,000` |       ₹160.00 | Co-host Aarav Anderson (80% of his ₹200 slice)                  |
+| `ORG_PAYABLE\|learnpro\|\_\|INR`      |  **CREDIT**  |                          `2,000` |        ₹20.00 | LearnPro Academy host share (10% of Aarav's ₹200 slice)         |
+| `EXPERT_PAYABLE\|_\|benjamin_cp\|INR` |  **CREDIT**  |                          `9,600` |        ₹96.00 | Moderator Benjamin Anderson (80% of his ₹120 slice)             |
+| `ORG_PAYABLE\|iit-madras\|\_\|INR`    |  **CREDIT**  |                          `1,200` |        ₹12.00 | IIT Madras host share (10% of Benjamin's ₹120 slice)            |
+| `GST_PAYABLE\|_\|\_\|INR`             |  **CREDIT**  |                         `18,000` |       ₹180.00 | 18% GST                                                         |
+| **Total**                             | **BALANCED** | **Dr `118,000` == Cr `118,000`** | **₹1,180.00** | 3 `ConsultantEarnings` rows + 2 `OrganizationEarnings` rows     |
 
 ---
 
@@ -319,7 +319,7 @@ Suppose **Arjun Anderson** (an individual with a PAN on file) has already passed
 
 - **The payout that crosses ₹5,00,000** (pending CA confirmation, #1901). Suppose instead that Arjun's paid gross this financial year is ₹4,90,000 (`49,000,000` paise) and the next payout carries a ₹20,000 gross sale (`2,000,000` paise; his 80% share is ₹16,000, `1,600,000` paise). The year-to-date gross becomes ₹5,10,000, so `resolve194OTaxablePaise()` returns the whole `51,000,000` paise and the payout withholds 0.1% of it: ₹510 (`51,000` paise), leaving ₹15,490 (`1,549,000` paise) of cash. The excess-only reading would have withheld ₹10 (`1,000` paise). His next ₹20,000 gross payout that year withholds ₹20 (`2,000` paise): the year now owes ₹530, and ₹510 is already assigned. Only one payout per financial year can take the catch-up; the partial unique index `consultant_payout_one_tds_catch_up_per_fy` refuses a second, and the losing run stages only the ₹20 left. If the crossing payout is retried, it recomputes the same ₹510, because it never counts itself. The first payout on 1 April starts a new financial year below the threshold and withholds nothing. A refund before the crossing lowers the year-to-date gross. With ₹24,500 of that ₹4,90,000 refunded, the next ₹20,000 brings the year to ₹4,85,500, which is still under the threshold.
 - **Refunds and small payouts after the crossing** (pending CA confirmation, #1901). If Arjun's ₹20,000 booking in the crossing payout is refunded, `recordTdsReversal()` reverses only its own ₹20 (`2,000` paise), and the ₹490 catch-up on the earlier gross stays withheld. If further refunds pull his year back to ₹5,00,000 or below, the year owes nothing, and his next payout pays the ₹490 back as extra cash (`tdsCreditPaise` = `49,000`), filed as a negative `TDSRecord`. If instead the crossing payout were only ₹300 (`30,000` paise), it would withhold ₹300, carry ₹210 (`tdsCarryPaise` = `21,000`) and move no cash. His next ₹20,000 gross payout would then withhold ₹230 (`23,000` paise). An unpaid carry is still collected after 1 April.
-- **If `payout.reversed` fires later**: `markPayoutReversed` flips `COMPLETED → REVERSED`, returns earnings `PAID → READY`, writes a negative `TDSRecord`, and posts `payout-reversal:<payoutId>` (`Dr CASH 7,990,000` + `Dr TDS_PAYABLE 10,000` / `Cr CONSULTANT_PAYABLE 8,000,000`).
+- **If `payout.reversed` fires later**: `markPayoutReversed` flips `COMPLETED → REVERSED`, returns earnings `PAID → READY`, writes a negative `TDSRecord`, and posts `payout-reversal:<payoutId>` (`Dr CASH 7,990,000` + `Dr TDS_PAYABLE 10,000` / `Cr EXPERT_PAYABLE 8,000,000`).
 
 ---
 
@@ -350,14 +350,14 @@ Take **Daniel Brown's** booking of **Aarav Anderson** at **LearnPro Academy** fr
      - **Step 7.5 (Statutory Credit Note)**: Mints `ConsumerCreditNote` (`CN-FY-SEQ5`) for **₹4,000 base + ₹720 GST = ₹4,720**.
      - **Step 9 (Ledger Reversal `refund:<refundId>`)**:
 
-| Ledger Account (`id`)                  |  Direction   |                   Amount (Paise) |    Amount (₹) | Explanation                                                                 |
-| :------------------------------------- | :----------: | -------------------------------: | ------------: | :-------------------------------------------------------------------------- |
-| `PLATFORM_FEE\|_\|\_\|INR`             |  **DEBIT**   |                         `40,000` |       ₹400.00 | 50% of Platform Fee reversed (plug absorbs any ±1 paisa rounding)           |
-| `ORG_PAYABLE\|learnpro\|\_\|INR`       |  **DEBIT**   |                         `40,000` |       ₹400.00 | 50% of LearnPro Academy's host share reversed                               |
-| `CONSULTANT_PAYABLE\|_\|aarav_cp\|INR` |  **DEBIT**   |                        `320,000` |     ₹3,200.00 | 50% of Aarav Anderson's share reversed                                      |
-| `GST_PAYABLE\|_\|\_\|INR`              |  **DEBIT**   |                         `72,000` |       ₹720.00 | 50% of Output GST reversed via Credit Note                                  |
-| `CASH\|_\|\_\|INR`                     |  **CREDIT**  |                        `472,000` |     ₹4,720.00 | Cash returned to Daniel Brown's card (or `Cr WALLET` / `Cr ORG_RECEIVABLE`) |
-| **Total**                              | **BALANCED** | **Dr `472,000` == Cr `472,000`** | **₹4,720.00** | Books tie out across partial & full refunds                                 |
+| Ledger Account (`id`)              |  Direction   |                   Amount (Paise) |    Amount (₹) | Explanation                                                                 |
+| :--------------------------------- | :----------: | -------------------------------: | ------------: | :-------------------------------------------------------------------------- |
+| `PLATFORM_FEE\|_\|\_\|INR`         |  **DEBIT**   |                         `40,000` |       ₹400.00 | 50% of Platform Fee reversed (plug absorbs any ±1 paisa rounding)           |
+| `ORG_PAYABLE\|learnpro\|\_\|INR`   |  **DEBIT**   |                         `40,000` |       ₹400.00 | 50% of LearnPro Academy's host share reversed                               |
+| `EXPERT_PAYABLE\|_\|aarav_cp\|INR` |  **DEBIT**   |                        `320,000` |     ₹3,200.00 | 50% of Aarav Anderson's share reversed                                      |
+| `GST_PAYABLE\|_\|\_\|INR`          |  **DEBIT**   |                         `72,000` |       ₹720.00 | 50% of Output GST reversed via Credit Note                                  |
+| `CASH\|_\|\_\|INR`                 |  **CREDIT**  |                        `472,000` |     ₹4,720.00 | Cash returned to Daniel Brown's card (or `Cr WALLET` / `Cr ORG_RECEIVABLE`) |
+| **Total**                          | **BALANCED** | **Dr `472,000` == Cr `472,000`** | **₹4,720.00** | Books tie out across partial & full refunds                                 |
 
 ---
 
@@ -382,14 +382,14 @@ These nine examples follow one booking at a time from the first click to the las
 
 Booking journal `booking:<paymentId>` (balanced at `236,000`):
 
-| Account                     | Direction |   Paise |
-| :-------------------------- | :-------: | ------: |
-| `CASH`                      |   Debit   | 236,000 |
-| `PLATFORM_FEE`              |  Credit   |  40,000 |
-| `CONSULTANT_PAYABLE(grace)` |  Credit   | 160,000 |
-| `GST_PAYABLE`               |  Credit   |  36,000 |
+| Account                 | Direction |   Paise |
+| :---------------------- | :-------: | ------: |
+| `CASH`                  |   Debit   | 236,000 |
+| `PLATFORM_FEE`          |  Credit   |  40,000 |
+| `EXPERT_PAYABLE(grace)` |  Credit   | 160,000 |
+| `GST_PAYABLE`           |  Credit   |  36,000 |
 
-Payout journal `payout:<id>`: Debit `CONSULTANT_PAYABLE(grace)` `160,000` and credit `CASH` `160,000`. Grace is an individual with a PAN on file and her financial-year gross is far below 5,00,000 rupees, so the section 194-O exemption in `lib/compliance/tds-194o.ts` applies and nothing is withheld. Once her year-to-date gross passes that line, 10 basis points of the gross sale (`200,000 × 10 / 10,000 = 200` paise, ₹2) would be withheld, the payout would credit `TDS_PAYABLE` `200` and `CASH` `159,800`.
+Payout journal `payout:<id>`: Debit `EXPERT_PAYABLE(grace)` `160,000` and credit `CASH` `160,000`. Grace is an individual with a PAN on file and her financial-year gross is far below 5,00,000 rupees, so the section 194-O exemption in `lib/compliance/tds-194o.ts` applies and nothing is withheld. Once her year-to-date gross passes that line, 10 basis points of the gross sale (`200,000 × 10 / 10,000 = 200` paise, ₹2) would be withheld, the payout would credit `TDS_PAYABLE` `200` and `CASH` `159,800`.
 
 ### Example 2 — Request-mode consultation, approval, pay-link and payment (current)
 
@@ -398,14 +398,14 @@ Payout journal `payout:<id>`: Debit `CONSULTANT_PAYABLE(grace)` `160,000` and cr
 1. **Wed 21 Oct 09:00, the request.** `POST /api/scheduling/request-for-approval` creates a `Consultation` in `PENDING` with a tentative occurrence for Thu 22 Oct 16:00–17:00. No money moves, but the tentative occurrence already blocks Hannah's calendar for that hour. The route refuses a window whose length does not match the plan (400 `WINDOW_DURATION_MISMATCH`), and it accepts an `Idempotency-Key` so that a double tap returns the original 201 instead of a second request.
 2. **Wed 21 Oct 15:00, the approval.** Hannah uses "Use requested times". Only she, her host-organisation operators or staff may do this (a consultee gets 403 `ALLOCATE_FORBIDDEN`). Nobody has paid, so the compare-and-swap lands in `APPROVED_PENDING_PAYMENT` and the occurrence stays tentative.
 3. **Wed 21 Oct 15:00:02, the pay-link.** After the commit, `mintApprovalPaymentAfterCommit` first writes a `PENDING` payment with a `premint_<uuid>` intent, a card leg of `354,000` and `expiresAt` at Thu 22 Oct 15:00 (24 hours). It then mints the Razorpay order and fills the real order id in by compare-and-swap on the pre-mint intent, so an order never exists without a row. The link is `/checkout/pay/<paymentId>` and carries GST like any checkout.
-4. **Thu 22 Oct 10:12, the payment.** The capture flows through the single writer exactly as in example 1: payment `SUCCEEDED`, consultation `APPROVED`, occurrence confirmed. The journal is `Dr CASH 354,000`, `Cr PLATFORM_FEE 60,000`, `Cr CONSULTANT_PAYABLE(hannah) 240,000`, `Cr GST_PAYABLE 54,000`.
+4. **Thu 22 Oct 10:12, the payment.** The capture flows through the single writer exactly as in example 1: payment `SUCCEEDED`, consultation `APPROVED`, occurrence confirmed. The journal is `Dr CASH 354,000`, `Cr PLATFORM_FEE 60,000`, `Cr EXPERT_PAYABLE(hannah) 240,000`, `Cr GST_PAYABLE 54,000`.
 5. **The unhappy path.** If nothing is paid by Thu 22 Oct 15:00, `lapseApprovedRequest` moves the consultation to `EXPIRED`, tombstones the payment, and releases the hold. A capture that still arrives afterwards finds an `EXPIRED` payment and is auto-refunded in full.
 
 ### Example 3 — Subscription: allocate, return a session, cancel the plan (allocation and cancel math current; the return is after Wave 0)
 
 **Cast.** Daniel Brown buys a four-session plan from Hannah Anderson with two sessions per week for ₹6,000, which is `600,000` plus `108,000` GST, so `708,000` paise. The unit value of one session is `177,000` paise.
 
-- **Mon 19 Oct 11:00, payment.** A subscription is always paid upfront. The journal is `Dr CASH 708,000`, `Cr PLATFORM_FEE 120,000`, `Cr CONSULTANT_PAYABLE(hannah) 480,000`, `Cr GST_PAYABLE 108,000`. The first cycle must be allocated within 48 hours or `expireUnallocatedPaidSubscriptions` refunds 100%.
+- **Mon 19 Oct 11:00, payment.** A subscription is always paid upfront. The journal is `Dr CASH 708,000`, `Cr PLATFORM_FEE 120,000`, `Cr EXPERT_PAYABLE(hannah) 480,000`, `Cr GST_PAYABLE 108,000`. The first cycle must be allocated within 48 hours or `expireUnallocatedPaidSubscriptions` refunds 100%.
 - **Mon 19 Oct 14:00, first tranche.** The cycle capacity is `sessionsPerWeek = 2`, so `nextBatch = 2` and Hannah places session 1 on Thu 22 Oct 18:00 and session 2 on Mon 26 Oct 18:00. The subscription moves `PENDING` to `APPROVED`. Sessions 3 and 4 can only be placed once the first cycle is delivered, which is the fill-order rule in `lib/booking/entitlement.ts`.
 - **Cycle two.** After sessions 1 and 2 are delivered, Hannah places session 3 on Thu 29 Oct 18:00 and session 4 on Mon 2 Nov 18:00. The first cycle's tranche keeps the `holdUntilAt` stamped when session 2 completed (that session's end plus 168 hours); placing cycle two re-dates no tranche. The release job still holds it until sessions 3 and 4 are delivered, because a scheduled session holds every earning on the payment.
 - **Return one session (after Wave 0, W0-7).** On Wed 28 Oct 09:00 Daniel returns session 3, which is 33 hours away. Because that is at least 24 hours ahead, the occurrence is released by a status compare-and-swap, the session returns to the plan allowance with no cash (the cap is two returns per plan), and `schedulingPeriodEndsAt` is extended by up to seven days. Hannah then places a replacement, say Thu 5 Nov 18:00. Had he tried on Thu 29 Oct 10:00, eight hours ahead, the action would be refused and the session forfeited as delivered.
@@ -442,7 +442,7 @@ Payout journal `payout:<id>`: Debit `CONSULTANT_PAYABLE(grace)` `160,000` and cr
 
 **Cast.** Rachel Anderson (learner at IIT Madras, a `HYBRID` organisation with a `WALLET` and a wallet balance of `147,500,000` paise) buys a four-session plan from Benjamin Anderson (`EXPERT` at IIT Madras, `payoutRecipient = SELF`, 10 / 10 / 80 rate card) priced at ₹8,000 plus `144,000` GST, so `944,000` paise. Charlotte Anderson is the organisation `OWNER`.
 
-1. **Wed 21 Oct 11:00, checkout.** The wallet rail skips the gateway. In one transaction `walletDebit` takes `944,000` from the balance (`147,500,000` becomes `146,556,000`), the payment is written `SUCCEEDED` with an `org_wallet_*` intent and a `WALLET` leg, and the subscription stays `PENDING` with no times. The booking journal is `Dr WALLET(iit-madras) 944,000`, `Cr PLATFORM_FEE 80,000`, `Cr ORG_PAYABLE(iit-madras) 80,000`, `Cr CONSULTANT_PAYABLE(benjamin) 640,000`, `Cr GST_PAYABLE 144,000`. The 48-hour first-allocation clock now runs until Fri 23 Oct 11:00.
+1. **Wed 21 Oct 11:00, checkout.** The wallet rail skips the gateway. In one transaction `walletDebit` takes `944,000` from the balance (`147,500,000` becomes `146,556,000`), the payment is written `SUCCEEDED` with an `org_wallet_*` intent and a `WALLET` leg, and the subscription stays `PENDING` with no times. The booking journal is `Dr WALLET(iit-madras) 944,000`, `Cr PLATFORM_FEE 80,000`, `Cr ORG_PAYABLE(iit-madras) 80,000`, `Cr EXPERT_PAYABLE(benjamin) 640,000`, `Cr GST_PAYABLE 144,000`. The 48-hour first-allocation clock now runs until Fri 23 Oct 11:00.
 2. **Wed 21 Oct 11:30, too early.** Charlotte sees the booking in the organisation's Unscheduled queue as "Awaiting expert approval" with no Allocate button. A direct call to `POST /api/organizations/<orgId>/appointments/<id>/allocate` answers 409 `EXPERT_APPROVAL_REQUIRED`. Earlier the sponsor route could approve a pending request on the expert's behalf, and a consultee could call the host allocate route on their own request.
 3. **Wed 21 Oct 15:00, expert approval.** Benjamin approves. The booking is already paid, so the compare-and-swap lands in `APPROVED` rather than `APPROVED_PENDING_PAYMENT`.
 4. **Thu 22 Oct 09:00, sponsor allocation.** Charlotte opens the queue, which now offers Allocate, and places the first tranche. The route calls `allocate` with `initialAllocation`, `override`, `allowPartial` and `topUp` all fixed to false and the status compare-and-swap narrowed to `APPROVED`, writes an `APPOINTMENT_ALLOCATED_FOR_ORG` audit row, and answers 409 `ALREADY_ALLOCATED` on a repeat. The program engagement meter is debited lazily per tranche, so a `BLOCK` cap can still refuse the allocation.

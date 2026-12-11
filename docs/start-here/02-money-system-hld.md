@@ -115,14 +115,14 @@ A `Payment` is funded by `PaymentLeg` rows with source `CARD`, `WALLET`, `REFERR
 
 Every state change posts a balanced journal through `postLedgerTxn()`. The deferred trigger `ledger_txn_balanced` rejects an unbalanced transaction at COMMIT, and `ledger_entry_immutable` and `ledger_transaction_immutable` forbid updates. Account ids are deterministic and every amount is strictly positive with the direction carried separately. The sixteen account kinds are in the [chart of accounts](../finance/20-ledger/02-chart-of-accounts.md); the six that carry the story are:
 
-| Account                             | Normal side | Meaning                                                                                   |
-| :---------------------------------- | :---------: | :---------------------------------------------------------------------------------------- |
-| `GATEWAY_CLEARING`                  |    Debit    | Card money Razorpay still holds for the platform; a settlement moves the net to `CASH`    |
-| `WALLET`                            |   Credit    | Prepaid liability owed to an organisation (cached in `BillingAccount.walletBalancePaise`) |
-| `ORG_RECEIVABLE`                    |    Debit    | What an invoiced sponsor owes the platform                                                |
-| `CONSULTANT_PAYABLE`, `ORG_PAYABLE` |   Credit    | Liabilities to experts and host organisations (cached in the earnings tables)             |
-| `PLATFORM_FEE`                      |   Credit    | Platform revenue, including any overage surcharge                                         |
-| `GST_PAYABLE`, `TDS_PAYABLE`        |   Credit    | Output GST owed, and income tax withheld at source                                        |
+| Account                         | Normal side | Meaning                                                                                   |
+| :------------------------------ | :---------: | :---------------------------------------------------------------------------------------- |
+| `GATEWAY_CLEARING`              |    Debit    | Card money Razorpay still holds for the platform; a settlement moves the net to `CASH`    |
+| `WALLET`                        |   Credit    | Prepaid liability owed to an organisation (cached in `BillingAccount.walletBalancePaise`) |
+| `ORG_RECEIVABLE`                |    Debit    | What an invoiced sponsor owes the platform                                                |
+| `EXPERT_PAYABLE`, `ORG_PAYABLE` |   Credit    | Liabilities to experts and host organisations (cached in the earnings tables)             |
+| `PLATFORM_FEE`                  |   Credit    | Platform revenue, including any overage surcharge                                         |
+| `GST_PAYABLE`, `TDS_PAYABLE`    |   Credit    | Output GST owed, and income tax withheld at source                                        |
 
 Razorpay card money moves through `GATEWAY_CLEARING`, never straight to `CASH`; `gatewayCashAccount()` picks the account. The capture fee is its own journal (`gatewayfee:<pay_id>`) and the daily `reconcile-gateway-settlements` job walks the settlement report day by day from its checkpoint and posts one `settlement:<setl_id>` journal per settlement moving the net to `CASH`, only when the stored lines add up to the settlement entity's amount. A worked case: a ₹1,000 capture with a ₹23.60 fee posts clearing 100,000, fee 2,000, GST input 360 and clearing credit 2,360, then settlement posts `CASH` 97,640 against clearing 97,640, and the clearing balance returns to zero. See [gateway clearing and settlement](../finance/20-ledger/05-gateway-clearing-and-settlement.md) and [postings](../finance/20-ledger/04-postings.md).
 

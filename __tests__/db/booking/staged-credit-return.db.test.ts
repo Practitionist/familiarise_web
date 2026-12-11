@@ -444,7 +444,7 @@ async function seedPayable(
     },
     {
       account: {
-        kind: "CONSULTANT_PAYABLE",
+        kind: "EXPERT_PAYABLE",
         expertProfileId: s.expertProfileId,
       },
       direction: "CREDIT",
@@ -575,7 +575,7 @@ describe("the expert's ₹800 payable on a ₹1,000 class returned in stages", (
       refunded: EXPERT,
     });
     const { stages, net } = await journalOf(s.paymentId);
-    expect(stages.map((j) => j.CONSULTANT_PAYABLE)).toEqual([53_332, 26_668]);
+    expect(stages.map((j) => j.EXPERT_PAYABLE)).toEqual([53_332, 26_668]);
     expect(stages.map((j) => -j.PLATFORM_PROMO)).toEqual([66_666, 33_334]);
     expect(net).toEqual(allNetZero(net));
     expect((await checkPayoutEligibility(s.expertProfileId)).readyAmount).toBe(
@@ -599,7 +599,7 @@ describe("the expert's ₹800 payable on a ₹1,000 class returned in stages", (
       refunded: EXPERT,
     });
     const { stages, net } = await journalOf(s.paymentId);
-    expect(stages.map((j) => j.CONSULTANT_PAYABLE)).toEqual([
+    expect(stages.map((j) => j.EXPERT_PAYABLE)).toEqual([
       26_666, 26_666, 26_668,
     ]);
     expect(net).toEqual(allNetZero(net));
@@ -637,7 +637,7 @@ describe("the expert's ₹800 payable on a ₹1,000 class returned in stages", (
     ]);
     const { stages, net } = await journalOf(s.paymentId);
     // Each stage posts its cumulative target less what is posted: never past the target.
-    expect(stages.map((j) => j.CONSULTANT_PAYABLE)).toEqual([
+    expect(stages.map((j) => j.EXPERT_PAYABLE)).toEqual([
       29_998, 29_999, 10_004,
     ]);
     expect(stages.map((j) => j.ORG_PAYABLE)).toEqual([4_285, 4_285, 1_429]);
@@ -667,6 +667,6 @@ describe("the expert's ₹800 payable on a ₹1,000 class returned in stages", (
       EXPERT - 53_332,
     );
     const { stages } = await journalOf(s.paymentId);
-    expect(stages.map((j) => j.CONSULTANT_PAYABLE)).toEqual([53_332]);
+    expect(stages.map((j) => j.EXPERT_PAYABLE)).toEqual([53_332]);
   });
 });

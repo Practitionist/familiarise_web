@@ -4,26 +4,28 @@
 
 ---
 
-## Part 1 — Portable Cross-Company Cutover Checklist (14 Hidden Production Traps)
+## Part 1 — Portable Cross-Company Cutover Checklist (15 Hidden Production Traps)
 
-Copy and verify these **14 universal invariants** in **any** company or codebase integrating Razorpay Payments + RazorpayX:
+Copy and verify these **15 universal invariants** in **any** company or codebase integrating Razorpay Payments + RazorpayX:
 
 ### A. Orders, Checkout & Cross-Environment Entity Isolation
 
-1. **Purge All Sandbox Gateway IDs Before Flipping Live Keys (`cust_*`, `cont_*`, `fa_*`)**:
+1. **No Sandbox Gateway IDs Before Flipping Live Keys (`cust_*`, `cont_*`, `fa_*`)**:
    - Every Razorpay Customer (`cust_*`), RazorpayX Contact (`cont_*`), and Fund Account (`fa_*`) ID is strictly scoped to **either** Test Mode **or** Live Mode. Passing a sandbox `cust_*`/`cont_*`/`fa_*` under `rzp_live_*` fails with `400 BAD_REQUEST_ERROR: The id provided does not exist`.
    - **Portable SQL Pre-Cutover Reset Template**:
      ```sql
      BEGIN;
-     UPDATE users SET "razorpayCustomerId" = NULL WHERE "razorpayCustomerId" IS NOT NULL;
+     UPDATE "User" SET "razorpayCustomerId" = NULL WHERE "razorpayCustomerId" IS NOT NULL;
      UPDATE "PayoutAccount"
        SET "razorpayContactId" = NULL, "razorpayFundAccId" = NULL, "isVerified" = false
        WHERE "razorpayContactId" IS NOT NULL OR "razorpayFundAccId" IS NOT NULL;
      UPDATE "OrganizationPayoutAccount"
-       SET "razorpayContactId" = NULL, "razorpayFundAccountId" = NULL, "isVerified" = false
+       SET "razorpayContactId" = NULL, "razorpayFundAccountId" = NULL, status = 'PENDING_VERIFICATION'
        WHERE "razorpayContactId" IS NOT NULL OR "razorpayFundAccountId" IS NOT NULL;
      COMMIT;
      ```
+   - `PayoutAccount` (consultant rail) has `isVerified`; `OrganizationPayoutAccount` has `status` and `verifiedAt` instead, so the reset sets `status` back to `PENDING_VERIFICATION`.
+   - **In this repo production is today's project, wiped and rebuilt before the live keys**, so the expected state is zero stored ids and the reset is not run. The read-only count, and the narrow case where the reset applies, are in checklist 1.5 of `docs/finance/70-operations/07-go-live-checklist.md`.
 2. **Self-Heal Stale `customer_id` at Order Creation**:
    - Even with a pre-cutover SQL purge, if `orders.create({ customer_id })` returns `400`/`404` ("does not exist"), clear the stale customer pointer in DB and retry `orders.create` without `customer_id` so returning users are never blocked from paying.
 3. **Cap Order `notes` at the Gateway Boundary (`<= 15` Keys, `<= 256` Chars/Value)**:
@@ -38,8 +40,9 @@ Copy and verify these **14 universal invariants** in **any** company or codebase
 6. **Separate Payment vs RazorpayX Webhook Secrets + Zero-Downtime `_PREVIOUS` Rotation**:
    - Verify primary payment secrets (`RAZORPAY_WEBHOOK_SECRET`, fallback `RAZORPAY_WEBHOOK_SECRET_PREVIOUS`) first.
    - Consult RazorpayX secrets (`RAZORPAYX_WEBHOOK_SECRET`, fallback `RAZORPAYX_WEBHOOK_SECRET_PREVIOUS`) **only** when payment secrets fail **and** `event` starts with `payout.` or `fund_account.` so a compromised/separate RazorpayX secret can never forge `payment.captured`.
-7. **Protect Against Razorpay's 24-Hour Non-2xx Webhook Auto-Disable Cliff**:
+7. **Protect Against Razorpay's 24-Hour Non-2xx Webhook Auto-Disable Cliff & Subscribe Exact Events**:
    - Razorpay retries non-2xx deliveries with exponential backoff for **24 hours** and then **permanently disables** the webhook endpoint without self-serve replay. Always acknowledge valid deliveries within 5 seconds (`200 OK` + async processing via `after()`/queue) and set a monitored alert email on both dashboards.
+   - Subscribe each live dashboard to exactly the events the dispatcher handles, never a whole group (`payment.*` adds the unhandled `payment.authorized`). This repo's two lists (14 Payments events including the logged-only `settlement.processed`, 11 RazorpayX events) are checklist 1.3, pinned to `app/api/webhooks/razorpay-dispatch.ts` by `__tests__/payments/webhook-subscription-list.test.ts`.
 8. **Defer Out-of-Order Child Webhooks When Parent `Payment` Is Still `PENDING`**:
    - Webhook delivery order is never guaranteed (`refund.created`, `refund.speed_changed`, or `payment.dispute.created` can arrive before delayed `payment.captured`). Never discard or mis-journal early child events — defer them cleanly (`DeferSignal` / retry queue) until parent capture commits.
 
@@ -66,6 +69,11 @@ Copy and verify these **14 universal invariants** in **any** company or codebase
     - **Income-tax Act 2025 (`IT2025`, effective 1 Apr 2026)**: Section `393(1)` Table Sl. `8(v)` e-commerce TDS (`0.1%` = `10 bps`; no-PAN `5%` = `500 bps` under `s.397(2)(b)(i)`), Section `194J` (`s.393(1)` Sl. `6(iii)`) ₹50,000 threshold (`5_000_000` paise), Section `195` (`20%` = `2000 bps` non-resident), and CBDT payment codes (`1035`, `1027`, `1017`, `1057`).
     - **RBI PA-CB Cross-Border Exports**: Enforce `₹25,00,000` per-invoice cap, INR settlement currency guard, and automated FIRS / e-FIRA retention.
 
+### E. Rollback
+
+15. **Never Roll Back to Test Keys After the First Live Payment**:
+    - Test keys cannot read, refund or reconcile a live `pay_*`, and the live dashboard keeps posting webhooks signed with the live secret. Stop new money instead (maintenance mode or an ops toggle), keep the live keys, webhooks and reconcilers running, fix forward, and turn payouts off separately. Test keys are an option only while no live payment exists since the live keys went in. This repo's rollback is checklist 1.8.
+
 ---
 
 ## Part 2 — Complete 12-Rail Test Key (`rzp_test_*`) vs Live Key (`rzp_live_*`) Matrix
@@ -87,22 +95,29 @@ Copy and verify these **14 universal invariants** in **any** company or codebase
 
 ---
 
-## Part 3 — Mandatory ₹1.00 Live Penny-Test Verification Suite
+## Part 3 — Live Verification (Collection, Account Verification, Payout Canary, Settlement)
 
-Before opening live customer traffic, execute all 4 penny tests using real UPI/bank accounts (`₹1.00` = `100` paise net cost):
+The steps, queries and expected rows live in the canonical checklist, `docs/finance/70-operations/07-go-live-checklist.md`; this list is the shape of the proof only.
 
-1. **Live Smoke 1 — ₹1.00 Standard Checkout (`order_*` -> `pay_*`)**: Pay real ₹1 via UPI -> confirm `Payment.paymentStatus = SUCCEEDED`, `Appointment` confirmed, invoice number `<= 16` chars, and `SUM(debit) - SUM(credit) = 0` in `LedgerEntry`.
-2. **Live Smoke 2 — ₹1.00 Full Refund (`rfnd_*`)**: Refund Smoke 1 -> confirm `Refund.status = SUCCEEDED` via live `refund.processed` webhook, credit note `<= 16` chars minted, ₹1 credited to bank, and ledger net imbalance `= 0`.
-3. **Live Smoke 3 — ₹1.00 Reverse Penny Drop (`upi_intent`)**: Complete mobile UPI Intent RPD -> confirm `fund_account.validation.completed` verifies under `RAZORPAYX_WEBHOOK_SECRET`, parses `name_match_score`, sets `isVerified = true`, and refunds ₹1.
-4. **Live Smoke 4 — ₹1.00 Live Consultant Payout (`pout_*`)**: Disburse ₹1 payout with `ENABLE_LIVE_PAYOUTS=true` -> confirm live `payout.processed` webhook records real bank `gatewayUtr`, bank statement shows sanitized narration, and ledger net imbalance `= 0`.
+1. **₹1.00 Checkout and Full Refund (checklist 1.6)**: Pay a ₹1 paid trial (100 paise, the smallest order `createRazorpayOrder` accepts) by UPI and by card, then refund each in full. While `PLATFORM_GSTIN` is unset expect `gstRegime = UNREGISTERED`, tax `0`, **no** `ConsumerInvoice` and **no** `ConsumerCreditNote`; the `Refund` reaches `SUCCEEDED` through the live `refund.processed` webhook.
+2. **Ledger Balance (checklist 1.6, Test 2)**: `LedgerEntry` has one `direction` and one `amountPaise` per row, so the imbalance is `SUM(CASE WHEN direction = 'DEBIT' THEN "amountPaise" ELSE -"amountPaise" END)` and must be `0`.
+3. **₹1.00 Reverse Penny Drop `upi_intent` (checklist 2.1)**: After the static egress proxy is live, complete a mobile UPI Intent RPD → confirm `fund_account.validation.completed` verifies under `RAZORPAYX_WEBHOOK_SECRET` and `name_match_score` parses; on the consultant rail `PayoutAccount.isVerified` becomes true, on the organisation rail `OrganizationPayoutAccount.status` becomes `VERIFIED` with `verifiedAt` set. RazorpayX refunds the ₹1.
+4. **₹250 Payout Canary (checklist 2.3)**: The consultant rail mints no payout below `MINIMUM_PAYOUT_AMOUNT` (25,000 paise), so the payout proof is one canary of at least ₹250 from an unrefunded real sale, about five days after its session ends (48-hour hold plus 3 new-expert days) → the live `payout.processed` webhook stores the bank reference and the ledger imbalance stays `0`.
+5. **T+2 Settlement (checklist 1.6, Test 5)**: Two working days after the tests, the settlement reaches the bank account and `reconcile-gateway-settlements` marks each test line `MATCHED`.
 
 ---
 
 ## Part 4 — Repository File Map (`Practitionist/familiarise_web`)
 
-- **Core Gateway & Stale Customer Self-Healing**: [`lib/payments/core/razorpay.ts`](../../../../../lib/payments/core/razorpay.ts) (`sanitizeRazorpayNotes`, `createRazorpayOrder`, boot test-key guard)
-- **Webhook Signature Isolation & Rotation**: [`app/api/webhooks/razorpay/signature.ts`](../../../../../app/api/webhooks/razorpay/signature.ts) (`resolveRazorpayPaymentSecrets`, `resolveRazorpayXSecrets`, `isPayoutEventName`) & [`route.ts`](../../../../../app/api/webhooks/razorpay/route.ts)
-- **Webhook Dispatch & Out-of-Order Deferral**: [`app/api/webhooks/razorpay-dispatch.ts`](../../../../../app/api/webhooks/razorpay-dispatch.ts) & [`app/api/webhooks/utils.ts`](../../../../../app/api/webhooks/utils.ts)
-- **RazorpayX Payouts & Redrive Safety**: [`lib/payments/payouts/razorpay-payouts.ts`](../../../../../lib/payments/payouts/razorpay-payouts.ts) & [`lib/payments/payouts/org-payout-service.ts`](../../../../../lib/payments/payouts/org-payout-service.ts)
-- **Reverse Penny Drop (`upi_intent`)**: [`lib/payments/payouts/reverse-penny-drop.ts`](../../../../../lib/payments/payouts/reverse-penny-drop.ts)
+- **Core Gateway & Stale Customer Self-Healing**: [`lib/payments/core/razorpay.ts`](../../../../../../lib/payments/core/razorpay.ts) (`sanitizeRazorpayNotes`, `createRazorpayOrder`, boot test-key guard)
+- **Webhook Signature Isolation & Rotation**: [`app/api/webhooks/razorpay/signature.ts`](../../../../../../app/api/webhooks/razorpay/signature.ts) (`resolveRazorpayPaymentSecrets`, `resolveRazorpayXSecrets`, `isPayoutEventName`) & [`route.ts`](../../../../../../app/api/webhooks/razorpay/route.ts)
+- **Webhook Dispatch & Out-of-Order Deferral**: [`app/api/webhooks/razorpay-dispatch.ts`](../../../../../../app/api/webhooks/razorpay-dispatch.ts) & [`app/api/webhooks/utils.ts`](../../../../../../app/api/webhooks/utils.ts)
+- **RazorpayX Payouts & Redrive Safety**: [`lib/payments/payouts/razorpay-payouts.ts`](../../../../../../lib/payments/payouts/razorpay-payouts.ts) & [`lib/payments/payouts/org-payout-service.ts`](../../../../../../lib/payments/payouts/org-payout-service.ts)
+- **Reverse Penny Drop (`upi_intent`)**: [`lib/payments/payouts/reverse-penny-drop.ts`](../../../../../../lib/payments/payouts/reverse-penny-drop.ts)
 - **Canonical Production Checklist**: [`docs/finance/70-operations/07-go-live-checklist.md`](../../../../../../docs/finance/70-operations/07-go-live-checklist.md)
+
+## Deprecated & Superseded Approaches
+
+- **A ₹1 live consultant payout as the payout proof.** The consultant rail refuses payouts below ₹250; the proof is the ₹250 canary in Part 3. <!-- drift-ok -->
+- **`SUM(debit) - SUM(credit)` as the ledger check.** `LedgerEntry` has no debit or credit column; use the signed `direction`/`amountPaise` sum. <!-- drift-ok -->
+- **Clearing `isVerified` on `OrganizationPayoutAccount`.** That table has `status` and `verifiedAt`, not `isVerified`.

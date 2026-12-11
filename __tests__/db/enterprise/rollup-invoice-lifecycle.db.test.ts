@@ -433,7 +433,13 @@ describe("a licence renewal held as a draft", () => {
         orderBy: { invoiceNumber: "asc" },
         select: { id: true, status: true, billingCycleEnd: true },
       });
-    return { orgId, subscriptionId: subscription.id, cycleEnd, invoices };
+    return {
+      orgId,
+      contract,
+      subscriptionId: subscription.id,
+      cycleEnd,
+      invoices,
+    };
   }
 
   it("is billed again for the same period once its draft is cancelled, and only once", async () => {
@@ -463,6 +469,50 @@ describe("a licence renewal held as a draft", () => {
     });
 
     expect((await cancelDraft(orgId, draft.id)).status).toBe(409);
+    expect(await invoices()).toEqual([
+      expect.objectContaining({ id: draft.id, status: "DRAFT" }),
+    ]);
+  });
+
+  it("is not cancelled once its contract was replaced, and the successor's subscription stays put", async () => {
+    const { orgId, contract, subscriptionId, cycleEnd, invoices } =
+      await seedRenewal();
+    await runGenerateSubscriptionInvoices({});
+    const [draft] = await invoices();
+    await prisma.contract.update({
+      where: { id: contract.id },
+      data: { status: "EXPIRED" },
+    });
+    const successor = await prisma.contract.create({
+      data: {
+        organizationId: orgId,
+        billingAccountId: contract.billingAccountId,
+        status: "ACTIVE",
+        effectiveFrom: cycleEnd,
+      },
+    });
+    const periodEnd = new Date(cycleEnd.getTime() + 30 * DAY_MS);
+    const renewed = {
+      contractId: successor.id,
+      flatFeePaise: 250_000,
+      currentCycleStart: cycleEnd,
+      currentCycleEnd: periodEnd,
+      nextInvoiceAt: periodEnd,
+    };
+    await prisma.billingSubscription.update({
+      where: { id: subscriptionId },
+      data: renewed,
+    });
+
+    const refused = await cancelDraft(orgId, draft.id);
+
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error).toMatch(/contract has been replaced/);
+    expect(
+      await prisma.billingSubscription.findUnique({
+        where: { id: subscriptionId },
+      }),
+    ).toMatchObject(renewed);
     expect(await invoices()).toEqual([
       expect.objectContaining({ id: draft.id, status: "DRAFT" }),
     ]);

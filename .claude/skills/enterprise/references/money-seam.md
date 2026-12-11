@@ -9,7 +9,7 @@ Organisation money flows through the same consumer-facing checkout as a personal
 Four fields on `Payment` divide the responsibility of tracking buyer funding vs supply settlement:
 
 - `organizationId` (`@relation("PaymentOrgTag")`): the **buyer / sponsor org** whose member made the booking.
-- `hostOrganizationId` (`@relation("PaymentHostOrg")`): the **supply / host org** whose `EXPERT` member delivered the session. When `organizationId !== hostOrganizationId` (**Cross-Org Booking**), checkout debits Buyer Org A's rail (`WALLET(orgA)` or `ORG_RECEIVABLE(orgA)`) while `resolveOrgSplit()` resolves Host Org B's org-scoped `RateCard` and posts `Cr ORG_PAYABLE(orgB)` + `Cr CONSULTANT_PAYABLE(expert)` + `Cr PLATFORM_FEE` + `Cr GST_PAYABLE`.
+- `hostOrganizationId` (`@relation("PaymentHostOrg")`): the **supply / host org** whose `EXPERT` member delivered the session. When `organizationId !== hostOrganizationId` (**Cross-Org Booking**), checkout debits Buyer Org A's rail (`WALLET(orgA)` or `ORG_RECEIVABLE(orgA)`) while `resolveOrgSplit()` resolves Host Org B's org-scoped `RateCard` and posts `Cr ORG_PAYABLE(orgB)` + `Cr EXPERT_PAYABLE(expert)` + `Cr PLATFORM_FEE` + `Cr GST_PAYABLE`.
 - `billingAccountId`: the settlement pointer identifying which buyer `BillingAccount` was charged.
 - `billableToOrgInvoiceId`: stamped once an `INVOICE_ACCRUAL` or `OVERAGE_INVOICE_ACCRUAL` leg is rolled into a specific `OrganizationInvoice`.
 

@@ -132,9 +132,13 @@ export async function purgeErasedCreatorFiles(
   for (const product of products) {
     try {
       await emptyProductPrefix(digitalProductsBucket(), product.id).catch(
-        (error: unknown) => {
-          // A bucket R2 says does not exist holds no file.
+        async (error: unknown) => {
           if (!(error instanceof R2NoSuchBucketError)) throw error;
+          // Any file row, purged or not, means a bucket was in use, so a missing one is misnamed.
+          const recorded = await prisma.digitalProductAsset.count({
+            where: { productId: product.id },
+          });
+          if (recorded > 0) throw error;
         },
       );
       await prisma.digitalProductAsset.updateMany({
