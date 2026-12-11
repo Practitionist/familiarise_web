@@ -55,9 +55,17 @@ export function baselineSql(): string {
   return out.stdout;
 }
 
+/** Byte order, so the output is the same on every machine; never locale order. */
+export function byCodePoint(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
 /** Every table a script creates, implicit join tables included, in byte order. */
 export function createdTables(sql: string): string[] {
-  return [...sql.matchAll(/^CREATE TABLE "(\w+)"/gm)].map((m) => m[1]).sort();
+  return [...sql.matchAll(/^CREATE TABLE "(\w+)"/gm)]
+    .map((m) => m[1])
+    .sort(byCodePoint);
 }
 
 /** One ENABLE per table, with no policy: only a table's owner or a BYPASSRLS role reads a row. */

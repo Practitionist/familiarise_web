@@ -136,7 +136,7 @@ async function ledgerFor(where: { paymentId?: string; payoutId?: string }) {
       .reduce((s, e) => s + Number(e.amountPaise), 0),
     accounts: [
       ...new Set(t.entries.map((e) => `${e.direction[0]}:${e.account.kind}`)),
-    ].sort(),
+    ].sort((a, b) => a.localeCompare(b)),
   }));
 }
 

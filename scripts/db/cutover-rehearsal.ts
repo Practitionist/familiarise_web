@@ -20,6 +20,7 @@ import { z } from "zod";
 
 import {
   baselineSql,
+  byCodePoint,
   createdTables,
   historyDrift,
   historyMigrations,
@@ -144,12 +145,6 @@ export interface CatalogDiff {
   unexpected: string[];
   allowed: string[];
   stale: AllowedDifference[];
-}
-
-/** Byte order, so the report reads the same on every machine; never locale order. */
-function byCodePoint(a: string, b: string): number {
-  if (a === b) return 0;
-  return a < b ? -1 : 1;
 }
 
 /** Each line in one catalog and not the other, labelled; allowlisted lines are reported apart. */
