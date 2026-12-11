@@ -104,3 +104,28 @@ export async function deleteStreamCallCopies(
     ? { success: false, error: "Stream still lists a recording of the call" }
     : { success: true };
 }
+
+const SESSION_CALLS_PAGE = 100;
+
+/**
+ * Every call Stream holds for a session, by the occurrence id each call carries; a reopened room
+ * leaves its earlier calls behind, named by no row. Throws when Stream cannot list them all.
+ */
+export async function listSessionCallIds(
+  occurrenceId: string,
+): Promise<string[]> {
+  const page = await withStreamCircuitBreaker(
+    () =>
+      getStreamVideoClient().video.queryCalls({
+        filter_conditions: { "custom.occurrenceId": { $eq: occurrenceId } },
+        limit: SESSION_CALLS_PAGE,
+      }),
+    () => null,
+  );
+  if (!page) throw new Error("Stream circuit is open");
+  // Stream refuses the queryCalls cursor, so a second page means the list is not complete.
+  if (page.next) throw new Error("Stream lists more calls than one page");
+  return page.calls
+    .filter(({ call }) => call.type === STREAM_CALL_TYPE)
+    .map(({ call }) => call.id);
+}
