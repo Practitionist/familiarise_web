@@ -273,14 +273,11 @@ second blocker, not the only one. `expire-referral-credits` is a windowed ticker
 `purge-deleted-documents` runs on the ticker hourly at `:25`, so retention does not depend
 on the blocked Actions fleet.
 
-**3. Take the GST zero-rating evidence gap to a CA.** Buyer-country detection
-now defaults to `IN` unless a country was explicitly asserted, so the error
-direction is over-collection rather than under-collection. What is still missing
-is the evidence a zero-rated export needs: no billing address is captured, no
-LUT is checked, settlement is in INR rather than convertible foreign exchange,
-and no FIRC reference is stored. `lib/payments/tax/tax-engine.ts` carries a TODO
-listing exactly these. Worth a professional opinion before international volume
-grows.
+**3. ~~Take the GST zero-rating evidence gap to a CA~~ — not needed at
+launch.** Every consumer is taxed as a buyer in India
+(`CONSUMER_TAX_COUNTRY` in `lib/payments/tax/tax-engine.ts`), so no consumer
+sale is zero-rated and no export evidence is collected. The question returns
+only with a decision to sell abroad.
 
 **4. ~~Decide whether non-resident consultants are supported~~ — decided,
 2026-07-29: not yet.** Consultees stay worldwide; consultants must be able to

@@ -165,9 +165,6 @@ beforeEach(() => {
     const body =
       url === "/api/checkout/context"
         ? {
-            buyerCountry: "IN",
-            isInternational: false,
-            exportZeroRated: false,
             gstRegistered: true,
             billingStateCode: "06",
             referralCreditsPaise: 0,

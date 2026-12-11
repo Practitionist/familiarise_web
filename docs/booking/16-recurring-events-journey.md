@@ -160,8 +160,6 @@ Consultee clicks "Pay"
 POST /api/checkout
     |-- Validate input (Zod)
     |-- Authenticate user
-    |-- Resolve tax context (buyer country)
-    |-- Auto-route to optimal gateway (Razorpay domestic, Stripe international)
     |
     v
 handleCheckout()

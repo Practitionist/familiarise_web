@@ -112,7 +112,7 @@ export const checkoutSchema = z
     // #828 — one key per logical checkout attempt; the server replays the
     // original response for a duplicate instead of minting a second order.
     clientIdempotencyKey: z.string().min(8).max(128).optional(),
-    paymentGateway: paymentGatewaySchema.default(PaymentGateway.RAZORPAY), // Server auto-routes; client hint only
+    paymentGateway: paymentGatewaySchema.default(PaymentGateway.RAZORPAY), // The only gateway; any other value is refused
     // #1437 — this note is forwarded verbatim into the Razorpay order's
     // `notes` payload, where a value may not exceed 256 characters. Over that
     // the gateway refuses to create the order and the buyer simply cannot pay,

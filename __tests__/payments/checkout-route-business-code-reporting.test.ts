@@ -36,14 +36,6 @@ jest.mock("../../lib/payments/operations/checkout-replay", () => ({
   checkoutRequestFingerprint: () => "fp",
 }));
 
-jest.mock("../../lib/payments/tax/checkout-context", () => ({
-  resolveCheckoutTaxContext: jest.fn(async () => ({ buyerCountry: "IN" })),
-}));
-
-jest.mock("../../lib/payments/gateway-router", () => ({
-  routeGateway: jest.fn(() => ({ gateway: "RAZORPAY", reason: "domestic" })),
-}));
-
 // The schema is a boundary here: the body only has to survive parsing so the
 // handler can reach `handleCheckout` and throw.
 jest.mock("../../schemas/checkout", () => ({
