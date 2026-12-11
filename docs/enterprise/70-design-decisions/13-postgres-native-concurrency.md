@@ -151,10 +151,8 @@ not the only one.
 They include the deferred `ledger_txn_balanced` CONSTRAINT TRIGGER, the
 `occurrence_no_confirmed_overlap` GiST exclusion, and the CHECK constraints.
 
-Follow-ups, none of which depend on adopting `prisma migrate`: add CHECK
+Follow-ups, each a migration: add CHECK
 constraints mirroring the terminal-state sets and the `canSponsor OR canHost`
 invariant as defence in depth; extend version columns to `BillingAccount` and
 `WebhookEndpoint` settings; thread `expectedVersion` through the SSO and
-payout-account clients the way the settings page does. Adopting `prisma migrate`
-remains the right move before the first paying tenant, but for reviewable schema
-history and rollback — not because constraints are otherwise impossible.
+payout-account clients the way the settings page does.

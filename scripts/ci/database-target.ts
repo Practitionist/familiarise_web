@@ -116,12 +116,18 @@ export function shadowRefusal(
   return null;
 }
 
-/** Why `prisma migrate dev` may not run with these URLs, or null when every one it may reach is on this machine. */
-export function localMigrateRefusal(env: {
-  DIRECT_URL?: string;
-  DATABASE_URL?: string;
-  SHADOW_DATABASE_URL?: string;
-}): string | null {
+/** Why `prisma migrate dev` may not run with these URLs and arguments, or null when every database it may reach is on this machine. */
+export function localMigrateRefusal(
+  env: {
+    DIRECT_URL?: string;
+    DATABASE_URL?: string;
+    SHADOW_DATABASE_URL?: string;
+  },
+  args: readonly string[] = [],
+): string | null {
+  const override = args.find((arg) => /^--(?:url|config)(?:=|$)/.test(arg));
+  if (override)
+    return `${override.split("=")[0]} picks another database than the checked URLs; refusing`;
   if (!env.DIRECT_URL)
     return "DIRECT_URL is not set; set it to a database on localhost; refusing";
   for (const name of [

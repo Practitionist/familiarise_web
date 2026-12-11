@@ -187,3 +187,29 @@ describe("localMigrateRefusal", () => {
     expect(localMigrateRefusal(env)).toMatch(/refusing/);
   });
 });
+
+describe("localMigrateRefusal with arguments", () => {
+  it.each([
+    ["--url", "x"],
+    ["--url=x"],
+    ["--config", "other.ts"],
+    ["--config=other.ts"],
+  ])(
+    "refuses %s, which picks another database than the checked one",
+    (...args) => {
+      expect(localMigrateRefusal({ DIRECT_URL: LOCAL }, args)).toMatch(
+        /refusing/,
+      );
+    },
+  );
+
+  it("keeps the options that write or name a migration", () => {
+    expect(
+      localMigrateRefusal({ DIRECT_URL: LOCAL }, [
+        "--create-only",
+        "--name",
+        "add_x",
+      ]),
+    ).toBeNull();
+  });
+});

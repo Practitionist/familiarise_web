@@ -25,9 +25,11 @@ npx tsx -e "import p from '@/lib/prisma'; p.user.count().then(c => { console.log
 
 ### 1.2 Full reset + reseed (only if needed / agreed with the team)
 
-The owner resets the dev project: it is rebuilt empty by `db-migrate.yml`
-from `dev` (the history carries every CHECK constraint and ledger trigger), then
-seeded with `npm run db:seed:medium` (or `db:seed`, `db:seed:small`,
+The owner resets the dev project: first every application object in `public`
+and every storage file is removed by hand (`db-migrate.yml` only applies pending
+migrations and never empties a database), then `db-migrate.yml` from `dev`
+rebuilds it from the history, which carries every CHECK constraint and ledger
+trigger, then it is seeded with `npm run db:seed:medium` (or `db:seed`, `db:seed:small`,
 `db:seed:large`). An agent never runs either. For a throwaway local database,
 build it with `node_modules/.bin/prisma migrate deploy` against a localhost
 `DIRECT_URL`.

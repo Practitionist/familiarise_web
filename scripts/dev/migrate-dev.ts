@@ -11,11 +11,11 @@ import path from "node:path";
 import { localMigrateRefusal } from "../ci/database-target";
 
 const { DIRECT_URL, DATABASE_URL, SHADOW_DATABASE_URL } = process.env;
-const refusal = localMigrateRefusal({
-  DIRECT_URL,
-  DATABASE_URL,
-  SHADOW_DATABASE_URL,
-});
+const args = process.argv.slice(2);
+const refusal = localMigrateRefusal(
+  { DIRECT_URL, DATABASE_URL, SHADOW_DATABASE_URL },
+  args,
+);
 if (refusal) {
   console.error(`db:migrate:dev: ${refusal}`);
   process.exit(1);
@@ -29,7 +29,7 @@ const prisma = path.join(
   ".bin",
   "prisma",
 );
-const run = spawnSync(prisma, ["migrate", "dev", ...process.argv.slice(2)], {
+const run = spawnSync(prisma, ["migrate", "dev", ...args], {
   stdio: "inherit",
 });
 process.exit(run.status ?? 1);
