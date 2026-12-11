@@ -28,8 +28,6 @@ import {
   checkoutRequestFingerprint,
   replayByIdempotencyKey,
 } from "@/lib/payments/operations/checkout-replay";
-import { routeGateway } from "@/lib/payments/gateway-router";
-import { resolveCheckoutTaxContext } from "@/lib/payments/tax/checkout-context";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import {
   isDeadlock,
@@ -118,6 +116,7 @@ export async function POST(req: NextRequest) {
     // as though the index covered it. Mint server-side when absent so the
     // column is never null in practice; the NOT NULL flip is staged for the
     // pre-MVP reset.
+    // Random v4, not newId(): an idempotency key.
     validatedData.clientIdempotencyKey ??= globalThis.crypto.randomUUID();
     replayFingerprint = checkoutRequestFingerprint(validatedData);
     // The key may name a paid checkout, so a failed lookup is a fault, never a not-charged answer.
@@ -130,35 +129,12 @@ export async function POST(req: NextRequest) {
     });
     if (replay === "fingerprint-mismatch") {
       // A changed price input is a new attempt; order reuse retires the stale order.
+      // Random v4, not newId(): an idempotency key.
       validatedData.clientIdempotencyKey = globalThis.crypto.randomUUID();
     } else if (replay) {
       return replay;
     }
     replayKey = validatedData.clientIdempotencyKey;
-
-    const { buyerCountry } = await resolveCheckoutTaxContext({
-      userId: session.user.id,
-      headers: req.headers,
-    });
-
-    // Auto-route to the gateway (Razorpay for every buyer country)
-    const gatewayRouting = routeGateway({
-      buyerCountry,
-      requestedGateway: validatedData.paymentGateway,
-    });
-
-    // Override gateway with auto-routed selection
-    validatedData.paymentGateway = gatewayRouting.gateway;
-
-    console.log(
-      JSON.stringify({
-        event: "checkout_gateway_routed",
-        buyerCountry,
-        gateway: gatewayRouting.gateway,
-        reason: gatewayRouting.reason,
-        timestamp: new Date().toISOString(),
-      }),
-    );
 
     // Unified checkout flow: Create payment first, then appointment via webhook
     // Supports both real and mock payments via isMockPayment flag
@@ -178,16 +154,12 @@ export async function POST(req: NextRequest) {
           validatedData,
           session.user.id,
           isMockPayment,
-          buyerCountry,
           {
             viaToken: parseViaToken(req.cookies.get(EXPERT_VIA_COOKIE)?.value),
           },
           deadline,
         ).then((value) => {
-          // Which gateway ran, not what was asked for: auto-routing may have
-          // overridden the request above, and it is the one input that changes
-          // what this span's duration means.
-          span?.setAttribute("gateway", gatewayRouting.gateway);
+          span?.setAttribute("gateway", validatedData.paymentGateway);
           return value;
         }),
     );

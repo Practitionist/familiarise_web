@@ -20,7 +20,7 @@ export async function DELETE() {
     const session = await getSession();
     if (!session?.user?.id) return imageUploadError("UNAUTHORIZED");
     const userId = session.user.id;
-    const profile = await prisma.consultantProfile.findFirst({
+    const profile = await prisma.expertProfile.findFirst({
       where: { userId, deletedAt: null },
       select: { id: true },
     });
@@ -28,7 +28,7 @@ export async function DELETE() {
 
     const removed = await removeImage({
       target: "CONSULTANT_COVER",
-      consultantProfileId: profile.id,
+      expertProfileId: profile.id,
       userId,
     });
     if (!removed.ok) return imageUploadError(removed.code, "CONSULTANT_COVER");

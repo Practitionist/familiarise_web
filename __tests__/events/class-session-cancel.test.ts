@@ -114,7 +114,7 @@ jest.mock("../../lib/prisma", () => {
         completionStatus: "CANCELLED",
         hostCancelledAt: cancelledAt,
         seatsSettledAt: null,
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       }),
       create: (...a: unknown[]) => db.occurrenceCreate(...a),
     },
@@ -125,25 +125,25 @@ jest.mock("../../lib/prisma", () => {
       // The attendee's own calendar is free at the make-up time.
       findFirst: async () => null,
     },
-    consultantProfile: { findMany: async () => [] },
+    expertProfile: { findMany: async () => [] },
     collaborator: {
       // Answers the recipients read only; the batch and calendar reads see no co-host.
       findMany: async (args: {
-        select: { consultantProfile?: { select: { userId?: boolean } } };
+        select: { expertProfile?: { select: { userId?: boolean } } };
       }) =>
-        args.select.consultantProfile?.select.userId
-          ? db.team.map((userId) => ({ consultantProfile: { userId } }))
+        args.select.expertProfile?.select.userId
+          ? db.team.map((userId) => ({ expertProfile: { userId } }))
           : [],
     },
     class: {
       updateMany: async () => ({ count: 1 }),
       // The free leave a make-up opens is read back after it is written.
-      findUnique: async () => ({ retimeBy: null }),
+      findUnique: async () => ({ retimeDeadlineAt: null }),
     },
     appointmentParticipant: { findMany: async () => [{ userId: "u-1" }] },
     systemEvent: { findFirst: async () => db.flagged },
     user: { findMany: async () => [] },
-    failedEmail: { create: async () => ({ id: "fe-1" }) },
+    emailOutbox: { create: async () => ({ id: "fe-1" }) },
   };
   return {
     __esModule: true,
@@ -153,12 +153,12 @@ jest.mock("../../lib/prisma", () => {
         findFirst: async () => ({
           startsAt: new Date(),
           endsAt: new Date(Date.now() + 3_600_000),
-          consultantProfileId: db.sourceProfile,
+          expertProfileId: db.sourceProfile,
         }),
       },
       collaborator: { findMany: async () => [] },
       user: { findMany: async () => [] },
-      failedEmail: { create: async () => ({ id: "fe-1" }) },
+      emailOutbox: { create: async () => ({ id: "fe-1" }) },
     },
   };
 });
@@ -181,8 +181,8 @@ const hosted = {
     classPlan: {
       id: "plan-1",
       title: "Python",
-      consultantProfileId: "cp-1",
-      consultantProfile: { user: { id: "u-host", name: "Host" } },
+      expertProfileId: "cp-1",
+      expertProfile: { user: { id: "u-host", name: "Host" } },
     },
   },
 } as unknown as HostedClass;
@@ -516,11 +516,11 @@ it("refuses a make-up onto host time any other booking holds, and takes the host
   ).rejects.toMatchObject({ code: "SCHEDULE_CONFLICT" });
   expect(db.occurrenceCreate).not.toHaveBeenCalled();
   const [entries] = lock.tryLockSlotBatch.mock.calls[0] as [
-    { consultantProfileId: string; startsAt: Date }[],
+    { expertProfileId: string; startsAt: Date }[],
   ];
   expect(entries).toEqual([
     expect.objectContaining({
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       startsAt: inDays(5),
     }),
   ]);
@@ -559,9 +559,9 @@ it("locks the host the make-up is written under, not the plan's current owner", 
   await scheduleClassMakeUp(hosted, "occ-5", inDays(5));
 
   const [entries] = lock.tryLockSlotBatch.mock.calls[0] as [
-    { consultantProfileId: string }[],
+    { expertProfileId: string }[],
   ];
-  expect(entries.map((e) => e.consultantProfileId)).toEqual(["cp-source-host"]);
+  expect(entries.map((e) => e.expertProfileId)).toEqual(["cp-source-host"]);
 });
 
 it("a seat holder who cancels the session themself keeps their own switches", async () => {

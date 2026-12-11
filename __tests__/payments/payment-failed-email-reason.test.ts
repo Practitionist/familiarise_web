@@ -27,10 +27,10 @@ const db = {
       consultation: {
         id: "c1",
         consultationPlan: {
-          consultantProfile: { user: { name: "Asha Rao" } },
+          expertProfile: { user: { name: "Asha Rao" } },
         },
       },
-      subscription: null,
+      mentorship: null,
     })),
   },
 } as unknown as Parameters<typeof preparePaymentFailedEmail>[1];

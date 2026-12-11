@@ -62,7 +62,11 @@ jest.mock("../../lib/webhooks/event-log", () => ({
   // threw a TypeError into the outer catch, and the completion mark never ran —
   // which read exactly like the early-return regression the case below pins.
   permanentFailure: (reason: string) => `permanent: ${reason}`,
+  isNewWebhookFailure: jest.requireActual("../../lib/webhooks/event-log")
+    .isNewWebhookFailure,
 }));
+
+jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
 // Relative paths, not the `@/` alias — the alias resolves to a different module
 // instance here, so the mock silently does not bind and the failure looks
@@ -102,6 +106,8 @@ import {
   isIgnoredEventType,
 } from "../../lib/stream/webhook-events";
 import { TERMINAL_ERROR_PREFIXES } from "../../lib/webhooks/event-log";
+import * as Sentry from "@sentry/nextjs";
+import { streamLogger } from "../../lib/stream-logger";
 
 const CLAIM = { claimedAt: null };
 
@@ -140,11 +146,11 @@ describe("recordStreamEventReceipt — the durable half", () => {
     expect(res).toEqual({ isNew: true, claim: { claimedAt: null } });
     expect(mockCreate).toHaveBeenCalledTimes(1);
     expect(mockCreate.mock.calls[0][0].data).toMatchObject({
-      provider: "stream",
+      provider: "STREAM",
       eventId: "stream_abc",
       eventType: "call.recording_stopped",
       signature: "sig",
-      processed: false,
+      isProcessed: false,
     });
     expect(mockUpdateMany).not.toHaveBeenCalled();
     // No health probe on the request path — that is the whole point of the
@@ -310,6 +316,55 @@ describe("a payload that cannot match its schema is terminal, not retryable", ()
       undefined,
       CLAIM,
     );
+  });
+});
+
+describe("a handler failure the sweeper re-drives", () => {
+  const readyEvent = {
+    type: "call.recording_ready",
+    call_cid: "default:slot-1",
+    created_at: "2026-09-01T00:30:05Z",
+    call_recording: {
+      filename: "rec.mp4",
+      url: "https://example.invalid/rec.mp4",
+      start_time: "2026-09-01T00:00:00Z",
+      end_time: "2026-09-01T00:30:00Z",
+    },
+  };
+
+  it("is left to the sweep's run report: no capture and no error log, which captures in production", async () => {
+    mockHandleRecordingReady.mockRejectedValue(new Error("storage down"));
+
+    await processStreamEvent(
+      readyEvent,
+      "call.recording_ready",
+      "stream_redriven",
+      { call_cid: "default:slot-1" },
+      CLAIM,
+      { priorError: "storage down", callerReports: true },
+    );
+
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+    expect(streamLogger.error).not.toHaveBeenCalled();
+    expect(mockMarkProcessed).toHaveBeenCalledWith(
+      "stream_redriven",
+      "storage down",
+      CLAIM,
+    );
+  });
+
+  it("pages its first failure on the delivery that stored it", async () => {
+    mockHandleRecordingReady.mockRejectedValue(new Error("storage down"));
+
+    await processStreamEvent(
+      readyEvent,
+      "call.recording_ready",
+      "stream_first",
+      { call_cid: "default:slot-1" },
+      CLAIM,
+    );
+
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
   });
 });
 

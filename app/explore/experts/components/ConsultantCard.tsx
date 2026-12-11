@@ -164,7 +164,7 @@ export const ConsultantCard = memo(function ConsultantCard({
   const profileHref = `/explore/experts/${consultant.id}`;
 
   const sortedPlans =
-    consultant.subscriptionPlans
+    consultant.mentorshipPlans
       ?.slice()
       .sort((a, b) => a.durationInMonths - b.durationInMonths) || [];
 

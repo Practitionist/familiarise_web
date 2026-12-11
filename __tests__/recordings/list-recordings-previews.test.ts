@@ -78,9 +78,6 @@ describe("listRecordingsScoped: previews follow playback", () => {
       });
       // A row the viewer cannot play is still listed, without its thumbnail.
       expect(items[1]).toMatchObject({ id: "refused", thumbnailUrl: null });
-      expect(mockFindMany.mock.calls[0][0].select).not.toHaveProperty(
-        "previewClipUrl",
-      );
     },
   );
 

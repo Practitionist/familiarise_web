@@ -1,5 +1,5 @@
 /**
- * `ConsultantProfile.totalMenteesHelped` — the number a consultant's public
+ * `ConsultantProfile.learnersHelpedCount` — the number a consultant's public
  * profile shows as the trust stat beside their rating and their review count.
  *
  * It had exactly one writer in the whole repo: `prisma/seedFiles/1a-create-users.ts`,
@@ -133,7 +133,7 @@ function attendeeSeat(
   return {
     AND: [
       liveParticipant(),
-      { role: "CONSULTEE" },
+      { role: "LEARNER" },
       { userId: { notIn: hostSideUserIds } },
     ],
   };
@@ -141,16 +141,12 @@ function attendeeSeat(
 
 const ACCEPTED_COLLABORATORS = {
   where: { status: "ACCEPTED" as const },
-  select: { consultantProfile: { select: { userId: true } } },
+  select: { expertProfile: { select: { userId: true } } },
 };
 
 type MenteesDb = Pick<
   Tx,
-  | "consultantProfile"
-  | "consultation"
-  | "subscription"
-  | "trial"
-  | "appointment"
+  "expertProfile" | "consultation" | "mentorship" | "trial" | "appointment"
 >;
 
 /**
@@ -168,11 +164,11 @@ export async function recomputeMenteesHelped(
   consultantProfileId: string,
   now: Date = new Date(),
 ): Promise<number | null> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       userId: true,
-      totalMenteesHelped: true,
+      learnersHelpedCount: true,
       webinarPlans: {
         select: { collaborators: ACCEPTED_COLLABORATORS },
       },
@@ -190,10 +186,10 @@ export async function recomputeMenteesHelped(
     ...new Set([
       profile.userId,
       ...profile.webinarPlans.flatMap((p) =>
-        p.collaborators.map((c) => c.consultantProfile.userId),
+        p.collaborators.map((c) => c.expertProfile.userId),
       ),
       ...profile.classPlans.flatMap((p) =>
-        p.collaborators.map((c) => c.consultantProfile.userId),
+        p.collaborators.map((c) => c.expertProfile.userId),
       ),
     ]),
   ];
@@ -207,15 +203,15 @@ export async function recomputeMenteesHelped(
       db.consultation.findMany({
         where: {
           consultationPlan: {
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
           },
           appointment: { occurrences: { some: delivered } },
         },
         select: { requestedBy: { select: { userId: true } } },
       }),
-      db.subscription.findMany({
+      db.mentorship.findMany({
         where: {
-          subscriptionPlan: { consultantProfileId },
+          mentorshipPlan: { expertProfileId: consultantProfileId },
           appointment: { occurrences: { some: delivered } },
         },
         select: { requestedBy: { select: { userId: true } } },
@@ -226,10 +222,10 @@ export async function recomputeMenteesHelped(
       // occurrence is excluded by `delivered` on its own.
       db.trial.findMany({
         where: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           appointment: { occurrences: { some: delivered } },
         },
-        select: { consulteeProfile: { select: { userId: true } } },
+        select: { learnerProfile: { select: { userId: true } } },
       }),
       // Group events: a live SEAT on an event that actually delivered a session.
       // Both halves are needed. The seat is the person; the delivered occurrence
@@ -238,7 +234,7 @@ export async function recomputeMenteesHelped(
       // the 1:1 arms above would not be counting that shape.
       db.appointment.findMany({
         where: {
-          webinar: { webinarPlan: { consultantProfileId } },
+          webinar: { webinarPlan: { expertProfileId: consultantProfileId } },
           occurrences: { some: delivered },
           participants: { some: seat },
         },
@@ -246,7 +242,7 @@ export async function recomputeMenteesHelped(
       }),
       db.appointment.findMany({
         where: {
-          class: { classPlan: { consultantProfileId } },
+          class: { classPlan: { expertProfileId: consultantProfileId } },
           occurrences: { some: delivered },
           participants: { some: seat },
         },
@@ -257,15 +253,15 @@ export async function recomputeMenteesHelped(
   const total = countDistinctMentees({
     oneToOne: consultations.map((r) => r.requestedBy.userId),
     subscription: subscriptions.map((r) => r.requestedBy.userId),
-    trial: trials.map((r) => r.consulteeProfile.userId),
+    trial: trials.map((r) => r.learnerProfile.userId),
     webinar: webinarSeats.flatMap((a) => a.participants.map((p) => p.userId)),
     class: classSeats.flatMap((a) => a.participants.map((p) => p.userId)),
   });
 
-  if (total !== profile.totalMenteesHelped) {
-    await db.consultantProfile.update({
+  if (total !== profile.learnersHelpedCount) {
+    await db.expertProfile.update({
       where: { id: consultantProfileId },
-      data: { totalMenteesHelped: total },
+      data: { learnersHelpedCount: total },
     });
   }
   return total;

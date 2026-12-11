@@ -36,9 +36,9 @@ export interface MeetingAppointment {
     requestedBy?: { user?: { name?: string | null } | null } | null;
     consultationPlan?: { title?: string | null } | null;
   } | null;
-  subscription?: {
+  mentorship?: {
     requestedBy?: { user?: { name?: string | null } | null } | null;
-    subscriptionPlan?: { title?: string | null } | null;
+    mentorshipPlan?: { title?: string | null } | null;
   } | null;
   webinar?: {
     webinarPlan?: { title?: string | null } | null;

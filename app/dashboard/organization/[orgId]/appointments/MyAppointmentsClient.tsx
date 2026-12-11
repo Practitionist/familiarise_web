@@ -58,7 +58,7 @@ export interface MyAppointmentSlot {
 
 interface PlanSide {
   title: string | null;
-  consultantProfile: {
+  expertProfile: {
     user: { id: string; name: string | null; email: string } | null;
   } | null;
 }
@@ -77,9 +77,9 @@ export interface MyAppointmentItem {
     consultationPlan: PlanSide | null;
     requestedBy: RequestedBySide | null;
   } | null;
-  subscription: {
+  mentorship: {
     status?: string | null;
-    subscriptionPlan: PlanSide | null;
+    mentorshipPlan: PlanSide | null;
     requestedBy: RequestedBySide | null;
   } | null;
   webinar: { status?: string | null; webinarPlan: PlanSide | null } | null;
@@ -88,7 +88,7 @@ export interface MyAppointmentItem {
 
 const TYPE_LABEL: Record<string, string> = {
   CONSULTATION: "Consultation",
-  SUBSCRIPTION: "Subscription",
+  MENTORSHIP: "Subscription",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
@@ -117,7 +117,7 @@ function resolveIdentity(
     plan: PlanSide | null,
     requestedBy: RequestedBySide | null,
   ): ResolvedIdentity => {
-    const consultantUser = plan?.consultantProfile?.user ?? null;
+    const consultantUser = plan?.expertProfile?.user ?? null;
     const consulteeUser = requestedBy?.user ?? null;
     const consulteeUserId = consulteeUser?.id ?? null;
     // If the viewer is the consultee, the counterpart is the consultant;
@@ -141,11 +141,11 @@ function resolveIdentity(
       item.consultation.requestedBy,
     );
   }
-  if (item.subscription) {
+  if (item.mentorship) {
     return pick(
-      item.subscription.subscriptionPlan?.title ?? "Subscription",
-      item.subscription.subscriptionPlan,
-      item.subscription.requestedBy,
+      item.mentorship.mentorshipPlan?.title ?? "Subscription",
+      item.mentorship.mentorshipPlan,
+      item.mentorship.requestedBy,
     );
   }
   if (item.webinar) {
@@ -281,7 +281,7 @@ export function MyAppointmentsClient({
           const identity = resolveIdentity(item, viewerId);
           const bookingStatus =
             item.consultation?.status ??
-            item.subscription?.status ??
+            item.mentorship?.status ??
             item.webinar?.status ??
             item.class?.status ??
             "SCHEDULED";

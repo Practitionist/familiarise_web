@@ -265,10 +265,10 @@ export function ownProductNotice(free: boolean): string {
 
 /** The buyer's Library › Purchases; null when they have no personal dashboard yet. */
 export function digitalProductLibraryHref(user: {
-  consulteeProfileId?: string | null;
-  consultantProfileId?: string | null;
+  learnerProfileId?: string | null;
+  expertProfileId?: string | null;
 }): string | null {
-  return user.consulteeProfileId || user.consultantProfileId
+  return user.learnerProfileId || user.expertProfileId
     ? goLibraryHref("purchases")
     : null;
 }

@@ -1,0 +1,99 @@
+/**
+ * A signed `fund_account.validation.completed` for a UPI account, through the real webhook route on Postgres: it
+ * verifies the account it names on either rail and leaves its stored event processed with no error.
+ */
+import "./booking/harness-capture-doors";
+import { randomUUID } from "node:crypto";
+import prisma from "../../lib/prisma";
+import { seedHost } from "./booking/harness";
+import {
+  deliverSigned,
+  gatewayId,
+  signWebhooksWithSuiteSecret,
+} from "./booking/harness-webhook";
+
+signWebhooksWithSuiteSecret();
+
+/** Delivers RazorpayX's confirmation of a UPI fund account and answers the stored event. */
+async function deliverUpiConfirmed(fundAccountId: string, referenceId: string) {
+  const validationId = gatewayId("fav");
+  await deliverSigned({
+    entity: "event",
+    account_id: "acc_dbtier",
+    event: "fund_account.validation.completed",
+    contains: ["fund_account.validation"],
+    created_at: Math.floor(Date.now() / 1000),
+    payload: {
+      "fund_account.validation": {
+        entity: {
+          id: validationId,
+          entity: "fund_account.validation",
+          status: "completed",
+          reference_id: referenceId,
+          fund_account: {
+            id: fundAccountId,
+            account_type: "vpa",
+            vpa: { address: "asha@upi" },
+          },
+          validation_results: {
+            account_status: "active",
+            registered_name: "Asha Rao",
+          },
+        },
+      },
+    },
+  });
+  return prisma.webhookEvent.findFirstOrThrow({
+    where: { eventId: { contains: `:${validationId}:` } },
+    select: { isProcessed: true, error: true },
+  });
+}
+
+it("verifies an expert's UPI account", async () => {
+  const host = await seedHost();
+  const account = await prisma.payoutAccount.create({
+    data: {
+      expertProfileId: host.expertProfileId,
+      provider: "RAZORPAY",
+      accountType: "UPI",
+      razorpayFundAccId: gatewayId("fa"),
+    },
+  });
+
+  const event = await deliverUpiConfirmed(
+    account.razorpayFundAccId ?? "",
+    host.expertProfileId,
+  );
+
+  expect(event).toEqual({ isProcessed: true, error: null });
+  expect(
+    await prisma.payoutAccount.findUniqueOrThrow({ where: { id: account.id } }),
+  ).toMatchObject({ isVerified: true, upiId: "asha@upi" });
+});
+
+it("verifies an organisation's UPI account", async () => {
+  const org = await prisma.organization.create({
+    data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
+  });
+  const account = await prisma.organizationPayoutAccount.create({
+    data: {
+      organizationId: org.id,
+      accountHolderName: "Host org",
+      accountNumberLast4: "4321",
+      bankName: "Test Bank",
+      razorpayFundAccountId: gatewayId("fa"),
+    },
+  });
+
+  const event = await deliverUpiConfirmed(
+    account.razorpayFundAccountId ?? "",
+    account.id,
+  );
+
+  expect(event).toEqual({ isProcessed: true, error: null });
+  expect(
+    await prisma.organizationPayoutAccount.findUniqueOrThrow({
+      where: { id: account.id },
+    }),
+  ).toMatchObject({ status: "VERIFIED", verifiedAt: expect.any(Date) });
+});

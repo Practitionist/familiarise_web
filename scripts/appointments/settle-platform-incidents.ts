@@ -13,7 +13,7 @@ import type { IncidentRemedyKind, Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import type { PrismaLike } from "@/lib/prisma";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
-import { startDeadline } from "@/lib/cron/run-deadline";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { withAppointmentLock } from "@/utils/appointmentlock";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import {
@@ -82,7 +82,7 @@ const REMEDY_SELECT = {
       appointmentId: true,
       completionStatus: true,
       appointment: {
-        select: { subscriptionId: true, trial: { select: { id: true } } },
+        select: { mentorshipId: true, trial: { select: { id: true } } },
       },
     },
   },
@@ -179,8 +179,15 @@ export async function settlePlatformIncidents(
   opts: { limit?: number; startedAt?: number } = {},
 ): Promise<SettlePlatformIncidentsResult> {
   const pastDeadline = startDeadline(opts.startedAt);
-  return withCronLock("settle-platform-incidents", { failMode: "closed" }, () =>
-    settleUnlocked(opts.limit ?? DEFAULT_LIMIT, pastDeadline, null),
+  return withCronLock(
+    "settle-platform-incidents",
+    { failMode: "closed" },
+    ({ signal }) =>
+      settleUnlocked(
+        opts.limit ?? DEFAULT_LIMIT,
+        untilAborted(pastDeadline, signal),
+        null,
+      ),
   );
 }
 
@@ -189,8 +196,15 @@ export async function settlePlatformIncidentForOne(
   incidentId: string,
 ): Promise<SettlePlatformIncidentsResult> {
   const pastDeadline = startDeadline();
-  return withCronLock("settle-platform-incidents", { failMode: "closed" }, () =>
-    settleUnlocked(DEFAULT_LIMIT, pastDeadline, incidentId),
+  return withCronLock(
+    "settle-platform-incidents",
+    { failMode: "closed" },
+    ({ signal }) =>
+      settleUnlocked(
+        DEFAULT_LIMIT,
+        untilAborted(pastDeadline, signal),
+        incidentId,
+      ),
   );
 }
 
@@ -347,7 +361,7 @@ async function stepFor(remedy: DueRemedy): Promise<Step> {
     case "CLASS_EXISTING":
       return { kind: "done" };
     case "TRIAL_REOFFER":
-    case "SUBSCRIPTION_EXTEND":
+    case "MENTORSHIP_EXTEND":
       return { kind: "applied", count: await applyInTx(remedy) };
     case "REFUND_AT_DUE":
     case "REFUND_NOW":
@@ -368,8 +382,8 @@ function applyInTx(remedy: DueRemedy): Promise<number> {
     if (remedy.kind === "TRIAL_REOFFER" && appt.trial) {
       await freeTrialPair(tx, appt.trial.id, remedy.incidentId);
     }
-    if (remedy.kind === "SUBSCRIPTION_EXTEND" && appt.subscriptionId) {
-      await extendPlanForIncident(tx, appt.subscriptionId, now);
+    if (remedy.kind === "MENTORSHIP_EXTEND" && appt.mentorshipId) {
+      await extendPlanForIncident(tx, appt.mentorshipId, now);
     }
     return count;
   });

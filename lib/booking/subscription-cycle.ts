@@ -4,7 +4,7 @@
  * Two things, in the transaction that moved the occurrence (Stream webhook
  * or the auto-complete sweep). First the money: every earnings tranche whose
  * cycle is now delivered in full gets its hold stamped, so the escrow the
- * accrual opened (`holdUntil` NULL) starts running only once the sessions it
+ * accrual opened (`holdUntilAt` NULL) starts running only once the sessions it
  * pays for have happened. Then the consultee's "your cycle is done" bell,
  * staged when the last live occurrence completes with entitlement left; the
  * caller attempts the staged row after commit (ADR 27).
@@ -31,7 +31,7 @@ import {
   type SoldTermsShape,
 } from "./entitlement";
 
-type SettleTx = Pick<Tx, "$executeRaw" | "appointment" | "consultantEarnings"> &
+type SettleTx = Pick<Tx, "$executeRaw" | "appointment" | "expertEarnings"> &
   NonNullable<TriggerOptions["tx"]>;
 
 /**
@@ -101,10 +101,7 @@ function deliveredTranches(
 export async function unstampUndeliveredTranches(
   tx: Pick<
     Tx,
-    | "$executeRaw"
-    | "appointment"
-    | "consultantEarnings"
-    | "organizationEarnings"
+    "$executeRaw" | "appointment" | "expertEarnings" | "organizationEarnings"
   >,
   args: { appointmentId: string; now: Date },
 ): Promise<number> {
@@ -112,11 +109,11 @@ export async function unstampUndeliveredTranches(
   const wrapper = await tx.appointment.findUnique({
     where: { id: args.appointmentId },
     select: {
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { id: true },
       },
-      subscription: {
+      mentorship: {
         select: {
           status: true,
           sessionsTotal: true,
@@ -125,7 +122,7 @@ export async function unstampUndeliveredTranches(
           schedulingPeriodStartsAt: true,
           schedulingTimezone: true,
           planEndsAt: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               totalSessions: true,
               sessionsPerWeek: true,
@@ -146,30 +143,30 @@ export async function unstampUndeliveredTranches(
     },
   });
   if (
-    wrapper?.subscription?.status !== "APPROVED" ||
-    wrapper.payment.length === 0
+    wrapper?.mentorship?.status !== "APPROVED" ||
+    wrapper.payments.length === 0
   ) {
     return 0;
   }
   const { tranches, matured } = deliveredTranches(
-    wrapper.subscription,
+    wrapper.mentorship,
     wrapper.occurrences,
     args.now,
   );
   const stamped = {
-    paymentId: { in: wrapper.payment.map((p) => p.id) },
-    holdUntil: { not: null },
+    paymentId: { in: wrapper.payments.map((p) => p.id) },
+    holdUntilAt: { not: null },
     ...UNSTAMPED,
   };
-  const { count } = await tx.consultantEarnings.updateMany({
+  const { count } = await tx.expertEarnings.updateMany({
     where: { ...stamped, cycleOrdinal: { gt: matured } },
-    data: { holdUntil: null },
+    data: { holdUntilAt: null },
   });
   // The mirror of the settle stamp, which dates these rows only once the last tranche has matured.
   if (matured >= tranches.count - 1) return count;
   const org = await tx.organizationEarnings.updateMany({
     where: stamped,
-    data: { holdUntil: null },
+    data: { holdUntilAt: null },
   });
   return count + org.count;
 }
@@ -183,38 +180,38 @@ export async function unstampUndeliveredTranches(
  */
 export async function stampTranchesOnCancel(
   tx: {
-    consultantEarnings?: Pick<
-      Tx["consultantEarnings"],
+    expertEarnings?: Pick<
+      Tx["expertEarnings"],
       "findMany" | "findFirst" | "aggregate" | "updateMany"
     >;
     organizationEarnings?: Pick<Tx["organizationEarnings"], "updateMany">;
   },
   args: { paymentId: string; now: Date },
 ): Promise<number> {
-  const holdUntil = computeHoldUntil({
+  const holdUntilAt = computeHoldUntil({
     capturedAt: args.now,
     lastOccurrenceEndsAt: null,
-    holdHours: holdHoursFor("SUBSCRIPTION"),
+    holdHours: holdHoursFor("MENTORSHIP"),
   });
-  const stamped = tx.consultantEarnings
+  const stamped = tx.expertEarnings
     ? await stampConsultantHolds(
-        { consultantEarnings: tx.consultantEarnings },
+        { expertEarnings: tx.expertEarnings },
         {
           paymentId: args.paymentId,
           cycleOrdinal: { not: null },
-          holdUntil: null,
+          holdUntilAt: null,
           ...UNSTAMPED,
         },
-        holdUntil,
+        holdUntilAt,
       )
     : 0;
   await tx.organizationEarnings?.updateMany?.({
     where: {
       paymentId: args.paymentId,
-      holdUntil: null,
+      holdUntilAt: null,
       ...UNSTAMPED,
     },
-    data: { holdUntil },
+    data: { holdUntilAt },
   });
   return stamped;
 }
@@ -235,11 +232,11 @@ export async function settleSubscriptionCycleWithNotice(
     where: { id: args.appointmentId },
     select: {
       organizationId: true,
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { id: true },
       },
-      subscription: {
+      mentorship: {
         select: {
           id: true,
           status: true,
@@ -250,13 +247,13 @@ export async function settleSubscriptionCycleWithNotice(
           schedulingTimezone: true,
           planEndsAt: true,
           requestedBy: { select: { userId: true } },
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               title: true,
               totalSessions: true,
               sessionsPerWeek: true,
               durationInMonths: true,
-              consultantProfile: {
+              expertProfile: {
                 select: { user: { select: { name: true } } },
               },
             },
@@ -274,10 +271,10 @@ export async function settleSubscriptionCycleWithNotice(
       },
     },
   });
-  if (wrapper?.subscription?.status !== "APPROVED") {
+  if (wrapper?.mentorship?.status !== "APPROVED") {
     return { bells: [], emailArgs: null };
   }
-  const sub = wrapper.subscription;
+  const sub = wrapper.mentorship;
 
   // The money half: every tranche up to the highest matured one that is
   // still unstamped starts its hold now, anchored on the last delivered end.
@@ -287,36 +284,36 @@ export async function settleSubscriptionCycleWithNotice(
     wrapper.occurrences,
     args.now,
   );
-  if (matured >= 0 && wrapper.payment.length > 0) {
+  if (matured >= 0 && wrapper.payments.length > 0) {
     const lastCompletedEnd = wrapper.occurrences
       .filter((o) => !o.deletedAt && isCompletedOccurrence(o))
       .reduce<Date | null>(
         (max, o) => (!max || o.endsAt > max ? o.endsAt : max),
         null,
       );
-    const holdUntil = computeHoldUntil({
+    const holdUntilAt = computeHoldUntil({
       capturedAt: args.now,
       lastOccurrenceEndsAt: lastCompletedEnd,
-      holdHours: holdHoursFor("SUBSCRIPTION"),
+      holdHours: holdHoursFor("MENTORSHIP"),
     });
     await stampConsultantHolds(
       tx,
       {
-        paymentId: { in: wrapper.payment.map((p) => p.id) },
+        paymentId: { in: wrapper.payments.map((p) => p.id) },
         cycleOrdinal: { lte: matured },
-        holdUntil: null,
+        holdUntilAt: null,
         ...UNSTAMPED,
       },
-      holdUntil,
+      holdUntilAt,
     );
     if (matured >= tranches.count - 1) {
       await tx.organizationEarnings?.updateMany?.({
         where: {
-          paymentId: { in: wrapper.payment.map((p) => p.id) },
-          holdUntil: null,
+          paymentId: { in: wrapper.payments.map((p) => p.id) },
+          holdUntilAt: null,
           ...UNSTAMPED,
         },
-        data: { holdUntil },
+        data: { holdUntilAt },
       });
     }
   }
@@ -349,12 +346,12 @@ export async function settleSubscriptionCycleWithNotice(
     : 1;
   const dashboardUrl = notificationHref(wrapper.organizationId, "appointments");
   const consultantName =
-    sub.subscriptionPlan.consultantProfile?.user?.name ?? "Your consultant";
+    sub.mentorshipPlan.expertProfile?.user?.name ?? "Your consultant";
   const result = await notifySubscriptionRenewed(
     consulteeUserId,
     {
       subscriptionId: sub.id,
-      planTitle: sub.subscriptionPlan.title,
+      planTitle: sub.mentorshipPlan.title,
       consultantName,
       remainingSessions: entitlement.remaining,
       nextBatch: entitlement.cycle.nextBatch,
@@ -369,7 +366,7 @@ export async function settleSubscriptionCycleWithNotice(
       subscriptionId: sub.id,
       userIds: [consulteeUserId],
       kind: "SUBSCRIPTION_RENEWED",
-      planTitle: sub.subscriptionPlan.title,
+      planTitle: sub.mentorshipPlan.title,
       consultantName,
       nextBatch: entitlement.cycle.nextBatch,
       remainingSessions: entitlement.remaining,

@@ -18,7 +18,7 @@ import { computeResidentPayoutTds } from "./shared-lifecycle";
 const LIVE_PAYOUT_STATUSES = [PayoutStatus.PROCESSING, PayoutStatus.COMPLETED];
 
 export type ConsultantTdsInput = {
-  consultantProfileId: string;
+  expertProfileId: string;
   /** Excluded from every read so a retry recomputes the same figures; null for a preview. */
   payoutId: string | null;
   netSharePaise: number;
@@ -31,7 +31,7 @@ export type ConsultantTdsInput = {
   taxInfo: {
     taxEntityType?: string | null;
     panEncrypted?: Uint8Array | string | null;
-    panVerified: boolean;
+    isPanVerified: boolean;
   } | null;
   resolvedRate: ResolvedTdsRate;
   /** False after losing the one-catch-up-per-FY race; the payout then pays on its own gross. */
@@ -52,23 +52,23 @@ export type ConsultantTdsPlan = {
 /** Gross of a set of earnings after pro-rated refunds; `fallbackPaise` when no gross is recorded. */
 export async function earningsGrossPaise(
   db: PrismaLike,
-  where: Prisma.ConsultantEarningsWhereInput,
+  where: Prisma.ExpertEarningsWhereInput,
   fallbackPaise: number,
 ): Promise<number> {
-  const agg = await db.consultantEarnings.aggregate({
+  const agg = await db.expertEarnings.aggregate({
     where,
     _sum: {
-      grossAmount: true,
-      consultantSharePaise: true,
-      refundedShareAmount: true,
+      grossAmountPaise: true,
+      expertSharePaise: true,
+      refundedSharePaise: true,
     },
   });
-  const raw = sumPaise(agg._sum.grossAmount);
+  const raw = sumPaise(agg._sum.grossAmountPaise);
   if (raw <= 0) return fallbackPaise;
   return subtractProportionalGrossRefund(
     raw,
-    sumPaise(agg._sum.consultantSharePaise),
-    sumPaise(agg._sum.refundedShareAmount),
+    sumPaise(agg._sum.expertSharePaise),
+    sumPaise(agg._sum.refundedSharePaise),
   );
 }
 
@@ -94,7 +94,7 @@ function subtractProportionalGrossRefund(
 
 // A PAN counts as on file for 194-O only once it is verified; an unverified PAN takes the no-PAN rate.
 function consultantPanOnFile(taxInfo: ConsultantTdsInput["taxInfo"]): boolean {
-  return !!taxInfo?.panEncrypted && taxInfo.panVerified === true;
+  return !!taxInfo?.panEncrypted && taxInfo.isPanVerified === true;
 }
 
 /**
@@ -175,7 +175,7 @@ async function resolveDueTds(
         message: `TDS_194O_GROSS_SHADOW_DIFF: payout ${input.payoutId} grossTaxablePaise=${resolved.taxablePaise} differs from netSharePaise=${input.netSharePaise}`,
         context: {
           payoutId: input.payoutId,
-          consultantProfileId: input.consultantProfileId,
+          consultantProfileId: input.expertProfileId,
           grossTaxablePaise: resolved.taxablePaise,
           netSharePaise: input.netSharePaise,
           reason: resolved.reason,
@@ -232,7 +232,7 @@ async function priorFyGrossPaise(
   return earningsGrossPaise(
     db,
     {
-      consultantProfileId: input.consultantProfileId,
+      expertProfileId: input.expertProfileId,
       ...(input.payoutId ? { payoutId: { not: input.payoutId } } : {}),
       OR: [
         {
@@ -263,14 +263,14 @@ async function loadTdsHistory(
   input: ConsultantTdsInput,
 ): Promise<{ carryInPaise: number; assignedPaise: () => Promise<number> }> {
   const otherLive = {
-    consultantProfileId: input.consultantProfileId,
+    expertProfileId: input.expertProfileId,
     status: { in: LIVE_PAYOUT_STATUSES },
     ...(input.payoutId ? { id: { not: input.payoutId } } : {}),
-  } satisfies Prisma.ConsultantPayoutWhereInput;
-  const rows = await db.consultantPayout.groupBy({
+  } satisfies Prisma.ExpertPayoutWhereInput;
+  const rows = await db.expertPayout.groupBy({
     by: ["tdsFinancialYear", "tdsRateAppliedBps"],
     where: otherLive,
-    _sum: { tdsDeducted: true, tdsCarryPaise: true, tdsCreditPaise: true },
+    _sum: { tdsAmountPaise: true, tdsCarryPaise: true, tdsCreditPaise: true },
   });
   const noPanBps = input.resolvedRate.noPanRateBps;
   const fyRows = rows.filter(
@@ -285,13 +285,13 @@ async function loadTdsHistory(
   const fyAssignedPaise = fyRows.reduce(
     (sum, r) =>
       sum +
-      sumPaise(r._sum.tdsDeducted) +
+      sumPaise(r._sum.tdsAmountPaise) +
       sumPaise(r._sum.tdsCarryPaise) -
       sumPaise(r._sum.tdsCreditPaise),
     0,
   );
   const fyWithheldPaise = fyRows.reduce(
-    (sum, r) => sum + sumPaise(r._sum.tdsDeducted),
+    (sum, r) => sum + sumPaise(r._sum.tdsAmountPaise),
     0,
   );
 
@@ -312,9 +312,9 @@ async function loadTdsHistory(
             ],
           },
         },
-        _sum: { tdsDeducted: true },
+        _sum: { tdsAmountPaise: true },
       });
-      return fyAssignedPaise + sumPaise(reversals._sum.tdsDeducted);
+      return fyAssignedPaise + sumPaise(reversals._sum.tdsAmountPaise);
     },
   };
 }

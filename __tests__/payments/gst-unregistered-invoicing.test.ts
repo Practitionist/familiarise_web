@@ -51,7 +51,7 @@ it.each(["UNREGISTERED", null])(
             email: "priya@example.com",
             address: null,
             city: null,
-            consulteeProfile: { billingStateCode: "06" },
+            learnerProfile: { billingStateCode: "06" },
           },
         }),
       },
@@ -181,10 +181,10 @@ it("counts every rail confirmed at checkout and leaves out only development mock
         amountPaise: 118_000,
         taxAmountPaise: 18_000,
       }),
-      // Organisation wallet and invoice bookings, which checkout stores with the mock flag.
+      // Organisation wallet and invoice bookings: no instrument, stored with the mock flag.
       row({
         id: "wallet",
-        paymentMethod: "WALLET",
+        paymentMethod: "NONE",
         paymentIntent: "org_wallet_1",
         isMockPayment: true,
         amountPaise: 59_000,
@@ -192,7 +192,7 @@ it("counts every rail confirmed at checkout and leaves out only development mock
       }),
       row({
         id: "invoice",
-        paymentMethod: "INVOICE",
+        paymentMethod: "NONE",
         paymentIntent: "org_invoice_1",
         isMockPayment: true,
         amountPaise: 23_600,
@@ -201,10 +201,19 @@ it("counts every rail confirmed at checkout and leaves out only development mock
       // A ₹300 booking paid wholly with referral credit.
       row({
         id: "credits",
-        paymentMethod: "CREDITS",
+        paymentMethod: "NONE",
         paymentIntent: "free_1",
         isMockPayment: true,
         amountPaise: 0,
+      }),
+      // A licensed seat: no instrument either, but the licence invoice is the sale.
+      row({
+        id: "licence",
+        paymentMethod: "NONE",
+        paymentIntent: "org_license_1",
+        isMockPayment: true,
+        amountPaise: 118_000,
+        legs: [{ source: "LICENSE", amountPaise: 0 }],
       }),
       // The dev Mock Pay button: no gateway, no sale.
       row({

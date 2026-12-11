@@ -34,7 +34,7 @@ const plan = {
   visibility: "PUBLIC" as const,
   organizationId: null,
   archivedAt: null,
-  consultantProfile: null,
+  expertProfile: null,
   collaborators: [],
 };
 const ref = { planType: "webinar" as const, planId: plan.id };
@@ -59,7 +59,9 @@ describe("planDetailResponse", () => {
     expect(res.status).toBe(200);
     // At most a minute and never stale: a plan hidden by a reject stops being served within it.
     expect(res.headers.get("Cache-Control")).toBe("public, s-maxage=60");
-    await expect(res.json()).resolves.toEqual({ data: plan });
+    await expect(res.json()).resolves.toEqual({
+      data: { ...plan, currency: "INR" },
+    });
     expect(mockCanView).toHaveBeenCalledTimes(1);
     expect(mockCanView).toHaveBeenCalledWith(plan, null);
     expect(mockGetSession).not.toHaveBeenCalled();

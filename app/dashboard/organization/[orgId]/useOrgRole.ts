@@ -3,7 +3,7 @@
 import { useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import type { FundingSource, MemberRole } from "@prisma/client";
+import type { FundingSource, OrgRole, Persona } from "@prisma/client";
 import {
   fetchOrgDetails,
   orgDetailsQueryKey,
@@ -23,8 +23,8 @@ import {
  * on them without a second fetch.
  *
  * Fails closed at the hook level — when `data` is undefined (loading or
- * error), every capability reads as `false` and `role` resolves to
- * LEARNER. This is intentional: role-gated UI stays hidden while we
+ * error), every capability reads as `false`, `role` resolves to MEMBER
+ * and `persona` to null. This is intentional: role-gated UI stays hidden while we
  * don't know the answer, and a surfaced API error degrades to the
  * least-privileged state instead of leaking admin buttons. The earlier
  * implementation wrote a "fail-closed stub" payload into the shared
@@ -44,7 +44,8 @@ export function useOrgRole(orgId: string) {
     staleTime: 60_000,
   });
 
-  const role: MemberRole = data?.membership.role ?? "LEARNER";
+  const role: OrgRole = data?.membership.role ?? "MEMBER";
+  const persona: Persona | null = data?.membership.persona ?? null;
   // #1527 decision 6 — a SUSPENDED member holds no grant; the shell renders
   // only so they can reach their booked sessions.
   const suspended = data?.membership.status === "SUSPENDED";
@@ -59,12 +60,14 @@ export function useOrgRole(orgId: string) {
    * that exists to use it, even though the route authorises it.
    */
   const can = useCallback(
-    (surface: OrgSurface) => !suspended && hasOrgPermission(role, surface),
-    [role, suspended],
+    (surface: OrgSurface) =>
+      !suspended && hasOrgPermission({ role, persona }, surface),
+    [role, persona, suspended],
   );
 
   return {
     role,
+    persona,
     suspended,
     canSponsor,
     canHost,
@@ -100,14 +103,22 @@ export function useRequireOrgAccess(
   orgId: string,
   gate: OrgAccessGate,
 ): { allowed: boolean; isLoading: boolean } {
-  const { role, suspended, canSponsor, canHost, fundingSource, isLoading } =
-    useOrgRole(orgId);
+  const {
+    role,
+    persona,
+    suspended,
+    canSponsor,
+    canHost,
+    fundingSource,
+    isLoading,
+  } = useOrgRole(orgId);
   const router = useRouter();
 
   // Every gated page is closed to a SUSPENDED member (#1527 decision 6).
   const passes =
     !suspended &&
-    (!gate.permission || hasAnyOrgPermission(role, gate.permission)) &&
+    (!gate.permission ||
+      hasAnyOrgPermission({ role, persona }, gate.permission)) &&
     (gate.canSponsor !== true || canSponsor) &&
     (gate.canHost !== true || canHost) &&
     (!gate.fundingSource || fundingSource === gate.fundingSource);
@@ -123,10 +134,6 @@ export function useRequireOrgAccess(
       );
     }
   }, [isLoading, passes, suspended, orgId, router]);
-
-  // Suppress unused-variable warning for `role` — kept in the hook's
-  // return value for callers that want to branch on it directly.
-  void role;
 
   return { allowed, isLoading };
 }

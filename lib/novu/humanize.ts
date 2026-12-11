@@ -173,11 +173,11 @@ const CANCELLATION_REASON_LABEL: Record<CancellationReason, string> = {
   FINANCIAL_REASONS: "financial reasons",
   PERSONAL_EMERGENCY: "a personal emergency",
   NO_LONGER_NEEDED: "the session was no longer needed",
-  CONSULTANT_UNAVAILABLE: "the consultant was unavailable",
-  CONSULTANT_EMERGENCY: "an emergency on the consultant's side",
+  EXPERT_UNAVAILABLE: "the consultant was unavailable",
+  EXPERT_EMERGENCY: "an emergency on the consultant's side",
   PAYMENT_FAILED: "the payment did not go through",
   EXPIRED: "the booking expired before it was confirmed",
-  CONSULTANT_ISSUE: "an issue on the consultant's side",
+  EXPERT_ISSUE: "an issue on the consultant's side",
   TECHNICAL_ISSUE: "a technical issue",
   MODERATION: "a moderation decision on this account",
   OTHER: "a reason the other party did not specify",
@@ -428,16 +428,16 @@ export function supportTicketStatusLabel(
 /**
  * Sentence-case labels for `AppointmentsType`. The templates read
  * "Your {{payload.appointmentType}} … has been booked", so the value has to be
- * a noun phrase that fits mid-sentence — `SUBSCRIPTION` does not.
+ * a noun phrase that fits mid-sentence — `MENTORSHIP` does not.
  *
  * The input is normalised first because callers reach this from two directions:
- * the Prisma enum (`SUBSCRIPTION`) at the payment and trial sites, and an
+ * the Prisma enum (`MENTORSHIP`) at the payment and trial sites, and an
  * already-lower-case literal (`"subscription"`) at the reminder and reschedule
  * sites. Both must produce the same label.
  */
 const APPOINTMENT_TYPE_LABEL: Record<string, string> = {
   CONSULTATION: "consultation",
-  SUBSCRIPTION: "subscription session",
+  MENTORSHIP: "subscription session",
   WEBINAR: "webinar",
   CLASS: "class",
   TRIAL: "trial session",

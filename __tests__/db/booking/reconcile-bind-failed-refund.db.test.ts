@@ -23,8 +23,7 @@ jest.mock("../../../lib/payments/discovery/refund-discovery", () => ({
 }));
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
-    run(),
+  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
 }));
 
 import { reconcilePendingRefunds } from "../../../scripts/refunds/reconcile-pending-refunds";
@@ -55,15 +54,15 @@ async function seedDeliveredBooking(amount = PRICE) {
     where: { id: booking.payment!.id },
     data: { gatewayPaymentId: `pay_dbtier_${randomUUID()}` },
   });
-  const earning = await prisma.consultantEarnings.create({
+  const earning = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(PRICE),
+      grossAmountPaise: BigInt(PRICE),
       platformFeePaise: BigInt(30_000),
-      consultantSharePaise: BigInt(120_000),
+      expertSharePaise: BigInt(120_000),
       status: "PENDING",
-      holdUntil: new Date(Date.now() - HOUR_MS),
+      holdUntilAt: new Date(Date.now() - HOUR_MS),
     },
   });
   return {
@@ -128,7 +127,7 @@ const refundOf = (id: string) =>
 
 const earningStatus = async (id: string) =>
   (
-    await prisma.consultantEarnings.findUniqueOrThrow({
+    await prisma.expertEarnings.findUniqueOrThrow({
       where: { id },
       select: { status: true },
     })

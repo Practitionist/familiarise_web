@@ -45,7 +45,7 @@ async function seedTwoReadyEarnings() {
   const buyer = await seedConsultee();
   await prisma.payoutAccount.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       provider: "RAZORPAY",
       accountType: "BANK_ACCOUNT",
       razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
@@ -58,7 +58,7 @@ async function seedTwoReadyEarnings() {
       data: {
         amountPaise: BigInt(50_000),
         originalAmountPaise: BigInt(50_000),
-        paymentMethod: "card",
+        paymentMethod: "CARD",
         paymentIntent: `order_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",
@@ -68,15 +68,15 @@ async function seedTwoReadyEarnings() {
         expiresAt: null,
       },
     });
-    const row = await prisma.consultantEarnings.create({
+    const row = await prisma.expertEarnings.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         paymentId: payment.id,
-        grossAmount: BigInt(50_000),
+        grossAmountPaise: BigInt(50_000),
         platformFeePaise: BigInt(10_000),
-        consultantSharePaise: BigInt(SHARE),
+        expertSharePaise: BigInt(SHARE),
         status: "READY",
-        holdUntil: new Date(Date.now() - 60_000),
+        holdUntilAt: new Date(Date.now() - 60_000),
       },
     });
     return { paymentId: payment.id, earningId: row.id };
@@ -85,7 +85,7 @@ async function seedTwoReadyEarnings() {
 }
 
 const earningOf = (id: string) =>
-  prisma.consultantEarnings.findUniqueOrThrow({
+  prisma.expertEarnings.findUniqueOrThrow({
     where: { id },
     select: { status: true, payoutId: true },
   });
@@ -103,7 +103,7 @@ const clearMarker = (paymentId: string) =>
 
 it("a stamped marker keeps a READY earning out of the batch and blocks the claim of one already batched", async () => {
   const { host, owed, clean } = await seedTwoReadyEarnings();
-  const cp = host.consultantProfileId;
+  const cp = host.expertProfileId;
 
   const stamped = await prisma.$transaction((tx) =>
     stampRefundOwed(tx, {
@@ -118,11 +118,11 @@ it("a stamped marker keeps a READY earning out of the batch and blocks the claim
   expect((await checkPayoutEligibility(cp)).readyAmount).toBe(SHARE);
   const first = await createPayoutBatch([cp]);
   expect(first).toMatchObject({ minted: 1, failed: 0 });
-  const payout = await prisma.consultantPayout.findFirstOrThrow({
-    where: { consultantProfileId: cp, batchId: first.batchId },
-    select: { id: true, amount: true, status: true },
+  const payout = await prisma.expertPayout.findFirstOrThrow({
+    where: { expertProfileId: cp, batchId: first.batchId },
+    select: { id: true, amountPaise: true, status: true },
   });
-  expect(payout).toMatchObject({ amount: SHARE, status: "APPROVED" });
+  expect(payout).toMatchObject({ amountPaise: SHARE, status: "APPROVED" });
   expect(await earningOf(owed.earningId)).toEqual({
     status: "READY",
     payoutId: null,
@@ -145,7 +145,7 @@ it("a stamped marker keeps a READY earning out of the batch and blocks the claim
   const blocked = await processPayoutById(payout.id);
   expect(blocked).toMatchObject({ success: false, skipped: true });
   expect(
-    await prisma.consultantPayout.findUniqueOrThrow({
+    await prisma.expertPayout.findUniqueOrThrow({
       where: { id: payout.id },
       select: { status: true, providerPayoutId: true },
     }),
@@ -160,14 +160,14 @@ it("a stamped marker keeps a READY earning out of the batch and blocks the claim
 
 it("a marker stamped on an earning already in an open payout cancels the payout, and the next batch pays the rest", async () => {
   const { host, owed, clean } = await seedTwoReadyEarnings();
-  const cp = host.consultantProfileId;
+  const cp = host.expertProfileId;
   const first = await createPayoutBatch([cp]);
   expect(first).toMatchObject({ minted: 1, failed: 0 });
-  const open = await prisma.consultantPayout.findFirstOrThrow({
-    where: { consultantProfileId: cp, batchId: first.batchId },
-    select: { id: true, amount: true },
+  const open = await prisma.expertPayout.findFirstOrThrow({
+    where: { expertProfileId: cp, batchId: first.batchId },
+    select: { id: true, amountPaise: true },
   });
-  expect(open.amount).toBe(2 * SHARE);
+  expect(open.amountPaise).toBe(2 * SHARE);
 
   await prisma.$transaction((tx) =>
     stampRefundOwed(tx, {
@@ -179,7 +179,7 @@ it("a marker stamped on an earning already in an open payout cancels the payout,
   );
 
   expect(
-    await prisma.consultantPayout.findUniqueOrThrow({
+    await prisma.expertPayout.findUniqueOrThrow({
       where: { id: open.id },
       select: { status: true },
     }),
@@ -190,11 +190,11 @@ it("a marker stamped on an earning already in an open payout cancels the payout,
 
   const second = await createPayoutBatch([cp]);
   expect(second).toMatchObject({ minted: 1, failed: 0 });
-  const next = await prisma.consultantPayout.findFirstOrThrow({
-    where: { consultantProfileId: cp, batchId: second.batchId },
-    select: { id: true, amount: true },
+  const next = await prisma.expertPayout.findFirstOrThrow({
+    where: { expertProfileId: cp, batchId: second.batchId },
+    select: { id: true, amountPaise: true },
   });
-  expect(next.amount).toBe(SHARE);
+  expect(next.amountPaise).toBe(SHARE);
   expect(await earningOf(owed.earningId)).toEqual({
     status: "READY",
     payoutId: null,
@@ -207,7 +207,7 @@ it("a marker stamped on an earning already in an open payout cancels the payout,
 
 it("an earning written after its payment's dispute opened is neither released nor batched until the dispute is decided", async () => {
   const { host, owed, clean } = await seedTwoReadyEarnings();
-  const cp = host.consultantProfileId;
+  const cp = host.expertProfileId;
   const buyer = await seedConsultee();
   const past = new Date(Date.now() - 10 * 24 * HOUR_MS);
   const booking = await seedOneToOne(
@@ -240,14 +240,14 @@ it("an earning written after its payment's dispute opened is neither released no
   });
 
   await syncPaymentEarnings();
-  const late = await prisma.consultantEarnings.findFirstOrThrow({
-    where: { paymentId, consultantProfileId: cp },
+  const late = await prisma.expertEarnings.findFirstOrThrow({
+    where: { paymentId, expertProfileId: cp },
     select: { id: true, status: true },
   });
   expect(late.status).toBe("PENDING");
-  await prisma.consultantEarnings.update({
+  await prisma.expertEarnings.update({
     where: { id: late.id },
-    data: { holdUntil: new Date(Date.now() - HOUR_MS) },
+    data: { holdUntilAt: new Date(Date.now() - HOUR_MS) },
   });
 
   await releaseEarningsFromHold();

@@ -65,7 +65,7 @@ it("a 100% platform code is capped by the floor and the rest is charged through 
       code: `COMP-${randomUUID().slice(0, 8).toUpperCase()}`,
       description: "comp",
       discountType: "PERCENTAGE",
-      discountValue: 100,
+      percentBps: 10000,
       maxUses: 10,
     },
   });
@@ -111,7 +111,7 @@ it("a ₹0 plan books on the no-gateway rail and cancels cleanly", async () => {
     data: {
       title: "Free consultation",
       pricePaise: BigInt(0),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       durationInHours: 1,
     },
   });
@@ -132,9 +132,9 @@ it("a ₹0 plan books on the no-gateway rail and cancels cleanly", async () => {
 
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
-    consultantProfileId: null,
+    role: "LEARNER",
+    learnerProfileId: buyer.learnerProfileId,
+    expertProfileId: null,
     name: "Buyer",
   };
   const res = await cancel(

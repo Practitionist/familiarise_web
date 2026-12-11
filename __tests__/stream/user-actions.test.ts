@@ -172,7 +172,7 @@ describe("User Actions", () => {
         name: null,
         email: "noname@example.com",
         image: null,
-        role: "CONSULTEE",
+        role: "LEARNER",
       };
 
       mockUserCache.isUserSynced.mockReturnValue(false);
@@ -214,7 +214,7 @@ describe("User Actions", () => {
           name: "User 2",
           email: "u2@test.com",
           image: null,
-          role: "CONSULTEE",
+          role: "LEARNER",
         },
       ];
 
@@ -330,28 +330,34 @@ describe("User Actions", () => {
           email: "alice@test.com",
           image: null,
           role: "CONSULTANT",
-          consultantProfileId: "cp-1",
-          consulteeProfileId: null,
+          expertProfileId: "cp-1",
+          learnerProfileId: null,
+          expertProfile: { id: "cp-1" },
+          learnerProfile: null,
         },
         {
           id: "user-2",
           name: "Bob",
           email: "bob@test.com",
           image: null,
-          role: "CONSULTEE",
-          consultantProfileId: null,
-          consulteeProfileId: "ce-1",
+          role: "LEARNER",
+          expertProfileId: null,
+          learnerProfileId: "ce-1",
+          expertProfile: null,
+          learnerProfile: { id: "ce-1" },
         },
       ];
 
       mockPrisma.user.findUnique.mockResolvedValue({
-        consultantProfileId: "cp-current",
-        consulteeProfileId: null,
+        expertProfileId: "cp-current",
+        learnerProfileId: null,
+        expertProfile: { id: "cp-current" },
+        learnerProfile: null,
       });
       mockPrisma.user.findMany.mockResolvedValueOnce(mockUsers);
       // Mock batched relationship queries (findMany + .then())
       mockPrisma.consultation.findMany.mockResolvedValue([]);
-      mockPrisma.subscription.findMany.mockResolvedValue([]);
+      mockPrisma.mentorship.findMany.mockResolvedValue([]);
       mockPrisma.appointmentOccurrence.findMany.mockResolvedValue([]);
 
       const { searchUsersWithRelationships } =
@@ -390,9 +396,11 @@ describe("User Actions", () => {
           name: "Zara",
           email: "zara@test.com",
           image: null,
-          role: "CONSULTEE",
-          consultantProfileId: null,
-          consulteeProfileId: "ce-1",
+          role: "LEARNER",
+          expertProfileId: null,
+          learnerProfileId: "ce-1",
+          expertProfile: null,
+          learnerProfile: { id: "ce-1" },
         },
         {
           id: "user-with-rel",
@@ -400,25 +408,29 @@ describe("User Actions", () => {
           email: "adam@test.com",
           image: null,
           role: "CONSULTANT",
-          consultantProfileId: "cp-1",
-          consulteeProfileId: null,
+          expertProfileId: "cp-1",
+          learnerProfileId: null,
+          expertProfile: { id: "cp-1" },
+          learnerProfile: null,
         },
       ];
 
       mockPrisma.user.findUnique.mockResolvedValue({
-        consultantProfileId: "cp-current",
-        consulteeProfileId: "ce-current",
+        expertProfileId: "cp-current",
+        learnerProfileId: "ce-current",
+        expertProfile: { id: "cp-current" },
+        learnerProfile: { id: "ce-current" },
       });
       mockPrisma.user.findMany.mockResolvedValueOnce(mockUsers);
       // Batched consultation query returns a match for user-with-rel (consultant cp-1)
       mockPrisma.consultation.findMany.mockResolvedValue([
         {
           consultationPlan: {
-            consultantProfile: { user: { id: "user-with-rel" } },
+            expertProfile: { user: { id: "user-with-rel" } },
           },
         },
       ]);
-      mockPrisma.subscription.findMany.mockResolvedValue([]);
+      mockPrisma.mentorship.findMany.mockResolvedValue([]);
       mockPrisma.appointmentOccurrence.findMany.mockResolvedValue([]);
 
       const { searchUsersWithRelationships } =

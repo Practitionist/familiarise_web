@@ -31,13 +31,13 @@ const PUBLIC_WHOLESALE = new Set([
   "WorkExperience",
   "Education",
   "Certification",
-  "Domain",
-  "SubDomain",
-  "Tag",
+  "ExpertiseDomain",
+  "ExpertiseSubDomain",
+  "ExpertiseTag",
   // The buy surface and the published calendar.
   "ConsultationPlan",
-  "SubscriptionPlan",
-  "SubscriptionContent",
+  "MentorshipPlan",
+  "MentorshipContent",
   "WebinarPlan",
   "ClassPlan",
   "AvailabilityWindowWeekly",
@@ -95,7 +95,7 @@ function project(
 }
 
 const findUnique = jest.fn(async (args: { select: Select }) =>
-  project("ConsultantProfile", args.select, false),
+  project("ExpertProfile", args.select, false),
 );
 const certificationFindMany = jest.fn(async (_args: unknown) => [
   { id: "id-value" },
@@ -103,7 +103,7 @@ const certificationFindMany = jest.fn(async (_args: unknown) => [
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: {
+    expertProfile: {
       findUnique: (args: { select: Select }) => findUnique(args),
     },
     certification: {
@@ -133,18 +133,18 @@ function keysOf(value: unknown): string[] {
 }
 
 it("the fixture would expose a relation read whole", () => {
-  expect(keysOf(project("ConsultantProfile", { user: true }, false))).toContain(
+  expect(keysOf(project("ExpertProfile", { user: true }, false))).toContain(
     "reliabilityStrikes",
   );
   expect(
-    keysOf(
-      project("ConsultantProfile", { user: { select: { id: true } } }, false),
-    ),
+    keysOf(project("ExpertProfile", { user: { select: { id: true } } }, false)),
   ).not.toContain("reliabilityStrikes");
 });
 
 it("returns no strike or reliability key at any depth", async () => {
-  const detail = await getConsultantDetail("cp-1");
+  const detail = await getConsultantDetail(
+    "0190a000-0000-7000-8000-000000000001",
+  );
   expect(detail).not.toBeNull();
   const keys = keysOf(detail);
   expect(keys).toContain("webinarPlans");
@@ -152,7 +152,7 @@ it("returns no strike or reliability key at any depth", async () => {
 });
 
 it("lists only plans a buyer can purchase", async () => {
-  await getConsultantDetail("cp-2");
+  await getConsultantDetail("0190a000-0000-7000-8000-000000000002");
   const select = findUnique.mock.calls.at(-1)![0].select as Record<
     string,
     { where: unknown; include?: { classes?: { where: unknown } } }
@@ -163,7 +163,7 @@ it("lists only plans a buyer can purchase", async () => {
   };
   const published = { ...publicLive, status: "PUBLISHED" };
   expect(select.consultationPlans.where).toEqual(published);
-  expect(select.subscriptionPlans.where).toEqual(published);
+  expect(select.mentorshipPlans.where).toEqual(published);
   expect(select.webinarPlans.where).toEqual(publicLive);
   expect(select.classPlans.where).toEqual(publicLive);
   // Each class plan shows only its next batch still to start.
@@ -178,7 +178,7 @@ describe("certificate files on the public profile", () => {
     expect(
       keysOf(
         project(
-          "ConsultantProfile",
+          "ExpertProfile",
           { user: { select: { certifications: { orderBy: {} } } } },
           false,
         ),
@@ -188,7 +188,9 @@ describe("certificate files on the public profile", () => {
 
   it("carries a documentOnFile boolean and no file column, and reads filed ids only", async () => {
     certificationFindMany.mockClear();
-    const detail = await getConsultantDetail("cp-3");
+    const detail = await getConsultantDetail(
+      "0190a000-0000-7000-8000-000000000003",
+    );
     const certifications = detail!.user.certifications;
     expect(certifications).toHaveLength(1);
     expect(certifications[0].documentOnFile).toBe(true);
@@ -199,12 +201,14 @@ describe("certificate files on the public profile", () => {
       select: { id: true },
     });
     certificationFindMany.mockResolvedValueOnce([]);
-    const unfiled = await getConsultantDetail("cp-4");
+    const unfiled = await getConsultantDetail(
+      "0190a000-0000-7000-8000-000000000004",
+    );
     expect(unfiled!.user.certifications[0].documentOnFile).toBe(false);
   });
 
   it("selects the cover image and intro video columns", async () => {
-    await getConsultantDetail("cp-5");
+    await getConsultantDetail("0190a000-0000-7000-8000-000000000005");
     const select = findUnique.mock.calls.at(-1)![0].select;
     expect(select).toMatchObject({
       coverImagePath: true,

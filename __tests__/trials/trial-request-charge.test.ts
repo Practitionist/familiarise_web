@@ -22,7 +22,7 @@ jest.mock("../../lib/trials/pay-link", () => ({
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: {
-      user: { id: "u-buyer", role: "CONSULTEE", consulteeProfileId: "cp-b" },
+      user: { id: "u-buyer", role: "LEARNER", learnerProfileId: "cp-b" },
     },
   }),
 }));
@@ -50,8 +50,8 @@ const bookTrial = jest.fn(async (_tx: unknown, args: { paid: boolean }) => ({
   id: "trial-1",
   status: args.paid ? "AWAITING_PAYMENT" : "SCHEDULED",
   appointmentId: "apt-1",
-  consulteeProfile: { user: { name: "B" } },
-  consultantProfile: { user: { id: "u-expert", name: "E" } },
+  learnerProfile: { user: { name: "B" } },
+  expertProfile: { user: { id: "u-expert", name: "E" } },
 }));
 class MockTrialDailyLimitError extends Error {
   constructor(readonly retryAt: Date) {
@@ -70,7 +70,7 @@ jest.mock("../../lib/trials/book-trial", () => ({
   },
 }));
 
-const plan = { trialPricePaise: 0, acceptingRequests: true };
+const plan = { trialPricePaise: 0, isAcceptingRequests: true };
 /** The buyer's ACTIVE learner membership in the tagged organisation, as each read finds it. */
 const sponsor = { learnerMembership: true };
 const membershipFindFirst = jest.fn(async (..._args: unknown[]) =>
@@ -82,20 +82,20 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     trial: { findFirst: jest.fn(async () => null) },
     membership: { findFirst: (...a: unknown[]) => membershipFindFirst(...a) },
-    consultantProfile: { findUnique: jest.fn(async () => null) },
-    subscriptionPlan: {
+    expertProfile: { findUnique: jest.fn(async () => null) },
+    mentorshipPlan: {
       findUnique: jest.fn(async () => ({
         id: "plan-1",
         title: "Mentorship",
-        consultantProfileId: "cp-e",
+        expertProfileId: "cp-e",
         trialEnabled: true,
         trialDurationMinutes: 30,
         trialPricePaise: plan.trialPricePaise,
         visibility: "PUBLIC",
         organizationId: null,
         archivedAt: null,
-        consultantProfile: {
-          acceptingRequests: plan.acceptingRequests,
+        expertProfile: {
+          isAcceptingRequests: plan.isAcceptingRequests,
           verificationStatus: "VERIFIED",
           deletedAt: null,
           maxOpenRequests: null,
@@ -103,7 +103,7 @@ jest.mock("../../lib/prisma", () => ({
         },
       })),
     },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: jest.fn(async () => ({
         user: { id: "u-buyer", name: "B", image: null },
       })),
@@ -163,9 +163,9 @@ const post = (body: Record<string, unknown> = {}) =>
     new NextRequest("http://localhost/api/trials", {
       method: "POST",
       body: JSON.stringify({
-        consulteeProfileId: "cp-b",
-        consultantProfileId: "cp-e",
-        subscriptionPlanId: "plan-1",
+        learnerProfileId: "cp-b",
+        expertProfileId: "cp-e",
+        mentorshipPlanId: "plan-1",
         slot: slot(),
         ...body,
       }),
@@ -174,12 +174,12 @@ const post = (body: Record<string, unknown> = {}) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  plan.acceptingRequests = true;
+  plan.isAcceptingRequests = true;
   sponsor.learnerMembership = true;
 });
 
 it("a paused expert takes no paid trial request: 409 NOT_ACCEPTING_BOOKINGS, nothing written", async () => {
-  plan.acceptingRequests = false;
+  plan.isAcceptingRequests = false;
   plan.trialPricePaise = 50_000;
   const res = await post();
   expect(res.status).toBe(409);

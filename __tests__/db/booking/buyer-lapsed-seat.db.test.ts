@@ -31,7 +31,7 @@ async function dualRoleSeatOn(expiresAt: Date) {
     data: {
       amountPaise: price,
       originalAmountPaise: price,
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "PENDING",
@@ -46,7 +46,7 @@ async function dualRoleSeatOn(expiresAt: Date) {
     data: {
       appointmentId: webinar.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "HELD",
       paymentId: payment.id,
     },
@@ -135,7 +135,7 @@ async function consulteeWithSeat(shape: SeatShape) {
     data: {
       amountPaise: price,
       originalAmountPaise: price,
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: shape.paymentStatus,
@@ -150,7 +150,7 @@ async function consulteeWithSeat(shape: SeatShape) {
     data: {
       appointmentId: webinar.appointmentId,
       userId: consultee.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: shape.status,
       paymentId: payment.id,
     },
@@ -173,7 +173,7 @@ describe("seat liveness in the production validator", () => {
       ).checkSlotAvailability(
         slots,
         expert.userId,
-        expert.consultantProfileId,
+        expert.expertProfileId,
         consultee.userId,
       );
       expect(result.isValid).toBe(!blocks);
@@ -224,7 +224,7 @@ const availableOnlyAt = (
 });
 
 const search = (
-  expert: { userId: string; consultantProfileId: string },
+  expert: { userId: string; expertProfileId: string },
   window: { startsAt: Date; endsAt: Date },
   consulteeUserId: string,
 ) =>
@@ -238,7 +238,7 @@ const search = (
     [],
     [],
     consulteeUserId,
-    expert.consultantProfileId,
+    expert.expertProfileId,
   ).then(
     (starts) => starts.map((s) => s.getTime()),
     (error: unknown) =>

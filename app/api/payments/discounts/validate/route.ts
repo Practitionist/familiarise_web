@@ -5,9 +5,11 @@ import prisma from "@/lib/prisma";
 import { DiscountType } from "@prisma/client";
 import { getSession } from "@/lib/auth-server";
 import { discountLimiter, applyRateLimit } from "@/lib/rate-limit";
-import { computeDiscountPaise } from "@/lib/payments/pricing/derive-checkout-amount";
+import {
+  computeDiscountPaise,
+  isWellFormedDiscount,
+} from "@/lib/payments/pricing/derive-checkout-amount";
 import { platformFundedCapPaise } from "@/lib/payments/pricing/platform-funded-cap";
-import { validateDiscountCurrency } from "@/lib/payments/validation/currency-guards";
 import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
 import { isRefusal } from "@/lib/errors/refusal";
 import { resolveCheckoutAttribution } from "@/lib/referrals/attribution";
@@ -19,28 +21,29 @@ import {
 } from "@/lib/referrals/attribution-token-shape";
 
 // CodeRabbit on #1753 — the preview shares checkout's arithmetic, so it also
-// refuses the inputs checkout would: a non-integer or negative amount, a
-// non-string currency. Zero is allowed (a free plan previews a zero discount).
+// refuses the inputs checkout would: a non-integer or negative amount. Zero is allowed (a free plan previews a zero discount).
 const validateDiscountRequestSchema = z
   .object({
     code: z.string().min(1, "Discount code is required"),
     amount: z.number().int().nonnegative().safe().optional(),
-    currency: z.string().trim().toUpperCase().optional().default("INR"),
     /** The plan's expert, whose take caps the code exactly as checkout does. */
-    consultantProfileId: z.string().min(1).max(64).optional(),
+    expertProfileId: z.string().min(1).max(64).optional(),
     /** The item being bought; the buyer's own open order for it does not use up the code. */
     checkout: checkoutSchema.optional(),
   })
-  .refine((body) => !body.amount || body.consultantProfileId, {
+  .refine((body) => !body.amount || body.expertProfileId, {
     message: "consultantProfileId is required to price a discount",
-    path: ["consultantProfileId"],
+    path: ["expertProfileId"],
   });
 
 interface DiscountCodeResponse {
   valid: boolean;
   code?: string;
   discountType?: DiscountType;
-  discountValue?: number;
+  /** PERCENTAGE: basis points (2100 = 21%); null otherwise. */
+  percentBps?: number | null;
+  /** FIXED_AMOUNT: paise off; null otherwise. */
+  amountPaise?: number | null;
   discountAmount?: number; // Calculated discount amount
   maxDiscountPaise?: number | null;
   message?: string;
@@ -55,13 +58,13 @@ async function promoCapFor(
   consultantProfileId: string,
   listPaise: number,
 ): Promise<number> {
-  const consultant = await prisma.consultantProfile.findUnique({
+  const consultant = await prisma.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: { id: true, userId: true },
   });
   const attribution = await resolveCheckoutAttribution(prisma, {
     buyerUserId,
-    consultantProfileId: consultant?.id ?? null,
+    expertProfileId: consultant?.id ?? null,
     consultantUserId: consultant?.userId ?? null,
     viaToken: parseViaToken(request.cookies.get(EXPERT_VIA_COOKIE)?.value),
     orgFunded: false,
@@ -109,8 +112,7 @@ export async function POST(request: NextRequest) {
     const {
       code,
       amount,
-      currency: planCurrency,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       checkout,
     } = parsed.data;
 
@@ -164,34 +166,11 @@ export async function POST(request: NextRequest) {
     }
 
     // Sanity-check stored discount value (guards against bad data created directly in DB)
-    if (
-      discountCode.discountType === DiscountType.PERCENTAGE &&
-      (discountCode.discountValue < 1 || discountCode.discountValue > 100)
-    ) {
+    if (!isWellFormedDiscount(discountCode)) {
       return NextResponse.json<DiscountCodeResponse>(
         {
           valid: false,
           message: "This discount code has an invalid configuration",
-        },
-        { status: 400 },
-      );
-    }
-
-    // #1584 P1-FX04c — the same guard checkout applies: a FIXED_AMOUNT code in
-    // another currency previews as invalid here instead of failing at charge.
-    if (
-      !validateDiscountCurrency(
-        {
-          discountType: discountCode.discountType,
-          currency: discountCode.currency,
-        },
-        planCurrency,
-      )
-    ) {
-      return NextResponse.json<DiscountCodeResponse>(
-        {
-          valid: false,
-          message: "This discount code is for a different currency",
         },
         { status: 400 },
       );
@@ -220,7 +199,8 @@ export async function POST(request: NextRequest) {
       discountAmount = Math.min(
         computeDiscountPaise(amount, {
           discountType: discountCode.discountType,
-          discountValue: discountCode.discountValue,
+          percentBps: discountCode.percentBps,
+          amountPaise: discountCode.amountPaise,
           maxDiscountPaise: discountCode.maxDiscountPaise,
         }),
         cap,
@@ -231,7 +211,8 @@ export async function POST(request: NextRequest) {
       valid: true,
       code: discountCode.code,
       discountType: discountCode.discountType,
-      discountValue: discountCode.discountValue,
+      percentBps: discountCode.percentBps,
+      amountPaise: discountCode.amountPaise,
       discountAmount,
       maxDiscountPaise: discountCode.maxDiscountPaise,
       message: "Discount code applied successfully",

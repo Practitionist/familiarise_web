@@ -47,7 +47,7 @@ jest.mock("../../../../../lib/compliance/dpdp", () => ({
 
 /** The buyer row checkout's pricing step reads. */
 export function buyerRow(id = "buyer") {
-  return { id, consulteeProfile: { id: "cp-buyer", billingStateCode: null } };
+  return { id, learnerProfile: { id: "cp-buyer", billingStateCode: null } };
 }
 
 /** A checkout body with the route's defaults; each test names only what it varies. */
@@ -87,8 +87,8 @@ export const webinarPlan = {
   visibility: "PUBLIC",
   status: "PUBLISHED",
   organizationId: null,
-  consultantProfileId: "cons-profile",
-  consultantProfile: {
+  expertProfileId: "cons-profile",
+  expertProfile: {
     id: "cons-profile",
     userId: "cons-user",
     deletedAt: null,
@@ -119,7 +119,7 @@ export const webinar = {
 /** The in-lock event-plan lookup: owned by `cons-profile`, no collaborators. */
 export function eventPlanLookup() {
   return {
-    consultantProfileId: "cons-profile",
+    expertProfileId: "cons-profile",
     organizationId: null,
     collaborators: [],
   };
@@ -149,7 +149,8 @@ export function orgMember(
     }),
     "membership.findUnique": () => ({
       id: "m-1",
-      role: "LEARNER",
+      role: "MEMBER",
+      persona: "LEARNER",
       status: membershipStatus,
     }),
     "programAssignment.findFirst": () => ({ id: "pa-1", programId: "prog-1" }),

@@ -19,7 +19,7 @@ import type {
   FundingSource,
   Organization,
   Membership,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import {
   hasBackofficePermission,
@@ -136,14 +136,14 @@ export function isPrivileged(role: string | undefined | null): boolean {
 }
 
 async function requireRoleGate(
-  predicate: (role: UserRole | undefined) => boolean,
+  predicate: (role: PlatformRole | undefined) => boolean,
   message: string,
   { expectUser = false }: ApiAuthOptions = {},
   code?: string,
 ): Promise<ApiAuthResult> {
   const auth = await requireApiAuth();
   if (auth.error) return { error: auth.error };
-  if (!predicate(auth.session.user.role as UserRole | undefined)) {
+  if (!predicate(auth.session.user.role as PlatformRole | undefined)) {
     return { error: forbiddenResponse(message, code) };
   }
   const changed = expectUser && (await identityChanged(auth.session.user.id));
@@ -177,8 +177,8 @@ export function checkOwnership(
   if (!resourceOwnerId) return false;
 
   const profileKeyMap = {
-    consultant: "consultantProfileId",
-    consultee: "consulteeProfileId",
+    consultant: "expertProfileId",
+    consultee: "learnerProfileId",
     staff: "staffProfileId",
     admin: "adminProfileId",
   } as const;
@@ -212,7 +212,7 @@ async function hasOrgEventAccess(
   });
   if (member?.status !== "ACTIVE") return false;
   if (member.organization.status === "DEACTIVATED") return false;
-  return hasAnyOrgPermission(member.role, [
+  return hasAnyOrgPermission(member, [
     "catalog.manage",
     "appointments.actForOrg.reschedule",
   ]);
@@ -221,7 +221,7 @@ async function hasOrgEventAccess(
 async function authorizeOneToOneEvent(
   userId: string,
   consultantProfileId: string | undefined,
-  consulteeProfileId: string | undefined,
+  learnerProfileId: string | undefined,
   eventType: "consultation" | "subscription",
   eventId: string,
 ): Promise<boolean> {
@@ -232,27 +232,27 @@ async function authorizeOneToOneEvent(
           select: {
             requestedById: true,
             consultationPlan: {
-              select: { consultantProfileId: true, organizationId: true },
+              select: { expertProfileId: true, organizationId: true },
             },
           },
         })
-      : await prisma.subscription.findUnique({
+      : await prisma.mentorship.findUnique({
           where: { id: eventId },
           select: {
             requestedById: true,
-            subscriptionPlan: {
-              select: { consultantProfileId: true, organizationId: true },
+            mentorshipPlan: {
+              select: { expertProfileId: true, organizationId: true },
             },
           },
         });
   if (!row) return false;
 
   const plan =
-    "consultationPlan" in row ? row.consultationPlan : row.subscriptionPlan;
+    "consultationPlan" in row ? row.consultationPlan : row.mentorshipPlan;
   return (
     (Boolean(consultantProfileId) &&
-      consultantProfileId === plan.consultantProfileId) ||
-    (Boolean(consulteeProfileId) && consulteeProfileId === row.requestedById) ||
+      consultantProfileId === plan.expertProfileId) ||
+    (Boolean(learnerProfileId) && learnerProfileId === row.requestedById) ||
     (await hasOrgEventAccess(userId, plan.organizationId))
   );
 }
@@ -272,7 +272,7 @@ async function authorizeGroupEvent(
             webinarPlan: {
               select: {
                 id: true,
-                consultantProfileId: true,
+                expertProfileId: true,
                 organizationId: true,
               },
             },
@@ -284,7 +284,7 @@ async function authorizeGroupEvent(
             classPlan: {
               select: {
                 id: true,
-                consultantProfileId: true,
+                expertProfileId: true,
                 organizationId: true,
               },
             },
@@ -296,7 +296,7 @@ async function authorizeGroupEvent(
   // The plan's own expert, on an organisation's plan only while its active expert.
   const managesAsNamedExpert =
     !!consultantProfileId &&
-    consultantProfileId === plan.consultantProfileId &&
+    consultantProfileId === plan.expertProfileId &&
     !(await orgPlanEditRefusal(prisma, plan, consultantProfileId));
   if (
     managesAsNamedExpert ||
@@ -311,7 +311,7 @@ async function authorizeGroupEvent(
       ...(eventType === "webinar"
         ? { webinarPlanId: plan.id }
         : { classPlanId: plan.id }),
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: "ACCEPTED",
     },
   });
@@ -335,14 +335,14 @@ export async function authorizeEventAccess(
     eventType === "consultation" || eventType === "subscription"
       ? await authorizeOneToOneEvent(
           session.user.id,
-          session.user.consultantProfileId,
-          session.user.consulteeProfileId,
+          session.user.expertProfileId,
+          session.user.learnerProfileId,
           eventType,
           eventId,
         )
       : await authorizeGroupEvent(
           session.user.id,
-          session.user.consultantProfileId,
+          session.user.expertProfileId,
           method.toUpperCase() === "GET",
           eventType,
           eventId,
@@ -498,7 +498,7 @@ function checkMemberPermissionGate(
     );
   }
 
-  if (opts.permission && !hasAnyOrgPermission(member.role, opts.permission)) {
+  if (opts.permission && !hasAnyOrgPermission(member, opts.permission)) {
     const named =
       typeof opts.permission === "string"
         ? opts.permission
@@ -556,12 +556,13 @@ export async function requireOrgAccess(
       organizationId: org.id,
       status: "ACTIVE",
       role: "OWNER",
+      persona: null,
       departmentLabel: null,
-      consulteeProfileId: null,
-      consultantProfileId: null,
+      learnerProfileId: null,
+      expertProfileId: null,
       payoutRecipient: "SELF",
       rateCardOverrideId: null,
-      exclusiveEngagement: false,
+      isExclusive: false,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -583,7 +584,7 @@ export async function requireOrgAccess(
 }
 
 type EventPlanOwner = {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
 };
 
@@ -592,7 +593,7 @@ async function findEventPlanOwner(
   eventId: string,
 ): Promise<EventPlanOwner | null> {
   const planSelect = {
-    select: { consultantProfileId: true, organizationId: true },
+    select: { expertProfileId: true, organizationId: true },
   } as const;
   switch (eventType) {
     case "consultation": {
@@ -603,11 +604,11 @@ async function findEventPlanOwner(
       return row?.consultationPlan ?? null;
     }
     case "subscription": {
-      const row = await prisma.subscription.findUnique({
+      const row = await prisma.mentorship.findUnique({
         where: { id: eventId },
-        select: { subscriptionPlan: planSelect },
+        select: { mentorshipPlan: planSelect },
       });
-      return row?.subscriptionPlan ?? null;
+      return row?.mentorshipPlan ?? null;
     }
     case "webinar": {
       const row = await prisma.webinar.findUnique({
@@ -633,7 +634,7 @@ async function findEventPlanOwner(
  */
 export async function resolveEventHostActor(
   session: {
-    user: Pick<Session["user"], "id" | "role" | "consultantProfileId">;
+    user: Pick<Session["user"], "id" | "role" | "expertProfileId">;
   },
   eventType: EventType,
   eventId: string,
@@ -644,8 +645,8 @@ export async function resolveEventHostActor(
   const plan = await findEventPlanOwner(eventType, eventId);
   if (!plan) return null;
 
-  const consultantProfileId = session.user.consultantProfileId;
-  if (consultantProfileId && consultantProfileId === plan.consultantProfileId) {
+  const consultantProfileId = session.user.expertProfileId;
+  if (consultantProfileId && consultantProfileId === plan.expertProfileId) {
     return "consultant";
   }
   return (await hasOrgEventAccess(session.user.id, plan.organizationId))

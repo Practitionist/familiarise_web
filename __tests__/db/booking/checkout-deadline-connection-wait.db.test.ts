@@ -145,7 +145,7 @@ it("a ₹1,500 wallet booking whose connection arrives past the deadline answers
   const post = () => postCheckout(checkout, body);
   const rostered = () =>
     prisma.consultation.count({
-      where: { requestedById: buyer.consulteeProfileId },
+      where: { requestedById: buyer.learnerProfileId },
     });
 
   mockClock.passAt = 1;
@@ -198,7 +198,6 @@ it("a free seat whose connection arrives past the deadline takes no seat; its re
       seatCheckoutInput(webinar, key),
       buyer.userId,
       false,
-      "IN",
       {},
       checkoutDeadline(),
     ),
@@ -232,7 +231,6 @@ it("a retried free-seat attempt whose connection arrives past the deadline keeps
       seatCheckoutInput(webinar, `free-seat-${randomUUID()}`),
       buyer.userId,
       false,
-      "IN",
       {},
       checkoutDeadline(),
     ),
@@ -258,7 +256,6 @@ it("a card commit whose connection arrives past the deadline holds nothing; its 
       consultationCheckout(plan.id, futureAt(5, 11), `card-${randomUUID()}`),
       buyer.userId,
       false,
-      "IN",
       {},
       checkoutDeadline(),
     ),
@@ -273,7 +270,7 @@ it("a card commit whose connection arrives past the deadline holds nothing; its 
   ).toEqual([{ paymentStatus: "EXPIRED", clientIdempotencyKey: null }]);
   expect(
     await prisma.consultation.count({
-      where: { requestedById: buyer.consulteeProfileId },
+      where: { requestedById: buyer.learnerProfileId },
     }),
   ).toBe(0);
 });

@@ -10,7 +10,6 @@
  * and settles that same row afterwards.
  */
 
-import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -36,6 +35,7 @@ import {
   openProposal,
   requiresSecondApprover,
 } from "./ops-proposals";
+import { newId } from "@/lib/ids/new-id";
 
 export interface OpsActionInput {
   id?: string;
@@ -156,6 +156,8 @@ interface OpsActionOptions<B> {
   /** IAM and money doors also need a session re-authenticated within 15 minutes. */
   stepUp?: boolean;
   secondApprover?: SecondApprover<B>;
+  /** Refuses a body naming a key the door does not take; otherwise the key is dropped. */
+  strictBody?: boolean;
   /** A tx door whose reads decide its write runs Serializable, retried on a conflict. */
   serializable?: boolean;
   /** A tx door on an event's seats runs under that appointment's seat lock, as removals do. */
@@ -228,7 +230,8 @@ export function withOpsAction<S extends z.ZodRawShape>(
   door: Door<Body<S>>,
   options: OpsActionOptions<Body<S>> = {},
 ): OpsRouteHandler | (OpsRouteHandler & ProposableOpsDoor) {
-  const schema = z.object(shape).extend({ reason: opsReasonSchema });
+  const base = z.object(shape).extend({ reason: opsReasonSchema });
+  const schema = options.strictBody ? base.strict() : base;
   type Ctx = OpsDoorContext<Body<S>>;
   const actionFor = (body: Body<S>) =>
     typeof actionOf === "string" ? actionOf : actionOf(body);
@@ -337,7 +340,7 @@ export function withOpsAction<S extends z.ZodRawShape>(
       actor: opsActorOf(auth.session),
       params:
         ((await route?.params) as Record<string, string> | undefined) ?? {},
-      opsActionId: randomUUID(),
+      opsActionId: newId(),
     };
     const action = actionFor(ctx.body);
     try {
@@ -400,7 +403,7 @@ export function withOpsAction<S extends z.ZodRawShape>(
       body: body.data as Body<S> & { reason: string },
       actor,
       params: params.data,
-      opsActionId: randomUUID(),
+      opsActionId: newId(),
       // A replay prices at 0 and is never held, so an approved amount is never a replay.
       ...(proposal.amountPaise === null
         ? {}

@@ -15,14 +15,18 @@ export function cronLockModule() {
   return {
     __esModule: true,
     withCronLock: jest.fn(
-      async (_key: string, _opts: unknown, fn: () => Promise<unknown>) => fn(),
+      async (
+        _key: string,
+        _opts: unknown,
+        fn: (lease: { signal: AbortSignal }) => Promise<unknown>,
+      ) => fn({ signal: new AbortController().signal }),
     ),
   };
 }
 
 export function earningsPrismaModule() {
   const client = {
-    consultantEarnings: memTable([], "ce"),
+    expertEarnings: memTable([], "ce"),
     organizationEarnings: memTable([], "oe"),
     platformIncident: memTable([], "inc"),
   };
@@ -38,25 +42,25 @@ export function earningsPrismaModule() {
 
 export function seedEarnings(
   tables: {
-    consultantEarnings: EarningsTable;
+    expertEarnings: EarningsTable;
     organizationEarnings: EarningsTable;
   },
   status: "PENDING" | "PENDING_TRUST",
   payment: Row,
 ) {
-  const { consultantEarnings, organizationEarnings } = tables;
-  consultantEarnings.rows.splice(0, consultantEarnings.rows.length, {
+  const { expertEarnings, organizationEarnings } = tables;
+  expertEarnings.rows.splice(0, expertEarnings.rows.length, {
     id: "ce_1",
     status,
-    holdUntil: PAST,
-    consultantSharePaise: 80_000,
-    consultantProfile: { user: { name: "C", email: "c@x" } },
+    holdUntilAt: PAST,
+    expertSharePaise: 80_000,
+    expertProfile: { user: { name: "C", email: "c@x" } },
     payment,
   });
   organizationEarnings.rows.splice(0, organizationEarnings.rows.length, {
     id: "oe_1",
     status,
-    holdUntil: PAST,
+    holdUntilAt: PAST,
     orgSharePaise: 10_000,
     organization: { name: "Host org" },
     payment,

@@ -57,7 +57,7 @@ function ownerRead(
     availabilityWindowsWeekly: [
       {
         id: "w-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         timezone: "Asia/Kolkata",
         localStartDay: "TUESDAY",
         localEndDay: "TUESDAY",

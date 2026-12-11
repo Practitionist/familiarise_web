@@ -200,7 +200,7 @@ function txWith(opts: {
     systemEvent: {
       findFirst: jest.fn(async () => (opts.standing ? { id: "evt-1" } : null)),
     },
-    consultantEarnings: { findMany: jest.fn(async () => [{ id: "ce-1" }]) },
+    expertEarnings: { findMany: jest.fn(async () => [{ id: "ce-1" }]) },
     organizationEarnings: { findMany: jest.fn(async () => [{ id: "oe-1" }]) },
   } as unknown as Tx;
 }
@@ -444,7 +444,16 @@ describe("the needs-human list of held top-ups", () => {
     store.refunds = [
       {
         ...refund("ops:hand", 20_000),
-        metadata: { settledOwed: { key: HELD_KEY, settledPaise: 20_000 } },
+        metadata: {
+          settledOwed: {
+            key: HELD_KEY,
+            reason: "ops",
+            owedPaise: null,
+            settledPaise: 20_000,
+            stillOwedPaise: 0,
+            note: "settled by hand",
+          },
+        },
       },
     ];
     expect(await read()).toEqual([
@@ -461,7 +470,16 @@ describe("the needs-human list of held top-ups", () => {
     store.refunds = [
       {
         ...refund("ops:hand", 30_000),
-        metadata: { settledOwed: { key: HELD_KEY, settledPaise: 10_000 } },
+        metadata: {
+          settledOwed: {
+            key: HELD_KEY,
+            reason: "ops",
+            owedPaise: null,
+            settledPaise: 10_000,
+            stillOwedPaise: 0,
+            note: "settled by hand",
+          },
+        },
       },
     ];
     expect(await read()).toEqual([]);
@@ -602,7 +620,7 @@ describe("settling held top-ups inside a released seat's share", () => {
       ...prismaMock.payment,
       findUnique: async () => ({ refunds: [], disputes: [] }),
     },
-    consultantEarnings: { findMany: async () => [] },
+    expertEarnings: { findMany: async () => [] },
     organizationEarnings: { findMany: async () => [] },
   } as unknown as Tx;
   const settle = () =>

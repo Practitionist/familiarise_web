@@ -29,7 +29,7 @@ const totalMs = (spans: readonly TimeSpan[]) =>
 export async function readExpertDemand(
   profile: {
     id: string;
-    acceptingRequests: boolean;
+    isAcceptingRequests: boolean;
     bookingMode: ExpertDemand["bookingMode"];
     maxOpenRequests: number | null;
   },
@@ -49,13 +49,13 @@ export async function readExpertDemand(
           select: { requestedAt: true },
         }),
       () =>
-        prisma.subscription.findMany({
+        prisma.mentorship.findMany({
           where: {
             deletedAt: null,
             status: { in: ["PENDING", "APPROVED"] },
-            subscriptionPlan: { consultantProfileId: profile.id },
+            mentorshipPlan: { expertProfileId: profile.id },
             appointment: {
-              payment: { some: { paymentStatus: "SUCCEEDED" } },
+              payments: { some: { paymentStatus: "SUCCEEDED" } },
               occurrences: {
                 none: {
                   deletedAt: null,
@@ -67,7 +67,7 @@ export async function readExpertDemand(
           select: {
             appointment: {
               select: {
-                payment: {
+                payments: {
                   where: { paymentStatus: "SUCCEEDED" },
                   select: {
                     paymentStatus: true,
@@ -84,7 +84,7 @@ export async function readExpertDemand(
       () =>
         prisma.windowBackupInterest.findMany({
           where: {
-            consultantProfileId: profile.id,
+            expertProfileId: profile.id,
             status: "WAITING",
             windowStart: { gt: now },
           },
@@ -95,7 +95,7 @@ export async function readExpertDemand(
 
   // Every unplaced plan and every captured payment on it: the earliest capture sets the deadline.
   const paidAt = unplaced
-    .flatMap((s) => s.appointment?.payment ?? [])
+    .flatMap((s) => s.appointment?.payments ?? [])
     .map((p) => p.capturedAt ?? p.createdAt)
     .sort((a, b) => a.getTime() - b.getTime());
   const oldestPaid = paidAt[0] ?? null;
@@ -110,7 +110,7 @@ export async function readExpertDemand(
     : null;
 
   return {
-    acceptingRequests: profile.acceptingRequests,
+    isAcceptingRequests: profile.isAcceptingRequests,
     bookingMode: profile.bookingMode,
     openRequests,
     maxOpenRequests: profile.maxOpenRequests,

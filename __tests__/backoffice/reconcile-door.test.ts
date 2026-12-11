@@ -24,6 +24,11 @@ jest.mock("../../lib/prisma", () => ({
 jest.mock("../../lib/maintenance", () => ({
   getMaintenanceState: async () => ({ phase: "OFF" }),
 }));
+// A healthy mirror: the money gate also needs it readable and current.
+jest.mock("../../lib/redis", () => ({
+  __esModule: true,
+  maintenanceRedis: { mget: async () => ["OFF", null, "1", "1"] },
+}));
 jest.mock("../../scripts/refunds/reconcile-pending-refunds", () => {
   const { CronLockHeldError } = jest.requireActual(
     "../../lib/cron/cron-lock-errors",
@@ -74,7 +79,7 @@ it.each([
   async (status, expected) => {
     runLedger.mockResolvedValueOnce({
       id: "report-1",
-      ok: false,
+      isBalanced: false,
       summary: { status },
       findings: [],
       frozenWallets: [],

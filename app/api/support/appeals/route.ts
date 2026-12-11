@@ -44,13 +44,13 @@ async function decisionAppealScope(
 ): Promise<AppealScope> {
   const decision = await tx.supportCaseDecision.findUnique({
     where: { id: decisionId },
-    include: { supportCase: true, supersededBy: { select: { id: true } } },
+    include: { case: true, supersededBy: { select: { id: true } } },
   });
   if (!decision)
     throw new CaseActionError("NOT_FOUND", "Decision not found.", 404);
   const canCorrespond = await canCorrespondOnCase(
-    decision.supportCase,
-    { userId, role: "CONSULTEE" },
+    decision.case,
+    { userId, role: "USER" },
     tx,
   );
   const evidenceParty = await tx.supportCaseEvidenceRequest.findFirst({
@@ -60,8 +60,8 @@ async function decisionAppealScope(
   if (!canCorrespond && !evidenceParty)
     throw new CaseActionError("NOT_FOUND", "Decision not found.", 404);
   if (
-    decision.supportCase.appealOfDecisionId ||
-    decision.supportCase.appealOfModerationActionId
+    decision.case.appealOfDecisionId ||
+    decision.case.appealOfModerationActionId
   )
     throw new CaseActionError(
       "FINAL_DECISION",
@@ -83,10 +83,8 @@ async function decisionAppealScope(
       400,
     );
   return {
-    organizationId: canCorrespond ? decision.supportCase.organizationId : null,
-    ownershipScope: canCorrespond
-      ? decision.supportCase.ownershipScope
-      : "PERSONAL",
+    organizationId: canCorrespond ? decision.case.organizationId : null,
+    ownershipScope: canCorrespond ? decision.case.ownershipScope : "PERSONAL",
     originalReviewer: decision.decidedById,
   };
 }
@@ -103,8 +101,8 @@ async function moderationAppealScope(
       report: { select: { reportedById: true, targetUserId: true } },
       review: {
         select: {
-          consulteeProfile: { select: { userId: true } },
-          consultantProfile: {
+          learnerProfile: { select: { userId: true } },
+          expertProfile: {
             select: { user: { select: { id: true } } },
           },
         },
@@ -116,8 +114,8 @@ async function moderationAppealScope(
     action &&
     (action.report?.reportedById === userId ||
       action.report?.targetUserId === userId ||
-      action.review?.consulteeProfile.userId === userId ||
-      action.review?.consultantProfile.user?.id === userId ||
+      action.review?.learnerProfile.userId === userId ||
+      action.review?.expertProfile.user?.id === userId ||
       action.feedback?.userId === userId);
   if (!action || !eligible)
     throw new CaseActionError("NOT_FOUND", "Decision not found.", 404);

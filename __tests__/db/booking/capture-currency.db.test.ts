@@ -6,6 +6,7 @@
  * payment id, and takes the order out of the reconcile pass so it is not read again.
  */
 import "./harness-capture-doors";
+import { newId } from "../../../lib/ids/new-id";
 import prisma from "../../../lib/prisma";
 import {
   afterWork,
@@ -59,7 +60,7 @@ async function heldSeatCapturedIn(currency: string) {
     paymentStartedAt: new Date(Date.now() - MIN),
   });
   seatedOn.push(seat.appointmentId);
-  sessionUser.current = { id: seat.buyer.userId, role: "CONSULTEE" };
+  sessionUser.current = { id: seat.buyer.userId, role: "LEARNER" };
   const captured = gatewayOrders.get(seat.order.paymentIntent);
   if (!captured) throw new Error("no gateway payment for the seat");
   Object.assign(captured, { currency, fee: 1180, tax: 180 });
@@ -197,10 +198,10 @@ it.each([
 it("the closed-order arm reaches the order however many older closed orders other suites left behind", async () => {
   const buyer = await seedSeatBuyer();
   const leftBehind = Array.from({ length: 60 }, (_, i) => ({
-    id: `closed-left-behind-${seat0}-${i}`,
+    id: newId(),
     amountPaise: BigInt(0),
     originalAmountPaise: BigInt(0),
-    paymentMethod: "card",
+    paymentMethod: "CARD" as const,
     paymentIntent: `order_left_behind_${seat0}_${i}`,
     paymentGateway: "RAZORPAY" as const,
     paymentStatus: "EXPIRED" as const,
@@ -379,6 +380,13 @@ describe("a capture parked by the code before the ParkedCapture table, which lef
       currency: "USD",
       status: "OPEN",
     });
+    // The row materialised here takes its id from uuidv7(): the version digit is 7.
+    expect(
+      await prisma.parkedCapture.findUniqueOrThrow({
+        where: { gatewayPaymentId: seat.paymentId },
+        select: { id: true },
+      }),
+    ).toEqual({ id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-7/) });
     expect(
       await prisma.systemEvent.count({
         where: { correlationId: `unapplied-capture:${seat.paymentId}` },

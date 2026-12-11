@@ -19,7 +19,7 @@ export async function GET() {
     const seats = await prisma.appointmentParticipant.findMany({
       where: {
         userId: auth.session.user.id,
-        role: "CONSULTEE",
+        role: "LEARNER",
         ...liveParticipant(),
         OR: [
           { appointment: { webinarId: { not: null } } },

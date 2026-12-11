@@ -421,7 +421,7 @@ The sidebar is built by `buildOrganizationNav` in
 `lib/dashboard/nav/organization.ts` (mounted by `OrgDashboardShell` in
 `app/dashboard/organization/[orgId]/OrgDashboardShell.tsx`) from the org's
 `canSponsor` / `canHost` flags, the member's consultant profile and their
-`MemberRole` checked against the permission matrix, which reads the same
+`OrgRole` checked against the permission matrix, which reads the same
 `lib/auth/org-permissions.ts` keys as the API routes. The same file owns
 `ORGANIZATION_PAGE_LABELS`, so the sidebar label, the page header and the
 breadcrumb for a route share one name: Overview, Booking requests,
@@ -442,7 +442,7 @@ for a user without an active/suspended membership (such as
 `/dashboard/organization/[orgId]/page.tsx` or the invitations dialog),
 it resolves the destination through `resolvePersonalDashboardHref` in
 `lib/labels/personal-dashboard.ts` (`orgWorkspaceProfile →
-consultantProfile → consulteeProfile`). Do not inline a ternary.
+consultantProfile → learnerProfile`). Do not inline a ternary.
 
 ## Invitations dialog polish
 

@@ -27,18 +27,18 @@ const matches = (row: Artifact, where: Where) =>
     row.subjectPseudonymousId === where.subjectPseudonymousId) &&
   (where.withdrawnAt !== null || row.withdrawnAt === null);
 
-const mockSubscriberFind = jest.fn();
-const mockSubscriberUpdate = jest.fn();
+const mockMemberFind = jest.fn();
+const mockMemberUpdate = jest.fn();
 const mockUserFind = jest.fn();
-const mockSubscriberLock = jest.fn();
+const mockMemberLock = jest.fn();
 const lockOrder: string[] = [];
 const tx = {
-  newsletterSubscriber: {
-    findUnique: (...args: unknown[]) => mockSubscriberFind(...args),
-    updateMany: (...args: unknown[]) => mockSubscriberUpdate(...args),
+  newsletterMailingListMember: {
+    findUnique: (...args: unknown[]) => mockMemberFind(...args),
+    updateMany: (...args: unknown[]) => mockMemberUpdate(...args),
     updateManyAndReturn: (...args: unknown[]) => {
-      lockOrder.push("subscriber");
-      return mockSubscriberLock(...args);
+      lockOrder.push("member");
+      return mockMemberLock(...args);
     },
   },
   user: { findUnique: (...args: unknown[]) => mockUserFind(...args) },
@@ -93,12 +93,12 @@ describe("the newsletter writes and withdraws one consent ledger", () => {
     process.env.BETTER_AUTH_SECRET = "test-auth-secret-at-least-32-chars";
     artifacts.length = 0;
     jest.clearAllMocks();
-    mockSubscriberFind.mockResolvedValue({
+    mockMemberFind.mockResolvedValue({
       status: "PENDING",
       name: null,
       userId: null,
     });
-    mockSubscriberUpdate.mockResolvedValue({ count: 1 });
+    mockMemberUpdate.mockResolvedValue({ count: 1 });
     mockUserFind.mockResolvedValue(null);
   });
 
@@ -120,7 +120,7 @@ describe("the newsletter writes and withdraws one consent ledger", () => {
 
     await confirm();
 
-    expect(mockSubscriberUpdate).toHaveBeenCalledWith(
+    expect(mockMemberUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: "SUBSCRIBED",
@@ -132,7 +132,7 @@ describe("the newsletter writes and withdraws one consent ledger", () => {
   });
 
   it("ignores a stored account that does not own the confirmed address", async () => {
-    mockSubscriberFind.mockResolvedValue({
+    mockMemberFind.mockResolvedValue({
       status: "PENDING",
       name: null,
       userId: "someone_else",
@@ -140,7 +140,7 @@ describe("the newsletter writes and withdraws one consent ledger", () => {
 
     await confirm();
 
-    expect(mockSubscriberUpdate).toHaveBeenCalledWith(
+    expect(mockMemberUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ userId: null }),
       }),
@@ -149,16 +149,16 @@ describe("the newsletter writes and withdraws one consent ledger", () => {
   });
 
   it("writes nothing for an address already subscribed", async () => {
-    mockSubscriberFind.mockResolvedValue({ status: "SUBSCRIBED", name: null });
+    mockMemberFind.mockResolvedValue({ status: "SUBSCRIBED", name: null });
 
     await expect(confirm()).resolves.toEqual({ outcome: "ALREADY_CONFIRMED" });
-    expect(mockSubscriberUpdate).not.toHaveBeenCalled();
+    expect(mockMemberUpdate).not.toHaveBeenCalled();
     expect(artifacts).toHaveLength(0);
   });
 
-  it("withdraws the artifact on unsubscribe, locking the subscriber row first", async () => {
+  it("withdraws the artifact on unsubscribe, locking the member row first", async () => {
     await confirm();
-    mockSubscriberLock.mockResolvedValue([
+    mockMemberLock.mockResolvedValue([
       { userId: null, consentSubjectId: null },
     ]);
     lockOrder.length = 0;
@@ -167,17 +167,17 @@ describe("the newsletter writes and withdraws one consent ledger", () => {
       unsubscribe({ email: "reader@example.com", token: "t" }),
     ).resolves.toEqual({ ok: true });
     expect(artifacts[0].withdrawnAt).toBeInstanceOf(Date);
-    expect(lockOrder[0]).toBe("subscriber");
+    expect(lockOrder[0]).toBe("member");
     expect(lockOrder).toContain("artifact");
   });
 
   it("withdraws the stored subject after the auth secret rotates", async () => {
     await confirm();
-    const stored = mockSubscriberUpdate.mock.calls[0][0].data.consentSubjectId;
+    const stored = mockMemberUpdate.mock.calls[0][0].data.consentSubjectId;
     expect(stored).toBe(artifacts[0].subjectPseudonymousId);
 
     process.env.BETTER_AUTH_SECRET = "a-rotated-auth-secret-of-enough-length";
-    mockSubscriberLock.mockResolvedValue([
+    mockMemberLock.mockResolvedValue([
       { userId: null, consentSubjectId: stored },
     ]);
     await unsubscribe({ email: "reader@example.com", token: "t" });

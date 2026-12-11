@@ -363,7 +363,7 @@ describe("Request again closes the old order first", () => {
     const move = await prisma.rescheduleRequest.create({
       data: {
         appointmentId: request.appointmentId,
-        initiatorRole: "CONSULTANT",
+        initiatorRole: "EXPERT",
         initiatedById: host.userId,
         releasedOccurrenceIds: [request.occurrenceId],
         originStatus: "APPROVED_PENDING_PAYMENT",
@@ -458,11 +458,11 @@ describe("Request again closes the old order first", () => {
   it("a paid trial's lapsed order closes, the trial is cancelled and its time is announced", async () => {
     const host = await seedHost();
     await publishEveryHour(host);
-    const plan = await prisma.subscriptionPlan.create({
+    const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Request again trial plan",
         pricePaise: BigInt(400_000),
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         sessionsPerWeek: 1,
         durationInMonths: 1,
         sessionDurationInHours: 1,
@@ -481,11 +481,11 @@ describe("Request again closes the old order first", () => {
     const waiting = await seedConsultee();
     const interest = await prisma.windowBackupInterest.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         userId: waiting.userId,
         windowStart: startsAt,
         windowEnd: new Date(startsAt.getTime() + 30 * 60_000),
-        planKind: "SUBSCRIPTION",
+        planKind: "MENTORSHIP",
       },
     });
 
@@ -526,7 +526,7 @@ describe("Request again closes the old order first", () => {
     expect(await paymentStatus(mine.payment.id)).toBe("EXPIRED");
     expect(await paymentStatus(theirs.payment.id)).toBe("PENDING");
     const seats = await prisma.appointmentParticipant.findMany({
-      where: { appointmentId: webinar.appointmentId, role: "CONSULTEE" },
+      where: { appointmentId: webinar.appointmentId, role: "LEARNER" },
       select: { userId: true, status: true },
     });
     expect(Object.fromEntries(seats.map((s) => [s.userId, s.status]))).toEqual({

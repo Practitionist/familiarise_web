@@ -106,7 +106,7 @@ function Dialog({ mode = "INSTANT" }: Readonly<{ mode?: BookingMode }>) {
       consultantDetails={{
         id: "cp-1",
         bookingMode: mode,
-        acceptingRequests: true,
+        isAcceptingRequests: true,
         consultationPlans: [
           { id: "plan-a", durationInHours: 0.5 },
           { id: "plan-b", durationInHours: 0.5 },
@@ -326,7 +326,7 @@ it("a link naming another expert's plan opens no dialog", () => {
 
 it("a waitlist notice link opens its plan's dialog on that time, ready for checkout", () => {
   const href = backupBookHref({
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     planKind: "CONSULTATION",
     planId: "plan-b",
     windowStart: new Date(DAY + 11 * HOUR).toISOString(),

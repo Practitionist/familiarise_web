@@ -4,25 +4,8 @@ import { cancelFutureEngagementsForUser } from "../../../lib/moderation/cancel-u
 import { retryAutoRefunds } from "../../../scripts/payments/retry-auto-refunds";
 import { seedHost } from "./harness";
 
-/** Bans a learner, as an admin; the ban reads the profile ids off the user row, so they are set first. */
+/** Bans a learner, as an admin; the ban reads the profile ids from the profile rows. */
 export async function banLearner(userId: string) {
-  const [consultant, consultee] = await Promise.all([
-    prisma.consultantProfile.findFirst({
-      where: { userId },
-      select: { id: true },
-    }),
-    prisma.consulteeProfile.findFirst({
-      where: { userId },
-      select: { id: true },
-    }),
-  ]);
-  await prisma.user.update({
-    where: { id: userId },
-    data: {
-      consultantProfileId: consultant?.id ?? null,
-      consulteeProfileId: consultee?.id ?? null,
-    },
-  });
   const admin = await seedHost();
   return cancelFutureEngagementsForUser(userId, {
     initiatedByUserId: admin.userId,

@@ -1,5 +1,6 @@
 /** Appointment help uses the same case and conversation as the support inbox. */
 
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { createHash } from "node:crypto";
 import prisma, {
   ALLOCATION_TX_MAX_WAIT_MS,
@@ -8,12 +9,12 @@ import prisma, {
 } from "@/lib/prisma";
 import type {
   SupportChannel,
-  SupportThreadCategory,
   SupportCaseOwnership,
   SupportCaseStatus,
   SupportCase,
   SupportPriority,
 } from "@prisma/client";
+import type { SupportThreadCategory } from "@/schemas/enums";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { CLASSIFIED_REPORT_REASONS } from "@/lib/booking/outcome-reports";
@@ -170,7 +171,8 @@ export async function runSupportTurn(
           ].join("|"),
         )
         .digest("hex")}`
-    : `appointment-${crypto.randomUUID()}`;
+    : // Random v4, not newId(): an idempotency key.
+      `appointment-${crypto.randomUUID()}`;
   const intake = {
     clientIntakeId: intakeId,
     requesterUserId: userId,
@@ -920,7 +922,7 @@ async function escalationOwnershipTx(
     where: { userId, organizationId: prior.organizationId, status: "ACTIVE" },
     select: { role: true },
   });
-  return member && hasOrgPermission(member.role, "supportCases.billing.manage")
+  return member && hasOrgPermission(member, "supportCases.billing.manage")
     ? "ORG_BILLING"
     : prior.ownershipScope;
 }
@@ -972,6 +974,8 @@ async function escalate(
           take: 6,
         })
       ).reverse();
+      const supportSubject =
+        ctx.planTitle ?? `${planTypeWord(ctx.appointmentType)} appointment`;
       const description = escalationDescription(
         priorTurns,
         turn,
@@ -992,7 +996,7 @@ async function escalate(
           status: "ESCALATED",
           activeChannel: "HUMAN",
           currentNodeId: null,
-          title: `Support for ${ctx.planTitle ?? `${ctx.appointmentType.toLowerCase()} appointment`}`,
+          title: `Support for ${supportSubject}`,
           description,
           issueType: issueTypeForReason(effectiveReason),
           priority: handoffPriority(prior, priority, urgent),

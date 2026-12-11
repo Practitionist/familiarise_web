@@ -15,25 +15,25 @@ Two rules decide who gets what from a sponsored booking. A **rate card** splits 
 
 The split depends on whether the expert settles through a host organisation.
 
-| Case                                                                             | Platform cut                           | Organisation share                       | Expert share               |
-| -------------------------------------------------------------------------------- | -------------------------------------- | ---------------------------------------- | -------------------------- |
-| Independent expert (no `ACTIVE` `EXPERT` membership at a `canHost` organisation) | The payment's stamped `platformFeeBps` | none                                     | the rest                   |
-| Expert at a host organisation, `payoutRecipient = SELF`                          | The resolved rate card's `platformBps` | The card's `orgBps`                      | The card's `consultantBps` |
-| Expert at a host organisation, `payoutRecipient = ORGANIZATION` (salaried)       | The card's `platformBps`               | The card's `orgBps` plus `consultantBps` | none                       |
-| Plan owned by an organisation with no expert split                               | The org-scoped card's `platformBps`    | The rest                                 | none                       |
+| Case                                                                             | Platform cut                           | Organisation share                   | Expert share           |
+| -------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------ | ---------------------- |
+| Independent expert (no `ACTIVE` `EXPERT` membership at a `canHost` organisation) | The payment's stamped `platformFeeBps` | none                                 | the rest               |
+| Expert at a host organisation, `payoutRecipient = SELF`                          | The resolved rate card's `platformBps` | The card's `orgBps`                  | The card's `expertBps` |
+| Expert at a host organisation, `payoutRecipient = ORGANIZATION` (salaried)       | The card's `platformBps`               | The card's `orgBps` plus `expertBps` | none                   |
+| Plan owned by an organisation with no expert split                               | The org-scoped card's `platformBps`    | The rest                             | none                   |
 
 The stamped `platformFeeBps` comes from the latest approved `PlatformFeeSchedule` (`readActiveFeeSchedule`, `lib/payments/pricing/platform-fee.ts`): `marketplaceBps` for a marketplace sale and `ownLinkBps` for an expert's own link. It is stamped on the `Payment` at checkout by `resolveCheckoutAttribution`, so a later schedule change never rewrites a sale. When no schedule has been approved the fallback is 20 % (`PAYOUT_CONSTANTS.PLATFORM_FEE_PERCENTAGE`), not a fixed rule. A new schedule needs a different admin to approve it, or the single active admin once it is 24 hours old (`feeScheduleApprovalRefusal`, `SELF_APPROVAL_WAIT_MS`). A host organisation's rate card, not the stamped figure, sets the cut for a host-organisation expert. See [checkout and pricing](../10-money-in/01-checkout-and-pricing.md) for how the fee interacts with discounts and referral credit.
 
 ## The rate card
 
-A `RateCard` holds three basis-point numbers that sum to 10,000: `platformBps`, `orgBps`, `consultantBps`. It is owned by an organisation (`ownerOrgId`) or by one contract (`ownerContractId`), and optionally narrowed to a plan type (`planType`) or one plan (`planId`). Basis points are integers, so there is no float drift.
+A `RateCard` holds three basis-point numbers that sum to 10,000: `platformBps`, `orgBps`, `expertBps`. It is owned by an organisation (`ownerOrgId`) or by one contract (`ownerContractId`), and optionally narrowed to a plan type (`planType`) or one plan (`planId`). Basis points are integers, so there is no float drift.
 
 | Rule                                                                                                                     | Enforcer                                                                                                                                                                                                                                                                    |
 | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The three numbers are non-negative and sum to exactly 10,000                                                             | `rate_card_bps_sum_is_whole` CHECK (`prisma/sql/check-constraints.sql`)                                                                                                                                                                                                     |
 | A card is never edited. A change closes the old card (`effectiveTo = now`) and inserts a new one in the same transaction | `bumpRateCard` (`lib/api/organizations/rate-card.ts`)                                                                                                                                                                                                                       |
 | At most one open card per scope                                                                                          | `rate_card_one_open_window`, a partial unique index declared `NULLS NOT DISTINCT` over owner, contract, plan type and plan; the POST route also runs the bump at Serializable isolation with a retry, and a residual collision answers 409 `RATE_CARD_OPEN_WINDOW_CONFLICT` |
-| A booking is split on the card that was effective at the payment's creation time, snapshotted onto the earnings row      | `resolveEffectiveRateCard` is called with `at = payment.createdAt`; the earnings rows store `platformBpsApplied`, `orgBpsApplied`, `consultantBpsApplied`                                                                                                                   |
+| A booking is split on the card that was effective at the payment's creation time, snapshotted onto the earnings row      | `resolveEffectiveRateCard` is called with `at = payment.createdAt`; the earnings rows store `platformBpsApplied`, `orgBpsApplied`, `expertBpsApplied`                                                                                                                       |
 
 **Resolution order** (`resolveEffectiveRateCard`), most specific first:
 
@@ -54,11 +54,11 @@ Which of these a settling booking can reach depends on one setting. Settlement a
 
 ```
 platformFee     = floor(gross x platformBps / 10000)
-consultantShare = floor(gross x consultantBps / 10000)
+consultantShare = floor(gross x expertBps / 10000)
 orgShare        = gross - platformFee - consultantShare
 ```
 
-For a salaried expert the organisation absorbs the consultant slice, and the persisted basis points say so (`orgBps + consultantBps`, `consultantBps = 0`). If a malformed card ever yields a negative organisation share, the split clamps it to zero and gives the remainder to the expert, and reports to Sentry; the CHECK above makes that unreachable for a card created today.
+For a salaried expert the organisation absorbs the consultant slice, and the persisted basis points say so (`orgBps + expertBps`, `expertBps = 0`). If a malformed card ever yields a negative organisation share, the split clamps it to zero and gives the remainder to the expert, and reports to Sentry; the CHECK above makes that unreachable for a card created today.
 
 Worked example, LearnPro Academy (seeded card 10 / 10 / 80) on a ₹8,000 session (800,000 paise):
 
@@ -74,11 +74,11 @@ The independent-expert path takes the stamped fee instead: Grace Anderson, an in
 
 **Cross-organisation bookings.** When the buyer organisation differs from the host (`Payment.organizationId` is not `hostOrganizationId`), the buyer's rail funds the debit and the host's card sets the split. Each collaborator on a multi-expert event resolves their own host organisation's card without the seller's contract scope, so one tenant's contract never selects another tenant's card.
 
-**The earnings rows are caches.** `ConsultantEarnings` and `OrganizationEarnings` carry the amounts and the applied basis points, so payout reads one row instead of re-summing the journal. The reconciler asserts that the cached amounts equal the booking journal's `PLATFORM_FEE`, `CONSULTANT_PAYABLE` and `ORG_PAYABLE` credits (`EARNINGS_LEDGER_DRIFT`). `OrganizationEarnings` is unique on `(paymentId, organizationId, consultantProfileId, role, cycleOrdinal)`, which lets several experts of one host organisation earn from one group session and gives each recurring subscription cycle its own row.
+**The earnings rows are caches.** `ConsultantEarnings` and `OrganizationEarnings` carry the amounts and the applied basis points, so payout reads one row instead of re-summing the journal. The reconciler asserts that the cached amounts equal the booking journal's `PLATFORM_FEE`, `EXPERT_PAYABLE` and `ORG_PAYABLE` credits (`EARNINGS_LEDGER_DRIFT`). `OrganizationEarnings` is unique on `(paymentId, organizationId, expertProfileId, role, cycleOrdinal)`, which lets several experts of one host organisation earn from one group session and gives each recurring subscription cycle its own row.
 
 ## Overage: when a booking passes the cap
 
-A programme caps how much it sponsors per cycle: a `LICENSED_SEAT` programme by engagements (`coveredEngagementsPerCycle`), a `CREDIT_POOL` programme by money (`creditBudgetPerCycle`, one credit equals ₹1). What happens past the cap is the programme's `OverageBehavior`.
+A programme caps how much it sponsors per cycle: a `LICENSED_SEAT` programme by engagements (`coveredEngagementsPerCycle`), a `CREDIT_POOL` programme by money (`creditBudgetPaise`). What happens past the cap is the programme's `OverageBehavior`.
 
 `computeOverage` (`lib/payments/billing/overage.ts`) is a pure function shared by the pre-checkout preview and the at-checkout recorder, so the two cannot disagree:
 
@@ -127,7 +127,7 @@ stateDiagram-v2
 
 ### A member who never pays
 
-A `PENDING` member overage counts toward the per-cycle ceiling, so two jobs retire it (both are in [scheduled jobs](../70-operations/01-scheduled-jobs.md)). `sweep-abandoned-overage-charges` fails a side charge whose order was never started after 7 days, silently, to free the ceiling. `timeout-member-overages` fails any member overage still unpaid after 14 days, stamps `chargeTimedOutAt` and tells the member. Both restore the carved base to the parent in the same transaction as the `FAILED` claim (`restoreOverageBaseCarve`): back onto the `INVOICE_ACCRUAL` leg, or onto the `WALLET` leg with a fresh `walletDebit` and, once the parent's booking journal has posted, `Dr WALLET / Cr DISCOUNT` under `overage-restore:<overageEventId>`; the part the wallet no longer holds debits `ORG_RECEIVABLE` instead of `WALLET`. A retry or a late capture carves it back out (`recarveOverageBase`): the wallet-covered part leaves the `WALLET` leg and returns to the wallet, and the receivable is cancelled under `overage-recarve:<overageEventId>`, or credited to the wallet where a top-up already settled it; a `LICENSE` parent has nothing to take back. They cannot both take a row, because a failed event no longer matches `PENDING`. If the carved base cannot be restored because the parent was invoiced meanwhile, or because the parent is on `LICENSE` (whose earnings then stay held), an admin settles the overage to the organisation with `POST /api/admin/organizations/[orgId]/overages/[overageEventId]/settle-to-org` (priced at base + surcharge + GST for the second-admin rule), which accrues it to the organisation's next rollup and releases the parent's hold.
+A `PENDING` member overage counts toward the per-cycle ceiling, so two jobs retire it (both are in [scheduled jobs](../70-operations/01-scheduled-jobs.md)). `sweep-abandoned-overage-charges` fails a side charge whose order was never started after 7 days, silently, to free the ceiling. `timeout-member-overages` fails any member overage still unpaid after 14 days, stamps `chargeTimedOutAt` and tells the member. Both restore the carved base to the parent in the same transaction as the `FAILED` claim (`restoreOverageBaseCarve`): back onto the `INVOICE_ACCRUAL` leg, or onto the `WALLET` leg with a fresh `walletDebit` and, once the parent's booking journal has posted, `Dr WALLET / Cr DISCOUNT` under `overage-restore:<overageEventId>`; the part the wallet no longer holds debits `ORG_RECEIVABLE` instead of `WALLET`. A retry or a late capture carves it back out (`recarveOverageBase`), also from a booking on a draft invoice, which then has to be cancelled and generated again: the wallet-covered part leaves the `WALLET` leg and returns to the wallet, and the receivable is cancelled under `overage-recarve:<overageEventId>`, or credited to the wallet where a top-up already settled it; a `LICENSE` parent has nothing to take back. They cannot both take a row, because a failed event no longer matches `PENDING`. If the carved base cannot be restored because the parent was invoiced meanwhile, or because the parent is on `LICENSE` (whose earnings then stay held), an admin settles the overage to the organisation with `POST /api/admin/organizations/[orgId]/overages/[overageEventId]/settle-to-org` (priced at base + surcharge + GST for the second-admin rule), which accrues it to the organisation's next rollup and releases the parent's hold.
 
 ## Where in code
 

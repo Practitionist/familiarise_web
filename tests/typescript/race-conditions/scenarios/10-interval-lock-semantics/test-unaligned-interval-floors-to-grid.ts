@@ -26,7 +26,10 @@ import {
   sharedAtoms,
   utcInterval,
 } from "../../utilities/interval-helpers.js";
-import { generateConsultantId, generateUserId } from "../../utilities/fixtures.js";
+import {
+  generateConsultantId,
+  generateUserId,
+} from "../../utilities/fixtures.js";
 import type { BookingResult, TestConfig } from "../../utilities/types.js";
 
 async function runTest() {
@@ -67,13 +70,13 @@ async function runTest() {
   const results: BookingResult[] = await Promise.all([
     attemptIntervalLock({
       userId: generateUserId(1),
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       interval: unaligned,
       barrier,
     }),
     attemptIntervalLock({
       userId: generateUserId(2),
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       interval: aligned,
       barrier,
     }),
@@ -87,7 +90,9 @@ async function runTest() {
     assertionResult(
       "unaligned-start-floors-to-10-00",
       unalignedAtoms.length === 2 &&
-        unalignedAtoms.every((iso, index) => iso === expectedUnalignedAtoms[index]),
+        unalignedAtoms.every(
+          (iso, index) => iso === expectedUnalignedAtoms[index],
+        ),
       `${unaligned.label} covers [${unalignedAtoms.join(", ")}]`,
     ),
     assertionResult(

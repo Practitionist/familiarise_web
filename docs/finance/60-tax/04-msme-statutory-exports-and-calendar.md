@@ -24,15 +24,15 @@ Section 43B(h) of the Income-tax Act lets an expense owed to a micro or small en
 
 The 15 and 45 days are a hard ceiling that a longer payment term cannot extend. The agreement flag defaults to false, so a forgotten flag errs toward the shorter deadline rather than toward a tax disallowance. The status comes from the consultant's profile (`msmeStatus`, `writtenAgreementWithFamiliarise`) or the organisation's MSME information, not from the buyer. `isValidUdyamNumber` checks the registration number format `UDYAM-XX-NN-NNNNNNN`.
 
-Both payout models stamp the deadline when the payout is created, through `resolvePayoutMsmeDeadline` (`lib/payments/payouts/shared-lifecycle.ts`): `mustPayByDate` on `ConsultantPayout` and on `OrganizationPayout`. The date counts from the moment the payout is created (the call time inside the creating transaction), and a payee with no status is treated as `NONE`, so every payout has a deadline.
+Both payout models stamp the deadline when the payout is created, through `resolvePayoutMsmeDeadline` (`lib/payments/payouts/shared-lifecycle.ts`): `mustPayByAt` on `ConsultantPayout` and on `OrganizationPayout`. The date counts from the moment the payout is created (the call time inside the creating transaction), and a payee with no status is treated as `NONE`, so every payout has a deadline.
 
-For example, LearnPro Academy declares itself a small enterprise with a written agreement. A payout created on 2026-10-20 gets `mustPayByDate` 2026-12-04, 45 days later. Without the agreement it would be 2026-11-04. A payee with status `NONE` would get 2026-12-19.
+For example, LearnPro Academy declares itself a small enterprise with a written agreement. A payout created on 2026-10-20 gets `mustPayByAt` 2026-12-04, 45 days later. Without the agreement it would be 2026-11-04. A payee with status `NONE` would get 2026-12-19.
 
 ### The alert job
 
 `msme-payment-alerts` (`jobs/compliance/msme-payment-alerts.ts`) runs once a day. The ticker fires it in a one-hour window from 03:00 UTC at the :45 slot, 03:45 UTC or 09:15 IST. It is one slot on purpose: the digest email is not idempotent, so it must not repeat.
 
-1. It reads consultant and organisation payouts that are not COMPLETED and whose `mustPayByDate` falls within the next 5 days or has passed, earliest first, up to 21 rows per rail.
+1. It reads consultant and organisation payouts that are not COMPLETED and whose `mustPayByAt` falls within the next 5 days or has passed, earliest first, up to 21 rows per rail.
 2. If any exist, it sends a compliance alert through the notification service to every administrator, an email to the same people, and a direct email to `COMPLIANCE_ALERT_EMAIL` (a constant in `lib/company.ts`) when that address is not already an administrator. The link goes to the Compliance page in the back office, tab `msme`.
 3. It logs a structured line, `msme.payout.at_risk`, with the count.
 

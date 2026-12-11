@@ -6,15 +6,9 @@
 // listed under "Waiting on them" as "Checkout in progress" with no action, and
 // no requests-to-answer count includes it; a paid one is a real request.
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    consultation: { findMany: jest.fn(), count: jest.fn() },
-    subscription: { findMany: jest.fn(), count: jest.fn() },
-    trial: { findMany: jest.fn(), count: jest.fn() },
-    membership: { findMany: jest.fn() },
-  },
-}));
+jest.mock("../../lib/prisma", () =>
+  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
+);
 
 import prisma from "@/lib/prisma";
 import { ANSWERABLE_CONSULTATION } from "@/lib/booking/request-cohort";
@@ -61,7 +55,7 @@ const inFlight = {
     durationInHours: 1,
     pricePaise: 150000,
     priceCurrency: "INR",
-    consultantProfile: person(CP, "Asha Rao"),
+    expertProfile: person(CP, "Asha Rao"),
   },
   requestedBy: person("ce-9", "Dev Patel"),
   appointment: {
@@ -78,7 +72,7 @@ const inFlight = {
         deletedAt: null,
       },
     ],
-    payment: [
+    payments: [
       {
         id: "p-checkout",
         amountPaise: 150000,
@@ -109,7 +103,7 @@ beforeEach(() => {
   m.consultation.findMany.mockImplementation(consultations.findMany);
   m.consultation.count.mockImplementation(consultations.count);
   const empty = serve([]);
-  for (const model of ["subscription", "trial"]) {
+  for (const model of ["mentorship", "trial"]) {
     m[model].findMany.mockImplementation(empty.findMany);
     m[model].count.mockImplementation(empty.count);
   }
@@ -134,13 +128,13 @@ describe("direct checkout holds", () => {
     }
     // A paid checkout still needs its first cycle placed, so it stays a request.
     expect(ANSWERABLE_CONSULTATION.OR).toContainEqual({
-      appointment: { payment: { some: { paymentStatus: "SUCCEEDED" } } },
+      appointment: { payments: { some: { paymentStatus: "SUCCEEDED" } } },
     });
   });
 
   it("lists the hold as Checkout in progress, waiting on them, with no action", async () => {
     const { rows, meta } = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "consultation",
       sort: "priority",
       page: 1,
@@ -153,11 +147,10 @@ describe("direct checkout holds", () => {
     });
     expect(row.deadline).toEqual(row.checkoutHold?.expiresAt);
     expect(row.bucket).toBe("waiting-on-them");
-    const presentation = deriveBookingPresentation(
-      row.presentation,
-      "CONSULTANT",
-      { viewerZone: "UTC", now: NOW },
-    );
+    const presentation = deriveBookingPresentation(row.presentation, "EXPERT", {
+      viewerZone: "UTC",
+      now: NOW,
+    });
     expect(rowActions(row, presentation)).toEqual({
       primary: null,
       secondary: [],
@@ -169,7 +162,7 @@ describe("direct checkout holds", () => {
   });
 
   it("the to-answer count never reads the hold source", async () => {
-    await countRequestsToAnswer({ consultantProfileId: CP });
+    await countRequestsToAnswer({ expertProfileId: CP });
     for (const [{ where }] of m.consultation.count.mock.calls) {
       expect(JSON.stringify(where)).not.toContain(
         '"bookingSource":"DIRECT_CHECKOUT"',
@@ -199,7 +192,7 @@ describe("approving a request's own times", () => {
           endsAt: new Date(hoursAhead(48).getTime() + minutes * 60_000),
         },
       ],
-      payment: [],
+      payments: [],
     },
   });
 
@@ -211,7 +204,7 @@ describe("approving a request's own times", () => {
       m.consultation.findMany.mockImplementation(one.findMany);
       m.consultation.count.mockImplementation(one.count);
       const { rows } = await readRequestsInbox({
-        consultantProfileId: CP,
+        expertProfileId: CP,
         type: "consultation",
         sort: "priority",
         page: 1,
@@ -221,7 +214,7 @@ describe("approving a request's own times", () => {
       expect(isDialogFreeApproval(row)).toBe(true);
       const presentation = deriveBookingPresentation(
         row.presentation,
-        "CONSULTANT",
+        "EXPERT",
         { viewerZone: "UTC", now: NOW },
       );
       expect(rowActions(row, presentation).primary).toEqual({

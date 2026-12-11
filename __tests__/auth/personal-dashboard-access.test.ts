@@ -39,14 +39,14 @@ beforeEach(() => mockGetSession.mockReset());
 
 describe("requirePersonalProfileAccess", () => {
   it("lets a learner open their own consultee profile", async () => {
-    session({ role: "CONSULTEE", consulteeProfileId: "ce1" });
+    session({ role: "LEARNER", learnerProfileId: "ce1" });
     await expect(
       requirePersonalProfileAccess("consultee", "ce1"),
     ).resolves.toEqual({ userId: "u1", isInspecting: false });
   });
 
   it("lets an expert open their own consultant profile", async () => {
-    session({ role: "CONSULTANT", consultantProfileId: "ca1" });
+    session({ role: "CONSULTANT", expertProfileId: "ca1" });
     await expect(
       requirePersonalProfileAccess("consultant", "ca1"),
     ).resolves.toEqual({ userId: "u1", isInspecting: false });
@@ -63,21 +63,21 @@ describe("requirePersonalProfileAccess", () => {
   );
 
   it("does not mark an operator opening their own profile as inspecting", async () => {
-    session({ role: "ADMIN", consulteeProfileId: "ce1" });
+    session({ role: "ADMIN", learnerProfileId: "ce1" });
     await expect(
       requirePersonalProfileAccess("consultee", "ce1"),
     ).resolves.toEqual({ userId: "u1", isInspecting: false });
   });
 
   it("sends a non-owner back to the dashboard router", async () => {
-    session({ role: "CONSULTEE", consulteeProfileId: "ce1" });
+    session({ role: "LEARNER", learnerProfileId: "ce1" });
     await expect(
       requirePersonalProfileAccess("consultee", "ce2"),
     ).rejects.toThrow("REDIRECT /dashboard");
   });
 
   it("does not accept the other profile kind's id as ownership", async () => {
-    session({ role: "CONSULTANT", consultantProfileId: "ca1" });
+    session({ role: "CONSULTANT", expertProfileId: "ca1" });
     await expect(
       requirePersonalProfileAccess("consultee", "ca1"),
     ).rejects.toThrow("REDIRECT /dashboard");
@@ -91,7 +91,7 @@ describe("requirePersonalProfileAccess", () => {
   });
 
   it("refuses a banned session even for the owner", async () => {
-    session({ role: "CONSULTEE", consulteeProfileId: "ce1", banned: true });
+    session({ role: "LEARNER", learnerProfileId: "ce1", banned: true });
     await expect(
       requirePersonalProfileAccess("consultee", "ce1"),
     ).rejects.toThrow("REDIRECT /auth/signin");

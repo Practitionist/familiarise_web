@@ -63,12 +63,10 @@ const ACHIEVEMENT_TEMPLATES: {
 export async function createAchievements(
   consultants: UserWithProfiles[],
 ): Promise<void> {
-  console.log(
-    `Creating achievements for ${consultants.length} consultants...`,
-  );
+  console.log(`Creating achievements for ${consultants.length} consultants...`);
 
   for (const consultant of consultants) {
-    if (!consultant.consultantProfile) continue;
+    if (!consultant.expertProfile) continue;
 
     try {
       const numAchievements = faker.number.int({ min: 1, max: 3 });
@@ -80,7 +78,7 @@ export async function createAchievements(
       for (const template of selectedTemplates) {
         await prisma.achievement.create({
           data: {
-            consultantProfileId: consultant.consultantProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: template.title,
             description: faker.lorem.sentence(),
             url: template.urlTemplate

@@ -13,12 +13,15 @@
 --
 -- Statements are separated by `-- SPLIT` because Prisma's $executeRawUnsafe runs a
 -- single statement per call (extended protocol); the apply script splits on it.
+--
+-- Every function pins `SET search_path = public, pg_temp`, so its bare names
+-- resolve in public and a session temp table can never stand in for them.
 
 DROP TRIGGER IF EXISTS ledger_txn_balanced ON "LedgerEntry";
 -- SPLIT
 CREATE OR REPLACE FUNCTION assert_ledger_txn_balanced() RETURNS trigger AS $$
 DECLARE
-  txn_id text;
+  txn_id uuid;
   imbalance bigint;
 BEGIN
   txn_id := COALESCE(NEW."transactionId", OLD."transactionId");
@@ -35,7 +38,7 @@ BEGIN
   END IF;
   RETURN NULL;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 CREATE CONSTRAINT TRIGGER ledger_txn_balanced
   AFTER INSERT OR UPDATE OR DELETE ON "LedgerEntry"
@@ -54,7 +57,7 @@ CREATE OR REPLACE FUNCTION assert_ledger_entry_immutable() RETURNS trigger AS $$
 BEGIN
   RAISE EXCEPTION 'LedgerEntry % is immutable (% refused)', OLD."id", TG_OP;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 CREATE TRIGGER ledger_entry_immutable
   BEFORE UPDATE OR DELETE ON "LedgerEntry"
@@ -67,7 +70,7 @@ CREATE OR REPLACE FUNCTION assert_ledger_transaction_immutable() RETURNS trigger
 BEGIN
   RAISE EXCEPTION 'LedgerTransaction % is immutable (% refused)', OLD."id", TG_OP;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 CREATE TRIGGER ledger_transaction_immutable
   BEFORE UPDATE OR DELETE ON "LedgerTransaction"

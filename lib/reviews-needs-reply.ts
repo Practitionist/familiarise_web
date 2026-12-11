@@ -10,11 +10,15 @@ export const NEEDS_REPLY_WHERE = {
     { replyBody: null },
     { replyDeletedAt: { not: null }, replyRemovedBy: "AUTHOR" },
   ],
-} satisfies Prisma.ConsultantReviewWhereInput;
+} satisfies Prisma.ExpertReviewWhereInput;
 
 /** Live reviews of this consultant still awaiting their reply. */
 export function countReviewsNeedingReply(consultantProfileId: string) {
-  return prisma.consultantReview.count({
-    where: { consultantProfileId, deletedAt: null, ...NEEDS_REPLY_WHERE },
+  return prisma.expertReview.count({
+    where: {
+      expertProfileId: consultantProfileId,
+      deletedAt: null,
+      ...NEEDS_REPLY_WHERE,
+    },
   });
 }

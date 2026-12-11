@@ -99,7 +99,7 @@ export interface ResolveScopeContext {
    * `null` means the org row is gone, and is refused like DEACTIVATED.
    */
   orgStatus?: OrgStatus | null;
-  /** Top-level UserRole — used to gate `?orgScope=all`. */
+  /** Top-level PlatformRole — used to gate `?orgScope=all`. */
   userRole: string | null | undefined;
   /** Caller's user id — needed to build the `orgMember` downgrade below. */
   userId: string;
@@ -201,7 +201,7 @@ export function resolveOrgScope(ctx: ResolveScopeContext): ScopeResolution {
   // Below that bar the request still has an honest answer — "my own rows in
   // this org" — so it downgrades to `orgMember` rather than 403ing. That is
   // what a learner passing their own org id actually means.
-  if (!hasOrgPermission(membership.role, "operations.read")) {
+  if (!hasOrgPermission(membership, "operations.read")) {
     return {
       ok: true,
       scope: { kind: "orgMember", orgId, userId: ctx.userId },

@@ -90,7 +90,7 @@ const txStub = {
     findFirst: buyerConflictFindFirst,
     update: jest.fn(),
   },
-  consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
   appointmentParticipant: {
     createMany: participantCreateMany,
     updateMany: participantUpdateMany,
@@ -102,7 +102,7 @@ const txStub = {
         id: `part-${i}`,
         appointmentId: "appt",
         userId: "user",
-        role: "CONSULTEE",
+        role: "LEARNER",
       }));
     },
     findMany: jest.fn().mockResolvedValue([]),
@@ -117,7 +117,10 @@ const txStub = {
   webinar: { findUnique: webinarFindUnique, updateMany: webinarUpdateMany },
   class: { findUnique: classFindUnique, updateMany: classUpdateMany },
   bookingStatusHistory: { createMany: jest.fn(), create: historyCreate },
-  paymentLeg: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+  paymentLeg: {
+    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    findMany: jest.fn().mockResolvedValue([{ source: "CARD" }]),
+  },
   bookingUtilization: { findUnique: bookingUtilizationFindUnique },
 };
 
@@ -283,7 +286,7 @@ function pendingSeatPayment(over: Record<string, unknown> = {}) {
       id: BUYER,
       email: "b@x.com",
       name: "Buyer",
-      consulteeProfile: { id: "consultee-1" },
+      learnerProfile: { id: "consultee-1" },
     },
     ...over,
   };
@@ -293,7 +296,7 @@ function liveWebinarAppointment() {
   return {
     id: APPOINTMENT,
     consultation: null,
-    subscription: null,
+    mentorship: null,
     class: null,
     webinar: { id: WEBINAR },
   };
@@ -307,7 +310,7 @@ function liveWebinarRow(over: Record<string, unknown> = {}) {
     maxParticipants: null,
     webinarPlan: {
       maxParticipants: 10,
-      consultantProfile: { userId: "host-1" },
+      expertProfile: { userId: "host-1" },
     },
     appointment: {
       id: APPOINTMENT,
@@ -325,7 +328,7 @@ function liveClassRow(over: Record<string, unknown> = {}) {
     maxParticipants: null,
     classPlan: {
       maxParticipants: 10,
-      consultantProfile: { userId: "host-1" },
+      expertProfile: { userId: "host-1" },
     },
     appointment: {
       id: APPOINTMENT,
@@ -545,7 +548,7 @@ describe("a capture whose seat is not there any more", () => {
     appointmentFindUnique.mockResolvedValue({
       id: APPOINTMENT,
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: { id: "class-1" },
     });
@@ -571,7 +574,7 @@ describe("a capture that lands when checkout would no longer sell the seat", () 
   const classAppointment = {
     id: APPOINTMENT,
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: { id: "class-1" },
   };
@@ -757,7 +760,7 @@ describe("a capture the gateway took while the seat's hold was live", () => {
   const classAppointment = {
     id: APPOINTMENT,
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: { id: "class-1" },
   };
@@ -932,7 +935,7 @@ describe("a failed attempt on a lapsed hold that loses its compare-and-set", () 
           id: APPOINTMENT,
           appointmentType: "WEBINAR",
           consultation: null,
-          subscription: null,
+          mentorship: null,
         },
       }),
     );
@@ -1134,7 +1137,10 @@ describe("a capture whose order was never written onto its row", () => {
           currency: "INR",
         };
       return adopted
-        ? pendingSeatPayment({ id: "pay-premint", paymentIntent: ORDER })
+        ? pendingSeatPayment({
+            id: "0190a000-0000-7000-8000-000000000001",
+            paymentIntent: ORDER,
+          })
         : null;
     });
   }
@@ -1146,7 +1152,7 @@ describe("a capture whose order was never written onto its row", () => {
     rows(PRE_MINT);
     fetchRazorpayOrder.mockResolvedValue({
       ...GENUINE,
-      notes: { familiarisePaymentId: "pay-premint" },
+      notes: { familiarisePaymentId: "0190a000-0000-7000-8000-000000000001" },
     });
 
     const outcome = await handlePaymentSuccess(ORDER, WEBINAR_METADATA, 10000);
@@ -1154,7 +1160,11 @@ describe("a capture whose order was never written onto its row", () => {
     expect(outcome).toBe("confirmed");
     expect(fetchRazorpayOrder).toHaveBeenCalledWith(ORDER);
     expect(paymentUpdateMany).toHaveBeenCalledWith({
-      where: { id: "pay-premint", paymentIntent: PRE_MINT, amountPaise: 10000 },
+      where: {
+        id: "0190a000-0000-7000-8000-000000000001",
+        paymentIntent: PRE_MINT,
+        amountPaise: 10000,
+      },
       data: { paymentIntent: ORDER },
     });
   });
@@ -1162,7 +1172,10 @@ describe("a capture whose order was never written onto its row", () => {
   it("ignores client-forged payment notes naming another user's pre-mint row", async () => {
     rows(PRE_MINT);
     fetchRazorpayOrder.mockResolvedValue({ ...GENUINE, notes: {} });
-    const forged = { ...WEBINAR_METADATA, familiarisePaymentId: "pay-premint" };
+    const forged = {
+      ...WEBINAR_METADATA,
+      familiarisePaymentId: "0190a000-0000-7000-8000-000000000001",
+    };
 
     await expect(handlePaymentSuccess(ORDER, forged, 10000)).rejects.toThrow(
       "Payment record not found",
@@ -1175,7 +1188,7 @@ describe("a capture whose order was never written onto its row", () => {
     fetchRazorpayOrder.mockResolvedValue({
       ...GENUINE,
       amount: 100,
-      notes: { familiarisePaymentId: "pay-premint" },
+      notes: { familiarisePaymentId: "0190a000-0000-7000-8000-000000000001" },
     });
 
     await expect(
@@ -1189,7 +1202,7 @@ describe("a capture whose order was never written onto its row", () => {
     fetchRazorpayOrder.mockResolvedValue({
       ...GENUINE,
       currency: "USD",
-      notes: { familiarisePaymentId: "pay-premint" },
+      notes: { familiarisePaymentId: "0190a000-0000-7000-8000-000000000001" },
     });
 
     await expect(
@@ -1203,7 +1216,7 @@ describe("a capture whose order was never written onto its row", () => {
     paymentUpdateMany.mockResolvedValue({ count: 0 });
     fetchRazorpayOrder.mockResolvedValue({
       ...GENUINE,
-      notes: { familiarisePaymentId: "pay-premint" },
+      notes: { familiarisePaymentId: "0190a000-0000-7000-8000-000000000001" },
     });
 
     await expect(
@@ -1215,7 +1228,7 @@ describe("a capture whose order was never written onto its row", () => {
     rows("order_someone_else");
     fetchRazorpayOrder.mockResolvedValue({
       ...GENUINE,
-      notes: { familiarisePaymentId: "pay-premint" },
+      notes: { familiarisePaymentId: "0190a000-0000-7000-8000-000000000001" },
     });
 
     await expect(

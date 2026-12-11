@@ -46,8 +46,8 @@ describe("POST /api/user is gone", () => {
 });
 
 describe("consultant statutory PII is never returned by a bare include", () => {
-  // ConsultantProfile carries panNumber, ibanOrAccount, swiftBic, udyamNumber
-  // and tdsLowerRateCert. A Prisma `include:` returns all of them; only a
+  // ExpertProfile carries udyamNumber, MSME status and residency. A Prisma
+  // `include:` returns all of them; only a
   // `select:` allowlist keeps them out. This is the #946 bug class.
   const ROUTES = [
     "app/api/user/reviews/route.ts",
@@ -65,8 +65,8 @@ describe("consultant statutory PII is never returned by a bare include", () => {
     // Either the scalar allowlist itself or `publicReviewSelect`, which is
     // built on it (asserted below) and is the whole-review allowlist.
     expect(src).toMatch(/consultantPublicScalars|publicReviewSelect/);
-    expect(src).not.toMatch(/consultantProfile: true/);
-    expect(src).not.toMatch(/consultantProfile: \{\s*\n\s*include:/);
+    expect(src).not.toMatch(/expertProfile: true/);
+    expect(src).not.toMatch(/expertProfile: \{\s*\n\s*include:/);
   });
 
   it("publicReviewSelect is built on the scalar allowlist", () => {
@@ -77,8 +77,7 @@ describe("consultant statutory PII is never returned by a bare include", () => {
 
   // The plan reads. Two of these are PUBLIC (middleware.ts lists
   // /api/plans/classes and /api/plans/webinars), the rest answer any signed-in
-  // user; all six served the whole ConsultantProfile row until 2026-09-11. The
-  // write handlers in the same files still include the caller's OWN profile, so
+  // user. Write handlers in the same files include the caller's OWN profile, so
   // only the GET slice is asserted.
   const PLAN_READS = [
     "app/api/plans/classes/route.ts",
@@ -98,8 +97,8 @@ describe("consultant statutory PII is never returned by a bare include", () => {
     const next = src.indexOf("export async function", start + 1);
     const get = src.slice(start, next === -1 ? undefined : next);
     expect(get).toContain("planConsultantSelect");
-    expect(get).not.toMatch(/consultantProfile: true/);
-    expect(get).not.toMatch(/consultantProfile\s*:\s*\{\s*include\s*:/);
+    expect(get).not.toMatch(/expertProfile: true/);
+    expect(get).not.toMatch(/expertProfile\s*:\s*\{\s*include\s*:/);
   });
 
   it("the plan projection is built on the public allowlist", () => {

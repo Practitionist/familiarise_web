@@ -22,7 +22,7 @@ SELECT r.id, r."caseId", r."paymentId", r."amountPaise", r."decidedAt", r."decid
        r."voidedAt", f.id AS refund_id, f.status AS refund_status
 FROM "SupportFinancialRecommendation" r
 LEFT JOIN "Refund" f ON f.id = r."refundId"
-WHERE r.approved = true AND (f.id IS NULL OR f.status IN ('FAILED', 'CANCELLED'))
+WHERE r."isApproved" = true AND (f.id IS NULL OR f.status IN ('FAILED', 'CANCELLED'))
 ORDER BY r."decidedAt";
 ```
 
@@ -50,13 +50,13 @@ Also look for a refund keyed to the recommendation that is not yet linked: `SELE
 ```sql
 SELECT e."correlationId", e.context->>'owedPaise' AS owed_paise, e."createdAt",
        p."refundOwedKey", p."refundOwedPaise"
-FROM system_events e
-JOIN "Payment" p ON p.id = e.context->>'paymentId'
+FROM "SystemEvent" e
+JOIN "Payment" p ON p.id = (e.context->>'paymentId')::uuid
 WHERE e.category = 'PAYMENT' AND e."correlationId" LIKE 'owed-already-held:%'
   AND e."createdAt" >= now() - interval '180 days'
 ORDER BY e."createdAt";
 
-SELECT "consultantEarningsId", "organizationEarningsId", "releasedAt"
+SELECT "expertEarningsId", "organizationEarningsId", "releasedAt"
 FROM "EarningsHold"
 WHERE reason = 'OPERATOR' AND "sourceRef" = '<correlationId>';
 ```
@@ -77,7 +77,7 @@ WHERE reason = 'OPERATOR' AND "sourceRef" = '<correlationId>';
 
 ```sql
 SELECT e."correlationId", e."createdAt", e.context
-FROM system_events e
+FROM "SystemEvent" e
 WHERE e."correlationId" LIKE 'owed-already-held:%'
   AND (e.context->>'owedPaise' IS NULL OR e."createdAt" < now() - interval '180 days')
 ORDER BY e."createdAt";
@@ -262,7 +262,7 @@ curl -X POST -H "Authorization: Bearer $CRON_SECRET" "https://<host>/api/cleanup
 Expect 200 when clean, 500 when a row failed (the body lists `errors`), 409 when a run is in flight, and 503 in OFFLINE maintenance. Re-running is safe: every arm is idempotent per row and bounded. Recent runs:
 
 ```sql
-SELECT id, status, "startedAt", "endedAt", "durationMs", "triggeredBy", left("errorLog", 300)
+SELECT id, status, "startedAt", "endedAt", "durationMs", "trigger", "triggeredByUserId", left("errorLog", 300)
 FROM "SystemJobExecution" WHERE "jobName" = 'support-sla-sweep'
 ORDER BY "startedAt" DESC LIMIT 50;
 ```
@@ -271,12 +271,12 @@ ORDER BY "startedAt" DESC LIMIT 50;
 
 ## DDL end-phase checklist
 
-The support PRs left schema and sidecar changes for the owner to apply at the end, in one controlled window. This checklist is for that window. Do not run it from an agent. The legacy support tables were dropped by ad-hoc DDL through the Supabase MCP while production still read them, which broke the SLA sweep, the privacy export and the staff support metrics (#2271). Schema changes go through `prisma/schema.prisma`, the human-run `db:push` preflight and the sidecars ([`docs/prisma/README.md`](../prisma/README.md)); MCP DDL is only for an owner-approved emergency, and the `.claude/hooks/supabase-sql-gate.ts` hook stops every MCP write for the owner's approval.
+**Superseded on 12 December 2026.** The support schema and its constraints are in the migration history, and both projects were built from it, so this window will not recur; a later support schema change is a migration applied by `db-migrate.yml`. The checklist is kept as the record of the window. The support PRs left schema and sidecar changes for the owner to apply at the end, in one controlled window. Do not run it from an agent. The legacy support tables were dropped by ad-hoc DDL through the Supabase MCP while production still read them, which broke the SLA sweep, the privacy export and the staff support metrics (#2271). Schema changes go through `prisma/schema.prisma`, the human-run `db:push` preflight and the sidecars ([`docs/prisma/README.md`](../prisma/README.md)); MCP DDL is only for an owner-approved emergency, and the `.claude/hooks/supabase-sql-gate.ts` hook stops every MCP write for the owner's approval.
 
 1. **Stop the bleeding first.** Confirm production no longer queries the dropped legacy support tables (the stop-gap or promotion tracked in #2271). A failing `support-sla-sweep` with "table SupportTicket does not exist" means this step is not done.
 2. **Drift check, read-only.** `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`. Review every statement; nothing should drop a sidecar index.
-3. **Apply the schema** for the support columns and tables: recommendation `releaseSeat`, `voidedAt`, `voidedById`; `EarningsHoldReason.SUPPORT_CASE`; `SupportCase.legalHoldAt`; `SupportCaseDecision.supersedesDecisionId`; the event kinds `CHANNEL_CHANGED`, `LEGAL_HOLD_CHANGED`, `EVIDENCE_PURGED`; the tax issue types; and, from #2343, `SupportCaseChatAccess`, its enums, the four chat event kinds, `SAFETY_CONCERN` and `SupportCase.moderationReportId`. Use the exact SQL listed in each PR body.
-4. **Apply the sidecar** (`npm run db:sidecars`, which runs `scripts/db/apply-sidecars.ts --all` over `prisma/sql/*.sql`): the support constraints, indexes and triggers in [the schema reference](11-schema-and-invariants.md#sidecar-objects).
+3. **Apply the schema** for the support columns and tables: recommendation `releasesSeat`, `voidedAt`, `voidedById`; `EarningsHoldReason.SUPPORT_CASE`; `SupportCase.legalHoldAt`; `SupportCaseDecision.supersedesDecisionId`; the event kinds `CHANNEL_CHANGED`, `LEGAL_HOLD_CHANGED`, `EVIDENCE_PURGED`; the tax issue types; and, from #2343, `SupportCaseChatAccess`, its enums, the four chat event kinds, `SAFETY_CONCERN` and `SupportCase.moderationReportId`. Use the exact SQL listed in each PR body.
+4. **Apply the sidecar** (the replay of `prisma/sql/*.sql` that existed then): the support constraints, indexes and triggers in [the schema reference](11-schema-and-invariants.md#sidecar-objects).
 5. **Verify the sidecar.** `npx tsx scripts/ci/check-db-sidecars.ts` with `DATABASE_URL` pointing at the target (it checks that every named sidecar object is in the live catalog), then rerun the drift check and expect no support statements.
 6. **Bucket check.** The private `support-attachments` bucket exists with the 20 MiB limit and the allowed types (`ensureSupportEvidenceBucket()` in `lib/support/case-attachments.ts` re-applies them).
 7. **Smoke on preview.** A Razorpay test-mode support refund at or below ₹5,000 as STAFF; one above ₹25,000 with a second admin; a payout hold that blocks a payout and releases at resolution; one sweep run returning 200.

@@ -83,8 +83,8 @@ export const EMPTY_STATE: Record<InboxType, { title: string; body: string }> = {
 /** A paid plan whose week is done and whose next sessions await placing. */
 export const NEXT_CYCLE_BADGE = bookingStatusBadge(
   bookingStatus(
-    { kind: "SUBSCRIPTION", status: "APPROVED", planWait: "NEXT_CYCLE" },
-    "CONSULTANT",
+    { kind: "MENTORSHIP", status: "APPROVED", planWait: "NEXT_CYCLE" },
+    "EXPERT",
   ),
 );
 
@@ -113,7 +113,7 @@ export const RANKED_WINDOW_NOTE = (
 export const CHECKOUT_HOLD_BADGE = bookingStatusBadge(
   bookingStatus(
     { kind: "CONSULTATION", status: "PENDING", source: "DIRECT_CHECKOUT" },
-    "CONSULTANT",
+    "EXPERT",
   ),
 );
 export const CHECKOUT_HOLD_LINE =

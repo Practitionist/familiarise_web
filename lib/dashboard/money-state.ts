@@ -56,7 +56,7 @@ import {
 
 export type { HistoryEdgeInput, OpenRescheduleInput };
 
-export type Viewer = "CONSULTANT" | "CONSULTEE" | "ORG_ADMIN";
+export type Viewer = "EXPERT" | "LEARNER" | "ORG_ADMIN";
 
 // The tones moved to lib/ui/tone.ts (#1527); re-exported so importers keep working.
 export { TONE_CLASS, type Tone } from "@/lib/ui/tone";
@@ -258,7 +258,7 @@ export interface BookingPresentation {
   /**
    * #1675 — the header's one session-count story: "<held> of <plan> sessions
    * scheduled" once the plan size is known, else the bare held count. The
-   * header uses this for SUBSCRIPTION/CLASS instead of a second, conflicting
+   * header uses this for MENTORSHIP/CLASS instead of a second, conflicting
    * count next to the money line.
    */
   sessionProgress: string;
@@ -289,7 +289,7 @@ const toDateOrNull = (v: Date | string | null | undefined): Date | null =>
 // imported: that script loads Prisma.
 const REQUEST_HOLD_MS: Record<string, number> = {
   CONSULTATION: 48 * 60 * 60 * 1000,
-  SUBSCRIPTION: 30 * 24 * 60 * 60 * 1000,
+  MENTORSHIP: 30 * 24 * 60 * 60 * 1000,
 };
 
 /** The deadline a PENDING request's held slots release at. */
@@ -323,7 +323,7 @@ function allocationWait(
   paid: boolean,
   now: Date,
 ): "CYCLE_1" | "NEXT_CYCLE" | null {
-  if (normalizeStatus(input.appointmentType) !== "SUBSCRIPTION") return null;
+  if (normalizeStatus(input.appointmentType) !== "MENTORSHIP") return null;
   const status = normalizeStatus(input.request?.status);
   if (status === "PENDING" && paid && live.length === 0) return "CYCLE_1";
   const upcoming = live.some((o) => occurrenceEnd(o) >= now.getTime());
@@ -550,7 +550,7 @@ function deriveMoney(
 ): MoneyState {
   const c = input.names.consultant;
   const p = input.names.payer;
-  const you = viewer === "CONSULTEE";
+  const you = viewer === "LEARNER";
   const paid = input.payments.find((x) => x.paymentStatus === "SUCCEEDED");
   const pending = input.payments.find((x) => x.paymentStatus === "PENDING");
   // A gateway order that existed can still capture late, and that capture is
@@ -783,8 +783,8 @@ function deriveNext(
   const move = input.reschedule;
   if (booking === "BEING_MOVED" && move) {
     const counterparty =
-      (move.by === "REQUESTER" && viewer === "CONSULTANT") ||
-      (move.by === "CONSULTANT" && viewer === "CONSULTEE");
+      (move.by === "REQUESTER" && viewer === "EXPERT") ||
+      (move.by === "CONSULTANT" && viewer === "LEARNER");
     return counterparty
       ? {
           kind: "RESPOND_TO_MOVE",
@@ -793,7 +793,7 @@ function deriveNext(
         }
       : none;
   }
-  if (viewer === "CONSULTANT") {
+  if (viewer === "EXPERT") {
     if (booking === "REQUESTED")
       return { kind: "APPROVE_OR_DECLINE", label: "Approve", deadline };
     // #1775 — the deadline is the pay order's own clock (the live PENDING
@@ -820,7 +820,7 @@ function deriveNext(
       return { kind: "JOIN", label: "Join" };
     return none;
   }
-  if (viewer === "CONSULTEE") {
+  if (viewer === "LEARNER") {
     if (booking === "AWAITING_PAYMENT" && moneyState.state === "DUE") {
       const pending = input.payments.find((x) => x.paymentStatus === "PENDING");
       let amount = "";
@@ -889,7 +889,7 @@ function lapsedTimelineEvent(
     at: toDateOrNull(again.createdAt),
     actor: p,
     label:
-      viewer === "CONSULTEE" ? "You requested again" : `${p} requested again`,
+      viewer === "LEARNER" ? "You requested again" : `${p} requested again`,
     done: true,
   };
 }
@@ -907,8 +907,8 @@ function deriveTimeline(
   const c = input.names.consultant;
   const p = input.names.payer;
   const me = (name: string, isMe: boolean) => (isMe ? "you" : name);
-  const payer = me(p, viewer === "CONSULTEE");
-  const consultant = me(c, viewer === "CONSULTANT");
+  const payer = me(p, viewer === "LEARNER");
+  const consultant = me(c, viewer === "EXPERT");
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   // The timeline names when the booking was made, not the hold clock a move restarts.
   const requestedAt = toDateOrNull(
@@ -917,7 +917,7 @@ function deriveTimeline(
   const requested: TimelineEvent = {
     at: requestedAt,
     actor: p,
-    label: viewer === "CONSULTEE" ? "Requested (you)" : `Requested by ${p}`,
+    label: viewer === "LEARNER" ? "Requested (you)" : `Requested by ${p}`,
     done: true,
   };
   // "Approved" only when the history shows the expert approving a request.
@@ -990,7 +990,7 @@ function deriveTimeline(
   // A trial or a pay-first checkout is booked by the learner: no request, no approval.
   const booked: TimelineEvent = {
     ...requested,
-    label: viewer === "CONSULTEE" ? "Booked (you)" : `Booked by ${p}`,
+    label: viewer === "LEARNER" ? "Booked (you)" : `Booked by ${p}`,
   };
   const payFirst =
     normalizeStatus(input.appointmentType) === "TRIAL" ||
@@ -1182,7 +1182,7 @@ export function deriveBookingPresentation(
   );
   // Money in but nothing confirmed: rows still tentative, or a single-sitting
   // kind with no live row at all (a subscription/class allocates lazily).
-  const lazy = ["SUBSCRIPTION", "CLASS"].includes(
+  const lazy = ["MENTORSHIP", "CLASS"].includes(
     normalizeStatus(input.appointmentType),
   );
   const settled = !(

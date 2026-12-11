@@ -31,7 +31,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     $transaction: (...args: unknown[]) => transaction(...args),
     webinarPlan: { findUnique: jest.fn() },
-    consultantProfile: { findUnique: jest.fn() },
+    expertProfile: { findUnique: jest.fn() },
     webinar: { findFirst: jest.fn() },
     membership: {
       count: jest.fn(
@@ -70,8 +70,8 @@ const base = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 
 const PLAN = {
   id: "plan-1",
-  consultantProfileId: "cp-1",
-  consultantProfile: { id: "cp-1", userId: "user-1" },
+  expertProfileId: "cp-1",
+  expertProfile: { id: "cp-1", userId: "user-1" },
   durationInHours: 1,
   topics: [],
   webinars: [],
@@ -131,10 +131,10 @@ describe("webinar PATCH only moves a plan to a profile the caller owns", () => {
   });
 
   it("403s a profile owned by another user without writing", async () => {
-    base.consultantProfile.findUnique.mockResolvedValue({ userId: "user-2" });
+    base.expertProfile.findUnique.mockResolvedValue({ userId: "user-2" });
 
     const response = await PATCH(
-      request({ id: "plan-1", consultantProfileId: "cp-other" }),
+      request({ id: "plan-1", expertProfileId: "cp-other" }),
     );
 
     expect(response.status).toBe(403);
@@ -142,10 +142,10 @@ describe("webinar PATCH only moves a plan to a profile the caller owns", () => {
   });
 
   it("allows another profile the caller owns", async () => {
-    base.consultantProfile.findUnique.mockResolvedValue({ userId: "user-1" });
+    base.expertProfile.findUnique.mockResolvedValue({ userId: "user-1" });
 
     const response = await PATCH(
-      request({ id: "plan-1", consultantProfileId: "cp-2" }),
+      request({ id: "plan-1", expertProfileId: "cp-2" }),
     );
 
     expect(response.status).toBe(200);
@@ -153,14 +153,14 @@ describe("webinar PATCH only moves a plan to a profile the caller owns", () => {
   });
 
   it("skips the ownership lookup when the profile is unchanged", async () => {
-    base.consultantProfile.findUnique.mockClear();
+    base.expertProfile.findUnique.mockClear();
 
     const response = await PATCH(
-      request({ id: "plan-1", consultantProfileId: "cp-1" }),
+      request({ id: "plan-1", expertProfileId: "cp-1" }),
     );
 
     expect(response.status).toBe(200);
-    expect(base.consultantProfile.findUnique).not.toHaveBeenCalled();
+    expect(base.expertProfile.findUnique).not.toHaveBeenCalled();
   });
 });
 
@@ -214,8 +214,8 @@ describe("webinar PATCH moves status only along the publish edge", () => {
 describe("webinar PATCH on an organisation's plan", () => {
   const member = (status: string) => ({
     organizationId: "org-1",
-    consultantProfileId: "cp-1",
-    role: "EXPERT",
+    expertProfileId: "cp-1",
+    persona: "EXPERT",
     status,
   });
 

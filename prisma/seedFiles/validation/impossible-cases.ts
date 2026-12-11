@@ -15,6 +15,7 @@
 
 import { faker } from "@faker-js/faker";
 import prisma from "../../../lib/prisma";
+import { weeklyRowLocalColumns } from "../../../utils/schedule/weekly-projection";
 
 interface ValidationTestCase {
   name: string;
@@ -23,6 +24,35 @@ interface ValidationTestCase {
   expectedError: string;
   execute: () => Promise<void>;
   cleanup?: () => Promise<void>;
+}
+
+/** A throwaway user and organisation for the persona shape cases. */
+async function personaFixture(
+  tag: string,
+  role: "USER" | "STAFF" = "USER",
+): Promise<{ user: { id: string }; org: { id: string } }> {
+  const user = await prisma.user.create({
+    data: {
+      name: `Persona ${tag}`,
+      email: `persona-${tag}-${Date.now()}@example.com`,
+      role,
+    },
+    select: { id: true },
+  });
+  const org = await prisma.organization.create({
+    data: { name: `Persona ${tag}`, slug: `persona-${tag}-${Date.now()}` },
+    select: { id: true },
+  });
+  return { user, org };
+}
+
+async function cleanupPersonaFixture(tag: string): Promise<void> {
+  await prisma.organization.deleteMany({
+    where: { slug: { startsWith: `persona-${tag}-` } },
+  });
+  await prisma.user.deleteMany({
+    where: { email: { startsWith: `persona-${tag}-` } },
+  });
 }
 
 /**
@@ -46,7 +76,7 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           name: "Test User",
           email,
-          role: "CONSULTEE",
+          role: "USER",
         },
       });
 
@@ -55,7 +85,7 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           name: "Test User Duplicate",
           email, // Same email - should fail
-          role: "CONSULTEE",
+          role: "USER",
         },
       });
     },
@@ -76,11 +106,11 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           name: "Test Consultant",
           email: `test-fk-${Date.now()}@example.com`,
-          role: "CONSULTANT",
+          role: "USER",
         },
       });
 
-      await prisma.consultantProfile.create({
+      await prisma.expertProfile.create({
         data: {
           userId: user.id,
           domainId: "non-existent-domain-id-12345", // Invalid FK
@@ -128,7 +158,7 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           name: "Test User",
           email: `test-neg-${Date.now()}@example.com`,
-          role: "CONSULTEE",
+          role: "USER",
         },
       });
 
@@ -137,8 +167,7 @@ export const impossibleCases: ValidationTestCase[] = [
           userId: user.id,
           amountPaise: -1000, // Negative amount - should fail
           originalAmountPaise: -1000,
-          currency: "INR",
-          paymentMethod: "card",
+          paymentMethod: "CARD",
           paymentIntent: faker.string.uuid(),
           paymentGateway: "STRIPE",
           paymentStatus: "SUCCEEDED",
@@ -163,7 +192,7 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           name: "Test User",
           email: `test-refund-${Date.now()}@example.com`,
-          role: "CONSULTEE",
+          role: "USER",
         },
       });
 
@@ -172,8 +201,7 @@ export const impossibleCases: ValidationTestCase[] = [
           userId: user.id,
           amountPaise: 10000, // 100 INR
           originalAmountPaise: 10000,
-          currency: "INR",
-          paymentMethod: "card",
+          paymentMethod: "CARD",
           paymentIntent: faker.string.uuid(),
           paymentGateway: "STRIPE",
           paymentStatus: "SUCCEEDED",
@@ -184,7 +212,6 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           paymentId: payment.id,
           amountPaise: 50000, // 500 INR - exceeds payment
-          currency: "INR",
           reason: "Test refund",
           status: "PENDING",
           refundId: faker.string.uuid(),
@@ -211,20 +238,20 @@ export const impossibleCases: ValidationTestCase[] = [
     category: "business_logic",
     expectedError: "Rating must be between 0 and 5",
     execute: async () => {
-      const domain = await prisma.domain.findFirst();
+      const domain = await prisma.expertiseDomain.findFirst();
       if (!domain) throw new Error("No domain found for test");
 
       const user = await prisma.user.create({
         data: {
           name: "Test Consultant",
           email: `test-rating-${Date.now()}@example.com`,
-          role: "CONSULTANT",
+          role: "USER",
         },
       });
 
       // #1554 — the profile's blended `rating` column is gone; the invalid
       // value now targets the published 1:1 score the recompute writes.
-      await prisma.consultantProfile.create({
+      await prisma.expertProfile.create({
         data: {
           userId: user.id,
           domainId: domain.id,
@@ -235,7 +262,7 @@ export const impossibleCases: ValidationTestCase[] = [
       });
     },
     cleanup: async () => {
-      await prisma.consultantProfile.deleteMany({
+      await prisma.expertProfile.deleteMany({
         where: { user: { email: { startsWith: "test-rating-" } } },
       });
       await prisma.user.deleteMany({
@@ -276,28 +303,40 @@ export const impossibleCases: ValidationTestCase[] = [
     category: "data_integrity",
     expectedError: "Availability slots cannot overlap",
     execute: async () => {
-      const consultant = await prisma.consultantProfile.findFirst();
+      const consultant = await prisma.expertProfile.findFirst();
       if (!consultant) throw new Error("No consultant found for test");
 
       // Create first slot (9:00-12:00 UTC = 540-720 minutes since midnight)
       await prisma.availabilityWindowWeekly.create({
         data: {
-          consultantProfileId: consultant.id,
+          expertProfileId: consultant.id,
           startDay: "MONDAY",
           startTimeUtc: 540, // 9:00 AM UTC
           endDay: "MONDAY",
           endTimeUtc: 720, // 12:00 PM UTC
+          utcOffsetMinutes: 330,
+          ...weeklyRowLocalColumns(
+            { startDay: "MONDAY", startTimeUtc: 540, endTimeUtc: 720 },
+            "Asia/Kolkata",
+            330,
+          ),
         },
       });
 
       // Create overlapping slot (10:00-14:00 UTC = 600-840 minutes since midnight)
       await prisma.availabilityWindowWeekly.create({
         data: {
-          consultantProfileId: consultant.id,
+          expertProfileId: consultant.id,
           startDay: "MONDAY",
           startTimeUtc: 600, // 10:00 AM UTC — overlaps with first slot
           endDay: "MONDAY",
           endTimeUtc: 840, // 2:00 PM UTC
+          utcOffsetMinutes: 330,
+          ...weeklyRowLocalColumns(
+            { startDay: "MONDAY", startTimeUtc: 600, endTimeUtc: 840 },
+            "Asia/Kolkata",
+            330,
+          ),
         },
       });
     },
@@ -363,6 +402,57 @@ export const impossibleCases: ValidationTestCase[] = [
   },
 
   {
+    name: "member_without_persona",
+    description: "A MEMBER membership with no persona grants nothing",
+    category: "constraint",
+    expectedError: "membership_member_has_persona",
+    execute: async () => {
+      const { user, org } = await personaFixture("member-no-persona");
+      await prisma.membership.create({
+        data: { userId: user.id, organizationId: org.id, role: "MEMBER" },
+      });
+    },
+    cleanup: () => cleanupPersonaFixture("member-no-persona"),
+  },
+
+  {
+    name: "expert_persona_with_learner_link",
+    description: "Persona EXPERT on a row that holds the learner link",
+    category: "constraint",
+    expectedError: "membership_persona_matches_profile",
+    execute: async () => {
+      const { user, org } = await personaFixture("expert-learner-link");
+      const learner = await prisma.learnerProfile.create({
+        data: { userId: user.id },
+      });
+      await prisma.membership.create({
+        data: {
+          userId: user.id,
+          organizationId: org.id,
+          role: "MEMBER",
+          persona: "EXPERT",
+          learnerProfileId: learner.id,
+        },
+      });
+    },
+    cleanup: () => cleanupPersonaFixture("expert-learner-link"),
+  },
+
+  {
+    name: "backoffice_account_with_persona",
+    description: "A STAFF account taking a learner profile through the creator",
+    category: "business_logic",
+    expectedError: "BACKOFFICE_HOLDS_NO_PERSONA",
+    execute: async () => {
+      const { ensureConsulteeProfile } =
+        await import("../../../lib/profiles/ensure-consultee-profile");
+      const { user } = await personaFixture("staff-persona", "STAFF");
+      await ensureConsulteeProfile(prisma, user.id);
+    },
+    cleanup: () => cleanupPersonaFixture("staff-persona"),
+  },
+
+  {
     name: "consultant_booking_own_session",
     description: "Consultant attempting to book their own consultation",
     category: "data_integrity",
@@ -371,13 +461,13 @@ export const impossibleCases: ValidationTestCase[] = [
       // Find a consultant who also has a consultee profile (if exists)
       // or create the scenario
       const consultant = await prisma.user.findFirst({
-        where: { role: "CONSULTANT" },
+        where: { expertProfile: { isNot: null } },
         include: {
-          consultantProfile: { include: { consultationPlans: true } },
+          expertProfile: { include: { consultationPlans: true } },
         },
       });
 
-      if (!consultant?.consultantProfile?.consultationPlans?.length) {
+      if (!consultant?.expertProfile?.consultationPlans?.length) {
         throw new Error("No consultant with plans found for test");
       }
 
@@ -401,7 +491,7 @@ export const impossibleCases: ValidationTestCase[] = [
           code: `EXPIRED-${Date.now()}`,
           description: "Test expired discount code",
           discountType: "PERCENTAGE",
-          discountValue: 20,
+          percentBps: 2000,
           expiresAt: new Date("2020-12-31"), // Expired
           maxUses: 100,
           currentUses: 0,

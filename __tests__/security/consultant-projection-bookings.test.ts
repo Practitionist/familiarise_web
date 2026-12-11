@@ -34,7 +34,7 @@ jest.mock("../../lib/prisma", () => ({
     consultation: {
       findUniqueOrThrow: (...a: unknown[]) => mockConsultationFind(...a),
     },
-    subscription: {
+    mentorship: {
       findUniqueOrThrow: (...a: unknown[]) => mockSubscriptionFind(...a),
     },
     webinar: {
@@ -92,7 +92,7 @@ beforeEach(() => jest.clearAllMocks());
 describe("booking consultant projection (behavioural)", () => {
   it("consultation detail GET uses HOST_PROFILE_SELECT", async () => {
     mockConsultationFind.mockResolvedValue({
-      consultationPlan: { consultantProfile: { id: "cp" } },
+      consultationPlan: { expertProfile: { id: "cp" } },
     });
     const { GET } =
       await import("../../app/api/bookings/consultations/[consultationId]/route");
@@ -108,7 +108,7 @@ describe("booking consultant projection (behavioural)", () => {
 
   it("subscription detail GET uses HOST_PROFILE_SELECT", async () => {
     mockSubscriptionFind.mockResolvedValue({
-      subscriptionPlan: { consultantProfile: { id: "cp" } },
+      mentorshipPlan: { expertProfile: { id: "cp" } },
     });
     const { GET } =
       await import("../../app/api/bookings/subscriptions/[subscriptionId]/route");
@@ -170,18 +170,16 @@ describe("booking consultant projection (source)", () => {
   ];
 
   it.each(ROUTES)("%s uses %s", (rel, constant) => {
-    expect(readSource(rel)).toContain(`consultantProfile: ${constant}`);
+    expect(readSource(rel)).toContain(`expertProfile: ${constant}`);
   });
 
   it.each([...new Set(ROUTES.map(([rel]) => rel))])(
     "%s never fetches the whole profile",
     (rel) => {
       const src = readSource(rel);
-      expect(src).not.toMatch(/consultantProfile: true/);
-      expect(src).not.toMatch(/consultantProfile: \{\s*include:/);
-      expect(src).not.toMatch(
-        /consultantProfile: \{\s*select: \{[^}]*user: true/,
-      );
+      expect(src).not.toMatch(/expertProfile: true/);
+      expect(src).not.toMatch(/expertProfile: \{\s*include:/);
+      expect(src).not.toMatch(/expertProfile: \{\s*select: \{[^}]*user: true/);
     },
   );
 

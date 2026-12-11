@@ -23,7 +23,7 @@ import {
 } from "@/lib/dashboard/account-href";
 import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
 import {
-  MEMBER_ROLE_LABEL,
+  memberRoleLabel,
   deriveCapabilityKind,
   CAPABILITY_LABEL,
   CAPABILITY_BADGE_CLASS,
@@ -157,7 +157,7 @@ function OrgDashboardShellInner({
       return [];
     const base = `/dashboard/organization/${orgId}`;
     const can = (surface: OrgSurface) =>
-      hasOrgPermission(org.membership.role, surface);
+      hasOrgPermission(org.membership, surface);
     const paths = [`${base}/home`, `${base}/appointments`];
     if (can("members.read")) paths.push(`${base}/members`);
     if (can("operations.read")) paths.push(`${base}/analytics`);
@@ -174,10 +174,11 @@ function OrgDashboardShellInner({
     () => ({
       ...buildOrganizationNav({
         orgId,
-        role: org?.membership.role ?? "LEARNER",
+        role: org?.membership.role ?? "MEMBER",
+        persona: org?.membership.persona ?? null,
         canSponsor: org?.organization.canSponsor ?? false,
         canHost: org?.organization.canHost ?? false,
-        consultantProfileId: org?.membership.consultantProfileId ?? null,
+        expertProfileId: org?.membership.expertProfileId ?? null,
         suspended: org?.membership.status === "SUSPENDED",
       }),
       // Help › My support cases is the viewer's own page, never this org's
@@ -229,7 +230,10 @@ function OrgDashboardShellInner({
     return <DashboardShellSkeleton />;
   }
 
-  const roleLabel = MEMBER_ROLE_LABEL[org.membership.role];
+  const roleLabel = memberRoleLabel(
+    org.membership.role,
+    org.membership.persona,
+  );
   const capability = deriveCapabilityKind(
     org.organization.canSponsor,
     org.organization.canHost,

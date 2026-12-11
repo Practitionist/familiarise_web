@@ -224,10 +224,15 @@ describe("enumeration-safe sign-up", () => {
 
     const res = await signUp("race@example.test");
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toMatchObject({
+    const body = (await res.json()) as { user: { id: string } };
+    expect(body).toMatchObject({
       token: null,
       user: { email: "race@example.test", emailVerified: false },
     });
+    // Real user ids are Prisma v7s, so the decoy's id is one too.
+    expect(body.user.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
   });
 });
 

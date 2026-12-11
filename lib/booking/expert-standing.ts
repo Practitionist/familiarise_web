@@ -1,8 +1,4 @@
-import {
-  BookingMode,
-  ConsultantVerificationStatus,
-  Prisma,
-} from "@prisma/client";
+import { BookingMode, ExpertVerificationStatus, Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import type { Tx } from "@/lib/prisma";
@@ -11,9 +7,9 @@ import { isPublicExpertProfile } from "@/lib/profiles/public-profile";
 
 const StandingRowsSchema = z.array(
   z.object({
-    verificationStatus: z.nativeEnum(ConsultantVerificationStatus),
+    verificationStatus: z.nativeEnum(ExpertVerificationStatus),
     deletedAt: z.date().nullable(),
-    acceptingRequests: z.boolean(),
+    isAcceptingRequests: z.boolean(),
     bookingMode: z.nativeEnum(BookingMode),
     maxOpenRequests: z.number().int().nullable(),
   }),
@@ -33,7 +29,7 @@ export async function readExpertStandingForShare(
 ): Promise<ExpertStanding | null> {
   const [row] = StandingRowsSchema.parse(
     await tx.$queryRaw(
-      Prisma.sql`SELECT "verificationStatus", "deletedAt", "acceptingRequests", "bookingMode", "maxOpenRequests" FROM "ConsultantProfile" WHERE "id" = ${consultantProfileId} FOR SHARE`,
+      Prisma.sql`SELECT "verificationStatus", "deletedAt", "isAcceptingRequests", "bookingMode", "maxOpenRequests" FROM "ExpertProfile" WHERE "id" = ${consultantProfileId} FOR SHARE`,
     ),
   );
   return row ?? null;
@@ -58,30 +54,30 @@ export async function assertExpertStandsInTx(
 /** The refusal copy each checkout type answers with. */
 export const CHECKOUT_LABEL: Record<string, string> = {
   CONSULTATION: "This consultation",
-  SUBSCRIPTION: "This subscription",
+  MENTORSHIP: "This subscription",
   WEBINAR: "This webinar",
   CLASS: "This class",
 };
 
 type PlanOwnerTx = Pick<
   Tx,
-  "consultationPlan" | "subscriptionPlan" | "webinarPlan" | "classPlan"
+  "consultationPlan" | "mentorshipPlan" | "webinarPlan" | "classPlan"
 >;
 
 function readPlanOwner(
   tx: PlanOwnerTx,
   appointmentType: string,
   planId: string,
-): Promise<{ consultantProfileId: string | null } | null> {
+): Promise<{ expertProfileId: string | null } | null> {
   const where = {
     where: { id: planId },
-    select: { consultantProfileId: true },
+    select: { expertProfileId: true },
   } as const;
   switch (appointmentType) {
     case "CONSULTATION":
       return tx.consultationPlan.findUnique(where);
-    case "SUBSCRIPTION":
-      return tx.subscriptionPlan.findUnique(where);
+    case "MENTORSHIP":
+      return tx.mentorshipPlan.findUnique(where);
     case "WEBINAR":
       return tx.webinarPlan.findUnique(where);
     case "CLASS":
@@ -96,7 +92,7 @@ export async function assertPlanExpertStandsInTx(
   tx: Pick<
     Tx,
     | "consultationPlan"
-    | "subscriptionPlan"
+    | "mentorshipPlan"
     | "webinarPlan"
     | "classPlan"
     | "$queryRaw"
@@ -105,10 +101,10 @@ export async function assertPlanExpertStandsInTx(
   planId: string,
 ): Promise<void> {
   const plan = await readPlanOwner(tx, appointmentType, planId);
-  if (!plan?.consultantProfileId) return;
+  if (!plan?.expertProfileId) return;
   await assertExpertStandsInTx(
     tx,
-    plan.consultantProfileId,
+    plan.expertProfileId,
     CHECKOUT_LABEL[appointmentType] ?? "This booking",
   );
 }

@@ -161,7 +161,7 @@ function bookingRow(run: Run) {
   const groupPlan = {
     id: world.planId,
     title: "Plan",
-    consultantProfileId: "host",
+    expertProfileId: "host",
     organizationId: null,
     collaborators: [],
   };
@@ -169,7 +169,7 @@ function bookingRow(run: Run) {
     id: run.appointmentId,
     appointmentType: world.kind,
     consultation: null,
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar:
       world.kind === "WEBINAR"
@@ -247,7 +247,7 @@ interface BookingArgs {
   };
   select?: {
     participants?: { where: { userId: string } };
-    payment?: { where: { userId: string } };
+    payments?: { where: { userId: string } };
   };
 }
 
@@ -275,10 +275,10 @@ function answerQueries() {
   (prisma.user.findUnique as jest.Mock).mockImplementation(
     async (args: { where: { id: string } }) =>
       userIdOf(args) === "u-host"
-        ? { consultantProfile: { id: "host" }, consulteeProfile: null }
+        ? { expertProfile: { id: "host" }, learnerProfile: null }
         : {
-            consultantProfile: null,
-            consulteeProfile: { id: `cp-${userIdOf(args)}` },
+            expertProfile: null,
+            learnerProfile: { id: `cp-${userIdOf(args)}` },
           },
   );
   (prisma.appointment.findFirst as jest.Mock).mockImplementation(
@@ -301,8 +301,8 @@ function answerQueries() {
             {
               ...bookingRow(run),
               participants: seat ? [{ ...seat, payment: null }] : [],
-              payment: (run.payments ?? []).filter(
-                (p) => p.userId === args.select?.payment?.where.userId,
+              payments: (run.payments ?? []).filter(
+                (p) => p.userId === args.select?.payments?.where.userId,
               ),
               occurrences: run.sessions.map((s) => occurrence(run, s)),
             },
@@ -385,12 +385,9 @@ function answerQueries() {
             durationInMinutes: 30,
             recordedAt: at(s.endsIn),
             resolution: null,
-            previewClipDuration: null,
             streamUrlExpiresAt: null,
             createdAt: at(s.endsIn),
             thumbnailUrl: null,
-            previewClipUrl: null,
-            previewTranscript: null,
             organizationId: null,
             removedAt: null,
             removalReason: r.removalReason ?? null,
@@ -401,7 +398,7 @@ function answerQueries() {
               occurrence: {
                 appointmentId: run.appointmentId,
                 ordinal: s.ordinal,
-                consultantProfileId: "host",
+                expertProfileId: "host",
               },
             },
           };
@@ -512,7 +509,7 @@ async function play(viewer: Viewer, recordingId: string) {
     user: {
       id: userId,
       role: "USER",
-      consultantProfileId: userId === "u-host" ? "host" : null,
+      expertProfileId: userId === "u-host" ? "host" : null,
     },
   });
   const res = await GET(
@@ -844,8 +841,8 @@ describe("a refund decides a group learner's playback as it does a 1:1 learner's
     expect(await slotOne("learner_b")).toMatchObject({ state: "recorded" });
     const bookingRead = (
       prisma.appointment.findMany as jest.Mock
-    ).mock.calls.find(([args]) => args.select?.payment);
-    expect(bookingRead?.[0].select.payment.where).toMatchObject({
+    ).mock.calls.find(([args]) => args.select?.payments);
+    expect(bookingRead?.[0].select.payments.where).toMatchObject({
       userId: "u-b",
       paymentStatus: "SUCCEEDED",
       deletedAt: null,

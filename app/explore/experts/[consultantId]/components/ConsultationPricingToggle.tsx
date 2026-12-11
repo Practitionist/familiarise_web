@@ -19,6 +19,7 @@ import * as Sentry from "@sentry/nextjs";
 import { motion } from "framer-motion";
 import { CheckCircle2 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
+import { BOOKING_BLOCK_COPY, bookingBlockFor } from "./booking-access";
 import { requestForApprovalBody } from "@/lib/booking/picked-time";
 import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
 import {
@@ -69,7 +70,7 @@ interface ConsultantDetailsForBooking {
   /** Absent on older payloads; INSTANT then. */
   bookingMode?: BookingMode;
   /** False while the expert has paused new bookings of every kind. */
-  acceptingRequests?: boolean;
+  isAcceptingRequests?: boolean;
   consultationPlans: Array<{
     id: string;
     durationInHours: number;
@@ -135,7 +136,7 @@ export default function ConsultationPricingToggle({
     onDurationChange?.(selectedDuration);
   }, [selectedDuration, onDurationChange]);
 
-  const paused = consultantDetails.acceptingRequests === false;
+  const paused = consultantDetails.isAcceptingRequests === false;
   const cta = consultationCtaFor(mode);
 
   const choosePlan = (planId: string) => {
@@ -287,6 +288,7 @@ export default function ConsultationPricingToggle({
       if (requestAttemptRef.current?.selection !== selection) {
         requestAttemptRef.current = {
           selection,
+          // Random v4, not newId(): an idempotency key.
           key: `rq_${globalThis.crypto.randomUUID().replace(/-/g, "")}`,
         };
       }
@@ -299,7 +301,7 @@ export default function ConsultationPricingToggle({
         },
         body: JSON.stringify(
           requestForApprovalBody({
-            consultantProfileId: consultantDetails.id,
+            expertProfileId: consultantDetails.id,
             consultationPlanId: activePlan.id,
             pick,
           }),
@@ -373,18 +375,15 @@ export default function ConsultationPricingToggle({
     );
   }
 
-  if (
-    session?.user?.role &&
-    ["consultant", "staff"].includes(session.user.role.toLowerCase())
-  ) {
+  const bookingBlock = bookingBlockFor(session?.user, consultantDetails.id);
+  if (bookingBlock) {
+    const copy = BOOKING_BLOCK_COPY[bookingBlock];
     return (
       <div className="w-full p-8 text-center space-y-3">
         <h3 className="text-2xl font-medium tracking-tight text-zinc-300">
-          Consultee Access Required
+          {copy.title}
         </h3>
-        <p className="text-zinc-500">
-          To book consultations, please sign in with a consultee account.
-        </p>
+        <p className="text-zinc-500">{copy.body}</p>
       </div>
     );
   }

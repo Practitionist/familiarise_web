@@ -9,7 +9,7 @@ jest.mock("../../lib/email/preferences", () => ({
   loadEmailRecipients: jest.fn(async () => [
     {
       userId: "buyer",
-      category: "appointments",
+      category: "APPOINTMENTS",
       email: "buyer@example.com",
       name: "Priya",
       zone: "Asia/Kolkata",
@@ -48,7 +48,7 @@ it("links the next upcoming session when the first live one is already past", as
     class: {
       classPlan: {
         title: "Deep work",
-        consultantProfile: { user: { id: "host", name: "Hannah" } },
+        expertProfile: { user: { id: "host", name: "Hannah" } },
         collaborators: [],
       },
     },

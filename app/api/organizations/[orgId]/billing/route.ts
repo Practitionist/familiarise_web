@@ -17,6 +17,7 @@
  *     outstanding: { amount: number, invoiceCount: number },
  *     pendingCharges: { amount: number, paymentCount: number } | null,
  *     paymentTermsDays: number,
+ *     invoiceAddressProblem: string | null,
  *   }
  *
  * `monthToDate` counts only the org's own rails (WALLET/INVOICE/LICENSE) — a
@@ -38,6 +39,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { orgBuyerCountry } from "@/lib/compliance/gst";
+import { istDateKey, istMonthStart } from "@/lib/compliance/ist-period";
+import {
+  buyerAddressProblem,
+  INVOICE_PARTIES_ORG_SELECT,
+  invoiceParties,
+} from "@/lib/payments/billing/invoice-parties";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { isWalletFrozen } from "@/lib/payments/wallet-freeze";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
@@ -62,9 +70,8 @@ export async function GET(
     select: { id: true, fundingSource: true, creditLimitPaise: true },
   });
 
-  const startOfMonth = new Date();
-  startOfMonth.setUTCDate(1);
-  startOfMonth.setUTCHours(0, 0, 0, 0);
+  // Month-to-date is the IST calendar month.
+  const startOfMonth = istMonthStart(istDateKey().slice(0, 7));
 
   const monthOrgSpend = {
     ...orgFundedPaymentWhere(orgId),
@@ -139,7 +146,7 @@ export async function GET(
                 flatFeePaise: true,
                 currentCycleStart: true,
                 currentCycleEnd: true,
-                nextInvoiceDate: true,
+                nextInvoiceAt: true,
               },
             },
           },
@@ -149,7 +156,11 @@ export async function GET(
 
   const org = await prisma.organization.findUnique({
     where: { id: orgId },
-    select: { paymentTermsDays: true },
+    select: {
+      paymentTermsDays: true,
+      dataResidencyRegion: true,
+      ...INVOICE_PARTIES_ORG_SELECT,
+    },
   });
 
   // #1427/#1430 — resolve the two silent-block states next to the account
@@ -200,6 +211,11 @@ export async function GET(
         }
       : null,
     paymentTermsDays: org?.paymentTermsDays ?? 30,
+    // The copy the issue itself refuses with; null when the address can be printed.
+    invoiceAddressProblem: org
+      ? (buyerAddressProblem(invoiceParties(org, null), orgBuyerCountry(org))
+          ?.message ?? null)
+      : null,
     licenseContract: licenseContract
       ? {
           id: licenseContract.id,
@@ -215,8 +231,8 @@ export async function GET(
                   licenseContract.subscription.currentCycleStart.toISOString(),
                 currentCycleEnd:
                   licenseContract.subscription.currentCycleEnd.toISOString(),
-                nextInvoiceDate:
-                  licenseContract.subscription.nextInvoiceDate.toISOString(),
+                nextInvoiceAt:
+                  licenseContract.subscription.nextInvoiceAt.toISOString(),
               }
             : null,
         }

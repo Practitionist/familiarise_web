@@ -233,7 +233,7 @@ single Prisma transaction that:
 
 1. Validates a unique lower-case slug.
 2. Creates the `Organization` with `status = PENDING_VERIFICATION`. The
-   id is generated upfront (`randomUUID()`) so the `BillingAccount` can
+   id is generated upfront (`newId()`, a UUIDv7) so the `BillingAccount` can
    reference it in the same tx; the group-hierarchy columns
    (`parentOrganizationId` / `rootOrganizationId`) are left `null` —
    they're schema-only and inert in v1 (see
@@ -260,6 +260,10 @@ POST to the final Review step's "Launch" action**. Earlier steps
 accumulate state in local React state only — dropping out before
 Review leaves zero rows in the database. This avoids orphan
 `Organization` records from users who bail mid-setup.
+
+The Billing step also takes the registered address. It is optional here, but
+no invoice is issued until an owner adds it on Settings › Billing
+([the registered address](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md#the-registered-address)).
 
 ```mermaid
 sequenceDiagram

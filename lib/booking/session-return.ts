@@ -65,14 +65,14 @@ const RETURN_SELECT = {
   appointmentId: true,
   startsAt: true,
   endsAt: true,
-  consultantProfileId: true,
+  expertProfileId: true,
   completionStatus: true,
   isTentative: true,
   deletedAt: true,
   appointment: {
     select: {
       organizationId: true,
-      subscription: {
+      mentorship: {
         select: {
           id: true,
           status: true,
@@ -82,11 +82,11 @@ const RETURN_SELECT = {
           schedulingPeriodStartsAt: true,
           schedulingTimezone: true,
           requestedBy: { select: { user: { select: { name: true } } } },
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               title: true,
               durationInMonths: true,
-              consultantProfile: {
+              expertProfile: {
                 select: { user: { select: { id: true, name: true } } },
               },
             },
@@ -113,7 +113,7 @@ export async function returnSessionToPlan(args: {
   appointmentId: string;
   occurrenceId: string;
   actorUserId: string;
-  consulteeProfileId: string | null;
+  learnerProfileId: string | null;
 }): Promise<SessionReturnResult> {
   const committed = await withAppointmentLock(args.appointmentId, () =>
     withSerializableRetry(() =>
@@ -123,13 +123,13 @@ export async function returnSessionToPlan(args: {
             where: { id: args.occurrenceId },
             select: RETURN_SELECT,
           });
-          const sub = occ?.appointment.subscription;
+          const sub = occ?.appointment.mentorship;
           if (!occ || occ.appointmentId !== args.appointmentId || !sub) {
             throw new SessionReturnNotFoundError();
           }
           if (
-            !args.consulteeProfileId ||
-            sub.requestedById !== args.consulteeProfileId
+            !args.learnerProfileId ||
+            sub.requestedById !== args.learnerProfileId
           ) {
             throw new SessionReturnForbiddenError();
           }
@@ -208,10 +208,8 @@ export async function returnSessionToPlan(args: {
               "This session can no longer be returned — it was moved, cancelled or already returned.",
             );
           }
-          if (occ.consultantProfileId) {
-            await stageNoticesForFreedWindows(tx, occ.consultantProfileId, [
-              occ,
-            ]);
+          if (occ.expertProfileId) {
+            await stageNoticesForFreedWindows(tx, occ.expertProfileId, [occ]);
           }
 
           // The counter and the extension move together, so a plan is extended
@@ -219,7 +217,7 @@ export async function returnSessionToPlan(args: {
           const endsAt = new Date(
             subscriptionPlanEnd(sub).getTime() + RETURN_EXTENSION_MS,
           );
-          const spent = await tx.subscription.updateMany({
+          const spent = await tx.mentorship.updateMany({
             where: {
               id: sub.id,
               status: AppointmentStatus.APPROVED,
@@ -234,7 +232,7 @@ export async function returnSessionToPlan(args: {
             throw refuse("RETURN_CAP_REACHED", RETURN_BLOCK_COPY.CAP_REACHED);
           }
 
-          const expert = sub.subscriptionPlan.consultantProfile?.user;
+          const expert = sub.mentorshipPlan.expertProfile?.user;
           const consulteeName = sub.requestedBy?.user?.name ?? "Your client";
           const reason =
             "they returned it to their plan, so it can be booked again";
@@ -251,7 +249,7 @@ export async function returnSessionToPlan(args: {
               recipients: [expert.id],
               payload: {
                 appointmentType: "subscription session",
-                planTitle: sub.subscriptionPlan.title,
+                planTitle: sub.mentorshipPlan.title,
                 consultantName: expert.name ?? "Consultant",
                 consulteeName,
                 cancelledBy: consulteeName,

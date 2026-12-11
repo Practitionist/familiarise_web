@@ -128,12 +128,12 @@ describe("checkout-success terminal states", () => {
     },
   );
 
-  // #1586 P1-J08 — the SUBSCRIPTION card headlined "Activated!" over a
-  // request the consultant had not approved.
+  // The MENTORSHIP card must not headline "Activated!" over a request the
+  // consultant had not approved.
   it("never says Activated for a REQUESTED subscription", async () => {
     global.fetch = jest.fn().mockResolvedValue(
       verifyAnswer(200, {
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         status: "SUCCEEDED",
         // #1675 — the dashboard's state names; a paid request is REQUESTED.
         bookingState: "REQUESTED",
@@ -419,8 +419,10 @@ describe("checkout-success terminal states", () => {
 
   // Each answer is what the status route returns on Postgres (late-capture-status-answer.db.test.ts).
   describe("a payment that lands after its hold expired", () => {
-    const holdExpiredCopy = (took: string) =>
-      `Your reserved time ran out before the payment arrived. If your bank took ${took}, we refund it in full automatically. It usually reaches your account in 5 to 7 working days. You have not been booked; you can book again.`;
+    const holdExpiredCopy = (paid: string, refund: string) =>
+      `${paid} arrived after this checkout had ended, so nothing was booked. ${refund} It usually reaches your account in 5 to 7 working days. You can book again.`;
+    const REFUNDING = "We are refunding it in full automatically.";
+    const REFUNDED = "We have refunded it in full.";
 
     it("keeps polling past the expired row until the capture lands, then says the refund is coming", async () => {
       const fetchMock = jest
@@ -441,7 +443,12 @@ describe("checkout-success terminal states", () => {
       await step(1500);
 
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(container.textContent).toContain(holdExpiredCopy("the money"));
+      expect(container.textContent).toContain(
+        holdExpiredCopy("Your payment", REFUNDING),
+      );
+      expect(container.textContent).toContain(
+        "Payment received, refund started",
+      );
       expect(container.textContent).toContain("Refund pending");
       expect(container.textContent).not.toMatch(
         /slot was taken|someone else|being confirmed|failed/i,
@@ -452,30 +459,30 @@ describe("checkout-success terminal states", () => {
       [
         "a replaced-order tombstone whose refund is not made yet",
         LATE_CAPTURE_ANSWERS.onTombstoneRefundPending,
-        "the money",
+        "Your payment",
         "Refund pending",
       ],
       [
         "a booking whose refund the gateway still holds",
         LATE_CAPTURE_ANSWERS.onBookingRefundHeld,
-        "₹1,500.00",
+        "Your payment of ₹1,500.00",
         "Refund pending",
       ],
       [
         "a ₹1,200 capture on a ₹1,500 order",
         LATE_CAPTURE_ANSWERS.onBookingPartCaptureHeld,
-        "₹1,200.00",
+        "Your payment of ₹1,200.00",
         "Refund pending",
       ],
       [
         "a refund the gateway settled",
         LATE_CAPTURE_ANSWERS.onBookingRefunded,
-        "₹1,500.00",
+        "Your payment of ₹1,500.00",
         "Refunded",
       ],
     ])(
       "%s reads the hold-expired card",
-      async (_case, answer, took, statusText) => {
+      async (_case, answer, paid, statusText) => {
         const fetchMock = jest
           .fn()
           .mockResolvedValue(verifyAnswer(200, answer));
@@ -487,7 +494,12 @@ describe("checkout-success terminal states", () => {
         await step(0);
 
         expect(fetchMock).toHaveBeenCalledTimes(1);
-        expect(container.textContent).toContain(holdExpiredCopy(took));
+        expect(container.textContent).toContain(
+          holdExpiredCopy(
+            paid,
+            statusText === "Refunded" ? REFUNDED : REFUNDING,
+          ),
+        );
         expect(container.textContent).toContain(statusText);
         expect(container.textContent).not.toMatch(
           /slot was taken|being confirmed|failed/i,

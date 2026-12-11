@@ -9,7 +9,7 @@ import {
   ModerationReportStatus,
   ModerationReportType,
   ReviewActor,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import { z } from "zod";
 
@@ -79,7 +79,7 @@ const reviewSubjectSchema = z.object({
   rating: z.number(),
   reviewDescription: z.string().nullable(),
   appointmentId: z.string().nullable(),
-  consultantProfile: z.object({
+  expertProfile: z.object({
     user: z.object({ name: z.string().nullable() }),
   }),
 });
@@ -89,7 +89,7 @@ const reportPersonSchema = z.object({
   name: z.string().nullable(),
   email: z.string(),
   image: z.string().nullable(),
-  role: z.nativeEnum(UserRole),
+  role: z.nativeEnum(PlatformRole),
 });
 
 /** One report as `GET /api/staff/moderation/reports` lists it. */

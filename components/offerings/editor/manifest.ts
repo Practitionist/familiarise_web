@@ -67,8 +67,6 @@ export interface FieldSpec {
   minuteChoices?: readonly number[];
   /** `sessionTime` only — the sibling holding the session length in hours. */
   durationName?: string;
-  /** `price` only — the sibling holding the currency code. */
-  currencyName?: string;
   /** `stringList` / `learningOutcomes` only. */
   itemNoun?: string;
   maxItems?: number;

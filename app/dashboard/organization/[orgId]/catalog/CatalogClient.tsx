@@ -34,7 +34,7 @@ import {
 import type { CatalogResponse, CatalogRow, Kind } from "./types";
 
 interface Expert {
-  consultantProfileId: string;
+  expertProfileId: string;
   name: string;
   /** False while the expert waits for verification: learners cannot see their offerings yet. */
   isVerified: boolean;
@@ -60,11 +60,11 @@ export function CatalogClient({
   const queryClient = useQueryClient();
   const pickable = experts.filter((e) => e.isVerified);
   const [expertId, setExpertId] = useState<string>(
-    pickable.length === 1 ? pickable[0].consultantProfileId : "",
+    pickable.length === 1 ? pickable[0].expertProfileId : "",
   );
 
   // A refresh can unverify the expert picked earlier; only a verified member stays selected.
-  const selectedId = pickable.some((e) => e.consultantProfileId === expertId)
+  const selectedId = pickable.some((e) => e.expertProfileId === expertId)
     ? expertId
     : "";
 
@@ -144,7 +144,7 @@ export function CatalogClient({
   const expertNamesById = useMemo(() => {
     const map: Record<string, string> = {};
     for (const e of experts) {
-      map[e.consultantProfileId] = e.name;
+      map[e.expertProfileId] = e.name;
     }
     return map;
   }, [experts]);
@@ -200,8 +200,8 @@ export function CatalogClient({
                 <SelectContent>
                   {experts.map((e) => (
                     <SelectItem
-                      key={e.consultantProfileId}
-                      value={e.consultantProfileId}
+                      key={e.expertProfileId}
+                      value={e.expertProfileId}
                       disabled={!e.isVerified}
                     >
                       {e.name}

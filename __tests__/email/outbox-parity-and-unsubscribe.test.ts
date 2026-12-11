@@ -29,7 +29,7 @@ jest.mock("../../lib/newsletter/service", () => ({
 }));
 
 import { NextRequest } from "next/server";
-import type { FailedEmail, FailedEmailBatch, Prisma } from "@prisma/client";
+import type { EmailOutbox, EmailBatchOutbox, Prisma } from "@prisma/client";
 import type { CreateEmailResponse } from "resend";
 import { stage, type RenderedEmail } from "@/lib/email/deliver";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
@@ -51,7 +51,7 @@ import {
 
 const T0 = new Date("2026-10-11T12:00:00Z").getTime();
 
-function makeFailedEmail(overrides: Partial<FailedEmail> = {}): FailedEmail {
+function makeFailedEmail(overrides: Partial<EmailOutbox> = {}): EmailOutbox {
   return {
     id: "fe-default",
     recipient: "user@example.com",
@@ -78,8 +78,8 @@ function makeFailedEmail(overrides: Partial<FailedEmail> = {}): FailedEmail {
 }
 
 function makeFailedBatch(
-  overrides: Partial<FailedEmailBatch> = {},
-): FailedEmailBatch {
+  overrides: Partial<EmailBatchOutbox> = {},
+): EmailBatchOutbox {
   return {
     id: "feb-default",
     idempotencyKey: "NEWSLETTER_BROADCAST/batch-1",
@@ -153,26 +153,26 @@ function isRowDue(
 }
 
 function createStatefulOutboxStore(initial: {
-  emails?: FailedEmail[];
-  batches?: FailedEmailBatch[];
+  emails?: EmailOutbox[];
+  batches?: EmailBatchOutbox[];
 }): {
   store: FailedEmailStore;
-  emails: FailedEmail[];
-  batches: FailedEmailBatch[];
+  emails: EmailOutbox[];
+  batches: EmailBatchOutbox[];
 } {
   const emails = [...(initial.emails ?? [])];
   const batches = [...(initial.batches ?? [])];
 
   const store: FailedEmailStore = {
     user: { findUnique: jest.fn().mockResolvedValue(null) },
-    failedEmail: {
-      findMany: jest.fn(async (args: Prisma.FailedEmailFindManyArgs) => {
+    emailOutbox: {
+      findMany: jest.fn(async (args: Prisma.EmailOutboxFindManyArgs) => {
         const whereJson = JSON.stringify(args.where);
         const lteMatch = /"lte":"([^"]+)"/.exec(whereJson);
         const nowDate = lteMatch ? new Date(lteMatch[1]) : new Date(T0);
         return emails.filter((row) => isRowDue(row, nowDate));
       }),
-      updateMany: jest.fn(async (args: Prisma.FailedEmailUpdateManyArgs) =>
+      updateMany: jest.fn(async (args: Prisma.EmailOutboxUpdateManyArgs) =>
         writeMany(emails, args),
       ),
       count: jest.fn(
@@ -185,14 +185,14 @@ function createStatefulOutboxStore(initial: {
       findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn().mockResolvedValue(null),
     },
-    failedEmailBatch: {
-      findMany: jest.fn(async (args: Prisma.FailedEmailBatchFindManyArgs) => {
+    emailBatchOutbox: {
+      findMany: jest.fn(async (args: Prisma.EmailBatchOutboxFindManyArgs) => {
         const whereJson = JSON.stringify(args.where);
         const lteMatch = /"lte":"([^"]+)"/.exec(whereJson);
         const nowDate = lteMatch ? new Date(lteMatch[1]) : new Date(T0);
         return batches.filter((row) => isRowDue(row, nowDate));
       }),
-      updateMany: jest.fn(async (args: Prisma.FailedEmailBatchUpdateManyArgs) =>
+      updateMany: jest.fn(async (args: Prisma.EmailBatchOutboxUpdateManyArgs) =>
         writeMany(batches, args),
       ),
     },
@@ -242,7 +242,7 @@ afterEach(() => {
   else process.env.EMAIL_DELIVERY_MODE = OLD_DELIVERY_MODE;
 });
 
-describe("1. Inline lease protection on FailedEmail & FailedEmailBatch", () => {
+describe("1. Inline lease protection on EmailOutbox & EmailBatchOutbox", () => {
   it("skips PENDING rows whose nextRetryAt is in the future (60s inline lease) and drains them once nextRetryAt <= now", async () => {
     const leaseExpiry = new Date(T0 + 60_000);
     const { store, emails, batches } = createStatefulOutboxStore({
@@ -313,7 +313,7 @@ describe("2. Row-scoped Idempotency-Key (<EMAIL_TYPE>/failed-email/<row.id>)", (
 
     let seq = 0;
     const tx = {
-      failedEmail: {
+      emailOutbox: {
         create: jest.fn().mockImplementation(async () => {
           seq += 1;
           return { id: `row-${seq}` };

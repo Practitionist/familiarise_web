@@ -56,7 +56,7 @@ jest.mock("../../lib/prisma", () => {
       })),
     },
     refund: { findUnique: jest.fn(async () => null) },
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async ({ where }: { where: { userId?: string } }) =>
         where.userId
           ? state.buyerProfileId && { id: state.buyerProfileId }
@@ -75,7 +75,7 @@ jest.mock("../../lib/prisma", () => {
     consultation: {
       findUnique: jest.fn(async () => ({ status: state.parentStatus })),
     },
-    consultantEarnings: {
+    expertEarnings: {
       updateMany: jest.fn(async () => ({ count: 1 })),
       create: jest.fn(),
       createMany: jest.fn(),
@@ -136,7 +136,7 @@ import { incidentRemedyText } from "../../lib/email/senders/incident";
 
 const db = prisma as unknown as {
   appointmentOccurrence: { create: jest.Mock };
-  consultantEarnings: {
+  expertEarnings: {
     create: jest.Mock;
     createMany: jest.Mock;
     updateMany: jest.Mock;
@@ -168,7 +168,7 @@ function seed(parent: Parent, overrides: Record<string, unknown> = {}) {
       ordinal: 1,
       startsAt: voidedStart,
       endsAt: new Date(voidedStart.getTime() + HOUR),
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       appointment: {
         organizationId: null,
         consultation:
@@ -179,8 +179,8 @@ function seed(parent: Parent, overrides: Record<string, unknown> = {}) {
                 requestedBy: person("learner", "Ravi"),
                 consultationPlan: {
                   title: "Career chat",
-                  consultantProfileId: "cp-1",
-                  consultantProfile: person("expert-user", "Asha"),
+                  expertProfileId: "cp-1",
+                  expertProfile: person("expert-user", "Asha"),
                 },
               }
             : null,
@@ -190,10 +190,10 @@ function seed(parent: Parent, overrides: Record<string, unknown> = {}) {
                 id: "trial-1",
                 status: "SCHEDULED",
                 paymentId: "pay-1",
-                consultantProfileId: "cp-1",
-                consulteeProfile: person("learner", "Ravi"),
-                consultantProfile: person("expert-user", "Asha"),
-                subscriptionPlan: { title: "Trial" },
+                expertProfileId: "cp-1",
+                learnerProfile: person("learner", "Ravi"),
+                expertProfile: person("expert-user", "Asha"),
+                mentorshipPlan: { title: "Trial" },
               }
             : null,
       },
@@ -257,7 +257,7 @@ describe("the rebook door", () => {
       }),
       { durationInHours: 1 },
       undefined,
-      { consulteeUserId: "learner", consultantProfileId: "cp-1" },
+      { consulteeUserId: "learner", expertProfileId: "cp-1" },
     );
     seed("consultation");
     await expect(
@@ -333,7 +333,7 @@ describe("a committed rebook", () => {
           appointmentId: "appt-1",
           ordinal: 1,
           isTentative: false,
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
         }),
       }),
     );
@@ -343,8 +343,8 @@ describe("a committed rebook", () => {
     });
     expect(state.occ.seatsSettledAt).toBeInstanceOf(Date);
     expect(recomputeEarningsHold).toHaveBeenCalledWith(prisma, "appt-1");
-    expect(db.consultantEarnings.create).not.toHaveBeenCalled();
-    expect(db.consultantEarnings.createMany).not.toHaveBeenCalled();
+    expect(db.expertEarnings.create).not.toHaveBeenCalled();
+    expect(db.expertEarnings.createMany).not.toHaveBeenCalled();
     expect(transitionConsultationRequest).not.toHaveBeenCalled();
   });
 
@@ -373,8 +373,8 @@ describe("a committed rebook", () => {
     await rebook();
     expect(lockSlotBatch).toHaveBeenCalledTimes(1);
     expect(lockSlotBatch.mock.calls[0][0]).toEqual([
-      expect.objectContaining({ consultantProfileId: "cp-1" }),
-      expect.objectContaining({ consultantProfileId: "cp-buyer" }),
+      expect.objectContaining({ expertProfileId: "cp-1" }),
+      expect.objectContaining({ expertProfileId: "cp-buyer" }),
     ]);
   });
 
@@ -391,13 +391,13 @@ describe("a committed rebook", () => {
         data: { completedAt: null },
       }),
     );
-    expect(db.consultantEarnings.updateMany).toHaveBeenCalledWith({
+    expect(db.expertEarnings.updateMany).toHaveBeenCalledWith({
       where: {
         paymentId: "pay-1",
         status: "PENDING",
-        holdUntil: { not: null },
+        holdUntilAt: { not: null },
       },
-      data: { holdUntil: null },
+      data: { holdUntilAt: null },
     });
   });
 });

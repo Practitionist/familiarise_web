@@ -55,9 +55,9 @@ export default async function RequestsPage({
   const queryClient = new QueryClient();
   const [viewerZone, profile] = await Promise.all([
     getPersonalViewerZone("consultant", consultantId),
-    prisma.consultantProfile.findUnique({
+    prisma.expertProfile.findUnique({
       where: { id: consultantId },
-      select: { acceptingRequests: true },
+      select: { isAcceptingRequests: true },
     }),
   ]);
   // Swallow, don't rethrow: a read failure degrades to a client-side fetch.
@@ -66,7 +66,7 @@ export default async function RequestsPage({
     const inbox = readInboxParams(param, type);
     seeded.add(inbox.type);
     const queryKey = inboxQueryKey({
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       scope: "personal",
       ...inbox,
     });
@@ -75,7 +75,7 @@ export default async function RequestsPage({
         queryKey,
         queryFn: () =>
           readRequestsInbox({
-            consultantProfileId: consultantId,
+            expertProfileId: consultantId,
             type: inbox.type,
             chip: inbox.chip ?? undefined,
             sort: inbox.sort,
@@ -91,7 +91,7 @@ export default async function RequestsPage({
   let landingType = INBOX_DEFAULT_TYPE;
   if (!isInboxType(param("type"))) {
     const toAnswer = await countRequestsToAnswerByTab({
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
     }).catch(() => ({ consultation: 0, subscription: 0 }));
     landingType = landingInboxType(toAnswer);
     if (toAnswer.consultation + toAnswer.subscription === 0) {
@@ -108,7 +108,7 @@ export default async function RequestsPage({
         subtitle="Everything waiting on an answer, a payment or a next cycle"
         actions={<AcceptingRequestsToggle consultantId={consultantId} />}
       />
-      {profile?.acceptingRequests === false && (
+      {profile?.isAcceptingRequests === false && (
         <Alert className="mt-6">
           <PauseCircle className="h-4 w-4" />
           <AlertDescription>
@@ -125,7 +125,7 @@ export default async function RequestsPage({
           </AlertDescription>
         </Alert>
       )}
-      {profile?.acceptingRequests !== false && (
+      {profile?.isAcceptingRequests !== false && (
         <div className="mt-6 empty:hidden">
           <DemandBanner consultantId={consultantId} />
         </div>
@@ -133,7 +133,7 @@ export default async function RequestsPage({
       <div className="pt-6">
         <HydrationBoundary state={dehydrate(queryClient)}>
           <RequestsInbox
-            consultantProfileId={consultantId}
+            expertProfileId={consultantId}
             viewerZone={viewerZone.zone}
             landingType={landingType}
           />

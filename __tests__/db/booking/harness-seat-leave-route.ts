@@ -61,17 +61,17 @@ export const atClock = (at: Date | number) =>
 
 export const asLearner = (userId: string) => ({
   id: userId,
-  role: "CONSULTEE",
-  consultantProfileId: null,
-  consulteeProfileId: null,
+  role: "LEARNER",
+  expertProfileId: null,
+  learnerProfileId: null,
   name: "Learner",
 });
 
 export const asHost = (host: SeededHost) => ({
   id: host.userId,
   role: "CONSULTANT",
-  consultantProfileId: host.consultantProfileId,
-  consulteeProfileId: null,
+  expertProfileId: host.expertProfileId,
+  learnerProfileId: null,
   name: "Host",
 });
 
@@ -120,7 +120,7 @@ export async function releaseWrites(
   paymentId: string,
 ) {
   const seat = await prisma.appointmentParticipant.findFirstOrThrow({
-    where: { appointmentId, userId, role: "CONSULTEE" },
+    where: { appointmentId, userId, role: "LEARNER" },
     select: { id: true, status: true },
   });
   const payment = await prisma.payment.findUniqueOrThrow({
@@ -133,7 +133,7 @@ export async function releaseWrites(
       where: { entity: "SEAT", entityId: seat.id },
     }),
     refundOwedKey: payment.refundOwedKey,
-    accessIntents: await prisma.streamRevocationRetry.count({
+    accessIntents: await prisma.streamRevocationOutbox.count({
       where: { kind: "SEAT_ACCESS_REVOKE", planId: appointmentId, userId },
     }),
     refunded: await refundedPaise(paymentId),
@@ -152,7 +152,7 @@ export const NOTHING_WRITTEN = {
 /** The seat's status, and whether an organiser's removal blocks a rejoin. */
 export async function seatAfter(appointmentId: string, userId: string) {
   const seat = await prisma.appointmentParticipant.findFirstOrThrow({
-    where: { appointmentId, userId, role: "CONSULTEE" },
+    where: { appointmentId, userId, role: "LEARNER" },
     select: { status: true, removedByUserId: true },
   });
   return { status: seat.status, blocked: seat.removedByUserId !== null };
@@ -279,7 +279,7 @@ export async function seatPaidWith(
     data: {
       amountPaise: BigInt(payment.amount),
       originalAmountPaise: BigInt(payment.originalAmount),
-      paymentMethod: payment.amount === 0 ? "credits" : "card",
+      paymentMethod: payment.amount === 0 ? "NONE" : "CARD",
       paymentIntent: payment.paymentIntent,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -300,7 +300,7 @@ export async function seatPaidWith(
     data: {
       appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: row.id,
       sessionsPurchased: payment.sessionsPurchased,
@@ -354,7 +354,16 @@ export async function handRefundRecordedAs(
       refundId: `rfnd_dbtier_${randomUUID()}`,
       dedupeKey: `ops:hand:${randomUUID()}`,
       paymentGateway: "RAZORPAY",
-      metadata: { settledOwed: { key: settledKey, settledPaise: paise } },
+      metadata: {
+        settledOwed: {
+          key: settledKey,
+          reason: "ops",
+          owedPaise: null,
+          settledPaise: paise,
+          stillOwedPaise: 0,
+          note: "settled by hand",
+        },
+      },
     },
   });
 }
@@ -386,9 +395,9 @@ export async function seedWaiter(
   appointmentId: string,
   planKind: "WEBINAR" | "CLASS",
 ) {
-  const { userId } = await seedUser("CONSULTEE");
+  const { userId } = await seedUser("USER", "learner");
   return prisma.appointmentWaitlist.create({
-    data: { appointmentId, userId, planKind, planId: "db-tier-plan" },
+    data: { appointmentId, userId, planKind, planId: randomUUID() },
     select: { id: true },
   });
 }

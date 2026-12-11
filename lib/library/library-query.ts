@@ -5,7 +5,7 @@
  * so the grouped and the flat view page the same way.
  */
 
-import type { MemberRole, MemberStatus } from "@prisma/client";
+import type { OrgRole, MemberStatus } from "@prisma/client";
 
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import {
@@ -19,7 +19,7 @@ export type LibraryScope = "mine" | "everyone";
 
 export const LIBRARY_KINDS = [
   "CONSULTATION",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
   "TRIAL",
   "WEBINAR",
   "CLASS",
@@ -28,7 +28,7 @@ export type LibraryKind = (typeof LIBRARY_KINDS)[number];
 
 export const LIBRARY_KIND_LABEL: Record<LibraryKind, string> = {
   CONSULTATION: "Consultation",
-  SUBSCRIPTION: "Subscription",
+  MENTORSHIP: "Subscription",
   TRIAL: "Trial",
   WEBINAR: "Webinar",
   CLASS: "Class",
@@ -138,11 +138,11 @@ export function parseLibraryQuery(
  */
 export function libraryScopeFor(
   requested: string | null,
-  member: { role: MemberRole; status: MemberStatus },
+  member: { role: OrgRole; status: MemberStatus },
 ): LibraryScope | null {
   if (requested !== "everyone") return "mine";
   return member.status === "ACTIVE" &&
-    hasOrgPermission(member.role, "operations.read")
+    hasOrgPermission(member, "operations.read")
     ? "everyone"
     : null;
 }
@@ -190,7 +190,7 @@ export interface LibraryThreadVersion {
   id: string;
   versionNo: number;
   originalName: string;
-  uploadedByRole: "CONSULTEE" | "CONSULTANT";
+  uploadedByRole: "LEARNER" | "EXPERT";
   /** "You" or the uploader's first name. */
   uploadedBy: string;
   isExpertReply: boolean;

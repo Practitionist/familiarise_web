@@ -101,9 +101,9 @@ async function seedUnpaidApproval(
   );
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
-    consultantProfileId: null,
+    role: "LEARNER",
+    learnerProfileId: buyer.learnerProfileId,
+    expertProfileId: null,
     name: "Buyer",
   };
   return { host, buyer, booking, payment: booking.payment! };
@@ -118,7 +118,7 @@ function paymentData(
   return {
     amountPaise: BigInt(100_000),
     originalAmountPaise: BigInt(100_000),
-    paymentMethod: "card",
+    paymentMethod: "CARD" as const,
     paymentIntent: `order_dbtier_${randomUUID()}`,
     paymentGateway: "RAZORPAY" as const,
     paymentStatus: status,
@@ -300,7 +300,7 @@ describe("cancel × capture", () => {
 
   it("a retired SUCCEEDED payment on the booking does not read as a capture", async () => {
     const { booking, payment } = await seedUnpaidApproval();
-    const other = await seedUser("CONSULTEE");
+    const other = await seedUser("USER", "learner");
     await prisma.payment.create({
       data: {
         ...paymentData(booking.appointmentId, other.userId, "SUCCEEDED"),

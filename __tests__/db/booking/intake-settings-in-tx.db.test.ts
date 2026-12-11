@@ -76,25 +76,25 @@ import { POST as requestTrial } from "../../../app/api/trials/route";
 import { POST as requestForApproval } from "../../../app/api/scheduling/request-for-approval/route";
 
 const settle = (host: SeededHost, data: Record<string, unknown>) =>
-  prisma.consultantProfile.update({
-    where: { id: host.consultantProfileId },
+  prisma.expertProfile.update({
+    where: { id: host.expertProfileId },
     data,
   });
 
 async function requestableHost() {
   const host = await seedHost();
   await publishEveryHour(host);
-  await settle(host, { acceptingRequests: true, bookingMode: "REQUEST" });
+  await settle(host, { isAcceptingRequests: true, bookingMode: "REQUEST" });
   const plan = await prisma.consultationPlan.create({
     data: {
       title: "Requestable consultation",
       pricePaise: BigInt(150_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       durationInHours: 1,
     },
   });
   const row = await prisma.availabilityWindowCustom.findFirstOrThrow({
-    where: { consultantProfileId: host.consultantProfileId },
+    where: { expertProfileId: host.expertProfileId },
     select: { id: true },
   });
   return { host, planId: plan.id, rowId: row.id };
@@ -115,7 +115,7 @@ async function postRequest(
         "Idempotency-Key": randomUUID(),
       },
       body: JSON.stringify({
-        consultantProfileId: door.host.consultantProfileId,
+        expertProfileId: door.host.expertProfileId,
         consultationPlanId: door.planId,
         availabilityWindowCustomId: door.rowId,
         startsAt: startsAt.toISOString(),
@@ -138,7 +138,7 @@ describe("a 1:1 request", () => {
   it("is refused when the expert pauses after the early read", async () => {
     const door = await requestableHost();
     afterCapLock.current = () =>
-      settle(door.host, { acceptingRequests: false }).then(() => undefined);
+      settle(door.host, { isAcceptingRequests: false }).then(() => undefined);
 
     const res = await postRequest(door, futureAt(6, 10));
 
@@ -219,11 +219,11 @@ describe("a trial", () => {
   async function trialHost(trialPricePaise: number) {
     const host = await seedHost();
     await publishEveryHour(host);
-    const plan = await prisma.subscriptionPlan.create({
+    const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Trial plan",
         pricePaise: BigInt(400_000),
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         sessionsPerWeek: 1,
         durationInMonths: 1,
         sessionDurationInHours: 1,
@@ -246,13 +246,13 @@ describe("a trial", () => {
       const buyer = await seedBuyer();
       sessionUser.current = {
         id: buyer.userId,
-        role: "CONSULTEE",
-        consulteeProfileId: buyer.consulteeProfileId,
-        consultantProfileId: null,
+        role: "LEARNER",
+        learnerProfileId: buyer.learnerProfileId,
+        expertProfileId: null,
         name: "Buyer",
       };
       afterCapLock.current = () =>
-        settle(host, { acceptingRequests: false }).then(() => undefined);
+        settle(host, { isAcceptingRequests: false }).then(() => undefined);
       const startsAt = futureAt(3, 10);
 
       const res = await requestTrial(
@@ -260,9 +260,9 @@ describe("a trial", () => {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            consulteeProfileId: buyer.consulteeProfileId,
-            consultantProfileId: host.consultantProfileId,
-            subscriptionPlanId: planId,
+            learnerProfileId: buyer.learnerProfileId,
+            expertProfileId: host.expertProfileId,
+            mentorshipPlanId: planId,
             slot: {
               startsAt: startsAt.toISOString(),
               endsAt: new Date(startsAt.getTime() + 30 * 60_000).toISOString(),
@@ -276,7 +276,7 @@ describe("a trial", () => {
         "NOT_ACCEPTING_BOOKINGS",
       );
       expect(
-        await prisma.trial.count({ where: { subscriptionPlanId: planId } }),
+        await prisma.trial.count({ where: { mentorshipPlanId: planId } }),
       ).toBe(0);
       expect(
         await prisma.payment.count({ where: { userId: buyer.userId } }),

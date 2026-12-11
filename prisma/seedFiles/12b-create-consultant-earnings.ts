@@ -16,7 +16,7 @@ const paymentInclude = {
   appointment: {
     include: {
       consultation: { include: { consultationPlan: true } },
-      subscription: { include: { subscriptionPlan: true } },
+      mentorship: { include: { mentorshipPlan: true } },
       webinar: { include: { webinarPlan: true } },
       class: { include: { classPlan: true } },
     },
@@ -42,28 +42,28 @@ function getConsultantProfileIdFromPayment(
 
   // Check each appointment type and get the consultant from the plan
   if (appointment.consultation?.consultationPlan) {
-    return appointment.consultation.consultationPlan.consultantProfileId;
+    return appointment.consultation.consultationPlan.expertProfileId;
   }
-  if (appointment.subscription?.subscriptionPlan) {
-    return appointment.subscription.subscriptionPlan.consultantProfileId;
+  if (appointment.mentorship?.mentorshipPlan) {
+    return appointment.mentorship.mentorshipPlan.expertProfileId;
   }
   if (appointment.webinar?.webinarPlan) {
-    return appointment.webinar.webinarPlan.consultantProfileId;
+    return appointment.webinar.webinarPlan.expertProfileId;
   }
   if (appointment.class?.classPlan) {
-    return appointment.class.classPlan.consultantProfileId;
+    return appointment.class.classPlan.expertProfileId;
   }
 
   return null;
 }
 
 /**
- * Generate paidAt date based on holdUntil for PAID status
+ * Generate paidAt date based on holdUntilAt for PAID status
  */
-function generatePaidAtDate(holdUntil: Date): Date {
+function generatePaidAtDate(holdUntilAt: Date): Date {
   // Payment happens 1-5 days after hold period ends
   const daysAfterHold = faker.number.int({ min: 1, max: 5 });
-  const paidAt = new Date(holdUntil);
+  const paidAt = new Date(holdUntilAt);
   paidAt.setDate(paidAt.getDate() + daysAfterHold);
   return paidAt;
 }
@@ -127,10 +127,10 @@ export async function createConsultantEarnings(): Promise<void> {
       const status = weightedRandom(EARNING_STATUS_WEIGHTS);
 
       // Calculate hold period (based on payment creation date)
-      const holdUntil = generateHoldUntilDate(payment.createdAt);
+      const holdUntilAt = generateHoldUntilDate(payment.createdAt);
 
       // Set paidAt only for PAID status
-      const paidAt = status === "PAID" ? generatePaidAtDate(holdUntil) : null;
+      const paidAt = status === "PAID" ? generatePaidAtDate(holdUntilAt) : null;
 
       // #773 — post the balanced booking journal alongside the earnings row,
       // the same shape (and idempotencyKey) createEarningsFromPayment posts,
@@ -162,7 +162,10 @@ export async function createConsultantEarnings(): Promise<void> {
         amountPaise: platformFeePaise,
       });
       push({
-        account: { kind: "CONSULTANT_PAYABLE", consultantProfileId },
+        account: {
+          kind: "EXPERT_PAYABLE",
+          expertProfileId: consultantProfileId,
+        },
         direction: "CREDIT",
         amountPaise: consultantSharePaise,
       });
@@ -173,15 +176,15 @@ export async function createConsultantEarnings(): Promise<void> {
       });
 
       await prisma.$transaction(async (tx) => {
-        await tx.consultantEarnings.create({
+        await tx.expertEarnings.create({
           data: {
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             paymentId: payment.id,
-            grossAmount,
+            grossAmountPaise: grossAmount,
             platformFeePaise,
-            consultantSharePaise,
+            expertSharePaise: consultantSharePaise,
             status,
-            holdUntil,
+            holdUntilAt,
             paidAt,
             // HELD is a projection of an active hold, so a seeded HELD row carries one.
             ...(status === "HELD" && {
@@ -218,18 +221,18 @@ export async function createConsultantEarnings(): Promise<void> {
   console.log(`  Created: ${created}`);
   console.log(`  Skipped: ${skipped}`);
 
-  const statusSummary = await prisma.consultantEarnings.groupBy({
+  const statusSummary = await prisma.expertEarnings.groupBy({
     by: ["status"],
     _count: true,
     _sum: {
-      consultantSharePaise: true,
+      expertSharePaise: true,
     },
   });
 
   console.log("\nEarnings by Status:");
   for (const item of statusSummary) {
     // #780 — groupBy _sum bypasses the result extension: bigint at runtime.
-    const totalAmount = sumPaise(item._sum.consultantSharePaise);
+    const totalAmount = sumPaise(item._sum.expertSharePaise);
     console.log(
       `  ${item.status}: ${item._count} records (Total Share: ${(totalAmount / 100).toFixed(2)} INR)`,
     );

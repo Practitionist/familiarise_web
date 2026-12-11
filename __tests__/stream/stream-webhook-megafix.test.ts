@@ -17,7 +17,7 @@ jest.mock("../../lib/prisma", () => {
     appointmentOccurrence: {
       update: jest.fn(),
     },
-    newsletterSubscriber: {
+    newsletterMailingListMember: {
       updateMany: jest.fn(),
     },
   };
@@ -68,8 +68,8 @@ jest.mock("../../lib/novu", () => ({
 }));
 
 jest.mock("../../lib/stream/recording-decline", () => ({
-  wasDeclinedDuringRecording: jest.fn().mockResolvedValue(false),
-  discardDeclinedRecording: jest.fn().mockResolvedValue(undefined),
+  recordingDiscardReason: jest.fn().mockResolvedValue(null),
+  discardRecording: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock("../../lib/stream/recording-utils", () => ({
@@ -342,7 +342,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
       expect(res.status).toBe(200);
       expect(prisma.webhookEvent.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
-          provider: "stream",
+          provider: "STREAM",
           eventId: "stream_wh-uuid-12345",
           eventType: "call.recording_stopped",
           signature: expect.any(String),
@@ -463,7 +463,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
         intervals: baseIntervals,
         meeting: {
           endedAt: new Date("2026-10-10T10:30:00Z"),
-          endedReason: "call_ended",
+          endedReason: "CALL_ENDED",
           endedByUserId: "learner-1",
         },
         maintenanceWindows: [],
@@ -479,7 +479,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
         intervals: baseIntervals,
         meeting: {
           endedAt: new Date("2026-10-10T10:30:00Z"),
-          endedReason: "session_timeout",
+          endedReason: "SESSION_TIMEOUT",
           endedByUserId: null,
         },
         maintenanceWindows: [],
@@ -495,7 +495,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
         intervals: baseIntervals,
         meeting: {
           endedAt: new Date("2026-10-10T10:30:00Z"),
-          endedReason: "call_ended",
+          endedReason: "CALL_ENDED",
           endedByUserId: "host-1",
         },
         maintenanceWindows: [],
@@ -525,7 +525,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
 
       expect(prisma.meeting.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ endedReason: "stream_ended" }),
+          data: expect.objectContaining({ endedReason: "STREAM_ENDED" }),
         }),
       );
     });

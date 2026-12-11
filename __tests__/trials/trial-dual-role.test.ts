@@ -12,8 +12,8 @@ const session = {
   user: {
     id: "u-dual",
     role: "CONSULTANT",
-    consulteeProfileId: "cee-dual",
-    consultantProfileId: "cp-dual",
+    learnerProfileId: "cee-dual" as string | undefined,
+    expertProfileId: "cp-dual",
   },
 };
 jest.mock("../../lib/auth-helpers", () => ({
@@ -78,20 +78,26 @@ const state = {
   maxOpenRequests: null as number | null,
   /** The expert's row as the share-locked read finds it; null reads as no row. */
   lockedSettings: null as {
-    acceptingRequests: boolean;
+    isAcceptingRequests: boolean;
     maxOpenRequests: number | null;
   } | null,
   openRequests: 0,
   learnerMembership: true as boolean,
+  /** The caller's learner profile id; null until the first booking creates one. */
+  ownLearnerProfile: "cee-dual" as string | null,
 };
+const learnerUpsert = jest.fn(async () => {
+  state.ownLearnerProfile = "cee-new";
+  return { id: "cee-new" };
+});
 const trialCreate = jest.fn(async () => {
   lock.events.push("create");
   return {
     id: "trial-1",
     status: "PENDING",
     appointmentId: null,
-    consulteeProfile: { user: { name: "Dual" } },
-    consultantProfile: { user: { id: "u-other", name: "Other" } },
+    learnerProfile: { user: { name: "Dual" } },
+    expertProfile: { user: { id: "u-other", name: "Other" } },
   };
 });
 const membershipFindFirst = jest.fn(
@@ -122,22 +128,22 @@ jest.mock("../../lib/prisma", () => {
       count: jest.fn(async () => 0),
     },
     consultation: { count },
-    subscription: { count: jest.fn(async () => 0) },
+    mentorship: { count: jest.fn(async () => 0) },
   };
   return {
     __esModule: true,
     default: {
       trial: { findFirst: jest.fn(async () => null) },
-      consultantProfile: { findUnique: jest.fn(async () => null) },
+      expertProfile: { findUnique: jest.fn(async () => null) },
       membership: {
         findFirst: (...a: unknown[]) =>
           membershipFindFirst(...(a as [{ where: { role?: string } }])),
       },
-      subscriptionPlan: {
+      mentorshipPlan: {
         findUnique: jest.fn(async () => ({
           id: "plan-1",
           title: "Mentorship",
-          consultantProfileId: state.planOwner,
+          expertProfileId: state.planOwner,
           trialEnabled: true,
           trialDurationMinutes: 30,
           trialPricePaise: 0,
@@ -145,9 +151,9 @@ jest.mock("../../lib/prisma", () => {
           visibility: "PUBLIC",
           organizationId: null,
           archivedAt: null,
-          consultantProfile: {
+          expertProfile: {
             id: state.planOwner,
-            acceptingRequests: true,
+            isAcceptingRequests: true,
             verificationStatus: "VERIFIED",
             deletedAt: null,
             maxOpenRequests: state.maxOpenRequests,
@@ -155,11 +161,22 @@ jest.mock("../../lib/prisma", () => {
           },
         })),
       },
-      consulteeProfile: {
-        findUnique: jest.fn(async () => ({
-          user: { id: "u-dual", name: "Dual", image: null },
-        })),
+      learnerProfile: {
+        // By user: ensureConsulteeProfile's read; by id: the route's own read.
+        findUnique: jest.fn(
+          async ({ where }: { where: { userId?: string; id?: string } }) => {
+            if (where.userId) {
+              return state.ownLearnerProfile
+                ? { id: state.ownLearnerProfile }
+                : null;
+            }
+            return { user: { id: "u-dual", name: "Dual", image: null } };
+          },
+        ),
+        upsert: (...a: unknown[]) => learnerUpsert(...(a as [])),
       },
+      // The back-office refusal reads the caller's role before a profile write.
+      user: { findUnique: jest.fn(async () => ({ role: "USER" })) },
       $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
     },
   };
@@ -167,6 +184,7 @@ jest.mock("../../lib/prisma", () => {
 
 import { NextRequest } from "next/server";
 import { POST } from "../../app/api/trials/route";
+import { trialCreateBody } from "../../lib/booking/picked-time";
 
 const pickStart = new Date(
   Math.ceil((Date.now() + 3 * 86_400_000) / 3_600_000) * 3_600_000,
@@ -181,9 +199,9 @@ const post = (body: Record<string, unknown> = {}) =>
     new NextRequest("http://localhost/api/trials", {
       method: "POST",
       body: JSON.stringify({
-        consulteeProfileId: "cee-dual",
-        consultantProfileId: state.planOwner,
-        subscriptionPlanId: "plan-1",
+        learnerProfileId: "cee-dual",
+        expertProfileId: state.planOwner,
+        mentorshipPlanId: "plan-1",
         slot: pickedSlot,
         ...body,
       }),
@@ -193,12 +211,14 @@ const post = (body: Record<string, unknown> = {}) =>
 beforeEach(() => {
   jest.clearAllMocks();
   session.user.role = "CONSULTANT";
-  session.user.consultantProfileId = "cp-dual";
+  session.user.expertProfileId = "cp-dual";
   state.planOwner = "cp-other";
   state.maxOpenRequests = null;
   state.lockedSettings = null;
   state.openRequests = 0;
   state.learnerMembership = true;
+  state.ownLearnerProfile = "cee-dual";
+  session.user.learnerProfileId = "cee-dual";
   lock.busy = false;
   lock.events = [];
 });
@@ -215,7 +235,7 @@ it("an ORG_WORKSPACE-role user is gated on the learner profile too", async () =>
 });
 
 it("naming someone else's learner profile is still forbidden", async () => {
-  const res = await post({ consulteeProfileId: "cee-someone-else" });
+  const res = await post({ learnerProfileId: "cee-someone-else" });
   expect(res.status).toBe(403);
   expect(trialCreate).not.toHaveBeenCalled();
 });
@@ -236,7 +256,7 @@ it("tags an org only through a LEARNER membership", async () => {
   expect((await res.json()).code).toBe("ORG_LEARNER_REQUIRED");
   expect(membershipFindFirst).toHaveBeenCalledWith(
     expect.objectContaining({
-      where: expect.objectContaining({ role: "LEARNER", status: "ACTIVE" }),
+      where: expect.objectContaining({ persona: "LEARNER", status: "ACTIVE" }),
     }),
   );
   expect(trialCreate).not.toHaveBeenCalled();
@@ -262,12 +282,12 @@ it("refuses at the cap with 409 CONSULTANT_AT_CAPACITY and still releases the lo
 it("decides on the expert's settings as the locked read finds them: a cap lowered or a pause committed while the request waited refuses it", async () => {
   state.maxOpenRequests = 5;
   state.openRequests = 1;
-  state.lockedSettings = { acceptingRequests: true, maxOpenRequests: 1 };
+  state.lockedSettings = { isAcceptingRequests: true, maxOpenRequests: 1 };
   const capped = await post();
   expect(capped.status).toBe(409);
   expect((await capped.json()).code).toBe("CONSULTANT_AT_CAPACITY");
 
-  state.lockedSettings = { acceptingRequests: false, maxOpenRequests: null };
+  state.lockedSettings = { isAcceptingRequests: false, maxOpenRequests: null };
   const paused = await post();
   expect(paused.status).toBe(409);
   expect((await paused.json()).code).toBe("NOT_ACCEPTING_BOOKINGS");
@@ -282,4 +302,63 @@ it("a busy cap lock answers 409 REQUEST_CAP_BUSY with a retry hint", async () =>
   expect(body.code).toBe("REQUEST_CAP_BUSY");
   expect(body.retryAfter).toBe(5);
   expect(trialCreate).not.toHaveBeenCalled();
+});
+
+describe("an expert's first trial, before any learner profile exists", () => {
+  // The body MentorshipTrialStep sends when the profile read answers 404.
+  const firstTrial = (extra: Record<string, unknown> = {}) => {
+    const { learnerProfileId: _omitted, ...body } = trialCreateBody({
+      learnerProfileId: "unused",
+      expertProfileId: state.planOwner,
+      mentorshipPlanId: "plan-1",
+      pick: pickedSlot,
+    });
+    return POST(
+      new NextRequest("http://localhost/api/trials", {
+        method: "POST",
+        body: JSON.stringify({ ...body, ...extra }),
+      }),
+    );
+  };
+
+  beforeEach(() => {
+    session.user.learnerProfileId = undefined;
+    state.ownLearnerProfile = null;
+  });
+
+  it("creates the caller's own learner profile and books the trial on it", async () => {
+    const res = await firstTrial();
+    expect(res.status).toBe(201);
+    expect(learnerUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: "u-dual" } }),
+    );
+    expect(trialCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({ learnerProfileId: "cee-new" }),
+    });
+  });
+
+  it("still refuses the caller's own plan, and creates no profile for it", async () => {
+    state.planOwner = "cp-dual";
+    const res = await firstTrial();
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("SELF_BOOKING");
+    expect(learnerUpsert).not.toHaveBeenCalled();
+  });
+
+  it("refuses an org tag without a LEARNER membership before creating any profile", async () => {
+    state.learnerMembership = false;
+    const res = await firstTrial({ organizationId: "org-b" });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe("ORG_LEARNER_REQUIRED");
+    expect(learnerUpsert).not.toHaveBeenCalled();
+    expect(trialCreate).not.toHaveBeenCalled();
+  });
+
+  it("refuses a back-office caller that names no learner profile", async () => {
+    session.user.role = "STAFF";
+    const res = await firstTrial();
+    expect(res.status).toBe(400);
+    expect(learnerUpsert).not.toHaveBeenCalled();
+    expect(trialCreate).not.toHaveBeenCalled();
+  });
 });

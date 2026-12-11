@@ -51,7 +51,7 @@ const owner = {
 const webinar = {
   id: "appt_webinar",
   appointmentType: "WEBINAR",
-  payment: [],
+  payments: [],
   participants: [],
   occurrences: [occurrence("occ_w")],
   webinar: {
@@ -59,8 +59,8 @@ const webinar = {
     webinarPlan: {
       id: "wp_1",
       title: "Expert Workshop Webinar",
-      consultantProfileId: OWNER,
-      consultantProfile: owner,
+      expertProfileId: OWNER,
+      expertProfile: owner,
     },
   },
 } as unknown as TAppointment;
@@ -68,7 +68,7 @@ const webinar = {
 const klass = {
   id: "appt_class",
   appointmentType: "CLASS",
-  payment: [],
+  payments: [],
   participants: [],
   classId: "cls_1",
   occurrences: [occurrence("occ_c")],
@@ -77,8 +77,8 @@ const klass = {
     classPlan: {
       id: "clp_1",
       title: "System Design Cohort",
-      consultantProfileId: OWNER,
-      consultantProfile: owner,
+      expertProfileId: OWNER,
+      expertProfile: owner,
     },
   },
 } as unknown as TAppointment;
@@ -86,7 +86,7 @@ const klass = {
 const consultation = {
   id: "appt_1to1",
   appointmentType: "CONSULTATION",
-  payment: [],
+  payments: [],
   participants: [],
   occurrences: [occurrence("occ_1")],
   consultation: {

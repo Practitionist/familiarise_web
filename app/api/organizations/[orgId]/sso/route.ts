@@ -5,13 +5,13 @@
  * Org-level SSO settings (separate from the individual IdP configs under
  * /sso/providers). This endpoint governs:
  *   - enforceSSO               — require SSO on every enforceable domain
- *   - defaultRoleForAutoJoin   — role newly auto-joined users receive
+ *   - defaultPersonaForAutoJoin — persona a newly auto-joined MEMBER takes
  *
  * Which domains are enforced is not a setting: it is the org's verified
  * OrgDomainClaim rows that an approved provider covers.
  *
  * Settings are upserted on PATCH — the record exists 1:1 with Organization,
- * and missing == defaults (no enforcement / LEARNER default).
+ * and missing == defaults (no enforcement / LEARNER persona).
  */
 
 import * as Sentry from "@sentry/nextjs";
@@ -20,7 +20,7 @@ import { z } from "zod";
 import prisma, { type Tx } from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { JitDefaultRoleSchema } from "@/lib/labels/org-labels";
+import { JitDefaultPersonaSchema } from "@/lib/labels/org-labels";
 import {
   DomainVerificationRequiredError,
   hasVerifiedDomain,
@@ -39,12 +39,10 @@ import {
 const PatchBodySchema = z
   .object({
     enforceSSO: z.boolean().optional(),
-    // JIT auto-join is locked to LEARNER. Admins promote new members
-    // explicitly after first signin via /dashboard/.../members. This
-    // closes a privilege-escalation hole where `defaultRoleForAutoJoin
-    // = "OWNER"` would make the first SSO user co-owner. See audit
-    // Phase A.1 + docs/enterprise/20-iam-and-security/01-sso-and-authentication.md.
-    defaultRoleForAutoJoin: JitDefaultRoleSchema.optional(),
+    // A JIT join is always role MEMBER, locked to the LEARNER persona;
+    // operators promote new members after first sign-in. See
+    // docs/enterprise/20-iam-and-security/01-sso-and-authentication.md.
+    defaultPersonaForAutoJoin: JitDefaultPersonaSchema.optional(),
     // Optimistic-lock clock. When present, a concurrent admin PATCH that
     // already bumped the version 409s instead of silently clobbering.
     expectedVersion: z.coerce.number().int().min(1).optional(),
@@ -139,12 +137,12 @@ function upsertSsoSettings(tx: Tx, orgId: string, body: PatchBody) {
     create: {
       organizationId: orgId,
       enforceSSO: body.enforceSSO ?? false,
-      defaultRoleForAutoJoin: body.defaultRoleForAutoJoin ?? "LEARNER",
+      defaultPersonaForAutoJoin: body.defaultPersonaForAutoJoin ?? "LEARNER",
     },
     update: {
       ...(body.enforceSSO !== undefined && { enforceSSO: body.enforceSSO }),
-      ...(body.defaultRoleForAutoJoin !== undefined && {
-        defaultRoleForAutoJoin: body.defaultRoleForAutoJoin,
+      ...(body.defaultPersonaForAutoJoin !== undefined && {
+        defaultPersonaForAutoJoin: body.defaultPersonaForAutoJoin,
       }),
     },
   });
@@ -186,11 +184,12 @@ async function writeSsoAuditLog(
       details: {
         from: {
           enforceSSO: existing?.enforceSSO ?? false,
-          defaultRoleForAutoJoin: existing?.defaultRoleForAutoJoin ?? "LEARNER",
+          defaultPersonaForAutoJoin:
+            existing?.defaultPersonaForAutoJoin ?? "LEARNER",
         },
         to: {
           enforceSSO: next.enforceSSO,
-          defaultRoleForAutoJoin: next.defaultRoleForAutoJoin,
+          defaultPersonaForAutoJoin: next.defaultPersonaForAutoJoin,
         },
       },
     },
@@ -268,7 +267,7 @@ export async function GET(
     settings: settings ?? {
       organizationId: orgId,
       enforceSSO: false,
-      defaultRoleForAutoJoin: "LEARNER",
+      defaultPersonaForAutoJoin: "LEARNER",
       version: 1,
     },
     providers: providers.map((provider) => ({

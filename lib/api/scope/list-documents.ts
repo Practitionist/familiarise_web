@@ -95,7 +95,7 @@ export function buildUserAppointmentAccessOr(
   const activeCollabFilter = {
     some: {
       status: "ACCEPTED" as const,
-      consultantProfile: {
+      expertProfile: {
         userId,
         deletedAt: null,
       },
@@ -103,9 +103,9 @@ export function buildUserAppointmentAccessOr(
   };
   return [
     { consultation: { requestedBy: { userId } } },
-    { subscription: { requestedBy: { userId } } },
-    { trial: { consulteeProfile: { userId } } },
-    { trial: { consultantProfile: { userId } } },
+    { mentorship: { requestedBy: { userId } } },
+    { trial: { learnerProfile: { userId } } },
+    { trial: { expertProfile: { userId } } },
     {
       participants: {
         some: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
@@ -114,14 +114,14 @@ export function buildUserAppointmentAccessOr(
     {
       consultation: {
         consultationPlan: {
-          consultantProfile: { userId },
+          expertProfile: { userId },
         },
       },
     },
     {
-      subscription: {
-        subscriptionPlan: {
-          consultantProfile: { userId },
+      mentorship: {
+        mentorshipPlan: {
+          expertProfile: { userId },
         },
       },
     },
@@ -129,7 +129,7 @@ export function buildUserAppointmentAccessOr(
       webinar: {
         webinarPlan: {
           OR: [
-            { consultantProfile: { userId } },
+            { expertProfile: { userId } },
             { collaborators: activeCollabFilter },
           ],
         },
@@ -139,7 +139,7 @@ export function buildUserAppointmentAccessOr(
       class: {
         classPlan: {
           OR: [
-            { consultantProfile: { userId } },
+            { expertProfile: { userId } },
             { collaborators: activeCollabFilter },
           ],
         },

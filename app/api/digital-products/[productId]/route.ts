@@ -16,6 +16,7 @@ import {
   requireProductManager,
   viewerManagesProduct,
 } from "@/lib/digital-products/creator";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { lockDigitalProductRow } from "@/lib/digital-products/product-lock";
 import { writeListingEditTx } from "@/lib/digital-products/price-history";
 import { purgeDigitalProductSurfaces } from "@/lib/data/public-cache";
@@ -80,12 +81,12 @@ export async function GET(_request: Request, { params }: RouteParams) {
   const auth = await requireApiSession();
   const viewerProfileId = auth.error
     ? null
-    : (auth.session.user.consultantProfileId ?? null);
+    : (auth.session.user.expertProfileId ?? null);
   const product = await prisma.digitalProduct.findUnique({
     where: { id: productId },
     select: {
       id: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       organizationId: true,
       title: true,
       subtitle: true,
@@ -113,10 +114,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
 
   const manages =
     !auth.error &&
-    (await viewerManagesProduct(
-      { consultantProfileId: viewerProfileId },
-      product,
-    ));
+    (await viewerManagesProduct({ expertProfileId: viewerProfileId }, product));
   if (manages) {
     const [assets, sales] = await Promise.all([
       ownerAssets(productId),
@@ -131,7 +129,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
     // purchaseCount counts sales and refunds; DELETE also refuses an open checkout. buyerCount holds access now.
     return NextResponse.json({
       data: {
-        ...product,
+        ...withSettlementCurrency(product),
         assets,
         purchaseCount: count("SUCCEEDED") + count("REFUNDED"),
         buyerCount: count("SUCCEEDED"),
@@ -166,7 +164,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
   } = product;
   return NextResponse.json({
     data: {
-      ...listing,
+      ...withSettlementCurrency(listing),
       assets: verified.map((a) => ({
         id: a.id,
         originalName: nameOf(a),

@@ -81,14 +81,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Verify domain exists before upserting
-    const domain = await prisma.domain.findUnique({
+    const domain = await prisma.expertiseDomain.findUnique({
       where: { id: domainId },
     });
     if (!domain) {
       return NextResponse.json({ error: "Domain not found" }, { status: 404 });
     }
 
-    const tag = await prisma.tag.upsert({
+    const tag = await prisma.expertiseTag.upsert({
       where: { name_domainId: { name, domainId } },
       update: {},
       create: { name, domainId },

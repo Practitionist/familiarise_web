@@ -1,4 +1,4 @@
-// Self-service-facing subsets of FundingSource and MemberRole are defined
+// Self-service-facing subsets of FundingSource and OrgRole are defined
 // as Zod enums in lib/labels/org-labels.ts
 // (SelfServiceFundingSource / SelfServiceMemberRole). The wizard reuses
 // those directly rather than redeclaring them here — single source of
@@ -7,6 +7,7 @@ import type {
   SelfServiceFundingSource,
   SelfServiceMemberRole,
 } from "@/lib/labels/org-labels";
+import type { RegisteredAddressForm } from "@/schemas/registered-address";
 
 export interface OrgWizardData {
   // Step 0: Org Info
@@ -25,12 +26,13 @@ export interface OrgWizardData {
   fundingSource?: SelfServiceFundingSource;
   paymentTermsDays: number; // meaningful when fundingSource = INVOICE
   gstStateCode?: string;
+  registeredAddress?: RegisteredAddressForm;
 
   // Step 1 alt: Revenue Rates (only when canHost = true). Stored as basis
   // points to avoid float drift; sum must equal 10000 at submit.
   platformBps: number;
   orgBps: number;
-  consultantBps: number;
+  expertBps: number;
 
   // Step 2: Invite Team
   inviteEmails: string[];

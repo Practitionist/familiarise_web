@@ -22,6 +22,9 @@ jest.mock("../../../lib/backoffice/maintenance-gate", () => ({
   ...jest.requireActual("../../../lib/backoffice/maintenance-gate"),
   assertMoneyDoorsOpen: async () => undefined,
 }));
+jest.mock("../../../lib/maintenance-money-gate", () => ({
+  moneyEffectRefusal: async () => null,
+}));
 jest.mock("../../../lib/data/public-cache", () => ({
   ...jest.requireActual("../../../lib/data/public-cache"),
   purgeReviewSurfaces: jest.fn(),
@@ -131,7 +134,7 @@ async function seatBuyer(
         data: {
           amountPaise: BigInt(pay.amount),
           originalAmountPaise: BigInt(pay.listPaise ?? SEAT),
-          paymentMethod: pay.intent ? "credits" : "card",
+          paymentMethod: pay.intent ? "NONE" : "CARD",
           paymentIntent: pay.intent ?? `order_dbtier_${randomUUID()}`,
           paymentGateway: "RAZORPAY",
           paymentStatus: "SUCCEEDED",
@@ -153,7 +156,7 @@ async function seatBuyer(
     data: {
       appointmentId: webinar.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment?.id ?? null,
     },
@@ -165,16 +168,16 @@ async function paidSeat(price = SEAT) {
   const webinar = await seedWebinar({ capacity: 10, price });
   const seat = await seatBuyer(webinar, { amount: price, listPaise: price });
   const payment = seat.payment!;
-  const earning = await prisma.consultantEarnings.create({
+  const earning = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: webinar.host.consultantProfileId,
+      expertProfileId: webinar.host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(price),
+      grossAmountPaise: BigInt(price),
       platformFeePaise: BigInt(price / 5),
-      consultantSharePaise: BigInt(price - price / 5),
+      expertSharePaise: BigInt(price - price / 5),
       cycleOrdinal: 0,
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   return { webinar, ...seat, payment, earningId: earning.id };
@@ -231,7 +234,7 @@ async function recommend(
     paymentId,
     amountPaise: paise,
     reason: "Overturning the removal: return the seat",
-    releaseSeat: false,
+    releasesSeat: false,
   });
   if (!("id" in result) || typeof result.id !== "string")
     throw new Error("no recommendation");
@@ -269,7 +272,7 @@ const pastDeadline = (caseId: string) =>
   });
 
 const intents = (appointmentId: string, userId: string) =>
-  prisma.streamRevocationRetry.findMany({
+  prisma.streamRevocationOutbox.findMany({
     where: { planId: appointmentId, userId },
     select: {
       kind: true,
@@ -321,7 +324,7 @@ describe("removal", () => {
         expect.objectContaining({ kind: "HOLD_APPLIED", toValue: payment.id }),
       ]),
     );
-    const earning = await prisma.consultantEarnings.findUniqueOrThrow({
+    const earning = await prisma.expertEarnings.findUniqueOrThrow({
       where: { id: earningId },
       select: { status: true },
     });
@@ -481,7 +484,7 @@ describe("overturn: refund first, through the bounded door", () => {
     const block = (await intents(webinar.appointmentId, userId)).find(
       (r) => r.kind === "CONDUCT_CALL_BLOCK",
     );
-    expect(block?.status).toBe("SUCCEEDED");
+    expect(block?.status).toBe("SENT");
   });
 
   it("a lapse refund that lands before the admin acts leaves the approval nothing to send", async () => {
@@ -942,7 +945,7 @@ describe("rejoining after a conduct removal", () => {
     expect(
       await prisma.earningsHold.count({
         where: {
-          consultantEarningsId: earningId,
+          expertEarningsId: earningId,
           sourceRef: caseId,
           releasedAt: null,
         },
@@ -1173,7 +1176,7 @@ describe("a removal's refund belongs to the order it ended", () => {
       data: {
         amountPaise: BigInt(SEAT),
         originalAmountPaise: BigInt(SEAT),
-        paymentMethod: "card",
+        paymentMethod: "CARD",
         paymentIntent: `order_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "PENDING",
@@ -1188,7 +1191,7 @@ describe("a removal's refund belongs to the order it ended", () => {
       data: {
         appointmentId: webinar.appointmentId,
         userId: buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "HELD",
         paymentId: payment.id,
       },

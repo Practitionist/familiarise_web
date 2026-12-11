@@ -41,7 +41,7 @@ export async function readSessionAttendance(args: {
         select: {
           ...SESSION_HOSTS_SELECT,
           participants: {
-            where: { role: "CONSULTEE", ...liveParticipant() },
+            where: { role: "LEARNER", ...liveParticipant() },
             select: { userId: true, user: { select: { name: true } } },
           },
         },

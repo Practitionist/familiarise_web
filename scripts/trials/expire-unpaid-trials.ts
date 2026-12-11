@@ -65,8 +65,10 @@ export async function expireUnpaidTrials(opts?: {
     opts?.maxTrials && opts.maxTrials > 0
       ? Math.floor(opts.maxTrials)
       : BATCH_SIZE * MAX_BATCHES_PER_RUN;
-  return withCronLock("expire-unpaid-trials", { failMode: "closed" }, () =>
-    expireUnpaidTrialsUnlocked(maxTrials),
+  return withCronLock(
+    "expire-unpaid-trials",
+    { failMode: "closed" },
+    ({ signal }) => expireUnpaidTrialsUnlocked(maxTrials, signal),
   );
 }
 
@@ -78,11 +80,11 @@ const MAX_BATCHES_PER_RUN = 4;
 const EXPIRY_SELECT = {
   id: true,
   appointmentId: true,
-  consulteeProfile: { select: { user: { select: { id: true, name: true } } } },
-  subscriptionPlan: {
+  learnerProfile: { select: { user: { select: { id: true, name: true } } } },
+  mentorshipPlan: {
     select: {
       title: true,
-      consultantProfile: { select: { user: { select: { name: true } } } },
+      expertProfile: { select: { user: { select: { name: true } } } },
     },
   },
   appointment: {
@@ -101,10 +103,10 @@ const EXPIRY_SELECT = {
 type LapsedTrial = {
   id: string;
   appointmentId: string | null;
-  consulteeProfile: { user: { id: string; name: string | null } };
-  subscriptionPlan: {
+  learnerProfile: { user: { id: string; name: string | null } };
+  mentorshipPlan: {
     title: string;
-    consultantProfile: { user: { name: string | null } };
+    expertProfile: { user: { name: string | null } };
   };
   appointment: {
     organizationId?: string | null;
@@ -193,15 +195,15 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
   try {
     const dashboardUrl = goHref("client", "appointments");
     const consultantName =
-      trial.subscriptionPlan.consultantProfile.user.name || "Consultant";
-    const consulteeName = trial.consulteeProfile.user.name || "User";
+      trial.mentorshipPlan.expertProfile.user.name || "Consultant";
+    const consulteeName = trial.learnerProfile.user.name || "User";
     const startsAt = trial.appointment?.occurrences[0]?.startsAt;
     const organizationId = trial.appointment?.organizationId ?? undefined;
     const cancelBellInput = {
       organizationId,
       consultantName,
       consulteeName,
-      planTitle: trial.subscriptionPlan.title,
+      planTitle: trial.mentorshipPlan.title,
       status: TrialStatus.CANCELLED,
       dateTime: startsAt?.toISOString(),
       dashboardUrl,
@@ -209,16 +211,16 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
     const [, emailRows] = await Promise.all([
       Promise.resolve(
         notifyTrialCancelled(
-          [trial.consulteeProfile.user.id],
+          [trial.learnerProfile.user.id],
           cancelBellInput,
           `trial-cancelled:${trial.id}`,
         ),
       ).catch(() => []),
       stageTrialLifecycleEmail(prisma, {
         trialId: trial.id,
-        userIds: [trial.consulteeProfile.user.id],
+        userIds: [trial.learnerProfile.user.id],
         kind: "TRIAL_CANCELLED",
-        planTitle: trial.subscriptionPlan.title,
+        planTitle: trial.mentorshipPlan.title,
         consultantName,
         consulteeName,
         startsAt,
@@ -271,7 +273,9 @@ function untombstonedCancelledTrialWhere(): Prisma.TrialWhereInput {
   };
 }
 
-async function repairUntombstonedCancelledTrials(): Promise<number> {
+async function repairUntombstonedCancelledTrials(
+  signal: AbortSignal,
+): Promise<number> {
   const stale = await prisma.trial.findMany({
     where: untombstonedCancelledTrialWhere(),
     orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
@@ -280,6 +284,7 @@ async function repairUntombstonedCancelledTrials(): Promise<number> {
   });
   let repaired = 0;
   for (const row of stale) {
+    if (signal.aborted) break;
     if (!row.appointmentId) continue;
     if (await tombstoneHeldCall(row.id, row.appointmentId)) repaired += 1;
     else await rotateTrial(row.id);
@@ -314,6 +319,7 @@ export async function hasUnpaidTrialWork(
 
 async function expireUnpaidTrialsUnlocked(
   maxTrials: number,
+  signal: AbortSignal,
 ): Promise<ExpireUnpaidTrialsResult> {
   const errors: string[] = [];
   let trialsExpired = 0;
@@ -333,7 +339,7 @@ async function expireUnpaidTrialsUnlocked(
     // rotated behind the rest by `updatedAt`.
     let processed = 0;
     for (;;) {
-      if (processed >= maxTrials) break;
+      if (processed >= maxTrials || signal.aborted) break;
       // A null paymentDueAt on AWAITING_PAYMENT means the pay-link was never
       // minted after acceptance; holding a slot nobody can pay for is the worst case.
       const stale = await prisma.trial.findMany({
@@ -345,6 +351,7 @@ async function expireUnpaidTrialsUnlocked(
       if (stale.length === 0) break;
 
       for (const row of stale) {
+        if (signal.aborted) break;
         processed += 1;
         try {
           if (await expireOneTrial(row, now)) trialsExpired += 1;
@@ -365,7 +372,7 @@ async function expireUnpaidTrialsUnlocked(
   }
 
   try {
-    const repaired = await repairUntombstonedCancelledTrials();
+    const repaired = await repairUntombstonedCancelledTrials(signal);
     if (repaired > 0) console.log(`   Held calls re-tombstoned: ${repaired}`);
   } catch (error) {
     errors.push(`Repair arm failed: ${describe(error)}`);

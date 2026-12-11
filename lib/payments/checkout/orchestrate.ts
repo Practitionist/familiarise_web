@@ -107,6 +107,7 @@ import {
   withinChecks,
   type CheckoutDeadline,
 } from "@/lib/payments/checkout/request-deadline";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /** A checkout lock tier's busy answer: its key is held, or its wait ran out. */
 function isLockTierBusy(error: unknown): boolean {
@@ -166,7 +167,6 @@ export async function handleCheckout(
   validatedData: CheckoutInput,
   userId: string,
   isMockPayment: boolean = false,
-  buyerCountry: string = "IN",
   /** The `fam_via` own-link cookie, read by the route. */
   attribution: { viaToken?: string | null } = {},
   /** Started when the request arrived; bounds every stage, the commit included. */
@@ -218,7 +218,6 @@ export async function handleCheckout(
     const priced = await calculateAmountAndValidate(
       validatedData,
       userId,
-      buyerCountry,
       // #1465-triage — resolved and membership-verified above; the slot gate
       // needs it to scope the self-hold exclusion to a resumable hold.
       organizationId,
@@ -237,10 +236,9 @@ export async function handleCheckout(
       subscriptionSchedulingPeriod,
     } = priced;
 
-    // A buyer-paid domestic supply gets a consumer tax invoice, which must carry
-    // the buyer's state; org rails, exports and a free order with no credit get none.
+    // A buyer-paid supply gets a consumer tax invoice, which must carry the
+    // buyer's state; org rails and a free order with no credit get none.
     if (
-      buyerCountry === "IN" &&
       (!fundingSource || fundingSource === "PERSONAL") &&
       hasBilledSupply(amount, creditsApplied)
     ) {
@@ -290,9 +288,7 @@ export async function handleCheckout(
     // event-based checkout it is taken AFTER the event lock.
     const isSlotBasedCheckout = !!validatedData.startsAt;
     const planSalesProfileId =
-      appointmentType === "SUBSCRIPTION"
-        ? planData.consultantProfile?.id
-        : undefined;
+      appointmentType === "MENTORSHIP" ? planData.expertProfile?.id : undefined;
     // One deadline for every lock tier below: a wait on one is not available to the next.
     const lockBudget = stageLockBudget(deadline, requestLockBudget());
     // A tier refused once the checks' deadline has passed ran out of time, not into another checkout.
@@ -315,7 +311,7 @@ export async function handleCheckout(
       ).catch(outOfTime);
     }
     const buyerProfile = isSlotBasedCheckout
-      ? await prisma.consultantProfile.findUnique({
+      ? await prisma.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
         })
@@ -501,7 +497,7 @@ export async function handleCheckout(
           client_secret: null,
         },
         amount: Number(reusableOrder.amountPaise),
-        currency: reusableOrder.currency,
+        currency: SETTLEMENT_CURRENCY,
         isMockPayment: reusableOrder.isMockPayment,
         // #1437 — PENDING reuse is always a real gateway hold (mock/zero/
         // org-sponsored payments never land in PENDING, see the comment
@@ -570,17 +566,17 @@ export async function handleCheckout(
 
     // A full expert is refused before any gateway order exists; the commit
     // re-checks under the same lock. No transaction is open here.
-    if (appointmentType === "SUBSCRIPTION") {
+    if (appointmentType === "MENTORSHIP") {
       const purchase = await resolveSubscriptionPurchase(
         prisma,
         validatedData,
-        priced.consulteeProfileId,
+        priced.learnerProfileId,
         subscriptionSchedulingPeriod,
       );
       await assertSubscriptionDemandRoom(
         prisma,
         purchase,
-        priced.consulteeProfileId,
+        priced.learnerProfileId,
       );
     }
 
@@ -1064,7 +1060,6 @@ export async function handleCheckout(
           originalAmount,
           taxAmount,
           gstRegime: priced.gstRegime,
-          currency,
           reason: dbError instanceof Error ? dbError.message : String(dbError),
         });
       }

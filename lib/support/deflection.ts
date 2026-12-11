@@ -58,19 +58,6 @@ export async function recordFlowOutcome(
   }
 }
 
-/** Record user rating on a self-serve outcome once via compare-and-set on helpfulRating IS NULL. */
-export async function rateFlowOutcome(
-  outcomeId: string,
-  userId: string,
-  rating: number,
-): Promise<{ updated: boolean }> {
-  const updated = await prisma.supportFlowOutcome.updateMany({
-    where: { id: outcomeId, userId, helpfulRating: null },
-    data: { helpfulRating: rating },
-  });
-  return { updated: updated.count > 0 };
-}
-
 export interface DeflectionSummary {
   resolved: number;
   escalated: number;

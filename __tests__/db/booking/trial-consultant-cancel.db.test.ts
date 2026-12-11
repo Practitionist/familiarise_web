@@ -35,11 +35,11 @@ async function scheduledPaidTrial() {
   const host = await seedHost();
   await publishEveryHour(host);
   const buyer = await seedBuyer();
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Paid trial plan",
       pricePaise: BigInt(400_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,
@@ -52,9 +52,9 @@ async function scheduledPaidTrial() {
   const startsAt = futureAt(4, 10);
   const held = await prisma.$transaction((tx) =>
     bookTrialInTx(tx, {
-      consulteeProfileId: buyer.consulteeProfileId,
-      consultantProfileId: host.consultantProfileId,
-      subscriptionPlanId: plan.id,
+      learnerProfileId: buyer.learnerProfileId,
+      expertProfileId: host.expertProfileId,
+      mentorshipPlanId: plan.id,
       organizationId: null,
       consulteeUserId: buyer.userId,
       consultantUserId: host.userId,
@@ -68,7 +68,7 @@ async function scheduledPaidTrial() {
     data: {
       amountPaise: BigInt(PRICE),
       originalAmountPaise: BigInt(PRICE),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -100,8 +100,8 @@ describe("expert cancels a paid trial", () => {
     sessionUser.current = {
       id: host.userId,
       role: "CONSULTANT",
-      consultantProfileId: host.consultantProfileId,
-      consulteeProfileId: null,
+      expertProfileId: host.expertProfileId,
+      learnerProfileId: null,
       name: "Expert",
     };
     refundDoor.refundBookingPayment.mockClear();
@@ -136,7 +136,7 @@ describe("expert cancels a paid trial", () => {
 
     const strikes = await prisma.systemEvent.count({
       where: {
-        correlationId: `expert-reliability:${host.consultantProfileId}`,
+        correlationId: `expert-reliability:${host.expertProfileId}`,
       },
     });
     expect(strikes).toBe(1);

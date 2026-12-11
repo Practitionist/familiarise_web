@@ -24,7 +24,6 @@ const makeRow = (overrides: Record<string, unknown>) => ({
   originalAmountPaise: 10000,
   taxAmountPaise: 1800,
   currency: "INR",
-  buyerCountry: "IN",
   platformFeeBps: 2000,
   hostOrganizationId: null,
   welcomeDiscountPaise: null,
@@ -33,7 +32,7 @@ const makeRow = (overrides: Record<string, unknown>) => ({
   discountCode: null,
   creditUsages: [],
   legs: [],
-  user: { id: "user-owner", consulteeProfile: { id: "ce-owner" } },
+  user: { id: "user-owner", learnerProfile: { id: "ce-owner" } },
   appointment: null,
   ...overrides,
 });
@@ -48,7 +47,8 @@ const ROWS: Array<Record<string, unknown>> = [
     discountCode: {
       code: "SOLO20",
       discountType: "PERCENTAGE",
-      discountValue: 10,
+      percentBps: 1000,
+      amountPaise: null,
       maxDiscountPaise: null,
       isActive: true,
       expiresAt: null,
@@ -64,7 +64,8 @@ const ROWS: Array<Record<string, unknown>> = [
     discountCode: {
       code: "OVERBOOKED",
       discountType: "PERCENTAGE",
-      discountValue: 10,
+      percentBps: 1000,
+      amountPaise: null,
       maxDiscountPaise: null,
       isActive: true,
       expiresAt: null,
@@ -125,7 +126,7 @@ it("returns the viewer's own charge with a derived breakdown", async () => {
     creditsPaise: 0,
     currentTotalPaise: 11800,
     quoteStaleReason: null,
-    consulteeProfileId: "ce-owner",
+    learnerProfileId: "ce-owner",
   });
 });
 

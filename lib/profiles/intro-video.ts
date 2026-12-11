@@ -49,7 +49,7 @@ const PROBE_TIMEOUT_MS = 15_000;
 
 /** The caller's own profile; every path is derived from it, never from the client. */
 export interface IntroVideoOwner {
-  consultantProfileId: string;
+  expertProfileId: string;
   userId: string;
 }
 
@@ -59,7 +59,7 @@ type Refusal = { ok: false } & Pick<
 >;
 
 function folderOf(owner: IntroVideoOwner): string {
-  return profileFolder("intro", owner.consultantProfileId);
+  return profileFolder("intro", owner.expertProfileId);
 }
 
 function supabaseUrl(): string {
@@ -82,8 +82,8 @@ function ownedPathOf(
 }
 
 async function readCurrent(owner: IntroVideoOwner) {
-  return prisma.consultantProfile.findFirst({
-    where: { id: owner.consultantProfileId, userId: owner.userId },
+  return prisma.expertProfile.findFirst({
+    where: { id: owner.expertProfileId, userId: owner.userId },
     select: { videoIntroPath: true, videoIntroDurationSeconds: true },
   });
 }
@@ -178,7 +178,7 @@ export async function commitIntroVideo(
   if (!current) return { ok: false, code: "NOT_FOUND" };
   const replay = replayOf(current);
   if (replay) {
-    purgeExpertSurfaces(owner.consultantProfileId);
+    purgeExpertSurfaces(owner.expertProfileId);
     return replay;
   }
   const previous = current.videoIntroPath;
@@ -245,9 +245,9 @@ export async function commitIntroVideo(
           if (!(await lockUnerasedUserTx(tx, owner.userId))) {
             throw new OwnerErasedError();
           }
-          return tx.consultantProfile.updateMany({
+          return tx.expertProfile.updateMany({
             where: {
-              id: owner.consultantProfileId,
+              id: owner.expertProfileId,
               userId: owner.userId,
               videoIntroPath: previous,
               user: { erasedAt: null },
@@ -269,10 +269,10 @@ export async function commitIntroVideo(
   if (count !== 1) {
     const replayed = replayOf(await readCurrent(owner));
     if (!replayed) return { ok: false, code: "VIDEO_CHANGED" };
-    purgeExpertSurfaces(owner.consultantProfileId);
+    purgeExpertSurfaces(owner.expertProfileId);
     return replayed;
   }
-  purgeExpertSurfaces(owner.consultantProfileId);
+  purgeExpertSurfaces(owner.expertProfileId);
 
   const previousPath = ownedPathOf(owner, previous);
   if (previousPath && !(await deleteAsset(BUCKET, previousPath))) {
@@ -297,12 +297,12 @@ export async function removeIntroVideo(
   const current = await readCurrent(owner);
   if (!current) return { ok: false, code: "NOT_FOUND" };
   if (!current.videoIntroPath) {
-    purgeExpertSurfaces(owner.consultantProfileId);
+    purgeExpertSurfaces(owner.expertProfileId);
     return { ok: true, removed: false };
   }
-  const { count } = await prisma.consultantProfile.updateMany({
+  const { count } = await prisma.expertProfile.updateMany({
     where: {
-      id: owner.consultantProfileId,
+      id: owner.expertProfileId,
       userId: owner.userId,
       videoIntroPath: current.videoIntroPath,
     },
@@ -318,6 +318,6 @@ export async function removeIntroVideo(
       extra: { bucket: BUCKET, path },
     });
   }
-  purgeExpertSurfaces(owner.consultantProfileId);
+  purgeExpertSurfaces(owner.expertProfileId);
   return { ok: true, removed: true };
 }

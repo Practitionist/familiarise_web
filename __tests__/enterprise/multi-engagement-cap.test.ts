@@ -9,8 +9,8 @@
  * Covers:
  *   - CONSULTATION/WEBINAR debit 1 at checkout
  *   - CLASS debits N at enrolment (one per class day Appointment)
- *   - SUBSCRIPTION skips checkout-time debit (lazy at allocation)
- *   - SUBSCRIPTION lazy debit accumulates engagementsConsumed via upsert
+ *   - MENTORSHIP skips checkout-time debit (lazy at allocation)
+ *   - MENTORSHIP lazy debit accumulates engagementsConsumed via upsert
  *   - Cap with BLOCK throws ProgramAssignmentLimitError when exceeded
  *   - Cap with CHARGE_MEMBER / CHARGE_ORG marks wasOverage and continues
  *   - reverseBookingUtilization decrements engagementsUsed by the row's full count
@@ -19,7 +19,7 @@
  *     refundRatio reverses price in proportion to the money actually refunded
  *
  * Architecture note: the helper does an upsert on `paymentId` (which is
- * @unique on BookingUtilization). For SUBSCRIPTION, the first allocation
+ * @unique on BookingUtilization). For MENTORSHIP, the first allocation
  * creates the row; subsequent allocations increment engagementsConsumed
  * by the new delta. Each call always appends a fresh UsageLedgerEntry,
  * so `sum(UsageLedgerEntry.engagementsConsumed) === BookingUtilization.engagementsConsumed`
@@ -156,7 +156,7 @@ describe("recordBookingUtilization — engagement counting (issue #710)", () => 
     );
   });
 
-  it("SUBSCRIPTION pattern: incremental upsert — second call increments engagementsConsumed", async () => {
+  it("MENTORSHIP pattern: incremental upsert — second call increments engagementsConsumed", async () => {
     const tx = makeTx({ cap: null, behavior: "BLOCK" }); // unlimited cap
     // First allocation
     await recordBookingUtilization(tx as never, {
@@ -236,7 +236,7 @@ describe("recordBookingUtilization — engagement counting (issue #710)", () => 
     expect(result.wasOverage).toBe(false);
   });
 
-  // PR-1e (G3): SUBSCRIPTION reallocation idempotency via appointmentIds.
+  // PR-1e (G3): MENTORSHIP reallocation idempotency via appointmentIds.
   describe("appointmentIds idempotency (PR-1e)", () => {
     it("first call with appointmentIds=[a,b] increments by 2", async () => {
       const tx = makeTx({ cap: null, behavior: "BLOCK" });

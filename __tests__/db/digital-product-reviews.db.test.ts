@@ -27,7 +27,7 @@ import { GET as getReviewsPage } from "../../app/api/digital-products/[productId
 import { seedConsultee, seedHost } from "./booking/harness";
 
 jest.mock("server-only", () => ({}));
-let mockSessionUser: { id: string; consultantProfileId: string } | null = null;
+let mockSessionUser: { id: string; expertProfileId: string } | null = null;
 jest.mock("../../lib/auth-server", () => ({
   getOptionalSession: async () =>
     mockSessionUser ? { user: mockSessionUser } : null,
@@ -37,7 +37,7 @@ async function seedProduct() {
   const host = await seedHost();
   const product = await prisma.digitalProduct.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       title: "Reviewed product",
       slug: `db-review-${randomUUID()}`,
       description: "A product buyers review.",
@@ -45,7 +45,7 @@ async function seedProduct() {
       pricePaise: BigInt(50_000),
       status: "PUBLISHED",
     },
-    select: { id: true, slug: true, consultantProfileId: true },
+    select: { id: true, slug: true, expertProfileId: true },
   });
   return { ...product, hostUserId: host.userId };
 }
@@ -125,6 +125,8 @@ describe("the review insert proves an opened purchase in its own statement", () 
     expect(written.outcome).toBe("created");
     await expect(reviewsOf(product.id)).resolves.toEqual([
       expect.objectContaining({
+        // uuidv7(): the version digit is 7.
+        id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-7/),
         purchaseId: purchase.id,
         rating: 5,
         revisionNo: 1,
@@ -326,7 +328,7 @@ describe("the public read", () => {
     const first = await seedProduct();
     const second = await prisma.digitalProduct.create({
       data: {
-        consultantProfileId: first.consultantProfileId,
+        expertProfileId: first.expertProfileId,
         title: "Second product",
         slug: `db-review-${randomUUID()}`,
         description: "Another product of the same seller.",
@@ -349,7 +351,7 @@ describe("the public read", () => {
     });
     await seedPurchase(elsewhere.id, buyers[0].userId);
     const seller = {
-      consultantProfileId: first.consultantProfileId,
+      expertProfileId: first.expertProfileId,
       organizationId: null,
     };
     await expect(countSellerProductSales(seller)).resolves.toBe(2);
@@ -377,7 +379,7 @@ describe("a reviewer's erasure", () => {
     expect(purge).toContainEqual(
       expect.objectContaining({
         slug: product.slug,
-        consultantProfileId: product.consultantProfileId,
+        expertProfileId: product.expertProfileId,
       }),
     );
     await expect(
@@ -392,19 +394,17 @@ describe("a reviewer's erasure", () => {
   });
 });
 
-/** `count` reviews by distinct buyers, oldest last; every third pair shares one exact timestamp. */
+/** `count` reviews by distinct buyers, oldest last; each three in turn share one timestamp. */
 async function seedManyReviews(productId: string, count: number) {
   const buyers = await Promise.all(
     Array.from({ length: count }, () => seedConsultee()),
   );
   for (const [i, buyer] of buyers.entries()) {
-    // Two rows share each microsecond value; the third differs only below the millisecond.
-    const micros = i % 3 === 2 ? "123400" : "123456";
     await prisma.$executeRaw`
       INSERT INTO "DigitalProductReview"
         ("id", "productId", "buyerId", "rating", "body", "createdAt", "updatedAt")
       VALUES (${randomUUID()}, ${productId}, ${buyer.userId}, 4, ${`Review ${i}`},
-        ${`2026-12-01 10:00:00.${micros}+00`}::timestamptz - make_interval(secs => ${Math.floor(i / 3)}),
+        '2026-12-01 10:00:00.123+00'::timestamptz - make_interval(secs => ${Math.floor(i / 3)}),
         now())`;
   }
 }
@@ -545,7 +545,7 @@ describe("every review stays in reach", () => {
     // The product's own seller also gets the state their reply and report controls need.
     mockSessionUser = {
       id: product.hostUserId,
-      consultantProfileId: product.consultantProfileId ?? "",
+      expertProfileId: product.expertProfileId ?? "",
     };
     try {
       const own = await getReviewsPage(

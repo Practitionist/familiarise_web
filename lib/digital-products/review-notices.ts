@@ -29,15 +29,15 @@ function reviewOnProductUrl(slug: string, reviewId: string): string {
 async function sellerUserIds(
   tx: Tx,
   product: {
-    consultantProfile: { userId: string } | null;
+    expertProfile: { userId: string } | null;
     organizationId: string | null;
   },
   reviewerId: string,
 ): Promise<string[]> {
-  if (product.consultantProfile) {
-    return product.consultantProfile.userId === reviewerId
+  if (product.expertProfile) {
+    return product.expertProfile.userId === reviewerId
       ? []
-      : [product.consultantProfile.userId];
+      : [product.expertProfile.userId];
   }
   if (!product.organizationId) return [];
   const managers = await tx.membership.findMany({
@@ -70,7 +70,7 @@ export async function stageProductReviewReceivedBell(
           title: true,
           slug: true,
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
     },
@@ -81,7 +81,7 @@ export async function stageProductReviewReceivedBell(
     recipients: await sellerUserIds(tx, product, review.buyerId),
     payload: {
       ...notificationScope(
-        product.consultantProfile ? null : product.organizationId,
+        product.expertProfile ? null : product.organizationId,
       ),
       reviewId,
       productTitle: product.title,
@@ -126,8 +126,8 @@ export interface DueReviewReminder {
   buyerId: string;
   title: string;
   slug: string;
-  consulteeProfileId: string | null;
-  consultantProfileId: string | null;
+  learnerProfileId: string | null;
+  expertProfileId: string | null;
 }
 
 /**

@@ -9,7 +9,7 @@ const tx = {
   user: {
     findUnique: jest.fn(async () => ({
       id: "buyer",
-      consulteeProfile: { id: "ce-1", billingStateCode: null },
+      learnerProfile: { id: "ce-1", billingStateCode: null },
     })),
   },
   consultationPlan,
@@ -32,11 +32,11 @@ const plan = (organizationId: string | null) => ({
   visibility: "ORG_ONLY",
   organizationId,
   status: "PUBLISHED",
-  consultantProfile: {
+  expertProfile: {
     id: "cp-1",
     deletedAt: null,
     verificationStatus: "VERIFIED",
-    acceptingRequests: true,
+    isAcceptingRequests: true,
     user: { id: "u-host" },
   },
 });

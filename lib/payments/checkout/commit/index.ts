@@ -62,7 +62,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
   } = input;
   const {
     amount,
-    consulteeProfileId,
+    learnerProfileId,
     classSessionsQuoted,
     subscriptionSchedulingPeriod,
   } = input.priced;
@@ -119,14 +119,14 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         //   - CONSULTATION/WEBINAR: 1 (single Appointment created here)
         //   - CLASS: N (count of appointments the learner enrolled in,
         //     all known at checkout because consultant pre-allocated)
-        //   - SUBSCRIPTION: null → SKIP recordBookingUtilization at
+        //   - MENTORSHIP: null → SKIP recordBookingUtilization at
         //     checkout. Slots are allocated lazily by the consultant;
         //     debits land in createAppointments (lib/booking/allocation/commit),
         //     1 per allocation batch.
         let engagementsForCap: number | null = null;
         let classEngagementIds: string[] = [];
         let bookedPlan: {
-          consultantProfileId?: string | null;
+          expertProfileId?: string | null;
           organizationId?: string | null;
         } | null = null;
         let priorSeat: PriorSeatPayment | null = null;
@@ -178,7 +178,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             const consultationResult = await handleConsultationCheckout(
               tx,
               validatedData,
-              consulteeProfileId,
+              learnerProfileId,
               userId,
               skipPayment,
               appointmentOrganizationId,
@@ -191,12 +191,12 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             break;
           }
 
-          case "SUBSCRIPTION": {
+          case "MENTORSHIP": {
             await assertBuyerSlotFree();
             const subscriptionResult = await handleSubscriptionCheckout(
               tx,
               validatedData,
-              consulteeProfileId,
+              learnerProfileId,
               skipPayment,
               appointmentOrganizationId,
               cancellationPolicyId,

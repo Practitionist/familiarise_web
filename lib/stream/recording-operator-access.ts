@@ -20,7 +20,7 @@
  */
 
 import prisma from "@/lib/prisma";
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
@@ -45,10 +45,10 @@ const NO_ACCESS: OperatorRecordingAccess = { canRead: false, canPlay: false };
 export function resolveOperatorRecordingAccess(
   role: string | null | undefined,
 ): OperatorRecordingAccess {
-  // The matrix is keyed by UserRole; anything else (a null role on a
+  // The matrix is keyed by PlatformRole; anything else (a null role on a
   // half-provisioned session, a value from an older cookie) is not an operator.
   if (role !== "ADMIN" && role !== "STAFF") return NO_ACCESS;
-  const userRole = role as UserRole;
+  const userRole = role as PlatformRole;
   return {
     canRead: hasBackofficePermission(userRole, "recordings.read"),
     canPlay: hasBackofficePermission(userRole, "recordings.play"),

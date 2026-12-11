@@ -58,16 +58,16 @@ function flatness(name: string, one: number, thirty: number) {
 
 /** The host's unpaid earning on the payment, so a held top-up places its hold. */
 const hostEarning = (consultantProfileId: string, paymentId: string) =>
-  prisma.consultantEarnings.create({
+  prisma.expertEarnings.create({
     data: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       paymentId,
-      grossAmount: BigInt(SHAPE.price),
+      grossAmountPaise: BigInt(SHAPE.price),
       platformFeePaise: BigInt(160_000),
-      consultantSharePaise: BigInt(640_000),
+      expertSharePaise: BigInt(640_000),
       cycleOrdinal: 0,
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
 
@@ -78,10 +78,10 @@ const hostEarning = (consultantProfileId: string, paymentId: string) =>
  */
 async function heldTopUp(
   cls: { occurrenceIds: string[] },
-  host: { consultantProfileId: string },
+  host: { expertProfileId: string },
   paymentId: string,
 ) {
-  await hostEarning(host.consultantProfileId, paymentId);
+  await hostEarning(host.expertProfileId, paymentId);
   for (const occurrenceId of cls.occurrenceIds.slice(2, 4)) {
     await prisma.$transaction((tx) =>
       stampOwedOrHeld(tx, {
@@ -374,7 +374,7 @@ describe("held top-ups settled inside the seats' shares", () => {
           },
         }),
       ).toBe(1);
-      const earning = await prisma.consultantEarnings.findFirstOrThrow({
+      const earning = await prisma.expertEarnings.findFirstOrThrow({
         where: { paymentId: seat.paymentId },
         select: { status: true },
       });
@@ -443,7 +443,7 @@ describe("a webinar seat on a whole-event door keeps its refundable balance", ()
         startsAt: second,
         endsAt: new Date(second.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: webinar.host.consultantProfileId,
+        expertProfileId: webinar.host.expertProfileId,
       },
     });
     const { payment } = await seedHeldSeat(webinar, {

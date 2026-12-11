@@ -2,7 +2,7 @@ import { EarningStatus, EarningsHoldReason, type Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
 import type { Posting } from "@/lib/payments/ledger/post";
-import { prorate, sumPaise } from "@/lib/payments/utils/money";
+import { sumPaise } from "@/lib/payments/utils/money";
 import {
   placeEarningsHolds,
   releaseEarningsHolds,
@@ -86,7 +86,7 @@ export async function releaseOverageHeldParentEarnings(
     },
   };
   const consultantIds = (
-    await tx.consultantEarnings.findMany({
+    await tx.expertEarnings.findMany({
       where: overageHeld,
       select: { id: true },
     })
@@ -142,7 +142,7 @@ export async function holdParentEarningsForMemberOverage(
     ],
   };
   const consultantIds = (
-    await tx.consultantEarnings.findMany({
+    await tx.expertEarnings.findMany({
       where: holdable,
       select: { id: true },
     })
@@ -171,7 +171,7 @@ export async function holdNewEarningsForUnpaidMemberOverage(
   // row first, so it either commits before this read or waits for this hold.
   const owed = await tx.overageEvent.updateMany({
     where: unpaidMemberOverageWhere(paymentId),
-    data: { chargeAttemptCount: { increment: 0 } },
+    data: { basePaise: { increment: 0 } },
   });
   if (owed.count === 0) return;
   await holdParentEarningsForMemberOverage(tx, paymentId);
@@ -185,7 +185,7 @@ export async function lockHeldOverageEarnings(
 ): Promise<void> {
   const held = { status: EarningStatus.HELD };
   if (consultantIds.length > 0) {
-    await tx.consultantEarnings.updateMany({
+    await tx.expertEarnings.updateMany({
       where: { id: { in: consultantIds }, ...held },
       data: held,
     });
@@ -435,118 +435,39 @@ export async function restoreOverageBaseCarve(
   return "restored";
 }
 
-type RecarveTx = Pick<Tx, "overageEvent" | "payment" | "paymentLeg"> &
-  Partial<Pick<Tx, "organizationInvoice" | "invoiceLineItem">>;
-
-function computeRecarvedDraftInvoiceTotals(
-  invoice: {
-    subtotalPaise: number | bigint;
-    igstPaise?: number | bigint | null;
-    cgstPaise?: number | bigint | null;
-    sgstPaise?: number | bigint | null;
-  },
-  basePaise: number,
-) {
-  const oldSubtotal = Math.max(0, Number(invoice.subtotalPaise));
-  const newSubtotal = Math.max(0, oldSubtotal - basePaise);
-  const oldIgst = Number(invoice.igstPaise ?? 0);
-  const oldCgst = Number(invoice.cgstPaise ?? 0);
-  const oldSgst = Number(invoice.sgstPaise ?? 0);
-  const oldTax = oldIgst + oldCgst + oldSgst;
-  const standardGstRateBps = 1800;
-  let newTax = 0;
-  if (oldTax > 0 && newSubtotal > 0) {
-    const matchesStandardGst =
-      prorate(oldSubtotal, standardGstRateBps, 10_000, "round") === oldTax;
-    newTax = matchesStandardGst
-      ? prorate(newSubtotal, standardGstRateBps, 10_000, "round")
-      : prorate(oldTax, newSubtotal, Math.max(1, oldSubtotal), "round");
-  }
-  const interState = oldIgst > 0;
-  const newIgst = interState ? newTax : 0;
-  const newCgst = interState ? 0 : Math.floor(newTax / 2);
-  const newSgst = interState ? 0 : newTax - newCgst;
-  const newTotal = newSubtotal + newTax;
-
-  return {
-    subtotalPaise: newSubtotal,
-    igstPaise: newIgst,
-    cgstPaise: newCgst,
-    sgstPaise: newSgst,
-    totalPaise: newTotal,
-    inrEquivalentPaise: newTotal,
-  };
-}
-
-async function persistRecarvedDraftInvoice(
-  tx: RecarveTx,
-  invoiceId: string,
-  updatedInvoiceData: ReturnType<typeof computeRecarvedDraftInvoiceTotals>,
-): Promise<void> {
-  if (typeof tx.organizationInvoice?.updateMany === "function") {
-    const invoiceUpdated = await tx.organizationInvoice.updateMany({
-      where: { id: invoiceId, status: "DRAFT" },
-      data: updatedInvoiceData,
-    });
-    if (invoiceUpdated.count === 0) {
-      throw new Error(
-        `recarveOverageBase: invoice ${invoiceId} transitioned out of DRAFT during recarve — rolling back`,
-      );
-    }
-    if (typeof tx.organizationInvoice.update === "function") {
-      await tx.organizationInvoice.update({
-        where: { id: invoiceId },
-        data: updatedInvoiceData,
-      });
-    }
-    return;
-  }
-  if (typeof tx.organizationInvoice?.update === "function") {
-    await tx.organizationInvoice.update({
-      where: { id: invoiceId },
-      data: updatedInvoiceData,
-    });
-  }
-}
-
-async function recarveDraftInvoiceBase(
-  tx: RecarveTx,
+/**
+ * Carves the base out of a booking that sits on a draft. The draft keeps the
+ * old amount, so it can only be cancelled and billed again (`assertDraftEqualsBookings`).
+ */
+async function recarveDraftedBase(
+  tx: Tx,
   parentId: string,
   basePaise: number,
   invoiceId: string | null,
 ): Promise<CarveOutcome> {
-  if (
-    !invoiceId ||
-    typeof tx.organizationInvoice?.findUnique !== "function" ||
-    (typeof tx.organizationInvoice?.updateMany !== "function" &&
-      typeof tx.organizationInvoice?.update !== "function")
-  ) {
-    return "invoiced";
-  }
-
-  const invoice = await tx.organizationInvoice.findUnique({
-    where: { id: invoiceId },
-    select: {
-      id: true,
-      status: true,
-      subtotalPaise: true,
-      igstPaise: true,
-      cgstPaise: true,
-      sgstPaise: true,
-      totalPaise: true,
-    },
+  if (!invoiceId) return "invoiced";
+  // A no-op write on the draft: a concurrent issue either committed first, so
+  // nothing matches, or conflicts on this row and re-reads the bookings.
+  const draft = await tx.organizationInvoice.updateMany({
+    where: { id: invoiceId, status: "DRAFT" },
+    data: { totalPaise: { increment: 0 } },
   });
-  if (invoice?.status !== "DRAFT") {
-    return "invoiced";
-  }
-
-  const draftParentCut = await tx.payment.updateMany({
-    where: { id: parentId, billableToOrgInvoiceId: invoice.id },
+  if (draft.count === 0) return "invoiced";
+  await tx.payment.update({
+    where: { id: parentId },
     data: { amountPaise: { decrement: basePaise } },
   });
-  if (draftParentCut.count === 0) return "invoiced";
+  await carveAccrualLeg(tx, parentId, basePaise);
+  return "recarved";
+}
 
-  const draftCarved = await tx.paymentLeg.updateMany({
+/** Takes the restored base off the accrual leg, or throws so the caller's transaction rolls back. */
+export async function carveAccrualLeg(
+  tx: Pick<Tx, "paymentLeg">,
+  parentId: string,
+  basePaise: number,
+): Promise<void> {
+  const carved = await tx.paymentLeg.updateMany({
     where: {
       paymentId: parentId,
       source: "INVOICE_ACCRUAL",
@@ -554,25 +475,11 @@ async function recarveDraftInvoiceBase(
     },
     data: { amountPaise: { decrement: basePaise } },
   });
-  if (draftCarved.count === 0) {
+  if (carved.count === 0) {
     throw new Error(
       `recarveOverageBase: INVOICE_ACCRUAL leg on payment ${parentId} is missing the restored basePaise=${basePaise} — rolling back`,
     );
   }
-
-  if (typeof tx.invoiceLineItem?.updateMany === "function") {
-    await tx.invoiceLineItem.updateMany({
-      where: { invoiceId: invoice.id, paymentId: parentId },
-      data: { unitPricePaise: { decrement: basePaise } },
-    });
-  }
-
-  const updatedInvoiceData = computeRecarvedDraftInvoiceTotals(
-    invoice,
-    basePaise,
-  );
-  await persistRecarvedDraftInvoice(tx, invoice.id, updatedInvoiceData);
-  return "recarved";
 }
 
 /**
@@ -712,11 +619,8 @@ export async function recarveOverageBase(
     data: { amountPaise: { decrement: ctx.event.basePaise } },
   });
   if (parentCut.count === 0) {
-    // #1900: Check if the parent payment's linked invoice is still in DRAFT
-    // status. If DRAFT, adjust the DRAFT invoice, its line item, the parent
-    // payment, and the INVOICE_ACCRUAL leg in-place; only ISSUED/PAID/OVERDUE
-    // invoices take the post-invoice credit-note path ("invoiced").
-    return recarveDraftInvoiceBase(
+    // Only an issued invoice takes the credit-note path ("invoiced").
+    return recarveDraftedBase(
       tx,
       ctx.parent.id,
       ctx.event.basePaise,
@@ -724,22 +628,6 @@ export async function recarveOverageBase(
     );
   }
 
-  // Guarded decrement — mirrors the original carve's fail-closed stance.
-  // Count 0 here means the leg lacks the restored base while the parent is
-  // still uninvoiced: an invariant breach, not a billing race. Throw so the
-  // caller's tx rolls the parent decrement back instead of half-applying.
-  const carved = await tx.paymentLeg.updateMany({
-    where: {
-      paymentId: ctx.parent.id,
-      source: "INVOICE_ACCRUAL",
-      amountPaise: { gte: ctx.event.basePaise },
-    },
-    data: { amountPaise: { decrement: ctx.event.basePaise } },
-  });
-  if (carved.count === 0) {
-    throw new Error(
-      `recarveOverageBase: INVOICE_ACCRUAL leg on payment ${ctx.parent.id} is missing the restored basePaise=${ctx.event.basePaise} — rolling back`,
-    );
-  }
+  await carveAccrualLeg(tx, ctx.parent.id, ctx.event.basePaise);
   return "recarved";
 }

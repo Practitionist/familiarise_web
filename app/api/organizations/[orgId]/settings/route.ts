@@ -10,6 +10,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET(
   _req: NextRequest,
@@ -47,7 +48,6 @@ export async function GET(
           where: { ownerOrgId: orgId },
           select: {
             fundingSource: true,
-            currency: true,
             creditLimitPaise: true,
           },
         }),
@@ -58,6 +58,12 @@ export async function GET(
             gstStateCode: true,
             gstRegStatus: true,
             panLast4: true,
+            registeredAddressLine1: true,
+            registeredAddressLine2: true,
+            registeredCity: true,
+            registeredRegion: true,
+            registeredPostalCode: true,
+            registeredCountryCode: true,
           },
         }),
         // #1230 wave-4 — MSME declaration hydrates the settings card; the
@@ -83,7 +89,8 @@ export async function GET(
         : null,
       profile: {
         ...access.org,
-        billingAccount,
+        billingAccount:
+          billingAccount && withSettlementCurrency(billingAccount),
         taxInfo,
         msmeInfo,
       },

@@ -9,7 +9,7 @@
  *  - the org-party support grant uses the same ownership predicate.
  */
 import { randomUUID } from "node:crypto";
-import type { OrgStatus } from "@prisma/client";
+import type { OrgStatus, PaymentMethod } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import {
   buildWhere,
@@ -47,14 +47,18 @@ async function seedRequest(
     hostOrgId: string | null;
     tagOrgId: string | null;
     status?: "PENDING" | "APPROVED";
-    payment?: { method: string; source: "CARD" | "WALLET"; orgId?: string };
+    payment?: {
+      method: PaymentMethod;
+      source: "CARD" | "WALLET";
+      orgId?: string;
+    };
   },
 ) {
   const plan = await prisma.consultationPlan.create({
     data: {
       title: `Scope ${randomUUID().slice(0, 6)}`,
       pricePaise: BigInt(100_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       organizationId: args.hostOrgId,
       durationInHours: 1,
     },
@@ -62,7 +66,7 @@ async function seedRequest(
   const consultation = await prisma.consultation.create({
     data: {
       consultationPlanId: plan.id,
-      requestedById: learner.consulteeProfileId,
+      requestedById: learner.learnerProfileId,
       status: args.status ?? "PENDING",
       bookingSource: "REQUEST_SUBMITTED",
     },
@@ -84,7 +88,7 @@ async function seedRequest(
       startsAt,
       endsAt: new Date(startsAt.getTime() + HOUR_MS),
       isTentative: (args.status ?? "PENDING") === "PENDING",
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   if (args.payment) {
@@ -151,7 +155,7 @@ describe("consultant delivery splits on the plan's host org", () => {
       hostOrgId: hostOrg.id,
       tagOrgId: hostOrg.id,
     });
-    const cp = expert.consultantProfileId;
+    const cp = expert.expertProfileId;
 
     expect(await consultationIds(cp, { kind: "personal" })).toEqual(
       sorted(sponsored.consultationId, plain.consultationId),
@@ -232,13 +236,13 @@ describe("consultant delivery splits on the plan's host org", () => {
       await prisma.rescheduleRequest.create({
         data: {
           appointmentId,
-          initiatorRole: "CONSULTEE",
+          initiatorRole: "LEARNER",
           initiatedById: learner.userId,
           expiresAt: new Date(Date.now() + 24 * HOUR_MS),
         },
       });
     }
-    const needsYou = await readConsultantNeedsYou(expert.consultantProfileId);
+    const needsYou = await readConsultantNeedsYou(expert.expertProfileId);
     expect(needsYou.rescheduleReplies.map((r) => r.appointmentId)).toEqual([
       sponsored.appointmentId,
     ]);
@@ -249,11 +253,11 @@ describe("consultant delivery splits on the plan's host org", () => {
     const learner = await seedConsultee();
     const hostOrg = await seedOrg("ACTIVE", true);
     const trialOn = async (hostOrgId: string | null) => {
-      const plan = await prisma.subscriptionPlan.create({
+      const plan = await prisma.mentorshipPlan.create({
         data: {
           title: `Trial ${randomUUID().slice(0, 6)}`,
           pricePaise: BigInt(100_000),
-          consultantProfileId: expert.consultantProfileId,
+          expertProfileId: expert.expertProfileId,
           organizationId: hostOrgId,
         },
       });
@@ -262,9 +266,9 @@ describe("consultant delivery splits on the plan's host org", () => {
       });
       await prisma.trial.create({
         data: {
-          consulteeProfileId: learner.consulteeProfileId,
-          consultantProfileId: expert.consultantProfileId,
-          subscriptionPlanId: plan.id,
+          learnerProfileId: learner.learnerProfileId,
+          expertProfileId: expert.expertProfileId,
+          mentorshipPlanId: plan.id,
           status: "SCHEDULED",
           appointmentId: appointment.id,
         },
@@ -275,11 +279,11 @@ describe("consultant delivery splits on the plan's host org", () => {
     // One trial per learner–expert pair: a second learner for the hosted one.
     const hosted = await (async () => {
       const other = await seedConsultee();
-      const plan = await prisma.subscriptionPlan.create({
+      const plan = await prisma.mentorshipPlan.create({
         data: {
           title: "Hosted trial",
           pricePaise: BigInt(100_000),
-          consultantProfileId: expert.consultantProfileId,
+          expertProfileId: expert.expertProfileId,
           organizationId: hostOrg.id,
         },
       });
@@ -288,9 +292,9 @@ describe("consultant delivery splits on the plan's host org", () => {
       });
       await prisma.trial.create({
         data: {
-          consulteeProfileId: other.consulteeProfileId,
-          consultantProfileId: expert.consultantProfileId,
-          subscriptionPlanId: plan.id,
+          learnerProfileId: other.learnerProfileId,
+          expertProfileId: expert.expertProfileId,
+          mentorshipPlanId: plan.id,
           status: "SCHEDULED",
           appointmentId: appointment.id,
         },
@@ -355,13 +359,13 @@ describe("an org owns a tagged booking only on a ground, while readable", () => 
       hostOrgId: null,
       tagOrgId: sponsor.id,
       status: "APPROVED",
-      payment: { method: "WALLET", source: "WALLET", orgId: sponsor.id },
+      payment: { method: "NONE", source: "WALLET", orgId: sponsor.id },
     });
     const cardPaid = await seedRequest(expert, learner, {
       hostOrgId: null,
       tagOrgId: sponsor.id,
       status: "APPROVED",
-      payment: { method: "card", source: "CARD" },
+      payment: { method: "CARD", source: "CARD" },
     });
     const elsewhere = await seedRequest(expert, learner, {
       hostOrgId: null,
@@ -424,7 +428,7 @@ describe("the host org sees bookings on plans it hosts, whatever the buyer's tag
       hostOrgId: host.id,
       tagOrgId: null,
       status: "APPROVED",
-      payment: { method: "card", source: "CARD" },
+      payment: { method: "CARD", source: "CARD" },
     });
     const sponsorTagged = await seedRequest(expert, learner, {
       hostOrgId: host.id,
@@ -476,7 +480,7 @@ describe("the host org sees bookings on plans it hosts, whatever the buyer's tag
       hostOrgId: null,
       tagOrgId: org.id,
       status: "APPROVED",
-      payment: { method: "card", source: "CARD" },
+      payment: { method: "CARD", source: "CARD" },
     });
     const hosted = await seedRequest(expert, learner, {
       hostOrgId: org.id,
@@ -490,7 +494,6 @@ describe("the host org sees bookings on plans it hosts, whatever the buyer's tag
           originalName: "notes.pdf",
           fileSize: 10,
           mimeType: "application/pdf",
-          fileUrl: "https://example.invalid/x",
           storagePath: `docs/${randomUUID()}`,
         },
       });

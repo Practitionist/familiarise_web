@@ -52,6 +52,7 @@ import {
   recoverClawbackOnPayout,
   recoverablePaise,
   releaseClawbackRecovery,
+  retakeClawbackRecovery,
   voidClawbacksRaisedOnPayout,
 } from "./clawback-recovery";
 import { postConsultantPayoutClawback } from "@/lib/payments/operations/reversal-engine";
@@ -137,6 +138,8 @@ import {
   readGatewayPayoutFacts,
 } from "./payout-gateway-lookup";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
+import { isId } from "@/schemas/common/id";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export { PayoutMakerCheckerError };
 
@@ -145,14 +148,14 @@ const BATCHABLE_EARNINGS = {
   status: EarningStatus.READY,
   payoutId: null,
   payment: NO_MONEY_OWED_PAYMENT,
-} satisfies Prisma.ConsultantEarningsWhereInput;
+} satisfies Prisma.ExpertEarningsWhereInput;
 
 export interface PayoutSummary {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   consultantName: string;
   consultantEmail: string | null;
-  amount: number;
+  amountPaise: number;
   currency: string;
   status: PayoutStatus;
   method: PayoutMethod;
@@ -179,7 +182,7 @@ export interface BatchResult {
 }
 
 export interface ConsultantPayoutEligibility {
-  consultantProfileId: string;
+  expertProfileId: string;
   isEligible: boolean;
   readyAmount: number;
   minimumAmount: number;
@@ -192,10 +195,10 @@ export interface ConsultantPayoutEligibility {
 }
 
 export async function getPendingPayouts(): Promise<PayoutSummary[]> {
-  const payouts = await prisma.consultantPayout.findMany({
+  const payouts = await prisma.expertPayout.findMany({
     where: { status: PayoutStatus.PENDING },
     include: {
-      consultantProfile: {
+      expertProfile: {
         include: {
           user: { select: { name: true, email: true } },
         },
@@ -207,11 +210,11 @@ export async function getPendingPayouts(): Promise<PayoutSummary[]> {
 
   return payouts.map((p) => ({
     id: p.id,
-    consultantProfileId: p.consultantProfileId,
-    consultantName: p.consultantProfile.user.name || "Unknown",
-    consultantEmail: p.consultantProfile.user.email,
-    amount: p.amount,
-    currency: p.currency,
+    expertProfileId: p.expertProfileId,
+    consultantName: p.expertProfile.user.name || "Unknown",
+    consultantEmail: p.expertProfile.user.email,
+    amountPaise: p.amountPaise,
+    currency: SETTLEMENT_CURRENCY,
     status: p.status,
     method: p.method,
     provider: p.provider,
@@ -221,10 +224,10 @@ export async function getPendingPayouts(): Promise<PayoutSummary[]> {
 }
 
 export async function getPayoutById(payoutId: string) {
-  return prisma.consultantPayout.findUnique({
+  return prisma.expertPayout.findUnique({
     where: { id: payoutId },
     include: {
-      consultantProfile: {
+      expertProfile: {
         include: {
           user: { select: { name: true, email: true } },
           payoutAccounts: true,
@@ -242,33 +245,33 @@ export async function getPayoutById(payoutId: string) {
 export async function checkPayoutEligibility(
   consultantProfileId: string,
 ): Promise<ConsultantPayoutEligibility> {
-  const readyEarningsAgg = await prisma.consultantEarnings.aggregate({
-    where: { consultantProfileId, ...BATCHABLE_EARNINGS },
-    _sum: { consultantSharePaise: true, refundedShareAmount: true },
+  const readyEarningsAgg = await prisma.expertEarnings.aggregate({
+    where: { expertProfileId: consultantProfileId, ...BATCHABLE_EARNINGS },
+    _sum: { expertSharePaise: true, refundedSharePaise: true },
   });
 
   const readyAmount =
-    sumPaise(readyEarningsAgg._sum.consultantSharePaise) -
-    sumPaise(readyEarningsAgg._sum.refundedShareAmount);
+    sumPaise(readyEarningsAgg._sum.expertSharePaise) -
+    sumPaise(readyEarningsAgg._sum.refundedSharePaise);
 
   const defaultAccount = await prisma.payoutAccount.findFirst({
-    where: { consultantProfileId, isDefault: true },
+    where: { expertProfileId: consultantProfileId, isDefault: true },
     select: {
       id: true,
       provider: true,
       isVerified: true,
-      payoutsAllowedAfter: true,
+      payoutsAllowedFromAt: true,
       payoutsFrozenAt: true,
     },
   });
-  const taxInfo = await prisma.consultantTaxInfo.findUnique({
-    where: { consultantProfileId },
+  const taxInfo = await prisma.expertTaxInfo.findUnique({
+    where: { expertProfileId: consultantProfileId },
     select: { isIndianResident: true },
   });
   const verifiedAccount = defaultAccount?.isVerified ? defaultAccount : null;
   const outstandingClawback = await outstandingClawbackPaise(prisma, {
     rail: "CONSULTANT",
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
   });
 
   const reason = payoutEligibilityReason({
@@ -282,7 +285,7 @@ export async function checkPayoutEligibility(
   });
 
   return {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     isEligible: reason === null,
     readyAmount,
     minimumAmount: PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
@@ -377,29 +380,33 @@ async function runPayoutBatch(
   }
 
   try {
+    // Random v4, not newId(): the batch label keeps 8 random hex digits, and a v7 starts with the clock.
     const batchId = `batch_${Date.now()}_${randomUUID().slice(0, 8)}`;
 
-    const eligibleConsultants = await prisma.consultantEarnings.groupBy({
-      by: ["consultantProfileId"],
+    const eligibleConsultants = await prisma.expertEarnings.groupBy({
+      by: ["expertProfileId"],
       where: {
         ...BATCHABLE_EARNINGS,
         ...(consultantProfileIds?.length
-          ? { consultantProfileId: { in: consultantProfileIds } }
+          ? { expertProfileId: { in: consultantProfileIds } }
           : {}),
         ...(opts.windowStart
           ? {
-              consultantProfile: {
+              expertProfile: {
                 payouts: {
-                  none: { kind: null, createdAt: { gte: opts.windowStart } },
+                  none: {
+                    isInstant: false,
+                    createdAt: { gte: opts.windowStart },
+                  },
                 },
               },
             }
           : {}),
       },
-      orderBy: { consultantProfileId: "asc" },
-      _sum: { consultantSharePaise: true },
+      orderBy: { expertProfileId: "asc" },
+      _sum: { expertSharePaise: true },
       having: {
-        consultantSharePaise: {
+        expertSharePaise: {
           _sum: { gte: PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT },
         },
       },
@@ -408,15 +415,17 @@ async function runPayoutBatch(
     // Only a minted payout spends the slice budget; a skipped consultant is a cheap read.
     let minted = 0;
     let visited = 0;
-    const failures: Array<{ consultantProfileId: string; error: string }> = [];
-    for (const { consultantProfileId } of eligibleConsultants) {
+    const failures: Array<{ expertProfileId: string; error: string }> = [];
+    for (const {
+      expertProfileId: consultantProfileId,
+    } of eligibleConsultants) {
       if (opts.limit !== undefined && minted >= opts.limit) break;
       // A skipped consultant costs a read too, so the run's time bounds the loop as well as the mint count.
       if (opts.pastDeadline?.()) break;
       visited += 1;
       try {
         const payout = await mintConsultantPayout({
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           batchId,
           idempotencyKey: `payout_${consultantProfileId}_${batchId}`,
           createdBy: opts.createdBy ?? "SYSTEM_CRON",
@@ -429,7 +438,10 @@ async function runPayoutBatch(
         console.error(
           `[Payouts] Mint failed for consultant ${consultantProfileId} in ${batchId}: ${message}`,
         );
-        failures.push({ consultantProfileId, error: message.slice(0, 300) });
+        failures.push({
+          expertProfileId: consultantProfileId,
+          error: message.slice(0, 300),
+        });
       }
     }
 
@@ -453,10 +465,10 @@ async function runPayoutBatch(
 }
 
 interface ConsultantPayoutDraft {
-  consultantProfileId: string;
+  expertProfileId: string;
   batchId: string;
   idempotencyKey: string;
-  kind?: "INSTANT";
+  isInstant?: boolean;
   createdBy?: string;
   autoApprove: (amountPaise: number) => boolean;
 }
@@ -489,7 +501,7 @@ function resolveMintedPayoutCreator(
   if (draft.createdBy) {
     return draft.createdBy;
   }
-  if (draft.kind === "INSTANT") {
+  if (draft.isInstant) {
     return msmeUserId ?? "CONSULTANT_SELF";
   }
   return "SYSTEM_CRON";
@@ -498,11 +510,11 @@ function resolveMintedPayoutCreator(
 async function mintConsultantPayout(
   draft: ConsultantPayoutDraft,
 ): Promise<{ id: string; amount: number; status: PayoutStatus } | null> {
-  const { consultantProfileId, batchId } = draft;
+  const { expertProfileId: consultantProfileId, batchId } = draft;
 
   const account = await prisma.payoutAccount.findFirst({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       isDefault: true,
       isVerified: true,
     },
@@ -532,7 +544,7 @@ async function mintConsultantPayout(
 
   const method = resolvePayoutMethodFromAccountType(account.accountType);
 
-  const msmeProfile = await prisma.consultantProfile.findUnique({
+  const msmeProfile = await prisma.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       userId: true,
@@ -554,7 +566,7 @@ async function mintConsultantPayout(
         // skipped, not netted, until the receivable comes down.
         const owed = await outstandingClawbackPaise(tx, {
           rail: "CONSULTANT",
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
         });
         if (owed > PAYOUT_CONSTANTS.CLAWBACK_RECOVERY_PAUSE_PAISE) {
           console.warn(
@@ -563,12 +575,15 @@ async function mintConsultantPayout(
           return null;
         }
 
-        const readyEarnings = await tx.consultantEarnings.findMany({
-          where: { consultantProfileId, ...BATCHABLE_EARNINGS },
+        const readyEarnings = await tx.expertEarnings.findMany({
+          where: {
+            expertProfileId: consultantProfileId,
+            ...BATCHABLE_EARNINGS,
+          },
           select: {
             id: true,
-            consultantSharePaise: true,
-            refundedShareAmount: true,
+            expertSharePaise: true,
+            refundedSharePaise: true,
           },
         });
 
@@ -576,7 +591,7 @@ async function mintConsultantPayout(
 
         const amount = readyEarnings.reduce(
           (sum, e) =>
-            sum + Math.max(e.consultantSharePaise - e.refundedShareAmount, 0),
+            sum + Math.max(e.expertSharePaise - e.refundedSharePaise, 0),
           0,
         );
 
@@ -584,12 +599,11 @@ async function mintConsultantPayout(
 
         const shouldAutoApprove = draft.autoApprove(amount);
 
-        const payout = await tx.consultantPayout.create({
+        const payout = await tx.expertPayout.create({
           data: {
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             provider: account.provider,
-            amount,
-            currency: "INR",
+            amountPaise: amount,
             status: shouldAutoApprove
               ? PayoutStatus.APPROVED
               : PayoutStatus.PENDING,
@@ -597,11 +611,11 @@ async function mintConsultantPayout(
             batchId,
             payoutAccountId: account.id,
             idempotencyKey: draft.idempotencyKey,
-            kind: draft.kind ?? null,
+            isInstant: draft.isInstant ?? false,
             createdBy: resolvedCreatedBy,
             approvedAt: shouldAutoApprove ? new Date() : undefined,
             approvedBy: shouldAutoApprove ? "SYSTEM_AUTO_APPROVE" : undefined,
-            mustPayByDate: resolvePayoutMsmeDeadline(
+            mustPayByAt: resolvePayoutMsmeDeadline(
               msmeProfile?.msmeStatus,
               msmeProfile?.writtenAgreementWithFamiliarise,
             ),
@@ -609,7 +623,7 @@ async function mintConsultantPayout(
         });
 
         await recoverClawbackOnPayout(tx, {
-          payee: { rail: "CONSULTANT", consultantProfileId },
+          payee: { rail: "CONSULTANT", expertProfileId: consultantProfileId },
           payoutId: payout.id,
           recoverablePaise: recoverablePaise(
             amount,
@@ -619,7 +633,7 @@ async function mintConsultantPayout(
         });
 
         // Claim earnings READY → BATCHED; PAID transition only occurs at COMPLETED webhook.
-        const linkResult = await tx.consultantEarnings.updateMany({
+        const linkResult = await tx.expertEarnings.updateMany({
           where: {
             id: { in: readyEarnings.map((e) => e.id) },
             ...BATCHABLE_EARNINGS,
@@ -652,17 +666,17 @@ export async function approvePayout(
 ): Promise<void> {
   // #1902 — Enforce dual-control maker-checker when a payout carries createdBy.
   const canCheckMakerChecker =
-    typeof prisma.consultantPayout.findFirst === "function" ||
+    typeof prisma.expertPayout.findFirst === "function" ||
     typeof (prisma as { user?: { count?: unknown } }).user?.count ===
       "function";
   if (canCheckMakerChecker) {
     const existing =
-      typeof prisma.consultantPayout.findFirst === "function"
-        ? await prisma.consultantPayout.findFirst({
+      typeof prisma.expertPayout.findFirst === "function"
+        ? await prisma.expertPayout.findFirst({
             where: { id: payoutId },
             select: { status: true, createdBy: true },
           })
-        : await prisma.consultantPayout.findUnique({
+        : await prisma.expertPayout.findUnique({
             where: { id: payoutId },
             select: { status: true, createdBy: true },
           });
@@ -693,7 +707,7 @@ export async function approvePayout(
   }
 
   // CAS on PENDING so a concurrent reject cannot interleave into an unbacked APPROVED payout.
-  const claimed = await prisma.consultantPayout.updateMany({
+  const claimed = await prisma.expertPayout.updateMany({
     where: { id: payoutId, status: PayoutStatus.PENDING },
     data: {
       status: PayoutStatus.APPROVED,
@@ -703,7 +717,7 @@ export async function approvePayout(
   });
   if (claimed.count === 0) {
     casMiss();
-    const current = await prisma.consultantPayout.findUnique({
+    const current = await prisma.expertPayout.findUnique({
       where: { id: payoutId },
       select: { status: true },
     });
@@ -734,7 +748,7 @@ async function stageConsultantPayoutNotice(
   tx: Tx,
   params: {
     userId?: string | null;
-    consultantProfileId?: string | null;
+    expertProfileId?: string | null;
     payoutId: string;
     status: "COMPLETED" | "FAILED" | "REVERSED";
     amountPaise: number;
@@ -750,11 +764,11 @@ async function stageConsultantPayoutNotice(
   let resolvedUserId = params.userId ?? undefined;
   if (
     !resolvedUserId &&
-    params.consultantProfileId &&
-    typeof tx.consultantProfile?.findUnique === "function"
+    params.expertProfileId &&
+    typeof tx.expertProfile?.findUnique === "function"
   ) {
-    const profile = await tx.consultantProfile.findUnique({
-      where: { id: params.consultantProfileId },
+    const profile = await tx.expertProfile.findUnique({
+      where: { id: params.expertProfileId },
       select: { userId: true },
     });
     resolvedUserId = profile?.userId;
@@ -802,7 +816,7 @@ async function stageConsultantPayoutNotice(
   if (
     resolvedUserId &&
     typeof tx.user?.findMany === "function" &&
-    typeof tx.failedEmail?.create === "function"
+    typeof tx.emailOutbox?.create === "function"
   ) {
     emails = await stagePayoutStatusEmail(tx, {
       userId: resolvedUserId,
@@ -876,7 +890,7 @@ async function flushConsultantPayoutNotice(
             ),
           ]
         : typeof prisma.user?.findMany === "function" &&
-            typeof prisma.failedEmail?.create === "function"
+            typeof prisma.emailOutbox?.create === "function"
           ? [
               stagePayoutStatusEmail(prisma, {
                 userId: notice.userId,
@@ -910,7 +924,7 @@ export async function rejectPayout(
 ): Promise<void> {
   let stagedNotice: StagedConsultantPayoutNotice | null = null;
   await prisma.$transaction(async (tx) => {
-    const claimed = await tx.consultantPayout.updateMany({
+    const claimed = await tx.expertPayout.updateMany({
       where: { id: payoutId, status: PayoutStatus.PENDING },
       data: {
         status: PayoutStatus.CANCELLED,
@@ -919,7 +933,7 @@ export async function rejectPayout(
     });
     if (claimed.count === 0) {
       casMiss();
-      const current = await tx.consultantPayout.findUnique({
+      const current = await tx.expertPayout.findUnique({
         where: { id: payoutId },
         select: { status: true },
       });
@@ -931,7 +945,7 @@ export async function rejectPayout(
       );
     }
 
-    await tx.consultantEarnings.updateMany({
+    await tx.expertEarnings.updateMany({
       where: { payoutId, status: EarningStatus.BATCHED },
       data: {
         payoutId: null,
@@ -940,22 +954,21 @@ export async function rejectPayout(
     });
     await releaseClawbackRecovery(tx, payoutId);
 
-    const rejected = await tx.consultantPayout.findUnique({
+    const rejected = await tx.expertPayout.findUnique({
       where: { id: payoutId },
       select: {
-        amount: true,
-        currency: true,
+        amountPaise: true,
         method: true,
-        consultantProfile: { select: { userId: true } },
+        expertProfile: { select: { userId: true } },
       },
     });
-    if (rejected?.consultantProfile?.userId) {
+    if (rejected?.expertProfile?.userId) {
       stagedNotice = await stageConsultantPayoutNotice(tx, {
-        userId: rejected.consultantProfile.userId,
+        userId: rejected.expertProfile.userId,
         payoutId,
         status: "FAILED",
-        amountPaise: Number(rejected.amount),
-        currency: rejected.currency,
+        amountPaise: Number(rejected.amountPaise),
+        currency: SETTLEMENT_CURRENCY,
         method: rejected.method,
         reason,
       });
@@ -970,20 +983,20 @@ const PAYOUT_PROCESS_LOCK_TTL = 35 * 60_000;
 
 const APPROVED_PAYOUT_INCLUDE = {
   payoutAccount: true,
-  consultantProfile: {
+  expertProfile: {
     include: {
       // Only for a payout minted before the snapshot existed (payoutAccountId null).
       payoutAccounts: { where: { isDefault: true, isVerified: true } },
       user: true,
     },
   },
-} satisfies Prisma.ConsultantPayoutInclude;
+} satisfies Prisma.ExpertPayoutInclude;
 
 type PayoutDestination = {
   razorpayFundAccId: string | null;
   accountType: string;
   isVerified: boolean;
-  payoutsAllowedAfter: Date | null;
+  payoutsAllowedFromAt: Date | null;
   payoutsFrozenAt: Date | null;
   updatedAt?: Date;
 };
@@ -994,13 +1007,13 @@ type PayoutDestination = {
  */
 function payableDestination(payout: {
   payoutAccount: PayoutDestination | null;
-  consultantProfile: { payoutAccounts?: PayoutDestination[] };
+  expertProfile: { payoutAccounts?: PayoutDestination[] };
 }): PayoutDestination | null {
   const snapshot = payout.payoutAccount;
   if (snapshot) {
     return snapshot.isVerified && !snapshot.payoutsFrozenAt ? snapshot : null;
   }
-  const fallback = payout.consultantProfile.payoutAccounts?.[0] ?? null;
+  const fallback = payout.expertProfile.payoutAccounts?.[0] ?? null;
   return fallback?.isVerified && payoutAccountHold(fallback) === null
     ? fallback
     : null;
@@ -1016,7 +1029,7 @@ export const REQUEST_PAYOUT_RUN_BOUNDS = {
 export const APPROVED_PAYOUT_WHERE = {
   status: PayoutStatus.APPROVED,
   retryCount: { lt: PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS },
-} satisfies Prisma.ConsultantPayoutWhereInput;
+} satisfies Prisma.ExpertPayoutWhereInput;
 
 export async function processApprovedPayouts(
   opts: {
@@ -1025,6 +1038,8 @@ export async function processApprovedPayouts(
     triggeredByUserId?: string;
     /** Caps the disbursements one run starts; skipped rows do not count, and what it starts stays within the total the balance preflight summed. */
     limit?: number;
+    /** The run's lease; once it aborts no further disbursement starts. */
+    signal?: AbortSignal;
   } = {},
 ): Promise<PayoutResult[]> {
   const startedAt = Date.now();
@@ -1058,7 +1073,7 @@ export async function processApprovedPayouts(
   // What holds or fails a payout is reported once per run, each payout named in the sample.
   const failures = createRunFailureReporter("payments");
   try {
-    const approvedPayouts = await prisma.consultantPayout.findMany({
+    const approvedPayouts = await prisma.expertPayout.findMany({
       where: APPROVED_PAYOUT_WHERE,
       include: APPROVED_PAYOUT_INCLUDE,
       orderBy: [{ approvedAt: "asc" }, { createdAt: "asc" }],
@@ -1084,7 +1099,7 @@ export async function processApprovedPayouts(
     // The balance must cover what this run can disburse: the oldest `limit` rows, or all of them.
     const batchTotalPaise = disbursable
       .slice(0, opts.limit)
-      .reduce((s, p) => s + p.amount, 0);
+      .reduce((s, p) => s + p.amountPaise, 0);
     const preflight = await assertPayoutBalance(batchTotalPaise);
     if (!preflight.ok) {
       console.warn(`[Payouts] Holding approved batch — ${preflight.reason}`);
@@ -1094,6 +1109,7 @@ export async function processApprovedPayouts(
     // A held payout is passed, so it never blocks the ones behind it; the amounts started never pass the total the preflight summed.
     let startedPaise = 0;
     for (const payout of disbursable) {
+      if (opts.signal?.aborted) break;
       if (
         opts.budgetMs !== undefined &&
         Date.now() - startedAt >= opts.budgetMs
@@ -1109,10 +1125,10 @@ export async function processApprovedPayouts(
       ) {
         break;
       }
-      if (startedPaise + payout.amount > batchTotalPaise) continue;
-      const result = await processSinglePayout(payout, failures);
+      if (startedPaise + payout.amountPaise > batchTotalPaise) continue;
+      const result = await processSinglePayout(payout, failures, opts.signal);
       results.push(result);
-      if (!result.skipped) startedPaise += payout.amount;
+      if (!result.skipped) startedPaise += payout.amountPaise;
     }
 
     return results;
@@ -1216,10 +1232,11 @@ export async function createInstantPayout(
   let minted: Awaited<ReturnType<typeof mintConsultantPayout>>;
   try {
     minted = await mintConsultantPayout({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
+      // Random v4, not newId(): the batch label keeps 8 random hex digits, and a v7 starts with the clock.
       batchId: `instant_${Date.now()}_${randomUUID().slice(0, 8)}`,
       idempotencyKey: instantPayoutIdempotencyKey(consultantProfileId, now),
-      kind: "INSTANT",
+      isInstant: true,
       createdBy: opts?.createdBy,
       autoApprove: (amount) => amount <= INSTANT_PAYOUT_AUTO_APPROVE_PAISE,
     });
@@ -1274,12 +1291,12 @@ export async function processPayoutById(
 
   const failures = createRunFailureReporter("payments");
   try {
-    const payout = await prisma.consultantPayout.findFirst({
+    const payout = await prisma.expertPayout.findFirst({
       where: { id: payoutId, status: PayoutStatus.APPROVED },
       include: APPROVED_PAYOUT_INCLUDE,
     });
     if (!payout) return null;
-    const preflight = await assertPayoutBalance(payout.amount);
+    const preflight = await assertPayoutBalance(payout.amountPaise);
     if (!preflight.ok) {
       console.warn(
         `[Payouts] Holding payout ${payoutId} — ${preflight.reason}`,
@@ -1315,22 +1332,22 @@ export async function previewInstantPayout(
 ): Promise<InstantPayoutPreview> {
   const [eligibility, usedToday, taxInfo] = await Promise.all([
     checkPayoutEligibility(consultantProfileId),
-    prisma.consultantPayout.findUnique({
+    prisma.expertPayout.findUnique({
       where: {
         idempotencyKey: instantPayoutIdempotencyKey(consultantProfileId, now),
       },
       select: { id: true },
     }),
-    prisma.consultantTaxInfo.findUnique({
-      where: { consultantProfileId },
-      select: { panEncrypted: true, panVerified: true, taxEntityType: true },
+    prisma.expertTaxInfo.findUnique({
+      where: { expertProfileId: consultantProfileId },
+      select: { panEncrypted: true, isPanVerified: true, taxEntityType: true },
     }),
   ]);
   const readyPaise = Math.max(eligibility.readyAmount, 0);
   const recoveryPaise = Math.min(
     await outstandingClawbackPaise(prisma, {
       rail: "CONSULTANT",
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
     }),
     recoverablePaise(readyPaise, PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT, false),
   );
@@ -1338,12 +1355,12 @@ export async function previewInstantPayout(
   const plan =
     readyPaise > 0
       ? await planConsultantPayoutTds(prisma, {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           payoutId: null,
           netSharePaise: readyPaise,
           grossThisPayoutPaise: await earningsGrossPaise(
             prisma,
-            { consultantProfileId, ...BATCHABLE_EARNINGS },
+            { expertProfileId: consultantProfileId, ...BATCHABLE_EARNINGS },
             readyPaise,
           ),
           capacityPaise: readyPaise - recoveryPaise,
@@ -1423,7 +1440,7 @@ async function runConsultantPayoutClaimGate(
   }
 
   // Only a payout with nothing staged is ever APPROVED, so the claim finds no TDS stamp to clear.
-  const claimed = await db.consultantPayout.updateMany({
+  const claimed = await db.expertPayout.updateMany({
     where: { id: payoutId, status: PayoutStatus.APPROVED },
     data: { status: PayoutStatus.PROCESSING },
   });
@@ -1543,7 +1560,7 @@ async function handleProcessSinglePayoutError(
   // If the gateway already accepted the transfer, quarantine in PROCESSING with earnings linked to prevent double-disbursement.
   if (providerPayoutId) {
     try {
-      await prisma.consultantPayout.updateMany({
+      await prisma.expertPayout.updateMany({
         where: { id: payoutId, providerPayoutId: null },
         data: {
           providerPayoutId,
@@ -1588,7 +1605,7 @@ async function handleProcessSinglePayoutError(
     classifyGatewaySubmissionError(error) === "TRANSIENT_OR_UNKNOWN"
   ) {
     try {
-      await prisma.consultantPayout.updateMany({
+      await prisma.expertPayout.updateMany({
         where: {
           id: payoutId,
           status: PayoutStatus.PROCESSING,
@@ -1627,24 +1644,17 @@ async function handleProcessSinglePayoutError(
   // A payout parked meanwhile is left to the operator.
   let stagedNotice: StagedConsultantPayoutNotice | null = null;
   await prisma.$transaction(async (tx) => {
-    const failed = await tx.consultantPayout.updateMany({
+    const failed = await tx.expertPayout.updateMany({
       where: { id: payoutId, status: PayoutStatus.PROCESSING, ...NOT_PARKED },
       data: {
         status: PayoutStatus.FAILED,
         failureReason: errorMessage.slice(0, 500),
         retryCount: { increment: 1 },
-        tdsDeducted: 0,
-        netAmount: null,
-        tdsRateAppliedBps: null,
-        tdsFinancialYear: null,
-        tdsCatchUpFy: null,
-        tdsCarryPaise: 0,
-        tdsCreditPaise: 0,
       },
     });
     if (failed.count === 0) return;
 
-    await tx.consultantEarnings.updateMany({
+    await tx.expertEarnings.updateMany({
       where: { payoutId, status: EarningStatus.BATCHED },
       data: {
         payoutId: null,
@@ -1654,22 +1664,21 @@ async function handleProcessSinglePayoutError(
     });
     await releaseClawbackRecovery(tx, payoutId);
 
-    const row = await tx.consultantPayout.findUnique?.({
+    const row = await tx.expertPayout.findUnique?.({
       where: { id: payoutId },
       select: {
-        amount: true,
-        currency: true,
+        amountPaise: true,
         method: true,
-        consultantProfileId: true,
+        expertProfileId: true,
       },
     });
     if (row) {
       stagedNotice = await stageConsultantPayoutNotice(tx, {
-        consultantProfileId: row.consultantProfileId,
+        expertProfileId: row.expertProfileId,
         payoutId,
         status: "FAILED",
-        amountPaise: Number(row.amount),
-        currency: row.currency,
+        amountPaise: Number(row.amountPaise),
+        currency: SETTLEMENT_CURRENCY,
         method: row.method,
         reason: errorMessage.slice(0, 500),
       });
@@ -1702,15 +1711,14 @@ type ConsultantStageOutcome =
 async function processSinglePayout(
   payout: {
     id: string;
-    consultantProfileId: string;
+    expertProfileId: string;
     provider: PaymentGateway;
-    amount: number;
-    currency: string;
+    amountPaise: number;
     method: PayoutMethod;
     idempotencyKey: string | null;
     retryCount?: number;
     payoutAccount: PayoutDestination | null;
-    consultantProfile: {
+    expertProfile: {
       payoutAccounts?: PayoutDestination[];
       user: {
         name: string | null;
@@ -1722,7 +1730,13 @@ async function processSinglePayout(
     [key: string]: unknown;
   },
   failures: RunFailureReporter,
+  signal?: AbortSignal,
 ): Promise<PayoutResult> {
+  // Nothing marks a row a run stops short of sending: the stuck-payout job finds it as it was.
+  const leaseLost = () =>
+    signal?.aborted
+      ? { payoutId: payout.id, success: false, skipped: true }
+      : null;
   let providerPayoutId: string | undefined;
   let submittedToGateway = false;
   const markSubmitted = () => {
@@ -1734,48 +1748,50 @@ async function processSinglePayout(
   try {
     // A row that was claimed before is asked about once more, ahead of any path that could fail and release it.
     if ((payout.retryCount ?? 0) > 0) {
+      const stopped = leaseLost();
+      if (stopped) return stopped;
       const held = await holdRetriedPayoutTheGatewayHolds(payout.id);
       if (held) return held;
     }
     const blockedResult = await claimConsultantPayoutForDisbursement(
       payout.id,
-      payout.amount,
+      payout.amountPaise,
       failures,
     );
     if (blockedResult) {
       return blockedResult;
     }
 
-    const consultantTaxInfo = await prisma.consultantTaxInfo.findUnique({
-      where: { consultantProfileId: payout.consultantProfileId },
+    const consultantTaxInfo = await prisma.expertTaxInfo.findUnique({
+      where: { expertProfileId: payout.expertProfileId },
     });
     if (consultantTaxInfo && !consultantTaxInfo.isIndianResident) {
       throw new Error(
         "Payouts to non-resident consultants are not supported yet (Section 195 TDS not implemented). " +
-          `Consultant: ${payout.consultantProfileId}. Please process this payout manually.`,
+          `Consultant: ${payout.expertProfileId}. Please process this payout manually.`,
       );
     }
 
     const cumulativeBeforePayout = await getCurrentFYCumulativePayments(
-      payout.consultantProfileId,
+      payout.expertProfileId,
       financialYear,
     );
     const recoveredPaise = await clawbackRecoveredPaise(prisma, payout.id);
-    if (payout.amount - recoveredPaise <= 0) {
+    if (payout.amountPaise - recoveredPaise <= 0) {
       throw new Error(
-        `Payout ${payout.id} nets to ${payout.amount - recoveredPaise} paise after clawback recovery`,
+        `Payout ${payout.id} nets to ${payout.amountPaise - recoveredPaise} paise after clawback recovery`,
       );
     }
     const tdsInput: ConsultantTdsInput = {
-      consultantProfileId: payout.consultantProfileId,
+      expertProfileId: payout.expertProfileId,
       payoutId: payout.id,
-      netSharePaise: payout.amount,
+      netSharePaise: payout.amountPaise,
       grossThisPayoutPaise: await earningsGrossPaise(
         prisma,
         { payoutId: payout.id },
-        payout.amount,
+        payout.amountPaise,
       ),
-      capacityPaise: payout.amount - recoveredPaise,
+      capacityPaise: payout.amountPaise - recoveredPaise,
       financialYear,
       cumulativeBeforePayout,
       taxInfo: consultantTaxInfo,
@@ -1788,7 +1804,7 @@ async function processSinglePayout(
     };
     let plan = await planConsultantPayoutTds(prisma, tdsInput);
     const netAfter = (p: ConsultantTdsPlan) =>
-      payout.amount - recoveredPaise - p.withholdPaise + p.creditPaise;
+      payout.amountPaise - recoveredPaise - p.withholdPaise + p.creditPaise;
 
     // Stage TDS fields before gateway submission so an immediate completion webhook posts the net cash leg.
     // The send boundary, in one transaction with the staging write: the money gate is read again
@@ -1800,7 +1816,7 @@ async function processSinglePayout(
             livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
             platformHeld: async () => false,
             destination: async () => ({ kind: "ok" }),
-            ...consultantMoneyChecks(tx, payout.id, payout.amount),
+            ...consultantMoneyChecks(tx, payout.id, payout.amountPaise),
           });
           if (verdict.kind === "hold") {
             return { kind: "held", reason: verdict.reason };
@@ -1816,21 +1832,24 @@ async function processSinglePayout(
               ? { kind: "short", reason: verdict.reason, notice: failed.notice }
               : { kind: "moved" };
           }
-          const current = await tx.consultantPayout.findUnique({
+          const current = await tx.expertPayout.findUnique({
             where: { id: payout.id },
             include: APPROVED_PAYOUT_INCLUDE,
           });
           const account = current ? payableDestination(current) : null;
-          if (!account) return { kind: "refused" };
+          // Details submitted again since mint make an approved payout wait too: its earnings return to the next batch.
+          if (!account || payoutAccountHold(account) !== null) {
+            return { kind: "refused" };
+          }
           await lockMemberOveragesForSend(tx, {
             earnings: { some: { payoutId: payout.id } },
           });
-          const written = await tx.consultantPayout.updateMany({
+          const written = await tx.expertPayout.updateMany({
             where: { id: payout.id, status: PayoutStatus.PROCESSING },
             data: {
               tdsDeductedAt,
-              tdsDeducted: p.withholdPaise,
-              netAmount: netAfter(p),
+              tdsAmountPaise: p.withholdPaise,
+              netAmountPaise: netAfter(p),
               tdsRateAppliedBps: p.rateAppliedBps,
               tdsFinancialYear: financialYear,
               tdsCatchUpFy: p.catchUpFy,
@@ -1839,7 +1858,7 @@ async function processSinglePayout(
             },
           });
           if (written.count === 0) return { kind: "moved" };
-          await stampFirstSend(tx.consultantPayout, payout.id, account);
+          await stampFirstSend(tx.expertPayout, payout.id, account);
           return { kind: "staged", account };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -1905,7 +1924,7 @@ async function processSinglePayout(
         JSON.stringify({
           event: "tds_deduction",
           payoutId: payout.id,
-          consultantProfileId: payout.consultantProfileId,
+          consultantProfileId: payout.expertProfileId,
           grossAmount: tdsInput.grossThisPayoutPaise,
           taxableAmount: plan.taxablePaise,
           cumulativeBeforePayout,
@@ -1915,7 +1934,7 @@ async function processSinglePayout(
           tdsCatchUpFy: plan.catchUpFy,
           tdsRateAppliedBps: plan.rateAppliedBps,
           tdsSection: plan.tdsSection,
-          netAmount: payoutAmountAfterTDS,
+          netAmountPaise: payoutAmountAfterTDS,
           financialYear,
           reason: plan.reason,
           timestamp: new Date().toISOString(),
@@ -1941,19 +1960,23 @@ async function processSinglePayout(
       return { payoutId: payout.id, success: true };
     }
 
-    const payoutForGateway = { ...payout, amount: payoutAmountAfterTDS };
+    const payoutForGateway = { ...payout, amountPaise: payoutAmountAfterTDS };
+    const stopped = leaseLost();
+    if (stopped) return stopped;
 
     if (payout.provider === PaymentGateway.RAZORPAY) {
       providerPayoutId = await processRazorpayPayout(
         payoutForGateway,
         staged.account,
         markSubmitted,
+        undefined,
+        signal,
       );
     } else {
       throw new Error(`Unsupported provider: ${payout.provider}`);
     }
 
-    await prisma.consultantPayout.updateMany({
+    await prisma.expertPayout.updateMany({
       where: { id: payout.id, providerPayoutId: null },
       data: { providerPayoutId },
     });
@@ -1964,6 +1987,10 @@ async function processSinglePayout(
       providerPayoutId,
     };
   } catch (error) {
+    // The transport refused to start the request: nothing was sent, so nothing is marked.
+    if (signal?.aborted && error === signal.reason) {
+      return { payoutId: payout.id, success: false, skipped: true };
+    }
     return handleProcessSinglePayoutError(
       payout.id,
       error,
@@ -1989,7 +2016,7 @@ async function holdRetriedPayoutTheGatewayHolds(
   );
   if (ref.kind === "none") return null;
   if (ref.kind === "found") {
-    await prisma.consultantPayout.updateMany({
+    await prisma.expertPayout.updateMany({
       where: {
         id: payoutId,
         status: PayoutStatus.APPROVED,
@@ -2015,20 +2042,20 @@ async function holdRetriedPayoutTheGatewayHolds(
   };
 }
 
-/** A staged payout that never left withheld nothing. */
+/** A payout cancelled, or returned before it completed, withheld nothing. A FAILED one keeps its staged amounts, because the gateway may still confirm it. */
 const NOTHING_WITHHELD = {
-  tdsDeducted: 0,
-  netAmount: null,
+  tdsAmountPaise: 0,
+  netAmountPaise: null,
   tdsRateAppliedBps: null,
   tdsFinancialYear: null,
   tdsCatchUpFy: null,
   tdsCarryPaise: 0,
   tdsCreditPaise: 0,
-} satisfies Prisma.ConsultantPayoutUpdateManyMutationInput;
+} satisfies Prisma.ExpertPayoutUpdateManyMutationInput;
 
 /** Records the debit account and the fund account of a payout's first send, once: a retry never overwrites them. */
 async function stampFirstSend(
-  payouts: Pick<Tx["consultantPayout"], "updateMany">,
+  payouts: Pick<Tx["expertPayout"], "updateMany">,
   payoutId: string,
   account: PayoutDestination,
 ): Promise<void> {
@@ -2045,7 +2072,7 @@ async function stampFirstSend(
 const PROCESSING_UNSENT = {
   status: PayoutStatus.PROCESSING,
   providerPayoutId: null,
-} satisfies Prisma.ConsultantPayoutWhereInput;
+} satisfies Prisma.ExpertPayoutWhereInput;
 
 /**
  * Fails a payout nothing was sent for, returns its earnings to READY and
@@ -2054,20 +2081,19 @@ const PROCESSING_UNSENT = {
 async function failUnsentConsultantPayoutTx(
   tx: Tx,
   payoutId: string,
-  from: Prisma.ConsultantPayoutWhereInput,
+  from: Prisma.ExpertPayoutWhereInput,
   reason: string,
 ): Promise<{ notice: StagedConsultantPayoutNotice | null } | null> {
-  const failed = await tx.consultantPayout.updateMany({
+  const failed = await tx.expertPayout.updateMany({
     where: { id: payoutId, ...from },
     data: {
       status: PayoutStatus.FAILED,
       failureReason: reason.slice(0, 500),
       needsReconciliationAt: null,
-      ...NOTHING_WITHHELD,
     },
   });
   if (failed.count === 0) return null;
-  await tx.consultantEarnings.updateMany({
+  await tx.expertEarnings.updateMany({
     where: { payoutId, status: EarningStatus.BATCHED },
     data: {
       payoutId: null,
@@ -2076,23 +2102,22 @@ async function failUnsentConsultantPayoutTx(
     },
   });
   await releaseClawbackRecovery(tx, payoutId);
-  const row = await tx.consultantPayout.findUnique({
+  const row = await tx.expertPayout.findUnique({
     where: { id: payoutId },
     select: {
-      amount: true,
-      currency: true,
+      amountPaise: true,
       method: true,
-      consultantProfileId: true,
+      expertProfileId: true,
     },
   });
   if (!row) return { notice: null };
   return {
     notice: await stageConsultantPayoutNotice(tx, {
-      consultantProfileId: row.consultantProfileId,
+      expertProfileId: row.expertProfileId,
       payoutId,
       status: "FAILED",
-      amountPaise: Number(row.amount),
-      currency: row.currency,
+      amountPaise: Number(row.amountPaise),
+      currency: SETTLEMENT_CURRENCY,
       method: row.method,
       reason: reason.slice(0, 500),
     }),
@@ -2112,7 +2137,7 @@ export async function failConsultantPayoutNeverSent(
     failUnsentConsultantPayoutTx(
       tx,
       payoutId,
-      { ...PROCESSING_UNSENT, netAmount: null, ...NOT_PARKED },
+      { ...PROCESSING_UNSENT, netAmountPaise: null, ...NOT_PARKED },
       reason,
     ),
   );
@@ -2135,16 +2160,15 @@ export async function resolveParkedConsultantPayout(
   actorUserId: string,
   resolution: ParkedPayoutResolution,
 ): Promise<{ status: PayoutStatus; amountPaise: number }> {
-  const row = await prisma.consultantPayout.findUnique({
+  const row = await prisma.expertPayout.findUnique({
     where: { id: payoutId },
     select: {
       status: true,
       createdBy: true,
       failureReason: true,
       providerPayoutId: true,
-      amount: true,
-      netAmount: true,
-      currency: true,
+      amountPaise: true,
+      netAmountPaise: true,
       needsReconciliationAt: true,
       sentFundAccountId: true,
       debitAccountHash: true,
@@ -2175,8 +2199,8 @@ export async function resolveParkedConsultantPayout(
     status: PayoutStatus.PROCESSING,
     providerPayoutId: row.providerPayoutId,
     needsReconciliationAt: { not: null },
-  } satisfies Prisma.ConsultantPayoutWhereInput;
-  const amountPaise = Number(row.amount);
+  } satisfies Prisma.ExpertPayoutWhereInput;
+  const amountPaise = Number(row.amountPaise);
 
   if (resolution.outcome === "NOT_PAID") {
     await assertNoGatewayPayoutUnderReference({ ...row, id: payoutId });
@@ -2198,8 +2222,8 @@ export async function resolveParkedConsultantPayout(
     await readGatewayPayoutFacts(resolution.gatewayPayoutId, row),
     {
       payoutId,
-      stagedAmountPaise: row.netAmount,
-      currency: row.currency,
+      stagedAmountPaise: row.netAmountPaise,
+      currency: SETTLEMENT_CURRENCY,
       firstSendFundAccountId: row.sentFundAccountId,
     },
   );
@@ -2214,7 +2238,7 @@ export async function resolveParkedConsultantPayout(
             select: { id: true },
           });
           if (onOtherRail) throw new GatewayPayoutAlreadyBoundError();
-          return tx.consultantPayout.updateMany({
+          return tx.expertPayout.updateMany({
             where: { id: payoutId, ...parkedUnsent },
             data: {
               providerPayoutId: gatewayPayoutId,
@@ -2248,7 +2272,7 @@ function consultantMoneyChecks(
   "activeDispute" | "refundInFlightOrOwed" | "memberOverageUnpaid" | "shortfall"
 > {
   const gated = async (payment: Prisma.PaymentWhereInput) =>
-    (await db.consultantEarnings.findFirst({
+    (await db.expertEarnings.findFirst({
       where: { payoutId, payment },
       select: { id: true },
     })) !== null;
@@ -2257,13 +2281,13 @@ function consultantMoneyChecks(
     refundInFlightOrOwed: () => gated(REFUND_GATED_PAYMENT_WHERE),
     memberOverageUnpaid: () => gated(MEMBER_OVERAGE_GATED_PAYMENT_WHERE),
     shortfall: async () => {
-      const owedAgg = await db.consultantEarnings.aggregate({
+      const owedAgg = await db.expertEarnings.aggregate({
         where: { payoutId },
-        _sum: { consultantSharePaise: true, refundedShareAmount: true },
+        _sum: { expertSharePaise: true, refundedSharePaise: true },
       });
       const owedPaise =
-        sumPaise(owedAgg._sum.consultantSharePaise) -
-        sumPaise(owedAgg._sum.refundedShareAmount);
+        sumPaise(owedAgg._sum.expertSharePaise) -
+        sumPaise(owedAgg._sum.refundedSharePaise);
       return owedPaise < amount ? { owedPaise, expectedPaise: amount } : null;
     },
   };
@@ -2280,7 +2304,7 @@ function stagedRetryDestination(payout: {
   tdsDeductedAt: Date | null;
   sentFundAccountId: string | null;
   payoutAccount: PayoutDestination | null;
-  consultantProfile: { payoutAccounts?: PayoutDestination[] };
+  expertProfile: { payoutAccounts?: PayoutDestination[] };
 }): PayoutDestinationCheck {
   const account = payableDestination(payout);
   if (!account?.razorpayFundAccId) {
@@ -2316,16 +2340,15 @@ async function parkConsultantPayoutTx(
   tx: Tx,
   row: {
     id: string;
-    consultantProfileId: string;
-    amount: number;
-    currency: string;
+    expertProfileId: string;
+    amountPaise: number;
     retryCount: number;
     failureReason: string | null;
     needsReconciliationAt: Date | null;
   },
   cause: PayoutParkCause,
   detail: string,
-  from: Prisma.ConsultantPayoutWhereInput = PROCESSING_UNSENT,
+  from: Prisma.ExpertPayoutWhereInput = PROCESSING_UNSENT,
 ): Promise<{
   kind: "parked" | "moved";
   cause?: PayoutParkCause;
@@ -2336,7 +2359,7 @@ async function parkConsultantPayoutTx(
     return { kind: "parked", first: false, bell: null };
   }
   // The mark is set by compare-and-set, so one pass parks the payout and tells the expert.
-  const marked = await tx.consultantPayout.updateMany({
+  const marked = await tx.expertPayout.updateMany({
     where: {
       id: row.id,
       ...from,
@@ -2356,22 +2379,22 @@ async function parkConsultantPayoutTx(
     message: `PAYOUT_NEEDS_RECONCILIATION: consultant payout ${row.id} may have been sent and waits for an operator to resolve it (${cause})`,
     context: {
       payoutId: row.id,
-      consultantProfileId: row.consultantProfileId,
+      consultantProfileId: row.expertProfileId,
       cause,
       detail,
       retryCount: row.retryCount,
     },
   });
-  const profile = await tx.consultantProfile.findUnique({
-    where: { id: row.consultantProfileId },
+  const profile = await tx.expertProfile.findUnique({
+    where: { id: row.expertProfileId },
     select: { userId: true },
   });
   const triggered = profile
     ? await notifyPayoutFailed(
         profile.userId,
         {
-          amount: Number(row.amount),
-          currency: row.currency,
+          amount: Number(row.amountPaise),
+          currency: SETTLEMENT_CURRENCY,
           payoutId: row.id,
           delayed: true,
           dashboardUrl: `${getAppUrl()}${goHref("expert", "earnings")}`,
@@ -2402,15 +2425,14 @@ export async function parkConsultantPayoutForOperator(
   const out = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
-        const row = await tx.consultantPayout.findUnique({
+        const row = await tx.expertPayout.findUnique({
           where: { id: payoutId },
           select: {
             id: true,
             status: true,
             providerPayoutId: true,
-            consultantProfileId: true,
-            amount: true,
-            currency: true,
+            expertProfileId: true,
+            amountPaise: true,
             retryCount: true,
             failureReason: true,
             needsReconciliationAt: true,
@@ -2452,19 +2474,19 @@ export async function parkConsultantPayoutForOperator(
 export async function retryStagedConsultantPayout(
   payoutId: string,
   failures: RunFailureReporter,
-  opts: { deadlineAt?: number } = {},
+  opts: { deadlineAt?: number; signal?: AbortSignal } = {},
 ): Promise<StagedPayoutRetry> {
   const decision = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
-        const row = await tx.consultantPayout.findUnique({
+        const row = await tx.expertPayout.findUnique({
           where: { id: payoutId },
           include: APPROVED_PAYOUT_INCLUDE,
         });
         if (
           row?.status !== PayoutStatus.PROCESSING ||
           row.providerPayoutId ||
-          row.netAmount === null ||
+          row.netAmountPaise === null ||
           row.provider !== PaymentGateway.RAZORPAY
         ) {
           return { kind: "moved" as const };
@@ -2487,7 +2509,7 @@ export async function retryStagedConsultantPayout(
           livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
           platformHeld: async () => false,
           destination: async () => stagedRetryDestination(row),
-          ...consultantMoneyChecks(tx, payoutId, row.amount),
+          ...consultantMoneyChecks(tx, payoutId, row.amountPaise),
         });
         if (verdict.kind === "hold") {
           if (verdict.hold === "DESTINATION_CHANGED") {
@@ -2506,7 +2528,7 @@ export async function retryStagedConsultantPayout(
         await lockMemberOveragesForSend(tx, {
           earnings: { some: { payoutId } },
         });
-        const attempt = await tx.consultantPayout.updateMany({
+        const attempt = await tx.expertPayout.updateMany({
           where: {
             id: payoutId,
             ...PROCESSING_UNSENT,
@@ -2518,7 +2540,7 @@ export async function retryStagedConsultantPayout(
         if (attempt.count === 0) {
           return { kind: "moved" as const };
         }
-        return { kind: "send" as const, row, netAmount: row.netAmount };
+        return { kind: "send" as const, row, netAmount: row.netAmountPaise };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     ),
@@ -2545,12 +2567,13 @@ export async function retryStagedConsultantPayout(
     const account = payableDestination(row);
     if (!account) throw new Error("The payout's account is no longer payable");
     providerPayoutId = await processRazorpayPayout(
-      { ...row, amount: netAmount },
+      { ...row, amountPaise: netAmount },
       account,
       () => {},
       opts.deadlineAt,
+      opts.signal,
     );
-    await prisma.consultantPayout.updateMany({
+    await prisma.expertPayout.updateMany({
       where: { id: payoutId, providerPayoutId: null },
       data: { providerPayoutId },
     });
@@ -2566,8 +2589,21 @@ export async function retryStagedConsultantPayout(
       );
       return { kind: "sent", providerPayoutId };
     }
+    // The transport refused to start the request after the lease was lost: nothing was sent, so the attempt is handed back.
+    if (opts.signal?.aborted && error === opts.signal.reason) {
+      await prisma.expertPayout.updateMany({
+        where: {
+          id: payoutId,
+          ...PROCESSING_UNSENT,
+          ...NOT_PARKED,
+          retryCount: row.retryCount + 1,
+        },
+        data: { retryCount: row.retryCount },
+      });
+      return { kind: "moved" };
+    }
     const message = error instanceof Error ? error.message : String(error);
-    await prisma.consultantPayout.updateMany({
+    await prisma.expertPayout.updateMany({
       where: { id: payoutId, ...PROCESSING_UNSENT },
       data: {
         failureReason:
@@ -2584,8 +2620,7 @@ export async function retryStagedConsultantPayout(
 async function processRazorpayPayout(
   payout: {
     id: string;
-    amount: number;
-    currency: string;
+    amountPaise: number;
     method: PayoutMethod;
     idempotencyKey: string | null;
   },
@@ -2595,14 +2630,15 @@ async function processRazorpayPayout(
   },
   onSubmit: () => void,
   deadlineAt?: number,
+  signal?: AbortSignal,
 ): Promise<string> {
   if (!isRazorpayPayoutsConfigured()) {
     throw new Error("RazorpayX Payouts not configured");
   }
 
-  if (payout.currency !== "INR") {
+  if (SETTLEMENT_CURRENCY !== "INR") {
     throw new Error(
-      `Razorpay payouts only support INR. Got: ${payout.currency}. ` +
+      `Razorpay payouts only support INR. Got: ${SETTLEMENT_CURRENCY}. ` +
         `International payouts require manual processing for MVP.`,
     );
   }
@@ -2613,15 +2649,15 @@ async function processRazorpayPayout(
 
   const razorpayPayouts = getRazorpayPayoutsService();
   const mode = razorpayPayouts.determinePayoutMode(
-    payout.amount,
+    payout.amountPaise,
     account.accountType === "UPI" ? "vpa" : "bank_account",
   );
 
   onSubmit();
   const result = await razorpayPayouts.createPayout({
     fundAccountId: account.razorpayFundAccId,
-    amount: payout.amount,
-    currency: payout.currency,
+    amount: payout.amountPaise,
+    currency: SETTLEMENT_CURRENCY,
     mode,
     purpose: "payout",
     queueIfLowBalance: true,
@@ -2634,6 +2670,7 @@ async function processRazorpayPayout(
       source: "familiarise_platform",
     },
     ...(deadlineAt === undefined ? {} : { deadlineAt }),
+    signal,
   });
 
   return result.id;
@@ -2681,26 +2718,26 @@ async function loadCompletionEarningsForShortfall(
   payoutId: string,
   fallbackEarnings: unknown,
 ): Promise<
-  Array<{ consultantSharePaise: number; refundedShareAmount?: number | null }>
+  Array<{ expertSharePaise: number; refundedSharePaise?: number | null }>
 > {
-  if (typeof tx.consultantEarnings.findMany === "function") {
-    return await tx.consultantEarnings.findMany({
+  if (typeof tx.expertEarnings.findMany === "function") {
+    return await tx.expertEarnings.findMany({
       where: { payoutId },
       select: {
-        consultantSharePaise: true,
-        refundedShareAmount: true,
+        expertSharePaise: true,
+        refundedSharePaise: true,
       },
     });
   }
   if (
     Array.isArray(fallbackEarnings) &&
     fallbackEarnings.length > 0 &&
-    typeof (fallbackEarnings[0] as { consultantSharePaise?: unknown })
-      ?.consultantSharePaise === "number"
+    typeof (fallbackEarnings[0] as { expertSharePaise?: unknown })
+      ?.expertSharePaise === "number"
   ) {
     return fallbackEarnings as Array<{
-      consultantSharePaise: number;
-      refundedShareAmount?: number | null;
+      expertSharePaise: number;
+      refundedSharePaise?: number | null;
     }>;
   }
   return [];
@@ -2722,7 +2759,7 @@ async function completeZeroCashConsultantPayout(
     stagedNotice = null;
     return prisma.$transaction(
       async (tx) => {
-        const { count } = await tx.consultantPayout.updateMany({
+        const { count } = await tx.expertPayout.updateMany({
           where: {
             id: payoutId,
             status: PayoutStatus.PROCESSING,
@@ -2731,19 +2768,22 @@ async function completeZeroCashConsultantPayout(
           data: { status: PayoutStatus.COMPLETED, processedAt: new Date() },
         });
         if (count === 0) return;
-        const row = await tx.consultantPayout.findUniqueOrThrow({
+        const row = await tx.expertPayout.findUniqueOrThrow({
           where: { id: payoutId },
           include: { earnings: true },
         });
         await completeConsultantPayoutInTx(tx, row);
         stagedNotice = await stageConsultantPayoutNotice(tx, {
-          consultantProfileId: row.consultantProfileId,
+          expertProfileId: row.expertProfileId,
           payoutId,
           status: "COMPLETED",
-          amountPaise: row.amount,
-          currency: row.currency,
+          amountPaise: row.amountPaise,
+          currency: SETTLEMENT_CURRENCY,
           method: row.method,
-          withheldText: formatNotificationMoney(row.tdsDeducted, row.currency),
+          withheldText: formatNotificationMoney(
+            row.tdsAmountPaise,
+            SETTLEMENT_CURRENCY,
+          ),
         });
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -2756,9 +2796,9 @@ async function completeConsultantPayoutInTx(
   tx: Tx,
   matched: {
     id: string;
-    consultantProfileId: string;
-    amount: number;
-    tdsDeducted: number;
+    expertProfileId: string;
+    amountPaise: number;
+    tdsAmountPaise: number;
     tdsRateAppliedBps: number | null;
     tdsCreditPaise?: number;
     tdsDeductedAt?: Date | null;
@@ -2769,20 +2809,20 @@ async function completeConsultantPayoutInTx(
     matched.tdsDeductedAt ?? undefined,
   );
   const creditPaise = matched.tdsCreditPaise ?? 0;
-  const previousCompletedPayouts = await tx.consultantPayout.aggregate({
+  const previousCompletedPayouts = await tx.expertPayout.aggregate({
     where: {
-      consultantProfileId: matched.consultantProfileId,
+      expertProfileId: matched.expertProfileId,
       status: PayoutStatus.COMPLETED,
       // A prior payout counts toward the year its own TDS was deducted in.
       ...payoutsDeductedWithin(start, end),
       id: { not: matched.id },
     },
-    _sum: { amount: true },
+    _sum: { amountPaise: true },
   });
   const cumulativeCreditedPayments =
-    sumPaise(previousCompletedPayouts._sum.amount) + matched.amount;
+    sumPaise(previousCompletedPayouts._sum.amountPaise) + matched.amountPaise;
 
-  await tx.consultantEarnings.updateMany({
+  await tx.expertEarnings.updateMany({
     where: { payoutId: matched.id, status: EarningStatus.BATCHED },
     data: {
       status: EarningStatus.PAID,
@@ -2790,8 +2830,8 @@ async function completeConsultantPayoutInTx(
     },
   });
 
-  // #1898 — Re-verify sum(consultantSharePaise - refundedShareAmount) across
-  // the batch's earnings at completion time. If a late refund cascaded while
+  // Re-verify sum(expertSharePaise - refundedSharePaise) across the batch's
+  // earnings at completion time. If a late refund cascaded while
   // the payout was in flight at the gateway, accrue the shortfall into
   // clawbackAmountPaise and emit a WARN SystemEvent.
   const completionEarnings = await loadCompletionEarningsForShortfall(
@@ -2800,25 +2840,24 @@ async function completeConsultantPayoutInTx(
     matched.earnings,
   );
   const loaderAvailable =
-    typeof tx.consultantEarnings.findMany === "function" ||
+    typeof tx.expertEarnings.findMany === "function" ||
     completionEarnings.length > 0;
   let shortfallPaise = 0;
   if (loaderAvailable) {
     const owedPaise = completionEarnings.reduce(
       (sum, e) =>
-        sum +
-        Math.max(0, e.consultantSharePaise - (e.refundedShareAmount ?? 0)),
+        sum + Math.max(0, e.expertSharePaise - (e.refundedSharePaise ?? 0)),
       0,
     );
-    if (owedPaise < matched.amount) {
-      shortfallPaise = matched.amount - owedPaise;
-      if (typeof tx.consultantPayout.update === "function") {
-        await tx.consultantPayout.update({
+    if (owedPaise < matched.amountPaise) {
+      shortfallPaise = matched.amountPaise - owedPaise;
+      if (typeof tx.expertPayout.update === "function") {
+        await tx.expertPayout.update({
           where: { id: matched.id },
           data: { clawbackAmountPaise: { increment: shortfallPaise } },
         });
       } else {
-        await tx.consultantPayout.updateMany({
+        await tx.expertPayout.updateMany({
           where: { id: matched.id },
           data: { clawbackAmountPaise: { increment: shortfallPaise } },
         });
@@ -2826,7 +2865,7 @@ async function completeConsultantPayoutInTx(
       await postConsultantPayoutClawback(tx, {
         refundId: `shortfall:${matched.id}`,
         consultantPayoutId: matched.id,
-        consultantProfileId: matched.consultantProfileId,
+        expertProfileId: matched.expertProfileId,
         amountPaise: shortfallPaise,
         reason: "in-flight refund shortfall at payout completion",
       });
@@ -2834,11 +2873,11 @@ async function completeConsultantPayoutInTx(
         db: tx,
         category: "PAYOUT",
         severity: "WARN",
-        message: `PAYOUT_COMPLETION_EARNINGS_SHORTFALL: payout ${matched.id} completed for ${matched.amount}p while earnings owe ${owedPaise}p (clawback +${shortfallPaise}p)`,
+        message: `PAYOUT_COMPLETION_EARNINGS_SHORTFALL: payout ${matched.id} completed for ${matched.amountPaise}p while earnings owe ${owedPaise}p (clawback +${shortfallPaise}p)`,
         context: {
           payoutId: matched.id,
-          consultantProfileId: matched.consultantProfileId,
-          disbursedPaise: matched.amount,
+          consultantProfileId: matched.expertProfileId,
+          disbursedPaise: matched.amountPaise,
           owedPaise,
           shortfallPaise,
         },
@@ -2848,19 +2887,19 @@ async function completeConsultantPayoutInTx(
 
   // The recovered slice already left the payable when the payout was built.
   const recoveredPaise = await clawbackRecoveredPaise(tx, matched.id);
-  if (matched.amount - recoveredPaise > 0) {
-    const tdsPaise = (matched.tdsDeducted ?? 0) - creditPaise;
-    const cashPaise = matched.amount - tdsPaise - recoveredPaise;
+  if (matched.amountPaise - recoveredPaise > 0) {
+    const tdsPaise = (matched.tdsAmountPaise ?? 0) - creditPaise;
+    const cashPaise = matched.amountPaise - tdsPaise - recoveredPaise;
     await postLedgerTxn(tx, {
       idempotencyKey: `payout:${matched.id}`,
       kind: "PAYOUT",
       payoutId: matched.id,
       postings: buildPayoutCompletionPostings({
         payableAccount: {
-          kind: "CONSULTANT_PAYABLE",
-          consultantProfileId: matched.consultantProfileId,
+          kind: "EXPERT_PAYABLE",
+          expertProfileId: matched.expertProfileId,
         },
-        grossPayablePaise: matched.amount - recoveredPaise,
+        grossPayablePaise: matched.amountPaise - recoveredPaise,
         netCashPaise: cashPaise,
         tdsPaise,
       }),
@@ -2874,11 +2913,11 @@ async function completeConsultantPayoutInTx(
     });
     const credit = await tx.tDSRecord.create({
       data: {
-        consultantProfileId: matched.consultantProfileId,
+        expertProfileId: matched.expertProfileId,
         financialYear,
         quarter,
-        cumulativeAmountCredited: cumulativeCreditedPayments,
-        tdsDeducted: -creditPaise,
+        cumulativeAmountCreditedPaise: cumulativeCreditedPayments,
+        tdsAmountPaise: -creditPaise,
         tdsRateBps: matched.tdsRateAppliedBps ?? 0,
         tdsSection: "194O",
         payoutId: matched.id,
@@ -2887,7 +2926,7 @@ async function completeConsultantPayoutInTx(
     });
     await tx.tdsAdjustment.create({
       data: {
-        consultantProfileId: matched.consultantProfileId,
+        expertProfileId: matched.expertProfileId,
         tdsRecordId: credit.id,
         payoutId: matched.id,
         financialYear,
@@ -2899,18 +2938,18 @@ async function completeConsultantPayoutInTx(
     });
   }
 
-  if (matched.tdsDeducted > 0 && matched.tdsRateAppliedBps) {
+  if (matched.tdsAmountPaise > 0 && matched.tdsRateAppliedBps) {
     await tx.tDSRecord.deleteMany({
       where: { payoutId: matched.id, isReversal: false },
     });
 
     await recordTDSDeduction({
-      consultantProfileId: matched.consultantProfileId,
+      expertProfileId: matched.expertProfileId,
       financialYear,
       quarter,
-      tdsDeducted: matched.tdsDeducted,
+      tdsAmountPaise: matched.tdsAmountPaise,
       tdsRateBps: matched.tdsRateAppliedBps,
-      cumulativeAmountCredited: cumulativeCreditedPayments,
+      cumulativeAmountCreditedPaise: cumulativeCreditedPayments,
       payoutId: matched.id,
       tdsSection: "194O",
       db: tx,
@@ -2921,8 +2960,9 @@ async function completeConsultantPayoutInTx(
 async function failOrCancelConsultantPayoutInTx(
   tx: Tx,
   payoutId: string,
+  outcome: "FAILED" | "CANCELLED" | "REVERSED",
 ): Promise<void> {
-  await tx.consultantEarnings.updateMany({
+  await tx.expertEarnings.updateMany({
     where: { payoutId, status: EarningStatus.BATCHED },
     data: {
       payoutId: null,
@@ -2935,25 +2975,20 @@ async function failOrCancelConsultantPayoutInTx(
     where: { payoutId },
   });
 
-  await tx.consultantPayout.update({
-    where: { id: payoutId },
-    data: {
-      tdsDeducted: 0,
-      netAmount: null,
-      tdsRateAppliedBps: null,
-      tdsFinancialYear: null,
-      tdsCatchUpFy: null,
-      tdsCarryPaise: 0,
-      tdsCreditPaise: 0,
-    },
-  });
+  if (outcome !== "FAILED") {
+    await tx.expertPayout.update({
+      where: { id: payoutId },
+      data: NOTHING_WITHHELD,
+    });
+  }
 
   await releaseClawbackRecovery(tx, payoutId);
 }
 
 /**
- * The gateway paid a payout we had already failed and released: re-attach the
- * earnings still READY under it, and the completion shortfall claws back the rest.
+ * The gateway paid a payout we had already failed and released: it completes on
+ * the amounts it was submitted with. The earnings still READY re-attach, the
+ * clawback it netted is taken again, and the completion shortfall claws back the rest.
  */
 async function completeLocallyFailedPayoutInTx(
   tx: Tx,
@@ -2965,7 +3000,23 @@ async function completeLocallyFailedPayoutInTx(
   },
 ): Promise<StagedConsultantPayoutNotice | null> {
   const { payoutId, providerPayoutId } = input;
-  const { count } = await tx.consultantPayout.updateMany({
+  const staged = await tx.expertPayout.findUniqueOrThrow({
+    where: { id: payoutId },
+    select: { expertProfileId: true, tdsCatchUpFy: true },
+  });
+  // One live payout per year holds the TDS catch-up; a payout made since then may have taken it.
+  const catchUpTaken =
+    !!staged.tdsCatchUpFy &&
+    (await tx.expertPayout.findFirst({
+      where: {
+        id: { not: payoutId },
+        expertProfileId: staged.expertProfileId,
+        tdsCatchUpFy: staged.tdsCatchUpFy,
+        status: { in: [PayoutStatus.PROCESSING, PayoutStatus.COMPLETED] },
+      },
+      select: { id: true },
+    })) !== null;
+  const { count } = await tx.expertPayout.updateMany({
     where: {
       id: payoutId,
       status: PayoutStatus.FAILED,
@@ -2974,13 +3025,14 @@ async function completeLocallyFailedPayoutInTx(
     data: {
       status: PayoutStatus.COMPLETED,
       processedAt: new Date(),
+      ...(catchUpTaken ? { tdsCatchUpFy: null } : {}),
       ...(input.gatewayUtr ? { gatewayUtr: input.gatewayUtr } : {}),
       ...(input.stampProviderId ? { providerPayoutId } : {}),
     },
   });
   if (count === 0) return null;
 
-  const reattached = await tx.consultantEarnings.updateMany({
+  const reattached = await tx.expertEarnings.updateMany({
     where: {
       releasedFromPayoutId: payoutId,
       status: EarningStatus.READY,
@@ -2988,22 +3040,24 @@ async function completeLocallyFailedPayoutInTx(
     },
     data: { payoutId, status: EarningStatus.BATCHED },
   });
-  const row = await tx.consultantPayout.findUniqueOrThrow({
+  const row = await tx.expertPayout.findUniqueOrThrow({
     where: { id: payoutId },
     include: { earnings: true },
   });
   const reattachedPaise = row.earnings.reduce(
-    (s, e) => s + Math.max(0, e.consultantSharePaise - e.refundedShareAmount),
+    (s, e) => s + Math.max(0, e.expertSharePaise - e.refundedSharePaise),
     0,
   );
+  await retakeClawbackRecovery(tx, payoutId);
   await completeConsultantPayoutInTx(tx, row);
 
   const context = {
     payoutId,
     providerPayoutId,
     reattachedEarnings: reattached.count,
-    clawbackPaise: Math.max(0, row.amount - reattachedPaise),
-    note: "TDS and clawback recovery staged at submission were cleared on failure; check the cash leg against the gateway amount",
+    clawbackPaise: Math.max(0, row.amountPaise - reattachedPaise),
+    submittedPaise: row.netAmountPaise,
+    tdsPaise: row.tdsAmountPaise,
   };
   await recordSystemEventSafe({
     db: tx,
@@ -3019,12 +3073,20 @@ async function completeLocallyFailedPayoutInTx(
   });
 
   return stageConsultantPayoutNotice(tx, {
-    consultantProfileId: row.consultantProfileId,
+    expertProfileId: row.expertProfileId,
     payoutId,
     status: "COMPLETED",
-    amountPaise: row.amount,
-    currency: row.currency,
+    amountPaise: row.amountPaise,
+    currency: SETTLEMENT_CURRENCY,
     method: row.method,
+    ...(row.tdsAmountPaise > 0
+      ? {
+          withheldText: formatNotificationMoney(
+            row.tdsAmountPaise,
+            SETTLEMENT_CURRENCY,
+          ),
+        }
+      : {}),
   });
 }
 
@@ -3036,13 +3098,13 @@ export async function handlePayoutWebhook(
   gatewayUtr?: string,
   referenceId?: string,
 ): Promise<void> {
-  let payout = await prisma.consultantPayout.findFirst({
+  let payout = await prisma.expertPayout.findFirst({
     where: { providerPayoutId },
     include: { earnings: true },
   });
   let stampProviderId = false;
-  if (!payout && referenceId) {
-    payout = await prisma.consultantPayout.findFirst({
+  if (!payout && referenceId && isId(referenceId)) {
+    payout = await prisma.expertPayout.findFirst({
       where: { id: referenceId, provider: _provider, providerPayoutId: null },
       include: { earnings: true },
     });
@@ -3081,7 +3143,7 @@ export async function handlePayoutWebhook(
 
   async function backfillCompletedPayoutUtr(tx: Tx): Promise<void> {
     if (!gatewayUtr) return;
-    await tx.consultantPayout.updateMany({
+    await tx.expertPayout.updateMany({
       where: {
         id: matched.id,
         status: PayoutStatus.COMPLETED,
@@ -3106,7 +3168,7 @@ export async function handlePayoutWebhook(
           PayoutStatus.REVERSED,
           PayoutStatus.FAILED,
         ];
-        const { count } = await tx.consultantPayout.updateMany({
+        const { count } = await tx.expertPayout.updateMany({
           where: {
             id: matched.id,
             ...stampWhere,
@@ -3135,7 +3197,7 @@ export async function handlePayoutWebhook(
           if (payoutStatus === PayoutStatus.COMPLETED) {
             await backfillCompletedPayoutUtr(tx);
             const current =
-              (await tx.consultantPayout.findFirst({
+              (await tx.expertPayout.findFirst({
                 where: { id: matched.id },
                 select: { status: true },
               })) ?? matched;
@@ -3163,17 +3225,17 @@ export async function handlePayoutWebhook(
         if (payoutStatus === PayoutStatus.COMPLETED) {
           await completeConsultantPayoutInTx(tx, matched);
           stagedNotice = await stageConsultantPayoutNotice(tx, {
-            consultantProfileId: matched.consultantProfileId,
+            expertProfileId: matched.expertProfileId,
             payoutId: matched.id,
             status: "COMPLETED",
-            amountPaise: Number(matched.amount),
-            currency: matched.currency,
+            amountPaise: Number(matched.amountPaise),
+            currency: SETTLEMENT_CURRENCY,
             method: matched.method,
-            ...(matched.tdsDeducted > 0
+            ...(matched.tdsAmountPaise > 0
               ? {
                   withheldText: formatNotificationMoney(
-                    matched.tdsDeducted,
-                    matched.currency,
+                    matched.tdsAmountPaise,
+                    SETTLEMENT_CURRENCY,
                   ),
                 }
               : {}),
@@ -3185,13 +3247,13 @@ export async function handlePayoutWebhook(
           payoutStatus === PayoutStatus.FAILED ||
           payoutStatus === PayoutStatus.CANCELLED
         ) {
-          await failOrCancelConsultantPayoutInTx(tx, matched.id);
+          await failOrCancelConsultantPayoutInTx(tx, matched.id, payoutStatus);
           stagedNotice = await stageConsultantPayoutNotice(tx, {
-            consultantProfileId: matched.consultantProfileId,
+            expertProfileId: matched.expertProfileId,
             payoutId: matched.id,
             status: "FAILED",
-            amountPaise: Number(matched.amount),
-            currency: matched.currency,
+            amountPaise: Number(matched.amountPaise),
+            currency: SETTLEMENT_CURRENCY,
             method: matched.method,
             reason: failureReason,
           });
@@ -3217,23 +3279,22 @@ export async function markConsultantPayoutReversed(
       async (tx) => {
         const selectShape = {
           id: true,
-          consultantProfileId: true,
-          amount: true,
-          tdsDeducted: true,
+          expertProfileId: true,
+          amountPaise: true,
+          tdsAmountPaise: true,
           tdsCreditPaise: true,
           tdsRateAppliedBps: true,
           tdsFinancialYear: true,
-          currency: true,
           method: true,
           payoutAccountId: true,
         } as const;
-        let payout = await tx.consultantPayout.findFirst({
+        let payout = await tx.expertPayout.findFirst({
           where: { providerPayoutId },
           select: selectShape,
         });
         let stampProviderId = false;
-        if (!payout && referenceId) {
-          payout = await tx.consultantPayout.findFirst({
+        if (!payout && referenceId && isId(referenceId)) {
+          payout = await tx.expertPayout.findFirst({
             where: { id: referenceId, providerPayoutId: null },
             select: selectShape,
           });
@@ -3260,7 +3321,7 @@ export async function markConsultantPayoutReversed(
         const stampData = stampProviderId ? { providerPayoutId } : {};
 
         // 1. Post-settlement reversal (COMPLETED → REVERSED): post inverse journal and reopen PAID → READY.
-        const claimCompleted = await tx.consultantPayout.updateMany({
+        const claimCompleted = await tx.expertPayout.updateMany({
           where: {
             id: payout.id,
             status: PayoutStatus.COMPLETED,
@@ -3273,7 +3334,7 @@ export async function markConsultantPayoutReversed(
           },
         });
         if (claimCompleted.count > 0) {
-          await tx.consultantEarnings.updateMany({
+          await tx.expertEarnings.updateMany({
             where: { payoutId: payout.id, status: EarningStatus.PAID },
             data: {
               status: EarningStatus.READY,
@@ -3283,42 +3344,42 @@ export async function markConsultantPayoutReversed(
           });
 
           const recoveredPaise = await clawbackRecoveredPaise(tx, payout.id);
-          if (payout.amount - recoveredPaise > 0) {
+          if (payout.amountPaise - recoveredPaise > 0) {
             const tdsPaise =
-              (payout.tdsDeducted ?? 0) - (payout.tdsCreditPaise ?? 0);
-            const cashPaise = payout.amount - tdsPaise - recoveredPaise;
+              (payout.tdsAmountPaise ?? 0) - (payout.tdsCreditPaise ?? 0);
+            const cashPaise = payout.amountPaise - tdsPaise - recoveredPaise;
             await postLedgerTxn(tx, {
               idempotencyKey: `payout-reversal:${payout.id}`,
               kind: "PAYOUT",
               payoutId: payout.id,
               postings: buildPayoutReversalPostings({
                 payableAccount: {
-                  kind: "CONSULTANT_PAYABLE",
-                  consultantProfileId: payout.consultantProfileId,
+                  kind: "EXPERT_PAYABLE",
+                  expertProfileId: payout.expertProfileId,
                 },
-                grossPayablePaise: payout.amount - recoveredPaise,
+                grossPayablePaise: payout.amountPaise - recoveredPaise,
                 netCashPaise: cashPaise,
                 tdsPaise,
               }),
             });
           }
 
-          if ((payout.tdsDeducted ?? 0) > 0 && tx.tDSRecord) {
+          if ((payout.tdsAmountPaise ?? 0) > 0 && tx.tDSRecord) {
             await recordTdsReversal(tx, {
               payoutId: payout.id,
-              consultantProfileId: payout.consultantProfileId,
-              refundAmountPaise: payout.amount,
-              paymentAmountPaise: payout.amount,
+              expertProfileId: payout.expertProfileId,
+              refundAmountPaise: payout.amountPaise,
+              paymentAmountPaise: payout.amountPaise,
             });
           }
           // A returned credit payout re-owes the credited TDS; the next payout recomputes it.
           if ((payout.tdsCreditPaise ?? 0) > 0) {
             await recordTDSDeduction({
-              consultantProfileId: payout.consultantProfileId,
+              expertProfileId: payout.expertProfileId,
               financialYear: getIndianFinancialYear(),
-              tdsDeducted: payout.tdsCreditPaise,
+              tdsAmountPaise: payout.tdsCreditPaise,
               tdsRateBps: payout.tdsRateAppliedBps ?? 0,
-              cumulativeAmountCredited: 0,
+              cumulativeAmountCreditedPaise: 0,
               payoutId: payout.id,
               tdsSection: "194O",
               db: tx,
@@ -3328,7 +3389,7 @@ export async function markConsultantPayoutReversed(
           await releaseClawbackRecovery(tx, payout.id);
           const voided = await voidClawbacksRaisedOnPayout(tx, {
             payoutId: payout.id,
-            consultantProfileId: payout.consultantProfileId,
+            expertProfileId: payout.expertProfileId,
           });
           if (voided.alreadyRecoveredPaise > 0) {
             await recordSystemEventSafe({
@@ -3338,7 +3399,7 @@ export async function markConsultantPayoutReversed(
               message: `PAYOUT_REVERSED_CLAWBACK_ALREADY_RECOVERED: payout ${payout.id} was reversed after ${voided.alreadyRecoveredPaise}p of the clawbacks raised on it had been recovered from later payouts; that sum is owed back to the consultant`,
               context: {
                 payoutId: payout.id,
-                consultantProfileId: payout.consultantProfileId,
+                consultantProfileId: payout.expertProfileId,
                 ...voided,
               },
             });
@@ -3359,17 +3420,17 @@ export async function markConsultantPayoutReversed(
               message: `PAYOUT_REVERSED_NO_ACCOUNT_SNAPSHOT: payout ${payout.id} was returned by the bank and names no payout account, so none was frozen`,
               context: {
                 payoutId: payout.id,
-                consultantProfileId: payout.consultantProfileId,
+                consultantProfileId: payout.expertProfileId,
               },
             });
           }
 
           stagedNotice = await stageConsultantPayoutNotice(tx, {
-            consultantProfileId: payout.consultantProfileId,
+            expertProfileId: payout.expertProfileId,
             payoutId: payout.id,
             status: "REVERSED",
-            amountPaise: Number(payout.amount),
-            currency: payout.currency,
+            amountPaise: Number(payout.amountPaise),
+            currency: SETTLEMENT_CURRENCY,
             method: payout.method,
             reason: accountPaused
               ? PAYOUT_ACCOUNT_PAUSED_NOTICE.CONSULTANT
@@ -3385,7 +3446,7 @@ export async function markConsultantPayoutReversed(
         }
 
         // 2. Pre-settlement reversal ([PENDING, PROCESSING] → REVERSED): detach BATCHED → READY without inverse journal.
-        const claimPreSettlement = await tx.consultantPayout.updateMany({
+        const claimPreSettlement = await tx.expertPayout.updateMany({
           where: {
             id: payout.id,
             status: { in: [PayoutStatus.PENDING, PayoutStatus.PROCESSING] },
@@ -3399,13 +3460,13 @@ export async function markConsultantPayoutReversed(
           },
         });
         if (claimPreSettlement.count > 0) {
-          await failOrCancelConsultantPayoutInTx(tx, payout.id);
+          await failOrCancelConsultantPayoutInTx(tx, payout.id, "REVERSED");
           stagedNotice = await stageConsultantPayoutNotice(tx, {
-            consultantProfileId: payout.consultantProfileId,
+            expertProfileId: payout.expertProfileId,
             payoutId: payout.id,
             status: "REVERSED",
-            amountPaise: Number(payout.amount),
-            currency: payout.currency,
+            amountPaise: Number(payout.amountPaise),
+            currency: SETTLEMENT_CURRENCY,
             method: payout.method,
             reason,
           });
@@ -3433,24 +3494,24 @@ export async function markConsultantPayoutReversed(
 
 export async function getPayoutStats() {
   const [pending, processing, completed, failed] = await Promise.all([
-    prisma.consultantPayout.aggregate({
+    prisma.expertPayout.aggregate({
       where: { status: PayoutStatus.PENDING },
-      _sum: { amount: true },
+      _sum: { amountPaise: true },
       _count: true,
     }),
-    prisma.consultantPayout.aggregate({
+    prisma.expertPayout.aggregate({
       where: { status: PayoutStatus.PROCESSING },
-      _sum: { amount: true },
+      _sum: { amountPaise: true },
       _count: true,
     }),
-    prisma.consultantPayout.aggregate({
+    prisma.expertPayout.aggregate({
       where: { status: PayoutStatus.COMPLETED },
-      _sum: { amount: true },
+      _sum: { amountPaise: true },
       _count: true,
     }),
-    prisma.consultantPayout.aggregate({
+    prisma.expertPayout.aggregate({
       where: { status: PayoutStatus.FAILED },
-      _sum: { amount: true },
+      _sum: { amountPaise: true },
       _count: true,
     }),
   ]);
@@ -3458,19 +3519,19 @@ export async function getPayoutStats() {
   return {
     pending: {
       count: pending._count,
-      amount: sumPaise(pending._sum.amount),
+      amountPaise: sumPaise(pending._sum.amountPaise),
     },
     processing: {
       count: processing._count,
-      amount: sumPaise(processing._sum.amount),
+      amountPaise: sumPaise(processing._sum.amountPaise),
     },
     completed: {
       count: completed._count,
-      amount: sumPaise(completed._sum.amount),
+      amountPaise: sumPaise(completed._sum.amountPaise),
     },
     failed: {
       count: failed._count,
-      amount: sumPaise(failed._sum.amount),
+      amountPaise: sumPaise(failed._sum.amountPaise),
     },
   };
 }
@@ -3479,15 +3540,15 @@ export async function getPayoutStats() {
 export const CONSULTANT_PAYOUT_SELECT = {
   id: true,
   status: true,
-  amount: true,
-  tdsDeducted: true,
-  netAmount: true,
+  amountPaise: true,
+  tdsAmountPaise: true,
+  netAmountPaise: true,
   tdsRateAppliedBps: true,
   tdsFinancialYear: true,
   processedAt: true,
   gatewayUtr: true,
   failureReason: true,
-  mustPayByDate: true,
+  mustPayByAt: true,
   createdAt: true,
 } as const;
 
@@ -3496,8 +3557,8 @@ export async function getConsultantPayouts(
   options: { take?: number } = {},
 ) {
   const { take = 50 } = options;
-  return prisma.consultantPayout.findMany({
-    where: { consultantProfileId },
+  return prisma.expertPayout.findMany({
+    where: { expertProfileId: consultantProfileId },
     select: CONSULTANT_PAYOUT_SELECT,
     orderBy: { createdAt: "desc" },
     take,

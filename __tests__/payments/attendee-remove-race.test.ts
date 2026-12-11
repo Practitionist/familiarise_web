@@ -90,7 +90,7 @@ import { createMockRevocationRetryTable } from "../fixtures/stream-mocks";
 const ORGANISER = {
   id: "user-organiser",
   role: "CONSULTANT",
-  consultantProfileId: "consultant-1",
+  expertProfileId: "consultant-1",
 };
 const ATTENDEE_ID = "user-attendee";
 
@@ -116,7 +116,7 @@ function runInteractiveTransaction(fn: unknown) {
           id: "part-1",
           appointmentId: "apt-1",
           userId: ATTENDEE_ID,
-          role: "CONSULTEE",
+          role: "LEARNER",
         }));
       },
     },
@@ -125,7 +125,7 @@ function runInteractiveTransaction(fn: unknown) {
     },
     // An unpaid seat owes no refund, so no marker is stamped.
     payment: { findFirst: async () => null },
-    streamRevocationRetry: createMockRevocationRetryTable(),
+    streamRevocationOutbox: createMockRevocationRetryTable(),
   });
 }
 
@@ -247,7 +247,7 @@ describe.each(CASES)(
       expect(mockParticipantUpdateMany).toHaveBeenCalledWith({
         where: {
           AND: [
-            { id: "part-1", role: "CONSULTEE" },
+            { id: "part-1", role: "LEARNER" },
             { status: { in: ["CONFIRMED"] } },
           ],
         },

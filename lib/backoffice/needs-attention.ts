@@ -157,7 +157,7 @@ const lastError = (text: string | null): string | null =>
   text ? scrubStringValue(text).slice(0, LAST_ERROR_MAX_CHARS) : null;
 interface ParkedCaptureListed {
   gatewayPaymentId: string;
-  gatewayOrderId: string;
+  gatewayOrderId: string | null;
   reason: keyof typeof UNAPPLIED_CAPTURE_STATE;
   currency: string;
   amountMinor: number;
@@ -237,7 +237,7 @@ const REFUNDED_LIVE_BOOKINGS = Prisma.sql`
   FROM "Payment" p
   JOIN "Refund" r ON r."paymentId" = p.id
     AND r.status = 'SUCCEEDED' AND r."deletedAt" IS NULL
-  WHERE p."paymentStatus" = 'SUCCEEDED' AND p."deletedAt" IS NULL AND p.amount > 0
+  WHERE p."paymentStatus" = 'SUCCEEDED' AND p."deletedAt" IS NULL AND p."amountPaise" > 0
     AND p.id IN (
       SELECT i."paymentId" FROM "Refund" i
       WHERE i.status = 'SUCCEEDED' AND i."deletedAt" IS NULL
@@ -252,7 +252,7 @@ const REFUNDED_LIVE_BOOKINGS = Prisma.sql`
       WHERE s."appointmentId" = p."appointmentId" AND s."userId" = p."userId"
         AND s.status IN ('CANCELLED', 'REFUNDED'))
   GROUP BY p.id
-  HAVING sum(r."amountPaise") >= p.amount`;
+  HAVING sum(r."amountPaise") >= p."amountPaise"`;
 
 const refundedLiveRowsSchema = z.array(
   z.object({
@@ -598,7 +598,7 @@ const SOURCES: readonly AttentionSource[] = [
       };
       const consultant = await windowOf(
         (order, take) =>
-          prisma.consultantPayout.findMany({
+          prisma.expertPayout.findMany({
             where,
             orderBy: [{ updatedAt: order }, { id: order }],
             take,
@@ -610,7 +610,7 @@ const SOURCES: readonly AttentionSource[] = [
               failureReason: true,
             },
           }),
-        () => prisma.consultantPayout.count({ where }),
+        () => prisma.expertPayout.count({ where }),
       );
       const org = await windowOf(
         (order, take) =>
@@ -735,28 +735,28 @@ const SOURCES: readonly AttentionSource[] = [
     read: async (now) => {
       const where: Prisma.DisputeWhereInput = {
         status: { in: [...RESPONSE_DUE_DISPUTE_STATUSES] },
-        dueBy: { lte: new Date(now.getTime() + DISPUTE_RESPONSE_LEAD_MS) },
+        dueAt: { lte: new Date(now.getTime() + DISPUTE_RESPONSE_LEAD_MS) },
       };
       const { rows, total } = await windowOf(
         (order, take) =>
           prisma.dispute.findMany({
             where,
-            orderBy: [{ dueBy: order }, { id: order }],
+            orderBy: [{ dueAt: order }, { id: order }],
             take,
-            select: { id: true, paymentId: true, status: true, dueBy: true },
+            select: { id: true, paymentId: true, status: true, dueAt: true },
           }),
         () => prisma.dispute.count({ where }),
       );
       // Measured from the deadline itself; only the listing opens 48 h early.
       return splitWindow(
         rows.map((d) => {
-          const dueBy = (d.dueBy ?? now).getTime();
+          const dueAt = (d.dueAt ?? now).getTime();
           return {
-            key: dueBy,
+            key: dueAt,
             item: {
               id: d.id,
               state: d.status,
-              ageMs: now.getTime() - dueBy,
+              ageMs: now.getTime() - dueAt,
               attempts: null,
               lastError: null,
               links: [
@@ -777,7 +777,7 @@ const SOURCES: readonly AttentionSource[] = [
     note: "Events the sweep gave up on after 7 days, or marked permanent, stay listed until the audited requeue door puts them back in the queue.",
     read: async (now, limitMs) => {
       const where: Prisma.WebhookEventWhereInput = {
-        processed: false,
+        isProcessed: false,
         receivedAt: { lte: before(now, limitMs) },
       };
       const { rows, total } = await windowOf(
@@ -819,7 +819,7 @@ const SOURCES: readonly AttentionSource[] = [
     note: "Dead letters are listed at any age; holds and recipient refusals are not.",
     read: async (now, limitMs) => {
       const cutoff = before(now, limitMs);
-      const where: Prisma.FailedEmailWhereInput = {
+      const where: Prisma.EmailOutboxWhereInput = {
         OR: [
           { status: { in: [...RETRYING] }, nextRetryAt: { lte: cutoff } },
           {
@@ -832,7 +832,7 @@ const SOURCES: readonly AttentionSource[] = [
       };
       const { rows, total } = await windowOf(
         (order, take) =>
-          prisma.failedEmail.findMany({
+          prisma.emailOutbox.findMany({
             where,
             orderBy: [{ updatedAt: order }, { id: order }],
             take,
@@ -847,7 +847,7 @@ const SOURCES: readonly AttentionSource[] = [
               updatedAt: true,
             },
           }),
-        () => prisma.failedEmail.count({ where }),
+        () => prisma.emailOutbox.count({ where }),
       );
       return splitWindow(
         rows.map((e) => ({

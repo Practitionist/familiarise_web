@@ -50,7 +50,7 @@ describe("org appointment detail Reschedule affordance", () => {
       "utf8",
     );
     expect(src).toContain("options?.consulteeId");
-    expect(src).toContain("session?.user?.consulteeProfileId");
+    expect(src).toContain("session?.user?.learnerProfileId");
     // #1166 — the reschedule URL gained an optional returnTo, so the template
     // no longer ends at /reschedule; pin the path and the threading instead.
     expect(src).toContain(

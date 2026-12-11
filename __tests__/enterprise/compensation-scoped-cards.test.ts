@@ -14,12 +14,12 @@ jest.mock("../../lib/prisma", () => ({
       findMany: jest.fn(),
     },
     consultationPlan: { findMany: jest.fn() },
-    subscriptionPlan: { findMany: jest.fn() },
+    mentorshipPlan: { findMany: jest.fn() },
     webinarPlan: { findMany: jest.fn() },
     classPlan: { findMany: jest.fn() },
     organizationPayoutAccount: { findUnique: jest.fn() },
     organizationEarnings: { findMany: jest.fn() },
-    consultantEarnings: { findMany: jest.fn() },
+    expertEarnings: { findMany: jest.fn() },
     appointment: { findMany: jest.fn() },
   },
 }));
@@ -28,7 +28,7 @@ import prisma from "@/lib/prisma";
 import { getMyArrangementData } from "@/lib/data/org-member-arrangement";
 
 const m = prisma as unknown as Record<string, Record<string, jest.Mock>>;
-const bps = { platformBps: 1000, orgBps: 1000, consultantBps: 8000 };
+const bps = { platformBps: 1000, orgBps: 1000, expertBps: 8000 };
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -45,7 +45,7 @@ const read = () =>
   getMyArrangementData({
     orgId: "org-1",
     payoutRecipient: "SELF",
-    consultantProfileId: null,
+    expertProfileId: null,
     rateCardOverrideId: "override-1",
   });
 
@@ -113,7 +113,7 @@ it("lists no scoped card while the expert's membership override wins, and skips 
     id: "override-1",
     platformBps: 500,
     orgBps: 500,
-    consultantBps: 9000,
+    expertBps: 9000,
   });
   m.rateCard.findMany.mockResolvedValue([
     {
@@ -128,7 +128,7 @@ it("lists no scoped card while the expert's membership override wins, and skips 
 
   const { rateCard, scopedRateCards } = await read();
 
-  expect(rateCard).toMatchObject({ source: "yours", consultantBps: 9000 });
+  expect(rateCard).toMatchObject({ source: "yours", expertBps: 9000 });
   expect(scopedRateCards).toEqual([]);
   expect(m.rateCard.findMany).not.toHaveBeenCalled();
 });
@@ -178,7 +178,7 @@ it("lists only live sessions as upcoming: a cancelled or replaced session is lef
   await getMyArrangementData({
     orgId: "org-1",
     payoutRecipient: "SELF",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     rateCardOverrideId: null,
   });
   const args = m.appointment.findMany.mock.calls[0]?.[0];

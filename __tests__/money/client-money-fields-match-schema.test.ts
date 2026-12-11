@@ -61,7 +61,7 @@ describe("the money list schemas name the field the model declares", () => {
     ["Payment", "paymentListItemSchema"],
     ["Refund", "refundListItemSchema"],
     ["Dispute", "disputeListItemSchema"],
-    ["ConsultantPayout", "payoutListItemSchema"],
+    ["ExpertPayout", "payoutListItemSchema"],
   ])("%s matches %s", (model, schema) => {
     expect(
       zodMoneyField(read("lib/backoffice/money-list-schemas.ts"), schema),

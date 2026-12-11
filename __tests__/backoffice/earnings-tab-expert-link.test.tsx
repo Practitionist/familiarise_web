@@ -48,7 +48,7 @@ it("opens on the expert a link names, holds first", async () => {
 
   expect(screen.getByLabelText("Expert profile id")).toHaveValue("cp-ravi");
   await waitFor(() => expect(fetched.length).toBeGreaterThan(0));
-  expect(fetched[0]).toContain("consultantProfileId=cp-ravi");
+  expect(fetched[0]).toContain("expertProfileId=cp-ravi");
   expect(fetched[0]).toContain("status=HELD");
 });
 

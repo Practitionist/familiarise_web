@@ -48,7 +48,7 @@ jest.mock("../../../lib/payments/core/razorpay-disputes", () => ({
       status: mockGateway.status,
       evidence: {},
       isChargeRefundable: true,
-      dueBy: undefined,
+      dueAt: undefined,
       paymentId: mockGateway.chargeId,
       amountDeductedPaise: null,
     };
@@ -100,8 +100,8 @@ async function seedRunningPlan() {
   const host = await seedHost();
   const learner = await seedConsultee();
   const plan = await seedPaidSubscription(host, learner, futureAt(-7, 9));
-  await prisma.subscription.update({
-    where: { id: plan.subscriptionId },
+  await prisma.mentorship.update({
+    where: { id: plan.mentorshipId },
     data: { status: "APPROVED" },
   });
   const chargeId = `pay_dbtier_${randomUUID()}`;
@@ -117,7 +117,7 @@ async function seedRunningPlan() {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: held ? "COMPLETED" : "SCHEDULED",
         ...(held ? { completedAt: startsAt } : {}),
       },
@@ -136,7 +136,7 @@ async function seedRunningPlan() {
 /** The booking's earnings and its `booking:<paymentId>` journal, written by the production earnings path. */
 async function postBookingJournal(
   appointmentId: string,
-  type: "SUBSCRIPTION" | "CLASS" = "SUBSCRIPTION",
+  type: "MENTORSHIP" | "CLASS" = "MENTORSHIP",
 ) {
   const payment = await prisma.payment.findFirstOrThrow({
     where: { appointmentId },
@@ -187,7 +187,7 @@ async function recordUnfrozenDispute(plan: {
       status: "NEEDS_RESPONSE",
       disputeId: plan.disputeId,
       paymentGateway: "RAZORPAY",
-      dueBy: new Date(Date.now() + HOUR_MS),
+      dueAt: new Date(Date.now() + HOUR_MS),
     },
     select: { id: true },
   });
@@ -219,7 +219,7 @@ const statusesOf = async (appointmentId: string) =>
 
 const planEndOf = async (subscriptionId: string) =>
   (
-    await prisma.subscription.findUniqueOrThrow({
+    await prisma.mentorship.findUniqueOrThrow({
       where: { id: subscriptionId },
       select: { planEndsAt: true },
     })
@@ -263,7 +263,7 @@ it("refuses the allocator while the dispute is open", async () => {
       guardAllocationInTx(
         tx,
         "subscription",
-        plan.subscriptionId,
+        plan.mentorshipId,
         undefined,
         false,
       ),
@@ -278,7 +278,7 @@ it("refuses the allocator while the dispute is open", async () => {
 
 it("a verdict in the platform's favour moves the plan's end out once", async () => {
   const plan = await seedRunningPlan();
-  const endBefore = await planEndOf(plan.subscriptionId);
+  const endBefore = await planEndOf(plan.mentorshipId);
   // The freeze was applied twenty days ago, on its own clock.
   const dispute = await recordUnfrozenDispute(plan);
   await prisma.$transaction((tx) =>
@@ -290,14 +290,14 @@ it("a verdict in the platform's favour moves the plan's end out once", async () 
   expect(await pauseMarks(plan.appointmentId)).toBe(1);
 
   await handleDisputeUpdated(plan.disputeId, "won", null);
-  const endAfter = await planEndOf(plan.subscriptionId);
+  const endAfter = await planEndOf(plan.mentorshipId);
   await handleDisputeUpdated(plan.disputeId, "won", null);
 
   const movedDays =
     ((endAfter?.getTime() ?? 0) - (endBefore?.getTime() ?? 0)) / DAY_MS;
   expect(movedDays).toBeGreaterThanOrEqual(20);
   expect(movedDays).toBeLessThan(20.01);
-  expect((await planEndOf(plan.subscriptionId))?.getTime()).toBe(
+  expect((await planEndOf(plan.mentorshipId))?.getTime()).toBe(
     endAfter?.getTime(),
   );
 });
@@ -308,12 +308,12 @@ it("a verdict against the platform ends the plan once", async () => {
   const before = Date.now();
 
   await handleDisputeUpdated(plan.disputeId, "lost", null, null, PRICE);
-  const endAfter = await planEndOf(plan.subscriptionId);
+  const endAfter = await planEndOf(plan.mentorshipId);
   await handleDisputeUpdated(plan.disputeId, "lost", null, null, PRICE);
 
   expect(endAfter?.getTime()).toBeGreaterThanOrEqual(before);
   expect(endAfter?.getTime()).toBeLessThanOrEqual(Date.now());
-  expect((await planEndOf(plan.subscriptionId))?.getTime()).toBe(
+  expect((await planEndOf(plan.mentorshipId))?.getTime()).toBe(
     endAfter?.getTime(),
   );
 });
@@ -340,7 +340,7 @@ it("a live dispute recorded without a freeze is frozen once by a redelivery, and
   const before = Date.now();
   await handleDisputeUpdated(plan.disputeId, "lost", null, null, PRICE);
 
-  const endsAt = await planEndOf(plan.subscriptionId);
+  const endsAt = await planEndOf(plan.mentorshipId);
   expect(endsAt?.getTime()).toBeGreaterThanOrEqual(before);
   expect(endsAt?.getTime()).toBeLessThanOrEqual(Date.now());
 });
@@ -365,7 +365,7 @@ it("the poll of stored disputes applies the freeze to a live dispute that was ne
 it("the poll reads a dispute as open and its verdict commits before the freeze: the plan is not paused", async () => {
   const plan = await seedRunningPlan();
   await recordUnfrozenDispute(plan);
-  const endBefore = await planEndOf(plan.subscriptionId);
+  const endBefore = await planEndOf(plan.mentorshipId);
   mockGateway.chargeId = plan.chargeId;
   mockGateway.status = "open";
   mockGateway.decidedOnRead = {
@@ -390,7 +390,7 @@ it("the poll reads a dispute as open and its verdict commits before the freeze: 
     "SCHEDULED",
   ]);
   expect(await pauseMarks(plan.appointmentId)).toBe(0);
-  expect((await planEndOf(plan.subscriptionId))?.getTime()).toBe(
+  expect((await planEndOf(plan.mentorshipId))?.getTime()).toBe(
     endBefore?.getTime(),
   );
 });
@@ -399,14 +399,14 @@ it("a dispute first recorded as lost in part ends a plan that was never paused: 
   const plan = await seedRunningPlan();
   await postBookingJournal(plan.appointmentId);
   // A whole-plan reschedule is open, so the plan waits in PENDING.
-  await prisma.subscription.update({
-    where: { id: plan.subscriptionId },
+  await prisma.mentorship.update({
+    where: { id: plan.mentorshipId },
     data: { status: "PENDING" },
   });
   const proposal = await prisma.rescheduleRequest.create({
     data: {
       appointmentId: plan.appointmentId,
-      initiatorRole: "CONSULTANT",
+      initiatorRole: "EXPERT",
       initiatedById: plan.hostUserId,
       status: "PENDING_REVIEW",
       originStatus: "APPROVED",
@@ -420,7 +420,7 @@ it("a dispute first recorded as lost in part ends a plan that was never paused: 
 
   // The bank took 1,000 of the 4,000 rupees disputed.
   await openDispute(plan, "lost", 100_000);
-  const endAfter = await planEndOf(plan.subscriptionId);
+  const endAfter = await planEndOf(plan.mentorshipId);
   await openDispute(plan, "lost", 100_000);
 
   const recorded = await prisma.dispute.findUniqueOrThrow({
@@ -446,7 +446,7 @@ it("a dispute first recorded as lost in part ends a plan that was never paused: 
   expect(await pauseMarks(plan.appointmentId)).toBe(0);
   expect(endAfter?.getTime()).toBeGreaterThanOrEqual(before);
   expect(endAfter?.getTime()).toBeLessThanOrEqual(Date.now());
-  expect((await planEndOf(plan.subscriptionId))?.getTime()).toBe(
+  expect((await planEndOf(plan.mentorshipId))?.getTime()).toBe(
     endAfter?.getTime(),
   );
   expect(
@@ -465,7 +465,7 @@ async function seedDisputableSeat() {
       title: `Database tier class ${randomUUID().slice(0, 8)}`,
       pricePaise: BigInt(SEAT_PRICE),
       totalSessions: 8,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const cls = await prisma.class.create({
@@ -483,7 +483,7 @@ async function seedDisputableSeat() {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: i < 2 ? "COMPLETED" : "SCHEDULED",
       },
     });
@@ -495,7 +495,7 @@ async function seedDisputableSeat() {
     data: {
       amountPaise: BigInt(SEAT_PRICE),
       originalAmountPaise: BigInt(SEAT_PRICE),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       gatewayPaymentId: chargeId,
       paymentGateway: "RAZORPAY",
@@ -513,13 +513,13 @@ async function seedDisputableSeat() {
       {
         appointmentId: appointment.id,
         userId: host.userId,
-        role: "CONSULTANT",
+        role: "EXPERT",
         status: "CONFIRMED",
       },
       {
         appointmentId: appointment.id,
         userId: buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CONFIRMED",
         paymentId: payment.id,
         sessionsPurchased: 8,
@@ -601,7 +601,7 @@ it("a dispute first recorded as lost in part on a class seat: 3,000 of the 8,000
 
 it("a dispute first recorded as won leaves the plan as it was: sessions, end date and no pause", async () => {
   const plan = await seedRunningPlan();
-  const endBefore = await planEndOf(plan.subscriptionId);
+  const endBefore = await planEndOf(plan.mentorshipId);
 
   await openDispute(plan, "won");
 
@@ -612,7 +612,7 @@ it("a dispute first recorded as won leaves the plan as it was: sessions, end dat
     "SCHEDULED",
   ]);
   expect(await pauseMarks(plan.appointmentId)).toBe(0);
-  expect((await planEndOf(plan.subscriptionId))?.getTime()).toBe(
+  expect((await planEndOf(plan.mentorshipId))?.getTime()).toBe(
     endBefore?.getTime(),
   );
 });
@@ -638,12 +638,12 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
         },
       },
     });
-    const earnings = await prisma.consultantEarnings.findMany({
+    const earnings = await prisma.expertEarnings.findMany({
       where: { paymentId: payment.id },
       select: {
         status: true,
-        consultantSharePaise: true,
-        refundedShareAmount: true,
+        expertSharePaise: true,
+        refundedSharePaise: true,
       },
     });
     const dispute = await prisma.dispute.findUniqueOrThrow({
@@ -666,15 +666,15 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
       // Plain values, so two reads compare without comparing database rows.
       earnings: earnings.map((e) => ({
         status: e.status,
-        share: Number(e.consultantSharePaise),
-        reversed: Number(e.refundedShareAmount),
+        share: Number(e.expertSharePaise),
+        reversed: Number(e.refundedSharePaise),
       })),
       creditNotes: creditNotes.map((c) => Number(c.totalPaise)),
       refundable: await refundableOf(plan.appointmentId),
       frozen: await bookingIsFrozen(prisma, {
         appointmentId: plan.appointmentId,
       }),
-      planEnd: (await planEndOf(plan.subscriptionId))?.getTime(),
+      planEnd: (await planEndOf(plan.mentorshipId))?.getTime(),
     };
   }
 
@@ -684,7 +684,7 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
       const plan = await seedRunningPlan();
       await postBookingJournal(plan.appointmentId);
       await openDispute(plan);
-      const endBefore = await planEndOf(plan.subscriptionId);
+      const endBefore = await planEndOf(plan.mentorshipId);
 
       await handleDisputeUpdated(plan.disputeId, status, null, null, null);
 
@@ -755,7 +755,7 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
       });
     });
     // The shares were paid out since, so a second settlement could still reverse them.
-    await prisma.consultantEarnings.updateMany({
+    await prisma.expertEarnings.updateMany({
       where: { paymentId: row.paymentId },
       data: { status: "PAID" },
     });

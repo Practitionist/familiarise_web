@@ -10,7 +10,7 @@
 
 type Door = {
   run: (ctx: {
-    body: { subscriptionId: string; action: "CANCEL"; reason: string };
+    body: { mentorshipId: string; action: "CANCEL"; reason: string };
     actor: { userId: string };
   }) => Promise<{ status: number; response: unknown }>;
 };
@@ -32,7 +32,7 @@ jest.mock("../../lib/booking/transitions", () => ({
 }));
 jest.mock("../../lib/prisma", () => {
   const client: Record<string, unknown> = {
-    subscription: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
   };
   client.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(client));
   return { __esModule: true, default: client };
@@ -42,13 +42,13 @@ import prisma from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 
 const m = prisma as unknown as {
-  subscription: { findUnique: jest.Mock };
+  mentorship: { findUnique: jest.Mock };
 };
 
 const cancel = () =>
   mockDoors[0].run({
     body: {
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       action: "CANCEL",
       reason: "Duplicate row from a failed import",
     },
@@ -63,7 +63,7 @@ beforeEach(() => jest.clearAllMocks());
 
 describe("POST /api/admin/subscriptions CANCEL", () => {
   it("refuses a subscription that has a booking and writes nothing", async () => {
-    m.subscription.findUnique.mockResolvedValue({
+    m.mentorship.findUnique.mockResolvedValue({
       id: "sub-1",
       status: "APPROVED",
       appointment: { id: "appt-1" },
@@ -81,7 +81,7 @@ describe("POST /api/admin/subscriptions CANCEL", () => {
   });
 
   it("marks a subscription with no booking cancelled", async () => {
-    m.subscription.findUnique.mockResolvedValue({
+    m.mentorship.findUnique.mockResolvedValue({
       id: "sub-1",
       status: "PENDING",
       appointment: null,

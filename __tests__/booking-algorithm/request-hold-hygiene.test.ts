@@ -31,11 +31,11 @@ jest.mock("../../lib/prisma", () => {
       count: jest.fn(),
     },
     // The week-reminder scan sizes its consultant rotation first.
-    consultantProfile: {
+    expertProfile: {
       count: jest.fn().mockResolvedValue(0),
       findMany: jest.fn().mockResolvedValue([]),
     },
-    subscription: {
+    mentorship: {
       findMany: jest.fn(),
       findUnique: jest.fn().mockResolvedValue(null),
       updateMany: jest.fn(),
@@ -102,7 +102,7 @@ jest.mock("../../lib/email", () => ({
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
   // Pass-through so tests drive the unlocked core directly.
-  withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 import { readFileSync } from "node:fs";
@@ -123,7 +123,7 @@ const isIdOnlyProjection = (select: Record<string, unknown> | undefined) =>
   select?.id === true && Object.keys(select).length === 1;
 
 // Source-text pin (same style as approval-path-correctness.test.ts): the RFA
-// route must acquire the CONSULTEE lock before the slot atoms — direct
+// route must acquire the LEARNER lock before the slot atoms — direct
 // checkout uses consultee → atoms, and the reverse order here would be a
 // classic ABBA deadlock against it (audit B8a).
 const rfaRoute = readFileSync(
@@ -176,8 +176,8 @@ describe("48h PENDING consultation expiry releases pinned slots", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (prisma.consultation.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.subscription.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.subscription.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.mentorship.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.mentorship.updateMany as jest.Mock).mockResolvedValue({
       count: 0,
     });
   });

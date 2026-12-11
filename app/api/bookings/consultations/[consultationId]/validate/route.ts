@@ -34,7 +34,7 @@ import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 const consultationInclude = {
   consultationPlan: {
     include: {
-      consultantProfile: {
+      expertProfile: {
         select: {
           user: { select: { id: true, timezone: true } },
           scheduleType: true,
@@ -117,9 +117,9 @@ export async function POST(
       }
 
       const { consultationPlan, requestedBy: _requestedBy } = consultation;
-      const { consultantProfile } = consultationPlan;
+      const { expertProfile } = consultationPlan;
 
-      if (!consultantProfile) {
+      if (!expertProfile) {
         return NextResponse.json(
           { error: "Consultant profile not found" },
           { status: 400 },
@@ -144,7 +144,7 @@ export async function POST(
       });
       const excludeIds = tentativeAppointments.map((a) => a.id);
 
-      // The allocator counts the CONSULTEE's bookings with any consultant as
+      // The allocator counts the LEARNER's bookings with any consultant as
       // conflicts, so a preflight that omitted them reported "no conflicts" for
       // times the very next call would reject. The dialog renders its verdict
       // from this response, so the omission made that verdict unsound.
@@ -164,13 +164,11 @@ export async function POST(
         consultationId,
         slotDates,
         {
-          userId: consultantProfile.user.id,
-          scheduleType: consultantProfile.scheduleType,
-          availabilityWindowsWeekly:
-            consultantProfile.availabilityWindowsWeekly,
-          availabilityWindowsCustom:
-            consultantProfile.availabilityWindowsCustom,
-          timezone: consultantProfile.user.timezone || undefined,
+          userId: expertProfile.user.id,
+          scheduleType: expertProfile.scheduleType,
+          availabilityWindowsWeekly: expertProfile.availabilityWindowsWeekly,
+          availabilityWindowsCustom: expertProfile.availabilityWindowsCustom,
+          timezone: expertProfile.user.timezone || undefined,
         },
         {
           durationInHours:
@@ -181,7 +179,7 @@ export async function POST(
         excludeIds,
         {
           consulteeUserId,
-          consultantProfileId: consultationPlan.consultantProfileId,
+          expertProfileId: consultationPlan.expertProfileId,
           // The same lead time the allocator applies: 2 h while unpaid.
           leadTimeMs: leadMsFor("allocate", {
             settled:
@@ -193,8 +191,7 @@ export async function POST(
       );
       const viewer = {
         userId: authResult.session.user.id,
-        isEventConsultant:
-          authResult.session.user.id === consultantProfile.user.id,
+        isEventConsultant: authResult.session.user.id === expertProfile.user.id,
       };
       const conflictDetails = conflictDetailsBySlot(validationResult.conflicts);
 

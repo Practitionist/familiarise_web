@@ -64,7 +64,6 @@ import {
 import { REFUNDABLE_BALANCE_SELECT } from "@/lib/payments/refundable-balance";
 import {
   CANCELLABLE_FROM,
-  CLASS_EVENT_ALLOWED_FROM,
   EVENT_ALLOWED_FROM,
   SLOT_RESCHEDULABLE_FROM,
   transitionClassEvent,
@@ -79,6 +78,7 @@ import {
   withAppointmentLock,
   withEventCheckoutLock,
 } from "@/utils/appointmentlock";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 export interface BulkCancelSummary {
   engagementsCancelled: number;
@@ -157,10 +157,13 @@ export async function cancelFutureEngagementsForUser(
     refundsAlreadyOwed: [],
   };
 
-  const target = await prisma.user.findUnique({
-    where: { id: targetUserId },
-    select: { consulteeProfileId: true, consultantProfileId: true },
-  });
+  const target = await prisma.user
+    .findUnique({
+      where: { id: targetUserId },
+      select: PERSONA_PROFILE_SELECT,
+      relationLoadStrategy: "join",
+    })
+    .then((row) => row && { ...row, ...personaProfileIds(row) });
   if (!target) return summary;
 
   const futureSlot: FutureSlotFilter = {
@@ -169,18 +172,18 @@ export async function cancelFutureEngagementsForUser(
   };
 
   const work: WorkItem[] = [];
-  if (target.consulteeProfileId) {
+  if (target.learnerProfileId) {
     work.push(
       ...(await collectConsulteeWork(
-        target.consulteeProfileId,
+        target.learnerProfileId,
         targetUserId,
         futureSlot,
       )),
     );
   }
-  if (target.consultantProfileId) {
+  if (target.expertProfileId) {
     work.push(
-      ...(await collectConsultantWork(target.consultantProfileId, futureSlot)),
+      ...(await collectConsultantWork(target.expertProfileId, futureSlot)),
     );
   }
 
@@ -207,22 +210,22 @@ export async function cancelFutureEngagementsForUser(
 // consultations/subscriptions they own, plus group events they merely attend.
 // A plan is collected while it is live, whether or not a session is placed ahead.
 async function collectConsulteeWork(
-  consulteeProfileId: string,
+  learnerProfileId: string,
   targetUserId: string,
   futureSlot: FutureSlotFilter,
 ): Promise<WorkItem[]> {
   const [consultations, subscriptions, attendedSlots] = await Promise.all([
     prisma.consultation.findMany({
       where: {
-        requestedById: consulteeProfileId,
+        requestedById: learnerProfileId,
         status: { in: [...CANCELLABLE_FROM] },
         appointment: { occurrences: { some: futureSlot } },
       },
       select: { id: true },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: {
-        requestedById: consulteeProfileId,
+        requestedById: learnerProfileId,
         status: { in: [...CANCELLABLE_FROM] },
       },
       select: { id: true },
@@ -233,7 +236,7 @@ async function collectConsulteeWork(
         appointment: {
           OR: [{ webinarId: { not: null } }, { classId: { not: null } }],
           participants: {
-            some: { ...liveParticipant(targetUserId), role: "CONSULTEE" },
+            some: { ...liveParticipant(targetUserId), role: "LEARNER" },
           },
         },
       },
@@ -276,22 +279,22 @@ async function collectConsultantWork(
   const [consultations, subscriptions, webinars, classes] = await Promise.all([
     prisma.consultation.findMany({
       where: {
-        consultationPlan: { consultantProfileId },
+        consultationPlan: { expertProfileId: consultantProfileId },
         status: { in: [...CANCELLABLE_FROM] },
         appointment: { occurrences: { some: futureSlot } },
       },
       select: { id: true },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: {
-        subscriptionPlan: { consultantProfileId },
+        mentorshipPlan: { expertProfileId: consultantProfileId },
         status: { in: [...CANCELLABLE_FROM] },
       },
       select: { id: true },
     }),
     prisma.webinar.findMany({
       where: {
-        webinarPlan: { consultantProfileId },
+        webinarPlan: { expertProfileId: consultantProfileId },
         status: { in: EVENT_ALLOWED_FROM.CANCELLED },
         appointment: { occurrences: { some: futureSlot } },
       },
@@ -299,8 +302,8 @@ async function collectConsultantWork(
     }),
     prisma.class.findMany({
       where: {
-        classPlan: { consultantProfileId },
-        status: { in: CLASS_EVENT_ALLOWED_FROM.CANCELLED },
+        classPlan: { expertProfileId: consultantProfileId },
+        status: { in: EVENT_ALLOWED_FROM.CANCELLED },
         appointment: { occurrences: { some: futureSlot } },
       },
       select: { id: true },
@@ -384,7 +387,7 @@ async function loadExclusiveEngagement(
   const planSelect = {
     select: {
       title: true,
-      consultantProfile: {
+      expertProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
     },
@@ -414,24 +417,24 @@ async function loadExclusiveEngagement(
     if (!row) return null;
     return {
       planTitle: row.consultationPlan?.title,
-      consultantUser: row.consultationPlan?.consultantProfile?.user,
+      consultantUser: row.consultationPlan?.expertProfile?.user,
       consulteeUser: row.requestedBy?.user,
       appointments: row.appointment ? [row.appointment] : [],
     };
   }
 
-  const row = await prisma.subscription.findUnique({
+  const row = await prisma.mentorship.findUnique({
     where: { id: engagementId },
     select: {
-      subscriptionPlan: planSelect,
+      mentorshipPlan: planSelect,
       requestedBy: requestedBySelect,
       appointment: appointmentSelect,
     },
   });
   if (!row) return null;
   return {
-    planTitle: row.subscriptionPlan?.title,
-    consultantUser: row.subscriptionPlan?.consultantProfile?.user,
+    planTitle: row.mentorshipPlan?.title,
+    consultantUser: row.mentorshipPlan?.expertProfile?.user,
     consulteeUser: row.requestedBy?.user,
     appointments: row.appointment ? [row.appointment] : [],
   };
@@ -451,7 +454,7 @@ async function quoteModerationRefund(
   const bookingCtx = await resolveBookingRefundContext(
     kind === "consultation"
       ? { appointmentId, consultationId: engagementId }
-      : { appointmentId, subscriptionId: engagementId },
+      : { appointmentId, mentorshipId: engagementId },
     undefined,
     tx,
   );
@@ -516,7 +519,7 @@ async function casCancelExclusiveEngagement(
     cancellationReason: "MODERATION" as const,
     cancellationNotes: ctx.notes ?? null,
     cancelledAt: now,
-    cancelledBy: ctx.initiatedByUserId,
+    cancelledById: ctx.initiatedByUserId,
   };
   const audit = {
     actorUserId: ctx.initiatedByUserId,
@@ -559,7 +562,7 @@ async function casCancelExclusiveEngagement(
       } catch (err) {
         if (!(err instanceof IllegalTransitionError)) throw err;
         if (kind === "subscription" && refund) {
-          const plan = await tx.subscription.findUnique({
+          const plan = await tx.mentorship.findUnique({
             where: { id: engagementId },
             select: { status: true, sessionsRefunded: true },
           });
@@ -608,7 +611,7 @@ async function casCancelExclusiveEngagement(
         tx,
         kind === "consultation"
           ? { appointment: { consultationId: engagementId } }
-          : { appointment: { subscriptionId: engagementId } },
+          : { appointment: { mentorshipId: engagementId } },
         now,
         audit,
       );
@@ -688,19 +691,18 @@ async function notifyExclusiveCancellation(
   if (userIds.length === 0) return;
 
   const engagementOrgId = engagement.appointments[0]?.organizationId ?? null;
+  const appointmentType =
+    engagement.appointments[0]?.appointmentType ??
+    (kind === "subscription" ? "MENTORSHIP" : "CONSULTATION");
   await notifyAppointmentCancelled(
     userIds,
     {
       ...notificationScope(engagementOrgId),
-      appointmentType:
-        engagement.appointments[0]?.appointmentType ?? kind.toUpperCase(),
+      appointmentType,
       consultantName: engagement.consultantUser?.name || "Consultant",
       consulteeName: engagement.consulteeUser?.name || "Consultee",
       // #536 — never show the customer a placeholder as the session's name.
-      planTitle: planTitleOrSessionLabel(
-        engagement.planTitle,
-        engagement.appointments[0]?.appointmentType ?? kind,
-      ),
+      planTitle: planTitleOrSessionLabel(engagement.planTitle, appointmentType),
       dashboardUrl: notificationHref(engagementOrgId, "appointments"),
       reason: "MODERATION",
       cancelledBy: "system",
@@ -801,7 +803,7 @@ async function casCancelGroupEvent(
             ...audit,
             where: { id: eventId },
             to: "CANCELLED",
-            fromIn: CLASS_EVENT_ALLOWED_FROM.CANCELLED,
+            fromIn: EVENT_ALLOWED_FROM.CANCELLED,
           });
         }
       } catch (err) {

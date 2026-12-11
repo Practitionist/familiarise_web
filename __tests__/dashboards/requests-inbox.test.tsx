@@ -9,15 +9,9 @@
  * dialog-free row gets a batch checkbox.
  */
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    consultation: { findMany: jest.fn(), count: jest.fn() },
-    subscription: { findMany: jest.fn(), count: jest.fn() },
-    trial: { findMany: jest.fn(), count: jest.fn() },
-    membership: { findMany: jest.fn() },
-  },
-}));
+jest.mock("../../lib/prisma", () =>
+  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
+);
 
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -40,7 +34,7 @@ const viewer = { zone: "Asia/Kolkata", own: true };
 async function fixtureRows(): Promise<InboxRowInput[]> {
   const read = (type: "consultation" | "subscription" | "trial") =>
     readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type,
       sort: "priority",
       page: 1,
@@ -111,7 +105,7 @@ describe("Requests inbox anatomy (A-4)", () => {
       const row = rows.find((r) => r.id === id)!;
       return rowActions(
         row,
-        deriveBookingPresentation(row.presentation, "CONSULTANT", {
+        deriveBookingPresentation(row.presentation, "EXPERT", {
           viewerZone: "UTC",
           now: NOW,
         }),

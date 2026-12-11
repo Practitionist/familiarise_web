@@ -81,7 +81,16 @@ import { stampTrialEarningsOnCancel } from "@/lib/trials/cancellation";
 import { recordGatewayRefunds } from "@/lib/payments/webhooks/gateway-refund-import";
 import { isMockPaymentId } from "@/lib/payments/operations/mock";
 import { reportSentryError } from "@/lib/observability/report";
-import { startDeadline, startDeadlineShare } from "@/lib/cron/run-deadline";
+import {
+  hasDueRowFailureReport,
+  reportNewRowFailures,
+  type RowFailure,
+} from "@/lib/observability/row-failures";
+import {
+  startDeadline,
+  startDeadlineShare,
+  untilAborted,
+} from "@/lib/cron/run-deadline";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 
 export interface RetryAutoRefundsResult {
@@ -113,6 +122,12 @@ export interface RetryAutoRefundsResult {
   };
   /** The run hit its start deadline with rows left for the next one. */
   hasMore: boolean;
+  /** Row failures this run paged: new to their row, or a new kind. */
+  newFailures: number;
+  /** Row failures that repeat one already paged; counted, not paged. */
+  repeatFailures: number;
+  /** New row failures the error budget held; a later run pages them. */
+  heldFailures: number;
   timestamp: string;
 }
 
@@ -167,7 +182,7 @@ function agedRefundOwedWhere(now: Date): Prisma.PaymentWhereInput {
   };
 }
 
-/** True when any arm (auto-refund retry, owed drive, aged-marker report) has a row. */
+/** True when any arm (auto-refund retry, owed drive, aged-marker report) has a row, or a row-failure page Sentry has not accepted is due. */
 export async function hasAutoRefundRetryWork(
   db: PrismaLike,
   now: Date,
@@ -184,19 +199,27 @@ export async function hasAutoRefundRetryWork(
     },
     select: { id: true },
   });
-  return row !== null || hasDisputeShareToStamp(db, now);
+  if (row !== null || (await hasDisputeShareToStamp(db, now))) return true;
+  // An undelivered trial-hold page has no payment row left to bring the job back.
+  if (outOfTime()) return true;
+  return hasDueRowFailureReport(db, "retry-auto-refunds", now);
 }
 
 // #476 — one lock for every entry; fail-closed because this sweep refunds.
 export async function retryAutoRefunds(
   opts: { limit?: number } = {},
 ): Promise<RetryAutoRefundsResult> {
-  return withCronLock("retry-auto-refunds", { failMode: "closed" }, () =>
-    retryUnlocked(opts.limit ?? DEFAULT_LIMIT),
+  return withCronLock(
+    "retry-auto-refunds",
+    { failMode: "closed" },
+    ({ signal }) => retryUnlocked(opts.limit ?? DEFAULT_LIMIT, signal),
   );
 }
 
-async function retryUnlocked(limit: number): Promise<RetryAutoRefundsResult> {
+async function retryUnlocked(
+  limit: number,
+  signal: AbortSignal,
+): Promise<RetryAutoRefundsResult> {
   const now = new Date();
   const result: RetryAutoRefundsResult = {
     success: true,
@@ -216,13 +239,20 @@ async function retryUnlocked(limit: number): Promise<RetryAutoRefundsResult> {
       followed: 0,
     },
     hasMore: false,
+    newFailures: 0,
+    repeatFailures: 0,
+    heldFailures: 0,
     timestamp: now.toISOString(),
   };
+  const failures: RowFailure[] = [];
   // One deadline for the run: a slow gateway cuts it between rows, never mid-row.
   // Auto-refunds stop at half of it, so they never starve the owed markers.
   const startedAt = Date.now();
-  const outOfTime = startDeadline(startedAt);
-  const autoRefundsOutOfTime = startDeadlineShare(0.5, startedAt);
+  const outOfTime = untilAborted(startDeadline(startedAt), signal);
+  const autoRefundsOutOfTime = untilAborted(
+    startDeadlineShare(0.5, startedAt),
+    signal,
+  );
 
   const due = await prisma.payment.findMany({
     where: autoRefundDueWhere(now),
@@ -243,9 +273,6 @@ async function retryUnlocked(limit: number): Promise<RetryAutoRefundsResult> {
   });
   result.scanned = due.length;
 
-  // One Sentry event per run, never per row.
-  const failedIds: string[] = [];
-  let firstError: unknown;
   for (const payment of due) {
     if (autoRefundsOutOfTime()) {
       result.hasMore = true;
@@ -255,8 +282,7 @@ async function retryUnlocked(limit: number): Promise<RetryAutoRefundsResult> {
       await retryOne(payment, result);
     } catch (error) {
       result.errors += 1;
-      firstError ??= error;
-      failedIds.push(payment.id);
+      failures.push({ id: payment.id, error });
       // Console bypasses the Sentry scrubber, so log a scrubbed message only.
       console.error(
         `retry-auto-refunds: payment ${payment.id} failed:`,
@@ -266,17 +292,21 @@ async function retryUnlocked(limit: number): Promise<RetryAutoRefundsResult> {
       );
     }
   }
-  if (failedIds.length > 0) {
-    reportSentryError(firstError, {
-      subsystem: "payments",
-      op: "retry-auto-refunds",
-      fingerprint: ["retry-auto-refunds"],
-      extra: { failed: failedIds.length, sample: failedIds.slice(0, 10) },
-    });
+  try {
+    await retryRefundsOwed(limit, now, result, outOfTime, failures);
+    await followDisputeShares(now, result, outOfTime);
+    await reportAgedRefundsOwed(now, result);
+  } finally {
+    // After the deadline-bound money work, and sent even if it throws: one report for both cohorts.
+    Object.assign(
+      result,
+      await reportNewRowFailures({
+        job: "retry-auto-refunds",
+        subsystem: "payments",
+        failures,
+      }),
+    );
   }
-  await retryRefundsOwed(limit, now, result, outOfTime);
-  await followDisputeShares(now, result, outOfTime);
-  await reportAgedRefundsOwed(now, result);
   result.success = result.errors === 0;
   return result;
 }
@@ -292,6 +322,7 @@ async function retryRefundsOwed(
   now: Date,
   result: RetryAutoRefundsResult,
   outOfTime: () => boolean,
+  failures: RowFailure[],
 ): Promise<void> {
   const rows = await prisma.payment.findMany({
     where: refundOwedDueWhere(now),
@@ -301,9 +332,6 @@ async function retryRefundsOwed(
   });
   result.owed.scanned = rows.length;
 
-  // One Sentry event per run, never per row.
-  let firstError: unknown;
-  const failedIds: string[] = [];
   for (const marker of rows.flatMap((row) => markerFromRow(row) ?? [])) {
     if (outOfTime()) {
       result.hasMore = true;
@@ -313,29 +341,21 @@ async function retryRefundsOwed(
     const holdError = await startTrialHoldIfSettled(marker, outcome);
     if (holdError !== undefined) {
       result.errors += 1;
-      firstError ??= holdError;
-      failedIds.push(marker.paymentId);
+      // The marker is already cleared, so this failure never recurs; its pending page outlives a held run.
+      failures.push({ id: marker.paymentId, error: holdError });
     }
     if (outcome.kind === "refunded") result.owed.refunded += 1;
     else if (outcome.kind === "replayed" || outcome.kind === "settled") {
       result.owed.settled += 1;
     } else if (outcome.kind === "failed") {
       result.owed.failed += 1;
-      // A permanent failure already paged once through its stuck alert.
+      // A permanent failure already paged once through its stuck alert. Other
+      // doors drive owed refunds too, so the attempt count says nothing about paging.
       if (!outcome.permanent) {
-        firstError ??= outcome.error;
-        failedIds.push(marker.paymentId);
+        failures.push({ id: marker.paymentId, error: outcome.error });
       }
       if (outcome.stuck) result.owed.stuck.push(marker.paymentId);
     }
-  }
-  if (failedIds.length > 0) {
-    reportSentryError(firstError, {
-      subsystem: "payments",
-      op: "retry-auto-refunds.owed",
-      fingerprint: ["retry-auto-refunds", "owed"],
-      extra: { failed: failedIds.length, sample: failedIds.slice(0, 10) },
-    });
   }
 }
 
@@ -389,6 +409,8 @@ async function startTrialHoldIfSettled(
       summary: `Trial refund settled for payment ${marker.paymentId} but its earnings hold was not started`,
       err: error,
       context: { paymentId: marker.paymentId, key: marker.key },
+      // The run's batch report pages it, and keeps it pending until Sentry accepts it.
+      skipSentry: true,
     });
     return error ?? new Error("trial hold stamp failed");
   }

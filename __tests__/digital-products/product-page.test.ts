@@ -9,7 +9,7 @@
  */
 const mockViewer = {
   id: null as string | null,
-  consultantProfileId: null as string | null,
+  expertProfileId: null as string | null,
 };
 const mockOnSale = jest.fn(async (): Promise<unknown> => null);
 const mockReadReview = jest.fn(async (): Promise<unknown> => null);
@@ -29,7 +29,7 @@ jest.mock("../../lib/auth-server", () => {
       ? {
           user: {
             id: mockViewer.id,
-            consultantProfileId: mockViewer.consultantProfileId,
+            expertProfileId: mockViewer.expertProfileId,
           },
         }
       : null;
@@ -40,7 +40,7 @@ jest.mock("../../lib/data/digital-products-public", () => ({
   getPublicDigitalProductBySlug: () => mockOnSale(),
 }));
 jest.mock("../../lib/payments/pricing/digital-product-price", () => ({
-  quoteDigitalProductForBuyer: (...a: unknown[]) => mockQuote(...a),
+  quoteDigitalProduct: (...a: unknown[]) => mockQuote(...a),
 }));
 jest.mock("../../lib/payments/digital-product-entitlement", () => ({
   findDigitalProductEntitlement: (...a: unknown[]) => mockEntitlement(...a),
@@ -116,7 +116,7 @@ const archived = {
   description: "d",
   creator: {
     kind: "expert",
-    consultantProfileId: "cp_owner",
+    expertProfileId: "cp_owner",
     organizationId: null,
     name: "Hannah",
     image: null,
@@ -169,13 +169,11 @@ it("quotes the struck earlier price for a buyer as the current one is quoted, an
     struckPricePaise: 80_000,
     struckUntil: "2026-12-05T00:00:00.000Z",
   });
-  mockQuote.mockImplementation(
-    async ({ pricePaise }: { pricePaise: number }) => ({
-      basePaise: pricePaise,
-      taxPaise: (pricePaise * 18) / 100,
-      totalPaise: (pricePaise * 118) / 100,
-    }),
-  );
+  mockQuote.mockImplementation(async (pricePaise: number) => ({
+    basePaise: pricePaise,
+    taxPaise: (pricePaise * 18) / 100,
+    totalPaise: (pricePaise * 118) / 100,
+  }));
   mockEntitlement.mockResolvedValue(null);
   mockViewer.id = "buyer_2";
   const page = await DigitalProductPage({ params });
@@ -184,13 +182,10 @@ it("quotes the struck earlier price for a buyer as the current one is quoted, an
     earlierTotalPaise: 94_400,
     earlierUntil: "2026-12-05T00:00:00.000Z",
   });
-  expect(mockQuote).toHaveBeenCalledWith({
-    pricePaise: 80_000,
-    buyerId: "buyer_2",
-  });
+  expect(mockQuote).toHaveBeenCalledWith(80_000);
 
   mockQuote.mockClear();
-  mockViewer.consultantProfileId = "cp_owner";
+  mockViewer.expertProfileId = "cp_owner";
   const own = await DigitalProductPage({ params });
   expect(propsOf(own, "ProductPurchasePanel")).toMatchObject({
     viewer: { kind: "owner" },
@@ -198,12 +193,12 @@ it("quotes the struck earlier price for a buyer as the current one is quoted, an
     earlierUntil: null,
   });
   expect(mockQuote).toHaveBeenCalledTimes(1);
-  mockViewer.consultantProfileId = null;
+  mockViewer.expertProfileId = null;
 });
 
 it("opens an archived product to its own seller with an off-sale panel", async () => {
   mockViewer.id = "owner_user";
-  mockViewer.consultantProfileId = "cp_owner";
+  mockViewer.expertProfileId = "cp_owner";
   mockOnSale.mockResolvedValueOnce(null);
   try {
     const page = await DigitalProductPage({ params });
@@ -211,7 +206,7 @@ it("opens an archived product to its own seller with an off-sale panel", async (
       viewer: { kind: "owner", onSale: false },
     });
   } finally {
-    mockViewer.consultantProfileId = null;
+    mockViewer.expertProfileId = null;
   }
 });
 

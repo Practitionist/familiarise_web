@@ -24,7 +24,6 @@ export interface CreateWebinarPayload {
   title: string;
   description?: string;
   pricePaise: number;
-  priceCurrency?: string;
   durationInHours: number;
   maxParticipants: number;
   certificateProvided?: boolean;
@@ -40,7 +39,7 @@ export interface CreateWebinarPayload {
   targetAudience?: string[];
   whatsIncluded?: string[];
   faqs?: PlanFaqPayload[];
-  consultantProfileId: string;
+  expertProfileId: string;
   scheduledAt?: Date | string | null;
   status?: "DRAFT" | "SCHEDULED";
 }
@@ -49,7 +48,6 @@ export interface CreateClassPayload {
   title: string;
   description: string;
   pricePaise: number;
-  priceCurrency?: string;
   durationInMonths: number;
   sessionsPerWeek: number;
   maxParticipants: number;
@@ -67,7 +65,7 @@ export interface CreateClassPayload {
   whatsIncluded?: string[];
   faqs?: PlanFaqPayload[];
   classContents?: ClassContentInput[];
-  consultantProfileId: string;
+  expertProfileId: string;
   /** ISO string to set; `null` clears; omit to leave unchanged on PATCH. */
   startDate?: string | null;
   /** #1819 — null means "until session 1". */

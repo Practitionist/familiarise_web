@@ -26,7 +26,7 @@ it("names a document row by its version, not an uploader file name", async () =>
           reviewStatus: "APPROVED",
           reviewNotes: null,
           reviewedAt: null,
-          uploadedByRole: "CONSULTANT",
+          uploadedByRole: "EXPERT",
           uploadedAt: "2026-11-16T09:00:00.000Z",
           isStorageMissing: false,
           responseToDocumentId: null,

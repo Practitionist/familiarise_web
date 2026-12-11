@@ -5,7 +5,7 @@
 | Status        | Live                                                                                                                                                                           |
 | Audience      | Engineers changing auth code                                                                                                                                                   |
 | Last reviewed | 2026-10-10                                                                                                                                                                     |
-| Versions      | `better-auth`, `@better-auth/core`, `@better-auth/sso`, `@better-auth/passkey`: **1.7.14**, pinned exactly                                                                     |
+| Versions      | `better-auth`, `@better-auth/core`, `@better-auth/sso`, `@better-auth/passkey`: **1.7.30**, pinned exactly                                                                     |
 | Source        | `lib/auth.ts`, `lib/auth/*`, `lib/auth-server.ts`, `lib/auth-session-lookup.ts`, `lib/auth-helpers.ts`, `lib/auth-guard.ts`, `providers/AuthSyncProvider.tsx`, `middleware.ts` |
 
 ## 1. Request path
@@ -255,7 +255,7 @@ are in the
 | `requireApiAuth({ expectUser? })`          | API routes  | 503 lookup failed, 401 no session, 403 suspended, **428 `TWO_FACTOR_REQUIRED`** for an operator without 2FA, 409 `IDENTITY_CHANGED` |
 | `requireApiSession`                        | API routes  | Same minus the 2FA check. Only for `/api/user/sessions/current`                                                                     |
 | `requireBackofficeSurface`                 | API routes  | `requireApiAuth`, then 403 `FORBIDDEN` when the role does not hold the back-office surface                                          |
-| `requireOrgAccess(orgId, { expectUser? })` | API routes  | Org membership and `MemberRole` permission, see [authorization](../authorization/01-authorization-matrices.md)                      |
+| `requireOrgAccess(orgId, { expectUser? })` | API routes  | Org membership and `OrgRole` permission, see [authorization](../authorization/01-authorization-matrices.md)                         |
 | `requireFreshSession`                      | API routes  | 403 `REAUTH_REQUIRED` when the session is older than 15 minutes since its last proof (§5.5)                                         |
 | `requireAuth`, `requireOnboarded`          | Pages       | Redirect to sign-in, to `/form/onboarding`, or to `/onboarding/gate` for a user with an active org membership                       |
 | `requireOperator`                          | Pages       | Redirect to `/auth/two-factor/setup` until 2FA is enrolled                                                                          |
@@ -750,7 +750,7 @@ erDiagram
   OrganizationSSOSettings {
     string organizationId UK
     boolean enforceSSO
-    enum defaultRoleForAutoJoin
+    enum defaultPersonaForAutoJoin
   }
   OrgDomainClaim {
     string domain UK

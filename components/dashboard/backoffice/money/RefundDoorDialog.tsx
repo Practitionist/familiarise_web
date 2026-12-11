@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { isId } from "@/schemas/common/id";
 import { z } from "zod";
 
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
@@ -54,9 +55,6 @@ const INVALIDATE = [
   ["class-series"],
 ];
 
-/** Payment ids are cuid/uuid; don't look one up while it is half-typed. */
-const looksLikeId = (id: string) => id.length >= 20;
-
 async function fetchPayment(id: string): Promise<PaymentDetail> {
   const res = await fetch(`/api/admin/payments/${encodeURIComponent(id)}`);
   if (!res.ok) throw new Error("Payment not found");
@@ -99,9 +97,11 @@ export function RefundDoorDialog({
   const inputs = `${door}|${id}|${full ? "full" : value}`;
   const [keyed, setKeyed] = useState(() => ({
     inputs,
+    // Random v4, not newId(): an idempotency key.
     key: globalThis.crypto.randomUUID(),
   }));
   if (keyed.inputs !== inputs) {
+    // Random v4, not newId(): an idempotency key.
     setKeyed({ inputs, key: globalThis.crypto.randomUUID() });
   }
   const idempotencyKey = keyed.key;
@@ -109,7 +109,7 @@ export function RefundDoorDialog({
   const payment = useQuery({
     queryKey: ["refund-door-payment", id],
     queryFn: () => fetchPayment(id),
-    enabled: door !== null && door !== "credits" && looksLikeId(id),
+    enabled: door !== null && door !== "credits" && isId(id),
     staleTime: 10_000,
     retry: false,
   });

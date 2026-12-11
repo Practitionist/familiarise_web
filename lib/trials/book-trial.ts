@@ -69,24 +69,24 @@ export class TrialPairHeldError extends Error {
 }
 
 export const TRIAL_CREATED_INCLUDE = {
-  consulteeProfile: {
+  learnerProfile: {
     include: {
       user: { select: { id: true, name: true, email: true, image: true } },
     },
   },
-  consultantProfile: {
+  expertProfile: {
     select: {
       ...consultantPublicScalars,
       user: { select: { id: true, name: true, email: true, image: true } },
     },
   },
-  subscriptionPlan: true,
+  mentorshipPlan: true,
 } satisfies Prisma.TrialInclude;
 
 export interface BookTrialArgs {
-  consulteeProfileId: string;
-  consultantProfileId: string;
-  subscriptionPlanId: string;
+  learnerProfileId: string;
+  expertProfileId: string;
+  mentorshipPlanId: string;
   notes?: string | null;
   organizationId: string | null;
   consulteeUserId: string;
@@ -108,7 +108,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
   // inserts, so two requests cannot both take the day's last trial.
   const requestedToday = await tx.trial.findMany({
     where: {
-      consulteeProfileId: args.consulteeProfileId,
+      learnerProfileId: args.learnerProfileId,
       requestedAt: { gt: new Date(now.getTime() - TRIAL_DAY_MS) },
     },
     orderBy: { requestedAt: "desc" },
@@ -123,15 +123,15 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
   // Re-read under the caller's consultee lock, so a rival request for the pair has committed.
   const held = await tx.trial.findFirst({
     where: blockingTrialWhere({
-      consulteeProfileId: args.consulteeProfileId,
-      consultantProfileId: args.consultantProfileId,
+      learnerProfileId: args.learnerProfileId,
+      expertProfileId: args.expertProfileId,
     }),
     select: { id: true },
   });
   if (held) throw new TrialPairHeldError();
 
   const refusal = await trialWindowRefusal(tx, {
-    consultantProfileId: args.consultantProfileId,
+    expertProfileId: args.expertProfileId,
     consultantUserId: args.consultantUserId,
     consulteeUserId: args.consulteeUserId,
     startsAt: args.startsAt,
@@ -153,7 +153,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
           endsAt: args.endsAt,
           isTentative: args.paid,
           completionStatus: OccurrenceCompletionStatus.SCHEDULED,
-          consultantProfileId: args.consultantProfileId,
+          expertProfileId: args.expertProfileId,
         },
       },
     },
@@ -163,8 +163,8 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
     tx,
     appointment.id,
     [
-      { userId: args.consulteeUserId, role: "CONSULTEE" },
-      { userId: args.consultantUserId, role: "CONSULTANT" },
+      { userId: args.consulteeUserId, role: "LEARNER" },
+      { userId: args.consultantUserId, role: "EXPERT" },
     ],
     {
       organizationId: args.organizationId,
@@ -176,9 +176,9 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
   const to = args.paid ? TrialStatus.AWAITING_PAYMENT : TrialStatus.SCHEDULED;
   const created = await tx.trial.create({
     data: {
-      consulteeProfileId: args.consulteeProfileId,
-      consultantProfileId: args.consultantProfileId,
-      subscriptionPlanId: args.subscriptionPlanId,
+      learnerProfileId: args.learnerProfileId,
+      expertProfileId: args.expertProfileId,
+      mentorshipPlanId: args.mentorshipPlanId,
       agreedPricePaise: args.agreedPricePaise,
       notes: args.notes ?? null,
       status: to,
@@ -205,7 +205,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
 interface TrialPick {
   /** The learner: their own time is taken with the host's. */
   consulteeUserId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   buyerConsultantProfileId: string | null | undefined;
   startsAt: Date;
   endsAt: Date;
@@ -213,11 +213,11 @@ interface TrialPick {
 
 /** The window on the host's calendar and, for a buyer who is an expert too, on their own. */
 function trialPickEntries(pick: TrialPick): SlotBatchEntry[] {
-  return [pick.consultantProfileId, pick.buyerConsultantProfileId]
+  return [pick.expertProfileId, pick.buyerConsultantProfileId]
     .filter((id): id is string => !!id)
     .filter((id, i, all) => all.indexOf(id) === i)
     .map((consultantProfileId) => ({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       startsAt: pick.startsAt,
       endsAt: pick.endsAt,
     }));

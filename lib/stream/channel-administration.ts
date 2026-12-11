@@ -1,7 +1,7 @@
 import type { ChannelFilters, StreamChat } from "stream-chat";
 import prisma from "@/lib/prisma";
 import type { RunFailureReporter } from "@/lib/observability/run-failures";
-import type { MeetingEndReason } from "@/lib/meetings/end-reasons";
+import type { MeetingEndReason } from "@prisma/client";
 import {
   getStreamVideoClient,
   isExpectedStreamError,
@@ -14,13 +14,14 @@ export async function queryOrgTaggedChannels(
   chat: StreamChat,
   organizationId: string,
   extraFilter?: ChannelFilters,
-  options: { deadlineMs?: number } = {},
+  options: { deadlineMs?: number; signal?: AbortSignal } = {},
 ) {
   const filter: ChannelFilters = {
     ...extraFilter,
     organization_id: { $eq: organizationId },
   };
   return queryChannelsPaged((opts) => {
+    options.signal?.throwIfAborted();
     if (Date.now() >= (options.deadlineMs ?? Infinity))
       throw new Error("Channel enumeration time budget exhausted");
     return chat.queryChannels(filter, [{ last_message_at: -1 }], {

@@ -16,7 +16,7 @@ export function learnerNavigationModule(): object {
 export function learnerSessionModule(): object {
   return {
     useSession: () => ({
-      data: { user: { id: "u-l", consulteeProfileId: "cee-1", role: "USER" } },
+      data: { user: { id: "u-l", learnerProfileId: "cee-1", role: "USER" } },
     }),
   };
 }
@@ -45,11 +45,11 @@ export function learnerListPrismaModule(): object {
     __esModule: true,
     default: {
       appointment: { findMany: () => Promise.resolve([]) },
-      consulteeProfile: {
+      learnerProfile: {
         findUnique: () => Promise.resolve({ userId: "u-l" }),
       },
       consultation: { findMany: find("consultation") },
-      subscription: { findMany: find("subscription") },
+      mentorship: { findMany: find("subscription") },
       webinar: { findMany: find("webinar") },
       class: { findMany: find("class") },
       trial: { findMany: find("trial") },

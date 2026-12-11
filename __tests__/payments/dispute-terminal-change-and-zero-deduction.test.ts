@@ -71,7 +71,7 @@ jest.mock("@/lib/payments/core/razorpay-disputes", () => ({
 }));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: (_n: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("@/lib/payments/discovery/dispute-discovery", () =>
   jest
@@ -181,12 +181,16 @@ interface Earning extends Row {
   paymentId: string;
   status: "PENDING" | "READY" | "HELD" | "PAID" | "REFUNDED";
   preHoldStatus: null;
-  holdUntil: null;
-  consultantSharePaise: number;
-  refundedShareAmount: number;
-  consultantProfileId: string;
+  holdUntilAt: null;
+  expertSharePaise: number;
+  refundedSharePaise: number;
+  expertProfileId: string;
   payoutId: string | null;
-  payout: { status: string; amount: number; tdsDeducted: number } | null;
+  payout: {
+    status: string;
+    amountPaise: number;
+    tdsAmountPaise: number;
+  } | null;
 }
 
 const holds = createEarningsHoldStore<Earning>();
@@ -271,11 +275,11 @@ function bookingJournal(paymentId: string) {
   const amount = Number(payment?.amountPaise ?? 0);
   const share = holds.consultant
     .filter((e) => e.paymentId === paymentId)
-    .reduce((s, e) => s + e.consultantSharePaise, 0);
+    .reduce((s, e) => s + e.expertSharePaise, 0);
   const account = (kind: string) => ({
     kind,
     organizationId: null,
-    consultantProfileId: null,
+    expertProfileId: null,
   });
   return {
     id: `ltx_booking_${paymentId}`,
@@ -288,7 +292,7 @@ function bookingJournal(paymentId: string) {
       {
         direction: "CREDIT",
         amountPaise: share,
-        account: account("CONSULTANT_PAYABLE"),
+        account: account("EXPERT_PAYABLE"),
       },
       {
         direction: "CREDIT",
@@ -375,7 +379,7 @@ function makeTx(): Tx {
     },
     // Present in production; the notice stager itself is stubbed above.
     user: { findMany: jest.fn(async () => []) },
-    failedEmail: { create: jest.fn() },
+    emailOutbox: { create: jest.fn() },
   });
 }
 
@@ -424,10 +428,10 @@ function earning(
     paymentId,
     status: "PENDING",
     preHoldStatus: null,
-    holdUntil: null,
-    consultantSharePaise: 0,
-    refundedShareAmount: 0,
-    consultantProfileId: "cp_1",
+    holdUntilAt: null,
+    expertSharePaise: 0,
+    refundedSharePaise: 0,
+    expertProfileId: "cp_1",
     payoutId: null,
     payout: null,
     ...over,
@@ -439,7 +443,7 @@ function seedSubscription(): void {
   seedPayment("pay_sub", 600_000);
   for (let i = 1; i <= 4; i++) {
     holds.consultant.push(
-      earning(`ce_sub_${i}`, "pay_sub", { consultantSharePaise: 120_000 }),
+      earning(`ce_sub_${i}`, "pay_sub", { expertSharePaise: 120_000 }),
     );
   }
 }
@@ -450,9 +454,9 @@ function seedPaidTrial(): void {
   holds.consultant.push(
     earning("ce_trial", "pay_trial", {
       status: "PAID",
-      consultantSharePaise: 9_040,
+      expertSharePaise: 9_040,
       payoutId: "cpo_1",
-      payout: { status: "COMPLETED", amount: 9_040, tdsDeducted: 0 },
+      payout: { status: "COMPLETED", amountPaise: 9_040, tdsAmountPaise: 0 },
     }),
   );
 }
@@ -491,7 +495,7 @@ async function dispatch(
 /** A delivery that must end processed with no error. */
 async function deliver(...args: Parameters<typeof dispatch>): Promise<void> {
   const mark = await dispatch(...args);
-  expect(mark?.data).toMatchObject({ processed: true, error: null });
+  expect(mark?.data).toMatchObject({ isProcessed: true, error: null });
 }
 
 const errorEvents = () => world.events.filter((e) => e.severity === "ERROR");
@@ -514,7 +518,7 @@ describe("a dispute first seen already decided", () => {
       (c) => (c[1] as { idempotencyKey: string }).idempotencyKey,
     );
   const shares = () =>
-    holds.consultant.map((e) => [e.status, e.refundedShareAmount]);
+    holds.consultant.map((e) => [e.status, e.refundedSharePaise]);
   const firstSeen = (status: string, amountDeducted: number) =>
     deliver("payment.dispute.created", {
       ...SUB,
@@ -880,7 +884,7 @@ describe("the deduction a terminal dispute records", () => {
         status,
         evidence: {},
         isChargeRefundable: false,
-        dueBy: undefined,
+        dueAt: undefined,
         paymentId: TEN.payment_id,
         amountDeductedPaise: reported,
       });
@@ -925,7 +929,7 @@ describe("the deduction a terminal dispute records", () => {
       status: "won",
       evidence: {},
       isChargeRefundable: false,
-      dueBy: undefined,
+      dueAt: undefined,
       paymentId: TEN.payment_id,
       amountDeductedPaise: 0,
     });
@@ -1135,7 +1139,7 @@ describe("a terminal dispute that the gateway reports differently", () => {
 
     expect(disputeStatus("disp_sub")).toBe("WON");
     expect(
-      holds.consultant.map((e) => [e.status, e.refundedShareAmount]),
+      holds.consultant.map((e) => [e.status, e.refundedSharePaise]),
     ).toEqual(Array(4).fill(["PENDING", 0]));
     expect(holds.holds.every((h) => h.releasedAt !== null)).toBe(true);
     expect(mockPostLedgerTxn).not.toHaveBeenCalled();
@@ -1314,7 +1318,7 @@ describe("the amount a lost dispute settles on, through each caller", () => {
       status,
       evidence: {},
       isChargeRefundable: false,
-      dueBy: undefined,
+      dueAt: undefined,
       paymentId: TRIAL.payment_id,
       amountDeductedPaise: amountDeducted,
     });
@@ -1330,7 +1334,7 @@ describe("the amount a lost dispute settles on, through each caller", () => {
   } {
     const row = ce("ce_trial");
     return {
-      share: row && [row.status, row.refundedShareAmount],
+      share: row && [row.status, row.refundedSharePaise],
       clawbacks: mockApplyReversal.mock.calls.map(
         (c) => (c[1] as { amountPaise: number }).amountPaise,
       ),
@@ -1579,7 +1583,11 @@ describe("the amount a lost dispute settles on, through each caller", () => {
   test("a full loss books the paid share net of TDS on integers", async () => {
     seedPaidTrial();
     Object.assign(ce("ce_trial")!, {
-      payout: { status: "COMPLETED", amount: 9_040, tdsDeducted: 1_000 },
+      payout: {
+        status: "COMPLETED",
+        amountPaise: 9_040,
+        tdsAmountPaise: 1_000,
+      },
     });
     await verdict("webhook", "lost", 11_300);
 

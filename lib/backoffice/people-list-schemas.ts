@@ -6,13 +6,14 @@
 
 import {
   FundingSource,
+  LeadSource,
   LeadStatus,
-  NewsletterSource,
-  NewsletterStatus,
+  NewsletterMailingListMemberSource,
+  NewsletterMailingListMemberStatus,
   OrgStatus,
   PlatformFeedbackStatus,
   ProfileVerificationStatus,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import { z } from "zod";
 
@@ -133,14 +134,14 @@ export const organizationListPageSchema = z.object({
 });
 export type OrganizationListPage = z.infer<typeof organizationListPageSchema>;
 
-export const subscriberPageSchema = z.object({
+export const mailingListMemberPageSchema = z.object({
   items: z.array(
     z.object({
       id: z.string(),
       email: z.string(),
       name: z.string().nullable(),
-      status: z.nativeEnum(NewsletterStatus),
-      source: z.nativeEnum(NewsletterSource),
+      status: z.nativeEnum(NewsletterMailingListMemberStatus),
+      source: z.nativeEnum(NewsletterMailingListMemberSource),
       tags: z.array(z.string()),
       confirmedAt: z.string().nullable(),
       unsubscribedAt: z.string().nullable(),
@@ -155,9 +156,9 @@ export const subscriberPageSchema = z.object({
     SUBSCRIBED: z.number(),
     UNSUBSCRIBED: z.number(),
     BOUNCED: z.number(),
-  } satisfies Record<NewsletterStatus, z.ZodNumber>),
+  } satisfies Record<NewsletterMailingListMemberStatus, z.ZodNumber>),
 });
-export type SubscriberPage = z.infer<typeof subscriberPageSchema>;
+export type MailingListMemberPage = z.infer<typeof mailingListMemberPageSchema>;
 
 /** `POST /api/admin/newsletter/broadcast` with `mode: "preview"`. */
 export const audiencePreviewSchema = z.object({
@@ -181,7 +182,7 @@ export const leadPageSchema = z.object({
   leads: z.array(
     z.object({
       id: z.string(),
-      sourceCategory: z.string(),
+      sourceCategory: z.nativeEnum(LeadSource),
       companyName: z.string().nullable(),
       contactName: z.string(),
       contactEmail: z.string(),
@@ -196,6 +197,24 @@ export const leadPageSchema = z.object({
 });
 export type LeadRow = z.infer<typeof leadPageSchema>["leads"][number];
 
+/** The `persona` filter of `GET /api/admin/users`: users holding that profile. */
+export const userPersonaFilterSchema = z.enum(["EXPERT", "LEARNER"]);
+export type UserPersonaFilter = z.infer<typeof userPersonaFilterSchema>;
+
+/** The query the user directory sends to `GET /api/admin/users`. */
+export function userListSearchParams(filters: {
+  page: number;
+  search: string;
+  role: string | null;
+  persona: UserPersonaFilter | null;
+}): URLSearchParams {
+  const params = new URLSearchParams({ page: String(filters.page) });
+  if (filters.search) params.set("search", filters.search);
+  if (filters.role) params.set("role", filters.role);
+  if (filters.persona) params.set("persona", filters.persona);
+  return params;
+}
+
 /** One page of `GET /api/admin/users`. */
 export const userListPageSchema = z.object({
   users: z.array(
@@ -204,7 +223,7 @@ export const userListPageSchema = z.object({
       name: z.string().nullable(),
       email: z.string().nullable(),
       image: z.string().nullable(),
-      role: z.nativeEnum(UserRole).nullable(),
+      role: z.nativeEnum(PlatformRole).nullable(),
       onboardingCompleted: z.boolean().nullable(),
       createdAt: z.string(),
     }),

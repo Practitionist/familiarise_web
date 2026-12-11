@@ -117,12 +117,12 @@ const store: {
   payments: Map<string, Row>;
   disputes: Row[];
   refunds: Row[];
-  consultantEarnings: Row[];
+  expertEarnings: Row[];
 } = {
   payments: new Map(),
   disputes: [],
   refunds: [],
-  consultantEarnings: [],
+  expertEarnings: [],
 };
 
 function txStub() {
@@ -185,7 +185,7 @@ function txStub() {
       }),
       update: jest.fn(async () => ({})),
     },
-    consultantEarnings: {
+    expertEarnings: {
       updateMany: jest.fn(async () => ({ count: 0 })),
       findMany: jest.fn(async () => []),
     },
@@ -223,7 +223,7 @@ beforeEach(() => {
   store.payments.clear();
   store.disputes.length = 0;
   store.refunds.length = 0;
-  store.consultantEarnings.length = 0;
+  store.expertEarnings.length = 0;
 });
 
 describe("PM-4 — handleDisputeCreated pages when it can't link the dispute", () => {

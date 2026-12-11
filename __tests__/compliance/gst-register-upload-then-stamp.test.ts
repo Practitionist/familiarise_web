@@ -17,7 +17,7 @@ jest.mock("../../lib/storage/private-finance-object", () => ({
     mockUpload(a),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 // The export refuses to write without the platform's own supplier identity;
 // here it is configured, so the run proceeds.
@@ -138,7 +138,7 @@ it("stamps only the documents the uploaded file carries, not one issued in the p
         totalPaise: 11_800,
         consumerInvoice: {
           invoiceNumber: "INV-1",
-          supplyDate: n.issuedAt,
+          suppliedAt: n.issuedAt,
           placeOfSupply: "06",
           sacCode: "999293",
           paymentId: "p1",

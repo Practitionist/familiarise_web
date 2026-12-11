@@ -1,5 +1,6 @@
 import type { CollaboratorType } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
+import { OUTBOX_DRAINABLE, OUTBOX_OWED } from "@/lib/outbox/status";
 import {
   enqueueStreamRevocationRetries,
   intentNotBefore,
@@ -68,16 +69,16 @@ async function settleIntents(
 ): Promise<void> {
   if (userIds.length === 0 || !generation) return;
   try {
-    await prisma.streamRevocationRetry.updateMany({
+    await prisma.streamRevocationOutbox.updateMany({
       where: {
         erasureRequestId: null,
         kind,
         planId,
         userId: { in: userIds },
-        status: { in: ["PENDING", "FAILED"] },
+        status: { in: [...OUTBOX_DRAINABLE] },
         nextRetryAt: generation,
       },
-      data: { status: "SUCCEEDED", completedAt: new Date() },
+      data: { status: "SENT", completedAt: new Date() },
     });
   } catch (error) {
     // The rows stay owed; the sweep re-drives them and finds nothing left to remove.
@@ -96,15 +97,15 @@ async function settleSeatIntents(
 ): Promise<void> {
   if (seats.length === 0 || !generation) return;
   try {
-    await prisma.streamRevocationRetry.updateMany({
+    await prisma.streamRevocationOutbox.updateMany({
       where: {
         erasureRequestId: null,
         kind: "SEAT_ACCESS_REVOKE",
-        status: { in: ["PENDING", "FAILED"] },
+        status: { in: [...OUTBOX_DRAINABLE] },
         nextRetryAt: generation,
         OR: seats,
       },
-      data: { status: "SUCCEEDED", completedAt: new Date() },
+      data: { status: "SENT", completedAt: new Date() },
     });
   } catch (error) {
     // The rows stay owed; the sweep re-drives them and finds nothing left to remove.
@@ -199,20 +200,20 @@ const TERMINAL_BOOKING_STATUSES = new Set([
 const directPlanSelect = {
   select: {
     organizationId: true,
-    consultantProfile: { select: { userId: true } },
+    expertProfile: { select: { userId: true } },
   },
 } as const;
 
 const eventPlanSelect = {
   select: {
     organizationId: true,
-    consultantProfile: { select: { userId: true } },
+    expertProfile: { select: { userId: true } },
     collaborators: {
       where: {
         status: "ACCEPTED" as const,
-        consultantProfile: { deletedAt: null },
+        expertProfile: { deletedAt: null },
       },
-      select: { tier: true, consultantProfile: { select: { userId: true } } },
+      select: { tier: true, expertProfile: { select: { userId: true } } },
     },
   },
 } as const;
@@ -225,7 +226,7 @@ function loadSeatContext(appointmentId: string) {
     select: {
       deletedAt: true,
       organizationId: true,
-      occurrences: { select: { consultantProfileId: true } },
+      occurrences: { select: { expertProfileId: true } },
       webinar: {
         select: { id: true, status: true, webinarPlan: eventPlanSelect },
       },
@@ -233,14 +234,14 @@ function loadSeatContext(appointmentId: string) {
       consultation: {
         select: { status: true, consultationPlan: directPlanSelect },
       },
-      subscription: {
-        select: { status: true, subscriptionPlan: directPlanSelect },
+      mentorship: {
+        select: { status: true, mentorshipPlan: directPlanSelect },
       },
       trial: {
         select: {
           status: true,
-          consultantProfile: { select: { userId: true } },
-          subscriptionPlan: { select: { organizationId: true } },
+          expertProfile: { select: { userId: true } },
+          mentorshipPlan: { select: { organizationId: true } },
         },
       },
     },
@@ -270,15 +271,15 @@ function planStaffUserIds(
   const eventPlan = ctx.webinar?.webinarPlan ?? ctx.class?.classPlan;
   const ids = eventPlan
     ? [
-        eventPlan.consultantProfile?.userId,
+        eventPlan.expertProfile?.userId,
         ...eventPlan.collaborators
           .filter((c) => !opts.presentersOnly || c.tier === "PRESENTER")
-          .map((c) => c.consultantProfile.userId),
+          .map((c) => c.expertProfile.userId),
       ]
     : [
-        ctx.consultation?.consultationPlan.consultantProfile.userId ??
-          ctx.subscription?.subscriptionPlan.consultantProfile.userId ??
-          ctx.trial?.consultantProfile.userId,
+        ctx.consultation?.consultationPlan.expertProfile.userId ??
+          ctx.mentorship?.mentorshipPlan.expertProfile.userId ??
+          ctx.trial?.expertProfile.userId,
       ];
   return Array.from(new Set(ids.filter((id): id is string => Boolean(id))));
 }
@@ -292,13 +293,13 @@ async function seatStaffUserIds(ctx: SeatContext): Promise<Set<string>> {
   const hostProfileIds = Array.from(
     new Set(
       ctx.occurrences
-        .map((o) => o.consultantProfileId)
+        .map((o) => o.expertProfileId)
         .filter((id): id is string => Boolean(id)),
     ),
   );
   if (hostProfileIds.length > 0) {
     const hosts = await prisma.user.findMany({
-      where: { consultantProfileId: { in: hostProfileIds } },
+      where: { expertProfile: { id: { in: hostProfileIds } } },
       select: { id: true },
     });
     for (const host of hosts) staff.add(host.id);
@@ -309,8 +310,7 @@ async function seatStaffUserIds(ctx: SeatContext): Promise<Set<string>> {
 function seatOrganizationId(ctx: SeatContext): string | null {
   return bookingOrgId({
     consultationPlan: ctx.consultation?.consultationPlan,
-    subscriptionPlan:
-      ctx.subscription?.subscriptionPlan ?? ctx.trial?.subscriptionPlan,
+    mentorshipPlan: ctx.mentorship?.mentorshipPlan ?? ctx.trial?.mentorshipPlan,
     webinarPlan: ctx.webinar?.webinarPlan,
     classPlan: ctx.class?.classPlan,
     appointment: ctx,
@@ -322,7 +322,7 @@ function bookingStatusOf(ctx: SeatContext): string | null {
     ctx.webinar?.status ??
     ctx.class?.status ??
     ctx.consultation?.status ??
-    ctx.subscription?.status ??
+    ctx.mentorship?.status ??
     ctx.trial?.status ??
     null
   );
@@ -343,7 +343,7 @@ async function admittedSeatHolders(
     where: {
       appointmentId,
       ...(isGroupEvent ? paidParticipant() : liveParticipant()),
-      role: "CONSULTEE",
+      role: "LEARNER",
       userId: { in: userIds },
     },
     select: { userId: true },
@@ -469,13 +469,13 @@ async function loadSeatCursors(
   userIds: string[],
 ): Promise<SeatCursor[]> {
   try {
-    const rows = await prisma.streamRevocationRetry.findMany({
+    const rows = await prisma.streamRevocationOutbox.findMany({
       where: {
         erasureRequestId: null,
         kind: "SEAT_ACCESS_REVOKE",
         planId: appointmentId,
         userId: { in: userIds },
-        status: { not: "SUCCEEDED" },
+        status: { in: [...OUTBOX_OWED] },
       },
       select: { id: true, userId: true, resumeAfter: true, updatedAt: true },
     });
@@ -509,9 +509,9 @@ async function saveSeatCursors(
   await Promise.all(
     Array.from(byCursor, async ([resumeAfter, rows]) => {
       try {
-        await prisma.streamRevocationRetry.updateMany({
+        await prisma.streamRevocationOutbox.updateMany({
           where: {
-            status: { not: "SUCCEEDED" },
+            status: { in: [...OUTBOX_OWED] },
             OR: rows.map((r) => ({ id: r.id, updatedAt: r.updatedAt })),
           },
           data: { resumeAfter },
@@ -844,7 +844,7 @@ function seatTargets(
  * event channel, the host and presenter DMs, and every room the appointment
  * provisioned. Without the `generation` the ending transaction wrote, the
  * obligation is persisted before any lookup or vendor call; it is driven inside
- * the request's budget and `retry-moderation-enforcement` owns the rest. Never throws.
+ * the request's budget and `drain-vendor-revocations` owns the rest. Never throws.
  */
 export async function revokeEndedSeatAccess(
   appointmentId: string,
@@ -992,17 +992,17 @@ async function recordIntentFailure(
   generation: Date | null,
 ): Promise<void> {
   if (!generation) return;
-  await prisma.streamRevocationRetry
+  await prisma.streamRevocationOutbox
     .updateMany({
       where: {
         erasureRequestId: null,
         kind,
         planId,
         userId,
-        status: { in: ["PENDING", "FAILED"] },
+        status: { in: [...OUTBOX_DRAINABLE] },
         nextRetryAt: generation,
       },
-      data: { status: "FAILED", attempts: { increment: 1 }, lastError: error },
+      data: { status: "RETRY", attempts: { increment: 1 }, lastError: error },
     })
     .catch(() => undefined);
 }
@@ -1084,7 +1084,7 @@ export async function fenceSeatGrants(
     if (!ctx) return { verified: true, lost: [] };
     const [seatHolders, admitted, staff] = await Promise.all([
       prisma.appointmentParticipant.findMany({
-        where: { appointmentId, role: "CONSULTEE", userId: { in: ids } },
+        where: { appointmentId, role: "LEARNER", userId: { in: ids } },
         select: { userId: true },
       }),
       admittedSeatHolders(appointmentId, ctx, ids),
@@ -1123,11 +1123,11 @@ async function seatsWithoutOpenSeatIntent(
   refunded: RefundedSeat[],
 ): Promise<RefundedSeat[]> {
   if (refunded.length === 0) return refunded;
-  const owed = await prisma.streamRevocationRetry.findMany({
+  const owed = await prisma.streamRevocationOutbox.findMany({
     where: {
       erasureRequestId: null,
       kind: "SEAT_ACCESS_REVOKE",
-      status: { not: "SUCCEEDED" },
+      status: { in: [...OUTBOX_OWED] },
       OR: refunded.map((s) => ({ planId: s.appointmentId, userId: s.userId })),
     },
     select: { planId: true, userId: true },
@@ -1247,7 +1247,7 @@ async function isAcceptedCollaborator(
     where: {
       ...planWhere(ref),
       status: "ACCEPTED",
-      consultantProfile: { userId, deletedAt: null },
+      expertProfile: { userId, deletedAt: null },
     },
     select: { id: true },
   });
@@ -1306,7 +1306,7 @@ export async function persistCollaboratorRevocationInTx(
  * Ends the Stream access an ended collaboration no longer justifies. Without the
  * `generation` the ending transaction wrote, the obligation is persisted before
  * any lookup or vendor call. It is driven inside the request's budget and settles
- * only that generation; `retry-moderation-enforcement` owns the rest. Never throws.
+ * only that generation; `drain-vendor-revocations` owns the rest. Never throws.
  */
 export async function revokeCollaboratorAccess(
   ref: PlanRef,

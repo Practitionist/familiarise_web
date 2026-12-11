@@ -116,7 +116,7 @@ async function seedApprovedCheckoutWithCredit(
       code: `DBTIER-${randomUUID().slice(0, 8)}`,
       description: "db tier",
       discountType: "PERCENTAGE",
-      discountValue: 10,
+      percentBps: 1000,
       maxUses: 5,
       currentUses: status === "PENDING" ? 2 : 1,
     },
@@ -258,6 +258,26 @@ describe("an approval re-mint returns what the replaced order consumed", () => {
       select: { paymentStatus: true, discountCodeId: true },
     });
     expect(live).toEqual({ paymentStatus: "PENDING", discountCodeId: null });
+  }, 30_000);
+
+  it("re-mints a row recorded with another country as a sale in India", async () => {
+    const seeded = await seedApprovedCheckoutWithCredit("EXPIRED");
+    await prisma.payment.update({
+      where: { id: seeded.request.payment!.id },
+      data: { buyerCountry: "US" },
+    });
+
+    const outcome = await mintApprovalPaymentAfterCommit({
+      kind: "consultation",
+      id: seeded.request.consultationId!,
+    });
+
+    expect(outcome.status).not.toBe("mint_failed");
+    const live = await prisma.payment.findUniqueOrThrow({
+      where: { id: seeded.request.payment!.id },
+      select: { paymentStatus: true, buyerCountry: true },
+    });
+    expect(live).toEqual({ paymentStatus: "PENDING", buyerCountry: "IN" });
   }, 30_000);
 
   it("clears the welcome discount, so the buyer's one live welcome slot frees", async () => {

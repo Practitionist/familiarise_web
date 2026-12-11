@@ -58,7 +58,7 @@ jest.mock("../../lib/prisma", () => ({
     get moderationReport() {
       return mockModerationReport;
     },
-    get consultantReview() {
+    get expertReview() {
       return mockConsultantReview;
     },
     get membership() {
@@ -158,7 +158,7 @@ const disputeRow = (occurrence: Record<string, unknown>) => ({
   reason: "Service not rendered",
   paymentGateway: "RAZORPAY",
   paymentId: "pay-1",
-  dueBy: new Date("2026-10-12T00:00:00Z"),
+  dueAt: new Date("2026-10-12T00:00:00Z"),
   isChargeRefundable: true,
   evidence: null,
   evidenceSubmittedAt: null,
@@ -219,9 +219,9 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       async (fn: (tx: Record<string, unknown>) => Promise<unknown>) =>
         fn({
           moderationReport: mockModerationReport,
-          consultantReview: mockConsultantReview,
+          expertReview: mockConsultantReview,
           moderationAction: { create: jest.fn() },
-          consultantProfile: { update: jest.fn() },
+          expertProfile: { update: jest.fn() },
           user: mockUser,
           supportTicket: mockSupportTicket,
           supportCase: mockSupportCase,
@@ -299,7 +299,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
 
   test("POST /api/report enforces consultant or host OWNER/MAINTAINER gate on reviews and gives each reporter their own receipt", async () => {
     mockGetSession.mockResolvedValue({
-      user: { id: "outsider-user", role: "CONSULTEE" },
+      user: { id: "outsider-user", role: "LEARNER" },
     });
     mockConsultantReview.findFirst.mockResolvedValue({
       id: "rev-1",
@@ -307,8 +307,8 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       reviewDescription: "Unfair review",
       rating: 1,
       appointment: { organizationId: "org-1" },
-      consultantProfile: { userId: "consultant-user" },
-      consulteeProfile: { userId: "reviewer-user" },
+      expertProfile: { userId: "consultant-user" },
+      learnerProfile: { userId: "reviewer-user" },
     });
     mockMembership.findFirst.mockResolvedValue(null);
 
@@ -387,7 +387,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       session: { user: { id: "admin-1", role: "ADMIN" } },
     });
     mockConsultantReview.findUnique.mockResolvedValue({
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     });
     mockConsultantReview.updateMany.mockResolvedValue({ count: 0 });
 
@@ -477,19 +477,19 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         id: "disp-open-soon",
         paymentGateway: "RAZORPAY",
         status: "NEEDS_RESPONSE",
-        dueBy: new Date(nowMs + 2 * dayMs),
+        dueAt: new Date(nowMs + 2 * dayMs),
       },
       {
         id: "disp-warning-overdue",
         paymentGateway: "RAZORPAY",
         status: "WARNING_NEEDS_RESPONSE",
-        dueBy: new Date(nowMs - 2 * dayMs),
+        dueAt: new Date(nowMs - 2 * dayMs),
       },
       {
         id: "disp-review-overdue",
         paymentGateway: "RAZORPAY",
         status: "UNDER_REVIEW",
-        dueBy: new Date(nowMs - 2 * dayMs),
+        dueAt: new Date(nowMs - 2 * dayMs),
       },
     ];
 
@@ -509,13 +509,13 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         ) {
           return false;
         }
-        const dueByFilter = where.dueBy;
+        const dueByFilter = where.dueAt;
         if (
           dueByFilter &&
           typeof dueByFilter === "object" &&
           "lte" in dueByFilter &&
           dueByFilter.lte instanceof Date &&
-          item.dueBy.getTime() > dueByFilter.lte.getTime()
+          item.dueAt.getTime() > dueByFilter.lte.getTime()
         ) {
           return false;
         }
@@ -574,7 +574,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       membership: mockMembership,
       notificationOutbox: { upsert: jest.fn() },
       emailSuppression: { findUnique: jest.fn().mockResolvedValue(null) },
-      failedEmail: {
+      emailOutbox: {
         create: jest.fn().mockResolvedValue({ id: "staged-email" }),
       },
     };
@@ -630,7 +630,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       }),
     );
 
-    expect(tx.failedEmail.create).toHaveBeenCalledWith(
+    expect(tx.emailOutbox.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           recipient: "asha@example.com",
@@ -650,8 +650,8 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       reviewDescription: "Long history review",
       rating: 1,
       appointment: { organizationId: "org-1" },
-      consultantProfile: { userId: "consultant-user" },
-      consulteeProfile: { userId: "reviewer-user" },
+      expertProfile: { userId: "consultant-user" },
+      learnerProfile: { userId: "reviewer-user" },
     });
     mockMembership.findFirst.mockResolvedValue({ id: "mem-1" });
     mockModerationReport.findFirst.mockResolvedValue(null);
@@ -685,15 +685,15 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       session: {
         user: {
           id: "consultee-user-1",
-          role: "CONSULTEE",
-          consulteeProfileId: "consultee-profile-1",
+          role: "LEARNER",
+          learnerProfileId: "consultee-profile-1",
         },
       },
     });
     mockConsultantReview.findUnique.mockResolvedValue({
       id: "rev-1",
-      consulteeProfileId: "consultee-profile-1",
-      consultantProfileId: "cp-1",
+      learnerProfileId: "consultee-profile-1",
+      expertProfileId: "cp-1",
       deletedAt: new Date("2026-10-09T00:00:00Z"),
       removedBy: "AUTHOR",
     });
@@ -730,7 +730,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "consultee-user-1",
-        consulteeProfileId: "consultee-profile-1",
+        learnerProfileId: "consultee-profile-1",
       },
     });
     mockAppointment.findMany.mockResolvedValue([
@@ -743,11 +743,11 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         consultation: {
           consultationPlan: {
             title: "Reviewed Session",
-            consultantProfileId: "cp-1",
-            consultantProfile: { user: { name: "Expert One" } },
+            expertProfileId: "cp-1",
+            expertProfile: { user: { name: "Expert One" } },
           },
         },
-        subscription: null,
+        mentorship: null,
         trial: null,
         webinar: null,
         class: null,
@@ -762,11 +762,11 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         consultation: {
           consultationPlan: {
             title: "Unreviewed Session",
-            consultantProfileId: "cp-2",
-            consultantProfile: { user: { name: "Expert Two" } },
+            expertProfileId: "cp-2",
+            expertProfile: { user: { name: "Expert Two" } },
           },
         },
-        subscription: null,
+        mentorship: null,
         trial: null,
         webinar: null,
         class: null,
@@ -780,7 +780,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         reviewDescription: "Great!",
         ratingCause: null,
         isAnonymous: false,
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         track: "ONE_TO_ONE",
         ratingUnitId: null,
       },

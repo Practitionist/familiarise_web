@@ -53,7 +53,7 @@ const STALE_SLOT = {
   updatedAt: new Date("2026-05-01T00:00:00Z"),
   startsAt: new Date("2026-05-02T10:00:00Z"),
   endsAt: new Date("2026-05-02T11:00:00Z"),
-  appointment: { payment: [], consultation: null, subscription: null },
+  appointment: { payments: [], consultation: null, mentorship: null },
 };
 
 beforeEach(() => jest.clearAllMocks());
@@ -79,7 +79,7 @@ describe("#829 — cleanup release re-states the tentative + unpaid guards", () 
           // The parent-status guards ride alongside (wave 6); the money
           // predicate is what this pin protects.
           appointment: expect.objectContaining({
-            payment: { none: { paymentStatus: "SUCCEEDED" } },
+            payments: { none: { paymentStatus: "SUCCEEDED" } },
           }),
           // The from-set is the optimistic lock. UNVERIFIED belongs in it:
           // auto-complete stamps a past SCHEDULED slot UNVERIFIED without

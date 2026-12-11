@@ -24,10 +24,7 @@ function renderComposer() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <ProfileReviewComposer
-        consultantProfileId="cp-1"
-        consultantName="Hannah"
-      />
+      <ProfileReviewComposer expertProfileId="cp-1" consultantName="Hannah" />
     </QueryClientProvider>,
   );
 }
@@ -75,6 +72,6 @@ describe("ProfileReviewComposer session gate", () => {
     const { findByText } = renderComposer();
     expect(await findByText("Career consultation")).toBeTruthy();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(fetchMock.mock.calls[0][0]).toContain("consultantProfileId=cp-1");
+    expect(fetchMock.mock.calls[0][0]).toContain("expertProfileId=cp-1");
   });
 });

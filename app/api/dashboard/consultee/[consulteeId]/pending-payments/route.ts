@@ -17,6 +17,7 @@ import { readLapsedPayLinks } from "@/lib/data/lapsed-pay-links";
 import { readConsulteeFailedRefunds } from "@/lib/data/consultee-payments";
 import { payLinkHref, payablePaymentId } from "@/lib/payments/pay-link-href";
 import { returnsToBalanceOnBuyerCancel } from "@/lib/referrals/service";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * GET /api/dashboard/consultee/[consulteeId]/pending-payments
@@ -39,18 +40,18 @@ export async function GET(
 
     if (
       !isPrivileged(session.user.role) &&
-      session.user.consulteeProfileId !== consulteeId
+      session.user.learnerProfileId !== consulteeId
     ) {
       return forbiddenResponse("You can only access your own pending payments");
     }
 
     // Fetch consultee profile to get their userId
-    const consulteeProfile = await prisma.consulteeProfile.findUnique({
+    const learnerProfile = await prisma.learnerProfile.findUnique({
       where: { id: consulteeId },
       select: { id: true, userId: true },
     });
 
-    if (!consulteeProfile) {
+    if (!learnerProfile) {
       return NextResponse.json(
         { error: "Consultee profile not found" },
         { status: 404 },
@@ -74,7 +75,6 @@ export async function GET(
         id: true,
         paymentStatus: true,
         amountPaise: true,
-        currency: true,
         expiresAt: true,
       },
     } as const;
@@ -82,7 +82,7 @@ export async function GET(
     const planInclude = {
       select: {
         title: true,
-        consultantProfile: {
+        expertProfile: {
           select: {
             user: { select: { name: true } },
           },
@@ -125,20 +125,19 @@ export async function GET(
             select: {
               title: true,
               pricePaise: true,
-              priceCurrency: true,
-              consultantProfile: PROFILE_WITH_USER_SELECT,
+              expertProfile: PROFILE_WITH_USER_SELECT,
             },
           },
           // Cancel affordance keys on the Appointment record id
           // (POST /api/appointments/[appointmentId]/cancel); the frozen
           // charge rides the same appointment (#1182).
-          appointment: { select: { id: true, payment: frozenPaymentSelect } },
+          appointment: { select: { id: true, payments: frozenPaymentSelect } },
         },
         orderBy: { updatedAt: "desc" },
       }),
 
       // Source 2: Subscriptions with APPROVED_PENDING_PAYMENT status
-      prisma.subscription.findMany({
+      prisma.mentorship.findMany({
         relationLoadStrategy: "join",
         where: {
           requestedById: consulteeId,
@@ -149,12 +148,11 @@ export async function GET(
           id: true,
           updatedAt: true,
           pendingPaymentUrl: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               title: true,
               pricePaise: true,
-              priceCurrency: true,
-              consultantProfile: PROFILE_WITH_USER_SELECT,
+              expertProfile: PROFILE_WITH_USER_SELECT,
             },
           },
           // Any one appointment id suffices — the cancel route resolves
@@ -165,7 +163,7 @@ export async function GET(
           // (matching this surface's organizationId: null filter). #1554 —
           // one wrapper per subscription.
           appointment: {
-            select: { id: true, payment: frozenPaymentSelect },
+            select: { id: true, payments: frozenPaymentSelect },
           },
         },
         orderBy: { updatedAt: "desc" },
@@ -175,7 +173,7 @@ export async function GET(
       prisma.payment.findMany({
         relationLoadStrategy: "join",
         where: {
-          userId: consulteeProfile.userId,
+          userId: learnerProfile.userId,
           paymentStatus: "PENDING",
           ...personalOrgPin,
           OR: [
@@ -188,12 +186,9 @@ export async function GET(
             },
           ],
         },
-        // Explicit select: Payment.exchangeRateAtCheckout is a Decimal, which
-        // must not travel through a join-loaded read.
         select: {
           id: true,
           amountPaise: true,
-          currency: true,
           expiresAt: true,
           createdAt: true,
           creditUsages: {
@@ -210,8 +205,8 @@ export async function GET(
               consultation: {
                 select: { consultationPlan: planInclude },
               },
-              subscription: {
-                select: { subscriptionPlan: planInclude },
+              mentorship: {
+                select: { mentorshipPlan: planInclude },
               },
               webinar: {
                 select: { webinarPlan: planInclude },
@@ -231,7 +226,7 @@ export async function GET(
       prisma.trial.findMany({
         relationLoadStrategy: "join",
         where: {
-          consulteeProfileId: consulteeId,
+          learnerProfileId: consulteeId,
           status: TrialStatus.AWAITING_PAYMENT,
         },
         select: {
@@ -239,19 +234,18 @@ export async function GET(
           updatedAt: true,
           paymentDueAt: true,
           pendingPaymentUrl: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               title: true,
               trialPricePaise: true,
-              priceCurrency: true,
-              consultantProfile: PROFILE_WITH_USER_SELECT,
+              expertProfile: PROFILE_WITH_USER_SELECT,
             },
           },
           appointment: { select: { id: true } },
           // A paid trial owns its Payment directly (Trial.paymentId);
           // it holds the frozen charge the same way (#1182). Free trials
           // have none and keep quoting the plan's trial price.
-          payment: { select: { amountPaise: true, currency: true } },
+          payment: { select: { amountPaise: true } },
         },
         orderBy: { updatedAt: "desc" },
       }),
@@ -266,7 +260,7 @@ export async function GET(
         return [];
       }),
       // Same posture as the lapsed rows: informational, never blocking.
-      readConsulteeFailedRefunds(consulteeProfile.userId).catch(
+      readConsulteeFailedRefunds(learnerProfile.userId).catch(
         (err: unknown) => {
           Sentry.captureException(err, {
             tags: { subsystem: "dashboard", op: "failed-refunds" },
@@ -280,7 +274,7 @@ export async function GET(
     const approvalPendingItems = [
       ...pendingConsultations.map((consultation) => {
         // #1182 — frozen charge first; the plan is only the pre-mint quote.
-        const frozen = consultation.appointment?.payment[0];
+        const frozen = consultation.appointment?.payments[0];
         const expiresAt =
           frozen?.expiresAt ??
           new Date(
@@ -295,19 +289,16 @@ export async function GET(
           type: "consultation" as const,
           title: consultation.consultationPlan?.title || "Consultation",
           consultantName:
-            consultation.consultationPlan?.consultantProfile?.user?.name ||
+            consultation.consultationPlan?.expertProfile?.user?.name ||
             "Consultant",
           amountPaise:
             frozen?.amountPaise ??
             (consultation.consultationPlan?.pricePaise || 0),
-          currency:
-            (frozen?.currency ??
-              consultation.consultationPlan?.priceCurrency) ||
-            "INR",
+          currency: SETTLEMENT_CURRENCY,
           // #1775 P-1 — an order id resolves to our pay page.
           paymentUrl:
             payLinkHref({
-              paymentId: payablePaymentId(consultation.appointment?.payment),
+              paymentId: payablePaymentId(consultation.appointment?.payments),
               checkoutUrl: consultation.pendingPaymentUrl,
             }) ?? "",
           approvedAt: consultation.updatedAt.toISOString(),
@@ -318,7 +309,7 @@ export async function GET(
       }),
       ...pendingSubscriptions.map((subscription) => {
         // #1182 — frozen charge first; the plan is only the pre-mint quote.
-        const frozen = subscription.appointment?.payment[0];
+        const frozen = subscription.appointment?.payments[0];
         const expiresAt =
           frozen?.expiresAt ??
           new Date(
@@ -331,20 +322,17 @@ export async function GET(
           id: subscription.id,
           appointmentId: subscription.appointment?.id ?? null,
           type: "subscription" as const,
-          title: subscription.subscriptionPlan?.title || "Subscription",
+          title: subscription.mentorshipPlan?.title || "Subscription",
           consultantName:
-            subscription.subscriptionPlan?.consultantProfile?.user?.name ||
+            subscription.mentorshipPlan?.expertProfile?.user?.name ||
             "Consultant",
           amountPaise:
             frozen?.amountPaise ??
-            (subscription.subscriptionPlan?.pricePaise || 0),
-          currency:
-            (frozen?.currency ??
-              subscription.subscriptionPlan?.priceCurrency) ||
-            "INR",
+            (subscription.mentorshipPlan?.pricePaise || 0),
+          currency: SETTLEMENT_CURRENCY,
           paymentUrl:
             payLinkHref({
-              paymentId: payablePaymentId(subscription.appointment?.payment),
+              paymentId: payablePaymentId(subscription.appointment?.payments),
               checkoutUrl: subscription.pendingPaymentUrl,
             }) ?? "",
           approvedAt: subscription.updatedAt.toISOString(),
@@ -368,16 +356,13 @@ export async function GET(
           id: trial.id,
           appointmentId: trial.appointment?.id ?? null,
           type: "trial" as const,
-          title: `${trial.subscriptionPlan?.title ?? "Trial"} — trial`,
+          title: `${trial.mentorshipPlan?.title ?? "Trial"} — trial`,
           consultantName:
-            trial.subscriptionPlan?.consultantProfile?.user?.name ||
-            "Consultant",
+            trial.mentorshipPlan?.expertProfile?.user?.name || "Consultant",
           amountPaise:
             frozen?.amountPaise ??
-            Number(trial.subscriptionPlan?.trialPricePaise ?? 0),
-          currency:
-            (frozen?.currency ?? trial.subscriptionPlan?.priceCurrency) ||
-            "INR",
+            Number(trial.mentorshipPlan?.trialPricePaise ?? 0),
+          currency: SETTLEMENT_CURRENCY,
           paymentUrl: trial.pendingPaymentUrl || "",
           approvedAt: trial.updatedAt.toISOString(),
           expiresAt: expiresAt.toISOString(),
@@ -393,20 +378,23 @@ export async function GET(
       const apt = payment.appointment;
       const planTitle =
         apt?.consultation?.consultationPlan?.title ??
-        apt?.subscription?.subscriptionPlan?.title ??
+        apt?.mentorship?.mentorshipPlan?.title ??
         apt?.webinar?.webinarPlan?.title ??
         apt?.class?.classPlan?.title ??
         "Payment";
       const consultantName =
-        apt?.consultation?.consultationPlan?.consultantProfile?.user?.name ??
-        apt?.subscription?.subscriptionPlan?.consultantProfile?.user?.name ??
-        apt?.webinar?.webinarPlan?.consultantProfile?.user?.name ??
-        apt?.class?.classPlan?.consultantProfile?.user?.name ??
+        apt?.consultation?.consultationPlan?.expertProfile?.user?.name ??
+        apt?.mentorship?.mentorshipPlan?.expertProfile?.user?.name ??
+        apt?.webinar?.webinarPlan?.expertProfile?.user?.name ??
+        apt?.class?.classPlan?.expertProfile?.user?.name ??
         "Consultant";
+      // The wire label keeps "subscription" for a MENTORSHIP booking.
       const type =
-        (apt?.appointmentType?.toLowerCase() as
-          "consultation" | "subscription" | "webinar" | "class") ||
-        "consultation";
+        apt?.appointmentType === "MENTORSHIP"
+          ? ("subscription" as const)
+          : (apt?.appointmentType?.toLowerCase() as
+              "consultation" | "webinar" | "class" | undefined) ||
+            "consultation";
 
       // Gateway-pending payments expire based on expiresAt or default to 30 min from creation
       const expiresAt =
@@ -420,7 +408,7 @@ export async function GET(
         title: planTitle,
         consultantName,
         amountPaise: payment.amountPaise,
-        currency: payment.currency,
+        currency: SETTLEMENT_CURRENCY,
         referralCreditPaise: payment.creditUsages
           .filter((u) => returnsToBalanceOnBuyerCancel(u.credit, readAt))
           .reduce((sum, u) => sum + Number(u.amountPaise), 0),

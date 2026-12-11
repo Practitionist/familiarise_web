@@ -14,7 +14,7 @@ jest.mock("@/lib/prisma", () => ({
 }));
 jest.mock("@/lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
-    session: { user: { id: "learner-user", role: "CONSULTEE" } },
+    session: { user: { id: "learner-user", role: "LEARNER" } },
   }),
 }));
 jest.mock("@/lib/booking/reschedule-side", () => ({
@@ -71,7 +71,7 @@ beforeEach(() => {
   mockFindFirst.mockResolvedValue({
     id: "req-1",
     initiatedById: "expert-user",
-    initiatorRole: "CONSULTANT",
+    initiatorRole: "EXPERT",
     appointment: { trial: { id: "trial-1" } },
   });
 });

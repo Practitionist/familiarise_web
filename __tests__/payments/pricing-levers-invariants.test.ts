@@ -60,15 +60,22 @@ describe("pricing levers invariants", () => {
           : null;
       const discount =
         modifier === "percent-code"
-          ? { discountType: "PERCENTAGE" as const, discountValue: 25 }
+          ? {
+              discountType: "PERCENTAGE" as const,
+              percentBps: 2500,
+              amountPaise: null,
+            }
           : modifier === "fixed-code"
-            ? { discountType: "FIXED_AMOUNT" as const, discountValue: 30_000 }
+            ? {
+                discountType: "FIXED_AMOUNT" as const,
+                percentBps: null,
+                amountPaise: 30_000,
+              }
             : null;
       const creditCapBps = rail.fundsPromo ? rail.platformBps : 0;
 
       const d = await deriveCheckoutAmount({
         basePaise: list,
-        buyerCountry: "IN",
         gstRegime: regime,
         discount,
         welcomeDiscount: welcome,
@@ -119,7 +126,7 @@ describe("pricing levers invariants", () => {
         discountPercent: discount?.discountType === "PERCENTAGE" ? 0.25 : 0,
         discountAmount:
           discount?.discountType === "FIXED_AMOUNT"
-            ? discount.discountValue
+            ? (discount.amountPaise ?? undefined)
             : undefined,
         creditsApplied: creditsPaise,
         welcomeDiscount: welcome,
@@ -158,7 +165,7 @@ describe("pricing levers invariants", () => {
     async (_name, row, spends) => {
       const updateMany = jest.fn(async () => ({ count: 1 }));
       const tx = {
-        consultantFeeWaiver: {
+        expertFeeWaiver: {
           findFirst: async () => ({ id: "w_1" }),
           updateMany,
         },
@@ -210,7 +217,6 @@ describe("pricing levers invariants", () => {
   it("prices the ₹1,000 marketplace referral order of the decision record", async () => {
     const d = await deriveCheckoutAmount({
       basePaise: 100_000,
-      buyerCountry: "IN",
       gstRegime: "REGISTERED",
       welcomeDiscount: { bps: 2000, maxPaise: 50_000, minOrderPaise: 0 },
       creditCapBps: 2000,

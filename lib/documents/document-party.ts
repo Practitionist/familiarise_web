@@ -15,7 +15,7 @@ import { documentDates, type DocumentDates } from "./document-dates";
 
 export type DocumentPartyRole = "learner" | "expert";
 
-export type DocumentBookingKind = "CONSULTATION" | "SUBSCRIPTION" | "TRIAL";
+export type DocumentBookingKind = "CONSULTATION" | "MENTORSHIP" | "TRIAL";
 
 interface PartyPerson {
   userId: string;
@@ -33,6 +33,8 @@ export interface DocumentBooking extends DocumentDates {
   terminalAt: Date | null;
   /** Paid and accepted: uploads open only from here. */
   confirmed: boolean;
+  /** The learner's or the expert's account has been erased. */
+  partyErased: boolean;
   learner: PartyPerson;
   expert: PartyPerson;
 }
@@ -60,7 +62,11 @@ const CONFIRMED_TRIAL_STATUSES: readonly TrialStatus[] = [
 ];
 
 const personSelect = {
-  select: { id: true, userId: true, user: { select: { name: true } } },
+  select: {
+    id: true,
+    userId: true,
+    user: { select: { name: true, erasedAt: true } },
+  },
 } as const;
 
 /** Live sessions: not deleted, cancelled or rescheduled away. */
@@ -80,11 +86,11 @@ export const documentBookingSelect = {
       updatedAt: true,
       requestedBy: personSelect,
       consultationPlan: {
-        select: { title: true, consultantProfile: personSelect },
+        select: { title: true, expertProfile: personSelect },
       },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
       status: true,
       cancelledAt: true,
@@ -93,11 +99,11 @@ export const documentBookingSelect = {
       schedulingPeriodStartsAt: true,
       schedulingTimezone: true,
       requestedBy: personSelect,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
           durationInMonths: true,
-          consultantProfile: personSelect,
+          expertProfile: personSelect,
         },
       },
     },
@@ -106,9 +112,9 @@ export const documentBookingSelect = {
     select: {
       status: true,
       updatedAt: true,
-      consulteeProfile: personSelect,
-      consultantProfile: personSelect,
-      subscriptionPlan: { select: { title: true } },
+      learnerProfile: personSelect,
+      expertProfile: personSelect,
+      mentorshipPlan: { select: { title: true } },
     },
   },
   occurrences: {
@@ -130,11 +136,24 @@ export type DocumentBookingRow = Prisma.AppointmentGetPayload<{
   select: typeof documentBookingSelect;
 }>;
 
+export interface DocumentPartyProfile {
+  id: string;
+  userId: string;
+  user: { name: string; erasedAt: Date | null };
+}
+
 function person(
-  profile: { id: string; userId: string; user: { name: string } } | null,
-): PartyPerson | null {
+  profile: DocumentPartyProfile | null,
+): { person: PartyPerson; erased: boolean } | null {
   return profile
-    ? { userId: profile.userId, profileId: profile.id, name: profile.user.name }
+    ? {
+        person: {
+          userId: profile.userId,
+          profileId: profile.id,
+          name: profile.user.name,
+        },
+        erased: profile.user.erasedAt !== null,
+      }
     : null;
 }
 
@@ -152,7 +171,7 @@ export function toDocumentBooking(
   if (row.consultation) {
     const c = row.consultation;
     const learner = person(c.requestedBy);
-    const expert = person(c.consultationPlan.consultantProfile);
+    const expert = person(c.consultationPlan.expertProfile);
     if (!learner || !expert) return null;
     const terminal = TERMINAL_REQUEST_STATUSES.includes(c.status);
     core = {
@@ -163,42 +182,45 @@ export function toDocumentBooking(
         ? (c.cancelledAt ?? terminalHistoryAt ?? c.updatedAt)
         : null,
       confirmed: CONFIRMED_REQUEST_STATUSES.includes(c.status),
-      learner,
-      expert,
+      learner: learner.person,
+      expert: expert.person,
+      partyErased: learner.erased || expert.erased,
       activeUntil: null,
     };
-  } else if (row.subscription) {
-    const s = row.subscription;
+  } else if (row.mentorship) {
+    const s = row.mentorship;
     const learner = person(s.requestedBy);
-    const expert = person(s.subscriptionPlan.consultantProfile);
+    const expert = person(s.mentorshipPlan.expertProfile);
     if (!learner || !expert) return null;
     const terminal = TERMINAL_REQUEST_STATUSES.includes(s.status);
     core = {
-      kind: "SUBSCRIPTION",
-      title: s.subscriptionPlan.title,
+      kind: "MENTORSHIP",
+      title: s.mentorshipPlan.title,
       terminal,
       terminalAt: terminal
         ? (s.cancelledAt ?? terminalHistoryAt ?? s.updatedAt)
         : null,
       confirmed: CONFIRMED_REQUEST_STATUSES.includes(s.status),
-      learner,
-      expert,
+      learner: learner.person,
+      expert: expert.person,
+      partyErased: learner.erased || expert.erased,
       activeUntil: subscriptionPlanEnd(s),
     };
   } else if (row.trial) {
     const t = row.trial;
-    const learner = person(t.consulteeProfile);
-    const expert = person(t.consultantProfile);
+    const learner = person(t.learnerProfile);
+    const expert = person(t.expertProfile);
     if (!learner || !expert) return null;
     const terminal = TERMINAL_TRIAL_STATUSES.includes(t.status);
     core = {
       kind: "TRIAL",
-      title: t.subscriptionPlan.title,
+      title: t.mentorshipPlan.title,
       terminal,
       terminalAt: terminal ? (terminalHistoryAt ?? t.updatedAt) : null,
       confirmed: CONFIRMED_TRIAL_STATUSES.includes(t.status),
-      learner,
-      expert,
+      learner: learner.person,
+      expert: expert.person,
+      partyErased: learner.erased || expert.erased,
       activeUntil: null,
     };
   } else {
@@ -233,14 +255,14 @@ export function documentPartyWhere(
     OR: [
       { consultation: { requestedBy: ownsProfile } },
       {
-        consultation: { consultationPlan: { consultantProfile: ownsProfile } },
+        consultation: { consultationPlan: { expertProfile: ownsProfile } },
       },
-      { subscription: { requestedBy: ownsProfile } },
+      { mentorship: { requestedBy: ownsProfile } },
       {
-        subscription: { subscriptionPlan: { consultantProfile: ownsProfile } },
+        mentorship: { mentorshipPlan: { expertProfile: ownsProfile } },
       },
-      { trial: { consulteeProfile: ownsProfile } },
-      { trial: { consultantProfile: ownsProfile } },
+      { trial: { learnerProfile: ownsProfile } },
+      { trial: { expertProfile: ownsProfile } },
     ],
   };
 }
@@ -274,12 +296,19 @@ export async function resolveDocumentParty(
 }
 
 export type DocumentWriteRefusal =
-  "APPOINTMENT_TERMINAL" | "BOOKING_NOT_CONFIRMED" | "UPLOAD_WINDOW_CLOSED";
+  | "DOCUMENTS_CLOSED"
+  | "APPOINTMENT_TERMINAL"
+  | "BOOKING_NOT_CONFIRMED"
+  | "UPLOAD_WINDOW_CLOSED";
 
 /** Why the booking refuses new uploads, reviews and replies, or null when it accepts them. */
 export function documentWriteRefusal(
-  booking: Pick<DocumentBooking, "terminal" | "confirmed" | "uploadWindowOpen">,
+  booking: Pick<
+    DocumentBooking,
+    "partyErased" | "terminal" | "confirmed" | "uploadWindowOpen"
+  >,
 ): DocumentWriteRefusal | null {
+  if (booking.partyErased) return "DOCUMENTS_CLOSED";
   if (booking.terminal) return "APPOINTMENT_TERMINAL";
   if (!booking.confirmed) return "BOOKING_NOT_CONFIRMED";
   if (!booking.uploadWindowOpen) return "UPLOAD_WINDOW_CLOSED";

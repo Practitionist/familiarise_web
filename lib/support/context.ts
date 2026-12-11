@@ -103,9 +103,10 @@ export async function buildSupportContext(
           completionStatus: true,
         },
       },
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", amountPaise: { gt: 0 } },
         select: { id: true, amountPaise: true },
+        orderBy: { createdAt: "asc" },
         take: 1,
       },
       // The caller's own live learner seat: it decides which ended sessions they may report on.
@@ -116,21 +117,21 @@ export async function buildSupportContext(
       consultation: {
         select: {
           consultationPlan: {
-            select: { title: true, consultantProfile: USER_ID },
+            select: { title: true, expertProfile: USER_ID },
           },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
-          subscriptionPlan: {
-            select: { title: true, consultantProfile: USER_ID },
+          mentorshipPlan: {
+            select: { title: true, expertProfile: USER_ID },
           },
         },
       },
       // A paid trial's expert is its plan's author, as `sessionHostUserIds` reads it.
       trial: {
         select: {
-          subscriptionPlan: { select: { consultantProfile: USER_ID } },
+          mentorshipPlan: { select: { expertProfile: USER_ID } },
         },
       },
       // #1580 C-P1-3 — an ACCEPTED collaborator is on the provider side too,
@@ -140,7 +141,7 @@ export async function buildSupportContext(
           webinarPlan: {
             select: {
               title: true,
-              consultantProfile: USER_ID,
+              expertProfile: USER_ID,
               collaborators: HOST_PERIODS,
             },
           },
@@ -151,7 +152,7 @@ export async function buildSupportContext(
           classPlan: {
             select: {
               title: true,
-              consultantProfile: USER_ID,
+              expertProfile: USER_ID,
               collaborators: HOST_PERIODS,
             },
           },
@@ -280,7 +281,7 @@ export async function buildSupportContext(
       select: { role: true },
     });
     isOrgOperator =
-      !!membership && hasOrgPermission(membership.role, "operations.read");
+      !!membership && hasOrgPermission(membership, "operations.read");
   }
 
   // #1852 — an attendee of a group session talks to support about THEIR
@@ -304,13 +305,13 @@ export async function buildSupportContext(
     reportOccurrenceId:
       reportSessions.length === 1 ? reportSessions[0].id : null,
     refundPctIfCancelledNow,
-    paymentId: appt.payment[0]?.id ?? null,
+    paymentId: appt.payments[0]?.id ?? null,
     // moneyResultExtensions has already converted the BigInt column → number paise.
-    paymentAmountPaise: appt.payment[0]?.amountPaise ?? null,
+    paymentAmountPaise: appt.payments[0]?.amountPaise ?? null,
     hasRecording: !!recording,
     planTitle:
       appt.consultation?.consultationPlan?.title ??
-      appt.subscription?.subscriptionPlan?.title ??
+      appt.mentorship?.mentorshipPlan?.title ??
       appt.webinar?.webinarPlan?.title ??
       appt.class?.classPlan?.title ??
       null,

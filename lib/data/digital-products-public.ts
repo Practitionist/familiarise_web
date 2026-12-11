@@ -61,7 +61,7 @@ export interface PublicProductFile {
 /** Who sells a product: its expert, or the organisation that owns it. */
 export interface ProductSeller {
   kind: "expert" | "organization";
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   name: string | null;
   image: string | null;
@@ -80,7 +80,7 @@ export interface PublicProduct extends Omit<PublicProductCard, "rating"> {
 }
 
 const SELLER_SELECT = {
-  consultantProfile: {
+  expertProfile: {
     select: {
       id: true,
       headline: true,
@@ -105,16 +105,16 @@ type SellerRow = Prisma.DigitalProductGetPayload<{
 }>;
 
 /** The seller a buyer sees; null for a row with no owner. */
-function sellerOf({ consultantProfile, organization }: SellerRow) {
-  if (consultantProfile) {
+function sellerOf({ expertProfile, organization }: SellerRow) {
+  if (expertProfile) {
     return {
       kind: "expert",
-      consultantProfileId: consultantProfile.id,
+      expertProfileId: expertProfile.id,
       organizationId: null,
-      name: consultantProfile.user.name,
-      image: consultantProfile.user.image,
-      headline: consultantProfile.headline,
-      href: `/explore/experts/${consultantProfile.id}`,
+      name: expertProfile.user.name,
+      image: expertProfile.user.image,
+      headline: expertProfile.headline,
+      href: `/explore/experts/${expertProfile.id}`,
     } satisfies ProductSeller;
   }
   if (!organization) return null;
@@ -125,7 +125,7 @@ function sellerOf({ consultantProfile, organization }: SellerRow) {
     organization.deletedAt === null;
   return {
     kind: "organization",
-    consultantProfileId: null,
+    expertProfileId: null,
     organizationId: organization.id,
     name: organization.name,
     image: organization.brandingProfile?.logo ?? null,
@@ -209,13 +209,13 @@ async function readProductCards(
 /** The expert's products on sale, newest first; never an organisation's. */
 export const getConsultantDigitalProducts = cache(
   (consultantProfileId: string): Promise<PublicProductCard[]> =>
-    readProductCards({ consultantProfileId }),
+    readProductCards({ expertProfileId: consultantProfileId }),
 );
 
 /** The organisation's own products on sale, newest first. */
 export const getOrganizationDigitalProducts = cache(
   (organizationId: string): Promise<PublicProductCard[]> =>
-    readProductCards({ organizationId, consultantProfileId: null }),
+    readProductCards({ organizationId, expertProfileId: null }),
 );
 
 export interface PublicProductListItem extends PublicProductCard {
@@ -285,12 +285,9 @@ async function fetchPublicProductsPage(
 ): Promise<StoredProductsPage> {
   // A topic is its expert's field, so an organisation's product lists only without one.
   const seller: Prisma.DigitalProductWhereInput = domainId
-    ? { consultantProfile: { deletedAt: null, domainId } }
+    ? { expertProfile: { deletedAt: null, domainId } }
     : {
-        OR: [
-          { consultantProfile: { deletedAt: null } },
-          { consultantProfileId: null },
-        ],
+        OR: [{ expertProfile: { deletedAt: null } }, { expertProfileId: null }],
       };
   const search: Prisma.DigitalProductWhereInput[] = query.q
     ? [
@@ -299,7 +296,7 @@ async function fetchPublicProductsPage(
             { title: { contains: query.q, mode: "insensitive" } },
             { subtitle: { contains: query.q, mode: "insensitive" } },
             {
-              consultantProfile: {
+              expertProfile: {
                 user: { name: { contains: query.q, mode: "insensitive" } },
               },
             },
@@ -346,13 +343,13 @@ async function fetchPublicProductsPage(
     items: rows.flatMap(
       ({
         _count,
-        consultantProfile,
+        expertProfile,
         organization,
         publishedAt,
         priceChanges,
         ...row
       }) => {
-        const seller = sellerOf({ consultantProfile, organization });
+        const seller = sellerOf({ expertProfile, organization });
         return seller
           ? {
               ...row,
@@ -416,7 +413,7 @@ export interface ProductTopic {
 export const listProductTopics = unstable_cache(
   async (): Promise<ProductTopic[]> => {
     // One row per selling expert with a database count, so no product is left out.
-    const experts = await prisma.consultantProfile.findMany({
+    const experts = await prisma.expertProfile.findMany({
       relationLoadStrategy: "join",
       where: {
         deletedAt: null,
@@ -492,9 +489,8 @@ function findProductPage(where: Prisma.DigitalProductWhereInput) {
 async function toPublicProduct(
   row: NonNullable<Awaited<ReturnType<typeof findProductPage>>>,
 ): Promise<PublicProduct | null> {
-  const { consultantProfile, organization, assets, priceChanges, ...product } =
-    row;
-  const creator = sellerOf({ consultantProfile, organization });
+  const { expertProfile, organization, assets, priceChanges, ...product } = row;
+  const creator = sellerOf({ expertProfile, organization });
   if (!creator) return null;
   const nameOf = await lineageDisplayNames(prisma, assets);
   return {

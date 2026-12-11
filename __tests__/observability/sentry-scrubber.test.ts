@@ -198,7 +198,7 @@ describe("scrubSentrySpan (#1916, #1926)", () => {
         "culture.timezone": "Asia/Kolkata",
         "http.query": "code=999999",
         authorization: "Bearer secret_jwt",
-        "user.role": "CONSULTEE",
+        "user.role": "LEARNER",
       },
     };
 
@@ -211,7 +211,7 @@ describe("scrubSentrySpan (#1916, #1926)", () => {
     expect(scrubbed.attributes).toEqual({
       "http.query": "code=%5Bredacted%5D",
       authorization: "[redacted]",
-      "user.role": "CONSULTEE",
+      "user.role": "LEARNER",
     });
   });
 });

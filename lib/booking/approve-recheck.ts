@@ -24,15 +24,13 @@ export async function assertHeldTimesStillFree(
       },
       occurrences: {
         where: { completionStatus: "SCHEDULED", deletedAt: null },
-        select: { startsAt: true, endsAt: true, consultantProfileId: true },
+        select: { startsAt: true, endsAt: true, expertProfileId: true },
       },
     },
   });
-  const host = appointment?.participants.find((p) => p.role === "CONSULTANT");
+  const host = appointment?.participants.find((p) => p.role === "EXPERT");
   if (!appointment || !host) return;
-  const consultee = appointment.participants.find(
-    (p) => p.role === "CONSULTEE",
-  );
+  const consultee = appointment.participants.find((p) => p.role === "LEARNER");
   const slots = appointment.occurrences.flatMap((o) => {
     const starts: Date[] = [];
     for (
@@ -51,7 +49,7 @@ export async function assertHeldTimesStillFree(
     [appointmentId],
     consultee?.userId,
     undefined,
-    appointment.occurrences[0]?.consultantProfileId ?? undefined,
+    appointment.occurrences[0]?.expertProfileId ?? undefined,
   );
   if (!recheck.isValid) {
     throw new BookingRuleError("SCHEDULE_CONFLICT", HELD_TIME_TAKEN);

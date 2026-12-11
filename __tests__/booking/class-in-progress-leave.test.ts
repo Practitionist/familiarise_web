@@ -37,12 +37,15 @@ function weekly(firstStartMs: number): LedgerOccurrence[] {
   });
 }
 
-function fakeTx(occurrences: LedgerOccurrence[], retimeBy: Date | null = null) {
+function fakeTx(
+  occurrences: LedgerOccurrence[],
+  retimeDeadlineAt: Date | null = null,
+) {
   return {
     class: {
       findUnique: jest.fn(async () => ({
         classPlan: { refundWindowHours: 24 },
-        retimeBy,
+        retimeDeadlineAt,
         appointment: { id: "appt-class" },
       })),
     },
@@ -126,9 +129,9 @@ describe("a next session the host moved inside the window", () => {
     weekly(12 * HOUR).map((o, i) =>
       i === 0 ? { ...o, movedAt: new Date(NOW.getTime() - DAY) } : o,
     );
-  const leave = (retimeBy: Date | null) =>
+  const leave = (retimeDeadlineAt: Date | null) =>
     planSelfLeave(
-      fakeTx(movedSoon(), retimeBy),
+      fakeTx(movedSoon(), retimeDeadlineAt),
       "class",
       "cls-1",
       seat,

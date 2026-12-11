@@ -100,7 +100,7 @@ const member = (over: Partial<TeamMember> = {}): TeamMember => ({
   status: "ACCEPTED",
   revenueShareBps: 1500,
   expiresAt: null,
-  consultantProfile: { id: "profile-3", user: { name: "Arjun", image: null } },
+  expertProfile: { id: "profile-3", user: { name: "Arjun", image: null } },
   ...over,
 });
 
@@ -124,7 +124,7 @@ const invitation = (
     language: null,
     level: null,
     webinars: [],
-    consultantProfile: {
+    expertProfile: {
       id: "profile-1",
       user: { name: "Hannah", image: null },
     },
@@ -415,7 +415,7 @@ it("an invite is found by keyboard, reviewed with a rupee example, then sent as 
   );
   await waitFor(() => expect(writes()).toHaveLength(1));
   expect(inviteCollaboratorSchemas.webinar.parse(writes()[0].body)).toEqual({
-    consultantProfileId: "profile-2",
+    expertProfileId: "profile-2",
     role: "CO_HOST",
     sharePercent: 25,
   });

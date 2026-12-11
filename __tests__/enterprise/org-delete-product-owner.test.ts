@@ -42,7 +42,7 @@ type Org = { id: string; slug: string; status: string; deletedAt: Date | null };
 type Product = {
   id: string;
   organizationId: string | null;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   status: string;
   pricePaise: number;
 };
@@ -128,7 +128,7 @@ const mockDb = {
     // The foreign key sets the product's organisation to NULL; the owner CHECK then refuses an ownerless row.
     delete: async ({ where }: { where: { id: string } }) => {
       for (const p of world.products) {
-        if (p.organizationId === where.id && p.consultantProfileId === null) {
+        if (p.organizationId === where.id && p.expertProfileId === null) {
           throw new Error(
             'new row for relation "DigitalProduct" violates check constraint "digital_product_one_owner"',
           );
@@ -159,6 +159,7 @@ const mockDb = {
   payment: { count: async () => 0 },
   overageEvent: { count: async () => 0 },
   meeting: { findMany: async () => [] },
+  $executeRaw: jest.fn(async (..._args: unknown[]) => 0),
   orgAuditLog: {
     create: jest.fn(async () => ({})),
     deleteMany: jest.fn(async () => ({ count: 0 })),
@@ -204,7 +205,7 @@ function product(overrides: Partial<Product>): Product {
   return {
     id: "dp_1",
     organizationId: "org_1",
-    consultantProfileId: null,
+    expertProfileId: null,
     status: "DRAFT",
     pricePaise: 50_000,
     ...overrides,
@@ -320,5 +321,17 @@ describe("DELETE /api/organizations/[orgId] for an organisation that owns produc
 
     expect(res.status).toBe(204);
     expect(world.orgs).toHaveLength(0);
+  });
+
+  it("opens the audit-log purge flag in the transaction before it deletes the shell's audit rows", async () => {
+    await del();
+
+    const [strings] = mockDb.$executeRaw.mock.calls[0] as unknown as [string[]];
+    expect(strings.join("?")).toContain(
+      "set_config('familiarise.org_audit_purge', 'on', true)",
+    );
+    expect(mockDb.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      mockDb.orgAuditLog.deleteMany.mock.invocationCallOrder[0],
+    );
   });
 });

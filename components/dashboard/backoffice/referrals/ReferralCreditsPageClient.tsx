@@ -59,6 +59,9 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import { HeldReferralsPanel } from "./HeldReferralsPanel";
 
+// Random v4, not newId(): an idempotency key.
+const newIdempotencyKey = () => crypto.randomUUID();
+
 const CREDIT_SOURCES = [
   "REFERRAL_BONUS",
   "REFEREE_BONUS",
@@ -121,13 +124,13 @@ interface CreditsResponse {
 
 interface FeeWaiverItem {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   reason: "REFERRED_EXPERT" | "REFERRING_EXPERT" | "FOUNDING_EXPERT";
   sessionsRemaining: number;
   expiresAt: string;
   referralId: string | null;
   createdAt: string;
-  consultantProfile: {
+  expertProfile: {
     id: string;
     userId: string;
     user: {
@@ -154,7 +157,7 @@ interface WaiversResponse {
 interface ReferralProgramConfigData {
   id: string;
   isActive: boolean;
-  paused: boolean;
+  isPaused: boolean;
   monthlyBudgetPaise: number;
   currentPeriod: string;
   currentMonthSpentPaise: number;
@@ -413,10 +416,10 @@ const FEE_WAIVER_COLUMNS: ResponsiveColumn<FeeWaiverItem>[] = [
     cell: (w) => (
       <div className="min-w-0">
         <p className="truncate font-medium">
-          {w.consultantProfile.user.name || "Unnamed consultant"}
+          {w.expertProfile.user.name || "Unnamed consultant"}
         </p>
         <p className="truncate text-xs text-muted-foreground">
-          {w.consultantProfile.user.email || w.consultantProfile.userId}
+          {w.expertProfile.user.email || w.expertProfile.userId}
         </p>
       </div>
     ),
@@ -467,14 +470,14 @@ function IssueGoodwillCreditDialog({
   const [expiresAt, setExpiresAt] = useState("");
   const [reason, setReason] = useState("");
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
-    crypto.randomUUID(),
+    newIdempotencyKey(),
   );
   const [hasUncertainFailure, setHasUncertainFailure] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const rotateKeyIfCertain = () => {
     if (!hasUncertainFailure) {
-      setIdempotencyKey(crypto.randomUUID());
+      setIdempotencyKey(newIdempotencyKey());
     }
   };
 
@@ -485,7 +488,7 @@ function IssueGoodwillCreditDialog({
     setExpiresAt("");
     setReason("");
     setHasUncertainFailure(false);
-    setIdempotencyKey(crypto.randomUUID());
+    setIdempotencyKey(newIdempotencyKey());
     setError(null);
   };
 
@@ -515,7 +518,7 @@ function IssueGoodwillCreditDialog({
           setHasUncertainFailure(true);
         } else {
           setHasUncertainFailure(false);
-          setIdempotencyKey(crypto.randomUUID());
+          setIdempotencyKey(newIdempotencyKey());
         }
         throw new Error(
           (json as { error?: string }).error ?? "Failed to issue credit",
@@ -1226,9 +1229,9 @@ function RevokeFeeWaiverDialog({
             </strong>{" "}
             for{" "}
             <strong className="text-foreground">
-              {waiver.consultantProfile.user.email ||
-                waiver.consultantProfile.user.name ||
-                waiver.consultantProfile.userId}
+              {waiver.expertProfile.user.email ||
+                waiver.expertProfile.user.name ||
+                waiver.expertProfile.userId}
             </strong>
             .
           </p>
@@ -1720,7 +1723,7 @@ function ProgramEconomicsTabPanel({
 
   useEffect(() => {
     if (!cfg) return;
-    setPaused(cfg.paused);
+    setPaused(cfg.isPaused);
     setMonthlyBudgetINR(String(cfg.monthlyBudgetPaise / 100));
     setReferrerRewardINR(String(cfg.referrerRewardPaise / 100));
     setDiscountBps(String(cfg.discountBps));
@@ -1732,7 +1735,7 @@ function ProgramEconomicsTabPanel({
   const updateConfigMutation = useMutation({
     mutationFn: async (payload: {
       expectedVersion: number;
-      paused: boolean;
+      isPaused: boolean;
       monthlyBudgetPaise: number;
       referrerRewardPaise: number;
       discountBps: number;
@@ -1808,7 +1811,7 @@ function ProgramEconomicsTabPanel({
 
     updateConfigMutation.mutate({
       expectedVersion: cfg.version,
-      paused,
+      isPaused: paused,
       monthlyBudgetPaise,
       referrerRewardPaise,
       discountBps: parsedDiscountBps,
@@ -1837,8 +1840,8 @@ function ProgramEconomicsTabPanel({
             </div>
             {cfg && (
               <StatusBadge
-                label={cfg.paused ? "PAUSED" : "ACTIVE"}
-                tone={cfg.paused ? "warning" : "success"}
+                label={cfg.isPaused ? "PAUSED" : "ACTIVE"}
+                tone={cfg.isPaused ? "warning" : "success"}
               />
             )}
           </div>

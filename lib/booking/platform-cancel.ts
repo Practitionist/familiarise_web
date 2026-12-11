@@ -65,7 +65,7 @@ export async function platformCancelCharges(
     where: { id: appointmentId },
     select: {
       consultationId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       webinarId: true,
       classId: true,
     },
@@ -90,7 +90,7 @@ export async function platformCancelCharges(
   const ctx = await resolveBookingRefundContext({
     appointmentId,
     consultationId: appointment.consultationId,
-    subscriptionId: appointment.subscriptionId,
+    mentorshipId: appointment.mentorshipId,
   });
   if (!ctx.paidPayment) return [];
   const committed = await committedSupportPaiseByPayment(prisma, [

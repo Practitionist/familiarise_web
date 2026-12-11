@@ -33,16 +33,16 @@ export async function classSeat() {
   const host = await seedHost();
   const cls = await seedClassUnderWay(host, CLASS);
   const bought = await seatClassBuyer(cls, CLASS);
-  await prisma.consultantEarnings.create({
+  await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: bought.paymentId,
-      grossAmount: BigInt(CLASS.price),
+      grossAmountPaise: BigInt(CLASS.price),
       platformFeePaise: BigInt(160_000),
-      consultantSharePaise: BigInt(640_000),
+      expertSharePaise: BigInt(640_000),
       cycleOrdinal: 0,
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   return { host, cls, ...bought };
@@ -365,7 +365,7 @@ async function deleteParticipant(
 
 /** The learner leaves the class, or takes its exit, bound to the terms the dialog showed. */
 export async function learnerLeaves(seat: ClassSeat, exit = false) {
-  const profile = await prisma.consulteeProfile.findFirstOrThrow({
+  const profile = await prisma.learnerProfile.findFirstOrThrow({
     where: { userId: seat.userId },
     select: { id: true },
   });
@@ -379,9 +379,9 @@ export async function learnerLeaves(seat: ClassSeat, exit = false) {
     seat,
     {
       id: seat.userId,
-      role: "CONSULTEE",
-      consulteeProfileId: profile.id,
-      consultantProfileId: null,
+      role: "LEARNER",
+      learnerProfileId: profile.id,
+      expertProfileId: null,
       name: "Learner",
     },
     { exit, body },
@@ -395,8 +395,8 @@ export function organiserRemoves(seat: ClassSeat) {
     {
       id: seat.host.userId,
       role: "CONSULTANT",
-      consultantProfileId: seat.host.consultantProfileId,
-      consulteeProfileId: null,
+      expertProfileId: seat.host.expertProfileId,
+      learnerProfileId: null,
       name: "Host",
     },
     {},

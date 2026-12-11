@@ -74,7 +74,7 @@ const mockPrisma = {
     findMany: jest.fn(async () => [{ id: "m1", streamCallId: "occurrence-1" }]),
     findFirst: jest.fn(async () => null),
   },
-  streamRevocationRetry: {
+  streamRevocationOutbox: {
     updateMany: jest.fn(async () => ({ count: 0 })),
     createMany: jest.fn(async () => ({ count: 1 })),
     findMany: jest.fn(async () => []),
@@ -93,19 +93,19 @@ import { redriveAccessRevocation } from "../../lib/stream/access-revocation";
 const webinarContext = {
   deletedAt: null,
   organizationId: null,
-  occurrences: [{ consultantProfileId: "cp-host" }],
+  occurrences: [{ expertProfileId: "cp-host" }],
   webinar: {
     id: "w1",
     status: "SCHEDULED",
     webinarPlan: {
       organizationId: null,
-      consultantProfile: { userId: "host-1" },
+      expertProfile: { userId: "host-1" },
       collaborators: [],
     },
   },
   class: null,
   consultation: null,
-  subscription: null,
+  mentorship: null,
   trial: null,
 };
 
@@ -153,7 +153,7 @@ describe("join when the post-grant seat check fails", () => {
       error: "We could not confirm your booking. Please try again.",
       code: "SEAT_UNVERIFIED",
     });
-    expect(mockPrisma.streamRevocationRetry.createMany).toHaveBeenCalledWith(
+    expect(mockPrisma.streamRevocationOutbox.createMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: [
           expect.objectContaining({
@@ -178,7 +178,7 @@ describe("join when the post-grant seat check fails", () => {
     const res = await join();
 
     expect(res.status).toBe(200);
-    expect(mockPrisma.streamRevocationRetry.createMany).toHaveBeenCalledWith(
+    expect(mockPrisma.streamRevocationOutbox.createMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: [expect.objectContaining({ userId: "host-1" })],
       }),
@@ -228,7 +228,7 @@ describe("join when the post-grant seat check fails", () => {
       update_members: [{ user_id: "attendee-1", role: "call_member" }],
     });
     // The seat check could not be read, so the grant is left to the sweep as a durable intent.
-    expect(mockPrisma.streamRevocationRetry.createMany).toHaveBeenCalledWith(
+    expect(mockPrisma.streamRevocationOutbox.createMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: [
           expect.objectContaining({

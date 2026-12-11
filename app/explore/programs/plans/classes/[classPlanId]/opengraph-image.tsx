@@ -23,6 +23,6 @@ export default async function ClassShareImage({
   return renderEventPlanShareImage({
     kind: "class",
     title: visible?.title ?? null,
-    host: visible?.consultantProfile?.user?.name ?? null,
+    host: visible?.expertProfile?.user?.name ?? null,
   });
 }

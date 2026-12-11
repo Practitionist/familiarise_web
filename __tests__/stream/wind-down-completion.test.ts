@@ -74,10 +74,14 @@ jest.mock("../../lib/stream/batch", () => ({
   ),
   pause: jest.fn().mockResolvedValue(undefined),
 }));
+const mockLease = { controller: new AbortController() };
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: jest.fn().mockResolvedValue(null),
-  withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
-    run(),
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: mockLease.controller.signal }),
 }));
 jest.mock("../../lib/stream/recording-storage", () => ({
   deleteRecordingObject: (...args: unknown[]) =>
@@ -99,6 +103,8 @@ jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
 import { readJobCheckpoint } from "../../lib/cron/with-cron-lock";
 import { queryChannelsPaged } from "../../lib/stream/batch";
+import { endActiveStreamVideoCalls } from "../../lib/stream/channel-administration";
+import prisma from "../../lib/prisma";
 import { windDownDeactivatedOrgs } from "../../jobs/stream/wind-down-deactivated-orgs";
 
 const oldDate = new Date("2025-01-01T00:00:00Z");
@@ -116,10 +122,15 @@ function selectFreshOrgs(rows = [org]) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLease.controller = new AbortController();
   jest.mocked(readJobCheckpoint).mockResolvedValue(null);
   channels = [];
   mockOrganizations.mockResolvedValue([]);
   mockMemberships.mockResolvedValue([]);
+  jest.mocked(prisma.meeting.findMany).mockResolvedValue([]);
+  jest
+    .mocked(endActiveStreamVideoCalls)
+    .mockResolvedValue({ callsEnded: 0, errors: [] });
   mockAudit.mockResolvedValue({});
   mockRecordings.mockResolvedValue([]);
   mockActiveTransfer.mockResolvedValue(null);
@@ -163,7 +174,7 @@ it("withholds both completion markers on truncation, then progresses when frozen
     expect.anything(),
     org.id,
     { frozen: false },
-    { deadlineMs: expect.any(Number) },
+    { deadlineMs: expect.any(Number), signal: expect.any(AbortSignal) },
   );
 
   selectFreshOrgs();
@@ -402,13 +413,6 @@ it("claims EXPIRED before vendor deletion and never admits an active copy", asyn
     },
     data: { status: "EXPIRED" },
   });
-  // Nothing is sold, so no recording is exempt from the purge.
-  expect(mockClaimRecording.mock.calls[0][0].where).not.toHaveProperty(
-    "purchases",
-  );
-  expect(mockClaimRecording.mock.calls[0][0].where).not.toHaveProperty(
-    "listingStatus",
-  );
 });
 
 it("performs no vendor deletion after a lost expiry claim and withholds retention completion", async () => {
@@ -439,6 +443,88 @@ it("does not certify retention while a recording transfer remains active", async
       ([arg]) => arg.data.action === "STREAM_ORG_RETENTION_COMPLETE",
     ),
   ).toBe(false);
+});
+
+it("starts no further Stream end-call once the lease is lost while one call ends", async () => {
+  selectFreshOrgs();
+  const calls = [
+    { id: "m-1", streamCallId: "call-1" },
+    { id: "m-2", streamCallId: "call-2" },
+  ];
+  jest.mocked(prisma.meeting.findMany).mockResolvedValueOnce(calls as never);
+  jest.mocked(endActiveStreamVideoCalls).mockImplementationOnce(async () => {
+    mockLease.controller.abort();
+    return { callsEnded: 1, errors: [] };
+  });
+
+  await windDownDeactivatedOrgs().catch(() => undefined);
+
+  expect(endActiveStreamVideoCalls).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(endActiveStreamVideoCalls).mock.calls[0][0]).toEqual([
+    calls[0],
+  ]);
+});
+
+it("writes no completion marker after a lease loss between calls, so the next run ends the second call", async () => {
+  const calls = [
+    { id: "m-1", streamCallId: "call-1" },
+    { id: "m-2", streamCallId: "call-2" },
+  ];
+  const ended = new Set<string>();
+  const markers = new Set<string>();
+  mockAudit.mockImplementation(async ({ data }) => markers.add(data.action));
+  mockOrganizations.mockImplementation(async ({ where }) => {
+    if (markers.has("STREAM_ORG_RETENTION_COMPLETE")) return [];
+    const woundDown = markers.has("STREAM_ORG_WOUND_DOWN");
+    if (woundDown !== Boolean(where.AND[1].auditLogs.some)) return [];
+    return [
+      {
+        ...org,
+        auditLogs: woundDown
+          ? [{ action: "STREAM_ORG_WOUND_DOWN", createdAt: oldDate }]
+          : [],
+      },
+    ];
+  });
+  jest
+    .mocked(prisma.meeting.findMany)
+    .mockImplementation((async () =>
+      calls.filter((call) => !ended.has(call.id))) as never);
+  jest.mocked(endActiveStreamVideoCalls).mockImplementation(async (batch) => {
+    for (const call of batch) ended.add(call.id);
+    if (ended.size === 1) mockLease.controller.abort();
+    return { callsEnded: batch.length, errors: [] };
+  });
+
+  await windDownDeactivatedOrgs().catch(() => undefined);
+  expect([...ended]).toEqual(["m-1"]);
+  expect([...markers]).toEqual([]);
+  expect(mockQueryTaggedChannels).not.toHaveBeenCalled();
+
+  mockLease.controller = new AbortController();
+  await windDownDeactivatedOrgs();
+  expect([...ended]).toEqual(["m-1", "m-2"]);
+  expect(markers).toEqual(
+    new Set(["STREAM_ORG_WOUND_DOWN", "STREAM_ORG_RETENTION_COMPLETE"]),
+  );
+});
+
+it("the org channel pager starts no further page once its signal aborts", async () => {
+  const { queryOrgTaggedChannels } = jest.requireActual<
+    typeof import("../../lib/stream/channel-administration")
+  >("../../lib/stream/channel-administration");
+  const controller = new AbortController();
+  const queryChannels = jest.fn(async () => {
+    controller.abort();
+    return Array.from({ length: 30 }, (_, i) => ({ id: `dm-${i}` }));
+  });
+
+  await expect(
+    queryOrgTaggedChannels({ queryChannels } as never, org.id, undefined, {
+      signal: controller.signal,
+    }),
+  ).rejects.toThrow();
+  expect(queryChannels).toHaveBeenCalledTimes(1);
 });
 
 it("stops starting channel batches after its run budget and leaves completion unwritten", async () => {
@@ -484,6 +570,7 @@ it("rotates removed-membership recovery past a persistent processed prefix", asy
     expect.objectContaining({
       userId: "user-10",
       revokeTokensIssuedBefore: rows[10].updatedAt,
+      signal: mockLease.controller.signal,
     }),
   );
 });

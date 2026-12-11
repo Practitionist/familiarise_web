@@ -3,6 +3,7 @@
  * Approve, reject, or get details of specific payouts
  */
 
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
@@ -42,7 +43,15 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Payout not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ payout });
+    return NextResponse.json({
+      payout: {
+        ...withSettlementCurrency(payout),
+        earnings: payout.earnings.map((earning) => ({
+          ...withSettlementCurrency(earning),
+          payment: withSettlementCurrency(earning.payment),
+        })),
+      },
+    });
   } catch (error) {
     console.error("Error fetching payout:", error);
     Sentry.captureException(
@@ -81,9 +90,9 @@ export const POST = withOpsAction(
     mode: "gateway",
     target: ({ params }) => ({ kind: "ConsultantPayout", id: params.id }),
     run: async ({ params, body, actor }) => {
-      const payout = await prisma.consultantPayout.findUnique({
+      const payout = await prisma.expertPayout.findUnique({
         where: { id: params.id },
-        select: { status: true, kind: true, amount: true },
+        select: { status: true, isInstant: true, amountPaise: true },
       });
       if (!payout) {
         throw new OpsRefusal("PAYOUT_NOT_FOUND", "Payout not found.", 404);
@@ -147,8 +156,8 @@ export const POST = withOpsAction(
         target: { kind: "ConsultantPayout", id: params.id },
         before: {
           status: payout.status,
-          kind: payout.kind,
-          amountPaise: Number(payout.amount),
+          isInstant: payout.isInstant,
+          amountPaise: Number(payout.amountPaise),
         },
         after: { payoutStatus: status },
         response: {

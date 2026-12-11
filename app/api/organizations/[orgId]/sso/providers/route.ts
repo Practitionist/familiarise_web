@@ -11,7 +11,6 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
-import { randomUUID } from "crypto";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -35,6 +34,7 @@ import {
   encryptSecretPayload,
   isEncryptionKeyUsable,
 } from "@/lib/sso/secret-crypto";
+import { newId } from "@/lib/ids/new-id";
 
 export async function GET(
   _req: NextRequest,
@@ -145,7 +145,7 @@ export async function POST(
 
       const created = await tx.ssoProvider.create({
         data: {
-          id: randomUUID(),
+          id: newId(),
           providerId,
           issuer: body.issuer,
           domain: storedDomain,

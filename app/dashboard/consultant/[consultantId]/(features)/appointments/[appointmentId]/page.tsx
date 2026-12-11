@@ -47,16 +47,16 @@ export default async function AppointmentDetailPage({
   // been overtaken by this render.
   const { appointment } = detail;
   const planOwnerIds = [
-    appointment.consultation?.consultationPlan?.consultantProfile?.id,
-    appointment.subscription?.subscriptionPlan?.consultantProfile?.id,
-    appointment.webinar?.webinarPlan?.consultantProfile?.id,
-    appointment.class?.classPlan?.consultantProfile?.id,
-    appointment.trial?.subscriptionPlan?.consultantProfile?.id,
+    appointment.consultation?.consultationPlan?.expertProfile?.id,
+    appointment.mentorship?.mentorshipPlan?.expertProfile?.id,
+    appointment.webinar?.webinarPlan?.expertProfile?.id,
+    appointment.class?.classPlan?.expertProfile?.id,
+    appointment.trial?.mentorshipPlan?.expertProfile?.id,
     ...(appointment.webinar?.webinarPlan?.collaborators ?? []).map(
-      (c) => c.consultantProfile?.id,
+      (c) => c.expertProfile?.id,
     ),
     ...(appointment.class?.classPlan?.collaborators ?? []).map(
-      (c) => c.consultantProfile?.id,
+      (c) => c.expertProfile?.id,
     ),
   ];
   if (!planOwnerIds.includes(consultantId)) notFound();

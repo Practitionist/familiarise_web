@@ -36,7 +36,7 @@ export async function firstLiveOccurrenceId(
 export async function recordExpertCustomerRelationship(
   tx: Tx,
   row: {
-    consultantProfileId: string;
+    expertProfileId: string;
     buyerUserId: string;
     source: PaymentAttributionSource;
     firstPaymentId: string;
@@ -57,7 +57,7 @@ export async function recordExpertCustomerRelationship(
  */
 export async function recordReferralCapture(
   tx: Tx,
-  input: { paymentId: string; consultantProfileId: string; now?: Date },
+  input: { paymentId: string; expertProfileId: string; now?: Date },
 ): Promise<void> {
   const now = input.now ?? new Date();
   const payment = await tx.payment.findUnique({
@@ -74,8 +74,8 @@ export async function recordReferralCapture(
     },
   });
   if (payment?.paymentStatus !== "SUCCEEDED") return;
-  const consultant = await tx.consultantProfile.findUnique({
-    where: { id: input.consultantProfileId },
+  const consultant = await tx.expertProfile.findUnique({
+    where: { id: input.expertProfileId },
     select: { userId: true },
   });
   if (!consultant || consultant.userId === payment.userId) return;
@@ -84,7 +84,7 @@ export async function recordReferralCapture(
   const cashPaise = payment.legs.reduce((sum, l) => sum + l.amountPaise, 0);
   if (cashPaise > 0) {
     await recordExpertCustomerRelationship(tx, {
-      consultantProfileId: input.consultantProfileId,
+      expertProfileId: input.expertProfileId,
       buyerUserId: payment.userId,
       source: payment.attributionSource ?? "MARKETPLACE",
       firstPaymentId: payment.id,
@@ -123,7 +123,7 @@ export async function recordReferralCapture(
           status: "SIGNED_UP",
           signedUpAt: { gte: windowStart },
         },
-        data: { ...qualifying, qualifyingAction: "first_paid_booking" },
+        data: { ...qualifying, qualifyingAction: "FIRST_PAID_BOOKING" },
       });
       if (claimed.count === 1) {
         await recordBudgetSpend(tx, payment.welcomeDiscountPaise ?? 0, now);
@@ -155,7 +155,6 @@ export async function recordReferralCapture(
                 userId: referral.referralCode.userId,
                 amountPaise: cfg.referrerRewardPaise,
                 remainingAmountPaise: cfg.referrerRewardPaise,
-                currency: "INR",
                 source: "REFERRAL_BONUS",
                 referralId: referral.id,
                 state: "PENDING",
@@ -177,7 +176,7 @@ export async function recordReferralCapture(
         signedUpAt: { gte: windowStart },
         referralCode: { userId: { not: payment.userId } },
       },
-      data: { ...qualifying, qualifyingAction: "first_paid_booking_received" },
+      data: { ...qualifying, qualifyingAction: "FIRST_PAID_BOOKING_RECEIVED" },
     });
   }
 }
@@ -191,16 +190,16 @@ export async function recordReferralCaptureInSavepoint(
   input: {
     paymentId: string;
     /** Resolved inside the savepoint so a lookup fault cannot fail the capture. */
-    consultantProfileId: () => Promise<string | null | undefined>;
+    expertProfileId: () => Promise<string | null | undefined>;
   },
 ): Promise<void> {
   await tx.$executeRaw`SAVEPOINT sp_referral_capture`;
   try {
-    const consultantProfileId = await input.consultantProfileId();
+    const consultantProfileId = await input.expertProfileId();
     if (consultantProfileId) {
       await recordReferralCapture(tx, {
         paymentId: input.paymentId,
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
       });
     }
     await tx.$executeRaw`RELEASE SAVEPOINT sp_referral_capture`;

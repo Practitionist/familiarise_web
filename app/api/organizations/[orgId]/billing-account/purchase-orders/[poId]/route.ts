@@ -13,8 +13,10 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { CalendarDaySchema } from "@/schemas/calendar-day";
 import { HttpsUrlSchema } from "@/schemas/url";
 import prisma from "@/lib/prisma";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
@@ -33,8 +35,8 @@ const PoStatusSchema = z.enum(["ACTIVE", "CLOSED", "CANCELLED"]);
 const PatchBodySchema = z
   .object({
     status: PoStatusSchema.optional(),
-    poDate: z.coerce.date().optional(),
-    validUntil: z.coerce.date().nullable().optional(),
+    poDate: CalendarDaySchema.optional(),
+    validUntil: CalendarDaySchema.nullable().optional(),
     totalAmountPaise: z.coerce.number().int().min(0).optional(),
     remainingAmountPaise: z.coerce.number().int().min(0).optional(),
     uploadedDocUrl: HttpsUrlSchema.nullable().optional(),
@@ -108,7 +110,7 @@ export async function GET(
       { status: 404 },
     );
   }
-  return NextResponse.json({ purchaseOrder: po });
+  return NextResponse.json({ purchaseOrder: withSettlementCurrency(po) });
 }
 
 async function authorizePurchaseOrderMutation(
@@ -255,7 +257,9 @@ export async function PATCH(
       // updateMany returns no row — re-read in-tx for the response body.
       return tx.purchaseOrder.findUniqueOrThrow({ where: { id: poId } });
     });
-    return NextResponse.json({ purchaseOrder: updated });
+    return NextResponse.json({
+      purchaseOrder: withSettlementCurrency(updated),
+    });
   } catch (err) {
     return handlePurchaseOrderError(err);
   }

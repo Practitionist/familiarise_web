@@ -1,5 +1,5 @@
 import type {
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   Prisma,
   ScheduleType,
 } from "@prisma/client";
@@ -49,13 +49,13 @@ export const FIRST_RUN_PROFILE_SELECT = {
       availabilityWindowsWeekly: true,
       availabilityWindowsCustom: true,
       consultationPlans: { where: oneOnOnePlanDiscoverableWhere() },
-      subscriptionPlans: { where: oneOnOnePlanDiscoverableWhere() },
+      mentorshipPlans: { where: oneOnOnePlanDiscoverableWhere() },
       webinarPlans: { where: eventPlanDiscoverableWhere() },
       classPlans: { where: eventPlanDiscoverableWhere() },
       digitalProducts: { where: { status: "PUBLISHED" } },
     },
   },
-} satisfies Prisma.ConsultantProfileSelect;
+} satisfies Prisma.ExpertProfileSelect;
 
 export const FIRST_RUN_USER_SELECT = {
   image: true,
@@ -67,7 +67,7 @@ export interface FirstRunRow {
   description: string | null;
   headline: string | null;
   experience: number | null;
-  verificationStatus: ConsultantVerificationStatus;
+  verificationStatus: ExpertVerificationStatus;
   scheduleType: ScheduleType;
   taxInfo: {
     panLast4: string | null;
@@ -82,7 +82,7 @@ export interface FirstRunRow {
     availabilityWindowsWeekly: number;
     availabilityWindowsCustom: number;
     consultationPlans: number;
-    subscriptionPlans: number;
+    mentorshipPlans: number;
     webinarPlans: number;
     classPlans: number;
     digitalProducts: number;
@@ -116,13 +116,13 @@ export function readFirstRunSteps(
         : c.availabilityWindowsCustom > 0,
     hasPublishedOffering:
       c.consultationPlans +
-        c.subscriptionPlans +
+        c.mentorshipPlans +
         c.webinarPlans +
         c.classPlans +
         c.digitalProducts >
       0,
     payout: payoutRequirements({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       taxInfo: row.taxInfo,
       defaultAccount: row.payoutAccounts[0] ?? null,
       earningsCount: 0,

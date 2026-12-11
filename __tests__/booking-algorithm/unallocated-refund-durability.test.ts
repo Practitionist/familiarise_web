@@ -53,13 +53,13 @@ const row = (id: string) => ({
     ? null
     : { id: `a-${id}`, organizationId: null, occurrences: [] },
   requestedBy: { user: { id: "buyer", name: "Buyer" } },
-  subscriptionPlan: {
+  mentorshipPlan: {
     title: "Plan",
-    consultantProfile: { id: "expert", user: { id: "expert", name: "Expert" } },
+    expertProfile: { id: "expert", user: { id: "expert", name: "Expert" } },
   },
   consultationPlan: {
     title: "Plan",
-    consultantProfile: { user: { name: "Expert" } },
+    expertProfile: { user: { name: "Expert" } },
   },
 });
 
@@ -72,7 +72,7 @@ jest.mock("@/lib/booking/event-waitlist", () => ({
   hasLapsedEventWaitlist: jest.fn(async () => false),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/prisma", () => {
   const db = {
@@ -121,20 +121,20 @@ jest.mock("../../lib/prisma", () => {
       }),
     },
     // The week-reminder scan sizes its consultant rotation first.
-    consultantProfile: {
+    expertProfile: {
       count: jest.fn().mockResolvedValue(0),
       findMany: jest.fn().mockResolvedValue([]),
     },
-    subscription: {
+    mentorship: {
       findMany: jest.fn(
         async ({
           where,
           take,
           select,
         }: {
-          where: Prisma.SubscriptionWhereInput;
+          where: Prisma.MentorshipWhereInput;
           take?: number;
-          select?: Prisma.SubscriptionSelect;
+          select?: Prisma.MentorshipSelect;
         }) => {
           const whereText = JSON.stringify(where);
           const partialMarkerQuery = whereText.includes(
@@ -194,7 +194,7 @@ jest.mock("../../lib/prisma", () => {
     },
     refund: { findMany: jest.fn(async () => []) },
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-    consultantEarnings: { findMany: jest.fn(async () => []) },
+    expertEarnings: { findMany: jest.fn(async () => []) },
     organizationEarnings: { findMany: jest.fn(async () => []) },
     appointment: { findMany: jest.fn(async () => []) },
     appointmentOccurrence: {
@@ -226,14 +226,14 @@ jest.mock("../../lib/prisma", () => {
         return paymentRows(ids);
       }
       if (
-        query.text.includes('a."subscriptionId"') &&
+        query.text.includes('a."mentorshipId"') &&
         !query.text.includes('p."refundOwedKey" IS NULL')
       ) {
         const ids = mockDue.get(String(query.values[0])) ?? [];
         return paymentRows(ids);
       }
       if (typeof limit !== "number") throw new Error("missing query bound");
-      const ids = query.text.includes('JOIN "Subscription"')
+      const ids = query.text.includes('JOIN "Mentorship"')
         ? mockLegacy.filter((id) => !mockMarkers.has(id))
         : (mockDue.get(String(query.values[0])) ?? []);
       return ids.slice(0, limit).map((id) => ({ id }));
@@ -400,14 +400,14 @@ it("keeps stale approved subscriptions with no appointment in the expiry cohort"
 
   expect(mockExpired.has(subscriptionId)).toBe(true);
   expect(mockHistory).toEqual([subscriptionId]);
-  const approvedCohort = (prisma.subscription.findMany as jest.Mock).mock.calls
+  const approvedCohort = (prisma.mentorship.findMany as jest.Mock).mock.calls
     .map(([args]) => args)
     .find(
       (args) =>
         JSON.stringify(args.where).includes('"status":"APPROVED"') &&
         JSON.stringify(args.where).includes('"refundOwedPaise":{"not":null}') &&
         JSON.stringify(args.where).includes(
-          '"NOT":{"appointment":{"payment":{"some"',
+          '"NOT":{"appointment":{"payments":{"some"',
         ),
     );
   expect(approvedCohort.where.AND).toEqual(
@@ -415,7 +415,7 @@ it("keeps stale approved subscriptions with no appointment in the expiry cohort"
       expect.objectContaining({
         NOT: {
           appointment: {
-            payment: {
+            payments: {
               some: expect.any(Object),
             },
           },
@@ -851,8 +851,8 @@ it("the admin door reads and drives an already-persisted marker without restampi
     expect.objectContaining({
       where: expect.objectContaining({
         appointment: expect.objectContaining({
-          subscriptionId: "sub-1",
-          subscription: { status: "EXPIRED" },
+          mentorshipId: "sub-1",
+          mentorship: { status: "EXPIRED" },
         }),
       }),
     }),

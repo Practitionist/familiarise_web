@@ -1,3 +1,4 @@
+import { MeetingEndReason } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import type { PrismaLike } from "@/lib/prisma";
 import {
@@ -13,7 +14,6 @@ import {
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
 import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
-import type { MeetingEndReason } from "@/lib/meetings/end-reasons";
 
 export interface ReconciliationResult {
   processed: number;
@@ -74,7 +74,10 @@ async function resolveOrphanedSessionEnd(
   const fallbackEndedAt = roomEndOf(session);
   if (!isStreamConfigured()) {
     result.streamNotFound++;
-    return { endedAt: fallbackEndedAt, endedReason: "stream_not_configured" };
+    return {
+      endedAt: fallbackEndedAt,
+      endedReason: MeetingEndReason.STREAM_NOT_CONFIGURED,
+    };
   }
 
   try {
@@ -95,7 +98,7 @@ async function resolveOrphanedSessionEnd(
       result.reconciled++;
       return {
         endedAt: new Date(response.call.ended_at),
-        endedReason: "reconciled",
+        endedReason: MeetingEndReason.RECONCILED,
         sessionId,
       };
     }
@@ -104,7 +107,7 @@ async function resolveOrphanedSessionEnd(
       result.reconciled++;
       return {
         endedAt: new Date(callSession.ended_at),
-        endedReason: "reconciled",
+        endedReason: MeetingEndReason.RECONCILED,
         sessionId,
       };
     }
@@ -118,7 +121,7 @@ async function resolveOrphanedSessionEnd(
     result.reconciled++;
     return {
       endedAt: fallbackEndedAt,
-      endedReason: "reconciled_no_end",
+      endedReason: MeetingEndReason.RECONCILED_NO_END,
       sessionId,
     };
   } catch (streamError) {
@@ -132,7 +135,10 @@ async function resolveOrphanedSessionEnd(
         ? streamError.message
         : JSON.stringify(streamError),
     );
-    return { endedAt: fallbackEndedAt, endedReason: "stream_not_found" };
+    return {
+      endedAt: fallbackEndedAt,
+      endedReason: MeetingEndReason.STREAM_NOT_FOUND,
+    };
   }
 }
 

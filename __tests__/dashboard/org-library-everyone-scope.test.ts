@@ -90,12 +90,16 @@ describe.each(READERS)("$name library, Everyone", ({ read }) => {
     // The tagged arm admits only unpaid rows or ones an org rail paid for.
     expect(tagged).toMatchObject({
       OR: [
-        { payment: { none: {} } },
+        { payments: { none: {} } },
         {
-          payment: {
+          payments: {
             some: {
               organizationId: ORG,
-              paymentMethod: { in: ["WALLET", "INVOICE", "LICENSE"] },
+              legs: {
+                some: {
+                  source: { in: ["WALLET", "INVOICE_ACCRUAL", "LICENSE"] },
+                },
+              },
             },
           },
         },

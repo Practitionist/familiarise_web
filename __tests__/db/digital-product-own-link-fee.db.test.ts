@@ -34,7 +34,7 @@ async function seedPendingSale(
 ) {
   const product = await prisma.digitalProduct.create({
     data: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       title: "Database tier product",
       slug: `db-tier-${randomUUID()}`,
       description: "A product for the database tier.",
@@ -100,16 +100,16 @@ async function capture(
       platformFeeBps: true,
     },
   });
-  const earning = await prisma.consultantEarnings.findFirstOrThrow({
+  const earning = await prisma.expertEarnings.findFirstOrThrow({
     where: { paymentId: payment.id },
-    select: { platformFeePaise: true, consultantSharePaise: true },
+    select: { platformFeePaise: true, expertSharePaise: true },
   });
   return { payment, earning };
 }
 
 function relationshipOf(consultantProfileId: string, buyerUserId: string) {
   return prisma.expertCustomerRelationship.findMany({
-    where: { consultantProfileId, buyerUserId },
+    where: { expertProfileId: consultantProfileId, buyerUserId },
     select: { source: true, firstPaymentId: true },
   });
 }
@@ -123,8 +123,8 @@ describe("an expert's product sale and its fee source", () => {
         marketplaceBps: 2000,
         ownLinkBps: 1000,
         effectiveFrom: new Date(Date.now() - 60_000),
-        makerUserId: "db-tier-maker",
-        checkerUserId: "db-tier-checker",
+        makerUserId: randomUUID(),
+        checkerUserId: randomUUID(),
         approvedAt: new Date(),
       },
       select: { id: true },
@@ -140,7 +140,7 @@ describe("an expert's product sale and its fee source", () => {
     const { userId: buyerId } = await seedConsultee();
 
     const first = await capture(
-      await seedPendingSale(host.consultantProfileId, buyerId, "OWN_LINK"),
+      await seedPendingSale(host.expertProfileId, buyerId, "OWN_LINK"),
       buyerId,
     );
     expect(first.payment).toMatchObject({
@@ -151,16 +151,16 @@ describe("an expert's product sale and its fee source", () => {
     });
     expect(first.earning).toMatchObject({
       platformFeePaise: 10_000,
-      consultantSharePaise: 90_000,
+      expertSharePaise: 90_000,
     });
     await expect(
-      relationshipOf(host.consultantProfileId, buyerId),
+      relationshipOf(host.expertProfileId, buyerId),
     ).resolves.toEqual([
       { source: "OWN_LINK", firstPaymentId: first.payment.id },
     ]);
 
     const second = await capture(
-      await seedPendingSale(host.consultantProfileId, buyerId, "MARKETPLACE"),
+      await seedPendingSale(host.expertProfileId, buyerId, "MARKETPLACE"),
       buyerId,
     );
     expect(second.payment).toMatchObject({
@@ -169,7 +169,7 @@ describe("an expert's product sale and its fee source", () => {
     });
     expect(second.earning.platformFeePaise).toBe(20_000);
     await expect(
-      relationshipOf(host.consultantProfileId, buyerId),
+      relationshipOf(host.expertProfileId, buyerId),
     ).resolves.toEqual([
       { source: "OWN_LINK", firstPaymentId: first.payment.id },
     ]);
@@ -179,7 +179,7 @@ describe("an expert's product sale and its fee source", () => {
     const host = await seedHost();
     const { userId: newBuyer } = await seedConsultee();
     const fresh = await capture(
-      await seedPendingSale(host.consultantProfileId, newBuyer, null),
+      await seedPendingSale(host.expertProfileId, newBuyer, null),
       newBuyer,
     );
     expect(fresh.payment).toMatchObject({
@@ -188,18 +188,18 @@ describe("an expert's product sale and its fee source", () => {
     });
     expect(fresh.earning.platformFeePaise).toBe(20_000);
     await expect(
-      relationshipOf(host.consultantProfileId, newBuyer),
+      relationshipOf(host.expertProfileId, newBuyer),
     ).resolves.toEqual([
       { source: "MARKETPLACE", firstPaymentId: fresh.payment.id },
     ]);
 
     const { userId: ownLinkBuyer } = await seedConsultee();
     await capture(
-      await seedPendingSale(host.consultantProfileId, ownLinkBuyer, "OWN_LINK"),
+      await seedPendingSale(host.expertProfileId, ownLinkBuyer, "OWN_LINK"),
       ownLinkBuyer,
     );
     const legacy = await capture(
-      await seedPendingSale(host.consultantProfileId, ownLinkBuyer, null),
+      await seedPendingSale(host.expertProfileId, ownLinkBuyer, null),
       ownLinkBuyer,
     );
     expect(legacy.payment).toMatchObject({
@@ -212,9 +212,9 @@ describe("an expert's product sale and its fee source", () => {
   it("under a live fee waiver charges no fee but still stamps the source and records the relationship", async () => {
     const host = await seedHost();
     const { userId: buyerId } = await seedConsultee();
-    const waiver = await prisma.consultantFeeWaiver.create({
+    const waiver = await prisma.expertFeeWaiver.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         reason: "FOUNDING_EXPERT",
         sessionsRemaining: 1,
         expiresAt: new Date(Date.now() + 30 * 24 * 3600_000),
@@ -223,7 +223,7 @@ describe("an expert's product sale and its fee source", () => {
     });
 
     const sale = await capture(
-      await seedPendingSale(host.consultantProfileId, buyerId, "OWN_LINK"),
+      await seedPendingSale(host.expertProfileId, buyerId, "OWN_LINK"),
       buyerId,
     );
     expect(sale.payment).toMatchObject({
@@ -232,16 +232,16 @@ describe("an expert's product sale and its fee source", () => {
     });
     expect(sale.earning).toMatchObject({
       platformFeePaise: 0,
-      consultantSharePaise: PRICE,
+      expertSharePaise: PRICE,
     });
     await expect(
-      prisma.consultantFeeWaiver.findUniqueOrThrow({
+      prisma.expertFeeWaiver.findUniqueOrThrow({
         where: { id: waiver.id },
         select: { sessionsRemaining: true },
       }),
     ).resolves.toEqual({ sessionsRemaining: 0 });
     await expect(
-      relationshipOf(host.consultantProfileId, buyerId),
+      relationshipOf(host.expertProfileId, buyerId),
     ).resolves.toEqual([
       { source: "OWN_LINK", firstPaymentId: sale.payment.id },
     ]);

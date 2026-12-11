@@ -11,9 +11,8 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findMany: jest.fn(), count: jest.fn() },
-    subscription: { findMany: jest.fn(), count: jest.fn() },
+    mentorship: { findMany: jest.fn(), count: jest.fn() },
     trial: { findMany: jest.fn(), count: jest.fn() },
-    $queryRaw: jest.fn(),
   },
 }));
 
@@ -54,15 +53,16 @@ const cohort = (prefix: string, status: string) =>
       durationInHours: 1,
       pricePaise: 100000,
       priceCurrency: "INR",
-      consultantProfile: person(CP),
+      expertProfile: person(CP),
     },
     requestedBy: person(`ce-${i}`),
     appointment: null,
   }));
 const ROWS = [...cohort("c", "PENDING"), ...cohort("r", "REJECTED")];
 
+type Bound<T> = { gt?: T; lt?: T };
 type Keyset = {
-  OR?: [{ requestedAt: { gte?: Date; lt?: Date } }, { id: { in: string[] } }];
+  OR?: [{ requestedAt: Bound<Date> }, { requestedAt: Date; id: Bound<string> }];
 };
 type Args = {
   where: { AND?: [{ status?: unknown }, Keyset] };
@@ -85,11 +85,11 @@ function findMany({ where, orderBy, take }: Args) {
       .filter((r) => {
         if (!after) return true;
         const t = r.requestedAt.getTime();
-        const [outer, band] = after;
-        const past = outer.requestedAt.gte
-          ? t >= outer.requestedAt.gte.getTime()
-          : t < outer.requestedAt.lt!.getTime();
-        return past || band.id.in.includes(r.id);
+        const [outer, tie] = after;
+        const { gt, lt } = outer.requestedAt;
+        const past = gt ? t > gt.getTime() : t < lt!.getTime();
+        const idPast = tie.id.gt ? r.id > tie.id.gt : r.id < tie.id.lt!;
+        return past || (t === tie.requestedAt.getTime() && idPast);
       })
       .sort(
         (a, b) =>
@@ -101,27 +101,8 @@ function findMany({ where, orderBy, take }: Args) {
   );
 }
 
-/** The cursor row's millisecond and the rows in it on the far side of the row. */
-function queryRaw(sql: { sql: string; values: unknown[] }) {
-  const cursor = ROWS.find((r) => r.id === sql.values[0]);
-  if (!cursor) return Promise.resolve([]);
-  const ms = cursor.requestedAt.getTime();
-  const desc = sql.sql.includes(") < (");
-  return Promise.resolve([
-    {
-      start: new Date(ms),
-      ids: ROWS.filter(
-        (r) =>
-          r.requestedAt.getTime() === ms &&
-          (desc ? r.id < cursor.id : r.id > cursor.id),
-      ).map((r) => r.id),
-    },
-  ]);
-}
-
 beforeEach(() => {
   jest.clearAllMocks();
-  (m.$queryRaw as unknown as jest.Mock).mockImplementation(queryRaw);
   m.consultation.findMany.mockImplementation(findMany);
   m.consultation.count.mockImplementation(({ where }: Args) =>
     Promise.resolve(
@@ -131,7 +112,7 @@ beforeEach(() => {
         : 0,
     ),
   );
-  for (const model of ["subscription", "trial"]) {
+  for (const model of ["mentorship", "trial"]) {
     m[model].findMany.mockResolvedValue([]);
     m[model].count.mockResolvedValue(0);
   }
@@ -143,7 +124,7 @@ const read = (
   chip?: "declined",
 ) =>
   readRequestsInbox({
-    consultantProfileId: CP,
+    expertProfileId: CP,
     type: "consultation",
     chip,
     sort,
@@ -249,7 +230,7 @@ describe("inbox pool bound", () => {
       };
     m.consultation.findMany.mockImplementation(slow(findMany));
     m.consultation.count.mockImplementation(slow(async () => 0));
-    for (const model of ["subscription", "trial"]) {
+    for (const model of ["mentorship", "trial"]) {
       m[model].findMany.mockImplementation(slow(async () => []));
       m[model].count.mockImplementation(slow(async () => 0));
     }

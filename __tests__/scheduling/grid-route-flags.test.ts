@@ -9,38 +9,21 @@
  * and folded into the ETag, and only the host's own move frees the event's sessions.
  */
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    $queryRaw: jest.fn(),
-    consultantProfile: { findUnique: jest.fn(), count: jest.fn() },
-    appointment: { findMany: jest.fn() },
-    membership: { findFirst: jest.fn() },
-    subscription: { findFirst: jest.fn() },
-    appointmentOccurrence: { aggregate: jest.fn(), findMany: jest.fn() },
-    class: { findFirst: jest.fn() },
-  },
-}));
-
-jest.mock("../../lib/auth-server", () => ({
-  __esModule: true,
-  getSession: jest.fn(async () => null),
-}));
-
+import "../fixtures/availability-grid-edges";
 import { NextRequest } from "next/server";
 import { GET } from "../../app/api/scheduling/availability-with-allocation/[consultantId]/route";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 
-const CONSULTANT_ID = "consultant-1";
+const CONSULTANT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
 const URL_BASE = `https://x.test/api/scheduling/availability-with-allocation/${CONSULTANT_ID}`;
 const NOW = new Date("2026-09-07T09:50:00.000Z");
 const HALF_HOUR = 30 * 60 * 1000;
 
 const mockedMarker = prisma.$queryRaw as unknown as jest.Mock;
-const mockedProfile = prisma.consultantProfile.findUnique as jest.Mock;
+const mockedProfile = prisma.expertProfile.findUnique as jest.Mock;
 const mockedAppointments = prisma.appointment.findMany as jest.Mock;
-const mockedSubscription = prisma.subscription.findFirst as jest.Mock;
+const mockedSubscription = prisma.mentorship.findFirst as jest.Mock;
 const mockedMembership = prisma.membership.findFirst as jest.Mock;
 const mockedOccurrenceStats = prisma.appointmentOccurrence
   .aggregate as jest.Mock;
@@ -205,8 +188,8 @@ describe("orphan cells", () => {
       {
         id: "appt-1",
         consultation: { status: "SCHEDULED", bookingSource: "DIRECT_CHECKOUT" },
-        subscription: null,
-        payment: [],
+        mentorship: null,
+        payments: [],
         occurrences: [
           {
             id: "occ-1",
@@ -229,7 +212,7 @@ describe("orphan cells", () => {
 });
 
 describe("quota overlay", () => {
-  const SUB_QUERY = `startDateInUtc=2026-09-07T00:00:00.000Z&endDateInUtc=2026-09-14T00:00:00.000Z&timezone=UTC&subscriptionId=sub-1`;
+  const SUB_QUERY = `startDateInUtc=2026-09-07T00:00:00.000Z&endDateInUtc=2026-09-14T00:00:00.000Z&timezone=UTC&mentorshipId=sub-1`;
 
   const occurrence = (
     startsAt: string,
@@ -265,7 +248,7 @@ describe("quota overlay", () => {
       schedulingPeriodStartsAt: new Date("2026-09-07T00:00:00.000Z"),
       schedulingTimezone: "UTC",
       requestedBy: { userId: "user-consultee" },
-      subscriptionPlan: {
+      mentorshipPlan: {
         sessionsPerWeek: 1,
         durationInMonths: 1,
         totalSessions: 4,
@@ -317,7 +300,7 @@ describe("quota overlay", () => {
         where: expect.objectContaining({
           id: "sub-1",
           deletedAt: null,
-          subscriptionPlan: { consultantProfileId: CONSULTANT_ID },
+          mentorshipPlan: { expertProfileId: CONSULTANT_ID },
         }),
       }),
     );
@@ -420,8 +403,8 @@ describe("an event's own sessions on a move", () => {
       classPlan: {
         collaborators: [
           {
-            consultantProfileId: "cohost-1",
-            consultantProfile: { id: "cohost-1", userId: "user-cohost" },
+            expertProfileId: "cohost-1",
+            expertProfile: { id: "cohost-1", userId: "user-cohost" },
           },
         ],
       },
@@ -434,7 +417,7 @@ describe("an event's own sessions on a move", () => {
       );
 
     mockedSession.mockResolvedValue({
-      user: { id: "user-consultant", consultantProfileId: CONSULTANT_ID },
+      user: { id: "user-consultant", expertProfileId: CONSULTANT_ID },
     });
     const own = await GET(request(query), { params });
     expect(own.status).toBe(200);
@@ -443,7 +426,7 @@ describe("an event's own sessions on a move", () => {
 
     mockedAppointments.mockClear();
     mockedSession.mockResolvedValue({
-      user: { id: "user-other", consultantProfileId: "consultant-2" },
+      user: { id: "user-other", expertProfileId: "consultant-2" },
     });
     const other = await GET(request(query), { params });
     expect(other.status).toBe(200);
@@ -466,8 +449,8 @@ describe("a co-host's published hours", () => {
       classPlan: {
         collaborators: [
           {
-            consultantProfileId: "cohost-1",
-            consultantProfile: {
+            expertProfileId: "cohost-1",
+            expertProfile: {
               id: "cohost-1",
               userId: "user-cohost",
               scheduleType: "CUSTOM",
@@ -520,7 +503,7 @@ describe("a co-host's published hours", () => {
     expect(anonymous.some((c) => "outsideCoHostHoursOf" in c)).toBe(false);
 
     mockedSession.mockResolvedValue({
-      user: { id: "user-consultant", consultantProfileId: CONSULTANT_ID },
+      user: { id: "user-consultant", expertProfileId: CONSULTANT_ID },
     });
     const own = (await cellsOf(
       await GET(request(`${query}&includeAppointmentDetails=true`), {
@@ -546,8 +529,8 @@ describe("a co-host's published hours", () => {
                   status: "SCHEDULED",
                   bookingSource: "DIRECT_CHECKOUT",
                 },
-                subscription: null,
-                payment: [],
+                mentorship: null,
+                payments: [],
                 occurrences: [
                   {
                     id: "occ-cohost",
@@ -604,8 +587,8 @@ describe("a viewer zone that ends its day mid half-hour", () => {
       {
         id: "appt-1",
         consultation: { status: "SCHEDULED", bookingSource: "DIRECT_CHECKOUT" },
-        subscription: null,
-        payment: [],
+        mentorship: null,
+        payments: [],
         occurrences: [
           {
             id: "occ-1",
@@ -642,7 +625,7 @@ describe("an expert buyer's own calendar", () => {
 
   beforeEach(() => {
     mockedSession.mockResolvedValue({
-      user: { id: "user-consultant", consultantProfileId: CONSULTANT_ID },
+      user: { id: "user-consultant", expertProfileId: CONSULTANT_ID },
     });
     mockedProfile.mockImplementation(
       async ({ where }: { where: { id?: string; userId?: string } }) =>
@@ -652,14 +635,14 @@ describe("an expert buyer's own calendar", () => {
     mockedAppointments.mockImplementation(
       async ({ where }: { where: unknown }) =>
         JSON.stringify(where).includes(
-          '"collaborators":{"some":{"consultantProfileId":"buyer-profile","status":"ACCEPTED"}}',
+          '"collaborators":{"some":{"expertProfileId":"buyer-profile","status":"ACCEPTED"}}',
         )
           ? [
               {
                 id: "appt-cohosted",
                 consultation: null,
-                subscription: null,
-                payment: [],
+                mentorship: null,
+                payments: [],
                 occurrences: [
                   {
                     id: "occ-cohosted",
@@ -711,9 +694,9 @@ describe("a trial on the host's detail grid", () => {
         id: "appt-trial",
         appointmentType: "TRIAL",
         consultation: null,
-        subscription: null,
-        payment: [],
-        trial: { consulteeProfile: { user: { name: "Charlotte Reid" } } },
+        mentorship: null,
+        payments: [],
+        trial: { learnerProfile: { user: { name: "Charlotte Reid" } } },
         occurrences: [
           {
             id: "occ-trial",
@@ -724,7 +707,7 @@ describe("a trial on the host's detail grid", () => {
       },
     ]);
     mockedSession.mockResolvedValue({
-      user: { id: "user-consultant", consultantProfileId: CONSULTANT_ID },
+      user: { id: "user-consultant", expertProfileId: CONSULTANT_ID },
     });
     const own = (await cellsOf(
       await GET(request(`${DAY_QUERY}&includeAppointmentDetails=true`), {
@@ -745,7 +728,7 @@ describe("a trial on the host's detail grid", () => {
     const detailQuery = mockedAppointments.mock.calls[0][0];
     expect(detailQuery.include.trial).toEqual({
       select: {
-        consulteeProfile: { select: { user: { select: { name: true } } } },
+        learnerProfile: { select: { user: { select: { name: true } } } },
       },
     });
 

@@ -85,8 +85,8 @@ jest.mock("../../lib/prisma", () => ({
     digitalProductPurchase: {
       findUnique: (...a: unknown[]) => digitalRow(...a),
     },
-    organizationInvoice: { findFirst: (...a: unknown[]) => invoiceRow(...a) },
-    walletTopUp: { findMany: (...a: unknown[]) => topUpRows(...a) },
+    organizationInvoice: { findUnique: (...a: unknown[]) => invoiceRow(...a) },
+    walletTopUp: { findUnique: (...a: unknown[]) => topUpRows(...a) },
     webhookEvent: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
   },
 }));
@@ -105,6 +105,20 @@ import { CaptureTimeUnknownError } from "../../lib/payments/webhooks/capture-tim
 const ORDER = "order_TestOrder00001";
 const PAY = "pay_TestPay0000001";
 
+/** The top-up row whose stamped gatewayOrderId is `gatewayOrderId`, found only by that exact id. */
+const mintedTopUp = (gatewayOrderId: string, key: string) =>
+  topUpRows.mockImplementation(
+    async ({ where }: { where: { gatewayOrderId: string } }) =>
+      where.gatewayOrderId === gatewayOrderId
+        ? {
+            clientIdempotencyKey: key,
+            amountPaise: 50_000,
+            billingAccountId: "ba-1",
+            billingAccount: { ownerOrgId: "org-1" },
+          }
+        : null,
+  );
+
 /** A capture as a door hands it over; the notes default to what an empty payment entity carries. */
 const capture = (notes: Record<string, string> = {}) =>
   routeCapturedPayment({
@@ -120,7 +134,7 @@ beforeEach(() => {
   paymentRow.mockResolvedValue(null);
   digitalRow.mockResolvedValue(null);
   invoiceRow.mockResolvedValue(null);
-  topUpRows.mockResolvedValue([]);
+  topUpRows.mockResolvedValue(null);
 });
 
 describe("a capture whose payment carries no notes", () => {
@@ -129,20 +143,17 @@ describe("a capture whose payment carries no notes", () => {
 
     await capture();
 
-    expect(handleOverageMemberSuccess).toHaveBeenCalledWith(ORDER, 50_000, PAY);
+    expect(handleOverageMemberSuccess).toHaveBeenCalledWith(
+      ORDER,
+      50_000,
+      PAY,
+      undefined,
+    );
     expect(handlePaymentSuccess).not.toHaveBeenCalled();
   });
 
   it("credits a wallet top-up from its own row", async () => {
-    topUpRows.mockResolvedValue([
-      {
-        providerOrderId: "we_1",
-        amountPaise: 50_000,
-        notes: `Top-up initiated by membership m1; razorpay_order=${ORDER}`,
-        billingAccountId: "ba-1",
-        billingAccount: { ownerOrgId: "org-1" },
-      },
-    ]);
+    mintedTopUp(ORDER, "we_1");
 
     await capture();
 
@@ -161,15 +172,7 @@ describe("a capture whose payment carries no notes", () => {
   });
 
   it("does not match a top-up whose minted order only shares the prefix", async () => {
-    topUpRows.mockResolvedValue([
-      {
-        providerOrderId: "we_other",
-        amountPaise: 50_000,
-        notes: `razorpay_order=${ORDER}X`,
-        billingAccountId: "ba-1",
-        billingAccount: { ownerOrgId: "org-1" },
-      },
-    ]);
+    mintedTopUp(`${ORDER}X`, "we_other");
 
     await capture();
 
@@ -200,6 +203,42 @@ describe("a capture whose payment carries no notes", () => {
     expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
       currency: "INR",
     });
+  });
+});
+
+describe("the instrument the gateway names", () => {
+  const upiCapture = () =>
+    routeCapturedPayment({
+      orderId: ORDER,
+      notes: {},
+      amountPaise: 50_000,
+      currency: "INR",
+      gatewayPaymentId: PAY,
+      method: "upi",
+    });
+
+  it("rides to the booking writer", async () => {
+    paymentRow.mockResolvedValue({ parentPaymentId: null });
+
+    await upiCapture();
+
+    expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
+      currency: "INR",
+      method: "upi",
+    });
+  });
+
+  it("rides to the overage writer", async () => {
+    paymentRow.mockResolvedValue({ parentPaymentId: "pay-parent" });
+
+    await upiCapture();
+
+    expect(handleOverageMemberSuccess).toHaveBeenCalledWith(
+      ORDER,
+      50_000,
+      PAY,
+      "upi",
+    );
   });
 });
 
@@ -547,15 +586,7 @@ describe("a failed attempt whose payment carries no notes", () => {
   });
 
   it("records a wallet top-up failure against the top-up row", async () => {
-    topUpRows.mockResolvedValue([
-      {
-        providerOrderId: "we_1",
-        amountPaise: 50_000,
-        notes: `razorpay_order=${ORDER}`,
-        billingAccountId: "ba-1",
-        billingAccount: { ownerOrgId: "org-1" },
-      },
-    ]);
+    mintedTopUp(ORDER, "we_1");
 
     await failed();
 

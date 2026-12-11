@@ -39,6 +39,7 @@ import {
   MAX_REMINDERS,
   REMINDER_INTERVAL_MS,
 } from "@/lib/payments/billing/dunning-policy";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // #812 — Stage 3 (config-gated). After the 3rd reminder, if the invoice is
 // still OVERDUE this long past being marked overdue, suspend the org's
@@ -65,7 +66,6 @@ interface OverdueInvoice {
   organizationId: string;
   invoiceNumber: string;
   totalPaise: number;
-  displayCurrency: string;
   dueDate: Date;
   organization: { name: string };
 }
@@ -87,7 +87,7 @@ function overdueEmailArgs(
     invoiceNumber: inv.invoiceNumber,
     orgName: inv.organization.name,
     totalPaise: inv.totalPaise,
-    currency: inv.displayCurrency,
+    currency: SETTLEMENT_CURRENCY,
     dueDate: inv.dueDate,
     daysLate: daysBetween(inv.dueDate, now),
     reminderStage,
@@ -136,7 +136,7 @@ async function stageOverdueNotices(
       invoiceNumber: inv.invoiceNumber,
       orgName: inv.organization.name,
       totalPaise: inv.totalPaise,
-      currency: inv.displayCurrency,
+      currency: SETTLEMENT_CURRENCY,
       daysLate,
       reminderStage,
       payUrl,
@@ -255,13 +255,16 @@ export async function runDunning(opts: {
   limit?: number;
   windowStart?: Date;
 }): Promise<DunningStats> {
-  return withCronLock("dunning", { failMode: "closed" }, () => dunning(opts));
+  return withCronLock("dunning", { failMode: "closed" }, ({ signal }) =>
+    dunning({ ...opts, signal }),
+  );
 }
 
 /** `limit` caps the claims attempted across all three stages. */
 async function dunning(opts: {
   limit?: number;
   windowStart?: Date;
+  signal: AbortSignal;
 }): Promise<DunningStats> {
   const stats: DunningStats = {
     scannedStage1: 0,
@@ -300,7 +303,6 @@ async function dunning(opts: {
       organizationId: true,
       invoiceNumber: true,
       totalPaise: true,
-      displayCurrency: true,
       dueDate: true,
       organization: { select: { name: true } },
     },
@@ -310,6 +312,7 @@ async function dunning(opts: {
   stats.scannedStage1 = newlyOverdue.length;
 
   for (const inv of newlyOverdue) {
+    if (opts.signal.aborted) break;
     const pre = await prepareOverdueEmail(inv, 0, now);
     // #1132 follow-up — transient P2034 aborts are retried by the house
     // helper; persistent failures skip this invoice so one bad row can't
@@ -373,7 +376,6 @@ async function dunning(opts: {
             organizationId: true,
             invoiceNumber: true,
             totalPaise: true,
-            displayCurrency: true,
             dueDate: true,
             markedOverdueAt: true,
             lastDunningReminderAt: true,
@@ -386,6 +388,7 @@ async function dunning(opts: {
   stats.scannedStage2 = dueForReminder.length;
 
   for (const inv of dueForReminder) {
+    if (opts.signal.aborted) break;
     // The lastDunningReminderAt the claim must still match — the same value
     // we read selected the row, so a concurrent reminder loses the race.
     const priorReminderAt = inv.lastDunningReminderAt;
@@ -464,7 +467,6 @@ async function dunning(opts: {
               providerPaymentOrderId: true,
               invoiceNumber: true,
               totalPaise: true,
-              displayCurrency: true,
               dueDate: true,
               organization: { select: { name: true } },
             },
@@ -472,6 +474,7 @@ async function dunning(opts: {
             take: suspendTake,
           });
     for (const inv of toSuspend) {
+      if (opts.signal.aborted) break;
       if (Date.now() >= suspensionDeadline) {
         stats.failed += 1;
         break;
@@ -522,7 +525,7 @@ async function dunning(opts: {
                   invoiceId: inv.id,
                   invoiceNumber: inv.invoiceNumber,
                   totalPaise: inv.totalPaise,
-                  currency: inv.displayCurrency,
+                  currency: SETTLEMENT_CURRENCY,
                 },
               },
             });

@@ -70,7 +70,7 @@ describe("setSentryIdentity", () => {
   });
 
   it("does not send an email — that is the whole privacy posture", () => {
-    setSentryIdentity({ userId: "usr_123", role: "CONSULTEE" });
+    setSentryIdentity({ userId: "usr_123", role: "LEARNER" });
     expect(currentUser).not.toHaveProperty("email");
   });
 });
@@ -94,12 +94,12 @@ describe("setSentryIdentityFromSession", () => {
 describe("setSentryOrgContext", () => {
   it("keeps the user id that setSentryIdentity already wrote", () => {
     // The regression: a bare setUser here would wipe `id`.
-    setSentryIdentity({ userId: "usr_123", role: "CONSULTEE" });
+    setSentryIdentity({ userId: "usr_123", role: "LEARNER" });
     setSentryOrgContext({ orgId: "org_abc", orgRole: "OWNER" });
 
     expect(currentUser).toEqual({
       id: "usr_123",
-      username: "CONSULTEE",
+      username: "LEARNER",
       org_id: "org_abc",
       org_role: "OWNER",
     });
@@ -144,7 +144,7 @@ describe("setSentryOrgContext", () => {
   });
 
   it("drops the previous user's org when a different user signs in", () => {
-    setSentryIdentity({ userId: "usr_a", role: "CONSULTEE" });
+    setSentryIdentity({ userId: "usr_a", role: "LEARNER" });
     setSentryOrgContext({ orgId: "org_one", orgRole: "OWNER" });
     setSentryIdentity({ userId: "usr_b", role: "STAFF" });
 
@@ -156,13 +156,13 @@ describe("setSentryOrgContext", () => {
   // re-stamp (a second requireApiAuth in one request) must not wipe the org
   // that was already resolved.
   it("re-stamping the same user does not wipe an org already resolved", () => {
-    setSentryIdentity({ userId: "usr_123", role: "CONSULTEE" });
+    setSentryIdentity({ userId: "usr_123", role: "LEARNER" });
     setSentryOrgContext({ orgId: "org_abc", orgRole: "OWNER" });
-    setSentryIdentity({ userId: "usr_123", role: "CONSULTEE" });
+    setSentryIdentity({ userId: "usr_123", role: "LEARNER" });
 
     expect(currentUser).toEqual({
       id: "usr_123",
-      username: "CONSULTEE",
+      username: "LEARNER",
       org_id: "org_abc",
       org_role: "OWNER",
     });
@@ -224,7 +224,7 @@ describe("setSentryOrgContext", () => {
 
 describe("clearSentryIdentity", () => {
   it("drops the identity so the next anonymous session is not misattributed", () => {
-    setSentryIdentity({ userId: "usr_123", role: "CONSULTEE" });
+    setSentryIdentity({ userId: "usr_123", role: "LEARNER" });
     setSentryOrgContext({ orgId: "org_abc" });
     clearSentryIdentity();
     expect(currentUser).toBeUndefined();
@@ -250,10 +250,10 @@ describe("degradation", () => {
     getIsolationScope.mockImplementation(() => {
       throw new Error("older SDK");
     });
-    setSentryIdentity({ userId: "usr_123", role: "CONSULTEE" });
+    setSentryIdentity({ userId: "usr_123", role: "LEARNER" });
     expect(setUser).toHaveBeenCalledWith({
       id: "usr_123",
-      username: "CONSULTEE",
+      username: "LEARNER",
     });
   });
 
@@ -272,7 +272,7 @@ describe("degradation", () => {
   // is the only safe answer: an event attributed to nobody beats an event
   // attributed to the wrong person.
   it("stamps only the id when the scope cannot be read, and never a remembered user", () => {
-    setSentryIdentity({ userId: "usr_123", role: "CONSULTEE" });
+    setSentryIdentity({ userId: "usr_123", role: "LEARNER" });
     getIsolationScope.mockImplementation(() => {
       throw new Error("older SDK");
     });
@@ -330,11 +330,11 @@ describe("the org_id tag", () => {
   });
 
   it("is retained when the same user is re-stamped in the same request", () => {
-    setSentryIdentity({ userId: "usr_a", role: "CONSULTEE" });
+    setSentryIdentity({ userId: "usr_a", role: "LEARNER" });
     setSentryOrgContext({ orgId: "org_abc" });
     setTag.mockClear();
 
-    setSentryIdentity({ userId: "usr_a", role: "CONSULTEE" });
+    setSentryIdentity({ userId: "usr_a", role: "LEARNER" });
     expect(setTag).not.toHaveBeenCalled();
   });
 
@@ -459,10 +459,10 @@ describe("resolveSentryUserId (DPDP HMAC-SHA256 virtual token)", () => {
     // Idempotent when already tokenized (e.g. client receiving session.user.sentryUserId)
     expect(resolveSentryUserId(token1)).toBe(token1);
 
-    setSentryIdentity({ userId: "usr_india_42", role: "CONSULTEE" });
+    setSentryIdentity({ userId: "usr_india_42", role: "LEARNER" });
     expect(setUser).toHaveBeenCalledWith({
       id: token1,
-      username: "CONSULTEE",
+      username: "LEARNER",
     });
   });
 });

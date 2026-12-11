@@ -46,7 +46,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     rescheduleRequest: { findUnique: jest.fn(async () => db.request) },
-    consultantProfile: { findUnique: jest.fn(async () => null) },
+    expertProfile: { findUnique: jest.fn(async () => null) },
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
       fn({
         rescheduleRequest: { findUnique: jest.fn(async () => null) },
@@ -118,17 +118,17 @@ function openRequest(overrides: Record<string, unknown> = {}) {
     id: "rr-1",
     status: "PENDING_REVIEW",
     expiresAt: new Date(NOW.getTime() + 48 * 3_600_000),
-    initiatorRole: "CONSULTEE",
+    initiatorRole: "LEARNER",
     appointmentId: "apt-1",
     releasedOccurrenceIds: ["occ-1"],
     proposedTimes: [atom(NEW_START)],
     appointment: {
       occurrences: [releasedSession(30)],
       trial: {
-        consultantProfileId: "cp-1",
-        consultantProfile: { userId: "u-expert" },
-        consulteeProfile: { userId: "u-learner" },
-        subscriptionPlan: { trialDurationMinutes: 30 },
+        expertProfileId: "cp-1",
+        expertProfile: { userId: "u-expert" },
+        learnerProfile: { userId: "u-learner" },
+        mentorshipPlan: { trialDurationMinutes: 30 },
       },
     },
     ...overrides,
@@ -203,7 +203,7 @@ describe("confirmTrialProposal", () => {
     expect(lockTrialPick).toHaveBeenCalledWith(
       expect.objectContaining({
         consulteeUserId: "u-learner",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         startsAt: NEW_START,
       }),
     );
@@ -211,7 +211,7 @@ describe("confirmTrialProposal", () => {
   });
 
   it("never auto-confirms a consultant's proposal", async () => {
-    db.request = openRequest({ initiatorRole: "CONSULTANT" });
+    db.request = openRequest({ initiatorRole: "EXPERT" });
     const out = await confirmTrialProposal({
       rescheduleRequestId: "rr-1",
       to: "AUTO_ACCEPTED",
@@ -222,7 +222,7 @@ describe("confirmTrialProposal", () => {
   });
 
   it("the consultee's Accept confirms a consultant's proposal", async () => {
-    db.request = openRequest({ initiatorRole: "CONSULTANT" });
+    db.request = openRequest({ initiatorRole: "EXPERT" });
     const out = await confirmTrialProposal({
       rescheduleRequestId: "rr-1",
       to: "ACCEPTED",

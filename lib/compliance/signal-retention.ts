@@ -20,20 +20,10 @@ export const NULLED_PAYER_SIGNALS = {
 } satisfies Prisma.PaymentUpdateManyMutationInput;
 
 /** Terminal statuses that record no timestamp of their own, so `updatedAt` stands in for the transition. */
-const UNDATED_TERMINAL: ReferralStatus[] = [
-  "VOID",
-  "REWARDED",
-  "EXPIRED",
-  "FRAUDULENT",
-];
+const UNDATED_TERMINAL: ReferralStatus[] = ["VOID", "EXPIRED"];
 
 /** Statuses a referral can sit in forever (never vested, voided or expired in the row). */
-const UNSETTLED: ReferralStatus[] = [
-  "SIGNED_UP",
-  "QUALIFIED",
-  "QUALIFYING",
-  "HELD",
-];
+const UNSETTLED: ReferralStatus[] = ["SIGNED_UP", "QUALIFYING", "HELD"];
 
 /**
  * Referrals that still hold a request signal past the retention window: 180 days

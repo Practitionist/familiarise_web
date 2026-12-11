@@ -46,7 +46,7 @@ const Appointments = z.object({
       id: z.string(),
       appointmentType: z.string().optional(),
       consultation: z.object({ consultationPlan: Plan.nullish() }).nullish(),
-      subscription: z.object({ subscriptionPlan: Plan.nullish() }).nullish(),
+      mentorship: z.object({ mentorshipPlan: Plan.nullish() }).nullish(),
       webinar: z.object({ webinarPlan: Plan.nullish() }).nullish(),
       class: z.object({ classPlan: Plan.nullish() }).nullish(),
       occurrences: z.array(z.object({ startsAt: z.string() })).optional(),
@@ -168,7 +168,7 @@ export function SupportHub({
         {appointments.data.map(({ appointment: a, startsAt }) => {
           const title =
             a.consultation?.consultationPlan?.title ??
-            a.subscription?.subscriptionPlan?.title ??
+            a.mentorship?.mentorshipPlan?.title ??
             a.webinar?.webinarPlan?.title ??
             a.class?.classPlan?.title ??
             "Appointment";

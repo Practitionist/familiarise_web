@@ -75,7 +75,7 @@ export async function findUncoveredUpcoming(
   // (requests, unpaid approvals, checkouts, pending reschedules), never a lapsed hold.
   const occurrences = await db.appointmentOccurrence.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       ...OCCUPYING_OCCURRENCE_WHERE,
       startsAt: { gte: now },
       appointment: { deletedAt: null, NOT: buildDeadHoldFilter(now) },
@@ -128,8 +128,8 @@ const LEARNER = { select: { user: { select: { name: true } } } } as const;
 const PREVIEW_BOOKING_SELECT = {
   ...BOOKING_TITLE_SELECT,
   consultation: { select: { consultationPlan: TITLE, requestedBy: LEARNER } },
-  subscription: { select: { subscriptionPlan: TITLE, requestedBy: LEARNER } },
-  trial: { select: { subscriptionPlan: TITLE, consulteeProfile: LEARNER } },
+  mentorship: { select: { mentorshipPlan: TITLE, requestedBy: LEARNER } },
+  trial: { select: { mentorshipPlan: TITLE, learnerProfile: LEARNER } },
 } satisfies Prisma.AppointmentSelect;
 
 /**
@@ -140,7 +140,7 @@ const PREVIEW_BOOKING_SELECT = {
 export async function previewNewlyUncovered(
   db: Pick<
     Tx,
-    | "consultantProfile"
+    | "expertProfile"
     | "availabilityWindowWeekly"
     | "availabilityWindowCustom"
     | "appointmentOccurrence"
@@ -154,7 +154,7 @@ export async function previewNewlyUncovered(
   },
   now: Date = new Date(),
 ): Promise<{ sessions: PreviewSession[]; customDatesRemoved: number }> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       scheduleType: true,
@@ -196,8 +196,8 @@ export async function previewNewlyUncovered(
         planTitle: booking ? bookingTitleOf(booking) : "Booking",
         learnerName: booking
           ? (booking.consultation?.requestedBy.user.name ??
-            booking.subscription?.requestedBy.user.name ??
-            booking.trial?.consulteeProfile.user.name ??
+            booking.mentorship?.requestedBy.user.name ??
+            booking.trial?.learnerProfile.user.name ??
             null)
           : null,
       };
@@ -225,7 +225,7 @@ export interface AvailabilityWriteSettlement {
 export async function settleAvailabilityWrite(
   db: Pick<
     Tx,
-    | "consultantProfile"
+    | "expertProfile"
     | "availabilityWindowWeekly"
     | "availabilityWindowCustom"
     | "appointmentOccurrence"
@@ -233,7 +233,7 @@ export async function settleAvailabilityWrite(
   consultantProfileId: string,
   now: Date = new Date(),
 ): Promise<AvailabilityWriteSettlement> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       scheduleType: true,
@@ -249,7 +249,7 @@ export async function settleAvailabilityWrite(
   const weekly = partitionWeeklyRows(profile?.availabilityWindowsWeekly ?? []);
   reportIncompleteWeeklyRows(weekly.refused, {
     op: "settle-availability-write",
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
   });
   const uncoveredUpcoming = profile
     ? await findUncoveredUpcoming(

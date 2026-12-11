@@ -25,9 +25,9 @@ import {
 import { validateWebhookMetadata } from "../../schemas/webhooks/metadata";
 import { buildOccupiedAppointmentFilter } from "../../utils/scheduling-engine/occupancyPolicy";
 
-const CUID = "clw0000000000000000000000";
-const PLAN_CUID = "clw1111111111111111111111";
-const TRIAL_CUID = "clw2222222222222222222222";
+const USER_ID = "01a25518-8500-7000-8000-000000000001";
+const PLAN_ID = "01a25518-8500-7000-8000-000000000002";
+const TRIAL_ID = "01a25518-8500-7000-8000-000000000003";
 
 describe("trial re-request eligibility", () => {
   it("classifies every trial status exactly once: live or delivered blocks, CANCELLED frees", () => {
@@ -50,9 +50,9 @@ describe("trial re-request eligibility", () => {
 describe("webhook metadata for trials", () => {
   const base = {
     appointmentType: AppointmentsType.TRIAL,
-    userId: CUID,
-    planId: PLAN_CUID,
-    trialId: TRIAL_CUID,
+    userId: USER_ID,
+    planId: PLAN_ID,
+    trialId: TRIAL_ID,
     startsAt: "2026-01-01T10:00:00.000Z",
     endsAt: "2026-01-01T10:30:00.000Z",
   };
@@ -66,7 +66,7 @@ describe("webhook metadata for trials", () => {
 
     expect(parsed).toMatchObject({
       appointmentType: AppointmentsType.TRIAL,
-      trialId: TRIAL_CUID,
+      trialId: TRIAL_ID,
     });
   });
 

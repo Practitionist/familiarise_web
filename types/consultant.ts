@@ -9,12 +9,12 @@ import { Prisma } from "@prisma/client";
  * @property {Object[]} availabilityWindowWeekly - Weekly availability slots for recurring schedules.
  * @property {Object[]} availabilityWindowCustom - Custom availability slots for flexible scheduling.
  * @property {Object[]} consultationPlans - Consultation plans offered by the consultant.
- * @property {Object[]} subscriptionPlans - Subscription plans offered by the consultant.
+ * @property {Object[]} mentorshipPlans - Subscription plans offered by the consultant.
  * @property {Object[]} webinarPlans - Webinar plans offered by the consultant.
  * @property {Object[]} classPlans - Class plans offered by the consultant.
  * @property {Object[]} reviews - Reviews received by the consultant.
  */
-export type TConsultantProfile = Prisma.ConsultantProfileGetPayload<{
+export type TConsultantProfile = Prisma.ExpertProfileGetPayload<{
   include: {
     user: true;
     domain: true;
@@ -23,9 +23,9 @@ export type TConsultantProfile = Prisma.ConsultantProfileGetPayload<{
     availabilityWindowsWeekly: true;
     availabilityWindowsCustom: true;
     consultationPlans: true;
-    subscriptionPlans: {
+    mentorshipPlans: {
       include: {
-        subscriptionContents: true;
+        mentorshipContents: true;
       };
     };
     webinarPlans: true;
@@ -89,14 +89,12 @@ export interface IConsultantCardData {
     id: string;
     title: string;
     pricePaise: number;
-    priceCurrency: string;
     durationInHours: number;
   }>;
-  subscriptionPlans?: Array<{
+  mentorshipPlans?: Array<{
     id: string;
     title: string;
     pricePaise: number;
-    priceCurrency: string;
     durationInMonths: number;
     sessionsPerWeek: number | null;
     emailSupport: string | null;

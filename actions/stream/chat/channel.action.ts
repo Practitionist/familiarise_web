@@ -297,11 +297,11 @@ const MODERATOR_COLLABORATOR_ROLES = new Set([
 const ACCEPTED_COLLABORATORS_INCLUDE = {
   where: {
     status: "ACCEPTED" as const,
-    consultantProfile: { deletedAt: null },
+    expertProfile: { deletedAt: null },
   },
   select: {
     role: true,
-    consultantProfile: { select: { userId: true } },
+    expertProfile: { select: { userId: true } },
   },
 };
 
@@ -319,7 +319,7 @@ async function loadEventChannelData(
         include: {
           webinarPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 include: { user: { select: { id: true } } },
               },
               collaborators: ACCEPTED_COLLABORATORS_INCLUDE,
@@ -347,15 +347,13 @@ async function loadEventChannelData(
         );
       }
 
-      const consultantId = webinar.webinarPlan.consultantProfile?.user?.id;
+      const consultantId = webinar.webinarPlan.expertProfile?.user?.id;
       if (!consultantId) {
         throw new Error(`Consultant not found for webinar: ${eventId}`);
       }
 
       const collaborators = webinar.webinarPlan.collaborators ?? [];
-      const collaboratorIds = collaborators.map(
-        (c) => c.consultantProfile.userId,
-      );
+      const collaboratorIds = collaborators.map((c) => c.expertProfile.userId);
       const planRef: PlanRef = {
         planType: "webinar",
         planId: webinar.webinarPlan.id,
@@ -366,7 +364,7 @@ async function loadEventChannelData(
       ];
       const moderatorIds = collaborators
         .filter((c) => MODERATOR_COLLABORATOR_ROLES.has(c.role))
-        .map((c) => c.consultantProfile.userId);
+        .map((c) => c.expertProfile.userId);
 
       return {
         consultantId,
@@ -391,7 +389,7 @@ async function loadEventChannelData(
         include: {
           classPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 include: { user: { select: { id: true } } },
               },
               collaborators: ACCEPTED_COLLABORATORS_INCLUDE,
@@ -419,15 +417,13 @@ async function loadEventChannelData(
         );
       }
 
-      const consultantId = classData.classPlan.consultantProfile?.user?.id;
+      const consultantId = classData.classPlan.expertProfile?.user?.id;
       if (!consultantId) {
         throw new Error(`Consultant not found for class: ${eventId}`);
       }
 
       const collaborators = classData.classPlan.collaborators ?? [];
-      const collaboratorIds = collaborators.map(
-        (c) => c.consultantProfile.userId,
-      );
+      const collaboratorIds = collaborators.map((c) => c.expertProfile.userId);
       const planRef: PlanRef = {
         planType: "class",
         planId: classData.classPlan.id,
@@ -438,7 +434,7 @@ async function loadEventChannelData(
       ];
       const moderatorIds = collaborators
         .filter((c) => MODERATOR_COLLABORATOR_ROLES.has(c.role))
-        .map((c) => c.consultantProfile.userId);
+        .map((c) => c.expertProfile.userId);
 
       return {
         consultantId,
@@ -463,7 +459,7 @@ async function loadEventChannelData(
         include: {
           consultationPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 include: { user: { select: { id: true } } },
               },
             },
@@ -485,7 +481,7 @@ async function loadEventChannelData(
       }
 
       const consultantId =
-        consultation.consultationPlan.consultantProfile?.user?.id;
+        consultation.consultationPlan.expertProfile?.user?.id;
       const consulteeId = consultation.requestedBy?.user?.id;
       if (!consultantId || !consulteeId) {
         throw new Error(`Participants not found for consultation: ${eventId}`);
@@ -503,12 +499,12 @@ async function loadEventChannelData(
     }
 
     case "subscription": {
-      const subscription = await prisma.subscription.findUnique({
+      const subscription = await prisma.mentorship.findUnique({
         where: { id: eventId },
         include: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 include: { user: { select: { id: true } } },
               },
             },
@@ -529,8 +525,7 @@ async function loadEventChannelData(
         );
       }
 
-      const consultantId =
-        subscription.subscriptionPlan.consultantProfile?.user?.id;
+      const consultantId = subscription.mentorshipPlan.expertProfile?.user?.id;
       const consulteeId = subscription.requestedBy?.user?.id;
       if (!consultantId || !consulteeId) {
         throw new Error(`Participants not found for subscription: ${eventId}`);
@@ -539,9 +534,9 @@ async function loadEventChannelData(
       return {
         consultantId,
         members: [consulteeId],
-        name: subscription.subscriptionPlan.title,
+        name: subscription.mentorshipPlan.title,
         organizationId: bookingOrgId({
-          subscriptionPlan: subscription.subscriptionPlan,
+          mentorshipPlan: subscription.mentorshipPlan,
           appointment: subscription.appointment,
         }),
       };
@@ -711,7 +706,7 @@ export async function createSubscriptionChannel(
   if (consultantId === consulteeId) {
     streamLogger.warn(
       "Skipping subscription channel — consultant and consultee are the same user",
-      { subscriptionId },
+      { mentorshipId: subscriptionId },
     );
     return null;
   }
@@ -747,11 +742,11 @@ export async function createCollaboratorChannel(
 
   const collaboratorWhere = {
     status: "ACCEPTED" as const,
-    consultantProfile: { deletedAt: null },
+    expertProfile: { deletedAt: null },
   };
 
   const collaboratorInclude = {
-    consultantProfile: {
+    expertProfile: {
       include: { user: { select: { id: true } } },
     },
   };
@@ -765,7 +760,7 @@ export async function createCollaboratorChannel(
     const plan = await prisma.webinarPlan.findUnique({
       where: { id: planId },
       include: {
-        consultantProfile: {
+        expertProfile: {
           include: { user: { select: { id: true } } },
         },
         collaborators: {
@@ -778,15 +773,15 @@ export async function createCollaboratorChannel(
     if (!plan) throw new Error(`Webinar plan not found: ${planId}`);
     title = plan.title;
     organizationId = plan.organizationId ?? null;
-    hostUserId = plan.consultantProfile?.user?.id;
+    hostUserId = plan.expertProfile?.user?.id;
     collaboratorUserIds = (plan.collaborators ?? [])
-      .map((c) => c.consultantProfile.user.id)
+      .map((c) => c.expertProfile.user.id)
       .filter(Boolean);
   } else {
     const plan = await prisma.classPlan.findUnique({
       where: { id: planId },
       include: {
-        consultantProfile: {
+        expertProfile: {
           include: { user: { select: { id: true } } },
         },
         collaborators: {
@@ -799,9 +794,9 @@ export async function createCollaboratorChannel(
     if (!plan) throw new Error(`Class plan not found: ${planId}`);
     title = plan.title;
     organizationId = plan.organizationId ?? null;
-    hostUserId = plan.consultantProfile?.user?.id;
+    hostUserId = plan.expertProfile?.user?.id;
     collaboratorUserIds = (plan.collaborators ?? [])
-      .map((c) => c.consultantProfile.user.id)
+      .map((c) => c.expertProfile.user.id)
       .filter(Boolean);
   }
 

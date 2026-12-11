@@ -46,6 +46,7 @@ export function RebookClient({
       const startsAt = proposedSlots?.map((slot) => slot.startsAt).sort()[0];
       if (!startsAt) return;
       if (attempt.current?.startsAt !== startsAt) {
+        // Random v4, not newId(): an idempotency key.
         attempt.current = { startsAt, key: crypto.randomUUID() };
       }
       const idempotencyKey = attempt.current.key;

@@ -49,7 +49,7 @@ jest.mock("../../lib/prisma", () => {
       mockPlanExists
         ? {
             id: where.id,
-            consultantProfile: { id: "expert-profile", userId: mockOwnerId },
+            expertProfile: { id: "expert-profile", userId: mockOwnerId },
             organizationId: mockPlanOrgId,
           }
         : null,
@@ -60,7 +60,7 @@ jest.mock("../../lib/prisma", () => {
     default: {
       user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
       consultationPlan: plan,
-      subscriptionPlan: plan,
+      mentorshipPlan: plan,
       webinarPlan: plan,
       classPlan: plan,
       planMaterial: {
@@ -140,7 +140,7 @@ const configs: PlanMaterialsConfig[] = [
   {
     planType: "subscription",
     planIdField: "subscriptionPlanId",
-    planModel: "subscriptionPlan",
+    planModel: "mentorshipPlan",
   },
   {
     planType: "webinar",
@@ -169,19 +169,17 @@ function material(overrides: Partial<PlanMaterial> = {}): PlanMaterial {
     originalName: "Handout.pdf",
     fileSize: 100,
     mimeType: "application/pdf",
-    fileUrl: "/files/materials/material-1",
     storagePath: storagePath(),
     description: null,
     order: 0,
     consultationPlanId: "plan-1",
-    subscriptionPlanId: null,
+    mentorshipPlanId: null,
     webinarPlanId: null,
     classPlanId: null,
     sessionOrdinal: null,
     classId: null,
     webinarId: null,
     isStorageMissing: false,
-    missingDetectedAt: null,
     organizationId: null,
     uploadedAt: new Date("2026-10-24T12:00:00Z"),
     updatedAt: new Date("2026-10-24T12:00:00Z"),
@@ -331,7 +329,7 @@ it.each([
   ["different plan", { consultationPlanId: "plan-2" }],
   [
     "different plan type",
-    { consultationPlanId: null, subscriptionPlanId: "plan-1" },
+    { consultationPlanId: null, mentorshipPlanId: "plan-1" },
   ],
   [
     "different object",

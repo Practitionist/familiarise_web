@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Currency, OfferingPlanStatus, PlanLevel } from "@prisma/client";
+import { OfferingPlanStatus, PlanLevel } from "@prisma/client";
 import {
   hasDuplicates,
   isMeaningfulText,
@@ -89,13 +89,21 @@ const requiredDescriptionSchema = z
     "Description contains inappropriate language",
   );
 
-// Optional free text (prerequisites, materials). Empty/absent is fine; what
-// IS present must be meaningful and profanity-free.
+/** Trimmed blank text, or a plain "None", is the absence the column stores as null. */
+const NOTHING_TO_SAY = /^(none\.?)?$/i;
+
+// Optional free text (prerequisites, materials). Blank or "none" is stored as null;
+// absent stays absent so an edit leaves the column alone; text must be meaningful and clean.
 const optionalFreeText = (label: string) =>
   z
     .string()
     .optional()
     .nullable()
+    .transform((val) =>
+      val === undefined || !NOTHING_TO_SAY.test((val ?? "").trim())
+        ? val
+        : null,
+    )
     .refine(
       (val) => !val || meaningfulContentRefinement(val),
       `${label} contain nonsensical text or gibberish`,
@@ -297,7 +305,7 @@ export const ClassContentSchema = z.object({
 export const SubscriptionContentSchema = ClassContentSchema.omit({
   classPlanId: true,
 }).extend({
-  subscriptionPlanId: z.string().optional(),
+  mentorshipPlanId: z.string().optional(),
 });
 
 /** One sitting (a 1:1 call or a webinar) on the 30-minute booking grid, 30 min to 8 h. */
@@ -314,13 +322,6 @@ export const sittingDurationInHoursSchema = z
 // clients keep publishing exactly as before.
 const offeringPlanStatusSchema = z.nativeEnum(OfferingPlanStatus).optional();
 
-/** Plans are priced in INR, the only currency checkout charges. */
-const inrPriceCurrencySchema = z
-  .literal(Currency.INR, {
-    errorMap: () => ({ message: "Prices are in INR." }),
-  })
-  .default(Currency.INR);
-
 export const ConsultationPlanSchema = z.object({
   id: z.string().optional(),
   title: planTitleSchema,
@@ -329,7 +330,6 @@ export const ConsultationPlanSchema = z.object({
   description: requiredDescriptionSchema,
   durationInHours: sittingDurationInHoursSchema,
   price: priceSchema,
-  priceCurrency: inrPriceCurrencySchema,
   language: z.string().min(1, "Language is required"),
   level: planLevelSchema,
   prerequisites: optionalFreeText("Prerequisites"),
@@ -385,7 +385,6 @@ export const SubscriptionPlanSchema = z.object({
     .nullable()
     .optional(),
   price: priceSchema,
-  priceCurrency: inrPriceCurrencySchema,
   trialEnabled: z.boolean().optional(),
   // Checked on write only: a stored length outside the two keeps booking as it is.
   trialDurationMinutes: z
@@ -410,7 +409,7 @@ export const SubscriptionPlanSchema = z.object({
   // The session roadmap the editor's roadmap slot authors. Absent here, the
   // resolver stripped it and every save sent an empty list, which the PUT
   // treats as "replace with nothing" — wiping the roadmap.
-  subscriptionContents: z
+  mentorshipContents: z
     .array(SubscriptionContentSchema)
     .default([])
     .refine((contents: z.infer<typeof SubscriptionContentSchema>[]) => {
@@ -438,7 +437,6 @@ const BaseEventPlanSchema = z.object({
   title: planTitleSchema,
   description: requiredDescriptionSchema,
   price: priceSchema,
-  priceCurrency: inrPriceCurrencySchema,
   maxParticipants: maxParticipantsSchema,
   language: z
     .string()
@@ -459,8 +457,8 @@ const BaseEventPlanSchema = z.object({
   topics: topicsSchema,
 
   // Make consultant fields optional and nullable
-  consultantProfileId: z.string().optional().nullable(),
-  consultantProfile: z.any().optional().nullable(),
+  expertProfileId: z.string().optional().nullable(),
+  expertProfile: z.any().optional().nullable(),
 
   ...planPositioningShape,
 });
@@ -572,7 +570,7 @@ export const ClassPlanBodySchema = ClassPlanSchema.omit({
 // Add ConsultantPlans schema
 export const ConsultantPlansSchema = z.object({
   consultationPlans: z.array(ConsultationPlanSchema),
-  subscriptionPlans: z.array(SubscriptionPlanSchema),
+  mentorshipPlans: z.array(SubscriptionPlanSchema),
   webinarPlans: z.array(WebinarPlanSchema),
   classPlans: z.array(ClassPlanSchema),
 });

@@ -86,7 +86,7 @@ export async function verificationUploadGate(
   user: OnboardingStateUser & { id: string },
   isOnboarding: boolean,
 ): Promise<NextResponse | null> {
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { userId: user.id },
     select: { id: true },
   });
@@ -231,7 +231,7 @@ export async function commitVerificationUpload(
                 linkingToRequest: false,
               });
               if (admission) throw new UploadRefusedError(admission);
-              const created = await tx.profileVerificationDocument.create({
+              return tx.profileVerificationDocument.create({
                 data: {
                   uploadedByUserId: userId,
                   verificationId: null,
@@ -239,15 +239,9 @@ export async function commitVerificationUpload(
                   originalName: input.originalName,
                   fileSize: verified.fileSize,
                   mimeType: verified.mimeType,
-                  fileUrl: "",
                   storagePath: key,
                   description: input.description || undefined,
                 },
-              });
-              // The stored link is the ACL'd download route, never a signed URL.
-              return tx.profileVerificationDocument.update({
-                where: { id: created.id },
-                data: { fileUrl: documentDownloadPath(created.id) },
               });
             },
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -284,7 +278,7 @@ export function committedDocumentBody(document: ProfileVerificationDocument) {
       originalName: document.originalName,
       fileSize: document.fileSize,
       mimeType: document.mimeType,
-      fileUrl: document.fileUrl,
+      fileUrl: documentDownloadPath(document.id),
       storagePath: document.storagePath,
       description: document.description,
       status: "uploaded",

@@ -11,7 +11,7 @@ import {
   AVAILABILITY_REFUSAL_STATUS,
 } from "@/lib/scheduling/availability-contract";
 import { settleAvailabilityWrite } from "@/lib/scheduling/uncovered-upcoming";
-import { readJsonBody } from "@/lib/api/parse";
+import { malformedIdResponse, readJsonBody } from "@/lib/api/parse";
 
 /**
  * The tail both custom-slot edits share: reject an overlap with any other row,
@@ -34,7 +34,7 @@ async function applyCustomSlotEdit(
         const overlappingSlot = await tx.availabilityWindowCustom.findFirst({
           where: {
             id: { not: id },
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             OR: [
               {
                 startsAt: { lte: next.startsAt },
@@ -68,12 +68,12 @@ async function applyCustomSlotEdit(
 
         const covering = await coalesceAndResolveCustom(
           tx,
-          updatedSlot.consultantProfileId,
+          updatedSlot.expertProfileId,
           { startsAt: updatedSlot.startsAt, endsAt: updatedSlot.endsAt },
         );
         const { uncoveredUpcoming } = await settleAvailabilityWrite(
           tx,
-          updatedSlot.consultantProfileId,
+          updatedSlot.expertProfileId,
         );
         return NextResponse.json(
           { data: covering, uncoveredUpcoming },
@@ -97,10 +97,12 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+    const malformed = malformedIdResponse(id);
+    if (malformed) return malformed;
     const customSlot = await prisma.availabilityWindowCustom.findUnique({
       where: { id: id },
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
             userId: true,
@@ -150,7 +152,7 @@ export async function PUT(
     // Fetch existing slot for authoritative consultantProfileId and ownership
     const currentSlot = await prisma.availabilityWindowCustom.findUnique({
       where: { id },
-      include: { consultantProfile: { select: { userId: true } } },
+      include: { expertProfile: { select: { userId: true } } },
     });
 
     if (!currentSlot) {
@@ -161,7 +163,7 @@ export async function PUT(
     }
 
     // Ownership check
-    if (currentSlot.consultantProfile.userId !== session.user.id) {
+    if (currentSlot.expertProfile.userId !== session.user.id) {
       return NextResponse.json(
         { error: "Forbidden: you do not own this slot" },
         { status: 403 },
@@ -211,8 +213,8 @@ export async function PUT(
 
     // Reject consultant reassignment
     if (
-      body.consultantProfileId &&
-      body.consultantProfileId !== currentSlot.consultantProfileId
+      body.expertProfileId &&
+      body.expertProfileId !== currentSlot.expertProfileId
     ) {
       return NextResponse.json(
         { error: "Cannot reassign slot to a different consultant" },
@@ -221,7 +223,7 @@ export async function PUT(
     }
 
     // Uses the authoritative consultantProfileId from the existing row.
-    return await applyCustomSlotEdit(id, currentSlot.consultantProfileId, {
+    return await applyCustomSlotEdit(id, currentSlot.expertProfileId, {
       startsAt: startTime,
       endsAt: endTime,
     });
@@ -268,7 +270,7 @@ export async function PATCH(
 
     const currentSlot = await prisma.availabilityWindowCustom.findUnique({
       where: { id: id },
-      include: { consultantProfile: { select: { userId: true } } },
+      include: { expertProfile: { select: { userId: true } } },
     });
 
     if (!currentSlot) {
@@ -279,7 +281,7 @@ export async function PATCH(
     }
 
     // Ownership check
-    if (currentSlot.consultantProfile.userId !== session.user.id) {
+    if (currentSlot.expertProfile.userId !== session.user.id) {
       return NextResponse.json(
         { error: "Forbidden: you do not own this slot" },
         { status: 403 },
@@ -288,8 +290,8 @@ export async function PATCH(
 
     // Reject consultant reassignment
     if (
-      body.consultantProfileId &&
-      body.consultantProfileId !== currentSlot.consultantProfileId
+      body.expertProfileId &&
+      body.expertProfileId !== currentSlot.expertProfileId
     ) {
       return NextResponse.json(
         { error: "Cannot reassign slot to a different consultant" },
@@ -333,7 +335,7 @@ export async function PATCH(
     }
 
     // Uses the authoritative consultantProfileId from the existing row.
-    return await applyCustomSlotEdit(id, currentSlot.consultantProfileId, {
+    return await applyCustomSlotEdit(id, currentSlot.expertProfileId, {
       startsAt: startTime,
       endsAt: endTime,
     });
@@ -372,7 +374,7 @@ export async function DELETE(
 
     const customSlot = await prisma.availabilityWindowCustom.findUnique({
       where: { id },
-      include: { consultantProfile: { select: { userId: true } } },
+      include: { expertProfile: { select: { userId: true } } },
     });
 
     if (!customSlot) {
@@ -383,7 +385,7 @@ export async function DELETE(
     }
 
     // Ownership check
-    if (customSlot.consultantProfile.userId !== session.user.id) {
+    if (customSlot.expertProfile.userId !== session.user.id) {
       return NextResponse.json(
         { error: "Forbidden: you do not own this slot" },
         { status: 403 },
@@ -393,13 +395,13 @@ export async function DELETE(
     const deletedSlot = await prisma.availabilityWindowCustom.delete({
       where: { id: id },
       include: {
-        consultantProfile: PROFILE_OWNER_SELECT,
+        expertProfile: PROFILE_OWNER_SELECT,
       },
     });
     // Shrink notice + completion recompute (allowed, reported — see contract doc).
     const { uncoveredUpcoming } = await settleAvailabilityWrite(
       prisma,
-      deletedSlot.consultantProfileId,
+      deletedSlot.expertProfileId,
     );
 
     return NextResponse.json(

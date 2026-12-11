@@ -27,6 +27,7 @@ import {
 import { PaymentError } from "@/lib/payments/core/types";
 import { applyRateLimit, moneyOpsLimiter } from "@/lib/rate-limit";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const GATEWAY_BUDGET_MS = 20_000;
 const GATEWAY_CALL_TIMEOUT_MS = 5_000;
@@ -77,7 +78,6 @@ export async function POST(
       id: true,
       status: true,
       invoiceNumber: true,
-      displayCurrency: true,
       paidAt: true,
       providerPaymentOrderId: true,
     },
@@ -119,7 +119,6 @@ export async function POST(
       invoiceId,
       orgId,
       amountPaise,
-      displayCurrency: invoice.displayCurrency,
       startedAt,
     });
     if ("response" in existingOrder) return existingOrder.response;
@@ -142,7 +141,7 @@ export async function POST(
       const order = await createRazorpayOrder(
         {
           amount: amountPaise,
-          currency: invoice.displayCurrency,
+          currency: SETTLEMENT_CURRENCY,
           paymentGateway: "RAZORPAY",
           // PaymentIntentParams.metadata insists on appointmentId/Type for
           // booking flows; invoice payments don't have an appointment so
@@ -234,7 +233,6 @@ export async function POST(
           invoiceId,
           orgId,
           amountPaise,
-          displayCurrency: invoice.displayCurrency,
           startedAt,
         });
         if ("response" in winner) return winner.response;
@@ -341,7 +339,7 @@ export async function POST(
     razorpayOrderId,
     keyId: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
     amountPaise,
-    currency: invoice.displayCurrency,
+    currency: SETTLEMENT_CURRENCY,
     invoice: {
       id: invoice.id,
       invoiceNumber: invoice.invoiceNumber,
@@ -356,11 +354,9 @@ async function inspectStoredOrder(args: {
   invoiceId: string;
   orgId: string;
   amountPaise: number;
-  displayCurrency: string;
   startedAt: number;
 }): Promise<{ orderId: string | null } | { response: NextResponse }> {
-  const { orderId, invoiceId, orgId, amountPaise, displayCurrency, startedAt } =
-    args;
+  const { orderId, invoiceId, orgId, amountPaise, startedAt } = args;
   const orderTimeoutMs = remainingGatewayTimeout(startedAt);
   if (orderTimeoutMs <= 0) {
     return {
@@ -407,7 +403,7 @@ async function inspectStoredOrder(args: {
     order.notes.type !== "invoice_payment" ||
     order.notes.invoiceId !== invoiceId ||
     order.notes.organizationId !== orgId ||
-    order.currency !== displayCurrency
+    order.currency !== SETTLEMENT_CURRENCY
   ) {
     return {
       response: NextResponse.json(

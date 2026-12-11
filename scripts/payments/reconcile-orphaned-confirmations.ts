@@ -179,7 +179,7 @@ function unchanneledAppointmentWhere(
     chatChannelEnsuredAt: null,
     deletedAt: null,
     createdAt: { gte: createdSince },
-    payment: { some: { paymentStatus: "SUCCEEDED", deletedAt: null } },
+    payments: { some: { paymentStatus: "SUCCEEDED", deletedAt: null } },
     occurrences: { none: { isTentative: true, ...liveOccurrenceWhere } },
   };
 }
@@ -215,12 +215,13 @@ export async function reconcileOrphanedConfirmations(
   return withCronLock(
     "reconcile-orphaned-confirmations",
     { failMode: "closed" },
-    () => reconcileOrphanedConfirmationsUnlocked(opts),
+    ({ signal }) => reconcileOrphanedConfirmationsUnlocked(opts, signal),
   );
 }
 
 async function reconcileOrphanedConfirmationsUnlocked(
-  opts: { graceMinutes?: number; limit?: number } = {},
+  opts: { graceMinutes?: number; limit?: number },
+  signal: AbortSignal,
 ): Promise<OrphanedConfirmationResult> {
   const graceMinutes = opts.graceMinutes ?? DEFAULT_CONFIRMATION_GRACE_MINUTES;
   const limit = opts.limit ?? 200;
@@ -250,6 +251,7 @@ async function reconcileOrphanedConfirmationsUnlocked(
   let confirmed = 0;
   let stillBlocked = 0;
   for (const orphan of orphans) {
+    if (signal.aborted) break;
     try {
       await withSerializableRetry(() =>
         prisma.$transaction(
@@ -329,7 +331,7 @@ async function reconcileOrphanedConfirmationsUnlocked(
       // predicate it loads buyers with — is what a row costs to drive.
       _count: {
         select: {
-          payment: { where: { paymentStatus: "SUCCEEDED", deletedAt: null } },
+          payments: { where: { paymentStatus: "SUCCEEDED", deletedAt: null } },
         },
       },
     },
@@ -343,6 +345,10 @@ async function reconcileOrphanedConfirmationsUnlocked(
   let channelBuyerOps = 0;
   let channelsDeferred = 0;
   for (const [index, appointment] of unchanneled.entries()) {
+    if (signal.aborted) {
+      channelsDeferred = unchanneled.length - index;
+      break;
+    }
     const outcome = await ensureChannelForOrphan(appointment.id);
     if (outcome.kind === "ensured") {
       channelsEnsured += 1;
@@ -362,7 +368,7 @@ async function reconcileOrphanedConfirmationsUnlocked(
     // rather than starved forever. Rows past this point keep
     // `chatChannelEnsuredAt: null`, and the next run picks them up oldest-first
     // exactly where this one stopped — no cursor to persist.
-    channelBuyerOps += appointment._count.payment;
+    channelBuyerOps += appointment._count.payments;
     if (channelBuyerOps >= CHANNEL_PASS_MAX_BUYER_OPS) {
       channelsDeferred = unchanneled.length - (index + 1);
       if (channelsDeferred > 0) {
@@ -523,12 +529,13 @@ export async function reconcileOrphanedPayments(
   return withCronLock(
     "reconcile-orphaned-payments",
     { failMode: "closed" },
-    () => reconcileOrphanedPaymentsUnlocked(opts),
+    ({ signal }) => reconcileOrphanedPaymentsUnlocked(opts, signal),
   );
 }
 
 async function reconcileOrphanedPaymentsUnlocked(
-  opts: { graceMinutes?: number; limit?: number } = {},
+  opts: { graceMinutes?: number; limit?: number },
+  signal: AbortSignal,
 ): Promise<OrphanedPaymentHealResult> {
   const graceMinutes = opts.graceMinutes ?? ORPHAN_PAYMENT_GRACE_MINUTES;
   const limit = opts.limit ?? 200;
@@ -570,6 +577,7 @@ async function reconcileOrphanedPaymentsUnlocked(
 
   const failedIds: string[] = [];
   for (const payment of orphans) {
+    if (signal.aborted) break;
     try {
       await healOneOrphan(payment, result);
     } catch (err) {
@@ -597,6 +605,7 @@ async function reconcileOrphanedPaymentsUnlocked(
   });
   const stale = rawStale.filter(hasUnrefundedBalance);
   for (const payment of stale) {
+    if (signal.aborted) break;
     try {
       if (await escrowOneOrphan(payment)) result.escrowed += 1;
     } catch (err) {
@@ -665,7 +674,7 @@ async function healOneOrphan(
   // Wallet top-ups live in their own table; a matching order id means this
   // row belongs to that reconciler, not this one.
   const topup = await prisma.walletTopUp.findUnique({
-    where: { providerOrderId: payment.paymentIntent },
+    where: { gatewayOrderId: payment.paymentIntent },
     select: { id: true },
   });
   if (topup) {
@@ -678,7 +687,7 @@ async function healOneOrphan(
       deletedAt: null,
       participants: { some: { userId: payment.userId } },
       occurrences: { some: { isTentative: true, ...liveOccurrenceWhere } },
-      payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+      payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
     },
     select: { id: true },
     take: 2,

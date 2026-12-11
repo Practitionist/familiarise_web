@@ -48,13 +48,13 @@ const tx = {
     // No owed-refund marker on the payment: the operator's return settles nothing.
     findUnique: jest.fn(async () => ({ refundOwedKey: null })),
   },
-  consultantEarnings: {
+  expertEarnings: {
     update: jest.fn(),
     // `refundEarnings` reads a payment's earnings before reversing any, so the
     // read surface has to exist or the first call throws.
     findMany: jest.fn(async (..._a: unknown[]) => []),
     // W1c — `reverseFreeCreditSettlement` now writes through a CAS
-    // `updateMany` (status-in-WHERE + `refundedShareAmount` pinned to the
+    // `updateMany` (status-in-WHERE + `refundedSharePaise` pinned to the
     // pre-read) instead of a plain `update`. Without this the free-credit
     // rail throws `updateMany is not a function` on every run.
     // Typed with the CAS argument so `mock.calls` is inspectable — a
@@ -191,9 +191,9 @@ function freeCreditSettlement() {
     earnings: [
       {
         id: "ce-1",
-        consultantProfileId: "cp-1",
-        consultantSharePaise: 80_000,
-        refundedShareAmount: 0,
+        expertProfileId: "cp-1",
+        expertSharePaise: 80_000,
+        refundedSharePaise: 0,
         status: "PENDING",
         payoutId: null,
       },
@@ -217,7 +217,7 @@ beforeEach(() => {
   tx.refund.create.mockResolvedValue({ id: "refund-row-1" });
   // W1c — the earnings reversal now lands through the CAS `updateMany`;
   // a `{count: 1}` return is what makes the helper report it won.
-  tx.consultantEarnings.updateMany.mockResolvedValue({ count: 1 });
+  tx.expertEarnings.updateMany.mockResolvedValue({ count: 1 });
   tx.organizationEarnings.update.mockResolvedValue({});
   tx.payment.findUniqueOrThrow.mockResolvedValue(freeCreditSettlement());
   mockReverseCredits.mockResolvedValue(118_000);
@@ -277,6 +277,7 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
           paymentId: PAYMENT_ID,
           amountPaise: 0,
           status: "SUCCEEDED",
+          endsSeat: true,
           refundId: expect.stringMatching(/^credits_/),
         }),
       }),
@@ -284,15 +285,15 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
 
     // The payable's source row nets first, so payout math follows the ledger.
     // W1c — CAS-in-WHERE: the WHERE now pins the source status AND the
-    // pre-read `refundedShareAmount`, so a concurrent reversal cannot both
+    // pre-read `refundedSharePaise`, so a concurrent reversal cannot both
     // win, and the value written is absolute rather than an `increment`.
-    expect(tx.consultantEarnings.updateMany).toHaveBeenCalledWith({
+    expect(tx.expertEarnings.updateMany).toHaveBeenCalledWith({
       where: {
         id: "ce-1",
         status: "PENDING",
-        refundedShareAmount: 0,
+        refundedSharePaise: 0,
       },
-      data: { refundedShareAmount: 80_000, status: "REFUNDED" },
+      data: { refundedSharePaise: 80_000, status: "REFUNDED" },
     });
     expect(mockAssertEarningTransition).toHaveBeenCalledWith(
       "ce-1",
@@ -322,7 +323,7 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
           amountPaise: 118_000,
         }),
         expect.objectContaining({
-          account: { kind: "CONSULTANT_PAYABLE", consultantProfileId: "cp-1" },
+          account: { kind: "EXPERT_PAYABLE", expertProfileId: "cp-1" },
           direction: "DEBIT",
           amountPaise: 80_000,
         }),
@@ -514,9 +515,9 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
       earnings: [
         {
           id: "ce-1",
-          consultantProfileId: "cp-1",
-          consultantSharePaise: 90_000,
-          refundedShareAmount: 0,
+          expertProfileId: "cp-1",
+          expertSharePaise: 90_000,
+          refundedSharePaise: 0,
           status: "PENDING",
           payoutId: null,
         },
@@ -569,9 +570,9 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
       earnings: [
         {
           id: "ce-paid",
-          consultantProfileId: "cp-1",
-          consultantSharePaise: 80_000,
-          refundedShareAmount: 0,
+          expertProfileId: "cp-1",
+          expertSharePaise: 80_000,
+          refundedSharePaise: 0,
           status: "PAID",
           payoutId: "payout-9",
         },
@@ -584,7 +585,7 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
     });
 
     // The paid share nets to REFUNDED…
-    const earningUpdate = tx.consultantEarnings.updateMany.mock.calls.find(
+    const earningUpdate = tx.expertEarnings.updateMany.mock.calls.find(
       (args: unknown[]) =>
         (args[0] as { where?: { id?: string } })?.where?.id === "ce-paid",
     );
@@ -595,7 +596,7 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
       (earningUpdate![0] as { data: Record<string, unknown> }).data,
     ).toMatchObject({
       status: "REFUNDED",
-      refundedShareAmount: 80_000,
+      refundedSharePaise: 80_000,
     });
     // …and the withholding against its payout is reversed.
     expect(mockRecordTdsReversal).toHaveBeenCalledWith(
@@ -771,13 +772,13 @@ it("returns only missed, unmade sessions to a live credit seat", async () => {
   // `status` when the reversal actually exhausts the share, which is the whole
   // point of making the write absolute rather than incremental: a transition
   // that did not happen is not written. The row is left PENDING either way.
-  expect(tx.consultantEarnings.updateMany).toHaveBeenCalledWith({
+  expect(tx.expertEarnings.updateMany).toHaveBeenCalledWith({
     where: {
       id: "ce-1",
       status: "PENDING",
-      refundedShareAmount: 0,
+      refundedSharePaise: 0,
     },
-    data: { refundedShareAmount: 40_000 },
+    data: { refundedSharePaise: 40_000 },
   });
   const posting = mockPostLedgerTxn.mock.calls[0][1];
   expect(sum(posting.postings, "CREDIT")).toBe(59_000);
@@ -810,7 +811,7 @@ it("returns the undelivered sessions of a cancelled credit-funded subscription",
     paymentIntent: "free_1730000000_sub",
     createdAt: new Date(Date.now() - 60 * 86_400_000),
     appointmentId: "appt-sub",
-    appointment: { classId: null, subscriptionId: "sub-1" },
+    appointment: { classId: null, mentorshipId: "sub-1" },
   };
   mockPaymentFindUnique
     .mockResolvedValueOnce(subPayment)
@@ -819,10 +820,10 @@ it("returns the undelivered sessions of a cancelled credit-funded subscription",
     { amountPaise: 120_000, originalAmountPaise: 120_000 },
   ]);
   tx.appointment.findUnique.mockResolvedValue({
-    subscription: {
+    mentorship: {
       status: "CANCELLED",
       sessionsTotal: 12,
-      subscriptionPlan: { totalSessions: 12 },
+      mentorshipPlan: { totalSessions: 12 },
     },
   });
   tx.appointmentOccurrence.count.mockResolvedValue(10);

@@ -4,19 +4,19 @@ export function sessionDocumentParties(userId: string) {
     asLearner: {
       OR: [
         { consultation: { requestedBy: { userId } } },
-        { subscription: { requestedBy: { userId } } },
-        { trial: { consulteeProfile: { userId } } },
+        { mentorship: { requestedBy: { userId } } },
+        { trial: { learnerProfile: { userId } } },
       ],
     },
     asExpert: {
       OR: [
         {
-          consultation: { consultationPlan: { consultantProfile: { userId } } },
+          consultation: { consultationPlan: { expertProfile: { userId } } },
         },
         {
-          subscription: { subscriptionPlan: { consultantProfile: { userId } } },
+          mentorship: { mentorshipPlan: { expertProfile: { userId } } },
         },
-        { trial: { consultantProfile: { userId } } },
+        { trial: { expertProfile: { userId } } },
       ],
     },
   };

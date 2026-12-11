@@ -5,29 +5,26 @@
  * share one answer.
  */
 
+import { personasOf } from "@/lib/auth/personas";
 import { personalSupportLinks, type SupportLinks } from "./nav/types";
 
 export type AccountSection = "account" | "notifications";
 
 export interface AccountHrefUser {
   role?: string | null;
-  consultantProfileId?: string | null;
-  consulteeProfileId?: string | null;
+  expertProfileId?: string | null;
+  learnerProfileId?: string | null;
   orgWorkspaceProfileId?: string | null;
 }
 
-/** The viewer's personal dashboard base; the role's own tree first. */
+/** The viewer's personal dashboard base: the first persona's tree, expert first. */
 function personalBase(user: AccountHrefUser): string | null {
-  // A dual-profile user lands on the side they signed up as.
-  const consultant = user.consultantProfileId
-    ? `/dashboard/consultant/${user.consultantProfileId}`
-    : null;
-  const consultee = user.consulteeProfileId
-    ? `/dashboard/consultee/${user.consulteeProfileId}`
-    : null;
-  return user.role === "CONSULTANT"
-    ? (consultant ?? consultee)
-    : (consultee ?? consultant);
+  const [persona] = personasOf(user);
+  if (persona === "EXPERT")
+    return `/dashboard/consultant/${user.expertProfileId}`;
+  if (persona === "LEARNER")
+    return `/dashboard/consultee/${user.learnerProfileId}`;
+  return null;
 }
 
 /** Null when the viewer has no account surface yet (e.g. mid-onboarding). */
@@ -37,7 +34,7 @@ export function accountSettingsHref(
 ): string | null {
   if (user.role === "ADMIN") return "/dashboard/admin/settings";
   if (user.role === "STAFF") return "/dashboard/staff/settings";
-  if (user.role === "ORG_WORKSPACE") {
+  if (user.role === "ORG_OPERATOR") {
     return user.orgWorkspaceProfileId
       ? `/dashboard/org-workspace/${user.orgWorkspaceProfileId}/settings/${section}`
       : null;
@@ -68,7 +65,7 @@ export function dataConsentHref(user: AccountHrefUser): string | null {
  */
 export function supportRequestsHref(user: AccountHrefUser): string | null {
   if (user.role === "ADMIN" || user.role === "STAFF") return null;
-  if (user.role === "ORG_WORKSPACE") {
+  if (user.role === "ORG_OPERATOR") {
     return user.orgWorkspaceProfileId
       ? `/dashboard/org-workspace/${user.orgWorkspaceProfileId}/support`
       : null;

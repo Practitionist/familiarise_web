@@ -208,7 +208,7 @@ const pendingPayment = {
   userId: "u1",
   currency: "INR",
   appointmentId: "appt1",
-  user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+  user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
 };
 
 function orderPaidEvent(

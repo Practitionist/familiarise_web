@@ -295,7 +295,7 @@ flowchart TD
     OrgCharged --> Sessions
 
     Sessions --> AllComplete["All sessions COMPLETED"]
-    Converts -- Yes --> ConvertMark["Trial marked CONVERTED\nlinked via convertedToSubscriptionId"]
+    Converts -- Yes --> ConvertMark["Trial marked CONVERTED\nlinked via convertedToMentorshipId"]
     ConvertMark --> DirectSub
 ```
 
@@ -372,7 +372,7 @@ flowchart TD
     FundingSource --> INVOICE["INVOICE\nAccrual at booking\nMonth-end roll-up\nGST-compliant e-invoice"]
     FundingSource --> LICENSE["LICENSE\nFlat annual fee\ne.g. ₹2L per 100 seats\nUnlimited sessions"]
 
-    Host --> RateCard["RateCard (basis points)\nplatformBps + orgBps + consultantBps = 10000"]
+    Host --> RateCard["RateCard (basis points)\nplatformBps + orgBps + expertBps = 10000"]
     RateCard --> Example["Example: 10% platform\n15% org\n75% consultant"]
     Example --> OrgEarnings["OrganizationEarnings\nWeekly batch payout to org bank"]
 

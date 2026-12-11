@@ -38,8 +38,8 @@ const seat = (userId: string, role: string): Row => ({
 function eventWorld() {
   const participants = memTable(
     [
-      seat("host-user", "CONSULTANT"),
-      seat("learner-user", "CONSULTEE"),
+      seat("host-user", "EXPERT"),
+      seat("learner-user", "LEARNER"),
       seat("collaborator-user", "COLLABORATOR"),
     ],
     "seat",
@@ -47,7 +47,7 @@ function eventWorld() {
   );
   const plan = {
     maxParticipants: 2,
-    consultantProfile: { userId: "host-user" },
+    expertProfile: { userId: "host-user" },
   };
   const event = (args: {
     include: { appointment: { include: { participants: { where: Where } } } };
@@ -76,6 +76,8 @@ function eventWorld() {
       findUnique: async () => ({ id: "apt-1", occurrences: [{ id: "occ-1" }] }),
     },
     payment: { updateMany: async () => ({ count: 1 }) },
+    // A gateway capture: the buyer's own card leg.
+    paymentLeg: { findMany: async () => [{ source: "CARD" }] },
   };
   return { tx, participants };
 }
@@ -83,9 +85,9 @@ function eventWorld() {
 const payment = {
   id: "pay-1",
   organizationId: null,
-  paymentMethod: null,
+  paymentMethod: "CARD",
   originalAmountPaise: 0,
-  user: { id: BUYER, consulteeProfile: { id: "consultee-profile-1" } },
+  user: { id: BUYER, learnerProfile: { id: "consultee-profile-1" } },
 } as unknown as Parameters<typeof createAppointmentFromWebhook>[2];
 
 describe("a recovery capture counts learner seats only", () => {
@@ -101,9 +103,7 @@ describe("a recovery capture counts learner seats only", () => {
       expect(appointment).toMatchObject({ id: "apt-1" });
       expect(
         world.participants.rows.filter((row) => row.userId === BUYER),
-      ).toEqual([
-        expect.objectContaining({ role: "CONSULTEE", status: "HELD" }),
-      ]);
+      ).toEqual([expect.objectContaining({ role: "LEARNER", status: "HELD" })]);
     },
   );
 });

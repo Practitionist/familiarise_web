@@ -64,7 +64,7 @@ interface AppointmentSlot {
 export interface AppointmentRow {
   id: string;
   /** Settled charges on the booking; the open move, when there is one. */
-  _count?: { payment?: number };
+  _count?: { payments?: number };
   /** Sessions parked for ops (stamped by the list read). */
   parkedSessions?: number;
   /** A subscription's plan end has passed (stamped by the list read). */
@@ -84,10 +84,10 @@ export interface AppointmentRow {
     consultationPlan: { title: string };
     requestedBy: { user: { id: string; name: string | null; email: string } };
   } | null;
-  subscription: {
+  mentorship: {
     status: string;
     bookingSource?: string | null;
-    subscriptionPlan: { title: string };
+    mentorshipPlan: { title: string };
     requestedBy: { user: { id: string; name: string | null; email: string } };
   } | null;
   webinar: { status: string; webinarPlan: { title: string } } | null;
@@ -98,7 +98,7 @@ export interface AppointmentRow {
    * appointment across every registrant, so this is how a sponsor learns which
    * of its own people were in it without learning who else was.
    */
-  payment?: {
+  payments?: {
     id: string;
     user: { id: string; name: string | null; email: string } | null;
   }[];
@@ -119,7 +119,7 @@ interface AppointmentsResponse {
 // not have trials", which is a different and untrue thing to say.
 const APPOINTMENT_TYPES = [
   "CONSULTATION",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
   "WEBINAR",
   "CLASS",
 ] as const;
@@ -138,7 +138,7 @@ const STATUS_OPTIONS = [
 function getPlanTitle(row: AppointmentRow): string {
   return (
     row.consultation?.consultationPlan?.title ??
-    row.subscription?.subscriptionPlan?.title ??
+    row.mentorship?.mentorshipPlan?.title ??
     row.webinar?.webinarPlan?.title ??
     row.class?.classPlan?.title ??
     "—"
@@ -147,7 +147,7 @@ function getPlanTitle(row: AppointmentRow): string {
 
 function getMember(row: AppointmentRow): string {
   const u =
-    row.consultation?.requestedBy?.user ?? row.subscription?.requestedBy?.user;
+    row.consultation?.requestedBy?.user ?? row.mentorship?.requestedBy?.user;
   if (u) return u.name || u.email;
 
   // Group events share one appointment across every registrant, so there is no
@@ -155,7 +155,7 @@ function getMember(row: AppointmentRow): string {
   // funded seats, so these are our people and only ours. Without this the row
   // read "—" and a sponsor could see that it had paid for a webinar without
   // being told whom it had paid for.
-  const funded = row.payment ?? [];
+  const funded = row.payments ?? [];
   const names = funded
     .map((p) => p.user?.name || p.user?.email)
     .filter((n): n is string => Boolean(n));
@@ -187,7 +187,7 @@ function openMove(row: AppointmentRow): OpenRescheduleInput | null {
   const open = row.rescheduleRequests?.[0];
   if (!open) return null;
   return {
-    by: open.initiatorRole === "CONSULTANT" ? "CONSULTANT" : "REQUESTER",
+    by: open.initiatorRole === "EXPERT" ? "CONSULTANT" : "REQUESTER",
     proposedStartsAt: null,
     originalStartsAt: null,
     expiresAt: open.expiresAt,
@@ -213,12 +213,11 @@ export function rowStatus(stored: AppointmentRow): {
       kind: row.appointmentType,
       status:
         row.consultation?.status ??
-        row.subscription?.status ??
+        row.mentorship?.status ??
         row.webinar?.status ??
         row.class?.status,
-      source:
-        row.consultation?.bookingSource ?? row.subscription?.bookingSource,
-      paid: (row._count?.payment ?? 0) > 0,
+      source: row.consultation?.bookingSource ?? row.mentorship?.bookingSource,
+      paid: (row._count?.payments ?? 0) > 0,
       reschedule: openMove(row),
       parkedSessions: row.parkedSessions,
       planEnded: row.planEnded,

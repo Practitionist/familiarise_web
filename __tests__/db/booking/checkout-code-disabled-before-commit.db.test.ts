@@ -51,7 +51,7 @@ async function seedCodedCheckout() {
       code: `OFF-${randomUUID().slice(0, 8).toUpperCase()}`,
       description: "ten percent",
       discountType: "PERCENTAGE",
-      discountValue: 10,
+      percentBps: 1000,
       maxUses: 10,
     },
   });

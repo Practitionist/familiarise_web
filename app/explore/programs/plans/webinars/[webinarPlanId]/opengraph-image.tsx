@@ -23,6 +23,6 @@ export default async function WebinarShareImage({
   return renderEventPlanShareImage({
     kind: "webinar",
     title: visible?.title ?? null,
-    host: visible?.consultantProfile?.user?.name ?? null,
+    host: visible?.expertProfile?.user?.name ?? null,
   });
 }

@@ -7,7 +7,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
-import { NewsletterSource } from "@prisma/client";
+import { NewsletterMailingListMemberSource } from "@prisma/client";
 import { z } from "zod";
 import { getSession } from "@/lib/auth-server";
 import { getClientIp } from "@/lib/rate-limit";
@@ -16,7 +16,7 @@ import { subscribe } from "@/lib/newsletter/service";
 const subscribeSchema = z.object({
   email: z.string().trim().email("Enter a valid email address").max(254),
   name: z.string().trim().max(120).optional(),
-  source: z.nativeEnum(NewsletterSource).optional(),
+  source: z.nativeEnum(NewsletterMailingListMemberSource).optional(),
   tags: z.array(z.string().trim().max(40)).max(10).optional(),
 });
 
@@ -45,7 +45,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     // A send failure is an infrastructure state, not a per-address one, so
     // saying so leaks no membership — and silently claiming success would
-    // strand the subscriber at PENDING with no confirmation to click.
+    // strand the member at PENDING with no confirmation to click.
     if (result.outcome === "CONFIRMATION_FAILED") {
       return NextResponse.json(
         {

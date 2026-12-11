@@ -115,7 +115,7 @@ beforeEach(() => {
     organizationId: null,
     detail: {},
   });
-  mockedRaterRole.mockReturnValue("CONSULTEE");
+  mockedRaterRole.mockReturnValue("LEARNER");
   mockedFindMany.mockResolvedValue(RUN);
   // jest.clearAllMocks keeps the factory implementations; only per-test
   // overrides (mockResolvedValue) need resetting between cases.
@@ -182,7 +182,7 @@ describe("#1540 — one read for the whole booking", () => {
     await get(`http://x/api/appointments/${APPT}/feedback`);
     expect(mockedFeedbackFindMany.mock.calls[1][0].where).toMatchObject({
       deletedAt: null,
-      raterRole: "CONSULTEE",
+      raterRole: "LEARNER",
     });
     expect(mockedFeedbackFindMany.mock.calls[1][0].select).toMatchObject({
       comment: false,
@@ -211,7 +211,7 @@ describe("a rating identifies the meeting — the occurrence row (#1554)", () =>
   it("keys the rating on the submitted occurrence", async () => {
     mockedFindFirst.mockResolvedValue({
       id: "slot-a",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     });
 
     const res = await POST(post("slot-a"), {
@@ -229,13 +229,13 @@ describe("a rating identifies the meeting — the occurrence row (#1554)", () =>
     const created = mockedCreate.mock.calls[0][0].data;
     expect(created.appointmentOccurrenceId).toBe("slot-a");
     // #1550 — the consultant rides on the row for the org rollup.
-    expect(created.consultantProfileId).toBe("cp-1");
+    expect(created.expertProfileId).toBe("cp-1");
   });
 
   it("a re-submission for the same occurrence UPDATES rather than adding a rating", async () => {
     mockedFindFirst.mockResolvedValue({
       id: "slot-a",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     });
     await POST(post("slot-a"), {
       params: Promise.resolve({ appointmentId: APPT }),
@@ -260,7 +260,7 @@ describe("a rating identifies the meeting — the occurrence row (#1554)", () =>
     // not be folded into the first one's rating.
     mockedFindFirst.mockResolvedValue({
       id: "slot-z",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     });
 
     await POST(post("slot-z"), {
@@ -280,7 +280,7 @@ describe("a rating is about one call or the whole booking (#1554)", () => {
   beforeEach(() =>
     mockedFindFirst.mockResolvedValue({
       id: "slot-a",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     }),
   );
 
@@ -327,7 +327,7 @@ describe("#1300 — only a changed opinion is an edit", () => {
   beforeEach(() =>
     mockedFindFirst.mockResolvedValue({
       id: "slot-a",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     }),
   );
 

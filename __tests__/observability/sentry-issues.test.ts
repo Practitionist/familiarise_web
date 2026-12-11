@@ -25,7 +25,7 @@ function issue(over: Record<string, unknown> = {}) {
     id: "12345",
     shortId: "FAMILIARISE_WEB-5Y",
     title: "UpstashError: max requests limit exceeded",
-    culprit: "POST /api/cleanup/dispatch-outbound-webhooks",
+    culprit: "POST /api/cleanup/drain-webhook-outbox",
     level: "error",
     lastSeen: "2026-09-21T12:28:21.000Z",
     ...over,
@@ -148,7 +148,7 @@ describe("findUserIssues", () => {
     expect(res.issues?.[0]).toEqual({
       shortId: "FAMILIARISE_WEB-5Y",
       title: "UpstashError: max requests limit exceeded",
-      culprit: "POST /api/cleanup/dispatch-outbound-webhooks",
+      culprit: "POST /api/cleanup/drain-webhook-outbox",
       level: "error",
       lastSeen: "2026-09-21T12:28:21.000Z",
       permalink: "https://practitionist.sentry.io/issues/12345/",

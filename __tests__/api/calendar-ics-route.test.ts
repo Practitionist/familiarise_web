@@ -34,7 +34,7 @@ function paidSeat(refunds: { amountPaise: number; status: string }[]) {
   return {
     appointmentId: "appt-1",
     userId: "buyer",
-    role: "CONSULTEE",
+    role: "LEARNER",
     status: "CONFIRMED",
     paymentId: "pay-1",
     payment: {
@@ -66,7 +66,7 @@ beforeEach(() => {
   findFirst.mockResolvedValue({
     appointmentType: "WEBINAR",
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: { webinarPlan: { title: "Deep work" } },
     class: null,
     trial: null,
@@ -87,7 +87,7 @@ it("serves the paid seat's sessions with the dashboard link and nothing else", a
   expect(findFirst.mock.calls[0][0].where).toMatchObject({
     id: "appt-1",
     deletedAt: null,
-    participants: { some: { ...paidParticipant("buyer"), role: "CONSULTEE" } },
+    participants: { some: { ...paidParticipant("buyer"), role: "LEARNER" } },
   });
   expect(links!.googleUrl).toContain("calendar.google.com");
 });

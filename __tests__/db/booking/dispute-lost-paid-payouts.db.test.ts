@@ -36,13 +36,13 @@ async function seedCompletedPayout(
   consultantProfileId: string,
   amountPaise: number,
 ) {
-  const payout = await prisma.consultantPayout.create({
+  const payout = await prisma.expertPayout.create({
     data: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       provider: "RAZORPAY",
       providerPayoutId: `pout_dbtier_${randomUUID()}`,
-      amount: BigInt(amountPaise),
-      netAmount: BigInt(amountPaise),
+      amountPaise: BigInt(amountPaise),
+      netAmountPaise: BigInt(amountPaise),
       status: "COMPLETED",
       method: "BANK_TRANSFER",
       idempotencyKey: `payout_dbtier_${randomUUID()}`,
@@ -56,7 +56,10 @@ async function seedCompletedPayout(
     payoutId: payout.id,
     postings: [
       {
-        account: { kind: "CONSULTANT_PAYABLE", consultantProfileId },
+        account: {
+          kind: "EXPERT_PAYABLE",
+          expertProfileId: consultantProfileId,
+        },
         direction: "DEBIT",
         amountPaise,
       },
@@ -95,7 +98,7 @@ async function seedPlanPaidInTwoPayouts() {
     data: { gatewayPaymentId },
     select: { id: true },
   });
-  const consultantProfileId = host.consultantProfileId;
+  const consultantProfileId = host.expertProfileId;
   await postLedgerTxn(prisma, {
     idempotencyKey: `booking:${payment.id}`,
     kind: "BOOKING",
@@ -112,7 +115,10 @@ async function seedPlanPaidInTwoPayouts() {
         amountPaise: 150_000,
       },
       {
-        account: { kind: "CONSULTANT_PAYABLE", consultantProfileId },
+        account: {
+          kind: "EXPERT_PAYABLE",
+          expertProfileId: consultantProfileId,
+        },
         direction: "CREDIT",
         amountPaise: 600_000,
       },
@@ -124,14 +130,14 @@ async function seedPlanPaidInTwoPayouts() {
     100_000,
   );
   for (const [cycleOrdinal, earning] of EARNINGS.entries()) {
-    await prisma.consultantEarnings.create({
+    await prisma.expertEarnings.create({
       data: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         paymentId: payment.id,
         payoutId: cycleOrdinal < 2 ? firstPayoutId : secondPayoutId,
-        grossAmount: BigInt(earning.grossPaise),
+        grossAmountPaise: BigInt(earning.grossPaise),
         platformFeePaise: BigInt(earning.feePaise),
-        consultantSharePaise: BigInt(earning.sharePaise),
+        expertSharePaise: BigInt(earning.sharePaise),
         cycleOrdinal,
         status: "PAID",
         paidAt: new Date(),
@@ -139,7 +145,7 @@ async function seedPlanPaidInTwoPayouts() {
     });
   }
   return {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     paymentId: payment.id,
     gatewayPaymentId,
     firstPayoutId,
@@ -200,11 +206,11 @@ const clawbacksAgainst = (payoutId: string) =>
 
 /** Debits less credits on the expert's own ledger account of `kind`, in paise. */
 async function balancePaise(
-  kind: "CONSULTANT_PAYABLE" | "CONSULTANT_RECEIVABLE",
+  kind: "EXPERT_PAYABLE" | "EXPERT_RECEIVABLE",
   consultantProfileId: string,
 ) {
   const entries = await prisma.ledgerEntry.findMany({
-    where: { account: { kind, consultantProfileId } },
+    where: { account: { kind, expertProfileId: consultantProfileId } },
     select: { direction: true, amountPaise: true },
   });
   return entries.reduce(
@@ -218,16 +224,16 @@ async function balancePaise(
 async function books(plan: PaidPlan, disputeId: string) {
   const payouts = await Promise.all(
     [plan.firstPayoutId, plan.secondPayoutId].map((id) =>
-      prisma.consultantPayout.findUniqueOrThrow({
+      prisma.expertPayout.findUniqueOrThrow({
         where: { id },
         select: { status: true, clawbackAmountPaise: true },
       }),
     ),
   );
-  const earnings = await prisma.consultantEarnings.findMany({
+  const earnings = await prisma.expertEarnings.findMany({
     where: { paymentId: plan.paymentId },
     orderBy: { cycleOrdinal: "asc" },
-    select: { status: true, refundedShareAmount: true },
+    select: { status: true, refundedSharePaise: true },
   });
   return {
     clawbacksOnFirstPayout: await clawbacksAgainst(plan.firstPayoutId),
@@ -241,30 +247,30 @@ async function books(plan: PaidPlan, disputeId: string) {
     })),
     earnings: earnings.map((e) => ({
       status: e.status,
-      reversedPaise: Number(e.refundedShareAmount),
+      reversedPaise: Number(e.refundedSharePaise),
     })),
     owedByExpertPaise: await balancePaise(
-      "CONSULTANT_RECEIVABLE",
-      plan.consultantProfileId,
+      "EXPERT_RECEIVABLE",
+      plan.expertProfileId,
     ),
     payableToExpertPaise: await balancePaise(
-      "CONSULTANT_PAYABLE",
-      plan.consultantProfileId,
+      "EXPERT_PAYABLE",
+      plan.expertProfileId,
     ),
   };
 }
 
 const AFTER_THE_LOSS = {
   clawbacksOnFirstPayout: [
-    ["CREDIT CONSULTANT_PAYABLE 500000", "DEBIT CONSULTANT_RECEIVABLE 500000"],
+    ["CREDIT EXPERT_PAYABLE 500000", "DEBIT EXPERT_RECEIVABLE 500000"],
   ],
   clawbacksOnSecondPayout: [
-    ["CREDIT CONSULTANT_PAYABLE 100000", "DEBIT CONSULTANT_RECEIVABLE 100000"],
+    ["CREDIT EXPERT_PAYABLE 100000", "DEBIT EXPERT_RECEIVABLE 100000"],
   ],
   saleReversals: [
     [
       "CREDIT GATEWAY_CLEARING 750000",
-      "DEBIT CONSULTANT_PAYABLE 600000",
+      "DEBIT EXPERT_PAYABLE 600000",
       "DEBIT PLATFORM_FEE 150000",
     ],
   ],

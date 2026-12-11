@@ -186,6 +186,8 @@ interface JobExecution {
   completedAt: string | null;
   durationMs: number | null;
   itemsProcessed: number | null;
+  /** The run's verdict; null while it runs. */
+  outcome: string | null;
   result: Record<string, unknown> | null;
   errorMessage: string | null;
   triggeredBy: {
@@ -379,7 +381,7 @@ export function SystemJobsPanel({
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-muted-foreground/70">
                       {[
-                        outcomeLabel(execution.result?.outcome),
+                        outcomeLabel(execution.outcome),
                         ...summaryFields(execution.result, 3),
                         execution.itemsProcessed !== null
                           ? `items: ${execution.itemsProcessed}`
@@ -393,7 +395,7 @@ export function SystemJobsPanel({
                     </span>
                     <StatusBadge
                       {...(execution.status === "COMPLETED" &&
-                      execution.result?.outcome === "attention"
+                      execution.outcome === "ATTENTION"
                         ? NEEDS_ATTENTION
                         : EXECUTION_STATUS[execution.status])}
                     />
@@ -427,6 +429,7 @@ export function SystemJobsPanel({
                 job={job}
                 isRunning={runningJobs.has(job.id)}
                 onRun={() => {
+                  // Random v4, not newId(): an idempotency key.
                   setRunKey(crypto.randomUUID());
                   setConfirmJob(job);
                 }}

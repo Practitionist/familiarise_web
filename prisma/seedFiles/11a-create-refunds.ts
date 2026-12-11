@@ -35,8 +35,6 @@ function generateRefundId(gateway: PaymentGateway): string {
       return `re_${faker.string.alphanumeric(24)}`;
     case "RAZORPAY":
       return `rfnd_${faker.string.alphanumeric(14)}`;
-    case "CARD":
-      return `card_rf_${faker.string.alphanumeric(12)}`;
     default:
       return `ref_${faker.string.alphanumeric(16)}`;
   }
@@ -61,7 +59,6 @@ export async function createRefunds(): Promise<void> {
     select: {
       id: true,
       amountPaise: true,
-      currency: true,
       paymentGateway: true,
     },
     take: NUM_REFUNDS * 2, // Get more than needed
@@ -103,7 +100,6 @@ export async function createRefunds(): Promise<void> {
       await prisma.refund.create({
         data: {
           amountPaise: refundAmount,
-          currency: payment.currency,
           reason,
           status,
           refundId,

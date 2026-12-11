@@ -29,7 +29,7 @@ const classVm = {
   kind: "CLASS",
   title: "Algebra 101",
   counterpart: { name: "Asha", image: null },
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   status: "SCHEDULED",
   bucket: "upcoming",
   needsActionReason: null,
@@ -47,7 +47,7 @@ const classVm = {
       class: {
         id: "c1",
         classPlan: {
-          consultantProfile: { user: { id: "host-u", name: "Liam Anderson" } },
+          expertProfile: { user: { id: "host-u", name: "Liam Anderson" } },
         },
       },
     },

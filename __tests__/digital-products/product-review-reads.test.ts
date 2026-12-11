@@ -37,7 +37,7 @@ const card = (id: string) => ({
   _count: { assets: 1 },
   publishedAt: new Date("2026-10-01T00:00:00Z"),
   priceChanges: [],
-  consultantProfile: {
+  expertProfile: {
     id: "cp_1",
     headline: null,
     user: { name: "Asha", image: null },
@@ -135,7 +135,7 @@ describe("the library's own review", () => {
       category: "DOCUMENT",
       coverImagePath: null,
       takenDownAt: null,
-      consultantProfile: { user: { name: "Asha" } },
+      expertProfile: { user: { name: "Asha" } },
       organization: null,
       reviews: [],
       ...(over.product as object),
@@ -195,11 +195,11 @@ describe("the seller line and the buyer state", () => {
 describe("a later page of reviews", () => {
   const at = (i: number) => new Date(Date.UTC(2026, 10, 30, 0, 0, 60 - i));
   const scanned = Array.from({ length: 21 }, (_, i) => ({
-    id: `rv_${i + 1}`,
+    id: `01a25518-8500-7000-8000-${String(i + 1).padStart(12, "0")}`,
     createdAt: at(i + 1),
   }));
   const row = (i: number) => ({
-    id: `rv_${i}`,
+    id: `01a25518-8500-7000-8000-${String(i).padStart(12, "0")}`,
     rating: 4,
     body: null,
     revisionNo: 1,
@@ -214,9 +214,14 @@ describe("a later page of reviews", () => {
   it("keeps the cursor at the scan's last review when the page's reviews went away before they were read", async () => {
     mockScan.mockResolvedValue(scanned);
     mockReviewRows.mockResolvedValue([]);
-    const page = await readProductReviewsAfter("dp_1", `${Date.now()}~rv_0`);
+    const page = await readProductReviewsAfter(
+      "dp_1",
+      `${Date.now()}~01a25518-8500-7000-8000-000000000000`,
+    );
     expect(page.reviews).toEqual([]);
-    expect(page.nextCursor).toBe(`${at(20).getTime()}~rv_20`);
+    expect(page.nextCursor).toBe(
+      `${at(20).getTime()}~01a25518-8500-7000-8000-000000000020`,
+    );
   });
 
   it("keeps the cursor at the scan's last review when only that one went away", async () => {
@@ -224,15 +229,23 @@ describe("a later page of reviews", () => {
     mockReviewRows.mockResolvedValue(
       Array.from({ length: 19 }, (_, i) => row(i + 1)),
     );
-    const page = await readProductReviewsAfter("dp_1", `${Date.now()}~rv_0`);
+    const page = await readProductReviewsAfter(
+      "dp_1",
+      `${Date.now()}~01a25518-8500-7000-8000-000000000000`,
+    );
     expect(page.reviews).toHaveLength(19);
-    expect(page.nextCursor).toBe(`${at(20).getTime()}~rv_20`);
+    expect(page.nextCursor).toBe(
+      `${at(20).getTime()}~01a25518-8500-7000-8000-000000000020`,
+    );
   });
 
   it("ends on the last page", async () => {
     mockScan.mockResolvedValue(scanned.slice(0, 3));
     mockReviewRows.mockResolvedValue([row(1), row(2), row(3)]);
-    const page = await readProductReviewsAfter("dp_1", `${Date.now()}~rv_0`);
+    const page = await readProductReviewsAfter(
+      "dp_1",
+      `${Date.now()}~01a25518-8500-7000-8000-000000000000`,
+    );
     expect(page.nextCursor).toBeNull();
   });
 });

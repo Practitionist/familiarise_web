@@ -28,8 +28,14 @@ const seatFindFirst = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    payment: { findUnique: (...a: unknown[]) => paymentFindUnique(...a) },
-    refund: { findMany: (...a: unknown[]) => refundFindMany(...a) },
+    payment: {
+      findUnique: (...a: unknown[]) => paymentFindUnique(...a),
+      // The verify route reads a paid row's refunds and legs in one statement.
+      findUniqueOrThrow: async (...a: unknown[]) => ({
+        refunds: await refundFindMany(...a),
+        legs: [{ source: "CARD", amountPaise: 118_000 }],
+      }),
+    },
     appointmentParticipant: {
       findFirst: (...a: unknown[]) => seatFindFirst(...a),
     },
@@ -58,7 +64,7 @@ beforeEach(() => {
     userId: "buyer",
     paymentIntent: "order_1",
     paymentStatus: "SUCCEEDED",
-    paymentMethod: "card",
+    paymentMethod: "CARD",
     paymentGateway: "RAZORPAY",
     receiptUrl: null,
     amountPaise: 118_000,
@@ -70,7 +76,7 @@ beforeEach(() => {
       id: "appt-web",
       appointmentType: "WEBINAR",
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: { webinarPlan: { title: "Deep work" } },
       class: null,
       occurrences: [
@@ -126,7 +132,7 @@ it("sends none while the buyer's money is coming back", async () => {
 
 const requestedAt = new Date(Date.now() - 24 * 3600_000);
 
-type Kind = "TRIAL" | "CONSULTATION" | "SUBSCRIPTION";
+type Kind = "TRIAL" | "CONSULTATION" | "MENTORSHIP";
 
 /** The verify read's shape for each booking the pay page serves; a trial has no request row. */
 function payPageOrder(kind: Kind, paymentStatus: string, captured: boolean) {
@@ -139,7 +145,7 @@ function payPageOrder(kind: Kind, paymentStatus: string, captured: boolean) {
     userId: "buyer",
     paymentIntent: "order_1",
     paymentStatus,
-    paymentMethod: "netbanking",
+    paymentMethod: "NETBANKING",
     paymentGateway: "RAZORPAY",
     receiptUrl: null,
     amountPaise: 11_300,
@@ -154,9 +160,9 @@ function payPageOrder(kind: Kind, paymentStatus: string, captured: boolean) {
         kind === "CONSULTATION"
           ? { ...request, consultationPlan: { title: "Career call" } }
           : null,
-      subscription:
-        kind === "SUBSCRIPTION"
-          ? { ...request, subscriptionPlan: { title: "Six weeks" } }
+      mentorship:
+        kind === "MENTORSHIP"
+          ? { ...request, mentorshipPlan: { title: "Six weeks" } }
           : null,
       webinar: null,
       class: null,
@@ -183,7 +189,7 @@ const verifyWithStatus = async () => {
   return { status: res.status, body: await res.json() };
 };
 
-const KINDS: Kind[] = ["TRIAL", "CONSULTATION", "SUBSCRIPTION"];
+const KINDS: Kind[] = ["TRIAL", "CONSULTATION", "MENTORSHIP"];
 
 it.each(KINDS)(
   "%s: keeps the poll waiting while the capture has not landed",

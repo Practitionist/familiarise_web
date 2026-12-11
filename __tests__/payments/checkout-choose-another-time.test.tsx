@@ -54,7 +54,7 @@ const plan = {
   id: "plan1",
   title: "Career strategy",
   pricePaise: 99950,
-  consultantProfile: {
+  expertProfile: {
     id: "cp1",
     headline: "Career coach",
     domain: null,
@@ -89,9 +89,6 @@ beforeEach(() => {
     }
     if (url === "/api/checkout/context") {
       return jsonResponse(200, {
-        buyerCountry: "IN",
-        isInternational: false,
-        exportZeroRated: false,
         gstRegistered: true,
         billingStateCode: "06",
         referralCreditsPaise: 0,

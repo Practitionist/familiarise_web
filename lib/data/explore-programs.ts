@@ -25,10 +25,8 @@ import type {
 /** Shared select for consultant profile in plan queries.
  *
  * Public explore-programs surface — explicit `select` (not bare `include`) so
- * we (a) never leak India statutory PII (panNumber, ibanOrAccount, swiftBic,
- * residencyStatus, etc.) into a client component, and (b) avoid the
- * "Decimal cannot be passed to Client Components" runtime error from
- * `tdsRate: Decimal?`. Mirrors the `ProgramConsultantProfile` shape in
+ * we never leak India statutory PII (udyamNumber, MSME status, etc.) into a
+ * client component. Mirrors the `ProgramConsultantProfile` shape in
  * app/explore/programs/utils.ts. */
 const planConsultantInclude = {
   select: {
@@ -64,10 +62,10 @@ const planConsultantInclude = {
 const planCollaboratorsInclude = {
   where: {
     status: "ACCEPTED" as const,
-    consultantProfile: publicExpertProfileWhere,
+    expertProfile: publicExpertProfileWhere,
   },
   select: {
-    consultantProfile: {
+    expertProfile: {
       select: {
         user: {
           select: {
@@ -87,10 +85,7 @@ const planCollaboratorsInclude = {
 // Only a verified, live owner's plans are listed. The owner relation is nullable on
 // Webinar/ClassPlan, so an ownerless plan stays.
 const liveConsultantWhere = {
-  OR: [
-    { consultantProfile: null },
-    { consultantProfile: publicExpertProfileWhere },
-  ],
+  OR: [{ expertProfile: null }, { expertProfile: publicExpertProfileWhere }],
 } satisfies Prisma.ClassPlanWhereInput & Prisma.WebinarPlanWhereInput;
 
 /** What the program catalog lists: discoverable plans of a verified, live owner or none. */
@@ -240,7 +235,7 @@ async function readCuratedPrograms(
             ...liveConsultantWhere,
           }, // #726
           include: {
-            consultantProfile: planConsultantInclude,
+            expertProfile: planConsultantInclude,
             collaborators: planCollaboratorsInclude,
             topics: true,
             classContents: true,
@@ -259,7 +254,7 @@ async function readCuratedPrograms(
         relationLoadStrategy: "join",
         where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
         include: {
-          consultantProfile: planConsultantInclude,
+          expertProfile: planConsultantInclude,
           collaborators: planCollaboratorsInclude,
           topics: true,
           classContents: true,
@@ -299,7 +294,7 @@ async function readCuratedPrograms(
             ...liveConsultantWhere,
           }, // #726
           include: {
-            consultantProfile: planConsultantInclude,
+            expertProfile: planConsultantInclude,
             collaborators: planCollaboratorsInclude,
             topics: true,
           },
@@ -315,7 +310,7 @@ async function readCuratedPrograms(
         relationLoadStrategy: "join",
         where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
         include: {
-          consultantProfile: planConsultantInclude,
+          expertProfile: planConsultantInclude,
           collaborators: planCollaboratorsInclude,
           topics: true,
         },
@@ -443,7 +438,7 @@ export const getProgramCounts = unstable_cache(
         prisma.webinarPlan.count({ where: listedProgramWhere() }),
         prisma.appointmentParticipant.findMany({
           where: {
-            role: "CONSULTEE",
+            role: "LEARNER",
             status: { in: ["CONFIRMED", "ATTENDED"] },
             appointment: {
               appointmentType: { in: ["WEBINAR", "CLASS"] },

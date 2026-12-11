@@ -81,7 +81,7 @@ describe("buildConsultantOccupancyWhere", () => {
         webinar: {
           webinarPlan: {
             collaborators: {
-              some: { consultantProfileId: PROFILE, status: "ACCEPTED" },
+              some: { expertProfileId: PROFILE, status: "ACCEPTED" },
             },
           },
         },
@@ -90,7 +90,7 @@ describe("buildConsultantOccupancyWhere", () => {
         class: {
           classPlan: {
             collaborators: {
-              some: { consultantProfileId: PROFILE, status: "ACCEPTED" },
+              some: { expertProfileId: PROFILE, status: "ACCEPTED" },
             },
           },
         },
@@ -149,8 +149,8 @@ describe("live-hold filtering is shared by grid and allocator", () => {
       isOccupiedByLiveAppointment(
         {
           consultation: { status: "APPROVED_PENDING_PAYMENT" },
-          subscription: null,
-          payment: [{ paymentStatus: "PENDING", expiresAt: past }],
+          mentorship: null,
+          payments: [{ paymentStatus: "PENDING", expiresAt: past }],
         },
         now,
       ),
@@ -162,8 +162,8 @@ describe("live-hold filtering is shared by grid and allocator", () => {
       isOccupiedByLiveAppointment(
         {
           consultation: { status: "APPROVED_PENDING_PAYMENT" },
-          subscription: null,
-          payment: [{ expiresAt: past }, { expiresAt: future }],
+          mentorship: null,
+          payments: [{ expiresAt: past }, { expiresAt: future }],
         },
         now,
       ),
@@ -175,8 +175,8 @@ describe("live-hold filtering is shared by grid and allocator", () => {
       isOccupiedByLiveAppointment(
         {
           consultation: { status: "APPROVED" },
-          subscription: null,
-          payment: [{ paymentStatus: "PENDING", expiresAt: past }],
+          mentorship: null,
+          payments: [{ paymentStatus: "PENDING", expiresAt: past }],
         },
         now,
       ),
@@ -189,8 +189,8 @@ describe("live-hold filtering is shared by grid and allocator", () => {
       isOccupiedByLiveAppointment(
         {
           consultation: { status: "APPROVED_PENDING_PAYMENT" },
-          subscription: null,
-          payment: [],
+          mentorship: null,
+          payments: [],
         },
         now,
       ),

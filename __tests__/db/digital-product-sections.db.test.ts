@@ -8,7 +8,7 @@ import prisma from "../../lib/prisma";
 import { seedHost } from "./booking/harness";
 
 jest.mock("server-only", () => ({}));
-const mockSession = { user: { id: "", consultantProfileId: "" } };
+const mockSession = { user: { id: "", expertProfileId: "" } };
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({ session: mockSession }),
 }));
@@ -24,7 +24,7 @@ import { readBuyerFiles } from "../../lib/digital-products/buyer-files";
 async function seedProduct(consultantProfileId: string) {
   const product = await prisma.digitalProduct.create({
     data: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       title: "Database tier product",
       slug: `db-tier-${randomUUID()}`,
       description: "A product for the database tier.",
@@ -76,10 +76,10 @@ it("moves a file only into its own product's sections, and a deleted section lea
   const host = await seedHost();
   mockSession.user = {
     id: host.userId,
-    consultantProfileId: host.consultantProfileId,
+    expertProfileId: host.expertProfileId,
   };
-  const mine = await seedProduct(host.consultantProfileId);
-  const other = await seedProduct(host.consultantProfileId);
+  const mine = await seedProduct(host.expertProfileId);
+  const other = await seedProduct(host.expertProfileId);
   const lineageId = randomUUID();
   const current = await seedAsset(mine.productId, {
     lineageId,
@@ -101,11 +101,12 @@ it("moves a file only into its own product's sections, and a deleted section lea
     mine.sectionId,
   ]);
   // The buyer's read carries the file's section and the product's sections in one product read.
+  const purchaseId = randomUUID();
   const view = (
     await readBuyerFiles([
-      { id: "purchase_1", productId: mine.productId, createdAt: new Date(0) },
+      { id: purchaseId, productId: mine.productId, createdAt: new Date(0) },
     ])
-  ).get("purchase_1");
+  ).get(purchaseId);
   expect(view?.sections).toEqual([{ id: mine.sectionId, title: "Week 1" }]);
   expect(view?.files.map((f) => [f.id, f.sectionId])).toEqual([
     [current.id, mine.sectionId],

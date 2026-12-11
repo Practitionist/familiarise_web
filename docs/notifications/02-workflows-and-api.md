@@ -18,7 +18,7 @@ The Novu plan in use caps an environment at 20 workflows, and the application ha
 | `refund`         | payments         | 6      | refund-requested, refund-processed, refund-failed, dispute-created, dispute-updated, dispute-resolved                                                                                                                                                                                                                                                                                                                       |
 | `payout`         | payments         | 3      | payout-processed, payout-failed, payout-clawback                                                                                                                                                                                                                                                                                                                                                                            |
 | `referral`       | payments         | 2      | referral-bonus-earned, referee-welcome-bonus                                                                                                                                                                                                                                                                                                                                                                                |
-| `subscription`   | subscriptions    | 4      | subscription-started, subscription-cancelled, subscription-renewed, subscription-unallocated-refunded                                                                                                                                                                                                                                                                                                                       |
+| `subscription`   | mentorships      | 4      | subscription-started, subscription-cancelled, subscription-renewed, subscription-unallocated-refunded                                                                                                                                                                                                                                                                                                                       |
 | `trial`          | trials           | 4      | trial-session-scheduled, trial-session-completed, trial-session-cancelled, trial-refunded                                                                                                                                                                                                                                                                                                                                   |
 | `support-ticket` | support          | 5      | support-ticket-created, support-ticket-received, support-ticket-activity, support-ticket-update, support-ticket-response                                                                                                                                                                                                                                                                                                    |
 | `feedback`       | feedback         | 8      | feedback-received, moderation-report-outcome, platform-feedback-update, new-review-received, review-excluded-from-rating, product-review-received, product-review-replied, product-review-reminder                                                                                                                                                                                                                          |
@@ -303,16 +303,12 @@ Returns the current user's notification preferences. The row is parsed through `
   "allNotifications": true,
   "inAppEnabled": true,
   "emailEnabled": true,
-  "pushEnabled": false,
-  "mentions": false,
-  "directMessages": false,
-  "updates": false,
   "appointmentReminders": true,
   "paymentNotifications": true,
   "supportUpdates": true,
   "feedbackAlerts": true,
   "trialNotifications": true,
-  "subscriptionAlerts": true,
+  "mentorshipAlerts": true,
   "orgBillingAlerts": true,
   "orgMembershipAlerts": true,
   "orgProgramAlerts": true,
@@ -396,7 +392,7 @@ The panel shows only the category switches whose notifications can reach the vie
 | ---------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------ |
 | Consultee                                | Bookings & sessions, Payments & earnings, Subscriptions, Trial sessions, Support, Feedback | No                             |
 | Consultant                               | The same six                                                                               | Yes                            |
-| Workspace operator (`ORG_WORKSPACE`)     | Support, Feedback, and the three organisation switches                                     | No                             |
+| Workspace operator (`ORG_OPERATOR`)      | Support, Feedback, and the three organisation switches                                     | No                             |
 | Any user with an organisation membership | Their role's switches plus Billing & payouts, Membership, Programs                         | As their role                  |
 | Staff and admins                         | All nine                                                                                   | Only with a consultant profile |
 
@@ -408,7 +404,7 @@ The evidence for each row:
 - **Quiet hours** are read only by `lib/booking/week-nudge.ts`, which walks consultant profiles, so the card shows only for a viewer with a consultant profile.
 - **Staff and admins** receive the operations bells in every family (`support-ticket-created`, `feedback-received`, `refund-requested`, `dispute-updated`), so they see everything.
 
-There is no marketing switch. Marketing email and the newsletter follow the account's DPDP `MARKETING_COMMS` consent, so the Categories card ends with a line linking to Settings › Account › Data consent & privacy rights (`accountSettingsHref(user, "account")` plus `#data-consent`). The strict PUT rejects `marketingEmails` with a 400. How the consent drives the `NewsletterSubscriber` row is in `docs/email/README.md`, "The newsletter follows marketing consent".
+There is no marketing switch. Marketing email and the newsletter follow the account's DPDP `MARKETING_COMMS` consent, so the Categories card ends with a line linking to Settings › Account › Data consent & privacy rights (`accountSettingsHref(user, "account")` plus `#data-consent`). The strict PUT rejects `marketingEmails` with a 400. How the consent drives the `NewsletterMailingListMember` row is in `docs/email/README.md`, "The newsletter follows marketing consent".
 
 ### Required notices about changes someone else makes
 
@@ -433,7 +429,7 @@ The owner's decisions of 2026-11-15 ([the decision record](../decisions/2026-11-
 How each gate honours it:
 
 - **Bells.** The override is written into the outbox row's payload as `requiredNotice` (the kind; `REQUIRED_NOTICE_FIELD`). The staging gate (`resolveRecipientBellPolicy`) and the first-attempt recheck (`currentBellRecipients`, which reads the field back with `requiredNoticeOf`) pass it to the same `gateOf` in `lib/novu/policy.ts`, and the SQL twin `bellAllowedWhere` reads the same gate, so `bellAudience(..., { required: true })` and the JavaScript rule agree. `__tests__/db/required-notices.db.test.ts` pins the agreement on real Postgres.
-- **Email.** `loadEmailRecipients(userIds, category, db, requiredFor)` loads a listed recipient with no category, which is the existing marker of a required email: `isEmailAllowedForUser` lets it through, the staged `FailedEmail` row carries a null `deliveryCategory` so the relay's recheck lets it through again, and it has no unsubscribe link. A sender takes the list as `requiredFor` on its arguments (`RecipientEmailSpec.requiredFor`), or `required: true` on the refund receipt.
+- **Email.** `loadEmailRecipients(userIds, category, db, requiredFor)` loads a listed recipient with no category, which is the existing marker of a required email: `isEmailAllowedForUser` lets it through, the staged `EmailOutbox` row carries a null `deliveryCategory` so the relay's recheck lets it through again, and it has no unsubscribe link. A sender takes the list as `requiredFor` on its arguments (`RecipientEmailSpec.requiredFor`), or `required: true` on the refund receipt.
 - **The refund's cause.** A refund is announced well after the change (by the webhook or the reconcile job), so the cause is read back from `Refund.reason`. The doors write their reasons with the builders in `lib/payments/operations/refund-cause.ts` (`cancelRefundReason` with its side, `wholeEventCancelRefundReason`, `seatRemovalRefundReason`, `rejectionRefundReason`, `STAFF_CANCEL_REFUND_REASON`, `CLASS_SESSION_REFUND_REASON`), and `refundNoticeKind` recognises exactly those reasons. A support or console refund has its own reason and stays optional.
 
 A staff member cancelling a booking they are a party to cancels for their side, so the notice to them stays switchable.
@@ -447,7 +443,7 @@ Two alerts tell the expert about their own pending action, so both follow the ex
 - **A request about to lapse.** `alertExpiringRequests` reads the requests the expiry arm will expire within `REQUEST_EXPIRY_ALERT_HOURS` (6) and rings `notifyRequestExpiringSoon` (with `expiresAt`) and sends the `REQUEST_EXPIRING_SOON` email. It runs after the arm that expires lapsed requests.
 - **A paid plan still unplaced.** The unscheduled-plan nudge sends a bell and an email at hours 12, 24 and 36 after payment; each now names the refund time (`refundAt`, payment plus 48 hours) in the expert's zone. The hour-36 stage is the alert 12 hours before the automatic refund.
 
-Each is sent once per item. The bell's `NotificationOutbox` row is the claim: its `transactionId` comes from a dedupe key (`request-expiring:<consultationId>`, or `subscription-unscheduled:<subscriptionId>:h<stage>`), and the arm skips an item whose row exists. The email's claim is an `IdempotencyRecord` per recipient that commits with its `FailedEmail` row (`stageRequestExpiringEmail` and `stageUnscheduledSubscriptionNudgeEmail` through `stageSpecOncePerRecipientQuietly`), so two overlapping runs stage one email; the arm's `FailedEmail` read only skips work early. Both arms only stage: the relays send the bell and the email, and a render failure is counted and reported once per run, never per item. An expert whose switches are off gets neither, and the arm looks again on the next run. `__tests__/db/booking/deadline-alerts.db.test.ts` pins both on real Postgres.
+Each is sent once per item. The bell's `NotificationOutbox` row is the claim: its `transactionId` comes from a dedupe key (`request-expiring:<consultationId>`, or `subscription-unscheduled:<subscriptionId>:h<stage>`), and the arm skips an item whose row exists. The email's claim is an `IdempotencyRecord` per recipient that commits with its `EmailOutbox` row (`stageRequestExpiringEmail` and `stageUnscheduledSubscriptionNudgeEmail` through `stageSpecOncePerRecipientQuietly`), so two overlapping runs stage one email; the arm's `EmailOutbox` read only skips work early. Both arms only stage: the relays send the bell and the email, and a render failure is counted and reported once per run, never per item. An expert whose switches are off gets neither, and the arm looks again on the next run. `__tests__/db/booking/deadline-alerts.db.test.ts` pins both on real Postgres.
 
 ### Erased users
 
@@ -482,7 +478,7 @@ graph TD
     end
 
     OB -->|"flushNotificationsAfter, then the relays"| NOVU[Novu in-app]
-    OB -->|"attemptStaged, then retry-failed-emails"| RES[Resend]
+    OB -->|"attemptStaged, then drain-email-outbox"| RES[Resend]
 ```
 
 ### Adding a New Notification
@@ -500,6 +496,6 @@ graph TD
 - **Announcement broadcast (removed)**: every new announcement fired `notifyGeneralAnnouncement`, a Novu broadcast to every subscriber with no server-side preference check. Inbox posts are now opt-in and fan out through bell policy as described under Admin / System.
 - **Maintenance bells (removed)**: `maintenance-scheduled`, `maintenance-started` and `maintenance-ended` were first Novu broadcasts with no preference check, then per-audience fan-outs staged by `stageMaintenanceBells`. They are deleted: no window is ever scheduled ahead, the relay is blocked while maintenance is `OFFLINE`, and users cannot open the app then. The banner and the maintenance page cover the live state. Delete any residual reference.
 - **Unfiltered settings panel (replaced)**: the panel once showed every category to every viewer, a disabled "Push Notifications (Soon)" row, cards hidden when the master switch was off, and saved only after the server answered, one request per keystroke in the time fields. The role map, the optimistic serialized save and the blur-saved time fields above replace it; push has no delivery path, so its column is unused.
-- **Marketing & Promotions switch (removed 2026-11-07)**: the panel showed a `marketingEmails` switch to every viewer and the consent route copied `MARKETING_COMMS` into it, but no sender ever read the column. It is replaced by the consent link above; the column is unread until the schema batch drops it.
+- **Marketing & Promotions switch (removed 2026-11-07)**: the panel showed a `marketingEmails` switch to every viewer and the consent route copied `MARKETING_COMMS` into it, but no sender ever read the column. It is replaced by the consent link above; the column is gone from the baseline schema.
 - **`session-no-show` (replaced 2026-11-24)**: the learner of a 1:1 session the sweep recorded as `LEARNER_ABSENT` got a bell and the `CLASS_SESSION_NO_SHOW` email saying the session "counts as held", with no report window and no notice to the expert. `session-outcome-proposed` replaces both, for both sides; `session-missed-recording` still covers a group seat absent from a held, recorded session.
 - **Workspace routing (removed 2026-11-07)**: `OrgWorkspaceProfile.notificationRoutingMode` gated both channels for an operator on top of their personal switches, and the panel explained when it blocked one (`routingBlocks`). It duplicated the same person's switches, so both gates and the panel stopped reading it; the column is dropped with the next schema batch.

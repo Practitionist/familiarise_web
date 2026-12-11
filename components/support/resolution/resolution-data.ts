@@ -65,9 +65,9 @@ const Resolution = z.object({
         paymentId: z.string(),
         amountPaise: z.coerce.number(),
         reason: z.string(),
-        approved: z.boolean().nullable(),
+        isApproved: z.boolean().nullable(),
         decidedAt: z.string().nullable(),
-        releaseSeat: z.boolean(),
+        releasesSeat: z.boolean(),
         /** Plan sessions the remedy removes; null for a money-only remedy. */
         sessionsRemoved: z.number().nullable(),
         voidedAt: z.string().nullable(),
@@ -211,7 +211,7 @@ export type CaseActionPayload =
       paymentId: string;
       amountPaise: number;
       reason: string;
-      releaseSeat: boolean;
+      releasesSeat: boolean;
     }
   | {
       action: "REVIEW_REFUND";
@@ -270,6 +270,7 @@ export function useCaseAction(caseId: string) {
       if (!expectedUpdatedAt)
         throw new Error("Refresh the case before continuing.");
       const key = JSON.stringify(payload);
+      // Random v4, not newId(): an idempotency key.
       const clientActionId = actionIds.current.get(key) ?? crypto.randomUUID();
       actionIds.current.set(key, clientActionId);
       const response = await fetchWithReauth(

@@ -33,7 +33,7 @@ The display is computed by `buyerDisplayPricePaise()` in `lib/payments/pricing/d
 
 ### Discount codes
 
-The `DiscountCode` model (`prisma/schema.prisma`) holds `code`, `discountType` (`PERCENTAGE` or `FIXED_AMOUNT`), `discountValue`, `currency`, `isActive`, `expiresAt`, `maxUses`, `currentUses` and `maxDiscountPaise`. Its limits are the ones a reader should know before relying on it:
+The `DiscountCode` model (`prisma/schema.prisma`) holds `code`, `discountType` (`PERCENTAGE` or `FIXED_AMOUNT`), `discountValue` (whole percent or paise by type; on the `feat/cutover-baseline` branch it is split into `percentBps`, 2100 for 21 percent, and `amountPaise`, exactly one of them set by the sidecar CHECK `discount_code_value_matches_type`), `currency`, `isActive`, `expiresAt`, `maxUses`, `currentUses` and `maxDiscountPaise`. Its limits are the ones a reader should know before relying on it:
 
 - A code is platform-wide. It has no owner, no funder, no plan or expert scope, no minimum order and no per-buyer limit.
 - `maxDiscountPaise` caps a percentage code only; a fixed code is capped by the list price. The platform-funded cap (`platformFundedCapPaise`) holds the code discount, the welcome discount and the credits together to the platform fee minus the gateway estimate, so no code can push an order's platform margin below zero. A code is refused with `DISCOUNT_NOT_APPLICABLE` on an order whose take cannot fund promo.
@@ -71,7 +71,7 @@ The public `become-an-expert` page renders both rates from the active schedule t
 
 ### Host-organisation rate cards
 
-When an expert sells under a hosting organisation, the split is set by the organisation's `RateCard` (`platformBps`, `orgBps`, `consultantBps`, summing to 10,000) rather than by the marketplace fee. The effective card is resolved by `resolveEffectiveRateCard()` in `lib/api/organizations/rate-card.ts`, and settlement is in `lib/payments/payouts/earnings-service.ts`. The detail is in [rate cards and overage](../finance/50-b2b/03-rate-cards-and-overage.md).
+When an expert sells under a hosting organisation, the split is set by the organisation's `RateCard` (`platformBps`, `orgBps`, `expertBps`, summing to 10,000) rather than by the marketplace fee. The effective card is resolved by `resolveEffectiveRateCard()` in `lib/api/organizations/rate-card.ts`, and settlement is in `lib/payments/payouts/earnings-service.ts`. The detail is in [rate cards and overage](../finance/50-b2b/03-rate-cards-and-overage.md).
 
 ### Price bounds
 

@@ -44,7 +44,7 @@ type DialogKind = "cancel" | "retime";
 
 const TYPE_LABEL: Record<AppointmentVM["kind"], string> = {
   CONSULTATION: "Consultation",
-  SUBSCRIPTION: "Subscription",
+  MENTORSHIP: "Subscription",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
@@ -61,7 +61,7 @@ function canManageBookingLifecycle(
   if (vm.kind === "WEBINAR" || vm.kind === "CLASS") {
     return (
       (!vm.collaboratorRole || vm.collaboratorRole === "HOST") &&
-      (!vm.consultantProfileId || vm.consultantProfileId === consultantId)
+      (!vm.expertProfileId || vm.expertProfileId === consultantId)
     );
   }
   return true;
@@ -151,7 +151,7 @@ function canOfferDocuments(vm: AppointmentVM): boolean {
     vm.appointmentId &&
     isConfirmedStatus(vm.status) &&
     (vm.kind === "CONSULTATION" ||
-      vm.kind === "SUBSCRIPTION" ||
+      vm.kind === "MENTORSHIP" ||
       vm.kind === "TRIAL"),
   );
 }
@@ -172,8 +172,7 @@ export function useConsultantAppointmentsAdapter(
   const isPartyTo = (vm: AppointmentVM): boolean =>
     Boolean(
       viewer &&
-      ((viewer.consultantProfileId &&
-        viewer.consultantProfileId === consultantId) ||
+      ((viewer.expertProfileId && viewer.expertProfileId === consultantId) ||
         [consultantUserIdOf(vm), consulteeUserIdOf(vm)].includes(viewer.id)),
     );
 
@@ -461,7 +460,7 @@ export function useConsultantAppointmentsAdapter(
         consultantId,
         status: vm.status,
         consultationId: vm.raw.appointment?.consultationId,
-        subscriptionId: vm.raw.appointment?.subscriptionId,
+        mentorshipId: vm.raw.appointment?.mentorshipId,
       });
       items.push({
         key: "new-time",

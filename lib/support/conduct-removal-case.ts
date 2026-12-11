@@ -9,6 +9,7 @@ import prisma, {
   type PrismaLike,
   type Tx,
 } from "@/lib/prisma";
+import { OUTBOX_OWED } from "@/lib/outbox/status";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
   isFreeCreditIntent,
@@ -832,13 +833,13 @@ export async function settleDecidedRemoval(caseId: string): Promise<void> {
         },
         select: REFUND_OWED_SELECT,
       }),
-      prisma.streamRevocationRetry.findFirst({
+      prisma.streamRevocationOutbox.findFirst({
         where: {
           erasureRequestId: null,
           kind: "CONDUCT_CALL_BLOCK",
           planId: target.appointmentId,
           userId: target.userId,
-          status: { not: "SUCCEEDED" },
+          status: { in: [...OUTBOX_OWED] },
         },
         select: { nextRetryAt: true },
       }),

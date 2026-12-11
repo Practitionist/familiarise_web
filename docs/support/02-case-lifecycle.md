@@ -86,9 +86,9 @@ One caller passes SYSTEM: a second conduct removal that finds its learner's deci
 
 A unique violation on a `clientTurnId` (two tabs sending the same draft) is retried as a replay. The guided path uses its own allocator (`allocateMessageSeq()` in `lib/support/service.ts`) that reserves several sequence numbers at once for a bot turn.
 
-**Customer turn.** The compare-and-set matches the status, `awaitingUserSince` and `pausedSeconds`. It closes the open customer wait and adds it to `pausedSeconds` (`userRepliedPatch()` in `lib/support/sla.ts`).
+**Customer turn.** The compare-and-set matches the status, `awaitingUserSinceAt` and `pausedSeconds`. It closes the open customer wait and adds it to `pausedSeconds` (`userRepliedPatch()` in `lib/support/sla.ts`).
 
-**Staff public reply.** The compare-and-set also matches `updatedAt` and `lastMessageAt <= expectedLastMessageAt`, the newest message the agent saw. If the customer wrote since, the reply fails with 409 `NEW_CUSTOMER_MESSAGE` ("Customer replied since you opened this case."). On success it sets `acknowledgedAt` and `firstAgentReplyAt` if empty, starts a customer wait (`awaitingUserSince = now`), moves OPEN to IN_PROGRESS, and assigns the author if the case is unassigned.
+**Staff public reply.** The compare-and-set also matches `updatedAt` and `lastMessageAt <= expectedLastMessageAt`, the newest message the agent saw. If the customer wrote since, the reply fails with 409 `NEW_CUSTOMER_MESSAGE` ("Customer replied since you opened this case."). On success it sets `acknowledgedAt` and `firstAgentReplyAt` if empty, starts a customer wait (`awaitingUserSinceAt = now`), moves OPEN to IN_PROGRESS, and assigns the author if the case is unassigned.
 
 **Presenter reply.** An ACCEPTED PRESENTER on the linked booking replies through the same route and is stored as `sender: AGENT` with `metadata: { actorKind: "PRESENTER" }`; the database has no presenter sender value. Reads expose that marker as `actorKind`, so the UI labels the bubble Presenter rather than Familiarise support, and the external-requester digest skips it. Its state update only increments `messageSeq` and sets `lastMessageAt`. It does not reopen a resolved case, assign the presenter, set `firstAgentReplyAt` or `acknowledgedAt`, start a customer wait, or count as the first staff response. A presenter cannot write an internal note and cannot reply on a CLOSED case, an anonymous grievance, or a sensitive complaint about delivery or safety (`isSensitivePresenterCase()`).
 
@@ -110,7 +110,7 @@ sequenceDiagram
     DB-->>A: CAS misses (lastMessageAt 10:05 > 10:02)
     A-->>A: 409 NEW_CUSTOMER_MESSAGE, reload and read seq 4
     A->>DB: reply with expectedLastMessageAt = 10:05
-    DB-->>A: seq 5 stored, OPEN to IN_PROGRESS, awaitingUserSince = now
+    DB-->>A: seq 5 stored, OPEN to IN_PROGRESS, awaitingUserSinceAt = now
 ```
 
 ## Staff edits (PATCH)

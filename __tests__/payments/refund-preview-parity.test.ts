@@ -52,7 +52,7 @@ const txStub = {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
   },
-  subscription: {
+  mentorship: {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
   },
@@ -80,7 +80,7 @@ const txStub = {
     count: jest.fn().mockResolvedValue(0),
   },
   // #1766 — a subscription cancel stamps the undelivered earnings tranches.
-  consultantEarnings: {
+  expertEarnings: {
     findMany: jest.fn().mockResolvedValue([]),
     updateMany: jest.fn().mockResolvedValue({ count: 0 }),
   },
@@ -93,7 +93,7 @@ const txStub = {
   user: { findMany: jest.fn().mockResolvedValue([]) },
   // An expert-side cancel of a paid booking writes a reliability strike.
   systemEvent: { create: jest.fn().mockResolvedValue({}) },
-  streamRevocationRetry: createMockRevocationRetryTable(),
+  streamRevocationOutbox: createMockRevocationRetryTable(),
   // transitionOccurrenceCompletion reads the from-status, then moves the cohort with
   // updateManyAndReturn so each moved id gets its own history row.
   appointmentOccurrence: {
@@ -221,7 +221,7 @@ const OPERATOR_USER = "operator-1";
  * cancel route's nested `user.id`, and likewise for the consultant profile.
  */
 function appointmentRow(kind: "consultation" | "subscription") {
-  const consultantProfile = {
+  const expertProfile = {
     userId: CONSULTANT_USER,
     user: { id: CONSULTANT_USER, name: "Dr Who" },
   };
@@ -242,19 +242,19 @@ function appointmentRow(kind: "consultation" | "subscription") {
   if (kind === "subscription") {
     return {
       ...base,
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       consultationId: null,
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       consultation: null,
-      subscription: {
+      mentorship: {
         id: "sub-1",
         requestedById: CONSULTEE_PROFILE,
         requestedBy,
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Monthly plan",
-          consultantProfileId: CONSULTANT_PROFILE,
+          expertProfileId: CONSULTANT_PROFILE,
           organizationId: HOST_ORG,
-          consultantProfile,
+          expertProfile,
         },
       },
     };
@@ -264,17 +264,17 @@ function appointmentRow(kind: "consultation" | "subscription") {
     ...base,
     appointmentType: "CONSULTATION",
     consultationId: "cons-1",
-    subscriptionId: null,
-    subscription: null,
+    mentorshipId: null,
+    mentorship: null,
     consultation: {
       id: "cons-1",
       requestedById: CONSULTEE_PROFILE,
       requestedBy,
       consultationPlan: {
         title: "Strategy call",
-        consultantProfileId: CONSULTANT_PROFILE,
+        expertProfileId: CONSULTANT_PROFILE,
         organizationId: HOST_ORG,
-        consultantProfile,
+        expertProfile,
       },
     },
   };
@@ -292,7 +292,7 @@ function policyRow(policy: PolicyFixture) {
     id: "policy-1",
     organizationId: policy.organizationId ?? null,
     version: 1,
-    consultantInitiatedBps: Math.round(
+    expertInitiatedBps: Math.round(
       (policy.consultantInitiatedPct ?? 100) * 100,
     ),
     tiers: [...policy.tiers]
@@ -343,7 +343,7 @@ function bookingRows(c: Case) {
     {
       id: APPT,
       cancellationPolicy: c.policy ? policyRow(c.policy) : null,
-      payment: [
+      payments: [
         {
           id: "pay-1",
           amountPaise: c.grossPaise,
@@ -382,12 +382,12 @@ function bookingRows(c: Case) {
       // #1766 — the plan entitlement; every fixture's plan is exactly the
       // sessions it holds, so the unused-session quote and the old
       // allocated-slot proration agree on the base.
-      subscription:
+      mentorship:
         c.kind === "subscription"
           ? {
               sessionsTotal:
                 done.length + live.length + (c.voidedHoursAgo ? 1 : 0),
-              subscriptionPlan: { totalSessions: 0 },
+              mentorshipPlan: { totalSessions: 0 },
             }
           : null,
     },
@@ -400,8 +400,8 @@ function sessionAs(role: "consultee" | "consultant" | "operator") {
       user: {
         id: OPERATOR_USER,
         name: "Ops",
-        consultantProfileId: null,
-        consulteeProfileId: null,
+        expertProfileId: null,
+        learnerProfileId: null,
       },
     };
   }
@@ -411,14 +411,14 @@ function sessionAs(role: "consultee" | "consultant" | "operator") {
         ? {
             id: CONSULTANT_USER,
             name: "Dr Who",
-            consultantProfileId: CONSULTANT_PROFILE,
-            consulteeProfileId: null,
+            expertProfileId: CONSULTANT_PROFILE,
+            learnerProfileId: null,
           }
         : {
             id: CONSULTEE_USER,
             name: "Ada",
-            consultantProfileId: null,
-            consulteeProfileId: CONSULTEE_PROFILE,
+            expertProfileId: null,
+            learnerProfileId: CONSULTEE_PROFILE,
           },
   };
 }
@@ -613,7 +613,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   txCommitted = false;
   txStub.consultation.updateMany.mockResolvedValue({ count: 1 });
-  txStub.subscription.updateMany.mockResolvedValue({ count: 1 });
+  txStub.mentorship.updateMany.mockResolvedValue({ count: 1 });
   txStub.appointmentOccurrence.findMany.mockResolvedValue([]);
   txStub.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([
     { id: "slot-1" },
@@ -836,8 +836,8 @@ async function staffQuoteThenCancel(c: Case) {
       name: "Ops",
       role: "ADMIN",
       twoFactorEnabled: true,
-      consultantProfileId: null,
-      consulteeProfileId: null,
+      expertProfileId: null,
+      learnerProfileId: null,
     },
   });
   mockAppointmentFindUnique.mockResolvedValue(appointmentRow(c.kind));
@@ -890,7 +890,7 @@ describe("a plan with a voided session that still waits for its verdict", () => 
       expect(cancelled.error).toContain(
         "You can cancel this plan once that's confirmed, so the refund counts that session correctly",
       );
-      expect(txStub.subscription.updateMany).not.toHaveBeenCalled();
+      expect(txStub.mentorship.updateMany).not.toHaveBeenCalled();
       expect(mockRefundBookingPayment).not.toHaveBeenCalled();
     },
   );
@@ -905,7 +905,7 @@ describe("a plan with a voided session that still waits for its verdict", () => 
     expect((await previewRes.json()).code).toBe("CANCEL_WAITS_FOR_VERDICT");
     expect(cancelRes.status).toBe(409);
     expect((await cancelRes.json()).code).toBe("CANCEL_WAITS_FOR_VERDICT");
-    expect(txStub.subscription.updateMany).not.toHaveBeenCalled();
+    expect(txStub.mentorship.updateMany).not.toHaveBeenCalled();
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 
@@ -1159,7 +1159,7 @@ describe("the cancel owns the refund it drives", () => {
 
   it("stamps a zero-refund subscription's tranches inside the cancel transaction", async () => {
     let stampedInTx = false;
-    txStub.consultantEarnings.findMany.mockImplementationOnce(async () => {
+    txStub.expertEarnings.findMany.mockImplementationOnce(async () => {
       stampedInTx = !txCommitted;
       return [];
     });
@@ -1202,7 +1202,7 @@ describe("a credit-funded plan cancelled after delivery goes to review", () => {
     expect(events.recordSystemEvent).toHaveBeenCalledWith(
       expect.objectContaining({ correlationId: "partial-credit:pay-1" }),
     );
-    expect(txStub.consultantEarnings.findMany).not.toHaveBeenCalled();
+    expect(txStub.expertEarnings.findMany).not.toHaveBeenCalled();
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 
@@ -1227,7 +1227,7 @@ describe("a credit-funded plan cancelled after delivery goes to review", () => {
     expect(events.recordSystemEvent).not.toHaveBeenCalledWith(
       expect.objectContaining({ correlationId: "partial-credit:pay-1" }),
     );
-    expect(txStub.consultantEarnings.findMany).toHaveBeenCalled();
+    expect(txStub.expertEarnings.findMany).toHaveBeenCalled();
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 });

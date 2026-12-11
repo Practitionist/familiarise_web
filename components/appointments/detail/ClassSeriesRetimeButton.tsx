@@ -30,14 +30,14 @@ const MovableSchema = z.object({
 export function ClassSeriesRetimeButton({
   appointmentId,
   classId,
-  consultantProfileId,
+  expertProfileId: consultantProfileId,
   schedulingTimezone,
   sessionsPerWeek,
   onMoved,
 }: Readonly<{
   appointmentId: string;
   classId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   /** The class's own zone: its weekly pattern is wall-clock time there. */
   schedulingTimezone: string;
   sessionsPerWeek: number;

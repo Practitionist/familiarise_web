@@ -3,7 +3,10 @@ import {
   resolveDashboardLanding,
 } from "@/lib/dashboard/landing";
 import { goLibraryHref, resolveGoHref } from "@/lib/dashboard/go";
-import { supportRequestsHref } from "@/lib/dashboard/account-href";
+import {
+  accountSettingsHref,
+  supportRequestsHref,
+} from "@/lib/dashboard/account-href";
 
 // #1527 §6 — where /dashboard lands and how /dashboard/go resolves a viewer.
 describe("resolveDashboardLanding", () => {
@@ -14,9 +17,9 @@ describe("resolveDashboardLanding", () => {
     expect(backofficeLandingHref("STAFF")).toBe("/dashboard/staff/support");
   });
 
-  it("sends ORG_WORKSPACE to its default org only while an ACTIVE member", () => {
+  it("sends ORG_OPERATOR to its default org only while an ACTIVE member", () => {
     const user = {
-      role: "ORG_WORKSPACE",
+      role: "ORG_OPERATOR",
       orgWorkspaceProfileId: "ow-1",
       organizationMemberships: [{ organizationId: "o1", role: "OWNER" }],
     };
@@ -28,14 +31,34 @@ describe("resolveDashboardLanding", () => {
     ).toBe("/dashboard/org-workspace/ow-1/home");
   });
 
-  it("keeps the role home, and sends role=null to onboarding", () => {
-    expect(
-      resolveDashboardLanding({
-        role: "CONSULTEE",
-        consulteeProfileId: "ce-1",
-        consultantProfileId: "cp-1",
-      }),
-    ).toBe("/dashboard/consultee/ce-1/home");
+  // The home follows the personas, expert first, whatever the role value says.
+  it.each([
+    ["LEARNER", "cp-1", "ce-1", "/dashboard/consultant/cp-1/home"],
+    ["CONSULTANT", "cp-1", "ce-1", "/dashboard/consultant/cp-1/home"],
+    ["LEARNER", null, "ce-1", "/dashboard/consultee/ce-1/home"],
+    ["CONSULTANT", null, "ce-1", "/dashboard/consultee/ce-1/home"],
+    ["LEARNER", "cp-1", null, "/dashboard/consultant/cp-1/home"],
+    ["LEARNER", null, null, "/form/onboarding"],
+  ])(
+    "role %s with expert %s and learner %s lands on %s",
+    (role, expertProfileId, learnerProfileId, home) => {
+      const user = { role, expertProfileId, learnerProfileId };
+      expect(resolveDashboardLanding(user)).toBe(home);
+      const tree = home.replace(/\/home$/, "");
+      const personal = tree.startsWith("/dashboard/consult");
+      expect(supportRequestsHref(user)).toBe(
+        personal ? `${tree}/support` : null,
+      );
+      expect(accountSettingsHref(user)).toBe(
+        personal ? `${tree}/settings/account` : null,
+      );
+      expect(resolveGoHref("auto", ["appointments"], user)).toBe(
+        personal ? `${tree}/appointments` : "/dashboard",
+      );
+    },
+  );
+
+  it("sends role=null to onboarding", () => {
     expect(resolveDashboardLanding({ role: null })).toBe("/form/onboarding");
   });
 });
@@ -43,7 +66,7 @@ describe("resolveDashboardLanding", () => {
 describe("resolveGoHref", () => {
   it("keeps workspace help links in the operator's own workspace", () => {
     const viewer = {
-      role: "ORG_WORKSPACE",
+      role: "ORG_OPERATOR",
       orgWorkspaceProfileId: "workspace-1",
     };
     expect(resolveGoHref("auto", ["support", "feedback"], viewer)).toBe(
@@ -55,9 +78,9 @@ describe("resolveGoHref", () => {
     expect(resolveGoHref("auto", ["appointments"], viewer)).toBe("/dashboard");
   });
   const dual = {
-    role: "CONSULTANT",
-    consultantProfileId: "cp-1",
-    consulteeProfileId: "ce-1",
+    role: "USER",
+    expertProfileId: "cp-1",
+    learnerProfileId: "ce-1",
     organizationIds: ["o1"],
   };
 
@@ -68,9 +91,7 @@ describe("resolveGoHref", () => {
     expect(resolveGoHref("client", ["payments"], dual)).toBe(
       "/dashboard/consultee/ce-1/payments",
     );
-    expect(resolveGoHref("client", [], { role: "CONSULTANT" })).toBe(
-      "/dashboard",
-    );
+    expect(resolveGoHref("client", [], { role: "USER" })).toBe("/dashboard");
   });
 
   it("auto resolves an appointment by the viewer's side of it", () => {
@@ -90,21 +111,21 @@ describe("resolveGoHref", () => {
       resolveGoHref(
         "auto",
         path,
-        { role: "CONSULTEE", organizationIds: ["o1"] },
+        { role: "LEARNER", organizationIds: ["o1"] },
         side(false, false),
       ),
     ).toBe("/dashboard/organization/o1/appointments/a1");
   });
 
-  it("auto falls back role-first, respects one-sided surfaces, rejects unsafe paths", () => {
+  it("auto falls back expert-first, respects one-sided surfaces, rejects unsafe paths", () => {
     expect(resolveGoHref("auto", ["appointments"], dual)).toBe(
       "/dashboard/consultant/cp-1/appointments",
     );
-    expect(
-      resolveGoHref("auto", ["payments"], { ...dual, role: "CONSULTANT" }),
-    ).toBe("/dashboard/consultee/ce-1/payments");
+    expect(resolveGoHref("auto", ["payments"], { ...dual, role: "USER" })).toBe(
+      "/dashboard/consultee/ce-1/payments",
+    );
     // Sell, Products, Collaborations and the editors exist only on the expert side.
-    const learnerFirst = { ...dual, role: "CONSULTEE" };
+    const learnerFirst = { ...dual, role: "LEARNER" };
     for (const path of [
       ["sell", "sessions"],
       ["products"],
@@ -124,34 +145,34 @@ describe("go/library", () => {
   it("prefers the learner Library, falls back to My library, else /dashboard", () => {
     expect(
       resolveGoHref("library", [], {
-        role: "CONSULTANT",
-        consultantProfileId: "cp-1",
-        consulteeProfileId: "ce-1",
+        role: "USER",
+        expertProfileId: "cp-1",
+        learnerProfileId: "ce-1",
       }),
     ).toBe("/dashboard/consultee/ce-1/library");
     expect(
       resolveGoHref("library", [], {
-        role: "CONSULTANT",
-        consultantProfileId: "cp-1",
+        role: "USER",
+        expertProfileId: "cp-1",
       }),
     ).toBe("/dashboard/consultant/cp-1/library");
     expect(
       resolveGoHref("auto", ["library"], {
-        role: "CONSULTANT",
-        consultantProfileId: "cp-1",
+        role: "USER",
+        expertProfileId: "cp-1",
       }),
     ).toBe("/dashboard/consultant/cp-1/library");
     expect(
       resolveGoHref("library", [], {
-        role: "ORG_WORKSPACE",
+        role: "ORG_OPERATOR",
         orgWorkspaceProfileId: "ow-1",
         organizationIds: ["o1"],
       }),
     ).toBe("/dashboard");
     expect(
       resolveGoHref("library", ["x"], {
-        role: "CONSULTEE",
-        consulteeProfileId: "ce-1",
+        role: "LEARNER",
+        learnerProfileId: "ce-1",
       }),
     ).toBe("/dashboard");
   });
@@ -170,18 +191,18 @@ describe("support requests targets", () => {
   it("go/auto/support reaches either personal tree; staff have none", () => {
     expect(
       resolveGoHref("auto", ["support"], {
-        role: "CONSULTANT",
-        consultantProfileId: "cp-1",
+        role: "USER",
+        expertProfileId: "cp-1",
       }),
     ).toBe("/dashboard/consultant/cp-1/support");
     expect(
       resolveGoHref("auto", ["support"], {
-        role: "CONSULTEE",
-        consulteeProfileId: "ce-1",
+        role: "LEARNER",
+        learnerProfileId: "ce-1",
       }),
     ).toBe("/dashboard/consultee/ce-1/support");
     expect(
-      supportRequestsHref({ role: "CONSULTEE", consulteeProfileId: "ce-1" }),
+      supportRequestsHref({ role: "LEARNER", learnerProfileId: "ce-1" }),
     ).toBe("/dashboard/consultee/ce-1/support");
     expect(supportRequestsHref({ role: "STAFF" })).toBeNull();
   });

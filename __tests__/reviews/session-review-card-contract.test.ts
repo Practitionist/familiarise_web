@@ -19,7 +19,7 @@ jest.mock("@/lib/reviews", () => ({
 }));
 jest.mock("@/lib/auth-server", () => ({
   getSession: async () => ({
-    user: { id: "u_daniel", consulteeProfileId: "ce_daniel" },
+    user: { id: "u_daniel", learnerProfileId: "ce_daniel" },
   }),
 }));
 
@@ -28,7 +28,7 @@ import { fetchReviewableSessions } from "@/components/reviews/reviewable-session
 
 const held: ReviewableSession = {
   appointmentId: "appt_held",
-  consultantProfileId: "cp_pending_verification",
+  expertProfileId: "cp_pending_verification",
   consultantName: "Michael Anderson",
   track: "ONE_TO_ONE",
   ratingUnitId: null,

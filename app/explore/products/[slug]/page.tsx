@@ -16,7 +16,7 @@ import {
   isOrgCatalogManager,
   sellerLabel,
 } from "@/lib/digital-products/seller";
-import { quoteDigitalProductForBuyer } from "@/lib/payments/pricing/digital-product-price";
+import { quoteDigitalProduct } from "@/lib/payments/pricing/digital-product-price";
 import {
   findDigitalProductEntitlement,
   findDigitalProductRefund,
@@ -154,7 +154,7 @@ export default async function DigitalProductPage({
     const manages =
       product.creator.kind === "organization" && organizationId
         ? await isOrgCatalogManager(prisma, user.id, organizationId)
-        : user.consultantProfileId === product.creator.consultantProfileId;
+        : user.expertProfileId === product.creator.expertProfileId;
     if (manages) {
       // Its own seller also opens it off sale (archived, or its organisation not selling).
       const onSale = (await getPublicDigitalProductBySlug(slug)) !== null;
@@ -220,25 +220,19 @@ export default async function DigitalProductPage({
   const quote =
     viewer.kind === "owned" || product.pricePaise === 0
       ? null
-      : await quoteDigitalProductForBuyer({
-          pricePaise: product.pricePaise,
-          buyerId: viewer.kind === "buyer" && user?.id ? user.id : null,
-        });
+      : await quoteDigitalProduct(product.pricePaise);
   // A prospective buyer sees the recorded earlier price, quoted as the current one is.
   const earlierQuote =
     quote && viewer.kind !== "owner" && product.struckPricePaise !== null
-      ? await quoteDigitalProductForBuyer({
-          pricePaise: product.struckPricePaise,
-          buyerId: viewer.kind === "buyer" && user?.id ? user.id : null,
-        })
+      ? await quoteDigitalProduct(product.struckPricePaise)
       : null;
 
   const seller = product.creator;
   const sellerName = sellerLabel(seller);
   const breadcrumb =
-    seller.kind === "expert" && seller.consultantProfileId
+    seller.kind === "expert" && seller.expertProfileId
       ? publicBreadcrumbItems(
-          { id: seller.consultantProfileId, name: seller.name },
+          { id: seller.expertProfileId, name: seller.name },
           product.title,
         )
       : [

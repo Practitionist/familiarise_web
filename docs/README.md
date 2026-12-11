@@ -48,6 +48,7 @@ Platform-wide orientation and end-to-end cross-subsystem explainers.
 ### Architecture
 
 - [distributed-systems-explained.md](./architecture/distributed-systems-explained.md) - Redis distributed locking and caching implementation
+- [2026-12-08-role-split-platform-role-persona.md](./decisions/2026-12-08-role-split-platform-role-persona.md) - The role split (accepted, not built): `PlatformRole` keeps platform authority (`USER`, `ORG_OPERATOR`, `STAFF`, `ADMIN`), expert and learner personas come from profiles, `OrgRole` is a ladder with a `persona` on the membership; live counts, the check-by-check mapping, the cutover migration, the implementation order, the test plan and the ten decisions
 
 ---
 
@@ -142,6 +143,9 @@ The money subsystem: checkout and pricing, capture and webhooks, the double-entr
 - [finance/60-tax/06-open-gst-questions-for-the-accountant.md](./finance/60-tax/06-open-gst-questions-for-the-accountant.md) - The two open GST questions for the CA (referral credits on refunds, member-paid overage) and what the code does until they are answered
 - [2026-11-09-tax-compliance-and-pricing-levers.md](./decisions/2026-11-09-tax-compliance-and-pricing-levers.md) - Launch unregistered under the s.22 threshold with the regime from `PLATFORM_GSTIN`; one order pipeline; the profitability floor on every platform-funded lever; the roadmap and cited sources
 - [2026-11-12-bug-hunt-money-doors.md](./decisions/2026-11-12-bug-hunt-money-doors.md) - The recover door refuses returned or contested money, an abandoned wallet top-up is kept and a late payment credited, staff limits count credit at its value, and a reload or second tab counts the buyer's own open order; the options not chosen and the one fix not built
+- [2026-12-11-launch-in-india-in-rupees.md](./decisions/2026-12-11-launch-in-india-in-rupees.md) - Launch in India, in rupees, with every consumer taxed as a buyer in India, and what still follows an organisation's own country
+- [2026-12-11-payout-bank-details-wait-48-hours.md](./decisions/2026-12-11-payout-bank-details-wait-48-hours.md) - Every submission of payout bank details waits 48 hours except a first account with no money owed (issue #3366), with the worked timeline
+- [2026-12-11-individuals-first-organisations-after-gst.md](./decisions/2026-12-11-individuals-first-organisations-after-gst.md) - Individuals buy at launch and organisations buy after GST registration, which `assertOrgBillingAvailable` already enforces
 - [2026-11-09-payment-gateways-one-rail.md](./decisions/2026-11-09-payment-gateways-one-rail.md) - Why only Razorpay and RazorpayX are integrated: Stripe removed, the US-entity route and the merchant-of-record platforms rejected, Cashfree, Tazapay and Xflow deferred with revisit triggers
 
 ---
@@ -294,6 +298,8 @@ Where every file lives, how it is keyed, who can read it and which job cleans it
 - [03-file-runbooks.md](./storage/03-file-runbooks.md) - Operator steps for a stuck upload, a recording that needs attention, a video that will not play and an erasure that left files
 - [2026-11-29-files-and-media.md](./decisions/2026-11-29-files-and-media.md) - The storage rule, the eight owner decisions on files and media, the Elluminar boundary, what the replay research found and what changed while building
 - [2026-12-07-money-fields-paise-suffix.md](./decisions/2026-12-07-money-fields-paise-suffix.md) - Every INR money field ends in `Paise`: the 30 fields, the five pull requests by model group, the column kept with `@map` until the cutover, JSON wire keys renamed end to end, and the options not chosen
+- [2026-12-08-domain-vocabulary-rename.md](./decisions/2026-12-08-domain-vocabulary-rename.md) - Rename C: the new names for every old domain word, the database names kept with `@@map` until the cutover, wire keys renamed end to end, and word 1 (the newsletter mailing list)
+- [2026-12-08-id-format-agnostic-code.md](./decisions/2026-12-08-id-format-agnostic-code.md) - The code accepts cuid and uuid ids alike before the UUIDv7 cutover: one id rule, whole-id search, 400 for a malformed public id, uncast raw SQL, and what the cutover baseline still changes
 
 ---
 
@@ -331,6 +337,7 @@ How errors, findings and job failures reach a human. The Sentry set records the 
 - [00-system-design.md](./observability/00-system-design.md) - The whole subsystem: signal sources and sinks, the three questions and their layers, quota rules, ticker failure escalation, and the planned operations console
 - [01-ownership-sentry-betterstack.md](./observability/01-ownership-sentry-betterstack.md) - Which tool answers which question (Better Stack, Sentry, Postgres, the console), the planned per-item history and backlog alerts, and every option considered
 - [02-research-per-item-history-and-vendors.md](./observability/02-research-per-item-history-and-vendors.md) - The vendor comparison, the warehouse triggers and the log-table inventory behind the ownership decisions
+- [03-go-live-alerting-runbook.md](./observability/03-go-live-alerting-runbook.md) - The order in which to unpause the job fleet, its heartbeats, monitors and alerts at launch, `SENTRY_STATS_TOKEN`, and the 7 December rules for config skips and unknown gauges
 - [three-layers.md](./observability/three-layers.md) - Sentry for failures, Better Stack for jobs that did not run, and the entity trace and job run metrics for what happened to one payment, with a worked missing-refund trace
 - [sentry/01-setup-and-configuration.md](./observability/sentry/01-setup-and-configuration.md) - The project, the two DSN variables and who reads each, the SDK files and knobs, the source-map token history
 - [sentry/02-conventions.md](./observability/sentry/02-conventions.md) - `expected:true` for modelled outcomes, findings as messages, the tags that carry meaning, SystemEvent versus Sentry, what an issue status means
@@ -349,6 +356,10 @@ How errors, findings and job failures reach a human. The Sentry set records the 
 - [infrastructure/02-runtime-strategy-review.md](./infrastructure/02-runtime-strategy-review.md) - Unbiased review of job and runtime strategy (a dissenting analysis, not the plan)
 - [infrastructure/07-job-runtime-system-designs.md](./infrastructure/07-job-runtime-system-designs.md) - Mermaid system designs for each candidate runtime
 - [infrastructure/08-jobs-runtime-and-cold-start-review.md](./infrastructure/08-jobs-runtime-and-cold-start-review.md) - The 2026-11-13 review of the job runtime, the app and database layout and cold starts (research, not a decision)
+- [infrastructure/09-platform-operations-audit-2026-11.md](./infrastructure/09-platform-operations-audit-2026-11.md) - The November 2026 operations audit (HLD, job LLD, failure modes, findings and the P0 to P3 plan) with each finding's resolution status
+- [infrastructure/10-subsystem-obligations-sweep-2026-11.md](./infrastructure/10-subsystem-obligations-sweep-2026-11.md) - Every deferred obligation in the 28 subsystems, its enforcer and the gaps, with the sweep's resolution status
+- [2026-12-08-no-message-broker.md](./decisions/2026-12-08-no-message-broker.md) - No Kafka, RabbitMQ, BullMQ, SQS or QStash: the outbox tables and the single ticker do the broker's job, with the triggers that would reopen it
+- [2026-12-08-outbox-status-unification.md](./decisions/2026-12-08-outbox-status-unification.md) - Accepted rename D2, implemented in #3332 on the cutover baseline: one `OutboxStatus` for the six outbox tables, the old-to-new map per table, the sidecar and code changes, the red-first test and the owner decisions
 - [2026-10-31-job-runtime-experiments.md](./decisions/2026-10-31-job-runtime-experiments.md) - Evidence and the launch runtime decision (ticker plus Background Functions, then a choice between Vercel `bom1` and a Mumbai VM)
 - [2026-11-01-dunning-atomic-notices.md](./decisions/2026-11-01-dunning-atomic-notices.md) - Every dunning stage stages its overdue bell and email inside the winning claim transaction; a roster failure rolls the claim back and counts as a failed run item (a render failure no longer does, see the notification preference record, decision 15)
 - [2026-10-31-gpt-issue-triage.md](./decisions/2026-10-31-gpt-issue-triage.md) - Triage of the GPT-6.1 durable-jobs issues: org invoice rail off at launch, no second-scheduler pilot, fix order for the owner
@@ -376,6 +387,7 @@ How scheduled jobs run, what they record, how a failure is traced, and how the p
 - [jobs/experiments/2026-10-31-job-runtime/README.md](./jobs/experiments/2026-10-31-job-runtime/README.md) - Index of the raw experiment reports, the method, the honesty labels, the dashboards to browse and the cleanup log
 - [maintenance/README.md](./maintenance/README.md) - The index of the maintenance-window runbooks and the DEGRADED and OFFLINE policy
 - [maintenance/09-secret-rotation-runbook.md](./maintenance/09-secret-rotation-runbook.md) - Secret inventory, the pre-launch rotation plan and ordered rotation procedures for the database password, API keys, `CRON_SECRET` and the seeded operators
+- [2026-12-08-maintenance-phase-convergence.md](./decisions/2026-12-08-maintenance-phase-convergence.md) - Every instance enforces a published maintenance phase within one 15-second period: the cache layers measured, the worked timelines, the Postgres-decides job reader that rewrites a stale Redis mirror, and the options not chosen
 
 ---
 
@@ -388,6 +400,8 @@ Live hosting operations on Netlify Pro, multi-platform Mumbai compute evaluation
 - [emergency-failback-runbook.md](./deployment/emergency-failback-runbook.md) - `< 90s` hot-standby failback runbook (`Platform X -> Netlify` with zero code reverts)
 - [netlify.md](./deployment/netlify.md) - Full operating handbook for live Netlify Pro (`sin`) deployments, env contexts, and build/cold-start controls
 - [netlify-vs-vercel-product-map.md](./deployment/netlify-vs-vercel-product-map.md) - Netlify, Vercel and Cloudflare products by layer, how they map onto each other, and the measured 2026-10-31 facts
+- [db-split-plan.md](./deployment/db-split-plan.md) - The database split plan: today's project becomes production and `familiarise-e2e` becomes dev, dev first, with the point of no return, the environment table and the verification
+- [2026-12-11-production-is-todays-project.md](./decisions/2026-12-11-production-is-todays-project.md) - Production is today's wiped and rebuilt project, `familiarise-e2e` becomes dev, and the rejected alternatives (a new production project, wiping today's project to be dev, Supabase branching)
 - [google-cloud.md](./deployment/google-cloud.md) - GCP project `familiarise` (`384845845365`), Google OAuth setup, and `gcloud` CLI guide
 
 ## Guides & Developer Resources
@@ -421,6 +435,7 @@ Mobile API integration documentation.
 
 - [cancellation-api-mobile.md](./api/cancellation-api-mobile.md) - Cancellation API for mobile
 - [support-tickets-mobile.md](./api/support-tickets-mobile.md) - Support tickets API for mobile
+- [wire-change-ledger.md](./api/wire-change-ledger.md) - Every JSON key, query parameter, enum value and mapped database name the rename train changed, old next to new, with the pending renames and the mapped names the mobile backend sees when it reads the database
 
 ---
 
@@ -432,6 +447,11 @@ Prisma operations and migration documentation.
 - [00-schema-map.md](./prisma/00-schema-map.md) - Domain diagrams of the Prisma schema
 - [01-migrations-guide.md](./prisma/01-migrations-guide.md) - General-purpose Prisma Migrate reference
 - [02-schema-freeze-and-migration-cutover.md](./prisma/02-schema-freeze-and-migration-cutover.md) - Pre-launch shape freeze and the `db push` to versioned-migrations cutover plan
+- [03-baseline-changes-overview.md](./prisma/03-baseline-changes-overview.md) - The accepted schema audit changes for the cutover baseline: decisions, live-data findings and open calls
+- [04-baseline-drops.md](./prisma/04-baseline-drops.md) - Per-change specification of every column, model and enum the baseline deletes
+- [05-baseline-adds.md](./prisma/05-baseline-adds.md) - The columns the baseline adds, with the GST invoice requirements
+- [06-baseline-accepted-items.md](./prisma/06-baseline-accepted-items.md) - The accepted type, nullability, key, CHECK, index and naming changes
+- [2026-12-08-uuidv7-row-ids.md](./decisions/2026-12-08-uuidv7-row-ids.md) - Every application row id is a UUIDv7 from `newId()` or SQL `uuidv7()`: the UUID versions, why v7, why secrets, tokens and idempotency keys stay random v4, the PG17 shim, the CI guard and what the cutover baseline still changes
 - [2026-11-07-supabase-mcp-sql-approval-hook.md](./decisions/2026-11-07-supabase-mcp-sql-approval-hook.md) - Supabase MCP reads run freely; a PreToolUse hook stops every write for the owner's approval
 - [2026-11-02-agent-instruction-layout.md](./decisions/2026-11-02-agent-instruction-layout.md) - One shared root `AGENTS.md`, nested per-directory files, and the deterministic checks that replace prose bans
 - [2026-11-11-fable-5-2-advisor-tier.md](./decisions/2026-11-11-fable-5-2-advisor-tier.md) - Fable 5.2 becomes the advisor tier, audit days run at `xhigh` and orchestration at `high`, executor pins stay on Opus and Sonnet, and the Fable 5.2 briefing rules
@@ -455,6 +475,7 @@ Generic software architecture patterns and learning material (not Familiarise-sp
 
 Internal team documentation — onboarding, testing guides, and contributor resources.
 
+- [01-who-does-what.md](./team/01-who-does-what.md) - The operations playbook for one founder (`ADMIN`) and a few interns (`STAFF`): roles and two-factor, the daily digest and Needs attention queues, the weekly payout approval and stuck-work review, the two-person money rules, what each alert means, maintenance and staff changes, and what interns must never do
 - [platform-testing-playbook.md](./team/platform-testing-playbook.md) - Comprehensive platform feature walkthrough and testing checklists
 
 ---

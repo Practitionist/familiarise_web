@@ -12,8 +12,8 @@ Rules under test (doc + code):
 - After every case: R-03 (the `Trial` row via the appointment), R-04, R-05 (H1), R-07, and this:
 
 ```sql
-SELECT id, status, "subscriptionPlanId", "appointmentId", "paymentId", "paymentDueAt", notes, "completedAt", "convertedToSubscriptionId"
-FROM "Trial" WHERE "consultantProfileId" = :h1Cid ORDER BY "createdAt" DESC LIMIT 5;
+SELECT id, status, "mentorshipPlanId", "appointmentId", "paymentId", "paymentDueAt", notes, "completedAt", "convertedToMentorshipId"
+FROM "Trial" WHERE "expertProfileId" = :h1Cid ORDER BY "createdAt" DESC LIMIT 5;
 ```
 
 Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTrialPriceInPaise = 0` (S-11 setup). If the floor is above 0, the free-trial cases are BLOCKED.
@@ -47,7 +47,7 @@ Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTri
 1. Signed out: press **Book Trial**. Read the step.
 2. As a persona with no consultee profile (H2, if H2 has none): open the step, pick a time and press **Book trial**.
 3. As B4 (after TR-01): open the step again, pick a time and press **Book trial**.
-4. `GET /api/trials/check-eligibility?consulteeProfileId=…&consultantProfileId=…` (record the query shape from the network panel) for B4 and B2.
+4. `GET /api/trials/check-eligibility?learnerProfileId=…&consultantProfileId=…` (record the query shape from the network panel) for B4 and B2.
 
 **Expect:**
 

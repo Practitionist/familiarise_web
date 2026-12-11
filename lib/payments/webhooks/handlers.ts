@@ -5,6 +5,7 @@
 
 import { convertCompletedTrial } from "@/lib/trials/conversion";
 import { casMiss } from "@/lib/cron/run-counters";
+import { addBreadcrumb } from "@sentry/core";
 import {
   reportSentryError,
   reportSentryMessage,
@@ -27,6 +28,7 @@ import {
   OccurrenceCompletionStatus,
   TrialStatus,
 } from "@prisma/client";
+import { capturedInstrument } from "@/lib/payments/webhooks/gateway-instrument";
 import {
   buildCohostCommitmentFilter,
   buildDeadHoldFilter,
@@ -89,7 +91,6 @@ import {
 } from "@/lib/payments/ledger/unapplied-receipts";
 import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/captured-amount";
 import {
-  captureCurrencyOf,
   isCaptureParked,
   isParkedNotInrCapture,
   materialiseParkedCaptures,
@@ -176,6 +177,8 @@ import {
   type RequestExpiredNotice,
   type StagedRequestExpiredNotice,
 } from "@/lib/booking/expiry-notices";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { gatewayCurrencyCode } from "@/lib/payments/validation/currency-guards";
 
 export {
   createAppointmentFromWebhook,
@@ -322,13 +325,13 @@ async function adoptPreMintRow(
 ): Promise<boolean> {
   const row = await tx.payment.findUnique({
     where: { id: adoption.paymentId },
-    select: { paymentIntent: true, amountPaise: true, currency: true },
+    select: { paymentIntent: true, amountPaise: true },
   });
   if (
     !row ||
     !isPreMintIntent(row.paymentIntent) ||
     row.amountPaise !== adoption.amount ||
-    row.currency !== adoption.currency.toUpperCase()
+    SETTLEMENT_CURRENCY !== adoption.currency.toUpperCase()
   ) {
     return false;
   }
@@ -410,13 +413,19 @@ export async function handlePaymentSuccess(
     captureTime?: CaptureTimeEvidence;
     /** The captured payment's currency as the gateway reported it; anything but INR is parked, never booked. */
     currency?: string;
+    /** Razorpay's `method` for the capture; absent, the row keeps the instrument checkout wrote. */
+    method?: string;
   },
 ): Promise<PaymentSuccessTxResult["outcome"] | null> {
   const recovering = options?.recover === true;
-  const captureCurrency = captureCurrencyOf(options?.currency);
+  const captureCurrency = gatewayCurrencyCode(options?.currency);
   const notInr = captureCurrency !== BOOKING_CAPTURE_CURRENCY;
   const metadata = { ...normalizeLegacySlotKeys(rawMetadata) };
-  const capturedGatewayId = gatewayPaymentId ? { gatewayPaymentId } : {};
+  // Every capture write stamps what the gateway named: its payment id and the instrument.
+  const capturedGatewayId = {
+    ...(gatewayPaymentId ? { gatewayPaymentId } : {}),
+    ...capturedInstrument(options?.method),
+  };
 
   let preMintAdoption: PreMintAdoption | null = null;
   if (!recovering && prisma.payment?.findUnique) {
@@ -449,7 +458,7 @@ export async function handlePaymentSuccess(
       if (gatewayPaymentId && !existing.gatewayPaymentId) {
         await prisma.payment.updateMany({
           where: { id: existing.id, gatewayPaymentId: null },
-          data: { gatewayPaymentId },
+          data: capturedGatewayId,
         });
       }
       return "confirmed";
@@ -483,7 +492,7 @@ export async function handlePaymentSuccess(
   try {
     const prePayment = await prisma.payment.findUnique({
       where: { paymentIntent: paymentIntentId },
-      include: { user: { include: { consulteeProfile: true } } },
+      include: { user: { include: { learnerProfile: true } } },
     });
     if (
       noticeCredits &&
@@ -552,7 +561,7 @@ export async function handlePaymentSuccess(
           const readPayment = () =>
             tx.payment.findUnique({
               where: { paymentIntent: paymentIntentId },
-              include: { user: { include: { consulteeProfile: true } } },
+              include: { user: { include: { learnerProfile: true } } },
             });
           const payment =
             (await readPayment()) ??
@@ -599,11 +608,10 @@ export async function handlePaymentSuccess(
             if (notInr) return null;
           }
           if (!payment) {
-            const err = new Error(
+            // Thrown unreported: the door pages it, once per event and failure kind.
+            throw new Error(
               `Payment record not found for intent: ${paymentIntentId}`,
             );
-            reportSentryError(err, { subsystem: "payments" });
-            throw err;
           }
 
           // Settle only on gateway truth; without a captured amount stay PENDING.
@@ -908,7 +916,7 @@ export async function handlePaymentSuccess(
                 user_id: payment.userId,
                 user_email: payment.user.email,
                 amount: payment.amountPaise,
-                currency: payment.currency,
+                currency: SETTLEMENT_CURRENCY,
                 error: refusal.reason,
                 action_required: payment.appointmentId
                   ? "IMMEDIATE: confirm the existing booking by hand or refund in full"
@@ -1216,7 +1224,7 @@ export async function handlePaymentSuccess(
                 });
                 earningsCreatedInPhase1 = true;
                 console.log(
-                  `💰 Earnings record created atomically in Phase 1 for payment ${payment.id}, consultant ${resolvedInTx.consultantProfileId}`,
+                  `💰 Earnings record created atomically in Phase 1 for payment ${payment.id}, consultant ${resolvedInTx.expertProfileId}`,
                 );
               }
               await tx.$executeRaw`RELEASE SAVEPOINT sp_phase1_earnings`;
@@ -1243,15 +1251,15 @@ export async function handlePaymentSuccess(
             }
             await recordReferralCaptureInSavepoint(tx, {
               paymentId: payment.id,
-              consultantProfileId: async () =>
-                preplanned?.resolvedPayment.consultantProfileId ??
+              expertProfileId: async () =>
+                preplanned?.resolvedPayment.expertProfileId ??
                 (
                   await resolvePaymentForEarnings(
                     { id: payment.id },
                     metadata.appointmentType,
                     tx,
                   )
-                )?.consultantProfileId,
+                )?.expertProfileId,
             });
           }
           const appointmentForEmails = blocked
@@ -1310,7 +1318,7 @@ export async function handlePaymentSuccess(
             userId: payment.userId,
             userName: payment.user.name,
             amount: payment.amountPaise,
-            currency: payment.currency,
+            currency: SETTLEMENT_CURRENCY,
             capturedAfterTerminal: confirmResult.capturedAfterTerminal,
             doubleBookingBlocked: confirmResult.doubleBookingBlocked ?? false,
             seatReleased: confirmResult.seatReleased ?? false,
@@ -1609,7 +1617,7 @@ export async function handlePaymentSuccess(
         });
 
         console.log(
-          `💰 Earnings record created for payment ${paymentId}, consultant ${resolved.consultantProfileId}`,
+          `💰 Earnings record created for payment ${paymentId}, consultant ${resolved.expertProfileId}`,
         );
       }
     } catch (earningsError) {
@@ -1646,13 +1654,11 @@ export async function handlePaymentSuccess(
       );
 
       const consultantProfileData =
-        appointmentForNotif?.consultation?.consultationPlan
-          ?.consultantProfile ||
-        appointmentForNotif?.subscription?.subscriptionPlan
-          ?.consultantProfile ||
-        appointmentForNotif?.webinar?.webinarPlan?.consultantProfile ||
-        appointmentForNotif?.class?.classPlan?.consultantProfile ||
-        appointmentForNotif?.trial?.subscriptionPlan?.consultantProfile;
+        appointmentForNotif?.consultation?.consultationPlan?.expertProfile ||
+        appointmentForNotif?.mentorship?.mentorshipPlan?.expertProfile ||
+        appointmentForNotif?.webinar?.webinarPlan?.expertProfile ||
+        appointmentForNotif?.class?.classPlan?.expertProfile ||
+        appointmentForNotif?.trial?.mentorshipPlan?.expertProfile;
 
       const consultantNameForNotif =
         consultantProfileData?.user?.name || "Consultant";
@@ -1663,10 +1669,10 @@ export async function handlePaymentSuccess(
           ? "Trial session"
           : planTitleOrSessionLabel(
               appointmentForNotif?.consultation?.consultationPlan?.title ??
-                appointmentForNotif?.subscription?.subscriptionPlan?.title ??
+                appointmentForNotif?.mentorship?.mentorshipPlan?.title ??
                 appointmentForNotif?.webinar?.webinarPlan?.title ??
                 appointmentForNotif?.class?.classPlan?.title ??
-                appointmentForNotif?.trial?.subscriptionPlan?.title ??
+                appointmentForNotif?.trial?.mentorshipPlan?.title ??
                 null,
               metadata.appointmentType,
             );
@@ -1811,7 +1817,6 @@ export async function handlePaymentFailure(
         paymentStatus: true,
         appointmentId: true,
         amountPaise: true,
-        currency: true,
         expiresAt: true,
         user: { select: { email: true, name: true } },
       },
@@ -1823,7 +1828,7 @@ export async function handlePaymentFailure(
       prePayment.appointmentId
     ) {
       preRenderedFailedEmail = await preparePaymentFailedEmail(
-        { ...prePayment, failureReason },
+        { ...prePayment, failureReason, currency: SETTLEMENT_CURRENCY },
         prisma,
       );
     }
@@ -1834,7 +1839,7 @@ export async function handlePaymentFailure(
   const staged = await prisma.$transaction(async (tx) => {
     const consultantUserSelect = {
       select: {
-        consultantProfile: {
+        expertProfile: {
           select: { user: { select: { id: true, name: true } } },
         },
       },
@@ -1847,7 +1852,6 @@ export async function handlePaymentFailure(
         userId: true,
         appointmentId: true,
         amountPaise: true,
-        currency: true,
         expiresAt: true,
         user: { select: { email: true, name: true } },
         appointment: {
@@ -1857,8 +1861,8 @@ export async function handlePaymentFailure(
             consultation: {
               select: { consultationPlan: consultantUserSelect },
             },
-            subscription: {
-              select: { subscriptionPlan: consultantUserSelect },
+            mentorship: {
+              select: { mentorshipPlan: consultantUserSelect },
             },
           },
         },
@@ -1964,15 +1968,14 @@ export async function handlePaymentFailure(
 
     const failedEmail = await stagePaymentFailedEmail(
       tx,
-      { ...payment, failureReason },
+      { ...payment, failureReason, currency: SETTLEMENT_CURRENCY },
       preRenderedFailedEmail,
     );
 
     const consultantUser =
-      payment.appointment?.consultation?.consultationPlan?.consultantProfile
+      payment.appointment?.consultation?.consultationPlan?.expertProfile
         ?.user ||
-      payment.appointment?.subscription?.subscriptionPlan?.consultantProfile
-        ?.user;
+      payment.appointment?.mentorship?.mentorshipPlan?.expertProfile?.user;
 
     const consultantName = consultantUser?.name || "Consultant";
     const appointmentType =
@@ -1982,7 +1985,7 @@ export async function handlePaymentFailure(
       payment.userId,
       {
         amount: payment.amountPaise,
-        currency: payment.currency,
+        currency: SETTLEMENT_CURRENCY,
         consultantName,
         appointmentType,
         failureReason: failureReason ?? "",
@@ -2429,7 +2432,7 @@ async function confirmApprovalStatus(
       }
     }
   } else {
-    const subscription = await tx.subscription.findUnique({
+    const subscription = await tx.mentorship.findUnique({
       where: { id: entityId },
       select: { status: true },
     });
@@ -2489,22 +2492,22 @@ export async function confirmExistingAppointment(
     include: {
       consultation: {
         include: {
-          consultationPlan: { select: { consultantProfileId: true } },
+          consultationPlan: { select: { expertProfileId: true } },
         },
       },
-      subscription: {
+      mentorship: {
         include: {
-          subscriptionPlan: { select: { consultantProfileId: true } },
+          mentorshipPlan: { select: { expertProfileId: true } },
         },
       },
       webinar: {
         include: {
-          webinarPlan: { select: { consultantProfileId: true } },
+          webinarPlan: { select: { expertProfileId: true } },
         },
       },
       class: {
         include: {
-          classPlan: { select: { consultantProfileId: true } },
+          classPlan: { select: { expertProfileId: true } },
         },
       },
     },
@@ -2516,7 +2519,7 @@ export async function confirmExistingAppointment(
   }
 
   // First-confirmed-wins overlap check for exclusive 1:1 booking types.
-  if (appointment.consultation || appointment.subscription) {
+  if (appointment.consultation || appointment.mentorship) {
     const mySlots = await tx.appointmentOccurrence.findMany({
       where: { appointmentId, isTentative: true, ...liveOccurrenceWhere },
       select: { id: true, startsAt: true, endsAt: true },
@@ -2531,13 +2534,13 @@ export async function confirmExistingAppointment(
       })
     ).map((p) => p.userId);
     const consultantProfileId =
-      appointment.consultation?.consultationPlan?.consultantProfileId ??
-      appointment.subscription?.subscriptionPlan?.consultantProfileId ??
-      appointment.webinar?.webinarPlan?.consultantProfileId ??
-      appointment.class?.classPlan?.consultantProfileId;
+      appointment.consultation?.consultationPlan?.expertProfileId ??
+      appointment.mentorship?.mentorshipPlan?.expertProfileId ??
+      appointment.webinar?.webinarPlan?.expertProfileId ??
+      appointment.class?.classPlan?.expertProfileId;
     // Co-host seats of the host, and of the payer when the payer is an expert too.
     const payerProfile = userId
-      ? await tx.consultantProfile.findUnique({
+      ? await tx.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
         })
@@ -2625,19 +2628,11 @@ export async function confirmExistingAppointment(
         select: { id: true, appointmentId: true },
       });
       if (conflict) {
-        reportSentryError(new Error("CONFIRMATION_BLOCKED_DOUBLE_BOOKING"), {
-          subsystem: "payments",
-          expected: true,
-          level: "warning",
-          tags: { expiredHold: String(holdExpired) },
-          contexts: {
-            booking: {
-              appointmentId,
-              conflictingAppointmentId: conflict.appointmentId,
-              slotId: slot.id,
-              expiredHold: holdExpired,
-            },
-          },
+        const correlationId = `double-booking-blocked:${appointmentId}`;
+        // The finding row is the once-only guard: a sweep re-drive of a blocked loser pages nothing new.
+        const alreadyRecorded = await tx.systemEvent.findFirst({
+          where: { correlationId, category: "PAYMENT" },
+          select: { id: true },
         });
         console.error(
           JSON.stringify({
@@ -2649,12 +2644,19 @@ export async function confirmExistingAppointment(
             timestamp: new Date().toISOString(),
           }),
         );
-        const correlationId = `double-booking-blocked:${appointmentId}`;
-        const alreadyRecorded = await tx.systemEvent.findFirst({
-          where: { correlationId, category: "PAYMENT" },
-          select: { id: true },
-        });
         if (!alreadyRecorded) {
+          // The finding's own error is the one event; the conflict rides on it as a breadcrumb.
+          addBreadcrumb({
+            category: "payments",
+            level: "warning",
+            message: "CONFIRMATION_BLOCKED_DOUBLE_BOOKING",
+            data: {
+              appointmentId,
+              conflictingAppointmentId: conflict.appointmentId,
+              slotId: slot.id,
+              expiredHold: holdExpired,
+            },
+          });
           await recordSystemErrorSafe({
             organizationId: null,
             category: "PAYMENT",
@@ -2796,11 +2798,11 @@ export async function confirmExistingAppointment(
     capturedAfterTerminal = capturedAfterTerminal || r.capturedAfterTerminal;
   }
 
-  if (appointment.subscription) {
+  if (appointment.mentorship) {
     const r = await confirmApprovalStatus(
       tx,
       "subscription",
-      appointment.subscription.id,
+      appointment.mentorship.id,
       appointmentId,
     );
     capturedAfterTerminal = capturedAfterTerminal || r.capturedAfterTerminal;
@@ -2855,7 +2857,7 @@ async function cleanupFailedPaymentAppointment(tx: Tx, appointmentId: string) {
     include: {
       occurrences: true,
       consultation: true,
-      subscription: true,
+      mentorship: true,
     },
   });
 
@@ -2873,7 +2875,7 @@ async function cleanupFailedPaymentAppointment(tx: Tx, appointmentId: string) {
       allowZero: true,
     });
 
-    if (appointment.consultation || appointment.subscription) {
+    if (appointment.consultation || appointment.mentorship) {
       const remainingSlots = await tx.appointmentOccurrence.count({
         where: { appointmentId, deletedAt: null },
       });
@@ -2899,15 +2901,15 @@ async function cleanupFailedPaymentAppointment(tx: Tx, appointmentId: string) {
             alreadyMovedOn("Consultation", appointment.consultation.id);
           }
         }
-        if (appointment.subscription) {
+        if (appointment.mentorship) {
           try {
             await transitionSubscriptionRequest(tx, {
-              where: { id: appointment.subscription.id },
+              where: { id: appointment.mentorship.id },
               ...expireArgs,
             });
           } catch (err) {
             if (!(err instanceof IllegalTransitionError)) throw err;
-            alreadyMovedOn("Subscription", appointment.subscription.id);
+            alreadyMovedOn("Subscription", appointment.mentorship.id);
           }
         }
       }
@@ -2929,7 +2931,7 @@ async function closeStartedBeforePayment(
   appointment: {
     id: string;
     consultation: { id: string } | null;
-    subscription: { id: string } | null;
+    mentorship: { id: string } | null;
   },
 ): Promise<void> {
   const meta = {
@@ -2948,10 +2950,10 @@ async function closeStartedBeforePayment(
         ...meta,
         where: { id: appointment.consultation.id },
       });
-    } else if (appointment.subscription) {
+    } else if (appointment.mentorship) {
       await transitionSubscriptionRequest(tx, {
         ...meta,
-        where: { id: appointment.subscription.id },
+        where: { id: appointment.mentorship.id },
       });
     }
   } catch (error) {
@@ -2994,22 +2996,22 @@ async function loadStartedBeforePaymentNotice(
           consultationPlan: {
             select: {
               title: true,
-              consultantProfile: {
+              expertProfile: {
                 select: { user: { select: { name: true } } },
               },
             },
           },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           requestedBy: {
             select: { user: { select: { id: true, name: true } } },
           },
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               title: true,
-              consultantProfile: {
+              expertProfile: {
                 select: { user: { select: { name: true } } },
               },
             },
@@ -3018,22 +3020,22 @@ async function loadStartedBeforePaymentNotice(
       },
     },
   });
-  const request = row?.consultation ?? row?.subscription;
+  const request = row?.consultation ?? row?.mentorship;
   const consultee = request?.requestedBy?.user;
   if (!row || !request || !consultee) return null;
   const plan =
     "consultationPlan" in request
       ? request.consultationPlan
-      : request.subscriptionPlan;
+      : request.mentorshipPlan;
   return {
     appointmentId,
     organizationId: row.organizationId,
     consulteeUserId: consultee.id,
     consulteeName: consultee.name ?? "Consultee",
-    consultantName: plan?.consultantProfile?.user?.name ?? "Consultant",
+    consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
     planTitle:
       plan?.title ?? (row.consultation ? "Consultation" : "Subscription"),
-    appointmentType: row.consultation ? "CONSULTATION" : "SUBSCRIPTION",
+    appointmentType: row.consultation ? "CONSULTATION" : "MENTORSHIP",
     startsAt: row.occurrences[0]?.startsAt ?? null,
     reason: STARTED_BEFORE_PAYMENT_REASON,
   };
@@ -3082,11 +3084,11 @@ async function stageTrialPaidAfterStartNotice(
     const trial = await tx.trial.findUnique({
       where: { id: trialId },
       select: {
-        subscriptionPlan: { select: { title: true } },
-        consultantProfile: {
+        mentorshipPlan: { select: { title: true } },
+        expertProfile: {
           select: { user: { select: { id: true, name: true } } },
         },
-        consulteeProfile: {
+        learnerProfile: {
           select: { user: { select: { id: true, name: true } } },
         },
       },
@@ -3095,8 +3097,8 @@ async function stageTrialPaidAfterStartNotice(
       await tx.$executeRaw`RELEASE SAVEPOINT sp_trial_started_notice`;
       return null;
     }
-    const consultant = trial.consultantProfile.user;
-    const consultee = trial.consulteeProfile.user;
+    const consultant = trial.expertProfile.user;
+    const consultee = trial.learnerProfile.user;
     const userIds = [consultant.id, consultee.id];
     const consultantName = consultant.name || "Consultant";
     const consulteeName = consultee.name || "User";
@@ -3106,7 +3108,7 @@ async function stageTrialPaidAfterStartNotice(
       {
         consultantName,
         consulteeName,
-        planTitle: trial.subscriptionPlan.title,
+        planTitle: trial.mentorshipPlan.title,
         status: TrialStatus.CANCELLED,
         dashboardUrl,
       },
@@ -3117,7 +3119,7 @@ async function stageTrialPaidAfterStartNotice(
       trialId,
       userIds,
       kind: "TRIAL_CANCELLED",
-      planTitle: trial.subscriptionPlan.title,
+      planTitle: trial.mentorshipPlan.title,
       consultantUserId: consultant.id,
       consulteeUserId: consultee.id,
       consultantName,

@@ -27,14 +27,14 @@ import {
   type SubscriptionSearchParams,
 } from "@/schemas/checkout";
 
-import type { ConsultantProfile, SubscriptionPlan } from "@prisma/client";
+import type { ExpertProfile, MentorshipPlan } from "@prisma/client";
 
 import {
   CheckoutDetailRow,
   type CheckoutPlanAdapter,
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
-import { firstCycleWindow } from "@/lib/booking/entitlement";
+import { firstCycleWindow, planTotalHours } from "@/lib/booking/entitlement";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
 import { reportPaymentsError } from "../utils";
 import { firstCycleLines } from "./first-cycle-lines";
@@ -46,9 +46,9 @@ import {
 } from "./shared";
 
 // pricePaise arrives as number: extended client + JSON serialization
-type SubscriptionPlanWithConsultant = Omit<SubscriptionPlan, "pricePaise"> & {
+type SubscriptionPlanWithConsultant = Omit<MentorshipPlan, "pricePaise"> & {
   pricePaise: number;
-  consultantProfile: ConsultantProfile & {
+  expertProfile: ExpertProfile & {
     user: {
       id: string;
       name: string;
@@ -111,7 +111,7 @@ export function useSubscriptionCheckout(
         throw planLoadError(response.status);
       }
       const data = await response.json();
-      if (!data.data.consultantProfile?.user) {
+      if (!data.data.expertProfile?.user) {
         throw new Error("Consultant details not found");
       }
       return data;
@@ -119,7 +119,7 @@ export function useSubscriptionCheckout(
   });
   const planData = checkoutPlanQuery.data ?? null;
   const plan = planData?.data;
-  const consultantDetails = plan?.consultantProfile;
+  const consultantDetails = plan?.expertProfile;
 
   useEffect(() => {
     if (checkoutPlanQuery.error) {
@@ -238,7 +238,7 @@ export function useSubscriptionCheckout(
     () =>
       effectiveSearchParams?.schedulingPeriodStartsAt
         ? {
-            appointmentType: "SUBSCRIPTION" as const,
+            appointmentType: "MENTORSHIP" as const,
             planId: plan?.id || "",
             schedulingPeriodStartsAt:
               effectiveSearchParams.schedulingPeriodStartsAt,
@@ -252,13 +252,14 @@ export function useSubscriptionCheckout(
   const durationInMonths = plan?.durationInMonths || 1;
   const sessionDurationInHours = plan?.sessionDurationInHours || 1;
   const computedSessions = sessionsPerWeek * durationInMonths * 4;
+  const totalSessions = plan?.totalSessions || computedSessions;
 
   return {
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     isLoading: checkoutPlanQuery.isPending,
     error: staleError ?? loadErrorMessage(checkoutPlanQuery.error),
     missingMessage: null,
-    consultantProfileId: consultantDetails?.id,
+    expertProfileId: consultantDetails?.id,
     header: {
       user: consultantDetails?.user,
       headline: consultantDetails?.headline || "Consultant",
@@ -339,10 +340,10 @@ export function useSubscriptionCheckout(
           {sessionDurationInHours} hour(s)
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Total Sessions">
-          {plan?.totalSessions || computedSessions} sessions
+          {totalSessions} sessions
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Total Hours">
-          {plan?.totalHours || computedSessions * sessionDurationInHours} hours
+          {planTotalHours({ totalSessions, sessionDurationInHours })} hours
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Email Support">
           {PLAN_EMAIL_SUPPORT_LABEL[plan?.emailSupport ?? "GENERAL"]}
@@ -366,7 +367,7 @@ export function useSubscriptionCheckout(
     pricingTitle: "Subscription Pricing",
     feeLabel: planPriceLabel(plan ?? {}),
     includes: planIncludes(plan?.whatsIncluded, [
-      `${plan?.totalSessions || computedSessions} total sessions (${plan?.totalHours || computedSessions * sessionDurationInHours} hours)`,
+      `${totalSessions} total sessions (${planTotalHours({ totalSessions, sessionDurationInHours })} hours)`,
       `${sessionsPerWeek} sessions per week`,
       `${sessionDurationInHours} hour sessions`,
       `${PLAN_EMAIL_SUPPORT_LABEL[plan?.emailSupport ?? "GENERAL"]} email support`,

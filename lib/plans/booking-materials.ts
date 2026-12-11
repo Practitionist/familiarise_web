@@ -109,8 +109,8 @@ export async function readBookingMaterials(
     where: { id: appointmentId, deletedAt: null },
     select: {
       consultation: { select: { consultationPlanId: true } },
-      subscription: { select: { subscriptionPlanId: true } },
-      trial: { select: { subscriptionPlanId: true } },
+      mentorship: { select: { mentorshipPlanId: true } },
+      trial: { select: { mentorshipPlanId: true } },
       webinar: { select: { id: true, webinarPlanId: true } },
       class: {
         select: {
@@ -139,10 +139,10 @@ export async function readBookingMaterials(
   if (!appointment) return null;
   const plan: Prisma.PlanMaterialWhereInput | null = appointment.consultation
     ? { consultationPlanId: appointment.consultation.consultationPlanId }
-    : appointment.subscription
-      ? { subscriptionPlanId: appointment.subscription.subscriptionPlanId }
+    : appointment.mentorship
+      ? { mentorshipPlanId: appointment.mentorship.mentorshipPlanId }
       : appointment.trial
-        ? { subscriptionPlanId: appointment.trial.subscriptionPlanId }
+        ? { mentorshipPlanId: appointment.trial.mentorshipPlanId }
         : appointment.webinar
           ? {
               webinarPlanId: appointment.webinar.webinarPlanId,

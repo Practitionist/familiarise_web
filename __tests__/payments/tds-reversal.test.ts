@@ -34,7 +34,7 @@ function makeTx(
         return { id: "tdsr_new", ...data };
       }),
     },
-    consultantEarnings: { findUnique: jest.fn(async () => earning) },
+    expertEarnings: { findUnique: jest.fn(async () => earning) },
     // #778 §D — every reversal also emits the TdsAdjustment filing artifact.
     tdsAdjustment: {
       create: jest.fn(async ({ data }: { data: Row }) => {
@@ -49,20 +49,20 @@ function makeTx(
 const ORIGINAL = {
   id: "tdsr_1",
   payoutId: "po_1",
-  consultantProfileId: "cp_1",
+  expertProfileId: "cp_1",
   financialYear: "2025-26",
   quarter: 2,
-  cumulativeAmountCredited: 100_000,
-  tdsDeducted: 1_000,
+  cumulativeAmountCreditedPaise: 100_000,
+  tdsAmountPaise: 1_000,
   tdsRateBps: 1000,
   tdsSection: "194J",
   isReversal: false,
-  reportedInForm26Q: false,
+  isReportedInForm26Q: false,
 };
 
 const PARAMS = {
   payoutId: "po_1",
-  consultantProfileId: "cp_1",
+  expertProfileId: "cp_1",
   earningsId: "earn_1",
   refundAmountPaise: 10_000,
   paymentAmountPaise: 10_000,
@@ -76,7 +76,7 @@ describe("recordTdsReversal", () => {
     expect(result).not.toBeNull();
     expect(created).toHaveLength(1);
     expect(created[0]).toMatchObject({
-      tdsDeducted: -1_000,
+      tdsAmountPaise: -1_000,
       isReversal: true,
       // unfiled original → corrected in place: original's FY/quarter pair
       financialYear: "2025-26",
@@ -88,7 +88,7 @@ describe("recordTdsReversal", () => {
   });
 
   it("stamps the CURRENT IST FY+quarter when the original is already filed in 26Q", async () => {
-    const { tx, created } = makeTx({ ...ORIGINAL, reportedInForm26Q: true });
+    const { tx, created } = makeTx({ ...ORIGINAL, isReportedInForm26Q: true });
     await recordTdsReversal(tx, PARAMS);
 
     expect(created).toHaveLength(1);
@@ -98,7 +98,9 @@ describe("recordTdsReversal", () => {
   });
 
   it("caps a second cascade at zero — no double reversal after a full reversal exists", async () => {
-    const { tx, created } = makeTx({ ...ORIGINAL }, [{ tdsDeducted: -1_000 }]);
+    const { tx, created } = makeTx({ ...ORIGINAL }, [
+      { tdsAmountPaise: -1_000 },
+    ]);
     const result = await recordTdsReversal(tx, PARAMS);
 
     expect(result).toBeNull();
@@ -107,18 +109,18 @@ describe("recordTdsReversal", () => {
 
   it("caps accumulated partial reversals at the original withholding", async () => {
     // 600 already reversed; a 70% refund wants floor(700) but only 400 remains.
-    const { tx, created } = makeTx({ ...ORIGINAL }, [{ tdsDeducted: -600 }]);
+    const { tx, created } = makeTx({ ...ORIGINAL }, [{ tdsAmountPaise: -600 }]);
     await recordTdsReversal(tx, {
       ...PARAMS,
       refundAmountPaise: 7_000,
     });
 
     expect(created).toHaveLength(1);
-    expect(created[0].tdsDeducted).toBe(-400);
+    expect(created[0].tdsAmountPaise).toBe(-400);
   });
 
   it("floors tiny slices to zero instead of float-rounding up (3334/10000 of 1 paisa)", async () => {
-    const { tx, created } = makeTx({ ...ORIGINAL, tdsDeducted: 1 });
+    const { tx, created } = makeTx({ ...ORIGINAL, tdsAmountPaise: 1 });
     const result = await recordTdsReversal(tx, {
       ...PARAMS,
       refundAmountPaise: 3_334,
@@ -132,13 +134,18 @@ describe("recordTdsReversal", () => {
   it("reverses only the refunded booking's own 0.1 %, leaving a year-to-date catch-up withheld", async () => {
     // Crossing payout withheld ₹510 on ₹5,10,000; its ₹20,000 booking is fully refunded.
     const { tx, created } = makeTx(
-      { ...ORIGINAL, tdsDeducted: 51_000, tdsRateBps: 10, tdsSection: "194O" },
+      {
+        ...ORIGINAL,
+        tdsAmountPaise: 51_000,
+        tdsRateBps: 10,
+        tdsSection: "194O",
+      },
       [],
-      { grossAmount: 2_000_000 },
+      { grossAmountPaise: 2_000_000 },
     );
     await recordTdsReversal(tx, PARAMS);
 
-    expect(created[0].tdsDeducted).toBe(-2_000);
+    expect(created[0].tdsAmountPaise).toBe(-2_000);
   });
 
   it("no-ops when there is no original withholding", async () => {
@@ -157,7 +164,7 @@ describe("two reversals on one payout in one quarter", () => {
     const adjustments: Row[] = [];
     const key = (r: Row) =>
       [
-        r.consultantProfileId,
+        r.expertProfileId,
         r.financialYear,
         r.quarter,
         r.payoutId,
@@ -175,7 +182,7 @@ describe("two reversals on one payout in one quarter", () => {
           }
           const row = {
             id: `tdsr_${rows.length + 1}`,
-            reportedInForm26Q: false,
+            isReportedInForm26Q: false,
             challanNumber: null,
             ...data,
           };
@@ -188,22 +195,22 @@ describe("two reversals on one payout in one quarter", () => {
             data,
           }: {
             where: Row;
-            data: { tdsDeducted: { decrement: number } };
+            data: { tdsAmountPaise: { decrement: number } };
           }) => {
             const row = rows.find(
               (r) =>
                 r.id === where.id &&
-                r.tdsDeducted === where.tdsDeducted &&
-                r.reportedInForm26Q === false,
+                r.tdsAmountPaise === where.tdsAmountPaise &&
+                r.isReportedInForm26Q === false,
             );
             if (!row) return { count: 0 };
-            row.tdsDeducted =
-              (row.tdsDeducted as number) - data.tdsDeducted.decrement;
+            row.tdsAmountPaise =
+              (row.tdsAmountPaise as number) - data.tdsAmountPaise.decrement;
             return { count: 1 };
           },
         ),
       },
-      consultantEarnings: { findUnique: jest.fn(async () => null) },
+      expertEarnings: { findUnique: jest.fn(async () => null) },
       tdsAdjustment: {
         create: jest.fn(async ({ data }: { data: Row }) => {
           adjustments.push(data);
@@ -226,7 +233,7 @@ describe("two reversals on one payout in one quarter", () => {
 
     const reversals = rows.filter((r) => r.isReversal);
     expect(reversals).toHaveLength(1);
-    expect(reversals[0].tdsDeducted).toBe(-500);
+    expect(reversals[0].tdsAmountPaise).toBe(-500);
     expect(
       adjustments.map((a) => [a.refundId, a.amountPaise, a.tdsRecordId]),
     ).toEqual([

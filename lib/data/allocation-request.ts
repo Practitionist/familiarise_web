@@ -18,7 +18,7 @@ import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
 /**
  * The one pending request the allocate page is placing.
  *
- * Keyed by the CONSULTATION/SUBSCRIPTION id, not an appointment id: the
+ * Keyed by the CONSULTATION/MENTORSHIP id, not an appointment id: the
  * `Appointment` row is downstream of the request and does not exist at all for
  * one that has never been scheduled, which is the ordinary case here.
  */
@@ -31,7 +31,7 @@ export interface AllocationRequest {
   title: string;
   status: AppointmentStatus;
   /** Owner of the plan — the page's ownership check. */
-  consultantProfileId: string;
+  expertProfileId: string;
   /** The buyer, so the grid greys out times they are already booked at. */
   consulteeUserId?: string;
   consulteeName?: string;
@@ -98,7 +98,7 @@ export async function readAllocationRequest(
     if (
       request &&
       consultantProfileId &&
-      request.consultantProfileId !== consultantProfileId
+      request.expertProfileId !== consultantProfileId
     ) {
       return null;
     }
@@ -119,7 +119,7 @@ async function readAllocationRequestOrThrow(
   eventType: AllocationEventType,
 ): Promise<AllocationRequest | null> {
   if (eventType === "subscription") {
-    const subscription = await prisma.subscription.findUnique({
+    const subscription = await prisma.mentorship.findUnique({
       where: { id: requestId },
       select: {
         id: true,
@@ -133,10 +133,10 @@ async function readAllocationRequestOrThrow(
         sessionMinutes: true,
         sessionsRefunded: true,
         requestedBy: requestedBySelect,
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
-            consultantProfileId: true,
+            expertProfileId: true,
             sessionsPerWeek: true,
             sessionDurationInHours: true,
             durationInMonths: true,
@@ -148,9 +148,9 @@ async function readAllocationRequestOrThrow(
         },
       },
     });
-    if (!subscription?.subscriptionPlan) return null;
+    if (!subscription?.mentorshipPlan) return null;
 
-    const plan = subscription.subscriptionPlan;
+    const plan = subscription.mentorshipPlan;
     const occurrences = subscription.appointment?.occurrences ?? [];
     const entitlement = subscriptionEntitlement({
       ...soldTermsOf(subscription),
@@ -166,7 +166,7 @@ async function readAllocationRequestOrThrow(
       settled: true,
       title: plan.title,
       status: subscription.status,
-      consultantProfileId: plan.consultantProfileId,
+      expertProfileId: plan.expertProfileId,
       consulteeUserId: subscription.requestedBy?.userId,
       consulteeName: subscription.requestedBy?.user?.name,
       sessionDurationInHours: soldSessionMinutes(subscription) / 60,
@@ -201,7 +201,7 @@ async function readAllocationRequestOrThrow(
       consultationPlan: {
         select: {
           title: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           durationInHours: true,
         },
       },
@@ -222,7 +222,7 @@ async function readAllocationRequestOrThrow(
     settled,
     title: plan.title,
     status: consultation.status,
-    consultantProfileId: plan.consultantProfileId,
+    expertProfileId: plan.expertProfileId,
     consulteeUserId: consultation.requestedBy?.userId,
     consulteeName: consultation.requestedBy?.user?.name,
     durationInHours:

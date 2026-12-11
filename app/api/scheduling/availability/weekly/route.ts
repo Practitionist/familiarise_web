@@ -28,7 +28,7 @@ import { readJsonBody } from "@/lib/api/parse";
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const consultantProfileId = searchParams.get("consultantProfileId");
+    const consultantProfileId = searchParams.get("expertProfileId");
     // #1583 D-P1-06 — the same validated, clamped paging the request lists
     // got in #1704; a bad value is a 400, not NaN reaching Prisma.
     const listQuery = parseRequestListQueryOrRespond(searchParams);
@@ -65,11 +65,11 @@ export async function GET(req: NextRequest) {
         const [slots, count] = await Promise.all([
           prisma.availabilityWindowWeekly.findMany({
             where: {
-              consultantProfileId: consultantProfileId,
+              expertProfileId: consultantProfileId,
             },
             orderBy: [{ startDay: "asc" }, { startTimeUtc: "asc" }],
             include: {
-              consultantProfile: {
+              expertProfile: {
                 select: {
                   id: true,
                   user: {
@@ -84,7 +84,7 @@ export async function GET(req: NextRequest) {
             take: limit,
           }),
           prisma.availabilityWindowWeekly.count({
-            where: { consultantProfileId: consultantProfileId },
+            where: { expertProfileId: consultantProfileId },
           }),
         ]);
         // The row count rides in an attribute rather than in the span NAME: a
@@ -136,7 +136,7 @@ export async function POST(req: NextRequest) {
     if (read.error) return read.error;
     const body = read.body;
     const {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       startDay,
       endDay,
       startTimeUtc,
@@ -160,11 +160,11 @@ export async function POST(req: NextRequest) {
     }
 
     // Ownership check (also fetch user timezone for offset computation)
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const expertProfile = await prisma.expertProfile.findUnique({
       where: { id: consultantProfileId },
       select: { userId: true, user: { select: { timezone: true } } },
     });
-    if (!consultantProfile || consultantProfile.userId !== session.user.id) {
+    if (!expertProfile || expertProfile.userId !== session.user.id) {
       return NextResponse.json(
         { error: "Forbidden: you do not own this consultant profile" },
         { status: 403 },
@@ -229,7 +229,7 @@ export async function POST(req: NextRequest) {
     // #1326 — the consultant's profile timezone decides the offset, and a
     // caller who sends one of their own may only agree with it. Resolved once,
     // before the transaction, so a contradiction costs no write.
-    const profileTimezone = consultantProfile.user?.timezone ?? null;
+    const profileTimezone = expertProfile.user?.timezone ?? null;
     let utcOffsetMinutes: number;
     try {
       utcOffsetMinutes = resolveWeeklyUtcOffsetMinutes({
@@ -290,7 +290,7 @@ export async function POST(req: NextRequest) {
           // away, so the covering row is what the client is answered with.
           await tx.availabilityWindowWeekly.create({
             data: {
-              consultantProfileId,
+              expertProfileId: consultantProfileId,
               startDay,
               endDay,
               startTimeUtc,

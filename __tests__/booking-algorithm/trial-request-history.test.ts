@@ -38,8 +38,8 @@ jest.mock("../../utils/appointmentlock", () =>
 type TrialRow = {
   id: string;
   status: TrialStatus;
-  consulteeProfileId: string;
-  consultantProfileId: string;
+  learnerProfileId: string;
+  expertProfileId: string;
   appointmentId: string | null;
   requestedAt: Date;
 };
@@ -53,16 +53,16 @@ jest.mock("../../lib/prisma", () => {
       findFirst: jest.fn(
         async (args: {
           where: {
-            consulteeProfileId: string;
-            consultantProfileId: string;
+            learnerProfileId: string;
+            expertProfileId: string;
             status: { in: TrialStatus[] };
           };
           select: { id: true };
         }) => {
           const hit = stored.find(
             (row) =>
-              row.consulteeProfileId === args.where.consulteeProfileId &&
-              row.consultantProfileId === args.where.consultantProfileId &&
+              row.learnerProfileId === args.where.learnerProfileId &&
+              row.expertProfileId === args.where.expertProfileId &&
               args.where.status.in.includes(row.status),
           );
           return hit ? { id: hit.id } : null;
@@ -70,9 +70,9 @@ jest.mock("../../lib/prisma", () => {
       ),
       create: jest.fn(),
     },
-    subscriptionPlan: { findUnique: jest.fn() },
-    consultantProfile: { findUnique: jest.fn(async () => null) },
-    consulteeProfile: { findUnique: jest.fn() },
+    mentorshipPlan: { findUnique: jest.fn() },
+    expertProfile: { findUnique: jest.fn(async () => null) },
+    learnerProfile: { findUnique: jest.fn() },
     membership: { findFirst: jest.fn() },
   };
   // The create runs in the booking transaction.
@@ -89,7 +89,7 @@ import { POST } from "../../app/api/trials/route";
 import { bookTrialInTx, TrialPairHeldError } from "../../lib/trials/book-trial";
 import { TRIAL_REQUEST_BLOCKING_STATUSES } from "../../lib/trials/eligibility";
 
-const CONSULTEE = "consultee-1";
+const LEARNER = "consultee-1";
 const CONSULTANT = "consultant-1";
 const PLAN = "plan-1";
 
@@ -130,8 +130,8 @@ function storedTrial(status: TrialStatus): TrialRow {
   return {
     id: `trial-${status.toLowerCase()}`,
     status,
-    consulteeProfileId: CONSULTEE,
-    consultantProfileId: CONSULTANT,
+    learnerProfileId: LEARNER,
+    expertProfileId: CONSULTANT,
     appointmentId: `apt-${status.toLowerCase()}`,
     requestedAt: new Date("2026-11-01T10:00:00.000Z"),
   };
@@ -141,9 +141,9 @@ function request() {
   return new Request("http://localhost/api/trials", {
     method: "POST",
     body: JSON.stringify({
-      consulteeProfileId: CONSULTEE,
-      consultantProfileId: CONSULTANT,
-      subscriptionPlanId: PLAN,
+      learnerProfileId: LEARNER,
+      expertProfileId: CONSULTANT,
+      mentorshipPlanId: PLAN,
       slot: pickedSlot,
     }),
   }) as never;
@@ -155,36 +155,36 @@ beforeEach(() => {
   mockedSession.mockResolvedValue({
     user: {
       id: "user-1",
-      role: "CONSULTEE",
-      consulteeProfileId: CONSULTEE,
+      role: "LEARNER",
+      learnerProfileId: LEARNER,
     },
   });
-  (prisma.subscriptionPlan.findUnique as jest.Mock).mockResolvedValue({
+  (prisma.mentorshipPlan.findUnique as jest.Mock).mockResolvedValue({
     id: PLAN,
     title: "Career Clarity",
-    consultantProfileId: CONSULTANT,
+    expertProfileId: CONSULTANT,
     trialEnabled: true,
     trialDurationMinutes: 30,
     trialPricePaise: 0,
     visibility: "PUBLIC",
     organizationId: null,
     archivedAt: null,
-    consultantProfile: {
+    expertProfile: {
       maxOpenRequests: null,
       verificationStatus: "VERIFIED",
       deletedAt: null,
       user: { id: "expert-1", name: "Expert" },
     },
   });
-  (prisma.consulteeProfile.findUnique as jest.Mock).mockResolvedValue({
-    id: CONSULTEE,
+  (prisma.learnerProfile.findUnique as jest.Mock).mockResolvedValue({
+    id: LEARNER,
     user: { id: "user-1", name: "Learner", email: "l@x.com", image: null },
   });
   mockedCreate.mockResolvedValue({
     id: "trial-1",
     status: TrialStatus.SCHEDULED,
-    consulteeProfile: { user: { id: "user-1", name: "Learner" } },
-    consultantProfile: { user: { id: "expert-1", name: "Expert" } },
+    learnerProfile: { user: { id: "user-1", name: "Learner" } },
+    expertProfile: { user: { id: "expert-1", name: "Expert" } },
   });
 });
 

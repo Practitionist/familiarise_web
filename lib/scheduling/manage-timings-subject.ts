@@ -16,7 +16,7 @@ import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
  */
 
 export type ManageTimingsAppointmentType =
-  "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS";
+  "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
 
 export interface ManageTimingsAppointmentLike {
   appointmentType: ManageTimingsAppointmentType;
@@ -33,7 +33,7 @@ export interface ManageTimingsAppointmentLike {
       title?: string | null;
     } | null;
   } | null;
-  subscription?: {
+  mentorship?: {
     id?: string | null;
     schedulingPeriodStartsAt?: string | Date | null;
     schedulingTimezone?: string | null;
@@ -43,7 +43,7 @@ export interface ManageTimingsAppointmentLike {
     sessionMinutes?: number | null;
     sessionsTotal?: number | null;
     sessionsRefunded?: number;
-    subscriptionPlan?: {
+    mentorshipPlan?: {
       sessionsPerWeek?: number | null;
       durationInMonths?: number | null;
       sessionDurationInHours?: number | null;
@@ -104,25 +104,25 @@ function getEventDetails(
           appointment.consultation?.consultationPlan?.title || "Consultation",
       };
     }
-    case "SUBSCRIPTION": {
-      const sub = appointment.subscription;
+    case "MENTORSHIP": {
+      const sub = appointment.mentorship;
       // The sold terms: frozen at purchase, else the plan's.
       const sessionHours = sub?.sessionMinutes
         ? sub.sessionMinutes / 60
-        : sub?.subscriptionPlan?.sessionDurationInHours || 1;
+        : sub?.mentorshipPlan?.sessionDurationInHours || 1;
       const sold =
-        sub?.sessionsTotal ?? sub?.subscriptionPlan?.totalSessions ?? null;
+        sub?.sessionsTotal ?? sub?.mentorshipPlan?.totalSessions ?? null;
       return {
         eventType: "subscription",
         eventId: sub?.id || "",
         sessionsPerWeek:
-          sub?.sessionsPerWeek || sub?.subscriptionPlan?.sessionsPerWeek || 1,
-        durationInMonths: sub?.subscriptionPlan?.durationInMonths || 1,
+          sub?.sessionsPerWeek || sub?.mentorshipPlan?.sessionsPerWeek || 1,
+        durationInMonths: sub?.mentorshipPlan?.durationInMonths || 1,
         durationInHours: sessionHours,
         sessionDurationInHours: sessionHours,
         totalSessions:
           sold === null ? undefined : sold - (sub?.sessionsRefunded ?? 0),
-        title: sub?.subscriptionPlan?.title || "Subscription",
+        title: sub?.mentorshipPlan?.title || "Subscription",
       };
     }
     case "WEBINAR":
@@ -165,8 +165,8 @@ function getSchedulingPeriod(appointment: ManageTimingsAppointmentLike): {
   start?: Date;
   end?: Date;
 } {
-  if (appointment.appointmentType === "SUBSCRIPTION") {
-    const sub = appointment.subscription;
+  if (appointment.appointmentType === "MENTORSHIP") {
+    const sub = appointment.mentorship;
     if (!sub?.schedulingPeriodStartsAt) return {};
     return {
       start: new Date(sub.schedulingPeriodStartsAt),
@@ -174,8 +174,8 @@ function getSchedulingPeriod(appointment: ManageTimingsAppointmentLike): {
         planEndsAt: sub.planEndsAt ?? null,
         schedulingPeriodStartsAt: sub.schedulingPeriodStartsAt,
         schedulingTimezone: resolveSchedulingTimezone(sub.schedulingTimezone),
-        subscriptionPlan: {
-          durationInMonths: sub.subscriptionPlan?.durationInMonths ?? 1,
+        mentorshipPlan: {
+          durationInMonths: sub.mentorshipPlan?.durationInMonths ?? 1,
         },
       }),
     };
@@ -213,7 +213,7 @@ function getDescription(
   switch (appointment.appointmentType) {
     case "CONSULTATION":
       return "Select consecutive time slots for your consultation.";
-    case "SUBSCRIPTION": {
+    case "MENTORSHIP": {
       const baseText = `Schedule ${eventDetails.sessionsPerWeek} session${eventDetails.sessionsPerWeek !== 1 ? "s" : ""} per week for ${eventDetails.durationInMonths} month${eventDetails.durationInMonths !== 1 ? "s" : ""}. Each session is ${eventDetails.sessionDurationInHours || 1} hour${(eventDetails.sessionDurationInHours || 1) > 1 ? "s" : ""}.`;
       return appendProgressText(
         baseText,
@@ -282,7 +282,7 @@ export function buildManageTimingsSubject(
           }
         : undefined,
     subject: {
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       eventType: eventDetails.eventType,
       eventId: eventDetails.eventId,
       durationInMonths: eventDetails.durationInMonths,

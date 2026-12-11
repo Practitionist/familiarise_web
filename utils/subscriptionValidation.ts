@@ -41,10 +41,10 @@ export class SubscriptionValidationService {
     excludeAppointmentIds: string[] = [],
     excludeOccurrenceIds: string[] = [],
   ): Promise<SubscriptionValidationResult> {
-    const subscription = await this.prisma.subscription.findUnique({
+    const subscription = await this.prisma.mentorship.findUnique({
       where: { id: subscriptionId },
       include: {
-        subscriptionPlan: true,
+        mentorshipPlan: true,
         appointment: {
           select: {
             id: true,

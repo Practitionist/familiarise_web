@@ -24,7 +24,9 @@ jest.mock("../../lib/prisma", () => {
   };
 });
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn((_j: string, _o: unknown, fn: () => unknown) => fn()),
+  withCronLock: jest.fn(
+    jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  ),
 }));
 jest.mock("../../lib/payments/core/razorpay", () => ({
   readRazorpayOrderHolding: jest.fn(),
@@ -84,9 +86,9 @@ describe("org wallet journal atomicity", () => {
     const row = (id: string) => ({
       id,
       billingAccountId: "ba_1",
-      providerOrderId: `we_${id}`,
+      clientIdempotencyKey: `we_${id}`,
       amountPaise: 50_000,
-      notes: `razorpay_order=order_${id}`,
+      gatewayOrderId: `order_${id}`,
     });
     db.walletTopUp.findMany.mockResolvedValue([row("a"), row("b"), row("c")]);
     holding
@@ -102,12 +104,12 @@ describe("org wallet journal atomicity", () => {
 
     const r = await cleanupAbandonedOrgTopUps();
 
-    expect(db.walletTopUp.findMany.mock.calls[0][0].where.notes).toEqual({
-      contains: "razorpay_order=order_",
-    });
+    expect(
+      db.walletTopUp.findMany.mock.calls[0][0].where.gatewayOrderId,
+    ).toEqual({ not: null });
     expect(confirmTopUp).toHaveBeenCalledWith(expect.anything(), {
-      providerOrderId: "we_a",
-      providerPaymentId: "pay_a",
+      clientIdempotencyKey: "we_a",
+      gatewayPaymentId: "pay_a",
       amountPaise: 50_000,
     });
     expect(db.walletTopUp.updateMany).toHaveBeenCalledTimes(1);
@@ -115,7 +117,7 @@ describe("org wallet journal atomicity", () => {
       where: {
         id: "b",
         status: "PENDING",
-        providerPaymentId: null,
+        gatewayPaymentId: null,
         capturedAt: null,
       },
       data: { status: "FAILED" },
@@ -257,8 +259,8 @@ describe("org wallet journal atomicity", () => {
       id,
       billingAccountId: "ba_1",
       amountPaise: 10_000,
-      providerOrderId: `we_${id}`,
-      providerPaymentId: `pay_${id}`,
+      clientIdempotencyKey: `we_${id}`,
+      gatewayPaymentId: `pay_${id}`,
     });
     db.walletTopUp.findMany.mockResolvedValue([topUp("new"), topUp("old")]);
     (listRazorpayRefunds as jest.Mock).mockImplementation(async (id: string) =>
@@ -300,8 +302,8 @@ describe("org wallet journal atomicity", () => {
         id: "t1",
         billingAccountId: "ba_1",
         amountPaise: 10_000,
-        providerOrderId: "we_t1",
-        providerPaymentId: "pay_t1",
+        clientIdempotencyKey: "we_t1",
+        gatewayPaymentId: "pay_t1",
       },
     ]);
     (listRazorpayRefunds as jest.Mock).mockResolvedValue([]);
@@ -341,8 +343,8 @@ describe("org wallet journal atomicity", () => {
         id: "t2",
         billingAccountId: "ba_1",
         amountPaise: 20_000,
-        providerOrderId: "we_t2",
-        providerPaymentId: "pay_t2",
+        clientIdempotencyKey: "we_t2",
+        gatewayPaymentId: "pay_t2",
       },
     ]);
     await refundRemainingWalletBalance({
@@ -360,9 +362,9 @@ describe("bounded top-up recovery polling", () => {
     const rows = Array.from({ length: 25 }, (_, i) => ({
       id: `topup_${String(i).padStart(2, "0")}`,
       billingAccountId: "ba_1",
-      providerOrderId: `we_${i}`,
+      clientIdempotencyKey: `we_${i}`,
       amountPaise: 1000,
-      notes: `razorpay_order=order_${i}`,
+      gatewayOrderId: `order_${i}`,
       lastReconciledAt: null as Date | null,
     }));
     db.walletTopUp.findMany.mockImplementation(async (q: { take: number }) =>

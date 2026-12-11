@@ -49,6 +49,7 @@ import {
   managedAsNamedExpertWhere,
   orgPlanEditRefusal,
 } from "@/lib/enterprise/membership-guards";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 export type GroupEventKind = "webinar" | "class";
 
@@ -64,13 +65,13 @@ const PARTICIPANT_USER_SELECT = {
 const COLLABORATORS_INCLUDE = {
   where: {
     status: "ACCEPTED" as const,
-    consultantProfile: { deletedAt: null },
+    expertProfile: { deletedAt: null },
   },
   select: {
     id: true,
     role: true,
     tier: true,
-    consultantProfile: {
+    expertProfile: {
       select: {
         id: true,
         user: { select: PARTICIPANT_USER_SELECT },
@@ -84,7 +85,7 @@ const APPOINTMENT_PARTICIPANTS_SELECT = {
   select: {
     id: true,
     participants: {
-      where: { ...liveParticipant(), role: "CONSULTEE" as const },
+      where: { ...liveParticipant(), role: "LEARNER" as const },
       select: {
         id: true,
         status: true,
@@ -108,8 +109,8 @@ function buildPlanAccessClauses(
   return {
     OR: [
       // The plan's own expert, on an organisation's plan only while its active expert.
-      ...(session.user.consultantProfileId
-        ? [managedAsNamedExpertWhere(session.user.consultantProfileId)]
+      ...(session.user.expertProfileId
+        ? [managedAsNamedExpertWhere(session.user.expertProfileId)]
         : []),
       {
         organization: {
@@ -128,11 +129,10 @@ function buildPlanAccessClauses(
             {
               collaborators: {
                 some: {
-                  consultantProfileId:
-                    session.user.consultantProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
                   status: "ACCEPTED" as const,
                   tier: "PRESENTER" as const,
-                  consultantProfile: { deletedAt: null },
+                  expertProfile: { deletedAt: null },
                 },
               },
             },
@@ -241,7 +241,7 @@ function readRemovedSeats(appointmentId: string) {
   return prisma.appointmentParticipant.findMany({
     where: {
       appointmentId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       removedByUserId: { not: null },
       status: { in: RELEASED_PARTICIPANT_STATUSES },
     },
@@ -350,7 +350,7 @@ async function canOrganiserRemoveParticipant(
 ): Promise<boolean> {
   if (
     (staffBypass && isPrivileged(session.user.role)) ||
-    Boolean(session.user.consultantProfileId)
+    Boolean(session.user.expertProfileId)
   ) {
     return true;
   }
@@ -364,8 +364,8 @@ async function canOrganiserRemoveParticipant(
   });
   return memberships.some(
     (m) =>
-      hasOrgPermission(m.role, "catalog.manage") ||
-      hasOrgPermission(m.role, "appointments.actForOrg.cancel"),
+      hasOrgPermission(m, "catalog.manage") ||
+      hasOrgPermission(m, "appointments.actForOrg.cancel"),
   );
 }
 
@@ -480,16 +480,16 @@ async function canRemoveForConduct(
   appointmentId: string,
   db: PrismaLike = prisma,
 ): Promise<boolean> {
-  const profileId = session.user.consultantProfileId ?? null;
+  const profileId = session.user.expertProfileId ?? null;
   const planSelect = {
-    consultantProfileId: true,
+    expertProfileId: true,
     organizationId: true,
     collaborators: {
       where: {
-        consultantProfileId: profileId ?? "__none__",
+        expertProfileId: profileId ?? NO_ROW_ID,
         status: "ACCEPTED" as const,
         tier: "PRESENTER" as const,
-        consultantProfile: { deletedAt: null },
+        expertProfile: { deletedAt: null },
       },
       select: { id: true },
     },
@@ -507,7 +507,7 @@ async function canRemoveForConduct(
   if (isPrivileged(session.user.role)) return true;
   if (
     profileId &&
-    plan.consultantProfileId === profileId &&
+    plan.expertProfileId === profileId &&
     !(await orgPlanEditRefusal(db, plan, profileId))
   ) {
     return true;
@@ -525,8 +525,8 @@ async function canRemoveForConduct(
   });
   return (
     !!membership &&
-    (hasOrgPermission(membership.role, "catalog.manage") ||
-      hasOrgPermission(membership.role, "appointments.actForOrg.cancel"))
+    (hasOrgPermission(membership, "catalog.manage") ||
+      hasOrgPermission(membership, "appointments.actForOrg.cancel"))
   );
 }
 

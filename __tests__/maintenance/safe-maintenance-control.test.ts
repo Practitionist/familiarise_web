@@ -9,6 +9,7 @@ const drain = jest.fn();
 const unfreeze = jest.fn();
 const recovery = jest.fn();
 const incident = jest.fn();
+const resolveIncident = jest.fn();
 const pause = jest.fn();
 const lock = jest.fn(
   (_name: string, _options: unknown, run: () => Promise<unknown>) => run(),
@@ -29,9 +30,11 @@ jest.mock("../../lib/backoffice/ops-action-log", () => ({
 }));
 const history = jest.fn();
 const stampOffline = jest.fn();
+const urgentDisputes = jest.fn(async (): Promise<unknown[]> => []);
 jest.mock("../../lib/maintenance", () => ({
   getMaintenanceState: (...args: unknown[]) => getState(...args),
   setMaintenanceState: (...args: unknown[]) => setState(...args),
+  MaintenancePublishError: class MaintenancePublishError extends Error {},
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (name: string, options: unknown, run: () => Promise<unknown>) =>
@@ -44,7 +47,7 @@ jest.mock("../../lib/maintenance-edge", () => ({
 }));
 jest.mock("../../lib/betterstack", () => ({
   createIncident: (...args: unknown[]) => incident(...args),
-  resolveIncident: jest.fn(),
+  resolveIncident: (...args: unknown[]) => resolveIncident(...args),
 }));
 jest.mock("../../lib/prisma", () => {
   const maintenanceWindow = {
@@ -55,7 +58,7 @@ jest.mock("../../lib/prisma", () => {
   return {
     __esModule: true,
     default: {
-      dispute: { findMany: async () => [] },
+      dispute: { findMany: () => urgentDisputes() },
       maintenanceWindow,
       $transaction: (run: (tx: unknown) => Promise<unknown>) =>
         run({ maintenanceWindow }),
@@ -81,6 +84,7 @@ import {
   PATCH,
   DELETE,
 } from "../../app/api/admin/maintenance/route";
+import { MaintenancePublishError } from "../../lib/maintenance";
 
 const request = (body: unknown) =>
   new NextRequest("http://test/api/admin/maintenance", {
@@ -160,6 +164,21 @@ it("rejects empty requests without changing state or calling a vendor", async ()
   for (const result of lock.mock.results) {
     await expect(result.value).resolves.toMatchObject({ success: false });
   }
+});
+it("names INR on each dispute that blocks the window", async () => {
+  urgentDisputes.mockResolvedValueOnce([
+    { id: "d-1", dueAt: new Date(Date.now() + 3_600_000), amountPaise: 50_000 },
+  ]);
+  const response = await POST(
+    request({
+      phase: "OFFLINE",
+      reason: "Database maintenance",
+      estimatedEnd: new Date(Date.now() + 3_600_000).toISOString(),
+    }),
+  );
+  expect(response.status).toBe(409);
+  const body = (await response.json()) as { disputes: { currency: string }[] };
+  expect(body.disputes.map((d) => d.currency)).toEqual(["INR"]);
 });
 it("activates OFFLINE without invoking booking remediation", async () => {
   const result = await POST(
@@ -275,4 +294,84 @@ it("does not transition when authoritative state cannot be read", async () => {
     503,
   );
   expect(setState).not.toHaveBeenCalled();
+});
+
+describe("the Better Stack incident follows the committed transition", () => {
+  const offline = {
+    phase: "OFFLINE",
+    reason: "Database maintenance",
+    estimatedEnd: null,
+    bypassSecret: "secret",
+    betterstackIncidentId: "incident-1",
+    offlineActivatedAt: "2026-10-22T00:00Z",
+  };
+  const rolledBack = new Error(
+    "Maintenance mirror intent failed (UpstashError)",
+  );
+  const publishFailed = new MaintenancePublishError("mirror write failed");
+  const attached = () =>
+    stampOffline.mock.calls.filter(
+      ([args]: [{ data: Record<string, unknown> }]) =>
+        "betterstackIncidentId" in args.data,
+    );
+
+  it("starting OFFLINE opens no incident when the transition rolls back", async () => {
+    setState.mockRejectedValueOnce(rolledBack);
+    const response = await POST(
+      request({ phase: "OFFLINE", reason: "Database maintenance" }),
+    );
+    expect(response.status).toBe(503);
+    expect(incident).not.toHaveBeenCalled();
+  });
+
+  it("starting OFFLINE opens the incident after the commit and records it on the window, even when the publish failed", async () => {
+    setState.mockRejectedValueOnce(publishFailed);
+    const response = await POST(
+      request({ phase: "OFFLINE", reason: "Database maintenance" }),
+    );
+    expect(response.status).toBe(503);
+    expect(incident).toHaveBeenCalledTimes(1);
+    expect(setState.mock.invocationCallOrder[0]).toBeLessThan(
+      incident.mock.invocationCallOrder[0],
+    );
+    expect(attached()).toEqual([
+      [
+        expect.objectContaining({
+          where: expect.objectContaining({
+            phase: "OFFLINE",
+            betterstackIncidentId: null,
+          }),
+          data: { betterstackIncidentId: "incident" },
+        }),
+      ],
+    ]);
+  });
+
+  it("lifting leaves the incident open when the transition rolls back", async () => {
+    getState.mockResolvedValue(offline);
+    setState.mockRejectedValueOnce(rolledBack);
+    expect(
+      (await DELETE(request({ reason: "Recovery verified" }))).status,
+    ).toBe(503);
+    expect(resolveIncident).not.toHaveBeenCalled();
+  });
+
+  it("lifting resolves the incident once OFF commits, even when the publish failed", async () => {
+    getState.mockResolvedValue(offline);
+    setState.mockRejectedValueOnce(publishFailed);
+    expect(
+      (await DELETE(request({ reason: "Recovery verified" }))).status,
+    ).toBe(503);
+    expect(resolveIncident).toHaveBeenCalledWith("incident-1");
+  });
+
+  it("moving OFFLINE to DEGRADED leaves the incident open when the transition rolls back", async () => {
+    getState.mockResolvedValue(offline);
+    setState.mockRejectedValueOnce(rolledBack);
+    const response = await PATCH(
+      request({ phase: "DEGRADED", reason: "Schema work finished" }),
+    );
+    expect(response.status).toBe(503);
+    expect(resolveIncident).not.toHaveBeenCalled();
+  });
 });

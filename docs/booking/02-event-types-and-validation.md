@@ -97,7 +97,7 @@ Single one-time event with multiple attendees.
 
 **Setting its time**: the host picks the start on their own calendar with the single-session picker (`SingleSessionPicker`). The picker lists every half-hour start of a day, labelled Free (inside published hours, unbooked), Outside your hours (allowed for an event), Busy or Too soon, in the host's zone. The server applies `eventTimeRefusal` (`lib/booking/event-time-rules.ts`) on create and on a changed time: the start must be on the UTC half hour and at least an hour away, or it answers 400 `EVENT_TIME_INVALID`. The end is the start plus whole minutes, so a 90-minute webinar's slot (and its co-host check) covers 90 minutes. For example, an IST host picks Thu 18:30, a 1.5 h webinar, and the session is stored as 13:00–14:30 UTC.
 
-**After it sells**: once any buyer seat is live, the webinar is never re-planned through Manage timings (409 `USE_RETIME`); the host re-times it at least 24 hours out, and every attendee may leave with a full refund until `retimeBy`.
+**After it sells**: once any buyer seat is live, the webinar is never re-planned through Manage timings (409 `USE_RETIME`); the host re-times it at least 24 hours out, and every attendee may leave with a full refund until `retimeDeadlineAt`.
 
 **Enrollment**: Consultees enroll via checkout. A full event is sold out — registration closes until the organizer raises its capacity.
 
@@ -132,7 +132,7 @@ Consultant-scheduled. Consultees enroll via checkout; a full event reads as sold
 
 **Cancelling a draft**: a `DRAFT` webinar or class, including one with sessions already placed, can move to `CANCELLED` through the normal cancel door (`EVENT_ALLOWED_FROM` in `lib/booking/transitions.ts`), so the host is never stuck with it. `SCHEDULED` is still reachable from `DRAFT` only by publishing.
 
-**After it sells**: the allocator refuses to re-plan a class with a live buyer seat (409 `USE_RETIME`). The host either moves every session at least 24 hours away to a new pattern in one step (`retimeClassSeries`, "Move upcoming sessions"), or cancels one session and schedules a make-up within 14 days with the single-session picker. A series move records no host miss and gives every seat a free leave until `retimeBy`; a cancel counts as a miss toward learners' exit right.
+**After it sells**: the allocator refuses to re-plan a class with a live buyer seat (409 `USE_RETIME`). The host either moves every session at least 24 hours away to a new pattern in one step (`retimeClassSeries`, "Move upcoming sessions"), or cancels one session and schedules a make-up within 14 days with the single-session picker. A series move records no host miss and gives every seat a free leave until `retimeDeadlineAt`; a cancel counts as a miss toward learners' exit right.
 
 ---
 
@@ -150,7 +150,7 @@ and the plan's otherwise, which is what `effectiveMaxParticipants` in
 checkout gates, the explore pages, the planner cards, the participants screen —
 reads from that module, so there is one answer to "is this event full".
 
-A seat is a live `AppointmentParticipant` row with the `CONSULTEE` role, whether
+A seat is a live `AppointmentParticipant` row with the `LEARNER` role, whether
 or not its payment has settled: a `HELD` seat holds its place for the checkout
 window, and an abandoned checkout releases it when
 `scripts/payments/cleanup-abandoned-payments.ts` flips the row to `CANCELLED`
@@ -238,7 +238,7 @@ flowchart TD
     I -->|No| K[Remains COMPLETED]
 ```
 
-**Data model**: `Trial` links to `ConsulteeProfile`, `ConsultantProfile`, `SubscriptionPlan`, and optionally to `Appointment` (when scheduled) and `Subscription` (when converted via `convertedToSubscriptionId`).
+**Data model**: `Trial` links to `LearnerProfile`, `ConsultantProfile`, `SubscriptionPlan`, and optionally to `Appointment` (when scheduled) and `Subscription` (when converted via `convertedToSubscriptionId`).
 
 For full details see [09-trials.md](./09-trials.md).
 
@@ -273,18 +273,12 @@ validationRequestSchema = z.object({
   slots: z.array(z.string().datetime()).min(1),
 });
 
-// Event ID (URL parameter)
+// Event ID (URL parameter): the shared id rule, isId from schemas/common/id.ts
+// (a uuid of any version, or a Prisma cuid of 24 or 25 characters)
 eventIdSchema = z
   .string()
   .min(1)
-  .refine((id) => {
-    return (
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-        id,
-      ) || // UUID
-      /^[a-z][a-z0-9]{23,24}$/.test(id)
-    ); // CUID (v1: 25 chars, v2: 24 chars)
-  });
+  .refine((id) => isEventIdFormat(id));
 ```
 
 **Error handling**: `formatZodError()` converts Zod errors to `"field: message; field2: message2"` format. `safeParse()` wrapper returns `{success, data}` or `{success: false, error}`.

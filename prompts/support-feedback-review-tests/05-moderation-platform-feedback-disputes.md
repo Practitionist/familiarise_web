@@ -25,17 +25,17 @@ Prove that a review report is a fair, transparent process: an expert can file it
 ```sql
 -- gate consultant, if used
 select id, "publishedRatingOneToOne", "ratedClientsOneToOne", "ratingAggregatedAt", "updatedAt"
-from "ConsultantProfile" where id = '<consultant>';
+from "ExpertProfile" where id = '<consultant>';
 -- dispute to flip, if no Razorpay NEEDS_RESPONSE dispute exists
-select id, gateway, status, "dueBy", "evidenceSubmittedAt", "updatedAt" from "Dispute" where id = '<dispute>';
-select count(*) from "ConsultantReview" where "excludedFromAggregateAt" is not null;
+select id, "paymentGateway", status, "dueAt", "evidenceSubmittedAt", "updatedAt" from "Dispute" where id = '<dispute>';
+select count(*) from "ExpertReview" where "excludedFromAggregateAt" is not null;
 select count(*) from "AppointmentFeedback" where "excludedFromAggregateAt" is not null;
 ```
 
-3. Flip the `WON` Razorpay dispute picked by query in lane 01 to the response-needed state only for SFR-05-15 and SFR-05-20, with a near `dueBy`. Clear `evidenceSubmittedAt` as well, otherwise the page keeps an "Evidence Submitted" banner on a dispute that needs a response:
+3. Flip the `WON` Razorpay dispute picked by query in lane 01 to the response-needed state only for SFR-05-15 and SFR-05-20, with a near `dueAt`. Clear `evidenceSubmittedAt` as well, otherwise the page keeps an "Evidence Submitted" banner on a dispute that needs a response:
 
 ```sql
-update "Dispute" set status = 'NEEDS_RESPONSE', "evidenceSubmittedAt" = null, "dueBy" = date_trunc('milliseconds', now() + interval '2 days') where id = '<dispute>';
+update "Dispute" set status = 'NEEDS_RESPONSE', "evidenceSubmittedAt" = null, "dueAt" = date_trunc('milliseconds', now() + interval '2 days') where id = '<dispute>';
 ```
 
 4. Never submit dispute evidence and never ban or suspend a seed account.
@@ -81,7 +81,7 @@ update "Dispute" set status = 'NEEDS_RESPONSE', "evidenceSubmittedAt" = null, "d
 - Report state: `select id, status, "reportCount", "resolvedBy" from "ModerationReport" where id = '<id>'`.
 - Actions: `select "actionType", "takenById", "reportId", notes from "ModerationAction" where "reportId" = '<id>' order by "createdAt"` shows one row per real effect and none for a refused action.
 - Exclusion flags: `excludedFromAggregateAt` is set on the exact review or feedback row and on no other.
-- Notifications: `select template, recipient from "NotificationOutbox" where payload::text like '%{RUN_TAG}%'` includes the expert and reporter messages (when the feature exists; see SFR-05-07).
+- Notifications: `select "workflowId", recipients from "NotificationOutbox" where payload::text like '%{RUN_TAG}%'` includes the expert and reporter messages (when the feature exists; see SFR-05-07).
 - Dispute restore: the flipped dispute equals its recorded original row.
 
 ## Cleanup

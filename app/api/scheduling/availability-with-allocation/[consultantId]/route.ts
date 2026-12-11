@@ -27,6 +27,7 @@ import {
 import { isPrivileged } from "@/lib/auth-helpers";
 import { rolesWithOrgPermission } from "@/lib/auth/org-permissions";
 import { apiError } from "@/lib/errors/api-error";
+import { malformedIdResponse } from "@/lib/api/parse";
 import { Refusal } from "@/lib/errors/refusal";
 import {
   availabilityGridEtag,
@@ -151,7 +152,7 @@ function isOwnLiveSession(o: {
 // is authorized the same as the owning consultant. isPrivileged only covers
 // PLATFORM staff, so without this an org admin 403s and loses the whole
 // calendar rather than just the tooltip detail. The roles come from the org
-// matrix (#1851); consultantProfileId + role: "EXPERT" identifies the org the
+// matrix; consultantProfileId + persona: "EXPERT" identifies the org the
 // consultant belongs to.
 //
 // #1851 decision 10 — only for the org's own members. With a consultee named,
@@ -165,8 +166,8 @@ async function isOrgAdminOfConsultant(
   const expertMember = {
     memberships: {
       some: {
-        consultantProfileId: consultantId,
-        role: "EXPERT" as const,
+        expertProfileId: consultantId,
+        persona: "EXPERT" as const,
         status: "ACTIVE" as const,
       },
     },
@@ -202,6 +203,8 @@ export async function GET(
 ) {
   try {
     const { consultantId } = await params;
+    const malformed = malformedIdResponse(consultantId);
+    if (malformed) return malformed;
     const { searchParams } = new URL(req.url);
 
     // Support both old and new parameter names for backward compatibility
@@ -222,7 +225,7 @@ export async function GET(
     const requestedConsulteeUserId = searchParams.get("consulteeUserId");
     const webinarId = searchParams.get("webinarId");
     const classId = searchParams.get("classId");
-    const requestedSubscriptionId = searchParams.get("subscriptionId");
+    const requestedSubscriptionId = searchParams.get("mentorshipId");
     // The purpose picks the lead time the cells honour (`leadMsFor`), so the
     // grid never paints free what the writer for that purpose refuses.
     const leadQuery = GridLeadQuerySchema.safeParse({
@@ -264,8 +267,8 @@ export async function GET(
     // read only happens when it disagrees.
     const isOwningConsultant =
       !!session?.user?.id &&
-      (session.user.consultantProfileId === consultantId ||
-        (await prisma.consultantProfile.count({
+      (session.user.expertProfileId === consultantId ||
+        (await prisma.expertProfile.count({
           where: { id: consultantId, userId: session.user.id },
         })) > 0);
 
@@ -315,7 +318,7 @@ export async function GET(
       includeAppointmentDetails = maySeeDetails;
     }
 
-    // The allocator treats the CONSULTEE's bookings with ANY consultant as
+    // The allocator treats the LEARNER's bookings with ANY consultant as
     // occupied, so a grid that only knows the consultant paints cells green
     // that then fail validateNoConflicts. Callers who know whose calendar is
     // being booked pass it here.
@@ -437,11 +440,11 @@ export async function GET(
       fold: string;
     } | null = null;
     if (requestedSubscriptionId) {
-      const subscription = await prisma.subscription.findFirst({
+      const subscription = await prisma.mentorship.findFirst({
         where: {
           id: requestedSubscriptionId,
           deletedAt: null,
-          subscriptionPlan: { consultantProfileId: consultantId },
+          mentorshipPlan: { expertProfileId: consultantId },
         },
         select: {
           id: true,
@@ -453,7 +456,7 @@ export async function GET(
           schedulingTimezone: true,
           planEndsAt: true,
           requestedBy: { select: { userId: true } },
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               sessionsPerWeek: true,
               durationInMonths: true,
@@ -479,7 +482,7 @@ export async function GET(
       if (!mayReadQuota) return quotaRefused();
 
       const occurrenceStats = await prisma.appointmentOccurrence.aggregate({
-        where: { appointment: { subscriptionId: subscription.id } },
+        where: { appointment: { mentorshipId: subscription.id } },
         _count: { _all: true },
         _max: { updatedAt: true },
       });
@@ -490,7 +493,7 @@ export async function GET(
         schedulingTimezone: subscription.schedulingTimezone,
         planEndsAt: subscription.planEndsAt,
         fold: subscriptionQuotaFold({
-          subscriptionId: subscription.id,
+          mentorshipId: subscription.id,
           subscriptionUpdatedAt: subscription.updatedAt,
           occurrenceCount: occurrenceStats._count._all,
           occurrencesUpdatedAt: occurrenceStats._max.updatedAt,
@@ -526,8 +529,8 @@ export async function GET(
     const collabSelect = {
       where: { status: "ACCEPTED" as const },
       select: {
-        consultantProfileId: true,
-        consultantProfile: {
+        expertProfileId: true,
+        expertProfile: {
           select: {
             id: true,
             userId: true,
@@ -540,8 +543,8 @@ export async function GET(
       },
     };
     type EventCollaboratorRow = {
-      consultantProfileId: string;
-      consultantProfile?: {
+      expertProfileId: string;
+      expertProfile?: {
         id?: string;
         userId?: string;
         scheduleType?: string;
@@ -563,7 +566,7 @@ export async function GET(
         const w = await prisma.webinar.findFirst({
           where: {
             id: webinarId,
-            webinarPlan: { consultantProfileId: consultantId },
+            webinarPlan: { expertProfileId: consultantId },
           },
           select: {
             appointment: { select: { id: true } },
@@ -581,7 +584,7 @@ export async function GET(
         const c = await prisma.class.findFirst({
           where: {
             id: classId,
-            classPlan: { consultantProfileId: consultantId },
+            classPlan: { expertProfileId: consultantId },
           },
           select: {
             appointment: { select: { id: true } },
@@ -666,7 +669,7 @@ export async function GET(
     // #1691 Item 2 — When the ETag marker probe already returned the primary
     // consultant's `scheduleType`, only fetch the active availability window
     // relation (`WEEKLY` or `CUSTOM`) instead of loading both tables.
-    const consultant = await prisma.consultantProfile.findUnique({
+    const consultant = await prisma.expertProfile.findUnique({
       where: { id: consultantId },
       include: {
         availabilityWindowsWeekly: marker?.scheduleType
@@ -685,7 +688,7 @@ export async function GET(
       marker?.scheduleType &&
       consultant.scheduleType !== marker.scheduleType
     ) {
-      const refetched = await prisma.consultantProfile.findUnique({
+      const refetched = await prisma.expertProfile.findUnique({
         where: { id: consultantId },
         include: {
           availabilityWindowsWeekly: consultant.scheduleType === "WEEKLY",
@@ -706,7 +709,7 @@ export async function GET(
     // #1689 — When allocating a webinar or class, load ACCEPTED co-hosts so the
     // grid reflects both their busy commitments and their availability schedules.
     type CoHostScheduleProfile = {
-      consultantProfileId: string;
+      expertProfileId: string;
       userId: string;
       firstName: string | null;
       scheduleType?: string;
@@ -722,11 +725,11 @@ export async function GET(
       const rawCollabs = (await loadEvent())?.collaborators;
       if (Array.isArray(rawCollabs)) {
         for (const row of rawCollabs) {
-          const cp = row.consultantProfile;
+          const cp = row.expertProfile;
           const uid = cp?.userId ?? cp?.user?.id;
-          if (!row.consultantProfileId || !uid) continue;
+          if (!row.expertProfileId || !uid) continue;
           coHostProfiles.push({
-            consultantProfileId: row.consultantProfileId,
+            expertProfileId: row.expertProfileId,
             userId: uid,
             firstName: cp?.user?.name?.trim().split(/\s+/)[0] || null,
             scheduleType: cp?.scheduleType,
@@ -797,8 +800,8 @@ export async function GET(
     // APPROVED_PENDING_PAYMENT and the grid blanks out genuinely free time.
     const LIVE_OCCUPANCY_SELECT = {
       consultation: { select: { status: true, bookingSource: true } },
-      subscription: { select: { status: true, bookingSource: true } },
-      payment: { select: { expiresAt: true, paymentStatus: true } },
+      mentorship: { select: { status: true, bookingSource: true } },
+      payments: { select: { expiresAt: true, paymentStatus: true } },
     } as const;
 
     // #997 Phase 2 — two separate queries (rather than one conditionally-built
@@ -822,8 +825,8 @@ export async function GET(
     //
     // A consultee who is an expert is busy on their own calendar too (hosted
     // sessions, accepted co-host seats), as checkout reads them.
-    const consulteeProfile = consulteeUserId
-      ? await prisma.consultantProfile.findUnique({
+    const learnerProfile = consulteeUserId
+      ? await prisma.expertProfile.findUnique({
           where: { userId: consulteeUserId },
           select: { id: true },
         })
@@ -833,7 +836,7 @@ export async function GET(
           where: {
             AND: [
               buildConsultantOccupancyWhere(
-                consulteeProfile?.id,
+                learnerProfile?.id,
                 consulteeUserId,
                 now,
               ),
@@ -856,7 +859,7 @@ export async function GET(
                 {
                   OR: coHostProfiles.map((ch) =>
                     buildConsultantOccupancyWhere(
-                      ch.consultantProfileId,
+                      ch.expertProfileId,
                       ch.userId,
                       now,
                     ),
@@ -887,11 +890,11 @@ export async function GET(
                 requestedBy: { select: { user: { select: { name: true } } } },
               },
             },
-            subscription: {
+            mentorship: {
               select: {
                 status: true,
                 bookingSource: true,
-                subscriptionPlan: { select: { title: true } },
+                mentorshipPlan: { select: { title: true } },
                 requestedBy: { select: { user: { select: { name: true } } } },
               },
             },
@@ -899,12 +902,12 @@ export async function GET(
             class: { select: { classPlan: { select: { title: true } } } },
             trial: {
               select: {
-                consulteeProfile: {
+                learnerProfile: {
                   select: { user: { select: { name: true } } },
                 },
               },
             },
-            payment: { select: { expiresAt: true, paymentStatus: true } },
+            payments: { select: { expiresAt: true, paymentStatus: true } },
           },
         }),
         consulteeOccupancy,
@@ -982,7 +985,7 @@ export async function GET(
     );
     reportIncompleteWeeklyRows(weeklyPartition.refused, {
       op: "availability-grid",
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
     });
     const weeklySlots: WeeklySlot[] = weeklyPartition.usable
       .filter((slot) => {
@@ -1092,9 +1095,9 @@ export async function GET(
           );
           reportIncompleteWeeklyRows(refused, {
             op: "availability-grid-cohost",
-            consultantProfileId: ch.consultantProfileId,
+            expertProfileId: ch.expertProfileId,
           });
-          return [ch.consultantProfileId, createWeeklyCoverage(usable)];
+          return [ch.expertProfileId, createWeeklyCoverage(usable)];
         }),
       );
       const isCoveredByCoHost = (
@@ -1105,7 +1108,7 @@ export async function GET(
         if (ch.scheduleType === "WEEKLY") {
           return (
             weeklyCoverageByCoHost
-              .get(ch.consultantProfileId)
+              .get(ch.expertProfileId)
               ?.covers(slotStart.getTime(), slotEnd.getTime()) ?? false
           );
         }
@@ -1168,7 +1171,7 @@ export async function GET(
     } | null = null;
     if (quotaSubject) {
       const stored = await prisma.appointmentOccurrence.findMany({
-        where: { appointment: { subscriptionId: quotaSubject.id } },
+        where: { appointment: { mentorshipId: quotaSubject.id } },
         select: {
           id: true,
           startsAt: true,

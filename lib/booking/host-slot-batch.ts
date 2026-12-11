@@ -41,9 +41,9 @@ export async function acceptedCohostProfileIds(
         : { classPlanId: planId }),
       status: CollaboratorStatus.ACCEPTED,
     },
-    select: { consultantProfileId: true },
+    select: { expertProfileId: true },
   });
-  return rows.map((r) => r.consultantProfileId);
+  return rows.map((r) => r.expertProfileId);
 }
 
 /**
@@ -109,7 +109,7 @@ export function hostBatchEntries(
 ): SlotBatchEntry[] {
   return [...new Set(profileIds)].flatMap((consultantProfileId) =>
     windows.map((w) => ({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       startsAt: w.startsAt,
       endsAt: w.endsAt,
     })),

@@ -160,7 +160,7 @@ export async function acceptProposal(args: {
       // The original times are free now; waitlisters hear in this commit.
       await stageNoticesForFreedWindows(
         tx,
-        moved.consultantProfileId,
+        moved.expertProfileId,
         moved.freedWindows,
         moved.placed,
       );
@@ -272,7 +272,7 @@ const DECLINE_SELECT = {
   createdAt: true,
   originStatus: true,
   releasedOccurrenceIds: true,
-  appointment: { select: { consultationId: true, subscriptionId: true } },
+  appointment: { select: { consultationId: true, mentorshipId: true } },
 } as const;
 
 export async function declineProposal(args: {
@@ -474,7 +474,7 @@ export async function declineProposal(args: {
         rescheduleRequestId,
         appointmentId: request.appointmentId,
         consultationId: request.appointment?.consultationId ?? null,
-        subscriptionId: request.appointment?.subscriptionId ?? null,
+        mentorshipId: request.appointment?.mentorshipId ?? null,
         releasedOccurrenceIds: request.releasedOccurrenceIds,
         restored,
         parkedStatus,

@@ -65,7 +65,7 @@ jest.mock("../../lib/prisma", () => {
     },
     supportCase: { findMany: jest.fn(async () => []) },
     ledgerTransaction: { findUnique: jest.fn().mockResolvedValue(null) },
-    consultantEarnings: {
+    expertEarnings: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest
         .fn()
@@ -75,7 +75,7 @@ jest.mock("../../lib/prisma", () => {
         })),
     },
     ...jest.requireActual("../fixtures/no-member-overage").noMemberOverage(),
-    consultantProfile: { update: jest.fn().mockResolvedValue({}) },
+    expertProfile: { update: jest.fn().mockResolvedValue({}) },
     organization: {
       findUnique: jest.fn().mockResolvedValue({ status: "ACTIVE" }),
     },
@@ -131,7 +131,7 @@ function payment() {
     originalAmountPaise: 100_000,
     createdAt: new Date("2026-07-30T00:00:00Z"),
     appointment: {
-      consultantProfile: { id: EXPERT },
+      expertProfile: { id: EXPERT },
       webinar: { webinarPlanId: PLAN_ID },
       class: null,
     },
@@ -147,7 +147,7 @@ beforeEach(() => {
     rateCardId: `rc-${params.orgId}`,
     platformBps: 1000,
     orgBps: 500,
-    consultantBps: 8500,
+    expertBps: 8500,
     ownerOrgId: params.orgId,
     ownerContractId: null,
   })) as unknown as typeof resolveEffectiveRateCard);

@@ -39,6 +39,7 @@ const mockRefunds: RefundRow[] = [];
 const mockRefundBookingPayment = jest.fn();
 const mockRecordSystemError = jest.fn(async () => undefined);
 const mockRecordSystemEvent = jest.fn(async () => undefined);
+const mockFindings: Array<Record<string, unknown>> = [];
 
 const longAgo = () => new Date(Date.now() - 7 * 60 * 60_000);
 /** The marker's backoff ran out. */
@@ -214,12 +215,12 @@ const mockDb = {
     }),
   },
   // One tenured payee waiting on the stamp (no new-expert days).
-  consultantEarnings: {
+  expertEarnings: {
     updateMany: jest.fn(async () => ({ count: 1 })),
-    findMany: jest.fn(async () => [{ consultantProfileId: "cp-1" }]),
+    findMany: jest.fn(async () => [{ expertProfileId: "cp-1" }]),
     findFirst: jest.fn(async () => ({ createdAt: new Date(0) })),
     aggregate: jest.fn(async () => ({
-      _sum: { consultantSharePaise: 9e9, refundedShareAmount: 0 },
+      _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
     })),
   },
   // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
@@ -234,13 +235,12 @@ const mockDb = {
       [...mockRows.values()].map((r) => ({ userId: "u", paymentId: r.id })),
     ),
   },
-  // No top-up was recorded behind another door's refund.
-  systemEvent: {
-    findFirst: jest.fn(async () => null),
-    findMany: jest.fn(async () => []),
-  },
+  // No top-up was recorded behind another door's refund; the row-failure findings land here.
+  systemEvent: memTable(mockFindings, "event"),
   // The batched stamp: one statement whose values are [ids, keys, owed, reasons].
-  $executeRaw: jest.fn(async (sql: { values: unknown[] }) => {
+  $executeRaw: jest.fn(async (sql: { values?: unknown[] }) => {
+    // The row-failure claim's advisory lock is a bare template, with no values list.
+    if (!Array.isArray(sql.values)) return 1;
     const [ids, keys, owed, reasons] = sql.values as [
       string[],
       string[],
@@ -314,12 +314,19 @@ jest.mock("../../lib/enterprise/system-events", () => ({
   recordSystemErrorSafe: (...a: unknown[]) =>
     mockRecordSystemError(...(a as [])),
   recordSystemEvent: (...a: unknown[]) => mockRecordSystemEvent(...(a as [])),
+  insertSystemEventsTx: (
+    tx: { systemEvent: { createMany: (a: unknown) => Promise<unknown> } },
+    events: unknown[],
+  ) => tx.systemEvent.createMany({ data: events }),
+  emitSystemEventsTelemetry: () => {},
 }));
 jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
+  reportSentryMessage: jest.fn(),
+  reportSentryMessageDelivered: jest.fn(async () => "accepted"),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 const mockSendRefundFailedEmail = jest.fn(async () => []);
 jest.mock("../../lib/payments", () => ({
@@ -355,6 +362,11 @@ import {
   settleOwedByHand,
 } from "../../lib/payments/operations/refund-owed";
 import { retryAutoRefunds } from "../../scripts/payments/retry-auto-refunds";
+import {
+  applyErrorBudget,
+  resetSentryBudgetState,
+} from "../../sentry.shared.config";
+import { memTable } from "../fixtures/mem-db";
 import { notifyFailedRefunds } from "../../scripts/refunds/reconcile-pending-refunds";
 
 /** The front door: one Refund per key, and a drive only while its marker holds. */
@@ -1156,6 +1168,78 @@ describe("a hand refund during the backoff", () => {
 });
 
 describe("retry-auto-refunds: the owed cohort", () => {
+  const report = () =>
+    jest.requireMock("../../lib/observability/report") as {
+      reportSentryError: jest.Mock;
+      reportSentryMessage: jest.Mock;
+      reportSentryMessageDelivered: jest.Mock;
+    };
+  /** Pages the sweep sent: confirmed, or unremembered after a failed claim. */
+  const pages = () =>
+    [
+      ...report().reportSentryError.mock.calls,
+      ...report().reportSentryMessage.mock.calls,
+      ...report().reportSentryMessageDelivered.mock.calls,
+    ].filter(([, opts]) => String(opts?.op).startsWith("retry-auto-refunds"))
+      .length;
+  beforeEach(() => {
+    mockFindings.length = 0;
+    report().reportSentryError.mockClear();
+    report().reportSentryMessage.mockClear();
+  });
+
+  it("pages an owed refund's first failure in this sweep even when another door already counted an attempt", async () => {
+    seat("p1", 10_000);
+    marker("p1", 4_000);
+    // The expiry job drove it once, counted the attempt and paged nothing.
+    mockRows.get("p1")!.refundOwedAttempts = 1;
+    mockRefundBookingPayment.mockRejectedValue(new Error("gateway 503"));
+    report().reportSentryMessageDelivered.mockClear();
+    // Earlier cases paged a "gateway 503" this process hour; the throttle would hold this one.
+    resetSentryBudgetState();
+
+    await retryAutoRefunds();
+
+    expect(pages()).toBe(1);
+  });
+
+  it("pages a trial refund's failed earnings hold on a later run when the budget held it and its marker cleared", async () => {
+    seat("t1", 0, "free_abc");
+    Object.assign(mockRows.get("t1")!, {
+      refundOwedKey: "trial-cancel:trial-1:t1",
+      refundOwedReason: "trial cancellation",
+      refundOwedAt: longAgo(),
+    });
+    mockDb.expertEarnings.updateMany.mockRejectedValueOnce(
+      new Error("earnings hold write timed out"),
+    );
+    mockRecordSystemError.mockClear();
+    report().reportSentryMessageDelivered.mockClear();
+    resetSentryBudgetState();
+    // Ten other faults this hour open the per-process breaker.
+    for (let i = 0; i < 10; i++) {
+      applyErrorBudget({ message: `unrelated fault ${"x".repeat(i + 1)}` });
+    }
+
+    const held = await retryAutoRefunds();
+    expect(held.heldFailures).toBe(1);
+    // The audit row is kept, and the batch report alone carries it to Sentry.
+    expect(mockRecordSystemError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        context: expect.objectContaining({ paymentId: "t1" }),
+        skipSentry: true,
+      }),
+    );
+    expect(mockRows.get("t1")!.refundOwedKey).toBeNull();
+    expect(pages()).toBe(0);
+
+    // An hour on, the breaker has closed; the row no longer fails, and its pending page goes.
+    resetSentryBudgetState();
+    const later = await retryAutoRefunds();
+    expect(later.newFailures).toBe(1);
+    expect(pages()).toBe(1);
+  });
+
   it("starts a settled trial refund's earnings hold", async () => {
     seat("t1", 0, "free_abc");
     Object.assign(mockRows.get("t1")!, {
@@ -1164,14 +1248,14 @@ describe("retry-auto-refunds: the owed cohort", () => {
       refundOwedAt: longAgo(),
     });
     await retryAutoRefunds();
-    expect(mockDb.consultantEarnings.updateMany).toHaveBeenCalledWith(
+    expect(mockDb.expertEarnings.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           paymentId: "t1",
-          holdUntil: null,
-          consultantProfileId: "cp-1",
+          holdUntilAt: null,
+          expertProfileId: "cp-1",
         }),
-        data: { holdUntil: expect.any(Date) },
+        data: { holdUntilAt: expect.any(Date) },
       }),
     );
   });

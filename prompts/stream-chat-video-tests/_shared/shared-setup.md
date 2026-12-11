@@ -35,7 +35,7 @@
 | **Target App URL** | `https://deploy-preview-<PR>--familiarise.netlify.app` |
 | **Supabase Project ID** | `pzmbxqdgibfkhjwzeprf` |
 | **Stream IO App ID** | `1366319` (`gcp-us-east5.c1`) |
-| **Stream Call Type** | `default` (`call_id = "occurrence-" || slotOfAppointmentId`) |
+| **Stream Call Type** | `default` (`call_id = "occurrence-" || appointmentOccurrenceId`) |
 | **Stream Chat Channel Types** | `messaging` (1:1 DMs), `team` (`webinar-<id>`, `class-<id>`) |
 
 ### Primary Test Personas (Seed Cohort — Restore Any Shifted Windows After Destructive Tests)
@@ -48,7 +48,7 @@
 | **Enterprise Hybrid Org (`iit-madras`)** | IIT Madras Admin | *(lookup via `members`)* | *(lookup via `users`)* | `organizations.slug = 'iit-madras'` (`canSponsor=true, canHost=true`) |
 
 ### Canonical Seeded Appointments & Occurrences (Aarav -> Abhinav)
-| Offering Type | Parent `Appointment.id` | `AppointmentOccurrence.id` (`slotOfAppointmentId`) | Canonical `streamCallId` |
+| Offering Type | Parent `Appointment.id` | `AppointmentOccurrence.id` (`appointmentOccurrenceId`) | Canonical `streamCallId` |
 | :--- | :--- | :--- | :--- |
 | **Webinar (`WEBINAR`)** | `d385a714-334c-4623-9160-bd9cc6d60e6f` | `e2ccb6d2-26b3-4860-9f27-336af511bf21` | `occurrence-e2ccb6d2-26b3-4860-9f27-336af511bf21` |
 | **Class (`CLASS`)** | `04af0041-455f-4d48-b165-2513c4176941` | `7b778b43-53ca-4e4b-992e-34f5d4f201c2` | `occurrence-7b778b43-53ca-4e4b-992e-34f5d4f201c2` |
@@ -81,7 +81,7 @@
    - Even when a **consultee** clicks `Join` first (`getOrCreateAppointmentMeeting` -> `provisionAppointmentMeeting`), `created_by_id` on the Stream call MUST be the resolved **consultant host's `userId`**, NEVER the consultee's `userId`.
    - `POST /api/meetings/[meetingId]/join` never silently mints a bare, unconfigured call via `getOrCreate({ created_by_id: caller })`; if the Stream room is missing (`404`), it returns `409 { code: "ROOM_NOT_PROVISIONED" }` so the client auto-heals via `provisionAppointmentMeeting()`.
 3. **INV-VIDEO-03 — Dual Client Auto-Heal (`useGetCallById.ts` & `useLazyJoinMeeting.ts`):**
-   - **Heal Path A (`409 ROOM_NOT_PROVISIONED`):** DB `Meeting` row exists, Stream call missing -> calls `provisionAppointmentMeeting({ appointmentId, slotOfAppointmentId: occurrenceId })`, then retries `/join`.
+   - **Heal Path A (`409 ROOM_NOT_PROVISIONED`):** DB `Meeting` row exists, Stream call missing -> calls `provisionAppointmentMeeting({ appointmentId, appointmentOccurrenceId: occurrenceId })`, then retries `/join`.
    - **Heal Path B (`404 not_found` on `/meetings/occurrence-<uuid>`):** Direct URL navigation before any `Meeting` row exists -> resolves parent `appointmentId` from occurrence ID, calls `provisionAppointmentMeeting()`, and redirects to `/meetings/<newMeetingId>`.
 4. **INV-VIDEO-04 — Co-Presenter & Moderator Permission Safety (`lib/stream-video-role-ownership.ts`):**
    - Collaborators with role `CO_HOST`, `CO_INSTRUCTOR`, or `MODERATOR` are assigned Stream member role `co_presenter` (falling back gracefully to `call_member` if custom role is unconfigured in Stream dashboard).
@@ -93,7 +93,7 @@
    - Users lacking active `ConsentArtifact` (`STREAM_DATA_PROCESSING`) are fail-closed on Stream sync (`consent_required` / PII stripped).
 7. **INV-SCHED-01 — Single-Active-Session Consultant Concurrency (`prisma/sql/check-constraints.sql`):**
    - Every confirmed (`isTentative = false`, non-tombstoned) `AppointmentOccurrence` across `CONSULTATION`, `SUBSCRIPTION`, `WEBINAR`, `CLASS`, and `TRIAL` requires `consultantProfileId IS NOT NULL` (`occurrence_confirmed_requires_consultant_chk`) and cannot overlap (`tstzrange("startsAt", "endsAt", '[)') WITH &&`) any other confirmed occurrence for the same `consultantProfileId` (`occurrence_no_confirmed_overlap`).
-   - Owner transfer (`PATCH /api/appointments/[appointmentId]`) cascades `consultantProfileId` to non-terminal occurrences; class make-up (`POST /api/classes/[classId]/make-up`) maps PostgreSQL `23P01` to HTTP `409 Conflict`.
+   - Owner transfer (`PATCH /api/appointments/[appointmentId]`) cascades `expertProfileId` to non-terminal occurrences; class make-up (`POST /api/classes/[classId]/make-up`) maps PostgreSQL `23P01` to HTTP `409 Conflict`.
 
 ---
 

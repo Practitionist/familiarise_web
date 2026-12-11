@@ -20,7 +20,7 @@ import {
 export type TrialWindowRefusal = "OUTSIDE_AVAILABILITY" | "SLOT_TAKEN";
 
 export interface TrialWindow {
-  consultantProfileId: string;
+  expertProfileId: string;
   consultantUserId: string;
   consulteeUserId: string;
   startsAt: Date;
@@ -36,7 +36,7 @@ export interface TrialWindow {
  */
 export async function validateSlotAvailability(
   db: Tx,
-  seller: { consultantProfileId: string; userId: string },
+  seller: { expertProfileId: string; userId: string },
   consulteeUserId: string,
   startTime: Date,
   endTime: Date,
@@ -49,7 +49,7 @@ export async function validateSlotAvailability(
         ? { appointmentId: { notIn: selfHoldAppointmentIds } }
         : {}),
       appointment: buildConsultantOccupancyWhere(
-        seller.consultantProfileId,
+        seller.expertProfileId,
         seller.userId,
         new Date(),
       ),
@@ -79,7 +79,7 @@ export async function trialWindowRefusal(
 ): Promise<TrialWindowRefusal | null> {
   const { weeklyRows, customRows } = await loadPublishedCoverage(
     db,
-    window.consultantProfileId,
+    window.expertProfileId,
     window.startsAt,
     window.endsAt,
   );
@@ -95,7 +95,7 @@ export async function trialWindowRefusal(
   const free = await validateSlotAvailability(
     db,
     {
-      consultantProfileId: window.consultantProfileId,
+      expertProfileId: window.expertProfileId,
       userId: window.consultantUserId,
     },
     window.consulteeUserId,

@@ -29,7 +29,7 @@ import {
   broadcastAudienceSchema,
 } from "@/lib/newsletter/broadcast-audience";
 import {
-  listSendableSubscribers,
+  listSendableMailingListMembers,
   withLiveMarketingConsent,
 } from "@/lib/newsletter/service";
 import { buildUnsubscribeUrl } from "@/lib/newsletter/tokens";
@@ -77,7 +77,7 @@ async function resolveRecipients(
   const subscribed =
     input.mode === "test"
       ? null
-      : await listSendableSubscribers(input.audience, order);
+      : await listSendableMailingListMembers(input.audience, order);
   // A SUBSCRIBED row is mailable only while its MARKETING_COMMS artifact is live.
   const candidates = subscribed
     ? (await withLiveMarketingConsent(subscribed, new Date())).map(
@@ -221,6 +221,7 @@ const sendDoor = withOpsAction(
         const outcome = await sendBatch(
           resend,
           emails,
+          // Random v4, not newId(): a nonce that gives each test send its own idempotency key.
           input.mode === "test" ? randomUUID() : "",
         );
         if (outcome.ok) {
@@ -299,7 +300,7 @@ function buildMessage(
 }
 
 /**
- * Sends one batch. The batch is a `FailedEmailBatch` row before the request
+ * Sends one batch. The batch is a `EmailBatchOutbox` row before the request
  * goes out, so a lost response or a failed send is replayed by the relay under
  * the same idempotency key. No per-message rows: a batch replay plus
  * per-message replays would send twice, since the two keys differ.
@@ -312,7 +313,7 @@ async function sendBatch(
   // One key per batch request, derived from its content like the
   // single-send path, so an admin re-submit inside 24 h cannot double-send.
   const idempotencyKey = batchIdempotencyKey(emails, nonce);
-  const row = await prisma.failedEmailBatch.upsert({
+  const row = await prisma.emailBatchOutbox.upsert({
     where: { idempotencyKey },
     create: {
       idempotencyKey,
@@ -325,7 +326,7 @@ async function sendBatch(
   });
   try {
     // Anchors the replay window on this request, not on the relay's first try.
-    await stampFirstAttempt(prisma.failedEmailBatch, row.id, new Date());
+    await stampFirstAttempt(prisma.emailBatchOutbox, row.id, new Date());
     const result = await resend.batch.send(emails, {
       idempotencyKey,
     });
@@ -351,10 +352,10 @@ async function sendBatch(
 // already settled is left alone, and a row left PENDING only costs a replay.
 async function settleBatch(
   id: string,
-  data: Prisma.FailedEmailBatchUpdateManyMutationInput,
+  data: Prisma.EmailBatchOutboxUpdateManyMutationInput,
 ): Promise<void> {
   try {
-    await prisma.failedEmailBatch.updateMany({
+    await prisma.emailBatchOutbox.updateMany({
       where: { id, status: UNSETTLED },
       data,
     });

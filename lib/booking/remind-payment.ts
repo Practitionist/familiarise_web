@@ -12,6 +12,7 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { remindLimiter } from "@/lib/rate-limit";
 import { refuseMalformedEventId } from "@/lib/booking/request-route-guards";
 import { liveReminderPayment } from "@/lib/booking/payment-reminder-eligibility";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * #1775 — the consultant nudges a consultee who has an unpaid approval. The
@@ -26,7 +27,7 @@ export const PAYMENT_LINK_MANUAL_REMINDER_EMAIL_TYPE =
 
 export interface RemindActor {
   userId: string;
-  consultantProfileId: string | null | undefined;
+  expertProfileId: string | null | undefined;
   privileged: boolean;
 }
 
@@ -43,14 +44,13 @@ const REMIND_SELECT = {
       deletedAt: true,
       organizationId: true,
       organization: { select: { name: true } },
-      payment: {
+      payments: {
         where: { paymentStatus: PaymentStatus.PENDING, deletedAt: null },
         orderBy: { createdAt: "desc" as const },
         take: 1,
         select: {
           id: true,
           amountPaise: true,
-          currency: true,
           expiresAt: true,
           createdAt: true,
           paymentStatus: true,
@@ -62,8 +62,8 @@ const REMIND_SELECT = {
 const REMIND_PLAN_SELECT = {
   select: {
     title: true,
-    consultantProfileId: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfileId: true,
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 
@@ -109,8 +109,8 @@ export async function remindApprovedPayment(args: {
     });
   const plan = row.consultationPlan;
   const owns =
-    !!args.actor.consultantProfileId &&
-    plan?.consultantProfileId === args.actor.consultantProfileId;
+    !!args.actor.expertProfileId &&
+    plan?.expertProfileId === args.actor.expertProfileId;
   if (!owns && !args.actor.privileged)
     throw new Refusal({
       code: "FORBIDDEN",
@@ -134,7 +134,7 @@ export async function remindApprovedPayment(args: {
   // day bucket, so it read "next in 4 h" right after a first send. The
   // limiter stays underneath as the same-second burst guard, keyed by
   // appointment; it fails open like `applyRateLimit`, but reported.
-  const lastManual = await prisma.failedEmail.findFirst({
+  const lastManual = await prisma.emailOutbox.findFirst({
     where: {
       emailType: PAYMENT_LINK_MANUAL_REMINDER_EMAIL_TYPE,
       entityRef: `payment:${payment.id}`,
@@ -160,7 +160,7 @@ export async function remindApprovedPayment(args: {
     });
   }
 
-  const consultantName = plan?.consultantProfile?.user?.name ?? "Consultant";
+  const consultantName = plan?.expertProfile?.user?.name ?? "Consultant";
   const paymentUrl = emailPayUrl(payment.id, row.pendingPaymentUrl);
   // The approval's own template and envelope, under the manual email type.
   const rendered = await renderEmail(
@@ -169,7 +169,7 @@ export async function remindApprovedPayment(args: {
       consultantName,
       appointmentType: "consultation",
       amount: payment.amountPaise,
-      currency: payment.currency,
+      currency: SETTLEMENT_CURRENCY,
       // #1775 P-1 — the stored link is an order id on Razorpay.
       paymentUrl,
       expiresAt: payment.expiresAt.toISOString(),
@@ -198,7 +198,7 @@ export async function remindApprovedPayment(args: {
           paymentId: payment.id,
           appointmentId: row.appointment.id,
           amount: payment.amountPaise,
-          currency: payment.currency,
+          currency: SETTLEMENT_CURRENCY,
           consultantName,
           appointmentType: "CONSULTATION",
           planTitle: plan?.title,

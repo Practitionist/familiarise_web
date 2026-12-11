@@ -18,6 +18,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { activeOrgExpertWhere } from "@/lib/enterprise/membership-guards";
@@ -51,7 +52,7 @@ const BaseCreateSchema = z.object({
   pricePaise: z.number().int().min(0),
   // The EXPERT who delivers. Nullable in the schema, but an org plan nobody
   // can deliver is not bookable, so the endpoint requires it.
-  consultantProfileId: z.string().min(1),
+  expertProfileId: z.string().min(1),
   visibility: VisibilitySchema.default("ORG_AND_PUBLIC"),
   maxParticipants: maxParticipantsSchema.optional(),
   language: z.string().default("English"),
@@ -101,12 +102,12 @@ export async function GET(
     prisma.webinarPlan.findMany({
       where: { organizationId: orgId, ...archiveFilter },
       orderBy: { createdAt: "desc" },
-      include: { consultantProfile: { select: { id: true, userId: true } } },
+      include: { expertProfile: { select: { id: true, userId: true } } },
     }),
     prisma.classPlan.findMany({
       where: { organizationId: orgId, ...archiveFilter },
       orderBy: { createdAt: "desc" },
-      include: { consultantProfile: { select: { id: true, userId: true } } },
+      include: { expertProfile: { select: { id: true, userId: true } } },
     }),
   ]);
 
@@ -114,11 +115,11 @@ export async function GET(
   // the money convention the rest of the org surfaces use.
   return NextResponse.json({
     webinars: webinars.map((w) => ({
-      ...w,
+      ...withSettlementCurrency(w),
       pricePaise: w.pricePaise.toString(),
     })),
     classes: classes.map((c) => ({
-      ...c,
+      ...withSettlementCurrency(c),
       pricePaise: c.pricePaise.toString(),
     })),
   });
@@ -151,11 +152,11 @@ export async function POST(
   // operator could point an org plan at any consultantProfileId on the
   // platform and commit a stranger to delivering it.
   const expert = await prisma.membership.findFirst({
-    where: activeOrgExpertWhere(orgId, body.consultantProfileId),
+    where: activeOrgExpertWhere(orgId, body.expertProfileId),
     // #1076 — the named deliverer's zone is what a class's caps bucket on.
     select: {
       id: true,
-      consultantProfile: { select: { user: { select: { timezone: true } } } },
+      expertProfile: { select: { user: { select: { timezone: true } } } },
     },
   });
   if (!expert) {
@@ -176,8 +177,7 @@ export async function POST(
         subtitle: body.subtitle ?? null,
         description: body.description,
         pricePaise: BigInt(body.pricePaise),
-        priceCurrency: "INR" as const,
-        consultantProfileId: body.consultantProfileId,
+        expertProfileId: body.expertProfileId,
         organizationId: orgId,
         visibility: body.visibility,
         language: body.language,
@@ -211,8 +211,6 @@ export async function POST(
                 sessionsPerWeek: body.sessionsPerWeek,
                 sessionDurationInHours: body.sessionDurationInHours,
                 totalSessions: planTotalSessions(body),
-                totalHours:
-                  planTotalSessions(body) * body.sessionDurationInHours,
                 maxParticipants: body.maxParticipants ?? 30,
               },
             });
@@ -234,7 +232,7 @@ export async function POST(
             status: "DRAFT",
             classPlan: { connect: { id: plan.id } },
             schedulingTimezone: resolveSchedulingTimezone(
-              expert.consultantProfile?.user.timezone,
+              expert.expertProfile?.user.timezone,
             ),
           },
         });
@@ -251,7 +249,7 @@ export async function POST(
             planId: plan.id,
             kind: body.kind,
             visibility: body.visibility,
-            consultantProfileId: body.consultantProfileId,
+            consultantProfileId: body.expertProfileId,
           },
         },
       });
@@ -261,7 +259,12 @@ export async function POST(
 
     await purgePlanSurfaces(created);
     return NextResponse.json(
-      { plan: { ...created, pricePaise: created.pricePaise.toString() } },
+      {
+        plan: {
+          ...withSettlementCurrency(created),
+          pricePaise: created.pricePaise.toString(),
+        },
+      },
       { status: 201 },
     );
   } catch (err) {
@@ -318,7 +321,7 @@ export async function DELETE(
       // tenant matches nothing rather than touching their row.
       const scope = { id: { in: planIds }, organizationId: orgId };
 
-      const selectOwner = { consultantProfileId: true, organizationId: true };
+      const selectOwner = { expertProfileId: true, organizationId: true };
       const touched =
         kind === "WEBINAR"
           ? await tx.webinarPlan.findMany({ where: scope, select: selectOwner })

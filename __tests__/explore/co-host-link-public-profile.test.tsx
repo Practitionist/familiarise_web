@@ -18,7 +18,7 @@ const coHost = (
 ) => ({
   id: `collab-${id}`,
   role,
-  consultantProfile: {
+  expertProfile: {
     id,
     verificationStatus,
     user: { id: `user-${id}`, name, image: null },

@@ -42,7 +42,7 @@ import { getDigitalProductForViewer } from "../../lib/data/digital-products-publ
 import { readProductReview } from "../../lib/data/digital-product-reviews";
 import { GET as getReviewsPage } from "../../app/api/digital-products/[productId]/reviews/route";
 import { seedConsultee, seedHost } from "./booking/harness";
-import { seedUser } from "./seed";
+import { learnerSeat, seedUser } from "./seed";
 
 jest.mock("server-only", () => ({}));
 // React 18.3's server `cache` exists only in the RSC build; outside it, a call runs as written.
@@ -50,7 +50,7 @@ jest.mock("react", () => ({
   ...jest.requireActual("react"),
   cache: <T>(fn: T) => fn,
 }));
-let mockSessionUser: { id: string; consultantProfileId: string | null } | null =
+let mockSessionUser: { id: string; expertProfileId: string | null } | null =
   null;
 jest.mock("../../lib/auth-server", () => ({
   getOptionalSession: async () =>
@@ -70,7 +70,7 @@ async function seedOrg() {
 }
 
 async function seedProduct(
-  owner: { consultantProfileId: string } | { organizationId: string },
+  owner: { expertProfileId: string } | { organizationId: string },
   data: { takenDownAt?: Date; status?: "PUBLISHED" | "ARCHIVED" } = {},
 ) {
   return prisma.digitalProduct.create({
@@ -122,7 +122,7 @@ const bellsTo = (workflowId: string, userId: string) =>
 async function consultantProductWithBuyer() {
   const host = await seedHost();
   const product = await seedProduct({
-    consultantProfileId: host.consultantProfileId,
+    expertProfileId: host.expertProfileId,
   });
   const buyer = await seedConsultee();
   await seedPurchase(product.id, buyer.userId);
@@ -205,18 +205,19 @@ describe("a new review rings its seller", () => {
   it("rings an organisation's active catalogue managers on its product", async () => {
     const org = await seedOrg();
     const member = async (
-      role: "OWNER" | "MANAGER" | "LEARNER",
+      role: "OWNER" | "MANAGER" | "MEMBER",
       status: "ACTIVE" | "SUSPENDED" = "ACTIVE",
     ) => {
-      const { userId } = await seedUser("CONSULTEE");
+      const { userId } = await seedUser("USER", "learner");
+      const seat = role === "MEMBER" ? await learnerSeat(userId) : {};
       await prisma.membership.create({
-        data: { userId, organizationId: org.id, role, status },
+        data: { userId, organizationId: org.id, role, status, ...seat },
       });
       return userId;
     };
     const owner = await member("OWNER");
     const manager = await member("MANAGER");
-    const learner = await member("LEARNER");
+    const learner = await member("MEMBER");
     const suspended = await member("MANAGER", "SUSPENDED");
     const product = await seedProduct({ organizationId: org.id });
     const buyer = await seedConsultee();
@@ -315,8 +316,7 @@ describe("the review reminder", () => {
   ) {
     const host = await seedHost();
     const target =
-      product ??
-      (await seedProduct({ consultantProfileId: host.consultantProfileId }));
+      product ?? (await seedProduct({ expertProfileId: host.expertProfileId }));
     const buyer = await seedConsultee();
     const purchase = await seedPurchase(target.id, buyer.userId, {
       openedDaysAgo: 6,
@@ -384,7 +384,7 @@ describe("the review reminder", () => {
   it("skips a taken-down product and an erased buyer", async () => {
     const host = await seedHost();
     const takenDown = await seedProduct(
-      { consultantProfileId: host.consultantProfileId },
+      { expertProfileId: host.expertProfileId },
       { takenDownAt: new Date() },
     );
     const down = await eligible({}, takenDown);
@@ -437,7 +437,7 @@ describe("the review reminder", () => {
     const now = new Date(Date.now() + 400 * DAY_MS);
     const host = await seedHost();
     const product = await seedProduct({
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     });
     const openedAt = async (daysBeforeNow: number) => {
       const buyer = await seedConsultee();
@@ -516,14 +516,15 @@ describe("the seller reaches a review of an archived product from its bell", () 
 
   it("opens an organisation's archived product to its catalogue manager only", async () => {
     const org = await seedOrg();
-    const manager = await seedUser("CONSULTEE");
-    const learner = await seedUser("CONSULTEE");
+    const manager = await seedUser("USER", "learner");
+    const learner = await seedUser("USER", "learner");
     for (const [userId, role] of [
       [manager.userId, "MANAGER"],
-      [learner.userId, "LEARNER"],
+      [learner.userId, "MEMBER"],
     ] as const) {
+      const seat = role === "MEMBER" ? await learnerSeat(userId) : {};
       await prisma.membership.create({
-        data: { userId, organizationId: org.id, role },
+        data: { userId, organizationId: org.id, role, ...seat },
       });
     }
     const product = await seedProduct(
@@ -541,7 +542,7 @@ describe("the seller reaches a review of an archived product from its bell", () 
   it("keeps a taken-down product closed to its seller", async () => {
     const host = await seedHost();
     const product = await seedProduct(
-      { consultantProfileId: host.consultantProfileId },
+      { expertProfileId: host.expertProfileId },
       { status: "ARCHIVED", takenDownAt: new Date() },
     );
     await expect(
@@ -552,14 +553,14 @@ describe("the seller reaches a review of an archived product from its bell", () 
   it("serves later review pages to the seller of an archived product only", async () => {
     const host = await seedHost();
     const product = await seedProduct(
-      { consultantProfileId: host.consultantProfileId },
+      { expertProfileId: host.expertProfileId },
       { status: "ARCHIVED" },
     );
     const page = (user: typeof mockSessionUser) => {
       mockSessionUser = user;
       return getReviewsPage(
         new Request(
-          `http://localhost/api/digital-products/${product.id}/reviews?cursor=${encodeURIComponent(`${Date.now()}~x`)}`,
+          `http://localhost/api/digital-products/${product.id}/reviews?cursor=${encodeURIComponent(`${Date.now()}~${randomUUID()}`)}`,
         ),
         { params: Promise.resolve({ productId: product.id }) },
       );
@@ -570,12 +571,12 @@ describe("the seller reaches a review of an archived product from its bell", () 
         (
           await page({
             id: host.userId,
-            consultantProfileId: host.consultantProfileId,
+            expertProfileId: host.expertProfileId,
           })
         ).status,
       ).toBe(200);
       expect(
-        (await page({ id: stranger.userId, consultantProfileId: null })).status,
+        (await page({ id: stranger.userId, expertProfileId: null })).status,
       ).toBe(404);
       expect((await page(null)).status).toBe(404);
     } finally {

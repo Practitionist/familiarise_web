@@ -67,7 +67,7 @@ jest.mock("../../lib/prisma", () => {
       findFirst: jest.fn(async () => null),
     },
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-    consultantEarnings: { findMany: jest.fn(async () => []) },
+    expertEarnings: { findMany: jest.fn(async () => []) },
     organizationEarnings: { findMany: jest.fn(async () => []) },
     appointmentParticipant: {
       findMany: jest.fn(async () => [{ userId: "u-a", paymentId: "pay-a" }]),

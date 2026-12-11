@@ -39,24 +39,23 @@ import { notificationHref } from "@/lib/novu/resolve-href";
 import { notificationScope } from "@/lib/novu/workflows";
 import { reportSentryError } from "@/lib/observability/report";
 import { getAppUrl } from "@/lib/url";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type MoneyAsNumber<T> = T extends bigint
   ? number
-  : T extends Prisma.Decimal
-    ? number
-    : T extends Date | Uint8Array
-      ? T
-      : T extends Array<infer U>
-        ? Array<MoneyAsNumber<U>>
-        : T extends object
-          ? { [K in keyof T]: MoneyAsNumber<T[K]> }
-          : T;
+  : T extends Date | Uint8Array
+    ? T
+    : T extends Array<infer U>
+      ? Array<MoneyAsNumber<U>>
+      : T extends object
+        ? { [K in keyof T]: MoneyAsNumber<T[K]> }
+        : T;
 
 export type PaymentWithUser = MoneyAsNumber<
   Prisma.PaymentGetPayload<{
     include: {
       user: {
-        include: { consulteeProfile: true };
+        include: { learnerProfile: true };
       };
     };
   }>
@@ -89,7 +88,7 @@ export async function loadAppointmentForEmails(
         include: {
           consultationPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 include: {
                   user: true,
                 },
@@ -98,11 +97,11 @@ export async function loadAppointmentForEmails(
           },
         },
       },
-      subscription: {
+      mentorship: {
         include: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 include: {
                   user: true,
                 },
@@ -115,17 +114,17 @@ export async function loadAppointmentForEmails(
         include: {
           webinarPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 include: { user: { select: { id: true, name: true } } },
               },
               collaborators: {
                 where: {
                   status: "ACCEPTED",
                   tier: "PRESENTER",
-                  consultantProfile: { deletedAt: null },
+                  expertProfile: { deletedAt: null },
                 },
                 select: {
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { id: true } } },
                   },
                 },
@@ -138,17 +137,17 @@ export async function loadAppointmentForEmails(
         include: {
           classPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 include: { user: { select: { id: true, name: true } } },
               },
               collaborators: {
                 where: {
                   status: "ACCEPTED",
                   tier: "PRESENTER",
-                  consultantProfile: { deletedAt: null },
+                  expertProfile: { deletedAt: null },
                 },
                 select: {
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { id: true } } },
                   },
                 },
@@ -160,9 +159,9 @@ export async function loadAppointmentForEmails(
       trial: {
         select: {
           id: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 include: { user: { select: { id: true, name: true } } },
               },
             },
@@ -193,10 +192,10 @@ export type AppointmentForEmails = NonNullable<
 export function planForEmails(appointment: AppointmentForEmails) {
   return (
     appointment.consultation?.consultationPlan ??
-    appointment.subscription?.subscriptionPlan ??
+    appointment.mentorship?.mentorshipPlan ??
     appointment.webinar?.webinarPlan ??
     appointment.class?.classPlan ??
-    appointment.trial?.subscriptionPlan ??
+    appointment.trial?.mentorshipPlan ??
     null
   );
 }
@@ -205,7 +204,7 @@ const PLAN_NOTIF_SELECT = {
   select: {
     id: true,
     title: true,
-    consultantProfile: {
+    expertProfile: {
       select: { user: { select: { id: true, name: true } } },
     },
   },
@@ -228,10 +227,10 @@ export async function resolveAppointmentNotificationContext(
       organizationId: true,
       organization: { select: { name: true } },
       consultation: { select: { consultationPlan: PLAN_NOTIF_SELECT } },
-      subscription: { select: { subscriptionPlan: PLAN_NOTIF_SELECT } },
+      mentorship: { select: { mentorshipPlan: PLAN_NOTIF_SELECT } },
       webinar: { select: { webinarPlan: PLAN_NOTIF_SELECT } },
       class: { select: { classPlan: PLAN_NOTIF_SELECT } },
-      trial: { select: { subscriptionPlan: PLAN_NOTIF_SELECT } },
+      trial: { select: { mentorshipPlan: PLAN_NOTIF_SELECT } },
     },
   });
 }
@@ -246,7 +245,7 @@ export async function preparePaymentSuccessEmail(
   appointmentType: string,
 ): Promise<RenderedEmail | null> {
   const consultantName =
-    planForEmails(appointment)?.consultantProfile?.user?.name || "Consultant";
+    planForEmails(appointment)?.expertProfile?.user?.name || "Consultant";
 
   try {
     return await renderPaymentSuccessEmail({
@@ -254,10 +253,12 @@ export async function preparePaymentSuccessEmail(
       name: payment.user.name || "User",
       consultantName,
       appointmentType: emailAppointmentTypeSchema.parse(
-        appointmentType.toLowerCase(),
+        appointmentType === "MENTORSHIP"
+          ? "subscription"
+          : appointmentType.toLowerCase(),
       ),
       amount: payment.amountPaise,
-      currency: payment.currency,
+      currency: SETTLEMENT_CURRENCY,
       dashboardUrl: `${getAppUrl()}${goHref("client", "appointments")}`,
       paymentReference: payment.id,
     });
@@ -322,15 +323,15 @@ function bookedEmailArgs(
     appointment.class?.classPlan?.collaborators ??
     [];
   const collaboratorUserIds = collaborators
-    .map((c) => c.consultantProfile.user.id)
+    .map((c) => c.expertProfile.user.id)
     .filter((id): id is string => Boolean(id));
   return {
     appointmentId: appointment.id,
     consulteeUserId: payment.userId,
-    consultantUserId: plan?.consultantProfile?.user?.id ?? null,
+    consultantUserId: plan?.expertProfile?.user?.id ?? null,
     collaboratorUserIds,
     consulteeName: payment.user.name || "User",
-    consultantName: plan?.consultantProfile?.user?.name || "Consultant",
+    consultantName: plan?.expertProfile?.user?.name || "Consultant",
     planTitle,
     appointmentType,
     startsAt,
@@ -377,22 +378,24 @@ export async function preparePaymentFailedEmail(
 ): Promise<RenderedEmail | null> {
   const consultantUserSelect = {
     select: {
-      consultantProfile: {
+      expertProfile: {
         select: { user: { select: { name: true } } },
       },
     },
   } as const;
-  const appointment = await db.appointment.findUnique({
-    where: { id: payment.appointmentId || "" },
-    select: {
-      consultation: {
-        select: { id: true, consultationPlan: consultantUserSelect },
-      },
-      subscription: {
-        select: { id: true, subscriptionPlan: consultantUserSelect },
-      },
-    },
-  });
+  const appointment = payment.appointmentId
+    ? await db.appointment.findUnique({
+        where: { id: payment.appointmentId },
+        select: {
+          consultation: {
+            select: { id: true, consultationPlan: consultantUserSelect },
+          },
+          mentorship: {
+            select: { id: true, mentorshipPlan: consultantUserSelect },
+          },
+        },
+      })
+    : null;
 
   if (!appointment) {
     reportSentryError(
@@ -411,17 +414,15 @@ export async function preparePaymentFailedEmail(
   let appointmentType: "consultation" | "subscription" = "consultation";
   let retryUrl = `${getAppUrl()}${goHref("client", "payments")}`;
 
-  if (appointment.consultation?.consultationPlan?.consultantProfile?.user) {
+  if (appointment.consultation?.consultationPlan?.expertProfile?.user) {
     consultantName =
-      appointment.consultation.consultationPlan.consultantProfile.user.name ||
+      appointment.consultation.consultationPlan.expertProfile.user.name ||
       "Consultant";
     appointmentType = "consultation";
     retryUrl = `${getAppUrl()}/checkout/pay/${payment.id}`;
-  } else if (
-    appointment.subscription?.subscriptionPlan?.consultantProfile?.user
-  ) {
+  } else if (appointment.mentorship?.mentorshipPlan?.expertProfile?.user) {
     consultantName =
-      appointment.subscription.subscriptionPlan.consultantProfile.user.name ||
+      appointment.mentorship.mentorshipPlan.expertProfile.user.name ||
       "Consultant";
     appointmentType = "subscription";
     retryUrl = `${getAppUrl()}/checkout/pay/${payment.id}`;
@@ -475,7 +476,7 @@ export async function stagePaymentSuccessBells(
   appointmentType: string,
 ): Promise<StagedTrigger[]> {
   const plan = planForEmails(appointment);
-  const consultantName = plan?.consultantProfile?.user?.name || "Consultant";
+  const consultantName = plan?.expertProfile?.user?.name || "Consultant";
   const resolvedPlanTitle =
     appointmentType === AppointmentsType.TRIAL
       ? "Trial session"
@@ -492,7 +493,7 @@ export async function stagePaymentSuccessBells(
     {
       ...scope,
       amount: payment.amountPaise,
-      currency: payment.currency,
+      currency: SETTLEMENT_CURRENCY,
       consultantName,
       appointmentType,
       planTitle: resolvedPlanTitle,
@@ -519,8 +520,8 @@ export async function stageBookedBells(
   dedupeKey?: string,
 ): Promise<StagedTrigger[]> {
   const plan = planForEmails(appointment);
-  const consultantName = plan?.consultantProfile?.user?.name || "Consultant";
-  const consultantUserId = plan?.consultantProfile?.user?.id;
+  const consultantName = plan?.expertProfile?.user?.name || "Consultant";
+  const consultantUserId = plan?.expertProfile?.user?.id;
   const resolvedPlanTitle =
     appointmentType === AppointmentsType.TRIAL
       ? "Trial session"
@@ -539,7 +540,7 @@ export async function stageBookedBells(
     appointment.class?.classPlan?.collaborators ??
     [];
   for (const collaborator of collaborators) {
-    const uid = collaborator.consultantProfile.user.id;
+    const uid = collaborator.expertProfile.user.id;
     if (uid && !notifUserIds.includes(uid)) {
       notifUserIds.push(uid);
     }

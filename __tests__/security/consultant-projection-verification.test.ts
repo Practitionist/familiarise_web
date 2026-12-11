@@ -31,7 +31,7 @@ jest.mock("../../lib/verification/review-route", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfileVerification: {
+    expertProfileVerification: {
       findUnique: jest.fn(),
       findMany: jest.fn(),
       count: jest.fn(),
@@ -42,14 +42,14 @@ jest.mock("../../lib/prisma", () => ({
 
 const verificationDb = (
   prisma as unknown as {
-    consultantProfileVerification: {
+    expertProfileVerification: {
       findUnique: jest.Mock;
       findMany: jest.Mock;
       count: jest.Mock;
       groupBy: jest.Mock;
     };
   }
-).consultantProfileVerification;
+).expertProfileVerification;
 const mockedAuth = requireBackofficeSurface as unknown as jest.Mock;
 const QUEUE_ARGS = {
   status: "PENDING" as const,
@@ -65,7 +65,7 @@ const user = {
   bio: null,
   workExperiences: [],
   certifications: [],
-  education: [],
+  educations: [],
 };
 
 describe("GET /api/admin/verification/[verificationId]", () => {
@@ -75,7 +75,7 @@ describe("GET /api/admin/verification/[verificationId]", () => {
     verificationDb.findUnique.mockResolvedValue({
       id: "v-1",
       status: "PENDING",
-      consultantProfile: { id: "cp-1", userId: "u-1", user },
+      expertProfile: { id: "cp-1", userId: "u-1", user },
       documents: [],
     });
   });
@@ -88,7 +88,7 @@ describe("GET /api/admin/verification/[verificationId]", () => {
     expect(res.status).toBe(200);
 
     const args = verificationDb.findUnique.mock.calls[0][0];
-    const profile = args.include.consultantProfile;
+    const profile = args.include.expertProfile;
     expect(profile).not.toHaveProperty("include");
     expect(profile.select).toEqual({
       ...consultantPublicScalars,
@@ -106,7 +106,7 @@ describe("GET /api/admin/verification/[verificationId]", () => {
       params: Promise.resolve({ verificationId: "v-1" }),
     });
     const args = verificationDb.findUnique.mock.calls[0][0];
-    expect(args.include.documents.select).toMatchObject({ fileUrl: true });
+    expect(args.include.documents.select).not.toHaveProperty("fileUrl");
     expect(args.include.documents.select).not.toHaveProperty("storagePath");
   });
 
@@ -117,7 +117,7 @@ describe("GET /api/admin/verification/[verificationId]", () => {
     );
     const body = await res.json();
     expect(Object.keys(body)).toEqual(["verification"]);
-    expect(Object.keys(body.verification.consultantProfile).sort()).toEqual([
+    expect(Object.keys(body.verification.expertProfile).sort()).toEqual([
       "id",
       "user",
       "userId",
@@ -140,7 +140,7 @@ describe("getVerificationQueue", () => {
         reviewedById: null,
         reviewNotes: null,
         documents: [],
-        consultantProfile: {
+        expertProfile: {
           id: "cp-1",
           userId: "u-1",
           description: "d",
@@ -159,7 +159,7 @@ describe("getVerificationQueue", () => {
   it("reads exactly the review-modal columns from the profile", async () => {
     await getVerificationQueue(QUEUE_ARGS);
     const args = verificationDb.findMany.mock.calls[0][0];
-    const profile = args.include.consultantProfile;
+    const profile = args.include.expertProfile;
     expect(profile).not.toHaveProperty("include");
     expect(Object.keys(profile.select).sort()).toEqual([
       "description",
@@ -210,13 +210,13 @@ describe("verification sources use explicit projections", () => {
     "lib/api/operators/verification.ts",
   ];
 
-  it.each(files)("%s has no bare consultantProfile fetch", (rel) => {
+  it.each(files)("%s has no bare expertProfile fetch", (rel) => {
     const src = read(rel);
-    expect(src).not.toMatch(/consultantProfile:\s*true/);
-    expect(src).not.toMatch(/consultantProfile:\s*\{\s*include/);
-    expect(src).not.toMatch(/consultantProfile:\s*\{[^}]*user:\s*true/);
+    expect(src).not.toMatch(/expertProfile:\s*true/);
+    expect(src).not.toMatch(/expertProfile:\s*\{\s*include/);
+    expect(src).not.toMatch(/expertProfile:\s*\{[^}]*user:\s*true/);
     expect(src).not.toMatch(/\buser:\s*true/);
-    expect(src).toMatch(/consultantProfile:\s*\{\s*select:/);
+    expect(src).toMatch(/expertProfile:\s*\{\s*select:/);
   });
 
   it("the admin detail route spreads consultantPublicScalars", () => {
@@ -228,7 +228,7 @@ describe("verification sources use explicit projections", () => {
 
   it("the queue reader names its profile columns explicitly", () => {
     const src = read("lib/api/operators/verification.ts");
-    const start = src.indexOf("consultantProfile: {");
+    const start = src.indexOf("expertProfile: {");
     const block = src.slice(start, src.indexOf("user: {", start));
     for (const column of [
       "id: true",

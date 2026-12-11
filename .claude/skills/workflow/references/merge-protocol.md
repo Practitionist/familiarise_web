@@ -14,12 +14,18 @@ Owner decision of 2026-10-26, recorded in `docs/decisions/2026-10-26-launch-swee
 - The reviewing agent (Claude) does three things before merging: verifies the pull request's claims against the diff and current code, runs a medium-depth review (`pr-comment-triage.md`), and squash-merges. Do not merge your own pull request on your own `READY TO LAND`.
 - A money pull request keeps its extra rule from the finance and booking skills: money semantics are never changed during triage.
 
-## Release gate for a pull request into `prod`
+## Migrations in a release into `prod`
 
-- The release gate is `scripts/ci/check-db-schema-required.ts --live`. It diffs the live database against `prisma/schema.prisma` and fails when the schema declares a table, column, enum type or enum value the database lacks. It is read-only, and it ignores sidecar objects and objects only the database has.
-- The release cutter runs it locally before opening the `prod` pull request: `npx --no-install tsx scripts/ci/check-db-schema-required.ts --live` (needs `DIRECT_URL` and `DATABASE_URL`; it never writes; `--no-install` fails rather than downloading `tsx` when dependencies are missing). Paste its full output into the pull request body. A pass prints `check-db-schema-required: ok`.
-- The organisation is on GitHub Free, which has no branch protection on private repositories, so nothing can make this a required check. Once Actions runs, the **Release schema gate** job (`release-schema-gate` in `.github/workflows/db-live-drift.yml`) is the record on every pull request into `prod` opened from a branch of this repository. A fork's pull request gets no run, because the job needs the database secrets, so the cutter's pasted output is its only record.
-- On failure, stop and read why it failed. When it lists objects the live database lacks, the human runs the push preflight (`npm run db:preflight`) and then the push (`npm run db:push`). Never an agent (`AGENTS.md` section 2.3). When it could not compare (a missing URL, a failed `prisma migrate diff` or a failed catalog read), it proves nothing about the schema: fix that cause instead. Re-run the gate, paste the new output, then merge.
+- A release that carries a migration is applied to production by `.github/workflows/db-migrate.yml`, dispatched from `prod` after the release merges and approved by the owner in the `database-production` environment. Until that run finishes, the production build refuses (`scripts/ci/migrate-gate.ts --build`); the run fires the `prod` build hook when it is done.
+- Before opening the release pull request, list the pending folders: `git diff --name-only origin/prod...HEAD -- prisma/migrations`. Name them in the body, and mark any `_contract` folder: the dispatch must name every pending contract, and a contract ships only after the release before it stopped using what it removes.
+- If the run fails, follow "When a migration fails" in `.claude/skills/schema/references/runbook-cutover.md`. Never an agent (`AGENTS.md` section 2.3).
+
+## Merge commits, chains and review stopping rule
+
+- Before merging with a merge commit, check that no other open pull request's head is inside the branch (`git merge-base --is-ancestor <other-head> origin/<branch>`): GitHub marks every contained pull request merged. Squash when one is.
+- After a squash into an integration branch, the next chained pull request needs `git merge -s ours origin/<integration>`, and only when `git rev-parse origin/<integration>^{tree}` equals the squashed head's tree and `git merge-base --is-ancestor <squashed-head> HEAD` passes on the chained branch; otherwise `-s ours` drops what the integration branch gained since, or what the first pull request gained after the chain was cut, so merge normally.
+- Only a review finding that could lose money, lose or expose data, or let the wrong person in during normal use blocks a merge; open an issue for the rest (owner decision, December 2026). This rule covers review findings, not CI: a red CI job blocks the merge until it is green, unless it is a failure the brief for that branch lists as expected.
+- Detail: `docs/prisma/09-cutover-lessons.md`, lessons 1, 2 and 10.
 
 ## Closing issues
 
