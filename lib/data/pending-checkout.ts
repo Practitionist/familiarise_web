@@ -60,7 +60,8 @@ interface QuoteFreshnessInput {
   appointmentType: Parameters<typeof appointmentTypeToServiceType>[0] | null;
   discountCode: {
     discountType: CheckoutDiscountInput["discountType"];
-    discountValue: number | bigint;
+    percentBps: number | null;
+    amountPaise: number | bigint | null;
     maxDiscountPaise: number | bigint | null;
     isActive: boolean;
     expiresAt: Date | null;
@@ -100,7 +101,9 @@ function resolveLiveCoupon(
   return {
     liveDiscount: {
       discountType: liveCode.discountType,
-      discountValue: Number(liveCode.discountValue),
+      percentBps: liveCode.percentBps,
+      amountPaise:
+        liveCode.amountPaise !== null ? Number(liveCode.amountPaise) : null,
       maxDiscountPaise:
         liveCode.maxDiscountPaise !== null
           ? Number(liveCode.maxDiscountPaise)
@@ -196,7 +199,8 @@ export async function readPendingCheckout(args: {
         select: {
           code: true,
           discountType: true,
-          discountValue: true,
+          percentBps: true,
+          amountPaise: true,
           maxDiscountPaise: true,
           isActive: true,
           expiresAt: true,

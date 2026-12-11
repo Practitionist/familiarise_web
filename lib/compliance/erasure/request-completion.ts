@@ -9,6 +9,19 @@ const NOTHING_OWED = {
 } satisfies Prisma.ErasureRequestWhereInput;
 
 /**
+ * A scrubbed request that owes nothing and was never completed, because its run stopped first. The
+ * SENT STORAGE step tells it from a request under way whose scrub has not staged any step yet.
+ */
+export const SETTLED_ERASURE_WHERE = {
+  ...NOTHING_OWED,
+  status: "IN_PROGRESS",
+  vendorErasureRetries: {
+    ...NOTHING_OWED.vendorErasureRetries,
+    some: { vendor: "STORAGE", status: "SENT" },
+  },
+} satisfies Prisma.ErasureRequestWhereInput;
+
+/**
  * Completes an IN_PROGRESS request in one conditional write that also requires
  * every outbox step to be SENT; returns false while any step is still owed.
  */

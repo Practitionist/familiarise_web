@@ -4,7 +4,6 @@
  */
 
 import { seatJoinedAt } from "@/lib/booking/seat-session";
-import { z } from "zod";
 
 import prisma from "@/lib/prisma";
 import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
@@ -16,7 +15,7 @@ import {
   RefundGatewayError,
   type RefundReplayRequest,
 } from "@/lib/payments/operations/refund";
-import { handSettledOwedSchema } from "@/lib/payments/operations/owed-refund-failure";
+import { refundMetadataSchema } from "@/schemas/refund-metadata";
 import { OpsRefusal } from "./ops-refusal-error";
 import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
 import {
@@ -100,7 +99,9 @@ export async function ladderOverrideAmount(
   };
 }
 
-const SETTLED_OWED_METADATA = z.object({ settledOwed: handSettledOwedSchema });
+const SETTLED_OWED_METADATA = refundMetadataSchema
+  .pick({ settledOwed: true })
+  .required();
 
 /**
  * A gateway refund whose call threw after its keyed row was reserved is in

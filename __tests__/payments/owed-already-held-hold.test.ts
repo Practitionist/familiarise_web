@@ -444,7 +444,16 @@ describe("the needs-human list of held top-ups", () => {
     store.refunds = [
       {
         ...refund("ops:hand", 20_000),
-        metadata: { settledOwed: { key: HELD_KEY, settledPaise: 20_000 } },
+        metadata: {
+          settledOwed: {
+            key: HELD_KEY,
+            reason: "ops",
+            owedPaise: null,
+            settledPaise: 20_000,
+            stillOwedPaise: 0,
+            note: "settled by hand",
+          },
+        },
       },
     ];
     expect(await read()).toEqual([
@@ -461,7 +470,16 @@ describe("the needs-human list of held top-ups", () => {
     store.refunds = [
       {
         ...refund("ops:hand", 30_000),
-        metadata: { settledOwed: { key: HELD_KEY, settledPaise: 10_000 } },
+        metadata: {
+          settledOwed: {
+            key: HELD_KEY,
+            reason: "ops",
+            owedPaise: null,
+            settledPaise: 10_000,
+            stillOwedPaise: 0,
+            note: "settled by hand",
+          },
+        },
       },
     ];
     expect(await read()).toEqual([]);

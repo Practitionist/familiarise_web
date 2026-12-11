@@ -526,6 +526,25 @@ async function deleteStreamRecordingCopy(rec: {
   return result.success;
 }
 
+/** Deletes a recording's R2 objects. A runtime that cannot list them fails, because it cannot prove them gone. */
+async function deleteErasedRecordingAssets(
+  rec: { id: string; storagePath: string | null },
+  vendorFailures: RunFailureReporter,
+): Promise<void> {
+  const { isR2Configured } = await import("@/lib/storage/r2-client");
+  if (!isR2Configured()) {
+    throw new Error("R2 is not configured; recording files cannot be checked");
+  }
+  const { deleteRecordingAssets } =
+    await import("@/lib/stream/recording-storage");
+  const assets = await deleteRecordingAssets(rec, vendorFailures);
+  if (!assets.success) {
+    throw new Error(
+      assets.error ?? "Failed to delete recording object from storage",
+    );
+  }
+}
+
 async function purgeSingleUserRecordingOnErasure(
   db: Db,
   recordingId: string,
@@ -556,19 +575,12 @@ async function purgeSingleUserRecordingOnErasure(
       });
   if (!rec) return;
 
-  const { deleteRecordingAssets } =
-    await import("@/lib/stream/recording-storage");
   const streamCopyGone = await deleteStreamRecordingCopy(rec);
-  const assets = await deleteRecordingAssets(
+  // Any vendor failure throws with the pointers still on the row for the retry.
+  await deleteErasedRecordingAssets(
     { id: rec.id, storagePath: rec.storagePath },
     vendorFailures,
   );
-  // Any vendor failure throws with the pointers still on the row for the retry.
-  if (!assets.success) {
-    throw new Error(
-      assets.error ?? "Failed to delete recording object from storage",
-    );
-  }
   if (!streamCopyGone) {
     throw new Error("Stream copy of the recording was not confirmed deleted");
   }
@@ -625,8 +637,8 @@ async function declineRecordingConsentsOnErasure(
 const STREAM_COPY_LOOKBACK_MS = 15 * 24 * 60 * 60 * 1000;
 
 /**
- * Deletes whatever Stream still lists for the user's recent 1:1 calls, including a file no
- * `Recording` row names because its ready webhook has not arrived.
+ * Deletes whatever Stream still lists for the user's recent 1:1 sessions: on every call of the
+ * session, a reopened room's earlier ones included, and any file no `Recording` row names.
  */
 async function eraseStreamCallCopies(
   db: Db,
@@ -646,22 +658,33 @@ async function eraseStreamCallCopies(
       ],
     },
     select: {
+      appointmentOccurrenceId: true,
       streamCallId: true,
       recordings: { select: { streamCallId: true } },
     },
   });
-  if (!Array.isArray(meetings)) return [];
-  // A reopened room has a new call; its recordings keep the call they were made on.
-  const callIds = new Set(
-    meetings.flatMap((meeting) => [
-      meeting.streamCallId,
-      ...meeting.recordings.flatMap((r) => r.streamCallId ?? []),
-    ]),
-  );
-  if (callIds.size === 0) return [];
-  const { deleteStreamCallCopies } =
+  if (!Array.isArray(meetings) || meetings.length === 0) return [];
+  const { deleteStreamCallCopies, listSessionCallIds } =
     await import("@/lib/stream/recording-stream-delete");
   const failures: string[] = [];
+  const callIds = new Set<string>();
+  for (const meeting of meetings) {
+    callIds.add(meeting.streamCallId);
+    for (const { streamCallId } of meeting.recordings) {
+      if (streamCallId) callIds.add(streamCallId);
+    }
+    try {
+      for (const id of await listSessionCallIds(
+        meeting.appointmentOccurrenceId,
+      )) {
+        callIds.add(id);
+      }
+    } catch (error_) {
+      failures.push(
+        `${meeting.streamCallId}: calls not listed (${error_ instanceof Error ? error_.message : String(error_)})`,
+      );
+    }
+  }
   for (const callId of callIds) {
     const { success, error } = await deleteStreamCallCopies(callId);
     if (!success) failures.push(`${callId}: ${error ?? "not confirmed"}`);
@@ -669,11 +692,13 @@ async function eraseStreamCallCopies(
   return failures;
 }
 
+/** Recording prefixes checked in R2 at once. */
+const RECORDING_PREFIX_CONCURRENCY = 10;
+
 async function cleanupUserRecordingsOnErasure(
   db: Db,
   userId: string,
   now: Date,
-  erasedAt: Date,
 ): Promise<string[]> {
   const failures: string[] = [];
   const errors: unknown[] = [];
@@ -690,39 +715,51 @@ async function cleanupUserRecordingsOnErasure(
             OR: [
               { storagePath: { not: null } },
               { streamRecordingId: { not: null } },
-              // A copy running when the row was removed can still land under its prefix.
-              {
-                removedAt: {
-                  gte: new Date(erasedAt.getTime() - LATE_WRITE_WINDOW_MS),
-                },
-              },
             ],
           },
         ],
         ...oneToOneRecordingOf({ id: userId }),
       };
-      const oneToOneRecordings = await db.recording.findMany({
-        where: eligible,
-        select: { id: true },
+      const read = await db.recording.findMany({
+        where: oneToOneRecordingOf({ id: userId }),
+        select: {
+          id: true,
+          status: true,
+          storagePath: true,
+          streamRecordingId: true,
+        },
       });
-
-      if (Array.isArray(oneToOneRecordings)) {
-        for (const rec of oneToOneRecordings) {
-          try {
-            await purgeSingleUserRecordingOnErasure(
-              db,
-              rec.id,
-              eligible,
-              now,
-              vendorFailures,
-            );
-          } catch (error_) {
-            failures.push(
-              `recording_storage:${rec.id}: deletion not confirmed — re-run required`,
-            );
-            errors.push(error_);
-          }
-        }
+      const recordings = Array.isArray(read) ? read : [];
+      const notConfirmed = (id: string, cause: unknown) => {
+        failures.push(
+          `recording_storage:${id}: deletion not confirmed — re-run required`,
+        );
+        errors.push(cause);
+      };
+      const isCleared = (rec: (typeof recordings)[number]) =>
+        rec.status === "EXPIRED" && !rec.storagePath && !rec.streamRecordingId;
+      const cleared = recordings.filter(isCleared);
+      for (const { id } of recordings.filter((rec) => !isCleared(rec))) {
+        await purgeSingleUserRecordingOnErasure(
+          db,
+          id,
+          eligible,
+          now,
+          vendorFailures,
+        ).catch((error_) => notConfirmed(id, error_));
+      }
+      // A cleared row names no file, but a copy can still have landed under its prefix.
+      for (let i = 0; i < cleared.length; i += RECORDING_PREFIX_CONCURRENCY) {
+        await Promise.all(
+          cleared
+            .slice(i, i + RECORDING_PREFIX_CONCURRENCY)
+            .map(({ id }) =>
+              deleteErasedRecordingAssets(
+                { id, storagePath: null },
+                vendorFailures,
+              ).catch((error_) => notConfirmed(id, error_)),
+            ),
+        );
       }
     }
 
@@ -900,15 +937,10 @@ async function retryErasedUserStoredFiles(
   images: { image: string | null; profileDisplayImage: string | null },
 ): Promise<string[]> {
   const now = new Date();
-  const erased = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { erasedAt: true },
-  });
   const recordingFailures = await cleanupUserRecordingsOnErasure(
     prisma,
     userId,
     now,
-    erased?.erasedAt ?? now,
   );
   const documentFailures = await eraseUserSessionDocuments(prisma, userId, now);
   const supportFailures = await supportAttachmentPaths(prisma, userId).then(
@@ -1579,7 +1611,6 @@ export async function scrubUser(
   const recordingFailures = await cleanupUserRecordingsOnErasure(
     prisma,
     userId,
-    now,
     now,
   );
 

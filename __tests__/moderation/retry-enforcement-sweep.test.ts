@@ -58,6 +58,7 @@ jest.mock("../../lib/prisma", () => ({
       count: jest.fn(async () => 0),
     },
     erasureRequest: {
+      findMany: jest.fn(async () => []),
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
     $disconnect: jest.fn(async () => undefined),
@@ -109,7 +110,10 @@ jest.mock("../../lib/moderation/side-effects", () => ({
     actionType === "CONTENT_REMOVED" ? "message-delete" : "stream",
 }));
 
-import { retryModerationEnforcement } from "../../scripts/cleanup/retry-moderation-enforcement";
+import {
+  hasModerationRetryWork,
+  retryModerationEnforcement,
+} from "../../scripts/cleanup/retry-moderation-enforcement";
 import type { VendorStepOutcome } from "../../lib/compliance/erasure/vendor-step";
 import prisma from "../../lib/prisma";
 import { applyStreamEnforcement } from "../../lib/moderation/side-effects";
@@ -1169,3 +1173,23 @@ describe("retryModerationEnforcement", () => {
     expect(erasureRequestUpdateMany).toHaveBeenCalledWith(completes("er-1"));
   });
 });
+
+it.each([
+  ["finds", { id: "er-1" }, true],
+  ["finds no", null, false],
+])(
+  "the idle probe %s work when only a completion is left",
+  async (_, settled, work) => {
+    const none = { findFirst: async () => null };
+    const db = {
+      moderationAction: none,
+      streamRevocationOutbox: none,
+      vendorErasureOutbox: none,
+      erasureRequest: { findFirst: async () => settled },
+    };
+
+    await expect(
+      hasModerationRetryWork(db as never, new Date(), () => false),
+    ).resolves.toBe(work);
+  },
+);
