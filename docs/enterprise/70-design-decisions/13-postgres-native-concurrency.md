@@ -140,19 +140,16 @@ fail-open or fail-closed. The unit tests in
 terminal states appear in no allowed-from set, so widening a lifecycle is a
 reviewed map change, not a scattered route edit.
 
-There is no `prisma/migrations` directory — the schema is applied with
-`db push` pre-MVP. That does **not** mean database-level CHECK constraints and
-triggers are unavailable, and an earlier revision of this ADR wrongly said so
-(corrected in #1132). They live in `prisma/sql/*.sql` and are applied by
-`npm run db:sidecars`, which `npm run db:push` runs after the schema push;
-`scripts/ci/check-db-sidecars.ts` fails CI if any declared object is missing
-after a fresh `db push` + `db:sidecars`, and `db-live-drift.yml` checks the live catalog daily. So CAS WHERE clauses are the _first_ enforcement layer,
+Database-level CHECK constraints and triggers back these transitions. They
+live in the migration history (`prisma/migrations/`, the guard migrations
+after `0_baseline`), so every database built by `prisma migrate deploy` has
+them; `scripts/ci/check-db-sidecars.ts` fails CI and `db-migrate.yml` if any
+object the history declares is missing, and `db-live-drift.yml` checks the dev
+project daily. So CAS WHERE clauses are the _first_ enforcement layer,
 not the only one.
 
-The live sidecars are the deferred `ledger_txn_balanced` CONSTRAINT TRIGGER, the
-`occurrence_no_confirmed_overlap` GiST exclusion, and ~30 CHECK constraints. The trap
-they guard against is `npm run db:push:schema`, which exists as a standalone
-script and skips the sidecars entirely.
+They include the deferred `ledger_txn_balanced` CONSTRAINT TRIGGER, the
+`occurrence_no_confirmed_overlap` GiST exclusion, and the CHECK constraints.
 
 Follow-ups, none of which depend on adopting `prisma migrate`: add CHECK
 constraints mirroring the terminal-state sets and the `canSponsor OR canHost`
