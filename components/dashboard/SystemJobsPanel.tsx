@@ -125,6 +125,94 @@ function RunNowButton({
   );
 }
 
+const NAME_COLUMN: ResponsiveColumn<JobLine> = {
+  key: "job",
+  header: "Job",
+  primary: true,
+  cell: (line) => <JobName line={line} />,
+};
+
+const PROBLEM_COLUMNS: ResponsiveColumn<JobLine>[] = [
+  NAME_COLUMN,
+  {
+    key: "lastSuccess",
+    header: "Last success",
+    cell: (line) => (
+      <TimeWithAge
+        value={line.metric?.lastSuccessAt ?? null}
+        fallback="None recorded"
+      />
+    ),
+  },
+  {
+    key: "failures",
+    header: "Failures in a row",
+    className: "tabular-nums",
+    cell: (line) => line.metric?.consecutiveFailures ?? 0,
+  },
+  {
+    key: "error",
+    header: "Last error",
+    cell: (line) =>
+      line.metric?.lastError ? (
+        <span
+          title={line.metric.lastError}
+          className="line-clamp-2 max-w-sm break-words text-xs text-muted-foreground"
+        >
+          {line.metric.lastError}
+        </span>
+      ) : (
+        <span className="text-xs text-muted-foreground">
+          Has not finished on schedule
+        </span>
+      ),
+  },
+];
+
+const ALL_COLUMNS: ResponsiveColumn<JobLine>[] = [
+  NAME_COLUMN,
+  {
+    key: "schedule",
+    header: "Schedule",
+    cell: (line) =>
+      line.job ? (
+        <span title={line.job.scheduleUtc}>{line.job.schedule}</span>
+      ) : (
+        "—"
+      ),
+  },
+  {
+    key: "lastRun",
+    header: "Last run",
+    cell: (line) => (
+      <TimeWithAge value={lastRunAt(line.metric)} fallback="None recorded" />
+    ),
+  },
+  {
+    key: "status",
+    header: "Status",
+    cell: (line) =>
+      line.health ? (
+        <StatusBadge {...JOB_HEALTH[line.health]} size="sm" />
+      ) : (
+        "—"
+      ),
+  },
+];
+
+/** What a finished run's toast says under its title. */
+function runSummary(
+  failed: boolean,
+  counts: string[],
+  outcome: string | null,
+): string {
+  if (failed) {
+    return "The run did not finish cleanly. Open the job's runs for the error.";
+  }
+  if (counts.length > 0) return counts.join(" | ");
+  return outcome ?? "Job finished";
+}
+
 interface SystemJobsPanelProps {
   /** `problems` lists the failing and overdue jobs; `all` lists every job. */
   view: "problems" | "all";
@@ -228,11 +316,7 @@ export function SystemJobsPanel({
       const failed = outcome === "Failed" || outcome === "Partial";
       toast({
         title: `${job.title} ${outcome?.toLowerCase() ?? "completed"}`,
-        description: failed
-          ? "The run did not finish cleanly. Open the job's runs for the error."
-          : counts.length > 0
-            ? counts.join(" | ")
-            : (outcome ?? "Job finished"),
+        description: runSummary(failed, counts, outcome),
         variant: failed ? "destructive" : "default",
       });
       if (result.alreadyPaidCount > 0) {
@@ -285,50 +369,7 @@ export function SystemJobsPanel({
     </span>
   );
 
-  const nameColumn: ResponsiveColumn<JobLine> = {
-    key: "job",
-    header: "Job",
-    primary: true,
-    cell: (line) => <JobName line={line} />,
-  };
-
   const problems = problemLines(lines);
-  const problemColumns: ResponsiveColumn<JobLine>[] = [
-    nameColumn,
-    {
-      key: "lastSuccess",
-      header: "Last success",
-      cell: (line) => (
-        <TimeWithAge
-          value={line.metric?.lastSuccessAt ?? null}
-          fallback="None recorded"
-        />
-      ),
-    },
-    {
-      key: "failures",
-      header: "Failures in a row",
-      className: "tabular-nums",
-      cell: (line) => line.metric?.consecutiveFailures ?? 0,
-    },
-    {
-      key: "error",
-      header: "Last error",
-      cell: (line) =>
-        line.metric?.lastError ? (
-          <span
-            title={line.metric.lastError}
-            className="line-clamp-2 max-w-sm break-words text-xs text-muted-foreground"
-          >
-            {line.metric.lastError}
-          </span>
-        ) : (
-          <span className="text-xs text-muted-foreground">
-            Has not finished on schedule
-          </span>
-        ),
-    },
-  ];
 
   const search = q.trim().toLowerCase();
   const matching = search
@@ -338,36 +379,6 @@ export function SystemJobsPanel({
         ),
       )
     : lines;
-  const allColumns: ResponsiveColumn<JobLine>[] = [
-    nameColumn,
-    {
-      key: "schedule",
-      header: "Schedule",
-      cell: (line) =>
-        line.job ? (
-          <span title={line.job.scheduleUtc}>{line.job.schedule}</span>
-        ) : (
-          "—"
-        ),
-    },
-    {
-      key: "lastRun",
-      header: "Last run",
-      cell: (line) => (
-        <TimeWithAge value={lastRunAt(line.metric)} fallback="None recorded" />
-      ),
-    },
-    {
-      key: "status",
-      header: "Status",
-      cell: (line) =>
-        line.health ? (
-          <StatusBadge {...JOB_HEALTH[line.health]} size="sm" />
-        ) : (
-          "—"
-        ),
-    },
-  ];
 
   const historyUnread = metrics === null && (
     <p role="alert" className="text-sm text-muted-foreground">
@@ -382,7 +393,7 @@ export function SystemJobsPanel({
       {view === "problems" ? (
         metrics !== null && (
           <ResponsiveTable<JobLine>
-            columns={problemColumns}
+            columns={PROBLEM_COLUMNS}
             rows={problems}
             getRowId={(line) => line.key}
             rowActions={(line) => actions(line, true)}
@@ -391,7 +402,7 @@ export function SystemJobsPanel({
         )
       ) : (
         <ResponsiveTable<JobLine>
-          columns={allColumns}
+          columns={ALL_COLUMNS}
           rows={matching}
           getRowId={(line) => line.key}
           onRowClick={setViewing}

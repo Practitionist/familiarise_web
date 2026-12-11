@@ -246,6 +246,80 @@ function queueReads(
   };
 }
 
+interface PendingQueue {
+  key: QueueKey;
+  reads: PrismaPromise<unknown>[];
+  settle: (values: unknown[]) => QueueDetail;
+}
+
+/** A single-read queue's statement: its aggregate for Home, its count for a badge, or none. */
+function singleRead(
+  key: SingleReadQueue,
+  read: QueueRead,
+  detail: boolean,
+): PendingQueue | null {
+  const { count, detail: detailRead, settleDetail } = read;
+  if (detail) {
+    const settle = settleDetail ?? settleAggregate;
+    return { key, reads: [detailRead()], settle: ([value]) => settle(value) };
+  }
+  if (count) {
+    return { key, reads: [count()], settle: ([value]) => settleCount(value) };
+  }
+  return null;
+}
+
+/** The reads of every queue the viewer holds that go in the one transaction, in queue order. */
+function pendingReads(
+  viewerId: string,
+  now: Date,
+  detail: boolean,
+  holds: (key: QueueKey) => boolean,
+): PendingQueue[] {
+  const reads = queueReads(viewerId, now);
+  const pending: PendingQueue[] = [];
+  for (const key of QUEUE_KEYS) {
+    if (!isSingleRead(key) || !holds(key)) continue;
+    const queue = singleRead(key, reads[key], detail);
+    if (queue) pending.push(queue);
+  }
+  // The Backlog tab's own counts, one per table, summed; the queues share no oldest column.
+  if (holds("systemBacklog")) {
+    const backlog = backlogCountReads(now);
+    pending.push({
+      key: "systemBacklog",
+      reads: backlog.reads,
+      settle: (values) => ({ count: backlog.total(values), oldestAt: null }),
+    });
+  }
+  return pending;
+}
+
+/** Each queue's answer, settled from its own slice of the transaction's values. */
+function settleQueues(
+  pending: PendingQueue[],
+  values: unknown[],
+): QueueDetails {
+  const queues: QueueDetails = {};
+  let read = 0;
+  for (const { key, reads: own, settle } of pending) {
+    queues[key] = settle(values.slice(read, read + own.length));
+    read += own.length;
+  }
+  return queues;
+}
+
+/** Each badge's number: the sum of the queues that feed it. */
+function badgeCounts(queues: QueueDetails): BackofficeNavCounts {
+  const counts: BackofficeNavCounts = {};
+  for (const key of QUEUE_KEYS) {
+    const badge = QUEUES[key].badge;
+    const queue = queues[key];
+    if (badge && queue) counts[badge] = (counts[badge] ?? 0) + queue.count;
+  }
+  return counts;
+}
+
 export async function GET(req: NextRequest) {
   const auth = await requireApiAuth();
   if (auth.error) return auth.error;
@@ -267,49 +341,12 @@ export async function GET(req: NextRequest) {
     (detail || QUEUES[key].badge !== undefined);
 
   const now = new Date();
-  const reads = queueReads(auth.session.user.id, now);
-  const pending: Array<{
-    key: QueueKey;
-    reads: PrismaPromise<unknown>[];
-    settle: (values: unknown[]) => QueueDetail;
-  }> = [];
-  for (const key of QUEUE_KEYS) {
-    if (!isSingleRead(key) || !holds(key)) continue;
-    const { count, detail: detailRead, settleDetail } = reads[key];
-    if (detail) {
-      const settle = settleDetail ?? settleAggregate;
-      pending.push({
-        key,
-        reads: [detailRead()],
-        settle: ([value]) => settle(value),
-      });
-    } else if (count) {
-      pending.push({
-        key,
-        reads: [count()],
-        settle: ([value]) => settleCount(value),
-      });
-    }
-  }
-  // The Backlog tab's own counts, one per table, summed; the queues share no oldest column.
-  if (holds("systemBacklog")) {
-    const backlog = backlogCountReads(now);
-    pending.push({
-      key: "systemBacklog",
-      reads: backlog.reads,
-      settle: (values) => ({ count: backlog.total(values), oldestAt: null }),
-    });
-  }
+  const pending = pendingReads(auth.session.user.id, now, detail, holds);
 
   const values = pending.length
     ? await prisma.$transaction(pending.flatMap((queue) => queue.reads))
     : [];
-  const queues: QueueDetails = {};
-  let read = 0;
-  for (const { key, reads: own, settle } of pending) {
-    queues[key] = settle(values.slice(read, read + own.length));
-    read += own.length;
-  }
+  const queues = settleQueues(pending, values);
   // Only the admin console acts on these; the list is filtered in code, so its
   // oldest row comes from the same read.
   if (holds("refunds")) {
@@ -320,12 +357,7 @@ export async function GET(req: NextRequest) {
     };
   }
 
-  const counts: BackofficeNavCounts = {};
-  for (const key of QUEUE_KEYS) {
-    const badge = QUEUES[key].badge;
-    const queue = queues[key];
-    if (badge && queue) counts[badge] = (counts[badge] ?? 0) + queue.count;
-  }
+  const counts = badgeCounts(queues);
 
   return NextResponse.json(detail ? { counts, queues } : { counts }, {
     headers: NO_STORE,

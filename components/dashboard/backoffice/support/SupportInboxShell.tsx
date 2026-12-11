@@ -65,6 +65,7 @@ export function SupportInboxShell({
   const list = useListParams({ filterKeys: INBOX_FILTER_KEYS });
   const { basePath } = useBackofficeCapability();
   const search = useSearchParams().toString();
+  const listQuery = search ? `?${search}` : "";
   const counts = useInboxCounts().data;
   const f = list.filters;
   const { zone } = useViewerZone();
@@ -284,7 +285,7 @@ export function SupportInboxShell({
         <div className={styles.reader}>
           {caseKey && (
             <Link
-              href={`${basePath}/support${search ? `?${search}` : ""}`}
+              href={`${basePath}/support${listQuery}`}
               className={cn(
                 styles.backLink,
                 "mb-3 inline-block text-sm text-muted-foreground underline-offset-4 hover:underline",

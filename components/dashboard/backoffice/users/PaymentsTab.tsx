@@ -41,6 +41,15 @@ const COLUMNS: ResponsiveColumn<User360Payment>[] = [
   },
 ];
 
+/** The table's renderer for a payment's link to its trace. */
+function traceAction(basePath: string) {
+  return (p: User360Payment) => (
+    <Button size="sm" variant="outline" asChild>
+      <Link href={traceHref(basePath, "payment", p.id)}>Open in Trace</Link>
+    </Button>
+  );
+}
+
 /** The person's ten most recent payments; a row opens the payment. */
 export function PaymentsTab({
   userId,
@@ -57,17 +66,7 @@ export function PaymentsTab({
       getRowHref={
         canOpenPayments ? (p) => `${basePath}/payments/${p.id}` : undefined
       }
-      rowActions={
-        canOpenPayments
-          ? (p) => (
-              <Button size="sm" variant="outline" asChild>
-                <Link href={traceHref(basePath, "payment", p.id)}>
-                  Open in Trace
-                </Link>
-              </Button>
-            )
-          : undefined
-      }
+      rowActions={canOpenPayments ? traceAction(basePath) : undefined}
       isLoading={payments.isPending}
       isError={payments.isError}
       onRetry={() => void payments.refetch()}

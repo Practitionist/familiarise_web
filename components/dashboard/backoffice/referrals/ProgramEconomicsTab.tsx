@@ -321,9 +321,9 @@ export function ProgramEconomicsTab() {
               </p>
             )}
             {message && (
-              <p role="status" className="text-sm text-muted-foreground">
+              <output className="block text-sm text-muted-foreground">
                 {message}
-              </p>
+              </output>
             )}
 
             {canManage && (

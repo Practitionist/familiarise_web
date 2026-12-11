@@ -170,10 +170,7 @@ function BatchNotice({
 }>) {
   const { summary, refused } = batchOutcome(action, results);
   return (
-    <div
-      role="status"
-      className="space-y-1 rounded-lg border border-border bg-card px-3 py-2 text-sm"
-    >
+    <output className="block space-y-1 rounded-lg border border-border bg-card px-3 py-2 text-sm">
       <div className="flex items-start justify-between gap-2">
         <p className="font-medium text-foreground">
           {summary}
@@ -203,7 +200,7 @@ function BatchNotice({
           ))}
         </ul>
       )}
-    </div>
+    </output>
   );
 }
 

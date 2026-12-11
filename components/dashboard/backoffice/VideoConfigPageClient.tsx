@@ -215,9 +215,9 @@ function VideoConfigForm({
         onChange={(recordingQuality) => edit({ recordingQuality })}
       />
       {saved && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <output className="block text-sm text-muted-foreground">
           Video quality updated. New and reopened calls use it.
-        </p>
+        </output>
       )}
       <ConfirmDialog
         trigger={<Button disabled={!dirty}>Save</Button>}

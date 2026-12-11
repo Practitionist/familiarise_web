@@ -168,6 +168,13 @@ function ErasureActions({
   );
 }
 
+/** The table's renderer for a request's Process and Reject. */
+function erasureRowActions(onDone: () => void) {
+  return (erasure: Erasure) => (
+    <ErasureActions erasure={erasure} onDone={onDone} />
+  );
+}
+
 /** Erasure requests, longest waiting first; the status filter and the page live in the URL. */
 export function ErasureTab() {
   const invalidate = useInvalidate();
@@ -213,12 +220,7 @@ export function ErasureTab() {
         isLoading={isPending && !data}
         error={isError && !data}
         onRetry={() => void refetch()}
-        rowActions={(erasure) => (
-          <ErasureActions
-            erasure={erasure}
-            onDone={() => invalidate(QUERY_KEY)}
-          />
-        )}
+        rowActions={erasureRowActions(() => invalidate(QUERY_KEY))}
         empty={
           view === OPEN ? (
             <AllCaughtUp title="No open erasure requests" />

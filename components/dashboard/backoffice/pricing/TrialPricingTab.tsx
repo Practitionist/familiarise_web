@@ -134,9 +134,9 @@ function TrialPricingForm({
         </p>
       )}
       {saved && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <output className="block text-sm text-muted-foreground">
           Minimum trial price saved.
-        </p>
+        </output>
       )}
       <div className="flex justify-end">
         <Button

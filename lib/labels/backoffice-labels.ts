@@ -196,8 +196,9 @@ export const LEAD_SOURCE_LABEL: Record<LeadSource, string> = {
   "team-training": "Team training",
 };
 
+const LEAD_SOURCE_VALUES: readonly string[] = LEAD_SOURCES;
 const isLeadSource = (value: string): value is LeadSource =>
-  LEAD_SOURCES.some((source) => source === value);
+  LEAD_SOURCE_VALUES.includes(value);
 
 /** A lead's source in words; a value no form writes reads as "Other". */
 export const leadSourceLabel = (value: string): string =>

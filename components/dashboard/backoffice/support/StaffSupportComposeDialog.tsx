@@ -66,13 +66,11 @@ export function StaffSupportComposeDialog({
   const router = useRouter();
   const { toast } = useToast();
   const { basePath } = useBackofficeCapability();
-  const [target, setTargetState] = useState<FoundUser | null>(
-    initial?.user ?? null,
-  );
+  const [target, setTarget] = useState<FoundUser | null>(initial?.user ?? null);
   // A retry may reuse the intake key only for the same customer.
-  const setTarget = (user: FoundUser | null) => {
+  const chooseTarget = (user: FoundUser | null) => {
     if (user?.id !== target?.id) intakeId.current = null;
-    setTargetState(user);
+    setTarget(user);
   };
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState("");
@@ -82,7 +80,7 @@ export function StaffSupportComposeDialog({
   const [error, setError] = useState<string | null>(null);
 
   const reset = () => {
-    setTarget(null);
+    chooseTarget(null);
     setTitle("");
     setDescription("");
     setIssueType("GENERAL_INQUIRY");
@@ -189,7 +187,7 @@ export function StaffSupportComposeDialog({
             <UserSearchCombobox
               id="outbound-target-user"
               value={target}
-              onChange={setTarget}
+              onChange={chooseTarget}
             />
           </div>
 

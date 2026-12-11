@@ -73,6 +73,13 @@ function PanDoor({
   );
 }
 
+/** Whether the verified payout account's holder matches the PAN's name; nothing without a verified account. */
+function holderNameHint(pan: User360Pan): string | undefined {
+  if (!pan.payoutHolderName) return undefined;
+  const verdict = pan.namesMatch ? "Matches" : "Does not match";
+  return `${verdict} the account name`;
+}
+
 /** The PAN on file beside the verified payout account's holder, with the decision for a viewer who may take it. */
 export function ExpertPanSection({
   userId,
@@ -111,9 +118,7 @@ export function ExpertPanSection({
           {
             label: "Payout account holder",
             value: pan.payoutHolderName ?? "No verified account",
-            hint: pan.payoutHolderName
-              ? `${pan.namesMatch ? "Matches" : "Does not match"} the account name`
-              : undefined,
+            hint: holderNameHint(pan),
           },
         ]}
       />

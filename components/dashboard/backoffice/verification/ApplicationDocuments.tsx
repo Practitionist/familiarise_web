@@ -147,11 +147,8 @@ export function ApplicationDocuments({
     >
       <div className="space-y-4">
         {documents.length > 1 && (
-          <div
-            role="group"
-            aria-label="Choose a document"
-            className="flex flex-wrap gap-2"
-          >
+          <fieldset className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0">
+            <legend className="sr-only">Choose a document</legend>
             {documents.map((document, index) => (
               <Button
                 key={document.id}
@@ -165,7 +162,7 @@ export function ApplicationDocuments({
                 {documentName(document)}
               </Button>
             ))}
-          </div>
+          </fieldset>
         )}
         <p className="break-words text-sm font-medium text-foreground">
           {documentName(current)}

@@ -93,6 +93,24 @@ function ReportRowActions({
   return null;
 }
 
+/** The table's renderer for a report's account actions. */
+function reportRowActions(input: {
+  banned: boolean;
+  name: string;
+  onAct: (report: User360Report) => void;
+  onLifted: () => void;
+}) {
+  return (r: User360Report) => (
+    <ReportRowActions
+      report={r}
+      banned={input.banned}
+      name={input.name}
+      onAct={input.onAct}
+      onLifted={input.onLifted}
+    />
+  );
+}
+
 /**
  * The ten most recent reports against the person. Suspending and banning go
  * through a report, with a written reason kept on it.
@@ -157,15 +175,12 @@ export function UserReportsTab({
         }
         rowActions={
           canModerate
-            ? (r) => (
-                <ReportRowActions
-                  report={r}
-                  banned={banned}
-                  name={name}
-                  onAct={setActFor}
-                  onLifted={refresh}
-                />
-              )
+            ? reportRowActions({
+                banned,
+                name,
+                onAct: setActFor,
+                onLifted: refresh,
+              })
             : undefined
         }
         isLoading={reports.isPending}

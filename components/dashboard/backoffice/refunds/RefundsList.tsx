@@ -67,6 +67,13 @@ function refundRequest(
   return params;
 }
 
+/** The table's renderer for a refund's actions. */
+function refundRowActions(basePath: string) {
+  return (refund: RefundListItem) => (
+    <RefundRowActions refund={refund} basePath={basePath} />
+  );
+}
+
 /**
  * Every refund, newest first. `tabQuery` is the page's own query for this
  * list (`tab=all` under tabs), kept on the links the two counts make.
@@ -157,9 +164,7 @@ export function RefundsList({ tabQuery }: Readonly<{ tabQuery: string }>) {
         rows={refunds.rows}
         getRowId={(refund) => refund.id}
         selectedIds={refunds.selectedIds}
-        rowActions={(refund) => (
-          <RefundRowActions refund={refund} basePath={basePath} />
-        )}
+        rowActions={refundRowActions(basePath)}
         isLoading={refunds.isLoading}
         error={refunds.isError}
         onRetry={() => void refunds.refetch()}

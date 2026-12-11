@@ -80,6 +80,7 @@ export function BookingPage({
   const { basePath } = useBackofficeCapability();
   // The list's own params ride on this URL, so Back returns to the same view.
   const carried = useSearchParams().toString();
+  const listQuery = carried ? `?${carried}` : "";
   const links = useBookingLinks(booking);
   const refresh = useCallback(() => router.refresh(), [router]);
   const statusLine = staffStatusLine(booking);
@@ -91,7 +92,7 @@ export function BookingPage({
           "booking",
           basePath,
           booking.title,
-          `${basePath}/appointments${carried ? `?${carried}` : ""}`,
+          `${basePath}/appointments${listQuery}`,
         )}
         title={booking.title}
         description={statusLine || undefined}

@@ -65,6 +65,17 @@ const COLUMNS: ResponsiveColumn<User360Booking>[] = [
   },
 ];
 
+/** The table's renderer for a booking's link to its trace. */
+function traceAction(basePath: string) {
+  return (b: User360Booking) => (
+    <Button size="sm" variant="outline" asChild>
+      <Link href={traceHref(basePath, "appointment", b.appointmentId)}>
+        Open in Trace
+      </Link>
+    </Button>
+  );
+}
+
 /** The person's ten most recent bookings: title, first session, status and amount, with links to the booking and its trace. */
 export function BookingsTab({
   userId,
@@ -84,19 +95,7 @@ export function BookingsTab({
           ? (b) => bookingHref(basePath, b.appointmentId)
           : undefined
       }
-      rowActions={
-        canTrace
-          ? (b) => (
-              <Button size="sm" variant="outline" asChild>
-                <Link
-                  href={traceHref(basePath, "appointment", b.appointmentId)}
-                >
-                  Open in Trace
-                </Link>
-              </Button>
-            )
-          : undefined
-      }
+      rowActions={canTrace ? traceAction(basePath) : undefined}
       isLoading={bookings.isPending}
       isError={bookings.isError}
       onRetry={() => void bookings.refetch()}

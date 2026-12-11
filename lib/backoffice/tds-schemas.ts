@@ -11,6 +11,7 @@ import { indianFyQuarterOf } from "@/lib/compliance/tds-return";
 
 export const TDS_QUARTERS = [1, 2, 3, 4] as const;
 export type TdsQuarter = (typeof TDS_QUARTERS)[number];
+const QUARTER_NUMBERS: readonly number[] = TDS_QUARTERS;
 
 export const QUARTER_LABELS: Record<TdsQuarter, string> = {
   1: "Q1 (Apr–Jun)",
@@ -23,7 +24,7 @@ export const QUARTER_LABELS: Record<TdsQuarter, string> = {
 export const tdsQuarterSchema = z.coerce
   .number()
   .int()
-  .refine((n): n is TdsQuarter => TDS_QUARTERS.some((q) => q === n));
+  .refine((n): n is TdsQuarter => QUARTER_NUMBERS.includes(n));
 
 /** A financial year label such as `2026-27`. */
 export const financialYearSchema = z.string().regex(/^\d{4}-\d{2}$/);

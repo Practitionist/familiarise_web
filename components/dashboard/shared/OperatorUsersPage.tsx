@@ -203,6 +203,16 @@ function UserRowMenu({
   );
 }
 
+/** The table's renderer for a row's menu; `onOpenCase` is absent for a viewer who may not open a case. */
+function userRowMenu(
+  onOpenCase: ((user: UserListItem) => void) | undefined,
+  onCopyId: (user: UserListItem) => void,
+) {
+  return (user: UserListItem) => (
+    <UserRowMenu user={user} onOpenCase={onOpenCase} onCopyId={onCopyId} />
+  );
+}
+
 /** Everyone on the platform. Search, filters and page live in the URL; a row opens the person. */
 export function OperatorUsersPage() {
   const { basePath, can } = useBackofficeCapability();
@@ -279,13 +289,7 @@ export function OperatorUsersPage() {
         getRowId={(u) => u.id}
         getRowHref={hrefOf}
         selectedIds={cursorRow ? new Set([cursorRow.id]) : undefined}
-        rowActions={(user) => (
-          <UserRowMenu
-            user={user}
-            onOpenCase={canOpenCase ? setCaseFor : undefined}
-            onCopyId={copyId}
-          />
-        )}
+        rowActions={userRowMenu(canOpenCase ? setCaseFor : undefined, copyId)}
         isLoading={isPending && !data}
         error={isError && !data}
         onRetry={() => void refetch()}

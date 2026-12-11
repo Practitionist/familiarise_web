@@ -93,6 +93,22 @@ function CancelMentorship({
   );
 }
 
+/** The table's renderer for a mentorship's actions. */
+function mentorshipRowActions(input: {
+  basePath: string;
+  canCancel: boolean;
+  onCancel: (mentorship: MentorshipListItem) => void;
+}) {
+  return (mentorship: MentorshipListItem) => (
+    <MentorshipRowActions
+      mentorship={mentorship}
+      basePath={input.basePath}
+      canCancel={input.canCancel}
+      onCancel={input.onCancel}
+    />
+  );
+}
+
 /** Every mentorship bought, newest first, with the payment that bought it. */
 export function MentorshipsTab() {
   const { basePath, can } = useBackofficeCapability();
@@ -171,14 +187,11 @@ export function MentorshipsTab() {
         rows={mentorships.rows}
         getRowId={(mentorship) => mentorship.id}
         selectedIds={mentorships.selectedIds}
-        rowActions={(mentorship) => (
-          <MentorshipRowActions
-            mentorship={mentorship}
-            basePath={basePath}
-            canCancel={canCancel}
-            onCancel={setCancelling}
-          />
-        )}
+        rowActions={mentorshipRowActions({
+          basePath,
+          canCancel,
+          onCancel: setCancelling,
+        })}
         isLoading={mentorships.isLoading}
         error={mentorships.isError}
         onRetry={() => void mentorships.refetch()}

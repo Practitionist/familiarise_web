@@ -124,7 +124,7 @@ afterEach(cleanup);
 /** The page's first line, once the status has loaded. */
 async function stateLine(): Promise<HTMLElement> {
   const text = await screen.findByText(/Maintenance has been on/);
-  const line = text.closest("[role=status]");
+  const line = text.closest("output");
   if (!(line instanceof HTMLElement)) throw new Error("no state line");
   return line;
 }

@@ -50,6 +50,26 @@ async function fetchBacklog(
 const replayable = (item: BacklogItem): boolean =>
   item.action?.kind === "emailRetry";
 
+interface RowActionInput {
+  canRefund: boolean;
+  canRetryEmail: boolean;
+  onAct: (action: PendingAction) => void;
+  onSettled: () => void;
+}
+
+/** The table's renderer for the action a backlog row takes in place. */
+function backlogRowAction(input: RowActionInput) {
+  return (item: BacklogItem) => (
+    <BacklogRowAction
+      item={item}
+      canRefund={input.canRefund}
+      canRetryEmail={input.canRetryEmail}
+      onAct={input.onAct}
+      onSettled={input.onSettled}
+    />
+  );
+}
+
 function QueueSection({
   queue,
   pageSize,
@@ -122,15 +142,7 @@ function QueueSection({
         getRowId={(item) => item.id}
         rowActions={
           hasActions
-            ? (item) => (
-                <BacklogRowAction
-                  item={item}
-                  canRefund={canRefund}
-                  canRetryEmail={canRetryEmail}
-                  onAct={onAct}
-                  onSettled={onSettled}
-                />
-              )
+            ? backlogRowAction({ canRefund, canRetryEmail, onAct, onSettled })
             : undefined
         }
         selectable={selectable}

@@ -63,9 +63,7 @@ export function CopyId({
           <Copy className="h-3.5 w-3.5" aria-hidden />
         )}
       </button>
-      <span className="sr-only" role="status">
-        {copied ? `${name} copied` : ""}
-      </span>
+      <output className="sr-only">{copied ? `${name} copied` : ""}</output>
       {href && (
         <a
           href={href}

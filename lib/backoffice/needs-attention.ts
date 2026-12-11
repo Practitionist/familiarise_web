@@ -656,7 +656,7 @@ const SOURCES: readonly AttentionSource[] = [
         })),
       ];
       return merged
-        .sort(byKeyThenId)
+        .toSorted(byKeyThenId)
         .slice(skip, skip + take)
         .map((r) => r.item);
     },

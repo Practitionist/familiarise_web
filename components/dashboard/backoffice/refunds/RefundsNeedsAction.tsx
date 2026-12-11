@@ -157,6 +157,11 @@ function NeedRowActions({
   );
 }
 
+/** The table's renderer for an item's actions. */
+function needRowActions(actions: NeedActions) {
+  return (item: RefundNeed) => <NeedRowActions item={item} actions={actions} />;
+}
+
 /** The refunds the automatic paths left for a person: the set the Refunds badge counts. */
 export function RefundsNeedsAction({
   onRefund,
@@ -198,7 +203,7 @@ export function RefundsNeedsAction({
         columns={needColumns(basePath)}
         rows={needs.data?.items ?? []}
         getRowId={(item) => item.id}
-        rowActions={(item) => <NeedRowActions item={item} actions={actions} />}
+        rowActions={needRowActions(actions)}
         isLoading={needs.isPending && !needs.data}
         error={needs.isError && !needs.data}
         onRetry={() => void needs.refetch()}

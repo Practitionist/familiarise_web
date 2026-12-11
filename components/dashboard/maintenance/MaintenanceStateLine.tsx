@@ -48,14 +48,14 @@ export function MaintenanceStateLine({
 }>) {
   if (state.phase === "OFF") {
     return (
-      <p role="status" className="text-base font-medium text-foreground">
+      <output className="block text-base font-medium text-foreground">
         The site is live.
-      </p>
+      </output>
     );
   }
   const window = activeWindow(history);
   return (
-    <div role="status" className="space-y-1">
+    <output className="block space-y-1">
       <p className="text-base font-medium text-foreground">
         Maintenance has been on
         {window?.startedAt && (
@@ -72,6 +72,6 @@ export function MaintenanceStateLine({
           Estimated end: <OperatorTime value={state.estimatedEnd} />
         </p>
       )}
-    </div>
+    </output>
   );
 }

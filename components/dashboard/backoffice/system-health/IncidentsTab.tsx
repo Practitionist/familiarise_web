@@ -169,6 +169,48 @@ function Remedies({ incident }: Readonly<{ incident: IncidentListRow }>) {
   );
 }
 
+const COLUMNS: ResponsiveColumn<IncidentListRow>[] = [
+  {
+    key: "window",
+    header: "Outage",
+    primary: true,
+    cell: (i) => (
+      <div>
+        <p className="font-medium">
+          <OperatorTime value={i.startsAt} /> to{" "}
+          <OperatorTime value={i.endsAt} />
+        </p>
+        <p className="text-muted-foreground">{i.reason}</p>
+      </div>
+    ),
+  },
+  {
+    key: "status",
+    header: "Status",
+    cell: (i) => <StatusBadge {...incidentPhase(i)} size="sm" />,
+  },
+  {
+    key: "remedies",
+    header: "Remedies",
+    cell: (i) => <Remedies incident={i} />,
+  },
+  {
+    key: "declaredBy",
+    header: "Declared by",
+    cell: (i) => i.declaredBy ?? "—",
+  },
+];
+
+/** The row's Settle now button, offered until the incident is settled. */
+function settleAction(onSettle: (incident: IncidentListRow) => void) {
+  return (i: IncidentListRow) =>
+    i.settledAt ? null : (
+      <Button variant="outline" size="sm" onClick={() => onSettle(i)}>
+        Settle now
+      </Button>
+    );
+}
+
 /**
  * Declared platform incidents, newest first, and the hours that look like one.
  * The suggestions never declare anything; an admin declares a window here.
@@ -205,38 +247,6 @@ export function IncidentsTab({
   const declared = incidentWindowBody(startsAt, endsAt);
   const windowReady = declared !== null;
 
-  const columns: ResponsiveColumn<IncidentListRow>[] = [
-    {
-      key: "window",
-      header: "Outage",
-      primary: true,
-      cell: (i) => (
-        <div>
-          <p className="font-medium">
-            <OperatorTime value={i.startsAt} /> to{" "}
-            <OperatorTime value={i.endsAt} />
-          </p>
-          <p className="text-muted-foreground">{i.reason}</p>
-        </div>
-      ),
-    },
-    {
-      key: "status",
-      header: "Status",
-      cell: (i) => <StatusBadge {...incidentPhase(i)} size="sm" />,
-    },
-    {
-      key: "remedies",
-      header: "Remedies",
-      cell: (i) => <Remedies incident={i} />,
-    },
-    {
-      key: "declaredBy",
-      header: "Declared by",
-      cell: (i) => i.declaredBy ?? "—",
-    },
-  ];
-
   return (
     <div className="space-y-6">
       {failed ? (
@@ -247,7 +257,7 @@ export function IncidentsTab({
       ) : (
         <div className="space-y-2">
           <ResponsiveTable<IncidentListRow>
-            columns={columns}
+            columns={COLUMNS}
             rows={data?.incidents ?? []}
             getRowId={(i) => i.id}
             isLoading={!data}
@@ -262,20 +272,7 @@ export function IncidentsTab({
                 }}
               />
             }
-            rowActions={
-              canDeclare
-                ? (i) =>
-                    i.settledAt ? null : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setSettling(i)}
-                      >
-                        Settle now
-                      </Button>
-                    )
-                : undefined
-            }
+            rowActions={canDeclare ? settleAction(setSettling) : undefined}
             empty={
               state ? (
                 <NoResults

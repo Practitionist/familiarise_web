@@ -210,6 +210,16 @@ function useFeedbackWrites(
   };
 }
 
+/** The table's renderer for the one action a row shows. */
+function feedbackRowAction(
+  busy: boolean,
+  onAction: (feedback: PlatformFeedback, action: FeedbackAction) => void,
+) {
+  return (feedback: PlatformFeedback) => (
+    <FeedbackRowAction feedback={feedback} busy={busy} onAction={onAction} />
+  );
+}
+
 /**
  * Product feedback in three tabs (New, Seen, Done) over the five stored
  * statuses. A row opens its full text in place; the list's tab, filters, sort
@@ -328,13 +338,7 @@ export function FeedbackPage() {
             rows={rows}
             getRowId={(feedback) => feedback.id}
             onRowClick={(feedback) => toggleExpand(feedback.id)}
-            rowActions={(feedback) => (
-              <FeedbackRowAction
-                feedback={feedback}
-                busy={busy}
-                onAction={act}
-              />
-            )}
+            rowActions={feedbackRowAction(busy, act)}
             // Only new feedback can be marked seen, so only the New tab ticks rows.
             selectable={state === "new"}
             selectedIds={selection.selectedIds}

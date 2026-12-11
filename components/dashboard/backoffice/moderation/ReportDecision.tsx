@@ -496,6 +496,153 @@ function BookingContext({
   );
 }
 
+/** The next open row after this one; else any other open row. */
+function nextOpenReport<Row extends { id: string; status: string }>(
+  rows: readonly Row[],
+  reportId: string,
+): Row | undefined {
+  const at = rows.findIndex((row) => row.id === reportId);
+  const after = at >= 0 ? rows.slice(at + 1).find(isOpenReport) : undefined;
+  return after ?? rows.find((row) => row.id !== reportId && isOpenReport(row));
+}
+
+/** The reported account, the link to its page and, while it is banned, the ban's lift. */
+function ReportedAccount({
+  report,
+  canModerateUsers,
+  onChanged,
+}: Readonly<{
+  report: ModerationReportDetail;
+  canModerateUsers: boolean;
+  onChanged: () => void;
+}>) {
+  const { can, basePath } = useBackofficeCapability();
+  const { toast } = useToast();
+  const targetName = report.targetUser.name ?? "this account";
+
+  const liftBan = async (reason: string) => {
+    const response = await fetch(
+      `/api/staff/moderation/reports/${report.id}/unban`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(unbanBody({ reason })),
+      },
+    );
+    const data = await readDecisionResult(response, "The ban was not lifted.");
+    if (enforcementIncomplete(data.sideEffects)) {
+      toast({
+        title: "Ban lifted, chat not restored",
+        description: `The account can sign in again, but ${describeChatGap("USER_REINSTATED")}. It is retried automatically.`,
+        variant: "destructive",
+      });
+    } else {
+      toast({
+        title: "Ban lifted",
+        description: "The account is reinstated and can use chat again.",
+      });
+    }
+    onChanged();
+  };
+
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <PersonCell person={report.targetUser} />
+      <span className="flex flex-wrap items-center gap-2">
+        {can("users.read") && (
+          <Button variant="outline" size="sm" asChild>
+            <Link
+              href={`${basePath}/users/${encodeURIComponent(report.targetUser.id)}`}
+            >
+              Open account
+            </Link>
+          </Button>
+        )}
+        {canModerateUsers && report.targetUser.banned && (
+          <ConfirmDialog
+            trigger={
+              <Button variant="outline" size="sm">
+                Lift ban
+              </Button>
+            }
+            title={`Lift the ban on ${targetName}?`}
+            description="The account can sign in again and its chat access is restored."
+            confirmLabel="Lift ban"
+            requireReason={{ label: "Reason" }}
+            onConfirm={({ reason = "" }) => liftBan(reason)}
+          />
+        )}
+      </span>
+    </div>
+  );
+}
+
+/** The report's support case, or the button that opens one. */
+function SupportCaseSection({
+  supportCase,
+  basePath,
+  onOpenCase,
+}: Readonly<{
+  supportCase: ModerationReportDetail["supportCase"];
+  basePath: string;
+  onOpenCase: () => void;
+}>) {
+  return (
+    <Section
+      variant="card"
+      title="Support case"
+      actions={
+        supportCase ? (
+          <ReportCaseLink basePath={basePath} supportCase={supportCase} />
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onOpenCase}
+          >
+            Open support case
+          </Button>
+        )
+      }
+    >
+      <p className="text-sm text-muted-foreground">
+        {supportCase
+          ? "Chat access, if needed, is requested on this case."
+          : "No case yet. Open one to work this report with the reporter."}
+      </p>
+    </Section>
+  );
+}
+
+/** A closed report's decision card: when it was resolved, what was enforced, and the way on. */
+function ResolvedDecision({
+  report,
+  nextHref,
+  hasNext,
+}: Readonly<{
+  report: ModerationReportDetail;
+  nextHref: string;
+  /** `nextHref` is another open report, not the list. */
+  hasNext: boolean;
+}>) {
+  const latestAction = report.actions.at(-1);
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        This report is resolved
+        {report.resolvedAt ? `, ${formatDate(report.resolvedAt)}` : ""}.
+      </p>
+      {latestAction && <EnforcementSummary action={latestAction} />}
+      <Button variant="outline" size="sm" asChild>
+        <Link href={nextHref}>
+          {hasNext ? "Next open report" : "Back to reports"}
+        </Link>
+      </Button>
+    </div>
+  );
+}
+
 /**
  * One report at its own URL: the reported content and its context on the left,
  * the decision on the right. A decision can move straight on to the next open
@@ -503,7 +650,6 @@ function BookingContext({
  */
 export function ReportDecision({ reportId }: Readonly<{ reportId: string }>) {
   const { can, basePath } = useBackofficeCapability();
-  const { toast } = useToast();
   const queryClient = useQueryClient();
   const list = useReportsList();
   const [caseDialogOpen, setCaseDialogOpen] = useState(false);
@@ -546,45 +692,15 @@ export function ReportDecision({ reportId }: Readonly<{ reportId: string }>) {
     can("users.moderate") && detail.data.capabilities.canModerateUsers;
   const open = isOpenReport(report);
   const title = reportTitle(report);
-  const targetName = report.targetUser.name ?? "this account";
   const targetState = describeEnforcementState(report.targetUser);
-  const latestAction = report.actions.at(-1);
 
   // The next open row after this one; else any other open row; else the list.
-  const at = list.rows.findIndex((row) => row.id === reportId);
-  const nextRow =
-    (at >= 0 ? list.rows.slice(at + 1).find(isOpenReport) : undefined) ??
-    list.rows.find((row) => row.id !== reportId && isOpenReport(row));
+  const nextRow = nextOpenReport(list.rows, reportId);
   const nextHref = nextRow ? list.reportHref(nextRow.id) : list.listHref;
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: detailKey });
     void queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY });
-  };
-
-  const liftBan = async (reason: string) => {
-    const response = await fetch(
-      `/api/staff/moderation/reports/${report.id}/unban`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(unbanBody({ reason })),
-      },
-    );
-    const data = await readDecisionResult(response, "The ban was not lifted.");
-    if (enforcementIncomplete(data.sideEffects)) {
-      toast({
-        title: "Ban lifted, chat not restored",
-        description: `The account can sign in again, but ${describeChatGap("USER_REINSTATED")}. It is retried automatically.`,
-        variant: "destructive",
-      });
-    } else {
-      toast({
-        title: "Ban lifted",
-        description: "The account is reinstated and can use chat again.",
-      });
-    }
-    refresh();
   };
 
   return (
@@ -667,34 +783,11 @@ export function ReportDecision({ reportId }: Readonly<{ reportId: string }>) {
                 {
                   label: "Reported account",
                   value: (
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <PersonCell person={report.targetUser} />
-                      <span className="flex flex-wrap items-center gap-2">
-                        {can("users.read") && (
-                          <Button variant="outline" size="sm" asChild>
-                            <Link
-                              href={`${basePath}/users/${encodeURIComponent(report.targetUser.id)}`}
-                            >
-                              Open account
-                            </Link>
-                          </Button>
-                        )}
-                        {canModerateUsers && report.targetUser.banned && (
-                          <ConfirmDialog
-                            trigger={
-                              <Button variant="outline" size="sm">
-                                Lift ban
-                              </Button>
-                            }
-                            title={`Lift the ban on ${targetName}?`}
-                            description="The account can sign in again and its chat access is restored."
-                            confirmLabel="Lift ban"
-                            requireReason={{ label: "Reason" }}
-                            onConfirm={({ reason = "" }) => liftBan(reason)}
-                          />
-                        )}
-                      </span>
-                    </div>
+                    <ReportedAccount
+                      report={report}
+                      canModerateUsers={canModerateUsers}
+                      onChanged={refresh}
+                    />
                   ),
                   hint: [userRoleLabel(report.targetUser.role), targetState]
                     .filter(Boolean)
@@ -713,33 +806,11 @@ export function ReportDecision({ reportId }: Readonly<{ reportId: string }>) {
           )}
 
           {(report.supportCase || can("tickets.manage")) && (
-            <Section
-              variant="card"
-              title="Support case"
-              actions={
-                report.supportCase ? (
-                  <ReportCaseLink
-                    basePath={basePath}
-                    supportCase={report.supportCase}
-                  />
-                ) : (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setCaseDialogOpen(true)}
-                  >
-                    Open support case
-                  </Button>
-                )
-              }
-            >
-              <p className="text-sm text-muted-foreground">
-                {report.supportCase
-                  ? "Chat access, if needed, is requested on this case."
-                  : "No case yet. Open one to work this report with the reporter."}
-              </p>
-            </Section>
+            <SupportCaseSection
+              supportCase={report.supportCase}
+              basePath={basePath}
+              onOpenCase={() => setCaseDialogOpen(true)}
+            />
           )}
 
           <Section variant="card" title="History">
@@ -758,21 +829,11 @@ export function ReportDecision({ reportId }: Readonly<{ reportId: string }>) {
                 nextHref={nextHref}
               />
             ) : (
-              <div className="space-y-3">
-                <p className="text-sm text-muted-foreground">
-                  This report is resolved
-                  {report.resolvedAt
-                    ? `, ${formatDate(report.resolvedAt)}`
-                    : ""}
-                  .
-                </p>
-                {latestAction && <EnforcementSummary action={latestAction} />}
-                <Button variant="outline" size="sm" asChild>
-                  <Link href={nextHref}>
-                    {nextRow ? "Next open report" : "Back to reports"}
-                  </Link>
-                </Button>
-              </div>
+              <ResolvedDecision
+                report={report}
+                nextHref={nextHref}
+                hasNext={nextRow !== undefined}
+              />
             )}
           </Section>
         </div>
