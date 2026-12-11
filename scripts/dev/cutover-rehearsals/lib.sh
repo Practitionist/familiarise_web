@@ -88,6 +88,28 @@ reh_prisma_env() {
 # reh_prisma <args...>: the repo's pinned Prisma CLI, from the worktree root.
 reh_prisma() { (cd "$REH_ROOT" && node_modules/.bin/prisma "$@"); }
 
+# Where logs and result tables go.
+REH_OUT="${REH_OUT:-/tmp/fw-rehearsals}"
+mkdir -p "$REH_OUT"
+
+# reh_case <table-file> <label> <command...>: runs it from the worktree root, keeps the full output in
+# $REH_OUT/logs, and appends "| label | command | exit | message |" with the lines that carry the verdict.
+reh_case() {
+  local table="$1" label="$2"; shift 2
+  local log slug msg rc
+  mkdir -p "$REH_OUT/logs"
+  slug="$(echo "$label" | tr -c 'A-Za-z0-9\n' '_' | cut -c1-60)"
+  log="$REH_OUT/logs/$(basename "$table" .md)-$slug.log"
+  (cd "$REH_ROOT" && "$@") >"$log" 2>&1
+  rc=$?
+  msg="$(grep -E "^Error|P[0-9]{4}|::error|::warn|check-migrations:|migrate-gate:|Database schema|have not yet|have failed|failed to apply|DEPLOY PREVIEW|Can't reach|not empty|diverge|modified|No migration found|inert|ok —|ERROR:" "$log" |
+    sed -E 's/::error title=[^:]*:://; s/\|/\\|/g' | awk '!seen[$0]++' | head -4 | tr '\n' ' ' | cut -c1-330)"
+  printf '| %s | `%s` | %s | %s |\n' "$label" "$(echo "$*" | sed -E 's#node_modules/.bin/##g; s#postgresql://[^ ]*#<url>#g' | cut -c1-90)" "$rc" "${msg:-(no verdict line)}" >>"$table"
+  return 0
+}
+
+reh_case_header() { printf '| case | command | exit | message |\n|---|---|---|---|\n' >>"$1"; }
+
 # reh_row_counts <db>: "table count" for every public table, exact, sorted by name.
 reh_row_counts() {
   reh_psql "$1" -At -c "SELECT format('SELECT %L, count(*) FROM %I.%I', relname, 'public', relname) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r' ORDER BY relname" |
