@@ -112,6 +112,8 @@ schema, because now two columns exist and nobody knows which one is true.
 
 **A release into `prod` passes the live schema gate first.** The release cutter runs `npx --no-install tsx scripts/ci/check-db-schema-required.ts --live` (read-only) before opening the `prod` pull request and pastes its output into the body; GitHub Free allows no required check. When it fails by listing objects the live database lacks, the human runs the push preflight and push, never an agent; when it fails because it could not compare (a missing URL, a failed diff or catalog read), fix that cause and re-run instead. It ignores database-ahead objects and sidecar objects. The job is "Release schema gate" in `.github/workflows/db-live-drift.yml`; the current database-ahead list is in `references/this-repo.md`.
 
+**After `migrate deploy`, run `scripts/ci/check-db-sidecars.ts`; never trust "No pending migrations".** Run from a checkout without `prisma/migrations`, `migrate deploy` reports success on an empty database. A seed confirms the Supabase project ref, never the pooler host, which every project in a region shares (`seedTargetRefusal()`, planned until the open seed fix merges). Rehearsal 9 leaves tables and no `_prisma_migrations` row, so rebuild that project empty before `migrate deploy`. Detail: `docs/prisma/09-cutover-lessons.md`, lessons 3 to 5.
+
 ## Expand, contract and the `_contract` suffix
 
 An **expand** migration only adds (a table, a nullable column, an index, a relaxed
