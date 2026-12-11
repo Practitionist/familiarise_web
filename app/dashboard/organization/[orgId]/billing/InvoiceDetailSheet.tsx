@@ -34,7 +34,12 @@ import { ZonedDay } from "./ZonedDay";
 function InvoiceBody({
   orgId,
   invoice,
-}: Readonly<{ orgId: string; invoice: OrgInvoiceDetail }>) {
+  draftHeldBecause,
+}: Readonly<{
+  orgId: string;
+  invoice: OrgInvoiceDetail;
+  draftHeldBecause: string | null;
+}>) {
   const money = (paise: number) => formatCurrencyAmount(paise, "INR");
   const tax = invoice.igstPaise + invoice.cgstPaise + invoice.sgstPaise;
   // DRAFTs have no legal number yet; the PDF route refuses them.
@@ -57,6 +62,12 @@ function InvoiceBody({
           </Button>
         )}
       </div>
+
+      {invoice.status === "DRAFT" && draftHeldBecause && (
+        <p className="text-sm text-muted-foreground">
+          This invoice is on hold. {draftHeldBecause}
+        </p>
+      )}
 
       <KeyValueList
         items={[
@@ -172,10 +183,13 @@ function InvoiceBody({
 export function InvoiceDetailSheet({
   orgId,
   invoiceId,
+  draftHeldBecause,
   onClose,
 }: Readonly<{
   orgId: string;
   invoiceId: string | null;
+  /** Why a draft can't be issued yet; null when the address is not the reason. */
+  draftHeldBecause: string | null;
   onClose: () => void;
 }>) {
   const detail = useQuery({
@@ -195,7 +209,13 @@ export function InvoiceDetailSheet({
       />
     );
   } else {
-    body = <InvoiceBody orgId={orgId} invoice={detail.data} />;
+    body = (
+      <InvoiceBody
+        orgId={orgId}
+        invoice={detail.data}
+        draftHeldBecause={draftHeldBecause}
+      />
+    );
   }
 
   return (

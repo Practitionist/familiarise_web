@@ -41,6 +41,8 @@ An INVOICE-rail booking (or a `LICENSE × CHARGE_ORG` overage) accrues an `INVOI
 
 ## Purchase-order draw-down
 
+Issuing also needs the organisation's registered address: without one a rollup or licence invoice stays a `DRAFT`. Only an owner may write it (Settings › Billing, or the create wizard). Both forms and both routes validate with `schemas/registered-address.ts`, and `buyerAddressProblem` is the one check behind the refusal and the Billing page's "on hold" notice. Change the address rules only in those two places; never add a second address check in a route or a screen. Verify with `__tests__/enterprise/registered-address-form.test.tsx`.
+
 A `PurchaseOrder` gates an `OrganizationInvoice` by tracking `remainingAmountPaise`: an invoice cannot be issued against a purchase order whose remaining balance is insufficient, and each issued invoice decrements the balance in the same currency as the order. Both the manual invoice route and the monthly rollup draw through one CAS helper (`lib/payments/billing/purchase-order-draw.ts`); the rollup picks the oldest unexpired active order that covers the total and records an operator event when an organisation that requires a purchase order has none that covers it. An organisation with `requiresPO` gets a 409 `PO_REQUIRED` when it raises an invoice or signs a contract without one. This is a spending-cap mechanism layered on top of the INVOICE rail, not a fifth funding rail of its own.
 
 Whatever ends an invoice so its bookings are billed again goes through `releaseInvoiceBookings`: it also takes off each booking the overage base a member paid after issue, which only that invoice's credit note recorded.

@@ -34,6 +34,7 @@ The cutover rebuilds and reseeds the database, so none of this needs a backfill:
 - **The usage-ledger CHECK is the product form, not `SIGN(price) IN (0, SIGN(engagements))`.** A credit-pool refund that lands after the sale's engagements are spent appends a row with zero engagements and a negative price (`reverseBookingUtilization`, the `paiseOnly` branch), and the spec's form would refuse that refund. The product form still refuses a price that moves against its engagement count.
 - **A never-issued invoice prints no PDF.** The PDF route refuses any invoice without `issuedAt` (a draft, or a draft later cancelled) with `INVOICE_NOT_ISSUED`, because it has no snapshot to print.
 - **The address fields are owner-only on the PATCH**, like `gstin` and the other tax fields: they are in no role's allow-list below `settings.ownerFields`.
+- **Two screens collect the address.** Settings › Billing has a "Registered address" card that an owner can save and a billing admin can only read, and the create-organisation wizard asks for it on its Billing step, where it is optional. Both send the fields that `schemas/registered-address.ts` validates on the routes too. The form asks for an Indian address (with the GST state, unless a GSTIN already fixes it) when the organisation is billed in India and for a foreign one otherwise, so it can't produce the mismatch that `ORG_ADDRESS_COUNTRY_MISMATCH` refuses. The Billing page says when a missing address holds the organisation's invoices. Pinned by `__tests__/enterprise/registered-address-form.test.tsx`.
 - **The tax heads come from the same read as the copied parties, and are checked again at issue.** The licence-subscription job derives GST inside its transaction from the snapshot's state and GSTIN, and the rollup and `createOrgInvoice` pass the snapshot's state. The issue step recomputes the heads from the issue-day snapshot before posting (see "Place of supply at issue" below).
 - **The invoice export route is unchanged.** It prints no party, so it reads none of the new columns.
 
@@ -116,7 +117,6 @@ The owner accepted calls 1 to 6 and 8 as built and changed call 7.
 ## Not decided here
 
 - The e-invoice go-live date and the turnover threshold behind it are with the owner's chartered accountant (owner call 9). No flag gates the columns.
-- The address collection form is a follow-up for the enterprise session; until it ships, the PATCH is the only writer.
 - `Payment.paymentMethod` as an enum (with `BANK_TRANSFER`) and `RunOutcome` are accepted items AC-A1 and AC-A8, built by the types-and-enums pull request. The `bank_transfer` mapping already happens: `gatewayPaymentMethod` upper-cases Razorpay's `bank_transfer`, and seed `8b` writes only upper-case values.
 
 ## Deprecated & Superseded Approaches

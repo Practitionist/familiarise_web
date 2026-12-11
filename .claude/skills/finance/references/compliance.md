@@ -61,7 +61,7 @@ Document dates follow the same rule. Every date an invoice or credit note shows 
 
 ## One legal identity on every document
 
-The supplier is Practitionist (OPC) Private Limited, Haryana. `lib/company.ts` holds the legal name, CIN and registered office (`COMPANY_INFO`, `REGISTERED_OFFICE`), and `getPlatformSupplier()` (tax invoices and credit notes), the IRP uploader's `SellerDtls` and the public pages all read it. Only the GSTIN and the LUT are deployment config. Never hardcode an entity name or address in a renderer or job.
+The supplier is Practitionist (OPC) Private Limited, Haryana. `lib/company.ts` holds the legal name, CIN and registered office (`COMPANY_INFO`, `REGISTERED_OFFICE`), and `getPlatformSupplier()` (tax invoices and credit notes), the IRP uploader's `SellerDtls` and the public pages all read it. Only the GSTIN and the LUT are deployment config. Never hardcode an entity name or address in a renderer or job. The buyer on an organisation invoice is the organisation's registered address, copied at issue; an owner enters it on Settings › Billing (`schemas/registered-address.ts`).
 
 ## The outward register, not an in-app GSTR builder
 
