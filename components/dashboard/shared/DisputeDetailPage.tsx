@@ -37,14 +37,6 @@ import { humanizeEnum } from "@/lib/ui/tone";
 import { OperatorTime } from "@/lib/time/operator-time";
 import type { DisputeDetails } from "@/types/disputes";
 
-/** #1771 K-7 — a Razorpay draft sits in `evidence` with no submission stamp. */
-const isRazorpayDraft = (d: {
-  evidence?: unknown;
-  evidenceSubmittedAt?: string | null;
-}) =>
-  !d.evidenceSubmittedAt &&
-  (d.evidence as { action?: unknown } | null)?.action === "draft";
-
 const getDaysUntilDue = (dueAt: string | null) => {
   if (!dueAt) return null;
   const now = new Date();
