@@ -34,8 +34,11 @@ export const REGISTERED_ADDRESS_PATCH_FIELDS = {
     .optional(),
 };
 
+// Read the code from here: zod takes `message` off the params object it is given.
+const ADDRESS_INCOMPLETE = "ADDRESS_INCOMPLETE";
+
 export const REGISTERED_ADDRESS_INCOMPLETE = {
-  message: "ADDRESS_INCOMPLETE",
+  message: ADDRESS_INCOMPLETE,
   path: ["registeredAddressLine1"],
 };
 
@@ -138,7 +141,7 @@ export function registeredAddressIssue(
   form: RegisteredAddressForm,
 ): string | null {
   const body = registeredAddressBody(form);
-  if (!body) return REGISTERED_ADDRESS_INCOMPLETE.message;
+  if (!body) return ADDRESS_INCOMPLETE;
   const parsed = RegisteredAddressSchema.safeParse(body);
   return parsed.success ? null : parsed.error.issues[0].message;
 }
