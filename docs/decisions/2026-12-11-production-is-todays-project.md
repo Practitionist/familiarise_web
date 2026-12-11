@@ -20,6 +20,8 @@ The earlier decision made production a new project. That meant a new set of conn
 4. **The wipe is the point of no return.** Before it, nothing in production has changed. After it, the way back is restoring the proven backup and redeploying the previous build.
 5. **Production loads only the reference data it needs**, which the owner picks. It never receives the synthetic seed.
 
+6. **The whole site is fenced at the host from before the final backup until Gate 1 has passed.** Netlify's basic password on all deploys, the paused job fleet, the Data API off, the mobile backend stopped and a read-only check that no other session is connected before the dump. The steps, and which vendor webhooks fail meanwhile, are in "The production fence" of `.claude/skills/schema/references/runbook-cutover.md`.
+
 ## Consequences
 
 - **Easier.** Production keeps its project, so its connection strings, API keys and storage buckets do not change. The Netlify production context, the vendor settings that name the project and the mobile backend's database URL stay as they are. The dev contexts change instead, and dev is test data. Both projects end on Postgres 17, so dev rehearses production's engine.
@@ -29,6 +31,8 @@ The earlier decision made production a new project. That meant a new set of conn
 
 ## Alternatives rejected
 
+- **Fencing with the application's own maintenance mode.** `lib/maintenance-edge.ts` lets `/api/auth/` through even when OFFLINE, so a sign-up still writes; removing that exemption would lock the administrators out too. The maintenance window is a row in the database that the wipe deletes, and an old production deploy's permanent URL keeps its own copy of the rules.
+- **A password on non-production deploys only, or on the production domain only.** The first leaves production open, and the second leaves the permanent URLs of earlier production deploys, whose functions reach the same database.
 - **A new production project.** The previous plan. It changes every production connection string, API key and bucket, adds a second set of production vendor settings to keep in step, and leaves dev (today's project) on Postgres 15 while production runs 17.
 - **Wipe today's project to become dev.** Today's project would stay on Postgres 15 and `familiarise-e2e`, or another new project, would become production. Dev would then not run the engine production runs, so a rehearsal on dev would prove less about production, and production would still need new keys.
 - **Supabase branching.** A persistent branch costs about $0.01344 per branch-hour, which is about $9.81 for a 730-hour month, and the Spend Cap and compute credits do not cover it. A GitHub-connected branch builds its schema from repository migrations, which this repository does not have until the cutover, and a dashboard-created branch is in public alpha. The two-project plan costs about the same and works today. Revisit branching after the cutover, because it then also gives per-pull-request databases.
