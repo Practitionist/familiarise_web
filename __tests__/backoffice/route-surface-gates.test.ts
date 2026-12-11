@@ -172,6 +172,7 @@ import { GET as systemEventsGet } from "../../app/api/admin/system-events/route"
 import { GET as newsletterGet } from "../../app/api/admin/newsletter/route";
 import { POST as broadcastPost } from "../../app/api/admin/newsletter/broadcast/route";
 import { GET as organizationsGet } from "../../app/api/admin/organizations/route";
+import { GET as organizationSectionGet } from "../../app/api/admin/organizations/[orgId]/sections/[section]/route";
 import { GET as documentsGet } from "../../app/api/admin/documents/route";
 import { GET as usersGet } from "../../app/api/admin/users/route";
 import { GET as verificationsGet } from "../../app/api/admin/verification/route";
@@ -202,6 +203,7 @@ import { PATCH as discountCodePatch } from "../../app/api/admin/discount-codes/[
 import { GET as announcementsManageGet } from "../../app/api/announcements/manage/route";
 
 const APPOINTMENT_ID = "3b0a1b7c-42cd-465e-8b4d-8dccba7f8820";
+const ORG_ID = "cm3k2j1x80000abcd1234efgh";
 
 const floorPatch = () =>
   trialPricingPatch(
@@ -385,6 +387,15 @@ const routes: Array<
     "GET /api/admin/organizations",
     "organizations.manage",
     () => organizationsGet(get("/api/admin/organizations")),
+  ],
+  [
+    "GET /api/admin/organizations/[orgId]/sections/[section]",
+    "organizations.manage",
+    () =>
+      organizationSectionGet(
+        get(`/api/admin/organizations/${ORG_ID}/sections/members`),
+        { params: Promise.resolve({ orgId: ORG_ID, section: "members" }) },
+      ),
   ],
   [
     "GET /api/admin/documents",

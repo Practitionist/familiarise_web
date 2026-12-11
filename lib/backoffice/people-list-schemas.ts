@@ -21,6 +21,7 @@ import {
   ACCOUNT_STATES,
   type AccountState,
 } from "@/lib/backoffice/account-status";
+import { ORG_NEEDS_ACTION_REASONS } from "@/lib/labels/backoffice-labels";
 
 const pageMeta = z.object({
   total: z.number().int().nonnegative(),
@@ -105,21 +106,55 @@ export const verificationQueuePageSchema = z.object({
 });
 export type VerificationQueuePage = z.infer<typeof verificationQueuePageSchema>;
 
+const pendingSsoProviderSchema = z.object({
+  providerId: z.string(),
+  issuer: z.string(),
+  domains: z.array(z.string()),
+});
+export type PendingSsoProvider = z.infer<typeof pendingSsoProviderSchema>;
+
 export const organizationListItemSchema = z.object({
   id: z.string(),
   name: z.string(),
   slug: z.string(),
   status: z.nativeEnum(OrgStatus),
-  canSponsor: z.boolean(),
-  canHost: z.boolean(),
   billingEmail: z.string().nullable(),
   createdAt: z.string(),
   billingAccount: z
-    .object({ id: z.string(), fundingSource: z.nativeEnum(FundingSource) })
+    .object({
+      id: z.string(),
+      fundingSource: z.nativeEnum(FundingSource),
+      currency: z.string(),
+      /** Null when the account has never held a wallet balance. */
+      walletBalancePaise: z.number().int().nullable(),
+    })
     .nullable(),
-  _count: z.object({ memberships: z.number(), contracts: z.number() }),
+  /** The longest-standing active owner; null when the organisation has none. */
+  owner: z
+    .object({
+      id: z.string(),
+      name: z.string().nullable(),
+      email: z.string().nullable(),
+    })
+    .nullable(),
+  /** When the organisation's latest booking was made; null when it has none. */
+  lastBookingAt: z.string().nullable(),
+  /** Also waiting on the Verification page. */
+  awaitingVerification: z.boolean(),
+  _count: z.object({ memberships: z.number() }),
+  /** Why the organisation waits on an operator; null outside the Needs action view. */
+  needsAction: z
+    .object({
+      reasons: z.array(z.enum(ORG_NEEDS_ACTION_REASONS)),
+      pendingSso: z.array(pendingSsoProviderSchema),
+      overdueInvoices: z.number().int().nonnegative(),
+    })
+    .nullable(),
 });
 export type OrganizationListItem = z.infer<typeof organizationListItemSchema>;
+export type OrganizationListItemInput = z.input<
+  typeof organizationListItemSchema
+>;
 
 export const organizationListPageSchema = z.object({
   data: z.array(organizationListItemSchema),
@@ -176,6 +211,9 @@ export const broadcastResultSchema = z.object({
   total: z.number(),
 });
 
+const leadCount = z.number().int().nonnegative();
+
+/** One page of `GET /api/admin/leads`, with how many leads each status holds under the same search. */
 export const leadPageSchema = z.object({
   leads: z.array(
     z.object({
@@ -191,7 +229,14 @@ export const leadPageSchema = z.object({
       createdAt: z.string(),
     }),
   ),
-  nextCursor: z.string().nullable(),
+  counts: z.object({
+    NEW: leadCount,
+    CONTACTED: leadCount,
+    QUALIFIED: leadCount,
+    CLOSED_WON: leadCount,
+    CLOSED_LOST: leadCount,
+  }),
+  pagination: pageMeta,
 });
 export type LeadRow = z.infer<typeof leadPageSchema>["leads"][number];
 

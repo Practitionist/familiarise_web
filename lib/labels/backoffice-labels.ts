@@ -187,3 +187,34 @@ export const LEAD_STATUS: Record<LeadStatus, ToneLabel> = {
 };
 export const leadStatus = (v: string | null | undefined) =>
   resolve(LEAD_STATUS, v);
+
+/** The contact-form categories that open a lead, as `Lead.sourceCategory` stores them. */
+export const LEAD_SOURCES = ["enterprise", "team-training"] as const;
+export type LeadSource = (typeof LEAD_SOURCES)[number];
+
+export const LEAD_SOURCE_LABEL: Record<LeadSource, string> = {
+  enterprise: "Enterprise demo",
+  "team-training": "Team training",
+};
+
+const isLeadSource = (value: string): value is LeadSource =>
+  LEAD_SOURCES.some((source) => source === value);
+
+/** A lead's source in words; a value no form writes reads as "Other". */
+export const leadSourceLabel = (value: string): string =>
+  isLeadSource(value) ? LEAD_SOURCE_LABEL[value] : "Other";
+
+/** Why an organisation waits on an operator, as the Needs action list sends it. */
+export const ORG_NEEDS_ACTION_REASONS = [
+  "SSO_APPROVAL",
+  "WALLET_FROZEN",
+  "INVOICE_OVERDUE",
+] as const;
+export type OrgNeedsActionReason = (typeof ORG_NEEDS_ACTION_REASONS)[number];
+
+export const ORG_NEEDS_ACTION_REASON: Record<OrgNeedsActionReason, ToneLabel> =
+  {
+    SSO_APPROVAL: { label: "SSO approval pending", tone: "warning" },
+    WALLET_FROZEN: { label: "Wallet frozen", tone: "critical" },
+    INVOICE_OVERDUE: { label: "Invoice overdue", tone: "critical" },
+  };

@@ -132,7 +132,6 @@ describe("buildBackofficeNav", () => {
       "appointments",
       "recordings",
       "newsletter",
-      "leads",
       "users",
       // Each money section is its own item at its /money/<key> URL.
       "money/payments",
@@ -187,7 +186,6 @@ describe("buildBackofficeNav", () => {
     expect(paths("Customers")).toEqual([
       "users",
       "organizations",
-      "leads",
       "appointments",
       "recordings",
     ]);
@@ -253,9 +251,21 @@ describe("buildBackofficeNav", () => {
     }
   });
 
-  it("counts 25 items for an admin and 16 for staff", () => {
-    expect(flatten(nav("admin"))).toHaveLength(25);
+  it("counts 24 items for an admin and 16 for staff", () => {
+    expect(flatten(nav("admin"))).toHaveLength(24);
     expect(flatten(nav("staff"))).toHaveLength(16);
+  });
+
+  it("has no Leads item: the lead pipeline is a tab of Organizations", () => {
+    for (const tree of ["admin", "staff"] as const) {
+      expect(flatten(nav(tree))).not.toContain("leads");
+    }
+    expect(flatten(nav("admin"))).toContain("organizations");
+    expect(
+      existsSync(
+        join(process.cwd(), "app/dashboard/(backoffice)/[tree]/leads"),
+      ),
+    ).toBe(false);
   });
 
   it("has no Collaborations item: an expert's collaborations are on their User 360 page", () => {

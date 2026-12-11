@@ -1,59 +1,79 @@
 /**
  * GET /api/admin/organizations
  *
- * Platform-admin view of all organizations — filterable by status,
- * searchable by name/email. Used by the admin org management page to
- * surface PENDING_VERIFICATION orgs for review and allow admins to
- * verify, suspend, or reactivate without needing DB access.
+ * The back-office organisation list: every organisation, the ones waiting on
+ * an operator (`view=needs-action`), or the verification queue
+ * (`queue=verification`), filtered by status and searched by name, slug,
+ * billing email, claimed domain, GSTIN and owner email.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import prisma from "@/lib/prisma";
-import type { Prisma } from "@prisma/client";
-import { requireBackofficeSurface } from "@/lib/auth-helpers";
-import { OrgStatus } from "@prisma/client";
-import { readPageParams } from "@/lib/backoffice/list-paging";
-import { ORG_AWAITING_VERIFICATION_WHERE } from "@/lib/backoffice/queue-predicates";
+import { OrgStatus, type Prisma } from "@prisma/client";
 
-const OrgStatusSchema = z.nativeEnum(OrgStatus).optional();
+import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import { readPageParams } from "@/lib/backoffice/list-paging";
+import {
+  ORG_LIST_SELECT,
+  orgNeedsActionWhere,
+  orgSearchWhere,
+  toOrgListItem,
+} from "@/lib/backoffice/org-list";
+import { ORG_AWAITING_VERIFICATION_WHERE } from "@/lib/backoffice/queue-predicates";
+import { frozenWalletAccountIds } from "@/lib/payments/wallet-freeze";
+import prisma from "@/lib/prisma";
+
+const statusSchema = z.nativeEnum(OrgStatus).optional();
+
+interface ListView {
+  status: OrgStatus | undefined;
+  /** The Verification page's Organizations tab and its nav badge. */
+  verificationQueue: boolean;
+  /** Set for the Needs action view: the billing accounts whose wallet is frozen. */
+  frozenBillingAccountIds: readonly string[] | null;
+}
+
+/** The view's own filter: one queue, or the status the operator picked. */
+function viewWhere(view: ListView): Prisma.OrganizationWhereInput {
+  if (view.verificationQueue) return ORG_AWAITING_VERIFICATION_WHERE;
+  const status = view.status ? { status: view.status } : {};
+  if (!view.frozenBillingAccountIds) return status;
+  return { ...status, ...orgNeedsActionWhere(view.frozenBillingAccountIds) };
+}
 
 export async function GET(req: NextRequest) {
   const auth = await requireBackofficeSurface("organizations.manage");
   if (auth.error) return auth.error;
 
   const url = new URL(req.url);
-  const search = url.searchParams.get("search")?.trim() ?? "";
-  const { page, limit, skip } = readPageParams(url.searchParams, 25);
-  const statusFilter = OrgStatusSchema.safeParse(
+  const status = statusSchema.safeParse(
     url.searchParams.get("status") ?? undefined,
   );
-  if (!statusFilter.success) {
+  if (!status.success) {
     return NextResponse.json(
       { error: "Unknown organization status", code: "INVALID_STATUS" },
       { status: 400 },
     );
   }
-
-  // #1527 — `queue=verification` is the Verification page's Organizations
-  // tab and its nav badge: the same predicate.
   const verificationQueue = url.searchParams.get("queue") === "verification";
+  const needsAction =
+    !verificationQueue && url.searchParams.get("view") === "needs-action";
+  const search = url.searchParams.get("search")?.trim() ?? "";
+  const { page, limit, skip } = readPageParams(url.searchParams, 25);
+
+  // Only the Needs action view names a frozen wallet, so only it reads the freezes.
+  const frozenBillingAccountIds = needsAction
+    ? await frozenWalletAccountIds(prisma)
+    : null;
   const where: Prisma.OrganizationWhereInput = {
-    ...(verificationQueue ? ORG_AWAITING_VERIFICATION_WHERE : {}),
-    ...(!verificationQueue && statusFilter.data
-      ? { status: statusFilter.data }
-      : {}),
-    ...(search
-      ? {
-          OR: [
-            { name: { contains: search, mode: "insensitive" as const } },
-            {
-              billingEmail: { contains: search, mode: "insensitive" as const },
-            },
-            { slug: { contains: search, mode: "insensitive" as const } },
-          ],
-        }
-      : {}),
+    AND: [
+      viewWhere({
+        status: status.data,
+        verificationQueue,
+        frozenBillingAccountIds,
+      }),
+      ...(search ? [orgSearchWhere(search)] : []),
+    ],
   };
 
   const [total, organizations] = await Promise.all([
@@ -61,33 +81,16 @@ export async function GET(req: NextRequest) {
     prisma.organization.findMany({
       relationLoadStrategy: "join",
       where,
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        status: true,
-        canSponsor: true,
-        canHost: true,
-        billingEmail: true,
-        createdAt: true,
-        billingAccount: {
-          select: { id: true, fundingSource: true },
-        },
-        _count: {
-          select: {
-            memberships: true,
-            contracts: true,
-          },
-        },
-      },
+      select: ORG_LIST_SELECT,
       orderBy: [{ status: "asc" }, { createdAt: "desc" }, { id: "asc" }],
       skip,
       take: limit,
     }),
   ]);
 
+  const frozen = frozenBillingAccountIds && new Set(frozenBillingAccountIds);
   return NextResponse.json({
-    data: organizations,
+    data: organizations.map((row) => toOrgListItem(row, frozen)),
     pagination: { total, page, limit, pages: Math.ceil(total / limit) },
   });
 }

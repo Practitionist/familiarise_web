@@ -31,7 +31,10 @@ jest.mock("../../lib/api/after-safe", () => ({
 
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import { withOpsAction } from "../../lib/backoffice/ops-action-log";
+import {
+  NO_REASON_GIVEN,
+  withOpsAction,
+} from "../../lib/backoffice/ops-action-log";
 
 const door = withOpsAction(
   "appointments.manage",
@@ -81,6 +84,155 @@ it("refuses a door without a reason and writes nothing", async () => {
   const res = await post({ classId: "cls_1", reason: "ok" });
   expect(res.status).toBe(400);
   expect(create).not.toHaveBeenCalled();
+});
+
+it("refuses a body with no reason at all, with the reason's own message, before the door runs", async () => {
+  const res = await post({ classId: "cls_1" });
+  expect(res.status).toBe(400);
+  await expect(res.json()).resolves.toEqual({
+    error: "Give a reason of at least 5 characters.",
+    code: "INVALID_BODY",
+  });
+  expect(create).not.toHaveBeenCalled();
+});
+
+describe("reasonRequired", () => {
+  const ran = jest.fn();
+  const asked = jest.fn();
+  const optional = withOpsAction(
+    "appointments.manage",
+    "class.note",
+    { classId: z.string(), final: z.boolean() },
+    {
+      mode: "tx",
+      run: async (_tx, ctx) => {
+        ran(ctx.body);
+        return {
+          target: { kind: "Class", id: ctx.body.classId },
+          response: { ok: true },
+        };
+      },
+    },
+    {
+      reasonRequired: (body) => {
+        asked(body);
+        return body.final;
+      },
+    },
+  );
+  const send = (body: unknown) =>
+    optional(
+      new NextRequest("https://x.test/api", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+      { params: Promise.resolve({} as never) },
+    );
+  const REFUSED = {
+    error: "Give a reason of at least 5 characters.",
+    code: "INVALID_BODY",
+  };
+
+  beforeEach(() => {
+    ran.mockClear();
+    asked.mockClear();
+  });
+
+  it("the constant is a reason the column and its readers accept", () => {
+    expect(NO_REASON_GIVEN).toBe("No reason given");
+    expect(NO_REASON_GIVEN.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it("logs the fixed reason when the body needs none and sends none", async () => {
+    const res = await send({ classId: "cls_1", final: false });
+    expect(res.status).toBe(200);
+    expect(asked).toHaveBeenCalledWith({ classId: "cls_1", final: false });
+    // The door sees the same reason the row stores.
+    expect(ran).toHaveBeenCalledWith({
+      classId: "cls_1",
+      final: false,
+      reason: NO_REASON_GIVEN,
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][0]).toMatchObject({
+      data: {
+        actorUserId: "staff_1",
+        actorRole: "STAFF",
+        surface: "appointments.manage",
+        action: "class.note",
+        targetKind: "Class",
+        targetId: "cls_1",
+        reason: "No reason given",
+      },
+    });
+  });
+
+  it("still refuses a missing reason when the body needs one", async () => {
+    const res = await send({ classId: "cls_1", final: true });
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual(REFUSED);
+    expect(ran).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("keeps a reason that is sent, as typed and trimmed, on either branch", async () => {
+    for (const final of [false, true]) {
+      create.mockClear();
+      const res = await send({
+        classId: "cls_1",
+        final,
+        reason: "  learner asked twice  ",
+      });
+      expect(res.status).toBe(200);
+      expect(create.mock.calls[0][0]).toMatchObject({
+        data: { reason: "learner asked twice" },
+      });
+    }
+  });
+
+  it.each([
+    ["too short", "ok"],
+    ["empty", ""],
+    ["blank once trimmed", "       "],
+    ["null", null],
+    ["a number", 12345],
+  ])(
+    "cannot turn a reason that is sent but %s into an accepted one",
+    async (_case, reason) => {
+      for (const final of [false, true]) {
+        const res = await send({ classId: "cls_1", final, reason });
+        expect(res.status).toBe(400);
+        await expect(res.json()).resolves.toEqual(REFUSED);
+      }
+      // A reason that is sent is judged by the schema alone.
+      expect(asked).not.toHaveBeenCalled();
+      expect(ran).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses a body the door's own shape rejects, without asking whether it needs a reason", async () => {
+    const res = await send({ classId: "cls_1" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe("INVALID_BODY");
+    expect(asked).not.toHaveBeenCalled();
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body that is not an object", async () => {
+    for (const body of [null, [], "text"]) {
+      const res = await send(body);
+      expect(res.status).toBe(400);
+    }
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it("a door without the option never gains the fixed reason", async () => {
+    const res = await post({ classId: "cls_1" });
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual(REFUSED);
+    expect(create).not.toHaveBeenCalled();
+  });
 });
 
 describe("afterCommit", () => {

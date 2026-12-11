@@ -4,6 +4,7 @@
  * Status transition on the enterprise pipeline, one audited `lead.transition`
  * row per move. The prior status is read in the transaction and the write is
  * CAS on it, so two operators cannot double-advance past each other (409).
+ * Only a move to CLOSED_LOST must say why; a reason sent with any move is kept.
  *
  * Allowed flow (authoritative): NEW → CONTACTED → QUALIFIED → CLOSED_WON |
  * CLOSED_LOST. NEW and CONTACTED may also be lost directly. QUALIFIED cannot
@@ -68,6 +69,7 @@ const transition = withOpsAction(
       };
     },
   },
+  { reasonRequired: (body) => body.status === LeadStatus.CLOSED_LOST },
 );
 
 export async function PATCH(

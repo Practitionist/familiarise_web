@@ -24,7 +24,6 @@ import {
   Users,
   Video,
   Wrench,
-  Target,
 } from "lucide-react";
 import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
 import {
@@ -164,16 +163,11 @@ function groupSpecs(): NavGroupSpec[] {
       items: [
         { name: "Users", icon: Users, path: "users", surface: "users.read" },
         {
+          // Every organisation, the ones waiting on an operator, and the lead pipeline, one tab each.
           name: "Organizations",
           icon: Building2,
           path: "organizations",
           surface: "organizations.manage",
-        },
-        {
-          name: "Leads",
-          icon: Target,
-          path: "leads",
-          surface: "leads.manage",
         },
         {
           name: "Appointments",

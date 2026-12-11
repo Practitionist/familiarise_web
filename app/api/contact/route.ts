@@ -37,6 +37,7 @@ import {
   DEMO_USE_CASE_VALUES,
 } from "@/app/enterprise/demo/constants";
 import { newId } from "@/lib/ids/new-id";
+import { LEAD_SOURCES } from "@/lib/labels/backoffice-labels";
 
 const CATEGORY_SET = new Set<string>(INQUIRY_CATEGORIES.map((c) => c.value));
 
@@ -73,7 +74,7 @@ const ContactBodySchema = z.object({
 
 type ContactBody = z.infer<typeof ContactBodySchema>;
 
-const LEAD_CATEGORIES = new Set(["enterprise", "team-training"]);
+const LEAD_CATEGORIES = new Set<string>(LEAD_SOURCES);
 
 /** The demo form's structured answers, appended so staff see them in the lead and the email. */
 function messageWithDemoDetails(data: ContactBody): string {
