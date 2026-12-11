@@ -223,7 +223,7 @@ describe("RazorpayX payouts client (lib/payments/payouts/razorpay-payouts.ts)", 
     expect(thrown.code).toBe("RAZORPAYX_TEST_KEYS_IN_LIVE_MODE");
   });
 
-  it("ENABLE_LIVE_PAYOUTS=true + test key arriving via the RAZORPAY_KEY_ID fallback → throws too", () => {
+  it("ENABLE_LIVE_PAYOUTS=true never falls back to the collection key, test or live", () => {
     process.env.ENABLE_LIVE_PAYOUTS = "true";
     seedPayoutCreds("fallback");
 
@@ -231,9 +231,8 @@ describe("RazorpayX payouts client (lib/payments/payouts/razorpay-payouts.ts)", 
       requirePayoutsFactory().getRazorpayPayoutsService(),
     );
 
-    expect(thrown.message).toMatch(/falling back to RAZORPAY_KEY_ID/);
-    expect(thrown.message).toMatch(/rzp_test_via_fallback/);
-    expect(thrown.code).toBe("RAZORPAYX_TEST_KEYS_IN_LIVE_MODE");
+    expect(thrown.message).toMatch(/RAZORPAYX_KEY_ID/);
+    expect(thrown.code).toBe("RAZORPAYX_LIVE_SETTINGS_MISSING");
   });
 
   it("flag off + test key → constructs fine (dev/preview/sandbox-smoke posture)", () => {

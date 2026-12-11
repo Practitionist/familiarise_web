@@ -53,7 +53,6 @@ interface QuoteFreshnessInput {
   paymentStatus: PaymentStatus;
   amountPaise: number;
   originalAmountPaise: number;
-  buyerCountry: string | null;
   /** The held order's take that funded promo: 0 on a host-org sale. */
   promoFeeBps: number;
   welcomeDiscountPaise: number | null;
@@ -154,7 +153,6 @@ async function resolveQuoteFreshness(input: QuoteFreshnessInput): Promise<{
   }
   const rederived = await deriveCheckoutAmount({
     basePaise: input.originalAmountPaise,
-    buyerCountry: input.buyerCountry ?? "IN",
     gstRegime,
     serviceType: input.appointmentType
       ? appointmentTypeToServiceType(input.appointmentType)
@@ -189,7 +187,6 @@ export async function readPendingCheckout(args: {
       amountPaise: true,
       originalAmountPaise: true,
       taxAmountPaise: true,
-      buyerCountry: true,
       platformFeeBps: true,
       hostOrganizationId: true,
       welcomeDiscountPaise: true,
@@ -264,7 +261,6 @@ export async function readPendingCheckout(args: {
     paymentStatus: payment.paymentStatus,
     amountPaise: payment.amountPaise,
     originalAmountPaise: payment.originalAmountPaise,
-    buyerCountry: payment.buyerCountry,
     promoFeeBps: payment.hostOrganizationId ? 0 : (payment.platformFeeBps ?? 0),
     welcomeDiscountPaise: payment.welcomeDiscountPaise,
     userId: payment.user.id,

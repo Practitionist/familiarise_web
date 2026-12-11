@@ -4,6 +4,7 @@ import { after } from "next/server";
 import crypto from "node:crypto";
 import { logWebhookEvent, isDbHealthy } from "../utils";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
+import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import { readRazorpayIngress } from "../../../../schemas/webhooks/razorpay";
 import { processRazorpayWebhookEvent } from "../razorpay-dispatch";
 import {
@@ -54,9 +55,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Payload too large" }, { status: 413 });
   }
 
-  const matchedRole = signature
-    ? matchRazorpayWebhookSecret(body, signature, paymentSecrets)
-    : null;
+  const isPossiblyRazorpayXEvent = signature ? isPayoutEventName(body) : false;
+  // With live payouts on, only the RazorpayX secret speaks for a payout.
+  const matchedRole =
+    signature && !(ENABLE_LIVE_PAYOUTS && isPossiblyRazorpayXEvent)
+      ? matchRazorpayWebhookSecret(body, signature, paymentSecrets)
+      : null;
 
   if (matchedRole === "previous") {
     await recordSystemEvent({
@@ -69,9 +73,6 @@ export async function POST(req: NextRequest) {
   }
 
   if (!matchedRole) {
-    const isPossiblyRazorpayXEvent = signature
-      ? isPayoutEventName(body)
-      : false;
     const razorpayXSecrets = isPossiblyRazorpayXEvent
       ? resolveRazorpayXSecrets().filter(
           (xCandidate) =>

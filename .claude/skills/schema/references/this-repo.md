@@ -141,6 +141,12 @@ on the history-built database: row-level security on every table with no
 policy, the Data API roles holding no grant, both exclusion constraints
 refusing an overlap, `btree_gist` in `extensions`, and every function pinned.
 
+Seeding is guarded. `prisma/seed.ts` exits non-zero unless
+`SEED_TARGET_CONFIRM` names the database it is about to write (`prisma/seedFiles/seed-target.ts`):
+on Supabase the project ref, because one pooler host such as `aws-1-ap-south-1.pooler.supabase.com`
+serves many projects, so confirming a host would not tell dev from production; elsewhere the host.
+It refuses the production project whatever is confirmed, and it never prints the URL.
+
 ## Delete rules
 
 A relation that holds evidence (an audit trail, a refund obligation, an invoice

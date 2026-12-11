@@ -376,16 +376,22 @@ it("a Redis outage when the operator publishes refuses the transition, so window
   ).rejects.toThrow();
   expect(mockActive()).toBeNull();
 
-  // Jobs follow the unchanged window; the edge marks the state unreadable, which
-  // keeps the money and booking writes closed for the length of the outage.
+  // Jobs follow the unchanged window. The edge follows its last confirmed read for a minute, then
+  // marks the state unreadable, which closes the money and booking writes until Redis answers.
   expect(await phasesAt(T0 + BOUND_MS, edges, nodes)).toEqual([
+    "OFF",
+    "OFF",
+    "OFF",
+    "OFF",
+  ]);
+  expect(await phasesAt(T0 + 60_000, edges, nodes)).toEqual([
     "OFF?",
     "OFF?",
     "OFF",
     "OFF",
   ]);
   mockRedisDown.value = false;
-  expect(await phasesAt(T0 + 2 * BOUND_MS, edges, nodes)).toEqual([
+  expect(await phasesAt(T0 + 60_000 + BOUND_MS, edges, nodes)).toEqual([
     "OFF",
     "OFF",
     "OFF",

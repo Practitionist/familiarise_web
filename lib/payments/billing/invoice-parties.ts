@@ -13,6 +13,7 @@ import {
   type GstBreakdown,
   orgBuyerCountry,
 } from "@/lib/compliance/gst";
+import { countryName } from "@/lib/compliance/iso-countries";
 import { numericStateCode } from "@/lib/compliance/state-codes";
 import { getPlatformSupplier, type PlatformSupplier } from "@/lib/pdf/supplier";
 import type { Tx } from "@/lib/prisma";
@@ -123,15 +124,32 @@ function buyerAddressCountryAgrees(
   return (parties.buyerCountryCode === "IN") === (buyerCountry === "IN");
 }
 
+/** PURE. Why the buyer's address blocks issuing an invoice, or null when it does not. */
+export function buyerAddressProblem(
+  parties: InvoiceParties,
+  buyerCountry: "IN" | "US",
+): { code: string; message: string } | null {
+  if (!buyerAddressWhole(parties)) {
+    return {
+      code: ORG_ADDRESS_REQUIRED,
+      message: ORG_ADDRESS_REQUIRED_MESSAGE,
+    };
+  }
+  if (!buyerAddressCountryAgrees(parties, buyerCountry)) {
+    return {
+      code: ORG_ADDRESS_COUNTRY_MISMATCH,
+      message: ORG_ADDRESS_COUNTRY_MISMATCH_MESSAGE,
+    };
+  }
+  return null;
+}
+
 /** PURE. True when the parties can go on an issued invoice for this buyer country. */
 export function buyerAddressComplete(
   parties: InvoiceParties,
   buyerCountry: "IN" | "US",
 ): boolean {
-  return (
-    buyerAddressWhole(parties) &&
-    buyerAddressCountryAgrees(parties, buyerCountry)
-  );
+  return buyerAddressProblem(parties, buyerCountry) === null;
 }
 
 /**
@@ -143,15 +161,8 @@ export function assertIssuableParties(
   parties: InvoiceParties,
   buyerCountry: "IN" | "US",
 ): void {
-  if (!buyerAddressWhole(parties)) {
-    throw new OpsRefusal(ORG_ADDRESS_REQUIRED, ORG_ADDRESS_REQUIRED_MESSAGE);
-  }
-  if (!buyerAddressCountryAgrees(parties, buyerCountry)) {
-    throw new OpsRefusal(
-      ORG_ADDRESS_COUNTRY_MISMATCH,
-      ORG_ADDRESS_COUNTRY_MISMATCH_MESSAGE,
-    );
-  }
+  const problem = buyerAddressProblem(parties, buyerCountry);
+  if (problem) throw new OpsRefusal(problem.code, problem.message);
   if (
     !parties.supplierName ||
     !parties.supplierGstin ||
@@ -304,9 +315,4 @@ export function printedInvoiceParties(
       stateCode: supplierStateCode,
     },
   };
-}
-
-/** The English name of an ISO 3166-1 alpha-2 country, or the code when the runtime has none. */
-function countryName(code: string): string {
-  return new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? code;
 }

@@ -30,6 +30,7 @@ export const billingSummarySchema = z.object({
     .object({ amount: z.number(), paymentCount: z.number() })
     .nullable(),
   paymentTermsDays: z.number(),
+  invoiceAddressProblem: z.string().nullable().default(null),
   licenseContract: z
     .object({
       id: z.string(),

@@ -40,7 +40,7 @@ jest.mock("../../lib/data/digital-products-public", () => ({
   getPublicDigitalProductBySlug: () => mockOnSale(),
 }));
 jest.mock("../../lib/payments/pricing/digital-product-price", () => ({
-  quoteDigitalProductForBuyer: (...a: unknown[]) => mockQuote(...a),
+  quoteDigitalProduct: (...a: unknown[]) => mockQuote(...a),
 }));
 jest.mock("../../lib/payments/digital-product-entitlement", () => ({
   findDigitalProductEntitlement: (...a: unknown[]) => mockEntitlement(...a),
@@ -169,13 +169,11 @@ it("quotes the struck earlier price for a buyer as the current one is quoted, an
     struckPricePaise: 80_000,
     struckUntil: "2026-12-05T00:00:00.000Z",
   });
-  mockQuote.mockImplementation(
-    async ({ pricePaise }: { pricePaise: number }) => ({
-      basePaise: pricePaise,
-      taxPaise: (pricePaise * 18) / 100,
-      totalPaise: (pricePaise * 118) / 100,
-    }),
-  );
+  mockQuote.mockImplementation(async (pricePaise: number) => ({
+    basePaise: pricePaise,
+    taxPaise: (pricePaise * 18) / 100,
+    totalPaise: (pricePaise * 118) / 100,
+  }));
   mockEntitlement.mockResolvedValue(null);
   mockViewer.id = "buyer_2";
   const page = await DigitalProductPage({ params });
@@ -184,10 +182,7 @@ it("quotes the struck earlier price for a buyer as the current one is quoted, an
     earlierTotalPaise: 94_400,
     earlierUntil: "2026-12-05T00:00:00.000Z",
   });
-  expect(mockQuote).toHaveBeenCalledWith({
-    pricePaise: 80_000,
-    buyerId: "buyer_2",
-  });
+  expect(mockQuote).toHaveBeenCalledWith(80_000);
 
   mockQuote.mockClear();
   mockViewer.expertProfileId = "cp_owner";

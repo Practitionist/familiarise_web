@@ -40,7 +40,7 @@ import { createRazorpayRefund } from "@/lib/payments/core/razorpay";
 import { parkedRefundRequest } from "@/lib/payments/operations/parked-capture-refund";
 import {
   refundRemainingWalletBalance,
-  refundTopUpCapture,
+  returnLateCapture,
 } from "@/lib/payments/operations/wallet-refund";
 
 const fetchMock = jest.fn();
@@ -93,7 +93,7 @@ describe("a wallet top-up refund asks the gateway for normal speed", () => {
   it.each([
     [
       "the late top-up capture refund",
-      () => refundTopUpCapture(topUp, "Late top-up capture: wallet closed"),
+      () => returnLateCapture(topUp, "Late top-up capture: wallet closed"),
     ],
     [
       "the refund-remaining door",

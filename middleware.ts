@@ -1,5 +1,5 @@
 import { getSessionCookie } from "better-auth/cookies";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 
 import {
   getMaintenanceState,
@@ -25,6 +25,8 @@ import {
   streamJoinLimiter,
   streamApiLimiter,
 } from "@/lib/rate-limit";
+import { captureThrottled } from "@/lib/observability/throttled-capture";
+import { flush } from "@sentry/core";
 import { Ratelimit } from "@upstash/ratelimit";
 import { CLIENT_IP_HEADER, edgeClientIp } from "@/lib/request-ip";
 import {
@@ -86,6 +88,28 @@ function maintenanceRetryAfterHeaders(
   return secs > 0 ? { "Retry-After": String(secs) } : {};
 }
 
+// Every isolate that refuses reports, so each reports rarely; an outage is one issue, not a quota drain.
+const FAIL_CLOSED_ALERT_INTERVAL_MS = 15 * 60_000;
+
+/** Pages that bookings and payments are refused because the maintenance state is not confirmed. */
+function alertFailClosed(cause: MaintenanceState["unreadableCause"]): void {
+  const reported = captureThrottled(
+    "maintenance-edge:fail-closed",
+    new Error(
+      `Bookings and payments refused: maintenance state ${cause ?? "unreadable"}`,
+    ),
+    { subsystem: "maintenance", op: "edge-fail-closed", expected: false },
+    FAIL_CLOSED_ALERT_INTERVAL_MS,
+  );
+  if (!reported) return;
+  try {
+    after(() => flush(2_000));
+  } catch {
+    // No request scope, as in a unit test: nothing freezes, so the flush may float.
+    void flush(2_000);
+  }
+}
+
 type MaintenanceGate =
   | { kind: "respond"; response: NextResponse }
   | { kind: "banner"; headers: Record<string, string> };
@@ -105,6 +129,7 @@ function handleMaintenance(
     ) &&
     !validateBypass(req, null)
   ) {
+    alertFailClosed(state.unreadableCause);
     return {
       kind: "respond",
       response: NextResponse.json(

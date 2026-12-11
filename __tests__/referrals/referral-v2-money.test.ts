@@ -249,7 +249,6 @@ describe("redemption cap", () => {
   it("caps credits at min(programme cap, take rate) of the list price", async () => {
     const derived = await deriveCheckoutAmount({
       basePaise: 150_000,
-      buyerCountry: "IN",
       gstRegime: "REGISTERED",
       useReferralCredits: true,
       creditCapBps: 1000,
