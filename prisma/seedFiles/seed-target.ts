@@ -1,7 +1,7 @@
 import { databaseTarget } from "../../scripts/ci/database-target";
 
 /** The production Supabase project: the seed never writes to it. */
-export const PRODUCTION_PROJECT_REF = "pzmbxqdgibfkhjwzeprf";
+export const PRODUCTION_PROJECT_REF = "vqyewssaezwlyiqcwnzm";
 
 /**
  * Why the seed may not write through `url`, or null when it may. On Supabase the operator
