@@ -150,6 +150,8 @@ it("a refund the gateway refused is sent by the sweep, then never again", async 
   await capture();
   await sweep();
   expect(createRefund).toHaveBeenCalledTimes(2);
+  // The sweep reports its failures once a run, so a retried send captures none of its own.
+  expect(createRefund.mock.calls[0][0].failureReportedByCaller).toBe(true);
   // The retry of an answer we never got goes out under the same key.
   expect(
     createRefund.mock.calls.map(([request]) => request.idempotencyKey),

@@ -265,7 +265,7 @@ async function issueTopUpRefund(
   listed: ListedTopUp,
   availablePaise: number,
   reason: string,
-  keySuffix = "",
+  options: { keySuffix?: string; failureReportedByCaller?: boolean } = {},
 ): Promise<WalletRefundLine | null> {
   const { topUp, existing } = listed;
   const refundedPaise = sumAmounts(
@@ -284,7 +284,8 @@ async function issueTopUpRefund(
       walletRefundKey: walletRefundKey(topUp.billingAccountId, topUp.id),
     },
     // Razorpay keys allow no colons; the top-up id alone fixes the account.
-    idempotencyKey: `wallet-refund_${topUp.id}${keySuffix}`,
+    idempotencyKey: `wallet-refund_${topUp.id}${options.keySuffix ?? ""}`,
+    failureReportedByCaller: options.failureReportedByCaller,
   });
   return lineOf(topUp, created, false);
 }
@@ -309,7 +310,11 @@ export async function returnLateCapture(
       { topUp, existing, prior: undefined },
       topUp.amountPaise,
       reason,
-      failedCount > 0 ? `_${failedCount}` : "",
+      {
+        keySuffix: failedCount > 0 ? `_${failedCount}` : "",
+        // Retried every 15 minutes: the sweep's run result is the one report.
+        failureReportedByCaller: true,
+      },
     );
     if (sent) lines.push(sent);
   }
