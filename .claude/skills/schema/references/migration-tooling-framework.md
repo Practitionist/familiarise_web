@@ -139,6 +139,9 @@ dropped before the retry.
 | Required column without a default | `ADD COLUMN … NOT NULL` with no `DEFAULT` or `GENERATED`                           |
 | `TRUNCATE`                        | removes rows                                                                       |
 | Dynamic SQL in a `DO` block       | `EXECUTE` hides the statement from the gate                                        |
+| Unbounded row change              | a `DELETE` or `UPDATE` with no `WHERE` of its own, in a CTE or a `DO` block too    |
+| Public grant                      | `GRANT … TO` a role the public API uses, or to `PUBLIC`                            |
+| Disabled guard                    | `DISABLE TRIGGER`, `DISABLE ROW LEVEL SECURITY`                                    |
 
 Three readings keep the gate usable:
 
@@ -165,7 +168,13 @@ caller's path.
 one, and no folder the base already has is edited or deleted. The migration
 tool's own status command misses both. On a pull request the base is the target
 branch; on a push it is the previous tip; a base that is not a commit fails the
-gate.
+gate, and so does a CI run that gives no base.
+
+**Lock risk.** A linter that knows the database's locks (Squawk, for Postgres)
+reads the migration files a pull request adds and refuses a statement that scans
+or rewrites a table under a lock. The baseline is exempt, because it builds an
+empty database. The linter's rules about compatibility (`DROP`, `RENAME`) are
+turned off: the gate owns them, and only the gate knows the `_contract` suffix.
 
 **History against the schema.** The ORM diffs "the database the history
 builds" against "the schema file" on a throwaway shadow database (always a

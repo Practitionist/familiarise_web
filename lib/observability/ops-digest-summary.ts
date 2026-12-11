@@ -7,13 +7,6 @@ export const OPS_DIGEST_JOB = "ops-digest";
 
 const count = z.number().int().nonnegative();
 
-const standingSkipSchema = z.object({
-  jobName: z.string(),
-  tier: z.enum(["paging", "watched"]),
-  reason: z.string().nullable(),
-  firstSeenAt: z.string().datetime(),
-});
-
 /** The digest's run-row summary; `/api/health/jobs` parses it instead of recomputing. */
 const opsDigestSummarySchema = z.object({
   success: z.boolean(),
@@ -22,7 +15,6 @@ const opsDigestSummarySchema = z.object({
   newItems: count,
   standingItems: count,
   unavailableSections: z.array(z.string()),
-  standingSkips: z.array(standingSkipSchema),
   releaseLag: releaseLagSchema,
 });
 export type OpsDigestSummary = z.infer<typeof opsDigestSummarySchema>;

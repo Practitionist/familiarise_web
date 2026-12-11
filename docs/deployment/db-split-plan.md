@@ -130,11 +130,12 @@ Three ordering rules apply. The build prerenders static pages against the databa
 
 ## Related
 
-Issues #2466 and #2460; the versioned-migration cutover is pull request #2721. The migration cutover and its own database-split section are in [the schema freeze and cutover plan](../prisma/02-schema-freeze-and-migration-cutover.md).
+Issues #2466 and #2460. The versioned-migration cutover, with its own database-split section, is in [the schema freeze and cutover plan](../prisma/02-schema-freeze-and-migration-cutover.md).
 
 ## Deprecated & Superseded Approaches
 
 - **A new production project, with today's project rebuilt as dev (owner decisions of 2026-12-02, 2026-12-07 and 2026-12-08, replaced on 2026-12-11).** Production was to be a new, empty, company-owned Mumbai project on the Pro plan, with new connection strings, keys and buckets, and today's project was to be rebuilt and reseeded as dev. It is replaced by the plan above. Do not create a production project.
 - **Split before launch (2026-10-30), then split on the arrival of customers (2026-10-31).** The first decision split the database ahead of launch; the second kept the shared database until customers arrive. The owner decision of 2026-12-01 replaced both with the live keys as the trigger, because test-mode money rows in the shared database can be paid once live payouts are on.
 - **A new dev project, with production staying on the existing one (plan of 2026-10-31, never carried out).** It moved previews and `dev` to a new project built with `db push` and left production where the test money rows are, so it needed a reset of those rows before the live keys. The 2026-12-11 plan keeps production on the existing project but wipes it and rebuilds it from the migration history, which is the reset that plan lacked.
+- **Marking the existing project's migration history as applied (the earlier baseline plan).** The cutover no longer baselines a project in place: production is wiped and built from the migration history and dev is reset and built the same way, so nothing is marked applied by hand.
 - **Refusing writes in code as the only protection.** The refusals shipped in the preview-isolation change are a mitigation for the shared database, not a substitute for the split. Delete none of them when the split lands: a preview that is mis-pointed at production still needs them.

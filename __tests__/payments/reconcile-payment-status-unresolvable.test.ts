@@ -175,6 +175,74 @@ const pendingRow = {
   appointment: null,
 };
 
+let restorePaging: (() => void) | null = null;
+afterEach(() => {
+  restorePaging?.();
+  restorePaging = null;
+});
+
+/** Keeps row-failure findings in memory and binds a Sentry client that accepts every page. */
+function acceptRowFailurePages() {
+  resetSentryBudgetState();
+  const findings: Array<Record<string, unknown>> = [];
+  const table = memTable(findings, "event");
+  recordSystemEvent.mockImplementation(
+    async (event: Record<string, unknown>) => {
+      findings.push(event);
+    },
+  );
+  const events = prisma.systemEvent as unknown as Record<string, jest.Mock>;
+  events.findMany.mockImplementation(table.findMany);
+  events.findFirst.mockImplementation(table.findFirst);
+  events.updateMany.mockImplementation(table.updateMany);
+  const sent = new Set<(event: { event_id: string }, r: object) => void>();
+  (Sentry.getClient as jest.Mock).mockReturnValue({
+    getDsn: () => ({}),
+    getOptions: () => ({}),
+    on: (_hook: string, callback: (e: { event_id: string }) => void) => {
+      sent.add(callback);
+      return () => sent.delete(callback);
+    },
+  });
+  // A page goes out through the scope under its own event id, recorded on the shared capture mock.
+  (Sentry.getCurrentScope as jest.Mock).mockReturnValue({
+    setTag: jest.fn(),
+    setTags: jest.fn(),
+    captureMessage: (
+      message: string,
+      _level: unknown,
+      hint: { event_id: string; captureContext: unknown },
+    ) => {
+      mockCaptureMessage(message, hint.captureContext);
+      setTimeout(() =>
+        sent.forEach((cb) =>
+          cb({ event_id: hint.event_id }, { statusCode: 200 }),
+        ),
+      );
+      return hint.event_id;
+    },
+  });
+  restorePaging = () => {
+    (Sentry.getClient as jest.Mock).mockReturnValue(undefined);
+    (Sentry.getCurrentScope as jest.Mock).mockReturnValue({
+      setTag: jest.fn(),
+      setTags: jest.fn(),
+    });
+    recordSystemEvent.mockReset();
+    events.findMany.mockResolvedValue([]);
+    events.findFirst.mockResolvedValue(null);
+    events.updateMany.mockResolvedValue({ count: 0 });
+  };
+  return {
+    findings,
+    /** The row-failure pages sent so far, as `[message, captureContext]`. */
+    pages: () =>
+      mockCaptureMessage.mock.calls.filter(([message]) =>
+        String(message).includes("failing in a new way"),
+      ),
+  };
+}
+
 describe("reconcile-payment-status — an unknown gateway id (#1708)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -969,52 +1037,7 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
   });
 
   it("pages a closed order's refund failure once across three ticks and counts the two repeats", async () => {
-    resetSentryBudgetState();
-    const findings: Array<Record<string, unknown>> = [];
-    const table = memTable(findings, "event");
-    recordSystemEvent.mockImplementation(
-      async (event: Record<string, unknown>) => {
-        findings.push(event);
-      },
-    );
-    const events = prisma.systemEvent as unknown as Record<string, jest.Mock>;
-    events.findMany.mockImplementation(table.findMany);
-    events.findFirst.mockImplementation(table.findFirst);
-    events.updateMany.mockImplementation(table.updateMany);
-    // A bound client whose transport accepts every captured message.
-    const sent = new Set<(event: { event_id: string }, r: object) => void>();
-    (Sentry.getClient as jest.Mock).mockReturnValue({
-      getDsn: () => ({}),
-      getOptions: () => ({}),
-      on: (_hook: string, callback: (e: { event_id: string }) => void) => {
-        sent.add(callback);
-        return () => sent.delete(callback);
-      },
-    });
-    // A page goes out through the scope under its own event id, recorded on the shared capture mock.
-    (Sentry.getCurrentScope as jest.Mock).mockReturnValue({
-      setTag: jest.fn(),
-      setTags: jest.fn(),
-      captureMessage: (
-        message: string,
-        _level: unknown,
-        hint: { event_id: string; captureContext: unknown },
-      ) => {
-        mockCaptureMessage(message, hint.captureContext);
-        setTimeout(() =>
-          sent.forEach((cb) =>
-            cb({ event_id: hint.event_id }, { statusCode: 200 }),
-          ),
-        );
-        return hint.event_id;
-      },
-    });
-    const lateCapturePages = () =>
-      mockCaptureMessage.mock.calls.filter(
-        ([message]) =>
-          String(message).includes("late capture") ||
-          String(message).includes("failing in a new way"),
-      ).length;
+    const paging = acceptRowFailurePages();
 
     const runs = [];
     for (let tick = 0; tick < 3; tick++) {
@@ -1023,16 +1046,304 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
       runs.push(await reconcilePaymentStatus());
     }
 
-    expect(lateCapturePages()).toBe(1);
-    expect(runs.map((r) => r.lateCaptureRepeatFailures)).toEqual([0, 1, 1]);
-    (Sentry.getClient as jest.Mock).mockReturnValue(undefined);
-    (Sentry.getCurrentScope as jest.Mock).mockReturnValue({
-      setTag: jest.fn(),
-      setTags: jest.fn(),
-    });
-    recordSystemEvent.mockReset();
-    events.findMany.mockResolvedValue([]);
-    events.findFirst.mockResolvedValue(null);
-    events.updateMany.mockResolvedValue({ count: 0 });
+    expect(paging.pages()).toHaveLength(1);
+    expect(runs.map((r) => r.repeatFailures)).toEqual([0, 1, 1]);
   });
+});
+
+describe("reconcile-payment-status — missing Razorpay credentials fail the run", () => {
+  const findMany = prisma.payment.findMany as jest.Mock;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.CRON_SECRET = SECRET;
+    delete process.env.RAZORPAY_KEY_ID;
+    delete process.env.RAZORPAY_SECRET;
+    findMany.mockReset();
+    mockFetch.mockReset();
+  });
+  afterEach(setRazorpayEnv);
+
+  it("answers 500 for a stale Razorpay row it cannot read, with no gateway call, write or Sentry event", async () => {
+    findMany.mockResolvedValueOnce([pendingRow]).mockResolvedValueOnce([]);
+
+    const res = await POST(request());
+    const body = await res.json();
+
+    expect(res.status).toBe(500);
+    expect(body.success).toBe(false);
+    expect(body.errors[0]).toContain(
+      "Razorpay credentials not configured: 1 Razorpay payment(s) not read",
+    );
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
+    expect(mockCaptureMessage).not.toHaveBeenCalled();
+  });
+
+  it("answers 500 for a closed order it cannot re-read", async () => {
+    (prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([
+      { id: "pay-closed" },
+    ]);
+    findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        {
+          ...pendingRow,
+          id: "pay-closed",
+          paymentIntent: "order_closed",
+          paymentStatus: "EXPIRED",
+        },
+      ]);
+
+    const res = await POST(request());
+
+    expect(res.status).toBe(500);
+    expect((await res.json()).errors).toEqual([
+      expect.stringContaining("Razorpay credentials not configured"),
+    ]);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("stays a success when there is nothing to read", async () => {
+    findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+    const res = await POST(request());
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).success).toBe(true);
+  });
+});
+
+describe("reconcile-payment-status — a capture the pipeline does not confirm is paged by id", () => {
+  const findMany = prisma.payment.findMany as jest.Mock;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.CRON_SECRET = SECRET;
+    setRazorpayEnv();
+    findMany.mockReset();
+    mockFetch.mockReset();
+  });
+
+  /** A stale PENDING row the gateway reports captured. */
+  function captured(row: Record<string, unknown>) {
+    findMany.mockResolvedValueOnce([row]).mockResolvedValueOnce([]);
+    razorpayCaptured({ id: "pay_gw", amount: 50000, notes: {} });
+  }
+
+  it("pages a pipeline failure once by payment id and counts the repeat", async () => {
+    const paging = acceptRowFailurePages();
+    const bodies = [];
+    for (let tick = 0; tick < 2; tick++) {
+      captured({
+        ...pendingRow,
+        id: "pay-unconfirmed",
+        paymentIntent: "order_unconfirmed",
+        appointment: { id: "appt-unconfirmed" },
+      });
+      routeCapturedPayment.mockRejectedValueOnce(
+        new Error("ledger write failed"),
+      );
+      const res = await POST(request());
+      expect(res.status).toBe(500);
+      bodies.push(await res.json());
+    }
+
+    expect(paging.pages()).toHaveLength(1);
+    expect(JSON.stringify(paging.pages()[0])).toContain("pay-unconfirmed");
+    expect(bodies.map((b) => [b.newFailures, b.repeatFailures])).toEqual([
+      [1, 0],
+      [0, 1],
+    ]);
+  });
+
+  it("pages a capture with no booking context once, beside its SystemEvent", async () => {
+    const paging = acceptRowFailurePages();
+    captured({
+      ...pendingRow,
+      id: "pay-no-ctx",
+      paymentIntent: "order_no_ctx",
+    });
+
+    const res = await POST(request());
+
+    expect(res.status).toBe(500);
+    expect(routeCapturedPayment).not.toHaveBeenCalled();
+    expect(paging.pages()).toHaveLength(1);
+    expect(JSON.stringify(paging.pages()[0])).toContain("pay-no-ctx");
+    expect(paging.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          message: expect.stringContaining(
+            "PAYMENT_RECONCILE_MISSING_BOOKING_CONTEXT:",
+          ),
+        }),
+      ]),
+    );
+  });
+});
+
+describe("reconcile-payment-status — a capture older than the reconcile window", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const findMany = prisma.payment.findMany as jest.Mock;
+  const lateRow = {
+    ...pendingRow,
+    id: "pay-late",
+    paymentIntent: "order_late",
+    appointment: { id: "appt-late" },
+    createdAt: new Date(Date.now() - 10 * DAY),
+  };
+  /** The window cohort is empty and the orphan cohort holds the row. */
+  const pastWindow = (rows: unknown[]) =>
+    findMany.mockResolvedValueOnce([]).mockResolvedValueOnce(rows);
+  const capturedLate = () =>
+    razorpayCaptured({
+      id: "pay_late",
+      amount: 50000,
+      notes: {},
+      created_at: 1_764_000_000,
+    });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.CRON_SECRET = SECRET;
+    setRazorpayEnv();
+    findMany.mockReset();
+    mockFetch.mockReset();
+    routeCapturedPayment.mockResolvedValue(undefined);
+  });
+
+  it("routes it through late-capture handling, pages it once and answers 207", async () => {
+    const paging = acceptRowFailurePages();
+    // Another door holds the order on the first run; the second routes it; then it has left the cohort.
+    pastWindow([lateRow]);
+    capturedLate();
+    routeCapturedPayment.mockRejectedValueOnce(
+      new CaptureLockBusyError("order_late"),
+    );
+    const first = await reconcilePaymentStatus();
+    pastWindow([lateRow]);
+    capturedLate();
+    const res = await POST(request());
+    const second = await res.json();
+    pastWindow([]);
+    const third = await reconcilePaymentStatus();
+
+    expect(res.status).toBe(207);
+    expect(second).toMatchObject({
+      capturedOutsideWindow: ["pay-late"],
+      succeededCount: 1,
+      errors: [],
+    });
+    expect(routeCapturedPayment).toHaveBeenCalledTimes(2);
+    expect(routeCapturedPayment).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        orderId: "order_late",
+        gatewayPaymentId: "pay_late",
+        amountPaise: 50000,
+        captureTime: {
+          kind: "payment_started",
+          at: new Date(1_764_000_000 * 1000),
+          decidesLate: true,
+        },
+      }),
+    );
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
+    expect([first, second, third].map((r) => r.repeatFailures)).toEqual([
+      0, 1, 0,
+    ]);
+    expect(paging.pages()).toHaveLength(1);
+    expect(JSON.stringify(paging.pages()[0])).toContain(
+      "older than the reconcile window",
+    );
+  });
+
+  it("pages a past-window capture with no booking context once, without failing either run", async () => {
+    const paging = acceptRowFailurePages();
+    const bodies = [];
+    for (let tick = 0; tick < 2; tick++) {
+      pastWindow([{ ...lateRow, appointment: null }]);
+      capturedLate();
+      const res = await POST(request());
+      expect(res.status).toBe(207);
+      bodies.push(await res.json());
+    }
+
+    expect(routeCapturedPayment).not.toHaveBeenCalled();
+    expect(bodies.map((b) => [b.errors, b.capturedOutsideWindow])).toEqual([
+      [[], ["pay-late"]],
+      [[], ["pay-late"]],
+    ]);
+    // The window finding and the missing-context finding repeat; neither pages again.
+    expect(bodies[1].repeatFailures).toBe(2);
+    expect(paging.pages()).toHaveLength(1);
+    expect(JSON.stringify(paging.pages()[0])).toContain(
+      "without linked appointment or creation notes",
+    );
+  });
+
+  it("pages a past-window capture the pipeline rejects without failing the run", async () => {
+    const paging = acceptRowFailurePages();
+    pastWindow([lateRow]);
+    capturedLate();
+    routeCapturedPayment.mockRejectedValueOnce(
+      new Error("ledger write failed"),
+    );
+
+    const res = await POST(request());
+    const body = await res.json();
+
+    expect(res.status).toBe(207);
+    expect(body).toMatchObject({
+      success: true,
+      errors: [],
+      capturedOutsideWindow: ["pay-late"],
+    });
+    expect(paging.pages()).toHaveLength(1);
+    expect(JSON.stringify(paging.pages()[0])).toContain("ledger write failed");
+  });
+
+  it.each([
+    [
+      "paid, with its payment refunded",
+      () =>
+        mockFetch
+          .mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({ status: "paid" }),
+          })
+          .mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({
+              items: [{ id: "pay_late", status: "refunded", amount: 50000 }],
+            }),
+          }),
+    ],
+    [
+      "created",
+      () =>
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ status: "created" }),
+        }),
+    ],
+  ])(
+    "leaves an order %s alone, unrouted and unpaged",
+    async (_case, answer) => {
+      pastWindow([lateRow]);
+      answer();
+
+      const res = await POST(request());
+      const body = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(body).toMatchObject({
+        capturedOutsideWindow: [],
+        skippedCount: 1,
+      });
+      expect(routeCapturedPayment).not.toHaveBeenCalled();
+      expect(mockCaptureMessage).not.toHaveBeenCalled();
+    },
+  );
 });

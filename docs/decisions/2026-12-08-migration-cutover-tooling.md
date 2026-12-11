@@ -1,14 +1,14 @@
 # ADR: The migration cutover tooling lands first, inert, and the baseline comes last
 
 - **Status**: Accepted (owner decisions 2026-12-07; the open questions decided 2026-12-08). The tooling is built; it does nothing until `prisma/migrations/migration_lock.toml` exists.
-- **Date**: 2026-12-08
+- **Date**: 2026-12-08; rule 8 added 2026-12-11
 - **Author**: Platform engineering
 - **Related**: issue #3265 (the infrastructure tracker, Phase 4); issue #3257 (the infrastructure brief); pull request #2721 (the first cutover draft, whose tooling this rebuilds); `docs/prisma/02-schema-freeze-and-migration-cutover.md`; `.claude/skills/schema/references/migration-tooling-framework.md` (the portable recipe); `.claude/skills/schema/references/ci-migrations.md` (this repository's wiring); `.claude/skills/schema/references/runbook-cutover.md`
 - **Supersedes**: the folder-name-only contract gate and the push-triggered `db-migrate.yml` of #2721.
 
 ## Context
 
-The schema is still managed by `prisma db push` and the hand-applied SQL in `prisma/sql/`. At the cutover, a new production project in Mumbai is built empty with `prisma migrate deploy` from a versioned history, and today's shared project becomes development. The history cannot be written yet, because renames C and D change table names first. The checks that keep the history safe can be written now. They are reviewed on their own, and rehearsed on a throwaway database, so the cutover pull request only adds SQL.
+The schema is still managed by `prisma db push` and the hand-applied SQL in `prisma/sql/`. At the cutover, today's shared project in Mumbai is wiped, upgraded to Postgres 17 and built with `prisma migrate deploy` from a versioned history as production, and `familiarise-e2e` becomes development (owner decision of 2026-12-11, `docs/decisions/2026-12-11-production-is-todays-project.md`; the first decision of 2026-12-07 made production a new project). The history cannot be written yet, because renames C and D change table names first. The checks that keep the history safe can be written now. They are reviewed on their own, and rehearsed on a throwaway database, so the cutover pull request only adds SQL.
 
 The first draft of the cutover enforced "expand only on an automatic run" through a folder name alone. A wrapped `ALTER TABLE "User" DROP COLUMN "email"` in an ordinary folder passed every check and would have deployed. The tooling below closes that gap by reading the SQL.
 
@@ -27,6 +27,9 @@ The first draft of the cutover enforced "expand only on an automatic run" throug
 | Required column without a default | `ADD COLUMN … NOT NULL` with no `DEFAULT` or `GENERATED`                                                                                       | The previous release inserts without the column. The test treats it as `SET NOT NULL`. |
 | `TRUNCATE`                        | `TRUNCATE "t"`                                                                                                                                 | It removes data.                                                                       |
 | Dynamic SQL in a `DO` block       | `DO $$ … EXECUTE '…' … $$`                                                                                                                     | The gate cannot read what it runs.                                                     |
+| Unbounded row change              | `DELETE FROM "t"`, `UPDATE "t" SET …`, or either in a CTE, with no `WHERE` of its own                                                          | It removes or overwrites every row.                                                    |
+| Data API grant                    | `GRANT … TO anon`, `authenticated` or `PUBLIC`, in `ALTER DEFAULT PRIVILEGES` too                                                              | It undoes the Data API lockdown.                                                       |
+| Disabled guard                    | `DISABLE TRIGGER`, `DISABLE ROW LEVEL SECURITY`                                                                                                | It switches off the ledger and refund guards, or row-level security.                   |
 
 Four interpretations are deliberate, and the owner confirmed them on 2026-12-08:
 
@@ -37,7 +40,7 @@ Four interpretations are deliberate, and the owner confirmed them on 2026-12-08:
 
 **Reviewed exceptions.** `scripts/ci/migration-ddl-exceptions.json` lists the exceptions as objects with three fields: `migration` (the folder), `statement` (the statement as written; whitespace is collapsed before comparing) and `reason` (at least 20 characters). Its schema is a zod parse in the script. An exception that matches no destructive statement fails the check, so the list cannot go stale. A provable widening, such as `varchar(40)` to `text`, belongs here.
 
-**What the gate cannot see.** It cannot see a tightened `CHECK` predicate or a tightened guard function body, because both are a re-creation under the same name. Review reads those.
+**What the gate cannot see.** It cannot see a tightened `CHECK` predicate or a tightened guard function body, because both are a re-creation under the same name. It cannot see a `WHERE` that is always true. Review reads those.
 
 **Proof.** `__tests__/db/migration-gates.test.ts` was written first and run against the salvaged gate: the unsuffixed `DROP COLUMN` and all 15 other new cases failed, and the 10 salvaged cases passed. The same test is green on the finished gate. The `DO`-body literal cases (the verbatim index check, a `RAISE` naming rename, truncate and execute, comments, an `E''` string and a nested dollar string) failed 4 of 4 before the fix; the pin that a real `DROP COLUMN` beside such a literal is still refused passed before and after.
 
@@ -103,10 +106,10 @@ The gate refuses a `CREATE FUNCTION … RETURNS trigger` whose header has no `SE
 - **The rehearsal container** read `PostgreSQL 17.12` and `Etc/UTC`.
 - **The switch to a migration-built database is a later PR**, not this one. Both places will:
   - build with `prisma migrate deploy` from the history;
-  - pin the exact 17 minor of the production project;
+  - pin the exact 17 minor of the production project (today's project after its upgrade to 17);
   - pass `-c timezone=UTC` explicitly rather than rely on the image;
   - keep `check-db-sidecars.ts`, which already fails when the session, database or role zone is not UTC.
-- **The UTC step stays owner-run on the new project.** The step is `ALTER DATABASE … SET timezone TO 'UTC'`, followed by three read-only checks: the database setting, the connecting role's own setting, and `SHOW timezone` on a fresh pooled session. Its place in the order is in `runbook-cutover.md`.
+- **The UTC step stays owner-run on each project, at its turn.** The step is `ALTER DATABASE … SET timezone TO 'UTC'`, followed by three read-only checks: the database setting, the connecting role's own setting, and `SHOW timezone` on a fresh pooled session. Its place in the order is in `runbook-cutover.md`.
 
 ### 6. Every sidecar statement has a planned migration
 
@@ -116,17 +119,28 @@ The owner decided three points of the plan on 2026-12-08:
 
 - **`database-settings.sql` stays the owner's cutover-day statement**, not a migration. It needs database-owner rights and must hold before traffic. Rejected: a migration carrying a reviewed gate exception for its dynamic SQL.
 - **The sidecars become twelve `0_baseline_NN_*` domain migrations.** Each name sorts after `0_baseline` and before any timestamped folder. Rejected: one object per migration (about 200 folders, each a deploy round trip, for objects already reviewed), and one combined file, where one failure blocks every guard.
-- **`btree_gist` moves to the `extensions` schema after rehearsal 9** confirms, on a throwaway Supabase project, that both exclusion constraints still resolve their default operator class. Rejected: leaving it in `public`, which Supabase's security advisor flags.
+- **`btree_gist` moves to the `extensions` schema after rehearsal 9** confirms, on the reset `familiarise-e2e` project, that both exclusion constraints still resolve their default operator class. Rejected: leaving it in `public`, which Supabase's security advisor flags.
 
 `prisma/sql/uuidv7.sql` is placed by the same rule as every other function: it is owned as `function:uuidv7`, so the renderer writes `0_baseline_03_uuidv7`, with its pinned `search_path`, ahead of the guards.
 
 **Rehearsals 1 and 2 run in CI.** `scripts/db/cutover-rehearsal.ts` builds the history from empty and the old way (schema SQL plus the replayed sidecars, never `db push`) on two scratch databases in CI's Postgres container. It times the first build and fails on any catalog difference not in `scripts/db/cutover-rehearsal-allowlist.json`; an allowlist entry that matches nothing also fails. On 2026-12-08 the first run found four function bodies whose source differed, because the renderer removed blank lines inside them. Bodies are now copied unchanged, and the diff is empty.
 
-**Rehearsal 9 is scripted, and only the project is the owner's.** `scripts/db/rehearsal-9-supabase.ts` takes a throwaway Supabase project through `REHEARSAL_SUPABASE_URL`, `REHEARSAL_SUPABASE_POOLER_URL` and `REHEARSAL_SUPABASE_PROJECT_REF`, refuses the shared project's ref and any project that already holds a table, applies the history with `btree_gist` in `extensions`, checks the roles, the Data API lockdown, both exclusion constraints, the pinned `search_path`, UTC and the transaction pooler, and diffs the project's `public` catalog against the local old-way build. Rejected: a script that creates and deletes the project itself, because nothing in the repository may create or delete a Supabase project. CI runs the build, the diff and the checks that need no Supabase role on plain Postgres, so the one real run is not spent on a typo.
+**Rehearsal 9 is scripted, and only the project is the owner's.** `scripts/db/rehearsal-9-supabase.ts` takes the reset `familiarise-e2e` project (which becomes dev) through `REHEARSAL_SUPABASE_URL`, `REHEARSAL_SUPABASE_POOLER_URL` and `REHEARSAL_SUPABASE_PROJECT_REF`, refuses the shared project's ref (today's project, which becomes production) and any project that already holds a table, applies the history with `btree_gist` in `extensions`, checks the roles, the Data API lockdown, both exclusion constraints, the pinned `search_path`, UTC and the transaction pooler, and diffs the project's `public` catalog against the local old-way build. Rejected: a script that creates and deletes the project itself, because nothing in the repository may create or delete a Supabase project. CI runs the build, the diff and the checks that need no Supabase role on plain Postgres, so the one real run is not spent on a typo.
 
 ### 7. The refund cap
 
 The baseline's refund-cap trigger, `assert_payment_refunds_within_amount`, carries the tightened body from day one. That is an item for the baseline pull request, not this one.
+
+### 8. The gate after the rehearsals: lock risk, row changes and an always-present base
+
+Rehearsal 3 found states the gate let through. The owner approved closing them on 2026-12-11.
+
+- **Squawk lints for lock risk.** It is the tool for statements that scan or rewrite a table under a lock: a plain `CREATE INDEX`, a `CHECK` or foreign key without `NOT VALID`, `SET NOT NULL`. It accepts our `BEGIN; SET LOCAL lock_timeout = '3s'; … COMMIT;` shape and a lone `CONCURRENTLY` file. It runs only on pull requests, only on the migration files they touch, and never in the job that holds the database secret. `.squawk.toml` exempts the baseline, and excludes each rule `check-migrations.ts` already owns, with a reason.
+- **`squawk-cli` is a pinned development dependency.** Version 2.75.0 ships its binary as a per-platform npm package, so it installs under `npm ci --ignore-scripts` and the lockfile's checksum covers it.
+- **Row changes, grants and disabled guards are our own rules** (the last three rows of the table in rule 1), because they follow the `_contract` suffix and read `DO` bodies, and Squawk does neither.
+- **A `DO` body keeps its line breaks until it is read.** The gate collapsed a statement to one line first, so the first `--` comment in a `DO` body hid every statement after it, including a `DROP COLUMN`.
+- **A base ref is required in CI.** `check-migrations.ts` fails when migrations exist and it gets none. `db-migrate.yml` passes the head of its last successful run on the branch, so an edit made since the last migration is refused before `migrate deploy` ignores it.
+- **The deploy gate refuses a database that holds tables but no migration history.** `migrate status` describes it like an empty one, and `migrate deploy` then stops with `P3005`.
 
 ## What is deliberately not here
 
@@ -152,7 +166,13 @@ These items belong to later cutover pull requests:
 
 ## Deprecated & Superseded Approaches
 
-- **pgfence as the risk gate.** The design in `ci-migrations.md` proposed `npx @flvmnt/pgfence analyze` on the pending folders. The repository's own classification replaces it. It is pinned by tests, needs no third-party binary in the job that holds the database secret, and its exceptions live in a reviewed file instead of inline ignores.
+- **pgfence as the risk gate.** The design in `ci-migrations.md` proposed `npx @flvmnt/pgfence analyze` on the pending folders. The repository's own classification replaces it for compatibility, and Squawk for lock risk (rule 8). The classification is pinned by tests, needs no third-party binary in the job that holds the database secret, and its exceptions live in a reviewed file instead of inline ignores.
+- **pgfence as the lock linter, when it was compared again on 2026-12-11.** Rejected: it is young, with one maintainer, and Squawk accepted our file shape on the first run.
+- **Squawk for the row-change, grant and disabled-guard rules.** Rejected: it has no rule for the first two, its opt-in `ban-disable-trigger` knows neither `_contract` folders nor `DO` bodies, and it would not run on a push.
+- **The `squawk-action` GitHub Action, and a pinned binary download.** Rejected: the npm package needs no extra action and no hand-kept checksum.
+- **Squawk over the whole history on every run.** Rejected: an applied file cannot be edited, so a new rule in a later Squawk version would fail files nobody may fix.
+- **A hard-coded base such as `origin/prod` in `db-migrate.yml`.** Rejected: it would treat every migration already on `dev` as new, so an edit to one would pass.
+- **An optional base ref in CI.** Superseded by rule 8: the script skipped the check silently.
 - **The folder name as the only contract gate (#2721).** Superseded by rule 1.
 - **A push-triggered `db-migrate.yml` with one database secret (#2721).** Superseded by `workflow_dispatch` per database environment with the owner's approval, so a production migration rebuilds production.
 - **Refusing every build while a migration is pending (the first draft of this tooling).** Superseded for previews, which now warn, because a pull request's migration is applied only after it merges.
