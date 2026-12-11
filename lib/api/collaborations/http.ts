@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import type { ZodType, ZodTypeDef } from "zod";
+import type { ZodType } from "zod";
 import { CollaborationError } from "@/lib/collaborators/service";
 import type { CollaborationAccess } from "@/lib/collaborators/viewer";
 import { reportSentryError } from "@/lib/observability/report";
@@ -36,10 +36,7 @@ export const unauthorized = () =>
   );
 
 /** Route params that do not parse name nothing that exists. */
-export function parseParams<T>(
-  schema: ZodType<T, ZodTypeDef, unknown>,
-  raw: unknown,
-): T {
+export function parseParams<T>(schema: ZodType<T>, raw: unknown): T {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) throw new CollaborationError("NOT_FOUND", "Not found.");
   return parsed.data;
@@ -47,14 +44,14 @@ export function parseParams<T>(
 
 export async function parseBody<T>(
   req: Request,
-  schema: ZodType<T, ZodTypeDef, unknown>,
+  schema: ZodType<T>,
 ): Promise<T> {
   const raw: unknown = await req.json().catch(() => undefined);
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     throw new CollaborationError(
       "INVALID_TERMS",
-      parsed.error.errors.map((e) => e.message).join(". "),
+      parsed.error.issues.map((e) => e.message).join(". "),
     );
   }
   return parsed.data;
