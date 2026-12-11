@@ -105,7 +105,7 @@ script. In summary (exit codes in brackets):
 | Database unreachable                                      | `P1001: Can't reach database server` (1)             | not applicable                                 | refuses with the `P1001` text (1)                                                                  | refuses (1)                                   | warns and builds (0)          |
 | Database name does not exist                              | `P1003` (1)                                          | not applicable                                 | refuses (1)                                                                                        | refuses (1)                                   | warns and builds (0)          |
 | Empty database, 14 pending                                | lists all pending (1)                                | ok (0)                                         | ok, will apply all (0)                                                                             | refuses (1)                                   | warns and builds (0)          |
-| Non-empty, no `_prisma_migrations` (a `db push` database) | lists all pending (1)                                | ok (0)                                         | **ok, will apply all (0)**, though `migrate deploy` then fails with `P3005`                        | refuses (1)                                   | warns and builds (0)          |
+| Non-empty, no `_prisma_migrations` (a `db push` database) | lists all pending (1)                                | ok (0)                                         | refuses, "holds tables but no migration history" (1); `migrate deploy` would stop with `P3005`     | refuses (1)                                   | warns and builds (0)          |
 
 A build with no `CONTEXT` refuses everywhere, as designed. With no lock file, the
 deploy gate and `check-migrations.ts` fail and `--build` passes as inert.
@@ -121,7 +121,9 @@ fails, and one that is not `localhost` is refused.
 COLUMN`, `DROP TABLE`, `DROP SCHEMA`, `DROP TYPE`, `DROP FUNCTION` of a ledger
 guard, `DROP OWNED`, `RENAME` (a column and an enum value), a column type change,
 `SET NOT NULL`, a required column without a default, `TRUNCATE`, a `DROP` inside a
-`DO` block, dynamic SQL in a `DO` block; and, for the file's shape, a file
+`DO` block, dynamic SQL in a `DO` block, a `DELETE` or `UPDATE` with no `WHERE`, a
+`GRANT` to `anon`, `authenticated` or `PUBLIC`, `DISABLE TRIGGER` and `DISABLE ROW
+LEVEL SECURITY`; and, for the file's shape, a file
 without `BEGIN;`/`COMMIT;`, a session-level `SET`, a `CONCURRENTLY` statement beside
 others, a `lock_timeout` other than 3 s, an empty file, and a trigger function
 without a pinned `search_path`. The same `DROP COLUMN` in a folder whose name ends
@@ -130,23 +132,16 @@ as designed.
 
 **Bad states that could slip through** (each is exit 0 or a pass):
 
-1. `DELETE FROM "Payment";` and `UPDATE "Payment" SET …` with no `WHERE` pass
-   `check-migrations.ts`. Data loss that is not DDL is invisible to it.
-2. `GRANT ALL ON ALL TABLES IN SCHEMA public TO anon;` passes, which undoes the Data
-   API lockdown in `0_baseline_01_data_api_lockdown`.
-3. `ALTER TABLE … DISABLE TRIGGER ALL` passes, which switches off the ledger and
-   refund-cap guards.
-4. `ADD CONSTRAINT … CHECK` (it scans the table under the lock) and a plain
-   `CREATE INDEX` pass. Both are fast on an empty database and matter later.
-5. An applied migration edited on disk is invisible to `migrate status`,
+1. `ADD CONSTRAINT … CHECK` (it scans the table under the lock) and a plain
+   `CREATE INDEX` pass `check-migrations.ts`. Squawk refuses both, on pull requests
+   only, and not inside a `DO` block.
+2. A `DELETE` or `UPDATE` with a `WHERE` that is always true passes.
+3. An applied migration edited on disk is invisible to `migrate status`,
    `migrate deploy` and `migrate-gate.ts`: all report up to date and exit 0. An
    applied folder deleted from disk is the same. Only the base-ref comparison in
-   `check-migrations.ts` catches either, so the gate depends on CI passing a base
-   (`.github/workflows/ci.yaml` does, on every event).
-6. On a database built by `db push`, deploy mode of `migrate-gate.ts` says it will
-   apply every migration, and `migrate deploy` then stops at `P3005` without
-   writing anything. Safe, but the gate's "ok" is not a promise.
-7. `migrate-gate.ts --build` in a `deploy-preview` context builds when the
+   `check-migrations.ts` catches either, so in CI the script fails when it gets no
+   base (`ci.yaml` and `db-migrate.yml` both pass one).
+4. `migrate-gate.ts --build` in a `deploy-preview` context builds when the
    database is unreachable or failed, with a warning. This is the decided
    behaviour; a reader of a preview should know it.
 
@@ -386,10 +381,10 @@ project's default zone.
    fail on the integration branch until placed. Fix in the cutover pull request.
 2. **A wrapped migration's failure hides its cause** (section 4). The runbook is
    fixed in this pull request.
-3. **The gate lets a set of risky statements pass** (section 3, items 1 to 4), and
-   a disk edit or deletion of an applied migration is invisible to Prisma itself
-   (item 5). Not changed here: they widen the gate's contract.
-4. **The gate's deploy mode says "ok" on a `db push` database** (item 6).
+3. **The gate let a set of risky statements pass**: unbounded `DELETE` and `UPDATE`,
+   grants to the Data API roles, disabled triggers and statements that scan under a
+   lock. Fixed: `check-migrations.ts` refuses the first three and Squawk the last.
+4. **The gate's deploy mode said "ok" on a `db push` database.** Fixed: it refuses.
 5. **The database tier mocks the refund door**, so no existing test runs capture,
    refund and ledger together (section 7). The scenario here is the only one.
 6. **A dump does not carry roles, role settings or the database time zone**

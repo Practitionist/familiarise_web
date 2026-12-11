@@ -4,12 +4,15 @@
  * - Shape: every migration.sql is `BEGIN; SET LOCAL lock_timeout = '3s'; … COMMIT;`,
  *   because Prisma 7.10 `migrate deploy` otherwise commits each statement on its own.
  *   A file holding a CONCURRENTLY statement holds only that statement, unwrapped.
- * - History against a base ref: a new folder sorts after the base's newest, and no
- *   folder the base already has is edited or deleted (`migrate status` misses both).
+ * - History against a base ref, required in CI: a new folder sorts after the base's
+ *   newest, and no folder the base already has is edited or deleted (`migrate status`
+ *   misses both).
  * - `migrate diff --from-migrations … --to-schema prisma/schema.prisma` is empty apart
  *   from dropping the NULLS NOT DISTINCT unique indexes schema.prisma cannot declare.
  *
- * Usage: SHADOW_DATABASE_URL=<localhost url> tsx scripts/ci/check-migrations.ts [<base-ref>]
+ * `--files-only` skips that diff, which needs a local shadow database.
+ *
+ * Usage: SHADOW_DATABASE_URL=<localhost url> tsx scripts/ci/check-migrations.ts [<base-ref>] [--files-only]
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -285,6 +288,85 @@ const DROP_CLAUSE = new RegExp(
   "gi",
 );
 
+/** Upper-cased words and punctuation; a quoted identifier stays one quoted token, never a keyword. */
+function tokens(code: string): string[] {
+  return (code.match(/"(?:[^"]|"")*"|[A-Za-z_][\w$]*|\S/g) ?? []).map((t) =>
+    t.startsWith('"') ? t : t.toUpperCase(),
+  );
+}
+
+/** The words of the statement or CTE that starts at `i`, without its nested parentheses. */
+function clauseWords(t: string[], i: number): string[] {
+  const words: string[] = [];
+  let depth = 0;
+  for (let j = i + 1; j < t.length && t[j] !== ";"; j++) {
+    if (t[j] === "(") depth++;
+    else if (t[j] === ")") {
+      if (depth === 0) break;
+      depth--;
+    } else if (depth === 0) {
+      if (t[j] === "RETURNING" || t[j] === "LOOP") break;
+      words.push(t[j]);
+    }
+  }
+  return words;
+}
+
+// FOR UPDATE, FOR NO KEY UPDATE, ON UPDATE and trigger events are not row changes.
+const NOT_A_ROW_UPDATE = new Set(["FOR", "KEY", "ON", "BEFORE", "AFTER", "OR"]);
+
+/** The DELETE FROM or UPDATE … SET at `i` that names no WHERE of its own, or null. */
+function unboundedRowChange(t: string[], i: number): string | null {
+  const isDelete = t[i] === "DELETE" && t[i + 1] === "FROM";
+  // `UPDATE SET` is an upsert's or a MERGE's action on rows already chosen.
+  const mayUpdate =
+    t[i] === "UPDATE" &&
+    t[i + 1] !== "SET" &&
+    !NOT_A_ROW_UPDATE.has(t[i - 1] ?? "");
+  if (!isDelete && !mayUpdate) return null;
+  const words = clauseWords(t, i);
+  if (words.includes("WHERE") || (mayUpdate && !words.includes("SET")))
+    return null;
+  return `${t[i]} without WHERE`;
+}
+
+const DATA_API_ROLES = new Set([
+  "ANON",
+  "AUTHENTICATED",
+  "PUBLIC",
+  '"anon"',
+  '"authenticated"',
+]);
+
+/** Whether the GRANT at `i` names a Data API role, or PUBLIC, after its TO. */
+function grantsToDataApi(t: string[], i: number): boolean {
+  if (t[i] !== "GRANT" || t[i + 1] === "OPTION") return false;
+  const words = t.slice(i);
+  const statementEnd = words.indexOf(";");
+  const grant = statementEnd === -1 ? words : words.slice(0, statementEnd);
+  const to = grant.indexOf("TO");
+  return (
+    to !== -1 && grant.slice(to + 1).some((word) => DATA_API_ROLES.has(word))
+  );
+}
+
+/** Unbounded row changes, Data API grants and disabled guards in code that runs at once. */
+function rowAndAccessActions(code: string): string[] {
+  const t = tokens(code);
+  const found = new Set<string>();
+  t.forEach((word, i) => {
+    const change = unboundedRowChange(t, i);
+    if (change) found.add(change);
+    if (grantsToDataApi(t, i))
+      found.add("GRANT to anon, authenticated or PUBLIC");
+    if (word === "DISABLE" && t[i + 1] === "TRIGGER")
+      found.add("DISABLE TRIGGER");
+    if (word === "DISABLE" && t[i + 1] === "ROW")
+      found.add("DISABLE ROW LEVEL SECURITY");
+  });
+  return [...found];
+}
+
 /**
  * Why one statement may run only in a `_contract` folder, one label per destructive action.
  * `fileDdl` is the whole file's DDL with comments and literals removed, for the replacement test.
@@ -303,6 +385,7 @@ export function destructiveActions(
   found.push(...dropActions(text, fileDdl));
   if (/\bSET\s+NOT\s+NULL\b/i.test(text)) found.push("SET NOT NULL");
   if (/^ALTER\s+TABLE\b/i.test(text)) found.push(...alterTableActions(text));
+  found.push(...rowAndAccessActions(text));
   return found;
 }
 
@@ -352,11 +435,11 @@ function alterTableActions(text: string): string[] {
   return found;
 }
 
-/** A DO block runs its body at once, so every ALTER TABLE and TRUNCATE in its code is classified. */
+/** A DO block runs its body at once, so its code is classified like the file's own statements. */
 function doBlockActions(code: string, fileDdl: string): string[] {
   if (/\bEXECUTE\b/i.test(code))
     return ["dynamic SQL in a DO block (the gate cannot read it)"];
-  const found = new Set<string>();
+  const found = new Set<string>(rowAndAccessActions(code));
   if (/\bTRUNCATE\b/i.test(code)) found.add("TRUNCATE");
   if (/\bRENAME\b/i.test(code)) found.add("RENAME");
   if (/\bSET\s+NOT\s+NULL\b/i.test(code)) found.add("SET NOT NULL");
@@ -385,10 +468,10 @@ export function lintMigration(
   sql: string,
 ): { problems: string[]; destructive: { statement: string; label: string }[] } {
   const statements = splitStatements(sql);
+  // As written: collapsing the lines of a DO body would let its first `--` comment hide the rest.
+  const written = rawStatements(sql).map((s) => s.trim());
   // A DO body runs at once, so DDL inside it can re-create what the file drops.
-  const fileDdl = statements
-    .map((s) => doBlockCode(s) ?? codeOnly(s))
-    .join(";\n");
+  const fileDdl = written.map((s) => doBlockCode(s) ?? codeOnly(s)).join(";\n");
   const at = `${folder}/migration.sql`;
   const problems = lintTransactionShape(statements).map((p) => `${at} ${p}`);
   for (const name of unpinnedTriggerFunctions(statements))
@@ -397,9 +480,9 @@ export function lintMigration(
     );
   const destructive = folder.endsWith("_contract")
     ? []
-    : statements.flatMap((statement) =>
+    : written.flatMap((statement) =>
         destructiveActions(statement, fileDdl).map((label) => ({
-          statement,
+          statement: normalise(statement),
           label,
         })),
       );
@@ -508,32 +591,77 @@ export function unexpectedDiff(plan: string, owned: Set<string>): string[] {
   });
 }
 
-function git(args: string[]): string {
-  return execFileSync(gitBin(), args, { cwd: ROOT, encoding: "utf8" });
+function git(root: string, args: string[]): string {
+  return execFileSync(gitBin(), args, {
+    cwd: root,
+    encoding: "utf8",
+    stdio: "pipe",
+  });
 }
 
-function historyErrors(base: string): string[] {
-  const errors: string[] = [];
-  // A base without prisma/migrations (the cutover itself) has nothing applied to protect.
-  const hasHistory = git([
+/**
+ * Whether migrations are in use, and every problem with the history already applied on
+ * `base`. A run in CI without a base would pass an edited or deleted migration, so it fails.
+ */
+export function appliedHistory(
+  base: string | undefined,
+  { ci, root = ROOT }: { ci: boolean; root?: string },
+): { inUse: boolean; errors: string[] } {
+  const onDisk = fs.existsSync(path.join(root, "prisma", "migrations"));
+  const inUse = (errors: string[]) => ({ inUse: onDisk, errors });
+  if (!base)
+    return inUse(
+      ci && onDisk
+        ? [
+            "no base ref was given, so an applied migration that was edited or deleted would pass; run check-migrations.ts <base-ref>",
+          ]
+        : [],
+    );
+  if (!REF.test(base))
+    return inUse([`base ${JSON.stringify(base)} is not a ref name`]);
+  let baseFolders: string[];
+  try {
+    baseFolders = foldersAt(root, base);
+  } catch {
+    return inUse([
+      `base ${base} is not a commit in this checkout, so the applied-history check could not run`,
+    ]);
+  }
+  return {
+    inUse: onDisk || baseFolders.length > 0,
+    errors: historyErrors(root, base, baseFolders),
+  };
+}
+
+/** The migration folders at `base`; none before the cutover. Throws when `base` is no commit here. */
+function foldersAt(root: string, base: string): string[] {
+  git(root, [
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    "--end-of-options",
+    `${base}^{commit}`,
+  ]);
+  return git(root, [
     "ls-tree",
+    "-d",
     "--name-only",
     "--end-of-options",
     base,
-    "prisma/",
-  ]).includes("prisma/migrations");
-  const baseFolders = hasHistory
-    ? git([
-        "ls-tree",
-        "-d",
-        "--name-only",
-        "--end-of-options",
-        `${base}:prisma/migrations`,
-      ])
-        .split("\n")
-        .filter(Boolean)
-    : [];
-  const changes = git([
+    "prisma/migrations/",
+  ])
+    .split("\n")
+    .filter(Boolean)
+    .map((folder) => path.posix.basename(folder));
+}
+
+function historyErrors(
+  root: string,
+  base: string,
+  baseFolders: string[],
+): string[] {
+  const errors: string[] = [];
+  const changes = git(root, [
     "diff",
     "--name-status",
     "--no-renames",
@@ -597,14 +725,14 @@ function schemaDiffErrors(folders: string[]): string[] {
   );
 }
 
-function main(base: string | undefined): void {
-  if (!fs.existsSync(MIGRATIONS_DIR)) {
+function main(base: string | undefined, filesOnly: boolean): void {
+  const { inUse, errors } = appliedHistory(base, { ci: !!process.env.CI });
+  if (!inUse) {
     console.log(
       "check-migrations: inert (no prisma/migrations yet; the schema is still managed by db push)",
     );
     return;
   }
-  const errors: string[] = [];
   if (!fs.existsSync(LOCK_FILE))
     errors.push("prisma/migrations exists without migration_lock.toml");
 
@@ -620,30 +748,7 @@ function main(base: string | undefined): void {
     JSON.parse(fs.readFileSync(DDL_EXCEPTIONS_FILE, "utf8")),
   );
   errors.push(...lintHistory(files, exceptions));
-
-  if (base) {
-    if (!REF.test(base)) {
-      console.error(
-        `Refusing base ref ${JSON.stringify(base)}: not a ref name.`,
-      );
-      process.exit(1);
-    }
-    try {
-      git([
-        "rev-parse",
-        "--verify",
-        "--quiet",
-        "--end-of-options",
-        `${base}^{commit}`,
-      ]);
-      errors.push(...historyErrors(base));
-    } catch {
-      errors.push(
-        `base ${base} is not a commit in this checkout, so the applied-history check could not run`,
-      );
-    }
-  }
-  errors.push(...schemaDiffErrors(folders));
+  if (!filesOnly) errors.push(...schemaDiffErrors(folders));
 
   if (errors.length > 0) {
     for (const e of errors)
@@ -651,9 +756,14 @@ function main(base: string | undefined): void {
     process.exit(1);
   }
   console.log(
-    `check-migrations: ok (${folders.length} migrations, history matches schema.prisma)`,
+    `check-migrations: ok (${folders.length} migrations${filesOnly ? "" : ", history matches schema.prisma"})`,
   );
 }
 
-if (process.argv[1] && /check-migrations/.test(process.argv[1]))
-  main(process.argv[2]);
+if (process.argv[1] && /check-migrations/.test(process.argv[1])) {
+  const args = process.argv.slice(2);
+  main(
+    args.find((a) => a !== "--files-only"),
+    args.includes("--files-only"),
+  );
+}

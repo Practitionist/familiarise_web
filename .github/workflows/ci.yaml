@@ -198,6 +198,16 @@ jobs:
           esac
           node_modules/.bin/tsx scripts/ci/check-migrations.ts "$base"
 
+      - name: Migration lock-risk lint (Squawk)
+        # Only the migration files a pull request adds or changes; rules in .squawk.toml.
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git diff -z --name-only --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- 'prisma/migrations/*/migration.sql' > /tmp/migrations.z
+          if [ ! -s /tmp/migrations.z ]; then echo "No migration in this pull request."; exit 0; fi
+          xargs -0 node_modules/.bin/squawk --config .squawk.toml --no-error-on-unmatched-pattern < /tmp/migrations.z
+
       - name: Cutover rehearsal (history versus the old-way build)
         # Two scratch databases in this container: the planned migration history from empty
         # (timed), and the schema SQL plus every replayed sidecar. Fails on a catalog

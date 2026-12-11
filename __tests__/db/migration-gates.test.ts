@@ -4,18 +4,26 @@
 
 /** The migration-history gate and the migrate-status gate, pinned to Prisma 7.10.1's real output. */
 
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
 import {
+  appliedHistory,
   type DdlException,
   lintHistory,
   nullsNotDistinctIndexes,
   outOfOrder,
   unexpectedDiff,
 } from "@/scripts/ci/check-migrations";
+import { gitBin } from "@/scripts/ci/git-bin";
 import {
   buildAction,
   buildRefusal,
   contractRefusal,
   judgeStatus,
+  unmigratedRefusal,
 } from "@/scripts/ci/migrate-gate";
 
 const wrap = (...body: string[]) =>
@@ -115,6 +123,27 @@ describe("migrate status gate", () => {
     expect(buildRefusal(judgeStatus(1, FAILED))).toMatch(/failed/);
     expect(
       buildRefusal(judgeStatus(0, "Database schema is up to date!")),
+    ).toBeNull();
+  });
+});
+
+describe("deploy to a database that was never migrated", () => {
+  const pending = ["0_baseline"];
+  it("refuses one that already holds tables, where migrate deploy stops with P3005", () => {
+    expect(
+      unmigratedRefusal(pending, { hasHistory: false, hasTables: true }),
+    ).toMatch(/holds tables but no migration history.*P3005/);
+  });
+
+  it("passes an empty database, a migrated one and a run with nothing pending", () => {
+    expect(
+      unmigratedRefusal(pending, { hasHistory: false, hasTables: false }),
+    ).toBeNull();
+    expect(
+      unmigratedRefusal(pending, { hasHistory: true, hasTables: true }),
+    ).toBeNull();
+    expect(
+      unmigratedRefusal([], { hasHistory: false, hasTables: true }),
     ).toBeNull();
   });
 });
@@ -351,6 +380,14 @@ $gate$;`;
       lint(
         "20261210000000_drop_email",
         wrap(
+          'DO $$ BEGIN\n  -- tidy up\n  ALTER TABLE "User" DROP COLUMN "email";\nEND $$;',
+        ),
+      ),
+    ).toEqual([expect.stringMatching(/DROP COLUMN.*_contract/)]);
+    expect(
+      lint(
+        "20261210000000_drop_email",
+        wrap(
           'DO $$ BEGIN RAISE NOTICE \'dropping email\'; ALTER TABLE "User" DROP COLUMN "email"; END $$;',
         ),
       ),
@@ -364,6 +401,99 @@ $gate$;`;
         ),
       ),
     ).toEqual([expect.stringMatching(/DROP COLUMN.*_contract/)]);
+  });
+});
+
+describe("row changes, grants and disabled guards", () => {
+  it.each([
+    ["DELETE without WHERE", 'DELETE FROM "Payment";'],
+    ["DELETE without WHERE", 'DELETE FROM ONLY "Payment" RETURNING "id";'],
+    [
+      "DELETE without WHERE",
+      'DELETE FROM "t" USING (SELECT "id" FROM "u" WHERE "x") s;',
+    ],
+    [
+      "DELETE without WHERE",
+      'WITH gone AS (DELETE FROM "t" RETURNING "id") SELECT * FROM gone WHERE "id" > 1;',
+    ],
+    [
+      "DELETE without WHERE",
+      'WITH old AS (SELECT "id" FROM "u" WHERE "x") DELETE FROM "t";',
+    ],
+    [
+      "DELETE without WHERE",
+      'DO $$ BEGIN IF true THEN DELETE FROM "t"; END IF; END $$;',
+    ],
+    [
+      "DELETE without WHERE",
+      'DO $$ BEGIN\n  -- clear the table first\n  DELETE FROM "t";\nEND $$;',
+    ],
+    ["DELETE without WHERE", 'DELETE FROM "t" /* WHERE "id" = 1 */;'],
+    ["UPDATE without WHERE", 'UPDATE "t" SET "c" = \'WHERE\';'],
+    ["UPDATE without WHERE", 'UPDATE public."t" AS x SET "where" = 1;'],
+    [
+      "UPDATE without WHERE",
+      'UPDATE "t" SET "c" = (SELECT "d" FROM "u" WHERE "u"."id" = "t"."id");',
+    ],
+    [
+      "UPDATE without WHERE",
+      'WITH u AS (UPDATE "t" SET "c" = 1 RETURNING "id") SELECT 1 FROM u;',
+    ],
+    [
+      "UPDATE without WHERE",
+      'DO $$ DECLARE r record; BEGIN FOR r IN UPDATE "t" SET "c" = 1 RETURNING "id" LOOP UPDATE "u" SET "c" = 1 WHERE "id" = r.id; END LOOP; END $$;',
+    ],
+    ["GRANT to", "GRANT ALL ON ALL TABLES IN SCHEMA public TO anon;"],
+    [
+      "GRANT to",
+      "GRANT USAGE ON SCHEMA public TO service_role, authenticated;",
+    ],
+    ["GRANT to", "GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO PUBLIC;"],
+    [
+      "GRANT to",
+      'GRANT EXECUTE ON FUNCTION f(int) TO "anon" WITH GRANT OPTION;',
+    ],
+    [
+      "GRANT to",
+      "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO anon;",
+    ],
+    ["GRANT to", 'DO $$ BEGIN GRANT SELECT ON "t" TO Authenticated; END $$;'],
+    ["DISABLE TRIGGER", 'ALTER TABLE "t" DISABLE TRIGGER ALL;'],
+    ["DISABLE TRIGGER", 'ALTER TABLE ONLY "t" DISABLE TRIGGER "guard";'],
+    [
+      "DISABLE TRIGGER",
+      'DO $$ BEGIN ALTER TABLE "t" DISABLE TRIGGER USER; END $$;',
+    ],
+    [
+      "DISABLE ROW LEVEL SECURITY",
+      'ALTER TABLE "t" ADD COLUMN "c" int, DISABLE ROW LEVEL SECURITY;',
+    ],
+  ])("refuses %s outside _contract: %s", (label, statement) => {
+    expect(lint("20261210000000_change", wrap(statement))).toEqual([
+      expect.stringContaining(`${label}`),
+    ]);
+    expect(lint("20261210000000_change_contract", wrap(statement))).toEqual([]);
+  });
+
+  it.each([
+    'DELETE FROM "t" WHERE "id" = 1;',
+    'UPDATE "t" SET "c" = (SELECT 1) WHERE "c" IS NULL;',
+    'UPDATE "t" SET "c" = s."c" FROM (SELECT 1 AS "c") s WHERE true RETURNING "id";',
+    'WITH gone AS (DELETE FROM "t" WHERE "old" RETURNING "id") SELECT * FROM gone;',
+    'DO $$ BEGIN\n  -- only the orphans\n  DELETE FROM "t" WHERE "x" IS NULL;\nEND $$;',
+    'INSERT INTO "t" ("id") VALUES (1) ON CONFLICT ("id") DO UPDATE SET "c" = 1;',
+    'ALTER TABLE "t" ADD CONSTRAINT "f" FOREIGN KEY ("c") REFERENCES "u"("id") ON DELETE SET NULL ON UPDATE SET NULL;',
+    'CREATE TRIGGER "g" BEFORE INSERT OR UPDATE OF "c" OR DELETE ON "t" FOR EACH ROW EXECUTE FUNCTION f();',
+    'DO $$ BEGIN PERFORM 1 FROM "t" FOR NO KEY UPDATE; END $$;',
+    "CREATE FUNCTION g() RETURNS int LANGUAGE sql AS $$ DELETE FROM t; SELECT 1 $$;",
+    "GRANT SELECT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO service_role;",
+    "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;",
+    "ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE GRANT OPTION FOR SELECT ON TABLES FROM anon;",
+    "COMMENT ON TABLE \"t\" IS 'DELETE FROM t; GRANT ALL ON t TO anon; DISABLE TRIGGER';",
+    'ALTER TABLE "t" ENABLE ROW LEVEL SECURITY;',
+    'ALTER TABLE "t" ENABLE TRIGGER "guard";',
+  ])("passes %s", (statement) => {
+    expect(lint("20261210000000_change", wrap(statement))).toEqual([]);
   });
 });
 
@@ -409,5 +539,95 @@ describe("history", () => {
     const plan = `-- DropIndex\nDROP INDEX "kept_key";\n\n-- DropIndex\nDROP INDEX "other_key";\n`;
     expect(unexpectedDiff(plan, owned)).toEqual(['DROP INDEX "other_key"']);
     expect(unexpectedDiff("-- This is an empty migration.", owned)).toEqual([]);
+  });
+});
+
+describe("an applied migration edited or deleted on disk", () => {
+  let root: string;
+  const git = (...args: string[]) =>
+    execFileSync(
+      gitBin(),
+      [
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        ...args,
+      ],
+      { cwd: root, encoding: "utf8" },
+    ).trim();
+  const file = (folder: string) =>
+    path.join(root, "prisma", "migrations", folder, "migration.sql");
+  const write = (folder: string, sql: string) => {
+    fs.mkdirSync(path.dirname(file(folder)), { recursive: true });
+    fs.writeFileSync(file(folder), sql);
+  };
+  const commit = () => {
+    git("add", "-A");
+    git("commit", "-q", "--allow-empty", "-m", "c");
+    return git("rev-parse", "HEAD");
+  };
+  let base: string;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "fw-history-"));
+    git("init", "-q");
+    write("0_baseline", wrap("SELECT 1;"));
+    write("20270101000000_a", wrap("SELECT 2;"));
+    base = commit();
+  });
+  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  it("passes a new migration added after the base", () => {
+    write("20270102000000_b", wrap("SELECT 3;"));
+    commit();
+    expect(appliedHistory(base, { ci: true, root })).toEqual({
+      inUse: true,
+      errors: [],
+    });
+  });
+
+  it("refuses an edit and a deleted folder", () => {
+    write("0_baseline", wrap("SELECT 9;"));
+    fs.rmSync(path.dirname(file("20270101000000_a")), { recursive: true });
+    commit();
+    expect(appliedHistory(base, { ci: true, root }).errors).toEqual([
+      expect.stringMatching(/0_baseline\/migration\.sql.*was edited/),
+      expect.stringMatching(/20270101000000_a\/migration\.sql.*was deleted/),
+    ]);
+  });
+
+  it("refuses the whole history deleted, which is not the state before the cutover", () => {
+    fs.rmSync(path.join(root, "prisma"), { recursive: true });
+    commit();
+    const { inUse, errors } = appliedHistory(base, { ci: true, root });
+    expect(inUse).toBe(true);
+    expect(errors).toHaveLength(2);
+    expect(appliedHistory("HEAD", { ci: true, root })).toEqual({
+      inUse: false,
+      errors: [],
+    });
+  });
+
+  it("refuses to run in CI without a base ref, and only there", () => {
+    for (const none of [undefined, ""]) {
+      expect(appliedHistory(none, { ci: true, root }).errors).toEqual([
+        expect.stringMatching(/no base ref/),
+      ]);
+      expect(appliedHistory(none, { ci: false, root }).errors).toEqual([]);
+    }
+  });
+
+  it("refuses a base that is an option or not a commit", () => {
+    expect(appliedHistory("--output=x", { ci: true, root }).errors).toEqual([
+      expect.stringMatching(/not a ref name/),
+    ]);
+    expect(appliedHistory("0".repeat(40), { ci: true, root }).errors).toEqual([
+      expect.stringMatching(/not a commit/),
+    ]);
   });
 });

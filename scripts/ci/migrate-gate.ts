@@ -4,6 +4,7 @@
  *
  * - Deploy mode (db-migrate.yml): only a pending-only history proceeds, and a pending
  *   `_contract` folder only when the workflow_dispatch input names every pending one.
+ *   A database that holds tables but was never migrated is refused.
  * - `--build` (the Netlify build, by its CONTEXT): in `production` and `branch-deploy` a
  *   pending or failed migration refuses the build, so code never goes live ahead of its
  *   schema; db-migrate.yml's build hook rebuilds after. A `deploy-preview` warns and
@@ -18,6 +19,9 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+
+import { Client } from "pg";
+import { z } from "zod";
 
 const ROOT = path.join(__dirname, "..", "..");
 const LOCK_FILE = path.join(
@@ -95,6 +99,47 @@ export function contractRefusal(
   return null;
 }
 
+const databaseStateSchema = z.object({
+  hasHistory: z.boolean(),
+  hasTables: z.boolean(),
+});
+export type DatabaseState = z.infer<typeof databaseStateSchema>;
+
+/**
+ * Why a database that was never migrated may not be deployed to, or null when it may.
+ * `migrate status` lists it like an empty one; `migrate deploy` then stops with P3005.
+ */
+export function unmigratedRefusal(
+  pending: string[],
+  { hasHistory, hasTables }: DatabaseState,
+): string | null {
+  if (pending.length === 0 || hasHistory || !hasTables) return null;
+  return "the database holds tables but no migration history, so migrate deploy would stop with P3005; check that DIRECT_URL names the right database";
+}
+
+/** Read-only: whether the public schema has a migration table, and any table at all. */
+async function readDatabaseState(): Promise<DatabaseState> {
+  const connectionString = process.env.DIRECT_URL;
+  if (!connectionString) throw new Error("DIRECT_URL is not set");
+  const db = new Client({
+    connectionString,
+    connectionTimeoutMillis: 10_000,
+    statement_timeout: 20_000,
+  });
+  await db.connect();
+  try {
+    const { rows } = await db.query(
+      `SELECT to_regclass('public._prisma_migrations') IS NOT NULL AS "hasHistory",
+              EXISTS (SELECT 1 FROM pg_class
+                      WHERE relnamespace = to_regnamespace('public')
+                        AND relkind IN ('r', 'p')) AS "hasTables"`,
+    );
+    return databaseStateSchema.parse(rows[0]);
+  } finally {
+    await db.end();
+  }
+}
+
 /** Why the build must stop, or null when the database already carries every migration. */
 export function buildRefusal(verdict: StatusVerdict): string | null {
   if (!verdict.ok) return verdict.reason;
@@ -141,7 +186,7 @@ function buildMayProceed(verdict: StatusVerdict): boolean {
   return true;
 }
 
-function main(build: boolean): void {
+async function main(build: boolean): Promise<void> {
   if (!fs.existsSync(LOCK_FILE)) {
     if (build) {
       console.log(
@@ -170,6 +215,13 @@ function main(build: boolean): void {
       process.env.DISPATCH_MIGRATION ?? "",
     );
     if (refusal) fail(refusal);
+    if (verdict.pending.length > 0) {
+      const unmigrated = unmigratedRefusal(
+        verdict.pending,
+        await readDatabaseState(),
+      );
+      if (unmigrated) fail(unmigrated);
+    }
   }
 
   const { pending } = verdict;
@@ -181,4 +233,6 @@ function main(build: boolean): void {
 }
 
 if (process.argv[1] && /migrate-gate/.test(process.argv[1]))
-  main(process.argv.includes("--build"));
+  main(process.argv.includes("--build")).catch((error: unknown) =>
+    fail(error instanceof Error ? error.message : String(error)),
+  );
