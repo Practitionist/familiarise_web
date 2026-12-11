@@ -12,7 +12,7 @@ last-reviewed: 2026-10-10
 
 A session is a Postgres `Session` row plus the httpOnly
 `__Secure-better-auth.session_token` cookie that carries its signed token
-(BetterAuth **1.7.14**). The cookie cache is permanently off, so every server
+(BetterAuth **1.7.30**). The cookie cache is permanently off, so every server
 read loads the row and its user.
 
 The forces:
@@ -265,7 +265,7 @@ load, and reloads the tab on 409 `IDENTITY_CHANGED`.
   event. Short absolute caps apply only where the blast radius is large
   (operators) or where an IdP owns deprovisioning (enforced SSO).
 - **Skipping the per-read write for capped sessions.** Not possible: BetterAuth
-  1.7.14 has no hook to skip a refresh that is due.
+  1.7.30 has no hook to skip a refresh that is due.
 - **Push-style revocation (Redis signal, polling tick).** Rejected: always-on
   traffic to beat "next request or next focus" by seconds.
 - **BetterAuth `multiSession` and a per-user session cap.** Not installed. The
