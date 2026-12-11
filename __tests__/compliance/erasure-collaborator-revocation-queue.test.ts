@@ -95,6 +95,7 @@ const tx = {
   sessionAccessLog: { updateMany: none() },
   $queryRaw: jest.fn(async () => [{ ready: true }]),
   account: { deleteMany: none() },
+  passkey: { deleteMany: none() },
   erasureRequest: { findFirst: mockRequest },
   streamRevocationOutbox: mockRetryTable,
 };

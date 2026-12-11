@@ -73,6 +73,7 @@ const tx = {
   appointment: { count: jest.fn(async () => 0) },
   session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   account: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+  passkey: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   consentArtifact: { updateMany: jest.fn(async () => ({ count: 0 })) },
   erasureRequest: { findFirst: jest.fn(async () => null) },
 };

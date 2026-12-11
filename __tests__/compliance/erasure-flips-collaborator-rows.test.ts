@@ -74,6 +74,7 @@ const tx = {
   sessionAccessLog: { updateMany: jest.fn(async () => ({ count: 2 })) },
   $queryRaw: jest.fn(async () => [{ ready: true }]),
   account: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+  passkey: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   referral: { updateMany: jest.fn(async () => ({ count: 1 })) },
   // The outbox: the request being processed and the rows the scrub writes
   // for it inside the transaction.
