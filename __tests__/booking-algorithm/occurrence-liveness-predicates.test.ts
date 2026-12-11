@@ -97,7 +97,7 @@ const subscriptionRow = {
     },
   },
   requestedBy: { user: { id: "user-1", name: "Consultee" } },
-  appointment: { occurrences: [], payment: [] },
+  appointment: { occurrences: [], payments: [] },
   schedulingPeriodStartsAt: new Date("2026-08-02T00:00:00.000Z"),
   schedulingPeriodEndsAt: new Date("2026-08-29T23:59:59.000Z"),
   schedulingTimezone: "UTC",

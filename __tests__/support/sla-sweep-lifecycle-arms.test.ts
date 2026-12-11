@@ -173,7 +173,7 @@ it("pages by id past matched rows that fire nothing to reach a real breach", asy
     statutoryDueAt: null,
     resolvedAt: null,
     reopenedAt: null,
-    awaitingUserSince: null,
+    awaitingUserSinceAt: null,
     pausedSeconds,
     ownershipScope: "PERSONAL",
     organization: null,

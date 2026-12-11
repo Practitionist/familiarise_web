@@ -19,9 +19,9 @@ import type {
   ClassContent,
   ClassPlan,
   ExpertProfile,
-  Domain,
-  SubDomain,
-  Tag as PrismaTag,
+  ExpertiseDomain,
+  ExpertiseSubDomain,
+  ExpertiseTag as PrismaTag,
   Topic as PrismaTopic,
   User,
 } from "@prisma/client";
@@ -53,8 +53,8 @@ export type CheckoutClassPlanData = Omit<ClassPlan, "pricePaise"> & {
             isCurrent: boolean;
           }>;
         };
-        domain: Domain | null;
-        subDomains: SubDomain[];
+        domain: ExpertiseDomain | null;
+        subDomains: ExpertiseSubDomain[];
         tags: PrismaTag[];
       })
     | null;
@@ -286,9 +286,7 @@ export function useClassCheckout(
     includes: planIncludes(planDetails?.whatsIncluded, [
       `${sessionCount} total sessions (${sessionCount * (planDetails?.sessionDurationInHours ?? 1)} hours)`,
       `${sessionsPerWeek} sessions per week`,
-      planDetails?.materialProvided &&
-        planDetails.materialProvided !== "None" &&
-        "Course materials",
+      planDetails?.materialProvided && "Course materials",
       planDetails?.recordingEnabled && "Session recordings",
       planDetails?.certificateProvided && "Certificate of completion",
     ]),

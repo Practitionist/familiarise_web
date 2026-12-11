@@ -160,7 +160,7 @@ function inboxViewWhere(
     case "needs-reply":
       return [
         CASE_OPEN_WHERE,
-        { activeChannel: "HUMAN", awaitingUserSince: null },
+        { activeChannel: "HUMAN", awaitingUserSinceAt: null },
       ];
     case "evidence-overdue":
       return [

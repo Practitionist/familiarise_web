@@ -167,7 +167,6 @@ export const impossibleCases: ValidationTestCase[] = [
           userId: user.id,
           amountPaise: -1000, // Negative amount - should fail
           originalAmountPaise: -1000,
-          currency: "INR",
           paymentMethod: "CARD",
           paymentIntent: faker.string.uuid(),
           paymentGateway: "STRIPE",
@@ -202,7 +201,6 @@ export const impossibleCases: ValidationTestCase[] = [
           userId: user.id,
           amountPaise: 10000, // 100 INR
           originalAmountPaise: 10000,
-          currency: "INR",
           paymentMethod: "CARD",
           paymentIntent: faker.string.uuid(),
           paymentGateway: "STRIPE",
@@ -214,7 +212,6 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           paymentId: payment.id,
           amountPaise: 50000, // 500 INR - exceeds payment
-          currency: "INR",
           reason: "Test refund",
           status: "PENDING",
           refundId: faker.string.uuid(),
@@ -241,7 +238,7 @@ export const impossibleCases: ValidationTestCase[] = [
     category: "business_logic",
     expectedError: "Rating must be between 0 and 5",
     execute: async () => {
-      const domain = await prisma.domain.findFirst();
+      const domain = await prisma.expertiseDomain.findFirst();
       if (!domain) throw new Error("No domain found for test");
 
       const user = await prisma.user.create({
@@ -494,7 +491,7 @@ export const impossibleCases: ValidationTestCase[] = [
           code: `EXPIRED-${Date.now()}`,
           description: "Test expired discount code",
           discountType: "PERCENTAGE",
-          discountValue: 20,
+          percentBps: 2000,
           expiresAt: new Date("2020-12-31"), // Expired
           maxUses: 100,
           currentUses: 0,

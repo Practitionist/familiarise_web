@@ -17,7 +17,7 @@ import {
 } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import {
-  sanitizePhone,
+  seedPhone,
   sanitizeString,
   generateDateOfBirth,
   generateBio,
@@ -360,7 +360,7 @@ const domains = [
 
 async function createDomainsSubdomainsTags() {
   for (const domain of domains) {
-    const createdDomain = await prisma.domain.create({
+    const createdDomain = await prisma.expertiseDomain.create({
       data: {
         name: domain.name,
         subDomains: {
@@ -377,7 +377,7 @@ async function createDomainsSubdomainsTags() {
 
 async function createConsultantProfileData() {
   // Get all domains with their subdomains and tags
-  const allDomains = await prisma.domain.findMany({
+  const allDomains = await prisma.expertiseDomain.findMany({
     include: {
       subDomains: true,
       tags: true,
@@ -466,7 +466,7 @@ async function createConsultantProfileData() {
     profileCompletionPercentage,
     isVerified,
     verificationStatus,
-    // `totalMenteesHelped` is deliberately NOT set here. It used to be
+    // `learnersHelpedCount` is deliberately NOT set here. It used to be
     // `experience * faker.number.int({min:5,max:20})`, which made every
     // consultant's public "mentees helped" a random integer frozen at seed
     // time. It is now DERIVED from delivered sessions by
@@ -628,7 +628,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         email,
         emailVerified: true,
         image: sanitizeString(faker.image.avatar()),
-        phone: sanitizePhone(faker.phone.number()),
+        phone: seedPhone(),
         address: sanitizeString(faker.location.streetAddress()),
         onlineStatus: faker.datatype.boolean(),
         // #1775 — the QA logins are read in one zone, so a preview's clocks

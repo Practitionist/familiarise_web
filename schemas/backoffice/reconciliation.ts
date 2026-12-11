@@ -34,7 +34,7 @@ export const reconcileOverviewSchema = z.object({
     .object({
       id: z.string(),
       runAt: z.string().datetime(),
-      ok: z.boolean(),
+      isBalanced: z.boolean(),
       scope: z.string(),
       status: ledgerStatusSchema.or(z.literal("UNKNOWN")),
     })

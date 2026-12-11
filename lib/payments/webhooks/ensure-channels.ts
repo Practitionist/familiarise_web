@@ -141,7 +141,7 @@ export async function ensureChannelsForAppointment(
       id: true,
       appointmentType: true,
       organizationId: true,
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { userId: true },
         orderBy: { createdAt: "asc" },
@@ -230,7 +230,7 @@ export async function ensureChannelsForAppointment(
   const isGroupEvent = eventType === "WEBINAR" || eventType === "CLASS";
   const paidBuyerIds = isGroupEvent
     ? appointment.participants.map((p) => p.userId)
-    : (appointment.payment?.map((p) => p.userId) ?? []);
+    : (appointment.payments?.map((p) => p.userId) ?? []);
   if (isGroupEvent && paidBuyerIds.length === 0) {
     // No seat holds access, so nothing is owed; the next registration runs its own sync.
     await stampChannelsEnsured(appointmentId);

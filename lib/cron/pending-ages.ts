@@ -74,12 +74,12 @@ export async function readPendingAges(
     lastNotice: epochOf(
       Prisma.sql`COALESCE(i."lastDunningReminderAt", i."markedOverdueAt")`,
     ),
-    dispute: epochOf(Prisma.sql`min("dueBy")`),
+    dispute: epochOf(Prisma.sql`min("dueAt")`),
     webhook: epochOf(Prisma.sql`min("receivedAt")`),
     received: epochOf(Prisma.sql`"receivedAt"`),
     email: epochOf(Prisma.sql`min(COALESCE("nextRetryAt", "createdAt"))`),
     notification: epochOf(
-      Prisma.sql`min(GREATEST(COALESCE("nextRetryAt", "createdAt"), COALESCE("notBefore", "createdAt")))`,
+      Prisma.sql`min(GREATEST(COALESCE("nextRetryAt", "createdAt"), COALESCE("notBeforeAt", "createdAt")))`,
     ),
   };
   const rows = await tx.$queryRaw(Prisma.sql`
@@ -122,7 +122,7 @@ export async function readPendingAges(
       )} AS "disputesDue",
       ${ageOf(
         Prisma.sql`SELECT ${due.webhook} FROM "WebhookEvent"
-          WHERE processed = false
+          WHERE "isProcessed" = false
             AND ${due.received}
               >= ${epochParam(new Date(now.getTime() - WEBHOOK_GIVE_UP_MS))}`,
         now,

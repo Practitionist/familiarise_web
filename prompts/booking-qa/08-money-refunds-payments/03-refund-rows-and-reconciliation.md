@@ -55,7 +55,7 @@ SELECT r.id, count(t.id) FROM "Refund" r LEFT JOIN "LedgerTransaction" t ON t."i
 WHERE r.status = 'SUCCEEDED' AND r."paymentId" IN (:qaPayments) GROUP BY r.id HAVING count(t.id) <> 1;
 ```
 
-**Expect:** zero rows from each query. For each refunded payment, `ConsultantEarnings.refundedShareAmount / consultantSharePaise` ≈ refunded / amount: a partial refund (CO-72's 50 % cancel) reverses `floor(consultantSharePaise × refunded / amount)`; record the figures on an odd share, and whether a later refund that completes the payment ends the share at exactly zero; a settled refund has `cascadedAt` set.
+**Expect:** zero rows from each query. For each refunded payment, `ConsultantEarnings.refundedSharePaise / consultantSharePaise` ≈ refunded / amount: a partial refund (CO-72's 50 % cancel) reverses `floor(consultantSharePaise × refunded / amount)`; record the figures on an odd share, and whether a later refund that completes the payment ends the share at exactly zero; a settled refund has `cascadedAt` set.
 
 **Probe further:** any `SUCCEEDED` payment with no live booking and no refund is a P0 (charged, nothing delivered).
 
@@ -67,7 +67,7 @@ WHERE r.status = 'SUCCEEDED' AND r."paymentId" IN (:qaPayments) GROUP BY r.id HA
 
 **Steps:** R-04 before; cancel through the UI; R-04 after; MQ-1.
 
-**Expect:** one `Refund` `SUCCEEDED`, `amountPaise = amount`, `cascadedAt` set; earnings `refundedShareAmount = consultantSharePaise` and `status = REFUNDED` (record if it stays `PENDING` with a zero net); one `refund:<refundId>` journal; `refundOwedKey` null; a `ConsumerCreditNote` (MO-35).
+**Expect:** one `Refund` `SUCCEEDED`, `amountPaise = amount`, `cascadedAt` set; earnings `refundedSharePaise = consultantSharePaise` and `status = REFUNDED` (record if it stays `PENDING` with a zero net); one `refund:<refundId>` journal; `refundOwedKey` null; a `ConsumerCreditNote` (MO-35).
 
 **Cross-check:** H1 Earnings no longer counts the booking toward "Cleared, less refunds, waiting for a payout"; staff Money → Refunds lists the refund.
 
@@ -191,8 +191,8 @@ FROM "Payment" p WHERE p."userId" = :uid AND p."deletedAt" IS NULL ORDER BY p."c
 **Steps:** open `/dashboard/consultant/[cid]/earnings` (Summary, Activity, Analytics). Compare with:
 
 ```sql
-SELECT e.status, count(*), sum(e."grossAmount") gross, sum(e."platformFeePaise") fee,
-       sum(e."consultantSharePaise") share, sum(e."refundedShareAmount") refunded, min(e."holdUntil"), max(e."holdUntil")
+SELECT e.status, count(*), sum(e."grossAmountPaise") gross, sum(e."platformFeePaise") fee,
+       sum(e."consultantSharePaise") share, sum(e."refundedSharePaise") refunded, min(e."holdUntil"), max(e."holdUntil")
 FROM "ConsultantEarnings" e WHERE e."consultantProfileId" = :h1 GROUP BY e.status;
 ```
 

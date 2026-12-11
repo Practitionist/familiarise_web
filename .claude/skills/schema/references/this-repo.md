@@ -62,6 +62,14 @@ writes real rows in a rolled-back transaction, never temporary stand-ins. A
 live database may still hold it. Record:
 `docs/decisions/2026-12-08-sidecar-functions-pin-search-path.md`.
 
+A sidecar predicate on an enum column names that enum's labels, so a value
+rename has to change the sidecar in the same commit: Postgres refuses
+`WHERE "status" <> 'SUCCEEDED'` on an `OutboxStatus` column with "invalid input
+value for enum", and a `CREATE ... IF NOT EXISTS` never rewrites an existing
+object's predicate. The six outbox tables also carry a
+`*_retry_has_due_time` CHECK, so a `RETRY` row always has a `nextRetryAt`.
+Record: `docs/decisions/2026-12-08-outbox-status-unification.md`.
+
 The push command chains all of this together, so the schema and the sidecars can
 no longer separate:
 
@@ -118,6 +126,22 @@ stamp, polymorphic, must outlive erasure, or names a row not yet created. A vend
 id never goes in a foreign-key column: the invoice-direct gateway refund keys its
 credit note on `CreditNote.gatewayRefundId`, not `refundId`. Record:
 `docs/decisions/2026-12-09-baseline-accepted-foreign-keys.md`.
+
+## Names on the baseline
+
+A list relation is plural (`Appointment.payments`, `Organization.trials`), a foreign key
+ends in `Id` (`cancelledById`), an instant ends in `At` (`suppliedAt`, `nextInvoiceAt`),
+and the expertise taxonomy is `ExpertiseDomain`, `ExpertiseSubDomain` and `ExpertiseTag`
+so that "domain" stays free for email and web domains. The baseline database is rebuilt,
+so a rename carries no `@map`, and the implicit join tables are renamed with their models.
+Enums sit just after the first model that uses them, and an enum's values are upper
+snake case; a vendor tag that predates them (`NOVU_CATEGORY`) is mapped in one table, not
+renamed. A Prisma field built as a string, a hand-typed client row, a shorthand property
+and a test's mock row are invisible to the compiler. After the compiler is clean, search
+each old name as a string before you push: `git grep -n -P '\bOLD\b' -- . ':(exclude)docs'`
+(the `-P` is required, BSD `-E` ignores `\b`), read every hit that is a mock row, a
+`select`/`include`/`where` key, a hand-typed response type or a raw SQL string, and
+fix it; then run the jest directories of the models you touched. Record: `docs/decisions/2026-12-11-baseline-accepted-names.md`.
 
 ## Audit guards
 
@@ -345,8 +369,13 @@ request with every reader, writer, seed and test that named it, into
 `feat/cutover-baseline`, never `dev`; the per-column list and live counts are in
 `docs/prisma/04-baseline-drops.md`. A tax fact lives on the encrypted tax-info row
 (`ExpertTaxInfo`, `OrganizationTaxInfo`), never on a profile: the TDS engine reads
-only whether a PAN is on file. No row stores a display currency or an FX rate for
-a buyer, because every amount is charged and shown in INR.
+only whether a PAN is on file. No row stores a currency, a display currency or
+an FX rate: every money column is INR paise by its `…Paise` name. Outgoing payloads
+(API JSON, webhooks, emails, Novu, gateway calls) still carry `currency: "INR"`
+from `SETTLEMENT_CURRENCY` (`lib/payments/settlement-currency.ts`), as Razorpay,
+Google `Money`, Square and PayPal pair every amount with an ISO 4217 code; a type
+that mirrors a row drops `currency`, a type that describes a payload keeps it.
+Record: `docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`.
 
 **When the sidecar step times out.** `prisma db push` drops the sidecar-owned
 uniques `appointment_feedback_level_key`, `consultant_earnings_occurrence_key`
@@ -474,6 +503,15 @@ invariants or the overlap constraint. The three SQL files must be appended to
 the baseline migration, or committed as a migration that immediately follows it.
 
 The renames made before launch ran against mock data as `@map` and `@@map` with no DDL. The type changes and the id change to UUIDv7 are planned for the cutover baseline and have not run; they will use a reseed. `references/live-data-playbook.md` shows how each would run on production data, and section 18 there lists the shortcuts not to copy after launch.
+
+The baseline pull requests land on the `feat/cutover-baseline` branch, never on
+`dev`, because an add, a rename or a CHECK cannot reach a database that lacks it
+while previews read the shared one. A column added there is born with its final
+name (no `@map`), and a CHECK it needs goes in `prisma/sql/check-constraints.sql`
+with a database-tier test that inserts the violating row. One repository rule
+from the adds: an organisation invoice prints the parties it copied at issue
+(`lib/payments/billing/invoice-parties.ts`), never the live organisation; the
+record is `docs/decisions/2026-12-09-baseline-adds.md`.
 
 The full ordered plan, including the freeze table it depends on, is
 `docs/prisma/02-schema-freeze-and-migration-cutover.md`. The operational

@@ -317,11 +317,11 @@ describe("the consultant rail", () => {
       data: {
         expertProfileId: host.expertProfileId,
         paymentId: overage.parentId,
-        grossAmount: BigInt(PRICE),
+        grossAmountPaise: BigInt(PRICE),
         platformFeePaise: BigInt(PRICE - SHARE),
         expertSharePaise: BigInt(SHARE),
         status: "READY",
-        holdUntil: new Date(Date.now() - 60_000),
+        holdUntilAt: new Date(Date.now() - 60_000),
       },
       select: { id: true },
     });
@@ -329,9 +329,9 @@ describe("the consultant rail", () => {
     expect(run).toMatchObject({ minted: 1, failed: 0 });
     const payout = await prisma.expertPayout.findFirstOrThrow({
       where: { expertProfileId: host.expertProfileId },
-      select: { id: true, amount: true },
+      select: { id: true, amountPaise: true },
     });
-    expect(payout.amount).toBe(SHARE);
+    expect(payout.amountPaise).toBe(SHARE);
     await prisma.expertPayout.update({
       where: { id: payout.id },
       data: { status: "APPROVED", approvedBy: "admin_dbtier" },
@@ -343,7 +343,7 @@ describe("the consultant rail", () => {
   const payoutOf = (id: string) =>
     prisma.expertPayout.findUniqueOrThrow({
       where: { id },
-      select: { status: true, netAmount: true, providerPayoutId: true },
+      select: { status: true, netAmountPaise: true, providerPayoutId: true },
     });
   const linked = async (earningId: string, payoutId: string) =>
     expect(
@@ -383,7 +383,7 @@ describe("the consultant rail", () => {
     expect(createPayout).not.toHaveBeenCalled();
     expect(await payoutOf(s.payoutId)).toMatchObject({
       status: "PROCESSING",
-      netAmount: null,
+      netAmountPaise: null,
       providerPayoutId: null,
     });
     await linked(s.earningId, s.payoutId);
@@ -421,7 +421,7 @@ describe("the consultant rail", () => {
         select: {
           status: true,
           tdsDeductedAt: true,
-          netAmount: true,
+          netAmountPaise: true,
           sentFundAccountId: true,
           providerPayoutId: true,
         },
@@ -429,7 +429,7 @@ describe("the consultant rail", () => {
     ).toMatchObject({
       status: "PROCESSING",
       tdsDeductedAt: null,
-      netAmount: null,
+      netAmountPaise: null,
       sentFundAccountId: null,
       providerPayoutId: null,
     });
@@ -489,7 +489,6 @@ describe("the organisation rail", () => {
       data: {
         organizationId: org.id,
         accountHolderName: "Host org",
-        accountNumberEncrypted: "",
         accountNumberLast4: "4321",
         bankName: "Test Bank",
         ifscCode: "TEST0000001",
@@ -510,7 +509,7 @@ describe("the organisation rail", () => {
         orgSharePaise: BigInt(SHARE),
         expertSharePaise: BigInt(0),
         status: "READY",
-        holdUntil: null,
+        holdUntilAt: null,
       },
       select: { id: true },
     });

@@ -29,7 +29,7 @@ const classify = (intervals: ReturnType<typeof stay>[]) =>
     endsAt: at(60 * M),
     hostUserIds: ["hannah"],
     intervals,
-    meeting: { endedAt: at(64 * M + 50), endedReason: "session_timeout" },
+    meeting: { endedAt: at(64 * M + 50), endedReason: "SESSION_TIMEOUT" },
     maintenanceWindows: [],
   });
 

@@ -1,0 +1,161 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * The console's organisation invoice routes name INR on every invoice amount
+ * they return: the list rows, and the create, void and bank-transfer answers.
+ * Each ops door runs its own handler; the money writes behind it are mocked.
+ */
+import { NextRequest } from "next/server";
+
+type Door = {
+  run: (
+    tx: unknown,
+    ctx: Record<string, unknown>,
+  ) => Promise<{
+    response: Record<string, unknown>;
+  }>;
+};
+jest.mock("@/lib/backoffice/ops-action-log", () => {
+  const doors: Record<string, unknown> = {};
+  return {
+    doors,
+    withOpsAction: (
+      _surface: string,
+      action: string,
+      _shape: unknown,
+      door: unknown,
+    ) => {
+      doors[action] = door;
+      return jest.fn();
+    },
+  };
+});
+jest.mock("@/lib/auth-helpers", () => ({
+  requireBackofficeSurface: async () => ({
+    session: { user: { id: "admin-1", role: "ADMIN" } },
+  }),
+}));
+jest.mock("@/lib/observability/report", () => ({
+  reportSentryError: jest.fn(),
+}));
+jest.mock("@/lib/payments/billing/create-org-invoice", () => ({
+  CreateOrgInvoiceSchema: { shape: {} },
+  createOrgInvoice: jest.fn(async () => ({
+    invoice: {
+      id: "inv-1",
+      invoiceNumber: "INV-1",
+      status: "ISSUED",
+      totalPaise: 118_000,
+    },
+    orgName: "Acme",
+  })),
+  notifyCreatedOrgInvoice: jest.fn(),
+}));
+jest.mock("@/lib/payments/billing/org-invoice-void", () => ({
+  voidOrgInvoice: jest.fn(async () => ({
+    invoiceId: "inv-1",
+    invoiceNumber: "INV-1",
+    creditNoteId: "cn-1",
+    rebilledPaymentCount: 0,
+    receivableWrittenOffPaise: 118_000,
+    irnCorrectedByCreditNote: false,
+  })),
+}));
+jest.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+  outstandingPaiseByInvoice: jest.fn(async () => new Map([["inv-1", 18_000]])),
+  attemptSettledInvoiceNotices: jest.fn(),
+  recordBankTransferReceipt: jest.fn(async () => ({
+    receiptId: "rcpt-1",
+    amountPaise: 100_000,
+    outstandingAfterPaise: 18_000,
+    settled: null,
+  })),
+}));
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    organizationInvoice: {
+      findMany: async () => [
+        {
+          id: "inv-1",
+          invoiceNumber: "INV-1",
+          status: "ISSUED",
+          subtotalPaise: 100_000,
+          totalPaise: 118_000,
+          organization: {
+            id: "org-1",
+            name: "Acme",
+            slug: "acme",
+            paymentTermsDays: 30,
+            taxInfo: null,
+          },
+          billingAccount: {
+            id: "ba-1",
+            fundingSource: "INVOICE",
+            billingEmail: "f@example.test",
+          },
+        },
+      ],
+      count: async () => 1,
+      groupBy: async () => [],
+    },
+  },
+}));
+
+import { GET as listInvoices } from "@/app/api/admin/invoices/route";
+import "@/app/api/admin/organizations/[orgId]/invoices/route";
+import "@/app/api/admin/organizations/[orgId]/invoices/[invoiceId]/void/route";
+import "@/app/api/admin/organizations/[orgId]/invoices/[invoiceId]/payments/route";
+
+const { doors } = jest.requireMock<{ doors: Record<string, Door> }>(
+  "@/lib/backoffice/ops-action-log",
+);
+const run = (action: string, body: Record<string, unknown>) =>
+  doors[action].run(
+    {
+      organization: {
+        findUnique: async () => ({ status: "ACTIVE", canSponsor: true }),
+      },
+    },
+    {
+      params: { orgId: "org-1", invoiceId: "inv-1" },
+      body: { reason: "ops", ...body },
+      actor: { userId: "admin-1" },
+    },
+  );
+
+it("lists each organisation invoice with INR beside its amounts", async () => {
+  const res = await listInvoices(
+    new NextRequest("http://x/api/admin/invoices?scope=b2b"),
+  );
+  const body = (await res.json()) as { invoices: Record<string, unknown>[] };
+  expect(body.invoices).toHaveLength(1);
+  expect(body.invoices[0]).toMatchObject({
+    totalPaise: 118_000,
+    outstandingPaise: 18_000,
+    currency: "INR",
+  });
+});
+
+it.each([
+  [
+    "org-invoice.create",
+    {},
+    (r: Record<string, Record<string, unknown>>) => r.invoice,
+  ],
+  [
+    "org-invoice.void",
+    { mode: "FORGIVE" },
+    (r: Record<string, Record<string, unknown>>) => r.voided,
+  ],
+  [
+    "org-invoice.record-bank-transfer",
+    { utr: "UTR123456", amountPaise: 100_000, receivedOn: "2026-12-01" },
+    (r: Record<string, unknown>) => r,
+  ],
+])("the %s answer names INR beside its amount", async (action, body, pick) => {
+  const { response } = await run(action, body);
+  expect(pick(response as never)).toMatchObject({ currency: "INR" });
+});

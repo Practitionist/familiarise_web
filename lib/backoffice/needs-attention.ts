@@ -735,28 +735,28 @@ const SOURCES: readonly AttentionSource[] = [
     read: async (now) => {
       const where: Prisma.DisputeWhereInput = {
         status: { in: [...RESPONSE_DUE_DISPUTE_STATUSES] },
-        dueBy: { lte: new Date(now.getTime() + DISPUTE_RESPONSE_LEAD_MS) },
+        dueAt: { lte: new Date(now.getTime() + DISPUTE_RESPONSE_LEAD_MS) },
       };
       const { rows, total } = await windowOf(
         (order, take) =>
           prisma.dispute.findMany({
             where,
-            orderBy: [{ dueBy: order }, { id: order }],
+            orderBy: [{ dueAt: order }, { id: order }],
             take,
-            select: { id: true, paymentId: true, status: true, dueBy: true },
+            select: { id: true, paymentId: true, status: true, dueAt: true },
           }),
         () => prisma.dispute.count({ where }),
       );
       // Measured from the deadline itself; only the listing opens 48 h early.
       return splitWindow(
         rows.map((d) => {
-          const dueBy = (d.dueBy ?? now).getTime();
+          const dueAt = (d.dueAt ?? now).getTime();
           return {
-            key: dueBy,
+            key: dueAt,
             item: {
               id: d.id,
               state: d.status,
-              ageMs: now.getTime() - dueBy,
+              ageMs: now.getTime() - dueAt,
               attempts: null,
               lastError: null,
               links: [
@@ -777,7 +777,7 @@ const SOURCES: readonly AttentionSource[] = [
     note: "Events the sweep gave up on after 7 days, or marked permanent, stay listed until the audited requeue door puts them back in the queue.",
     read: async (now, limitMs) => {
       const where: Prisma.WebhookEventWhereInput = {
-        processed: false,
+        isProcessed: false,
         receivedAt: { lte: before(now, limitMs) },
       };
       const { rows, total } = await windowOf(

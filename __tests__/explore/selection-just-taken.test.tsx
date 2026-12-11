@@ -106,7 +106,7 @@ function Dialog({ mode = "INSTANT" }: Readonly<{ mode?: BookingMode }>) {
       consultantDetails={{
         id: "cp-1",
         bookingMode: mode,
-        acceptingRequests: true,
+        isAcceptingRequests: true,
         consultationPlans: [
           { id: "plan-a", durationInHours: 0.5 },
           { id: "plan-b", durationInHours: 0.5 },

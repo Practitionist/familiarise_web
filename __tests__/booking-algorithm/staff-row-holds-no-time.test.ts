@@ -26,7 +26,7 @@ const cohostedWebinar = (collaboratorStatus: string): Row => ({
   occurrences: [
     { deletedAt: null, hostCancelledAt: null, completionStatus: "SCHEDULED" },
   ],
-  payment: [],
+  payments: [],
 });
 
 const busy = (appointment: Row) =>

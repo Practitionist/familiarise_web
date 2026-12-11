@@ -79,7 +79,7 @@ it.each([
   async (status, expected) => {
     runLedger.mockResolvedValueOnce({
       id: "report-1",
-      ok: false,
+      isBalanced: false,
       summary: { status },
       findings: [],
       frozenWallets: [],

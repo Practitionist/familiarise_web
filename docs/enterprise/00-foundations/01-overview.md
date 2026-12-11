@@ -467,7 +467,7 @@ erDiagram
         int            netPayoutPaise
         int            tdsAmountPaise
         string         tdsSectionApplied "194O default"
-        date           mustPayByDate     "MSME 43B(h) deadline"
+        date           mustPayByAt     "MSME 43B(h) deadline"
         PayoutStatus   status
         string         gatewayPayoutId   UK
         string         idempotencyKey    UK
@@ -654,7 +654,7 @@ flowchart TD
     subgraph SUPPLY["Supply / Host Side"]
         PayoutAcct["OrganizationPayoutAccount"]
         OrgEarn["OrganizationEarnings\n@@unique([paymentId, organizationId, expertProfileId, role, cycleOrdinal])\nbps snapshot · status"]
-        OrgPayout["OrganizationPayout\ntds · mustPayByDate"]
+        OrgPayout["OrganizationPayout\ntds · mustPayByAt"]
     end
     subgraph LEDGER["Ledger (double-entry, immutable)"]
         UsageLedger["UsageLedgerEntry\nengagementsConsumed\npriceAtBookingPaise · wasOverage"]

@@ -25,7 +25,7 @@ const base = (over: Record<string, unknown>) => ({
   webinar: null,
   class: null,
   participants: [],
-  payment: [],
+  payments: [],
   rescheduleRequests: [],
   ...over,
 });
@@ -75,7 +75,7 @@ it("a pay-first hold whose link lapsed reads Cancelled, as the lists do", async 
       ...(base({}).consultation as Record<string, unknown>),
       bookingSource: "DIRECT_CHECKOUT",
     },
-    payment: [
+    payments: [
       {
         paymentStatus: "EXPIRED",
         expiresAt: new Date(Date.now() - HOUR),
@@ -104,7 +104,7 @@ describe("without payments.read", () => {
         ...(base({}).consultation as Record<string, unknown>),
         bookingSource: "DIRECT_CHECKOUT",
       },
-      payment: [
+      payments: [
         {
           paymentStatus: "EXPIRED",
           expiresAt: new Date(Date.now() - HOUR),
@@ -171,7 +171,7 @@ describe("a whole-booking move that lapsed before cleanup", () => {
           deletedAt: null,
         },
       ],
-      payment: [
+      payments: [
         {
           paymentStatus: "SUCCEEDED",
           expiresAt: null,
@@ -209,7 +209,7 @@ describe("a cancelled booking whose refund landed", () => {
         ...(base({}).consultation as Record<string, unknown>),
         status: "CANCELLED",
       },
-      payment: [
+      payments: [
         {
           paymentStatus: "SUCCEEDED",
           expiresAt: null,

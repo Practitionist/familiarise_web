@@ -8,10 +8,6 @@ import {
   capturedAmountText,
 } from "@/lib/payments/captured-amount";
 
-/** A capture's currency, upper-cased; a door that could not read one passes none, which counts as INR. */
-export const captureCurrencyOf = (currency: string | undefined): string =>
-  currency === undefined ? BOOKING_CAPTURE_CURRENCY : currency.toUpperCase();
-
 /** A parked capture's one operator finding is keyed on its gateway payment id. */
 export const UNAPPLIED_CAPTURE_PREFIX = "unapplied-capture:";
 
@@ -102,10 +98,13 @@ export async function parkUnappliedCapture(
     currency: string;
     /** The booking order the capture names; null when no row names it. */
     order: { id: string; description: string | null } | null;
+    /** Set when a rail that is not a booking's parks a foreign capture: its order is real but no Payment row names it. */
+    reason?: ParkedCaptureReason;
   },
 ): Promise<ParkedCaptureOutcome> {
   const { gatewayPaymentId, amount, currency, order } = capture;
-  const reason: ParkedCaptureReason = order ? "NOT_INR" : "NO_MATCHING_ORDER";
+  const reason: ParkedCaptureReason =
+    capture.reason ?? (order ? "NOT_INR" : "NO_MATCHING_ORDER");
   // The ledger holds INR paise only; a foreign capture's INR value is not known here.
   if (currency === BOOKING_CAPTURE_CURRENCY) {
     await postUnappliedCaptureReceipt(tx, {
@@ -154,9 +153,11 @@ export async function parkUnappliedCapture(
     select: { id: true },
   });
   if (recorded) return outcome;
-  const why = order
-    ? `was taken in ${currency}, not INR, on booking payment ${order.id}`
-    : "matches no booking order";
+  const onPayment = order ? `, on booking payment ${order.id}` : "";
+  const why =
+    reason === "NOT_INR"
+      ? `was taken in ${currency}, not INR${onPayment}`
+      : "matches no booking order";
   const parked =
     currency === BOOKING_CAPTURE_CURRENCY
       ? "parked in UNAPPLIED_RECEIPTS"

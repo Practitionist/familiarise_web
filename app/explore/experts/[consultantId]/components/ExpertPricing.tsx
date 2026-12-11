@@ -229,18 +229,18 @@ export function ExpertPricing({
           </p>
           {/* Metadata only: how this expert takes bookings, shown for consultations
               (a plan is always paid at purchase). A pause stops new 1:1 bookings and trials, so it shows on every tab. */}
-          {(consultantDetails.acceptingRequests === false ||
+          {(consultantDetails.isAcceptingRequests === false ||
             (hasConsultations &&
               (!hasSubscriptions || activeServiceTab === "consultations"))) && (
             <span className="mt-3 inline-flex items-center rounded-full border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
               {bookingModeBadge(
                 consultantDetails.bookingMode,
-                consultantDetails.acceptingRequests,
+                consultantDetails.isAcceptingRequests,
               )}
             </span>
           )}
           {nextAvailableLabel &&
-            consultantDetails.acceptingRequests !== false &&
+            consultantDetails.isAcceptingRequests !== false &&
             hasConsultations &&
             (!hasSubscriptions || activeServiceTab === "consultations") && (
               <p className="mt-3 text-sm text-zinc-400">

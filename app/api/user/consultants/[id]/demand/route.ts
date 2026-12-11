@@ -26,7 +26,7 @@ export async function GET(
       select: {
         id: true,
         userId: true,
-        acceptingRequests: true,
+        isAcceptingRequests: true,
         bookingMode: true,
         maxOpenRequests: true,
       },

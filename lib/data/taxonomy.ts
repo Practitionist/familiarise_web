@@ -8,7 +8,7 @@ const TAXONOMY_TAG = "taxonomy";
 
 export const getDomainsWithChildren = unstable_cache(
   () =>
-    prisma.domain.findMany({
+    prisma.expertiseDomain.findMany({
       relationLoadStrategy: "join",
       select: {
         id: true,
@@ -23,7 +23,7 @@ export const getDomainsWithChildren = unstable_cache(
 
 const getAllTags = unstable_cache(
   () =>
-    prisma.tag.findMany({
+    prisma.expertiseTag.findMany({
       relationLoadStrategy: "join",
       select: {
         id: true,
@@ -39,7 +39,7 @@ const getAllTags = unstable_cache(
 
 const getAllSubDomains = unstable_cache(
   () =>
-    prisma.subDomain.findMany({
+    prisma.expertiseSubDomain.findMany({
       relationLoadStrategy: "join",
       select: {
         id: true,

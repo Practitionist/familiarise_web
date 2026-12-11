@@ -68,7 +68,7 @@ const wrapper = {
   id: WRAPPER_ID,
   organizationId: null,
   cancellationPolicyId: null,
-  payment: [],
+  payments: [],
   participants: [{ userId: "consultee-1" }],
   occurrences: CYCLE_ONE,
 };

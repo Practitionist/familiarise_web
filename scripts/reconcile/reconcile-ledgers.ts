@@ -20,6 +20,7 @@ import {
   evaluateLedgerBaseline,
   LEDGER_FINDINGS_BASELINE,
 } from "./ledger-findings-baseline";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type ReconcileScope = {
   /** Human-readable scope tag, e.g. "full" or "org:<orgId>". */
@@ -86,7 +87,7 @@ export type ReconcileReport = {
   id: string;
   runAt: Date;
   scope: string;
-  ok: boolean;
+  isBalanced: boolean;
   durationMs: number;
   summary: ReconcileCounts & {
     /** Every finding the run raised, baselined or not. */
@@ -197,7 +198,7 @@ async function walletTotalsByOrgCurrency(
       kind: "WALLET",
       organizationId: { in: organizationIds },
     },
-    select: { id: true, organizationId: true, currency: true },
+    select: { id: true, organizationId: true },
   });
   const walletAccountIds = walletLedgerAccounts.map((a) => a.id);
   const netByAccountId = new Map<string, number>();
@@ -221,7 +222,7 @@ async function walletTotalsByOrgCurrency(
   const totals = new Map<string, number>();
   for (const wa of walletLedgerAccounts) {
     if (!wa.organizationId) continue;
-    const key = `${wa.organizationId}:${wa.currency}`;
+    const key = `${wa.organizationId}:${SETTLEMENT_CURRENCY}`;
     totals.set(key, (totals.get(key) ?? 0) + (netByAccountId.get(wa.id) ?? 0));
   }
   return totals;
@@ -262,7 +263,6 @@ export function walletDriftFindings(scope: {
           id: true,
           walletBalancePaise: true,
           ownerOrgId: true,
-          currency: true,
         },
       });
       if (accounts.length === 0) {
@@ -276,7 +276,7 @@ export function walletDriftFindings(scope: {
       const inSync: WalletAccountRef[] = [];
       for (const acct of accounts) {
         const walletTotal =
-          totals.get(`${acct.ownerOrgId}:${acct.currency}`) ?? 0;
+          totals.get(`${acct.ownerOrgId}:${SETTLEMENT_CURRENCY}`) ?? 0;
         const bal = acct.walletBalancePaise ?? 0;
         if (walletTotal === bal) {
           inSync.push({
@@ -840,7 +840,10 @@ async function stepUnjournaledEarnings(ctx: StepCtx): Promise<void> {
   const earningsPaymentRows = await ctx.db.expertEarnings.groupBy({
     by: ["paymentId"],
     where: {
-      OR: [{ grossAmount: { gt: 0 } }, { payment: { amountPaise: { gt: 0 } } }],
+      OR: [
+        { grossAmountPaise: { gt: 0 } },
+        { payment: { amountPaise: { gt: 0 } } },
+      ],
       ...(ctx.cursor ? { paymentId: { gt: ctx.cursor } } : {}),
       ...(ctx.opts.organizationId
         ? { payment: { organizationId: ctx.opts.organizationId } }
@@ -888,7 +891,7 @@ async function stepReversedEarnings(ctx: StepCtx): Promise<void> {
     ...pageOptions(),
     where: {
       ...pageWhere(ctx),
-      refundedShareAmount: { gt: 0 },
+      refundedSharePaise: { gt: 0 },
       ...(ctx.opts.organizationId
         ? { payment: { organizationId: ctx.opts.organizationId } }
         : {}),
@@ -896,7 +899,7 @@ async function stepReversedEarnings(ctx: StepCtx): Promise<void> {
     select: {
       id: true,
       paymentId: true,
-      refundedShareAmount: true,
+      refundedSharePaise: true,
       payment: { select: { organizationId: true } },
     },
   });
@@ -918,12 +921,12 @@ async function stepReversedEarnings(ctx: StepCtx): Promise<void> {
         kind: "REVERSED_EARNING_WITHOUT_REFUND_TXN",
         paymentId: rev.paymentId,
         organizationId: rev.payment?.organizationId ?? undefined,
-        expectedPaise: rev.refundedShareAmount,
+        expectedPaise: rev.refundedSharePaise,
         actualPaise: 0,
-        deltaPaise: rev.refundedShareAmount,
+        deltaPaise: rev.refundedSharePaise,
         details: {
           consultantEarningsId: rev.id,
-          note: "ConsultantEarnings.refundedShareAmount > 0 but no REFUND ledger transaction for this payment.",
+          note: "ConsultantEarnings.refundedSharePaise > 0 but no REFUND ledger transaction for this payment.",
         },
       });
     }
@@ -1033,9 +1036,9 @@ async function stepConsultantPayouts(ctx: StepCtx): Promise<void> {
     where: {
       ...pageWhere(ctx),
       status: "COMPLETED",
-      amount: { gt: 0 },
+      amountPaise: { gt: 0 },
     },
-    select: { id: true, amount: true },
+    select: { id: true, amountPaise: true },
   });
   recordPage(ctx, completedConsultantPayouts);
   const consultantPayoutTxns = await ctx.db.ledgerTransaction.findMany({
@@ -1054,9 +1057,9 @@ async function stepConsultantPayouts(ctx: StepCtx): Promise<void> {
       ctx.findings.push({
         kind: "COMPLETED_PAYOUT_WITHOUT_LEDGER_TXN",
         payoutId: p.id,
-        expectedPaise: p.amount,
+        expectedPaise: p.amountPaise,
         actualPaise: 0,
-        deltaPaise: p.amount,
+        deltaPaise: p.amountPaise,
         details: {
           scope: "consultant",
           note: "ConsultantPayout.status=COMPLETED but no PAYOUT ledger transaction.",
@@ -1838,7 +1841,7 @@ async function loadReconciliationReport(opts: ReconcileScope) {
       await prisma.ledgerReconciliationReport.update({
         where: { id: row.id },
         data: {
-          ok: false,
+          isBalanced: false,
           summary: {
             status: "FAILED",
             error: "Interrupted audit had no resumable checkpoint",
@@ -1849,7 +1852,7 @@ async function loadReconciliationReport(opts: ReconcileScope) {
     row = await prisma.ledgerReconciliationReport.create({
       data: {
         scope: opts.scope,
-        ok: false,
+        isBalanced: false,
         durationMs: 0,
         summary: {
           ...EMPTY_COUNTS,
@@ -1983,7 +1986,7 @@ async function runReconcileLedgersUnlocked(
     const report = await prisma.ledgerReconciliationReport.update({
       where: { id: row.id },
       data: {
-        ok: status === "COMPLETED" && baseline.ok,
+        isBalanced: status === "COMPLETED" && baseline.ok,
         durationMs: activeDurationMs,
         summary,
         findings: ctx.findings,
@@ -1994,7 +1997,7 @@ async function runReconcileLedgersUnlocked(
       id: report.id,
       runAt: report.runAt,
       scope: opts.scope,
-      ok: report.ok,
+      isBalanced: report.isBalanced,
       durationMs: report.durationMs,
       summary,
       findings: ctx.findings,

@@ -54,7 +54,7 @@ const tx = {
     // read surface has to exist or the first call throws.
     findMany: jest.fn(async (..._a: unknown[]) => []),
     // W1c — `reverseFreeCreditSettlement` now writes through a CAS
-    // `updateMany` (status-in-WHERE + `refundedShareAmount` pinned to the
+    // `updateMany` (status-in-WHERE + `refundedSharePaise` pinned to the
     // pre-read) instead of a plain `update`. Without this the free-credit
     // rail throws `updateMany is not a function` on every run.
     // Typed with the CAS argument so `mock.calls` is inspectable — a
@@ -193,7 +193,7 @@ function freeCreditSettlement() {
         id: "ce-1",
         expertProfileId: "cp-1",
         expertSharePaise: 80_000,
-        refundedShareAmount: 0,
+        refundedSharePaise: 0,
         status: "PENDING",
         payoutId: null,
       },
@@ -277,6 +277,7 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
           paymentId: PAYMENT_ID,
           amountPaise: 0,
           status: "SUCCEEDED",
+          endsSeat: true,
           refundId: expect.stringMatching(/^credits_/),
         }),
       }),
@@ -284,15 +285,15 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
 
     // The payable's source row nets first, so payout math follows the ledger.
     // W1c — CAS-in-WHERE: the WHERE now pins the source status AND the
-    // pre-read `refundedShareAmount`, so a concurrent reversal cannot both
+    // pre-read `refundedSharePaise`, so a concurrent reversal cannot both
     // win, and the value written is absolute rather than an `increment`.
     expect(tx.expertEarnings.updateMany).toHaveBeenCalledWith({
       where: {
         id: "ce-1",
         status: "PENDING",
-        refundedShareAmount: 0,
+        refundedSharePaise: 0,
       },
-      data: { refundedShareAmount: 80_000, status: "REFUNDED" },
+      data: { refundedSharePaise: 80_000, status: "REFUNDED" },
     });
     expect(mockAssertEarningTransition).toHaveBeenCalledWith(
       "ce-1",
@@ -516,7 +517,7 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
           id: "ce-1",
           expertProfileId: "cp-1",
           expertSharePaise: 90_000,
-          refundedShareAmount: 0,
+          refundedSharePaise: 0,
           status: "PENDING",
           payoutId: null,
         },
@@ -571,7 +572,7 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
           id: "ce-paid",
           expertProfileId: "cp-1",
           expertSharePaise: 80_000,
-          refundedShareAmount: 0,
+          refundedSharePaise: 0,
           status: "PAID",
           payoutId: "payout-9",
         },
@@ -595,7 +596,7 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
       (earningUpdate![0] as { data: Record<string, unknown> }).data,
     ).toMatchObject({
       status: "REFUNDED",
-      refundedShareAmount: 80_000,
+      refundedSharePaise: 80_000,
     });
     // …and the withholding against its payout is reversed.
     expect(mockRecordTdsReversal).toHaveBeenCalledWith(
@@ -775,9 +776,9 @@ it("returns only missed, unmade sessions to a live credit seat", async () => {
     where: {
       id: "ce-1",
       status: "PENDING",
-      refundedShareAmount: 0,
+      refundedSharePaise: 0,
     },
-    data: { refundedShareAmount: 40_000 },
+    data: { refundedSharePaise: 40_000 },
   });
   const posting = mockPostLedgerTxn.mock.calls[0][1];
   expect(sum(posting.postings, "CREDIT")).toBe(59_000);

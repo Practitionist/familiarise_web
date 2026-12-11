@@ -519,7 +519,7 @@ async function casCancelExclusiveEngagement(
     cancellationReason: "MODERATION" as const,
     cancellationNotes: ctx.notes ?? null,
     cancelledAt: now,
-    cancelledBy: ctx.initiatedByUserId,
+    cancelledById: ctx.initiatedByUserId,
   };
   const audit = {
     actorUserId: ctx.initiatedByUserId,

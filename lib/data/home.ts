@@ -70,7 +70,6 @@ export const getHomeExperts = unstable_cache(
             id: true,
             title: true,
             pricePaise: true,
-            priceCurrency: true,
             durationInMonths: true,
             sessionsPerWeek: true,
             emailSupport: true,
@@ -205,7 +204,7 @@ export const getHomeStats = unstable_cache(
             where: { completionStatus: "COMPLETED", deletedAt: null },
           }),
         () =>
-          prisma.domain.findMany({
+          prisma.expertiseDomain.findMany({
             relationLoadStrategy: "join",
             select: {
               name: true,

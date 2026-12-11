@@ -1486,9 +1486,9 @@ A webinar or class can divide gross across a primary expert and collaborators. E
 
 OrganizationEarnings is uniquely keyed by paymentId, organizationId, consultantProfileId, role, and cycleOrdinal. The five-field uniqueness is implemented in `prisma/sql/check-constraints.sql` with NULLS NOT DISTINCT, including legacy rows where optional keys are null. It allows two experts in the same organization to produce separate rows for one payment.
 
-A subscription is paid up front but releases consultant earnings by delivered cycle. The payment is partitioned into ConsultantEarnings tranches with cycleOrdinal 0..n-1; per-tranche integer floors are reconciled by assigning residual paise to tranche zero. Tranches start with holdUntil null. Completion of the cycle's final delivered occurrence stamps the hold based on the last occurrence end plus the subscription hold window.
+A subscription is paid up front but releases consultant earnings by delivered cycle. The payment is partitioned into ConsultantEarnings tranches with cycleOrdinal 0..n-1; per-tranche integer floors are reconciled by assigning residual paise to tranche zero. Tranches start with holdUntilAt null. Completion of the cycle's final delivered occurrence stamps the hold based on the last occurrence end plus the subscription hold window.
 
-OrganizationEarnings can also carry cycleOrdinal and holdUntil. Organization slices are held until the appropriate subscription delivery milestone, preserving parity between host-org earnings and individual consultant earnings.
+OrganizationEarnings can also carry cycleOrdinal and holdUntilAt. Organization slices are held until the appropriate subscription delivery milestone, preserving parity between host-org earnings and individual consultant earnings.
 
 Refund clawback is not uniformly spread over already-paid and not-yet-delivered cycles. allocateCycleClawback() in `lib/payments/payouts/earnings-reversal.ts` consumes value from newest undelivered tranche first, then in-flight/released rows, then BATCHED, then PAID. Each row absorbs no more than consultant share minus already-refunded share. Refund service applies cumulative refund caps before allocation.
 
@@ -2102,14 +2102,14 @@ sequenceDiagram
 
 #### 7.4.2. External legs and recovery
 
-`VendorErasureOutbox` records NOVU, STREAM, or RAZORPAY work; `StreamRevocationOutbox` records the Stream principal and collaborator-plan revocations. The transaction inserts these rows before external calls. Immediate attempts run after local commit. Failed rows carry attempts, next retry time, last error, and completion time.
+`VendorErasureOutbox` records NOVU, STREAM, RAZORPAY, or STORAGE work; `StreamRevocationOutbox` records the Stream principal and collaborator-plan revocations. The transaction inserts these rows before external calls. Immediate attempts run after local commit. Failed rows carry attempts, next retry time, last error, and completion time.
 
 The retry implementation is `scripts/cleanup/retry-moderation-enforcement.ts`. Although its job name is shared with moderation enforcement, it drains the erasure retry tables as well. `netlify/functions/cron-tick.mts` schedules `drain-vendor-revocations` every thirty minutes; `lib/cron/cleanup-registry.ts` maps its HTTP twin to the same core function. When all open retry rows for an erasure request have succeeded, the sweep advances the request from `IN_PROGRESS` to `COMPLETED`. Errors and capped/old retries must remain visible to operators rather than silently changing the request to complete.
 
 | Local state                 | Vendor state                    | Erasure request             | Recovery                                                           |
 | --------------------------- | ------------------------------- | --------------------------- | ------------------------------------------------------------------ |
 | Not scrubbed                | N/A                             | PENDING                     | Retry admin action after gates are cleared                         |
-| Scrub transaction committed | Immediate call succeeds         | COMPLETED                   | No further action                                                  |
+| Scrub transaction committed | Immediate calls succeed         | IN_PROGRESS for about 3 h   | Sweep takes the closing stored-file check, then completes it       |
 | Scrub transaction committed | Vendor fails or is unconfigured | IN_PROGRESS                 | Retry sweep after backoff; investigate missing credentials         |
 | User already pseudonymized  | Prior vendor state uncertain    | IN_PROGRESS/open obligation | Idempotent re-run retries processor operations                     |
 | Retry limit/age reached     | Vendor still uncertain          | Needs operator attention    | Review vendor logs and reconcile by reference; never infer success |
@@ -2204,7 +2204,7 @@ The CBDT's [official FAQ](https://www.incometax.gov.in/iec/foportal/help/all-top
 
 #### 7.7.3. MSME
 
-`OrganizationMsmeInfo` and consultant tax fields classify the supplier and written-agreement state; `mustPayByDate` is stored on payout rows. `lib/compliance/msme.ts` computes the system deadline, and `jobs/compliance/msme-payment-alerts.ts` alerts on payouts within five days. The alert is a warning, not settlement. Current implementation does not accrue statutory interest and uses stored classification/evidence rather than live registry verification. The [MSME Samadhaan portal](https://ramp.msme.gov.in/ramp/RAMP-initiative/msme-samadhaan/msme-samadhaan) is the official reference for operational guidance.
+`OrganizationMsmeInfo` and consultant tax fields classify the supplier and written-agreement state; `mustPayByAt` is stored on payout rows. `lib/compliance/msme.ts` computes the system deadline, and `jobs/compliance/msme-payment-alerts.ts` alerts on payouts within five days. The alert is a warning, not settlement. Current implementation does not accrue statutory interest and uses stored classification/evidence rather than live registry verification. The [MSME Samadhaan portal](https://ramp.msme.gov.in/ramp/RAMP-initiative/msme-samadhaan/msme-samadhaan) is the official reference for operational guidance.
 
 Before relying on a calculated date, preserve evidence for supplier category, written agreement, and the underlying acceptance/service date used by the legally approved rule. The implementation uses invoice/payout dates; legal/finance owners should confirm that this start event is correct for each supplier workflow. Surface at-risk items early enough to clear them before settlement deadlines.
 
@@ -2356,7 +2356,7 @@ Privacy consequence: retry rows contain contact and message content. Include the
 
 #### 8.4.2. Novu notifications
 
-Novu is a hosted notification service, backed locally by `NotificationOutbox`. `lib/novu/outbox.ts:stageTrigger` creates an outbox record in the business transaction where possible, derives a stable transaction ID, and attempts delivery inline after the commit. A ticker relay retries due rows through the same trigger path. The unique transaction ID plus vendor idempotency avoids duplicate notification effects after an ambiguous timeout. `notBefore` is set only by a producer that schedules a notification (there are no in-app quiet hours); terminal errors dead-letter. `jobs/notifications/drain-notification-outbox.ts` tracks pending, retried, dead-lettered, and lag metrics.
+Novu is a hosted notification service, backed locally by `NotificationOutbox`. `lib/novu/outbox.ts:stageTrigger` creates an outbox record in the business transaction where possible, derives a stable transaction ID, and attempts delivery inline after the commit. A ticker relay retries due rows through the same trigger path. The unique transaction ID plus vendor idempotency avoids duplicate notification effects after an ambiguous timeout. `notBeforeAt` is set only by a producer that schedules a notification (there are no in-app quiet hours); terminal errors dead-letter. `jobs/notifications/drain-notification-outbox.ts` tracks pending, retried, dead-lettered, and lag metrics.
 
 Notification targets and payloads are allowlisted by workflow/template code. The row itself contains recipient IDs and payload, so keep it private and within a declared retention window. A Novu trigger failing must not roll back a completed invoice, membership, or payout transition; the outbox retains the notification obligation for later recovery.
 
@@ -2383,7 +2383,7 @@ sequenceDiagram
   Worker->>Worker: resolve public HTTPS address + sign exact body
   Worker->>Receiver: POST, no redirects, bounded timeout
   alt 2xx
-    Worker->>DB: SUCCESS + deliveredAt, reset endpoint failure count
+    Worker->>DB: SENT + deliveredAt, reset endpoint failure count
   else permanent 4xx
     Worker->>DB: FAILED, audit delivery failure
   else timeout / network / 5xx / 408 / 429
@@ -2396,7 +2396,7 @@ Security controls are layered. Endpoint creation and each delivery validate the 
 
 `lib/enterprise/outbound-webhooks/signing.ts` uses HMAC-SHA256 over the timestamp and exact JSON body. Each attempt is signed with a fresh timestamp and the receiver's replay window is five minutes. Secret rotation dual-signs with old and new values for 24 hours. Transient retry backoff is jittered; permanent 4xx is terminal FAILED; exhausted transient attempts are DEAD_LETTER. A worker recovers stale `IN_FLIGHT` rows and uses a guarded claim so overlapping ticks do not double-send.
 
-**Documentation drift:** `docs/enterprise/40-compliance-and-data/04-outbound-webhooks.md` still says 9-hour replay tolerance, 10-second timeout, and describes exhausted retries as FAILED. Code uses five minutes, 4.5 seconds, and DEAD_LETTER for exhausted transient attempts. Reconcile the contract and operational tables to source. Endpoint and prior rotation secrets are stored in schema string fields; evaluate field-level protection and ensure event/audit logs do not expose the stored secret. Current worker events include endpoint URLs in some diagnostics, so ensure query strings cannot carry bearer data before logging them.
+**Open risk:** endpoint and prior rotation secrets are stored in schema string fields; evaluate field-level protection and ensure event/audit logs do not expose the stored secret. Current worker events include endpoint URLs in some diagnostics, so ensure query strings cannot carry bearer data before logging them.
 
 The signed body includes an event type, creation time, delivery identifier, and event-specific data. Secret rotation is an operator action gated to OWNER and returns the new secret once. Receivers must accept either signature during the grace interval and deduplicate the delivery identifier. Redelivery should retain the original logical event identity or clearly create a new attempt identity according to the receiver contract. Pausing or disabling the endpoint stops queued work; document that the row fails and requires explicit re-delivery after reactivation.
 

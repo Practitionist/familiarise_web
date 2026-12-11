@@ -44,6 +44,7 @@ import {
 import { requireFreshSession } from "@/lib/auth/step-up";
 import { orgPayoutNeedsPlatformApproval } from "@/lib/payments/payouts/payout-requirements";
 import { ORG_PAYOUT_STATUS_LABEL } from "@/lib/labels/org-labels";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 const PatchStatusSchema = z.enum(["APPROVED", "CANCELLED"]);
 
@@ -179,7 +180,6 @@ export async function GET(
           platformFeePaise: true,
           expertSharePaise: true,
           refundedAmountPaise: true,
-          currency: true,
           status: true,
           createdAt: true,
         },
@@ -190,7 +190,12 @@ export async function GET(
   if (!payout) {
     return NextResponse.json({ error: "Payout not found" }, { status: 404 });
   }
-  return NextResponse.json({ payout });
+  return NextResponse.json({
+    payout: {
+      ...withSettlementCurrency(payout),
+      earnings: payout.earnings.map(withSettlementCurrency),
+    },
+  });
 }
 
 export async function PATCH(
@@ -268,7 +273,7 @@ export async function PATCH(
           current,
           await tx.organizationPayoutAccount.findUnique({
             where: { organizationId: orgId },
-            select: { payoutsAllowedAfter: true },
+            select: { payoutsAllowedFromAt: true },
           }),
         );
 
@@ -363,7 +368,7 @@ export async function PATCH(
       return next;
     });
 
-    return NextResponse.json({ payout: updated });
+    return NextResponse.json({ payout: withSettlementCurrency(updated) });
   } catch (err) {
     const refused = refusalResponse(err);
     if (refused) return refused;

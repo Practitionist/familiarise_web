@@ -32,7 +32,7 @@ type Row = {
   payload: unknown;
   receivedAt: Date;
   claimedAt: Date | null;
-  processed: boolean;
+  isProcessed: boolean;
   deferCount: number;
   error: string | null;
 };
@@ -41,7 +41,7 @@ const store: { row: Row | null } = { row: null };
 function matches(where: Record<string, unknown>, row: Row): boolean {
   if (where.eventId !== undefined && where.eventId !== row.eventId)
     return false;
-  if (where.processed !== undefined && where.processed !== row.processed)
+  if (where.processed !== undefined && where.processed !== row.isProcessed)
     return false;
   if ("claimedAt" in where) {
     const want = where.claimedAt as Date | null;
@@ -68,13 +68,13 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     webhookEvent: {
       findMany: jest.fn(async () =>
-        store.row && !store.row.processed ? [{ ...store.row }] : [],
+        store.row && !store.row.isProcessed ? [{ ...store.row }] : [],
       ),
       findUnique: jest.fn(async () =>
         store.row
           ? {
               error: store.row.error,
-              processed: store.row.processed,
+              processed: store.row.isProcessed,
               claimedAt: store.row.claimedAt,
             }
           : null,
@@ -98,7 +98,7 @@ jest.mock("../../lib/prisma", () => ({
     },
     digitalProductPurchase: { findUnique: jest.fn().mockResolvedValue(null) },
     organizationInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
-    walletTopUp: { findMany: jest.fn().mockResolvedValue([]) },
+    walletTopUp: { findUnique: jest.fn().mockResolvedValue(null) },
   },
 }));
 
@@ -203,7 +203,7 @@ function storeRow(over: Partial<Row> = {}): void {
     payload: orderPaid,
     receivedAt: new Date(Date.now() - 60 * 60_000),
     claimedAt: null,
-    processed: false,
+    isProcessed: false,
     deferCount: 0,
     error: null,
     ...over,

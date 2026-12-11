@@ -37,6 +37,7 @@ import {
   DEMO_USE_CASE_VALUES,
 } from "@/app/enterprise/demo/constants";
 import { newId } from "@/lib/ids/new-id";
+import { optionalE164PhoneSchema } from "@/schemas/phone";
 
 const CATEGORY_SET = new Set<string>(INQUIRY_CATEGORIES.map((c) => c.value));
 
@@ -44,7 +45,7 @@ const ContactBodySchema = z.object({
   firstName: z.string().trim().min(1, "First name is required").max(100),
   lastName: z.string().trim().min(1, "Last name is required").max(100),
   email: z.string().trim().email("Enter a valid email address").max(320),
-  phone: z.string().trim().max(30).optional().or(z.literal("")),
+  phone: optionalE164PhoneSchema,
   subject: z.string().trim().min(1, "Subject is required").max(200),
   message: z.string().trim().min(1, "Message is required").max(5000),
   category: z

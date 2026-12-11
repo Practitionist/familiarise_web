@@ -377,14 +377,14 @@ function processConsultation(
     needsActionReason,
     // #1775 P-1 — the Pay target: our pay page for an order id, else the link.
     pendingPaymentUrl: payLinkHref({
-      paymentId: payablePaymentId(consultation.appointment?.payment),
+      paymentId: payablePaymentId(consultation.appointment?.payments),
       checkoutUrl: consultation.pendingPaymentUrl,
     }),
     joinableAppointment: session ? joinableAppointment : undefined,
     joinableSlot,
     joinableOccurrence: session?.run ?? null,
     organizationId: consultation.appointment?.organizationId ?? null,
-    orgFunded: paidByOrg(consultation.appointment?.payment),
+    orgFunded: paidByOrg(consultation.appointment?.payments),
   };
 }
 
@@ -461,14 +461,14 @@ function processSubscription(
     appointmentId: nextAppointment?.id,
     needsActionReason,
     pendingPaymentUrl: payLinkHref({
-      paymentId: payablePaymentId(nextAppointment?.payment),
+      paymentId: payablePaymentId(nextAppointment?.payments),
       checkoutUrl: subscription.pendingPaymentUrl,
     }),
     joinableAppointment: nextSlot ? joinableAppointment : undefined,
     joinableSlot: nextSlot?.rawSlot,
     joinableOccurrence: nextSlot?.run ?? null,
     organizationId: nextAppointment?.organizationId ?? null,
-    orgFunded: paidByOrg(nextAppointment?.payment),
+    orgFunded: paidByOrg(nextAppointment?.payments),
   };
 }
 
@@ -479,7 +479,7 @@ function processSubscription(
 function payablePaymentIdOf(
   appointment:
     | {
-        payment?: ReadonlyArray<{
+        payments?: ReadonlyArray<{
           id: string;
           paymentStatus: string;
           createdAt?: Date | string;
@@ -488,7 +488,7 @@ function payablePaymentIdOf(
     | null
     | undefined,
 ): string | null {
-  return payablePaymentId(appointment?.payment);
+  return payablePaymentId(appointment?.payments);
 }
 
 /**
@@ -593,7 +593,7 @@ function processWebinar(
     bookingStatus,
     collaborators,
     organizationId: webinar.appointment?.organizationId ?? null,
-    orgFunded: paidByOrg(webinar.appointment?.payment),
+    orgFunded: paidByOrg(webinar.appointment?.payments),
   };
 }
 
@@ -675,7 +675,7 @@ function processClass(
     bookingStatus,
     collaborators,
     organizationId: nextAppointment?.organizationId ?? null,
-    orgFunded: paidByOrg(nextAppointment?.payment),
+    orgFunded: paidByOrg(nextAppointment?.payments),
   };
 }
 
@@ -732,7 +732,7 @@ function processTrial(
         ? null
         : (payLinkHref({
             paymentId: payablePaymentId(
-              (trial.appointment as { payment?: unknown } | null)?.payment as
+              (trial.appointment as { payments?: unknown } | null)?.payments as
                 Parameters<typeof payablePaymentId>[0] | undefined,
             ),
             checkoutUrl: trial.pendingPaymentUrl,
@@ -744,7 +744,7 @@ function processTrial(
     joinableSlot: session?.rawSlot,
     joinableOccurrence: session?.run ?? null,
     organizationId: trial.appointment?.organizationId ?? null,
-    orgFunded: paidByOrg(trial.appointment?.payment),
+    orgFunded: paidByOrg(trial.appointment?.payments),
   };
 }
 

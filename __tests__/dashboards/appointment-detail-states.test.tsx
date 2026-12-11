@@ -73,7 +73,7 @@ const user = (id: string, name: string) => ({ id, name, image: null });
 /** A six-session REQUEST-mode subscription, Rachel → Ethan. */
 function subscriptionDetail(over: {
   status: string;
-  payment?: TAppointmentDetail["appointment"]["payment"];
+  payments?: TAppointmentDetail["appointment"]["payments"];
   /** Sessions placed so far; six held rows when omitted. */
   sessions?: number;
 }): TAppointmentDetail {
@@ -125,7 +125,7 @@ function subscriptionDetail(over: {
           user: user("u-rachel", "Rachel Anderson"),
         },
       },
-      payment: over.payment ?? [],
+      payments: over.payments ?? [],
       rescheduleRequests: [],
       occurrences,
       participants: [],
@@ -196,7 +196,7 @@ describe("consultee · AWAITING_PAYMENT subscription", () => {
     viewerId = "u-rachel";
     currentDetail = subscriptionDetail({
       status: "APPROVED_PENDING_PAYMENT",
-      payment: [
+      payments: [
         {
           id: "pay-1",
           userId: "u-rachel",
@@ -216,7 +216,7 @@ describe("consultee · AWAITING_PAYMENT subscription", () => {
           disputes: [],
           childPayments: [],
         },
-      ] as unknown as TAppointmentDetail["appointment"]["payment"],
+      ] as unknown as TAppointmentDetail["appointment"]["payments"],
     });
     const html = render("consultee");
     expect(html).toContain("Awaiting payment");
@@ -293,7 +293,7 @@ describe("consultee · COMPLETED subscription", () => {
 function confirmedOneOfFour(): TAppointmentDetail {
   const paid = subscriptionDetail({
     status: "APPROVED",
-    payment: [
+    payments: [
       {
         id: "pay-1",
         userId: "u-rachel",
@@ -313,7 +313,7 @@ function confirmedOneOfFour(): TAppointmentDetail {
         disputes: [],
         childPayments: [],
       },
-    ] as unknown as TAppointmentDetail["appointment"]["payment"],
+    ] as unknown as TAppointmentDetail["appointment"]["payments"],
   });
   const sub = paid.appointment.mentorship as unknown as Record<string, unknown>;
   sub.sessionsTotal = 4;
@@ -360,7 +360,7 @@ describe("consultant · paid subscription with no session scheduled yet", () => 
     currentDetail = subscriptionDetail({
       status: "PENDING",
       sessions: 0,
-      payment: [
+      payments: [
         {
           id: "pay-1",
           paymentStatus: "SUCCEEDED",
@@ -380,7 +380,7 @@ describe("consultant · paid subscription with no session scheduled yet", () => 
           disputes: [],
           childPayments: [],
         },
-      ] as unknown as TAppointmentDetail["appointment"]["payment"],
+      ] as unknown as TAppointmentDetail["appointment"]["payments"],
     });
     const html = render("consultant").replace(/<!-- -->/g, "");
     expect(html).toMatch(/\d+h \d+m to schedule/);
@@ -506,7 +506,7 @@ function endedConsultationDetail(): TAppointmentDetail {
           user: user("u-rachel", "Rachel Anderson"),
         },
       },
-      payment: [],
+      payments: [],
       rescheduleRequests: [],
       occurrences: [
         {

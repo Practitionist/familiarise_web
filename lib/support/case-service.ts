@@ -6,7 +6,7 @@ import {
   type SupportCase,
 } from "@prisma/client";
 import { SupportIssueTypeEnum } from "@/schemas/enums";
-import { callbackPhoneSchema } from "@/lib/validation/phone";
+import { e164PhoneSchema } from "@/schemas/phone";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import { supportRequestHref } from "@/lib/novu/resolve-href";
@@ -205,7 +205,7 @@ export const CreateSupportCaseObjectSchema = z.object({
     .optional(),
   appointmentId: z.string().min(1).max(64).nullable().optional(),
   appointmentOccurrenceId: z.string().min(1).max(64).nullable().optional(),
-  callbackPhone: callbackPhoneSchema.nullish(),
+  callbackPhone: e164PhoneSchema.nullish(),
   callbackWindow: CallbackWindowSchema.nullish(),
   clientIntakeId: z.string().trim().min(1).max(128).nullable().optional(),
   subjects: z
@@ -598,7 +598,7 @@ async function executeCreateOrReuseCaseTx(
             assignedToId: input.initialAuthorUserId,
             acknowledgedAt: now,
             firstAgentReplyAt: now,
-            awaitingUserSince: now,
+            awaitingUserSinceAt: now,
           }
         : {}),
       caseKind,
@@ -877,7 +877,7 @@ async function advanceUserTurnState(
     where: {
       id: input.caseId,
       status: existingCase.status,
-      awaitingUserSince: existingCase.awaitingUserSince,
+      awaitingUserSinceAt: existingCase.awaitingUserSinceAt,
       pausedSeconds: existingCase.pausedSeconds,
       // A reopen dates its new deadline from the priority it read.
       ...(reopening
@@ -939,7 +939,7 @@ async function advanceAgentPublicTurnState(
       id: input.caseId,
       status: existingCase.status,
       updatedAt: existingCase.updatedAt,
-      awaitingUserSince: existingCase.awaitingUserSince,
+      awaitingUserSinceAt: existingCase.awaitingUserSinceAt,
       ...(expectedDate
         ? {
             OR: [
@@ -954,7 +954,7 @@ async function advanceAgentPublicTurnState(
       lastMessageAt: now,
       acknowledgedAt: existingCase.acknowledgedAt ?? now,
       firstAgentReplyAt: existingCase.firstAgentReplyAt ?? now,
-      awaitingUserSince: now,
+      awaitingUserSinceAt: now,
       pausedSeconds: existingCase.pausedSeconds + waitDelta,
       ...openTransitionPatch,
     },
@@ -1366,19 +1366,21 @@ function buildStatusDatesPatch(
   status: z.infer<typeof SupportCaseStatusSchema> | undefined,
   existing: {
     resolvedAt: Date | null;
-    awaitingUserSince: Date | null;
+    awaitingUserSinceAt: Date | null;
     pausedSeconds: number;
   },
   now: Date,
 ): {
   resolvedAt?: Date | null;
   closedAt?: Date | null;
-  awaitingUserSince?: null;
+  awaitingUserSinceAt?: null;
   pausedSeconds?: number;
 } {
   if (!status) return {};
   const bankedPause =
-    existing.awaitingUserSince !== null ? userRepliedPatch(existing, now) : {};
+    existing.awaitingUserSinceAt !== null
+      ? userRepliedPatch(existing, now)
+      : {};
   if (status === "RESOLVED") {
     return { resolvedAt: now, closedAt: null, ...bankedPause };
   }
@@ -1567,7 +1569,7 @@ export async function stageCaseResolutionCsatPromptTx(
     },
     dedupeKey,
     entityRef: dedupeKey,
-    notBefore: new Date(resolvedAt.getTime() + TWENTY_FOUR_HOURS_MS),
+    notBeforeAt: new Date(resolvedAt.getTime() + TWENTY_FOUR_HOURS_MS),
   };
   await stageBell(tx, bellArgs);
 }

@@ -139,7 +139,7 @@ export async function GET(
                 flatFeePaise: true,
                 currentCycleStart: true,
                 currentCycleEnd: true,
-                nextInvoiceDate: true,
+                nextInvoiceAt: true,
               },
             },
           },
@@ -215,8 +215,8 @@ export async function GET(
                   licenseContract.subscription.currentCycleStart.toISOString(),
                 currentCycleEnd:
                   licenseContract.subscription.currentCycleEnd.toISOString(),
-                nextInvoiceDate:
-                  licenseContract.subscription.nextInvoiceDate.toISOString(),
+                nextInvoiceAt:
+                  licenseContract.subscription.nextInvoiceAt.toISOString(),
               }
             : null,
         }

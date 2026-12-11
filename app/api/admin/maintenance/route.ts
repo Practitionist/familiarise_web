@@ -26,6 +26,7 @@ import {
 import { signMaintenanceBypassCookie } from "@/lib/maintenance-edge";
 import { REDIS_KEYS } from "@/lib/maintenance-keys";
 import { mayWriteProductionState } from "@/lib/production-state";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import prisma from "@/lib/prisma";
 import {
   withCronLock,
@@ -246,16 +247,16 @@ async function startMaintenance(request: NextRequest) {
     const urgentDisputes = await prisma.dispute.findMany({
       where: {
         status: { in: ["NEEDS_RESPONSE", "WARNING_NEEDS_RESPONSE"] },
-        dueBy: { gte: new Date(), lte: bufferEnd },
+        dueAt: { gte: new Date(), lte: bufferEnd },
       },
-      select: { id: true, dueBy: true, amountPaise: true, currency: true },
-      orderBy: { dueBy: "asc" },
+      select: { id: true, dueAt: true, amountPaise: true },
+      orderBy: { dueAt: "asc" },
     });
     if (urgentDisputes.length > 0) {
       return NextResponse.json(
         {
           error: `${urgentDisputes.length} dispute(s) have response deadlines within the maintenance window. Resolve them first or pass bypassDisputeCheck: true to override.`,
-          disputes: urgentDisputes,
+          disputes: urgentDisputes.map(withSettlementCurrency),
         },
         { status: 409 },
       );

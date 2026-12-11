@@ -50,10 +50,10 @@ import {
 
 const PAGE_SIZE = 20;
 
-const getDaysUntilDue = (dueBy: string | null) => {
-  if (!dueBy) return null;
+const getDaysUntilDue = (dueAt: string | null) => {
+  if (!dueAt) return null;
   const now = new Date();
-  const due = new Date(dueBy);
+  const due = new Date(dueAt);
   const diffDays = Math.ceil(
     (due.getTime() - now.getTime()) / (1000 * 60 * 60 * 24),
   );
@@ -67,16 +67,16 @@ function getDueCellClassName(isOverdue: boolean, isUrgent: boolean): string {
 }
 
 function DisputeDueCell({
-  dueBy,
+  dueAt,
   status,
-}: Readonly<{ dueBy: string | null; status: string }>) {
-  if (!dueBy) return <>-</>;
-  const daysUntilDue = getDaysUntilDue(dueBy);
+}: Readonly<{ dueAt: string | null; status: string }>) {
+  if (!dueAt) return <>-</>;
+  const daysUntilDue = getDaysUntilDue(dueAt);
   const hoursUntilDue =
-    (new Date(dueBy).getTime() - Date.now()) / (1000 * 60 * 60);
+    (new Date(dueAt).getTime() - Date.now()) / (1000 * 60 * 60);
   const isActionable =
     status === "NEEDS_RESPONSE" || status === "WARNING_NEEDS_RESPONSE";
-  const isOverdue = isActionable && new Date(dueBy).getTime() < Date.now();
+  const isOverdue = isActionable && new Date(dueAt).getTime() < Date.now();
   const isCritical48h = !isOverdue && hoursUntilDue <= 48 && hoursUntilDue >= 0;
   const isUrgent =
     isOverdue ||
@@ -86,7 +86,7 @@ function DisputeDueCell({
   return (
     <div className={getDueCellClassName(isOverdue, isUrgent)}>
       <div className="flex flex-wrap items-center gap-1.5">
-        <OperatorTimeStack value={dueBy} />
+        <OperatorTimeStack value={dueAt} />
         {isOverdue && (
           <Badge variant="destructive" className="text-[10px]">
             Overdue
@@ -177,10 +177,10 @@ const disputeColumns = (
     cell: (dispute) => <StatusBadge {...disputeStatus(dispute.status)} />,
   },
   {
-    key: "dueBy",
+    key: "dueAt",
     header: "Evidence Due By",
     cell: (dispute) => (
-      <DisputeDueCell dueBy={dispute.dueBy} status={dispute.status} />
+      <DisputeDueCell dueAt={dispute.dueAt} status={dispute.status} />
     ),
   },
   {

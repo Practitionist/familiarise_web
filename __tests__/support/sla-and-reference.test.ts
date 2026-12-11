@@ -40,7 +40,7 @@ function clock(overrides: Partial<SlaClock> = {}): SlaClock {
     acknowledgedAt: null,
     resolutionDueAt: null,
     resolvedAt: null,
-    awaitingUserSince: null,
+    awaitingUserSinceAt: null,
     pausedSeconds: 0,
     reopenedAt: null,
     ...overrides,
@@ -108,7 +108,7 @@ describe("the resolution clock pauses while we are waiting on the user", () => {
     // team breaching a one-day target, and the number stops meaning anything.
     const c = clock({
       resolutionDueAt: new Date(T0.getTime() + DAY),
-      awaitingUserSince: new Date(T0.getTime() + 2 * HOUR),
+      awaitingUserSinceAt: new Date(T0.getTime() + 2 * HOUR),
     });
     const now = new Date(T0.getTime() + 3 * DAY);
     expect(slaStateOf(c, now).resolutionBreached).toBe(false);
@@ -126,16 +126,16 @@ describe("the resolution clock pauses while we are waiting on the user", () => {
 
   it("banks a closed wait and does not double count a second user message", () => {
     const waited = userRepliedPatch(
-      { awaitingUserSince: new Date(T0.getTime() + HOUR), pausedSeconds: 0 },
+      { awaitingUserSinceAt: new Date(T0.getTime() + HOUR), pausedSeconds: 0 },
       new Date(T0.getTime() + 5 * HOUR),
     );
     expect(waited).toEqual({
       pausedSeconds: 4 * 3600,
-      awaitingUserSince: null,
+      awaitingUserSinceAt: null,
     });
     // Second message in a row: we were not waiting, so nothing is banked.
     expect(
-      userRepliedPatch({ awaitingUserSince: null, pausedSeconds: 4 * 3600 }),
+      userRepliedPatch({ awaitingUserSinceAt: null, pausedSeconds: 4 * 3600 }),
     ).toEqual({});
   });
 
@@ -144,7 +144,7 @@ describe("the resolution clock pauses while we are waiting on the user", () => {
     const row = clock({
       resolutionDueAt: deadline,
       statutoryDueAt: deadline,
-      awaitingUserSince: T0,
+      awaitingUserSinceAt: T0,
       pausedSeconds: 0,
     });
     expect(

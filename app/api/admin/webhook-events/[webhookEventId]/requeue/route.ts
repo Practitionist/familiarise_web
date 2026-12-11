@@ -35,14 +35,14 @@ export const POST = withOpsAction(
           eventId: true,
           eventType: true,
           provider: true,
-          processed: true,
+          isProcessed: true,
           error: true,
         },
       });
       if (!event) {
         throw new OpsRefusal("NOT_FOUND", "Webhook event not found.", 404);
       }
-      if (event.processed || !isTerminalWebhookError(event.error)) {
+      if (event.isProcessed || !isTerminalWebhookError(event.error)) {
         throw NOT_TERMINAL();
       }
       // false ⇒ another actor or the sweeper moved the row since the read.

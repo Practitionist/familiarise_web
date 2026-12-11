@@ -24,7 +24,7 @@ const requestRow = () => ({
     pricePaise: 1_000,
     expertProfile: { id: "cp-1", user: { id: "u-expert" } },
   },
-  appointment: { id: "appt-1", deletedAt: null, payment: [], occurrences: [] },
+  appointment: { id: "appt-1", deletedAt: null, payments: [], occurrences: [] },
 });
 const mockTx = {
   consultation: {

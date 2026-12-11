@@ -1114,7 +1114,7 @@ function tallyDecision(tally: SlotTally, decision: SlotDecision): boolean {
 }
 
 /**
- * Recompute `ConsultantProfile.totalMenteesHelped` for every consultant whose
+ * Recompute `ConsultantProfile.learnersHelpedCount` for every consultant whose
  * session this pass actually decided.
  *
  * The stat is a stored column (see lib/profiles/mentees-helped.ts for the

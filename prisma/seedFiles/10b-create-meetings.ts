@@ -1,5 +1,5 @@
 import { faker } from "@faker-js/faker";
-import { Platform } from "@prisma/client";
+import { MeetingEndReason, MeetingProvider } from "@prisma/client";
 import prisma from "../../lib/prisma";
 
 // Recording title templates
@@ -73,7 +73,7 @@ export async function createMeetings(): Promise<void> {
     }
 
     try {
-      const platform: Platform = "STREAM";
+      const platform: MeetingProvider = "STREAM";
       const streamCallId = `occurrence-${slot.id}`;
       const slotEndsAt = new Date(slot.endsAt);
 
@@ -83,7 +83,7 @@ export async function createMeetings(): Promise<void> {
           platform,
           appointmentOccurrenceId: slot.id,
           endedAt: slotEndsAt,
-          endedReason: "call_ended",
+          endedReason: MeetingEndReason.CALL_ENDED,
         },
       });
 

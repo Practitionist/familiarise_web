@@ -80,12 +80,12 @@ async function seedHeldPayment(
     data: {
       expertProfileId: host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(PRICE),
+      grossAmountPaise: BigInt(PRICE),
       platformFeePaise: BigInt(20_000),
       expertSharePaise: BigInt(70_000),
       cycleOrdinal: 0,
       status: earnings,
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   const orgEarning = await prisma.organizationEarnings.create({
@@ -97,7 +97,7 @@ async function seedHeldPayment(
       orgSharePaise: BigInt(10_000),
       expertSharePaise: BigInt(70_000),
       status: earnings,
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   return {

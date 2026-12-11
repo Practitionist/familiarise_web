@@ -60,7 +60,7 @@ const invoiceColumns: ResponsiveColumn<OrgInvoice>[] = [
     key: "amount",
     header: "Amount",
     className: "tabular-nums",
-    cell: (inv) => formatCurrencyAmount(inv.totalPaise, inv.displayCurrency),
+    cell: (inv) => formatCurrencyAmount(inv.totalPaise, "INR"),
   },
   {
     key: "status",

@@ -489,7 +489,7 @@ export async function getConsultantDashboard(
             expertProfileId: consultantProfileId,
             status: { in: ["READY", "BATCHED"] },
           },
-          _sum: { expertSharePaise: true, refundedShareAmount: true },
+          _sum: { expertSharePaise: true, refundedSharePaise: true },
         }),
       // Sessions this consultant booked as a client with another expert: the
       // same seat arm the public grid paints busy, shown read-only on Home.
@@ -704,7 +704,7 @@ export async function getConsultantDashboard(
     (sum, group) =>
       sum +
       sumPaise(group._sum.expertSharePaise) -
-      sumPaise(group._sum.refundedShareAmount),
+      sumPaise(group._sum.refundedSharePaise),
     0,
   );
 

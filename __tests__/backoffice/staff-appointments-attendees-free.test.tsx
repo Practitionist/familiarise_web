@@ -57,7 +57,7 @@ const freeConsultation = {
       isTentative: false,
     },
   ],
-  payment: [
+  payments: [
     {
       id: "p1",
       amountPaise: 0,

@@ -13,7 +13,6 @@ const mockAt = new Date("2026-10-01T10:00:00Z");
 const mockRefundRow = (i: number) => ({
   id: `r${i}`,
   amountPaise: 100,
-  currency: "INR",
   status: "SUCCEEDED",
   reason: null,
   refundId: `rfnd_${i}`,
@@ -28,7 +27,6 @@ const mockRefundRow = (i: number) => ({
 const mockPayment = (id: string, over: Record<string, unknown> = {}) => ({
   id,
   amountPaise: 50000,
-  currency: "INR",
   paymentStatus: "SUCCEEDED",
   paymentGateway: "RAZORPAY",
   paymentIntent: `order_${id}`,
@@ -191,6 +189,21 @@ it("reports the payment source as cut past the child-payment cap and keeps a zer
         r.key === "payment:0190a000-0000-7000-8000-000000000001:refund-owed",
     )?.amountPaise,
   ).toBe(0);
+});
+
+it("names the settlement currency on every row with an amount, though no row stores one", async () => {
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  mockRoot = { refundOwedPaise: 2500, refundOwedAt: mockAt };
+  const trace = await readEntityTrace({
+    kind: "payment",
+    id: "pay_1",
+    viewer: { userId: "admin_1", role: "ADMIN", seesSystemEvents: false },
+  });
+  const priced = trace?.rows.filter((r) => r.amountPaise !== null) ?? [];
+  expect(new Set(priced.map((r) => r.source))).toEqual(
+    new Set(["payment", "refund"]),
+  );
+  expect(priced.filter((r) => r.currency !== "INR")).toEqual([]);
 });
 
 it("gates the page on the Payments tab's surface", async () => {

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { Db } from "@/lib/prisma";
+import { OUTBOX_OWED } from "@/lib/outbox/status";
 import {
   DEAD_LETTER_BELL_WHERE,
   DEAD_LETTER_EMAIL_WHERE,
@@ -232,11 +233,11 @@ async function deadLetterSection(db: Db, now: Date): Promise<SectionBody> {
     updatedAt: { gte: day },
   };
   const givenUp: Prisma.WebhookEventWhereInput = {
-    processed: false,
+    isProcessed: false,
     receivedAt: { lt: giveUp },
   };
   const freshGivenUp: Prisma.WebhookEventWhereInput = {
-    processed: false,
+    isProcessed: false,
     receivedAt: { lt: giveUp, gte: since(giveUp, DAY_MS) },
   };
   const sample = { select: { id: true }, take: SAMPLE_IDS };
@@ -336,7 +337,7 @@ async function queueSection(db: Db, now: Date): Promise<SectionBody> {
 async function revocationSection(db: Db, now: Date): Promise<SectionBody> {
   const items: DigestItem[] = [];
   const collaborators = await db.streamRevocationOutbox.aggregate({
-    where: { kind: "COLLAB_REVOKE", status: { in: ["PENDING", "FAILED"] } },
+    where: { kind: "COLLAB_REVOKE", status: { in: [...OUTBOX_OWED] } },
     _count: { _all: true },
     _min: { createdAt: true },
   });

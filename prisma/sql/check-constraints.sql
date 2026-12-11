@@ -11,9 +11,6 @@
 --
 -- Every function pins `SET search_path = public, pg_temp`, so its bare names
 -- resolve in public and a session temp table can never stand in for them.
---
--- Staged for the #1729 reset (#1771 row 7): ALTER TABLE "OrganizationPayoutAccount"
--- DROP COLUMN "accountNumberEncrypted"; it is no longer written, as bank data is reference-only.
 
 ALTER TABLE "AppointmentOccurrence" DROP CONSTRAINT IF EXISTS "occurrence_time_order";
 -- SPLIT
@@ -146,7 +143,7 @@ CREATE UNIQUE INDEX "invitations_org_email_pending_key"
 -- Payment). We deliberately do NOT use > 0: zero is legitimate across the
 -- board — fully-refunded or credit/org-sponsored rows, LICENSE-funded
 -- bookings (amount = 0), and refund/earnings reversal counter-entries that
--- net a row back to zero. NULLable columns (e.g. tdsAmountPaise, netAmount)
+-- net a row back to zero. NULLable columns (e.g. tdsAmountPaise, netAmountPaise)
 -- are exempted automatically: a CHECK passes when its operand is NULL.
 ALTER TABLE "Refund" DROP CONSTRAINT IF EXISTS "refund_amount_nonnegative";
 -- SPLIT
@@ -159,7 +156,7 @@ ALTER TABLE "Dispute" ADD CONSTRAINT "dispute_amount_nonnegative" CHECK ("amount
 ALTER TABLE "ConsultantPayout" DROP CONSTRAINT IF EXISTS "consultant_payout_amounts_nonnegative";
 -- SPLIT
 ALTER TABLE "ConsultantPayout" ADD CONSTRAINT "consultant_payout_amounts_nonnegative"
-  CHECK ("amount" >= 0 AND "tdsDeducted" >= 0 AND "clawbackAmountPaise" >= 0 AND ("netAmount" IS NULL OR "netAmount" >= 0));
+  CHECK ("amountPaise" >= 0 AND "tdsAmountPaise" >= 0 AND "clawbackAmountPaise" >= 0 AND ("netAmountPaise" IS NULL OR "netAmountPaise" >= 0));
 -- SPLIT
 ALTER TABLE "OrganizationPayout" DROP CONSTRAINT IF EXISTS "org_payout_amounts_nonnegative";
 -- SPLIT
@@ -178,10 +175,10 @@ ALTER TABLE "ConsultantEarnings" DROP CONSTRAINT IF EXISTS "consultant_earnings_
 -- SPLIT
 ALTER TABLE "ConsultantEarnings" ADD CONSTRAINT "consultant_earnings_amounts_nonnegative"
   CHECK (
-    "grossAmount" >= 0
+    "grossAmountPaise" >= 0
     AND "platformFeePaise" >= 0
     AND "consultantSharePaise" >= 0
-    AND "refundedShareAmount" >= 0
+    AND "refundedSharePaise" >= 0
   );
 -- SPLIT
 ALTER TABLE "OrganizationEarnings" DROP CONSTRAINT IF EXISTS "org_earnings_amounts_nonnegative";
@@ -201,7 +198,7 @@ ALTER TABLE "OrganizationEarnings" ADD CONSTRAINT "org_earnings_amounts_nonnegat
 -- computes orgShare as the residual (gross - platformFee - consultantShare,
 -- clamped to >= 0), so equality is the norm and this catches a future writer
 -- that mis-derives the split. Applied to OrganizationEarnings only: the
--- ConsultantEarnings COLLABORATOR rows deliberately carry grossAmount = 0
+-- ConsultantEarnings COLLABORATOR rows deliberately carry grossAmountPaise = 0
 -- while consultantSharePaise > 0 (the booking gross lives once on the OWNER
 -- row), so the same invariant does not hold there and must not be enforced.
 ALTER TABLE "OrganizationEarnings" DROP CONSTRAINT IF EXISTS "org_earnings_split_within_gross";
@@ -442,6 +439,55 @@ ALTER TABLE "WalletTopUp" DROP CONSTRAINT IF EXISTS "wallet_topup_amount_positiv
 ALTER TABLE "WalletTopUp" ADD CONSTRAINT "wallet_topup_amount_positive"
   CHECK ("amountPaise" > 0);
 -- SPLIT
+-- A registered address is all-or-nothing and no part of it is blank, so a half-filled one never
+-- reaches an invoice. The country is an assigned ISO 3166-1 alpha-2 code (lib/compliance/iso-countries.ts).
+-- In India the postal code is a 6-digit PIN and the state is gstStateCode; elsewhere both are free text.
+ALTER TABLE "OrganizationTaxInfo" DROP CONSTRAINT IF EXISTS "organization_tax_info_address_complete";
+-- SPLIT
+ALTER TABLE "OrganizationTaxInfo" ADD CONSTRAINT "organization_tax_info_address_complete"
+  CHECK (
+    ("registeredAddressLine1" IS NULL) = ("registeredCity" IS NULL)
+    AND ("registeredCity" IS NULL) = ("registeredPostalCode" IS NULL)
+    AND ("registeredPostalCode" IS NULL) = ("registeredCountryCode" IS NULL)
+    AND ("registeredAddressLine2" IS NULL OR "registeredAddressLine1" IS NOT NULL)
+    AND ("registeredRegion" IS NULL OR "registeredAddressLine1" IS NOT NULL)
+    AND COALESCE("registeredAddressLine1", 'x') ~ '\S'
+    AND COALESCE("registeredAddressLine2", 'x') ~ '\S'
+    AND COALESCE("registeredCity", 'x') ~ '\S'
+    AND COALESCE("registeredRegion", 'x') ~ '\S'
+    AND COALESCE("registeredPostalCode", 'x') ~ '\S'
+    AND ("registeredCountryCode" IS NULL OR "registeredCountryCode" = ANY (string_to_array('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW', ' ')))
+    AND ("registeredCountryCode" IS DISTINCT FROM 'IN'
+         OR ("registeredPostalCode" ~ '^[1-9][0-9]{5}$' AND "registeredRegion" IS NULL))
+  );
+-- SPLIT
+-- An issued tax invoice carries both parties as they stood on the day of issue (CGST Rule 46). A buyer
+-- in India has a 6-digit PIN and a GST state; a buyer elsewhere has no GST state, and the place of
+-- supply is 96, the GST code for a recipient outside India. Every test is true or false, never NULL:
+-- a CHECK that evaluates to NULL passes.
+ALTER TABLE "OrganizationInvoice" DROP CONSTRAINT IF EXISTS "organization_invoice_parties_complete";
+-- SPLIT
+ALTER TABLE "OrganizationInvoice" ADD CONSTRAINT "organization_invoice_parties_complete"
+  CHECK (
+    "issuedAt" IS NULL
+    OR (COALESCE("buyerLegalName", '') ~ '\S' AND COALESCE("buyerAddressLine1", '') ~ '\S'
+        AND COALESCE("buyerCity", '') ~ '\S' AND COALESCE("buyerPostalCode", '') ~ '\S'
+        AND COALESCE("buyerCountryCode", '') ~ '^[A-Z]{2}$'
+        AND COALESCE("supplierName", '') ~ '\S' AND COALESCE("supplierGstin", '') ~ '\S'
+        AND COALESCE("supplierAddress", '') ~ '\S' AND COALESCE("supplierStateCode", '') ~ '\S'
+        AND CASE WHEN "buyerCountryCode" = 'IN'
+              THEN COALESCE("buyerStateCode", '') ~ '\S' AND "buyerPostalCode" ~ '^[1-9][0-9]{5}$'
+              ELSE "buyerStateCode" IS NULL AND COALESCE("placeOfSupply", '') = '96'
+            END)
+  );
+-- SPLIT
+-- A usage row's price never moves against its engagement count: a booking is positive on both, a
+-- reversal negative on both, and a credit-pool refund after the engagements are spent returns paise alone.
+ALTER TABLE "UsageLedgerEntry" DROP CONSTRAINT IF EXISTS "usage_ledger_price_sign_matches_engagements";
+-- SPLIT
+ALTER TABLE "UsageLedgerEntry" ADD CONSTRAINT "usage_ledger_price_sign_matches_engagements"
+  CHECK (SIGN("priceAtBookingPaise") * SIGN("engagementsConsumed") >= 0);
+-- SPLIT
 -- The RateCard bps sum got rate_card_bps_sum_is_whole; the per-earning
 -- snapshot of that split had nothing — a direct write could record a 150%
 -- share against an earning.
@@ -677,15 +723,12 @@ ALTER TABLE "ModerationReport" ADD CONSTRAINT "moderation_report_review_has_revi
   CHECK ("type" IS DISTINCT FROM 'REVIEW' OR "reviewId" IS NOT NULL);
 
 -- SPLIT
--- #1569 — one earning per (payment, consultant, role, occurrence). A whole-
--- purchase fee carries a NULL occurrence, and NULLS NOT DISTINCT (PG 15) keeps
--- that single row unique too. Replaces the Prisma @@unique on the first three.
--- #1766 — a subscription mints one row per cycle, told apart by cycleOrdinal;
--- every other row carries NULL there and stays a single row.
+-- One earning per (payment, consultant, role, cycle). Only a subscription's
+-- tranches set cycleOrdinal; NULLS NOT DISTINCT (PG 15) keeps every other row single.
 DROP INDEX IF EXISTS "consultant_earnings_occurrence_key";
 -- SPLIT
 CREATE UNIQUE INDEX IF NOT EXISTS "consultant_earnings_occurrence_key"
-  ON "ConsultantEarnings" ("paymentId", "consultantProfileId", "role", "appointmentOccurrenceId", "cycleOrdinal") NULLS NOT DISTINCT;
+  ON "ConsultantEarnings" ("paymentId", "consultantProfileId", "role", "cycleOrdinal") NULLS NOT DISTINCT;
 -- SPLIT
 -- #1580 — one live PRESENTER per plan. The invite transaction checks this too;
 -- the partial uniques make a racing second presenter impossible to commit.
@@ -1354,36 +1397,36 @@ ALTER TABLE "organizations" ADD CONSTRAINT "org_stream_recording_retention_days_
   CHECK ("streamRecordingRetentionDays" IS NULL OR "streamRecordingRetentionDays" BETWEEN 7 AND 3650);
 
 -- SPLIT
--- Enforce mutual exclusivity between `processed` and `error` and require `processedAt` iff `processed`.
+-- Enforce mutual exclusivity between `isProcessed` and `error` and require `processedAt` iff `isProcessed`.
 DO $$
 BEGIN
   UPDATE "WebhookEvent"
-  SET "processed" = false, "processedAt" = NULL
-  WHERE "processed" AND "error" IS NOT NULL;
+  SET "isProcessed" = false, "processedAt" = NULL
+  WHERE "isProcessed" AND "error" IS NOT NULL;
 
   UPDATE "WebhookEvent"
-  SET "processedAt" = CASE WHEN "processed" THEN COALESCE("processedAt", "receivedAt") ELSE NULL END
-  WHERE ("processed" IS TRUE) IS DISTINCT FROM ("processedAt" IS NOT NULL);
+  SET "processedAt" = CASE WHEN "isProcessed" THEN COALESCE("processedAt", "receivedAt") ELSE NULL END
+  WHERE ("isProcessed" IS TRUE) IS DISTINCT FROM ("processedAt" IS NOT NULL);
 
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint WHERE conname = 'webhook_event_processed_error_exclusive'
   ) THEN
     ALTER TABLE "WebhookEvent" ADD CONSTRAINT "webhook_event_processed_error_exclusive"
-      CHECK (NOT ("processed" AND "error" IS NOT NULL));
+      CHECK (NOT ("isProcessed" AND "error" IS NOT NULL));
   END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint WHERE conname = 'webhook_event_processed_timestamp_consistent'
   ) THEN
     ALTER TABLE "WebhookEvent" ADD CONSTRAINT "webhook_event_processed_timestamp_consistent"
-      CHECK (("processed" IS TRUE) IS NOT DISTINCT FROM ("processedAt" IS NOT NULL));
+      CHECK (("isProcessed" IS TRUE) IS NOT DISTINCT FROM ("processedAt" IS NOT NULL));
   END IF;
 END $$;
 
 -- SPLIT
 CREATE INDEX IF NOT EXISTS "WebhookEvent_unprocessed_provider_receivedAt_idx"
   ON "WebhookEvent" ("provider", "receivedAt")
-  WHERE NOT "processed";
+  WHERE NOT "isProcessed";
 
 -- SPLIT
 -- Open cases deduplicate within their ownership, organization, subject and submitting party.
@@ -1483,8 +1526,40 @@ CREATE INDEX IF NOT EXISTS "FailedEmailBatch_active_outbox_idx"
   WHERE "status" IN ('PENDING', 'RETRY');
 -- SPLIT
 CREATE INDEX IF NOT EXISTS "NotificationOutbox_active_outbox_idx"
-  ON "NotificationOutbox" ("nextRetryAt" ASC NULLS FIRST, "notBefore")
+  ON "NotificationOutbox" ("nextRetryAt" ASC NULLS FIRST, "notBeforeAt")
   WHERE "status" IN ('PENDING', 'RETRY');
+
+-- SPLIT
+-- An outbox row waiting for a retry always says when; a drainer that gave up writes DEAD_LETTER instead.
+ALTER TABLE "FailedEmail" DROP CONSTRAINT IF EXISTS "failed_email_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "FailedEmail" ADD CONSTRAINT "failed_email_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "FailedEmailBatch" DROP CONSTRAINT IF EXISTS "failed_email_batch_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "FailedEmailBatch" ADD CONSTRAINT "failed_email_batch_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "NotificationOutbox" DROP CONSTRAINT IF EXISTS "notification_outbox_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "NotificationOutbox" ADD CONSTRAINT "notification_outbox_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "OutboundWebhookDelivery" DROP CONSTRAINT IF EXISTS "outbound_webhook_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "OutboundWebhookDelivery" ADD CONSTRAINT "outbound_webhook_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "StreamRevocationRetry" DROP CONSTRAINT IF EXISTS "stream_revocation_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "StreamRevocationRetry" ADD CONSTRAINT "stream_revocation_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "VendorErasureRetry" DROP CONSTRAINT IF EXISTS "vendor_erasure_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "VendorErasureRetry" ADD CONSTRAINT "vendor_erasure_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
 
 -- SPLIT
 -- A stamped refund-owed amount is positive; NULL means the full remaining balance.
@@ -1581,31 +1656,6 @@ ALTER TABLE "OrganizationEarnings" DROP CONSTRAINT IF EXISTS "org_earnings_batch
 ALTER TABLE "OrganizationEarnings" ADD CONSTRAINT "org_earnings_batched_has_payout"
   CHECK ("status" <> 'BATCHED' OR "orgPayoutId" IS NOT NULL);
 -- SPLIT
--- Settlement is INR-only: every ledger account and money row carries INR.
-ALTER TABLE "LedgerAccount" DROP CONSTRAINT IF EXISTS "ledger_account_currency_inr";
--- SPLIT
-ALTER TABLE "LedgerAccount" ADD CONSTRAINT "ledger_account_currency_inr" CHECK ("currency" = 'INR');
--- SPLIT
-ALTER TABLE "Payment" DROP CONSTRAINT IF EXISTS "payment_currency_inr";
--- SPLIT
-ALTER TABLE "Payment" ADD CONSTRAINT "payment_currency_inr" CHECK ("currency" = 'INR');
--- SPLIT
-ALTER TABLE "Refund" DROP CONSTRAINT IF EXISTS "refund_currency_inr";
--- SPLIT
-ALTER TABLE "Refund" ADD CONSTRAINT "refund_currency_inr" CHECK ("currency" = 'INR');
--- SPLIT
-ALTER TABLE "Dispute" DROP CONSTRAINT IF EXISTS "dispute_currency_inr";
--- SPLIT
-ALTER TABLE "Dispute" ADD CONSTRAINT "dispute_currency_inr" CHECK ("currency" = 'INR');
--- SPLIT
-ALTER TABLE "ConsultantEarnings" DROP CONSTRAINT IF EXISTS "consultant_earnings_currency_inr";
--- SPLIT
-ALTER TABLE "ConsultantEarnings" ADD CONSTRAINT "consultant_earnings_currency_inr" CHECK ("currency" = 'INR');
--- SPLIT
-ALTER TABLE "ConsultantPayout" DROP CONSTRAINT IF EXISTS "consultant_payout_currency_inr";
--- SPLIT
-ALTER TABLE "ConsultantPayout" ADD CONSTRAINT "consultant_payout_currency_inr" CHECK ("currency" = 'INR');
--- SPLIT
 -- One open second-approval proposal per (action, target); decided rows keep theirs.
 CREATE UNIQUE INDEX IF NOT EXISTS "ops_action_proposal_one_open_key"
   ON "ops_action_proposals" ("action", "targetKind", "targetId")
@@ -1633,10 +1683,10 @@ ALTER TABLE "SupportCaseAttachment" ADD CONSTRAINT "support_case_attachment_shap
 ALTER TABLE "SupportFinancialRecommendation" DROP CONSTRAINT IF EXISTS "support_recommendation_shape";
 -- SPLIT
 ALTER TABLE "SupportFinancialRecommendation" ADD CONSTRAINT "support_recommendation_shape"
-  CHECK ("amountPaise" >= 0 AND (("decidedAt" IS NULL AND "approved" IS NULL AND "decidedById" IS NULL)
-    OR ("decidedAt" IS NOT NULL AND "approved" IS NOT NULL AND "decidedById" IS NOT NULL))
+  CHECK ("amountPaise" >= 0 AND (("decidedAt" IS NULL AND "isApproved" IS NULL AND "decidedById" IS NULL)
+    OR ("decidedAt" IS NOT NULL AND "isApproved" IS NOT NULL AND "decidedById" IS NOT NULL))
     AND (("voidedAt" IS NULL AND "voidedById" IS NULL)
-      OR ("voidedAt" IS NOT NULL AND "voidedById" IS NOT NULL AND "decidedAt" IS NOT NULL AND NOT "approved")));
+      OR ("voidedAt" IS NOT NULL AND "voidedById" IS NOT NULL AND "decidedAt" IS NOT NULL AND NOT "isApproved")));
 
 -- SPLIT
 -- One undecided support refund recommendation per payment.
@@ -1740,23 +1790,7 @@ ALTER TABLE "StreamRevocationRetry" ADD CONSTRAINT "stream_revocation_retry_owne
 -- One open retry per revocation target; a settled row frees the key for the next revocation.
 CREATE UNIQUE INDEX IF NOT EXISTS "stream_revocation_retry_open_key"
   ON "StreamRevocationRetry" ("kind", "planId", "userId")
-  WHERE "erasureRequestId" IS NULL AND "status" <> 'SUCCEEDED';
--- SPLIT
--- Meeting.endedReason holds only MEETING_END_REASONS (lib/meetings/end-reasons.ts); NOT VALID skips the scan, so VALIDATE separately.
--- Before VALIDATE, confirm SELECT DISTINCT "endedReason" FROM "Meeting" returns only these values or NULL.
-ALTER TABLE "Meeting"
-  DROP CONSTRAINT IF EXISTS "meeting_ended_reason_known",
-  ADD CONSTRAINT "meeting_ended_reason_known"
-    CHECK (
-      "endedReason" IS NULL
-      OR "endedReason" IN (
-        'call_ended', 'maintenance', 'org_deactivated', 'org_deleted',
-        'session_timeout', 'ended_early', 'stream_ended',
-        'reconciled', 'reconciled_no_end', 'stream_not_found', 'stream_not_configured'
-      )
-    ) NOT VALID;
--- SPLIT
-ALTER TABLE "Meeting" VALIDATE CONSTRAINT "meeting_ended_reason_known";
+  WHERE "erasureRequestId" IS NULL AND "status" <> 'SENT';
 -- SPLIT
 -- One open admin run request per job; a settled request frees the job for the next one.
 CREATE UNIQUE INDEX IF NOT EXISTS "admin_run_request_one_open_key"
@@ -2194,6 +2228,18 @@ ALTER TABLE "DiscountCode" DROP CONSTRAINT IF EXISTS "discount_code_max_discount
 -- SPLIT
 ALTER TABLE "DiscountCode" ADD CONSTRAINT "discount_code_max_discount_nonnegative"
   CHECK ("maxDiscount" IS NULL OR "maxDiscount" >= 0);
+-- SPLIT
+-- A code carries exactly the value its type reads: basis points for a percentage, paise for a fixed amount.
+-- IS NOT NULL keeps a missing value from making the CHECK unknown, which Postgres accepts.
+ALTER TABLE "DiscountCode" DROP CONSTRAINT IF EXISTS "discount_code_value_matches_type";
+-- SPLIT
+ALTER TABLE "DiscountCode" ADD CONSTRAINT "discount_code_value_matches_type"
+  CHECK (
+    ("discountType" = 'PERCENTAGE' AND "percentBps" IS NOT NULL
+      AND "percentBps" BETWEEN 1 AND 10000 AND "amountPaise" IS NULL)
+    OR ("discountType" = 'FIXED_AMOUNT' AND "amountPaise" IS NOT NULL
+      AND "amountPaise" > 0 AND "percentBps" IS NULL)
+  );
 -- SPLIT
 ALTER TABLE "Dispute" DROP CONSTRAINT IF EXISTS "dispute_deducted_nonnegative";
 -- SPLIT

@@ -13,7 +13,7 @@
  * jobs/payouts/** — this endpoint only records the intent and reserves the
  * earnings. `status` starts at `PENDING` and transitions via that job.
  *
- * India statutory fields (`tdsAmountPaise`, `mustPayByDate`, …) are nullable
+ * India statutory fields (`tdsAmountPaise`, `mustPayByAt`, …) are nullable
  * at creation and filled by the cron; the route accepts hints but does not
  * derive them.
  */
@@ -22,6 +22,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { createOrgPayoutBatch } from "@/lib/payments/payouts/org-payout-service";
@@ -163,7 +164,7 @@ export async function GET(
 
   return NextResponse.json({
     data: payouts.map((p) => ({
-      ...p,
+      ...withSettlementCurrency(p),
       clawbackRecoveredPaise: recovered.get(p.id) ?? 0,
     })),
     pagination: {
@@ -225,13 +226,13 @@ export async function POST(
     //
     // This route used to carry its own copy of the create logic, and the copy
     // had drifted: it wrote `amountPaise: orgShare - refunds` with NO TDS
-    // withheld and left `tdsAmountPaise` / `mustPayByDate` null, on the
+    // withheld and left `tdsAmountPaise` / `mustPayByAt` null, on the
     // strength of a comment claiming "TDS is withheld by the cron". Nothing
     // back-fills TDS — `createOrgPayoutBatch` is the only writer of those
     // fields — and disbursement submits `payout.amountPaise` verbatim, so a
     // batch created from the dashboard paid the org the full pre-tax amount.
     // That is statutory under-withholding, and the MSME 43B(h) alert job
-    // skipped the row because `mustPayByDate` was never set.
+    // skipped the row because `mustPayByAt` was never set.
     //
     // The service is a strict superset of what was here: same payout-account
     // VERIFIED gate, same race-safe claim of READY earnings, plus TDS, the
@@ -270,7 +271,10 @@ export async function POST(
       );
     }
 
-    return NextResponse.json({ payout }, { status: 201 });
+    return NextResponse.json(
+      { payout: withSettlementCurrency(payout) },
+      { status: 201 },
+    );
   } catch (err) {
     // PayoutValidationError carries `httpStatus` (409 for an unverified
     // payout account, no READY earnings, etc.), so the existing branch

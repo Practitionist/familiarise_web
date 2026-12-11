@@ -33,6 +33,7 @@ import {
 import { resolveActivationSignals } from "@/lib/enterprise/org-activation-signals";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -140,7 +141,6 @@ export async function getOrgAnalytics(
           fundingSource: true,
           walletBalancePaise: true,
           minBalancePaise: true,
-          currency: true,
         },
       },
     },
@@ -199,7 +199,7 @@ export async function getOrgAnalytics(
     // Wallet tab shows; the window is bounded, so folding them in app code is fine.
     org.billingAccount?.fundingSource === "WALLET" &&
     baId &&
-    org.billingAccount.currency
+    SETTLEMENT_CURRENCY
       ? (async (): Promise<
           Array<{ reason: string; count: number; deltaPaise: number | null }>
         > => {
@@ -455,7 +455,7 @@ export async function getOrgAnalytics(
       canHost: org.canHost,
       fundingSource: org.billingAccount?.fundingSource ?? null,
       walletBalancePaise: org.billingAccount?.walletBalancePaise ?? null,
-      currency: org.billingAccount?.currency ?? null,
+      currency: SETTLEMENT_CURRENCY,
     },
     activation: activationSignals,
     members: {

@@ -34,7 +34,6 @@ export const payment = (pay: Pay) => ({
   organizationId: null,
   expiresAt: pay === "lapsed" ? later(-60_000) : later(15 * 60_000),
   amountPaise: 50_000,
-  currency: "INR",
   createdAt: later(-60_000),
   deletedAt: null,
   refunds: [],
@@ -73,7 +72,6 @@ export const plan = {
   id: "plan-1",
   title: "Strategy call",
   pricePaise: 50_000,
-  priceCurrency: "INR",
   durationInHours: 1,
   expertProfileId: "cp-1",
   expertProfile: expert,
@@ -100,7 +98,7 @@ export function storedConsultation(status: string, pay: Pay, moving = false) {
     appointmentType: "CONSULTATION",
     consultationId: "c-1",
     occurrences: [occurrence(pay !== "paid")],
-    payment: [payment(pay)],
+    payments: [payment(pay)],
     rescheduleRequests: moving
       ? [
           {
@@ -133,7 +131,7 @@ export function storedPaidPlanAwaitingTimes() {
     appointmentType: "MENTORSHIP",
     mentorshipId: "s-1",
     occurrences: [],
-    payment: [payment("paid")],
+    payments: [payment("paid")],
   });
   return { mentorship: subscription, appointment };
 }
@@ -149,7 +147,7 @@ export function storedSeat(pay: Pay) {
       appointmentType: "WEBINAR",
       webinarId: "w-1",
       occurrences: [occurrence(false)],
-      payment: [payment(pay)],
+      payments: [payment(pay)],
       participants: [
         {
           userId: "u-l",
@@ -185,7 +183,7 @@ export function storedTrial(open: boolean) {
     appointment: wrapper({
       appointmentType: "TRIAL",
       occurrences: [occurrence(true)],
-      payment: [{ ...payment(open ? "live" : "lapsed") }],
+      payments: [{ ...payment(open ? "live" : "lapsed") }],
     }),
   };
 }
@@ -208,7 +206,7 @@ export function storedLapsedMove() {
     occurrences: [
       { ...occurrence(true), completionStatus: "RESCHEDULED", movedAt: null },
     ],
-    payment: [payment("paid")],
+    payments: [payment("paid")],
     rescheduleRequests: [
       {
         id: "rr-1",

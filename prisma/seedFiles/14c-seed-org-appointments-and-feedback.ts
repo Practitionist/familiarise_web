@@ -3,7 +3,6 @@ import {
   AppointmentFeedbackRole,
   AppointmentStatus,
   BookingSource,
-  Currency,
   EarningRole,
   EarningStatus,
   OccurrenceCompletionStatus,
@@ -96,7 +95,6 @@ async function seedCompletedOrgConsultation(
       amountPaise: args.totalPricePaise,
       originalAmountPaise: args.totalPricePaise,
       taxAmountPaise: 0,
-      currency: Currency.INR,
       paymentMethod: args.paymentMethod,
       paymentIntent: `pi_seed_${args.seedTag}_${shortAppointmentId}`,
       gatewayPaymentId: `pay_seed_${args.seedTag}_${shortAppointmentId}`,
@@ -148,7 +146,7 @@ async function seedCompletedOrgConsultation(
       orgSharePaise: args.orgSharePaise,
       expertSharePaise: args.expertSharePaise,
       status: EarningStatus.READY,
-      holdUntil: new Date(args.endsAt.getTime() + dayMs),
+      holdUntilAt: new Date(args.endsAt.getTime() + dayMs),
     },
   });
 
@@ -285,7 +283,6 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
         description: "Enterprise coaching consultation session.",
         durationInHours: 1,
         pricePaise,
-        priceCurrency: Currency.INR,
         language: "English",
         level: "ADVANCED",
         visibility: organizationId ? "ORG_AND_PUBLIC" : "PUBLIC",
@@ -434,7 +431,6 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
           basePaise: overagePaise,
           surchargePaise: 0,
           marginalPaise: overagePaise,
-          currency: Currency.INR,
           chargeStatus: OverageChargeStatus.ACCRUED,
           paymentId: payment.id,
         },
@@ -566,13 +562,12 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
             account: {
               kind: "WALLET",
               organizationId: iitMadras.id,
-              currency: "INR",
             },
             direction: "DEBIT",
             amountPaise: pricePaise,
           },
           {
-            account: { kind: "PLATFORM_FEE", currency: "INR" },
+            account: { kind: "PLATFORM_FEE" },
             direction: "CREDIT",
             amountPaise: platformFeePaise,
           },
@@ -580,7 +575,6 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
             account: {
               kind: "ORG_PAYABLE",
               organizationId: iitMadras.id,
-              currency: "INR",
             },
             direction: "CREDIT",
             amountPaise: orgSharePaise,

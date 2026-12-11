@@ -13,6 +13,7 @@ import { reportSentryError } from "@/lib/observability/report";
 import { PARKED_PAYOUT_WHERE } from "@/lib/payments/payouts/shared-lifecycle";
 import { adminOrgPayoutsQuerySchema } from "@/schemas/payouts";
 import { isId } from "@/schemas/common/id";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET(req: NextRequest) {
   try {
@@ -49,7 +50,6 @@ export async function GET(req: NextRequest) {
           amountPaise: true,
           netPayoutPaise: true,
           tdsAmountPaise: true,
-          currency: true,
           status: true,
           periodStart: true,
           periodEnd: true,
@@ -86,7 +86,7 @@ export async function GET(req: NextRequest) {
     const person = (id: string | null) =>
       id ? (byId.get(id) ?? { id, name: null, email: null }) : null;
     const payouts = rows.map((r) => ({
-      ...r,
+      ...withSettlementCurrency(r),
       createdByUser: person(r.createdBy),
       orgApprovedByUser: person(r.orgApprovedBy),
       approvedByUser: person(r.approvedBy),

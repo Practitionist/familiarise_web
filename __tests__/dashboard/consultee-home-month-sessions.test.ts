@@ -30,7 +30,7 @@ function webinar(id: string, payment: Pay[]) {
       id: appointmentId,
       // The plan is not hosted by any organization.
       organizationId: null,
-      payment: payment.map((p, i) => ({
+      payments: payment.map((p, i) => ({
         id: `p-${id}-${i}`,
         createdAt: NOW,
         ...p,

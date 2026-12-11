@@ -123,7 +123,7 @@ ORDER BY "createdAt" DESC LIMIT 25;
 **Confirm.** An earning is `HELD` while it has an active `EarningsHold` row; `preHoldStatus` remembers where it was.
 
 ```sql
-SELECT e.id, e.status, e."holdUntil", h.reason, h."sourceRef", h."placedAt"
+SELECT e.id, e.status, e."holdUntilAt", h.reason, h."sourceRef", h."placedAt"
 FROM "ConsultantEarnings" e
 JOIN "EarningsHold" h ON h."consultantEarningsId" = e.id AND h."releasedAt" IS NULL
 ORDER BY h."placedAt" DESC LIMIT 25;
@@ -140,18 +140,18 @@ A `PENDING` earning past its hold-until time whose payment still owes a refund i
 
 ```sql
 SELECT 'consultant' AS arm, e.id, e."consultantSharePaise" AS "sharePaise",
-       e."holdUntil", p.id AS payment, p."refundOwedKey",
+       e."holdUntilAt", p.id AS payment, p."refundOwedKey",
        p."refundOwedAttempts", p."refundOwedAt"
 FROM "ConsultantEarnings" e
 JOIN "Payment" p ON p.id = e."paymentId"
-WHERE e.status = 'PENDING' AND e."holdUntil" <= now()
+WHERE e.status = 'PENDING' AND e."holdUntilAt" <= now()
   AND p."refundOwedKey" IS NOT NULL
 UNION ALL
-SELECT 'organisation', o.id, o."orgSharePaise", o."holdUntil", p.id,
+SELECT 'organisation', o.id, o."orgSharePaise", o."holdUntilAt", p.id,
        p."refundOwedKey", p."refundOwedAttempts", p."refundOwedAt"
 FROM "OrganizationEarnings" o
 JOIN "Payment" p ON p.id = o."paymentId"
-WHERE o.status = 'PENDING' AND o."holdUntil" <= now()
+WHERE o.status = 'PENDING' AND o."holdUntilAt" <= now()
   AND p."refundOwedKey" IS NOT NULL
 ORDER BY "refundOwedAt" LIMIT 25;
 ```
@@ -198,7 +198,7 @@ ORDER BY "createdAt" LIMIT 50;
 
 **Dunning** (`dunning`, daily window from 23:30 UTC) moves an `ISSUED` invoice past its due date to `OVERDUE` and notifies the organisation's finance roster (stage 1), then re-notifies every 7 days up to `MAX_REMINDERS` = 3 (stage 2). Only organisations in `ACTIVE`, `PENDING_VERIFICATION` or `SUSPENDED` status are dunned. A third stage exists behind the `ENABLE_DUNNING_SUSPEND` flag: 7 days after the last reminder it stamps `dunningSuspendedAt`, and checkout then blocks the organisation's new sponsored bookings until the invoice is paid; it is off unless the flag is `"true"`. For duplicate reminders, check Novu delivery first, because the claim on `lastDunningReminderAt` makes a double-claim near-impossible. For an invoice stuck `ISSUED` past due with no reminder, confirm `dueDate < now` and the organisation status, then run `dunning`. Stopping at three reminders is by design; further collection is a manual finance action. Reminder count and interval are code constants, not environment settings.
 
-**Not generated.** `generate-subscription-invoices` (daily window from 03:00 UTC) bills each `BillingSubscription` whose `nextInvoiceDate` is due; `settle-invoice-accruals` (the 1st of the month) rolls accrued bookings into one invoice per organisation. Run the job and read its summary; the claim advances `nextInvoiceDate` atomically, so a re-run never double-bills. See [invoices and purchase orders](../50-b2b/04-invoices-purchase-orders-and-dunning.md).
+**Not generated.** `generate-subscription-invoices` (daily window from 03:00 UTC) bills each `BillingSubscription` whose `nextInvoiceAt` is due; `settle-invoice-accruals` (the 1st of the month) rolls accrued bookings into one invoice per organisation. Run the job and read its summary; the claim advances `nextInvoiceAt` atomically, so a re-run never double-bills. See [invoices and purchase orders](../50-b2b/04-invoices-purchase-orders-and-dunning.md).
 
 ## 8. A program assignment or contract did not roll
 
@@ -233,7 +233,7 @@ An alert names a condition; this table names the runbook. Page for the first gro
 | Wallet drift                       | A `WALLET_BALANCE_DRIFT` finding, which also freezes the wallet's spend                                                                                                     | page     | [Ledger drift runbook](06-ledger-drift-runbook.md)        |
 | Webhook signature failing          | The Razorpay webhook answers 400 `Invalid signature` repeatedly, or a `WEBHOOK` `WARN` `SystemEvent` says the previous secret is still in use                               | page     | [Go-live checklist](07-go-live-checklist.md), section 1.4 |
 | Payout or reconcile crash          | A `PAYOUT` or `RECONCILE` `SystemEvent` with `severity = ERROR`, or a `failed` target for `process-payouts` in the tick's log line                                          | page     | Runbook 4 and [scheduled jobs](01-scheduled-jobs.md)      |
-| Invoice generation stalled         | No invoice created for two days while `BillingSubscription` rows with `nextInvoiceDate` in the past exist                                                                   | page     | Runbook 7                                                 |
+| Invoice generation stalled         | No invoice created for two days while `BillingSubscription` rows with `nextInvoiceAt` in the past exist                                                                     | page     | Runbook 7                                                 |
 | Cycle engine stalled               | `ProgramAssignment` with `status = ACTIVE`, `rolledAt` empty and `periodEnd` more than 24 hours ago                                                                         | page     | Runbook 8                                                 |
 | Contract renewal stalled           | `Contract` with `autoRenew`, `status = ACTIVE`, `autoRenewedAt` empty and `effectiveTo` more than an hour ago                                                               | page     | Runbook 8                                                 |
 | Overage ceiling wedged             | `OverageEvent` `CHARGE_MEMBER` still `PENDING` more than 14 days                                                                                                            | chat     | Runbook 6                                                 |

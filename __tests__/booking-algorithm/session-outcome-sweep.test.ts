@@ -96,7 +96,7 @@ jest.mock("../../lib/prisma", () => {
     meeting: {
       findUnique: jest.fn(async () => ({
         endedAt: new Date(Date.UTC(2026, 8, 25, 11, 0)),
-        endedReason: "call_ended",
+        endedReason: "CALL_ENDED",
         streamCallId: "c",
         attendanceSettledAt: null,
       })),
@@ -110,6 +110,7 @@ jest.mock("../../lib/prisma", () => {
   };
   // Every write locks the rows and re-reads the room's end: unchanged and unsettled here.
   client.$executeRaw = jest.fn().mockResolvedValue(1);
+  // A raw read returns the stored label, not the enum value.
   client.$queryRaw = jest.fn().mockResolvedValue([
     {
       endedAt: new Date(Date.UTC(2026, 8, 25, 11, 0)),
@@ -156,7 +157,7 @@ const slot = (hostLeaves: number): OutcomeSlot => {
       extendedSeconds: 0,
       attendanceSettledAt: null,
       endedAt: at(60),
-      endedReason: "call_ended",
+      endedReason: "CALL_ENDED",
     },
     appointment: {
       organizationId: null,
@@ -258,14 +259,16 @@ it("a room rotated while its record was settled leaves the session SCHEDULED: th
   };
   const rotated = {
     endedAt: new Date(Date.UTC(2026, 8, 25, 11, 0)),
-    endedReason: "call_ended",
+    endedReason: "CALL_ENDED",
     streamCallId: "c-r2",
   };
   db.meeting.findUnique.mockResolvedValueOnce({
     ...rotated,
     attendanceSettledAt: null,
   });
-  db.$queryRaw.mockResolvedValueOnce([{ ...rotated, settledAt: null }]);
+  db.$queryRaw.mockResolvedValueOnce([
+    { ...rotated, endedReason: "call_ended", settledAt: null },
+  ]);
 
   const d = await decideSlotOutcome(slot(60), { now: at(120), outages: [] });
 

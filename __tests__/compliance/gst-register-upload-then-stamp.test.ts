@@ -138,7 +138,7 @@ it("stamps only the documents the uploaded file carries, not one issued in the p
         totalPaise: 11_800,
         consumerInvoice: {
           invoiceNumber: "INV-1",
-          supplyDate: n.issuedAt,
+          suppliedAt: n.issuedAt,
           placeOfSupply: "06",
           sacCode: "999293",
           paymentId: "p1",

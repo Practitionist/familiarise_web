@@ -247,7 +247,7 @@ interface BookingArgs {
   };
   select?: {
     participants?: { where: { userId: string } };
-    payment?: { where: { userId: string } };
+    payments?: { where: { userId: string } };
   };
 }
 
@@ -301,8 +301,8 @@ function answerQueries() {
             {
               ...bookingRow(run),
               participants: seat ? [{ ...seat, payment: null }] : [],
-              payment: (run.payments ?? []).filter(
-                (p) => p.userId === args.select?.payment?.where.userId,
+              payments: (run.payments ?? []).filter(
+                (p) => p.userId === args.select?.payments?.where.userId,
               ),
               occurrences: run.sessions.map((s) => occurrence(run, s)),
             },
@@ -841,8 +841,8 @@ describe("a refund decides a group learner's playback as it does a 1:1 learner's
     expect(await slotOne("learner_b")).toMatchObject({ state: "recorded" });
     const bookingRead = (
       prisma.appointment.findMany as jest.Mock
-    ).mock.calls.find(([args]) => args.select?.payment);
-    expect(bookingRead?.[0].select.payment.where).toMatchObject({
+    ).mock.calls.find(([args]) => args.select?.payments);
+    expect(bookingRead?.[0].select.payments.where).toMatchObject({
       userId: "u-b",
       paymentStatus: "SUCCEEDED",
       deletedAt: null,

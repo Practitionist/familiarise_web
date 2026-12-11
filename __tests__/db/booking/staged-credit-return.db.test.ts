@@ -190,6 +190,16 @@ async function accessOf(s: Seeded) {
 const kept = { seat: "CONFIRMED", refundedOut: false, plays: true };
 const ended = { seat: "REFUNDED", refundedOut: true, plays: false };
 
+/** The stored seat decision of each refund on the seat, in the order they were made. */
+const seatDecisions = async (s: Seeded) =>
+  (
+    await prisma.refund.findMany({
+      where: { paymentId: s.paymentId },
+      orderBy: { createdAt: "asc" },
+      select: { endsSeat: true },
+    })
+  ).map((r) => r.endsSeat);
+
 beforeEach(() => mockRevokeSeat.mockClear());
 
 it("two sessions of four keep the seat; the next two, the last credit, end it as a whole restoration, once", async () => {
@@ -198,6 +208,7 @@ it("two sessions of four keep the seat; the next two, the last credit, end it as
   const first = await returnSessions(s, 2, `ops:${randomUUID()}`);
   expect(first.restoredPaise).toBe(CREDIT / 2);
   expect(await accessOf(s)).toEqual(kept);
+  expect(await seatDecisions(s)).toEqual([false]);
   expect(mockRevokeSeat).not.toHaveBeenCalled();
 
   const lastKey = `ops:${randomUUID()}`;
@@ -211,9 +222,7 @@ it("two sessions of four keep the seat; the next two, the last credit, end it as
   expect(replay.refundId).toBe(last.refundId);
   expect(await accessOf(s)).toEqual(ended);
   expect(mockRevokeSeat).toHaveBeenCalledTimes(1);
-  expect(await prisma.refund.count({ where: { paymentId: s.paymentId } })).toBe(
-    2,
-  );
+  expect(await seatDecisions(s)).toEqual([false, true]);
 });
 
 it("all four sessions in one return end the seat the same way", async () => {
@@ -222,6 +231,7 @@ it("all four sessions in one return end the seat the same way", async () => {
   await returnSessions(s, 4, `ops:${randomUUID()}`);
 
   expect(await accessOf(s)).toEqual(ended);
+  expect(await seatDecisions(s)).toEqual([true]);
   expect(mockRevokeSeat).toHaveBeenCalledTimes(1);
 });
 
@@ -419,7 +429,7 @@ async function seedPayable(
     data: {
       expertProfileId: s.expertProfileId,
       paymentId: s.paymentId,
-      grossAmount: BigInt(credit + couponPaise - taxPaise),
+      grossAmountPaise: BigInt(credit + couponPaise - taxPaise),
       platformFeePaise: BigInt(fee),
       expertSharePaise: BigInt(expert),
       status: "READY",
@@ -528,9 +538,9 @@ const allNetZero = (net: Record<string, number>) =>
 async function earningOf(id: string) {
   const row = await prisma.expertEarnings.findUniqueOrThrow({
     where: { id },
-    select: { status: true, refundedShareAmount: true },
+    select: { status: true, refundedSharePaise: true },
   });
-  return { status: row.status, refunded: Number(row.refundedShareAmount) };
+  return { status: row.status, refunded: Number(row.refundedSharePaise) };
 }
 
 /** Returns `sessions` and replays the same key, which must answer the same refund. */

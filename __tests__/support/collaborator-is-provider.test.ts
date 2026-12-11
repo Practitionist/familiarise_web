@@ -47,7 +47,7 @@ beforeEach(() => {
         completionStatus: "COMPLETED",
       },
     ],
-    payment: [],
+    payments: [],
     // The caller's own live learner seat; none unless a case seats them.
     participants: [],
     consultation: null,

@@ -83,7 +83,7 @@ const DETAIL = {
   appointment: {
     id: "demo0813-appt-ba",
     organizationId: "org-1",
-    payment: [{ userId: "payer-1" }],
+    payments: [{ userId: "payer-1" }],
   },
 } as unknown as TAppointmentDetail;
 

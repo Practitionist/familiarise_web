@@ -222,7 +222,7 @@ function txStub() {
         return e;
       }),
       // W1c — the REFUNDED writers became CAS-in-WHERE: the guard repeats the
-      // source status AND pins `refundedShareAmount` to the pre-read, so two
+      // source status AND pins `refundedSharePaise` to the pre-read, so two
       // concurrent reversals cannot both win. This stub EVALUATES that
       // predicate rather than always succeeding, so a lost race returns
       // `{ count: 0 }` exactly as Postgres would. A permissive stub would let
@@ -237,8 +237,8 @@ function txStub() {
           return { count: 0 };
         }
         if (
-          where.refundedShareAmount !== undefined &&
-          e.refundedShareAmount !== where.refundedShareAmount
+          where.refundedSharePaise !== undefined &&
+          e.refundedSharePaise !== where.refundedSharePaise
         ) {
           return { count: 0 };
         }
@@ -639,9 +639,9 @@ function seedSinglePartyWalletPayment({
     paymentId,
     expertProfileId: "cp-1",
     expertSharePaise: consultantSharePaise,
-    grossAmount: amount,
+    grossAmountPaise: amount,
     platformFeePaise,
-    refundedShareAmount: 0,
+    refundedSharePaise: 0,
     status: "PENDING",
   });
   if (withOrgEarnings) {
@@ -702,7 +702,7 @@ describe("refundPayment — full single-leg WALLET refund", () => {
     expect(state.billingAccounts.get("ba-1")?.walletBalancePaise).toBe(60000);
     // ConsultantEarnings fully refunded.
     const ce = state.expertEarnings.get("ce-1");
-    expect(ce?.refundedShareAmount).toBe(8000);
+    expect(ce?.refundedSharePaise).toBe(8000);
     expect(ce?.status).toBe("REFUNDED");
     // OrganizationEarnings fully refunded.
     const oe = state.organizationEarnings.get("oe-1");
@@ -769,7 +769,7 @@ describe("refundPayment — class series cancel (#1780 D-5)", () => {
     });
 
     const ce = state.expertEarnings.get("ce-1");
-    expect(ce?.refundedShareAmount).toBe(prorate(8000, 5, 8));
+    expect(ce?.refundedSharePaise).toBe(prorate(8000, 5, 8));
     expect(ce?.status).not.toBe("REFUNDED");
   });
 });
@@ -845,10 +845,10 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
         paymentId: "pay-mc",
         expertProfileId: cp,
         expertSharePaise: share,
-        grossAmount: role === "OWNER" ? 10000 : 0,
+        grossAmountPaise: role === "OWNER" ? 10000 : 0,
         platformFeePaise: role === "OWNER" ? 2000 : 0,
         role,
-        refundedShareAmount: 0,
+        refundedSharePaise: 0,
         status: "PENDING",
       });
     }
@@ -872,13 +872,13 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
     expect(result.amountRefundedPaise).toBe(3334);
     expect(result.consultantEarningsReversed).toBe(3);
     expect(
-      state.expertEarnings.get("ce-mc-1")?.refundedShareAmount,
+      state.expertEarnings.get("ce-mc-1")?.refundedSharePaise,
     ).toBeGreaterThan(0);
     expect(
-      state.expertEarnings.get("ce-mc-2")?.refundedShareAmount,
+      state.expertEarnings.get("ce-mc-2")?.refundedSharePaise,
     ).toBeGreaterThan(0);
     expect(
-      state.expertEarnings.get("ce-mc-3")?.refundedShareAmount,
+      state.expertEarnings.get("ce-mc-3")?.refundedSharePaise,
     ).toBeGreaterThan(0);
   });
 
@@ -910,9 +910,9 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
 
     // Every cascade write must be undone (TDS path omitted — owned by a
     // concurrent change; this asserts the ledger/legs/earnings/wallet rollback).
-    // ConsultantEarnings.refundedShareAmount back to 0 for all collaborators.
+    // ConsultantEarnings.refundedSharePaise back to 0 for all collaborators.
     for (const id of ["ce-mc-1", "ce-mc-2", "ce-mc-3"]) {
-      expect(state.expertEarnings.get(id)?.refundedShareAmount).toBe(0);
+      expect(state.expertEarnings.get(id)?.refundedSharePaise).toBe(0);
       expect(state.expertEarnings.get(id)?.status).toBe("PENDING");
     }
     // Wallet credit reversed — balance back to the seeded 50000.
@@ -1030,7 +1030,7 @@ describe("refundPayment — M1 gateway wiring", () => {
     expect(row?.status).toBe("PENDING");
     expect(row?.cascadedAt ?? null).toBeNull();
     // No money-side effects ran.
-    expect(state.expertEarnings.get("ce-1")?.refundedShareAmount).toBe(0);
+    expect(state.expertEarnings.get("ce-1")?.refundedSharePaise).toBe(0);
     expect(state.billingAccounts.get("ba-1")?.walletBalancePaise).toBe(50000);
     expect(state.paymentLegs).toHaveLength(1);
   });
@@ -1113,7 +1113,7 @@ describe("refundPayment — M1 gateway wiring", () => {
     expect(row?.refundId).toBe("rfnd_gw_slow"); // webhook finds it by THIS id
     expect(row?.status).toBe("PENDING");
     expect(row?.cascadedAt ?? null).toBeNull();
-    expect(state.expertEarnings.get("ce-1")?.refundedShareAmount).toBe(0);
+    expect(state.expertEarnings.get("ce-1")?.refundedSharePaise).toBe(0);
 
     // Webhook-style completion: the cascade applies exactly once against the
     // SAME row — and a second application no-ops on the cascadedAt claim.
@@ -1155,7 +1155,7 @@ describe("refundPayment — M1 gateway wiring", () => {
     expect(row?.status).toBe("FAILED");
     expect(row?.failureReason).toBeTruthy();
     expect(row?.failedAt).toBeTruthy();
-    expect(state.expertEarnings.get("ce-1")?.refundedShareAmount).toBe(0);
+    expect(state.expertEarnings.get("ce-1")?.refundedSharePaise).toBe(0);
 
     // FAILED rows don't consume the refundable balance — a retry succeeds.
     const retry = await refundPayment({ paymentId: "pay-1", reason: "retry" });
@@ -1181,7 +1181,7 @@ describe("refundPayment — partial 50% refund proportional split", () => {
     expect(state.billingAccounts.get("ba-1")?.walletBalancePaise).toBe(55000);
 
     const ce = state.expertEarnings.get("ce-1");
-    expect(ce?.refundedShareAmount).toBe(4000); // 50% of 8000
+    expect(ce?.refundedSharePaise).toBe(4000); // 50% of 8000
     expect(ce?.status).toBe("PENDING"); // not fully refunded
 
     const oe = state.organizationEarnings.get("oe-1");
@@ -1420,9 +1420,9 @@ describe("refundPayment — #778 §C-1 negative platform plug posts, never skips
       paymentId: "pay-neg",
       expertProfileId: "cp-neg",
       expertSharePaise: 8500, // allocated off originalAmountPaise
-      grossAmount: 10000,
+      grossAmountPaise: 10000,
       platformFeePaise: 1500,
-      refundedShareAmount: 0,
+      refundedSharePaise: 0,
       status: "PENDING",
     });
     state.billingAccounts.set("ba-neg", {
@@ -1491,9 +1491,9 @@ describe("applyRefundCascade — #786 reversal legs for unbilled accruals", () =
       paymentId: "pay-inv",
       expertProfileId: "cp-1",
       expertSharePaise: 8000,
-      grossAmount: amount,
+      grossAmountPaise: amount,
       platformFeePaise: 1000,
-      refundedShareAmount: 0,
+      refundedSharePaise: 0,
       status: "PENDING",
     });
     state.organizationEarnings.set("oe-inv", {
@@ -1715,12 +1715,12 @@ describe("applyRefundCascade — #1766 one clawback over the tranches, newest fi
         paymentId: "pay-1",
         expertProfileId: "cp-1",
         expertSharePaise: 3_000,
-        grossAmount: 3_333,
+        grossAmountPaise: 3_333,
         platformFeePaise: 333,
-        refundedShareAmount: 0,
+        refundedSharePaise: 0,
         status: "PENDING",
         cycleOrdinal: k,
-        holdUntil: holds[k],
+        holdUntilAt: holds[k],
       });
     }
   }
@@ -1745,11 +1745,11 @@ describe("applyRefundCascade — #1766 one clawback over the tranches, newest fi
 
     // 50% of the 9 000 pool = 4 500, taken from the top down.
     const row = (k: number) => state.expertEarnings.get(`tr-${k}`)!;
-    expect(row(2).refundedShareAmount).toBe(3_000);
+    expect(row(2).refundedSharePaise).toBe(3_000);
     expect(row(2).status).toBe("REFUNDED");
-    expect(row(1).refundedShareAmount).toBe(1_500);
+    expect(row(1).refundedSharePaise).toBe(1_500);
     expect(row(1).status).toBe("PENDING");
-    expect(row(0).refundedShareAmount).toBe(0);
+    expect(row(0).refundedSharePaise).toBe(0);
     expect(row(0).status).toBe("PENDING");
   });
 
@@ -1775,7 +1775,7 @@ describe("applyRefundCascade — #1766 one clawback over the tranches, newest fi
       initiatedByUserId: null,
     });
 
-    expect(state.expertEarnings.get("ce-1")!.refundedShareAmount).toBe(2_000);
+    expect(state.expertEarnings.get("ce-1")!.refundedSharePaise).toBe(2_000);
   });
 });
 
@@ -1807,9 +1807,9 @@ describe("applyRefundCascade — booking on a forgiven (VOID) invoice", () => {
       paymentId: "pay-fv",
       expertProfileId: "cp-1",
       expertSharePaise: 8000,
-      grossAmount: 10000,
+      grossAmountPaise: 10000,
       platformFeePaise: 2000,
-      refundedShareAmount: 0,
+      refundedSharePaise: 0,
       status: "PENDING",
     });
     state.billingAccounts.set("ba-1", {
@@ -1849,6 +1849,8 @@ describe("applyRefundCascade — booking on a forgiven (VOID) invoice", () => {
         invoiceNumberPrefix: null,
       })),
     };
+    // The invoice's one rate covers this booking's line.
+    tx.invoiceLineItem = { findFirst: jest.fn(async () => null) };
     tx.creditNote = {
       findUnique: jest.fn(async () => null),
       aggregate: jest.fn(async () => ({

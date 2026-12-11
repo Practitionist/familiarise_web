@@ -123,7 +123,7 @@ it("resumes bounded pages and retains active or younger rows", async () => {
   const active = await email(91, "DEAD_LETTER");
   await prisma.emailOutbox.updateMany({
     where: { id: active.id },
-    data: { status: "RETRY" },
+    data: { status: "RETRY", nextRetryAt: NOW },
   });
   expect(await pruneMessagingRetentionTables(NOW, { limit: 2 })).toMatchObject({
     failedEmailsPruned: 2,

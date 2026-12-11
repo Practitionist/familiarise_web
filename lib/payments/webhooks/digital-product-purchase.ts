@@ -326,7 +326,6 @@ async function settleProductSale(
         gstRegime: charge.gstRegime,
         ...buyerCountry,
         ...attribution,
-        currency: "INR",
         paymentMethod,
         paymentIntent: orderId,
         paymentGateway: "RAZORPAY",

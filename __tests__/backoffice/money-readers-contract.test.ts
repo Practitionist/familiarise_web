@@ -63,7 +63,7 @@ jest.mock("../../lib/prisma", () => ({
           status: "WON",
           reason: "fraudulent",
           paymentGateway: "RAZORPAY",
-          dueBy: null,
+          dueAt: null,
           createdAt: mockAt,
           payment: {
             id: "0190a000-0000-7000-8000-000000000001",
@@ -103,14 +103,14 @@ jest.mock("../../lib/prisma", () => ({
       // The target read asks for each buyer's payments; the approver read does not.
       findMany: async (args: {
         where: { id?: { in: string[] } };
-        select: { Payment?: unknown };
+        select: { payments?: unknown };
       }) => {
         mockCalls.user = [...(mockCalls.user ?? []), args];
-        if (args.select.Payment) {
+        if (args.select.payments) {
           return [
             {
               ...mockBuyer,
-              Payment: [
+              payments: [
                 {
                   id: "0190a000-0000-7000-8000-000000000001",
                   appointment: mockAppointment,
@@ -139,7 +139,7 @@ jest.mock("../../lib/prisma", () => ({
           expertProfileId: "cp-1",
           expertSharePaise: 120_000,
           status: "HELD",
-          holdUntil: mockAt,
+          holdUntilAt: mockAt,
           expertProfile: {
             id: "cp-1",
             userId: "0190a000-0000-7000-8000-000000000005",
@@ -154,7 +154,7 @@ jest.mock("../../lib/prisma", () => ({
           },
           payout: null,
           // A column no caller reads; the body must not carry it.
-          refundedShareAmount: 0,
+          refundedSharePaise: 0,
         },
       ]),
     },
@@ -193,16 +193,16 @@ jest.mock("../../lib/prisma", () => ({
       ]),
     },
     tDSRecord: {
-      groupBy: async (args: { where: { reportedInForm26Q?: boolean } }) => {
+      groupBy: async (args: { where: { isReportedInForm26Q?: boolean } }) => {
         const group = (id: string, tds: number) => ({
           expertProfileId: id,
           organizationId: null,
-          _sum: { tdsDeducted: tds },
-          _max: { cumulativeAmountCredited: tds * 100 },
+          _sum: { tdsAmountPaise: tds },
+          _max: { cumulativeAmountCreditedPaise: tds * 100 },
           _count: 2,
         });
         // cp-b has an unfiled record; cp-a and cp-c are filed.
-        return args.where.reportedInForm26Q === false
+        return args.where.isReportedInForm26Q === false
           ? [{ ...group("cp-b", 0), _count: 1 }]
           : [group("cp-a", 3_000), group("cp-b", 2_000), group("cp-c", 1_000)];
       },
@@ -213,7 +213,7 @@ jest.mock("../../lib/prisma", () => ({
           id: "cp-c",
           userId: "user-c",
           user: { id: "user-c", name: "Chitra", email: "chitra@example.test" },
-          taxInfo: { panLast4: "1234", panVerified: true },
+          taxInfo: { panLast4: "1234", isPanVerified: true },
         },
       ]),
     },
@@ -364,14 +364,14 @@ it("earnings name the buyer and booking and clamp the page", async () => {
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
   // Field by field: a column the screen does not read stays on the server.
-  expect(Object.keys(page.earnings[0])).not.toContain("refundedShareAmount");
+  expect(Object.keys(page.earnings[0])).not.toContain("refundedSharePaise");
   const raw = await get(earningsGet, "/api/admin/earnings");
   expect(Object.keys(raw.earnings[0]).sort()).toEqual(
     [
       "expertProfile",
       "expertProfileId",
       "expertSharePaise",
-      "holdUntil",
+      "holdUntilAt",
       "id",
       "payment",
       "paymentId",
@@ -385,7 +385,7 @@ it("ties on the pay-by date and creation break by id, so payout pages never over
   expect(
     (mockCalls.consultantPayout[0] as { orderBy: unknown[] }).orderBy,
   ).toEqual([
-    { mustPayByDate: { sort: "asc", nulls: "last" } },
+    { mustPayByAt: { sort: "asc", nulls: "last" } },
     { createdAt: "desc" },
     { id: "asc" },
   ]);

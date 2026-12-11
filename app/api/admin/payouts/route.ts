@@ -100,7 +100,7 @@ export const POST = withOpsAction(
         after: {
           minted: run.minted,
           failed: run.failed,
-          totalPaise: payouts.reduce((s, p) => s + Number(p.amount), 0),
+          totalPaise: payouts.reduce((s, p) => s + Number(p.amountPaise), 0),
         },
         response: {
           success: true,
@@ -111,7 +111,7 @@ export const POST = withOpsAction(
           payouts: payouts.map((p) => ({
             id: p.id,
             consultantName: p.expertProfile.user.name,
-            amount: p.amount,
+            amountPaise: p.amountPaise,
             status: p.status,
           })),
         },

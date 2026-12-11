@@ -77,10 +77,12 @@ describe("webinar re-time", () => {
     expect(after[0].movedAt).not.toBeNull();
     const event = await prisma.webinar.findUniqueOrThrow({
       where: { id: webinar.webinarId },
-      select: { retimeBy: true },
+      select: { retimeDeadlineAt: true },
     });
-    expect(event.retimeBy).toEqual(result.retimeBy);
-    expect(result.retimeBy.getTime()).toBeLessThanOrEqual(newStart.getTime());
+    expect(event.retimeDeadlineAt).toEqual(result.retimeDeadlineAt);
+    expect(result.retimeDeadlineAt.getTime()).toBeLessThanOrEqual(
+      newStart.getTime(),
+    );
 
     // The busy attendee's notice is flagged and names the free-leave deadline,
     // staged in the move's transaction.
@@ -89,7 +91,7 @@ describe("webinar re-time", () => {
       expect.objectContaining({
         outcome: "MOVED",
         clash: true,
-        leaveBy: result.retimeBy.toISOString(),
+        leaveBy: result.retimeDeadlineAt.toISOString(),
       }),
       expect.objectContaining({ deferAttempt: true, tx: expect.anything() }),
     );
@@ -159,7 +161,7 @@ describe("webinar re-time", () => {
     );
   }, 120_000);
 
-  it("frees the leave until retimeBy, then the refund window applies again", async () => {
+  it("frees the leave until retimeDeadlineAt, then the refund window applies again", async () => {
     const webinar = await seedWebinar({
       capacity: 20,
       startsAt: futureAt(3, 9),
@@ -198,9 +200,9 @@ describe("webinar re-time", () => {
 
     await prisma.webinar.update({
       where: { id: webinar.webinarId },
-      data: { retimeBy: new Date(Date.now() - 60_000) },
+      data: { retimeDeadlineAt: new Date(Date.now() - 60_000) },
     });
-    expect(moved.retimeBy.getTime()).toBeGreaterThan(Date.now());
+    expect(moved.retimeDeadlineAt.getTime()).toBeGreaterThan(Date.now());
     expect(
       await quoteSeatLeave("webinar", webinar.webinarId, buyer.userId),
     ).toMatchObject({ seated: true, refused: true });

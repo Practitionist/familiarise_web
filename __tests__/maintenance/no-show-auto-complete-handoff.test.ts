@@ -169,7 +169,7 @@ function consultation(
     appointment: {
       id: "apt-1",
       organizationId: null,
-      payment: [
+      payments: [
         {
           id: "pay-1",
           amountPaise: 150000,
@@ -192,7 +192,7 @@ function consultation(
             extendedSeconds: 0,
             attendanceSettledAt: null,
             endedAt: minutesAgo(endedMinutesAgo),
-            endedReason: "call_ended",
+            endedReason: "CALL_ENDED",
           },
         },
       ],

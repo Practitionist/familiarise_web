@@ -150,7 +150,7 @@ describe("recordStreamEventReceipt — the durable half", () => {
       eventId: "stream_abc",
       eventType: "call.recording_stopped",
       signature: "sig",
-      processed: false,
+      isProcessed: false,
     });
     expect(mockUpdateMany).not.toHaveBeenCalled();
     // No health probe on the request path — that is the whole point of the

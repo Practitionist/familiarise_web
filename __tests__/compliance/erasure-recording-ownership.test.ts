@@ -50,7 +50,17 @@ jest.mock("../../lib/prisma", () => ({
         status: mockRequestStatus,
       }),
       update: (...args: unknown[]) => mockErasureRequestUpdate(...args),
+      // No outbox step is owed here, so the conditional completion always matches.
+      updateMany: async (...args: unknown[]) => {
+        await mockErasureRequestUpdate(...args);
+        return { count: 1 };
+      },
     },
+    vendorErasureOutbox: {
+      updateMany: async () => ({ count: 0 }),
+      findMany: async () => [],
+    },
+    streamRevocationOutbox: { findMany: async () => [] },
     recording: {
       findMany: (...args: unknown[]) => mockFindMany(...args),
       updateMany: (...args: unknown[]) => mockUpdateMany(...args),
@@ -61,7 +71,10 @@ jest.mock("../../lib/prisma", () => ({
     },
     recordingConsent: { updateMany: async () => ({ count: 0 }) },
     // The erasure retry finds no aborted upload sessions to release.
-    multipartUpload: { findMany: async () => [] },
+    multipartUpload: {
+      findMany: async () => [],
+      updateManyAndReturn: async () => [],
+    },
   },
 }));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
@@ -430,7 +443,7 @@ it("keeps the admin request open until a failed expired asset is deleted on retr
   expect(deleteR2Object).toHaveBeenCalledTimes(3);
   expect(mockUpdateManyAndReturn).toHaveBeenLastCalledWith(
     // The row was already EXPIRED, so the retry claim re-captures it without restamping removal.
-    expect.objectContaining({ data: { recordingUrl: "" } }),
+    expect.objectContaining({ data: { recordingUrl: null } }),
   );
 });
 

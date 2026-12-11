@@ -89,7 +89,14 @@ it("never reaches an organisation's products: every product filter is on the con
   });
   expect(db.digitalProductAsset.findMany).toHaveBeenCalledWith(
     expect.objectContaining({
-      where: { product: ownProducts, purgedAt: null },
+      where: {
+        product: ownProducts,
+        // A file this new may have landed on its upload URL after an earlier delete.
+        OR: [
+          { purgedAt: null },
+          { createdAt: { gte: new Date(now.getTime() - 24 * 3_600_000) } },
+        ],
+      },
     }),
   );
   const productFilters = [

@@ -448,7 +448,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         paymentId: "pay_shared",
         status: "HELD",
         preHoldStatus: "READY",
-        holdUntil: null,
+        holdUntilAt: null,
       });
       for (const sourceRef of ["disp_row_1", "disp_row_2"]) {
         holds.holds.push({
@@ -541,7 +541,6 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
           invoiceNumber: "INV-2026-001",
           totalPaise: 125000,
           status: "ISSUED",
-          displayCurrency: "INR",
           organizationId: "org_1",
           organization: { name: "Acme Corp" },
         })),
@@ -551,7 +550,6 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         invoiceNumber: "INV-2026-001",
         totalPaise: 125000,
         status: "ISSUED",
-        displayCurrency: "INR",
         organizationId: "org_1",
         providerPaymentId: null,
         organization: { name: "Acme Corp" },
@@ -604,6 +602,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
             invoiceNumber: "INV-2026-001",
             paidPaise: 125000,
             paymentId: "pay_inv_1",
+            currency: "INR",
           }),
         }),
       );
@@ -652,9 +651,9 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
           id: "cp_processing_1",
           expertProfileId: "prof_1",
           providerPayoutId: "pout_queued_1",
-          amount: 75000,
-          tdsDeducted: 7500,
-          netAmount: 67500,
+          amountPaise: 75000,
+          tdsAmountPaise: 7500,
+          netAmountPaise: 67500,
           tdsRateAppliedBps: 1000,
           tdsFinancialYear: "2026-27",
           method: "UPI",

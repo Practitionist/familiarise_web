@@ -121,7 +121,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
     paymentId: "pay-1",
     status: "PENDING",
     preHoldStatus: null,
-    holdUntil: null,
+    holdUntilAt: null,
   });
 
   const tx = txDouble({
@@ -133,7 +133,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
         sessionsTotal: 12,
         mentorshipPlan: { totalSessions: 12, pricePaise: 1_200_000 },
         appointment: {
-          payment: [orgPayment],
+          payments: [orgPayment],
           occurrences: s.live.map((id) => ({ id })),
         },
       })),

@@ -2,15 +2,15 @@
  * POST /api/admin/erasure-requests/[id]/process
  *
  * Admin executes the scrub. The route flips the request status to
- * IN_PROGRESS (visible to a watching dashboard), invokes `scrubUser`,
- * and finalizes the row to COMPLETED on success. Idempotent: a
- * second invocation observes `erasedAt IS NOT NULL`, the helper
- * short-circuits, and we still mark the request COMPLETED so the
- * queue page advances.
+ * IN_PROGRESS (visible to a watching dashboard), re-arms any dead-lettered
+ * vendor step, invokes `scrubUser`, and completes the request only once no
+ * outbox step is owed. A repeat call on an erased user retries the vendor
+ * legs; while a step is owed the request stays IN_PROGRESS and callable.
  */
 
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
+import type { ErasureStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import {
@@ -23,6 +23,26 @@ import {
   soleOwnerOrganizationsForUser,
   type ErasureBookingBlock,
 } from "@/lib/compliance/erasure/scrub-user";
+import {
+  completeErasureRequestIfSettled,
+  owedErasureSteps,
+  rearmDeadLetteredVendorErasure,
+} from "@/lib/compliance/erasure/request-completion";
+
+/** A request still open to processing; COMPLETED and REJECTED are terminal. */
+const OPEN_STATUSES: ErasureStatus[] = ["PENDING", "IN_PROGRESS"];
+
+/** The 409 for a request another attempt or the sweep settled while this one ran. */
+async function settledElsewhere(id: string): Promise<NextResponse> {
+  const current = await prisma.erasureRequest.findUnique({
+    where: { id },
+    select: { status: true },
+  });
+  return NextResponse.json(
+    { error: `Request is already ${current?.status ?? "settled"}` },
+    { status: 409 },
+  );
+}
 
 /** The operator's 409 for a user who still hosts or holds a live booking: what is live, and what to do. */
 function bookingBlockResponse(block: ErasureBookingBlock): NextResponse {
@@ -112,21 +132,26 @@ export async function POST(
   // button doesn't double-execute. The partial-unique index allows
   // both PENDING and IN_PROGRESS to count as "open"; the explicit
   // status flip is just for dashboard visibility.
-  await prisma.erasureRequest.update({
-    where: { id },
+  const started = await prisma.erasureRequest.updateMany({
+    where: { id, status: { in: OPEN_STATUSES } },
     data: { status: "IN_PROGRESS", processedByAdminId: auth.session.user.id },
   });
+  if (started.count === 0) return settledElsewhere(id);
+  // Reprocessing is the operator's retry: a step the sweep gave up on is queued again.
+  await rearmDeadLetteredVendorErasure(prisma, id);
 
   try {
     const result = await scrubUser(prisma, request.userId);
     if (result.vendorFailures.length > 0) {
-      await prisma.erasureRequest.update({
-        where: { id },
+      // Another attempt may have completed the request while this one ran.
+      const stillOpen = await prisma.erasureRequest.updateMany({
+        where: { id, status: { in: OPEN_STATUSES } },
         data: {
           status: "IN_PROGRESS",
           notes: `PII scrubbed (pseudonymousId=${result.pseudonymousId.slice(0, 12)}…); vendor erasure pending retry: ${result.vendorFailures.join("; ")}`,
         },
       });
+      if (stillOpen.count === 0) return settledElsewhere(id);
       return NextResponse.json(
         {
           ok: true,
@@ -134,21 +159,40 @@ export async function POST(
           affectedOrganizationIds: result.affectedOrganizationIds,
           pseudonymousId: result.pseudonymousId,
           vendorFailures: result.vendorFailures,
+          owedSteps: await owedErasureSteps(prisma, id),
         },
         { status: 202 },
       );
     }
 
-    await prisma.erasureRequest.update({
-      where: { id },
-      data: {
-        status: "COMPLETED",
-        completedAt: new Date(),
-        notes: result.scrubbed
-          ? `Scrubbed across ${result.affectedOrganizationIds.length} org(s); pseudonymousId=${result.pseudonymousId.slice(0, 12)}…`
-          : `User was already erased (idempotent); pseudonymousId=${result.pseudonymousId.slice(0, 12)}…`,
-      },
-    });
+    const completed = await completeErasureRequestIfSettled(
+      prisma,
+      id,
+      new Date(),
+      result.scrubbed
+        ? `Scrubbed across ${result.affectedOrganizationIds.length} org(s); pseudonymousId=${result.pseudonymousId.slice(0, 12)}…`
+        : `User was already erased (idempotent); pseudonymousId=${result.pseudonymousId.slice(0, 12)}…`,
+    );
+    if (!completed) {
+      const owedSteps = await owedErasureSteps(prisma, id);
+      const stillOpen = await prisma.erasureRequest.updateMany({
+        where: { id, status: "IN_PROGRESS" },
+        data: {
+          notes: `PII scrubbed (pseudonymousId=${result.pseudonymousId.slice(0, 12)}…); erasure steps still owed, re-driven by the retry sweep: ${owedSteps.join(", ")}`,
+        },
+      });
+      if (stillOpen.count === 0) return settledElsewhere(id);
+      return NextResponse.json(
+        {
+          ok: true,
+          status: "IN_PROGRESS",
+          affectedOrganizationIds: result.affectedOrganizationIds,
+          pseudonymousId: result.pseudonymousId,
+          owedSteps,
+        },
+        { status: 202 },
+      );
+    }
     return NextResponse.json({
       ok: true,
       affectedOrganizationIds: result.affectedOrganizationIds,
@@ -157,16 +201,16 @@ export async function POST(
   } catch (err) {
     // A booking landed after the check above: the scrub rolled back whole.
     if (err instanceof ErasureBlockedByBookingsError) {
-      await prisma.erasureRequest.update({
-        where: { id },
+      await prisma.erasureRequest.updateMany({
+        where: { id, status: "IN_PROGRESS" },
         data: { status: "PENDING" },
       });
       return bookingBlockResponse(err.block);
     }
     // Flip back to PENDING so the queue picks it up again; record the
     // error in `notes` so the admin sees what blew up.
-    await prisma.erasureRequest.update({
-      where: { id },
+    await prisma.erasureRequest.updateMany({
+      where: { id, status: "IN_PROGRESS" },
       data: {
         status: "PENDING",
         notes: err instanceof Error ? err.message : String(err),

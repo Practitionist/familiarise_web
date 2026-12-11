@@ -124,7 +124,7 @@ function webinarDetail(seats: boolean): TAppointmentDetail {
           ],
         },
       },
-      payment: seats
+      payments: seats
         ? [
             {
               id: "p-a",

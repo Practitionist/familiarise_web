@@ -115,6 +115,7 @@ import {
 } from "./shared-lifecycle";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export class PayoutLockError extends Error {
   readonly code = "PAYOUT_LOCK_CONFLICT" as const;
@@ -257,7 +258,7 @@ export async function getOrgPayoutEligibility(
 ): Promise<OrgPayoutEligibility> {
   const account = await prisma.organizationPayoutAccount.findUnique({
     where: { organizationId: orgId },
-    select: { status: true, payoutsAllowedAfter: true, payoutsFrozenAt: true },
+    select: { status: true, payoutsAllowedFromAt: true, payoutsFrozenAt: true },
   });
 
   if (!account) {
@@ -406,7 +407,6 @@ export async function createOrgPayoutBatch(
               data: {
                 organizationId: orgId,
                 amountPaise: 0,
-                currency: "INR",
                 status: "PENDING",
                 paymentGateway: "RAZORPAY",
                 periodStart,
@@ -449,7 +449,6 @@ export async function createOrgPayoutBatch(
                 platformFeePaise: true,
                 orgSharePaise: true,
                 refundedAmountPaise: true,
-                currency: true,
               },
             });
             const first = readyEarnings[0];
@@ -459,16 +458,6 @@ export async function createOrgPayoutBatch(
                 409,
               );
             }
-            const mixedCurrency = readyEarnings.some(
-              (e) => e.currency !== first.currency,
-            );
-            if (mixedCurrency) {
-              throw new PayoutValidationError(
-                "Cannot roll earnings in mixed currencies into a single payout. Split the window.",
-                409,
-              );
-            }
-
             const totals = readyEarnings.reduce(
               (acc, e) => {
                 acc.gross += e.grossAmountPaise;
@@ -521,7 +510,7 @@ export async function createOrgPayoutBatch(
             const amountAfterTds =
               netPayout - tds.tdsAmountPaise - recoveredPaise;
             const tdsRateBps = tds.rateAppliedBps;
-            const mustPayByDate = resolvePayoutMsmeDeadline(
+            const mustPayByAt = resolvePayoutMsmeDeadline(
               orgForCompliance?.msmeInfo?.msmeStatus,
               orgForCompliance?.msmeInfo?.msmeWrittenAgreementOnFile,
             );
@@ -530,7 +519,6 @@ export async function createOrgPayoutBatch(
               where: { id: created.id },
               data: {
                 amountPaise: amountAfterTds,
-                currency: first.currency,
                 grossRevenuePaise: totals.gross,
                 platformFeePaise: totals.platformFeePaise,
                 refundsPaise: totals.refunds,
@@ -539,7 +527,7 @@ export async function createOrgPayoutBatch(
                 tdsAmountPaise: tds.tdsAmountPaise,
                 tdsRateAppliedBps: tdsRateBps,
                 tdsFinancialYear: getIndianFinancialYear(),
-                mustPayByDate,
+                mustPayByAt,
               },
             });
 
@@ -555,7 +543,7 @@ export async function createOrgPayoutBatch(
                 actorMembershipId: opts.actorMembershipId ?? null,
                 category: "PAYOUT",
                 action: AUDIT_ACTIONS.PAYOUT.PAYOUT_INITIATED,
-                description: `Payout batch created: ${readyEarnings.length} ${readyEarnings.length === 1 ? "earning" : "earnings"}, ${formatNotificationMoney(amountAfterTds, first.currency)} after ${formatNotificationMoney(tds.tdsAmountPaise, first.currency)} TDS under ${tdsSectionLabel(tds.tdsSection)}`,
+                description: `Payout batch created: ${readyEarnings.length} ${readyEarnings.length === 1 ? "earning" : "earnings"}, ${formatNotificationMoney(amountAfterTds, SETTLEMENT_CURRENCY)} after ${formatNotificationMoney(tds.tdsAmountPaise, SETTLEMENT_CURRENCY)} TDS under ${tdsSectionLabel(tds.tdsSection)}`,
                 details: {
                   payoutId: created.id,
                   earningsCount: readyEarnings.length,
@@ -726,7 +714,6 @@ export interface OrgPayoutProcessOutcome {
 type OrgPayoutDestination = {
   fundAccountId: string;
   amountPaise: number;
-  currency: string;
 };
 
 type OrgPayoutClaimResult = {
@@ -884,7 +871,6 @@ async function processOrgPayoutClaim(
               organizationId: true,
               amountPaise: true,
               netPayoutPaise: true,
-              currency: true,
             },
           });
 
@@ -911,11 +897,11 @@ async function processOrgPayoutClaim(
               actorMembershipId: null,
               category: "PAYOUT",
               action: AUDIT_ACTIONS.PAYOUT.PAYOUT_PROCESSED,
-              description: `Payout of ${formatNotificationMoney(payout.amountPaise, payout.currency)} is processing`,
+              description: `Payout of ${formatNotificationMoney(payout.amountPaise, SETTLEMENT_CURRENCY)} is processing`,
               details: {
                 payoutId,
                 amountPaise: payout.amountPaise,
-                currency: payout.currency,
+                currency: SETTLEMENT_CURRENCY,
                 liveSubmissionEnabled: liveEnabled,
               },
             },
@@ -1182,7 +1168,6 @@ type OrgPayoutDestinationRow = {
   gatewayPayoutId: string | null;
   organizationId: string;
   amountPaise: number;
-  currency: string;
   paymentGateway: PaymentGateway;
   createdAt: Date;
   netPayoutPaise: number;
@@ -1196,7 +1181,7 @@ type OrgPayoutDestinationRow = {
   orgPayoutAccount: {
     status: string;
     razorpayFundAccountId: string | null;
-    payoutsAllowedAfter: Date | null;
+    payoutsAllowedFromAt: Date | null;
     payoutsFrozenAt: Date | null;
     updatedAt: Date;
   } | null;
@@ -1214,7 +1199,6 @@ async function readOrgPayoutDestinationRow(
       gatewayPayoutId: true,
       organizationId: true,
       amountPaise: true,
-      currency: true,
       paymentGateway: true,
       createdAt: true,
       netPayoutPaise: true,
@@ -1229,7 +1213,7 @@ async function readOrgPayoutDestinationRow(
         select: {
           status: true,
           razorpayFundAccountId: true,
-          payoutsAllowedAfter: true,
+          payoutsAllowedFromAt: true,
           payoutsFrozenAt: true,
           updatedAt: true,
         },
@@ -1268,7 +1252,7 @@ async function orgPayoutAccountRefusal(
         select: {
           status: true,
           razorpayFundAccountId: true,
-          payoutsAllowedAfter: true,
+          payoutsAllowedFromAt: true,
           payoutsFrozenAt: true,
           updatedAt: true,
         },
@@ -1313,7 +1297,6 @@ async function orgPayoutAccountRefusal(
     destination: {
       fundAccountId,
       amountPaise: payout.amountPaise,
-      currency: payout.currency,
     },
   };
 }
@@ -1338,7 +1321,7 @@ async function submitOrgPayoutToGateway(
   const response = await sdk.createPayout({
     fundAccountId: destination.fundAccountId,
     amount: destination.amountPaise,
-    currency: destination.currency,
+    currency: SETTLEMENT_CURRENCY,
     mode,
     purpose: "payout",
     referenceId: payoutId,
@@ -1469,7 +1452,7 @@ async function parkOrgPayoutTx(
       amountPaise: row.amountPaise,
       netPayoutPaise: row.netPayoutPaise,
       tdsAmountPaise: 0,
-      currency: row.currency,
+      currency: SETTLEMENT_CURRENCY,
       reason: "",
       kind: "FAILED",
       delayed: true,
@@ -1694,7 +1677,6 @@ export async function resolveParkedOrgPayout(
       failureReason: true,
       gatewayPayoutId: true,
       amountPaise: true,
-      currency: true,
       needsReconciliationAt: true,
       sentFundAccountId: true,
       debitAccountHash: true,
@@ -1758,7 +1740,7 @@ export async function resolveParkedOrgPayout(
     {
       payoutId,
       stagedAmountPaise: row.amountPaise,
-      currency: row.currency,
+      currency: SETTLEMENT_CURRENCY,
       firstSendFundAccountId: row.sentFundAccountId,
     },
   );
@@ -2263,7 +2245,7 @@ async function recordOrgPayoutCompletionTdsInTx(
     },
     _sum: { netPayoutPaise: true },
   });
-  const cumulativeAmountCredited = Math.max(
+  const cumulativeAmountCreditedPaise = Math.max(
     0,
     sumPaise(priorCompleted._sum.netPayoutPaise) +
       payout.netPayoutPaise -
@@ -2273,9 +2255,9 @@ async function recordOrgPayoutCompletionTdsInTx(
   await recordOrgTDSDeduction({
     organizationId: payout.organizationId,
     financialYear,
-    tdsDeducted: orgTds,
+    tdsAmountPaise: orgTds,
     tdsRateBps: orgTdsRateBps,
-    cumulativeAmountCredited,
+    cumulativeAmountCreditedPaise,
     orgPayoutId: payout.id,
     quarter,
     tdsSection: payout.tdsSectionApplied ?? undefined,
@@ -2450,7 +2432,6 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
             tdsRateAppliedBps: true,
             tdsSectionApplied: true,
             tdsDeductedAt: true,
-            currency: true,
             gatewayUtr: true,
             organization: { select: { name: true } },
           },
@@ -2472,11 +2453,11 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
             actorMembershipId: null,
             category: "PAYOUT",
             action: AUDIT_ACTIONS.PAYOUT.PAYOUT_COMPLETED,
-            description: `Payout of ${formatNotificationMoney(payout.amountPaise, payout.currency)} completed`,
+            description: `Payout of ${formatNotificationMoney(payout.amountPaise, SETTLEMENT_CURRENCY)} completed`,
             details: {
               payoutId,
               netPayoutPaise: payout.netPayoutPaise,
-              currency: payout.currency,
+              currency: SETTLEMENT_CURRENCY,
             },
           },
         });
@@ -2527,7 +2508,7 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
           payload: {
             payoutId: payout.id,
             totalPaise: Number(payout.netPayoutPaise),
-            currency: payout.currency,
+            currency: SETTLEMENT_CURRENCY,
             payoutReference: payout.gatewayUtr ?? null,
             settledAt: settledAt.toISOString(),
           },
@@ -2545,7 +2526,7 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
                 amountPaise: payout.amountPaise,
                 netPayoutPaise: payout.netPayoutPaise,
                 tdsAmountPaise: orgTds,
-                currency: payout.currency,
+                currency: SETTLEMENT_CURRENCY,
                 dashboardUrl: `${getAppUrl()}/dashboard/organization/${payout.organizationId}/payouts`,
               },
               { tx, entityRef: `orgPayout:${payoutId}` },
@@ -2557,7 +2538,7 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
           payoutId,
           status: "COMPLETED",
           amountPaise: payout.amountPaise,
-          currency: payout.currency,
+          currency: SETTLEMENT_CURRENCY,
           tdsAmountPaise: orgTds,
         });
 
@@ -2572,7 +2553,7 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
             amountPaise: payout.amountPaise,
             netPayoutPaise: payout.netPayoutPaise,
             tdsAmountPaise: orgTds,
-            currency: payout.currency,
+            currency: SETTLEMENT_CURRENCY,
           },
           missingTdsRate:
             orgTds > 0 && !hasOrgTdsRate
@@ -2672,7 +2653,6 @@ async function settleUnpaidOrgPayoutTx(
       id: true,
       organizationId: true,
       netPayoutPaise: true,
-      currency: true,
       organization: { select: { name: true } },
     },
   });
@@ -2693,7 +2673,7 @@ async function settleUnpaidOrgPayoutTx(
       amountPaise: payout.netPayoutPaise,
       netPayoutPaise: payout.netPayoutPaise,
       tdsAmountPaise: 0,
-      currency: payout.currency,
+      currency: SETTLEMENT_CURRENCY,
       reason: reason.slice(0, 200),
       kind,
       dashboardUrl: `${getAppUrl()}/dashboard/organization/${payout.organizationId}/payouts`,
@@ -2706,7 +2686,7 @@ async function settleUnpaidOrgPayoutTx(
     payoutId,
     status: kind,
     amountPaise: payout.netPayoutPaise,
-    currency: payout.currency,
+    currency: SETTLEMENT_CURRENCY,
     tdsAmountPaise: 0,
     reason: reason.slice(0, 200),
   });
@@ -2722,7 +2702,7 @@ async function settleUnpaidOrgPayoutTx(
       amountPaise: payout.netPayoutPaise,
       netPayoutPaise: payout.netPayoutPaise,
       tdsAmountPaise: 0,
-      currency: payout.currency,
+      currency: SETTLEMENT_CURRENCY,
     },
   };
 }
@@ -2925,7 +2905,6 @@ export async function markOrgPayoutReversed(
               netPayoutPaise: true,
               amountPaise: true,
               tdsAmountPaise: true,
-              currency: true,
               organization: { select: { name: true } },
             },
           });
@@ -3011,7 +2990,7 @@ export async function markOrgPayoutReversed(
               amountPaise: payout.amountPaise,
               netPayoutPaise: payout.netPayoutPaise,
               tdsAmountPaise: payout.tdsAmountPaise ?? 0,
-              currency: payout.currency,
+              currency: SETTLEMENT_CURRENCY,
               reason: noticeReason,
               kind: "REVERSED",
               dashboardUrl: `${getAppUrl()}/dashboard/organization/${payout.organizationId}/payouts`,
@@ -3024,7 +3003,7 @@ export async function markOrgPayoutReversed(
             payoutId,
             status: "REVERSED",
             amountPaise: payout.amountPaise,
-            currency: payout.currency,
+            currency: SETTLEMENT_CURRENCY,
             tdsAmountPaise: payout.tdsAmountPaise ?? 0,
             reason: noticeReason,
           });
@@ -3040,7 +3019,7 @@ export async function markOrgPayoutReversed(
               amountPaise: payout.amountPaise,
               netPayoutPaise: payout.netPayoutPaise,
               tdsAmountPaise: payout.tdsAmountPaise ?? 0,
-              currency: payout.currency,
+              currency: SETTLEMENT_CURRENCY,
             },
           };
         }

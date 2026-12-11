@@ -230,4 +230,36 @@ describe("the erasure list", () => {
       where: { NOT: OPEN_ERASURE_WHERE },
     });
   });
+
+  it("says why an open request is still open, and sends no raw outbox rows", async () => {
+    mockErasure.findMany.mockResolvedValueOnce([
+      {
+        id: "er-1",
+        status: "IN_PROGRESS",
+        vendorErasureRetries: [
+          { vendor: "NOVU", status: "DEAD_LETTER", lastError: "novu down" },
+          {
+            vendor: "STORAGE",
+            status: "PENDING",
+            lastError: "Stored files deleted; checked again later",
+          },
+        ],
+        streamRevocationRetries: [{ kind: "ERASURE_REVOKE", status: "RETRY" }],
+      },
+    ]);
+
+    const res = await listErasures(get("/api/admin/erasure-requests?open=1"));
+
+    expect((await res.json()).data).toEqual([
+      {
+        id: "er-1",
+        status: "IN_PROGRESS",
+        owedSteps: [
+          "NOVU (DEAD_LETTER)",
+          "STORAGE (PENDING): Stored files deleted; checked again later",
+          "Stream revocation ERASURE_REVOKE (RETRY)",
+        ],
+      },
+    ]);
+  });
 });

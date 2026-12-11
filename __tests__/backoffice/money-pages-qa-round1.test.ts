@@ -37,7 +37,7 @@ const mockEarnings = Array.from({ length: 160 }, (_, i) => ({
   expertProfileId: "cp-1",
   expertSharePaise: 10_000,
   status: "PENDING",
-  holdUntil: null,
+  holdUntilAt: null,
   createdAt: new Date(Date.UTC(2026, 10, 1, 0, Math.floor(i / 4))),
   expertProfile: {
     userId: "user-2",
@@ -107,7 +107,7 @@ jest.mock("../../lib/prisma", () => ({
           id: "0190a000-0000-7000-8000-000000000002",
           name: "Priya Anderson",
           email: "p@example.test",
-          Payment: [
+          payments: [
             { id: "0190a000-0000-7000-8000-000000000001", appointment: null },
           ],
         },

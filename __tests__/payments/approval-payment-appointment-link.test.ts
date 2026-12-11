@@ -27,12 +27,7 @@ import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 
 import fs from "fs";
 import path from "path";
-import {
-  AppointmentStatus,
-  Currency,
-  PaymentStatus,
-  TrialStatus,
-} from "@prisma/client";
+import { AppointmentStatus, PaymentStatus, TrialStatus } from "@prisma/client";
 
 const CUID = "clw0000000000000000000000";
 const PLAN_CUID = "clw1111111111111111111111";
@@ -92,7 +87,7 @@ jest.mock("../../lib/prisma", () => ({
         status: state.consultationStatus,
         agreedPricePaise: state.agreedPricePaise ?? null,
         consultationPlan: state.consultationPlan,
-        appointment: { id: APPT_CUID, payment: state.appointmentPayments },
+        appointment: { id: APPT_CUID, payments: state.appointmentPayments },
       })),
     },
     payment: {
@@ -150,7 +145,6 @@ jest.mock("../../lib/prisma", () => ({
         mentorshipPlan: {
           title: "Trial Plan",
           pricePaise: 500_000,
-          priceCurrency: Currency.INR,
           trialEnabled: true,
           trialPricePaise: 250_000,
           expertProfile: {
@@ -254,7 +248,6 @@ function freshState(): State {
     consultationPlan: {
       title: "Career Clarity",
       pricePaise: 500_000,
-      priceCurrency: Currency.INR,
       expertProfile: {
         id: "cp-1",
         verificationStatus: "VERIFIED",
@@ -279,7 +272,6 @@ function taxedRow(extra: Record<string, unknown> = {}) {
     taxAmountPaise: 90_000,
     isInternational: false,
     buyerCountry: "IN",
-    currency: Currency.INR,
     ...extra,
   };
 }
@@ -539,7 +531,7 @@ describe("the approval mint is durable before the gateway call", () => {
       ...state.consultationPlan,
       expertProfile: {
         id: "cp-1",
-        acceptingRequests: false,
+        isAcceptingRequests: false,
         verificationStatus: "VERIFIED",
         deletedAt: null,
       },
@@ -563,7 +555,6 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
       paymentIntentId: "order_existing",
       checkoutUrl: "order_existing",
       amountPaise: TAXED_PLAN_PAISE,
-      currency: Currency.INR,
       // The row's own window end: what the client is told it has to pay.
       expiresAt: expect.any(Date),
     });
@@ -580,7 +571,6 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
         paymentStatus: PaymentStatus.PENDING,
         paymentIntent: "order_pretax",
         amountPaise: 500_000,
-        currency: Currency.INR,
         expiresAt: new Date(Date.now() + 60_000),
       },
     ];
@@ -673,7 +663,6 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
         paymentStatus: PaymentStatus.PENDING,
         paymentIntent: "order_racing",
         amountPaise: 500_000,
-        currency: Currency.INR,
         expiresAt: new Date(Date.now() + 60_000),
       },
     ];
@@ -682,7 +671,6 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
       paymentStatus: PaymentStatus.SUCCEEDED,
       paymentIntent: "order_racing",
       amountPaise: 500_000,
-      currency: Currency.INR,
     };
 
     await expect(createApprovalPaymentIntent(mintParams())).rejects.toThrow(
@@ -700,7 +688,6 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
         paymentStatus: PaymentStatus.PENDING,
         paymentIntent: "order_racing",
         amountPaise: 500_000,
-        currency: Currency.INR,
         expiresAt: new Date(Date.now() + 60_000),
       },
     ];
@@ -709,7 +696,6 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
       paymentStatus: PaymentStatus.PENDING,
       paymentIntent: "order_theirs",
       amountPaise: TAXED_PLAN_PAISE,
-      currency: Currency.INR,
     };
 
     const result = await createApprovalPaymentIntent(mintParams());
@@ -718,7 +704,6 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
       paymentIntentId: "order_theirs",
       checkoutUrl: "order_theirs",
       amountPaise: TAXED_PLAN_PAISE,
-      currency: Currency.INR,
       // The row's own window end: what the client is told it has to pay.
       expiresAt: expect.any(Date),
     });
@@ -732,7 +717,6 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
         paymentStatus: PaymentStatus.SUCCEEDED,
         paymentIntent: "order_paid",
         amountPaise: 500_000,
-        currency: Currency.INR,
       },
     ];
 
@@ -752,7 +736,6 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
         paymentStatus: PaymentStatus.EXPIRED,
         paymentIntent: "order_dead",
         amountPaise: 500_000,
-        currency: Currency.INR,
         expiresAt: null,
       },
     ];
@@ -793,7 +776,6 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
         paymentStatus: PaymentStatus.PENDING,
         paymentIntent: "order_lapsed",
         amountPaise: 500_000,
-        currency: Currency.INR,
         expiresAt: new Date(Date.now() - 60_000),
       },
     ];
@@ -813,7 +795,6 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
         paymentStatus: PaymentStatus.EXPIRED,
         paymentIntent: "order_dead",
         amountPaise: 500_000,
-        currency: Currency.INR,
         expiresAt: null,
       },
     ];
@@ -836,7 +817,6 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
       paymentStatus: PaymentStatus.EXPIRED,
       paymentIntent: "order_trial_dead",
       amountPaise: 250_000,
-      currency: Currency.INR,
       expiresAt: null,
     };
 
@@ -863,7 +843,6 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
       taxAmountPaise: 45_000,
       isInternational: false,
       buyerCountry: "IN",
-      currency: Currency.INR,
     };
 
     const result = await createApprovalPaymentIntent({
@@ -887,7 +866,6 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
     state.consultationPlan = {
       title: "Career Clarity",
       pricePaise: 100_000,
-      priceCurrency: Currency.INR,
       expertProfile: {
         id: "cp-1",
         verificationStatus: "VERIFIED",
@@ -980,7 +958,6 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
     state.consultationPlan = {
       title: "Career Clarity",
       pricePaise: BigInt("9007199254740993"),
-      priceCurrency: Currency.INR,
       expertProfile: {
         id: "cp-1",
         verificationStatus: "VERIFIED",
@@ -1113,7 +1090,6 @@ describe("a re-mint returns the credit the replaced order used", () => {
     paymentStatus: PaymentStatus.PENDING,
     paymentIntent: "order_pretax",
     amountPaise: 500_000,
-    currency: Currency.INR,
     expiresAt: new Date(Date.now() + 60_000),
   });
 
@@ -1141,7 +1117,6 @@ describe("a re-mint returns the credit the replaced order used", () => {
       paymentStatus: PaymentStatus.SUCCEEDED,
       paymentIntent: "order_pretax",
       amountPaise: 500_000,
-      currency: Currency.INR,
     };
 
     await expect(createApprovalPaymentIntent(mintParams())).rejects.toThrow(
@@ -1157,7 +1132,6 @@ describe("a full-price re-mint drops the old order's discount code", () => {
     paymentStatus,
     paymentIntent: "order_coded",
     amountPaise: 450_000,
-    currency: Currency.INR,
     discountCodeId: "code-1",
     expiresAt:
       paymentStatus === PaymentStatus.PENDING
@@ -1209,7 +1183,6 @@ describe("a full-price re-mint drops the old order's discount code", () => {
       paymentStatus: PaymentStatus.SUCCEEDED,
       paymentIntent: "order_coded",
       amountPaise: 450_000,
-      currency: Currency.INR,
     };
 
     await expect(createApprovalPaymentIntent(mintParams())).rejects.toThrow(
@@ -1230,7 +1203,6 @@ describe("a full-price re-mint drops the old order's welcome discount", () => {
           paymentStatus,
           paymentIntent: "order_welcome",
           amountPaise: 450_000,
-          currency: Currency.INR,
           welcomeDiscountPaise: 50_000,
           expiresAt:
             paymentStatus === PaymentStatus.PENDING

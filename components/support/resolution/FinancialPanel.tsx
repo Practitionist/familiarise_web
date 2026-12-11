@@ -77,7 +77,7 @@ const inr = (paise: number) => formatCurrencyAmount(paise, "INR");
 
 /** An approved remedy with no live refund: it failed, was cancelled, or never started. */
 export function unsentRefund(rec: Recommendation, now: number): boolean {
-  if (!rec.approved || rec.voidedAt) return false;
+  if (!rec.isApproved || rec.voidedAt) return false;
   if (rec.refund) return ["FAILED", "CANCELLED"].includes(rec.refund.status);
   return (
     rec.decidedAt !== null &&
@@ -125,7 +125,7 @@ function heldEarningsLabel(count: number) {
 function recommendationStatus(rec: Recommendation): React.ReactNode {
   if (rec.voidedAt) return <>Voided {when(rec.voidedAt)}</>;
   if (!rec.decidedAt) return "Awaiting review";
-  if (!rec.approved) return "Declined";
+  if (!rec.isApproved) return "Declined";
   return rec.refund
     ? `Approved · Refund ${humanizeEnum(rec.refund.status).toLowerCase()}`
     : "Approved · Refund not sent yet";
@@ -325,7 +325,7 @@ function RecommendForm({
   const [sessionsText, setSessionsText] = useState("");
   const [reason, setReason] = useState("");
   const [releaseChosen, setReleaseChosen] = useState(false);
-  const releaseSeat = creditFunded || releaseChosen;
+  const releasesSeat = creditFunded || releaseChosen;
   const sessions = plan ? parseSessions(sessionsText, plan) : null;
   const sessionAmount =
     plan && sessions !== null
@@ -348,7 +348,7 @@ function RecommendForm({
             paymentId,
             amountPaise,
             reason: reason.trim(),
-            releaseSeat,
+            releasesSeat,
             ...(bySessions && sessions !== null ? { sessions } : {}),
           },
           () => {
@@ -406,7 +406,7 @@ function RecommendForm({
           id={seatId}
           type="checkbox"
           className="mt-0.5"
-          checked={releaseSeat}
+          checked={releasesSeat}
           disabled={creditFunded}
           aria-describedby={`${seatId}-hint`}
           onChange={(event) => setReleaseChosen(event.target.checked)}
@@ -512,7 +512,7 @@ export function FinancialPanel({
               </p>
               <p>
                 {recommendationStatus(rec)}
-                {rec.releaseSeat ? " · Releases the seat" : ""}
+                {rec.releasesSeat ? " · Releases the seat" : ""}
                 {removesLabel(rec.sessionsRemoved)}
               </p>
               {awaiting && (

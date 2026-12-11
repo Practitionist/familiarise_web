@@ -58,7 +58,7 @@ export function LicensePanel({
           },
           {
             label: invoiceDateLabel("Next renewal"),
-            value: formatInvoiceDate(sub.nextInvoiceDate),
+            value: formatInvoiceDate(sub.nextInvoiceAt),
           },
           {
             label: "Auto-renew",

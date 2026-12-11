@@ -58,7 +58,7 @@ const appointment = (initiatorRole: "EXPERT" | "LEARNER") => ({
   id: "appt-1",
   organizationId: null,
   occurrences: [released],
-  payment: [
+  payments: [
     {
       id: "p-1",
       paymentStatus: "SUCCEEDED",

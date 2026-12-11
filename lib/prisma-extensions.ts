@@ -69,7 +69,6 @@ export const moneyResultExtensions = {
     clawbackAmountPaise: f("clawbackAmountPaise"),
   },
   organizationInvoice: {
-    inrEquivalentPaise: f("inrEquivalentPaise"),
     subtotalPaise: f("subtotalPaise"),
     igstPaise: f("igstPaise"),
     cgstPaise: f("cgstPaise"),
@@ -129,15 +128,15 @@ export const moneyResultExtensions = {
     deductedAmountPaise: fn("deductedAmountPaise"),
   },
   expertEarnings: {
-    grossAmount: f("grossAmount"),
+    grossAmountPaise: f("grossAmountPaise"),
     platformFeePaise: f("platformFeePaise"),
     expertSharePaise: f("expertSharePaise"),
-    refundedShareAmount: f("refundedShareAmount"),
+    refundedSharePaise: f("refundedSharePaise"),
   },
   expertPayout: {
-    amount: f("amount"),
-    tdsDeducted: f("tdsDeducted"),
-    netAmount: fn("netAmount"),
+    amountPaise: f("amountPaise"),
+    tdsAmountPaise: f("tdsAmountPaise"),
+    netAmountPaise: fn("netAmountPaise"),
     // W1a — the clawback counter crosses the JS boundary as a number, like
     // organizationPayout's own clawback mapping.
     clawbackAmountPaise: f("clawbackAmountPaise"),
@@ -145,8 +144,8 @@ export const moneyResultExtensions = {
     tdsCreditPaise: f("tdsCreditPaise"),
   },
   tDSRecord: {
-    cumulativeAmountCredited: f("cumulativeAmountCredited"),
-    tdsDeducted: f("tdsDeducted"),
+    cumulativeAmountCreditedPaise: f("cumulativeAmountCreditedPaise"),
+    tdsAmountPaise: f("tdsAmountPaise"),
   },
   tdsRate: { thresholdPaise: fn("thresholdPaise") },
   creditNote: {
@@ -171,7 +170,10 @@ export const moneyResultExtensions = {
     totalPaise: f("totalPaise"),
   },
   tdsAdjustment: { amountPaise: f("amountPaise") },
-  discountCode: { maxDiscountPaise: fn("maxDiscountPaise") },
+  discountCode: {
+    maxDiscountPaise: fn("maxDiscountPaise"),
+    amountPaise: fn("amountPaise"),
+  },
   referralProgramConfig: {
     monthlyBudgetPaise: f("monthlyBudgetPaise"),
     currentMonthSpentPaise: f("currentMonthSpentPaise"),

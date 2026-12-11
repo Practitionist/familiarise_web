@@ -44,7 +44,7 @@ function trialDetail(paid: boolean): TScopedAppointmentDetail {
         paymentDueAt: paid ? null : new Date(NOW + 23 * 3600_000),
         mentorshipPlan: { trialPricePaise: 11_300, priceCurrency: "INR" },
       },
-      payment: [
+      payments: [
         {
           id: "pay-1",
           userId: "u-buyer",

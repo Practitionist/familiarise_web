@@ -4,7 +4,7 @@
 
 /**
  * #1766 — a subscription's earnings are delivery-enforced escrow: ONE PENDING
- * tranche per cycle, `holdUntil` NULL until the cycle's last session
+ * tranche per cycle, `holdUntilAt` NULL until the cycle's last session
  * completes. The rows must sum to the fee and the pool exactly, with every
  * floored paisa on tranche 0, or EARNINGS_LEDGER_DRIFT fires against the
  * one booking journal the accrual still posts.
@@ -26,11 +26,11 @@ jest.mock("../../lib/api/organizations/rate-card", () => ({
 }));
 
 type EarningsCreate = {
-  grossAmount: number;
+  grossAmountPaise: number;
   platformFeePaise: number;
   expertSharePaise: number;
   cycleOrdinal: number | null;
-  holdUntil: Date | null;
+  holdUntilAt: Date | null;
   status: string;
 };
 
@@ -135,7 +135,7 @@ it("10 sessions at 3 per week → 4 tranches summing exactly to the fee and the 
 
   expect(ownerId).toBe("earn-1");
   expect(created.map((r) => r.cycleOrdinal)).toEqual([0, 1, 2, 3]);
-  expect(created.every((r) => r.holdUntil === null)).toBe(true);
+  expect(created.every((r) => r.holdUntilAt === null)).toBe(true);
   expect(created.every((r) => r.status === "PENDING")).toBe(true);
 
   const fee = Math.floor((gross * 20) / 100);
@@ -144,7 +144,7 @@ it("10 sessions at 3 per week → 4 tranches summing exactly to the fee and the 
     created.reduce((s, r) => s + (r[k] as number), 0);
   expect(sum("platformFeePaise")).toBe(fee);
   expect(sum("expertSharePaise")).toBe(pool);
-  expect(sum("grossAmount")).toBe(gross);
+  expect(sum("grossAmountPaise")).toBe(gross);
 
   // Tranches 1 and 2 hold 3 sessions, tranche 3 holds the short tail of 1;
   // tranche 0 is 3 sessions plus the floored remainder.
@@ -164,7 +164,7 @@ it("a non-subscription payment keeps its single row with a stamped hold and no o
 
   expect(created).toHaveLength(1);
   expect(created[0].cycleOrdinal).toBeUndefined();
-  expect(created[0].holdUntil).toBeInstanceOf(Date);
+  expect(created[0].holdUntilAt).toBeInstanceOf(Date);
 });
 
 it("new earnings look for an open support case still holding their payment", async () => {

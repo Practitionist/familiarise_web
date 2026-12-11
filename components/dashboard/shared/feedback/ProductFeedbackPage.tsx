@@ -13,9 +13,18 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { throwSupportError } from "@/lib/support/error-copy";
+import { PLATFORM_FEEDBACK_CATEGORY_LABEL } from "@/lib/labels/session-labels";
+import type { PlatformFeedbackCategory } from "@/schemas/enums";
 
 const FeedbackList = z.array(
   z.object({
@@ -39,12 +48,37 @@ const STATUS_LABELS = {
   CLOSED: "Closed",
 };
 
+/** The categories this page offers; SUPPORT_FLOW is the support sheet's. */
+export const PRODUCT_FEEDBACK_CATEGORIES = [
+  "FEATURE_REQUEST",
+  "BUG_REPORT",
+  "UI_UX",
+  "PERFORMANCE",
+  "GENERAL",
+] as const satisfies readonly PlatformFeedbackCategory[];
+export type ProductFeedbackCategory =
+  (typeof PRODUCT_FEEDBACK_CATEGORIES)[number];
+
+/** The POST body this page sends to /api/user/feedbacks. */
+export function productFeedbackBody(input: {
+  title: string;
+  description: string;
+  category: ProductFeedbackCategory;
+}) {
+  return {
+    title: input.title.trim(),
+    description: input.description.trim(),
+    category: input.category,
+  };
+}
+
 /** Product suggestions have their own history and form, separate from support conversations and session ratings. */
 export function ProductFeedbackPage() {
   const { data: session } = useSession();
   const [compose, setCompose] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [category, setCategory] = useState<ProductFeedbackCategory | "">("");
   const qc = useQueryClient();
   const { toast } = useToast();
   const queryKey = ["product-feedback", session?.user.id];
@@ -59,14 +93,13 @@ export function ProductFeedbackPage() {
     },
   });
   const submit = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (chosen: ProductFeedbackCategory) => {
       const response = await fetch("/api/user/feedbacks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: title.trim(),
-          description: description.trim(),
-        }),
+        body: JSON.stringify(
+          productFeedbackBody({ title, description, category: chosen }),
+        ),
       });
       if (!response.ok)
         await throwSupportError(response, "feedback submission");
@@ -74,6 +107,7 @@ export function ProductFeedbackPage() {
     onSuccess: () => {
       setTitle("");
       setDescription("");
+      setCategory("");
       setCompose(false);
       void qc.invalidateQueries({ queryKey });
       toast({
@@ -147,11 +181,39 @@ export function ProductFeedbackPage() {
           className="mb-6 max-w-2xl space-y-4 rounded-lg border border-border p-5"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!submit.isPending && title.trim() && description.trim())
-              submit.mutate();
+            if (
+              !submit.isPending &&
+              title.trim() &&
+              description.trim() &&
+              category
+            )
+              submit.mutate(category);
           }}
         >
           <h3 className="text-base font-semibold">Suggest an improvement</h3>
+          <div className="space-y-2">
+            <Label htmlFor="product-feedback-category">Category</Label>
+            <Select
+              value={category}
+              onValueChange={(value) =>
+                setCategory(
+                  PRODUCT_FEEDBACK_CATEGORIES.find((c) => c === value) ?? "",
+                )
+              }
+              disabled={submit.isPending}
+            >
+              <SelectTrigger id="product-feedback-category">
+                <SelectValue placeholder="Choose a category" />
+              </SelectTrigger>
+              <SelectContent>
+                {PRODUCT_FEEDBACK_CATEGORIES.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {PLATFORM_FEEDBACK_CATEGORY_LABEL[value]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <div className="space-y-2">
             <Label htmlFor="product-feedback-title">Title</Label>
             <Input
@@ -179,7 +241,10 @@ export function ProductFeedbackPage() {
           <div className="flex flex-wrap gap-2">
             <Button
               disabled={
-                submit.isPending || !title.trim() || !description.trim()
+                submit.isPending ||
+                !title.trim() ||
+                !description.trim() ||
+                !category
               }
             >
               {submit.isPending ? "Submitting…" : "Submit feedback"}

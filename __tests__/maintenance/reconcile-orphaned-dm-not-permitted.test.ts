@@ -89,7 +89,7 @@ describe("reconcile-orphaned-confirmations — DM not permitted (#1708)", () => 
     jest.clearAllMocks();
     mockCommittedStamps.length = 0;
     (prisma.appointment.findMany as jest.Mock).mockResolvedValue([
-      { id: "appt-1", appointmentType: "WEBINAR", _count: { payment: 1 } },
+      { id: "appt-1", appointmentType: "WEBINAR", _count: { payments: 1 } },
     ]);
   });
 

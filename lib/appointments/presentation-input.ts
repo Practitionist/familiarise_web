@@ -21,9 +21,10 @@ import {
   type BookingPresentationInput,
   type PaymentInput,
 } from "@/lib/dashboard/money-state";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 type Detail = TAppointmentDetail["appointment"];
-type PaymentRow = Detail["payment"][number];
+type PaymentRow = Detail["payments"][number];
 
 function toPaymentInput(
   p: PaymentRow | PaymentRow["childPayments"][number],
@@ -39,7 +40,7 @@ function toPaymentInput(
     refunds: p.refunds,
     amountPaise: p.amountPaise,
     taxAmountPaise: p.taxAmountPaise,
-    currency: p.currency,
+    currency: SETTLEMENT_CURRENCY,
     createdAt: p.createdAt,
     expiresAt: "expiresAt" in p ? p.expiresAt : null,
     capturedAt: "capturedAt" in p ? p.capturedAt : null,
@@ -83,7 +84,7 @@ export function detailEntitlement(
 }
 
 type Money = bigint | number | string;
-type Priced = { pricePaise: Money; priceCurrency: string };
+type Priced = { pricePaise: Money };
 type Requested = {
   status: string;
   requestedAt?: Date | string | null;
@@ -101,7 +102,6 @@ export type LifecycleRows = {
     | (Requested & {
         mentorshipPlan?: {
           trialPricePaise: Money;
-          priceCurrency: string;
         } | null;
       })
     | null;
@@ -181,7 +181,7 @@ export function planOf(a: LifecycleRows): BookingPresentationInput["plan"] {
     return p
       ? {
           pricePaise: p.trialPricePaise ?? 0,
-          currency: p.priceCurrency,
+          currency: SETTLEMENT_CURRENCY,
           sessions: 1,
         }
       : null;
@@ -190,7 +190,7 @@ export function planOf(a: LifecycleRows): BookingPresentationInput["plan"] {
     const p = a.mentorship.mentorshipPlan;
     return {
       pricePaise: p.pricePaise,
-      currency: p.priceCurrency,
+      currency: SETTLEMENT_CURRENCY,
       // #1766 — the entitlement frozen at purchase, not today's plan.
       sessions: sessionsTotalOf({
         sessionsTotal: a.mentorship.sessionsTotal ?? null,
@@ -203,7 +203,7 @@ export function planOf(a: LifecycleRows): BookingPresentationInput["plan"] {
     a.webinar?.webinarPlan ??
     a.class?.classPlan;
   return p
-    ? { pricePaise: p.pricePaise, currency: p.priceCurrency, sessions: 1 }
+    ? { pricePaise: p.pricePaise, currency: SETTLEMENT_CURRENCY, sessions: 1 }
     : null;
 }
 
@@ -218,23 +218,23 @@ export function toPresentationInput(
 ): BookingPresentationInput {
   const a = detail.appointment;
   const request = lifecycleOf(a);
-  const payments = a.payment.map(toPaymentInput);
+  const payments = a.payments.map(toPaymentInput);
   const source = bookingSourceOf(a);
   const holdExpiresAt = holdDeadlineOf({
-    payments: a.payment,
+    payments: a.payments,
     trialDueAt: a.trial?.paymentDueAt,
     request,
     source,
   });
-  const sponsored = a.payment.some(isSponsoredPayment);
+  const sponsored = a.payments.some(isSponsoredPayment);
   return {
     appointmentType: a.appointmentType,
     request,
     occurrences: normalizeOccurrences(a.occurrences),
     payments,
-    refunds: a.payment.flatMap((p) => p.refunds),
-    disputes: a.payment.flatMap((p) => p.disputes),
-    childPayments: a.payment.flatMap((p) =>
+    refunds: a.payments.flatMap((p) => p.refunds),
+    disputes: a.payments.flatMap((p) => p.disputes),
+    childPayments: a.payments.flatMap((p) =>
       p.childPayments
         .filter((c) => c.userId === args.viewerId)
         .map(toPaymentInput),
@@ -370,5 +370,5 @@ export function viewerSeatReleased(
   const host = a.participants.some(
     (p) => p.userId === userId && p.role !== "LEARNER",
   );
-  return !live && !host && a.payment.some((p) => p.userId === userId);
+  return !live && !host && a.payments.some((p) => p.userId === userId);
 }

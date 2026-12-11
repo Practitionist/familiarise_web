@@ -30,7 +30,7 @@ it("records the alarm with the transaction client it was handed", async () => {
       findFirst: jest.fn(async () => ({
         id: "appt-1",
         cancellationPolicy: null,
-        payment: [payment("pay-1"), payment("pay-2")],
+        payments: [payment("pay-1"), payment("pay-2")],
         mentorship: null,
         occurrences: [],
       })),

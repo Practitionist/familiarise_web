@@ -10,6 +10,7 @@ import prisma from "@/lib/prisma";
 import { seatLedgerFrom, seriesLedgerFrom } from "@/lib/booking/class-series";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
+import { isReliabilityClear } from "@/lib/booking/reliability-flag";
 import type { ClassSeriesView } from "./class-series-types";
 
 export type { ClassSeriesView };
@@ -59,8 +60,7 @@ export async function readClassSeries(
     orderBy: { createdAt: "desc" },
     select: { createdAt: true, context: true },
   });
-  const cleared =
-    (flag?.context as { cleared?: unknown } | null)?.cleared === true;
+  const cleared = !!flag && isReliabilityClear(flag.context);
 
   const { hostMissAts, ...series } = seriesLedgerFrom({
     N,

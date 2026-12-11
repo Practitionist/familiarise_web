@@ -72,7 +72,7 @@ it("a top-up refund journal replayed by the same gateway refund posts nothing", 
     topUp: {
       billingAccountId: "ba_1",
       amountPaise: 10_000,
-      providerOrderId: "order_1",
+      clientIdempotencyKey: "we_1",
     },
     refundId: "rfnd_1",
     amountPaise: 9_000,

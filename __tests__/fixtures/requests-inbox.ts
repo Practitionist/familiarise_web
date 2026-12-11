@@ -26,7 +26,7 @@ function wrapper(
       isTentative: boolean;
       completionStatus: string;
     }[];
-    payment?: { status: string; amount: number; expiresAt: Date | null }[];
+    payments?: { status: string; amount: number; expiresAt: Date | null }[];
   } = {},
 ) {
   return {
@@ -41,12 +41,11 @@ function wrapper(
       completionStatus: o.completionStatus,
       deletedAt: null,
     })),
-    payment: (opts.payment ?? []).map((p, i) => ({
+    payments: (opts.payments ?? []).map((p, i) => ({
       id: `${id}-p${i}`,
       amountPaise: p.amount,
       originalAmountPaise: p.amount,
       taxAmountPaise: 0,
-      currency: "INR",
       paymentStatus: p.status,
       paymentIntent: `order_${id}${i}`,
       paymentMethod: "CARD",
@@ -76,7 +75,6 @@ export const pendingConsultation = {
     title: "Career chat",
     durationInHours: 1,
     pricePaise: 150000,
-    priceCurrency: "INR",
     expertProfile: consultant,
   },
   requestedBy: profile("ce-1", "Priya Nair"),
@@ -104,7 +102,6 @@ const subscriptionPlan = {
   sessionDurationInHours: 1,
   totalSessions: 24,
   pricePaise: 2400000,
-  priceCurrency: "INR",
   expertProfile: consultant,
 };
 
@@ -140,7 +137,9 @@ export const awaitingConsultation = {
         completionStatus: "SCHEDULED",
       },
     ],
-    payment: [{ status: "PENDING", amount: 2400000, expiresAt: hoursAhead(6) }],
+    payments: [
+      { status: "PENDING", amount: 2400000, expiresAt: hoursAhead(6) },
+    ],
   }),
 };
 
@@ -172,7 +171,7 @@ const nextCycleSubscription = {
         completionStatus: "COMPLETED",
       },
     ],
-    payment: [{ status: "SUCCEEDED", amount: 2400000, expiresAt: null }],
+    payments: [{ status: "SUCCEEDED", amount: 2400000, expiresAt: null }],
   }),
 };
 
@@ -183,11 +182,11 @@ export const paidUnallocatedSubscription = {
   status: "PENDING",
   requestedAt: hoursAgo(2),
   appointment: wrapper("a-s3", {
-    payment: [{ status: "SUCCEEDED", amount: 2400000, expiresAt: null }],
+    payments: [{ status: "SUCCEEDED", amount: 2400000, expiresAt: null }],
   }),
 };
 
-const awaitingTrial = {
+export const awaitingTrial = {
   id: "t-awaiting",
   status: "AWAITING_PAYMENT",
   notes: null,
@@ -199,7 +198,6 @@ const awaitingTrial = {
     title: "Weekly coaching",
     trialDurationMinutes: 30,
     trialPricePaise: 50000,
-    priceCurrency: "INR",
     expertProfile: consultant,
   },
   appointment: wrapper("a-t", {
@@ -217,7 +215,7 @@ type Where = {
   status?: string | { in?: string[] };
   bookingSource?: unknown;
   appointment?: {
-    payment?: {
+    payments?: {
       some?: { paymentStatus?: string };
       none?: { paymentStatus?: string };
     };
@@ -228,13 +226,13 @@ type Where = {
 type Row = {
   status: string;
   bookingSource?: string | null;
-  appointment?: { payment?: { paymentStatus: string }[] } | null;
+  appointment?: { payments?: { paymentStatus: string }[] } | null;
 };
 const statusMatches = (row: Row, where: Where): boolean => {
-  const none = where.appointment?.payment?.none?.paymentStatus;
+  const none = where.appointment?.payments?.none?.paymentStatus;
   if (
     none &&
-    (row.appointment?.payment ?? []).some((p) => p.paymentStatus === none)
+    (row.appointment?.payments ?? []).some((p) => p.paymentStatus === none)
   ) {
     return false;
   }
@@ -261,9 +259,9 @@ const orArmMatches = (row: Row, arm: Where): boolean => {
   if (source && typeof source === "object" && "not" in source) {
     return row.bookingSource !== source.not;
   }
-  const some = arm.appointment?.payment?.some?.paymentStatus;
+  const some = arm.appointment?.payments?.some?.paymentStatus;
   if (some) {
-    return (row.appointment?.payment ?? []).some(
+    return (row.appointment?.payments ?? []).some(
       (p) => p.paymentStatus === some,
     );
   }
@@ -320,7 +318,7 @@ export function movingConsultation(
         completionStatus: "RESCHEDULED",
       },
     ],
-    payment: [{ status: "SUCCEEDED", amount: 150000, expiresAt: null }],
+    payments: [{ status: "SUCCEEDED", amount: 150000, expiresAt: null }],
   });
   return {
     ...pendingConsultation,

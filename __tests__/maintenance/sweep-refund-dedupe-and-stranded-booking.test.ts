@@ -227,7 +227,7 @@ function paidPlanRow(id: string) {
       id: "apt-1",
       organizationId: null,
       occurrences: [],
-      payment: [],
+      payments: [],
     },
   };
 }
@@ -260,7 +260,7 @@ function noShowCandidate(paymentId: string) {
     appointment: {
       id: "apt-1",
       organizationId: null,
-      payment: [{ id: paymentId, currency: "INR" }],
+      payments: [{ id: paymentId, currency: "INR" }],
       occurrences: [
         {
           id: "occ-1",
@@ -308,7 +308,7 @@ function isApprovedUnallocatedCohort(where: Record<string, unknown>): boolean {
   return (
     serialized.includes('"status":"APPROVED"') &&
     serialized.includes('"updatedAt"') &&
-    serialized.includes('"NOT":{"appointment":{"payment":{"some"')
+    serialized.includes('"NOT":{"appointment":{"payments":{"some"')
   );
 }
 
@@ -365,7 +365,7 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
       },
     );
     db.appointment.findMany.mockResolvedValue([
-      { id: "apt-c", payment: [{ id: "pay-1", paymentStatus: "SUCCEEDED" }] },
+      { id: "apt-c", payments: [{ id: "pay-1", paymentStatus: "SUCCEEDED" }] },
     ]);
 
     await expireStaleRequests();
@@ -395,7 +395,7 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
       },
     );
     db.appointment.findMany.mockResolvedValue([
-      { id: "apt-a", payment: [{ id: "pay-1", paymentStatus: "SUCCEEDED" }] },
+      { id: "apt-a", payments: [{ id: "pay-1", paymentStatus: "SUCCEEDED" }] },
     ]);
 
     await expireStaleRequests();
@@ -415,7 +415,7 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
         isThirtyDayPendingCohort(where) ? [paidPlanRow("sub-p")] : [],
     );
     db.appointment.findMany.mockResolvedValue([
-      { id: "apt-p", payment: [{ id: "pay-1", paymentStatus: "SUCCEEDED" }] },
+      { id: "apt-p", payments: [{ id: "pay-1", paymentStatus: "SUCCEEDED" }] },
     ]);
 
     await expireStaleRequests();
@@ -481,7 +481,7 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
     );
     // One appointment read per expiring arm, in the order the arms run.
     const wrapper = (id: string) => [
-      { id, payment: [{ id: "pay-1", paymentStatus: "SUCCEEDED" }] },
+      { id, payments: [{ id: "pay-1", paymentStatus: "SUCCEEDED" }] },
     ];
     db.appointment.findMany
       .mockResolvedValueOnce(wrapper("apt-c"))

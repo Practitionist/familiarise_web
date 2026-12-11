@@ -75,7 +75,7 @@ describe("filing a case on behalf of an organization member", () => {
       id: "appt-private",
       organizationId: null,
       participants: [{ userId: "member", organizationId: null }],
-      payment: [{ userId: "member" }],
+      payments: [{ userId: "member" }],
     });
 
     const response = await post({
@@ -94,7 +94,7 @@ describe("filing a case on behalf of an organization member", () => {
       id: "appt-org",
       organizationId: "org-1",
       participants: [{ userId: "member", organizationId: "org-1" }],
-      payment: [],
+      payments: [],
     });
 
     const response = await post({
@@ -120,6 +120,20 @@ describe("intake validation and limits", () => {
     const response = await post({ category: "Anything I like" });
     expect(response.status).toBe(400);
     expect(createOrReuseSupportCase).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["098765 43210", "+919876543210"],
+    ["011 2345 6789", "+911123456789"],
+    ["00 44 20 7946 0958", "+442079460958"],
+    ["+44 (0)20 7946 0958", "+442079460958"],
+  ])("files the callback number %s as %s", async (typed, stored) => {
+    signIn("member");
+    const response = await post({ callbackPhone: typed });
+    expect(response.status).toBe(201);
+    expect(createOrReuseSupportCase).toHaveBeenCalledWith(
+      expect.objectContaining({ callbackPhone: stored }),
+    );
   });
 
   it("does not spend the hourly spam budget of an operator who manages tickets", async () => {

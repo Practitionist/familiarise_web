@@ -1,3 +1,4 @@
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import { isStaffNonParty, publicRequester } from "@/lib/booking/list-selects";
 import prisma, { type Tx } from "@/lib/prisma";
@@ -298,7 +299,7 @@ export async function GET(request: NextRequest) {
           : trial,
       );
     return NextResponse.json({
-      data,
+      data: data.map(withPlanCurrency),
       meta: {
         total,
         page,
@@ -399,7 +400,7 @@ export async function POST(request: NextRequest) {
         expertProfile: {
           select: {
             id: true,
-            acceptingRequests: true,
+            isAcceptingRequests: true,
             maxOpenRequests: true,
             verificationStatus: true,
             deletedAt: true,
@@ -452,7 +453,7 @@ export async function POST(request: NextRequest) {
     }
 
     // A paused expert takes no new booking, a trial included.
-    if (subscriptionPlan.expertProfile.acceptingRequests === false) {
+    if (subscriptionPlan.expertProfile.isAcceptingRequests === false) {
       return bookingRuleResponse(expertPausedError());
     }
 
@@ -648,7 +649,7 @@ export async function POST(request: NextRequest) {
               // The pause and the cap are the locked row's: a change committed
               // while this request waited for its locks decides.
               const settings = standing ?? subscriptionPlan.expertProfile;
-              if (settings.acceptingRequests === false) {
+              if (settings.isAcceptingRequests === false) {
                 throw expertPausedError();
               }
               // The membership as it stands with the organisation's row held and every lock wait over.
@@ -826,7 +827,10 @@ export async function POST(request: NextRequest) {
         })
       : null;
 
-    return NextResponse.json({ data: trial, checkoutUrl }, { status: 201 });
+    return NextResponse.json(
+      { data: withPlanCurrency(trial), checkoutUrl },
+      { status: 201 },
+    );
   } catch (error) {
     reportSentryError(error, {
       subsystem: "trials",

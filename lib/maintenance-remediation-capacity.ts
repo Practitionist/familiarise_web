@@ -43,7 +43,7 @@ export async function assertMaintenanceRemediationCapacity(
         select: {
           participants: { where: liveParticipant() },
           occurrences: { where: { deletedAt: null, isTentative: false } },
-          payment: true,
+          payments: true,
         },
       },
     },
@@ -52,6 +52,6 @@ export async function assertMaintenanceRemediationCapacity(
     assertRemediationCounts(booking.id, {
       participants: booking._count.participants,
       occurrences: booking._count.occurrences,
-      payments: booking._count.payment,
+      payments: booking._count.payments,
     });
 }

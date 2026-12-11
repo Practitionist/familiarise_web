@@ -31,6 +31,7 @@ import {
 } from "@/lib/payments/ledger/unapplied-receipts";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { getAppUrl } from "@/lib/url";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const PAYABLE_STATUSES = ["ISSUED", "OVERDUE"] as const;
 
@@ -141,7 +142,6 @@ export async function settleOrgInvoicePaid(
       id: true,
       invoiceNumber: true,
       totalPaise: true,
-      displayCurrency: true,
       organizationId: true,
       organization: { select: { name: true } },
     },
@@ -160,6 +160,7 @@ export async function settleOrgInvoicePaid(
       invoiceId,
       invoiceNumber: invoice.invoiceNumber,
       paidPaise: sumPaise(received._sum.amountPaise),
+      currency: SETTLEMENT_CURRENCY,
       paymentId: args.paymentRef,
       settledAt: paidAt.toISOString(),
     },
@@ -174,7 +175,7 @@ export async function settleOrgInvoicePaid(
         invoiceNumber: invoice.invoiceNumber,
         orgName,
         totalPaise: invoice.totalPaise,
-        currency: invoice.displayCurrency,
+        currency: SETTLEMENT_CURRENCY,
         paidAt: paidAt.toISOString(),
         dashboardUrl,
       },
@@ -192,7 +193,7 @@ export async function settleOrgInvoicePaid(
           orgName,
           kind: "INVOICE_PAID",
           amountPaise: invoice.totalPaise,
-          currency: invoice.displayCurrency,
+          currency: SETTLEMENT_CURRENCY,
           invoiceId,
           invoiceNumber: invoice.invoiceNumber,
           dashboardUrl,

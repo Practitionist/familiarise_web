@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { OnboardingPath, PlatformRole } from "@prisma/client";
 import { experienceValidation } from "./shared";
+import { optionalE164PhoneSchema } from "./phone";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
 import { isValidTimeZone } from "@/lib/time/viewer-zone";
 
@@ -239,7 +240,7 @@ export const PersonalInfoAndRoleSchema = z.object({
   email: z.string().email("Invalid email address").max(320),
   emailVerified: z.date().optional(),
   image: z.string().optional(),
-  phone: z.string().optional(),
+  phone: optionalE164PhoneSchema,
   address: z.string().optional(),
   onlineStatus: z.boolean().optional().default(false),
   timezone: z.string().max(64).optional(),
@@ -388,7 +389,7 @@ export const ConsultantProfileSchema = z.object({
   offeringFormats: z.array(OfferingFormatEnum).default([]),
   profileCompletionPercentage: z.number().min(0).max(100).default(0),
   isVerified: z.boolean().default(false),
-  totalMenteesHelped: z.number().default(0),
+  learnersHelpedCount: z.number().default(0),
 
   // Deprecated fields (kept for backward compatibility)
   qualifications: z.string().optional(),

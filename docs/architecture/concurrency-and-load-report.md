@@ -166,7 +166,7 @@ No scenario under `tests/typescript/race-conditions/` exercises this path, so th
 
 ### Risk 4 — Serial Invoice Generation at Scale (Severity: MEDIUM)
 
-**What can go wrong.** The subscription invoice cron (`jobs/billing/generate-subscription-invoices.ts`) iterates every `BillingSubscription` row with `nextInvoiceDate <= now` in a sequential for-loop. At 50 orgs this is trivial; at 500 orgs with non-trivial per-org computation (GST breakdown, sequential invoice numbering, ledger posting), the total runtime could exceed the Netlify function timeout (about 26 seconds at the edge) of the `/api/cleanup/generate-subscription-invoices` call the ticker makes.
+**What can go wrong.** The subscription invoice cron (`jobs/billing/generate-subscription-invoices.ts`) iterates every `BillingSubscription` row with `nextInvoiceAt <= now` in a sequential for-loop. At 50 orgs this is trivial; at 500 orgs with non-trivial per-org computation (GST breakdown, sequential invoice numbering, ledger posting), the total runtime could exceed the Netlify function timeout (about 26 seconds at the edge) of the `/api/cleanup/generate-subscription-invoices` call the ticker makes.
 
 **Current mitigation.** None for the sequential processing pattern.
 

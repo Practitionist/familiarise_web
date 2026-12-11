@@ -9,7 +9,8 @@ import {
   isBareHumanRequest,
   mentionsHumanKeyword,
 } from "@/lib/support/escalation";
-import { callbackPhoneSchema, stripCallbackTags } from "@/lib/validation/phone";
+import { stripCallbackTags } from "@/lib/validation/phone";
+import { e164PhoneSchema } from "@/schemas/phone";
 import { slaStateOf } from "@/lib/support/sla";
 import {
   PlatformFeedbackStatusSchema,
@@ -39,7 +40,7 @@ describe("Support, Feedback & Review Megafix invariants", () => {
         phone: "+919988776655",
         callbackRequested: false,
       });
-      expect(callbackPhoneSchema.safeParse("9999999999").success).toBe(false);
+      expect(e164PhoneSchema.safeParse("9999999999").success).toBe(false);
       expect(
         stripCallbackTags("Hi [Callback Requested: +919876543210] help"),
       ).toBe("Hi  help");
@@ -176,7 +177,7 @@ describe("Support, Feedback & Review Megafix invariants", () => {
           acknowledgedAt: new Date("2026-10-08T10:30:00Z"),
           resolutionDueAt,
           resolvedAt: new Date("2026-10-08T13:00:00Z"),
-          awaitingUserSince: null,
+          awaitingUserSinceAt: null,
           pausedSeconds: 0,
           reopenedAt: null,
         },
@@ -191,7 +192,7 @@ describe("Support, Feedback & Review Megafix invariants", () => {
           acknowledgedAt: new Date("2026-10-08T10:30:00Z"),
           resolutionDueAt,
           resolvedAt: null,
-          awaitingUserSince: null,
+          awaitingUserSinceAt: null,
           pausedSeconds: 0,
           reopenedAt: null,
         },

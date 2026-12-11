@@ -43,7 +43,7 @@ describe("the org list matches org-OWNED rows only (#1166 ORG-8)", () => {
       organizationId: "acme",
       OR: expect.arrayContaining([
         {
-          payment: {
+          payments: {
             some: {
               organizationId: "acme",
               legs: {
@@ -72,7 +72,7 @@ describe("but only the sponsor's OWN seats are returned", () => {
     // presents payers as seats the org bought.
     expect(SRC).toContain("organizationId: params.scope.orgId,");
 
-    const start = SRC.indexOf("payment: {\n                where:");
+    const start = SRC.indexOf("payments: {\n                where:");
     expect(start).toBeGreaterThan(-1);
     const block = SRC.slice(start, start + 400);
     expect(block).toContain("...orgFundedLegsWhere()");
@@ -85,7 +85,7 @@ describe("but only the sponsor's OWN seats are returned", () => {
   });
 
   it("selects the payer's identity and nothing else from Payment", () => {
-    const start = SRC.indexOf("payment: {\n                where:");
+    const start = SRC.indexOf("payments: {\n                where:");
     const block = SRC.slice(start, start + 400);
 
     expect(block).toContain(

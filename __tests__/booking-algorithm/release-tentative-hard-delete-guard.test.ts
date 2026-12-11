@@ -37,7 +37,7 @@ function txWith(occurrences: Array<Record<string, unknown>>) {
           id: "apt-1",
           participants: [],
           occurrences,
-          _count: { payment: 0 },
+          _count: { payments: 0 },
         },
       ]),
       deleteMany: jest.fn().mockResolvedValue({ count: 1 }),

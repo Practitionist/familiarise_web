@@ -238,7 +238,7 @@ export async function POST(req: NextRequest) {
       });
       stamp = {};
     }
-    if (stamp.payoutsAllowedAfter) {
+    if (stamp.payoutsAllowedFromAt) {
       await emailPayoutAccountChanged(
         [session.user.id],
         consultantPayoutFreezeUrl(),

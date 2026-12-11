@@ -62,7 +62,7 @@ jest.mock("../../../lib/prisma", () => {
     default: {
       appointment: {
         findMany: jest.fn(
-          async (args: { include: { payment: { where: Row } } }) => [
+          async (args: { include: { payments: { where: Row } } }) => [
             {
               id: "apt-w",
               deletedAt: null,
@@ -71,8 +71,8 @@ jest.mock("../../../lib/prisma", () => {
               webinar: { id: "web-1" },
               class: null,
               occurrences: [],
-              payment: payments.filter((p) =>
-                matches(p, args.include.payment.where),
+              payments: payments.filter((p) =>
+                matches(p, args.include.payments.where),
               ),
             },
           ],

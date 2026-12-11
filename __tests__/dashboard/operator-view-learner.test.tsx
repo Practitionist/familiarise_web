@@ -73,7 +73,7 @@ const staffRead: StaffProfileRead = {
     linkedinUrl: null,
     timezone: "Asia/Kolkata",
     workExperiences: [],
-    education: [],
+    educations: [],
     certifications: [],
   },
 };

@@ -7,9 +7,9 @@
  * failed open.
  *
  * The states are encoded on `processed` + `error`:
- *   processed=true  + no error  -> SUCCESS      skip, idempotent
- *   processed=true  + error set -> FAILED       allow retry
- *   processed=false + no error  -> IN-PROGRESS  skip, another worker has it
+ *   isProcessed=true  + no error  -> SUCCESS      skip, idempotent
+ *   isProcessed=true  + error set -> FAILED       allow retry
+ *   isProcessed=false + no error  -> IN-PROGRESS  skip, another worker has it
  *
  * IN-PROGRESS has a five-minute staleness escape so a crashed `after()` cannot
  * wedge an event forever. Two defects lived in that escape:
@@ -74,7 +74,7 @@ describe("the FAILED -> retry path", () => {
   it("moves claimedAt forward and leaves receivedAt alone", async () => {
     mockFindUnique.mockResolvedValue({
       id: "r1",
-      processed: false,
+      isProcessed: false,
       error: "boom",
       receivedAt: SIX_MINUTES_AGO,
       claimedAt: null,
@@ -92,7 +92,7 @@ describe("the FAILED -> retry path", () => {
   it("hands back when the row was first stored, with the claim", async () => {
     mockFindUnique.mockResolvedValue({
       id: "r1",
-      processed: false,
+      isProcessed: false,
       error: "schema mismatch: payment.captured",
       receivedAt: SIX_MINUTES_AGO,
       claimedAt: null,
@@ -125,7 +125,7 @@ describe("the FAILED -> retry path", () => {
   it("keeps the failure through the claim and hands it back as the prior failure", async () => {
     mockFindUnique.mockResolvedValue({
       id: "r1",
-      processed: false,
+      isProcessed: false,
       error: "boom",
       receivedAt: SIX_MINUTES_AGO,
       claimedAt: null,
@@ -142,7 +142,7 @@ describe("the FAILED -> retry path", () => {
   it("leaves a row whose kept failure is in flight to its attempt until the lease runs out", async () => {
     mockFindUnique.mockResolvedValue({
       id: "r1",
-      processed: false,
+      isProcessed: false,
       error: "in flight after: boom",
       receivedAt: SIX_MINUTES_AGO,
       claimedAt: ONE_MINUTE_AGO,
@@ -157,7 +157,7 @@ describe("the FAILED -> retry path", () => {
   it("claims conditionally, so a racing worker loses", async () => {
     mockFindUnique.mockResolvedValue({
       id: "r1",
-      processed: false,
+      isProcessed: false,
       error: "boom",
       receivedAt: SIX_MINUTES_AGO,
     });
@@ -179,7 +179,7 @@ describe("the FAILED -> retry path", () => {
     ]) {
       mockFindUnique.mockResolvedValueOnce({
         id: "r1",
-        processed: false,
+        isProcessed: false,
         error: terminalError,
         receivedAt: SIX_MINUTES_AGO,
       });
@@ -193,10 +193,10 @@ describe("the FAILED -> retry path", () => {
 });
 
 describe("the IN-PROGRESS staleness escape", () => {
-  it("scopes the claim to processed: false and exact claimedAt", async () => {
+  it("scopes the claim to isProcessed: false and exact claimedAt", async () => {
     mockFindUnique.mockResolvedValue({
       id: "r1",
-      processed: false,
+      isProcessed: false,
       error: null,
       receivedAt: new Date(Date.now() - 60 * 60 * 1000),
       claimedAt: SIX_MINUTES_AGO,
@@ -207,7 +207,7 @@ describe("the IN-PROGRESS staleness escape", () => {
     expect(res.isNew).toBe(true);
     expect(mockUpdateMany.mock.calls[0][0].where).toEqual({
       eventId: "e1",
-      processed: false,
+      isProcessed: false,
       claimedAt: SIX_MINUTES_AGO,
     });
   });
@@ -215,7 +215,7 @@ describe("the IN-PROGRESS staleness escape", () => {
   it("yields to the winner when the row moved under it", async () => {
     mockFindUnique.mockResolvedValue({
       id: "r1",
-      processed: false,
+      isProcessed: false,
       error: null,
       receivedAt: SIX_MINUTES_AGO,
     });
@@ -229,7 +229,7 @@ describe("the IN-PROGRESS staleness escape", () => {
   it("still refuses a genuinely in-flight event", async () => {
     mockFindUnique.mockResolvedValue({
       id: "r1",
-      processed: false,
+      isProcessed: false,
       error: null,
       receivedAt: SIX_MINUTES_AGO,
       claimedAt: ONE_MINUTE_AGO,
@@ -243,7 +243,7 @@ describe("the IN-PROGRESS staleness escape", () => {
 });
 
 describe("webhook receipt reclaim CAS", () => {
-  it("the fenced reclaim matches exact claimedAt (never OR claimedAt: null when prior stamp existed), requires processed: false, and keeps the last failure", async () => {
+  it("the fenced reclaim matches exact claimedAt (never OR claimedAt: null when prior stamp existed), requires isProcessed: false, and keeps the last failure", async () => {
     const prior = new Date("2026-10-01T10:00:00Z");
     const res = await reclaimStaleProcessingWebhookEvent("ev_m1", prior);
 
@@ -251,7 +251,7 @@ describe("webhook receipt reclaim CAS", () => {
     expect(mockUpdateMany).toHaveBeenCalledWith({
       where: {
         eventId: "ev_m1",
-        processed: false,
+        isProcessed: false,
         claimedAt: prior,
       },
       data: {
@@ -261,14 +261,14 @@ describe("webhook receipt reclaim CAS", () => {
     });
   });
 
-  it("the abandoned-receipt reclaim filters processed: false with age cutoff and resets error: null", async () => {
+  it("the abandoned-receipt reclaim filters isProcessed: false with age cutoff and resets error: null", async () => {
     const res = await reclaimAbandonedWebhookReceipt("ev_m2");
 
     expect(res.reclaimed).toBe(true);
     expect(mockUpdateMany).toHaveBeenCalledWith({
       where: {
         eventId: "ev_m2",
-        processed: false,
+        isProcessed: false,
         error: null,
         deferCount: { lt: 5 },
         OR: [
@@ -289,7 +289,7 @@ describe("the SUCCESS path stays idempotent", () => {
   it("skips a row already processed without error", async () => {
     mockFindUnique.mockResolvedValue({
       id: "r1",
-      processed: true,
+      isProcessed: true,
       error: null,
       receivedAt: SIX_MINUTES_AGO,
     });
@@ -308,10 +308,10 @@ describe("closing a delivery out", () => {
     mockUpdate.mockResolvedValue({});
   });
 
-  it("records success with processed: true, processedAt Date, null error, and non-null claimedAt", async () => {
+  it("records success with isProcessed: true, processedAt Date, null error, and non-null claimedAt", async () => {
     await markWebhookEventProcessed("e1", undefined);
     const data = mockUpdate.mock.calls[0][0].data;
-    expect(data.processed).toBe(true);
+    expect(data.isProcessed).toBe(true);
     expect(data.processedAt).toBeInstanceOf(Date);
     expect(data.claimedAt).toBeInstanceOf(Date);
     expect(data.error).toBeNull();
@@ -321,22 +321,22 @@ describe("closing a delivery out", () => {
     await markWebhookEventProcessed("e1", undefined, { claimedAt: null });
     const data = mockUpdateMany.mock.calls[0][0].data;
     expect(data.claimedAt).toBeInstanceOf(Date);
-    expect(data.processed).toBe(true);
+    expect(data.isProcessed).toBe(true);
   });
 
-  it("does NOT let an empty error message read as success and keeps processed: false / processedAt: null", async () => {
+  it("does NOT let an empty error message read as success and keeps isProcessed: false / processedAt: null", async () => {
     await markWebhookEventProcessed("e1", "");
     const data = mockUpdate.mock.calls[0][0].data;
     expect(data.error).toBe("");
-    expect(data.processed).toBe(false);
+    expect(data.isProcessed).toBe(false);
     expect(data.processedAt).toBeNull();
   });
 
-  it("keeps a real error message intact with processed: false", async () => {
+  it("keeps a real error message intact with isProcessed: false", async () => {
     await markWebhookEventProcessed("e1", "handler exploded");
     const data = mockUpdate.mock.calls[0][0].data;
     expect(data.error).toBe("handler exploded");
-    expect(data.processed).toBe(false);
+    expect(data.isProcessed).toBe(false);
     expect(data.processedAt).toBeNull();
   });
 });

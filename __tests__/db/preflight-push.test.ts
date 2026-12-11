@@ -192,10 +192,9 @@ describe("sidecar-owned unique indexes", () => {
     expect(functions.filter((f) => !f.returns)).toEqual([]);
   });
 
-  it("#1766 — the earnings unique carries the cycle ordinal and keeps NULLS NOT DISTINCT", () => {
-    // A subscription mints one row per cycle on the same (payment, consultant,
-    // role, NULL occurrence) key, so the widened unique is what lets the
-    // tranches coexist while a second whole-purchase row still collides.
+  it("the earnings unique is (payment, consultant, role, cycle) and keeps NULLS NOT DISTINCT", () => {
+    // A subscription's tranches differ only by cycle; every other row has a
+    // NULL cycle, so a second row for the same payee and role collides.
     const sql = readFileSync(
       path.join(process.cwd(), "prisma/sql/check-constraints.sql"),
       "utf8",
@@ -208,7 +207,6 @@ describe("sidecar-owned unique indexes", () => {
       '"paymentId"',
       '"consultantProfileId"',
       '"role"',
-      '"appointmentOccurrenceId"',
       '"cycleOrdinal"',
     ]);
   });
