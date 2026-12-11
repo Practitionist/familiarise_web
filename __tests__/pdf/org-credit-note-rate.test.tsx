@@ -26,7 +26,6 @@ const note = (heads: {
   creditNoteNumber: "WIPRO-CN-2026-001",
   issuedAt: new Date("2027-02-10T05:00:00Z"),
   reason: "Refund",
-  displayCurrency: "INR",
   subtotalPaise: 101,
   untaxedPaise: 0,
   totalPaise: 101 + heads.igstPaise + heads.cgstPaise + heads.sgstPaise,

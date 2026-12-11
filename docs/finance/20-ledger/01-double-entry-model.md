@@ -19,11 +19,11 @@ Every movement of money on the platform is recorded as one balanced transaction 
 
 ## 2. The three things in the journal
 
-| Thing               | Role                                                                                                                                              |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LedgerAccount`     | A bucket, scoped to the platform, an organisation or a consultant. Its id is its scope: `<kind>\|<org or _>\|<expertProfileId or _>\|<currency>`. |
-| `LedgerTransaction` | One balanced event. `idempotencyKey` is unique and names the flow (`booking:<paymentId>`), and `kind` is the typed `LedgerTransactionKind` enum.  |
-| `LedgerEntry`       | One line: an account, a direction and a positive amount. `LedgerEntry.transactionId` is `onDelete: Restrict`.                                     |
+| Thing               | Role                                                                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `LedgerAccount`     | A bucket, scoped to the platform, an organisation or a consultant. Its id is its scope: `<kind>\|<org or _>\|<expertProfileId or _>\|INR`.       |
+| `LedgerTransaction` | One balanced event. `idempotencyKey` is unique and names the flow (`booking:<paymentId>`), and `kind` is the typed `LedgerTransactionKind` enum. |
+| `LedgerEntry`       | One line: an account, a direction and a positive amount. `LedgerEntry.transactionId` is `onDelete: Restrict`.                                    |
 
 Two ledgers exist, not one. The money journal above records cash. `UsageLedgerEntry` is a separate single-entry log that counts engagements a member has consumed against a programme cap; it answers a different question and has its own immutability trigger.
 
@@ -50,7 +50,7 @@ The same contract holds wherever a column mirrors a journal figure. Earnings amo
 
 ## 4. INR only
 
-Razorpay settles in INR and no conversion happens before posting, so every posting leaves `AccountRef.currency` unset, which means `INR`. The currency is the last segment of the account id, so keying an account by a display currency would silently mint a second account and split a balance. The `ledger_account_currency_inr` CHECK refuses a non-INR account. See [gateway and currency](../10-money-in/04-razorpay-gateway-and-currency.md).
+Razorpay settles in INR and no conversion happens before posting. The account id always ends in `INR` (`SETTLEMENT_CURRENCY`), and no account row stores a currency (`docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`). See [gateway and currency](../10-money-in/04-razorpay-gateway-and-currency.md).
 
 ## 5. Idempotency per flow
 

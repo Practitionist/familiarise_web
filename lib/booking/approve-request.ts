@@ -7,6 +7,7 @@ import {
 } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * #1775 B-9 — approving a REQUEST-mode booking is one decision with two
@@ -311,7 +312,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
         paymentId: paymentResult.paymentId,
         appointmentId: row.appointment?.id ?? row.id,
         amount: paymentResult.amountPaise,
-        currency: paymentResult.currency,
+        currency: SETTLEMENT_CURRENCY,
         consultantName,
         appointmentType: "CONSULTATION",
         planTitle: plan.title,
@@ -334,7 +335,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
         consultantName,
         appointmentType: args.kind,
         amount: paymentResult.amountPaise,
-        currency: paymentResult.currency,
+        currency: SETTLEMENT_CURRENCY,
         paymentUrl,
         expiresAt,
         paymentId: paymentResult.paymentId,
@@ -355,7 +356,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
     status: "minted",
     paymentUrl,
     paymentAmount: paymentResult.amountPaise,
-    paymentCurrency: paymentResult.currency,
+    paymentCurrency: SETTLEMENT_CURRENCY,
     payExpiresAt: expiresAt,
   };
 }

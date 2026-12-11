@@ -3,7 +3,7 @@ jest.mock("../../lib/auth-helpers", () => ({ requireOrgAccess: jest.fn() }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    dispute: { findMany: jest.fn(), count: jest.fn(), groupBy: jest.fn() },
+    dispute: { findMany: jest.fn(), count: jest.fn(), aggregate: jest.fn() },
   },
 }));
 
@@ -14,7 +14,7 @@ import { GET } from "../../app/api/organizations/[orgId]/disputes/route";
 
 const findMany = jest.mocked(prisma.dispute.findMany);
 const count = jest.mocked(prisma.dispute.count);
-const groupBy = jest.mocked(prisma.dispute.groupBy);
+const aggregate = jest.mocked(prisma.dispute.aggregate);
 const access = jest.mocked(requireOrgAccess);
 const params = { params: Promise.resolve({ orgId: "org-1" }) };
 const get = (query = "") =>
@@ -28,7 +28,7 @@ beforeEach(() => {
   (access as jest.Mock).mockResolvedValue({});
   (findMany as jest.Mock).mockResolvedValue([]);
   (count as jest.Mock).mockResolvedValue(0);
-  (groupBy as jest.Mock).mockResolvedValue([]);
+  (aggregate as jest.Mock).mockResolvedValue({ _sum: { amountPaise: null } });
 });
 
 it("paginates the list and computes totals over all buyer and host disputes", async () => {
@@ -36,9 +36,9 @@ it("paginates the list and computes totals over all buyer and host disputes", as
     .mockResolvedValueOnce(60)
     .mockResolvedValueOnce(80)
     .mockResolvedValueOnce(50);
-  (groupBy as jest.Mock).mockResolvedValue([
-    { currency: "INR", _sum: { amountPaise: BigInt(90_000) } },
-  ]);
+  (aggregate as jest.Mock).mockResolvedValue({
+    _sum: { amountPaise: BigInt(90_000) },
+  });
   const response = await get("?limit=10&offset=25&status=LOST");
   const body = await response.json();
   expect(findMany).toHaveBeenCalledWith(
@@ -97,9 +97,16 @@ it("redacts buyer payment and reason for the host and never returns billing acco
   ]);
   const body = await (await get()).json();
   expect(body.data).toEqual([
-    { id: "host", reason: null, payment: null, relationship: "HOST" },
+    {
+      id: "host",
+      currency: "INR",
+      reason: null,
+      payment: null,
+      relationship: "HOST",
+    },
     {
       id: "buyer",
+      currency: "INR",
       reason: "buyer reason",
       payment: { id: "own-payment" },
       relationship: "BUYER",

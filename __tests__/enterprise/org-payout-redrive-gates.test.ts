@@ -306,7 +306,6 @@ function addPayout(id: string, over: Row = {}): Row {
     netPayoutPaise: 4_000_000,
     currency: "INR",
     paymentGateway: "RAZORPAY",
-    payoutReference: null,
     platformHeldAt: null,
     approvedBy: "admin_1",
     orgApprovedBy: "user_owner",

@@ -141,6 +141,18 @@ describe("tenant billing-account PATCH", () => {
       data: { creditLimitPaise: 50_000 },
     });
   });
+
+  it("accepts a body's INR currency and writes no currency column", async () => {
+    const res = await patchAccount(
+      req({ currency: "INR", billingEmail: "ap@acme.test" }),
+      orgParams,
+    );
+    expect(res.status).toBe(200);
+    expect(tx.billingAccount.updateMany).toHaveBeenCalledWith({
+      where: { id: "ba-1" },
+      data: { billingEmail: "ap@acme.test" },
+    });
+  });
 });
 
 describe("tenant invoice PATCH", () => {

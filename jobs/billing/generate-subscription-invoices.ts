@@ -49,9 +49,9 @@ import { BILLABLE_ORG_STATUSES } from "@/lib/enterprise/org-status";
 import { notifyOrgLicenseRenewalUpcoming } from "@/lib/novu/org-workflows";
 import { sendOrgOperationalEmail } from "@/lib/email/senders/money";
 import { getAppUrl } from "@/lib/url";
-import { Currency, OrgInvoiceStatus, Prisma } from "@prisma/client";
+import { OrgInvoiceStatus, Prisma } from "@prisma/client";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
-import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
+import { dispatchInvoiceIssued } from "@/lib/payments/billing/invoice-issued-event";
 import {
   createRunFailureReporter,
   type RunFailureReporter,
@@ -256,7 +256,6 @@ async function generateSubscriptionInvoices(
           const purchaseOrderId = sub.contract.organization.requiresPO
             ? await drawCoveringPurchaseOrder(tx, {
                 organizationId: sub.contract.organization.id,
-                currency: Currency.INR,
                 amountPaise: gst.totalPaise,
                 now: issuedAt,
               })
@@ -275,8 +274,6 @@ async function generateSubscriptionInvoices(
               invoiceNumber,
               fiscalYear,
               status: issue ? OrgInvoiceStatus.ISSUED : OrgInvoiceStatus.DRAFT,
-              displayCurrency: Currency.INR,
-              inrEquivalentPaise: gst.totalPaise,
               subtotalPaise: gst.subtotalPaise,
               igstPaise: gst.igstPaise,
               cgstPaise: gst.cgstPaise,
@@ -329,19 +326,13 @@ async function generateSubscriptionInvoices(
           // A licence fee is billed once, so its GST is booked here and nowhere else.
           await postInvoiceIssuedJournal(tx, invoice.id);
 
-          await dispatchWebhookEvent({
-            prisma: tx,
-            organizationId: sub.contract.organization.id,
-            eventType: "invoice.issued",
-            payload: {
-              invoiceId: invoice.id,
-              invoiceNumber,
-              totalPaise: gst.totalPaise,
-              displayCurrency: Currency.INR,
-              dueDate: dueDate.toISOString(),
-              purchaseOrderId,
-              contractId: sub.contract.id,
-            },
+          await dispatchInvoiceIssued(tx, sub.contract.organization.id, {
+            invoiceId: invoice.id,
+            invoiceNumber,
+            totalPaise: gst.totalPaise,
+            dueDate,
+            purchaseOrderId,
+            contractId: sub.contract.id,
           });
 
           return {
@@ -373,7 +364,6 @@ async function generateSubscriptionInvoices(
             invoiceId: result.invoiceId,
             invoiceNumber: result.invoiceNumber,
             totalPaise: result.totalPaise,
-            currency: Currency.INR,
             dueDate: result.dueDate,
             orgName: sub.contract.organization.name,
           },

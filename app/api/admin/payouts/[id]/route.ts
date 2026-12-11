@@ -3,6 +3,7 @@
  * Approve, reject, or get details of specific payouts
  */
 
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
@@ -42,7 +43,15 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Payout not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ payout });
+    return NextResponse.json({
+      payout: {
+        ...withSettlementCurrency(payout),
+        earnings: payout.earnings.map((earning) => ({
+          ...withSettlementCurrency(earning),
+          payment: withSettlementCurrency(earning.payment),
+        })),
+      },
+    });
   } catch (error) {
     console.error("Error fetching payout:", error);
     Sentry.captureException(

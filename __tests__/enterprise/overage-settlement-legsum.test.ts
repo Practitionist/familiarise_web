@@ -557,34 +557,6 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
     expect(sum(state.legs) + state.children[0].amount).toBe(100_000);
   });
 
-  it("OverageEvent + side-Payment mirror the booking currency (no hardcoded INR)", async () => {
-    const { tx } = makeTx({
-      price: 100_000,
-      cap: 5,
-      used: 5,
-      overageBehavior: "CHARGE_MEMBER",
-    });
-    await recordOverageAtCheckout({
-      tx: txDouble(tx),
-      ...callArgs(100_000),
-      currency: "USD" as const,
-    });
-
-    expect(tx.payment.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ currency: "USD" }),
-      }),
-    );
-    expect(tx.overageEvent.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          currency: "USD",
-          overageBehavior: "CHARGE_MEMBER",
-        }),
-      }),
-    );
-  });
-
   it("lazy allocation (#1895): leaves an already-invoiced parent untouched under CHARGE_MEMBER and creates the side payment", async () => {
     const { state, tx } = makeTx({
       price: 100_000,

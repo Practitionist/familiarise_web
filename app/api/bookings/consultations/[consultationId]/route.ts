@@ -1,3 +1,4 @@
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
@@ -128,7 +129,7 @@ export async function GET(
           requestedBy: publicRequester(consultationData.requestedBy),
         }
       : consultationData;
-    return NextResponse.json({ data }, { status: 200 });
+    return NextResponse.json({ data: withPlanCurrency(data) }, { status: 200 });
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -597,7 +598,7 @@ export async function PATCH(
         !result.data.pendingPaymentUrl;
       if (result.duplicate && !needsLinkRetry) {
         return NextResponse.json({
-          data: result.data,
+          data: withPlanCurrency(result.data),
           message: result.message,
         });
       }
@@ -643,7 +644,7 @@ export async function PATCH(
         if (mint.status === "lapsed") {
           return NextResponse.json(
             {
-              data: result.data,
+              data: withPlanCurrency(result.data),
               error: mint.message,
               requiresPayment: true,
               paymentUrl: null,
@@ -658,7 +659,11 @@ export async function PATCH(
             : null;
         if (conflict) {
           return NextResponse.json(
-            { data: result.data, error: conflict.message, code: conflict.code },
+            {
+              data: withPlanCurrency(result.data),
+              error: conflict.message,
+              code: conflict.code,
+            },
             { status: 409 },
           );
         }
@@ -666,7 +671,7 @@ export async function PATCH(
         if (mint.status === "mint_failed") {
           return NextResponse.json(
             {
-              data: result.data,
+              data: withPlanCurrency(result.data),
               error:
                 "The approval was recorded, but generating the payment link failed. Approve again to retry generating the link.",
               requiresPayment: true,
@@ -731,6 +736,7 @@ export async function PATCH(
       // Return success response
       return NextResponse.json({
         ...result,
+        data: withPlanCurrency(result.data),
         ...mintedLink,
         refund: rejectionRefund,
       });

@@ -36,6 +36,10 @@ import {
   confirmGatewayTimeout,
   settledBy,
 } from "@/lib/payments/checkout/request-deadline";
+import {
+  SETTLEMENT_CURRENCY,
+  withPlanCurrency,
+} from "@/lib/payments/settlement-currency";
 
 /**
  * #1586 P1-J07/J08 — what the buyer's booking actually is once the money is
@@ -112,7 +116,7 @@ async function deriveBookingState(
           legs,
           amountPaise: payment.amountPaise,
           taxAmountPaise: payment.taxAmountPaise,
-          currency: payment.currency,
+          currency: SETTLEMENT_CURRENCY,
           createdAt: payment.createdAt,
           expiresAt: payment.expiresAt,
         },
@@ -410,6 +414,10 @@ export async function GET(req: NextRequest) {
         }
       : null;
 
+    const appointment = payment.appointment
+      ? withPlanCurrency(payment.appointment)
+      : null;
+
     // Return success response with appointment details
     return NextResponse.json({
       paymentId: payment.id,
@@ -420,19 +428,19 @@ export async function GET(req: NextRequest) {
       ...(refundAnswer ?? {}),
       ...(calendar ? { calendar } : {}),
       message: "Payment verified successfully",
-      appointment: payment.appointment
+      appointment: appointment
         ? {
-            id: payment.appointment.id,
-            type: payment.appointment.appointmentType,
-            slots: payment.appointment.occurrences,
-            consultation: payment.appointment.consultation,
-            mentorship: payment.appointment.mentorship,
-            webinar: payment.appointment.webinar,
-            class: payment.appointment.class,
+            id: appointment.id,
+            type: appointment.appointmentType,
+            slots: appointment.occurrences,
+            consultation: appointment.consultation,
+            mentorship: appointment.mentorship,
+            webinar: appointment.webinar,
+            class: appointment.class,
           }
         : null,
       amountPaise: payment.amountPaise,
-      currency: payment.currency,
+      currency: SETTLEMENT_CURRENCY,
       createdAt: payment.createdAt,
     });
   } catch (error) {

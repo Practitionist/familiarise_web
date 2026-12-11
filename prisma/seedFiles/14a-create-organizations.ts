@@ -32,7 +32,6 @@
 import { faker } from "@faker-js/faker";
 import bcrypt from "bcrypt";
 import {
-  Currency,
   FundingSource,
   OrgRole,
   MemberStatus,
@@ -45,7 +44,6 @@ import {
   OrgInvoiceStatus,
   IrpStatus,
   PayoutRecipient,
-  ResidencyStatus,
   MsmeStatus,
   PoStatus,
   Persona,
@@ -178,8 +176,6 @@ async function createRootOrg(params: {
       paymentTermsDays: 60,
       requiresPO: params.canSponsor ? true : false,
       dataResidencyRegion: "IN",
-      contractCurrency: Currency.INR,
-      reportingCurrency: Currency.INR,
     },
   });
 }
@@ -297,7 +293,6 @@ async function seedWipro(
     data: {
       ownerOrgId: org.id,
       billingEmail: "ap@wipro.com",
-      currency: Currency.INR,
       fundingSource: FundingSource.INVOICE,
       creditLimitPaise: 1_00_00_000 * 100, // ₹1 Cr in paise
     },
@@ -316,7 +311,6 @@ async function seedWipro(
       validUntil: calendarDay(faker.date.future({ years: 1 })),
       totalAmountPaise: 50_00_000 * 100, // ₹50L
       remainingAmountPaise: 50_00_000 * 100,
-      currency: Currency.INR,
       status: PoStatus.ACTIVE,
     },
   });
@@ -430,12 +424,9 @@ async function seedWipro(
       invoiceNumber: "WIPRO-2026-0001",
       fiscalYear: 2026,
       status: OrgInvoiceStatus.DRAFT,
-      displayCurrency: Currency.INR,
-      inrEquivalentPaise: 1_00_000 * 100,
       subtotalPaise: 1_00_000 * 100,
       igstPaise: 18_000 * 100,
       totalPaise: 1_18_000 * 100,
-      taxRate: 0.18,
       hsnCode: "999293",
       placeOfSupply: "KA",
       reverseCharge: false,
@@ -522,7 +513,6 @@ async function seedLearnPro(
     data: {
       organizationId: org.id,
       accountHolderName: "LearnPro Academy Pvt Ltd",
-      accountNumberEncrypted: Buffer.from("LP-1234567890").toString("base64"),
       accountNumberLast4: "7890",
       bankName: "HDFC Bank",
       ifscCode: "HDFC0001234",
@@ -552,7 +542,6 @@ async function seedLearnPro(
     await prisma.expertProfile.update({
       where: { id: user.expertProfile.id },
       data: {
-        residencyStatus: ResidencyStatus.RESIDENT,
         msmeStatus: idx < 2 ? MsmeStatus.MICRO : MsmeStatus.NONE,
         udyamNumber: idx < 2 ? `UDYAM-KA-01-000000${idx + 1}` : null,
         writtenAgreementWithFamiliarise: true,
@@ -627,7 +616,6 @@ async function seedIit(params: {
     data: {
       ownerOrgId: org.id,
       billingEmail: "dean-academics@iitm.ac.in",
-      currency: Currency.INR,
       fundingSource: FundingSource.WALLET,
       walletBalancePaise: 0,
     },
@@ -700,7 +688,7 @@ async function seedIit(params: {
           amountPaise: TOPUP_PAISE,
         },
         {
-          account: { kind: "WALLET", organizationId: org.id, currency: "INR" },
+          account: { kind: "WALLET", organizationId: org.id },
           direction: "CREDIT",
           amountPaise: TOPUP_PAISE,
         },
@@ -714,12 +702,12 @@ async function seedIit(params: {
       kind: "BOOKING",
       postings: [
         {
-          account: { kind: "WALLET", organizationId: org.id, currency: "INR" },
+          account: { kind: "WALLET", organizationId: org.id },
           direction: "DEBIT",
           amountPaise: DEBIT_PAISE,
         },
         {
-          account: { kind: "PLATFORM_FEE", currency: "INR" },
+          account: { kind: "PLATFORM_FEE" },
           direction: "CREDIT",
           amountPaise: DEBIT_PAISE,
         },
@@ -811,7 +799,6 @@ async function seedIit(params: {
     data: {
       organizationId: org.id,
       accountHolderName: "IIT Madras Research Funds",
-      accountNumberEncrypted: Buffer.from("IIT-98765432100").toString("base64"),
       accountNumberLast4: "2100",
       bankName: "State Bank of India",
       ifscCode: "SBIN0001234",

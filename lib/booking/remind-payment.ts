@@ -12,6 +12,7 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { remindLimiter } from "@/lib/rate-limit";
 import { refuseMalformedEventId } from "@/lib/booking/request-route-guards";
 import { liveReminderPayment } from "@/lib/booking/payment-reminder-eligibility";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * #1775 — the consultant nudges a consultee who has an unpaid approval. The
@@ -50,7 +51,6 @@ const REMIND_SELECT = {
         select: {
           id: true,
           amountPaise: true,
-          currency: true,
           expiresAt: true,
           createdAt: true,
           paymentStatus: true,
@@ -169,7 +169,7 @@ export async function remindApprovedPayment(args: {
       consultantName,
       appointmentType: "consultation",
       amount: payment.amountPaise,
-      currency: payment.currency,
+      currency: SETTLEMENT_CURRENCY,
       // #1775 P-1 — the stored link is an order id on Razorpay.
       paymentUrl,
       expiresAt: payment.expiresAt.toISOString(),
@@ -198,7 +198,7 @@ export async function remindApprovedPayment(args: {
           paymentId: payment.id,
           appointmentId: row.appointment.id,
           amount: payment.amountPaise,
-          currency: payment.currency,
+          currency: SETTLEMENT_CURRENCY,
           consultantName,
           appointmentType: "CONSULTATION",
           planTitle: plan?.title,

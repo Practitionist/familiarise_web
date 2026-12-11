@@ -67,6 +67,7 @@ import {
   discoverGatewayRefunds,
   type RefundDiscoveryRun,
 } from "@/lib/payments/discovery/refund-discovery";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // Threshold: Only reconcile refunds older than 1 hour
 const RECONCILIATION_THRESHOLD_MS = 60 * 60 * 1000;
@@ -374,7 +375,7 @@ async function reconcilePendingRefundsUnlocked(
             reason: refund.reason ?? "Gateway refund reconciled",
             userId: refund.payment.userId,
             organizationId: refund.payment.organizationId,
-            currency: refund.currency,
+            currency: SETTLEMENT_CURRENCY,
             paymentIntent: refund.payment.paymentIntent,
             gatewayPaymentId: refund.payment.gatewayPaymentId,
           },
@@ -511,7 +512,7 @@ async function reconcilePendingRefundsUnlocked(
           userId: refund.payment.userId,
           paymentId: refund.payment.id,
           amountPaise: refund.amountPaise,
-          currency: refund.currency,
+          currency: SETTLEMENT_CURRENCY,
           required: refundNoticeKind(refund.reason) !== null,
         };
         const receipt = await prepareRefundProcessedEmail(receiptArgs).catch(
@@ -549,7 +550,7 @@ async function reconcilePendingRefundsUnlocked(
                 {
                   ...notificationScope(refund.payment.organizationId),
                   amount: refund.amountPaise,
-                  currency: refund.currency,
+                  currency: SETTLEMENT_CURRENCY,
                   // The payer's money view, matching the other money bells.
                   dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                 },
@@ -1150,7 +1151,7 @@ async function notifyFailedRefundsUnlocked(
         userId: refund.payment.userId,
         paymentId: refund.paymentId,
         amountPaise: refund.amountPaise,
-        currency: refund.currency,
+        currency: SETTLEMENT_CURRENCY,
       };
       const failedNotice = await prepareRefundFailedEmail(failedArgs).catch(
         () => null,
@@ -1174,7 +1175,7 @@ async function notifyFailedRefundsUnlocked(
           {
             ...notificationScope(refund.payment.organizationId),
             amount: refund.amountPaise,
-            currency: refund.currency,
+            currency: SETTLEMENT_CURRENCY,
             reason: failureReason,
             dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
           },

@@ -20,12 +20,9 @@ import { publicCertificationSelect } from "@/lib/data/consultant-public";
 
 export const getConsultantDetail = cache(async (consultantId: string) => {
   // Public expert detail page — explicit allowlist `select` instead of bare
-  // `include` so we (a) never leak India statutory PII (residencyStatus,
-  // udyamNumber, MSME status, etc.) onto a public route, and
-  // (b) avoid the "Decimal cannot be passed to Client Components" runtime
-  // error from `tdsRate: Decimal?` (added by the enterprise compliance
-  // scaffolds). Add new fields here only if the public profile actually
-  // renders them. Surfaced during May 2026 enterprise readiness audit.
+  // `include` so we never leak India statutory PII (udyamNumber, MSME status,
+  // etc.) onto a public route. Add new fields here only if the public profile
+  // actually renders them.
   const consultant = await prisma.expertProfile.findUnique({
     relationLoadStrategy: "join",
     where: {

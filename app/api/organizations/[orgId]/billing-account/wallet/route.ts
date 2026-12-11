@@ -21,6 +21,7 @@ import {
   walletLedgerRow,
   withRunningBalance,
 } from "@/lib/api/organizations/wallet";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const LedgerQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -47,7 +48,6 @@ export async function GET(
     select: {
       id: true,
       fundingSource: true,
-      currency: true,
       walletBalancePaise: true,
       // #777 §C — balance-alert config surfaced so the wallet tab can render
       // its config section off the same fetch.
@@ -87,9 +87,7 @@ export async function GET(
   // / refund-in, DEBIT = booking spend / top-up refund-out). We surface a
   // WalletEntry-compatible shape (signed deltaPaise + reason) so the client
   // ledger view is unchanged.
-  // #783 — INR-only ledger; the WALLET account is keyed INR by every posting,
-  // so read it the same way (keying by ba.currency would miss a non-INR org's
-  // history now that the postings omit currency).
+  // Every posting keys the WALLET account by the settlement currency; this read derives the same id.
   const walletAccountId = ledgerAccountId({
     kind: "WALLET",
     organizationId: orgId,
@@ -164,7 +162,7 @@ export async function GET(
   return NextResponse.json({
     billingAccount: {
       id: ba.id,
-      currency: ba.currency,
+      currency: SETTLEMENT_CURRENCY,
       walletBalancePaise: ba.walletBalancePaise ?? 0,
       minBalancePaise: ba.minBalancePaise,
     },

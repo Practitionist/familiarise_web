@@ -167,6 +167,7 @@ import {
   applyCappedEarningReversal,
   applyCappedOrgEarningReversal,
 } from "@/lib/payments/payouts/earning-reversal-cas";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // ============================================================================
 // Public types
@@ -461,7 +462,6 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       id: true,
       userId: true,
       amountPaise: true,
-      currency: true,
       paymentStatus: true,
       paymentGateway: true,
       paymentIntent: true,
@@ -671,7 +671,6 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             data: {
               paymentId: input.paymentId,
               amountPaise: requested,
-              currency: payment.currency,
               reason: input.reason,
               status: RefundStatus.PENDING,
               // Random v4, not newId(): a unique placeholder for the gateway reference.
@@ -741,7 +740,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
           // A refund inherits the org-ness of the payment it reverses.
           ...notificationScope(payment.organizationId),
           amount: requested,
-          currency: payment.currency,
+          currency: SETTLEMENT_CURRENCY,
           ...(input.reason ? { reason: input.reason } : {}),
           dashboardUrl: `${getAppUrl()}${queue}`,
         },
@@ -1019,7 +1018,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
         userId: payment.userId,
         paymentId: payment.id,
         amountPaise: requested,
-        currency: payment.currency,
+        currency: SETTLEMENT_CURRENCY,
         required: refundNoticeKind(cause) !== null,
       }
     : null;
@@ -1092,7 +1091,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
                 {
                   ...notificationScope(payment.organizationId),
                   amount: requested,
-                  currency: payment.currency,
+                  currency: SETTLEMENT_CURRENCY,
                   ...(input.customerReason
                     ? { reason: input.customerReason }
                     : {}),

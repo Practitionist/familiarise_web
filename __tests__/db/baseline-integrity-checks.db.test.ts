@@ -199,8 +199,6 @@ describe("organization_invoice_parties_complete", () => {
         organizationId: ids.orgId,
         billingAccountId: ids.billingAccountId,
         invoiceNumber: `T-${randomUUID().slice(0, 8)}`,
-        displayCurrency: "INR",
-        inrEquivalentPaise: 11_800_000,
         subtotalPaise: 10_000_000,
         igstPaise: 1_800_000,
         totalPaise: 11_800_000,
@@ -213,7 +211,6 @@ describe("organization_invoice_parties_complete", () => {
   const exportHeads = {
     igstPaise: 0,
     totalPaise: 10_000_000,
-    inrEquivalentPaise: 10_000_000,
   };
 
   it.each([

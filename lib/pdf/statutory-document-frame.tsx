@@ -19,7 +19,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { View, Text, StyleSheet, Font } from "@react-pdf/renderer";
-import type { Currency } from "@prisma/client";
 
 // ============================================================================
 // Devanagari font registration (#1365)
@@ -72,24 +71,11 @@ export const BODY_FONT = devanagariReady ? "NotoSansDevanagari" : "Helvetica";
 // Formatting
 // ============================================================================
 
-/** #1365 — S3358: named per-currency lookup instead of a nested ternary. */
-const STATUTORY_MONEY_LOCALES: Record<Currency, string> = {
-  INR: "en-IN",
-  GBP: "en-GB",
-  USD: "en-US",
-  EUR: "en-US",
-};
-
-/** Locale-aware money, picking a digit-grouping locale by currency so the
- *  figure reads idiomatically to whoever receives it. */
-export function formatStatutoryMoney(
-  paise: number,
-  currency: Currency,
-): string {
-  const locale = STATUTORY_MONEY_LOCALES[currency] ?? "en-US";
-  return new Intl.NumberFormat(locale, {
+/** Rupees with en-IN digit grouping: every statutory document is in INR. */
+export function formatStatutoryMoney(paise: number): string {
+  return new Intl.NumberFormat("en-IN", {
     style: "currency",
-    currency,
+    currency: "INR",
     minimumFractionDigits: 2,
   }).format(paise / 100);
 }
@@ -228,7 +214,6 @@ export interface StatutoryDocumentFrameProps {
   /** The statutory authority line, e.g. the s.34 citation on a credit note. */
   subtitle?: string | null;
   documentNumber: string;
-  currency: Currency;
   supplier: StatutorySupplier;
   buyer: StatutoryBuyer;
   /** Heading over the buyer block — "Bill to" or "Recipient". */
@@ -250,7 +235,6 @@ export function StatutoryDocumentFrame({
   title,
   subtitle,
   documentNumber,
-  currency,
   supplier,
   buyer,
   buyerHeading,
@@ -320,7 +304,7 @@ export function StatutoryDocumentFrame({
             <Text style={statutoryStyles.cDesc}>{item.description}</Text>
             <Text style={statutoryStyles.cCode}>{item.code}</Text>
             <Text style={statutoryStyles.cAmount}>
-              {formatStatutoryMoney(item.amountPaise, currency)}
+              {formatStatutoryMoney(item.amountPaise)}
             </Text>
           </View>
         ))}
@@ -331,14 +315,14 @@ export function StatutoryDocumentFrame({
           <View key={total.label} style={statutoryStyles.totalRow}>
             <Text style={statutoryStyles.totalLabel}>{total.label}</Text>
             <Text style={statutoryStyles.totalValue}>
-              {formatStatutoryMoney(total.paise, currency)}
+              {formatStatutoryMoney(total.paise)}
             </Text>
           </View>
         ))}
         <View style={statutoryStyles.grandTotal}>
           <Text style={statutoryStyles.grandLabel}>{grandTotalLabel}</Text>
           <Text style={statutoryStyles.grandValue}>
-            {formatStatutoryMoney(grandTotalPaise, currency)}
+            {formatStatutoryMoney(grandTotalPaise)}
           </Text>
         </View>
       </View>

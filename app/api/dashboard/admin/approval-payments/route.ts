@@ -8,6 +8,7 @@ import {
   APPROVAL_PAYMENT_EXPIRATION_MS,
   APPROVAL_PAYMENT_REMINDER_MS,
 } from "@/lib/payments/constants";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * GET /api/dashboard/admin/approval-payments
@@ -167,7 +168,7 @@ export async function GET() {
             consultation.requestedBy?.user?.name || "Unknown Consultee",
           consulteeEmail: consultation.requestedBy?.user?.email || "",
           amountPaise: consultation.consultationPlan?.pricePaise || 0,
-          currency: consultation.consultationPlan?.priceCurrency || "INR",
+          currency: SETTLEMENT_CURRENCY,
           paymentUrl: consultation.pendingPaymentUrl || "",
           approvedAt: consultation.updatedAt.toISOString(),
           expiresAt: expiresAt.toISOString(),
@@ -203,7 +204,7 @@ export async function GET() {
             subscription.requestedBy?.user?.name || "Unknown Consultee",
           consulteeEmail: subscription.requestedBy?.user?.email || "",
           amountPaise: subscription.mentorshipPlan?.pricePaise || 0,
-          currency: subscription.mentorshipPlan?.priceCurrency || "INR",
+          currency: SETTLEMENT_CURRENCY,
           paymentUrl: subscription.pendingPaymentUrl || "",
           approvedAt: subscription.updatedAt.toISOString(),
           expiresAt: expiresAt.toISOString(),
@@ -234,7 +235,7 @@ export async function GET() {
             trial.learnerProfile?.user?.name || "Unknown Consultee",
           consulteeEmail: trial.learnerProfile?.user?.email || "",
           amountPaise: Number(trial.mentorshipPlan?.trialPricePaise ?? 0),
-          currency: trial.mentorshipPlan?.priceCurrency || "INR",
+          currency: SETTLEMENT_CURRENCY,
           paymentUrl: trial.pendingPaymentUrl || "",
           approvedAt: trial.updatedAt.toISOString(),
           expiresAt: expiresAt.toISOString(),

@@ -46,7 +46,6 @@ function wrapper(
       amountPaise: p.amount,
       originalAmountPaise: p.amount,
       taxAmountPaise: 0,
-      currency: "INR",
       paymentStatus: p.status,
       paymentIntent: `order_${id}${i}`,
       paymentMethod: "CARD",
@@ -76,7 +75,6 @@ export const pendingConsultation = {
     title: "Career chat",
     durationInHours: 1,
     pricePaise: 150000,
-    priceCurrency: "INR",
     expertProfile: consultant,
   },
   requestedBy: profile("ce-1", "Priya Nair"),
@@ -104,7 +102,6 @@ const subscriptionPlan = {
   sessionDurationInHours: 1,
   totalSessions: 24,
   pricePaise: 2400000,
-  priceCurrency: "INR",
   expertProfile: consultant,
 };
 
@@ -187,7 +184,7 @@ export const paidUnallocatedSubscription = {
   }),
 };
 
-const awaitingTrial = {
+export const awaitingTrial = {
   id: "t-awaiting",
   status: "AWAITING_PAYMENT",
   notes: null,
@@ -199,7 +196,6 @@ const awaitingTrial = {
     title: "Weekly coaching",
     trialDurationMinutes: 30,
     trialPricePaise: 50000,
-    priceCurrency: "INR",
     expertProfile: consultant,
   },
   appointment: wrapper("a-t", {

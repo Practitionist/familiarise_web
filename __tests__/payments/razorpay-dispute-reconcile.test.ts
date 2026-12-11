@@ -304,6 +304,37 @@ describe("razorpay dispute reconcile", () => {
     expect(mockEnsureFrozen).not.toHaveBeenCalled();
   });
 
+  it("a verdict polled in USD adopts nothing, settles nothing and fails the dispute", async () => {
+    seedLinkedDispute();
+    const env = { ...process.env };
+    process.env.RAZORPAY_KEY_ID = "rzp_test_dummy";
+    process.env.RAZORPAY_SECRET = "dummy";
+    const { getRazorpayDispute } = jest.requireActual<
+      typeof import("../../lib/payments/core/razorpay-disputes")
+    >("../../lib/payments/core/razorpay-disputes");
+    mockGetDispute.mockImplementation(getRazorpayDispute);
+    const fetched = jest.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({
+        id: "disp_1",
+        payment_id: "pay_rzp_1",
+        status: "lost",
+        currency: "USD",
+        amount_deducted: 5_000,
+      }),
+    );
+
+    const result = await reconcileDisputes();
+    fetched.mockRestore();
+    process.env = env;
+
+    expect(store.disputes[0].status).toBe("NEEDS_RESPONSE");
+    expect(mockSettleLostDispute).not.toHaveBeenCalled();
+    expect(result.razorpayManualReviewCount).toBe(1);
+    expect(result.errors).toEqual([
+      "Dispute disp_1: Unsupported currency code from gateway: USD",
+    ]);
+  });
+
   it("an id-less row resolves through the order join", async () => {
     const payment: PaymentRow = {
       id: "pay_9",

@@ -8,12 +8,14 @@ import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import {
   APPOINTMENT_LIST_SELECT,
+  withListPaymentCurrency,
   PARTY_PROFILE_SELECT,
   PROFILE_WITH_USER_SELECT,
 } from "@/lib/booking/list-selects";
 import { Prisma, AppointmentStatus } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { transitionConsultationRequest } from "@/lib/booking/transitions";
 import { requestListOrderBy } from "@/lib/booking/list-query";
 import { flushBackupInterestNotices } from "@/lib/booking/backup-interest";
@@ -172,7 +174,7 @@ export async function GET(request: NextRequest) {
     ]);
 
     return NextResponse.json({
-      data: consultations,
+      data: consultations.map(withListPaymentCurrency),
       meta: pageMeta(total, page, limit),
     });
   } catch (error) {
@@ -303,7 +305,10 @@ export async function PATCH(request: NextRequest) {
       },
     });
 
-    return NextResponse.json({ data: consultation, rejectionRefund });
+    return NextResponse.json({
+      data: withPlanCurrency(withListPaymentCurrency(consultation)),
+      rejectionRefund,
+    });
   } catch (error) {
     if (
       error instanceof IllegalTransitionError ||

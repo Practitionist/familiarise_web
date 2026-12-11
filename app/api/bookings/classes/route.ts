@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 
 import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { transformNestedPlanTopics } from "@/lib/topics";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { scopeToPlanHostWhere } from "@/lib/api/scope/parse";
@@ -11,6 +12,7 @@ import {
   learnerLiveSeat,
   readEventListQuery,
 } from "@/lib/api/bookings/event-list-query";
+import { withListPaymentCurrency } from "@/lib/booking/list-selects";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
 
 /** The unscheduled side list is a to-do list, not a history. */
@@ -58,47 +60,49 @@ export async function GET(request: NextRequest) {
         : {};
 
     if (learnerProfileId) {
-      classes = await prisma.class.findMany({
-        where: {
-          ...(classPlanOrgWhere && { classPlan: classPlanOrgWhere }),
-          OR: [
-            // Get classes where consultee is registered through appointments
-            { appointment: learnerLiveSeat(learnerProfileId) },
+      classes = await prisma.class
+        .findMany({
+          where: {
+            ...(classPlanOrgWhere && { classPlan: classPlanOrgWhere }),
+            OR: [
+              // Get classes where consultee is registered through appointments
+              { appointment: learnerLiveSeat(learnerProfileId) },
+            ],
+            ...dateFilter,
+          },
+          include: {
+            classPlan: {
+              include: {
+                expertProfile: HOST_WITH_CONTACT,
+                classContents: {
+                  orderBy: {
+                    order: "asc",
+                  },
+                },
+              },
+            },
+            appointment: {
+              include: {
+                occurrences: true,
+                // A group appointment carries every attendee's Payment; return only this consultee's.
+                payment: {
+                  where: {
+                    user: { learnerProfile: { id: learnerProfileId } },
+                  },
+                },
+              },
+            },
+          },
+          orderBy: [
+            {
+              schedulingPeriodStartsAt: "desc",
+            },
+            {
+              status: "asc",
+            },
           ],
-          ...dateFilter,
-        },
-        include: {
-          classPlan: {
-            include: {
-              expertProfile: HOST_WITH_CONTACT,
-              classContents: {
-                orderBy: {
-                  order: "asc",
-                },
-              },
-            },
-          },
-          appointment: {
-            include: {
-              occurrences: true,
-              // A group appointment carries every attendee's Payment; return only this consultee's.
-              payment: {
-                where: {
-                  user: { learnerProfile: { id: learnerProfileId } },
-                },
-              },
-            },
-          },
-        },
-        orderBy: [
-          {
-            schedulingPeriodStartsAt: "desc",
-          },
-          {
-            status: "asc",
-          },
-        ],
-      });
+        })
+        .then((rows) => rows.map(withListPaymentCurrency));
     } else if (consultantProfileId) {
       classes = await prisma.class.findMany({
         where: {
@@ -157,7 +161,7 @@ export async function GET(request: NextRequest) {
 
     // Transform topics from objects to strings in nested classPlan
     const transformedClasses = classes.map((c) =>
-      transformNestedPlanTopics(c, "classPlan"),
+      withPlanCurrency(transformNestedPlanTopics(c, "classPlan")),
     );
 
     return NextResponse.json({ data: transformedClasses }, { status: 200 });

@@ -69,7 +69,6 @@ export const moneyResultExtensions = {
     clawbackAmountPaise: f("clawbackAmountPaise"),
   },
   organizationInvoice: {
-    inrEquivalentPaise: f("inrEquivalentPaise"),
     subtotalPaise: f("subtotalPaise"),
     igstPaise: f("igstPaise"),
     cgstPaise: f("cgstPaise"),

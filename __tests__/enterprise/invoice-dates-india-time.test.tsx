@@ -237,7 +237,6 @@ const orgInvoiceRow = {
   organizationId: "org-1",
   invoiceNumber: "WIPRO-2026-0001",
   status: "ISSUED",
-  displayCurrency: "INR",
   subtotalPaise: 100_000,
   igstPaise: 18_000,
   cgstPaise: 0,

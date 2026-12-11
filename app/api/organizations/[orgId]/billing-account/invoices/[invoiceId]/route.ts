@@ -20,6 +20,7 @@ import {
   releaseLicencePeriod,
 } from "@/lib/payments/billing/invoice-bookings-release";
 import { invoiceOutstandingPaise } from "@/lib/payments/billing/org-invoice-settlement";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 const PatchBodySchema = z.object({ status: z.literal("CANCELLED") }).strict();
 
@@ -52,7 +53,6 @@ export async function GET(
         select: {
           id: true,
           amountPaise: true,
-          currency: true,
           createdAt: true,
         },
       },
@@ -86,7 +86,18 @@ export async function GET(
     return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
   }
   const outstandingPaise = await invoiceOutstandingPaise(prisma, invoice.id);
-  return NextResponse.json({ invoice: { ...invoice, outstandingPaise } });
+  return NextResponse.json({
+    invoice: {
+      ...withSettlementCurrency(invoice),
+      purchaseOrder:
+        invoice.purchaseOrder && withSettlementCurrency(invoice.purchaseOrder),
+      lineItems: invoice.lineItems.map(withSettlementCurrency),
+      creditNotes: invoice.creditNotes.map(withSettlementCurrency),
+      billedPayments: invoice.billedPayments.map(withSettlementCurrency),
+      payment: invoice.payment && withSettlementCurrency(invoice.payment),
+      outstandingPaise,
+    },
+  });
 }
 
 export async function PATCH(
@@ -193,7 +204,7 @@ export async function PATCH(
       });
     });
 
-    return NextResponse.json({ invoice: updated });
+    return NextResponse.json({ invoice: withSettlementCurrency(updated) });
   } catch (err) {
     if (err instanceof Error && "httpStatus" in err) {
       const status = typeof err.httpStatus === "number" ? err.httpStatus : 500;

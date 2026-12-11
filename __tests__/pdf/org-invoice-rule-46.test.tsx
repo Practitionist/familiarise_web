@@ -34,7 +34,6 @@ const invoice = (heads: {
 }): OrgInvoicePdfData => ({
   invoiceNumber: "WIPRO-2026-001",
   status: "ISSUED",
-  displayCurrency: "INR",
   subtotalPaise: 10_000_000,
   totalPaise: 11_800_000,
   untaxedPaise: 0,

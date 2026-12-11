@@ -156,6 +156,8 @@ interface OpsActionOptions<B> {
   /** IAM and money doors also need a session re-authenticated within 15 minutes. */
   stepUp?: boolean;
   secondApprover?: SecondApprover<B>;
+  /** Refuses a body naming a key the door does not take; otherwise the key is dropped. */
+  strictBody?: boolean;
   /** A tx door whose reads decide its write runs Serializable, retried on a conflict. */
   serializable?: boolean;
   /** A tx door on an event's seats runs under that appointment's seat lock, as removals do. */
@@ -226,7 +228,8 @@ export function withOpsAction<S extends z.ZodRawShape>(
   door: Door<Body<S>>,
   options: OpsActionOptions<Body<S>> = {},
 ): OpsRouteHandler | (OpsRouteHandler & ProposableOpsDoor) {
-  const schema = z.object(shape).extend({ reason: opsReasonSchema });
+  const base = z.object(shape).extend({ reason: opsReasonSchema });
+  const schema = options.strictBody ? base.strict() : base;
   type Ctx = OpsDoorContext<Body<S>>;
   const actionFor = (body: Body<S>) =>
     typeof actionOf === "string" ? actionOf : actionOf(body);

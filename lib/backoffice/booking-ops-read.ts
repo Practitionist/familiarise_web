@@ -20,6 +20,7 @@ import {
   PARKED_SESSIONS_COUNT,
   parkedSessionIds,
 } from "@/lib/booking/awaiting-decision";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type { BookingOpsView };
 
@@ -54,7 +55,7 @@ export async function readBookingOps(
         where: { deletedAt: null },
         orderBy: { createdAt: "desc" },
         take: PAYMENTS_SHOWN,
-        select: { id: true, currency: true, ...REFUND_DOOR_SELECT },
+        select: { id: true, ...REFUND_DOOR_SELECT },
       },
       participants: {
         where: {
@@ -124,7 +125,7 @@ export async function readBookingOps(
       id: p.id,
       status: p.paymentStatus,
       amountPaise: Number(p.amountPaise),
-      currency: p.currency,
+      currency: SETTLEMENT_CURRENCY,
       // Only settled refunds read as refunded; PENDING is still in flight.
       refundedPaise: sumRefunds(p.refunds, "SUCCEEDED"),
       pendingRefundPaise: sumRefunds(p.refunds, "PENDING"),

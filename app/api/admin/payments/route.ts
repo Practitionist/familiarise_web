@@ -17,6 +17,7 @@ import {
   paymentSearch,
 } from "@/lib/backoffice/money-search";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const FiltersSchema = z.object({
   status: z.nativeEnum(PaymentStatus).optional(),
@@ -30,7 +31,6 @@ const FiltersSchema = z.object({
 const PAYMENT_LIST_SELECT = {
   id: true,
   amountPaise: true,
-  currency: true,
   paymentIntent: true,
   gatewayPaymentId: true,
   paymentGateway: true,
@@ -97,7 +97,7 @@ export async function GET(req: NextRequest) {
     const payments = rows.map((p): PaymentListItem => ({
       id: p.id,
       amountPaise: Number(p.amountPaise),
-      currency: p.currency,
+      currency: SETTLEMENT_CURRENCY,
       paymentIntent: p.paymentIntent,
       gatewayPaymentId: p.gatewayPaymentId,
       paymentGateway: p.paymentGateway,

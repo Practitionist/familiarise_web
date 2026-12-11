@@ -56,6 +56,7 @@ import {
   sessionRefundSpent,
 } from "./seat-session";
 import { SESSION_HOSTS_SELECT, sessionHostUserIds } from "./session-hosts";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 const TITLED_PLAN = {
@@ -70,7 +71,6 @@ const SEAT_PAYMENT = {
   userId: true,
   createdAt: true,
   amountPaise: true,
-  currency: true,
   ...REFUNDABLE_BALANCE_SELECT,
   refunds: { select: { amountPaise: true, status: true, dedupeKey: true } },
   legs: { select: { source: true, amountPaise: true } },
@@ -213,7 +213,7 @@ function seatRefundOf(
     (sum, p) => sum + refundableBalancePaise(Number(p.amountPaise), p),
     0,
   );
-  const currency = owed[0]?.currency;
+  const currency = SETTLEMENT_CURRENCY;
   if (paise <= 0 || !currency) return { refund: null, priorRefund };
   return {
     refund: {

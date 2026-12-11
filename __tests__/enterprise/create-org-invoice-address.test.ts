@@ -287,7 +287,6 @@ describe("issueDraftOrgInvoice", () => {
     status: "DRAFT",
     invoiceNumber: "WIPRO-2026-001",
     totalPaise: 11_800_000,
-    displayCurrency: "INR",
     purchaseOrderId: null,
     dueDate: new Date("2027-03-04T00:00:00Z"),
     createdAt: new Date("2027-02-02T05:00:00Z"),
