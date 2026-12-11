@@ -332,8 +332,8 @@ export async function GET(request: Request) {
           reachable: null,
         }),
     checkCronHeartbeat(),
-    // Any Node phase read on production rewrites a mirror Redis lost, so this polled route reopens the edge.
-    readMaintenancePhase("health"),
+    // A Node phase read on production rewrites a mirror Redis lost; past the cache, every poll reaches that repair.
+    readMaintenancePhase("health", { bypassCache: true }),
   ]);
   const { cron, redis: redisStatus } = heartbeat;
 
