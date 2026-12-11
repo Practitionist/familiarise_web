@@ -19,8 +19,10 @@ import {
   currentGstRegime,
   type GstRegime,
 } from "@/lib/payments/tax/gst-regime";
-import { detectBuyerCountry } from "@/lib/payments/tax/buyer-country";
-import { appointmentTypeToServiceType } from "@/lib/payments/tax/tax-engine";
+import {
+  appointmentTypeToServiceType,
+  CONSUMER_TAX_COUNTRY,
+} from "@/lib/payments/tax/tax-engine";
 import { tombstoneAbortedGatewayOrder } from "@/lib/payments/checkout/gateway-intent";
 import { returnDiscountUse } from "@/lib/payments/checkout/discount-use";
 import { tombstonePriorIntent } from "@/lib/payments/operations/prior-intent-tombstone";
@@ -355,21 +357,18 @@ export async function createApprovalPaymentIntent(
 
     // #1583 C-P0-01 — the same taxed figure checkout derives, computed before
     // the reuse decision below so a live row is compared against it.
-    const buyerCountry = detectBuyerCountry({ userCountry: user.country });
-    // A domestic buyer's saved state is the invoice's place of supply; an invalid one counts as missing.
+    // The buyer's saved state is the invoice's place of supply; an invalid one counts as missing.
     const savedState = consumerStateCodeSchema.safeParse(
       user.learnerProfile.billingStateCode,
     );
-    const consumerStateCode =
-      buyerCountry === "IN" && savedState.success ? savedState.data : null;
+    const consumerStateCode = savedState.success ? savedState.data : null;
     const {
       amountPaise: amount,
       originalAmount,
       taxAmount,
-      isInternational,
       gstRegime,
       plan,
-    } = await calculateAmount(params, buyerCountry);
+    } = await calculateAmount(params);
 
     // FIX Issue #7 / #1181 — duplicate-payment guard, now live for every
     // approval arm: the walk below reads the payments hanging off the
@@ -407,8 +406,6 @@ export async function createApprovalPaymentIntent(
         existingPayment.amountPaise !== amount ||
         existingPayment.originalAmountPaise !== originalAmount ||
         existingPayment.taxAmountPaise !== taxAmount ||
-        existingPayment.isInternational !== isInternational ||
-        existingPayment.buyerCountry !== buyerCountry ||
         (existingPayment.gstRegime ?? gstRegime) !== gstRegime
       ) {
         // #1583 C-P0-01 — a live row frozen at a different pricing state (a
@@ -450,8 +447,6 @@ export async function createApprovalPaymentIntent(
       amountPaise: amount,
       originalAmount,
       taxAmount,
-      buyerCountry,
-      isInternational,
       gstRegime,
     };
 
@@ -588,13 +583,11 @@ interface PreMintFields {
   amountPaise: number;
   originalAmount: number;
   taxAmount: number;
-  buyerCountry: string;
-  isInternational: boolean;
   gstRegime: GstRegime;
   preMintIntent: string;
   holdExpiresAt: Date;
   description: string;
-  /** The buyer's GST state from their profile; null when abroad or none is saved. */
+  /** The buyer's GST state from their profile; null when none is saved. */
   consumerStateCode: string | null;
   /** The expert whose standing the claim re-reads under a share lock. */
   expertProfileId: string;
@@ -622,8 +615,7 @@ async function createPreMintRow(
           amountPaise: fields.amountPaise,
           originalAmountPaise: fields.originalAmount,
           taxAmountPaise: fields.taxAmount,
-          buyerCountry: fields.buyerCountry,
-          isInternational: fields.isInternational,
+          buyerCountry: CONSUMER_TAX_COUNTRY,
           gstRegime: fields.gstRegime,
           consumerStateCode: fields.consumerStateCode,
           description: fields.description,
@@ -698,11 +690,7 @@ async function claimRowForRemint(
         amountPaise: fields.amountPaise,
         originalAmountPaise: fields.originalAmount,
         taxAmountPaise: fields.taxAmount,
-        buyerCountry: fields.buyerCountry,
-        isInternational: fields.isInternational,
         gstRegime: fields.gstRegime,
-        // A buyer now abroad has no Indian place of supply, so a state from an earlier mint is dropped.
-        ...(fields.buyerCountry === "IN" ? {} : { consumerStateCode: null }),
         description: fields.description,
         paymentGateway: fields.paymentGateway,
         gatewayPaymentId: null,
@@ -827,7 +815,6 @@ interface ApprovalAmount {
   /** The list price, before tax — the consultant's earnings base. */
   originalAmount: number;
   taxAmount: number;
-  isInternational: boolean;
   gstRegime: GstRegime;
   /** `expertProfileId` is the plan's expert, whose standing every claim re-reads. */
   plan: { title: string; expertProfileId: string };
@@ -854,21 +841,15 @@ function planPricePaise(value: bigint | number, label: string): number {
  */
 async function priceWithTax(
   basePaise: number,
-  buyerCountry: string,
   appointmentType: CreateApprovalPaymentParams["appointmentType"],
 ): Promise<
   Pick<
     ApprovalAmount,
-    | "amountPaise"
-    | "originalAmount"
-    | "taxAmount"
-    | "isInternational"
-    | "gstRegime"
+    "amountPaise" | "originalAmount" | "taxAmount" | "gstRegime"
   >
 > {
   const derived = await deriveCheckoutAmount({
     basePaise,
-    buyerCountry,
     gstRegime: currentGstRegime(),
     // A trial is a taster of a subscription plan, so it is taxed as one.
     serviceType: appointmentTypeToServiceType(
@@ -879,7 +860,6 @@ async function priceWithTax(
     amountPaise: derived.amount,
     originalAmount: derived.originalAmount,
     taxAmount: derived.taxAmount,
-    isInternational: derived.isInternational,
     gstRegime: derived.gstRegime,
   };
 }
@@ -889,7 +869,6 @@ async function priceWithTax(
  */
 async function calculateAmount(
   params: CreateApprovalPaymentParams,
-  buyerCountry: string,
 ): Promise<ApprovalAmount> {
   if (params.appointmentType === "TRIAL") {
     // A trial is priced at the trial price it was requested on (the plan's
@@ -932,7 +911,6 @@ async function calculateAmount(
     return {
       ...(await priceWithTax(
         planPricePaise(trialPricePaise, "trialPricePaise"),
-        buyerCountry,
         params.appointmentType,
       )),
       plan: {
@@ -968,7 +946,6 @@ async function calculateAmount(
   return {
     ...(await priceWithTax(
       planPricePaise(agreedConsultationPricePaise(consultation), "plan price"),
-      buyerCountry,
       params.appointmentType,
     )),
     plan: { title: plan.title, expertProfileId: plan.expertProfile.id },
@@ -1054,9 +1031,6 @@ export interface ExistingApprovalPayment {
   /** The frozen pricing state; a live row is reused only when all of it matches. */
   originalAmountPaise: number;
   taxAmountPaise: number;
-  isInternational: boolean;
-  /** Place of supply on the invoice; two countries can carry one tax figure. */
-  buyerCountry: string | null;
   gstRegime: GstRegime | null;
   expiresAt: Date | null;
   /**
@@ -1109,8 +1083,6 @@ const EXISTING_PAYMENT_SELECT = {
   amountPaise: true,
   originalAmountPaise: true,
   taxAmountPaise: true,
-  isInternational: true,
-  buyerCountry: true,
   gstRegime: true,
   expiresAt: true,
 } as const;
@@ -1202,8 +1174,6 @@ export async function findExistingLivePayment(params: {
       amountPaise: payment.amountPaise,
       originalAmountPaise: payment.originalAmountPaise,
       taxAmountPaise: payment.taxAmountPaise,
-      isInternational: payment.isInternational,
-      buyerCountry: payment.buyerCountry,
       gstRegime: payment.gstRegime,
       expiresAt: payment.expiresAt,
       requestIsPayable:

@@ -76,7 +76,7 @@ Razorpay holds final RBI authorization across **PA-O** (Online), **PA-P** (Physi
    - Never mix `USD` cents and `INR` paise in `LedgerEntry.amount` or `ConsultantEarnings`. Either:
      - Keep `Payment.amountPaise` in `INR` paise and use display-only FX conversion before creating an `INR` order (works for Visa/Mastercard/Amex), OR
      - Store `displayCurrency` / `displayAmountSubunits` separately on `Payment` and record ledger entries strictly from the settled INR amount (`payload.payment.entity.base_amount` in INR paise on `payment.captured`).
-3. **Zero-Rated GST Export Evidentiary Checklist (`lib/payments/tax/tax-engine.ts`)**:
+3. **Zero-Rated GST Export Evidentiary Checklist (later work: today every consumer is taxed as a buyer in India, `CONSUMER_TAX_COUNTRY` in `lib/payments/tax/tax-engine.ts`)**:
    - Under Section 2(6) and Section 16 of the IGST Act, 0% GST export of services (`SAC 999293`) requires:
      1. Supplier in India (`Familiarise`),
      2. Recipient outside India (verified billing address + country != `IN`),

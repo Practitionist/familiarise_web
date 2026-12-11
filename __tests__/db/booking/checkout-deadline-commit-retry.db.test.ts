@@ -51,7 +51,6 @@ it("a free seat whose retried commit meets the deadline keeps nothing its rolled
       seatCheckoutInput(webinar, key),
       buyer.userId,
       false,
-      "IN",
       {},
       deadline,
     ),
