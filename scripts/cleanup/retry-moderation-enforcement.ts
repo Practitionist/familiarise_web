@@ -45,7 +45,10 @@ import {
 } from "@/lib/profiles/public-profile";
 import { nextRetryAt } from "@/lib/retry/backoff";
 import { OUTBOX_DRAINABLE } from "@/lib/outbox/status";
-import { completeErasureRequestIfSettled } from "@/lib/compliance/erasure/request-completion";
+import {
+  completeErasureRequestIfSettled,
+  SETTLED_ERASURE_WHERE,
+} from "@/lib/compliance/erasure/request-completion";
 import {
   recordVendorStep,
   type VendorStepOutcome,
@@ -110,6 +113,9 @@ export interface ModerationRetryOptions {
 const runFailures = createRunFailureReporter("moderation");
 
 const MAX_ATTEMPTS = REVOCATION_ATTEMPT_CAP;
+
+/** A claimed vendor erasure is not due again until a whole half-hourly run has passed it by. */
+const VENDOR_CLAIM_MS = 45 * 60_000;
 
 /** A seat or refund revocation is not started with less than this left before the run deadline. */
 const MIN_SEAT_REVOCATION_SLICE_MS = 5_000;
@@ -177,7 +183,7 @@ function vendorErasureDueWhere(
   };
 }
 
-/** Ticker idle probe: a failed enforcement, an owed revocation or a vendor erasure due now. */
+/** Ticker idle probe: a failed enforcement, an owed revocation, a vendor erasure due now, or an erasure request left to complete. */
 export async function hasModerationRetryWork(
   db: PrismaLike,
   now: Date,
@@ -200,7 +206,13 @@ export async function hasModerationRetryWork(
     where: vendorErasureDueWhere(now),
     select: { id: true },
   });
-  return erasure !== null;
+  if (erasure) return true;
+  if (outOfTime()) return true;
+  const settled = await db.erasureRequest.findFirst({
+    where: SETTLED_ERASURE_WHERE,
+    select: { id: true },
+  });
+  return settled !== null;
 }
 
 type ActionRow = {
@@ -381,8 +393,9 @@ async function retryModerationEnforcementUnlocked(
     limit,
     settledRequestIds,
     streamReady,
+    runStartedAt + SWEEP_START_DEADLINE_MS,
   );
-  await finalizeCompletedErasureRequests(settledRequestIds);
+  await finalizeCompletedErasureRequests(settledRequestIds, limit);
   if (result.streamUnconfigured > 0) await reportStreamUnconfigured(result);
 
   // #1270 review — a sweep that left enforcement unlanded did not succeed.
@@ -711,6 +724,7 @@ async function drainVendorErasureRetries(
   limit: number,
   settledRequestIds: Set<string>,
   streamReady: boolean,
+  runDeadlineMs: number,
 ): Promise<void> {
   if (!prisma.vendorErasureOutbox?.findMany) return;
   const now = new Date();
@@ -730,10 +744,16 @@ async function drainVendorErasureRetries(
       vendor: true,
       vendorRef: true,
       payload: true,
+      status: true,
       attempts: true,
+      nextRetryAt: true,
       erasureRequest: { select: { userId: true } },
     },
-    orderBy: { createdAt: "asc" },
+    // A claim moves a step behind the others, so one whose pass never ends cannot hold them up.
+    orderBy: [
+      { nextRetryAt: { sort: "asc", nulls: "first" } },
+      { createdAt: "asc" },
+    ],
     take: limit,
   });
   if (rows.length === 0) return;
@@ -746,6 +766,13 @@ async function drainVendorErasureRetries(
   } = await import("@/lib/compliance/erasure/scrub-user");
 
   for (const row of rows) {
+    if (Date.now() >= runDeadlineMs) return;
+    const { id, status, attempts, nextRetryAt: dueAt } = row;
+    const claimed = await prisma.vendorErasureOutbox.updateMany({
+      where: { id, status, attempts, nextRetryAt: dueAt },
+      data: { nextRetryAt: new Date(Date.now() + VENDOR_CLAIM_MS) },
+    });
+    if (claimed.count === 0) continue;
     const targetUserId = row.vendorRef || row.erasureRequest.userId;
     let outcome: VendorStepOutcome;
     try {
@@ -803,10 +830,21 @@ async function drainVendorErasureRetries(
 
 async function finalizeCompletedErasureRequests(
   settledRequestIds: Set<string>,
+  limit: number,
 ): Promise<void> {
-  if (settledRequestIds.size === 0 || !prisma.erasureRequest) return;
+  if (!prisma.erasureRequest) return;
   const now = new Date();
-  for (const erasureRequestId of settledRequestIds) {
+  // Read from the rows too: an earlier run may have stopped before its own completions.
+  const left = await prisma.erasureRequest.findMany({
+    where: SETTLED_ERASURE_WHERE,
+    select: { id: true },
+    orderBy: { requestedAt: "asc" },
+    take: limit,
+  });
+  for (const erasureRequestId of new Set([
+    ...settledRequestIds,
+    ...left.map(({ id }) => id),
+  ])) {
     // A dead-lettered leg is still owed: the vendor never confirmed the erasure.
     await completeErasureRequestIfSettled(prisma, erasureRequestId, now);
   }

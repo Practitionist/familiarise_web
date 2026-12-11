@@ -5,9 +5,9 @@ import { isIsoCountryCode } from "@/lib/compliance/iso-countries";
 /**
  * An organisation's registered address as a PATCH writes it, mirroring CHECK
  * organization_tax_info_address_complete so a bad body is a 400, not a 500:
- * line 1, city, postal code and country arrive together or all null; in India
- * the postal code is a 6-digit PIN and the state is `gstStateCode`, elsewhere
- * the postal code is free text and the state or province is `registeredRegion`.
+ * line 1, city and country arrive together or all null; in India the postal code
+ * is a 6-digit PIN and the state is `gstStateCode`, elsewhere the postal code is
+ * optional free text and the state or province is `registeredRegion`.
  */
 export const REGISTERED_ADDRESS_PATCH_FIELDS = {
   registeredAddressLine1: z
@@ -67,13 +67,13 @@ export function registeredAddressIsWhole(v: AddressPatch): boolean {
   const required = [
     v.registeredAddressLine1,
     v.registeredCity,
-    v.registeredPostalCode,
     v.registeredCountryCode,
   ];
   if (required.every((part) => part === null)) {
     return (
       (v.registeredAddressLine2 ?? null) === null &&
-      (v.registeredRegion ?? null) === null
+      (v.registeredRegion ?? null) === null &&
+      (v.registeredPostalCode ?? null) === null
     );
   }
   return required.every((part) => typeof part === "string");

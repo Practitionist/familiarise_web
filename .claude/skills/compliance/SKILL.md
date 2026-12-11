@@ -140,7 +140,11 @@ obvious from the compliance side alone. `/finance` and `/enterprise` own it.
   (2 h) or a running copy can still write until then. Until that time the step
   is `PENDING` with a future `nextRetryAt` and spends no attempt. Any new
   upload door for a person's files must finish inside that window and be
-  visited by `retryErasedUserStoredFiles`.
+  visited by `retryErasedUserStoredFiles`. The closing pass lists each location
+  itself; never prove a file gone from a row, a timestamp or one page of rows,
+  and fail when the runtime cannot read a location. The list of locations is
+  decision 11 of `docs/decisions/2026-12-08-outbox-status-unification.md`; add
+  a new one there.
 - Write a vendor step's outcome only through `recordVendorStep`
   (`lib/compliance/erasure/vendor-step.ts`): it compares the status and attempt
   count it read, so concurrent failures cannot strand a step in `RETRY` at the

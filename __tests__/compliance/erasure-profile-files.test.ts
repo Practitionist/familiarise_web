@@ -191,6 +191,8 @@ let rows: {
   certificates: { fileStoragePath: string }[];
   verificationDocuments: { id: string; storagePath: string }[];
   materials: { id: string; storagePath: string }[];
+  /** The bookings where the user is the learner. */
+  bookings: string[];
 };
 
 function reset() {
@@ -205,6 +207,7 @@ function reset() {
     certificates: [{ fileStoragePath: certificate }],
     verificationDocuments: [{ id: "vd1", storagePath: verification }],
     materials: [{ id: "m1", storagePath: material }],
+    bookings: [],
   };
   store.clear();
   store.set(
@@ -217,6 +220,13 @@ function reset() {
 }
 
 const fileModels: Impl = {
+  appointment: {
+    // The host's read is the one that goes through an expert profile.
+    findMany: ({ where }: { where: unknown }) =>
+      JSON.stringify(where).includes("expertProfile")
+        ? []
+        : rows.bookings.map((id) => ({ id })),
+  },
   expertProfile: {
     findUnique: () => ({ id: PROFILE, ...rows.profile }),
     updateMany: () => {
@@ -556,6 +566,35 @@ describe("the erasure retry", () => {
       expect(shifted).toBe(true);
       expect([...(store.get("profile-images") ?? [])]).toEqual([]);
       expect(retry.vendorFailures).toEqual([]);
+    } finally {
+      storage.beforePage = null;
+    }
+  });
+
+  it("empties a booking's staged folder that a shift in the bucket listing would hide", async () => {
+    const root = "documents/appointments";
+    const staged = `${root}/zz-own/consultee-x/s1.pdf`;
+    const others = Array.from(
+      { length: 1000 },
+      (_, i) => `${root}/b${String(i).padStart(4, "0")}/consultee-y/s.pdf`,
+    );
+    store.set("upload-staging", new Set([...others, staged]));
+    rows.erasedAt = new Date();
+    rows.image = null;
+    rows.profileDisplayImage = null;
+    rows.bookings = ["zz-own"];
+    storage.beforePage = (bucket, listed, offset) => {
+      // A listing of the bookings root would lose its first folder between the two pages.
+      if (bucket === "upload-staging" && listed === root && offset === 1000) {
+        store.get(bucket)?.delete(others[0]);
+      }
+    };
+    try {
+      const retry = await scrubUser(db as never, USER);
+
+      expect(retry.vendorFailures).toEqual([]);
+      expect(store.get("upload-staging")?.has(staged)).toBe(false);
+      expect(store.get("upload-staging")?.size).toBeGreaterThan(998);
     } finally {
       storage.beforePage = null;
     }
