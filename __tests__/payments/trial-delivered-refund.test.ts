@@ -55,7 +55,7 @@ function fakeDb(occurrences: Occ[]) {
       findFirst: jest.fn(async () => ({
         id: "appt-trial",
         cancellationPolicy: null,
-        payment: [],
+        payments: [],
         mentorship: null,
         consultation: null,
         trial: { learnerProfile: { userId: "user-buyer" } },

@@ -234,7 +234,7 @@ export const LIVE_OCCUPANCY_READ = {
   mentorship: {
     select: { status: true, bookingSource: true, requestedAt: true },
   },
-  payment: { select: { expiresAt: true, paymentStatus: true } },
+  payments: { select: { expiresAt: true, paymentStatus: true } },
   _count: BEING_MOVED_COUNTS,
 } satisfies Prisma.AppointmentSelect;
 
@@ -266,7 +266,7 @@ export function requestHoldCutoff(
  */
 export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
   const allPaymentsDead: Prisma.AppointmentWhereInput = {
-    payment: {
+    payments: {
       some: {},
       every: {
         OR: [

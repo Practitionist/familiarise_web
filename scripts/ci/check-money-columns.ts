@@ -11,10 +11,8 @@ import path from "path";
 const schemaPath = path.join(__dirname, "..", "..", "prisma", "schema.prisma");
 const schema = fs.readFileSync(schemaPath, "utf8");
 
-// Dual-unit or deliberately-Int fields that match the money heuristic.
-const ALLOWLIST = new Set<string>([
-  "DiscountCode.discountValue", // percent OR paise depending on discountType
-]);
+// Deliberately-Int fields that match the money heuristic; none today.
+const ALLOWLIST = new Set<string>([]);
 
 const MONEY_NAME =
   /(Paise|paise)$|^(amount|netAmount|grossAmount|tdsDeducted|cumulativeAmountCredited)$/;

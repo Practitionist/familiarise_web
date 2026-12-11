@@ -42,7 +42,7 @@ const row = (
   over: {
     appointment?: Record<string, unknown>;
     email?: string | null;
-    payment?: unknown[];
+    payments?: unknown[];
   } = {},
 ) => ({
   id: "appt-1",
@@ -70,7 +70,7 @@ const row = (
       },
     },
   },
-  payment: over.payment ?? [pending()],
+  payments: over.payments ?? [pending()],
   rescheduleRequests: [],
   occurrences: [],
   statusHistory: [],
@@ -82,7 +82,7 @@ const row = (
 describe("readAppointmentDetail → reminderExpiresAt", () => {
   it("ships the open order's expiry and never the payer's email", async () => {
     const order = pending();
-    findUnique.mockResolvedValue(row({ payment: [order] }));
+    findUnique.mockResolvedValue(row({ payments: [order] }));
     const detail = await readAppointmentDetail("appt-1");
     expect(detail?.reminderExpiresAt).toBe(order.expiresAt.toISOString());
     expect(JSON.stringify(detail)).not.toContain(PAYER_EMAIL);
@@ -99,16 +99,16 @@ describe("readAppointmentDetail → reminderExpiresAt", () => {
   it.each([
     [
       "the pay link has expired",
-      row({ payment: [pending({ expiresAt: new Date(Date.now() - HOUR) })] }),
+      row({ payments: [pending({ expiresAt: new Date(Date.now() - HOUR) })] }),
     ],
     [
       "no PENDING order exists",
-      row({ payment: [pending({ paymentStatus: "EXPIRED" })] }),
+      row({ payments: [pending({ paymentStatus: "EXPIRED" })] }),
     ],
     ["the payer has no email", row({ email: null })],
     [
       "the order is soft-deleted",
-      row({ payment: [pending({ deletedAt: new Date() })] }),
+      row({ payments: [pending({ deletedAt: new Date() })] }),
     ],
     [
       "the booking is soft-deleted",

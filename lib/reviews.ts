@@ -729,7 +729,7 @@ function loadReviewableAppointments(
           },
           occurrences: { some: heldOccurrence(userId) },
           participants: { some: liveParticipant(userId) },
-          payment: { some: { userId, paymentStatus: "SUCCEEDED" } },
+          payments: { some: { userId, paymentStatus: "SUCCEEDED" } },
         },
         {
           classId: { not: null },
@@ -747,7 +747,7 @@ function loadReviewableAppointments(
           },
           occurrences: { some: heldOccurrence(userId) },
           participants: { some: liveParticipant(userId) },
-          payment: { some: { userId, paymentStatus: "SUCCEEDED" } },
+          payments: { some: { userId, paymentStatus: "SUCCEEDED" } },
         },
       ],
     },

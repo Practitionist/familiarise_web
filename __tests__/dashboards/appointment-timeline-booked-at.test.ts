@@ -61,7 +61,7 @@ it("shows the booking's creation time after a move restarted the hold clock", as
         meeting: null,
       },
     ],
-    payment: [
+    payments: [
       {
         ...payment("paid"),
         taxAmountPaise: 0,

@@ -74,7 +74,6 @@ const PRIOR_SEAT_PAYMENT_SELECT = {
   originalAmountPaise: true,
   taxAmountPaise: true,
   gstRegime: true,
-  currency: true,
   paymentGateway: true,
   paymentStatus: true,
   refunds: {

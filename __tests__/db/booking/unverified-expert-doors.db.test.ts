@@ -739,7 +739,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
             occurrences: {
               select: { completionStatus: true, deletedAt: true },
             },
-            payment: { select: { paymentStatus: true } },
+            payments: { select: { paymentStatus: true } },
           },
         },
       },
@@ -748,7 +748,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
       status: "APPROVED",
       appointment: {
         occurrences: [{ completionStatus: "SCHEDULED", deletedAt: null }],
-        payment: [{ paymentStatus: "SUCCEEDED" }],
+        payments: [{ paymentStatus: "SUCCEEDED" }],
       },
     });
   }, 30_000);

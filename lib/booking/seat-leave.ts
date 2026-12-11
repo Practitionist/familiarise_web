@@ -66,6 +66,7 @@ import { inRetimeFreeLeave } from "./retime-leave";
 import { assertSeatQuoteConfirmed, sizeSeatLeaveTx } from "./seat-leave-quote";
 import { startCutoffRefusal } from "./seat-leave-cutoff";
 import type { SeatLeaveClick } from "@/schemas/seat-leave";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type EventKind = "class" | "webinar";
 
@@ -165,7 +166,6 @@ function seatPayment(tx: Tx, kind: EventKind, eventId: string, userId: string) {
       amountPaise: true,
       originalAmountPaise: true,
       paymentIntent: true,
-      currency: true,
       createdAt: true,
       ...REFUNDABLE_BALANCE_SELECT,
       appointment: { select: { cancellationPolicy: POLICY_TERMS_INCLUDE } },
@@ -427,7 +427,7 @@ export async function quoteSeatLeave(
     const payment = await seatPayment(tx, kind, eventId, userId);
     const base = {
       seated: true as const,
-      currency: payment?.currency ?? "INR",
+      currency: SETTLEMENT_CURRENCY,
       remainingSessions: null as number | null,
       freeBooking:
         payment !== null &&

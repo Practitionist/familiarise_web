@@ -79,7 +79,7 @@ export async function ensureConsultantProfile(
   if (existing) return existing.id;
 
   await refuseBackofficePersona(tx, userId);
-  const placeholderDomain = await tx.domain.upsert({
+  const placeholderDomain = await tx.expertiseDomain.upsert({
     where: { name: "General" },
     create: { name: "General" },
     update: {},

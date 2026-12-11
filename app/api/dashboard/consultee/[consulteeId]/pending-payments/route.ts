@@ -17,6 +17,7 @@ import { readLapsedPayLinks } from "@/lib/data/lapsed-pay-links";
 import { readConsulteeFailedRefunds } from "@/lib/data/consultee-payments";
 import { payLinkHref, payablePaymentId } from "@/lib/payments/pay-link-href";
 import { returnsToBalanceOnBuyerCancel } from "@/lib/referrals/service";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * GET /api/dashboard/consultee/[consulteeId]/pending-payments
@@ -74,7 +75,6 @@ export async function GET(
         id: true,
         paymentStatus: true,
         amountPaise: true,
-        currency: true,
         expiresAt: true,
       },
     } as const;
@@ -125,14 +125,13 @@ export async function GET(
             select: {
               title: true,
               pricePaise: true,
-              priceCurrency: true,
               expertProfile: PROFILE_WITH_USER_SELECT,
             },
           },
           // Cancel affordance keys on the Appointment record id
           // (POST /api/appointments/[appointmentId]/cancel); the frozen
           // charge rides the same appointment (#1182).
-          appointment: { select: { id: true, payment: frozenPaymentSelect } },
+          appointment: { select: { id: true, payments: frozenPaymentSelect } },
         },
         orderBy: { updatedAt: "desc" },
       }),
@@ -153,7 +152,6 @@ export async function GET(
             select: {
               title: true,
               pricePaise: true,
-              priceCurrency: true,
               expertProfile: PROFILE_WITH_USER_SELECT,
             },
           },
@@ -165,7 +163,7 @@ export async function GET(
           // (matching this surface's organizationId: null filter). #1554 —
           // one wrapper per subscription.
           appointment: {
-            select: { id: true, payment: frozenPaymentSelect },
+            select: { id: true, payments: frozenPaymentSelect },
           },
         },
         orderBy: { updatedAt: "desc" },
@@ -191,7 +189,6 @@ export async function GET(
         select: {
           id: true,
           amountPaise: true,
-          currency: true,
           expiresAt: true,
           createdAt: true,
           creditUsages: {
@@ -241,7 +238,6 @@ export async function GET(
             select: {
               title: true,
               trialPricePaise: true,
-              priceCurrency: true,
               expertProfile: PROFILE_WITH_USER_SELECT,
             },
           },
@@ -249,7 +245,7 @@ export async function GET(
           // A paid trial owns its Payment directly (Trial.paymentId);
           // it holds the frozen charge the same way (#1182). Free trials
           // have none and keep quoting the plan's trial price.
-          payment: { select: { amountPaise: true, currency: true } },
+          payment: { select: { amountPaise: true } },
         },
         orderBy: { updatedAt: "desc" },
       }),
@@ -278,7 +274,7 @@ export async function GET(
     const approvalPendingItems = [
       ...pendingConsultations.map((consultation) => {
         // #1182 — frozen charge first; the plan is only the pre-mint quote.
-        const frozen = consultation.appointment?.payment[0];
+        const frozen = consultation.appointment?.payments[0];
         const expiresAt =
           frozen?.expiresAt ??
           new Date(
@@ -298,14 +294,11 @@ export async function GET(
           amountPaise:
             frozen?.amountPaise ??
             (consultation.consultationPlan?.pricePaise || 0),
-          currency:
-            (frozen?.currency ??
-              consultation.consultationPlan?.priceCurrency) ||
-            "INR",
+          currency: SETTLEMENT_CURRENCY,
           // #1775 P-1 — an order id resolves to our pay page.
           paymentUrl:
             payLinkHref({
-              paymentId: payablePaymentId(consultation.appointment?.payment),
+              paymentId: payablePaymentId(consultation.appointment?.payments),
               checkoutUrl: consultation.pendingPaymentUrl,
             }) ?? "",
           approvedAt: consultation.updatedAt.toISOString(),
@@ -316,7 +309,7 @@ export async function GET(
       }),
       ...pendingSubscriptions.map((subscription) => {
         // #1182 — frozen charge first; the plan is only the pre-mint quote.
-        const frozen = subscription.appointment?.payment[0];
+        const frozen = subscription.appointment?.payments[0];
         const expiresAt =
           frozen?.expiresAt ??
           new Date(
@@ -336,12 +329,10 @@ export async function GET(
           amountPaise:
             frozen?.amountPaise ??
             (subscription.mentorshipPlan?.pricePaise || 0),
-          currency:
-            (frozen?.currency ?? subscription.mentorshipPlan?.priceCurrency) ||
-            "INR",
+          currency: SETTLEMENT_CURRENCY,
           paymentUrl:
             payLinkHref({
-              paymentId: payablePaymentId(subscription.appointment?.payment),
+              paymentId: payablePaymentId(subscription.appointment?.payments),
               checkoutUrl: subscription.pendingPaymentUrl,
             }) ?? "",
           approvedAt: subscription.updatedAt.toISOString(),
@@ -371,8 +362,7 @@ export async function GET(
           amountPaise:
             frozen?.amountPaise ??
             Number(trial.mentorshipPlan?.trialPricePaise ?? 0),
-          currency:
-            (frozen?.currency ?? trial.mentorshipPlan?.priceCurrency) || "INR",
+          currency: SETTLEMENT_CURRENCY,
           paymentUrl: trial.pendingPaymentUrl || "",
           approvedAt: trial.updatedAt.toISOString(),
           expiresAt: expiresAt.toISOString(),
@@ -418,7 +408,7 @@ export async function GET(
         title: planTitle,
         consultantName,
         amountPaise: payment.amountPaise,
-        currency: payment.currency,
+        currency: SETTLEMENT_CURRENCY,
         referralCreditPaise: payment.creditUsages
           .filter((u) => returnsToBalanceOnBuyerCancel(u.credit, readAt))
           .reduce((sum, u) => sum + Number(u.amountPaise), 0),

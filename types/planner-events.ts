@@ -163,7 +163,6 @@ export type FormData = {
   recordingEnabled?: boolean;
   classContents?: ClassContentInput[];
   scheduledAt?: string | Date | null;
-  priceCurrency?: string;
 } & (
   | {
       durationInHours: number;
@@ -260,7 +259,6 @@ export type WebinarFormInput = {
     title: string;
     description?: string | null;
     price: number;
-    priceCurrency: string;
     durationInHours: number;
     maxParticipants: number;
     certificateProvided: boolean;
@@ -281,7 +279,6 @@ export type ClassFormInput = {
     title: string;
     description?: string | null;
     price: number;
-    priceCurrency: string;
     durationInMonths: number;
     sessionsPerWeek: number;
     maxParticipants: number;

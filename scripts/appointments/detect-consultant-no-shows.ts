@@ -130,7 +130,7 @@ function noShowCandidateWhere(graceCutoff: Date) {
   return {
     status: AppointmentStatus.APPROVED,
     appointment: {
-      payment: {
+      payments: {
         some: {
           paymentStatus: PaymentStatus.SUCCEEDED,
           // E2E-audit P1 fix — amount > 0 used to exclude fully

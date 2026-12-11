@@ -58,22 +58,22 @@ const FAMILY_NAME: Record<FamilyId, string> = {
 };
 
 const FAMILY_CATEGORY: Record<FamilyId, PreferenceCategory | null> = {
-  appointment: "appointments",
-  "session-media": "appointments",
-  payment: "payments",
-  refund: "payments",
-  payout: "payments",
-  referral: "payments",
-  subscription: "mentorships",
-  trial: "trials",
-  "support-ticket": "support",
-  feedback: "feedback",
+  appointment: "APPOINTMENTS",
+  "session-media": "APPOINTMENTS",
+  payment: "PAYMENTS",
+  refund: "PAYMENTS",
+  payout: "PAYMENTS",
+  referral: "PAYMENTS",
+  subscription: "MENTORSHIPS",
+  trial: "TRIALS",
+  "support-ticket": "SUPPORT",
+  feedback: "FEEDBACK",
   account: null,
-  collaborator: "appointments",
+  collaborator: "APPOINTMENTS",
   platform: null,
-  "org-billing": "orgBilling",
-  "org-membership": "orgMembership",
-  "org-program": "orgProgram",
+  "org-billing": "ORG_BILLING",
+  "org-membership": "ORG_MEMBERSHIP",
+  "org-program": "ORG_PROGRAM",
 };
 
 const FAMILY_DESCRIPTION: Record<FamilyId, string> = {

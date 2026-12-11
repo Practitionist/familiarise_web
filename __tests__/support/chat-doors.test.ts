@@ -115,7 +115,7 @@ const mockDb = {
           webinarPlan: { expertProfileId: null, collaborators: [] },
         },
         class: null,
-        payment: [{ hostOrganizationId: "org-host" }],
+        payments: [{ hostOrganizationId: "org-host" }],
       },
     ]),
   },

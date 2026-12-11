@@ -35,7 +35,7 @@ it("dedupes repeated accounts into one createMany and keeps each entry on its ac
   expect(createMany).toHaveBeenCalledTimes(1);
   expect(createMany).toHaveBeenCalledWith({
     data: [ledgerAccountId(cash), ledgerAccountId(wallet)].map((id) =>
-      expect.objectContaining({ id, currency: "INR" }),
+      expect.objectContaining({ id }),
     ),
     skipDuplicates: true,
   });

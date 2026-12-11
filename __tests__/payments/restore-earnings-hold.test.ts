@@ -27,7 +27,7 @@ function fakeDb(holdUntil: Date | null) {
     appointment: {
       findUnique: jest.fn(async () => ({
         appointmentType: "CONSULTATION",
-        payment: [{ id: "pay-1" }],
+        payments: [{ id: "pay-1" }],
       })),
     },
     appointmentOccurrence: {

@@ -18,6 +18,7 @@ import {
   Prisma,
 } from "@prisma/client";
 import { getPayoutStats } from "@/lib/payments/payouts";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type OperatorPayoutFilters = {
   status?: PayoutStatus | null;
@@ -192,7 +193,7 @@ export async function getOperatorPayouts(
       consultantName: p.expertProfile.user.name || "Unknown",
       consultantEmail: p.expertProfile.user.email,
       amount: p.amount,
-      currency: p.currency,
+      currency: SETTLEMENT_CURRENCY,
       status: p.status,
       method: p.method,
       provider: p.provider,

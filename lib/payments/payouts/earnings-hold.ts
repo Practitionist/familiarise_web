@@ -169,20 +169,20 @@ export async function restoreEarningsHold(
     where: { id: appointmentId },
     select: {
       appointmentType: true,
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { id: true },
       },
     },
   });
-  if (!appointment || appointment.payment.length === 0) return 0;
+  if (!appointment || appointment.payments.length === 0) return 0;
   const lastEnd = await lastLiveOccurrenceEnd(db, appointmentId);
   const holdHours = holdHoursFor(
     appointment.appointmentType as AppointmentType,
   );
   // A settled subscription cycle keeps its own hold (cycle settle + hold).
   const where = {
-    paymentId: { in: appointment.payment.map((p) => p.id) },
+    paymentId: { in: appointment.payments.map((p) => p.id) },
     ...UNRELEASED,
     holdUntil: { not: null },
     cycleOrdinal: null,
@@ -289,13 +289,13 @@ export async function recomputeEarningsHold(
     where: { id: appointmentId },
     select: {
       appointmentType: true,
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { id: true },
       },
     },
   });
-  if (!appointment || appointment.payment.length === 0) return 0;
+  if (!appointment || appointment.payments.length === 0) return 0;
 
   const lastEnd = await lastLiveOccurrenceEnd(db, appointmentId);
   const holdHours = holdHoursFor(
@@ -304,7 +304,7 @@ export async function recomputeEarningsHold(
   // A subscription tranche keeps its own date: only the completion path stamps
   // it, and once stamped a later session never moves it.
   const wherePendingHold = {
-    paymentId: { in: appointment.payment.map((p) => p.id) },
+    paymentId: { in: appointment.payments.map((p) => p.id) },
     ...UNRELEASED,
     holdUntil: { not: null },
     cycleOrdinal: null,

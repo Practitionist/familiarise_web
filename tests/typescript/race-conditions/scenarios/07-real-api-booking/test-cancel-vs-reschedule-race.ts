@@ -31,7 +31,9 @@ async function run() {
     select: { id: true, consultation: { select: { id: true } } },
   });
   if (!appointment) {
-    console.log("⏭️  SKIP — no cancellable consultation appointment in seed data");
+    console.log(
+      "⏭️  SKIP — no cancellable consultation appointment in seed data",
+    );
     process.exit(0);
   }
 
@@ -55,11 +57,14 @@ async function run() {
       session: admin,
       body: JSON.stringify({}),
     }),
-    apiFetch(`/api/appointments/${appointment.id}/reschedule?type=CONSULTATION`, {
-      method: "POST",
-      session: admin,
-      body: JSON.stringify({}),
-    }),
+    apiFetch(
+      `/api/appointments/${appointment.id}/reschedule?type=CONSULTATION`,
+      {
+        method: "POST",
+        session: admin,
+        body: JSON.stringify({}),
+      },
+    ),
   ]);
   const results = [cancelRes, rescheduleRes];
   const winners = results.filter(
@@ -109,7 +114,7 @@ async function run() {
       cancellationReason: null,
       cancellationNotes: null,
       cancelledAt: null,
-      cancelledBy: null,
+      cancelledById: null,
     },
   });
   for (const slot of originalSlots) {

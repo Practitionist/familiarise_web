@@ -34,20 +34,20 @@ describe("notification switch and category", () => {
     expect(fields).not.toContain("subscriptionAlerts");
   });
 
-  it("names the category mentorships", () => {
-    expect(Object.keys(client.NotificationCategory)).toContain("mentorships");
+  it("names the category MENTORSHIPS", () => {
+    expect(Object.keys(client.NotificationCategory)).toContain("MENTORSHIPS");
     expect(Object.keys(client.NotificationCategory)).not.toContain(
       "subscriptions",
     );
   });
 
   it("maps the category to its switch column", () => {
-    expect(EMAIL_CATEGORY_COLUMN.mentorships).toBe("mentorshipAlerts");
+    expect(EMAIL_CATEGORY_COLUMN.MENTORSHIPS).toBe("mentorshipAlerts");
   });
 
   it("tags every mentorship workflow with the category", () => {
     const tagged = NOVU_WORKFLOW_TEMPLATES.filter(
-      (t) => t.category === "mentorships",
+      (t) => t.category === "MENTORSHIPS",
     );
     expect(tagged.length).toBeGreaterThan(0);
   });
@@ -69,8 +69,8 @@ describe("relation names", () => {
   it.each([
     "MentorshipCancelledBy",
     "MentorshipRenewal",
-    "ExpertProfileToSubDomain",
-    "ExpertProfileToTag",
+    "ExpertProfileToExpertiseSubDomain",
+    "ExpertProfileToExpertiseTag",
     "TopicToMentorshipPlan",
   ])("declares %s", (name) => {
     expect(relationNames()).toContain(name);
@@ -81,6 +81,8 @@ describe("relation names", () => {
     "SubscriptionRenewal",
     "ConsultantProfileToSubDomain",
     "ConsultantProfileToTag",
+    "ExpertProfileToSubDomain",
+    "ExpertProfileToTag",
     "TopicToSubscriptionPlan",
   ])("no longer declares %s", (name) => {
     expect(relationNames()).not.toContain(name);

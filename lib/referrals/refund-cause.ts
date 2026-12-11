@@ -1,10 +1,10 @@
 import type { Prisma } from "@prisma/client";
-import { z } from "zod";
+import { refundMetadataSchema } from "@/schemas/refund-metadata";
 
 /** Who asked for a refund, as the refund paths record it; null is the expert, ops or a sweep. */
-const refundInitiatorSchema = z.object({
-  initiatedByUserId: z.string().nullable(),
-});
+const refundInitiatorSchema = refundMetadataSchema
+  .pick({ initiatedByUserId: true })
+  .required();
 
 /** The buyer asked for this refund, or its initiator was never recorded. */
 export function refundInitiatedByBuyer(

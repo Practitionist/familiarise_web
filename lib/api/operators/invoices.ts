@@ -12,6 +12,7 @@
 
 import prisma from "@/lib/prisma";
 import { PaymentStatus, Prisma } from "@prisma/client";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type OperatorInvoiceFilters = {
   status?: PaymentStatus | null;
@@ -229,7 +230,7 @@ export async function getOperatorInvoices(
       `INV-${p.id.slice(-8).toUpperCase()}`,
     paymentIntent: p.paymentIntent,
     amountPaise: p.amountPaise,
-    currency: p.currency,
+    currency: SETTLEMENT_CURRENCY,
     status: p.paymentStatus,
     gateway: p.paymentGateway,
     userName: p.user?.name || "Unknown",

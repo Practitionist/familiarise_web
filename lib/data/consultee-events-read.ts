@@ -23,6 +23,10 @@ import { expiredEdgeInclude } from "@/lib/appointments/list-status-facts";
 import { scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import { toPlain } from "@/lib/data/serialize";
 import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
+import {
   markParked,
   PARKED_SESSIONS_COUNT,
   parkedSessionIds,
@@ -80,13 +84,12 @@ function callerPaymentsInclude(userId: string) {
       expiresAt: true,
       // Landed refunds, so the list says "Refunded" where the detail page does.
       amountPaise: true,
-      currency: true,
       refunds: {
         where: { status: "SUCCEEDED", deletedAt: null },
         select: { amountPaise: true, updatedAt: true },
       },
     },
-  } satisfies Prisma.Appointment$paymentArgs;
+  } satisfies Prisma.Appointment$paymentsArgs;
 }
 
 /** Thrown when the consulteeId has no profile — route maps to 404. */
@@ -101,25 +104,29 @@ export class ConsulteeProfileNotFoundError extends Error {
  * Read the consultee's event union for a resolved scope. Returns the
  * inner payload shape (NOT wrapped in `{ data, success }`).
  */
-/** The booking's parked-session count, and each parked session marked, as the status chip and the session rows read them. */
+/** The booking's parked-session count, each parked session marked, and the settlement currency of its plan and payments. */
 function stampParked(ids: ReadonlySet<string>) {
   return <
     T extends {
       appointment: {
         _count: { occurrences: number };
         occurrences: { id: string }[];
+        payments: object[];
       } | null;
     },
   >(
     row: T,
   ) => {
-    if (!row.appointment) return { ...row, appointment: null };
+    if (!row.appointment) {
+      return { ...withPlanCurrency(row), appointment: null };
+    }
     const appointment = withParkedSessions(row.appointment);
     return {
-      ...row,
+      ...withPlanCurrency(row),
       appointment: {
         ...appointment,
         occurrences: appointment.occurrences.map((o) => markParked(o, ids)),
+        payments: appointment.payments.map(withSettlementCurrency),
       },
     };
   };
@@ -217,7 +224,7 @@ export async function readConsulteeEvents(
                   },
                 },
               },
-              payment: callerPayments,
+              payments: callerPayments,
             },
           },
         },
@@ -264,7 +271,7 @@ export async function readConsulteeEvents(
                   },
                 },
               },
-              payment: callerPayments,
+              payments: callerPayments,
             },
           },
         },
@@ -329,7 +336,7 @@ export async function readConsulteeEvents(
                   },
                 },
               },
-              payment: callerPayments,
+              payments: callerPayments,
               // The caller's own seat: a lapsed HELD seat is not registered, a released one lists under Cancelled.
               participants: {
                 where: { userId },
@@ -399,7 +406,7 @@ export async function readConsulteeEvents(
                   },
                 },
               },
-              payment: callerPayments,
+              payments: callerPayments,
               // The caller's own seat: a lapsed HELD seat is not registered, a released one lists under Cancelled.
               participants: {
                 where: { userId },
@@ -451,7 +458,7 @@ export async function readConsulteeEvents(
                   },
                 },
               },
-              payment: callerPayments,
+              payments: callerPayments,
             },
           },
         },

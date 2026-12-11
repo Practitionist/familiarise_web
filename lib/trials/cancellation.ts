@@ -49,6 +49,7 @@ import {
   holdHoursFor,
   stampConsultantHolds,
 } from "@/lib/payments/payouts/earnings-hold";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type TrialRefundOutcome = {
   refundPct: number;
@@ -261,7 +262,6 @@ export async function quoteTrialRefund(
     select: {
       id: true,
       amountPaise: true,
-      currency: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,
     },
@@ -307,7 +307,7 @@ export async function quoteTrialRefund(
     estimatedRefundPaise,
     grossPaise,
     refundablePaise,
-    currency: payment.currency,
+    currency: SETTLEMENT_CURRENCY,
     fundingRail: fundingRailForIntent(payment.paymentIntent),
     hoursUntilNextSession: Number.isFinite(quote.noticeHours)
       ? quote.noticeHours

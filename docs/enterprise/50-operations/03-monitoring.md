@@ -164,9 +164,9 @@ The money alerts (webhook backlog, ledger reconciler and wallet drift, signature
 
 Every row here represents a condition where money integrity, subscription continuity, or cycle correctness is at risk; each cell links to the runbook section that contains the remediation steps.
 
-| Alert                   | Condition                                                                                                                     | Runbook                                                             |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Subscription cron crash | `subs.invoice.created` count = 0 for 2 consecutive days while `BillingSubscription` rows with `nextInvoiceDate < now()` exist | [money runbook 7](../../finance/70-operations/05-money-runbooks.md) |
+| Alert                   | Condition                                                                                                                   | Runbook                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Subscription cron crash | `subs.invoice.created` count = 0 for 2 consecutive days while `BillingSubscription` rows with `nextInvoiceAt < now()` exist | [money runbook 7](../../finance/70-operations/05-money-runbooks.md) |
 
 ### Warning (Slack, no page)
 

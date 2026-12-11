@@ -66,7 +66,6 @@ export async function writeCheckoutPayment(
     amount,
     originalAmount,
     taxAmount,
-    currency,
     discountCodeId,
     consulteeBillingStateCode,
     buyerCountry: detectedBuyerCountry,
@@ -122,7 +121,6 @@ export async function writeCheckoutPayment(
     originalAmountPaise: originalAmount,
     // The licence invoice books the GST; a licensed booking books none.
     taxAmountPaise: isOrgLicensedPayment ? 0 : taxAmount,
-    currency,
     // No instrument when the org or a credit pays; the rail is the payment's leg.
     paymentMethod:
       isOrgSponsoredPayment || isZeroAmountPayment

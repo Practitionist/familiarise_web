@@ -533,7 +533,7 @@ function mockAppointmentDetail() {
       webinarId: null,
       classId: null,
       participants: [],
-      payment: [],
+      payments: [],
       rescheduleRequests: [],
       consultation: {
         requestedBy: { userId: "u-owner" },
@@ -621,7 +621,7 @@ function seed() {
         status: "CONFIRMED",
       },
     ],
-    payment: [{ userId: "u-owner", hostOrganizationId: null }],
+    payments: [{ userId: "u-owner", hostOrganizationId: null }],
     occurrences: [],
     // Hosted by org-1, so its operators hold the org-party support grant.
     organizationId: "org-1",

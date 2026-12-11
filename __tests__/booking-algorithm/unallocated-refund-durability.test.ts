@@ -407,7 +407,7 @@ it("keeps stale approved subscriptions with no appointment in the expiry cohort"
         JSON.stringify(args.where).includes('"status":"APPROVED"') &&
         JSON.stringify(args.where).includes('"refundOwedPaise":{"not":null}') &&
         JSON.stringify(args.where).includes(
-          '"NOT":{"appointment":{"payment":{"some"',
+          '"NOT":{"appointment":{"payments":{"some"',
         ),
     );
   expect(approvedCohort.where.AND).toEqual(
@@ -415,7 +415,7 @@ it("keeps stale approved subscriptions with no appointment in the expiry cohort"
       expect.objectContaining({
         NOT: {
           appointment: {
-            payment: {
+            payments: {
               some: expect.any(Object),
             },
           },

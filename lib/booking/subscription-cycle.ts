@@ -109,7 +109,7 @@ export async function unstampUndeliveredTranches(
   const wrapper = await tx.appointment.findUnique({
     where: { id: args.appointmentId },
     select: {
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { id: true },
       },
@@ -144,7 +144,7 @@ export async function unstampUndeliveredTranches(
   });
   if (
     wrapper?.mentorship?.status !== "APPROVED" ||
-    wrapper.payment.length === 0
+    wrapper.payments.length === 0
   ) {
     return 0;
   }
@@ -154,7 +154,7 @@ export async function unstampUndeliveredTranches(
     args.now,
   );
   const stamped = {
-    paymentId: { in: wrapper.payment.map((p) => p.id) },
+    paymentId: { in: wrapper.payments.map((p) => p.id) },
     holdUntil: { not: null },
     ...UNSTAMPED,
   };
@@ -232,7 +232,7 @@ export async function settleSubscriptionCycleWithNotice(
     where: { id: args.appointmentId },
     select: {
       organizationId: true,
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { id: true },
       },
@@ -284,7 +284,7 @@ export async function settleSubscriptionCycleWithNotice(
     wrapper.occurrences,
     args.now,
   );
-  if (matured >= 0 && wrapper.payment.length > 0) {
+  if (matured >= 0 && wrapper.payments.length > 0) {
     const lastCompletedEnd = wrapper.occurrences
       .filter((o) => !o.deletedAt && isCompletedOccurrence(o))
       .reduce<Date | null>(
@@ -299,7 +299,7 @@ export async function settleSubscriptionCycleWithNotice(
     await stampConsultantHolds(
       tx,
       {
-        paymentId: { in: wrapper.payment.map((p) => p.id) },
+        paymentId: { in: wrapper.payments.map((p) => p.id) },
         cycleOrdinal: { lte: matured },
         holdUntil: null,
         ...UNSTAMPED,
@@ -309,7 +309,7 @@ export async function settleSubscriptionCycleWithNotice(
     if (matured >= tranches.count - 1) {
       await tx.organizationEarnings?.updateMany?.({
         where: {
-          paymentId: { in: wrapper.payment.map((p) => p.id) },
+          paymentId: { in: wrapper.payments.map((p) => p.id) },
           holdUntil: null,
           ...UNSTAMPED,
         },

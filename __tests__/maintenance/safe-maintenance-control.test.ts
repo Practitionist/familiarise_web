@@ -30,6 +30,7 @@ jest.mock("../../lib/backoffice/ops-action-log", () => ({
 }));
 const history = jest.fn();
 const stampOffline = jest.fn();
+const urgentDisputes = jest.fn(async (): Promise<unknown[]> => []);
 jest.mock("../../lib/maintenance", () => ({
   getMaintenanceState: (...args: unknown[]) => getState(...args),
   setMaintenanceState: (...args: unknown[]) => setState(...args),
@@ -57,7 +58,7 @@ jest.mock("../../lib/prisma", () => {
   return {
     __esModule: true,
     default: {
-      dispute: { findMany: async () => [] },
+      dispute: { findMany: () => urgentDisputes() },
       maintenanceWindow,
       $transaction: (run: (tx: unknown) => Promise<unknown>) =>
         run({ maintenanceWindow }),
@@ -163,6 +164,21 @@ it("rejects empty requests without changing state or calling a vendor", async ()
   for (const result of lock.mock.results) {
     await expect(result.value).resolves.toMatchObject({ success: false });
   }
+});
+it("names INR on each dispute that blocks the window", async () => {
+  urgentDisputes.mockResolvedValueOnce([
+    { id: "d-1", dueBy: new Date(Date.now() + 3_600_000), amountPaise: 50_000 },
+  ]);
+  const response = await POST(
+    request({
+      phase: "OFFLINE",
+      reason: "Database maintenance",
+      estimatedEnd: new Date(Date.now() + 3_600_000).toISOString(),
+    }),
+  );
+  expect(response.status).toBe(409);
+  const body = (await response.json()) as { disputes: { currency: string }[] };
+  expect(body.disputes.map((d) => d.currency)).toEqual(["INR"]);
 });
 it("activates OFFLINE without invoking booking remediation", async () => {
   const result = await POST(

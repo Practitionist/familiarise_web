@@ -76,6 +76,7 @@ import {
   createRunFailureReporter,
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // Consider payouts stuck if in PROCESSING for more than 24 hours
 const STUCK_THRESHOLD_HOURS = 24;
@@ -434,7 +435,7 @@ async function handleStuckPayoutsUnlocked(
         `\nProcessing stuck payout ${payout.id} for ${payout.expertProfile.user.name || "Unknown"}`,
       );
       console.log(
-        `   Amount: ${payout.currency} ${(payout.amount / 100).toFixed(2)}`,
+        `   Amount: ${SETTLEMENT_CURRENCY} ${(payout.amount / 100).toFixed(2)}`,
       );
       console.log(`   Provider: ${payout.provider}`);
       console.log(

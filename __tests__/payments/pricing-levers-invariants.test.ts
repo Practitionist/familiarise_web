@@ -60,9 +60,17 @@ describe("pricing levers invariants", () => {
           : null;
       const discount =
         modifier === "percent-code"
-          ? { discountType: "PERCENTAGE" as const, discountValue: 25 }
+          ? {
+              discountType: "PERCENTAGE" as const,
+              percentBps: 2500,
+              amountPaise: null,
+            }
           : modifier === "fixed-code"
-            ? { discountType: "FIXED_AMOUNT" as const, discountValue: 30_000 }
+            ? {
+                discountType: "FIXED_AMOUNT" as const,
+                percentBps: null,
+                amountPaise: 30_000,
+              }
             : null;
       const creditCapBps = rail.fundsPromo ? rail.platformBps : 0;
 
@@ -119,7 +127,7 @@ describe("pricing levers invariants", () => {
         discountPercent: discount?.discountType === "PERCENTAGE" ? 0.25 : 0,
         discountAmount:
           discount?.discountType === "FIXED_AMOUNT"
-            ? discount.discountValue
+            ? (discount.amountPaise ?? undefined)
             : undefined,
         creditsApplied: creditsPaise,
         welcomeDiscount: welcome,

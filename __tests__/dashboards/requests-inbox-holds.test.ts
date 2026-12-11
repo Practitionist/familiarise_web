@@ -72,7 +72,7 @@ const inFlight = {
         deletedAt: null,
       },
     ],
-    payment: [
+    payments: [
       {
         id: "p-checkout",
         amountPaise: 150000,
@@ -128,7 +128,7 @@ describe("direct checkout holds", () => {
     }
     // A paid checkout still needs its first cycle placed, so it stays a request.
     expect(ANSWERABLE_CONSULTATION.OR).toContainEqual({
-      appointment: { payment: { some: { paymentStatus: "SUCCEEDED" } } },
+      appointment: { payments: { some: { paymentStatus: "SUCCEEDED" } } },
     });
   });
 
@@ -192,7 +192,7 @@ describe("approving a request's own times", () => {
           endsAt: new Date(hoursAhead(48).getTime() + minutes * 60_000),
         },
       ],
-      payment: [],
+      payments: [],
     },
   });
 

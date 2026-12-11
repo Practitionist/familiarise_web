@@ -22,8 +22,8 @@ import {
   type AppointmentWithOwnership,
 } from "@/lib/stream/recording-utils";
 import {
-  discardDeclinedRecording,
-  wasDeclinedDuringRecording,
+  discardRecording,
+  recordingDiscardReason,
 } from "@/lib/stream/recording-decline";
 import {
   absorbIntoErasedRecording,
@@ -435,17 +435,17 @@ export class RecordingService {
       notify,
     } = params;
 
-    if (
-      await wasDeclinedDuringRecording(
-        sessionId,
-        appointment,
-        new Date(streamRec.end_time),
-      )
-    ) {
-      await discardDeclinedRecording({
+    const discard = await recordingDiscardReason(
+      sessionId,
+      appointment,
+      new Date(streamRec.end_time),
+    );
+    if (discard) {
+      await discardRecording({
         meetingId: sessionId,
         streamCallId,
         filename: streamRec.filename,
+        reason: discard,
       });
       return;
     }
@@ -644,7 +644,7 @@ export class RecordingService {
       where: {
         streamCallId: { not: "" },
         createdAt: { gte: syncWindowStart() },
-        occurrence: { appointment: { payment: { some: paidByUser } } },
+        occurrence: { appointment: { payments: { some: paidByUser } } },
       },
       include: {
         occurrence: {
@@ -652,7 +652,7 @@ export class RecordingService {
             appointment: {
               include: {
                 ...syncMeetingInclude.occurrence.include.appointment.include,
-                payment: {
+                payments: {
                   where: paidByUser,
                   select: {
                     amountPaise: true,
@@ -669,7 +669,7 @@ export class RecordingService {
     const { page, nextCursor } = splitSyncPage(rows);
     // A fully refunded enrollment no longer reaches its recordings.
     const entitled = page.filter((meeting) =>
-      meeting.occurrence.appointment.payment.some(isPaymentEntitled),
+      meeting.occurrence.appointment.payments.some(isPaymentEntitled),
     );
     const { recordings, failed } = await this.syncMeetingPage(entitled);
     streamLogger.info("Recording sync completed for consultee", {

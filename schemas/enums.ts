@@ -160,3 +160,16 @@ export const PlatformFeedbackStatusSchema = z.enum([
 export type PlatformFeedbackStatus = z.infer<
   typeof PlatformFeedbackStatusSchema
 >;
+
+/** SUPPORT_FLOW comes from the support sheet; the product feedback page offers the other five. */
+export const PlatformFeedbackCategorySchema = z.enum([
+  "BUG_REPORT",
+  "FEATURE_REQUEST",
+  "GENERAL",
+  "PERFORMANCE",
+  "UI_UX",
+  "SUPPORT_FLOW",
+]);
+export type PlatformFeedbackCategory = z.infer<
+  typeof PlatformFeedbackCategorySchema
+>;

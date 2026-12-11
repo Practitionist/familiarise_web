@@ -290,7 +290,12 @@ async function nestedReads(
   read: (id: string, relationLoadStrategy: Strategy) => Promise<NestedRow>,
 ) {
   const feedback = await prisma.platformFeedback.create({
-    data: { userId, title: "Time zone", description: "Nested read" },
+    data: {
+      userId,
+      title: "Time zone",
+      description: "Nested read",
+      category: "GENERAL",
+    },
     select: { id: true },
   });
   fixtures.feedback.add(feedback.id);

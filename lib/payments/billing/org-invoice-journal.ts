@@ -155,7 +155,6 @@ export async function postJournalMirror(
               kind: true,
               organizationId: true,
               expertProfileId: true,
-              currency: true,
             },
           },
         },

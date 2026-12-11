@@ -373,7 +373,7 @@ export async function stagePaymentLinkEmail(
     return stageSpecGuarded(
       {
         emailType,
-        category: "payments",
+        category: "PAYMENTS",
         from: SENDERS.payments,
         entityRef: paymentRef(paymentId) ?? `user:${userId}`,
         subject: () => subject,

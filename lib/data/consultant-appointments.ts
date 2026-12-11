@@ -33,6 +33,10 @@ import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { AppointmentsType, AppointmentStatus, Prisma } from "@prisma/client";
 import { toPlain } from "@/lib/data/serialize";
 import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
+import {
   markParked,
   PARKED_SESSIONS_COUNT,
   parkedSessionIds,
@@ -465,7 +469,7 @@ export async function readConsultantAppointmentsPage(
       },
     },
     // The newest payment rows, so a pay-first hold reads its own pay window.
-    payment: {
+    payments: {
       where: {
         deletedAt: null,
         OR: [
@@ -480,7 +484,6 @@ export async function readConsultantAppointmentsPage(
         paymentStatus: true,
         expiresAt: true,
         amountPaise: true,
-        currency: true,
         createdAt: true,
       },
     },
@@ -632,9 +635,10 @@ export async function readConsultantAppointmentsPage(
     appointments.filter((row) => row._count.occurrences > 0).map((r) => r.id),
   );
   const stamped = appointments.map((row) => ({
-    ...row,
+    ...withPlanCurrency(row),
     parkedSessions: row._count.occurrences,
     occurrences: row.occurrences.map((o) => markParked(o, parkedIds)),
+    payments: row.payments.map(withSettlementCurrency),
   }));
   const sorted = stamped.sort((a, b) => {
     const aTime = a.occurrences?.[0]?.startsAt;

@@ -152,7 +152,6 @@ function seed(s: Stored) {
         {
           id: "r-1",
           amountPaise: 50_000,
-          currency: "INR",
           status: "SUCCEEDED",
           refundId: "rfnd_1",
           reason: null,
@@ -169,7 +168,6 @@ function seed(s: Stored) {
     originalAmountPaise: 50_000,
     taxAmountPaise: 0,
     welcomeDiscountPaise: 0,
-    currency: "INR",
     paymentStatus: s.payment,
     paymentMethod: "CARD",
     paymentGateway: "RAZORPAY",
@@ -213,7 +211,7 @@ function seed(s: Stored) {
     ...shared,
     organization: null,
     occurrences: [occurrence(s.payment !== "SUCCEEDED")],
-    payment: [payment],
+    payments: [payment],
   });
   mockPayment = { ...payment, appointment: wrapper(shared) };
 }
@@ -442,13 +440,12 @@ describe("the expert's Requests row and booking page agree on a checkout hold", 
     bookingSource: "DIRECT_CHECKOUT",
     appointment: {
       ...pendingConsultation.appointment,
-      payment: [
+      payments: [
         {
           id: "a-c-p0",
           amountPaise: 150_000,
           originalAmountPaise: 150_000,
           taxAmountPaise: 0,
-          currency: "INR",
           paymentStatus: "PENDING",
           paymentIntent: "order_hold",
           paymentMethod: "CARD",

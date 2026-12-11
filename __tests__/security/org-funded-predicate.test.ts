@@ -67,7 +67,7 @@ describe("the org-funded leg tuple", () => {
     expect(where.OR[0]).toMatchObject({
       OR: expect.arrayContaining([
         {
-          payment: {
+          payments: {
             some: {
               organizationId: "org-1",
               legs: { some: { source: { in: [...ORG_FUNDED_LEG_SOURCES] } } },

@@ -48,13 +48,13 @@ jest.mock("../../lib/prisma", () => ({
     // #1593 — the sweep also drains the erasure revocation outbox.
     streamRevocationOutbox: {
       findMany: jest.fn(async () => []),
-      update: jest.fn(async () => ({})),
       updateMany: jest.fn(async () => ({ count: 1 })),
       count: jest.fn(async () => 0),
     },
     vendorErasureOutbox: {
       findMany: jest.fn(async () => []),
-      update: jest.fn(async () => ({})),
+      findUnique: jest.fn(async () => null),
+      updateMany: jest.fn(async () => ({ count: 1 })),
       count: jest.fn(async () => 0),
     },
     erasureRequest: {
@@ -85,6 +85,22 @@ jest.mock("../../lib/stream/access-revocation", () => ({
   redriveAccessRevocation: jest.fn(async () => null),
 }));
 
+const mockOffboardNotificationVendor = jest.fn(async (_userId: string) => [
+  "novu down",
+]);
+const mockRedriveStoredFiles = jest.fn(
+  async (_db: unknown, _userId: string): Promise<VendorStepOutcome> => ({
+    kind: "sent",
+  }),
+);
+jest.mock("../../lib/compliance/erasure/scrub-user", () => ({
+  ...jest.requireActual("../../lib/compliance/erasure/scrub-user"),
+  offboardNotificationVendor: (userId: string) =>
+    mockOffboardNotificationVendor(userId),
+  redriveErasedUserStoredFiles: (db: unknown, userId: string) =>
+    mockRedriveStoredFiles(db, userId),
+}));
+
 jest.mock("../../lib/moderation/side-effects", () => ({
   __esModule: true,
   applyStreamEnforcement: jest.fn(async () => undefined),
@@ -94,20 +110,24 @@ jest.mock("../../lib/moderation/side-effects", () => ({
 }));
 
 import { retryModerationEnforcement } from "../../scripts/cleanup/retry-moderation-enforcement";
+import type { VendorStepOutcome } from "../../lib/compliance/erasure/vendor-step";
 import prisma from "../../lib/prisma";
 import { applyStreamEnforcement } from "../../lib/moderation/side-effects";
 import { driveCollaboratorRevocation } from "../../lib/stream/collaborator-access";
 import { redriveAccessRevocation } from "../../lib/stream/access-revocation";
 import * as Sentry from "@sentry/nextjs";
 
+const DRAINABLE_WHERE = { in: ["PENDING", "RETRY", "IN_FLIGHT"] };
+
 const findMany = prisma.moderationAction.findMany as jest.Mock;
 const update = prisma.moderationAction.update as jest.Mock;
 const outboxFindMany = prisma.streamRevocationOutbox.findMany as jest.Mock;
-const outboxUpdate = prisma.streamRevocationOutbox.update as jest.Mock;
 const outboxUpdateMany = prisma.streamRevocationOutbox.updateMany as jest.Mock;
 const outboxCount = prisma.streamRevocationOutbox.count as jest.Mock;
 const vendorOutboxFindMany = prisma.vendorErasureOutbox.findMany as jest.Mock;
-const vendorOutboxUpdate = prisma.vendorErasureOutbox.update as jest.Mock;
+const vendorOutboxUpdate = prisma.vendorErasureOutbox.updateMany as jest.Mock;
+const vendorOutboxFindUnique = prisma.vendorErasureOutbox
+  .findUnique as jest.Mock;
 const vendorOutboxCount = prisma.vendorErasureOutbox.count as jest.Mock;
 const erasureRequestUpdateMany = prisma.erasureRequest.updateMany as jest.Mock;
 const findUser = prisma.user.findUnique as jest.Mock;
@@ -135,9 +155,43 @@ const failedBan = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+type StatusFilter = string | { in?: string[]; not?: string };
+
+/** A vendor step's key, as its writes name it. */
+const stepKey = (vendor: string, erasureRequestId = "er-1") => ({
+  erasureRequestId,
+  vendor,
+  vendorRef: "u-erased",
+});
+
+/** Evaluates a Prisma enum filter the way Postgres would, for an in-memory row. */
+const matchesStatus = (status: string, filter: StatusFilter): boolean =>
+  typeof filter === "string"
+    ? status === filter
+    : (filter.in === undefined || filter.in.includes(status)) &&
+      (filter.not === undefined || status !== filter.not);
+
+const OWED = ["PENDING", "RETRY", "IN_FLIGHT", "FAILED", "DEAD_LETTER"];
+
+/** The completion write: an IN_PROGRESS request with no owed outbox step. */
+const completes = (id: string) => ({
+  where: {
+    id,
+    status: "IN_PROGRESS",
+    streamRevocationRetries: { none: { status: { in: OWED } } },
+    vendorErasureRetries: { none: { status: { in: OWED } } },
+  },
+  data: { status: "COMPLETED", completedAt: expect.any(Date) },
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockStreamConfigured = true;
+  mockOffboardNotificationVendor.mockResolvedValue(["novu down"]);
+  vendorOutboxUpdate.mockResolvedValue({ count: 1 });
+  vendorOutboxFindUnique.mockResolvedValue({ status: "RETRY", attempts: 1 });
+  vendorOutboxCount.mockResolvedValue(0);
+  erasureRequestUpdateMany.mockResolvedValue({ count: 1 });
   findUser.mockResolvedValue({ banned: true, banExpires: null });
   enforce.mockResolvedValue(undefined);
   outboxFindMany.mockResolvedValue([]);
@@ -145,7 +199,6 @@ beforeEach(() => {
   // `clearMocks` clears call records, not implementations, so the delegates
   // are re-pinned here so a later case cannot inherit an override.
   outboxCount.mockResolvedValue(0);
-  outboxUpdate.mockResolvedValue({});
   outboxUpdateMany.mockResolvedValue({ count: 1 });
   driveCollaboratorRevocationMock.mockResolvedValue(null);
 });
@@ -223,7 +276,7 @@ describe("retryModerationEnforcement", () => {
     expect(outboxUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: "revoke-1" }),
-        data: expect.objectContaining({ status: "SUCCEEDED" }),
+        data: expect.objectContaining({ status: "SENT" }),
       }),
     );
   });
@@ -400,7 +453,7 @@ describe("retryModerationEnforcement", () => {
     expect(result.recovered).toBe(1);
   });
 
-  it("drains the erasure revocation outbox and marks a landed row SUCCEEDED (#1593)", async () => {
+  it("drains the erasure revocation outbox and marks a landed row SENT", async () => {
     findMany.mockResolvedValue([]);
     outboxFindMany.mockResolvedValue([
       {
@@ -410,6 +463,7 @@ describe("retryModerationEnforcement", () => {
         planType: "CLASS",
         planId: "cp-9",
         attempts: 1,
+        nextRetryAt: new Date(1_000),
         erasureRequest: { userId: "u-erased" },
       },
     ]);
@@ -421,14 +475,16 @@ describe("retryModerationEnforcement", () => {
       "u-erased",
       Number.POSITIVE_INFINITY,
     );
-    expect(outboxUpdate).toHaveBeenCalledWith({
-      where: { id: "retry-1" },
-      data: { status: "SUCCEEDED", attempts: 2, completedAt: expect.any(Date) },
+    expect(outboxUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: "retry-1",
+        status: DRAINABLE_WHERE,
+        attempts: 1,
+        nextRetryAt: new Date(1_000),
+      },
+      data: { status: "SENT", attempts: 2, completedAt: expect.any(Date) },
     });
-    expect(erasureRequestUpdateMany).toHaveBeenCalledWith({
-      where: { id: "er-1", status: "IN_PROGRESS" },
-      data: { status: "COMPLETED", completedAt: expect.any(Date) },
-    });
+    expect(erasureRequestUpdateMany).toHaveBeenCalledWith(completes("er-1"));
     expect(result.erasureRevocationsRecovered).toBe(1);
     expect(result.success).toBe(true);
   });
@@ -477,10 +533,14 @@ describe("retryModerationEnforcement", () => {
       { deadlineMs: expect.any(Number) },
     );
     expect(outboxUpdateMany).toHaveBeenCalledWith({
-      where: { id: "retry-dm", attempts: 0, nextRetryAt: null },
-      data: { status: "SUCCEEDED", attempts: 1, completedAt: expect.any(Date) },
+      where: {
+        id: "retry-dm",
+        status: DRAINABLE_WHERE,
+        attempts: 0,
+        nextRetryAt: null,
+      },
+      data: { status: "SENT", attempts: 1, completedAt: expect.any(Date) },
     });
-    expect(outboxUpdate).not.toHaveBeenCalled();
     expect(result.accessRevocationsRecovered).toBe(1);
     expect(erasureRequestUpdateMany).not.toHaveBeenCalled();
   });
@@ -530,6 +590,7 @@ describe("retryModerationEnforcement", () => {
       expect.objectContaining({
         where: {
           id: "retry-a",
+          status: DRAINABLE_WHERE,
           attempts: 0,
           nextRetryAt: new Date(4_000_000),
         },
@@ -612,8 +673,13 @@ describe("retryModerationEnforcement", () => {
       nextRetryAt: true,
     });
     expect(outboxUpdateMany).toHaveBeenCalledWith({
-      where: { id: "retry-seat", attempts: 2, nextRetryAt: new Date(1_000) },
-      data: { status: "SUCCEEDED", attempts: 3, completedAt: expect.any(Date) },
+      where: {
+        id: "retry-seat",
+        status: DRAINABLE_WHERE,
+        attempts: 2,
+        nextRetryAt: new Date(1_000),
+      },
+      data: { status: "SENT", attempts: 3, completedAt: expect.any(Date) },
     });
     expect(result).toMatchObject({
       accessRevocationsRecovered: 0,
@@ -639,22 +705,217 @@ describe("retryModerationEnforcement", () => {
     const result = await retryModerationEnforcement();
 
     expect(vendorOutboxUpdate).toHaveBeenCalledWith({
-      where: { id: "vr-1" },
-      data: { status: "SUCCEEDED", attempts: 2, completedAt: expect.any(Date) },
+      where: {
+        ...stepKey("RAZORPAY", "er-vendor-1"),
+        status: "RETRY",
+        attempts: 1,
+      },
+      data: {
+        status: "SENT",
+        attempts: 2,
+        nextRetryAt: null,
+        lastError: null,
+        completedAt: expect.any(Date),
+      },
     });
-    expect(erasureRequestUpdateMany).toHaveBeenCalledWith({
-      where: { id: "er-vendor-1", status: "IN_PROGRESS" },
-      data: { status: "COMPLETED", completedAt: expect.any(Date) },
-    });
+    expect(erasureRequestUpdateMany).toHaveBeenCalledWith(
+      completes("er-vendor-1"),
+    );
     expect(result.erasureRevocationsRecovered).toBe(1);
     expect(result.success).toBe(true);
+  });
+
+  it("dead-letters a capped vendor erasure row on its sixth failed attempt", async () => {
+    findMany.mockResolvedValue([]);
+    vendorOutboxFindMany.mockResolvedValueOnce([
+      {
+        id: "vr-novu",
+        erasureRequestId: "er-1",
+        vendor: "NOVU",
+        vendorRef: "u-erased",
+        payload: null,
+        attempts: 5,
+        erasureRequest: { userId: "u-erased" },
+      },
+    ]);
+
+    vendorOutboxFindUnique.mockResolvedValue({ status: "RETRY", attempts: 5 });
+
+    const result = await retryModerationEnforcement();
+
+    expect(vendorOutboxUpdate).toHaveBeenCalledWith({
+      where: { ...stepKey("NOVU"), status: "RETRY", attempts: 5 },
+      data: {
+        status: "DEAD_LETTER",
+        attempts: 6,
+        lastError: "novu down",
+        nextRetryAt: null,
+      },
+    });
+    expect(result.gaveUp).toBe(1);
+  });
+
+  it("recomputes a failed vendor attempt from the count another attempt left, so the cap still dead-letters it", async () => {
+    findMany.mockResolvedValue([]);
+    vendorOutboxFindMany.mockResolvedValueOnce([
+      {
+        id: "vr-novu",
+        erasureRequestId: "er-1",
+        vendor: "NOVU",
+        vendorRef: "u-erased",
+        payload: null,
+        attempts: 4,
+        erasureRequest: { userId: "u-erased" },
+      },
+    ]);
+    // Another attempt failed first: the write over count 4 matches nothing.
+    vendorOutboxFindUnique
+      .mockResolvedValueOnce({ status: "RETRY", attempts: 4 })
+      .mockResolvedValueOnce({ status: "RETRY", attempts: 5 });
+    vendorOutboxUpdate
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
+
+    const result = await retryModerationEnforcement();
+
+    expect(vendorOutboxUpdate).toHaveBeenLastCalledWith({
+      where: { ...stepKey("NOVU"), status: "RETRY", attempts: 5 },
+      data: expect.objectContaining({ status: "DEAD_LETTER", attempts: 6 }),
+    });
+    expect(result).toMatchObject({ gaveUp: 1, stillFailing: 0 });
+  });
+
+  it("holds a waiting STORAGE step until its time without an attempt, a failure or a recovery", async () => {
+    findMany.mockResolvedValue([]);
+    const until = new Date(Date.now() + 60_000);
+    mockRedriveStoredFiles.mockResolvedValueOnce({
+      kind: "held",
+      until,
+      reason: "waiting for uploads",
+    });
+    vendorOutboxFindUnique.mockResolvedValue({ status: "RETRY", attempts: 2 });
+    vendorOutboxFindMany.mockResolvedValueOnce([
+      {
+        id: "vr-storage",
+        erasureRequestId: "er-1",
+        vendor: "STORAGE",
+        vendorRef: "u-erased",
+        payload: null,
+        attempts: 2,
+        erasureRequest: { userId: "u-erased" },
+      },
+    ]);
+
+    const result = await retryModerationEnforcement();
+
+    expect(vendorOutboxUpdate).toHaveBeenCalledWith({
+      where: { ...stepKey("STORAGE"), status: "RETRY", attempts: 2 },
+      data: {
+        status: "PENDING",
+        attempts: 2,
+        nextRetryAt: until,
+        lastError: "waiting for uploads",
+      },
+    });
+    expect(result).toMatchObject({
+      success: true,
+      gaveUp: 0,
+      stillFailing: 0,
+      erasureRevocationsRecovered: 0,
+    });
+    expect(erasureRequestUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps an erasure request open while one of its vendor rows is dead-lettered", async () => {
+    findMany.mockResolvedValue([]);
+    const rows = [
+      {
+        id: "vr-razorpay",
+        erasureRequestId: "er-1",
+        vendor: "RAZORPAY",
+        vendorRef: "u-erased",
+        payload: { customerId: null, payoutAccounts: [] },
+        attempts: 1,
+        status: "PENDING",
+        erasureRequest: { userId: "u-erased" },
+      },
+      {
+        id: "vr-novu",
+        erasureRequestId: "er-1",
+        vendor: "NOVU",
+        vendorRef: "u-erased",
+        payload: null,
+        attempts: 6,
+        status: "DEAD_LETTER",
+        erasureRequest: { userId: "u-erased" },
+      },
+    ];
+    vendorOutboxFindMany.mockResolvedValueOnce([rows[0]]);
+    vendorOutboxFindUnique.mockResolvedValue(rows[0]);
+    vendorOutboxUpdate.mockImplementation(
+      async (args: { where: { vendor: string }; data: { status: string } }) => {
+        const row = rows.find((r) => r.vendor === args.where.vendor);
+        if (row) row.status = args.data.status;
+        return { count: row ? 1 : 0 };
+      },
+    );
+    const completed: string[] = [];
+    erasureRequestUpdateMany.mockImplementation(
+      async (args: {
+        where: {
+          id: string;
+          vendorErasureRetries: { none: { status: StatusFilter } };
+        };
+      }) => {
+        const owed = rows.some(
+          (r) =>
+            r.erasureRequestId === args.where.id &&
+            matchesStatus(
+              r.status,
+              args.where.vendorErasureRetries.none.status,
+            ),
+        );
+        if (!owed) completed.push(args.where.id);
+        return { count: owed ? 0 : 1 };
+      },
+    );
+
+    await retryModerationEnforcement();
+
+    expect(completed).toEqual([]);
+    expect(rows.map((r) => r.status)).toEqual(["SENT", "DEAD_LETTER"]);
+  });
+
+  it("re-runs the stored-file deletion for a STORAGE step and settles it SENT", async () => {
+    findMany.mockResolvedValue([]);
+    vendorOutboxFindMany.mockResolvedValueOnce([
+      {
+        id: "vr-storage",
+        erasureRequestId: "er-1",
+        vendor: "STORAGE",
+        vendorRef: "u-erased",
+        payload: null,
+        attempts: 2,
+        erasureRequest: { userId: "u-erased" },
+      },
+    ]);
+
+    vendorOutboxFindUnique.mockResolvedValue({ status: "RETRY", attempts: 2 });
+
+    await retryModerationEnforcement();
+
+    expect(mockRedriveStoredFiles).toHaveBeenCalledWith(prisma, "u-erased");
+    expect(vendorOutboxUpdate).toHaveBeenCalledWith({
+      where: { ...stepKey("STORAGE"), status: "RETRY", attempts: 2 },
+      data: expect.objectContaining({ status: "SENT", attempts: 3 }),
+    });
   });
 
   it("caps only the kinds whose give-up leaves no one with lost access", async () => {
     await retryModerationEnforcement();
 
     expect(outboxFindMany.mock.calls[0][0].where).toMatchObject({
-      status: { in: ["PENDING", "FAILED"] },
+      status: { in: ["PENDING", "RETRY", "IN_FLIGHT"] },
     });
     expect(outboxFindMany.mock.calls[0][0].where.attempts).toBeUndefined();
     // The vendor leg keeps its cap.
@@ -677,10 +938,10 @@ describe("retryModerationEnforcement", () => {
       erasureRequest: { userId: "u-erased" },
     };
     outboxFindMany.mockImplementation(async () => [{ ...row }]);
-    outboxUpdate.mockImplementation(
+    outboxUpdateMany.mockImplementation(
       async ({ data }: { data: { attempts: number } }) => {
         row.attempts = data.attempts;
-        return {};
+        return { count: 1 };
       },
     );
     // Another leg is still owed, so the erasure request stays open.
@@ -690,10 +951,10 @@ describe("retryModerationEnforcement", () => {
     const before = Date.now();
     const first = await retryModerationEnforcement();
 
-    const firstWrite = outboxUpdate.mock.calls[0][0] as {
+    const firstWrite = outboxUpdateMany.mock.calls[0][0] as {
       data: { status: string; attempts: number; nextRetryAt: Date };
     };
-    expect(firstWrite.data).toMatchObject({ status: "FAILED", attempts: 6 });
+    expect(firstWrite.data).toMatchObject({ status: "RETRY", attempts: 6 });
     expect(firstWrite.data.nextRetryAt.getTime()).toBeGreaterThanOrEqual(
       before + 24 * 60 * 60_000,
     );
@@ -704,9 +965,9 @@ describe("retryModerationEnforcement", () => {
     // The next daily attempt still fails: retried again, not reported again.
     const second = await retryModerationEnforcement();
 
-    expect(outboxUpdate).toHaveBeenCalledTimes(2);
-    expect(outboxUpdate.mock.calls[1][0]).toMatchObject({
-      data: { status: "FAILED", attempts: 7 },
+    expect(outboxUpdateMany).toHaveBeenCalledTimes(2);
+    expect(outboxUpdateMany.mock.calls[1][0]).toMatchObject({
+      data: { status: "RETRY", attempts: 7 },
     });
     expect(Sentry.captureException).toHaveBeenCalledTimes(1);
     expect(second.gaveUp).toBe(0);
@@ -738,9 +999,14 @@ describe("retryModerationEnforcement", () => {
     const result = await retryModerationEnforcement();
 
     expect(outboxUpdateMany).toHaveBeenCalledWith({
-      where: { id: "retry-dm", attempts: 5, nextRetryAt: new Date(1_000) },
+      where: {
+        id: "retry-dm",
+        status: DRAINABLE_WHERE,
+        attempts: 5,
+        nextRetryAt: new Date(1_000),
+      },
       data: {
-        status: "FAILED",
+        status: "DEAD_LETTER",
         attempts: 6,
         lastError: "DM removal failed",
         nextRetryAt: null,
@@ -774,8 +1040,13 @@ describe("retryModerationEnforcement", () => {
 
     expect(redriveAccessRevocation).toHaveBeenCalledTimes(1);
     expect(outboxUpdateMany).toHaveBeenCalledWith({
-      where: { id: "retry-old", attempts: 6, nextRetryAt: null },
-      data: { status: "SUCCEEDED", attempts: 7, completedAt: expect.any(Date) },
+      where: {
+        id: "retry-old",
+        status: DRAINABLE_WHERE,
+        attempts: 6,
+        nextRetryAt: null,
+      },
+      data: { status: "SENT", attempts: 7, completedAt: expect.any(Date) },
     });
     expect(result.accessRevocationsRecovered).toBe(1);
   });
@@ -799,7 +1070,6 @@ describe("retryModerationEnforcement", () => {
       expect(outboxFindMany).not.toHaveBeenCalled();
       expect(redriveAccessRevocation).not.toHaveBeenCalled();
       expect(outboxUpdateMany).not.toHaveBeenCalled();
-      expect(outboxUpdate).not.toHaveBeenCalled();
       expect(vendorOutboxUpdate).not.toHaveBeenCalled();
       expect(result.streamUnconfigured).toBe(4);
       // Counted, not fetched, so a page of STREAM rows cannot starve the other vendors.
@@ -859,9 +1129,14 @@ describe("retryModerationEnforcement", () => {
 
       expect(redriveAccessRevocation).toHaveBeenCalledTimes(1);
       expect(outboxUpdateMany).toHaveBeenCalledWith({
-        where: { id: "retry-seat", attempts: 0, nextRetryAt: new Date(1_000) },
+        where: {
+          id: "retry-seat",
+          status: DRAINABLE_WHERE,
+          attempts: 0,
+          nextRetryAt: new Date(1_000),
+        },
         data: {
-          status: "SUCCEEDED",
+          status: "SENT",
           attempts: 1,
           completedAt: expect.any(Date),
         },
@@ -886,20 +1161,11 @@ describe("retryModerationEnforcement", () => {
         erasureRequest: { userId: "u-erased" },
       },
     ]);
-    // Another leg of this request is capped, so it is still outstanding: an
-    // unconfirmed processor copy must not be counted as a completed erasure.
-    outboxCount.mockResolvedValue(1);
 
     await retryModerationEnforcement();
 
-    // The count that gates completion carries no attempts filter, so a capped
-    // leg is still outstanding and the request must not be completed.
-    expect(outboxCount).toHaveBeenCalledWith({
-      where: {
-        erasureRequestId: "er-1",
-        status: { in: ["PENDING", "FAILED"] },
-      },
-    });
-    expect(erasureRequestUpdateMany).not.toHaveBeenCalled();
+    // The completion write carries no attempts filter, so a capped leg is
+    // still outstanding and blocks the request.
+    expect(erasureRequestUpdateMany).toHaveBeenCalledWith(completes("er-1"));
   });
 });

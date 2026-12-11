@@ -183,7 +183,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
     (prisma.appointment.findMany as unknown as jest.Mock).mockResolvedValue([
       {
         id: "apt-1",
-        payment: [
+        payments: [
           { id: "pay-succeeded", paymentStatus: "SUCCEEDED" },
           { id: "pay-failed", paymentStatus: "FAILED" },
         ],
@@ -218,7 +218,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
       count: 1,
     });
     (prisma.appointment.findMany as unknown as jest.Mock).mockResolvedValue([
-      { id: "apt-1", payment: [{ id: "pay1", paymentStatus: "SUCCEEDED" }] },
+      { id: "apt-1", payments: [{ id: "pay1", paymentStatus: "SUCCEEDED" }] },
     ]);
     refundBookingPayment.mockRejectedValue(
       new Error("REFUND_FRONT_DOOR_REFUSAL"),
@@ -239,7 +239,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
     (prisma.appointment.findMany as unknown as jest.Mock).mockResolvedValue([
       {
         id: "placeholder",
-        payment: [{ id: "pay-paid", paymentStatus: "SUCCEEDED" }],
+        payments: [{ id: "pay-paid", paymentStatus: "SUCCEEDED" }],
       },
     ]);
     mockApprovedPaymentIds.push("pay-paid");
@@ -251,7 +251,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
       .map(([args]) => args)
       .find((args) =>
         (JSON.stringify(args.where.AND) ?? "").includes(
-          '"NOT":{"appointment":{"payment":{"some"',
+          '"NOT":{"appointment":{"payments":{"some"',
         ),
       );
     expect(JSON.stringify(cohortCall.where.AND)).toContain(
@@ -318,7 +318,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
     (prisma.appointment.findMany as unknown as jest.Mock).mockResolvedValue([
       {
         id: "apt-read",
-        payment: [{ id: "pay-read", paymentStatus: "SUCCEEDED" }],
+        payments: [{ id: "pay-read", paymentStatus: "SUCCEEDED" }],
       },
     ]);
     refundBookingPayment.mockResolvedValue({ status: "SUCCEEDED" });
@@ -371,7 +371,7 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
     status?: string;
     AND?: Array<{
       appointment?: {
-        payment?: { some?: { OR?: [{ capturedAt: { lt: Date } }] } };
+        payments?: { some?: { OR?: [{ capturedAt: { lt: Date } }] } };
       };
     }>;
   };
@@ -398,7 +398,7 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
       // failure mode a positional read invites and the reason the sweep's own
       // comment says "narrowest guard last".
       const cutoff =
-        where.AND?.[2]?.appointment?.payment?.some?.OR?.[0].capturedAt.lt;
+        where.AND?.[2]?.appointment?.payments?.some?.OR?.[0].capturedAt.lt;
       if (where.status !== "PENDING" || !cutoff) return [];
       return rows.filter((r) => r.live === 0 && r.capturedAt < cutoff);
     };
@@ -410,7 +410,7 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
       count: 1,
     });
     (prisma.appointment.findMany as jest.Mock).mockResolvedValue([
-      { id: "apt-1", payment: [{ id: "pay-1", paymentStatus: "SUCCEEDED" }] },
+      { id: "apt-1", payments: [{ id: "pay-1", paymentStatus: "SUCCEEDED" }] },
     ]);
     (
       prisma as unknown as { payment: { findMany: jest.Mock } }

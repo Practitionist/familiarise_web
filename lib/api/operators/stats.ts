@@ -15,6 +15,7 @@ import prisma from "@/lib/prisma";
 import { PaymentStatus, RefundStatus } from "@prisma/client";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { OPEN_DISPUTE_WHERE } from "@/lib/backoffice/queue-predicates";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 const PAYMENT_TILE_STATUSES: PaymentStatus[] = [
   PaymentStatus.SUCCEEDED,
@@ -37,14 +38,13 @@ export type OperatorDashboardStats = {
   gatewayStats: Record<string, { count: number }>;
 };
 
-function fetchRecentPayments() {
-  return prisma.payment.findMany({
+async function fetchRecentPayments() {
+  const rows = await prisma.payment.findMany({
     take: 5,
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
       amountPaise: true,
-      currency: true,
       paymentStatus: true,
       paymentGateway: true,
       createdAt: true,
@@ -53,21 +53,22 @@ function fetchRecentPayments() {
       },
     },
   });
+  return rows.map(withSettlementCurrency);
 }
 
-function fetchRecentRefunds() {
-  return prisma.refund.findMany({
+async function fetchRecentRefunds() {
+  const rows = await prisma.refund.findMany({
     take: 5,
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
       amountPaise: true,
-      currency: true,
       status: true,
       paymentGateway: true,
       createdAt: true,
     },
   });
+  return rows.map(withSettlementCurrency);
 }
 
 /**

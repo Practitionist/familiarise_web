@@ -6,6 +6,7 @@
  */
 import fs from "fs";
 import path from "path";
+import { moneyResultExtensions } from "@/lib/prisma-extensions";
 
 const root = path.join(__dirname, "..", "..");
 const schema = fs.readFileSync(
@@ -37,6 +38,16 @@ const clientKey = (model: string) => model[0].toLowerCase() + model.slice(1);
 describe("#780 money-boundary extension drift", () => {
   it("finds BigInt columns in the schema at all", () => {
     expect(bigIntFields().length).toBeGreaterThanOrEqual(84);
+  });
+
+  it("maps no field that is not a BigInt column of its model", () => {
+    const columns = new Set(
+      bigIntFields().map(({ model, field }) => `${clientKey(model)}.${field}`),
+    );
+    const mapped = Object.entries(moneyResultExtensions).flatMap(
+      ([model, fields]) => Object.keys(fields).map((f) => `${model}.${f}`),
+    );
+    expect(mapped.filter((key) => !columns.has(key))).toEqual([]);
   });
 
   it("covers every BigInt column in the extension map", () => {
