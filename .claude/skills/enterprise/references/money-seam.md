@@ -43,6 +43,8 @@ An INVOICE-rail booking (or a `LICENSE × CHARGE_ORG` overage) accrues an `INVOI
 
 A `PurchaseOrder` gates an `OrganizationInvoice` by tracking `remainingAmountPaise`: an invoice cannot be issued against a purchase order whose remaining balance is insufficient, and each issued invoice decrements the balance in the same currency as the order. Both the manual invoice route and the monthly rollup draw through one CAS helper (`lib/payments/billing/purchase-order-draw.ts`); the rollup picks the oldest unexpired active order that covers the total and records an operator event when an organisation that requires a purchase order has none that covers it. An organisation with `requiresPO` gets a 409 `PO_REQUIRED` when it raises an invoice or signs a contract without one. This is a spending-cap mechanism layered on top of the INVOICE rail, not a fifth funding rail of its own.
 
+Whatever ends an invoice so its bookings are billed again goes through `releaseInvoiceBookings`: it also takes off each booking the overage base a member paid after issue, which only that invoice's credit note recorded.
+
 ## Domain verification and consent gates
 
 An organisation cannot fund bookings, or be billed for its members' overage, until its domain is verified and its billing consent is on record. Both checks are read at checkout time from the same transaction that decides the funding leg, so a booking cannot commit against an organisation whose verification lapsed between the page load and the checkout submit.
