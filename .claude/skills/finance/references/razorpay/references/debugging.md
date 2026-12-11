@@ -14,7 +14,7 @@ Production and staging troubleshooting runbooks for our Razorpay + RazorpayX int
 ### Checklist
 
 1. **Which event family is failing?**
-   - If `event` starts with `payout.` (`isPayoutEventName(body) === true`), `app/api/webhooks/razorpay/route.ts` tries `RAZORPAY_WEBHOOK_SECRET` (and `RAZORPAY_WEBHOOK_SECRET_PREVIOUS`) first, then falls back to `RAZORPAYX_WEBHOOK_SECRET`. Check that `RAZORPAYX_WEBHOOK_SECRET` matches the secret configured in **RazorpayX Dashboard → Settings → Webhooks**.
+   - If `event` starts with `payout.` (`isPayoutEventName(body) === true`), `app/api/webhooks/razorpay/route.ts` verifies it with `RAZORPAYX_WEBHOOK_SECRET` alone while live payouts are on; while they are off it tries `RAZORPAY_WEBHOOK_SECRET` (and `RAZORPAY_WEBHOOK_SECRET_PREVIOUS`) first. Check that `RAZORPAYX_WEBHOOK_SECRET` matches the secret configured in **RazorpayX Dashboard → Settings → Webhooks**.
    - If `event` is `payment.*`, `order.paid`, `refund.*`, or `payment.dispute.*`, **only** `RAZORPAY_WEBHOOK_SECRET` and `RAZORPAY_WEBHOOK_SECRET_PREVIOUS` are tried (`RAZORPAYX_WEBHOOK_SECRET` is never accepted for non-payout events).
 2. **Did someone recently rotate `RAZORPAY_WEBHOOK_SECRET`?**
    - Razorpay signs retried webhook events with the secret that was active **when the event originally fired**. Set `RAZORPAY_WEBHOOK_SECRET_PREVIOUS` to the old secret for 24 hours so in-flight retries verify cleanly (#1377).

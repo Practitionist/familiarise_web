@@ -13,6 +13,7 @@ import {
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import { PaymentError } from "@/lib/payments/core/types";
 import crypto from "crypto";
+import { z } from "zod";
 
 // ============================================
 // Types
@@ -303,6 +304,17 @@ export function summariseFundAccountValidation(
  * not answered in half a minute is not going to answer usefully.
  */
 const RAZORPAYX_REQUEST_TIMEOUT_MS = 30_000;
+/** A balance read runs before the batch, so it may not spend the run's time. */
+const BALANCE_READ_TIMEOUT_MS = 10_000;
+
+// Other accounts' rows are only named; ours is read in full.
+const bankingBalancesSchema = z.object({
+  items: z.array(z.object({ account_number: z.string() }).passthrough()),
+});
+const bankingBalanceSchema = z.object({
+  currency: z.literal("INR"),
+  available_amount: z.number().int().safe(),
+});
 
 // RazorpayX accepts an `X-Payout-Idempotency` value of 4-36 characters drawn
 // from letters, digits, hyphen, underscore and space, and rejects anything else
@@ -745,25 +757,31 @@ export class RazorpayPayoutsService {
   }
 
   /**
-   * #863 — current RazorpayX account balance in paise, or null when the
-   * response shape isn't what we expect. Used ONLY by the pre-batch balance
-   * preflight; a null is treated as "unknown" (fail-open) by the caller, so a
-   * shape mismatch or transient error never blocks payouts. The exact endpoint
-   * must be re-verified against the sandbox before ENABLE_LIVE_PAYOUTS flips.
+   * What our RazorpayX account can pay out now, in paise (`available_amount`: less any lien, plus any overdraft),
+   * or null when the read fails or does not list the account. The pre-batch preflight holds the batch on a null.
+   * https://razorpay.com/docs/api/x/account-validation/balance-fetch-api/
    */
   async getAccountBalance(): Promise<number | null> {
     try {
-      const res = await this.apiRequest<{
-        balance?: number;
-        balances?: Array<{ balance?: number }>;
-      }>("GET", `/accounts/${encodeURIComponent(this.config.accountNumber)}`);
-      if (typeof res.balance === "number") return res.balance;
-      const first = res.balances?.[0]?.balance;
-      return typeof first === "number" ? first : null;
+      const raw = await this.apiRequest<unknown>(
+        "GET",
+        "/banking_balances?count=100",
+        undefined,
+        undefined,
+        Date.now() + BALANCE_READ_TIMEOUT_MS,
+      );
+      const ours = bankingBalancesSchema
+        .parse(raw)
+        .items.find((b) => b.account_number === this.config.accountNumber);
+      if (!ours) {
+        throw new PaymentError(
+          "RazorpayX lists no balance for RAZORPAYX_ACCOUNT_NUMBER",
+          "RAZORPAYX_ACCOUNT_NOT_LISTED",
+          "RAZORPAY",
+        );
+      }
+      return bankingBalanceSchema.parse(ours).available_amount;
     } catch (error) {
-      // Genuinely unexpected (network/shape/auth) — the fail-open null return
-      // is a deliberate caller-side decision (assertPayoutBalance), not a
-      // claim that this failure is routine.
       reportSentryError(error, {
         subsystem: "payments",
         tags: { provider: "razorpay" },
@@ -992,22 +1010,56 @@ export class RazorpayPayoutsService {
 
 let razorpayPayoutsInstance: RazorpayPayoutsService | null = null;
 
+export const LIVE_SETTINGS_MISSING = "RAZORPAYX_LIVE_SETTINGS_MISSING";
+
+/** What live payouts run on; none of it may come from the collection settings. */
+const LIVE_PAYOUT_SETTINGS = [
+  "RAZORPAYX_KEY_ID",
+  "RAZORPAYX_KEY_SECRET",
+  "RAZORPAYX_ACCOUNT_NUMBER",
+  "RAZORPAYX_WEBHOOK_SECRET",
+] as const;
+
+/** The settings live payouts still need, by name; empty when complete, and while live payouts are off. */
+export function missingLivePayoutSettings(): string[] {
+  if (!ENABLE_LIVE_PAYOUTS) return [];
+  const missing: string[] = LIVE_PAYOUT_SETTINGS.filter(
+    (name) => !process.env[name]?.trim(),
+  );
+  // A live key answers only through the static-egress proxy (`apiRequest`).
+  if (
+    process.env.RAZORPAYX_KEY_ID?.startsWith("rzp_live_") &&
+    !process.env.RAZORPAYX_EGRESS_PROXY_URL?.trim()
+  ) {
+    missing.push("RAZORPAYX_EGRESS_PROXY_URL");
+  }
+  const webhookSecret = process.env.RAZORPAYX_WEBHOOK_SECRET?.trim();
+  if (
+    webhookSecret &&
+    webhookSecret === process.env.RAZORPAY_WEBHOOK_SECRET?.trim()
+  ) {
+    missing.push("RAZORPAYX_WEBHOOK_SECRET (same as RAZORPAY_WEBHOOK_SECRET)");
+  }
+  return missing;
+}
+
 /**
- * #1407 — the one place the RazorpayX API credential pair is resolved.
- * Disbursement and the two status pollers must authenticate as the same
- * merchant: the pollers read RAZORPAY_KEY_ID/RAZORPAY_SECRET directly, so on
- * an account whose X keys differ from the core checkout keys every payout
- * lookup 401s and every stuck payout is silently left stuck. Fallback order
- * matches the documented one in `.env.sample`.
+ * The one place the RazorpayX credential pair is resolved, so disbursement and the status pollers
+ * authenticate as the same merchant. The collection pair stands in only while live payouts are off.
  */
 export function resolveRazorpayXCredentials(): {
   keyId: string;
   keySecret: string;
 } {
+  const fallback = ENABLE_LIVE_PAYOUTS
+    ? { keyId: "", keySecret: "" }
+    : {
+        keyId: process.env.RAZORPAY_KEY_ID || "",
+        keySecret: process.env.RAZORPAY_SECRET || "",
+      };
   return {
-    keyId: process.env.RAZORPAYX_KEY_ID || process.env.RAZORPAY_KEY_ID || "",
-    keySecret:
-      process.env.RAZORPAYX_KEY_SECRET || process.env.RAZORPAY_SECRET || "",
+    keyId: process.env.RAZORPAYX_KEY_ID || fallback.keyId,
+    keySecret: process.env.RAZORPAYX_KEY_SECRET || fallback.keySecret,
   };
 }
 
@@ -1048,16 +1100,24 @@ export function getRazorpayPayoutsService(): RazorpayPayoutsService {
       /^rzp_test_/.test(keyId)
     ) {
       throw new PaymentError(
-        `${
-          process.env.RAZORPAYX_KEY_ID
-            ? "RAZORPAYX_KEY_ID"
-            : "RAZORPAYX_KEY_ID (unset — falling back to RAZORPAY_KEY_ID)"
-        } is set to a Razorpay TEST key (${keyId}) while ENABLE_LIVE_PAYOUTS=true. ` +
+        `RAZORPAYX_KEY_ID is set to a Razorpay TEST key (${keyId}) while ENABLE_LIVE_PAYOUTS=true. ` +
           "Live payouts cannot run against test mode: no bank account would ever " +
           "be debited while our ledger marks the payout COMPLETED. " +
           "Fix: set RAZORPAYX_KEY_ID and RAZORPAYX_KEY_SECRET to the RazorpayX LIVE keys, " +
           "or set ENABLE_LIVE_PAYOUTS=false to keep the disbursement freeze on.",
         "RAZORPAYX_TEST_KEYS_IN_LIVE_MODE",
+        "RAZORPAY",
+      );
+    }
+
+    const missing = missingLivePayoutSettings();
+    if (
+      missing.length > 0 &&
+      process.env.NEXT_PHASE !== "phase-production-build"
+    ) {
+      throw new PaymentError(
+        `Live payouts are on but not configured: ${missing.join(", ")}`,
+        LIVE_SETTINGS_MISSING,
         "RAZORPAY",
       );
     }
@@ -1091,6 +1151,10 @@ export function isRazorpayPayoutsConfigured(): boolean {
       error.code === "RAZORPAYX_TEST_KEYS_IN_LIVE_MODE"
     ) {
       throw error;
+    }
+    // The balance preflight pages an incomplete live configuration, once per payout run.
+    if (error instanceof PaymentError && error.code === LIVE_SETTINGS_MISSING) {
+      return false;
     }
     reportSentryError(error, {
       subsystem: "payments",
