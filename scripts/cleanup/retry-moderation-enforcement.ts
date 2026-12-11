@@ -115,6 +115,9 @@ const runFailures = createRunFailureReporter("moderation");
 
 const MAX_ATTEMPTS = REVOCATION_ATTEMPT_CAP;
 
+/** A claimed vendor erasure is not due again until a whole half-hourly run has passed it by. */
+const VENDOR_CLAIM_MS = 45 * 60_000;
+
 /** A seat or refund revocation is not started with less than this left before the run deadline. */
 const MIN_SEAT_REVOCATION_SLICE_MS = 5_000;
 
@@ -391,6 +394,7 @@ async function retryModerationEnforcementUnlocked(
     limit,
     settledRequestIds,
     streamReady,
+    runStartedAt + SWEEP_START_DEADLINE_MS,
   );
   await finalizeCompletedErasureRequests(settledRequestIds, limit);
   if (result.streamUnconfigured > 0) await reportStreamUnconfigured(result);
@@ -721,6 +725,7 @@ async function drainVendorErasureRetries(
   limit: number,
   settledRequestIds: Set<string>,
   streamReady: boolean,
+  runDeadlineMs: number,
 ): Promise<void> {
   if (!prisma.vendorErasureOutbox?.findMany) return;
   const now = new Date();
@@ -740,10 +745,17 @@ async function drainVendorErasureRetries(
       vendor: true,
       vendorRef: true,
       payload: true,
+      status: true,
       attempts: true,
+      nextRetryAt: true,
     },
-    // ACCOUNT is declared last, so a request's account row is reached after its other steps.
-    orderBy: [{ createdAt: "asc" }, { vendor: "asc" }],
+    // A claim moves a step behind the others, so one whose pass never ends cannot hold them up.
+    orderBy: [
+      { nextRetryAt: { sort: "asc", nulls: "first" } },
+      { createdAt: "asc" },
+      // ACCOUNT is declared last, so a request's account row is reached after its other steps.
+      { vendor: "asc" },
+    ],
     take: limit,
   });
   if (rows.length === 0) return;
@@ -756,6 +768,13 @@ async function drainVendorErasureRetries(
   } = await import("@/lib/compliance/erasure/scrub-user");
 
   for (const row of rows) {
+    if (Date.now() >= runDeadlineMs) return;
+    const { id, status, attempts, nextRetryAt: dueAt } = row;
+    const claimed = await prisma.vendorErasureOutbox.updateMany({
+      where: { id, status, attempts, nextRetryAt: dueAt },
+      data: { nextRetryAt: new Date(Date.now() + VENDOR_CLAIM_MS) },
+    });
+    if (claimed.count === 0) continue;
     const targetUserId = row.vendorRef;
     let outcome: VendorStepOutcome;
     try {

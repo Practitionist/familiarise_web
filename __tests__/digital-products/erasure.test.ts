@@ -4,13 +4,17 @@
 
 /** Erasure retires an erased creator's files and keeps only the buyer rows a Payment holds. */
 const mockKeys = new Set<string>();
-const r2Delete = jest.fn(async ({ key }: { key: string }) => {
+const deleteKey = async ({ key }: { key: string }) => {
   mockKeys.delete(key);
   return { success: true };
-});
+};
+const r2Delete = jest.fn(deleteKey);
+type ListArgs = { prefix: string; maxKeys: number; startAfter?: string };
 const r2List = jest.fn(
-  async ({ prefix, maxKeys }: { prefix: string; maxKeys: number }) => {
-    const found = [...mockKeys].filter((key) => key.startsWith(prefix));
+  async ({ prefix, maxKeys, startAfter = "" }: ListArgs) => {
+    const found = [...mockKeys]
+      .filter((key) => key.startsWith(prefix) && key > startAfter)
+      .sort((a, b) => (a < b ? -1 : 1));
     return {
       keys: found.slice(0, maxKeys),
       truncated: found.length > maxKeys,
@@ -18,8 +22,9 @@ const r2List = jest.fn(
   },
 );
 jest.mock("../../lib/storage/r2-client", () => ({
+  ...jest.requireActual("../../lib/storage/r2-client"),
   deleteR2Object: (opts: { key: string }) => r2Delete(opts),
-  listR2Keys: (opts: { prefix: string; maxKeys: number }) => r2List(opts),
+  listR2Keys: (opts: ListArgs) => r2List(opts),
 }));
 jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
@@ -93,6 +98,54 @@ it("empties a product past the first page of its listing in one call", async () 
   await expect(purge()).resolves.toEqual([]);
 
   expect(mockKeys.size).toBe(0);
+});
+
+it.each([["a refusal"], ["an error"]])(
+  "tries every other file when R2 answers %s for one, then reports it as owed",
+  async (how) => {
+    for (let i = 0; i < 600; i++) mockKeys.add(`products/p/l/${i}.pdf`);
+    const stuck = "products/p/l/0.pdf";
+    const remove = async ({ key }: { key: string }) => {
+      if (key === stuck) {
+        if (how === "an error") throw new Error("503");
+        return { success: false, error: "403" };
+      }
+      mockKeys.delete(key);
+      return { success: true };
+    };
+    r2Delete.mockImplementation(remove as never);
+    try {
+      await expect(purge()).resolves.toHaveLength(1);
+    } finally {
+      r2Delete.mockImplementation(deleteKey);
+    }
+
+    expect([...mockKeys]).toEqual([stuck]);
+  },
+);
+
+it("counts a bucket R2 says does not exist as holding no file", async () => {
+  const { listR2Keys } = jest.requireActual("../../lib/storage/r2-client");
+  for (const [name, value] of Object.entries({
+    R2_S3_ENDPOINT: "https://r2.test",
+    R2_BUCKET: "recordings",
+    R2_ACCESS_KEY_ID: "id",
+    R2_SECRET_ACCESS_KEY: "secret",
+  })) {
+    process.env[name] = value;
+  }
+  const fetched = jest.spyOn(globalThis, "fetch").mockImplementation(
+    async () =>
+      new Response("<Error><Code>NoSuchBucket</Code></Error>", {
+        status: 404,
+      }),
+  );
+  r2List.mockImplementationOnce(listR2Keys);
+
+  await expect(purge()).resolves.toEqual([]);
+
+  expect(fetched).toHaveBeenCalledTimes(1);
+  fetched.mockRestore();
 });
 
 it.each([
