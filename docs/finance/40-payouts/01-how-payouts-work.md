@@ -47,9 +47,13 @@ A payout can be cancelled only while PENDING, and cancelling returns its earning
 
 ## Changing a payout account
 
-When an expert or an organisation makes a new account the default, the platform emails the payee a notice with a link to a confirm page. The new account cannot be paid for 48 hours. If the change was not the payee's, the payee can freeze payouts from that page, and only a platform administrator can lift the freeze. A payee's very first account is exempt, but only while no money has accrued. Each payout records the account it was created for and is sent only there, so changing the default afterwards does not redirect an existing payout. For an organisation, a payout whose account changed after it was created is failed and its earnings are batched again.
+Every time an expert or an organisation submits payout details, payouts to those details wait 48 hours and the owner is emailed a notice with a link to a confirm page. This covers a new account, a replacement, a reverse penny drop and the details the payee already uses, for a UPI id as much as for a bank account. The platform keeps only the last four digits of an account number, so a submission can never be shown to match the account it replaces. Making a saved account the default waits 48 hours as well, including when deleting the default moves it to another account. Only a payee's first account is exempt, and only while no money is owed to them. The forms state the wait before the payee submits.
 
-**The rule the owner decided on 11 December 2026 (planned for the organisation route; issue #3366).** Every submission of payout bank details waits 48 hours before that account can be paid, with the notice and the freeze link, except a payee's first account while no money is owed to them. Today the expert path already waits whenever an account becomes the default. The organisation route (`app/api/organizations/[orgId]/payout-account/route.ts`) decides itself whether a submission is a change and waits only then, which the planned change replaces with an unconditional wait ([decision record](../../decisions/2026-12-11-payout-bank-details-wait-48-hours.md)).
+For example, an expert whose account ends in 3333 enters a second account at the same branch that also ends in 3333. The two have different RazorpayX fund accounts, so they are two rows, the reverse penny drop answers with the second one, and the second one waits. If the expert enters the first account again, RazorpayX returns the fund account it already has, so the first row is updated in place and waits again.
+
+If the change was not the payee's, the payee can freeze payouts from the confirm page, and only a platform administrator can lift the freeze. Each payout records the account it was created for and is sent only there, so changing the default afterwards does not redirect an existing payout. On both rails, a payout whose account was submitted again after the payout was created is not sent: it fails, and its earnings go into a batch after the wait.
+
+The owner's decision is in the [payout details record](../../decisions/2026-12-11-payout-bank-details-wait-48-hours.md).
 
 ## What switches live disbursement
 
@@ -57,21 +61,21 @@ Whether real money leaves is controlled by the `ENABLE_LIVE_PAYOUTS` flag (`lib/
 
 ## Rules and their enforcers
 
-| Rule                                                                           | Enforcer                                                                                                             | Test                                                        | Repair                                           |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------ |
-| A batched earning always points at a payout                                    | `consultant_earnings_batched_has_payout` and `org_earnings_batched_has_payout` in `prisma/sql/check-constraints.sql` | none (database constraint)                                  | None needed; the write is refused                |
-| A payout moves status only from the expected prior status                      | Conditional `updateMany` in the payout service (CAS in WHERE)                                                        | `__tests__/enterprise/payout-approval-cas.test.ts`          | Re-read the row and retry                        |
-| An uncertain gateway answer never fails a payout                               | `classifyGatewaySubmissionError` and `classifyPayoutStatusRead` in `lib/payments/payouts/shared-lifecycle.ts`        | `__tests__/enterprise/process-payouts-false-failed.test.ts` | The stuck-payout job asks RazorpayX by reference |
-| A changed payout account waits 48 hours before it can be paid                  | `payoutAccountHold` (`PAYOUT_ACCOUNT_COOLING_OFF`) in `lib/payments/payouts/payout-requirements.ts`                  | `__tests__/enterprise/payout-eligibility-reason.test.ts`    | None needed; the hold expires by itself          |
-| A frozen payout account (by the payee, or by a returned payout) cannot be paid | `payoutAccountHold` (`PAYOUT_ACCOUNT_FROZEN`) in `lib/payments/payouts/payout-requirements.ts`                       | `__tests__/enterprise/payout-eligibility-reason.test.ts`    | An administrator lifts the freeze                |
-| Disbursement waits behind the live flag                                        | `ENABLE_LIVE_PAYOUTS` checked in `processApprovedPayouts` and `processOrgPayout`                                     | `__tests__/payments/process-payouts-flag-off.test.ts`       | Turn the flag on at go-live                      |
+| Rule                                                                           | Enforcer                                                                                                                  | Test                                                        | Repair                                           |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------ |
+| A batched earning always points at a payout                                    | `consultant_earnings_batched_has_payout` and `org_earnings_batched_has_payout` in `prisma/sql/check-constraints.sql`      | none (database constraint)                                  | None needed; the write is refused                |
+| A payout moves status only from the expected prior status                      | Conditional `updateMany` in the payout service (CAS in WHERE)                                                             | `__tests__/enterprise/payout-approval-cas.test.ts`          | Re-read the row and retry                        |
+| An uncertain gateway answer never fails a payout                               | `classifyGatewaySubmissionError` and `classifyPayoutStatusRead` in `lib/payments/payouts/shared-lifecycle.ts`             | `__tests__/enterprise/process-payouts-false-failed.test.ts` | The stuck-payout job asks RazorpayX by reference |
+| Submitted payout details wait 48 hours before they can be paid                 | `saveExpertPayoutAccount` and the organisation `PUT` stamp it; `payoutAccountHold` (`PAYOUT_ACCOUNT_COOLING_OFF`) refuses | `__tests__/db/payout-account-submission.db.test.ts`         | None needed; the hold expires by itself          |
+| A frozen payout account (by the payee, or by a returned payout) cannot be paid | `payoutAccountHold` (`PAYOUT_ACCOUNT_FROZEN`) in `lib/payments/payouts/payout-requirements.ts`                            | `__tests__/enterprise/payout-eligibility-reason.test.ts`    | An administrator lifts the freeze                |
+| Disbursement waits behind the live flag                                        | `ENABLE_LIVE_PAYOUTS` checked in `processApprovedPayouts` and `processOrgPayout`                                          | `__tests__/payments/process-payouts-flag-off.test.ts`       | Turn the flag on at go-live                      |
 
 ## Where in code
 
 - `lib/payments/payouts/payout-service.ts` — the consultant rail.
 - `lib/payments/payouts/org-payout-service.ts` — the organisation rail.
 - `lib/payments/payouts/scheduled-runs.ts` — `runCreatePayoutBatches` and `runProcessPayouts`, the two ticker entry points.
-- `lib/payments/payouts/payout-account-change.ts` — the cooling-off and freeze links.
+- `lib/payments/payouts/payout-account-change.ts` — saving an expert's submitted account, the cooling-off and the freeze links.
 - `lib/payments/payouts/constants.ts` — `PAYOUT_CONSTANTS`.
 
 ## Related

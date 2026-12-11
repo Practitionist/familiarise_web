@@ -1,13 +1,13 @@
 /**
- * The bank-change guard on payout destinations: a new default account waits
- * out a cooling-off before mint pays it, the payee is emailed a freeze link,
- * and a freeze the payee placed carries over to whatever account becomes default.
+ * The bank-change guard on payout destinations: every submission of payout
+ * details and every change of default waits out a cooling-off before a payout,
+ * the payee is emailed a freeze link, and a freeze the payee placed carries over.
  */
 
 import { sendSecurityNoticeEmail } from "@/lib/email/senders/security";
-import type { PrismaLike, Tx } from "@/lib/prisma";
+import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
-import { EarningStatus } from "@prisma/client";
+import { EarningStatus, type Prisma } from "@prisma/client";
 import { PAYOUT_ACCOUNT_COOLING_OFF_MS } from "./payout-requirements";
 
 /** Earnings the payee is still owed: a new destination for them needs the cooling-off. */
@@ -35,8 +35,8 @@ export async function lockExpertPayoutDefault(
 }
 
 /**
- * Stamps for `accountId` becoming the consultant's default. Only a payee's first
- * account, added before any money accrued, skips cooling-off: nothing is at risk yet.
+ * Stamps for `accountId` becoming the expert's default, or for newly submitted details
+ * (null). Only a payee's first account, added before any money accrued, skips cooling-off.
  */
 export async function consultantDefaultSwitchStamp(
   db: PrismaLike,
@@ -73,6 +73,88 @@ export async function consultantDefaultSwitchStamp(
         }),
     ...(frozenAt ? { payoutsFrozenAt: frozenAt } : {}),
   };
+}
+
+interface ExpertAccountSubmission {
+  expertProfileId: string;
+  payeeUserId: string;
+  details: Omit<
+    Prisma.PayoutAccountUncheckedCreateInput,
+    | "expertProfileId"
+    | "isVerified"
+    | "isDefault"
+    | "payoutsAllowedFromAt"
+    | "payoutsFrozenAt"
+  > & { razorpayFundAccId: string };
+  /** The bank's answer: confirmed, refused, or null when it has not answered. */
+  verified: boolean | null;
+  /** True when the account also takes the default slot from an unverified default. */
+  replacesUnverifiedDefault: boolean;
+}
+
+/**
+ * Saves payout details an expert submitted and tells them. The RazorpayX fund account is
+ * the account's identity: details it already holds update that row, which waits again.
+ */
+export async function saveExpertPayoutAccount(
+  submission: ExpertAccountSubmission,
+): Promise<string> {
+  const { expertProfileId, details, verified } = submission;
+  const validationId = details.fundAccountValidationId ?? null;
+  const { id, submitted } = await prisma.$transaction(async (tx) => {
+    await lockExpertPayoutDefault(tx, expertProfileId);
+    const saved = await tx.payoutAccount.findUnique({
+      where: { razorpayFundAccId: details.razorpayFundAccId, expertProfileId },
+      select: { id: true, fundAccountValidationId: true },
+    });
+    // The other settle of this validation already saved it: not a new submission.
+    if (saved && validationId && saved.fundAccountValidationId === validationId)
+      return { id: saved.id, submitted: false };
+
+    const stamp = await consultantDefaultSwitchStamp(tx, expertProfileId, null);
+    const accounts = await tx.payoutAccount.findMany({
+      where: { expertProfileId },
+      select: { isDefault: true, isVerified: true },
+    });
+    const takesDefault = submission.replacesUnverifiedDefault
+      ? !accounts.some((a) => a.isDefault && a.isVerified)
+      : accounts.length === 0;
+    if (takesDefault) {
+      await tx.payoutAccount.updateMany({
+        where: { expertProfileId, isDefault: true },
+        data: { isDefault: false },
+      });
+    }
+    const row = saved
+      ? await tx.payoutAccount.update({
+          where: { id: saved.id },
+          data: {
+            ...stamp,
+            ...(verified === null ? {} : { isVerified: verified }),
+            ...(validationId ? { fundAccountValidationId: validationId } : {}),
+            ...(takesDefault ? { isDefault: true } : {}),
+          },
+          select: { id: true },
+        })
+      : await tx.payoutAccount.create({
+          data: {
+            ...details,
+            ...stamp,
+            expertProfileId,
+            isVerified: verified ?? false,
+            isDefault: takesDefault,
+          },
+          select: { id: true },
+        });
+    return { id: row.id, submitted: true };
+  });
+  if (submitted) {
+    await emailPayoutAccountChanged(
+      [submission.payeeUserId],
+      consultantPayoutFreezeUrl(),
+    );
+  }
+  return id;
 }
 
 /** True when an org adding its first payout account already has money accruing. */
