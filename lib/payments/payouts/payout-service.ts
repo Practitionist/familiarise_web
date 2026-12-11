@@ -1843,7 +1843,10 @@ async function processSinglePayout(
             include: APPROVED_PAYOUT_INCLUDE,
           });
           const account = current ? payableDestination(current) : null;
-          if (!account) return { kind: "refused" };
+          // Details submitted again since mint make an approved payout wait too: its earnings return to the next batch.
+          if (!account || payoutAccountHold(account) !== null) {
+            return { kind: "refused" };
+          }
           await lockMemberOveragesForSend(tx, {
             earnings: { some: { payoutId: payout.id } },
           });

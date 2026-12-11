@@ -68,7 +68,7 @@ To guarantee zero-loss payout account onboarding:
    - Returns `{ validationId: "fav_...", upiIntent }` with UPI app links and QR code (RazorpayX refunds the ₹1.00 **automatically in real time / instantly** per `reverse-penny-drop.md`).
 2. **Path A — Interactive Client Poll (`settleReversePennyDrop(expertProfileId, validationId)`)**:
    - Polls `GET /v1/fund_accounts/validations/:fav_id` and verifies `validation.referenceId === expertProfileId` (`404 RPD_NOT_YOURS` on mismatch).
-   - Acquires short-lived Redis mutex `rpd:settle:<validationId>` (30s TTL), creates RazorpayX Contact + FundAccount (`fa_...`), and writes the verified `PayoutAccount` row in Postgres.
+   - Acquires short-lived Redis mutex `rpd:settle:<validationId>` (30s TTL), creates RazorpayX Contact + FundAccount (`fa_...`), and saves the verified `PayoutAccount` row through `saveExpertPayoutAccount`, which finds an existing row by fund account id only (never last four + IFSC) and starts the 48-hour wait.
 3. **Path B — Server-Side Webhook Completion (`fund_account.validation.completed` / `fund_account.validation.failed`)**:
    - Verified at `POST /api/webhooks/razorpay` via `isPayoutEventName(body)` (`event.startsWith("fund_account.")`) under `RAZORPAYX_WEBHOOK_SECRET` (or `RAZORPAY_WEBHOOK_SECRET`), deduplicated on `${eventType}:${entityId}:${x-razorpay-event-id | sha256(rawBody).slice(0, 16)}`.
    - Normalizes both standard penny-drop (`results`) and RPD (`validation_results`) payloads through `summariseFundAccountValidation` (`lib/payments/payouts/razorpay-payouts.ts`), requiring `eventType === "fund_account.validation.completed"` **and** explicit `accountStatus === "valid"` (`account_status === "active"`).
