@@ -1262,6 +1262,46 @@ describe("a vendor erasure pass that outlasts the run", () => {
     expect(vendorOutboxUpdate).not.toHaveBeenCalledWith(claimOf("next"));
   });
 
+  it.each([["an action row"], ["the Stream drain"]])(
+    "starts its oldest step even when %s uses up the start budget",
+    async (slow) => {
+      const started = Date.now();
+      const useUpTheBudget = async () => {
+        jest.spyOn(Date, "now").mockReturnValue(started + 60_000);
+        return null;
+      };
+      if (slow === "an action row") {
+        findMany.mockResolvedValueOnce([failedBan()]);
+        enforce.mockImplementationOnce(useUpTheBudget);
+      } else {
+        outboxFindMany.mockResolvedValueOnce([
+          {
+            id: "revoke-1",
+            kind: "COLLAB_REVOKE",
+            erasureRequestId: null,
+            userId: "u9",
+            counterpartUserId: null,
+            planType: "WEBINAR",
+            planId: "wp-9",
+            attempts: 0,
+            nextRetryAt: null,
+            createdAt: new Date(),
+            erasureRequest: null,
+          },
+        ]);
+        redrive.mockImplementationOnce(useUpTheBudget);
+      }
+
+      await retryModerationEnforcement();
+
+      expect(Date.now()).toBe(started + 60_000);
+      expect(mockRedriveStoredFiles.mock.calls.map(([, id]) => id)).toEqual([
+        "u-large",
+      ]);
+      expect(vendorOutboxUpdate).not.toHaveBeenCalledWith(claimOf("next"));
+    },
+  );
+
   it("skips a step another attempt claimed first", async () => {
     vendorOutboxUpdate.mockResolvedValueOnce({ count: 0 });
 

@@ -270,6 +270,7 @@ async function generateSubscriptionInvoices(
             data: {
               billingAccountId: sub.billingAccountId,
               organizationId: sub.contract.organization.id,
+              contractId: sub.contractId,
               purchaseOrderId,
               invoiceNumber,
               fiscalYear,

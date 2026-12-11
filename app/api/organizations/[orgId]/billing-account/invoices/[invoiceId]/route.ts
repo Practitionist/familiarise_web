@@ -181,7 +181,7 @@ export async function PATCH(
       ) {
         throw Object.assign(
           new Error(
-            "A later licence period has started, so cancelling this draft would leave its period unbilled. Contact Familiarise support.",
+            "This draft can't be cancelled: a later licence period has started or its contract has been replaced, so its period would not be billed again. Contact Familiarise support.",
           ),
           { httpStatus: 409 },
         );
