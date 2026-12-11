@@ -151,7 +151,7 @@ describe("the persona constraints", () => {
 
   // A cascaded delete queues its RESTRICT checks to the end of the outer
   // statement, so the account delete holds whichever user link fires first.
-  it.each(["Membership_userId_fkey", "ConsulteeProfile_userId_fkey"])(
+  it.each(["Membership_userId_fkey", "LearnerProfile_userId_fkey"])(
     "deletes the account when %s is recreated to fire last",
     async (constraint) => {
       await expect(

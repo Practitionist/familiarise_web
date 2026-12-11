@@ -11,7 +11,7 @@
 **Setup:** run after 03–07 and 08-a/08-b. Collect every refund on a QA payment:
 
 ```sql
-SELECT r."dedupeKey", r.status, r."amountPaise", r."paymentId", r."createdAt", p.amount, p."appointmentId"
+SELECT r."dedupeKey", r.status, r."amountPaise", r."paymentId", r."createdAt", p."amountPaise", p."appointmentId"
 FROM "Refund" r JOIN "Payment" p ON p.id = r."paymentId"
 WHERE p."userId" IN (:b1, :b2, :b3, :b4, :dr, :il) AND r."createdAt" > :runStart
 ORDER BY r."createdAt";
@@ -45,11 +45,11 @@ A `FAILED` row may have a null key (a failed reservation gives up its key to the
 
 ```sql
 -- refunds never exceed the charge
-SELECT p.id, p.amount, sum(r."amountPaise") AS refunded
+SELECT p.id, p."amountPaise", sum(r."amountPaise") AS refunded
 FROM "Payment" p JOIN "Refund" r ON r."paymentId" = p.id AND r.status IN ('PENDING','SUCCEEDED')
-WHERE p."userId" IN (:buyers) GROUP BY p.id, p.amount HAVING sum(r."amountPaise") > p.amount;
+WHERE p."userId" IN (:buyers) GROUP BY p.id, p."amountPaise" HAVING sum(r."amountPaise") > p."amountPaise";
 -- no refund on a zero payment
-SELECT r.id FROM "Refund" r JOIN "Payment" p ON p.id = r."paymentId" WHERE p.amount = 0 AND r."amountPaise" > 0 AND p."userId" IN (:buyers);
+SELECT r.id FROM "Refund" r JOIN "Payment" p ON p.id = r."paymentId" WHERE p."amountPaise" = 0 AND r."amountPaise" > 0 AND p."userId" IN (:buyers);
 -- one journal per settled refund
 SELECT r.id, count(t.id) FROM "Refund" r LEFT JOIN "LedgerTransaction" t ON t."idempotencyKey" = 'refund:' || r."refundId"
 WHERE r.status = 'SUCCEEDED' AND r."paymentId" IN (:qaPayments) GROUP BY r.id HAVING count(t.id) <> 1;
@@ -161,7 +161,7 @@ WHERE i."paymentId" IN (:p31, :p32);
 **Steps:** for each buyer open `/dashboard/consultee/[consulteeId]/payments` (the segment is the consultee profile id; record if a user id also works). Read the Needs you band, History (default range, "Last 30 days", "Last 90 days") and Credits. Open each row's detail (`…/payments/[paymentId]`). Compare with:
 
 ```sql
-SELECT p.id, p.amount, p."paymentStatus", p."createdAt", p."capturedAt", p.description,
+SELECT p.id, p."amountPaise", p."paymentStatus", p."createdAt", p."capturedAt", p.description,
        (SELECT json_agg(json_build_object('amt', r."amountPaise", 'st', r.status, 'at', r."createdAt")) FROM "Refund" r WHERE r."paymentId" = p.id) AS refunds
 FROM "Payment" p WHERE p."userId" = :uid AND p."deletedAt" IS NULL ORDER BY p."createdAt" DESC;
 ```
@@ -192,8 +192,8 @@ FROM "Payment" p WHERE p."userId" = :uid AND p."deletedAt" IS NULL ORDER BY p."c
 
 ```sql
 SELECT e.status, count(*), sum(e."grossAmountPaise") gross, sum(e."platformFeePaise") fee,
-       sum(e."consultantSharePaise") share, sum(e."refundedSharePaise") refunded, min(e."holdUntil"), max(e."holdUntil")
-FROM "ConsultantEarnings" e WHERE e."consultantProfileId" = :h1 GROUP BY e.status;
+       sum(e."expertSharePaise") share, sum(e."refundedSharePaise") refunded, min(e."holdUntil"), max(e."holdUntil")
+FROM "ExpertEarnings" e WHERE e."expertProfileId" = :h1 GROUP BY e.status;
 ```
 
 **Expect:** lifetime gross, fee and net equal the SQL sums (net of refunds where the page says "less refunds"); the "Clears after your sessions and the hold" bucket = `PENDING`/`HELD` rows; "Cleared, less refunds, waiting for a payout" = `READY` minus refunds; the next release date = the earliest `holdUntil` in IST. The free booking adds nothing; the org-funded one counts like a card booking. Export the FY CSV and check its totals match.

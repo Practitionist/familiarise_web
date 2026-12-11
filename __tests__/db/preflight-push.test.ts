@@ -46,25 +46,25 @@ DROP INDEX "ConsultantReview_consultantProfileId_consulteeProfileId_key";
 ALTER TABLE "AppointmentFeedback" DROP COLUMN "appointmentOccurrenceId";
 
 -- AlterTable
-ALTER TABLE "ConsultantReview" DROP COLUMN "isAnonymous";
+ALTER TABLE "ExpertReview" DROP COLUMN "isAnonymous";
 
 -- CreateIndex
 CREATE UNIQUE INDEX "AppointmentFeedback_appointmentId_userId_key" ON "AppointmentFeedback"("appointmentId", "userId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "ConsultantReview_appointmentId_consulteeProfileId_key" ON "ConsultantReview"("appointmentId", "consulteeProfileId");
+CREATE UNIQUE INDEX "ConsultantReview_appointmentId_consulteeProfileId_key" ON "ExpertReview"("appointmentId", "learnerProfileId");
 `;
 
 /** A genuinely additive plan — the shape every step of this train produces. */
 const ADDITIVE_PLAN = `
 -- AlterTable
-ALTER TABLE "ConsultantReview" ADD COLUMN "track" "ReviewTrack";
+ALTER TABLE "ExpertReview" ADD COLUMN "track" "ReviewTrack";
 
 -- CreateTable
-CREATE TABLE "ConsultantReviewRevision" ("id" TEXT NOT NULL, CONSTRAINT "ConsultantReviewRevision_pkey" PRIMARY KEY ("id"));
+CREATE TABLE "ExpertReviewRevision" ("id" TEXT NOT NULL, CONSTRAINT "ExpertReviewRevision_pkey" PRIMARY KEY ("id"));
 
 -- CreateIndex
-CREATE INDEX "ConsultantReview_createdAt_idx" ON "ConsultantReview"("createdAt");
+CREATE INDEX "ConsultantReview_createdAt_idx" ON "ExpertReview"("createdAt");
 `;
 
 describe("db:push preflight", () => {
@@ -111,7 +111,7 @@ describe("db:push preflight", () => {
     // `_fkey` suffix is a convention and not a rule. The operation marker Prisma
     // writes above the statement is the part that names what is happening.
     const found = findDestructive(
-      `-- DropForeignKey\nALTER TABLE "ConsultantReviewRevision" DROP CONSTRAINT "revision_editor_ref";`,
+      `-- DropForeignKey\nALTER TABLE "ExpertReviewRevision" DROP CONSTRAINT "revision_editor_ref";`,
     );
     expect(found).toHaveLength(1);
     expect(found[0].label).toBe("DROP a foreign key");
@@ -119,7 +119,7 @@ describe("db:push preflight", () => {
 
   it("keeps the suffix fallback for a plan that arrives without markers", () => {
     const found = findDestructive(
-      `ALTER TABLE "ConsultantReview" DROP CONSTRAINT "ConsultantReview_excludedByUserId_fkey";`,
+      `ALTER TABLE "ExpertReview" DROP CONSTRAINT "ConsultantReview_excludedByUserId_fkey";`,
     );
     expect(found.map((f) => f.label)).toEqual(["DROP a foreign key"]);
   });
@@ -144,10 +144,10 @@ describe("the allowlist match", () => {
     // allowlist entry, copied from the script output, always does. The first
     // real entry (#1542's FK swap) was refused on exactly this mismatch.
     const planned = planStatements(
-      '-- DropForeignKey\nALTER TABLE "ConsultantReviewRevision" DROP CONSTRAINT "ConsultantReviewRevision_reviewId_fkey";\n',
+      '-- DropForeignKey\nALTER TABLE "ExpertReviewRevision" DROP CONSTRAINT "ExpertReviewRevision_reviewId_fkey";\n',
     )[0];
     const entry =
-      'ALTER TABLE "ConsultantReviewRevision"\n  DROP CONSTRAINT "ConsultantReviewRevision_reviewId_fkey";';
+      'ALTER TABLE "ExpertReviewRevision"\n  DROP CONSTRAINT "ExpertReviewRevision_reviewId_fkey";';
     expect(normalise(entry)).toBe(normalise(planned));
   });
 });
@@ -165,7 +165,7 @@ describe("sidecar-owned unique indexes", () => {
   it("does not treat schema-declared indexes from a one-off rollout file as sidecar-owned", () => {
     const dir = path.join(process.cwd(), "prisma/sql");
     const cursorIndexes = [
-      "organizations_lastAccrualRollupAt_id_idx",
+      "Organization_lastAccrualRollupAt_id_idx",
       "Payment_paymentStatus_lastReconciledAt_id_idx",
       "Refund_status_lastReconciledAt_id_idx",
       "WalletTopUp_status_lastReconciledAt_id_idx",
@@ -200,12 +200,12 @@ describe("sidecar-owned unique indexes", () => {
       "utf8",
     );
     const create = sql.match(
-      /CREATE UNIQUE INDEX IF NOT EXISTS "consultant_earnings_occurrence_key"\s+ON "ConsultantEarnings" \(([^)]*)\)\s+NULLS NOT DISTINCT;/,
+      /CREATE UNIQUE INDEX IF NOT EXISTS "consultant_earnings_occurrence_key"\s+ON "ExpertEarnings" \(([^)]*)\)\s+NULLS NOT DISTINCT;/,
     );
     expect(create).not.toBeNull();
     expect(create![1].split(",").map((c) => c.trim())).toEqual([
       '"paymentId"',
-      '"consultantProfileId"',
+      '"expertProfileId"',
       '"role"',
       '"cycleOrdinal"',
     ]);

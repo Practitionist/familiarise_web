@@ -30,7 +30,7 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 **Expect:**
 
 - UI: "Offering published" toast; redirect to the Sell page; the card shows ₹500 and 60 min (or "1 hour"). No raw enum (`SCHEDULED`, `PUBLISHED`) on the card.
-- DB: `SELECT id, title, price, "durationInHours", status, "organizationId", "archivedAt" FROM "ConsultationPlan" WHERE title LIKE 'qa-S-08%'` → `price = 50000` (the column is paise; the editor edits rupees and the adapter divides by 100), `durationInHours = 1`, `organizationId` NULL.
+- DB: `SELECT id, title, "pricePaise", "durationInHours", status, "organizationId", "archivedAt" FROM "ConsultationPlan" WHERE title LIKE 'qa-S-08%'` → `price = 50000` (the column is paise; the editor edits rupees and the adapter divides by 100), `durationInHours = 1`, `organizationId` NULL.
 - Explore: the plan is offered with ₹500; Book Now lists 60-min starts inside F-AV1 only.
 
 **Probe further:** try Duration 0.75 before publishing: the field or the server must refuse (30-minute steps). Quote the message. Try price −1 and 0.5. Does the preview link ("Preview public page") work for a draft?
@@ -72,7 +72,7 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 
 **Why it matters:** the main subscription for 04 and the free-trial plan for 07.
 
-**Setup:** read the platform trial floor: `SELECT "minTrialPriceInPaise" FROM "PlatformPricingConfig" WHERE id = 'singleton';`. If it's above 0, a free trial is refused with 400 "Trial price must be at least ₹X": record it, enter the floor (in rupees) as the trial price in step 3 so the plan still publishes for 04, expect `trialPriceInPaise` to equal the floor, and tell 07 that only its free-trial cases are BLOCKED (they depend on a 0 floor).
+**Setup:** read the platform trial floor: `SELECT "minTrialPricePaise" FROM "PlatformPricingConfig" WHERE id = 'singleton';`. If it's above 0, a free trial is refused with 400 "Trial price must be at least ₹X": record it, enter the floor (in rupees) as the trial price in step 3 so the plan still publishes for 04, expect `trialPricePaise` to equal the floor, and tell 07 that only its free-trial cases are BLOCKED (they depend on a 0 floor).
 
 **Steps:**
 
@@ -183,7 +183,7 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 
 **Steps:**
 
-1. SQL: `SELECT id, title, price, "durationInHours", status, "organizationId" FROM "ConsultationPlan" WHERE "consultantProfileId" = :oxCid AND "archivedAt" IS NULL;`
+1. SQL: `SELECT id, title, "pricePaise", "durationInHours", status, "organizationId" FROM "ConsultationPlan" WHERE "expertProfileId" = :oxCid AND "archivedAt" IS NULL;`
 2. If a published 60-min priced plan with `organizationId` = LearnPro exists, use it and stop here.
 3. Otherwise, as OX create "qa-S-16 LearnPro call 60", price 800, duration 1, Publish. Then ask the owner to approve: `UPDATE "ConsultationPlan" SET "organizationId" = :learnProOrgId WHERE id = :planId RETURNING id, "organizationId";` (reason: org-hosted plans can only be seeded).
 4. As OX open the plan's edit page and try to archive it.

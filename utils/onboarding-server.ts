@@ -357,7 +357,7 @@ export async function addConsultantIdentity(
       async (tx) => {
         // The user-row lock serialises two tabs adding at once; the loser then
         // sees the winner's committed profile and is refused.
-        await tx.$executeRaw`SELECT 1 FROM users WHERE "id" = ${userId} FOR UPDATE`;
+        await tx.$executeRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
         const already = await tx.expertProfile.findUnique({
           where: { userId },
           select: { id: true },

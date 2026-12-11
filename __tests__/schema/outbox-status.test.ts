@@ -5,14 +5,14 @@ const read = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
 const schema = read("prisma/schema.prisma");
 const sidecar = read("prisma/sql/check-constraints.sql");
 
-/** Model name, mapped table and the constraint that refuses a RETRY row without a due time. */
+/** Model name, table and the constraint that refuses a RETRY row without a due time. */
 const OUTBOXES = [
-  ["WebhookOutbox", "OutboundWebhookDelivery", "outbound_webhook"],
-  ["EmailOutbox", "FailedEmail", "failed_email"],
-  ["EmailBatchOutbox", "FailedEmailBatch", "failed_email_batch"],
+  ["WebhookOutbox", "WebhookOutbox", "outbound_webhook"],
+  ["EmailOutbox", "EmailOutbox", "failed_email"],
+  ["EmailBatchOutbox", "EmailBatchOutbox", "failed_email_batch"],
   ["NotificationOutbox", "NotificationOutbox", "notification_outbox"],
-  ["StreamRevocationOutbox", "StreamRevocationRetry", "stream_revocation"],
-  ["VendorErasureOutbox", "VendorErasureRetry", "vendor_erasure"],
+  ["StreamRevocationOutbox", "StreamRevocationOutbox", "stream_revocation"],
+  ["VendorErasureOutbox", "VendorErasureOutbox", "vendor_erasure"],
 ] as const;
 
 function block(kind: "model" | "enum", name: string): string {

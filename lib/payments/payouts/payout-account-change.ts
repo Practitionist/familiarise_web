@@ -31,7 +31,7 @@ export async function lockExpertPayoutDefault(
   tx: Tx,
   expertProfileId: string,
 ): Promise<void> {
-  await tx.$executeRaw`SELECT 1 FROM "ConsultantProfile" WHERE id = ${expertProfileId} FOR UPDATE`;
+  await tx.$executeRaw`SELECT 1 FROM "ExpertProfile" WHERE id = ${expertProfileId} FOR UPDATE`;
 }
 
 /**

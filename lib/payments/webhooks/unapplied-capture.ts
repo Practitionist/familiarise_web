@@ -69,7 +69,7 @@ export async function materialiseParkedCaptures(
       NULLIF(e."context"->>'orderId', ''), (e."context"->>'paymentId')::uuid,
       (e."context"->>'reason')::"ParkedCaptureReason", e."context"->>'currency',
       (e."context"->>'amount')::bigint, e."createdAt", now()
-    FROM "system_events" e
+    FROM "SystemEvent" e
     WHERE e."correlationId" IN (${Prisma.join(keys)}) AND e."context"->>'reason' IS NOT NULL
     ORDER BY e."correlationId", e."createdAt"
     ON CONFLICT ("gatewayPaymentId") DO NOTHING`;

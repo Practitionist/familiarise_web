@@ -15,7 +15,7 @@ Fixtures: **T-1** = B4's free trial (TR-01, Tue D+8 09:00 IST). **T-2** = a free
 1. As B4 open T-1 → **Reschedule** (`/dashboard/consultee/[B4 uid]/appointments/[aid]/reschedule`). The page shows the zone switch and the light single-time picker (`SingleTimePicker`, buyer audience: a month, then the day's free 30-min times, 24-h lead; taken times behind "Show N taken times").
 2. Pick Thu D+10 10:00 IST (free, published). Submit.
 
-**Expect:** `RescheduleRequest` `AUTO_ACCEPTED` (`initiatorRole = 'CONSULTEE'`); the **same** occurrence id now at Thu D+10 04:30Z; `Trial.status` still `SCHEDULED`; payment untouched; the other party (H1) is notified through the outbox (`appointment-rescheduled` family naming the trial's parties) and B4, who moved it, is not.
+**Expect:** `RescheduleRequest` `AUTO_ACCEPTED` (`initiatorRole = 'LEARNER'`); the **same** occurrence id now at Thu D+10 04:30Z; `Trial.status` still `SCHEDULED`; payment untouched; the other party (H1) is notified through the outbox (`appointment-rescheduled` family naming the trial's parties) and B4, who moved it, is not.
 
 **Cross-check:** B4 and H1 appointments; H1's grid moved the block; reminders re-timed.
 
@@ -191,6 +191,6 @@ Fixtures: **T-1** = B4's free trial (TR-01, Tue D+8 09:00 IST). **T-2** = a free
 **Steps:**
 
 1. As H1 try to create "qa-TR-41" with a 45-minute trial (via `evaluate_script`, since the editor offers only 30 and 60), then try to change an existing plan's trial to 45.
-2. Find a legacy plan stored at 45 minutes (`SELECT id, "trialDurationMinutes" FROM "SubscriptionPlan" WHERE "trialDurationMinutes" NOT IN (30, 60);`). As B2 book its trial, look at H1's grid (HM-26) and try a learner move.
+2. Find a legacy plan stored at 45 minutes (`SELECT id, "trialDurationMinutes" FROM "MentorshipPlan" WHERE "trialDurationMinutes" NOT IN (30, 60);`). As B2 book its trial, look at H1's grid (HM-26) and try a learner move.
 
 **Expect:** step 1 is refused with "A trial is 30 or 60 minutes." both times; nothing is saved. Step 2 books a 45-minute session (its second half hour paints "Partly booked") and the move offers 45-minute windows. Archive any plan you created.
