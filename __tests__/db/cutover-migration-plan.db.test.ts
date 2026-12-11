@@ -1,4 +1,4 @@
-/** Each rendered cutover migration runs on this Postgres as written, then rolls back. */
+/** Each migration after the baseline runs again on this Postgres as written, then rolls back. */
 import { Client } from "pg";
 
 import { renderMigrations } from "../../scripts/db/cutover-migration-plan";

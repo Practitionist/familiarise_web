@@ -3,7 +3,7 @@
 # against a control built the old way (schema SQL plus every sidecar), on the same head.
 # Long (the tier is ~215 suites): run it detached. It takes the heavy lock itself for the whole run.
 # Usage: scripts/dev/cutover-rehearsals/06-db-tier.sh history|oldway [jest args...]
-#   history  migrate deploy of prisma/migrations (baseline.sh first), then scripts/ci/check-db-sidecars.ts
+#   history  migrate deploy of prisma/migrations, then scripts/ci/check-db-sidecars.ts
 #   oldway   migrate diff --from-empty plus the six replayed sidecars, as the CI job builds it
 # Writes $REH_OUT/rehearsal-6-<mode>.md and the full jest log $REH_OUT/rehearsal-6-<mode>.log.
 set -uo pipefail

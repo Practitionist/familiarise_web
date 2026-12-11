@@ -1,6 +1,5 @@
 /**
- * Cutover rehearsal 9: the baseline and the twelve rendered migrations on a throwaway Supabase project,
- * with `btree_gist` in `extensions`, then the Supabase-specific checks and a catalog diff against the
+ * Cutover rehearsal 9: the generated history (cutover-history.ts) on a throwaway Supabase project, then the Supabase-specific checks and a catalog diff against the
  * old-way build on a local server. Doc: docs/prisma/07-sidecars-to-migrations-plan.md, section 9;
  * owner steps: .claude/skills/schema/references/runbook-cutover.md, "Rehearsal 9".
  *
@@ -21,7 +20,6 @@ import type { ClientConfig } from "pg";
 import {
   PUSHED_DB,
   allowlistSchema,
-  baselineSql,
   buildOldWay,
   catalogQueries,
   databaseUrl,
@@ -30,12 +28,15 @@ import {
   recreateDatabase,
   rehearsalServer,
   withClient,
-  wrap,
   type AllowedDifference,
   type Catalog,
   type CatalogDiff,
 } from "./cutover-rehearsal";
-import { renderMigrations } from "./cutover-migration-plan";
+import {
+  baselineSql,
+  historyMigrations,
+  type Migration,
+} from "./cutover-history";
 import {
   EXCLUSION_PROBES,
   dataApiChecks,
@@ -44,6 +45,7 @@ import {
   extensionsCheck,
   poolerChecks,
   rolesCheck,
+  rowSecurityCheck,
   searchPathCheck,
   serverVersionCheck,
   timezoneChecks,
@@ -163,58 +165,6 @@ export function parseSupabaseTarget(
     direct: direct.config,
     pooler: pooler.config,
     directKind: direct.viaPooler ? "session pooler" : "direct",
-  };
-}
-
-const GIST_FROM = /CREATE EXTENSION IF NOT EXISTS btree_gist;/;
-const GIST_TO =
-  "CREATE SCHEMA IF NOT EXISTS extensions;\nCREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA extensions;";
-
-export interface Migration {
-  folder: string;
-  sql: string;
-}
-
-/** The hand edit of doc 07 section 6 that rehearsal 9 tests: btree_gist in `extensions`. The export ledger's RLS is a rendered statement. */
-export function withHandEdits(migrations: Migration[]): {
-  migrations: Migration[];
-  applied: string[];
-} {
-  const applied: string[] = [];
-  const copy = migrations.map((m) => ({ ...m }));
-  const run = (
-    folder: string,
-    label: string,
-    change: (sql: string) => string,
-  ) => {
-    const m = copy.find((x) => x.folder === folder);
-    if (!m) throw new Error(`hand edit "${label}": ${folder} is not rendered`);
-    const next = change(m.sql);
-    if (next === m.sql)
-      throw new Error(`hand edit "${label}" matched nothing in ${folder}`);
-    m.sql = next;
-    applied.push(`${folder}: ${label}`);
-  };
-  run(
-    "0_baseline_02_extensions",
-    "btree_gist in the extensions schema",
-    (sql) => sql.replace(GIST_FROM, GIST_TO),
-  );
-  return { migrations: copy, applied };
-}
-
-/** The history to build: the wrapped baseline, then the rendered migrations with the hand edits. */
-export function historyMigrations(schemaSql: string): {
-  migrations: Migration[];
-  applied: string[];
-} {
-  const edited = withHandEdits(renderMigrations());
-  return {
-    migrations: [
-      { folder: "0_baseline", sql: wrap(schemaSql) },
-      ...edited.migrations,
-    ],
-    applied: edited.applied,
   };
 }
 
@@ -438,7 +388,7 @@ async function runSupabase(
     checks: [],
     counts: {},
   };
-  const schemaSql = baselineSql(server);
+  const schemaSql = baselineSql();
   await recreateDatabase(server, PUSHED_DB);
   report.oldWayMs = await buildOldWay(server, schemaSql);
 
@@ -471,6 +421,7 @@ async function runSupabase(
     }
     report.checks.push(
       ...(await dataApiChecks(db)),
+      await rowSecurityCheck(db),
       await extensionsCheck(db),
       await exclusionCatalogCheck(db),
     );
@@ -520,7 +471,7 @@ async function runLocalDryRun(server: URL): Promise<RehearsalReport> {
     checks: [],
     counts: {},
   };
-  const schemaSql = baselineSql(server);
+  const schemaSql = baselineSql();
   await recreateDatabase(server, PUSHED_DB);
   await recreateDatabase(server, HISTORY9_DB);
   report.oldWayMs = await buildOldWay(server, schemaSql);
@@ -534,6 +485,7 @@ async function runLocalDryRun(server: URL): Promise<RehearsalReport> {
     databaseUrl(server, HISTORY9_DB),
     async (db) => {
       const checks = [
+        await rowSecurityCheck(db),
         await extensionsCheck(db),
         await exclusionCatalogCheck(db),
       ];

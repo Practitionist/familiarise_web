@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rehearsals 1, 2 and the rehearsal 9 dry run (scripts/db/cutover-rehearsal.ts, rehearsal-9-supabase.ts --local-dry-run)
 # on a throwaway native Postgres 17 cluster, for a machine without Docker. Unlike scripts/dev/cutover-rehearsal.sh it
-# starts no container. These three build the planned history itself, not prisma/migrations, so no scratch history is needed.
+# starts no container. They build the generated history and check that prisma/migrations matches it.
 # Usage: scripts/dev/cutover-rehearsals/01-02-native.sh
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"

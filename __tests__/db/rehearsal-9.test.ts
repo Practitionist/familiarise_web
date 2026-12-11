@@ -6,22 +6,22 @@
 
 import {
   DENIED_PROJECT_REFS,
-  historyMigrations,
   loadAllowlist,
   parseSupabaseTarget,
   renderReport,
   verdict,
-  withHandEdits,
   type RehearsalReport,
 } from "@/scripts/db/rehearsal-9-supabase";
 import {
   exclusionCatalogCheck,
   extensionsCheck,
   rolesCheck,
+  rowSecurityCheck,
   searchPathCheck,
   timezoneChecks,
   type Queryable,
 } from "@/scripts/db/rehearsal-9-checks";
+import { historyMigrations, withHandEdits } from "@/scripts/db/cutover-history";
 
 const REF = "abcdefghijklmnopqrst";
 const SHARED = DENIED_PROJECT_REFS[0];
@@ -158,17 +158,26 @@ describe("the hand edits", () => {
     expect(() => withHandEdits([rendered[0]])).toThrow(/is not rendered/);
   });
 
-  it("applies to the real rendered history", () => {
-    const { migrations, applied } = historyMigrations("CREATE TABLE t ();");
-    expect(migrations[0].folder).toBe("0_baseline");
-    expect(migrations).toHaveLength(13);
-    expect(applied).toHaveLength(1);
-    expect(
-      migrations.find((m) => m.folder === "0_baseline_01_data_api_lockdown")
-        ?.sql,
-    ).toContain(
-      'ALTER TABLE "OrgDataExportArtifact" ENABLE ROW LEVEL SECURITY;',
+  it("applies to the real history, which ends with row-level security on every created table", () => {
+    const { migrations, applied } = historyMigrations(
+      'CREATE TABLE "T" ();\nCREATE TABLE "_AToB" ();\n',
     );
+    expect(migrations[0].folder).toBe("0_baseline");
+    expect(migrations).toHaveLength(14);
+    expect(applied).toHaveLength(1);
+    expect(migrations.at(-1)).toMatchObject({
+      folder: "0_baseline_13_row_level_security",
+      sql: [
+        "-- Row-level security with no policy on every table.",
+        "BEGIN;",
+        "SET LOCAL lock_timeout = '3s';",
+        'ALTER TABLE "T" ENABLE ROW LEVEL SECURITY;',
+        'ALTER TABLE "_AToB" ENABLE ROW LEVEL SECURITY;',
+        'ALTER TABLE IF EXISTS "_prisma_migrations" ENABLE ROW LEVEL SECURITY;',
+        "COMMIT;",
+        "",
+      ].join("\n"),
+    });
   });
 });
 
@@ -221,8 +230,6 @@ describe("the allowlist", () => {
     expect(entries).toEqual([
       "extensions/history-only",
       "extensions/push-only",
-      "relations/history-only",
-      "relations/push-only",
     ]);
   });
 });
@@ -338,5 +345,38 @@ describe("the checks' verdicts over catalog rows", () => {
       reading({ role_setting: ["timezone=Asia/Kolkata"] }),
     );
     expect(role[1].status).toBe("fail");
+  });
+});
+
+describe("the row-level security check", () => {
+  const row = (over: Record<string, unknown>) =>
+    canned([
+      [
+        "relrowsecurity",
+        [
+          {
+            tables: 2,
+            open_tables: [],
+            forced_tables: [],
+            policies: 0,
+            ...over,
+          },
+        ],
+      ],
+    ]);
+
+  it.each([
+    ["off on a table", { open_tables: ["Payment"] }, /off on Payment/],
+    ["forced", { forced_tables: ["Payment"] }, /forced on the owner/],
+    ["opened by a policy", { policies: 1 }, /1 policies/],
+    ["read on no table", { tables: 0 }, /no table/],
+  ])("fails when it is %s", async (_name, over, detail) => {
+    const check = await rowSecurityCheck(row(over));
+    expect(check.status).toBe("fail");
+    expect(check.detail).toMatch(detail);
+  });
+
+  it("passes when every table has it and no policy opens one", async () => {
+    expect((await rowSecurityCheck(row({}))).status).toBe("pass");
   });
 });

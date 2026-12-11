@@ -156,17 +156,17 @@ jobs:
           docker logs pg
           exit 1
 
-      - name: Push schema + sidecars
+      - name: Build the database from the migration history
         # Only ever the throwaway container above, and before `.env` exists, so these
-        # are the only URLs prisma.config.ts and lib/prisma.ts see. `db push` alone
-        # drops the ledger trigger and every CHECK.
+        # are the only URLs prisma.config.ts and lib/prisma.ts see. The history sets no
+        # time zone, because that is a database setting; every database must be UTC.
         if: steps.changed.outputs.db == 'true'
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
           DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
         run: |
-          node_modules/.bin/prisma db push
-          npm run db:sidecars
+          node_modules/.bin/prisma migrate deploy
+          docker exec pg psql -U postgres -d ci -v ON_ERROR_STOP=1 -c "ALTER DATABASE ci SET timezone TO 'UTC'"
 
       - name: Database sidecar guard
         if: steps.changed.outputs.db == 'true'
@@ -176,7 +176,7 @@ jobs:
         run: node_modules/.bin/tsx scripts/ci/check-db-sidecars.ts
 
       - name: Migration history gate
-        # A no-op until prisma/migrations exists. Then: transaction shape, destructive DDL
+        # Transaction shape, destructive DDL
         # only in _contract folders, pinned search_path, linear history against the PR base,
         # and the history-versus-schema diff on a shadow database in the same container.
         if: steps.changed.outputs.db == 'true'
@@ -199,15 +199,16 @@ jobs:
           node_modules/.bin/tsx scripts/ci/check-migrations.ts "$base"
 
       - name: Cutover rehearsal (history versus the old-way build)
-        # Two scratch databases in this container: the planned migration history from empty
-        # (timed), and the schema SQL plus every replayed sidecar. Fails on a catalog
-        # difference not in scripts/db/cutover-rehearsal-allowlist.json.
+        # prisma/migrations must be what scripts/db/cutover-history.ts generates. Then two scratch
+        # databases in this container: that history from empty (timed), and the schema SQL plus
+        # every replayed sidecar. Fails on a catalog difference not in
+        # scripts/db/cutover-rehearsal-allowlist.json.
         if: steps.changed.outputs.db == 'true'
         env:
           REHEARSAL_SERVER_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node_modules/.bin/tsx scripts/db/cutover-rehearsal.ts
 
-      - name: Cutover rehearsal 9 dry run (hand-edited history versus the old-way build)
+      - name: Cutover rehearsal 9 dry run (the history on a Supabase-shaped check list)
         # The Supabase rehearsal's build, extension, exclusion and search_path checks and its
         # allowlisted catalog diff, on this container; the Supabase-only checks need the owner's project.
         if: steps.changed.outputs.db == 'true'

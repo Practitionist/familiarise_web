@@ -9,8 +9,10 @@ import {
   dataApiChecks,
   exclusionBehaviourCheck,
   exclusionCatalogCheck,
+  extensionsCheck,
   poolerChecks,
   rolesCheck,
+  rowSecurityCheck,
   searchPathCheck,
   timezoneChecks,
 } from "../../scripts/db/rehearsal-9-checks";
@@ -84,10 +86,35 @@ it("catches an exclusion probe that is not refused", async () => {
   expect(check.status).toBe("fail");
 });
 
-it("reads btree_gist in public as not yet moved", async () => {
-  const check = await exclusionCatalogCheck(db);
-  expect(check.status).toBe("fail");
-  expect(check.detail).toContain("not one in extensions");
+it("finds btree_gist, and the operator classes both exclusions use, in extensions", async () => {
+  expect(await extensionsCheck(db)).toMatchObject({ status: "pass" });
+  expect(await exclusionCatalogCheck(db)).toMatchObject({ status: "pass" });
+});
+
+it("finds row-level security on every table, and a granted Data API role still reads no row", async () => {
+  expect(await rowSecurityCheck(db)).toMatchObject({ status: "pass" });
+
+  const count = async (relation: string) =>
+    (await db.query(`SELECT 1 FROM "${relation}"`)).rows.length;
+  await db.query("BEGIN");
+  try {
+    // Foreign keys stand aside for one row that is rolled back.
+    await db.query("SET LOCAL session_replication_role = replica");
+    await db.query(
+      `INSERT INTO "AppointmentWaitlist" ("id", "appointmentId", "userId", "planKind", "planId", "updatedAt")
+       VALUES (uuidv7(), uuidv7(), uuidv7(), 'WEBINAR', uuidv7(), now())`,
+    );
+    await db.query(
+      `GRANT SELECT ON "AppointmentWaitlist", "WindowBackupInterest", "WebinarPlan", "ClassPlan", "demand" TO anon`,
+    );
+    expect(await count("demand")).toBeGreaterThan(0);
+    await db.query("SET LOCAL ROLE anon");
+    // The view runs as its caller, so it opens no way round its tables.
+    expect(await count("AppointmentWaitlist")).toBe(0);
+    expect(await count("demand")).toBe(0);
+  } finally {
+    await db.query("ROLLBACK");
+  }
 });
 
 it("finds every function in public pinned", async () => {

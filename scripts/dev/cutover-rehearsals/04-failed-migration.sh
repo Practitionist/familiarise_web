@@ -5,7 +5,7 @@
 #   B  wrapped file with the same failure; recovered with rolled-back and a fixed file
 #   C  wrapped file that hits lock_timeout against a held lock; recovered with rolled-back and the SAME file
 #   D  unwrapped CREATE UNIQUE INDEX CONCURRENTLY over duplicate rows, which leaves an INVALID index
-# Needs the scratch history (baseline.sh). Writes $REH_OUT/rehearsal-4.md.
+# Runs the history in prisma/migrations. Writes $REH_OUT/rehearsal-4.md.
 # Usage: scripts/dev/cutover-rehearsals/04-failed-migration.sh
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"
@@ -23,7 +23,7 @@ probe() { # probe <db> <label>: the rh4_ objects, whether each index is valid, a
   rows="$(reh_psql "$1" -At -F' ' -c "SELECT migration_name || ' [finished=' || (finished_at IS NOT NULL) || ' rolled_back=' || (rolled_back_at IS NOT NULL) || ' steps=' || applied_steps_count || ']' FROM _prisma_migrations WHERE migration_name LIKE '2099%' ORDER BY started_at" | tr '\n' ';')"
   note "$2" "objects: ${objs}; _prisma_migrations: ${rows:-none}"
 }
-fresh() { # fresh <db>: a database carrying the whole scratch history
+fresh() { # fresh <db>: a database carrying the whole migration history
   reh_createdb "$1"; reh_prisma_env "$1"; reh_prisma migrate deploy >/dev/null 2>&1
 }
 section() { printf '\n### %s\n\n' "$1" >>"$T"; reh_case_header "$T"; }

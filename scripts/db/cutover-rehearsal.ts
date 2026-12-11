@@ -1,17 +1,16 @@
 /**
  * Cutover rehearsals 1 and 2 on a throwaway Postgres server (localhost only).
  *
- * 1. Builds `rehearsal_history` from empty: the wrapped `migrate diff --from-empty` baseline,
- *    then the rendered `0_baseline_NN_*` migrations in order, and times it.
- * 2. Builds `rehearsal_pushed` the old way: the same schema SQL, then every replayed sidecar
- *    in apply order. Diffs the two catalogs and fails on any difference not in
+ * 1. Checks that prisma/migrations is the history `cutover-history.ts` generates, then builds
+ *    `rehearsal_history` from empty with it, and times it.
+ * 2. Builds `rehearsal_pushed` the old way: the schema SQL, every replayed sidecar in apply
+ *    order, and row-level security on every table, which no sidecar carries. Diffs the two catalogs and fails on any difference not in
  *    scripts/db/cutover-rehearsal-allowlist.json.
  *
  * Usage: REHEARSAL_SERVER_URL=postgresql://postgres:postgres@localhost:<port>/postgres \
  *          tsx scripts/db/cutover-rehearsal.ts
  * Locally, scripts/dev/cutover-rehearsal.sh starts the container and runs this.
  */
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
@@ -19,7 +18,15 @@ import { performance } from "node:perf_hooks";
 import { Client, type ClientConfig } from "pg";
 import { z } from "zod";
 
-import { renderMigrations } from "./cutover-migration-plan";
+import {
+  baselineSql,
+  createdTables,
+  historyDrift,
+  historyMigrations,
+  rowSecuritySql,
+  wrap,
+} from "./cutover-history";
+import { rowSecurityCheck } from "./rehearsal-9-checks";
 import { SIDECAR_FILES } from "./sidecar-objects";
 
 const ROOT = path.join(__dirname, "..", "..");
@@ -57,7 +64,7 @@ const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 const notExtensionMember = (classid: string, oid: string) =>
   `NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = '${classid}'::regclass AND d.objid = ${oid} AND d.deptype = 'e')`;
 
-/** One query per category; each row is one comparable line. Objects a server or extension owns are left out. */
+/** One query per category; a function's unset ACL reads as the default it stands for; each row is one comparable line. Objects a server or extension owns are left out. */
 export function catalogQueries(
   scope: CatalogScope = {},
 ): Record<string, string> {
@@ -107,7 +114,7 @@ export function catalogQueries(
     functions: `SELECT n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')'
       || ' returns ' || pg_get_function_result(p.oid) || ' kind=' || p.prokind::text || ' lang=' || l.lanname
       || ' volatility=' || p.provolatile::text || ' security_definer=' || p.prosecdef
-      || ' config=' || coalesce(array_to_string(p.proconfig, ','), '-') || ' acl=' || ${acl("p.proacl")}
+      || ' config=' || coalesce(array_to_string(p.proconfig, ','), '-') || ' acl=' || ${acl("coalesce(p.proacl, acldefault('f', p.proowner))")}
       || ' body_md5=' || md5(p.prosrc)
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace JOIN pg_language l ON l.oid = p.prolang
     WHERE ${userSchema("n.nspname")} AND ${notExtensionMember("pg_proc", "p.oid")}`,
@@ -212,34 +219,6 @@ export async function withClient<T>(
   }
 }
 
-export const wrap = (sql: string) =>
-  `BEGIN;\nSET LOCAL lock_timeout = '3s';\n${sql}\nCOMMIT;\n`;
-
-export function baselineSql(server: URL): string {
-  const local = databaseUrl(server, "postgres");
-  const out = spawnSync(
-    path.join(ROOT, "node_modules", ".bin", "prisma"),
-    [
-      "migrate",
-      "diff",
-      "--from-empty",
-      "--to-schema",
-      path.join(ROOT, "prisma", "schema.prisma"),
-      "--script",
-    ],
-    {
-      cwd: ROOT,
-      encoding: "utf8",
-      // dotenv never overrides a set variable, so no .env URL reaches Prisma.
-      env: { ...process.env, DATABASE_URL: local, DIRECT_URL: local },
-      maxBuffer: 64 * 1024 * 1024,
-    },
-  );
-  if (out.status !== 0)
-    throw new Error(`prisma migrate diff failed: ${out.stderr}`);
-  return out.stdout;
-}
-
 /** Every category's lines, read on an open connection. */
 export async function readCatalog(
   client: Client,
@@ -266,7 +245,7 @@ export async function recreateDatabase(
   });
 }
 
-/** The old way: the schema SQL, then each replayed sidecar in apply order. Returns the build time in ms. */
+/** The old way: the schema SQL, each replayed sidecar in apply order, then row-level security. Returns the build time in ms. */
 export async function buildOldWay(
   server: URL,
   schemaSql: string,
@@ -278,6 +257,7 @@ export async function buildOldWay(
       await client.query(
         wrap(fs.readFileSync(path.join(ROOT, "prisma", "sql", file), "utf8")),
       );
+    await client.query(wrap(rowSecuritySql(createdTables(schemaSql))));
   });
   return performance.now() - start;
 }
@@ -287,14 +267,14 @@ async function main(): Promise<void> {
   const allowlist = allowlistSchema.parse(
     JSON.parse(fs.readFileSync(ALLOWLIST_FILE, "utf8")),
   );
-  const schemaSql = baselineSql(server);
+  const schemaSql = baselineSql();
+  const { migrations } = historyMigrations(schemaSql);
+  const drift = historyDrift(migrations);
+  for (const line of drift)
+    console.error(`::error title=Cutover rehearsal::${line}`);
   for (const name of [HISTORY_DB, PUSHED_DB])
     await recreateDatabase(server, name);
 
-  const migrations = [
-    { folder: "0_baseline", sql: wrap(schemaSql) },
-    ...renderMigrations(),
-  ];
   const historyStart = performance.now();
   await withClient(databaseUrl(server, HISTORY_DB), async (client) => {
     for (const m of migrations) {
@@ -314,9 +294,14 @@ async function main(): Promise<void> {
     withClient(databaseUrl(server, PUSHED_DB), readCatalog),
   ]);
   const diff = diffCatalogs(history, pushed, allowlist);
+  const security = await withClient(
+    databaseUrl(server, HISTORY_DB),
+    rowSecurityCheck,
+  );
+  if (security.status === "fail") diff.unexpected.push(security.detail);
   const seconds = (ms: number) => (ms / 1000).toFixed(2);
   console.log(
-    `cutover-rehearsal: history build ${seconds(historyMs)} s (${migrations.length} migrations: 0_baseline + ${migrations.length - 1} rendered); old-way build ${seconds(pushMs)} s (schema + ${SIDECAR_FILES.length} sidecars)`,
+    `cutover-rehearsal: history build ${seconds(historyMs)} s (${migrations.length} migrations); old-way build ${seconds(pushMs)} s (schema + ${SIDECAR_FILES.length} sidecars + row-level security)`,
   );
   console.log(
     `catalog: ${Object.entries(history)
@@ -330,10 +315,13 @@ async function main(): Promise<void> {
     console.error(
       `::error title=Cutover rehearsal::stale allowlist entry [${e.category}] ${e.side}: ${e.entry}`,
     );
+  if (drift.length > 0)
+    console.error("Run: node_modules/.bin/tsx scripts/db/cutover-history.ts");
   console.log(
     `catalog diff: ${diff.unexpected.length} unexpected, ${diff.allowed.length} allowed, ${diff.stale.length} stale allowlist entries`,
   );
-  if (diff.unexpected.length > 0 || diff.stale.length > 0) process.exit(1);
+  if (drift.length + diff.unexpected.length + diff.stale.length > 0)
+    process.exit(1);
 }
 
 if (

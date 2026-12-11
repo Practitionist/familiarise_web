@@ -2,7 +2,7 @@
 # Rehearsal 3: the migration gate. Runs `prisma migrate status`, check-migrations.ts and migrate-gate.ts
 # (deploy mode, and --build in each Netlify context) against an up-to-date, a pending, a failed, an
 # unreachable, a never-migrated and a diverged database, then check-migrations against destructive and
-# malformed migrations. Needs the scratch history (baseline.sh). Writes $REH_OUT/rehearsal-3.md.
+# malformed migrations. Runs the history in prisma/migrations. Writes $REH_OUT/rehearsal-3.md.
 # Usage: scripts/dev/cutover-rehearsals/03-gate.sh
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"

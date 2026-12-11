@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rehearsal 7: one booking from capture to a full refund, and one payout from batch to a settled transfer
 # (RazorpayX stubbed), on a database built by `migrate deploy`; then the whole ledger is checked for balance
-# with SQL, independent of the scenario's own assertions. Needs the scratch history and the generated client.
+# with SQL, independent of the scenario's own assertions. Needs the migration history and the generated client.
 # Takes the heavy lock for the jest run. Writes $REH_OUT/rehearsal-7.md and the jest log.
 # Usage: scripts/dev/cutover-rehearsals/07-money-path.sh
 set -uo pipefail
@@ -24,7 +24,7 @@ cd "$REH_ROOT"
   --testMatch "<rootDir>/scripts/dev/cutover-rehearsals/rehearsal-7.scenario.ts" --verbose >"$JLOG" 2>&1
 RC=$?
 say "# Rehearsal 7"; say ""
-say "- Database \`ci\` built by \`migrate deploy\` (scratch history), jest exit $RC."
+say "- Database \`ci\` built by \`migrate deploy\` (the migration history), jest exit $RC."
 say "- $(grep -E '^Tests:' "$JLOG" | tail -1)"
 say ""; say '```text'
 grep -E '^\s+(✓|✕)' "$JLOG" >>"$R"

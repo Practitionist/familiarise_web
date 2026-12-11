@@ -2,7 +2,7 @@
 # Rehearsal 8: the same reads and writes in a session set to Asia/Kolkata and one in UTC, on a migration-built,
 # seeded database; plus where a zone-sensitive expression could hide (the catalog and the source), and whether
 # the application can open a non-UTC session at all (a third run with the database and the role defaulting to
-# Asia/Kolkata). Needs the scratch history and the generated client. Takes the heavy lock for the jest runs.
+# Asia/Kolkata). Needs the migration history and the generated client. Takes the heavy lock for the jest runs.
 # Writes $REH_OUT/rehearsal-8.md and rehearsal-8-<zone>.json.
 # Usage: scripts/dev/cutover-rehearsals/08-time-zone.sh
 set -uo pipefail

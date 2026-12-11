@@ -3,7 +3,7 @@
 # row counts and a content hash per table, the full catalog (every schema, with grants), database settings,
 # extensions, and `migrate status`. Three targets: a fresh server that has the Supabase roles, one that has
 # not, and a restore with --create. The fresh servers default to Asia/Kolkata so a lost time zone shows.
-# Needs the scratch history (baseline.sh) and the generated client. Writes $REH_OUT/rehearsal-5.md.
+# Runs the history in prisma/migrations and needs the generated client. Writes $REH_OUT/rehearsal-5.md.
 # Usage: scripts/dev/cutover-rehearsals/05-dump-restore.sh
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"

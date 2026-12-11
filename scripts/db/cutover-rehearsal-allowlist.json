@@ -1,14 +1,20 @@
 [
   {
-    "category": "relations",
+    "category": "extensions",
     "side": "history-only",
-    "entry": "r public.OrgDataExportArtifact rls=true force_rls=false acl=- options=-",
-    "reason": "the cutover adds row-level security to the export ledger; the old-way build does not replay org-data-export-artifacts.sql"
+    "entry": "btree_gist in schema extensions",
+    "reason": "the history installs btree_gist in the extensions schema (docs/prisma/07-sidecars-to-migrations-plan.md, section 7)"
   },
   {
-    "category": "relations",
+    "category": "extensions",
     "side": "push-only",
-    "entry": "r public.OrgDataExportArtifact rls=false force_rls=false acl=- options=-",
-    "reason": "the old-way build leaves the export ledger without row-level security; the operator applies that file by hand"
+    "entry": "btree_gist in schema public",
+    "reason": "the old-way build installs btree_gist in public, where the sidecar creates it"
+  },
+  {
+    "category": "schemas",
+    "side": "history-only",
+    "entry": "extensions acl=-",
+    "reason": "the history creates the extensions schema that holds btree_gist; Supabase already has it"
   }
 ]

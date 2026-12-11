@@ -72,6 +72,12 @@ export const SQL = {
   functionsViaPublic: `SELECT p.proname FROM pg_proc p
     WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND has_function_privilege('anon', p.oid, 'EXECUTE')
     ORDER BY p.proname`,
+  /** Each app table's row-level security, and how many policies public holds. */
+  rowSecurity: `SELECT count(*)::int AS tables,
+      coalesce(array_agg(c.relname::text ORDER BY c.relname) FILTER (WHERE NOT c.relrowsecurity), '{}') AS open_tables,
+      coalesce(array_agg(c.relname::text ORDER BY c.relname) FILTER (WHERE c.relforcerowsecurity), '{}') AS forced_tables,
+      (SELECT count(*) FROM pg_policies WHERE schemaname = 'public')::int AS policies
+    FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')`,
   extensions: `SELECT e.extname, n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace ORDER BY e.extname`,
   exclusions: `SELECT con.conname, con.conrelid::regclass::text AS table_name, pg_get_constraintdef(con.oid) AS def, i.indisvalid,
       (SELECT string_agg(oc.opcname || ' in ' || ns.nspname, ', ' ORDER BY k.ord)
@@ -206,6 +212,28 @@ async function readAs(
   }
 }
 
+/** Row-level security is on for every table, not forced on the owner, and no policy opens one. */
+export async function rowSecurityCheck(db: Queryable): Promise<CheckResult> {
+  const row = await one(db, SQL.rowSecurity);
+  const open = row.open_tables as string[];
+  const forced = row.forced_tables as string[];
+  const problems = [
+    num(row.tables) === 0 ? "no table in public" : null,
+    open.length > 0 ? `row-level security is off on ${open.join(", ")}` : null,
+    forced.length > 0
+      ? `row-level security is forced on the owner of ${forced.join(", ")}`
+      : null,
+    num(row.policies) > 0 ? `${num(row.policies)} policies in public` : null,
+  ].filter((p): p is string => p !== null);
+  return result(
+    "row-level security",
+    problems.length === 0 ? "pass" : "fail",
+    problems.length === 0
+      ? `on for all ${num(row.tables)} tables, with no policy`
+      : problems.join("; "),
+  );
+}
+
 export async function extensionsCheck(db: Queryable): Promise<CheckResult> {
   const { rows } = await db.query(SQL.extensions);
   const list = rows.map((r) => `${String(r.extname)} in ${String(r.nspname)}`);
@@ -283,36 +311,42 @@ interface ExclusionProbe {
   cases: ProbeCase[];
 }
 
+const HOST_A = "00000000-0000-7000-8000-00000000000a";
+const HOST_B = "00000000-0000-7000-8000-00000000000b";
+const PROGRAM = "00000000-0000-7000-8000-000000000011";
+const MEMBER_A = "00000000-0000-7000-8000-000000000021";
+const MEMBER_B = "00000000-0000-7000-8000-000000000022";
+
 /** Rows go into a temporary clone that carries the real constraint definition, so no foreign key or other trigger is involved. */
 export const EXCLUSION_PROBES: ExclusionProbe[] = [
   {
     table: "AppointmentOccurrence",
     constraint: "occurrence_no_confirmed_overlap",
-    columns: `"consultantProfileId", "startsAt", "endsAt", "isTentative"`,
+    columns: `"expertProfileId", "startsAt", "endsAt", "isTentative"`,
     cases: [
       {
         label: "first booking",
-        values: `('host-a', '2030-01-01T10:00:00Z', '2030-01-01T11:00:00Z', false)`,
+        values: `('${HOST_A}', '2030-01-01T10:00:00Z', '2030-01-01T11:00:00Z', false)`,
         expect: "ok",
       },
       {
         label: "overlapping booking, same host",
-        values: `('host-a', '2030-01-01T10:30:00Z', '2030-01-01T11:30:00Z', false)`,
+        values: `('${HOST_A}', '2030-01-01T10:30:00Z', '2030-01-01T11:30:00Z', false)`,
         expect: "violation",
       },
       {
         label: "back-to-back booking",
-        values: `('host-a', '2030-01-01T11:00:00Z', '2030-01-01T12:00:00Z', false)`,
+        values: `('${HOST_A}', '2030-01-01T11:00:00Z', '2030-01-01T12:00:00Z', false)`,
         expect: "ok",
       },
       {
         label: "same time, other host",
-        values: `('host-b', '2030-01-01T10:00:00Z', '2030-01-01T11:00:00Z', false)`,
+        values: `('${HOST_B}', '2030-01-01T10:00:00Z', '2030-01-01T11:00:00Z', false)`,
         expect: "ok",
       },
       {
         label: "overlapping tentative hold",
-        values: `('host-a', '2030-01-01T10:15:00Z', '2030-01-01T10:45:00Z', true)`,
+        values: `('${HOST_A}', '2030-01-01T10:15:00Z', '2030-01-01T10:45:00Z', true)`,
         expect: "ok",
       },
     ],
@@ -324,27 +358,27 @@ export const EXCLUSION_PROBES: ExclusionProbe[] = [
     cases: [
       {
         label: "first assignment",
-        values: `('p1', 'm1', '2030-01-01T00:00:00Z', '2030-02-01T00:00:00Z', 'ACTIVE')`,
+        values: `('${PROGRAM}', '${MEMBER_A}', '2030-01-01T00:00:00Z', '2030-02-01T00:00:00Z', 'ACTIVE')`,
         expect: "ok",
       },
       {
         label: "overlapping active assignment",
-        values: `('p1', 'm1', '2030-01-15T00:00:00Z', '2030-02-15T00:00:00Z', 'ACTIVE')`,
+        values: `('${PROGRAM}', '${MEMBER_A}', '2030-01-15T00:00:00Z', '2030-02-15T00:00:00Z', 'ACTIVE')`,
         expect: "violation",
       },
       {
         label: "back-to-back assignment",
-        values: `('p1', 'm1', '2030-02-01T00:00:00Z', '2030-03-01T00:00:00Z', 'ACTIVE')`,
+        values: `('${PROGRAM}', '${MEMBER_A}', '2030-02-01T00:00:00Z', '2030-03-01T00:00:00Z', 'ACTIVE')`,
         expect: "ok",
       },
       {
         label: "same period, other member",
-        values: `('p1', 'm2', '2030-01-15T00:00:00Z', '2030-02-15T00:00:00Z', 'ACTIVE')`,
+        values: `('${PROGRAM}', '${MEMBER_B}', '2030-01-15T00:00:00Z', '2030-02-15T00:00:00Z', 'ACTIVE')`,
         expect: "ok",
       },
       {
         label: "overlapping closed assignment",
-        values: `('p1', 'm1', '2030-01-15T00:00:00Z', '2030-02-15T00:00:00Z', 'CLOSED')`,
+        values: `('${PROGRAM}', '${MEMBER_A}', '2030-01-15T00:00:00Z', '2030-02-15T00:00:00Z', 'CLOSED')`,
         expect: "ok",
       },
     ],

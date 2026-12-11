@@ -19,17 +19,17 @@ reh_assert_local() {
     reh_die "refusing a non-local database URL"
 }
 
-# The scratch history must never be committed: refuse anywhere but a wip/ branch unless forced.
+# Some rehearsals edit and commit migrations: they refuse anywhere but a wip/ branch unless forced.
 reh_assert_history() {
   [[ -f "$REH_ROOT/prisma/migrations/migration_lock.toml" ]] ||
-    reh_die "no scratch history: run scripts/dev/cutover-rehearsals/baseline.sh first"
+    reh_die "no history in prisma/migrations: run node_modules/.bin/tsx scripts/db/cutover-history.ts"
 }
 
 reh_assert_scratch_branch() {
   local branch
   branch="$(git -C "$REH_ROOT" rev-parse --abbrev-ref HEAD)"
   [[ "$branch" == wip/* || "${REH_ALLOW_ANY_BRANCH:-}" == 1 ]] ||
-    reh_die "branch $branch is not wip/*: the scratch history in prisma/migrations must never reach a PR"
+    reh_die "branch $branch is not wip/*: a rehearsal edits prisma/migrations, which must never reach a PR"
 }
 
 # reh_start_cluster [extra postgres -c settings...]: sets REH_DIR, REH_PORT; stops the cluster on exit.
@@ -51,7 +51,7 @@ reh_start_cluster() {
   echo "cluster: $("$REH_PG/postgres" --version), port $REH_PORT, dir $REH_DIR"
 }
 
-# Restores the scratch history and schema.prisma a rehearsal edited, then removes the cluster.
+# Restores the migration history and schema.prisma a rehearsal edited, then removes the cluster.
 reh_cleanup() {
   if [[ -n "${REH_BACKUP:-}" && -d "$REH_BACKUP" ]]; then
     rm -rf "$REH_ROOT/prisma/migrations"
@@ -61,7 +61,7 @@ reh_cleanup() {
   reh_stop_cluster
 }
 
-# reh_backup: remember the scratch history and schema.prisma so cleanup puts them back.
+# reh_backup: remember the migration history and schema.prisma so cleanup puts them back.
 reh_backup() {
   REH_BACKUP="$(mktemp -d /tmp/fw-rehearsal-backup-XXXXXX)"
   cp -R "$REH_ROOT/prisma/migrations" "$REH_BACKUP/migrations"

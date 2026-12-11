@@ -1,8 +1,7 @@
 /**
  * Where every `prisma/sql` statement lands in the cutover history, and a renderer for the
- * sidecar-derived migrations. Doc: docs/prisma/07-sidecars-to-migrations-plan.md.
- *
- * Usage: tsx scripts/db/cutover-migration-plan.ts <out-dir>   (writes <out-dir>/<folder>/migration.sql)
+ * sidecar-derived migrations. `cutover-history.ts` writes them into prisma/migrations.
+ * Doc: docs/prisma/07-sidecars-to-migrations-plan.md.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -70,25 +69,28 @@ export const CUTOVER_MIGRATIONS: PlannedMigration[] = [
   {
     folder: "0_baseline_04_booking_guards",
     purpose:
-      "Plans, appointments, occurrences, seats, collaborators and their overlap backstops.",
+      "Plans, availability, appointments, occurrences, seats, collaborators and their overlap backstops.",
     takes: keys(`
     relation: Appointment AppointmentDocument AppointmentFeedback
-      AppointmentOccurrence AppointmentWaitlist BookingStatusHistory
-      CancellationPolicy Class ClassPlan Collaborator ConsultantProfile Consultation
-      ConsultationPlan Meeting PlanEndChoice PlanMaterial Recording RegularTime
-      Subscription SubscriptionPlan Trial Webinar WebinarPlan
-    function: assert_booking_status_history_immutable assert_collaborator_plan_caps
-      assert_collaborator_transition
+      AppointmentOccurrence AppointmentWaitlist AvailabilityWindowCustom
+      AvailabilityWindowWeekly BookingStatusHistory CancellationPolicy
+      CancellationPolicyTier Class ClassPlan Collaborator Consultation
+      ConsultationPlan ExpertProfile Mentorship MentorshipPlan PlanFaq
+      PlanMaterial Recording RescheduleProposedTime Trial Webinar WebinarPlan
+      WindowBackupInterest
+    function: assert_booking_status_history_immutable
+      assert_collaborator_plan_caps assert_collaborator_transition
     `),
   },
   {
     folder: "0_baseline_05_payment_guards",
     purpose:
-      "Payments, legs, refunds, parked captures, pricing and discounts, and their sum backstops.",
+      "Payments, legs, refunds, parked captures, pricing, discounts and referrals, and their sum backstops.",
     takes: keys(`
-    relation: ConsultantFeeWaiver DiscountCode Dispute ParkedCapture
-      ParkedCaptureRefund Payment PaymentLeg PlatformFeeSchedule RateCard
-      ReferralCredit ReferralCreditUsage ReferralProgramConfig Refund WalletTopUp
+    relation: DiscountCode Dispute ExpertFeeWaiver ParkedCapture
+      ParkedCaptureRefund Payment PaymentLeg PlatformFeeSchedule RateCard Referral
+      ReferralCode ReferralCredit ReferralCreditUsage ReferralProgramConfig Refund
+      WalletTopUp
     function: assert_parked_capture_identity_fixed
       assert_parked_capture_refund_fixed assert_parked_capture_refunded_sum
       assert_payment_legs_ok assert_payment_legs_on_leg_write
@@ -101,7 +103,7 @@ export const CUTOVER_MIGRATIONS: PlannedMigration[] = [
     purpose:
       "The double-entry ledger: balanced transactions and append-only entries.",
     takes: keys(`
-    relation: LedgerAccount LedgerEntry LedgerTransaction
+    relation: LedgerEntry LedgerTransaction
     function: assert_ledger_entry_immutable assert_ledger_transaction_immutable
       assert_ledger_txn_balanced
     `),
@@ -110,20 +112,23 @@ export const CUTOVER_MIGRATIONS: PlannedMigration[] = [
     folder: "0_baseline_07_earnings_tax_guards",
     purpose: "Earnings, holds, payouts, TDS, invoices and credit notes.",
     takes: keys(`
-    relation: ConsultantEarnings ConsultantPayout ConsumerCreditNote ConsumerInvoice
-      CreditNote EarningsHold InvoiceLineItem OrganizationEarnings
-      OrganizationInvoice OrganizationPayout TDSRecord TdsAdjustment TdsRate
+    relation: ConsumerCreditNote ConsumerInvoice CreditNote EarningsHold
+      ExpertEarnings ExpertPayout InvoiceLineItem OrganizationEarnings
+      OrganizationInvoice OrganizationInvoiceReceipt OrganizationPayout
+      OrganizationTaxInfo PayoutAccount TDSRecord TdsAdjustment TdsRate
+    function: assert_tds_rate_append_only
     `),
   },
   {
     folder: "0_baseline_08_organisation_guards",
     purpose:
-      "Organisations: billing accounts, contracts, seats, credit pools, usage, invitations and SSO.",
+      "Organisations: members, billing accounts, contracts, seats, credit pools, usage, invitations, SSO and the audit log.",
     takes: keys(`
-    relation: BillingAccount Contract CreditPoolConfig LicensedSeatConfig
-      OverageEvent ProgramAssignment PurchaseOrder UsageLedgerEntry invitations
-      org_domain_claims organizations ssoProvider
-    function: assert_usage_ledger_entry_immutable
+    relation: BillingAccount BillingSubscription BookingUtilization Contract
+      CreditPoolConfig Invitation LicensedSeatConfig Membership OrgAuditLog
+      OrgDomainClaim Organization OverageEvent ProgramAssignment PurchaseOrder
+      SsoProvider UsageLedgerEntry
+    function: assert_org_audit_log_append_only assert_usage_ledger_entry_immutable
     `),
   },
   {
@@ -138,24 +143,27 @@ export const CUTOVER_MIGRATIONS: PlannedMigration[] = [
   {
     folder: "0_baseline_10_support_trust_guards",
     purpose:
-      "Support cases, decisions and chat access, moderation, reviews, erasure and incidents.",
+      "Support cases, decisions and chat access, moderation, reviews, feedback, erasure and incidents.",
     takes: keys(`
-    relation: ConsultantReview ConsultantReviewRevision ErasureRequest
-      ModerationAction ModerationReport PlatformIncident SupportCase
+    relation: ErasureRequest ExpertReview ExpertReviewRevision ModerationAction
+      ModerationReport PlatformFeedback PlatformIncident SupportCase
       SupportCaseAttachment SupportCaseChatAccess SupportCaseDecision
-      SupportCaseSubject SupportFinancialRecommendation
-    function: assert_review_revision_immutable
+      SupportCaseEvent SupportCaseSubject SupportFinancialRecommendation
+    function: assert_moderation_action_append_only
+      assert_review_revision_immutable assert_support_case_event_append_only
       assert_support_chat_access_append_only assert_support_decision_immutable
     `),
   },
   {
     folder: "0_baseline_11_platform_guards",
     purpose:
-      "Jobs, outbox, failed email, webhooks, admin runs, uploads, onboarding and video config.",
+      "Jobs, outboxes, webhooks, admin runs, the ops log, uploads, onboarding and announcements.",
     takes: keys(`
-    relation: AdminRunRequest FailedEmail FailedEmailBatch MultipartUpload
-      NotificationOutbox PlatformVideoConfig StreamRevocationRetry
-      SystemJobExecution WebhookEvent onboarding_drafts ops_action_proposals
+    relation: AdminRunRequest Announcement EmailBatchOutbox EmailOutbox
+      MaintenanceRemediation MultipartUpload NotificationOutbox OnboardingDraft
+      OpsActionLog OpsActionProposal StreamRevocationOutbox SystemJobExecution
+      VendorErasureOutbox WebhookEvent WebhookOutbox
+    function: assert_ops_action_log_append_only
     `),
   },
   {
@@ -357,7 +365,7 @@ export function planProblems(dir: string = SQL_DIR): string[] {
   return problems;
 }
 
-/** The sidecar-derived migrations, each wrapped for the gate; the baseline and whole-file folds are written by hand. */
+/** The sidecar-derived migrations, each wrapped for the gate; a whole-file fold is already in the baseline. */
 export function renderMigrations(
   dir: string = SQL_DIR,
 ): { folder: string; sql: string }[] {
@@ -406,22 +414,4 @@ function withoutBlankLines(statement: string): string {
     i = end;
   }
   return out.trim();
-}
-
-if (process.argv[1] && /cutover-migration-plan/.test(process.argv[1])) {
-  const out = process.argv[2];
-  if (!out) {
-    console.error("usage: tsx scripts/db/cutover-migration-plan.ts <out-dir>");
-    process.exit(1);
-  }
-  const problems = planProblems();
-  if (problems.length > 0) {
-    for (const p of problems) console.error(p);
-    process.exit(1);
-  }
-  for (const { folder, sql } of renderMigrations()) {
-    fs.mkdirSync(path.join(out, folder), { recursive: true });
-    fs.writeFileSync(path.join(out, folder, "migration.sql"), sql);
-    console.log(`wrote ${folder}/migration.sql`);
-  }
 }
