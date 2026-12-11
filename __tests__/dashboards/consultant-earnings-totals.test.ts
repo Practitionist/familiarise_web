@@ -12,6 +12,8 @@
 import prisma from "@/lib/prisma";
 import { buildConsultantEarningsPayload } from "@/lib/data/consultant-earnings-analytics";
 import { getConsultantEarnings } from "@/lib/payments/payouts";
+import { getConsultantPayouts } from "@/lib/payments/payouts/payout-service";
+import { clawbackRecoveredByPayout } from "@/lib/payments/payouts/clawback-recovery";
 
 jest.mock("server-only", () => ({}));
 jest.mock("../../lib/prisma", () => ({
@@ -31,6 +33,10 @@ jest.mock("../../lib/payments/payouts", () => ({
 }));
 jest.mock("../../lib/payments/payouts/payout-service", () => ({
   getConsultantPayouts: jest.fn().mockResolvedValue([]),
+}));
+jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
+  ...jest.requireActual("../../lib/payments/payouts/clawback-recovery"),
+  clawbackRecoveredByPayout: jest.fn().mockResolvedValue(new Map()),
 }));
 
 const groupBy = prisma.expertEarnings.groupBy as jest.Mock;
@@ -98,4 +104,34 @@ it("names INR on each earning row and its payment, though neither stores a curre
     payment: { currency: string };
   }[];
   expect([row.currency, row.payment.currency]).toEqual(["INR", "INR"]);
+});
+
+it("shows a FAILED payout with no recovery, even one read while a late completion retook it", async () => {
+  groupBy.mockResolvedValue([]);
+  findMany.mockResolvedValue([]);
+  jest.mocked(getConsultantPayouts).mockResolvedValueOnce([
+    {
+      id: "po_failed",
+      status: "FAILED",
+      amountPaise: 50_000,
+      tdsAmountPaise: 500,
+      netAmountPaise: 49_500,
+      tdsRateAppliedBps: 100,
+      tdsFinancialYear: "2026-27",
+      failureReason: "bank rejected",
+    },
+  ] as unknown as Awaited<ReturnType<typeof getConsultantPayouts>>);
+  jest
+    .mocked(clawbackRecoveredByPayout)
+    .mockResolvedValueOnce(new Map())
+    .mockResolvedValueOnce(new Map([["po_failed", 2_000]]));
+
+  const { payouts } = await buildConsultantEarningsPayload("cp_1");
+
+  expect(payouts[0]).toMatchObject({
+    status: "FAILED",
+    recoveredPaise: 0,
+    tdsAmountPaise: 0,
+    netAmountPaise: null,
+  });
 });
