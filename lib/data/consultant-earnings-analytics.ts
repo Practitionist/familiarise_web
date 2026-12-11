@@ -23,6 +23,7 @@ import {
   sanitizePayoutFailure,
   sumEarningBuckets,
   type BucketSums,
+  shownToExpert,
 } from "@/lib/dashboard/earnings-state";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { clawbackRecoveredByPayout } from "@/lib/payments/payouts/clawback-recovery";
@@ -187,7 +188,7 @@ function toPayoutRow(
   recoveredPaise: number,
 ): ConsultantPayoutRow & { recoveredPaise: number } {
   return {
-    ...p,
+    ...shownToExpert(p),
     recoveredPaise,
     failureReason: p.failureReason
       ? sanitizePayoutFailure(p.failureReason)
@@ -357,8 +358,7 @@ async function getConsultantBucketTotals(
       },
       _sum: { expertSharePaise: true, refundedSharePaise: true },
     }),
-    // Not `_sum: { netAmountPaise }`: a payout completed after a failed attempt can
-    // carry netAmountPaise null (payout-service nulls it on failure/reversal), and
+    // Not `_sum: { netAmountPaise }`: an old completed payout can carry it null, and
     // the row shows amount − tdsAmountPaise for it, so the tile must too. Payout
     // counts are small (one batch a week at most), so the rows are reduced here.
     prisma.expertPayout.findMany({
