@@ -59,7 +59,7 @@ describe("the refusal guard", () => {
   });
 
   it("refuses the shared project wherever its ref appears", () => {
-    expect(SHARED).toBe("pzmbxqdgibfkhjwzeprf");
+    expect(SHARED).toBe("vqyewssaezwlyiqcwnzm");
     const asDirect = `postgresql://postgres:pw@db.${SHARED}.supabase.co:5432/postgres`;
     const asPoolerUser = `postgresql://postgres.${SHARED}:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres`;
     expect(() =>

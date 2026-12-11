@@ -9,6 +9,7 @@
  *        tsx scripts/db/rehearsal-9-supabase.ts --local-dry-run   (CI: no Supabase, REHEARSAL_SERVER_URL only)
  * scripts/dev/cutover-rehearsal.sh --supabase starts the local container and runs this.
  */
+import { PRODUCTION_PROJECT_REF } from "../../prisma/seedFiles/seed-target";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -57,7 +58,7 @@ export const ALLOWLIST_FILE = path.join(
   "rehearsal-9-allowlist.json",
 );
 /** The shared project, development and production alike: no rehearsal ever connects to it. */
-export const DENIED_PROJECT_REFS = ["pzmbxqdgibfkhjwzeprf"];
+export const DENIED_PROJECT_REFS = [PRODUCTION_PROJECT_REF];
 const REF = /^[a-z0-9]{20}$/;
 const HISTORY9_DB = "rehearsal_history9";
 

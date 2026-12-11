@@ -51,7 +51,8 @@ export function databaseTarget(url: string): DatabaseTarget | null {
   } catch {
     return null;
   }
-  const host = (parsed.host ?? "").toLowerCase();
+  // A fully qualified name's trailing dot names the same host, so it must not dodge the match.
+  const host = (parsed.host ?? "").toLowerCase().replace(/\.$/, "");
   const { database } = parsed;
   if (!host || !database) return null;
   const project = SUPABASE_HOST.test(host)
