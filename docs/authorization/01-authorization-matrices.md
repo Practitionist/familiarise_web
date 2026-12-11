@@ -234,7 +234,7 @@ are the same string. The org axis is inherently two-keyed â€” `(orgId, role)` â€
 and a statement list cannot be scoped per row of a `Membership` table.
 
 **3. `hasPermission` is role-name lookup, not a policy engine, so we do not
-put a security guard on it.** In the installed `better-auth@1.7.14`
+put a security guard on it.** In the installed `better-auth@1.7.30`
 (`node_modules/better-auth/dist/plugins/admin/has-permission.mjs`):
 
 ```js
