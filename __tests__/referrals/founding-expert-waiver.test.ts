@@ -38,14 +38,14 @@ jest.mock("../../lib/auth-helpers", () => ({
 const mockTx = {
   $executeRaw: jest.fn().mockResolvedValue(1),
   referralProgramConfig: { findUnique: jest.fn() },
-  consultantProfile: { findUnique: jest.fn() },
-  consultantFeeWaiver: { count: jest.fn(), create: jest.fn() },
+  expertProfile: { findUnique: jest.fn() },
+  expertFeeWaiver: { count: jest.fn(), create: jest.fn() },
   opsActionLog: { create: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantFeeWaiver: { findMany: jest.fn() },
+    expertFeeWaiver: { findMany: jest.fn() },
     referralProgramConfig: { findUnique: jest.fn() },
     $transaction: (fn: (tx: typeof mockTx) => unknown) => fn(mockTx),
   },
@@ -68,7 +68,7 @@ const post = (body: Record<string, unknown>) =>
     route,
   );
 const validBody = {
-  consultantProfileId: "cp_1",
+  expertProfileId: "cp_1",
   reason: "Founding cohort, first 30 approved",
 };
 const config = {
@@ -93,7 +93,7 @@ describe("founding waiver sidecar", () => {
       `CHECK (("reason" = 'FOUNDING_EXPERT') = ("referralId" IS NULL))`,
     );
     expect(sql).toMatch(
-      /ON "ConsultantFeeWaiver" \("consultantProfileId"\)\s+WHERE "reason" = 'FOUNDING_EXPERT'/,
+      /ON "ExpertFeeWaiver" \("expertProfileId"\)\s+WHERE "reason" = 'FOUNDING_EXPERT'/,
     );
   });
 });
@@ -103,12 +103,12 @@ describe("POST /api/admin/referrals/founding-waivers", () => {
     jest.clearAllMocks();
     currentUser = { id: "admin_1", role: "ADMIN" };
     mockTx.referralProgramConfig.findUnique.mockResolvedValue(config);
-    mockTx.consultantProfile.findUnique.mockResolvedValue({
+    mockTx.expertProfile.findUnique.mockResolvedValue({
       id: "cp_1",
       verificationStatus: "VERIFIED",
     });
-    mockTx.consultantFeeWaiver.count.mockResolvedValue(12);
-    mockTx.consultantFeeWaiver.create.mockImplementation(
+    mockTx.expertFeeWaiver.count.mockResolvedValue(12);
+    mockTx.expertFeeWaiver.create.mockImplementation(
       async ({ data }: { data: Record<string, unknown> }) => ({
         id: "w_1",
         ...data,
@@ -122,7 +122,7 @@ describe("POST /api/admin/referrals/founding-waivers", () => {
     expect((await post(validBody)).status).toBe(401);
     currentUser = { id: "staff_1", role: "STAFF" };
     expect((await post(validBody)).status).toBe(403);
-    expect(mockTx.consultantFeeWaiver.create).not.toHaveBeenCalled();
+    expect(mockTx.expertFeeWaiver.create).not.toHaveBeenCalled();
   });
 
   it("grants count and expiry from config under the config row lock and audits it", async () => {
@@ -131,14 +131,13 @@ describe("POST /api/admin/referrals/founding-waivers", () => {
     expect(res.status).toBe(201);
     expect(mockTx.$executeRaw).toHaveBeenCalledTimes(1);
     const [lock] = mockTx.$executeRaw.mock.invocationCallOrder;
-    const [counted] = mockTx.consultantFeeWaiver.count.mock.invocationCallOrder;
-    const [created] =
-      mockTx.consultantFeeWaiver.create.mock.invocationCallOrder;
+    const [counted] = mockTx.expertFeeWaiver.count.mock.invocationCallOrder;
+    const [created] = mockTx.expertFeeWaiver.create.mock.invocationCallOrder;
     expect(lock).toBeLessThan(counted);
     expect(counted).toBeLessThan(created);
-    const { data } = mockTx.consultantFeeWaiver.create.mock.calls[0][0];
+    const { data } = mockTx.expertFeeWaiver.create.mock.calls[0][0];
     expect(data).toMatchObject({
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
       reason: "FOUNDING_EXPERT",
       sessionsRemaining: 3,
       referralId: null,
@@ -159,7 +158,7 @@ describe("POST /api/admin/referrals/founding-waivers", () => {
   });
 
   it("refuses once the cap is reached", async () => {
-    mockTx.consultantFeeWaiver.count.mockResolvedValue(30);
+    mockTx.expertFeeWaiver.count.mockResolvedValue(30);
     const res = await post(validBody);
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({
@@ -167,11 +166,11 @@ describe("POST /api/admin/referrals/founding-waivers", () => {
       granted: 30,
       cap: 30,
     });
-    expect(mockTx.consultantFeeWaiver.create).not.toHaveBeenCalled();
+    expect(mockTx.expertFeeWaiver.create).not.toHaveBeenCalled();
   });
 
   it("maps the one-per-expert unique violation to a typed 409", async () => {
-    mockTx.consultantFeeWaiver.create.mockRejectedValue(
+    mockTx.expertFeeWaiver.create.mockRejectedValue(
       Object.assign(new Error("Unique constraint failed"), { code: "P2002" }),
     );
     const res = await post(validBody);
@@ -181,21 +180,21 @@ describe("POST /api/admin/referrals/founding-waivers", () => {
   });
 
   it("refuses an expert who is not verified", async () => {
-    mockTx.consultantProfile.findUnique.mockResolvedValue({
+    mockTx.expertProfile.findUnique.mockResolvedValue({
       id: "cp_1",
       verificationStatus: "UNDER_REVIEW",
     });
     const res = await post(validBody);
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe("CONSULTANT_NOT_VERIFIED");
-    expect(mockTx.consultantFeeWaiver.create).not.toHaveBeenCalled();
+    expect(mockTx.expertFeeWaiver.create).not.toHaveBeenCalled();
   });
 });
 
 describe("founding waiver consumption", () => {
   type Row = {
     id: string;
-    consultantProfileId: string;
+    expertProfileId: string;
     reason: string;
     sessionsRemaining: number;
     expiresAt: Date;
@@ -205,15 +204,15 @@ describe("founding waiver consumption", () => {
 
   type Where = {
     id?: string;
-    consultantProfileId?: string;
+    expertProfileId?: string;
     sessionsRemaining?: { gt: number };
     expiresAt?: { gt: Date };
   };
   /** Only the predicates the query names, so a dropped filter lets the wrong row through. */
   const matches = (r: Row, w: Where) =>
     (w.id === undefined || r.id === w.id) &&
-    (w.consultantProfileId === undefined ||
-      r.consultantProfileId === w.consultantProfileId) &&
+    (w.expertProfileId === undefined ||
+      r.expertProfileId === w.expertProfileId) &&
     (w.sessionsRemaining === undefined ||
       r.sessionsRemaining > w.sessionsRemaining.gt) &&
     (w.expiresAt === undefined || r.expiresAt > w.expiresAt.gt);
@@ -239,12 +238,12 @@ describe("founding waiver consumption", () => {
       },
     );
     const db = {
-      consultantFeeWaiver: { findFirst, updateMany },
+      expertFeeWaiver: { findFirst, updateMany },
       payment: {
         findUnique: async () => ({
-          amount: 118_000,
-          originalAmount: 100_000,
-          taxAmount: 18_000,
+          amountPaise: 118_000,
+          originalAmountPaise: 100_000,
+          taxAmountPaise: 18_000,
           discountCodeId: null,
           welcomeDiscountPaise: null,
           legs: [],
@@ -266,7 +265,7 @@ describe("founding waiver consumption", () => {
       expiresInDays: number,
     ): Row => ({
       id,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       reason: id === "w_founding" ? "FOUNDING_EXPERT" : "REFERRED_EXPERT",
       sessionsRemaining,
       expiresAt: day(expiresInDays),
@@ -297,7 +296,7 @@ describe("founding waiver consumption", () => {
     const rows: Row[] = [
       {
         id: "w_founding",
-        consultantProfileId: "cp_1",
+        expertProfileId: "cp_1",
         reason: "FOUNDING_EXPERT",
         sessionsRemaining: 3,
         expiresAt: day(30),
@@ -312,7 +311,7 @@ describe("founding waiver consumption", () => {
     const rows: Row[] = [
       {
         id: "w_founding",
-        consultantProfileId: "cp_1",
+        expertProfileId: "cp_1",
         reason: "FOUNDING_EXPERT",
         sessionsRemaining: 3,
         expiresAt: day(30),

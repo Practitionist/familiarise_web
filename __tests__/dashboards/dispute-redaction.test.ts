@@ -57,7 +57,7 @@ describe("dispute views by role", () => {
       expect(select).toMatchObject({
         status: true,
         amountPaise: true,
-        dueBy: true,
+        dueAt: true,
         evidenceSubmittedAt: true,
       });
     },

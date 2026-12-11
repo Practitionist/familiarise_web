@@ -12,7 +12,6 @@
  * bypass that extension and go through `sumPaise`. Dates stay raw `Date`.
  */
 
-import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import prisma from "@/lib/prisma";
 import { liveParticipant } from "@/lib/booking/participants";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
@@ -31,6 +30,7 @@ import { subscriptionPlanEnd } from "@/lib/booking/entitlement";
 import { getConsultantResponseRate } from "@/lib/booking/response-rate";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { toPlain } from "@/lib/data/serialize";
+import { calendarDayOf, dayStartInstant } from "@/lib/time/grid-zone";
 import { resolveViewerZone } from "@/lib/time/viewer-zone";
 import {
   readConsultantNeedsYou,
@@ -73,9 +73,9 @@ const consultantAppointmentScope = (consultantProfileId: string) =>
       ...consultantDeliveryArms(consultantProfileId, PERSONAL_PLAN_HOST),
       {
         trial: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           status: "SCHEDULED" as const,
-          subscriptionPlan: PERSONAL_PLAN_HOST,
+          mentorshipPlan: PERSONAL_PLAN_HOST,
         },
       },
     ],
@@ -88,9 +88,9 @@ const consultantOrgAppointmentScope = (consultantProfileId: string) =>
       ...consultantDeliveryArms(consultantProfileId, READABLE_ORG_PLAN_HOST),
       {
         trial: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           status: "SCHEDULED" as const,
-          subscriptionPlan: READABLE_ORG_PLAN_HOST,
+          mentorshipPlan: READABLE_ORG_PLAN_HOST,
         },
       },
     ],
@@ -102,12 +102,12 @@ const HOST_ORG_SELECT = {
   consultation: {
     select: { consultationPlan: { select: { organization: HOST_ORG } } },
   },
-  subscription: {
-    select: { subscriptionPlan: { select: { organization: HOST_ORG } } },
+  mentorship: {
+    select: { mentorshipPlan: { select: { organization: HOST_ORG } } },
   },
   webinar: { select: { webinarPlan: { select: { organization: HOST_ORG } } } },
   trial: {
-    select: { subscriptionPlan: { select: { organization: HOST_ORG } } },
+    select: { mentorshipPlan: { select: { organization: HOST_ORG } } },
   },
   class: { select: { classPlan: { select: { organization: HOST_ORG } } } },
 } satisfies Prisma.AppointmentSelect;
@@ -115,17 +115,17 @@ const HOST_ORG_SELECT = {
 type HostOrg = { id: string; name: string } | null;
 function hostOrgOf(a: {
   consultation: { consultationPlan: { organization: HostOrg } } | null;
-  subscription: { subscriptionPlan: { organization: HostOrg } } | null;
+  mentorship: { mentorshipPlan: { organization: HostOrg } } | null;
   webinar: { webinarPlan: { organization: HostOrg } } | null;
   class: { classPlan: { organization: HostOrg } } | null;
-  trial: { subscriptionPlan: { organization: HostOrg } } | null;
+  trial: { mentorshipPlan: { organization: HostOrg } } | null;
 }): HostOrg {
   return (
     a.consultation?.consultationPlan.organization ??
-    a.subscription?.subscriptionPlan.organization ??
+    a.mentorship?.mentorshipPlan.organization ??
     a.webinar?.webinarPlan.organization ??
     a.class?.classPlan.organization ??
-    a.trial?.subscriptionPlan.organization ??
+    a.trial?.mentorshipPlan.organization ??
     null
   );
 }
@@ -135,31 +135,31 @@ const HOME_CLIENT_BOOKINGS_TAKE = 5;
 
 const EXPERT_NAME = {
   select: {
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 const CLIENT_EXPERT_SELECT = {
   consultation: { select: { consultationPlan: EXPERT_NAME } },
-  subscription: { select: { subscriptionPlan: EXPERT_NAME } },
+  mentorship: { select: { mentorshipPlan: EXPERT_NAME } },
   webinar: { select: { webinarPlan: EXPERT_NAME } },
   class: { select: { classPlan: EXPERT_NAME } },
 } satisfies Prisma.AppointmentSelect;
 
 type PlanExpert = {
-  consultantProfile: { user: { name: string | null } } | null;
+  expertProfile: { user: { name: string | null } } | null;
 };
 function expertNameOf(a: {
   consultation: { consultationPlan: PlanExpert } | null;
-  subscription: { subscriptionPlan: PlanExpert } | null;
+  mentorship: { mentorshipPlan: PlanExpert } | null;
   webinar: { webinarPlan: PlanExpert } | null;
   class: { classPlan: PlanExpert } | null;
 }): string | null {
   const plan =
     a.consultation?.consultationPlan ??
-    a.subscription?.subscriptionPlan ??
+    a.mentorship?.mentorshipPlan ??
     a.webinar?.webinarPlan ??
     a.class?.classPlan;
-  return plan?.consultantProfile?.user.name ?? null;
+  return plan?.expertProfile?.user.name ?? null;
 }
 
 /** A webinar or class still to deliver, as the other live-event readers count it. */
@@ -171,19 +171,19 @@ const consultantDeliveryArms = (
 ): Prisma.AppointmentWhereInput[] => [
   {
     consultation: {
-      consultationPlan: { consultantProfileId, ...planHost },
+      consultationPlan: { expertProfileId: consultantProfileId, ...planHost },
       status: "APPROVED" as const,
     },
   },
   {
-    subscription: {
-      subscriptionPlan: { consultantProfileId, ...planHost },
+    mentorship: {
+      mentorshipPlan: { expertProfileId: consultantProfileId, ...planHost },
       status: "APPROVED" as const,
     },
   },
   {
     webinar: {
-      webinarPlan: { consultantProfileId, ...planHost },
+      webinarPlan: { expertProfileId: consultantProfileId, ...planHost },
       status: LIVE_EVENT,
     },
   },
@@ -193,7 +193,10 @@ const consultantDeliveryArms = (
       webinarPlan: {
         ...planHost,
         collaborators: {
-          some: { consultantProfileId, status: "ACCEPTED" as const },
+          some: {
+            expertProfileId: consultantProfileId,
+            status: "ACCEPTED" as const,
+          },
         },
       },
       status: LIVE_EVENT,
@@ -201,7 +204,7 @@ const consultantDeliveryArms = (
   },
   {
     class: {
-      classPlan: { consultantProfileId, ...planHost },
+      classPlan: { expertProfileId: consultantProfileId, ...planHost },
       status: LIVE_EVENT,
     },
   },
@@ -211,7 +214,10 @@ const consultantDeliveryArms = (
       classPlan: {
         ...planHost,
         collaborators: {
-          some: { consultantProfileId, status: "ACCEPTED" as const },
+          some: {
+            expertProfileId: consultantProfileId,
+            status: "ACCEPTED" as const,
+          },
         },
       },
       status: LIVE_EVENT,
@@ -221,8 +227,8 @@ const consultantDeliveryArms = (
 
 /** A plan owner as Home renders them: avatar and name. */
 const planOwnerSelect = {
-  consultantProfileId: true,
-  consultantProfile: {
+  expertProfileId: true,
+  expertProfile: {
     select: {
       id: true,
       user: { select: { id: true, name: true, image: true } },
@@ -236,8 +242,8 @@ const acceptedCollaboratorsSelect = {
   select: {
     id: true,
     role: true,
-    consultantProfileId: true,
-    consultantProfile: {
+    expertProfileId: true,
+    expertProfile: {
       select: {
         id: true,
         user: { select: { id: true, name: true, image: true } },
@@ -275,10 +281,10 @@ const appointmentSelect = {
       requestedBy: { select: { id: true, user: { select: userSelectFields } } },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
       id: true,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           id: true,
           title: true,
@@ -332,15 +338,15 @@ const appointmentSelect = {
     select: {
       id: true,
       status: true,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           id: true,
           title: true,
           trialDurationMinutes: true,
-          trialPriceInPaise: true,
+          trialPricePaise: true,
         },
       },
-      consulteeProfile: {
+      learnerProfile: {
         select: { id: true, user: { select: userSelectFields } },
       },
     },
@@ -379,15 +385,18 @@ type DashboardAppointment = Prisma.Result<
 // Shared Read
 // =============================================================================
 
-/** Midnight today and on the 1st of this month, on the consultant's own clock. */
+/** The first instant of today and of the 1st of this month, on the consultant's own clock. */
 export function homeBoundaries(
   now: Date,
   zone: string,
 ): { startOfToday: Date; startOfMonth: Date } {
-  const day = formatInTimeZone(now, zone, "yyyy-MM-dd");
+  const today = calendarDayOf(now, zone);
   return {
-    startOfToday: fromZonedTime(`${day}T00:00:00`, zone),
-    startOfMonth: fromZonedTime(`${day.slice(0, 7)}-01T00:00:00`, zone),
+    startOfToday: dayStartInstant(today, zone),
+    startOfMonth: dayStartInstant(
+      new Date(today.getFullYear(), today.getMonth(), 1, 12),
+      zone,
+    ),
   };
 }
 
@@ -402,7 +411,7 @@ export async function getConsultantDashboard(
 ): Promise<TConsultantDashboardResponse> {
   // "Today" and "this month" are the consultant's own days, whichever server
   // renders them; an unknown saved zone falls back to UTC.
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       publishedRatingOneToOne: true,
@@ -414,7 +423,7 @@ export async function getConsultantDashboard(
       user: {
         select: {
           timezone: true,
-          consulteeProfileId: true,
+          learnerProfile: { select: { id: true } },
           ...FIRST_RUN_USER_SELECT,
         },
       },
@@ -474,10 +483,13 @@ export async function getConsultantDashboard(
       // Deliberately GLOBAL (no org filter): payouts settle one instrument
       // across every context. Available = READY + BATCHED, net of refunds.
       () =>
-        prisma.consultantEarnings.groupBy({
+        prisma.expertEarnings.groupBy({
           by: ["status"],
-          where: { consultantProfileId, status: { in: ["READY", "BATCHED"] } },
-          _sum: { consultantSharePaise: true, refundedShareAmount: true },
+          where: {
+            expertProfileId: consultantProfileId,
+            status: { in: ["READY", "BATCHED"] },
+          },
+          _sum: { expertSharePaise: true, refundedSharePaise: true },
         }),
       // Sessions this consultant booked as a client with another expert: the
       // same seat arm the public grid paints busy, shown read-only on Home.
@@ -494,7 +506,7 @@ export async function getConsultantDashboard(
                   participants: {
                     some: {
                       ...liveParticipant(profile.userId),
-                      role: "CONSULTEE",
+                      role: "LEARNER",
                     },
                   },
                 },
@@ -515,7 +527,7 @@ export async function getConsultantDashboard(
   const homeAppointmentIds = [
     ...new Set(soonestSlots.map((s) => s.appointmentId)),
   ].slice(0, HOME_APPOINTMENTS_TAKE);
-  const learnerId = profile?.user.consulteeProfileId ?? null;
+  const learnerId = profile?.user.learnerProfile?.id ?? null;
   const clientBookings = clientRows.map((row) => ({
     occurrenceId: row.id,
     appointmentId: row.appointmentId,
@@ -582,8 +594,8 @@ export async function getConsultantDashboard(
             id: appointment.consultation.id,
             consultationPlan: {
               ...appointment.consultation.consultationPlan,
-              consultantProfile:
-                appointment.consultation.consultationPlan.consultantProfile,
+              expertProfile:
+                appointment.consultation.consultationPlan.expertProfile,
             },
             status: appointment.consultation.status,
             requestedBy: {
@@ -596,36 +608,33 @@ export async function getConsultantDashboard(
             },
           }
         : undefined,
-      subscription: appointment.subscription
+      mentorship: appointment.mentorship
         ? {
-            id: appointment.subscription.id,
-            subscriptionPlan: {
-              ...appointment.subscription.subscriptionPlan,
-              consultantProfile:
-                appointment.subscription.subscriptionPlan.consultantProfile,
+            id: appointment.mentorship.id,
+            mentorshipPlan: {
+              ...appointment.mentorship.mentorshipPlan,
+              expertProfile:
+                appointment.mentorship.mentorshipPlan.expertProfile,
             },
-            status: appointment.subscription.status,
+            status: appointment.mentorship.status,
             requestedBy: {
-              id: appointment.subscription.requestedBy?.id ?? "",
+              id: appointment.mentorship.requestedBy?.id ?? "",
               user: {
-                name: appointment.subscription.requestedBy?.user?.name ?? null,
-                image:
-                  appointment.subscription.requestedBy?.user?.image ?? null,
+                name: appointment.mentorship.requestedBy?.user?.name ?? null,
+                image: appointment.mentorship.requestedBy?.user?.image ?? null,
               },
             },
             startDate: new Date(
-              appointment.subscription.schedulingPeriodStartsAt,
+              appointment.mentorship.schedulingPeriodStartsAt,
             ).toISOString(),
-            endDate: subscriptionPlanEnd(
-              appointment.subscription,
-            ).toISOString(),
+            endDate: subscriptionPlanEnd(appointment.mentorship).toISOString(),
             // #1766 — the entitlement inputs calculateSessionProgress reads.
-            sessionsTotal: appointment.subscription.sessionsTotal,
-            sessionsPerWeek: appointment.subscription.sessionsPerWeek,
-            sessionsRefunded: appointment.subscription.sessionsRefunded,
+            sessionsTotal: appointment.mentorship.sessionsTotal,
+            sessionsPerWeek: appointment.mentorship.sessionsPerWeek,
+            sessionsRefunded: appointment.mentorship.sessionsRefunded,
             schedulingPeriodStartsAt:
-              appointment.subscription.schedulingPeriodStartsAt,
-            schedulingTimezone: appointment.subscription.schedulingTimezone,
+              appointment.mentorship.schedulingPeriodStartsAt,
+            schedulingTimezone: appointment.mentorship.schedulingTimezone,
           }
         : undefined,
       webinar: appointment.webinar
@@ -633,8 +642,7 @@ export async function getConsultantDashboard(
             id: appointment.webinar.id,
             webinarPlan: {
               ...appointment.webinar.webinarPlan,
-              consultantProfile:
-                appointment.webinar.webinarPlan.consultantProfile,
+              expertProfile: appointment.webinar.webinarPlan.expertProfile,
               collaborators:
                 appointment.webinar.webinarPlan.collaborators ?? [],
             },
@@ -646,7 +654,7 @@ export async function getConsultantDashboard(
             id: appointment.class.id,
             classPlan: {
               ...appointment.class.classPlan,
-              consultantProfile: appointment.class.classPlan.consultantProfile,
+              expertProfile: appointment.class.classPlan.expertProfile,
               collaborators: appointment.class.classPlan.collaborators ?? [],
             },
             status: appointment.class.status,
@@ -656,12 +664,12 @@ export async function getConsultantDashboard(
         ? {
             id: appointment.trial.id,
             status: appointment.trial.status,
-            subscriptionPlan: appointment.trial.subscriptionPlan,
-            consulteeProfile: {
-              id: appointment.trial.consulteeProfile?.id ?? "",
+            mentorshipPlan: appointment.trial.mentorshipPlan,
+            learnerProfile: {
+              id: appointment.trial.learnerProfile?.id ?? "",
               user: {
-                name: appointment.trial.consulteeProfile?.user?.name ?? null,
-                image: appointment.trial.consulteeProfile?.user?.image ?? null,
+                name: appointment.trial.learnerProfile?.user?.name ?? null,
+                image: appointment.trial.learnerProfile?.user?.image ?? null,
               },
             },
           }
@@ -695,8 +703,8 @@ export async function getConsultantDashboard(
   const availableEarnings = earningsByStatus.reduce(
     (sum, group) =>
       sum +
-      sumPaise(group._sum.consultantSharePaise) -
-      sumPaise(group._sum.refundedShareAmount),
+      sumPaise(group._sum.expertSharePaise) -
+      sumPaise(group._sum.refundedSharePaise),
     0,
   );
 

@@ -13,10 +13,10 @@ import { attemptOnboardingEmail } from "@/lib/email";
 import { reviewVerificationTx, type ReviewDecision } from "./review";
 import { documentDownloadPath, REVIEW_DOCUMENT_SELECT } from "./documents";
 
-/** Replace the stored (possibly expired, signed) fileUrl with the ACL'd download route. */
-export function withDownloadUrls<T extends { id: string; fileUrl: string }>(
+/** Give each document its ACL'd download route as `fileUrl`; no URL is stored on the row. */
+export function withDownloadUrls<T extends { id: string }>(
   documents: T[],
-): T[] {
+): Array<T & { fileUrl: string }> {
   return documents.map((d) => ({ ...d, fileUrl: documentDownloadPath(d.id) }));
 }
 
@@ -43,7 +43,7 @@ export const reviewVerificationDoor = withOpsAction(
         feedbackDetails: body.feedbackDetails,
         documentFeedback: body.documentFeedback,
       });
-      const verification = await tx.consultantProfileVerification.findUnique({
+      const verification = await tx.expertProfileVerification.findUnique({
         where: { id: verificationId },
         include: { documents: { select: REVIEW_DOCUMENT_SELECT } },
       });
@@ -68,7 +68,7 @@ export const reviewVerificationDoor = withOpsAction(
         },
         // VERIFIED puts the consultant on the public surfaces, anything else takes them off.
         afterCommit: async () => {
-          purgeExpertSurfaces(decided.consultantProfileId);
+          purgeExpertSurfaces(decided.expertProfileId);
           if (bell?.success && bell.staged) await attemptTrigger(bell.staged);
           if (email) await attemptOnboardingEmail(email);
         },

@@ -16,7 +16,7 @@
  */
 jest.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
-    consultantPayout: {
+    expertPayout: {
       findMany: jest.fn(),
       // The send boundary reads the payout and its account again.
       findUnique: jest.fn(),
@@ -25,14 +25,14 @@ jest.mock("../../lib/prisma", () => {
       groupBy: async () => [],
     },
     // #1020 — the disbursement dispute guard probes for live disputes.
-    consultantEarnings: {
+    expertEarnings: {
       updateMany: jest.fn(),
       findFirst: jest.fn().mockResolvedValue(null),
       aggregate: jest.fn().mockResolvedValue({
-        _sum: { consultantSharePaise: 500000, refundedShareAmount: 0 },
+        _sum: { expertSharePaise: 500000, refundedSharePaise: 0 },
       }),
     },
-    consultantTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
     ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
     overageEvent: { updateMany: jest.fn() },
   };
@@ -40,86 +40,27 @@ jest.mock("../../lib/prisma", () => {
   db.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(db));
   return { __esModule: true, default: db };
 });
-// #1132 — the consultant rail is now gated on ENABLE_LIVE_PAYOUTS (ADR 11), the
-// same freeze the org rail already had. These tests are about the false-FAILED
-// guard and the CAS claim, both of which only run once the freeze is lifted, so
-// the flag is forced on here. The freeze itself is asserted in
-// __tests__/security/audit-1132-security.test.ts.
-jest.mock("../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../lib/feature-flags"),
-  ENABLE_LIVE_PAYOUTS: true,
-}));
-// #1132 — with ENABLE_LIVE_PAYOUTS forced on above, assertPayoutBalance stops
-// short-circuiting and issues its own RazorpayX balance GET. That is a real
-// behaviour change, but it is not what these tests assert (they check that the
-// PAYOUT submission never reaches the gateway), and leaving it live would make
-// the "fetch never called" assertion measure the wrong call.
-jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
-  assertPayoutBalance: jest.fn().mockResolvedValue({ ok: true }),
-}));
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn().mockResolvedValue("tok"),
-  releaseLock: jest.fn().mockResolvedValue(undefined),
-  // processApprovedPayouts now distinguishes "lock held by a concurrent run"
-  // (a clean skip) from "Redis unreachable" (fail closed and page), per ADR
-  // 13's degradation policy — acquireLock returns null for both. These tests
-  // exercise the happy path, so Redis is present and healthy.
-  isMockRedis: jest.fn().mockReturnValue(false),
-  checkRedisHealth: jest.fn().mockResolvedValue(true),
-}));
-jest.mock("../../lib/payments/tax/tds-service", () => ({
-  getCurrentFYCumulativePayments: jest.fn().mockResolvedValue(0),
-  getFYDateRange: jest.fn().mockReturnValue({
-    start: new Date("2026-04-01T00:00:00+05:30"),
-    end: new Date("2027-04-01T00:00:00+05:30"),
-  }),
-  getIndianFinancialYear: jest.fn().mockReturnValue("2026-27"),
-  recordTDSDeduction: jest.fn(),
-  TDS_THRESHOLD_PAISE: 5_000_000,
-}));
-jest.mock("../../lib/novu/service", () => ({
-  notifyPayoutProcessed: jest.fn(),
-}));
-
+import "../fixtures/payout-tds-stub";
+import { APPROVED } from "../fixtures/payout-service-edges";
 import prisma from "../../lib/prisma";
 import { processApprovedPayouts } from "../../lib/payments/payouts/payout-service";
 
 const cp = (
   prisma as unknown as {
-    consultantPayout: {
+    expertPayout: {
       findMany: jest.Mock;
       findUnique: jest.Mock;
       updateMany: jest.Mock;
       update: jest.Mock;
     };
-    consultantEarnings: { updateMany: jest.Mock };
+    expertEarnings: { updateMany: jest.Mock };
   }
-).consultantPayout;
+).expertPayout;
 const ce = (
   prisma as unknown as {
-    consultantEarnings: { updateMany: jest.Mock; findFirst: jest.Mock };
+    expertEarnings: { updateMany: jest.Mock; findFirst: jest.Mock };
   }
-).consultantEarnings;
-
-const APPROVED = {
-  id: "po_1",
-  consultantProfileId: "cprof_1",
-  amount: 500000, // ₹5,000 — below the ₹50K FY threshold ⇒ zero TDS, gateway gets the full amount
-  currency: "INR",
-  provider: "RAZORPAY",
-  method: "BANK_TRANSFER",
-  idempotencyKey: null,
-  retryCount: 0,
-  payoutAccount: {
-    razorpayFundAccId: "fa_x",
-    accountType: "BANK_ACCOUNT",
-    isVerified: true,
-    payoutsFrozenAt: null,
-  },
-  consultantProfile: {
-    user: { name: "Priya", email: "p@x.com" },
-  },
-};
+).expertEarnings;
 
 const unlinkedEarnings = () =>
   ce.updateMany.mock.calls.some(
@@ -134,19 +75,17 @@ const markedFailed = () =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  // #850 trap: the payout service reads RAZORPAYX_KEY_SECRET || RAZORPAY_SECRET
-  // (razorpay-payouts.ts) — NOT RAZORPAY_KEY_SECRET. Both are set here exactly
-  // like the workflow env so the config check passes for the same reason.
-  process.env.RAZORPAY_KEY_ID = "k";
-  process.env.RAZORPAY_KEY_SECRET = "s";
-  process.env.RAZORPAY_SECRET = "s";
+  // Live payouts run on the RazorpayX settings alone.
+  process.env.RAZORPAYX_KEY_SECRET = "s";
+  process.env.RAZORPAYX_KEY_ID = "kx";
+  process.env.RAZORPAYX_WEBHOOK_SECRET = "wh";
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "acc";
   (global as unknown as { fetch: unknown }).fetch = jest
     .fn()
     .mockResolvedValue({ ok: true, json: async () => ({ id: "pout_x" }) });
   (
-    prisma as unknown as { consultantTaxInfo: { findUnique: jest.Mock } }
-  ).consultantTaxInfo.findUnique.mockResolvedValue(null);
+    prisma as unknown as { expertTaxInfo: { findUnique: jest.Mock } }
+  ).expertTaxInfo.findUnique.mockResolvedValue(null);
   cp.findUnique.mockResolvedValue(APPROVED);
   cp.updateMany.mockResolvedValue({ count: 1 }); // CAS claim APPROVED→PROCESSING
   ce.updateMany.mockResolvedValue({ count: 0 });
@@ -231,7 +170,7 @@ describe("processApprovedPayouts — #785 false-FAILED guard (service path)", ()
 
     const staged = cp.updateMany.mock.calls
       .map(([arg]: [{ data: Record<string, unknown> }]) => arg.data)
-      .find((data) => "netAmount" in data);
+      .find((data) => "netAmountPaise" in data);
     expect(staged).toMatchObject({ tdsDeductedAt: expect.any(Date) });
   });
 

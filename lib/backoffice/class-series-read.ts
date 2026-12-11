@@ -10,6 +10,7 @@ import prisma from "@/lib/prisma";
 import { seatLedgerFrom, seriesLedgerFrom } from "@/lib/booking/class-series";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
+import { isReliabilityClear } from "@/lib/booking/reliability-flag";
 import type { ClassSeriesView } from "./class-series-types";
 
 export type { ClassSeriesView };
@@ -59,8 +60,7 @@ export async function readClassSeries(
     orderBy: { createdAt: "desc" },
     select: { createdAt: true, context: true },
   });
-  const cleared =
-    (flag?.context as { cleared?: unknown } | null)?.cleared === true;
+  const cleared = !!flag && isReliabilityClear(flag.context);
 
   const { hostMissAts, ...series } = seriesLedgerFrom({
     N,
@@ -116,14 +116,17 @@ export async function readClassSeries(
 /** A credit seat's value is the credit it consumed, not its ₹0 amount. */
 function seatValuePaise(
   pay: {
-    amount: number | bigint;
-    creditUsages: { originalAmount: number | bigint }[];
+    amountPaise: number | bigint;
+    creditUsages: { originalAmountPaise: number | bigint }[];
   } | null,
   rail: string | null,
 ): number {
   if (!pay) return 0;
-  if (rail !== "CREDITS") return Number(pay.amount);
-  return pay.creditUsages.reduce((s, u) => s + Number(u.originalAmount), 0);
+  if (rail !== "CREDITS") return Number(pay.amountPaise);
+  return pay.creditUsages.reduce(
+    (s, u) => s + Number(u.originalAmountPaise),
+    0,
+  );
 }
 
 async function readSeats(
@@ -133,7 +136,7 @@ async function readSeats(
   now: Date,
 ): Promise<ClassSeriesView["seats"]> {
   const participants = await prisma.appointmentParticipant.findMany({
-    where: { appointmentId, role: "CONSULTEE" },
+    where: { appointmentId, role: "LEARNER" },
     orderBy: { createdAt: "asc" },
     select: {
       userId: true,
@@ -145,10 +148,10 @@ async function readSeats(
       payment: {
         select: {
           id: true,
-          amount: true,
+          amountPaise: true,
           paymentIntent: true,
           createdAt: true,
-          creditUsages: { select: { originalAmount: true } },
+          creditUsages: { select: { originalAmountPaise: true } },
           refunds: {
             where: {
               status: { in: ["SUCCEEDED", "PENDING"] },

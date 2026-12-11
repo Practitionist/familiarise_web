@@ -23,7 +23,7 @@ export function awaitsPayment(
       names: { payer: "", consultant: "" },
       sponsorOrgName: null,
     }),
-    role === "consultant" ? "CONSULTANT" : "CONSULTEE",
+    role === "consultant" ? "EXPERT" : "LEARNER",
     // The stage reads no zone; only printed times do.
     { viewerZone: "UTC" },
   );

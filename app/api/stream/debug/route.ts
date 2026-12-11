@@ -18,6 +18,7 @@ import {
   liveParticipant,
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 export async function GET(req: NextRequest) {
   const isDev = process.env.NODE_ENV === "development";
@@ -59,17 +60,19 @@ export async function GET(req: NextRequest) {
     }
 
     // Get user details from database
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        name: true,
-        email: isDev, // Only include email in dev
-        role: true,
-        consultantProfileId: true,
-        consulteeProfileId: true,
-      },
-    });
+    const user = await prisma.user
+      .findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          name: true,
+          email: isDev, // Only include email in dev
+          role: true,
+          ...PERSONA_PROFILE_SELECT,
+        },
+        relationLoadStrategy: "join",
+      })
+      .then((row) => row && { ...row, ...personaProfileIds(row) });
 
     if (!user) {
       return NextResponse.json(
@@ -89,44 +92,44 @@ export async function GET(req: NextRequest) {
 
     // Get event counts (simplified queries for performance)
     const eventCounts = await Promise.all([
-      user.consultantProfileId
+      user.expertProfileId
         ? prisma.consultation.count({
             where: {
               consultationPlan: {
-                consultantProfileId: user.consultantProfileId,
+                expertProfileId: user.expertProfileId,
               },
               status: "APPROVED",
             },
           })
-        : user.consulteeProfileId
+        : user.learnerProfileId
           ? prisma.consultation.count({
               where: {
-                requestedById: user.consulteeProfileId,
+                requestedById: user.learnerProfileId,
                 status: "APPROVED",
               },
             })
           : 0,
-      user.consultantProfileId
-        ? prisma.subscription.count({
+      user.expertProfileId
+        ? prisma.mentorship.count({
             where: {
-              subscriptionPlan: {
-                consultantProfileId: user.consultantProfileId,
+              mentorshipPlan: {
+                expertProfileId: user.expertProfileId,
               },
               status: "APPROVED",
             },
           })
-        : user.consulteeProfileId
-          ? prisma.subscription.count({
+        : user.learnerProfileId
+          ? prisma.mentorship.count({
               where: {
-                requestedById: user.consulteeProfileId,
+                requestedById: user.learnerProfileId,
                 status: "APPROVED",
               },
             })
           : 0,
-      user.consultantProfileId
+      user.expertProfileId
         ? prisma.webinar.count({
             where: {
-              webinarPlan: { consultantProfileId: user.consultantProfileId },
+              webinarPlan: { expertProfileId: user.expertProfileId },
             },
           })
         : prisma.webinar.count({
@@ -138,10 +141,10 @@ export async function GET(req: NextRequest) {
               },
             },
           }),
-      user.consultantProfileId
+      user.expertProfileId
         ? prisma.class.count({
             where: {
-              classPlan: { consultantProfileId: user.consultantProfileId },
+              classPlan: { expertProfileId: user.expertProfileId },
             },
           })
         : prisma.class.count({
@@ -161,8 +164,8 @@ export async function GET(req: NextRequest) {
         id: user.id,
         name: user.name,
         role: user.role,
-        isConsultant: !!user.consultantProfileId,
-        isConsultee: !!user.consulteeProfileId,
+        isConsultant: !!user.expertProfileId,
+        isConsultee: !!user.learnerProfileId,
       },
       stream: {
         channelCount: channels.length,

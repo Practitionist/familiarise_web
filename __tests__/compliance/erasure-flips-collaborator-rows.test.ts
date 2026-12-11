@@ -6,39 +6,20 @@
 // team places as REMOVED inside its transaction and takes Stream access back
 // per plan after it, through the erasure's own outbox.
 
+import "../fixtures/erasure-side-legs-free";
+import "../fixtures/erasure-outbound-free";
+
 // Digital product erasure has its own suite; these scrubs own no products.
 const mockStageNotices = jest.fn(async (..._args: unknown[]) => ({}));
 const mockSendOwed = jest.fn(async (..._args: unknown[]) => undefined);
-// The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
-// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("../../lib/compliance/erasure/profile-files", () =>
-  jest.requireActual("../fixtures/profile-files-erasure-stub"),
-);
-jest.mock("../../lib/storage/multipart-upload", () => ({
-  abortUserUploadsTx: jest.fn(async () => []),
-  releaseErasedUserUploads: jest.fn(async () => []),
-  retryErasedUserUploads: jest.fn(async () => []),
-}));
 jest.mock("@/lib/collaborators/notifications", () => ({
   stageCollaboratorNotifications: (...args: unknown[]) =>
     mockStageNotices(...args),
   sendOwedCohostEmails: (...args: unknown[]) => mockSendOwed(...args),
 }));
-jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
-  scrubMailFootprintTx: jest.fn(),
-}));
 jest.mock("../../lib/digital-products/erasure", () => ({
   scrubDigitalProductsTx: jest.fn(async () => []),
   purgeErasedCreatorFiles: jest.fn(async () => []),
-}));
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/api/organizations/seat-count", () => ({
-  releaseSeatsForTerminatedAssignments: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
 }));
 const mockLogDb = {
   $queryRaw: jest.fn(async () => [{ ready: true }]),
@@ -59,56 +40,33 @@ jest.mock("../../lib/stream/access-revocation", () => ({
 jest.mock("../../lib/stream/collaborator-access", () => ({
   driveCollaboratorRevocation: jest.fn(async () => null),
 }));
-jest.mock("../../lib/stream-client", () => ({
-  isStreamConfigured: jest.fn(() => true),
-  isExpectedStreamError: jest.fn(() => false),
-  getStreamChatClient: jest.fn(() => ({
-    revokeUserToken: jest.fn(async () => ({})),
-    deleteUsers: jest.fn(async () => ({})),
-  })),
-}));
+jest.mock("../../lib/stream-client", () =>
+  jest.requireActual("../fixtures/erasure-stream-client-stub"),
+);
 
 import { driveCollaboratorRevocation } from "@/lib/stream/collaborator-access";
 import { scrubUser } from "@/lib/compliance/erasure/scrub-user";
 import { supportScrubModels } from "../fixtures/support-erasure-models";
+import {
+  endedCollaboratorModel,
+  erasureClient,
+  quietBookingModels,
+} from "../fixtures/erasure-scrub-models";
 
 const tx = {
   ...supportScrubModels(),
+  ...quietBookingModels(),
   user: {
     update: jest.fn(async () => ({})),
-    findUnique: jest.fn(async () => ({ consultantProfileId: "cp-1" })),
+    findUnique: jest.fn(async () => ({ expertProfileId: "cp-1" })),
   },
   // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
-  consultantProfile: {
+  expertProfile: {
     updateMany: jest.fn(async () => ({ count: 1 })),
     findUnique: jest.fn(async () => ({ userId: "u1" })),
     findFirst: jest.fn(async () => null),
   },
-  // The consultee free-text scrub runs in the same tx.
-  consulteeProfile: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  trial: {
-    updateMany: jest.fn(async () => ({ count: 0 })),
-    count: jest.fn(async () => 0),
-  },
-  consultation: {
-    updateMany: jest.fn(async () => ({ count: 0 })),
-    count: jest.fn(async () => 0),
-  },
-  subscription: { count: jest.fn(async () => 0) },
-  appointment: { count: jest.fn(async () => 0) },
-  collaborator: {
-    findMany: jest.fn(async () => [{ id: "c-1" }]),
-    updateManyAndReturn: jest.fn(async () => [
-      {
-        id: "c-1",
-        consultantProfileId: "cp-1",
-        webinarPlanId: "wp-1",
-        classPlanId: null,
-        status: "REMOVED",
-        acceptedAt: new Date("2026-11-01T00:00:00Z"),
-      },
-    ]),
-  },
+  collaborator: endedCollaboratorModel(),
   session: {
     findMany: jest.fn(async () => []),
     deleteMany: jest.fn(async () => ({ count: 0 })),
@@ -116,27 +74,18 @@ const tx = {
   sessionAccessLog: { updateMany: jest.fn(async () => ({ count: 2 })) },
   $queryRaw: jest.fn(async () => [{ ready: true }]),
   account: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  appointmentWaitlist: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  windowBackupInterest: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+  passkey: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   referral: { updateMany: jest.fn(async () => ({ count: 1 })) },
   // The outbox: the request being processed and the rows the scrub writes
   // for it inside the transaction.
-  erasureRequest: { findFirst: jest.fn(async () => ({ id: "er-1" })) },
-  streamRevocationRetry: { createMany: jest.fn(async () => ({ count: 1 })) },
-};
-const db = {
-  user: {
-    findUnique: jest.fn(async () => ({
-      id: "u1",
-      erasedAt: null,
-      pseudonymousId: null,
-    })),
+  erasureRequest: {
+    updateManyAndReturn: jest.fn(async () => [{ id: "er-1" }]),
   },
-  membership: { findMany: jest.fn(async () => []) },
-  payoutAccount: { findMany: jest.fn(async () => []) },
-  streamRevocationRetry: { update: jest.fn(async () => ({})) },
-  $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
+  streamRevocationOutbox: { createMany: jest.fn(async () => ({ count: 1 })) },
 };
+const db = erasureClient(tx, {
+  updateMany: jest.fn(async () => ({ count: 1 })),
+});
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -148,7 +97,7 @@ describe("DPDP erasure flips collaborator rows", () => {
     expect(tx.collaborator.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          consultantProfile: { userId: "u1" },
+          expertProfile: { userId: "u1" },
           status: { in: ["PENDING", "ACCEPTED"] },
         },
       }),
@@ -253,7 +202,7 @@ describe("DPDP erasure flips collaborator rows", () => {
 
     await scrubUser(db as never, "u1");
 
-    expect(tx.streamRevocationRetry.createMany).toHaveBeenCalledWith({
+    expect(tx.streamRevocationOutbox.createMany).toHaveBeenCalledWith({
       data: [
         { erasureRequestId: "er-1", planType: "WEBINAR", planId: "wp-1" },
         {
@@ -264,17 +213,16 @@ describe("DPDP erasure flips collaborator rows", () => {
       ],
       skipDuplicates: true,
     });
-    expect(db.streamRevocationRetry.update).toHaveBeenCalledWith(
+    expect(db.streamRevocationOutbox.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          erasureRequestId_planType_planId: {
-            erasureRequestId: "er-1",
-            planType: "WEBINAR",
-            planId: "wp-1",
-          },
+          erasureRequestId: "er-1",
+          planType: "WEBINAR",
+          planId: "wp-1",
+          status: { not: "SENT" },
         },
         data: expect.objectContaining({
-          status: "FAILED",
+          status: "RETRY",
           attempts: 1,
           nextRetryAt: expect.any(Date),
         }),

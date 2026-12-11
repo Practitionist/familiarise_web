@@ -24,13 +24,8 @@ import {
   userMessageFrom,
 } from "@/lib/errors/client-refusal";
 import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
-import {
-  buyerDisplayPricePaise,
-  withBuyerPriceNote,
-} from "@/lib/payments/pricing/display-price";
 import { invalidateAvailability } from "@/lib/scheduling/use-availability-window";
 import { formatDateTimeLabel } from "@/lib/time/display";
-import { formatCurrencyAmount } from "@/utils/formatting";
 
 const profileAnswerSchema = z.object({
   data: z.object({ id: z.string() }).nullish(),
@@ -56,15 +51,13 @@ function retryInstantOf(error: ApiResponseError): Date | null {
 }
 
 export interface MentorshipTrialStepProps {
-  consultantProfileId: string;
+  expertProfileId: string;
   consultantName: string;
-  subscriptionPlanId: string;
+  mentorshipPlanId: string;
   planTitle: string;
   trialDurationMinutes: number;
   /** 0 is a free trial; anything above is charged. */
-  trialPriceInPaise: number;
-  /** The plan's own currency; a trial has none of its own. */
-  trialCurrency: string;
+  trialPricePaise: number;
   /** The viewer's zone, which every time is drawn in. */
   zone: string;
   onBack: () => void;
@@ -77,28 +70,20 @@ export interface MentorshipTrialStepProps {
  * goes to checkout.
  */
 export function MentorshipTrialStep({
-  consultantProfileId,
+  expertProfileId: consultantProfileId,
   consultantName,
-  subscriptionPlanId,
+  mentorshipPlanId: subscriptionPlanId,
   planTitle,
   trialDurationMinutes,
-  trialPriceInPaise,
-  trialCurrency,
+  trialPricePaise,
   zone,
   onBack,
   onDone,
 }: Readonly<MentorshipTrialStepProps>) {
-  const isPaidTrial = trialPriceInPaise > 0;
-  const { gstRegistered } = useBuyerPrice();
+  const isPaidTrial = trialPricePaise > 0;
+  const { formatBuyerPriceLabel } = useBuyerPrice();
   const priceLabel = isPaidTrial
-    ? withBuyerPriceNote(
-        formatCurrencyAmount(
-          buyerDisplayPricePaise(trialPriceInPaise, gstRegistered),
-          trialCurrency,
-        ),
-        trialPriceInPaise,
-        gstRegistered,
-      )
+    ? formatBuyerPriceLabel(trialPricePaise)
     : FREE_TRIAL_LABEL;
   const { data: session } = useSession();
   const router = useRouter();
@@ -128,49 +113,40 @@ export function MentorshipTrialStep({
 
     try {
       setIsSubmitting(true);
-      // A 404 is the modelled "no learner profile yet" answer.
+      // A 404 is the modelled "no learner profile yet" answer: the trial
+      // request creates it, and with no profile there is no earlier trial.
       const profileResponse = await fetch(
         `/api/profiles/consultee?userId=${session.user.id}`,
       );
-      const profileBody =
+      const learnerProfileId =
         profileResponse.status === 404
-          ? null
-          : profileAnswerSchema.safeParse(
+          ? undefined
+          : (profileAnswerSchema.parse(
               await requireJsonResponse(
                 profileResponse,
                 "Profile lookup failed",
               ),
-            );
-      const consulteeProfileId = profileBody?.success
-        ? profileBody.data.data?.id
-        : undefined;
-      if (!consulteeProfileId) {
-        toast({
-          title: "Finish your profile first",
-          description:
-            "You need a learner profile to request a trial. Complete your profile setup, then try again.",
-          variant: "destructive",
-        });
-        return;
-      }
+            ).data?.id ?? undefined);
 
-      const eligibility = eligibilityAnswerSchema.parse(
-        await requireJsonResponse(
-          await fetch(
-            `/api/trials/check-eligibility?consulteeProfileId=${consulteeProfileId}&consultantProfileId=${consultantProfileId}&subscriptionPlanId=${subscriptionPlanId}`,
+      if (learnerProfileId) {
+        const eligibility = eligibilityAnswerSchema.parse(
+          await requireJsonResponse(
+            await fetch(
+              `/api/trials/check-eligibility?learnerProfileId=${learnerProfileId}&expertProfileId=${consultantProfileId}&mentorshipPlanId=${subscriptionPlanId}`,
+            ),
+            "Eligibility check failed",
           ),
-          "Eligibility check failed",
-        ),
-      ).data;
-      if (!eligibility.isEligible) {
-        toast({
-          title: "Not eligible",
-          description:
-            eligibility.reason ||
-            "You are not eligible for a trial with this expert",
-          variant: "destructive",
-        });
-        return;
+        ).data;
+        if (!eligibility.isEligible) {
+          toast({
+            title: "Not eligible",
+            description:
+              eligibility.reason ||
+              "You are not eligible for a trial with this expert",
+            variant: "destructive",
+          });
+          return;
+        }
       }
 
       const response = await fetch("/api/trials", {
@@ -178,9 +154,9 @@ export function MentorshipTrialStep({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           trialCreateBody({
-            consulteeProfileId,
-            consultantProfileId,
-            subscriptionPlanId,
+            learnerProfileId,
+            expertProfileId: consultantProfileId,
+            mentorshipPlanId: subscriptionPlanId,
             notes: notes.trim() || undefined,
             pick,
           }),

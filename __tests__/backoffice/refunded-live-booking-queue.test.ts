@@ -37,7 +37,7 @@ const mockSelected = [
 ];
 const untitled = {
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,
@@ -46,7 +46,7 @@ const untitled = {
 const mockPayments = [
   {
     id: "pay-seat",
-    amount: 120_000,
+    amountPaise: 120_000,
     appointmentId: "appt-webinar",
     user: { name: null },
     appointment: {
@@ -58,7 +58,7 @@ const mockPayments = [
   },
   {
     id: "pay-1to1",
-    amount: 50_000,
+    amountPaise: 50_000,
     appointmentId: "appt-1to1",
     user: { name: "Asha Rao" },
     appointment: {
@@ -84,14 +84,14 @@ const mockDb = strict("prisma", {
     ),
     count: jest.fn(async () => 0),
   }),
-  consultantPayout: mockEmpty("consultantPayout"),
+  expertPayout: mockEmpty("consultantPayout"),
   organizationPayout: mockEmpty("organizationPayout"),
   organizationInvoice: mockEmpty("organizationInvoice"),
   dispute: mockEmpty("dispute"),
   webhookEvent: mockEmpty("webhookEvent"),
-  failedEmail: mockEmpty("failedEmail"),
+  emailOutbox: mockEmpty("emailOutbox"),
   notificationOutbox: mockEmpty("notificationOutbox"),
-  systemEvent: mockEmpty("systemEvent"),
+  parkedCapture: mockEmpty("parkedCapture"),
   $queryRaw: jest.fn(async () => mockSelected),
 });
 jest.mock("@/lib/prisma", () => ({

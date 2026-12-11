@@ -101,9 +101,9 @@ async function seedUnpaidApproval(
   );
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
-    consultantProfileId: null,
+    role: "LEARNER",
+    learnerProfileId: buyer.learnerProfileId,
+    expertProfileId: null,
     name: "Buyer",
   };
   return { host, buyer, booking, payment: booking.payment! };
@@ -116,9 +116,9 @@ function paymentData(
   status: "SUCCEEDED" | "PENDING",
 ) {
   return {
-    amount: BigInt(100_000),
-    originalAmount: BigInt(100_000),
-    paymentMethod: "card",
+    amountPaise: BigInt(100_000),
+    originalAmountPaise: BigInt(100_000),
+    paymentMethod: "CARD" as const,
     paymentIntent: `order_dbtier_${randomUUID()}`,
     paymentGateway: "RAZORPAY" as const,
     paymentStatus: status,
@@ -148,10 +148,14 @@ const cancelRequest = (
   );
 
 const capture = (
-  payment: { paymentIntent: string; amount: number | bigint },
+  payment: { paymentIntent: string; amountPaise: number | bigint },
   metadata: Record<string, string>,
 ) =>
-  handlePaymentSuccess(payment.paymentIntent, metadata, Number(payment.amount));
+  handlePaymentSuccess(
+    payment.paymentIntent,
+    metadata,
+    Number(payment.amountPaise),
+  );
 
 async function finalState(consultationId: string, paymentId: string) {
   const [consultation, payment, refunds] = await Promise.all([
@@ -296,7 +300,7 @@ describe("cancel × capture", () => {
 
   it("a retired SUCCEEDED payment on the booking does not read as a capture", async () => {
     const { booking, payment } = await seedUnpaidApproval();
-    const other = await seedUser("CONSULTEE");
+    const other = await seedUser("USER", "learner");
     await prisma.payment.create({
       data: {
         ...paymentData(booking.appointmentId, other.userId, "SUCCEEDED"),

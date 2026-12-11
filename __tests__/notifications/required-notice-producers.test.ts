@@ -74,7 +74,7 @@ it("a host removing a free seat reaches the attendee whatever their switches say
     appointmentType: "WEBINAR",
     organizationId: null,
     occurrences: [],
-    webinar: { webinarPlan: { title: "Talk", consultantProfile: party("h") } },
+    webinar: { webinarPlan: { title: "Talk", expertProfile: party("h") } },
     class: null,
   });
   mockUserFind.mockResolvedValue({ name: "Attendee" });
@@ -101,7 +101,7 @@ it("a conduct removal tells the attendee the host's reason, the case and the 72 
     occurrences: [],
     webinar: null,
     class: {
-      classPlan: { title: "Beginner Class", consultantProfile: party("h") },
+      classPlan: { title: "Beginner Class", expertProfile: party("h") },
     },
   });
   mockUserFind.mockResolvedValue({ name: "Isabella" });
@@ -149,9 +149,9 @@ it.each([
         appointmentType: "CONSULTATION",
         consultation: {
           requestedBy: party("c"),
-          consultationPlan: { title: "Plan", consultantProfile: party("e") },
+          consultationPlan: { title: "Plan", expertProfile: party("e") },
         },
-        subscription: null,
+        mentorship: null,
         trial: null,
       },
     });
@@ -177,7 +177,7 @@ it("a completed trial: the learner's bell and email open the plan, the expert ge
     consultantName: "Asha",
     consulteeName: "Ravi",
     planTitle: "Coaching",
-    subscriptionPlanId: "plan-1",
+    mentorshipPlanId: "plan-1",
     dashboardUrl: "/dashboard/go/auto/appointments",
   });
 
@@ -232,7 +232,7 @@ it("a staging failure is logged as a scrubbed summary, never the error object", 
     consultantName: "Asha",
     consulteeName: "Ravi",
     planTitle: "Coaching",
-    subscriptionPlanId: "plan-1",
+    mentorshipPlanId: "plan-1",
     dashboardUrl: "/d",
   });
 

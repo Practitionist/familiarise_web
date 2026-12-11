@@ -45,7 +45,7 @@ export function ownMoveWaitingLine(row: {
   proposal: { status: string; initiatorRole: string } | null;
 }): string | null {
   return row.proposal?.status === "PENDING_REVIEW" &&
-    row.proposal.initiatorRole === "CONSULTANT"
+    row.proposal.initiatorRole === "EXPERT"
     ? `You proposed a new time · waiting on ${row.requester.name}`
     : null;
 }
@@ -62,7 +62,7 @@ function previewLine(row: InboxRowInput, zone: string): string {
 
 function previewQueryArgs(consultantProfileId: string, type: InboxType) {
   return {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     scope: "personal",
     type,
     chip: null,
@@ -104,8 +104,8 @@ async function fetchPreviewTab(
  * the inbox counts rows on it, so a paid plan waiting for times is listed.
  */
 export function RequestsInboxPreview({
-  consultantProfileId,
-}: Readonly<{ consultantProfileId?: string }>) {
+  expertProfileId: consultantProfileId,
+}: Readonly<{ expertProfileId?: string }>) {
   const params = useParams<{ consultantId: string }>();
   const consultantId = consultantProfileId ?? params?.consultantId ?? "";
   const viewer = useViewerZone();
@@ -179,7 +179,7 @@ export function RequestsInboxPreview({
       {rows.map((row) => {
         const { bookingState } = deriveBookingPresentation(
           row.presentation,
-          "CONSULTANT",
+          "EXPERT",
           { viewerZone: viewer.zone },
         );
         const badge = ownMoveWaitingLine(row)

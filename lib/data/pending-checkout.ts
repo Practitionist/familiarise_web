@@ -4,7 +4,7 @@
  * as "not found" and never as "not yours".
  */
 
-import type { Currency, PaymentStatus } from "@prisma/client";
+import type { PaymentStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
 import {
@@ -18,12 +18,13 @@ import {
 } from "@/lib/payments/tax/gst-regime";
 import { isRefusal } from "@/lib/errors/refusal";
 import { getUserCredits } from "@/lib/referrals/service";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface PendingCheckout {
   paymentId: string;
   status: PaymentStatus;
   planTitle: string;
-  currency: Currency;
+  currency: string;
   /** Plan price before discount, GST and credits. */
   basePaise: number;
   discountPaise: number;
@@ -43,16 +44,15 @@ export interface PendingCheckout {
   expiresAt: Date | null;
   /** The booking the abandon door keys on; null for a charge with no booking. */
   appointmentId: string | null;
-  consulteeProfileId: string | null;
+  learnerProfileId: string | null;
 }
 
 const planTitleSelect = { select: { title: true } } as const;
 
 interface QuoteFreshnessInput {
   paymentStatus: PaymentStatus;
-  amount: number;
-  originalAmount: number;
-  buyerCountry: string | null;
+  amountPaise: number;
+  originalAmountPaise: number;
   /** The held order's take that funded promo: 0 on a host-org sale. */
   promoFeeBps: number;
   welcomeDiscountPaise: number | null;
@@ -60,8 +60,9 @@ interface QuoteFreshnessInput {
   appointmentType: Parameters<typeof appointmentTypeToServiceType>[0] | null;
   discountCode: {
     discountType: CheckoutDiscountInput["discountType"];
-    discountValue: number | bigint;
-    maxDiscount: number | bigint | null;
+    percentBps: number | null;
+    amountPaise: number | bigint | null;
+    maxDiscountPaise: number | bigint | null;
     isActive: boolean;
     expiresAt: Date | null;
     maxUses: number | null;
@@ -100,9 +101,13 @@ function resolveLiveCoupon(
   return {
     liveDiscount: {
       discountType: liveCode.discountType,
-      discountValue: Number(liveCode.discountValue),
-      maxDiscount:
-        liveCode.maxDiscount !== null ? Number(liveCode.maxDiscount) : null,
+      percentBps: liveCode.percentBps,
+      amountPaise:
+        liveCode.amountPaise !== null ? Number(liveCode.amountPaise) : null,
+      maxDiscountPaise:
+        liveCode.maxDiscountPaise !== null
+          ? Number(liveCode.maxDiscountPaise)
+          : null,
     },
     staleReason: null,
   };
@@ -147,8 +152,7 @@ async function resolveQuoteFreshness(input: QuoteFreshnessInput): Promise<{
     return { currentTotalPaise: null, quoteStaleReason };
   }
   const rederived = await deriveCheckoutAmount({
-    basePaise: input.originalAmount,
-    buyerCountry: input.buyerCountry ?? "IN",
+    basePaise: input.originalAmountPaise,
     gstRegime,
     serviceType: input.appointmentType
       ? appointmentTypeToServiceType(input.appointmentType)
@@ -158,7 +162,7 @@ async function resolveQuoteFreshness(input: QuoteFreshnessInput): Promise<{
     promoFeeBps: input.promoFeeBps,
   });
   const currentTotalPaise = rederived.amount;
-  if (currentTotalPaise !== input.amount) {
+  if (currentTotalPaise !== input.amountPaise) {
     quoteStaleReason ??= "TAX_CHANGED";
   }
 
@@ -180,11 +184,9 @@ export async function readPendingCheckout(args: {
     select: {
       id: true,
       paymentStatus: true,
-      amount: true,
-      originalAmount: true,
-      taxAmount: true,
-      currency: true,
-      buyerCountry: true,
+      amountPaise: true,
+      originalAmountPaise: true,
+      taxAmountPaise: true,
       platformFeeBps: true,
       hostOrganizationId: true,
       welcomeDiscountPaise: true,
@@ -194,8 +196,9 @@ export async function readPendingCheckout(args: {
         select: {
           code: true,
           discountType: true,
-          discountValue: true,
-          maxDiscount: true,
+          percentBps: true,
+          amountPaise: true,
+          maxDiscountPaise: true,
           isActive: true,
           expiresAt: true,
           maxUses: true,
@@ -204,7 +207,7 @@ export async function readPendingCheckout(args: {
       },
       creditUsages: {
         select: {
-          amount: true,
+          amountPaise: true,
           credit: { select: { state: true, expiresAt: true } },
         },
       },
@@ -214,16 +217,16 @@ export async function readPendingCheckout(args: {
         take: 1,
       },
       user: {
-        select: { id: true, consulteeProfile: { select: { id: true } } },
+        select: { id: true, learnerProfile: { select: { id: true } } },
       },
       appointment: {
         select: {
           appointmentType: true,
           consultation: { select: { consultationPlan: planTitleSelect } },
-          subscription: { select: { subscriptionPlan: planTitleSelect } },
+          mentorship: { select: { mentorshipPlan: planTitleSelect } },
           webinar: { select: { webinarPlan: planTitleSelect } },
           class: { select: { classPlan: planTitleSelect } },
-          trial: { select: { subscriptionPlan: planTitleSelect } },
+          trial: { select: { mentorshipPlan: planTitleSelect } },
         },
       },
     },
@@ -235,7 +238,7 @@ export async function readPendingCheckout(args: {
   const creditsPaise =
     payment.creditUsages.length > 0
       ? payment.creditUsages.reduce(
-          (sum, usage) => sum + Number(usage.amount),
+          (sum, usage) => sum + Number(usage.amountPaise),
           0,
         )
       : Number(payment.legs?.[0]?.amountPaise ?? 0);
@@ -243,19 +246,21 @@ export async function readPendingCheckout(args: {
     const isSpendable =
       usage.credit.state === "VESTED" &&
       (usage.credit.expiresAt === null || usage.credit.expiresAt > now);
-    return isSpendable ? sum + Number(usage.amount) : sum;
+    return isSpendable ? sum + Number(usage.amountPaise) : sum;
   }, 0);
   // amount = base − discount + GST − credits, so the discount is what is left.
   const discountPaise = Math.max(
     0,
-    payment.originalAmount + payment.taxAmount - creditsPaise - payment.amount,
+    payment.originalAmountPaise +
+      payment.taxAmountPaise -
+      creditsPaise -
+      payment.amountPaise,
   );
 
   const { currentTotalPaise, quoteStaleReason } = await resolveQuoteFreshness({
     paymentStatus: payment.paymentStatus,
-    amount: payment.amount,
-    originalAmount: payment.originalAmount,
-    buyerCountry: payment.buyerCountry,
+    amountPaise: payment.amountPaise,
+    originalAmountPaise: payment.originalAmountPaise,
     promoFeeBps: payment.hostOrganizationId ? 0 : (payment.platformFeeBps ?? 0),
     welcomeDiscountPaise: payment.welcomeDiscountPaise,
     userId: payment.user.id,
@@ -271,22 +276,22 @@ export async function readPendingCheckout(args: {
     status: payment.paymentStatus,
     planTitle:
       a?.consultation?.consultationPlan?.title ??
-      a?.subscription?.subscriptionPlan?.title ??
+      a?.mentorship?.mentorshipPlan?.title ??
       a?.webinar?.webinarPlan?.title ??
       a?.class?.classPlan?.title ??
-      a?.trial?.subscriptionPlan?.title ??
+      a?.trial?.mentorshipPlan?.title ??
       "Your booking",
-    currency: payment.currency,
-    basePaise: payment.originalAmount,
+    currency: SETTLEMENT_CURRENCY,
+    basePaise: payment.originalAmountPaise,
     discountPaise,
     discountCode: payment.discountCode?.code ?? null,
-    taxPaise: payment.taxAmount,
+    taxPaise: payment.taxAmountPaise,
     creditsPaise,
-    totalPaise: payment.amount,
+    totalPaise: payment.amountPaise,
     currentTotalPaise,
     quoteStaleReason,
     expiresAt: payment.expiresAt,
     appointmentId: payment.appointmentId,
-    consulteeProfileId: payment.user.consulteeProfile?.id ?? null,
+    learnerProfileId: payment.user.learnerProfile?.id ?? null,
   });
 }

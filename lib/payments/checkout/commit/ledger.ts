@@ -14,7 +14,7 @@ export async function recordSynchronousEarnings(
   tx: Tx,
   input: CheckoutCommitInput,
   carried: {
-    payment: { id: string; amount: number; expiresAt: Date | null };
+    payment: { id: string; amountPaise: number; expiresAt: Date | null };
     skipPayment: boolean;
   },
 ) {
@@ -46,8 +46,7 @@ export async function recordSynchronousEarnings(
     }
     await recordReferralCaptureInSavepoint(tx, {
       paymentId: payment.id,
-      consultantProfileId: () =>
-        Promise.resolve(resolvedEarnings?.consultantProfileId),
+      expertProfileId: () => Promise.resolve(resolvedEarnings?.expertProfileId),
     });
   }
 }

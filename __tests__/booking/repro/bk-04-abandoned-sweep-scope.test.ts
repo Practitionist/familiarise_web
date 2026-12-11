@@ -62,17 +62,17 @@ jest.mock("../../../lib/prisma", () => {
     default: {
       appointment: {
         findMany: jest.fn(
-          async (args: { include: { payment: { where: Row } } }) => [
+          async (args: { include: { payments: { where: Row } } }) => [
             {
               id: "apt-w",
               deletedAt: null,
               consultation: null,
-              subscription: null,
+              mentorship: null,
               webinar: { id: "web-1" },
               class: null,
               occurrences: [],
-              payment: payments.filter((p) =>
-                matches(p, args.include.payment.where),
+              payments: payments.filter((p) =>
+                matches(p, args.include.payments.where),
               ),
             },
           ],
@@ -92,7 +92,7 @@ jest.mock("../../../lib/payments/core/razorpay", () => ({
   }),
 }));
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../../lib/booking/backup-interest", () => ({
   flushBackupInterestNotices: async () => undefined,
@@ -131,7 +131,7 @@ const payment = (id: string, userId: string, expiresAt: Date): Row => ({
 const seat = (userId: string, status: string): Row => ({
   appointmentId: "apt-w",
   userId,
-  role: "CONSULTEE",
+  role: "LEARNER",
   status,
 });
 const seatOf = (userId: string) =>

@@ -86,7 +86,7 @@ function plan(placedStarts: number[] = []) {
     sessionsPerWeek: 3,
     sessionMinutes: 60,
     sessionsRefunded: 0,
-    subscriptionPlan: {
+    mentorshipPlan: {
       totalSessions: 12,
       sessionsPerWeek: 3,
       durationInMonths: 1,
@@ -112,8 +112,8 @@ function fakeDb(rows: unknown[], limit: number | null = null) {
     .mockResolvedValue({ maxActivePlanClients: limit });
   return {
     db: {
-      subscription: { findMany },
-      consultantProfile: { findUnique },
+      mentorship: { findMany },
+      expertProfile: { findUnique },
     } as unknown as Tx,
     findMany,
   };
@@ -137,7 +137,7 @@ describe("bound 1: checkout counts sold-but-unplaced plans", () => {
     const placedMonday = MONDAY + 10 * HOUR;
     const { db, findMany } = fakeDb([plan(), plan([placedMonday])]);
     const owed = await readUnplacedPlanSessions(db, {
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       weekStarts: [MONDAY, MONDAY + 7 * DAY],
       excludeSubscriptionIds: ["own-renewed-plan"],
       now: NOW,
@@ -173,8 +173,8 @@ describe("bound 2: an expert-set limit on active plan clients", () => {
     ids.map((requestedById) => ({ requestedById }));
   const check = (rows: unknown[], limit: number | null, buyer: string) =>
     assertPlanClientRoom(fakeDb(rows, limit).db, {
-      consultantProfileId: "cp-1",
-      consulteeProfileId: buyer,
+      expertProfileId: "cp-1",
+      learnerProfileId: buyer,
       now: NOW,
     });
 
@@ -213,7 +213,7 @@ describe("bound 2: an expert-set limit on active plan clients", () => {
 
   it("answers per viewer whether they already hold a plan with the expert", async () => {
     const count = jest.fn().mockResolvedValue(1);
-    const db = { subscription: { count } } as unknown as Tx;
+    const db = { mentorship: { count } } as unknown as Tx;
     await expect(holdsPlanWith(db, "cp-1", "user-a", NOW)).resolves.toBe(true);
     expect(count.mock.calls[0][0].where).toEqual({
       ...heldPlanWhere("cp-1", NOW),

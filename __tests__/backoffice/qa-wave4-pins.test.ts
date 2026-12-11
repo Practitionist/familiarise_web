@@ -23,7 +23,7 @@ describe("QA wave 4 (backoffice)", () => {
     const src = read("components/admin/NewsletterManagement.tsx");
     expect(src.indexOf("Send a newsletter")).toBeGreaterThan(-1);
     expect(src.indexOf("Send a newsletter")).toBeLessThan(
-      src.indexOf("{renderSubscriberTable()}"),
+      src.indexOf("{renderMailingListMemberTable()}"),
     );
     expect(src).toContain("placeholderData: keepPreviousData");
   });

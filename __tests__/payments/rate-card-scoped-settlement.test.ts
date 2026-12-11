@@ -28,20 +28,20 @@ const ORG_DEFAULT_CARD = {
   id: "rc-org-default",
   platformBps: 1000,
   orgBps: 1000,
-  consultantBps: 8000,
+  expertBps: 8000,
 };
 const PLAN_SCOPED_CARD = {
   id: "rc-plan-scoped",
   platformBps: 2000,
   orgBps: 1000,
-  consultantBps: 7000,
+  expertBps: 7000,
 };
 /** Owned by a contract belonging to OTHER_ORG — must never settle ORG's booking. */
 const FOREIGN_CONTRACT_CARD = {
   id: "rc-foreign-contract",
   platformBps: 5000,
   orgBps: 1000,
-  consultantBps: 4000,
+  expertBps: 4000,
 };
 
 interface Captured {
@@ -72,7 +72,7 @@ jest.mock("../../lib/prisma", () => {
     },
     supportCase: { findMany: jest.fn(async () => []) },
     ledgerTransaction: { findUnique: jest.fn().mockResolvedValue(null) },
-    consultantEarnings: {
+    expertEarnings: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest
         .fn()
@@ -82,7 +82,7 @@ jest.mock("../../lib/prisma", () => {
         }),
     },
     ...jest.requireActual("../fixtures/no-member-overage").noMemberOverage(),
-    consultantProfile: { update: jest.fn().mockResolvedValue({}) },
+    expertProfile: { update: jest.fn().mockResolvedValue({}) },
     organization: {
       findUnique: jest.fn().mockResolvedValue({ status: "ACTIVE" }),
     },
@@ -140,13 +140,13 @@ const tx = (
 function payment() {
   return {
     id: PAYMENT_ID,
-    amount: GROSS,
-    originalAmount: GROSS,
+    amountPaise: GROSS,
+    originalAmountPaise: GROSS,
     organizationId: null,
     billingAccountId: null,
     createdAt: new Date("2026-09-03T00:00:00Z"),
     appointment: {
-      consultantProfile: { id: EXPERT },
+      expertProfile: { id: EXPERT },
       webinar: { webinarPlanId: PLAN_ID },
       class: null,
     },
@@ -198,14 +198,14 @@ describe("#1335 — scoped rate cards reach settlement only behind the flag", ()
     expect(capturedOrgEarnings[0]).toMatchObject({
       rateCardIdApplied: PLAN_SCOPED_CARD.id,
       platformBpsApplied: 2000,
-      consultantBpsApplied: 7000,
+      expertBpsApplied: 7000,
       platformFeePaise: 20_000,
-      consultantSharePaise: 70_000,
+      expertSharePaise: 70_000,
       orgSharePaise: 10_000,
     });
     expect(capturedConsultantEarnings[0]).toMatchObject({
       platformFeePaise: 20_000,
-      consultantSharePaise: 70_000,
+      expertSharePaise: 70_000,
     });
   });
 
@@ -216,14 +216,14 @@ describe("#1335 — scoped rate cards reach settlement only behind the flag", ()
     expect(capturedOrgEarnings[0]).toMatchObject({
       rateCardIdApplied: ORG_DEFAULT_CARD.id,
       platformBpsApplied: 1000,
-      consultantBpsApplied: 8000,
+      expertBpsApplied: 8000,
       platformFeePaise: 10_000,
-      consultantSharePaise: 80_000,
+      expertSharePaise: 80_000,
       orgSharePaise: 10_000,
     });
     expect(capturedConsultantEarnings[0]).toMatchObject({
       platformFeePaise: 10_000,
-      consultantSharePaise: 80_000,
+      expertSharePaise: 80_000,
     });
     // The scoped tiers must not even be queried while the flag is off.
     const wheres = tx.rateCard.findFirst.mock.calls.map(
@@ -248,15 +248,15 @@ describe("#1335 — scoped rate cards reach settlement only behind the flag", ()
     const snap = capturedOrgEarnings[0] as {
       platformBpsApplied: number;
       orgBpsApplied: number;
-      consultantBpsApplied: number;
+      expertBpsApplied: number;
     };
-    expect(snap.consultantBpsApplied).toBe(0);
+    expect(snap.expertBpsApplied).toBe(0);
     expect(snap.orgBpsApplied).toBe(9000);
     expect(
-      snap.platformBpsApplied + snap.orgBpsApplied + snap.consultantBpsApplied,
+      snap.platformBpsApplied + snap.orgBpsApplied + snap.expertBpsApplied,
     ).toBe(10_000);
     expect(capturedOrgEarnings[0]).toMatchObject({
-      consultantSharePaise: 0,
+      expertSharePaise: 0,
       orgSharePaise: 90_000,
     });
   });

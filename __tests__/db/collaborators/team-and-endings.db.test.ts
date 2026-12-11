@@ -26,7 +26,7 @@ async function seedInvite() {
   const member = await seedHost();
   const row = await prisma.collaborator.create({
     data: {
-      consultantProfileId: member.consultantProfileId,
+      expertProfileId: member.expertProfileId,
       collaboratorType: "WEBINAR",
       webinarPlanId: planId,
       role: "GUEST_SPEAKER",
@@ -42,12 +42,11 @@ const accept = (id: string) =>
   prisma.collaborator.update({ where: { id }, data: { status: "ACCEPTED" } });
 
 const owedRevocations = (ref: PlanRef, userId: string) =>
-  prisma.streamRevocationRetry.count({
+  prisma.streamRevocationOutbox.count({
     where: { kind: "COLLAB_REVOKE", planId: ref.planId, userId },
   });
 
-// Postgres stamps the period to the microsecond and a Date keeps the
-// millisecond, so each probe sits a whole millisecond clear of the stamp.
+// Each probe sits a whole millisecond clear of the stored stamp.
 const msBefore = (at: Date) => new Date(at.getTime() - 1);
 const msAfter = (at: Date) => new Date(at.getTime() + 1);
 

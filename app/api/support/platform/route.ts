@@ -157,28 +157,26 @@ function extractTerminalNodeId(
 async function buildPlatformContext(
   userId: string,
 ): Promise<PlatformSupportContext> {
-  const [memberships, consultantProfile] = await Promise.all([
+  const [memberships, expertProfile] = await Promise.all([
     prisma.membership.findMany({
       where: { userId, status: "ACTIVE" },
       select: { organizationId: true, role: true },
     }),
-    prisma.consultantProfile.findFirst({
+    prisma.expertProfile.findFirst({
       where: { userId, deletedAt: null },
       select: { id: true },
     }),
   ]);
   return {
     userId,
-    isOperator: memberships.some((m) =>
-      hasOrgPermission(m.role, "operations.read"),
-    ),
+    isOperator: memberships.some((m) => hasOrgPermission(m, "operations.read")),
     isBillingReader: memberships.some((m) =>
-      hasOrgPermission(m.role, "billing.read"),
+      hasOrgPermission(m, "billing.read"),
     ),
-    isExpert: consultantProfile !== null,
+    isExpert: expertProfile !== null,
     organizationIds: memberships.map((m) => m.organizationId),
     billingOrgIds: memberships
-      .filter((m) => hasOrgPermission(m.role, "supportCases.billing.manage"))
+      .filter((m) => hasOrgPermission(m, "supportCases.billing.manage"))
       .map((m) => m.organizationId),
   };
 }
@@ -334,6 +332,7 @@ async function handleEscalatedTurn(
       supportTicketId: ticket.id,
       supportTicketReference: ticket.referenceNumber,
       replyByAt: ticket.ackDueAt?.toISOString() ?? null,
+      deduped: ticket.reused,
     },
   });
 }

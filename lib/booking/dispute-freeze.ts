@@ -87,7 +87,7 @@ async function pausedSince(
 ): Promise<Date | null> {
   const last = await tx.bookingStatusHistory.findFirst({
     where: {
-      entity: "SUBSCRIPTION",
+      entity: "MENTORSHIP",
       entityId: subscriptionId,
       reason: { in: Object.values(PLAN_FREEZE_MARK) },
     },
@@ -105,7 +105,7 @@ async function markPlan(
 ): Promise<void> {
   await tx.bookingStatusHistory.create({
     data: {
-      entity: "SUBSCRIPTION",
+      entity: "MENTORSHIP",
       entityId: plan.id,
       appointmentId: plan.appointmentId,
       organizationId: plan.organizationId,
@@ -120,15 +120,15 @@ async function markPlan(
 const FROZEN_PLAN_SELECT = {
   id: true,
   organizationId: true,
-  subscription: {
+  mentorship: {
     select: {
       id: true,
       status: true,
       requestedBy: { select: { user: { select: { id: true, name: true } } } },
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
-          consultantProfile: {
+          expertProfile: {
             select: { user: { select: { id: true, name: true } } },
           },
         },
@@ -163,7 +163,7 @@ async function returnPlacedSessions(
       createdAt: true,
       originStatus: true,
       releasedOccurrenceIds: true,
-      appointment: { select: { consultationId: true, subscriptionId: true } },
+      appointment: { select: { consultationId: true, mentorshipId: true } },
     },
   });
   if (proposal) {
@@ -205,7 +205,7 @@ async function returnPlacedSessions(
       id: true,
       startsAt: true,
       endsAt: true,
-      consultantProfileId: true,
+      expertProfileId: true,
     },
   });
   if (released.length > 0) {
@@ -231,9 +231,9 @@ async function returnPlacedSessions(
   const waiters: StagedBackupInterestNotices = { bells: [], emails: [] };
   const byHost = new Map<string, typeof released>();
   for (const row of released) {
-    if (!row.consultantProfileId) continue;
-    byHost.set(row.consultantProfileId, [
-      ...(byHost.get(row.consultantProfileId) ?? []),
+    if (!row.expertProfileId) continue;
+    byHost.set(row.expertProfileId, [
+      ...(byHost.get(row.expertProfileId) ?? []),
       row,
     ]);
   }
@@ -273,7 +273,7 @@ export async function freezePlanForDispute(
     select: { appointment: { select: FROZEN_PLAN_SELECT } },
   });
   const wrapper = payment?.appointment;
-  const sub = wrapper?.subscription;
+  const sub = wrapper?.mentorship;
   if (!wrapper || !sub || !LIVE_SUBSCRIPTION_STATUSES.includes(sub.status)) {
     return null;
   }
@@ -300,13 +300,13 @@ export async function freezePlanForDispute(
     args.now,
   );
 
-  const expert = sub.subscriptionPlan.consultantProfile?.user;
+  const expert = sub.mentorshipPlan.expertProfile?.user;
   const learner = sub.requestedBy?.user;
   const userIds = [expert?.id, learner?.id].filter(
     (id): id is string => typeof id === "string",
   );
   const dashboardUrl = notificationHref(wrapper.organizationId, "appointments");
-  const title = sub.subscriptionPlan.title;
+  const title = sub.mentorshipPlan.title;
   const bells = await stagePlanBells(tx, userIds, {
     key: `dispute-freeze:${args.disputeRowId}`,
     payload: {
@@ -388,7 +388,7 @@ export async function flushFreezeNotices(
 const VERDICT_SELECT = {
   id: true,
   userId: true,
-  amount: true,
+  amountPaise: true,
   paymentIntent: true,
   createdAt: true,
   refunds: REFUNDABLE_BALANCE_SELECT.refunds,
@@ -404,7 +404,7 @@ const VERDICT_SELECT = {
       organizationId: true,
       classId: true,
       webinarId: true,
-      subscription: {
+      mentorship: {
         select: {
           id: true,
           status: true,
@@ -412,11 +412,11 @@ const VERDICT_SELECT = {
           schedulingPeriodStartsAt: true,
           schedulingTimezone: true,
           requestedBy: { select: { user: { select: { id: true } } } },
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               durationInMonths: true,
               title: true,
-              consultantProfile: { select: { user: { select: { id: true } } } },
+              expertProfile: { select: { user: { select: { id: true } } } },
             },
           },
         },
@@ -450,14 +450,14 @@ export async function applyDisputeVerdictToBooking(
   const payment = await readDisputedPayment(tx, args.paymentId);
   const booking = payment?.appointment;
   if (!payment || !booking) return;
-  if (booking.subscription) {
-    await applyVerdictToPlan(tx, booking, booking.subscription, args);
+  if (booking.mentorship) {
+    await applyVerdictToPlan(tx, booking, booking.mentorship, args);
   } else if (
     (booking.classId || booking.webinarId) &&
     args.settledAs === "lost"
   ) {
     // Seat row before payment row, the order every seat release takes, so a ban on this seat cannot deadlock with the verdict.
-    await tx.$queryRaw`SELECT id FROM "AppointmentParticipant" WHERE "appointmentId" = ${booking.id} AND "userId" = ${payment.userId} AND role = 'CONSULTEE' FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "AppointmentParticipant" WHERE "appointmentId" = ${booking.id} AND "userId" = ${payment.userId} AND role = 'LEARNER' FOR UPDATE`;
     // A refund the payment already owes comes off by the bank's return first, once, unless it is an
     // incident's; the seat's share then takes off the figure less what another obligation's marker absorbed.
     const owedBefore = await tx.payment.findUnique({
@@ -505,7 +505,7 @@ export async function applyDisputeVerdictToBooking(
 async function applyVerdictToPlan(
   tx: Tx,
   booking: DisputedBooking,
-  sub: NonNullable<DisputedBooking["subscription"]>,
+  sub: NonNullable<DisputedBooking["mentorship"]>,
   args: VerdictArgs,
 ): Promise<void> {
   if (!LIVE_SUBSCRIPTION_STATUSES.includes(sub.status)) return;
@@ -524,7 +524,7 @@ async function applyVerdictToPlan(
     if (paused) await markPlan(tx, plan, PLAN_FREEZE_MARK.ended, args.now);
     if (endsAt.getTime() <= args.now.getTime()) return;
     // Closing a whole-plan proposal moves the plan off PENDING, so the write asks only that it is still live.
-    await tx.subscription.updateMany({
+    await tx.mentorship.updateMany({
       where: {
         id: sub.id,
         status: { in: LIVE_SUBSCRIPTION_STATUSES },
@@ -540,7 +540,7 @@ async function applyVerdictToPlan(
   }
   const frozenMs = Math.max(0, args.now.getTime() - paused.getTime());
   const newEnd = new Date(endsAt.getTime() + frozenMs);
-  const moved = await tx.subscription.updateMany({
+  const moved = await tx.mentorship.updateMany({
     where: { id: sub.id, status: sub.status, planEndsAt: sub.planEndsAt },
     data: { planEndsAt: newEnd },
   });
@@ -549,7 +549,7 @@ async function applyVerdictToPlan(
 
   // Staged with the verdict; the outbox relay delivers it.
   const userIds = [
-    sub.subscriptionPlan.consultantProfile?.user.id,
+    sub.mentorshipPlan.expertProfile?.user.id,
     sub.requestedBy?.user.id,
   ].filter((id): id is string => typeof id === "string");
   const zones = await resolveRecipientTimezones(userIds, tx);
@@ -559,7 +559,7 @@ async function applyVerdictToPlan(
       recipients: [userId],
       payload: {
         title: "Plan resumed",
-        content: `The payment dispute on ${sub.subscriptionPlan.title} is closed, so sessions can be booked again. The plan now ends on ${formatNotificationDateTime(
+        content: `The payment dispute on ${sub.mentorshipPlan.title} is closed, so sessions can be booked again. The plan now ends on ${formatNotificationDateTime(
           newEnd,
           zones.get(userId) ?? DEFAULT_NOTIFICATION_TIMEZONE,
         )}.`,
@@ -594,7 +594,7 @@ async function endDisputedSeat(
     where: {
       appointmentId,
       userId: payment.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
     },
     select: { id: true, status: true },
@@ -602,7 +602,7 @@ async function endDisputedSeat(
   if (!seat) return false;
   const released = await releaseParticipant(
     tx,
-    { id: seat.id, role: "CONSULTEE" },
+    { id: seat.id, role: "LEARNER" },
     {
       fromIn: [seat.status],
       history: {

@@ -48,7 +48,7 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 **UI Component:** `app/dashboard/consultant/[consultantId]/(features)/planner/components/EventPlannerForSubscription.tsx`
 **Service:** `app/dashboard/consultant/[consultantId]/(features)/planner/services/plans/subscription-service.ts`
 **API:** `POST /api/plans/subscriptions` (`app/api/plans/subscriptions/route.ts`)
-**Schema validation:** `SubscriptionPlanSchema` in `schemas/plans.ts`
+**Schema validation:** `SubscriptionPlanBodySchema` in `schemas/plans.ts` (the form edits rupees under `SubscriptionPlanSchema`)
 
 **What the consultant fills in:**
 
@@ -56,14 +56,14 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 | -------------------------------------------------------- | ------------- | ------------------------------------------------------------------- |
 | `title`                                                  | String        | Plan name (uniqueness checked via `checkDuplicateTitle()`)          |
 | `description`                                            | Text          | Plan description                                                    |
-| `price`                                                  | Int (paise)   | Total subscription price (e.g., 50000 = Rs 500)                     |
+| `pricePaise`                                             | Int (paise)   | Total subscription price (e.g., 50000 = Rs 500)                     |
 | `durationInMonths`                                       | Int (1-24)    | How many months the subscription runs                               |
 | `sessionsPerWeek`                                        | Int (0-7)     | How many sessions per week                                          |
 | `sessionDurationInHours`                                 | Float (0.5-4) | Duration of each individual session                                 |
 | `trialEnabled`                                           | Boolean       | Whether to offer a trial first                                      |
 | `trialDurationMinutes`                                   | 30 or 60      | Trial session length                                                |
-| `trialPriceInPaise`                                      | Int (paise)   | Trial price (0 = free, the default until paid-trial checkout ships) |
-| `subscriptionContents[]`                                 | Array         | Session-by-session curriculum (title, description, order)           |
+| `trialPricePaise`                                        | Int (paise)   | Trial price (0 = free, the default until paid-trial checkout ships) |
+| `mentorshipContents[]`                                   | Array         | Session-by-session curriculum (title, description, order)           |
 | `topics[]`                                               | Array         | Topic tags for discoverability                                      |
 | `learningOutcomes[]`                                     | Array         | What the consultee will learn                                       |
 | `language`, `level`, `prerequisites`, `materialProvided` | Strings       | Metadata                                                            |
@@ -75,16 +75,15 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 3. Calculates `totalSessions` using `ScheduleCalculationService.countWeeks()`:
    - `totalSessions = sessionsPerWeek x countWeeks(schedulingStart, schedulingEnd)`
    - Where `countWeeks()` counts Sunday-start weeks in the date range
-4. Calculates `totalHours = totalSessions x sessionDurationInHours`
-5. Creates `SubscriptionPlan` record with `SubscriptionContent[]` (curriculum)
-6. Returns the created plan
+4. Creates `SubscriptionPlan` record with `SubscriptionContent[]` (curriculum)
+5. Returns the created plan
 
 ### 2b. Class Plan
 
-**UI Component:** `app/dashboard/consultant/[consultantId]/(features)/planner/components/EventPlannerForClass.tsx`
-**Service:** `app/dashboard/consultant/[consultantId]/(features)/planner/services/events/class-service.ts`
-**API:** `POST /api/plans/classes` (`app/api/plans/classes/route.ts`)
-**Schema validation:** `ClassPlanSchema` in `schemas/plans.ts`
+**UI Component:** the offering editor's class adapter (`OFFERING_ADAPTERS` in `components/offerings/editor/adapters.ts`)
+**Service:** `ClassService` in `components/planner/services/events/class-service.ts`
+**API:** `POST /api/bookings/classes/crud-with-plan` (`app/api/bookings/classes/crud-with-plan/route.ts`), which creates the plan and its first class together. `/api/plans/classes` only lists plans (`GET`); it has no create handler.
+**Schema validation:** `PostClassWithPlanBodySchema`, built on `ClassPlanBodySchema` in `schemas/plans.ts`
 
 **Additional class-specific fields:**
 
@@ -161,15 +160,13 @@ Consultee clicks "Pay"
 POST /api/checkout
     |-- Validate input (Zod)
     |-- Authenticate user
-    |-- Resolve tax context (buyer country)
-    |-- Auto-route to optimal gateway (Razorpay domestic, Stripe international)
     |
     v
 handleCheckout()
     |-- Create Payment record (status: PENDING)
     |-- For Subscription:
     |   |-- Create Subscription record (status: PENDING)
-    |   |-- Create placeholder Appointment (appointmentType: SUBSCRIPTION)
+    |   |-- Create placeholder Appointment (appointmentType: MENTORSHIP)
     |   |-- Store schedulingPeriod dates
     |-- For Class:
     |   |-- Create Appointment linked to Class (appointmentType: CLASS)
@@ -250,7 +247,7 @@ Database: Appointment + AppointmentOccurrence records created
 
 Worked example. Priya publishes a class of 12 sessions, 2 a week, 60 minutes, from her IST calendar. She picks "Tue and Fri at 19:00, from Tue 1 Dec". The scheduler lists 1, 4, 8, 11, 15… Dec at 19:00 IST (13:30 UTC), and flags 11 Dec as Busy because a 1:1 is booked at 19:00 that day. She moves Fridays to 19:30, the list is clean, and "Schedule 12 sessions" saves 24 half-hour atoms through the allocator.
 
-Three weeks in, with 8 seats sold, she needs evenings back. "Move upcoming sessions" asks for one new time for each of the 6 sessions still 24 hours or more away. She picks "Sat at 10:00", and the 6 sessions move in place. Learners are told and may leave with a full refund until `retimeBy`. Nobody's sessions are cancelled, so no miss is recorded.
+Three weeks in, with 8 seats sold, she needs evenings back. "Move upcoming sessions" asks for one new time for each of the 6 sessions still 24 hours or more away. She picks "Sat at 10:00", and the 6 sessions move in place. Learners are told and may leave with a full refund until `retimeDeadlineAt`. Nobody's sessions are cancelled, so no miss is recorded.
 
 ### 4c. Slot Math
 
@@ -301,7 +298,7 @@ For a subscription with 8 sessions, 2 slots per session:
 ```
 Subscription (id: "sub_123", status: SCHEDULED)
   |
-  +-- Appointment #1 (appointmentType: SUBSCRIPTION, subscriptionId: "sub_123")
+  +-- Appointment #1 (appointmentType: MENTORSHIP, subscriptionId: "sub_123")
   |     +-- AppointmentOccurrence (startsAt: Mon 10:00, endsAt: Mon 10:30, completionStatus: SCHEDULED)
   |     +-- AppointmentOccurrence (startsAt: Mon 10:30, endsAt: Mon 11:00, completionStatus: SCHEDULED)
   |
@@ -358,11 +355,11 @@ For a class, the same appointment structure is created during allocation (1 appo
 
 **Earnings creation:** When payment succeeds (webhook), `createEarningsFromPayment()` in `lib/payments/payouts/earnings-service.ts` creates a `ConsultantEarnings` record:
 
-- `grossAmount`: Full payment amount (in paise)
-- `platformFee`: `grossAmount x 20%` (from `PAYOUT_CONSTANTS.PLATFORM_FEE_PERCENTAGE`)
-- `consultantShare`: `grossAmount - platformFee` (80%)
+- `grossAmountPaise`: Full payment amount (in paise)
+- `platformFee`: `grossAmountPaise x 20%` (from `PAYOUT_CONSTANTS.PLATFORM_FEE_PERCENTAGE`)
+- `consultantShare`: `grossAmountPaise - platformFee` (80%)
 - `status`: PENDING
-- `holdUntil`: `now() + HOLD_PERIOD_HOURS[type]`
+- `holdUntilAt`: `now() + HOLD_PERIOD_HOURS[type]`
 
 **Hold periods** (from `lib/payments/payouts/constants.ts`):
 
@@ -385,7 +382,7 @@ PENDING (in hold) -> READY (hold expired) -> PAID (in payout batch)
 
 | Job                   | Schedule       | What It Does                                                |
 | --------------------- | -------------- | ----------------------------------------------------------- |
-| `release-earnings`    | Hourly         | PENDING -> READY when `holdUntil <= now()`                  |
+| `release-earnings`    | Hourly         | PENDING -> READY when `holdUntilAt <= now()`                |
 | `create-payout-batch` | Monday 8PM UTC | Groups READY earnings by consultant, creates Payout records |
 | `process-payouts`     | Monday 9PM UTC | Sends APPROVED payouts to RazorpayX/Stripe Connect          |
 
@@ -445,7 +442,7 @@ Payment Rs 1,000 for a class with:
   - Co-instructor B (15% share)
 
 Step 1: Platform fee calculated ONCE on total gross
-  grossAmount = Rs 1,000
+  grossAmountPaise = Rs 1,000
   platformFee = Rs 1,000 x 20% = Rs 200
   totalConsultantPool = Rs 1,000 - Rs 200 = Rs 800
 
@@ -455,7 +452,7 @@ Step 2: Pool split among participants by share percentage
   Collab B (15%): consultantShare = Rs 120
 ```
 
-Each party gets their own `ConsultantEarnings` record with `role = OWNER` or `COLLABORATOR` and `sharePercentage` set accordingly. **Important implementation detail:** only the owner's record carries the `grossAmount` and `platformFee` values; collaborator records have `grossAmount = 0` and `platformFee = 0`, with only `consultantShare` populated (see `earnings-service.ts:124-125`).
+Each party gets their own `ConsultantEarnings` record with `role = OWNER` or `COLLABORATOR` and `sharePercentage` set accordingly. **Important implementation detail:** only the owner's record carries the `grossAmountPaise` and `platformFee` values; collaborator records have `grossAmount = 0` and `platformFee = 0`, with only `consultantShare` populated (see `earnings-service.ts:124-125`).
 
 ### 7c. Access & Permissions
 
@@ -488,7 +485,7 @@ See `docs/booking/08-cancellation-flow.md` for full details.
 - PENDING milestones (session completed, in hold): Refundable
 - PENDING milestones (session not completed): Refundable immediately
 
-Existing `refundedShareAmount` field on `ConsultantEarnings` tracks partial refund amounts.
+Existing `refundedSharePaise` field on `ConsultantEarnings` tracks partial refund amounts.
 
 ---
 
@@ -508,7 +505,7 @@ Recurring events depend on these automated jobs:
 | `transfer-recordings`        | Every 15 min            | Queue one READY Stream recording copy to R2                                    | `netlify/functions/recording-transfer-background.mts`                                      |
 | `expire-recordings`          | 00:05, 01:05, 02:05 UTC | Queue bounded retention and asset cleanup                                      | `netlify/functions/stream-maintenance-background.ts` → `lib/stream/recording-retention.ts` |
 
-The shared catalog in `lib/cron/schedule.ts` owns runtime ticker cadences. Recording copy runs every 15 minutes; recording retention uses three slices in the daily window. The ticker authenticates background admission with the server cron bearer; 202 means queued, while the core records completion. Background execution currently requires Netlify as active cron host. Other table rows describe their domain purpose; consult the generated [cron inventory](../maintenance/04-cron-jobs-reference.md) for current scheduling and execution bounds rather than inferring Actions ownership from a source path.
+The shared catalog in `lib/cron/schedule.ts` owns runtime ticker cadences. Recording copy runs every 15 minutes; recording retention uses three slices in the daily window. The ticker authenticates background admission with the server cron bearer; 202 means queued, while the core records completion. Background execution currently requires Netlify as active cron host. Other table rows describe their domain purpose; consult the generated [cron inventory](../jobs/01-cron-jobs-reference.md) for current scheduling and execution bounds rather than inferring Actions ownership from a source path.
 
 ---
 

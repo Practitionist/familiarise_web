@@ -207,7 +207,7 @@ function mockModels() {
         },
       ),
     },
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async () => ({ id: "cp1" })),
     },
   };

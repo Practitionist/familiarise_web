@@ -72,7 +72,7 @@ export async function authorizeAppointmentDocument(
   }
 
   const viewerIsUploader =
-    (document.uploadedByRole === "CONSULTANT") === (party.role === "expert");
+    (document.uploadedByRole === "EXPERT") === (party.role === "expert");
   // The purge is the cleanup, not the guarantee: a row that outlived its
   // retention date because a sweep was late, stuck or disabled is unreadable.
   const keptUntil = party.booking.keptUntil;
@@ -111,7 +111,7 @@ export async function authorizeAppointmentDocument(
 
 const planOwnerSelect = {
   organizationId: true,
-  consultantProfile: { select: { userId: true } },
+  expertProfile: { select: { userId: true } },
 } as const;
 
 const materialFileSelect = {
@@ -122,7 +122,7 @@ const materialFileSelect = {
   organizationId: true,
   sessionOrdinal: true,
   consultationPlan: { select: planOwnerSelect },
-  subscriptionPlan: { select: planOwnerSelect },
+  mentorshipPlan: { select: planOwnerSelect },
   webinarPlan: { select: planOwnerSelect },
   classPlan: { select: { ...planOwnerSelect, totalSessions: true } },
 } as const;
@@ -130,7 +130,7 @@ const materialFileSelect = {
 type MaterialFileRow = {
   organizationId: string | null;
   consultationPlan: { organizationId: string | null } | null;
-  subscriptionPlan: { organizationId: string | null } | null;
+  mentorshipPlan: { organizationId: string | null } | null;
   webinarPlan: { organizationId: string | null } | null;
   classPlan: { organizationId: string | null } | null;
 };
@@ -139,7 +139,7 @@ function materialOrganizationId(row: MaterialFileRow): string | null {
   return (
     row.organizationId ??
     row.consultationPlan?.organizationId ??
-    row.subscriptionPlan?.organizationId ??
+    row.mentorshipPlan?.organizationId ??
     row.webinarPlan?.organizationId ??
     row.classPlan?.organizationId ??
     null
@@ -158,7 +158,7 @@ async function managesOrgMaterials(
   });
   return (
     !!membership &&
-    hasAnyOrgPermission(membership.role, ["materials.manage.orgPlan"])
+    hasAnyOrgPermission(membership, ["materials.manage.orgPlan"])
   );
 }
 
@@ -189,10 +189,10 @@ export async function authorizePlanMaterial(
     };
   }
   const ownerUserId =
-    material.consultationPlan?.consultantProfile.userId ??
-    material.subscriptionPlan?.consultantProfile.userId ??
-    material.webinarPlan?.consultantProfile?.userId ??
-    material.classPlan?.consultantProfile?.userId;
+    material.consultationPlan?.expertProfile.userId ??
+    material.mentorshipPlan?.expertProfile.userId ??
+    material.webinarPlan?.expertProfile?.userId ??
+    material.classPlan?.expertProfile?.userId;
   const viewerIsUploader = ownerUserId === userId;
   const sessionCount = material.classPlan
     ? material.classPlan.totalSessions
@@ -263,14 +263,14 @@ export async function authorizeVerificationDocument(
       mimeType: true,
       uploadedByUserId: true,
       verification: {
-        select: { consultantProfile: { select: { userId: true } } },
+        select: { expertProfile: { select: { userId: true } } },
       },
     },
   });
   const isOwner =
     !!document &&
     (document.uploadedByUserId === viewer.id ||
-      document.verification?.consultantProfile.userId === viewer.id);
+      document.verification?.expertProfile.userId === viewer.id);
   const isReviewer = isVerificationReviewer(viewer.role);
   if (!document || (!isOwner && !isReviewer)) {
     return {

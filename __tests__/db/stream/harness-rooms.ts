@@ -40,7 +40,7 @@ export async function seedConsultationRoom(
       streamCallId,
       appointmentOccurrenceId: booking.occurrenceId,
       endedAt: window.endsAt,
-      endedReason: "session_timeout",
+      endedReason: "SESSION_TIMEOUT",
     },
   });
   return {

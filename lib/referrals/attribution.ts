@@ -45,7 +45,7 @@ export interface CheckoutAttribution {
 
 export interface AttributionInput {
   buyerUserId: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   consultantUserId: string | null;
   /** The `fam_via` cookie value, verified here. */
   viaToken: string | null;
@@ -55,6 +55,34 @@ export interface AttributionInput {
   now?: Date;
 }
 
+/**
+ * The buyer's stored relationship source with this expert, else OWN_LINK when the token
+ * verifies to this expert; null when neither applies.
+ */
+export async function resolveExpertSource(
+  db: PrismaLike,
+  input: {
+    buyerUserId: string;
+    expertProfileId: string;
+    viaToken: string | null;
+  },
+): Promise<PaymentAttributionSource | null> {
+  const { buyerUserId, expertProfileId: consultantProfileId } = input;
+  const owned = await db.expertCustomerRelationship.findUnique({
+    where: {
+      expertProfileId_buyerUserId: {
+        expertProfileId: consultantProfileId,
+        buyerUserId,
+      },
+    },
+    select: { source: true },
+  });
+  if (owned) return owned.source;
+  return verifyExpertVia(input.viaToken) === consultantProfileId
+    ? "OWN_LINK"
+    : null;
+}
+
 async function resolveSource(
   db: PrismaLike,
   input: AttributionInput,
@@ -62,22 +90,21 @@ async function resolveSource(
   now: Date,
 ): Promise<{ source: PaymentAttributionSource; referralId: string | null }> {
   const marketplace = { source: "MARKETPLACE" as const, referralId: null };
-  const { buyerUserId, consultantProfileId, consultantUserId } = input;
+  const {
+    buyerUserId,
+    expertProfileId: consultantProfileId,
+    consultantUserId,
+  } = input;
   if (!consultantProfileId || consultantUserId === buyerUserId) {
     return marketplace;
   }
 
-  const owned = await db.expertCustomerRelationship.findUnique({
-    where: {
-      consultantProfileId_buyerUserId: { consultantProfileId, buyerUserId },
-    },
-    select: { source: true },
+  const expertSource = await resolveExpertSource(db, {
+    buyerUserId,
+    expertProfileId: consultantProfileId,
+    viaToken: input.viaToken,
   });
-  if (owned) return { source: owned.source, referralId: null };
-
-  if (verifyExpertVia(input.viaToken) === consultantProfileId) {
-    return { source: "OWN_LINK", referralId: null };
-  }
+  if (expertSource) return { source: expertSource, referralId: null };
 
   if (input.orgFunded || windowDays === null) return marketplace;
   const referral = await db.referral.findFirst({
@@ -114,7 +141,7 @@ async function takeCannotFundPromo(
   now: Date,
 ): Promise<boolean> {
   if (!consultantProfileId) return false;
-  const waiver = await db.consultantFeeWaiver.findFirst({
+  const waiver = await db.expertFeeWaiver.findFirst({
     where: liveFeeWaiverWhere(consultantProfileId, now),
     select: { id: true },
   });
@@ -122,8 +149,8 @@ async function takeCannotFundPromo(
   if (!ENABLE_HOST_ORGS) return false;
   const hostMembership = await db.membership.findFirst({
     where: {
-      consultantProfileId,
-      role: "EXPERT",
+      expertProfileId: consultantProfileId,
+      persona: "EXPERT",
       status: "ACTIVE",
       organization: { canHost: true, status: "ACTIVE" },
     },
@@ -152,7 +179,7 @@ export async function resolveCheckoutAttribution(
     now,
   );
   const platformFeeBps = feeBpsForSource(schedule, source);
-  if (await takeCannotFundPromo(db, input.consultantProfileId, now)) {
+  if (await takeCannotFundPromo(db, input.expertProfileId, now)) {
     return {
       source,
       referralId,

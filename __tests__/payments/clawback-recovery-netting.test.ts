@@ -98,14 +98,14 @@ function fakeLedger(seed: Txn[]) {
         }));
       }),
     },
-    consultantPayout: { findMany: jest.fn().mockResolvedValue([]) },
+    expertPayout: { findMany: jest.fn().mockResolvedValue([]) },
   });
 }
 
 const CP = "cp_1";
-const RECEIVABLE = `CONSULTANT_RECEIVABLE|_|${CP}|INR`;
-const PAYABLE = `CONSULTANT_PAYABLE|_|${CP}|INR`;
-const payee = { rail: "CONSULTANT" as const, consultantProfileId: CP };
+const RECEIVABLE = `EXPERT_RECEIVABLE|_|${CP}|INR`;
+const PAYABLE = `EXPERT_PAYABLE|_|${CP}|INR`;
+const payee = { rail: "CONSULTANT" as const, expertProfileId: CP };
 
 it("nets the clawback from the next payout and carries the remainder", async () => {
   // A ₹1,500 refund landed after an earlier payout was paid.

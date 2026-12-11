@@ -3,7 +3,7 @@
  *
  * `/api/checkout` and org wallet top-ups already dedupe on a client-minted key
  * that lands in a unique column (`Payment.clientIdempotencyKey`,
- * `WalletTopUp.providerOrderId`).
+ * `WalletTopUp.clientIdempotencyKey`).
  *
  * The gateway idempotency headers (`X-Refund-Idempotency`,
  * `X-Payout-Idempotency`) stop a duplicate reaching the bank, but they are

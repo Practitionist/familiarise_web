@@ -22,13 +22,13 @@ export async function collabChannelAccess(
   const select = {
     organizationId: true,
     organization: { select: { status: true } },
-    consultantProfile: { select: { userId: true } },
+    expertProfile: { select: { userId: true } },
     collaborators: {
       where: {
         status: "ACCEPTED" as const,
-        consultantProfile: { deletedAt: null },
+        expertProfile: { deletedAt: null },
       },
-      select: { consultantProfile: { select: { userId: true } } },
+      select: { expertProfile: { select: { userId: true } } },
     },
   };
   const plan =
@@ -40,8 +40,8 @@ export async function collabChannelAccess(
   if (isPrivileged(userRole)) return "ok";
   // Checked before the host and collaborator arms: a wound-down org's chat stays closed to its own members.
   if (plan.organization?.status === "DEACTIVATED") return "org_deactivated";
-  if (plan.consultantProfile?.userId === userId) return "ok";
-  if (plan.collaborators.some((c) => c.consultantProfile.userId === userId)) {
+  if (plan.expertProfile?.userId === userId) return "ok";
+  if (plan.collaborators.some((c) => c.expertProfile.userId === userId)) {
     return "collaborator";
   }
 
@@ -57,7 +57,7 @@ export async function collabChannelAccess(
     });
     if (
       membership &&
-      hasAnyOrgPermission(membership.role, ["messaging.read", "catalog.manage"])
+      hasAnyOrgPermission(membership, ["messaging.read", "catalog.manage"])
     ) {
       return "ok";
     }

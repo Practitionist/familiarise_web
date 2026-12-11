@@ -6,13 +6,12 @@
  * settled record (`settleOccurrenceAttendance`).
  */
 
+import { MeetingEndReason } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import {
   END_REASON_POLICY,
-  MEETING_END_REASONS,
   mapStreamCallEndedReason,
   recordedEndHolds,
-  type MeetingEndReason,
 } from "@/lib/meetings/end-reasons";
 import {
   parseSlotIdFromCallId,
@@ -110,7 +109,7 @@ export async function handleSessionEnded(
 
     const endedAt = new Date(created_at);
 
-    if (!endSupersedes(meeting, "session_timeout", endedAt)) {
+    if (!endSupersedes(meeting, MeetingEndReason.SESSION_TIMEOUT, endedAt)) {
       streamLogger.info("Stale end event — a later end is already recorded", {
         sessionId: meeting.id,
         streamCallId,
@@ -133,7 +132,7 @@ export async function handleSessionEnded(
     const stamped = await stampEnd(
       meeting,
       endedAt,
-      "session_timeout",
+      MeetingEndReason.SESSION_TIMEOUT,
       event.session_id ?? null,
     );
     if (!stamped) return;
@@ -165,7 +164,7 @@ export async function handleSessionEnded(
       sessionId: meeting.id,
       streamCallId,
       endedAt: created_at,
-      endedReason: "session_timeout",
+      endedReason: MeetingEndReason.SESSION_TIMEOUT,
     });
   } catch (error) {
     streamLogger.error("Failed to handle session ended event", error, {
@@ -263,7 +262,9 @@ type SynchronousEndResult =
   | { kind: "already_ended"; streamCallId: string }
   | {
       kind: "recorded";
-      endedReason: "ended_early" | "call_ended";
+      endedReason:
+        | typeof MeetingEndReason.ENDED_EARLY
+        | typeof MeetingEndReason.CALL_ENDED;
       streamCallId: string;
     };
 
@@ -287,7 +288,9 @@ export async function recordMeetingEndedSynchronously(
   };
   const slotStartsAt = meeting.occurrence.startsAt;
   const endedBeforeStart = !!slotStartsAt && endedAt < new Date(slotStartsAt);
-  const endedReason = endedBeforeStart ? "ended_early" : "call_ended";
+  const endedReason = endedBeforeStart
+    ? MeetingEndReason.ENDED_EARLY
+    : MeetingEndReason.CALL_ENDED;
 
   if (!endSupersedes(meeting, endedReason, endedAt)) return alreadyEnded;
 
@@ -409,7 +412,10 @@ async function newerSessionHolds(
   }
 }
 
-type RecordedEnd = { endedAt: Date | null; endedReason: string | null };
+type RecordedEnd = {
+  endedAt: Date | null;
+  endedReason: MeetingEndReason | null;
+};
 
 /** The session and join the room held before Stream was asked; a looked-up session id is written only while both still hold. */
 type SessionGuard = {
@@ -518,7 +524,7 @@ function endSupersedes(
 }
 
 /** The ends a later join may undo: no person closed the room and its policy lets participants rejoin it. */
-const REOPENABLE_END_REASONS = MEETING_END_REASONS.filter(
+const REOPENABLE_END_REASONS = Object.values(MeetingEndReason).filter(
   (reason) =>
     !END_REASON_POLICY[reason].deliberate &&
     END_REASON_POLICY[reason].rejoinable,

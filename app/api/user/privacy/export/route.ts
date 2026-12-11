@@ -44,6 +44,7 @@ import {
 } from "@/lib/labels/org-labels";
 import { userRoleLabel } from "@/lib/labels/personal-dashboard";
 import { bpsToPercent } from "@/lib/collaborators/rules";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 /** Statute citations behind each plain sentence in `statutoryRetentionAndRightsInfo`. */
 const RETENTION_LEGAL_BASIS = {
@@ -113,7 +114,7 @@ export async function GET() {
               isCurrent: true,
             },
           },
-          education: {
+          educations: {
             select: {
               institution: true,
               degree: true,
@@ -145,17 +146,15 @@ export async function GET() {
               allNotifications: true,
               inAppEnabled: true,
               emailEnabled: true,
-              pushEnabled: true,
               appointmentReminders: true,
               paymentNotifications: true,
               supportUpdates: true,
               feedbackAlerts: true,
               trialNotifications: true,
-              subscriptionAlerts: true,
-              marketingEmails: true,
+              mentorshipAlerts: true,
             },
           },
-          consulteeProfile: {
+          learnerProfile: {
             select: {
               id: true,
               aboutMe: true,
@@ -166,7 +165,7 @@ export async function GET() {
               budgetPreference: true,
             },
           },
-          consultantProfile: {
+          expertProfile: {
             select: {
               id: true,
               headline: true,
@@ -232,8 +231,7 @@ export async function GET() {
         take: 200,
         select: {
           id: true,
-          amount: true,
-          currency: true,
+          amountPaise: true,
           paymentStatus: true,
           paymentGateway: true,
           createdAt: true,
@@ -247,7 +245,6 @@ export async function GET() {
           id: true,
           invoiceNumber: true,
           totalPaise: true,
-          currency: true,
           issuedAt: true,
         },
       }),
@@ -268,7 +265,7 @@ export async function GET() {
       // The user's own invitations and places on other experts' plans, ended
       // ones included. Nothing about the inviter or the rest of the team.
       prisma.collaborator.findMany({
-        where: { consultantProfile: { userId } },
+        where: { expertProfile: { userId } },
         orderBy: { createdAt: "desc" },
         // One row past the listed limit tells a longer history apart.
         take: COLLABORATIONS_LISTED + 1,
@@ -306,14 +303,14 @@ export async function GET() {
       }));
 
     const consumerInvoices = rawConsumerInvoices.map((inv) => ({
-      ...inv,
+      ...withSettlementCurrency(inv),
       totalPaise: Number(inv.totalPaise),
     }));
 
     const sentryPseudonymousToken = resolveSentryUserId(userId);
     const hasPayments = payments.length > 0 || Boolean(user.razorpayCustomerId);
     const hasVideoOrBookings =
-      participations.length > 0 || Boolean(user.consultantProfile);
+      participations.length > 0 || Boolean(user.expertProfile);
 
     // DPDP §11(1)(b): Identities of all other Data Fiduciaries and Data
     // Processors with whom the personal data has been shared, along with a
@@ -449,11 +446,11 @@ export async function GET() {
           adultConfirmedAt: user.adultConfirmedAt,
           pseudonymousTelemetryToken: sentryPseudonymousToken,
         },
-        consulteeProfile: user.consulteeProfile,
-        consultantProfile: user.consultantProfile,
+        learnerProfile: user.learnerProfile,
+        expertProfile: user.expertProfile,
         professionalBackground: {
           workExperiences: user.workExperiences,
-          education: user.education,
+          education: user.educations,
           certifications: user.certifications,
         },
         files: filesExport.files,
@@ -467,7 +464,7 @@ export async function GET() {
           collaborations,
           collaborationsTruncated:
             collaborationRows.length > COLLABORATIONS_LISTED,
-          payments,
+          payments: payments.map(withSettlementCurrency),
           consumerInvoices,
           digitalProductPurchases: filesExport.digitalProductPurchases,
           digitalProductPurchasesTruncated:

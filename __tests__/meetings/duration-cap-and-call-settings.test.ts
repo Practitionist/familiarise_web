@@ -15,10 +15,11 @@ const mockParticipantFindMany = jest.fn();
 const mockAppointmentFindUnique = jest.fn();
 const mockVideoConfigFindUnique = jest.fn();
 const mockCaptureException = jest.fn();
+// The row as the database returns it: the enum's names.
 const configuredQuality = {
-  callTargetResolution: "1080p",
-  recordingQuality: "1080p",
-  screenshareTargetResolution: "720p",
+  callTargetResolution: "P1080",
+  recordingQuality: "P1080",
+  screenshareTargetResolution: "P720",
 };
 const configuredSettings = {
   video: expect.objectContaining({
@@ -166,7 +167,7 @@ describe("buildCallSettingsOverride & isAwaitingHostGoLive", () => {
       },
       ...qualitySettings,
     };
-    for (const appointmentType of ["CONSULTATION", "SUBSCRIPTION", "TRIAL"]) {
+    for (const appointmentType of ["CONSULTATION", "MENTORSHIP", "TRIAL"]) {
       expect(build(appointmentType, 4500)).toEqual({
         ...pairSettings,
         limits: { max_duration_seconds: 4500 },
@@ -268,7 +269,7 @@ describe("provisionAppointmentMeeting", () => {
       user: {
         id: "host-1",
         role: "CONSULTANT",
-        consultantProfileId: "cp-host",
+        expertProfileId: "cp-host",
         banned: false,
       },
     });
@@ -286,21 +287,21 @@ describe("provisionAppointmentMeeting", () => {
       completionStatus: "SCHEDULED",
       deletedAt: null,
       appointmentId: "appt-1",
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
       appointment: {
         appointmentType: "TRIAL",
         organizationId: null,
         deletedAt: null,
         participants: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         trial: {
           status: "SCHEDULED",
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: "Trial Session",
-            consultantProfile: {
+            expertProfile: {
               id: "cp-host",
               userId: "host-1",
               user: { name: "Dr. Host" },
@@ -349,7 +350,7 @@ describe("provisionAppointmentMeeting", () => {
       user: {
         id: "host-1",
         role: "CONSULTANT",
-        consultantProfileId: "cp-host",
+        expertProfileId: "cp-host",
         banned: false,
       },
     });
@@ -375,21 +376,21 @@ describe("provisionAppointmentMeeting", () => {
       completionStatus: "SCHEDULED",
       deletedAt: null,
       appointmentId: "appt-1",
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
       appointment: {
         appointmentType: "TRIAL",
         organizationId: null,
         deletedAt: null,
         participants: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         trial: {
           status: "SCHEDULED",
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: "Trial Session",
-            consultantProfile: {
+            expertProfile: {
               id: "cp-host",
               userId: "host-1",
               user: { name: "Dr. Host" },
@@ -425,7 +426,7 @@ describe("provisionAppointmentMeeting", () => {
       user: {
         id: "host-1",
         role: "CONSULTANT",
-        consultantProfileId: "cp-host",
+        expertProfileId: "cp-host",
         banned: false,
       },
     });
@@ -443,21 +444,21 @@ describe("provisionAppointmentMeeting", () => {
       completionStatus: released ? "RESCHEDULED" : "SCHEDULED",
       deletedAt: null,
       appointmentId: "appt-1",
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
       appointment: {
         appointmentType: "TRIAL",
         organizationId: null,
         deletedAt: null,
         participants: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         trial: {
           status: "SCHEDULED",
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: "Trial Session",
-            consultantProfile: {
+            expertProfile: {
               id: "cp-host",
               userId: "host-1",
               user: { name: "Dr. Host" },
@@ -489,7 +490,7 @@ describe("provisionAppointmentMeeting", () => {
       user: {
         id: "host-1",
         role: "CONSULTANT",
-        consultantProfileId: "cp-host",
+        expertProfileId: "cp-host",
       },
     });
     mockMeetingFindUnique.mockResolvedValue(null);
@@ -504,21 +505,21 @@ describe("provisionAppointmentMeeting", () => {
       completionStatus: "SCHEDULED",
       deletedAt: null,
       appointmentId: "appt-1",
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
       appointment: {
         appointmentType: "TRIAL",
         organizationId: null,
         deletedAt: null,
         participants: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         trial: {
           status: "SCHEDULED",
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: "Trial Session",
-            consultantProfile: {
+            expertProfile: {
               id: "cp-host",
               userId: "host-1",
               user: { name: "Dr. Host" },
@@ -559,7 +560,7 @@ describe("provisionAppointmentMeeting", () => {
       user: {
         id: "host-1",
         role: "CONSULTANT",
-        consultantProfileId: "cp-host",
+        expertProfileId: "cp-host",
       },
     });
     // The first read finds no room; the verify then saves its ended one first.
@@ -567,7 +568,7 @@ describe("provisionAppointmentMeeting", () => {
       id: "meeting-upload",
       streamCallId: "occurrence-slot-1",
       endedAt: endsAt,
-      endedReason: "stream_not_found",
+      endedReason: "STREAM_NOT_FOUND",
     };
     mockMeetingFindUnique.mockResolvedValueOnce(null).mockResolvedValue(sealed);
     mockMeetingFindFirst.mockResolvedValue(sealed);
@@ -583,21 +584,21 @@ describe("provisionAppointmentMeeting", () => {
       completionStatus: "SCHEDULED",
       deletedAt: null,
       appointmentId: "appt-1",
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
       appointment: {
         appointmentType: "TRIAL",
         organizationId: null,
         deletedAt: null,
         participants: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         trial: {
           status: "SCHEDULED",
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: "Trial Session",
-            consultantProfile: {
+            expertProfile: {
               id: "cp-host",
               userId: "host-1",
               user: { name: "Dr. Host" },
@@ -633,7 +634,7 @@ describe("provisionAppointmentMeeting", () => {
   it.each([
     [
       "an ended room an upload's verify saved",
-      { endedAt: new Date(), endedReason: "stream_not_found" },
+      { endedAt: new Date(), endedReason: "STREAM_NOT_FOUND" },
       true,
     ],
     [
@@ -650,7 +651,7 @@ describe("provisionAppointmentMeeting", () => {
         user: {
           id: "host-1",
           role: "CONSULTANT",
-          consultantProfileId: "cp-host",
+          expertProfileId: "cp-host",
         },
       });
       mockMeetingFindUnique.mockResolvedValue(null);
@@ -669,9 +670,9 @@ describe("provisionAppointmentMeeting", () => {
         completionStatus: "SCHEDULED",
         deletedAt: null,
         appointmentId: "appt-1",
-        consultantProfileId: "cp-host",
+        expertProfileId: "cp-host",
         meeting: ended
-          ? { endedAt: endsAt, endedReason: "stream_not_found" }
+          ? { endedAt: endsAt, endedReason: "STREAM_NOT_FOUND" }
           : null,
         appointment: {
           appointmentType: "TRIAL",
@@ -679,14 +680,14 @@ describe("provisionAppointmentMeeting", () => {
           deletedAt: null,
           participants: [],
           consultation: null,
-          subscription: null,
+          mentorship: null,
           webinar: null,
           class: null,
           trial: {
             status: "SCHEDULED",
-            subscriptionPlan: {
+            mentorshipPlan: {
               title: "Trial Session",
-              consultantProfile: {
+              expertProfile: {
                 id: "cp-host",
                 userId: "host-1",
                 user: { name: "Dr. Host" },
@@ -732,7 +733,7 @@ describe("provisionAppointmentMeeting", () => {
       user: {
         id: "host-1",
         role: "CONSULTANT",
-        consultantProfileId: "cp-host",
+        expertProfileId: "cp-host",
         banned: false,
       },
     });
@@ -747,14 +748,14 @@ describe("provisionAppointmentMeeting", () => {
       completionStatus: "SCHEDULED",
       deletedAt: null,
       appointmentId: "appt-w",
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
       appointment: {
         appointmentType: "WEBINAR",
         organizationId: null,
         deletedAt: null,
         participants: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         class: null,
         trial: null,
         webinar: {
@@ -763,7 +764,7 @@ describe("provisionAppointmentMeeting", () => {
             maxParticipants: 100,
             title: "Launch webinar",
             collaborators: [],
-            consultantProfile: {
+            expertProfile: {
               id: "cp-host",
               userId: "host-1",
               user: { name: "Host" },
@@ -808,8 +809,8 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "stranger-1",
-        role: "CONSULTEE",
-        consultantProfileId: null,
+        role: "LEARNER",
+        expertProfileId: null,
         banned: false,
       },
     });
@@ -822,7 +823,7 @@ describe("provisionAppointmentMeeting", () => {
       completionStatus: "CANCELLED",
       deletedAt: null,
       appointmentId: "appt-cancelled",
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
       appointment: {
         appointmentType: "CONSULTATION",
         organizationId: null,
@@ -831,14 +832,14 @@ describe("provisionAppointmentMeeting", () => {
           status: "CANCELLED",
           consultationPlan: {
             title: "1:1 Consultation",
-            consultantProfile: {
+            expertProfile: {
               id: "cp-host",
               userId: "host-1",
               user: { name: "Host" },
             },
           },
         },
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         trial: null,
@@ -868,7 +869,7 @@ describe("provisionAppointmentMeeting", () => {
       user: {
         id: "host-1",
         role: "CONSULTANT",
-        consultantProfileId: "cp-host",
+        expertProfileId: "cp-host",
         banned: false,
       },
     });
@@ -886,19 +887,19 @@ describe("provisionAppointmentMeeting", () => {
       completionStatus: "SCHEDULED",
       deletedAt: null,
       appointmentId: "appt-2",
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
       appointment: {
         appointmentType: "WEBINAR",
         organizationId: null,
         deletedAt: null,
         participants: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: {
           status: "SCHEDULED",
           webinarPlan: {
             title: "Webinar",
-            consultantProfile: {
+            expertProfile: {
               id: "cp-host",
               userId: "host-1",
               user: { name: "Host" },

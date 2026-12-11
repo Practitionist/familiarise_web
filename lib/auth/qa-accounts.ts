@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 
 /** RFC 2606 reserved domain: nothing is delivered there, so no reset can land. */
 export const QA_OPERATOR_DOMAIN = "qa.familiarise.invalid";
@@ -46,7 +46,7 @@ export function isQaOperatorExemptFrom2fa(
   user: OperatorUser,
   env: QaExemptionEnv,
 ): boolean {
-  if (!isOperatorRole(user.role)) return false;
+  if (!isBackofficeRole(user.role)) return false;
   if (!nonProductionEnvironment.safeParse(env.sentryEnvironment).success) {
     return false;
   }
@@ -59,7 +59,7 @@ export function needsOperatorTwoFactor(
   env: QaExemptionEnv = deployEnvironment(),
 ): boolean {
   return (
-    isOperatorRole(user.role) &&
+    isBackofficeRole(user.role) &&
     user.twoFactorEnabled !== true &&
     !isQaOperatorExemptFrom2fa(user, env)
   );

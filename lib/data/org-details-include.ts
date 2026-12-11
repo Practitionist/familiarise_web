@@ -1,10 +1,11 @@
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 /**
- * The org-details Prisma include, in a LEAF module (its one import is the
- * dependency-free permission matrix).
+ * The org-details Prisma include, in a LEAF module (its imports are the
+ * dependency-free permission matrix and settlement currency).
  *
  * It lives apart from lib/data/org-details-server.ts on purpose. That module
  * imports requireOrgAccess (and therefore the whole auth-helpers graph), and
@@ -19,9 +20,8 @@ export const orgDetailsInclude = {
     select: {
       id: true,
       fundingSource: true,
-      currency: true,
-      walletBalance: true,
-      creditLimit: true,
+      walletBalancePaise: true,
+      creditLimitPaise: true,
     },
   },
   payoutAccount: {
@@ -49,7 +49,10 @@ export const orgDetailsInclude = {
 } as const;
 
 type OrgMoneyShape = {
-  billingAccount: { walletBalance: unknown; creditLimit: unknown } | null;
+  billingAccount: {
+    walletBalancePaise: unknown;
+    creditLimitPaise: unknown;
+  } | null;
   payoutAccount: { accountNumberLast4: unknown; bankName: unknown } | null;
 };
 type NullFields<T, K extends PropertyKey> = T extends null
@@ -63,7 +66,7 @@ export type RedactedOrgDetails<T extends OrgMoneyShape> = Omit<
 > & {
   billingAccount: NullFields<
     T["billingAccount"],
-    "walletBalance" | "creditLimit"
+    "walletBalancePaise" | "creditLimitPaise"
   >;
   payoutAccount: NullFields<
     T["payoutAccount"],
@@ -79,14 +82,21 @@ export type RedactedOrgDetails<T extends OrgMoneyShape> = Omit<
  */
 export function redactOrgDetailsForRole<T extends OrgMoneyShape>(
   org: T,
-  role: MemberRole,
+  role: OrgRole,
 ): RedactedOrgDetails<T> {
   const billingAccount =
-    org.billingAccount && !hasOrgPermission(role, "billing.read")
-      ? { ...org.billingAccount, walletBalance: null, creditLimit: null }
-      : org.billingAccount;
+    org.billingAccount &&
+    withSettlementCurrency(
+      hasOrgPermission({ role }, "billing.read")
+        ? org.billingAccount
+        : {
+            ...org.billingAccount,
+            walletBalancePaise: null,
+            creditLimitPaise: null,
+          },
+    );
   const payoutAccount =
-    org.payoutAccount && !hasOrgPermission(role, "payouts.read")
+    org.payoutAccount && !hasOrgPermission({ role }, "payouts.read")
       ? { ...org.payoutAccount, accountNumberLast4: null, bankName: null }
       : org.payoutAccount;
   // Spreads over a generic row can't be narrowed field-by-field by tsc.

@@ -16,7 +16,9 @@ import {
   requireProductManager,
   viewerManagesProduct,
 } from "@/lib/digital-products/creator";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { lockDigitalProductRow } from "@/lib/digital-products/product-lock";
+import { writeListingEditTx } from "@/lib/digital-products/price-history";
 import { purgeDigitalProductSurfaces } from "@/lib/data/public-cache";
 import {
   categoryFileRule,
@@ -37,6 +39,7 @@ const OWNER_ASSET_SELECT = {
   sizeBytes: true,
   durationSeconds: true,
   order: true,
+  sectionId: true,
   version: true,
   status: true,
   rejectReason: true,
@@ -78,12 +81,12 @@ export async function GET(_request: Request, { params }: RouteParams) {
   const auth = await requireApiSession();
   const viewerProfileId = auth.error
     ? null
-    : (auth.session.user.consultantProfileId ?? null);
+    : (auth.session.user.expertProfileId ?? null);
   const product = await prisma.digitalProduct.findUnique({
     where: { id: productId },
     select: {
       id: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       organizationId: true,
       title: true,
       subtitle: true,
@@ -100,16 +103,18 @@ export async function GET(_request: Request, { params }: RouteParams) {
       takedownReason: true,
       publishedAt: true,
       archivedAt: true,
+      // The editor's sections; the public answer leaves them out.
+      sections: {
+        orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+        select: { id: true, title: true, order: true },
+      },
     },
   });
   if (!product) return jsonError(404, "NOT_FOUND", "Product not found");
 
   const manages =
     !auth.error &&
-    (await viewerManagesProduct(
-      { consultantProfileId: viewerProfileId },
-      product,
-    ));
+    (await viewerManagesProduct({ expertProfileId: viewerProfileId }, product));
   if (manages) {
     const [assets, sales] = await Promise.all([
       ownerAssets(productId),
@@ -124,7 +129,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
     // purchaseCount counts sales and refunds; DELETE also refuses an open checkout. buyerCount holds access now.
     return NextResponse.json({
       data: {
-        ...product,
+        ...withSettlementCurrency(product),
         assets,
         purchaseCount: count("SUCCEEDED") + count("REFUNDED"),
         buyerCount: count("SUCCEEDED"),
@@ -154,11 +159,12 @@ export async function GET(_request: Request, { params }: RouteParams) {
   const {
     takedownReason: _reason,
     archivedAt: _archived,
+    sections: _sections,
     ...listing
   } = product;
   return NextResponse.json({
     data: {
-      ...listing,
+      ...withSettlementCurrency(listing),
       assets: verified.map((a) => ({
         id: a.id,
         originalName: nameOf(a),
@@ -208,11 +214,21 @@ export async function PATCH(request: Request, { params }: RouteParams) {
 
   const select = { id: true, status: true, updatedAt: true } as const;
   if (!newCategory) {
-    const updated = await prisma.digitalProduct.update({
-      where: { id: productId },
-      data: patch,
-      select,
-    });
+    const updated = await prisma.$transaction(async (tx) =>
+      (await writeListingEditTx(tx, productId, patch, new Date()))
+        ? tx.digitalProduct.findUniqueOrThrow({
+            where: { id: productId },
+            select,
+          })
+        : null,
+    );
+    if (!updated) {
+      return jsonError(
+        409,
+        "PRODUCT_CHANGED",
+        "This product changed while you were editing it. Reload and try again.",
+      );
+    }
     // Every editable field shows on the public page; the slug never changes.
     if (updated.status === "PUBLISHED") purgeDigitalProductSurfaces(product);
     return NextResponse.json({ data: updated });

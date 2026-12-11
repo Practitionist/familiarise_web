@@ -18,6 +18,7 @@ import {
   Prisma,
 } from "@prisma/client";
 import { getPayoutStats } from "@/lib/payments/payouts";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type OperatorPayoutFilters = {
   status?: PayoutStatus | null;
@@ -45,17 +46,17 @@ export type OperatorPayoutFilters = {
 
 export type OperatorPayout = {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   consultantUserId: string;
   consultantName: string;
   consultantEmail: string;
-  amount: number;
+  amountPaise: number;
   currency: string;
   status: PayoutStatus;
   method: PayoutMethod;
   provider: PaymentGateway;
   batchId: string | null;
-  kind: string | null;
+  isInstant: boolean;
   earningsCount: number;
   approvedAt: Date | null;
   approvedBy: string | null;
@@ -105,11 +106,11 @@ function sanitizePagination(
  */
 export function payoutListWhere(
   filters: OperatorPayoutFilters,
-): Prisma.ConsultantPayoutWhereInput {
+): Prisma.ExpertPayoutWhereInput {
   const status = filters.status ?? null;
   const search = filters.search ?? null;
   const orgId = filters.orgId ?? null;
-  const where: Prisma.ConsultantPayoutWhereInput = {};
+  const where: Prisma.ExpertPayoutWhereInput = {};
   if (status) {
     where.status = status;
   } else if (filters.statusIn?.length) {
@@ -119,10 +120,10 @@ export function payoutListWhere(
     Object.assign(where, PARKED_PAYOUT_WHERE);
   }
   if (filters.kind) {
-    where.kind = filters.kind;
+    where.isInstant = true;
   }
   if (search) {
-    where.consultantProfile = {
+    where.expertProfile = {
       user: {
         OR: [
           { name: { contains: search, mode: "insensitive" } },
@@ -155,11 +156,11 @@ export async function getOperatorPayouts(
   const where = payoutListWhere(filters);
 
   const [payouts, total, stats] = await Promise.all([
-    prisma.consultantPayout.findMany({
+    prisma.expertPayout.findMany({
       relationLoadStrategy: "join",
       where,
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
             userId: true,
@@ -170,34 +171,34 @@ export async function getOperatorPayouts(
         _count: { select: { earnings: true } },
       },
       // #863 — MSME §43B(h): pay micro/small vendors within their statutory
-      // window first. Order by mustPayByDate ascending (soonest deadline on top,
+      // window first. Order by mustPayByAt ascending (soonest deadline on top,
       // nulls last), then newest. Gives ops a due-date-first work queue.
       orderBy: [
-        { mustPayByDate: { sort: "asc", nulls: "last" } },
+        { mustPayByAt: { sort: "asc", nulls: "last" } },
         { createdAt: "desc" },
         { id: "asc" },
       ],
       take: limit,
       skip: offset,
     }),
-    prisma.consultantPayout.count({ where }),
+    prisma.expertPayout.count({ where }),
     getPayoutStats(),
   ]);
 
   return {
     payouts: payouts.map((p) => ({
       id: p.id,
-      consultantProfileId: p.consultantProfileId,
-      consultantUserId: p.consultantProfile.userId,
-      consultantName: p.consultantProfile.user.name || "Unknown",
-      consultantEmail: p.consultantProfile.user.email,
-      amount: p.amount,
-      currency: p.currency,
+      expertProfileId: p.expertProfileId,
+      consultantUserId: p.expertProfile.userId,
+      consultantName: p.expertProfile.user.name || "Unknown",
+      consultantEmail: p.expertProfile.user.email,
+      amountPaise: p.amountPaise,
+      currency: SETTLEMENT_CURRENCY,
       status: p.status,
       method: p.method,
       provider: p.provider,
       batchId: p.batchId,
-      kind: p.kind,
+      isInstant: p.isInstant,
       earningsCount: p._count.earnings,
       approvedAt: p.approvedAt,
       approvedBy: p.approvedBy,
@@ -205,7 +206,7 @@ export async function getOperatorPayouts(
       failureReason: p.failureReason,
       createdAt: p.createdAt,
       // #863 — MSME statutory pay-by date (null for non-MSME vendors).
-      mustPayByDate: p.mustPayByDate,
+      mustPayByAt: p.mustPayByAt,
     })),
     stats,
     pagination: {

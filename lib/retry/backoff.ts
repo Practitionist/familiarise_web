@@ -1,5 +1,5 @@
 /**
- * The one retry schedule the outbox drains share: FailedEmail, the outbound
+ * The one retry schedule the outbox drains share: EmailOutbox, the outbound
  * webhook worker and the erasure Stream-revocation retry (#1593). Keyed by the
  * attempt number AFTER incrementing: a row at `attempts = 0` that was just
  * tried once looks up `BACKOFF_MS[1]` for when to try next; past the last

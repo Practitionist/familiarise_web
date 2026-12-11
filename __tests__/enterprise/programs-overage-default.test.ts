@@ -216,7 +216,7 @@ describe("POST programs — funding-aware overage default", () => {
         contractId: "c-1",
         name: "Pool",
         coveredPlanTypes: ["CONSULTATION"],
-        creditPoolConfig: { cycle: "MONTHLY", creditBudgetPerCycle: 1000 },
+        creditPoolConfig: { cycle: "MONTHLY", creditBudgetPaise: 100_000 },
       }) as never,
       { params: Promise.resolve({ orgId: "org-1" }) } as never,
     );

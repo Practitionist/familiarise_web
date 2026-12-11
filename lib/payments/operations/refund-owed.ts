@@ -38,11 +38,12 @@ import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { isSessionRefundKey } from "@/lib/booking/class-series";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import type { HandSettledOwed } from "@/schemas/refund-metadata";
 import {
+  CLEARED_MARKER,
   bumpOwedAttempt,
   countOwedDriveFailure,
   FAILED_HAND_REFUND,
-  type HandSettledOwed,
   MAX_REFUND_OWED_ATTEMPTS,
   nextAttempt,
   restoreOwedOnFailedRefund,
@@ -71,16 +72,6 @@ export type RefundOwedMarker = {
 
 /** The standing ops finding for a payment whose stuck marker blocks a cancel. */
 export const REFUND_NEEDS_SUPPORT_PREFIX = "refund-needs-support:";
-
-/** Every marker column as it reads once the marker is gone. */
-const CLEARED_MARKER = {
-  refundOwedKey: null,
-  refundOwedPaise: null,
-  refundOwedReason: null,
-  refundOwedAt: null,
-  refundOwedAttempts: 0,
-  refundOwedNextAt: null,
-} as const;
 
 /**
  * A refund that settles under its marker's own key clears the marker in the
@@ -340,7 +331,7 @@ async function endEmptyDrive(
           const row = await tx.payment.findUnique({
             where: { id: marker.paymentId },
             select: {
-              amount: true,
+              amountPaise: true,
               refundOwedKey: true,
               refundOwedPaise: true,
               ...REFUNDABLE_BALANCE_SELECT,
@@ -368,7 +359,7 @@ async function endEmptyDrive(
           }
           if (
             mode === "rest" ||
-            refundableBalancePaise(Number(row.amount), row) > 0
+            refundableBalancePaise(Number(row.amountPaise), row) > 0
           ) {
             return changed;
           }
@@ -808,7 +799,7 @@ async function holdForHandTopUp(
   owedPaise: number,
 ): Promise<void> {
   const where = { paymentId, status: { in: TOP_UP_HOLDABLE } };
-  const consultant = await tx.consultantEarnings.findMany({
+  const consultant = await tx.expertEarnings.findMany({
     where,
     select: { id: true },
   });
@@ -858,7 +849,7 @@ async function topUpOwedPaise(
   if (held.paise === null) return 0;
   const payment = await tx.payment.findUnique({
     where: { id: marker.paymentId },
-    select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
   if (!payment) return 0;
   // A holding refund already sent (or in flight) is in the balance; never subtract it twice.
@@ -870,7 +861,8 @@ async function topUpOwedPaise(
     select: { id: true },
   });
   const left =
-    owedBalancePaise(Number(payment.amount), payment) - (sent ? 0 : held.paise);
+    owedBalancePaise(Number(payment.amountPaise), payment) -
+    (sent ? 0 : held.paise);
   return Math.max(0, Math.min(marker.amountPaise ?? left, left));
 }
 
@@ -942,7 +934,8 @@ export async function heldInsteadOf(
 
 /**
  * Stamps many markers in one statement, so a whole roster costs one round trip
- * inside the caller's transaction instead of one per seat. The unsent payouts
+ * inside the caller's transaction instead of one per seat. `ANY` uses the id index
+ * and `::text` matches each row, whether the id column is text or uuid. The unsent payouts
  * that batched any of these payments' earnings are cancelled in one more pass.
  */
 export async function stampRefundsOwed(
@@ -968,7 +961,7 @@ export async function stampRefundsOwed(
         "updatedAt" = now()
     FROM unnest(${ids}::text[], ${keys}::text[], ${owed}::bigint[], ${reasons}::text[])
       AS v(id, key, owed, reason)
-    WHERE p."id" = v.id
+    WHERE p."id" = ANY(${ids}) AND p."id"::text = v.id
       AND p."refundOwedKey" IS NULL
       AND p."paymentStatus" = 'SUCCEEDED'
       AND p."deletedAt" IS NULL`);
@@ -1163,9 +1156,9 @@ async function refundUpToBalance(
 async function refundablePaiseOf(paymentId: string): Promise<number> {
   const row = await prisma.payment.findUnique({
     where: { id: paymentId },
-    select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
-  return row ? refundableBalancePaise(Number(row.amount), row) : 0;
+  return row ? refundableBalancePaise(Number(row.amountPaise), row) : 0;
 }
 
 /** Clears the marker by CAS on its key; a lost clear is re-settled by the sweep's replay. */

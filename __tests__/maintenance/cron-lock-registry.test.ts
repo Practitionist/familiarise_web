@@ -19,10 +19,6 @@ jest.mock("@sentry/nextjs", () => ({
   captureException: jest.fn(),
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
-jest.mock("../../lib/observability/job-sentry", () => ({
-  flushJobSentry: jest.fn(),
-  runJob: jest.fn(),
-}));
 
 import fs from "node:fs";
 import { TARGETS, TARGET_BACKGROUND_FUNCTIONS } from "@/lib/cron/schedule";
@@ -202,9 +198,6 @@ function buildRegistry(): Row[] {
         /^(scripts|lib)\//,
       );
 
-      const guard = entrySrc?.match(
-        /abortIfMaintenance\(\s*["'`]([^"'`]+)["'`]/,
-      );
       const slug = entrypoint ? path.basename(entrypoint, ".ts") : workflow;
       rows.push({
         workflow:
@@ -212,7 +205,7 @@ function buildRegistry(): Row[] {
             ? `${workflow}#${slug}`
             : workflow,
         entrypoint,
-        jobName: guard?.[1] ?? lock?.jobName ?? slug,
+        jobName: lock?.jobName ?? slug,
         lockedIn,
         failMode: lock?.failMode ?? null,
       });
@@ -328,8 +321,8 @@ describe("cron lock registry (#1169)", () => {
   });
 
   it("schedules every financial job it declares", () => {
-    // FINANCIAL_JOB_NAMES gates abortIfMaintenance. A name that matches no job
-    // protects nothing, and is usually a rename that lost its guard.
+    // FINANCIAL_JOB_NAMES gates assertNotInMaintenance. A name that matches no
+    // job protects nothing, and is usually a rename that lost its guard.
     const orphaned = [...FINANCIAL_JOB_NAMES].filter(
       (name) => !registry.some((r) => r.jobName === name),
     );

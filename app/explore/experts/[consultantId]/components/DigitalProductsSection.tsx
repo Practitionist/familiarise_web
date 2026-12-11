@@ -6,8 +6,9 @@ import { FileDown, FileText } from "lucide-react";
 
 import type { PublicProductCard } from "@/lib/data/digital-products-public";
 import { DIGITAL_PRODUCT_CATEGORY_LABEL } from "@/lib/digital-products/constants";
-import { productPriceLabel } from "@/lib/digital-products/price-label";
+import { ProductCardPrice } from "@/components/digital-products/StruckPrice";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
+import { RatingBadge } from "@/components/digital-products/reviews/StarRating";
 
 /** The expert's files on sale; each card opens the product page to buy. */
 export function DigitalProductsSection({
@@ -67,8 +68,19 @@ export function DigitalProductsSection({
                   {product.fileCount}{" "}
                   {product.fileCount === 1 ? "file" : "files"} ·{" "}
                   <span className="font-medium text-foreground">
-                    {productPriceLabel(product.pricePaise, gstRegistered)}
+                    <ProductCardPrice
+                      pricePaise={product.pricePaise}
+                      struckPricePaise={product.struckPricePaise}
+                      struckUntil={product.struckUntil}
+                      gstRegistered={gstRegistered}
+                    />
                   </span>
+                  {product.rating && (
+                    <>
+                      {" · "}
+                      <RatingBadge rating={product.rating} />
+                    </>
+                  )}
                 </p>
               </div>
             </Link>

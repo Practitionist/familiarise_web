@@ -27,7 +27,7 @@ describe("subscription misses do not hold earnings", () => {
   it("the earnings-holding miss is an unsettled miss off a subscription", () => {
     expect(EARNINGS_HOLDING_MISS).toEqual({
       ...UNSETTLED_MISS,
-      appointment: { subscriptionId: null },
+      appointment: { mentorshipId: null },
     });
   });
 
@@ -77,8 +77,8 @@ describe("ops overturn to VOIDED on a plan", () => {
       $executeRaw: async () => 1,
       appointment: {
         findUnique: async () => ({
-          payment: [{ id: "pay-1" }],
-          subscription: {
+          payments: [{ id: "pay-1" }],
+          mentorship: {
             status: planStatus,
             sessionsTotal: 4,
             sessionsPerWeek: 1,
@@ -86,7 +86,7 @@ describe("ops overturn to VOIDED on a plan", () => {
             schedulingPeriodStartsAt: new Date("2026-04-24T00:00:00Z"),
             schedulingTimezone: "UTC",
             planEndsAt: null,
-            subscriptionPlan: {
+            mentorshipPlan: {
               totalSessions: 4,
               sessionsPerWeek: 1,
               durationInMonths: 1,
@@ -95,7 +95,7 @@ describe("ops overturn to VOIDED on a plan", () => {
           occurrences: [session("COMPLETED", 1), session("VOIDED", 8)],
         }),
       },
-      consultantEarnings: { updateMany: unstamp },
+      expertEarnings: { updateMany: unstamp },
       organizationEarnings: { updateMany: unstampOrg },
       appointmentOccurrence: {
         findUnique: async () => ({
@@ -109,7 +109,7 @@ describe("ops overturn to VOIDED on a plan", () => {
           seatsSettledAt: null,
           deletedAt: null,
           isTentative: false,
-          appointment: { classId: null, subscription: { status: planStatus } },
+          appointment: { classId: null, mentorship: { status: planStatus } },
         }),
         findMany: async () => [],
         updateManyAndReturn: async () => [
@@ -145,16 +145,16 @@ describe("ops overturn to VOIDED on a plan", () => {
       where: expect.objectContaining({
         paymentId: { in: ["pay-1"] },
         cycleOrdinal: { gt: 0 },
-        holdUntil: { not: null },
+        holdUntilAt: { not: null },
       }),
-      data: { holdUntil: null },
+      data: { holdUntilAt: null },
     });
     expect(unstampOrg).toHaveBeenCalledWith({
       where: expect.objectContaining({
         paymentId: { in: ["pay-1"] },
-        holdUntil: { not: null },
+        holdUntilAt: { not: null },
       }),
-      data: { holdUntil: null },
+      data: { holdUntilAt: null },
     });
   });
 });

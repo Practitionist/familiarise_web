@@ -9,8 +9,8 @@ Every deliverable uploaded to an `Appointment` is persisted in `AppointmentDocum
 - **Root Thread Row**: `rootDocumentId = null`, `responseToDocumentId = null`, `versionNo = 1`.
 - **Child Revision / Reply Row**: `rootDocumentId = <root.id>`, `responseToDocumentId = <target.id>`, and the next `versionNo`. A thread holds at most 10 live learner versions; expert replies do not count, so `versionNo` can exceed 10.
 - **Role Tag (`uploadedByRole`)**:
-  - `CONSULTEE`: Learner submission awaiting expert review (`reviewStatus` starts at `PENDING`).
-  - `CONSULTANT`: Expert reply or shared file. The row is stored `APPROVED`, and every reader ignores that value.
+  - `LEARNER`: Learner submission awaiting expert review (`reviewStatus` starts at `PENDING`).
+  - `EXPERT`: Expert reply or shared file. The row is stored `APPROVED`, and every reader ignores that value.
 - **Thread status**: derived by `lib/documents/thread-view.ts` from the highest-`versionNo` live learner row, and `SHARED` when the root is an expert file. The stored `REJECTED` value reads as the thread status `NOT_ACCEPTED`.
 
 ```mermaid
@@ -131,7 +131,7 @@ sequenceDiagram
 2. **Caps per scope.** The count is over one scope's rows only: 25 for the whole offering, 10 for each session scope, where a scope is the triple (ordinal, batch or every batch). Two concurrent commits into a scope holding 9 files serialize on the plan row, so one takes the tenth slot and the other answers `SESSION_MATERIAL_LIMIT_REACHED` (database-tier test `__tests__/db/session-materials.db.test.ts`). A move counts the destination scope without the moving row.
 3. **Session count.** A class plan's sessions are `ClassPlan.totalSessions`; a webinar run is one session (`WEBINAR_SESSION_COUNT`). A commit or move past the count answers `MATERIAL_SCOPE_INVALID`. When a host lowers `totalSessions`, rows past the new count stay: `readBookingMaterials` leaves them out for learners and returns them to hosts with `scheduled: false`, and `authorizePlanMaterial` refuses a learner's direct open of them with `NOT_FOUND`; both decide with `sessionNoLongerScheduled`.
 4. **Order within a scope.** A new or moved file takes `max(order) + 1` of its scope, and `PUT .../materials/order` takes one scope and the exact ids of that scope.
-5. **Missing objects.** The `documents` pass of `scripts/cleanup/reconcile-document-storage.ts` reads `PlanMaterial` rows beside `AppointmentDocument` rows: a row whose path is absent from the listing gets `isStorageMissing = true` and `missingDetectedAt` once, and a flagged row whose object is listed again is cleared. Flags are written in one `updateMany` per table and direction, and the run reports once. `authorizePlanMaterial` (`lib/documents/file-access.ts`) answers `STORAGE_MISSING` only after the reader check passed, and a verified replace clears the flag.
+5. **Missing objects.** The `documents` pass of `scripts/cleanup/reconcile-document-storage.ts` reads `PlanMaterial` rows beside `AppointmentDocument` rows: a row whose path is absent from the listing gets `isStorageMissing = true`, and a flagged row whose object is listed again is cleared. Flags are written in one `updateMany` per table and direction, and the run reports once. `authorizePlanMaterial` (`lib/documents/file-access.ts`) answers `STORAGE_MISSING` only after the reader check passed, and a verified replace clears the flag.
 
 ---
 

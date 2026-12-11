@@ -4,23 +4,20 @@
  * Drains `NotificationOutbox` rows that lib/novu/outbox.ts staged before the
  * inline trigger attempt (status PENDING when that attempt timed out, failed
  * transiently or never ran; RETRY on any later scheduled attempt), whose
- * `nextRetryAt` is now or earlier and whose `notBefore` has passed. One tick
+ * `nextRetryAt` is now or earlier and whose `notBeforeAt` has passed. One tick
  * takes up to `MAX_BATCH` rows, urgent workflows first, and re-triggers each
  * through the same wire path the inline attempt used, with the same frozen
  * recipients and Idempotency-Key, so a row the inline path sent but could not
  * mark is deduplicated by Novu instead of rung twice.
  * Outcomes: SENT; RETRY on the shared backoff ladder (lib/retry/backoff.ts);
  * DEAD_LETTER after MAX_ATTEMPTS or on a terminal 4xx. The table is the queue
- * (ADR 27), as for FailedEmail and OutboundWebhookDelivery.
+ * (ADR 27), as for EmailOutbox and WebhookOutbox.
  */
 
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import * as Sentry from "@sentry/nextjs";
-import { withCronLock, CronLockHeldError } from "@/lib/cron/with-cron-lock";
-import { recordSystemError } from "@/lib/enterprise/system-events";
-import { abortIfMaintenance } from "@/lib/maintenance-cron";
-import { runJob } from "@/lib/observability/job-sentry";
+import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { postOpsChat } from "@/lib/observability/ops-chat";
 import {
   DEAD_LETTER_BELL_WHERE,
@@ -60,7 +57,7 @@ const DUE_ROW_SELECT = {
   transactionId: true,
   attempts: true,
   status: true,
-  notBefore: true,
+  notBeforeAt: true,
   firstAttemptAt: true,
   entityRef: true,
   lastError: true,
@@ -98,7 +95,7 @@ function outboxDueWhere(now: Date): Prisma.NotificationOutboxWhereInput {
           { status: "RETRY", nextRetryAt: { lte: now } },
         ],
       },
-      { OR: [{ notBefore: null }, { notBefore: { lte: now } }] },
+      { OR: [{ notBeforeAt: null }, { notBeforeAt: { lte: now } }] },
     ],
   };
 }
@@ -124,6 +121,8 @@ export async function runNotificationDrainTick(params: {
   maxBatch?: number;
   /** Injectable attempt so the drain's own logic can be pinned without Novu. */
   attempt?: typeof attemptTrigger;
+  /** The run's lease; once it aborts no further wave starts. */
+  signal?: AbortSignal;
 }): Promise<NotificationDrainResult> {
   const runBody = async (
     span?: Sentry.Span,
@@ -219,7 +218,7 @@ export async function runNotificationDrainTick(params: {
       return outcome.retryAfterMs === undefined;
     };
 
-    if (dueRows.length > 0) {
+    if (dueRows.length > 0 && !params.signal?.aborted) {
       const startedAt = Date.now();
       const firstRow = dueRows[0];
       const firstOutcome = await attempt(firstRow, {
@@ -230,7 +229,12 @@ export async function runNotificationDrainTick(params: {
       if (recordOutcome(firstRow, firstOutcome)) {
         const rest = dueRows.slice(1);
         for (let i = 0; i < rest.length; i += DRAIN_CONCURRENCY) {
-          if (Date.now() - startedAt > WAVE_START_BUDGET_MS) break;
+          if (
+            params.signal?.aborted ||
+            Date.now() - startedAt > WAVE_START_BUDGET_MS
+          ) {
+            break;
+          }
           const chunk = rest.slice(i, i + DRAIN_CONCURRENCY);
           const outcomes = await Promise.all(
             chunk.map((row) =>
@@ -337,40 +341,10 @@ export async function runNotificationDrainTick(params: {
 export async function drainNotificationOutbox(opts?: {
   limit?: number;
 }): Promise<NotificationDrainResult> {
-  return withCronLock("drain-notification-outbox", { failMode: "closed" }, () =>
-    runNotificationDrainTick({ prisma, maxBatch: opts?.limit }),
+  return withCronLock(
+    "drain-notification-outbox",
+    { failMode: "closed" },
+    ({ signal }) =>
+      runNotificationDrainTick({ prisma, maxBatch: opts?.limit, signal }),
   );
-}
-
-if (require.main === module) {
-  runJob("drain-notification-outbox", async () => {
-    // Loaded here (not at module top) so importing this file from Next/tests never
-    // reads .env; dynamic import is the ESM form of the old lazy require.
-    await import("dotenv/config");
-    await abortIfMaintenance("drain-notification-outbox");
-    Sentry.logger.info("job:drain-notification-outbox started");
-    try {
-      const result = await drainNotificationOutbox();
-      console.log(JSON.stringify(result, null, 2));
-      Sentry.logger.info("job:drain-notification-outbox finished", {
-        scanned: result.scanned,
-        sent: result.sent,
-        retried: result.retried,
-        deadLettered: result.deadLettered,
-        errors: result.errors.length,
-      });
-      if (result.errors.length > 0) process.exitCode = 1;
-    } catch (err) {
-      if (!(err instanceof CronLockHeldError)) {
-        await recordSystemError({
-          category: "NOTIFICATION",
-          summary: "Notification outbox drain crashed",
-          err,
-        });
-      }
-      throw err;
-    } finally {
-      await prisma.$disconnect();
-    }
-  });
 }

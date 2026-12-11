@@ -62,14 +62,14 @@ const mockAppointment = {
     },
   ],
   consultation: null,
-  subscription: null,
+  mentorship: null,
   trial: null,
   class: null,
   webinar: {
     webinarPlan: {
       title: "Intro to Python",
       collaborators: [],
-      consultantProfile: { user: { id: "host-1", name: "Arjun" } },
+      expertProfile: { user: { id: "host-1", name: "Arjun" } },
     },
   },
 };

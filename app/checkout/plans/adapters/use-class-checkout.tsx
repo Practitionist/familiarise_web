@@ -18,10 +18,10 @@ import type {
   Class as PrismaClass,
   ClassContent,
   ClassPlan,
-  ConsultantProfile,
-  Domain,
-  SubDomain,
-  Tag as PrismaTag,
+  ExpertProfile,
+  ExpertiseDomain,
+  ExpertiseSubDomain,
+  ExpertiseTag as PrismaTag,
   Topic as PrismaTopic,
   User,
 } from "@prisma/client";
@@ -41,11 +41,11 @@ import {
   searchParamsKey,
 } from "./shared";
 
-// price arrives as number: extended client + JSON serialization
-export type CheckoutClassPlanData = Omit<ClassPlan, "price"> & {
-  price: number;
-  consultantProfile:
-    | (ConsultantProfile & {
+// pricePaise arrives as number: extended client + JSON serialization
+export type CheckoutClassPlanData = Omit<ClassPlan, "pricePaise"> & {
+  pricePaise: number;
+  expertProfile:
+    | (ExpertProfile & {
         user: User & {
           workExperiences?: Array<{
             company: string;
@@ -53,8 +53,8 @@ export type CheckoutClassPlanData = Omit<ClassPlan, "price"> & {
             isCurrent: boolean;
           }>;
         };
-        domain: Domain | null;
-        subDomains: SubDomain[];
+        domain: ExpertiseDomain | null;
+        subDomains: ExpertiseSubDomain[];
         tags: PrismaTag[];
       })
     | null;
@@ -112,7 +112,7 @@ export function useClassCheckout(
   });
   const planData = checkoutPlanQuery.data ?? null;
   const planDetails = planData?.data;
-  const consultantDetails = planDetails?.consultantProfile;
+  const consultantDetails = planDetails?.expertProfile;
   const userDetails = consultantDetails?.user;
 
   useReportPlanLoadError(checkoutPlanQuery.error);
@@ -135,7 +135,7 @@ export function useClassCheckout(
   const batchPricePaise =
     batch?.enrolment.state === "open"
       ? batch.enrolment.basePaise
-      : planDetails?.price || 0;
+      : planDetails?.pricePaise || 0;
 
   // Periodic staleness check: all batches closed, or this one no longer open.
   useEffect(() => {
@@ -199,6 +199,7 @@ export function useClassCheckout(
   const totalSessions = planDetails?.totalSessions;
   const sessionsPerWeek = planDetails?.sessionsPerWeek || 2;
   const durationInMonths = planDetails?.durationInMonths || 1;
+  const sessionCount = totalSessions || sessionsPerWeek * durationInMonths * 4;
 
   return {
     appointmentType: "CLASS",
@@ -207,7 +208,7 @@ export function useClassCheckout(
     missingMessage: complete
       ? null
       : "Essential class data is missing. Please try again later.",
-    consultantProfileId: consultantDetails?.id,
+    expertProfileId: consultantDetails?.id,
     header: {
       user: userDetails,
       headline:
@@ -283,11 +284,9 @@ export function useClassCheckout(
     pricingTitle: "Class Pricing",
     feeLabel: "Enrollment Fee",
     includes: planIncludes(planDetails?.whatsIncluded, [
-      `${totalSessions || sessionsPerWeek * durationInMonths * 4} total sessions (${planDetails?.totalHours || sessionsPerWeek * durationInMonths * 4} hours)`,
+      `${sessionCount} total sessions (${sessionCount * (planDetails?.sessionDurationInHours ?? 1)} hours)`,
       `${sessionsPerWeek} sessions per week`,
-      planDetails?.materialProvided &&
-        planDetails.materialProvided !== "None" &&
-        "Course materials",
+      planDetails?.materialProvided && "Course materials",
       planDetails?.recordingEnabled && "Session recordings",
       planDetails?.certificateProvided && "Certificate of completion",
     ]),

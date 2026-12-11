@@ -21,10 +21,10 @@ jest.mock("next/cache", () => ({
 }));
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiSession: async () => ({
-    session: { user: { id: "u_learner", consultantProfileId: null } },
+    session: { user: { id: "u_learner", expertProfileId: null } },
   }),
   requireApiAuth: async () => ({
-    session: { user: { id: "u_learner", consultantProfileId: null } },
+    session: { user: { id: "u_learner", expertProfileId: null } },
   }),
   requireOrgAccess: async () => ({
     error: new Response(null, { status: 403 }),
@@ -71,12 +71,14 @@ function orgProduct() {
     status: "PUBLISHED",
     visibility: "PUBLIC",
     takenDownAt: null,
-    consultantProfileId: null,
+    expertProfileId: null,
     organizationId: "org_1",
-    consultantProfile: null,
+    expertProfile: null,
     organization: ORGANIZATION,
     assets: [],
+    reviews: [],
     _count: { assets: 1 },
+    priceChanges: [],
   };
 }
 const findMany = jest.fn(async () => [mockProduct]);
@@ -90,6 +92,7 @@ jest.mock("../../lib/prisma", () => {
       count: async () => 1,
     },
     digitalProductAsset: { findMany: async () => [] },
+    digitalProductReview: { groupBy: async () => [] },
     digitalProductPurchase: {
       findMany: async () => [
         {
@@ -106,8 +109,8 @@ jest.mock("../../lib/prisma", () => {
     },
     user: {
       findUnique: async () => ({
-        consulteeProfileId: "ce_1",
-        consultantProfileId: null,
+        learnerProfileId: "ce_1",
+        expertProfileId: null,
       }),
     },
   };
@@ -152,7 +155,7 @@ it("names the organisation, with its logo and page, on the product page and the 
     creator: {
       kind: "organization",
       organizationId: "org_1",
-      consultantProfileId: null,
+      expertProfileId: null,
       name: "Acme Learning",
       image: "https://cdn/acme.png",
       href: "/explore/enterprise/organisations/acme",
@@ -184,14 +187,14 @@ it("lists it on the organisation's page and never on an expert's", async () => {
     expect.objectContaining({
       where: expect.objectContaining({
         organizationId: "org_1",
-        consultantProfileId: null,
+        expertProfileId: null,
       }),
     }),
   );
   await getConsultantDigitalProducts("cp_1");
   expect(findMany).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      where: expect.objectContaining({ consultantProfileId: "cp_1" }),
+      where: expect.objectContaining({ expertProfileId: "cp_1" }),
     }),
   );
 });
@@ -227,7 +230,7 @@ it("never gives a viewer who manages nothing the owner view", async () => {
 
 it("purges the product page and the organisation's page", () => {
   purgeDigitalProductSurfaces({
-    consultantProfileId: null,
+    expertProfileId: null,
     slug: "org-guide",
     organization: { slug: "acme" },
   });

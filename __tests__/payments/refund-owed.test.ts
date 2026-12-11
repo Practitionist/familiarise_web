@@ -9,7 +9,7 @@
 
 type Row = {
   id: string;
-  amount: number;
+  amountPaise: number;
   paymentIntent: string;
   refundOwedKey: string | null;
   refundOwedPaise: number | null;
@@ -39,6 +39,7 @@ const mockRefunds: RefundRow[] = [];
 const mockRefundBookingPayment = jest.fn();
 const mockRecordSystemError = jest.fn(async () => undefined);
 const mockRecordSystemEvent = jest.fn(async () => undefined);
+const mockFindings: Array<Record<string, unknown>> = [];
 
 const longAgo = () => new Date(Date.now() - 7 * 60 * 60_000);
 /** The marker's backoff ran out. */
@@ -49,7 +50,7 @@ const elapse = (id: string) => {
 function seat(id: string, amount: number, paymentIntent = `order_${id}`): Row {
   const row: Row = {
     id,
-    amount,
+    amountPaise: amount,
     paymentIntent,
     refundOwedKey: null,
     refundOwedPaise: null,
@@ -214,12 +215,12 @@ const mockDb = {
     }),
   },
   // One tenured payee waiting on the stamp (no new-expert days).
-  consultantEarnings: {
+  expertEarnings: {
     updateMany: jest.fn(async () => ({ count: 1 })),
-    findMany: jest.fn(async () => [{ consultantProfileId: "cp-1" }]),
+    findMany: jest.fn(async () => [{ expertProfileId: "cp-1" }]),
     findFirst: jest.fn(async () => ({ createdAt: new Date(0) })),
     aggregate: jest.fn(async () => ({
-      _sum: { consultantSharePaise: 9e9, refundedShareAmount: 0 },
+      _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
     })),
   },
   // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
@@ -234,13 +235,12 @@ const mockDb = {
       [...mockRows.values()].map((r) => ({ userId: "u", paymentId: r.id })),
     ),
   },
-  // No top-up was recorded behind another door's refund.
-  systemEvent: {
-    findFirst: jest.fn(async () => null),
-    findMany: jest.fn(async () => []),
-  },
+  // No top-up was recorded behind another door's refund; the row-failure findings land here.
+  systemEvent: memTable(mockFindings, "event"),
   // The batched stamp: one statement whose values are [ids, keys, owed, reasons].
-  $executeRaw: jest.fn(async (sql: { values: unknown[] }) => {
+  $executeRaw: jest.fn(async (sql: { values?: unknown[] }) => {
+    // The row-failure claim's advisory lock is a bare template, with no values list.
+    if (!Array.isArray(sql.values)) return 1;
     const [ids, keys, owed, reasons] = sql.values as [
       string[],
       string[],
@@ -314,12 +314,19 @@ jest.mock("../../lib/enterprise/system-events", () => ({
   recordSystemErrorSafe: (...a: unknown[]) =>
     mockRecordSystemError(...(a as [])),
   recordSystemEvent: (...a: unknown[]) => mockRecordSystemEvent(...(a as [])),
+  insertSystemEventsTx: (
+    tx: { systemEvent: { createMany: (a: unknown) => Promise<unknown> } },
+    events: unknown[],
+  ) => tx.systemEvent.createMany({ data: events }),
+  emitSystemEventsTelemetry: () => {},
 }));
 jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
+  reportSentryMessage: jest.fn(),
+  reportSentryMessageDelivered: jest.fn(async () => "accepted"),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 const mockSendRefundFailedEmail = jest.fn(async () => []);
 jest.mock("../../lib/payments", () => ({
@@ -355,6 +362,11 @@ import {
   settleOwedByHand,
 } from "../../lib/payments/operations/refund-owed";
 import { retryAutoRefunds } from "../../scripts/payments/retry-auto-refunds";
+import {
+  applyErrorBudget,
+  resetSentryBudgetState,
+} from "../../sentry.shared.config";
+import { memTable } from "../fixtures/mem-db";
 import { notifyFailedRefunds } from "../../scripts/refunds/reconcile-pending-refunds";
 
 /** The front door: one Refund per key, and a drive only while its marker holds. */
@@ -377,7 +389,7 @@ function settles() {
         if (row.refundOwedPaise !== held.amountPaise)
           throw new RefundValidationError("changed", "OWED_MARKER_CHANGED");
       }
-      const amountPaise = input.amountPaise ?? row.amount;
+      const amountPaise = input.amountPaise ?? row.amountPaise;
       const refund = {
         id: `rf_${mockRefunds.length + 1}`,
         paymentId: row.id,
@@ -683,6 +695,7 @@ describe("whole-event refunds", () => {
       "web1",
       "cancelled",
       "u1",
+      { releasedAt: new Date() },
     );
     expect(summary.refundsIssued).toBe(10);
     expect(summary.deferred).toBe(15);
@@ -699,20 +712,6 @@ describe("whole-event refunds", () => {
     expect((await retryAutoRefunds({ limit: 10 })).owed.scanned).toBe(0);
   });
 
-  it("refunds a class seat only its undelivered share", async () => {
-    seat("c1", 10_000);
-    const ledgers = new Map([
-      [
-        "c1",
-        { unitPaise: BigInt(2_500), deliveredHeld: 2, occRefundedPaise: 0 },
-      ],
-    ]);
-    await refundWholeEventPayments("class", "cls1", "cancelled", "u1", {
-      ledgers: ledgers as never,
-    });
-    expect(mockRefunds[0].amountPaise).toBe(5_000);
-  });
-
   it("escalates a credit seat delivered part of a series instead of stamping it", async () => {
     seat("f1", 0, "free_abc");
     const ledgers = new Map([
@@ -723,7 +722,7 @@ describe("whole-event refunds", () => {
       "cls1",
       "cancelled",
       "u1",
-      { ledgers: ledgers as never },
+      { ledgers: ledgers as never, releasedAt: new Date() },
     );
     expect(mockRows.get("f1")!.refundOwedKey).toBeNull();
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
@@ -740,6 +739,7 @@ describe("whole-event refunds", () => {
       "web1",
       "cancelled",
       "u1",
+      { releasedAt: new Date() },
     );
     expect(summary.refundsIssued).toBe(1);
     expect(summary.failures[0]).toMatchObject({
@@ -765,6 +765,7 @@ describe("whole-event refunds", () => {
       "web1",
       "cancelled",
       "u1",
+      { releasedAt: new Date() },
     );
 
     expect(summary.failures).toHaveLength(1);
@@ -775,15 +776,9 @@ describe("whole-event refunds", () => {
   });
 
   it("refunds the disputed seat its stamped share once the dispute is won, spending no attempt while it waited", async () => {
-    seat("d1", 8_000).disputed = true;
-    const ledgers = new Map([
-      [
-        "d1",
-        { unitPaise: BigInt(1_000), deliveredHeld: 3, occRefundedPaise: 0 },
-      ],
-    ]);
-    await refundWholeEventPayments("class", "cls1", "cancelled", "u1", {
-      ledgers: ledgers as never,
+    seat("d1", 5_000).disputed = true;
+    await refundWholeEventPayments("webinar", "web1", "cancelled", "u1", {
+      releasedAt: new Date(),
     });
     await retryAutoRefunds();
     expect(mockRefunds).toHaveLength(0);
@@ -797,26 +792,17 @@ describe("whole-event refunds", () => {
       expect.objectContaining({
         paymentId: "d1",
         amountPaise: 5_000,
-        dedupeKey: "event-cancel:cls1:pay:d1",
+        dedupeKey: "event-cancel:web1:pay:d1",
       }),
     ]);
     expect(mockRows.get("d1")!.refundOwedKey).toBeNull();
   });
 
-  describe("a class cancelled while a seat was disputed: 800,000 for 8 sessions, 2 delivered, 300,000 lost", () => {
+  describe("a webinar cancelled while a seat of 600,000 was disputed, 300,000 lost", () => {
     const cancelUnderDispute = async () => {
-      seat("d1", 800_000).disputed = true;
-      await refundWholeEventPayments("class", "cls1", "cancelled", "u1", {
-        ledgers: new Map([
-          [
-            "d1",
-            {
-              unitPaise: BigInt(100_000),
-              deliveredHeld: 2,
-              occRefundedPaise: 0,
-            },
-          ],
-        ]) as never,
+      seat("d1", 600_000).disputed = true;
+      await refundWholeEventPayments("webinar", "web1", "cancelled", "u1", {
+        releasedAt: new Date(),
       });
     };
 
@@ -833,7 +819,7 @@ describe("whole-event refunds", () => {
         expect.objectContaining({
           paymentId: "d1",
           amountPaise: 300_000,
-          dedupeKey: "event-cancel:cls1:pay:d1",
+          dedupeKey: "event-cancel:web1:pay:d1",
         }),
       ]);
       expect(mockRows.get("d1")!.refundOwedKey).toBeNull();
@@ -876,6 +862,7 @@ describe("whole-event refunds", () => {
         "cls1",
         "cancelled",
         "u1",
+        { releasedAt: new Date() },
       );
 
       expect(summary.refundsIssued).toBe(0);
@@ -898,7 +885,9 @@ describe("whole-event refunds", () => {
 
   it("clears the disputed seat's marker with nothing refunded once the dispute is lost", async () => {
     seat("d1", 8_000).disputed = true;
-    await refundWholeEventPayments("webinar", "web1", "cancelled", "u1");
+    await refundWholeEventPayments("webinar", "web1", "cancelled", "u1", {
+      releasedAt: new Date(),
+    });
     expect(mockRows.get("d1")!.refundOwedKey).toBe("event-cancel:web1:pay:d1");
 
     // The bank already returned the money, so the front door has nothing left to refund.
@@ -1179,6 +1168,78 @@ describe("a hand refund during the backoff", () => {
 });
 
 describe("retry-auto-refunds: the owed cohort", () => {
+  const report = () =>
+    jest.requireMock("../../lib/observability/report") as {
+      reportSentryError: jest.Mock;
+      reportSentryMessage: jest.Mock;
+      reportSentryMessageDelivered: jest.Mock;
+    };
+  /** Pages the sweep sent: confirmed, or unremembered after a failed claim. */
+  const pages = () =>
+    [
+      ...report().reportSentryError.mock.calls,
+      ...report().reportSentryMessage.mock.calls,
+      ...report().reportSentryMessageDelivered.mock.calls,
+    ].filter(([, opts]) => String(opts?.op).startsWith("retry-auto-refunds"))
+      .length;
+  beforeEach(() => {
+    mockFindings.length = 0;
+    report().reportSentryError.mockClear();
+    report().reportSentryMessage.mockClear();
+  });
+
+  it("pages an owed refund's first failure in this sweep even when another door already counted an attempt", async () => {
+    seat("p1", 10_000);
+    marker("p1", 4_000);
+    // The expiry job drove it once, counted the attempt and paged nothing.
+    mockRows.get("p1")!.refundOwedAttempts = 1;
+    mockRefundBookingPayment.mockRejectedValue(new Error("gateway 503"));
+    report().reportSentryMessageDelivered.mockClear();
+    // Earlier cases paged a "gateway 503" this process hour; the throttle would hold this one.
+    resetSentryBudgetState();
+
+    await retryAutoRefunds();
+
+    expect(pages()).toBe(1);
+  });
+
+  it("pages a trial refund's failed earnings hold on a later run when the budget held it and its marker cleared", async () => {
+    seat("t1", 0, "free_abc");
+    Object.assign(mockRows.get("t1")!, {
+      refundOwedKey: "trial-cancel:trial-1:t1",
+      refundOwedReason: "trial cancellation",
+      refundOwedAt: longAgo(),
+    });
+    mockDb.expertEarnings.updateMany.mockRejectedValueOnce(
+      new Error("earnings hold write timed out"),
+    );
+    mockRecordSystemError.mockClear();
+    report().reportSentryMessageDelivered.mockClear();
+    resetSentryBudgetState();
+    // Ten other faults this hour open the per-process breaker.
+    for (let i = 0; i < 10; i++) {
+      applyErrorBudget({ message: `unrelated fault ${"x".repeat(i + 1)}` });
+    }
+
+    const held = await retryAutoRefunds();
+    expect(held.heldFailures).toBe(1);
+    // The audit row is kept, and the batch report alone carries it to Sentry.
+    expect(mockRecordSystemError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        context: expect.objectContaining({ paymentId: "t1" }),
+        skipSentry: true,
+      }),
+    );
+    expect(mockRows.get("t1")!.refundOwedKey).toBeNull();
+    expect(pages()).toBe(0);
+
+    // An hour on, the breaker has closed; the row no longer fails, and its pending page goes.
+    resetSentryBudgetState();
+    const later = await retryAutoRefunds();
+    expect(later.newFailures).toBe(1);
+    expect(pages()).toBe(1);
+  });
+
   it("starts a settled trial refund's earnings hold", async () => {
     seat("t1", 0, "free_abc");
     Object.assign(mockRows.get("t1")!, {
@@ -1187,14 +1248,14 @@ describe("retry-auto-refunds: the owed cohort", () => {
       refundOwedAt: longAgo(),
     });
     await retryAutoRefunds();
-    expect(mockDb.consultantEarnings.updateMany).toHaveBeenCalledWith(
+    expect(mockDb.expertEarnings.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           paymentId: "t1",
-          holdUntil: null,
-          consultantProfileId: "cp-1",
+          holdUntilAt: null,
+          expertProfileId: "cp-1",
         }),
-        data: { holdUntil: expect.any(Date) },
+        data: { holdUntilAt: expect.any(Date) },
       }),
     );
   });
@@ -1467,6 +1528,7 @@ describe("an owed refund on a payment whose dispute closed with no figure: 800,0
       "web1",
       "cancelled",
       "u1",
+      { releasedAt: new Date() },
     );
 
     expect(summary.refundsIssued).toBe(0);

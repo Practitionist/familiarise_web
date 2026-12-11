@@ -124,7 +124,7 @@ describe("allowsManageTimings", () => {
 
   it("replaces Timings with Reschedule on a confirmed subscription session", () => {
     expect(
-      offered("SUBSCRIPTION", [
+      offered("MENTORSHIP", [
         {
           startsAt: inHours(72),
           isTentative: false,
@@ -161,7 +161,7 @@ describe("allowsManageTimings", () => {
       ["CONSULTATION", tentative],
       ["CONSULTATION", nothingAllocated],
       ["CONSULTATION", confirmed],
-      ["SUBSCRIPTION", confirmed],
+      ["MENTORSHIP", confirmed],
       ["TRIAL", confirmed],
     ];
     for (const [kind, slots] of cases) {
@@ -211,7 +211,7 @@ describe("allowsManageTimings", () => {
         completionStatus: "SCHEDULED",
       },
     ];
-    expect(menu("SUBSCRIPTION", releasedFirst).timings).toBe(false);
+    expect(menu("MENTORSHIP", releasedFirst).timings).toBe(false);
     expect(menu("CONSULTATION", releasedFirst).timings).toBe(false);
   });
 
@@ -220,7 +220,7 @@ describe("allowsManageTimings", () => {
       { startsAt: inHours(72), isTentative: true, completionStatus: null },
       { startsAt: inHours(72), isTentative: true, completionStatus: null },
     ];
-    expect(menu("SUBSCRIPTION", allTentative).timings).toBe(true);
+    expect(menu("MENTORSHIP", allTentative).timings).toBe(true);
   });
 });
 
@@ -279,11 +279,7 @@ describe("allowsRetime", () => {
 
   it("never offers the move for a 1:1, whatever its slots look like", () => {
     // Releasing a time a counterparty holds is the negotiation Reschedule runs.
-    const oneToOne: AppointmentKind[] = [
-      "CONSULTATION",
-      "SUBSCRIPTION",
-      "TRIAL",
-    ];
+    const oneToOne: AppointmentKind[] = ["CONSULTATION", "MENTORSHIP", "TRIAL"];
     for (const kind of oneToOne) {
       for (const slots of [confirmed, tentative, nothingAllocated]) {
         expect(allowsRetime(kind, slots)).toBe(false);
@@ -297,7 +293,7 @@ describe("allowsRetime", () => {
       reschedule: true,
       retime: false,
     });
-    expect(menu("SUBSCRIPTION", confirmed)).toEqual({
+    expect(menu("MENTORSHIP", confirmed)).toEqual({
       timings: false,
       reschedule: true,
       retime: false,
@@ -341,7 +337,7 @@ describe("upcomingOccurrences", () => {
       },
     ];
     expect(
-      allowsManageTimings("SUBSCRIPTION", upcomingOccurrences(slots, now), 0),
+      allowsManageTimings("MENTORSHIP", upcomingOccurrences(slots, now), 0),
     ).toBe(true);
   });
 });

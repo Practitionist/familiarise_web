@@ -31,7 +31,7 @@ async function seedOccurrence(host: SeededHost) {
       startsAt,
       endsAt: new Date(startsAt.getTime() + HOUR_MS),
       isTentative: true,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
 }
@@ -39,7 +39,7 @@ async function seedOccurrence(host: SeededHost) {
 async function seedProduct(host: SeededHost) {
   return prisma.digitalProduct.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       title: "Database tier product",
       slug: `db-tier-${randomUUID()}`,
       description: "A product for the database tier.",
@@ -80,22 +80,22 @@ async function seedPlans(host: SeededHost) {
   const classPlan = await prisma.classPlan.create({
     data: {
       title: "Database tier class",
-      price: BigInt(50_000),
-      consultantProfileId: host.consultantProfileId,
+      pricePaise: BigInt(50_000),
+      expertProfileId: host.expertProfileId,
     },
   });
   const webinarPlan = await prisma.webinarPlan.create({
     data: {
       title: "Database tier webinar",
-      price: BigInt(50_000),
-      consultantProfileId: host.consultantProfileId,
+      pricePaise: BigInt(50_000),
+      expertProfileId: host.expertProfileId,
     },
   });
   const consultationPlan = await prisma.consultationPlan.create({
     data: {
       title: "Database tier consultation",
-      price: BigInt(100_000),
-      consultantProfileId: host.consultantProfileId,
+      pricePaise: BigInt(100_000),
+      expertProfileId: host.expertProfileId,
     },
   });
   const klass = await prisma.class.create({
@@ -115,7 +115,6 @@ function material(data: Partial<Prisma.PlanMaterialUncheckedCreateInput>) {
       originalName: "notes.pdf",
       fileSize: 1024,
       mimeType: "application/pdf",
-      fileUrl: `plans/${id}.pdf`,
       storagePath: `plans/${id}.pdf`,
       ...data,
     },

@@ -20,6 +20,7 @@ export const FileErrorCode = z.enum([
   "NOT_FOUND",
   "GONE",
   "INVALID_INPUT",
+  "DOCUMENTS_CLOSED",
   "APPOINTMENT_TERMINAL",
   "BOOKING_NOT_CONFIRMED",
   "UPLOAD_WINDOW_CLOSED",
@@ -95,6 +96,7 @@ export const FILE_ERROR_STATUS: Record<
   NOT_FOUND: 404,
   GONE: 410,
   INVALID_INPUT: 400,
+  DOCUMENTS_CLOSED: 409,
   APPOINTMENT_TERMINAL: 403,
   BOOKING_NOT_CONFIRMED: 409,
   UPLOAD_WINDOW_CLOSED: 409,
@@ -223,6 +225,8 @@ export function friendlyFileError(
       return copy("File removed", "This file was removed.");
     case "INVALID_INPUT":
       return copy("Couldn't send that", "Check the details and try again.");
+    case "DOCUMENTS_CLOSED":
+      return copy("Files closed", "This booking no longer accepts files.");
     case "APPOINTMENT_TERMINAL":
       return copy(
         "Booking cancelled",
@@ -524,6 +528,7 @@ export const FILE_ERROR_MESSAGE: Record<
   NOT_FOUND: "Not found.",
   GONE: "No longer available.",
   INVALID_INPUT: "Invalid request.",
+  DOCUMENTS_CLOSED: "The booking no longer accepts files.",
   APPOINTMENT_TERMINAL: "The booking is closed.",
   BOOKING_NOT_CONFIRMED: "The booking is not confirmed yet.",
   UPLOAD_WINDOW_CLOSED: "The upload window has closed.",

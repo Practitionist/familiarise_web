@@ -167,7 +167,7 @@ describe("the Scheduled tab reads only standing sessions", () => {
         {
           OR: [
             { consultationId: { not: null } },
-            { subscriptionId: { not: null } },
+            { mentorshipId: { not: null } },
           ],
         },
         lapsedMove({ originStatus: "APPROVED" }),

@@ -133,6 +133,10 @@ jest.mock("@/lib/stream/recording-storage", () => ({
 jest.mock("@/lib/stream/recording-stream-delete", () => ({
   deleteStreamRecordingCopy: jest.fn(async () => ({ success: true })),
 }));
+const mockClosedNotice = jest.fn(async (..._a: unknown[]) => {});
+jest.mock("@/lib/storage/upload-closed-notice", () => ({
+  stageRecordingUploadClosedNotice: (...a: unknown[]) => mockClosedNotice(...a),
+}));
 const mockVerify = jest.fn();
 jest.mock("@/lib/stream/recording-upload", () => ({
   verifyRecordingUpload: (...a: unknown[]) => mockVerify(...a),
@@ -335,6 +339,23 @@ describe("expired upload sessions", () => {
     expect(r2.abort).toHaveBeenCalledTimes(1);
     expect(r2.delete).not.toHaveBeenCalled();
     expect(result.uploadsAborted).toBe(0);
+    expect(mockClosedNotice).not.toHaveBeenCalled();
+  });
+
+  it("tells the uploader of each reaped session once, in the transaction of its CAS", async () => {
+    store.expired = [session("s1"), session("s2", { status: "ASSEMBLED" })];
+
+    await expireRecordings();
+
+    expect(
+      mockClosedNotice.mock.calls.map(([, s, closed]) => [
+        (s as Row).id,
+        closed,
+      ]),
+    ).toEqual([
+      ["s1", { outcome: "expired" }],
+      ["s2", { outcome: "expired" }],
+    ]);
   });
 
   it("a failed R2 abort leaves the row ABORTED and undeleted for the settled arm", async () => {
@@ -592,7 +613,10 @@ describe("assembled uploads no browser verified", () => {
     expect(
       Date.now() - (where.updatedAt.lt?.getTime() ?? 0),
     ).toBeGreaterThanOrEqual(10 * MIN);
-    expect(mockVerify).toHaveBeenCalledWith(s, "host-1");
+    // The sweep verifies after the uploader left, so a rejection tells them.
+    expect(mockVerify).toHaveBeenCalledWith(s, "host-1", {
+      notifyUploader: true,
+    });
     expect(result).toMatchObject({ uploadsVerified: 1, failed: 0 });
   });
 
@@ -614,6 +638,8 @@ describe("assembled uploads no browser verified", () => {
     });
     expect(deletedKeys()).toEqual(["recordings/r-s1/upload-s1.mp4"]);
     expect(result.uploadsAborted).toBe(1);
+    // No uploader is left to tell.
+    expect(mockClosedNotice).not.toHaveBeenCalled();
   });
 
   it("counts no failure when the route's verify took the recording first", async () => {
@@ -708,38 +734,51 @@ describe("recordings bucket orphan page", () => {
 
   it("keeps every named or young object, and deletes only old unnamed ones", async () => {
     listPage([
-      obj("recordings/a/attempt-1.mp4", OLD),
+      obj("recordings/0190a000-0000-7000-8000-000000000001/attempt-1.mp4", OLD),
       obj("recordings/b/upload-s.mp4", OLD),
-      obj("recordings/c/attempt-2.mp4", OLD),
-      obj("recordings/c/attempt-3.mp4", OLD),
-      obj("recordings/d/attempt-1.mp4", YOUNG),
-      obj("recordings/e/attempt-1.mp4", OLD),
+      obj("recordings/0190a000-0000-7000-8000-000000000002/attempt-2.mp4", OLD),
+      obj("recordings/0190a000-0000-7000-8000-000000000002/attempt-3.mp4", OLD),
+      obj(
+        "recordings/0190a000-0000-7000-8000-000000000003/attempt-1.mp4",
+        YOUNG,
+      ),
+      obj("recordings/0190a000-0000-7000-8000-000000000004/attempt-1.mp4", OLD),
       obj("recordings/f/attempt-1.mp4", null),
-      obj("recordings/g/attempt-4.mp4", OLD),
+      obj("recordings/0190a000-0000-7000-8000-000000000005/attempt-4.mp4", OLD),
     ]);
     store.recordingPaths = [
-      "recordings/a/attempt-1.mp4",
-      "recordings/g/attempt-4.mp4",
+      "recordings/0190a000-0000-7000-8000-000000000001/attempt-1.mp4",
+      "recordings/0190a000-0000-7000-8000-000000000005/attempt-4.mp4",
     ];
     store.liveKeys = ["recordings/b/upload-s.mp4"];
-    store.transferring = [{ id: "c", transferAttempts: 3 }];
+    store.transferring = [
+      { id: "0190a000-0000-7000-8000-000000000002", transferAttempts: 3 },
+    ];
 
     const result = await expireRecordings();
 
     expect(r2.list).toHaveBeenCalledWith(
       expect.objectContaining({ prefix: "recordings/", maxKeys: 200 }),
     );
-    // The TRANSFERRING lookup is by the ids the attempt keys carry.
+    // The TRANSFERRING lookup is by the ids the attempt keys carry; "f" is no id.
     expect(mockRecordings.findMany).toHaveBeenCalledWith({
       where: {
-        id: { in: ["a", "c", "d", "e", "f", "g"] },
+        id: {
+          in: [
+            "0190a000-0000-7000-8000-000000000001",
+            "0190a000-0000-7000-8000-000000000002",
+            "0190a000-0000-7000-8000-000000000003",
+            "0190a000-0000-7000-8000-000000000004",
+            "0190a000-0000-7000-8000-000000000005",
+          ],
+        },
         status: "TRANSFERRING",
       },
       select: { id: true, transferAttempts: true },
     });
     expect(deletedKeys()).toEqual([
-      "recordings/c/attempt-2.mp4",
-      "recordings/e/attempt-1.mp4",
+      "recordings/0190a000-0000-7000-8000-000000000002/attempt-2.mp4",
+      "recordings/0190a000-0000-7000-8000-000000000004/attempt-1.mp4",
     ]);
     expect(result).toMatchObject({
       orphanKeysListed: 8,

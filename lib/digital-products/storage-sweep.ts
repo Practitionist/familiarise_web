@@ -8,7 +8,9 @@
  */
 import { MultipartUploadStatus } from "@prisma/client";
 
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
+import { goHref } from "@/lib/dashboard/go";
+import { stageUploadClosedNotice } from "@/lib/storage/upload-closed-notice";
 import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
 import { reportSentryError } from "@/lib/observability/report";
@@ -126,11 +128,19 @@ type DeadUploadRow = {
   id: string;
   storageKey: string;
   status: string;
+  originalName: string;
+  product: {
+    id: string;
+    title: string;
+    organizationId: string | null;
+    expertProfile: { userId: string } | null;
+  };
   multipartUpload:
     | (Parameters<typeof reconcileExpiredOpenUpload>[0] & {
         status: MultipartUploadStatus;
         expiresAt: Date;
         updatedAt: Date;
+        uploadedById: string | null;
       })
     | null;
 };
@@ -217,6 +227,33 @@ async function abortDeadMultipart(
   return held;
 }
 
+/**
+ * Tell whoever started an abandoned product file upload: the session's uploader,
+ * else the expert who owns the product. An organisation's single-PUT file names no uploader.
+ */
+async function stageAbandonedFileNotice(
+  tx: Tx,
+  row: DeadUploadRow,
+): Promise<void> {
+  const uploaderId =
+    row.multipartUpload?.uploadedById ??
+    row.product.expertProfile?.userId ??
+    null;
+  if (!uploaderId) return;
+  const organizationId = row.product.organizationId;
+  await stageUploadClosedNotice(tx, {
+    uploaderId,
+    entityId: row.id,
+    fileName: row.originalName,
+    target: row.product.title,
+    outcome: "expired",
+    dashboardUrl: organizationId
+      ? `/dashboard/organization/${organizationId}/catalog/products/${row.product.id}`
+      : goHref("expert", "products"),
+    organizationId,
+  });
+}
+
 /** The oldest files that may be dead, leaving out `unsettled`: ones an earlier page of this run could not clear. */
 function findDeadUploadCandidates(
   limit: number,
@@ -246,9 +283,19 @@ function findDeadUploadCandidates(
       id: true,
       storageKey: true,
       status: true,
+      originalName: true,
+      product: {
+        select: {
+          id: true,
+          title: true,
+          organizationId: true,
+          expertProfile: { select: { userId: true } },
+        },
+      },
       multipartUpload: {
         select: {
           id: true,
+          uploadedById: true,
           purpose: true,
           storageKey: true,
           r2UploadId: true,
@@ -318,13 +365,19 @@ async function clearDeadUploadPage(
   const { dead, release } = await claimDeadFiles(rows, now, deadline, failures);
   const unaborted = await abortDeadMultipart(bucket, release, failures);
   const deadRows = rows.filter((r) => dead.has(r.id));
-  const pendingIds = deadRows
-    .filter((r) => r.status === "PENDING")
-    .map((r) => r.id);
-  if (pendingIds.length > 0) {
-    await prisma.digitalProductAsset.updateMany({
-      where: { id: { in: pendingIds }, status: "PENDING" },
-      data: { status: "REJECTED", rejectReason: "ABANDONED" },
+  const pending = deadRows.filter((r) => r.status === "PENDING");
+  if (pending.length > 0) {
+    await prisma.$transaction(async (tx) => {
+      const retiredNow = await tx.digitalProductAsset.updateManyAndReturn({
+        where: { id: { in: pending.map((r) => r.id) }, status: "PENDING" },
+        data: { status: "REJECTED", rejectReason: "ABANDONED" },
+        select: { id: true },
+      });
+      // Only the rows this CAS retired are told, so each file is told once.
+      const told = new Set(retiredNow.map((r) => r.id));
+      for (const row of pending) {
+        if (told.has(row.id)) await stageAbandonedFileNotice(tx, row);
+      }
     });
   }
   const retired = await prisma.digitalProductAsset.findMany({

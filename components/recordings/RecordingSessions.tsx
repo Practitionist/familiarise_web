@@ -18,6 +18,7 @@ import { recordingKeys } from "@/lib/documents/query-keys";
 import {
   keptUntilText,
   partLabel,
+  REFUND_ENDS_RECORDING_ACCESS,
   whoCanWatchText,
 } from "@/lib/stream/recording-copy";
 import type {
@@ -176,6 +177,11 @@ export function RecordingSessions({
         <p className="text-xs text-muted-foreground">
           {whoCanWatchText(data.audience)}.
         </p>
+        {!host && (
+          <p className="text-xs text-muted-foreground">
+            {REFUND_ENDS_RECORDING_ACCESS}
+          </p>
+        )}
       </div>
 
       {host && data.instanceId && data.audience !== "one_to_one" && (

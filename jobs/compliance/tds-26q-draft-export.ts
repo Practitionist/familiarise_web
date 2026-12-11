@@ -3,7 +3,7 @@
  * 26Q for earlier years. Aggregates TDSRecord rows for the requested FY+quarter into a
  * deductee-wise draft, prints the MASKED draft for the filing workflow, and
  * writes the full-PAN CSV the chartered accountant imports into the private
- * Supabase bucket. Portal serialization (FVU) and the reportedInForm26Q stamp
+ * Supabase bucket. Portal serialization (FVU) and the isReportedInForm26Q stamp
  * remain deliberate follow-ups gated on CA sign-off of the section mapping.
  *
  * #1354 — both withholding rails are in scope now. Host-organisation payouts
@@ -82,19 +82,19 @@ function resolveReturnPeriod(requested: {
  * union keeps this compiling against either client typing.
  */
 export type QuarterRecord = {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   payoutId?: string | null;
   orgPayoutId?: string | null;
   tdsSection: string | null;
   tdsRateBps?: number | null;
-  cumulativeAmountCredited: bigint | number;
-  tdsDeducted: bigint | number;
+  cumulativeAmountCreditedPaise: bigint | number;
+  tdsAmountPaise: bigint | number;
   isReversal: boolean;
-  reportedInForm26Q: boolean;
+  isReportedInForm26Q: boolean;
   payout?: {
     id: string;
-    amount: number;
+    amountPaise: number;
     status: string;
   } | null;
   orgPayout?: {
@@ -136,8 +136,8 @@ type Identity = {
 function deducteeOf(
   record: QuarterRecord,
 ): { type: TdsDeducteeType; id: string } | null {
-  if (record.consultantProfileId) {
-    return { type: "CONSULTANT", id: record.consultantProfileId };
+  if (record.expertProfileId) {
+    return { type: "CONSULTANT", id: record.expertProfileId };
   }
   if (record.organizationId) {
     return { type: "ORGANIZATION", id: record.organizationId };
@@ -168,12 +168,12 @@ function createEmptyDeducteeAcc(
 }
 
 function accumulateReversalRecord(acc: Acc, r: QuarterRecord): void {
-  acc.reversalPaise += Number(r.tdsDeducted);
+  acc.reversalPaise += Number(r.tdsAmountPaise);
   if (!r.tdsRateBps || r.tdsRateBps <= 0) {
     return;
   }
   const baseReduction = Math.round(
-    (Math.abs(Number(r.tdsDeducted)) * 10_000) / r.tdsRateBps,
+    (Math.abs(Number(r.tdsAmountPaise)) * 10_000) / r.tdsRateBps,
   );
   const hasCompletedLinkedPayout =
     r.payout?.status === "COMPLETED" || r.orgPayout?.status === "COMPLETED";
@@ -192,7 +192,7 @@ function accumulatePositiveRecord(
   r: QuarterRecord,
   cum: number,
 ): void {
-  acc.tdsNetPaise += Number(r.tdsDeducted);
+  acc.tdsNetPaise += Number(r.tdsAmountPaise);
   if (r.payout) {
     acc.hasLinkedPayouts = true;
     if (
@@ -200,7 +200,7 @@ function accumulatePositiveRecord(
       !acc.seenPayoutIds.has(`c:${r.payout.id}`)
     ) {
       acc.seenPayoutIds.add(`c:${r.payout.id}`);
-      acc.linkedCompletedBasePaise += r.payout.amount;
+      acc.linkedCompletedBasePaise += r.payout.amountPaise;
     }
     return;
   }
@@ -217,9 +217,9 @@ function accumulatePositiveRecord(
   }
   if (acc.prevCumulativePaise > 0) {
     acc.unlinkedPositiveBasePaise += Math.max(0, cum - acc.prevCumulativePaise);
-  } else if (r.tdsRateBps && r.tdsRateBps > 0 && Number(r.tdsDeducted) > 0) {
+  } else if (r.tdsRateBps && r.tdsRateBps > 0 && Number(r.tdsAmountPaise) > 0) {
     acc.unlinkedPositiveBasePaise += Math.round(
-      (Math.max(0, Number(r.tdsDeducted)) * 10_000) / r.tdsRateBps,
+      (Math.max(0, Number(r.tdsAmountPaise)) * 10_000) / r.tdsRateBps,
     );
   } else if (acc.firstUnlinkedCumPaise === null) {
     acc.firstUnlinkedCumPaise = cum;
@@ -228,12 +228,12 @@ function accumulatePositiveRecord(
 
 /**
  * #1481 — Derive each deductee's quarterly `amountCreditedPaise` directly from
- * the sum of linked `COMPLETED` payouts (`ConsultantPayout.amount` and
+ * the sum of linked `COMPLETED` payouts (`ConsultantPayout.amountPaise` and
  * `OrganizationPayout.netPayoutPaise`) on non-reversal `TDSRecord`s in the
  * quarter, net of any reversal base reductions.
  *
  * Previously, `windowMaxCumulativePaise - baseline` used the high-water mark of
- * `cumulativeAmountCredited`, which dropped subsequent payouts whenever a TDS
+ * `cumulativeAmountCreditedPaise`, which dropped subsequent payouts whenever a TDS
  * reversal lowered the running cumulative below a prior watermark. We retain
  * `windowMaxCumulativePaise` only as a fallback for unlinked legacy rows.
  */
@@ -256,9 +256,9 @@ export function accumulateByDeductee(
       byDeductee.set(key, acc);
     }
     acc.prevCumulativePaise = prevCumulativeByDeductee.get(deducteeKey) ?? 0;
-    const cum = Number(r.cumulativeAmountCredited);
+    const cum = Number(r.cumulativeAmountCreditedPaise);
     acc.windowMaxCumulativePaise = Math.max(acc.windowMaxCumulativePaise, cum);
-    if (!r.reportedInForm26Q) {
+    if (!r.isReportedInForm26Q) {
       if (r.isReversal) {
         accumulateReversalRecord(acc, r);
       } else {
@@ -285,19 +285,19 @@ async function loadQuarterBaselines(
   const baselineByDeductee = new Map<string, number>();
   if (consultantIds.length > 0) {
     const rows = await prisma.tDSRecord.groupBy({
-      by: ["consultantProfileId"],
+      by: ["expertProfileId"],
       where: {
         financialYear,
         quarter: { lt: quarter },
-        consultantProfileId: { in: consultantIds },
+        expertProfileId: { in: consultantIds },
       },
-      _max: { cumulativeAmountCredited: true },
+      _max: { cumulativeAmountCreditedPaise: true },
     });
     for (const b of rows) {
-      if (!b.consultantProfileId) continue;
+      if (!b.expertProfileId) continue;
       baselineByDeductee.set(
-        tdsDeducteeKey("CONSULTANT", b.consultantProfileId),
-        Number(b._max.cumulativeAmountCredited ?? 0),
+        tdsDeducteeKey("CONSULTANT", b.expertProfileId),
+        Number(b._max.cumulativeAmountCreditedPaise ?? 0),
       );
     }
   }
@@ -309,13 +309,13 @@ async function loadQuarterBaselines(
         quarter: { lt: quarter },
         organizationId: { in: organizationIds },
       },
-      _max: { cumulativeAmountCredited: true },
+      _max: { cumulativeAmountCreditedPaise: true },
     });
     for (const b of rows) {
       if (!b.organizationId) continue;
       baselineByDeductee.set(
         tdsDeducteeKey("ORGANIZATION", b.organizationId),
-        Number(b._max.cumulativeAmountCredited ?? 0),
+        Number(b._max.cumulativeAmountCreditedPaise ?? 0),
       );
     }
   }
@@ -330,7 +330,7 @@ async function loadDeducteeIdentities(
   const identityByKey = new Map<string, Identity>();
 
   if (consultantIds.length > 0) {
-    const profiles = await prisma.consultantProfile.findMany({
+    const profiles = await prisma.expertProfile.findMany({
       where: { id: { in: consultantIds } },
       select: {
         id: true,
@@ -534,22 +534,22 @@ export async function runTdsReturnDraftExport(
         where: { financialYear, quarter },
         orderBy: [
           { createdAt: "asc" },
-          { cumulativeAmountCredited: "asc" },
+          { cumulativeAmountCreditedPaise: "asc" },
           { id: "asc" },
         ],
         select: {
-          consultantProfileId: true,
+          expertProfileId: true,
           organizationId: true,
           payoutId: true,
           orgPayoutId: true,
           tdsSection: true,
           tdsRateBps: true,
-          cumulativeAmountCredited: true,
-          tdsDeducted: true,
+          cumulativeAmountCreditedPaise: true,
+          tdsAmountPaise: true,
           isReversal: true,
-          reportedInForm26Q: true,
+          isReportedInForm26Q: true,
           payout: {
-            select: { id: true, amount: true, status: true },
+            select: { id: true, amountPaise: true, status: true },
           },
           orgPayout: {
             select: { id: true, netPayoutPaise: true, status: true },
@@ -557,7 +557,9 @@ export async function runTdsReturnDraftExport(
         },
       });
 
-      const alreadyReported = records.filter((r) => r.reportedInForm26Q).length;
+      const alreadyReported = records.filter(
+        (r) => r.isReportedInForm26Q,
+      ).length;
 
       const byDeductee = accumulateByDeductee(records);
       const consultantIds = [...byDeductee.values()]
@@ -600,7 +602,7 @@ export async function runTdsReturnDraftExport(
       const draft = buildTdsReturnDraft(rows, financialYear, quarter);
       if (alreadyReported > 0) {
         draft.warnings.push(
-          `${alreadyReported} record(s) in scope are stamped reportedInForm26Q and were excluded — amendatory filings are manual.`,
+          `${alreadyReported} record(s) in scope are stamped isReportedInForm26Q and were excluded — amendatory filings are manual.`,
         );
       }
 

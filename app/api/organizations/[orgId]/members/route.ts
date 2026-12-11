@@ -3,9 +3,10 @@
  * POST   /api/organizations/[orgId]/members (405: members join by invitation)
  *
  * The single members endpoint subsumes the old /consultants and /learners
- * views. GET takes `role` and `status` (comma lists), `q`, `departmentLabel`,
+ * views. GET takes `role`, `persona` and `status` (comma lists), `q`, `departmentLabel`,
  * `sort` (name|role|joined) + `dir` and pagination, all bounded by
- * `MembersListQuerySchema`, and returns `counts` by role for the filter chips
+ * `MembersListQuerySchema`, and returns `counts` by role and `personaCounts`
+ * by persona for the filter chips
  * (#1527). ERASED rows are never listed.
  *
  * Everything is parsed through Zod. Runtime narrowing never relies on
@@ -18,6 +19,7 @@ import {
   MEMBER_EXPERT_SELECT,
   buildOrgMembersQuery,
   memberExpertOf,
+  toPersonaCounts,
   toRoleCounts,
 } from "@/lib/data/org-members-query";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
@@ -54,7 +56,7 @@ export async function GET(
     parsed.data,
   );
 
-  const [total, data, groups] = await prisma.$transaction([
+  const [total, data, groups, personaGroups] = await prisma.$transaction([
     prisma.membership.count({ where }),
     prisma.membership.findMany({
       where,
@@ -62,12 +64,12 @@ export async function GET(
         user: {
           select: { id: true, name: true, email: true, image: true },
         },
-        // ConsultantProfile + ConsulteeProfile are 1:1 optionals. Always
+        // ConsultantProfile + LearnerProfile are 1:1 optionals. Always
         // including them here means the consultants page gets
         // `headline / rating / isVerified` in one round-trip without
         // needing a separate /consultants endpoint.
-        consultantProfile: { select: MEMBER_EXPERT_SELECT },
-        consulteeProfile: {
+        expertProfile: { select: MEMBER_EXPERT_SELECT },
+        learnerProfile: {
           select: { id: true },
         },
       },
@@ -82,14 +84,20 @@ export async function GET(
       _count: { _all: true },
       orderBy: { role: "asc" },
     }),
+    prisma.membership.groupBy({
+      by: ["persona"],
+      where: countsWhere,
+      _count: { _all: true },
+      orderBy: { persona: "asc" },
+    }),
   ]);
 
   // #1527 — payout routing is finance data: `payouts.read` holders only.
   // members.manage ⊂ payouts.read, so every editor still receives it.
-  const canSeePayout = hasOrgPermission(access.member.role, "payouts.read");
+  const canSeePayout = hasOrgPermission(access.member, "payouts.read");
   const rows = data.map((m) => ({
     ...m,
-    consultantProfile: memberExpertOf(m.consultantProfile),
+    expertProfile: memberExpertOf(m.expertProfile),
   }));
   return NextResponse.json({
     data: canSeePayout
@@ -97,6 +105,7 @@ export async function GET(
       : rows.map((m) => ({ ...m, payoutRecipient: undefined })),
     meta: { total, page, perPage },
     counts: toRoleCounts(groups),
+    personaCounts: toPersonaCounts(personaGroups),
   });
 }
 

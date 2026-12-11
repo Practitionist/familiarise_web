@@ -43,10 +43,14 @@ describe("the org list matches org-OWNED rows only (#1166 ORG-8)", () => {
       organizationId: "acme",
       OR: expect.arrayContaining([
         {
-          payment: {
+          payments: {
             some: {
               organizationId: "acme",
-              paymentMethod: { in: ["WALLET", "INVOICE", "LICENSE"] },
+              legs: {
+                some: {
+                  source: { in: ["WALLET", "INVOICE_ACCRUAL", "LICENSE"] },
+                },
+              },
             },
           },
         },
@@ -64,16 +68,14 @@ describe("but only the sponsor's OWN seats are returned", () => {
     // An unfiltered `payment: true` would hand a sponsor every registrant's
     // identity on a shared webinar — including other sponsors' employees and
     // members of the public. The `where` is the whole guard, and the
-    // paymentMethod clause keeps a member's own-card row off a surface that
+    // legs clause keeps a member's own-card row off a surface that
     // presents payers as seats the org bought.
     expect(SRC).toContain("organizationId: params.scope.orgId,");
 
-    const start = SRC.indexOf("payment: {\n                where:");
+    const start = SRC.indexOf("payments: {\n                where:");
     expect(start).toBeGreaterThan(-1);
     const block = SRC.slice(start, start + 400);
-    expect(block).toContain(
-      "paymentMethod: { in: ORG_FUNDED_PAYMENT_METHODS }",
-    );
+    expect(block).toContain("...orgFundedLegsWhere()");
   });
 
   it("the payer include is attached ONLY on the org scope", () => {
@@ -83,7 +85,7 @@ describe("but only the sponsor's OWN seats are returned", () => {
   });
 
   it("selects the payer's identity and nothing else from Payment", () => {
-    const start = SRC.indexOf("payment: {\n                where:");
+    const start = SRC.indexOf("payments: {\n                where:");
     const block = SRC.slice(start, start + 400);
 
     expect(block).toContain(

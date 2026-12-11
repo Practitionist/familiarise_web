@@ -19,8 +19,6 @@ const DEFAULT_TAX_RATE = 0.18; // 18% GST for India
 
 export interface PricingConfig {
   taxRate?: number; // Override tax rate (0.18 = 18%)
-  isInternational?: boolean; // Legacy signal; zero-rating now keys off exportZeroRated
-  exportZeroRated?: boolean; // Server-decided (#1230): international AND valid platform LUT
   /** Server-decided from PLATFORM_GSTIN; false charges no GST. Absent reads as registered. */
   gstRegistered?: boolean;
   discountPercent?: number; // Applied discount percentage (0.10 = 10%)
@@ -109,13 +107,8 @@ export function calculatePricing(
   baseAmount: number,
   config: PricingConfig = {},
 ): PricingBreakdown {
-  // #1230 — zero-rating is a server-decided flag (platform LUT state), not a
-  // country comparison; the checkout context ships `exportZeroRated` so the
-  // client preview cannot diverge from determineTax/gst.ts.
   const taxRate =
-    config.exportZeroRated === true || config.gstRegistered === false
-      ? 0
-      : (config.taxRate ?? DEFAULT_TAX_RATE);
+    config.gstRegistered === false ? 0 : (config.taxRate ?? DEFAULT_TAX_RATE);
   const discountPercent = config.discountPercent ?? 0;
 
   const subtotal = calculateSubtotal(baseAmount);
@@ -186,6 +179,19 @@ export function formatPercentage(rate: number): string {
   return `${(rate * 100).toFixed(0)}%`;
 }
 
+/** A discount's basis points that make the whole price. */
+const BPS_PER_WHOLE = 10_000;
+
+/** What the code takes off at face value, in paise; null when the list price is not known. */
+function faceValuePaise(
+  discount: AppliedDiscount,
+  listPricePaise: number | undefined,
+): number | null {
+  if (discount.discountType === "FIXED_AMOUNT") return discount.amountPaise;
+  if (listPricePaise === undefined || discount.percentBps === null) return null;
+  return Math.round((listPricePaise * discount.percentBps) / BPS_PER_WHOLE);
+}
+
 /**
  * The applied-code chip text: the amount this booking actually takes off. The
  * server caps a platform code at the profitability floor, so the code's face
@@ -197,12 +203,7 @@ export function appliedDiscountLabel(
   listPricePaise?: number,
 ): { label: string; limited: boolean } {
   if (discount.discountAmount !== undefined) {
-    const nominal =
-      discount.discountType === "FIXED_AMOUNT"
-        ? discount.discountValue
-        : listPricePaise === undefined
-          ? null
-          : Math.round((listPricePaise * discount.discountValue) / 100);
+    const nominal = faceValuePaise(discount, listPricePaise);
     return {
       label: `${formatPrice(discount.discountAmount)} off`,
       limited: nominal !== null && discount.discountAmount < nominal,
@@ -211,8 +212,8 @@ export function appliedDiscountLabel(
   return {
     label:
       discount.discountType === "PERCENTAGE"
-        ? `${discount.discountValue}% off`
-        : `${formatPrice(discount.discountValue)} off`,
+        ? `${(discount.percentBps ?? 0) / 100}% off`
+        : `${formatPrice(discount.amountPaise ?? 0)} off`,
     limited: false,
   };
 }

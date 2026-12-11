@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const consulteeProfile = await prisma.consulteeProfile.findUnique({
+    const learnerProfile = await prisma.learnerProfile.findUnique({
       where: { userId: parsedUserId.data.userId },
       include: {
         user: {
@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    if (!consulteeProfile) {
+    if (!learnerProfile) {
       return NextResponse.json(
         { error: "Consultee profile not found" },
         { status: 404 },
@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      data: consulteeProfile,
+      data: learnerProfile,
     });
   } catch (error) {
     Sentry.captureException(

@@ -33,22 +33,22 @@ function row(id: string, hoursFromNow: number, completionStatus = "SCHEDULED") {
 const detail = {
   appointment: {
     id: "appt-sub",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     organizationId: null,
     consultation: null,
     webinar: null,
     class: null,
     trial: null,
-    subscription: {
+    mentorship: {
       status: "SCHEDULED",
       pendingPaymentUrl: null,
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Weekly coaching",
-        consultantProfile: { id: "cp-1", user: { name: "Coach", image: null } },
+        expertProfile: { id: "cp-1", user: { name: "Coach", image: null } },
       },
       requestedBy: { user: { name: "Buyer", image: null } },
     },
-    payment: [],
+    payments: [],
     participants: [],
     occurrences: [
       row("done-1", -48, "COMPLETED"),
@@ -69,21 +69,21 @@ it("counts live calls only, the same way the list's group card does", () => {
 // #1766 — with the plan and the frozen entitlement present the programme is
 // the entitlement, so a fresh request reads "0 of 12" instead of vanishing.
 it("reads the entitlement for a fresh subscription: 0 of 12", () => {
-  const base = detail.appointment.subscription as NonNullable<
-    TAppointmentDetail["appointment"]["subscription"]
+  const base = detail.appointment.mentorship as NonNullable<
+    TAppointmentDetail["appointment"]["mentorship"]
   >;
   const fresh = {
     appointment: {
       ...detail.appointment,
       occurrences: [],
-      subscription: {
+      mentorship: {
         ...base,
         sessionsTotal: 12,
         sessionsRefunded: 0,
         schedulingPeriodStartsAt: NOW,
         schedulingTimezone: "UTC",
-        subscriptionPlan: {
-          ...base.subscriptionPlan,
+        mentorshipPlan: {
+          ...base.mentorshipPlan,
           sessionsPerWeek: 4,
           durationInMonths: 3,
           totalSessions: 16,

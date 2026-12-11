@@ -29,7 +29,7 @@ type Occ = {
 };
 
 type Request = {
-  initiatorRole: "CONSULTEE" | "CONSULTANT";
+  initiatorRole: "LEARNER" | "EXPERT";
   status: string;
   createdAt: Date;
   releasedSessions: { ordinal: number; startsAt: string }[] | null;
@@ -62,7 +62,7 @@ function move(
 ): Request {
   const createdAt = new Date(Date.now() - 12 * 24 * HOUR);
   return {
-    initiatorRole: "CONSULTEE",
+    initiatorRole: "LEARNER",
     status: "ACCEPTED",
     createdAt,
     releasedSessions: [
@@ -89,20 +89,20 @@ function fakeDb(args: {
       findFirst: jest.fn(async () => ({
         id: "appt-1",
         cancellationPolicy: null,
-        payment: [
+        payments: [
           {
             id: "pay-1",
-            amount: 100_000,
+            amountPaise: 100_000,
             paymentIntent: "order_1",
             refunds: [],
             disputes: [],
           },
         ],
-        subscription: args.sessionsTotal
+        mentorship: args.sessionsTotal
           ? {
               sessionsTotal: args.sessionsTotal,
               sessionsRefunded: 0,
-              subscriptionPlan: { totalSessions: args.sessionsTotal },
+              mentorshipPlan: { totalSessions: args.sessionsTotal },
             }
           : null,
         occurrences: args.occurrences,
@@ -174,17 +174,19 @@ describe("reschedule notice floor", () => {
     );
     expect(ctx.hoursUntilNextSession).toBeCloseTo(3, 3);
     expect(quoteFor(ctx).refundPct).toBe(50);
+    expect(quoteFor(ctx).refundPaise).toBe(50_000);
   });
 
   it("ignores a move the expert made, however short its notice", async () => {
     const ctx = await contextOf(
       fakeDb({
         occurrences: [occurrence("new", 1, 144, "SCHEDULED")],
-        requests: [move(1, 3, { initiatorRole: "CONSULTANT" })],
+        requests: [move(1, 3, { initiatorRole: "EXPERT" })],
       }),
     );
     expect(ctx.hoursUntilNextSession).toBeGreaterThan(143);
     expect(quoteFor(ctx).refundPct).toBe(100);
+    expect(quoteFor(ctx).refundPaise).toBe(100_000);
   });
 
   it("ignores a withdrawn proposal and a declined one that was restored", async () => {
@@ -358,14 +360,14 @@ describe("reschedule notice floor on a plan cancel", () => {
         occurrence("replacement", 1, 120, "SCHEDULED"),
         occurrence("next", 2, 144, "SCHEDULED"),
       ],
-      [move(1, 1, { initiatorRole: "CONSULTANT" })],
+      [move(1, 1, { initiatorRole: "EXPERT" })],
     );
     expect(planQuoteFor(accepted).refundPaise).toBe(100_000);
 
     // Still unanswered, its original start three days out.
     const open = await planContextOf(
       [released("released-1", 1, 72), occurrence("next", 2, 144, "SCHEDULED")],
-      [openMove(1, 96, 24, { initiatorRole: "CONSULTANT" })],
+      [openMove(1, 96, 24, { initiatorRole: "EXPERT" })],
     );
     expect(planQuoteFor(open).refundPaise).toBe(100_000);
   });
@@ -373,7 +375,7 @@ describe("reschedule notice floor on a plan cancel", () => {
   it("gives full notice to a released session whose time passed with no new one, unless the learner released it", async () => {
     const byExpert = await planContextOf(
       [released("released-1", 1, -3), occurrence("next", 2, 144, "SCHEDULED")],
-      [move(1, 1, { initiatorRole: "CONSULTANT", status: "EXPIRED" })],
+      [move(1, 1, { initiatorRole: "EXPERT", status: "EXPIRED" })],
     );
     expect(planQuoteFor(byExpert).refundPaise).toBe(100_000);
 

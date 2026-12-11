@@ -1,10 +1,14 @@
 /**
- * The booking seat a refund ends. The reserving request's seat intent is stored on the row, and the
- * refund decides from it once, in the transaction that settles it as SUCCEEDED, storing `endsSeat`.
+ * The booking seat a refund ends. The reserving request's seat intent is stored in the row's metadata, and
+ * the refund decides from it once, in the transaction that settles it as SUCCEEDED, storing the `endsSeat` column.
  */
 
 import { RefundStatus, type Prisma } from "@prisma/client";
-import { z } from "zod";
+
+import {
+  refundMetadataSchema,
+  type SeatIntent,
+} from "@/schemas/refund-metadata";
 
 import type { Tx } from "@/lib/prisma";
 import { transitionParticipant } from "@/lib/booking/participants";
@@ -20,14 +24,6 @@ export type SeatPolicy = {
   /** The seat stays live while any of the payment is still refundable once this refund settles. */
   keepSeatIfPartial?: boolean;
 };
-
-const SEAT_INTENT = z.object({
-  keepSeat: z.boolean(),
-  keepSeatIfPartial: z.boolean(),
-});
-
-/** What the reserving request asked of the seat, stored as `Refund.metadata.seatIntent`. */
-export type SeatIntent = z.infer<typeof SEAT_INTENT>;
 
 export function seatIntentOf(policy: SeatPolicy): SeatIntent {
   return {
@@ -49,22 +45,9 @@ function seatEndsLeaving(intent: SeatIntent, leftPaise: number): boolean {
   return !intent.keepSeat && !(intent.keepSeatIfPartial && leftPaise > 0);
 }
 
-const jsonObject = (
-  value: Prisma.JsonValue | null | undefined,
-): Prisma.JsonObject =>
-  value && typeof value === "object" && !Array.isArray(value) ? value : {};
-
-const STORED_SEAT_DECISION = z.object({ endsSeat: z.boolean() });
-
-/** The `endsSeat` decision a refund row's metadata recorded, or undefined while none is stored. */
-export function storedSeatDecision(
-  metadata: Prisma.JsonValue | null | undefined,
-): boolean | undefined {
-  const parsed = STORED_SEAT_DECISION.safeParse(metadata);
-  return parsed.success ? parsed.data.endsSeat : undefined;
-}
-
-const STORED_SEAT_INTENT = z.object({ seatIntent: SEAT_INTENT });
+const STORED_SEAT_INTENT = refundMetadataSchema
+  .pick({ seatIntent: true })
+  .required();
 
 /** The reserving request's seat intent, or undefined on a row written before it was stored. */
 export function storedSeatIntent(
@@ -105,15 +88,19 @@ export async function settleRefundSeatTx(
       status: true,
       paymentId: true,
       metadata: true,
+      endsSeat: true,
       payment: {
-        select: { amount: true, userId: true, ...REFUNDABLE_BALANCE_SELECT },
+        select: {
+          amountPaise: true,
+          userId: true,
+          ...REFUNDABLE_BALANCE_SELECT,
+        },
       },
     },
   });
   if (!row || row.status !== RefundStatus.SUCCEEDED) return KEEP_SEAT;
-  const stored = storedSeatDecision(row.metadata);
-  if (stored !== undefined)
-    return { endsSeat: stored, revocationGeneration: null };
+  if (typeof row.endsSeat === "boolean")
+    return { endsSeat: row.endsSeat, revocationGeneration: null };
   const intent = storedSeatIntent(row.metadata) ?? opts.fallbackIntent;
   // A refund no booking door asked for (a dashboard refund, a capture auto-refund) leaves the seat alone.
   if (!intent) return KEEP_SEAT;
@@ -123,10 +110,10 @@ export async function settleRefundSeatTx(
       .filter((r) => r.status === RefundStatus.SUCCEEDED)
       .reduce((sum, r) => sum + r.amountPaise, 0) +
     payment.disputes.reduce((sum, d) => sum + disputeReturnedPaise(d), 0);
-  const endsSeat = seatEndsLeaving(intent, payment.amount - returnedPaise);
+  const endsSeat = seatEndsLeaving(intent, payment.amountPaise - returnedPaise);
   const stamped = await tx.refund.updateMany({
     where: { id: refundRowId, status: RefundStatus.SUCCEEDED },
-    data: { metadata: { ...jsonObject(row.metadata), endsSeat } },
+    data: { endsSeat },
   });
   if (stamped.count !== 1) {
     throw new Error(`Refund ${refundRowId} left SUCCEEDED while settling`);

@@ -37,7 +37,7 @@ afterEach(() => mockCreateApprovalPaymentIntent.mockReset());
 it("allocating an unpaid plan is refused and never parks it awaiting payment", async () => {
   const updateMany = jest.fn(async () => ({ count: 0 }));
   const tx = {
-    subscription: {
+    mentorship: {
       findUnique: jest.fn(async () => ({
         status: "PENDING",
         appointment: null,
@@ -67,7 +67,7 @@ it("allocating an unpaid plan is refused and never parks it awaiting payment", a
 
 it("replaying the allocation of a legacy unpaid plan answers the same refusal", async () => {
   const db = {
-    subscription: {
+    mentorship: {
       findUnique: jest.fn(async () => ({ status: "APPROVED_PENDING_PAYMENT" })),
     },
   } as unknown as PrismaLike;
@@ -86,16 +86,16 @@ it("the pay page never re-mints a lapsed subscription order", async () => {
     paymentIntent: "order_1",
     expiresAt: new Date(Date.now() - 60_000),
     appointmentId: "appt-1",
-    user: { consulteeProfile: { id: "cp-buyer", billingStateCode: null } },
+    user: { learnerProfile: { id: "cp-buyer", billingStateCode: null } },
     appointment: {
       consultation: null,
       trial: null,
-      subscription: {
+      mentorship: {
         id: "sub-1",
         status: "APPROVED_PENDING_PAYMENT",
         pendingPaymentUrl: null,
-        subscriptionPlan: {
-          consultantProfile: {
+        mentorshipPlan: {
+          expertProfile: {
             verificationStatus: "VERIFIED",
             deletedAt: null,
           },

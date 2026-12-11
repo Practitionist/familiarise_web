@@ -9,8 +9,7 @@ import type { Db } from "@/lib/prisma";
 // #780 — payload types derive from the extended client (Prisma.Result), not
 // Prisma.RecordingGetPayload, so BigInt columns (fileSize, plan.price) type
 // as number — matching what the client actually returns.
-// The listing price column is left out: no code reads it.
-export type RecordingRow = Omit<Recording, "fileSize" | "listPricePaise"> & {
+export type RecordingRow = Omit<Recording, "fileSize"> & {
   fileSize: number | null;
 };
 

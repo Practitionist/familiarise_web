@@ -13,10 +13,10 @@ import {
 const SUMMARY_MAX_CHARS = 8_000;
 
 const STAND_DOWN_OUTCOMES: ReadonlySet<RunOutcome> = new Set([
-  "held",
-  "skipped",
-  "refused",
-  "paused",
+  "HELD",
+  "SKIPPED",
+  "REFUSED",
+  "PAUSED",
 ]);
 
 export interface RouteRunRecord {
@@ -77,9 +77,7 @@ export async function recordRouteRun(
     const summary = await summaryJson(record.summary);
     await settleTelemetry(run.telemetry);
     const base = {
-      outcome: record.outcome,
       reason: record.reason,
-      environment: jobEnvironment(),
       httpStatus: record.httpStatus,
       counters: run.counters,
       tickId: run.tickId,
@@ -96,6 +94,7 @@ export async function recordRouteRun(
           where: { id, status: { in: ["COMPLETED", "FAILED", "CANCELLED"] } },
           data: {
             status,
+            outcome: record.outcome,
             result: { ...base, ...checkpoint },
             itemsProcessed: items.itemsProcessed,
             errorCount: items.errorCount,
@@ -116,7 +115,10 @@ export async function recordRouteRun(
         startedAt: now,
         endedAt: now,
         durationMs: 0,
-        triggeredBy: run.triggeredBy,
+        trigger: run.trigger,
+        triggeredByUserId: run.triggeredByUserId,
+        environment: jobEnvironment(),
+        outcome: record.outcome,
         result: base,
       },
       select: { id: true },

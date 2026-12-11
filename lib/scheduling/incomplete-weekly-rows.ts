@@ -9,7 +9,7 @@ const ONE_HOUR_MS = 60 * 60 * 1000;
  */
 export function reportIncompleteWeeklyRows(
   refused: readonly { id?: string }[],
-  context: { op: string; consultantProfileId?: string },
+  context: { op: string; expertProfileId?: string },
 ): void {
   if (refused.length === 0) return;
   captureThrottled(
@@ -23,7 +23,7 @@ export function reportIncompleteWeeklyRows(
       extra: {
         refusedCount: refused.length,
         refusedIds: refused.slice(0, 10).map((row) => row.id ?? null),
-        consultantProfileId: context.consultantProfileId ?? null,
+        consultantProfileId: context.expertProfileId ?? null,
       },
     },
     ONE_HOUR_MS,

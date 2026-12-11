@@ -23,7 +23,7 @@ export async function recordCheckoutUtilization(
   input: CheckoutCommitInput,
   carried: {
     createdAppointment: { id: string } | null | undefined;
-    payment: { id: string; amount: number; expiresAt: Date | null };
+    payment: { id: string; amountPaise: number; expiresAt: Date | null };
     engagementsForCap: number | null;
     classEngagementIds: string[];
   },
@@ -40,7 +40,7 @@ export async function recordCheckoutUtilization(
     isOrgSponsoredPayment,
     exhaustedBell,
   } = input;
-  const { amount, currency } = input.priced;
+  const { amount } = input.priced;
   const { createdAppointment, payment, engagementsForCap, classEngagementIds } =
     carried;
 
@@ -230,7 +230,6 @@ export async function recordCheckoutUtilization(
           usageLedgerEntryId: utilizationResult.usageLedgerEntryId,
         },
         bookingPricePaise: amount,
-        currency,
         paymentId: payment.id,
         userId,
         organizationId,

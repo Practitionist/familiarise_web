@@ -12,8 +12,7 @@ import { seedUnpaidMemberOverage } from "./harness-overage";
 
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
-    run(),
+  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
 }));
 
 import { releaseSponsorTrustPark } from "../../../lib/payments/payouts/trust-park";
@@ -48,9 +47,9 @@ async function seedTrustParkedParent() {
   });
   const parent = await prisma.payment.create({
     data: {
-      amount: BigInt(PRICE),
-      originalAmount: BigInt(PRICE),
-      paymentMethod: "invoice",
+      amountPaise: BigInt(PRICE),
+      originalAmountPaise: BigInt(PRICE),
+      paymentMethod: "NONE",
       paymentIntent: `invoice_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -63,18 +62,18 @@ async function seedTrustParkedParent() {
       },
       expiresAt: null,
     },
-    select: { id: true, amount: true },
+    select: { id: true, amountPaise: true },
   });
   const matured = new Date(Date.now() - HOUR_MS);
-  const consultantEarning = await prisma.consultantEarnings.create({
+  const consultantEarning = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: parent.id,
-      grossAmount: BigInt(PRICE),
+      grossAmountPaise: BigInt(PRICE),
       platformFeePaise: BigInt(20_000),
-      consultantSharePaise: BigInt(70_000),
+      expertSharePaise: BigInt(70_000),
       status: "PENDING_TRUST",
-      holdUntil: matured,
+      holdUntilAt: matured,
     },
     select: { id: true },
   });
@@ -85,20 +84,20 @@ async function seedTrustParkedParent() {
       grossAmountPaise: BigInt(PRICE),
       platformFeePaise: BigInt(20_000),
       orgSharePaise: BigInt(10_000),
-      consultantSharePaise: BigInt(70_000),
+      expertSharePaise: BigInt(70_000),
       status: "PENDING_TRUST",
-      holdUntil: matured,
+      holdUntilAt: matured,
     },
     select: { id: true },
   });
   const side = await seedUnpaidMemberOverage(
-    { id: parent.id, amount: Number(parent.amount) },
+    { id: parent.id, amountPaise: Number(parent.amountPaise) },
     buyer.userId,
   );
   return {
     sponsorId: sponsor.id,
     hostOrgId: hostOrg.id,
-    consultantProfileId: host.consultantProfileId,
+    expertProfileId: host.expertProfileId,
     consultantEarningId: consultantEarning.id,
     orgEarningId: orgEarning.id,
     sideId: side.id,
@@ -109,7 +108,7 @@ type Seeded = Awaited<ReturnType<typeof seedTrustParkedParent>>;
 
 const statuses = async (s: Seeded) => ({
   consultant: (
-    await prisma.consultantEarnings.findUniqueOrThrow({
+    await prisma.expertEarnings.findUniqueOrThrow({
       where: { id: s.consultantEarningId },
       select: { status: true },
     })
@@ -135,7 +134,7 @@ it("an unpaid member overage keeps both rails' trust-parked earnings out of READ
   expect(await statuses(s)).toEqual({ consultant: "PENDING", org: "PENDING" });
 
   // A row already READY when the overage was recorded is not batched either.
-  await prisma.consultantEarnings.update({
+  await prisma.expertEarnings.update({
     where: { id: s.consultantEarningId },
     data: { status: "READY" },
     select: { id: true },
@@ -149,16 +148,13 @@ it("an unpaid member overage keeps both rails' trust-parked earnings out of READ
     data: {
       organizationId: s.hostOrgId,
       accountHolderName: "Host org",
-      accountNumberEncrypted: "encrypted",
       accountNumberLast4: "1234",
       bankName: "Database tier bank",
       status: "VERIFIED",
     },
     select: { id: true },
   });
-  expect(
-    (await checkPayoutEligibility(s.consultantProfileId)).readyAmount,
-  ).toBe(0);
+  expect((await checkPayoutEligibility(s.expertProfileId)).readyAmount).toBe(0);
   expect((await getOrgPayoutEligibility(s.hostOrgId)).readyAmount).toBe(0);
 
   // The member pays: the overage is charged and nothing holds the parent any more.
@@ -172,7 +168,7 @@ it("an unpaid member overage keeps both rails' trust-parked earnings out of READ
     data: { chargeStatus: "CHARGED", settledAt: new Date() },
   });
   expect(
-    (await checkPayoutEligibility(s.consultantProfileId)).readyAmount,
+    (await checkPayoutEligibility(s.expertProfileId)).readyAmount,
   ).toBeGreaterThan(0);
   expect(
     (await getOrgPayoutEligibility(s.hostOrgId)).readyAmount,

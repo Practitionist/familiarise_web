@@ -26,7 +26,7 @@ export default function ConsultantSettingsLayout({
     staleTime: 5 * 60 * 1000,
   });
   const ownsProfile = userDetails
-    ? userDetails.consultantProfileId === consultantId
+    ? userDetails.expertProfileId === consultantId
     : true;
   const groups = settingsSectionGroups(ownsProfile).map((group) => ({
     title: group.title,

@@ -162,7 +162,7 @@ Prisma Studio lets you browse all tables, filter by fields like `isTentative`, `
 
 ### e. Reschedule a Subscription Session
 
-1. **POST** to `/api/appointments/{appointmentId}/reschedule?type=SUBSCRIPTION` with optional `slotIds` array in the body.
+1. **POST** to `/api/appointments/{appointmentId}/reschedule?type=MENTORSHIP` with optional `slotIds` array in the body.
    - No `slotIds`: marks **all** subscription slots as tentative (entire booking reschedule).
    - With `slotIds`: marks only specified slots as tentative (individual/multiple session reschedule).
 2. **Verify**: Affected slots have `isTentative = true`. Only an entire-subscription reschedule (no `slotIds`) reverts the subscription `status` to `PENDING`; a partial reschedule of specific sessions (with `slotIds`) leaves the subscription status untouched and re-tentatives only those slots.
@@ -224,7 +224,7 @@ npx jest --coverage
 | `slotCalculationService.test.ts` | `ScheduleCalculationService` -- week counting (`countWeeks`), `startOfWeekSunday`, duration validation, `calculateRequiredSlots` for all event types, `getSlotsPerCall`, `groupSlotsByDay`/`groupSlotsByWeek`, progress calculation                                                                                                                                           |
 | `slotValidationService.test.ts`  | `ScheduleValidationService.validate` -- future slot checks (5-second buffer), weekly/custom schedule matching, scheduling period boundaries, conflict detection, event-specific rules (consultation: consecutive and exact length, may cross midnight, webinar: consecutive, class: weekly limits + session grouping), 30-minute fixed slot duration                          |
 | `allocationAlgorithms.test.ts`   | `AllocationAlgorithms` -- `manualAllocate` (validation, business rules) and `allocateRequestedSlots` (requested slot validation and delegation; formerly `preAllocate`). Auto mode is not covered here: the client auto-allocator was deleted in #997/#1132, and the server's picks are tested in `slotAllocationService.test.ts` and `preference-scored-allocation.test.ts`. |
-| `rescheduleCancel.test.ts`       | Reschedule and cancel API routes -- authentication (401), 404 handling, 24-hour policy enforcement, per-type slot marking (CONSULTATION/SUBSCRIPTION/WEBINAR/CLASS), partial vs entire reschedule, `CancelAppointmentSchema` validation, cancellation data recording, `cleanupTentativeSlots` script                                                                          |
+| `rescheduleCancel.test.ts`       | Reschedule and cancel API routes -- authentication (401), 404 handling, 24-hour policy enforcement, per-type slot marking (CONSULTATION/MENTORSHIP/WEBINAR/CLASS), partial vs entire reschedule, `CancelAppointmentSchema` validation, cancellation data recording, `cleanupTentativeSlots` script                                                                            |
 | `subscriptionValidation.test.ts` | `SubscriptionValidationService` -- week key format consistency (Bug A fix), appointment-per-call counting (Bug B fix), weekly limit enforcement (Bug C fix), scheduling period validation, weekly info generation, `getAvailableWeeksForSubscription`, `canScheduleInWeek`, incomplete proposed call detection, `excludeAppointmentIds`                                       |
 | `calendarUtils.test.ts`          | Calendar utilities -- `slotsOverlap`, `getSlotStatus` (booking detection, partial booking, conflicts), `formatSlotsForAPI`, `validateSelectedSlots` (all event types), `groupSlotsByWeek`, `validateSlotDistribution`, `validateDayBasedConsecutiveSlots`, `calculateCallProgress`, `getAppointmentTitle`/`getAppointmentUser`                                                |
 | `booking.mockData.ts`            | Shared mock data factories -- `makeTimeSlot`, `makeConsecutiveTimeSlots`, `makeWeekOfAvailability`, `makeSubscriptionPlan`/`makeSubscription`, `makeAppointmentWithSlots`, `makeMockPrisma`, `makeConsultantData`, `makeWeeklyAvailabilitySlot`/`makeCustomAvailabilitySlot`                                                                                                  |
@@ -346,7 +346,7 @@ The booking system sends notifications via Novu (the `lib/novu/` module; the tri
 ```sql
 SELECT id, "paymentStatus", "isMockPayment", "paymentIntent", "paymentGateway", "createdAt"
 FROM "Payment"
-WHERE "appointmentId" = 'your-appointment-id';
+WHERE "appointmentId" = '<appointment-uuid>';
 ```
 
 ### Common Debugging Workflow

@@ -37,8 +37,8 @@ const NOW = new Date("2026-11-09T00:00:00Z");
 const credit = {
   state: "VESTED",
   expiresAt: new Date("2026-11-01T00:00:00Z"),
-  remainingAmount: 3_500,
-  usedAmount: 1_500,
+  remainingAmountPaise: 3_500,
+  usedAmountPaise: 1_500,
   vestedAt: new Date("2026-05-01T00:00:00Z"),
 };
 
@@ -57,8 +57,8 @@ it("expires by CAS on the prior state and posts the remaining balance as breakag
     where: {
       id: "rc_1",
       state: "VESTED",
-      remainingAmount: 3_500,
-      usedAmount: 1_500,
+      remainingAmountPaise: 3_500,
+      usedAmountPaise: 1_500,
     },
     data: { state: "EXPIRED" },
   });
@@ -96,8 +96,8 @@ it("a lost CAS posts nothing and counts nothing", async () => {
 it("a fully spent credit expires without a breakage posting", async () => {
   tx.referralCredit.findUnique.mockResolvedValue({
     ...credit,
-    remainingAmount: 0,
-    usedAmount: 5_000,
+    remainingAmountPaise: 0,
+    usedAmountPaise: 5_000,
   });
 
   const result = await expireReferralCredits({ limit: 10, now: NOW });

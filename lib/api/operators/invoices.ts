@@ -12,6 +12,7 @@
 
 import prisma from "@/lib/prisma";
 import { PaymentStatus, Prisma } from "@prisma/client";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type OperatorInvoiceFilters = {
   status?: PaymentStatus | null;
@@ -29,7 +30,7 @@ export type OperatorInvoice = {
   id: string;
   invoiceNumber: string;
   paymentIntent: string | null;
-  amount: number;
+  amountPaise: number;
   currency: string;
   status: PaymentStatus;
   gateway: string;
@@ -135,7 +136,7 @@ export async function getOperatorInvoices(
               include: {
                 consultationPlan: {
                   include: {
-                    consultantProfile: {
+                    expertProfile: {
                       select: {
                         id: true,
                         userId: true,
@@ -146,11 +147,11 @@ export async function getOperatorInvoices(
                 },
               },
             },
-            subscription: {
+            mentorship: {
               include: {
-                subscriptionPlan: {
+                mentorshipPlan: {
                   include: {
-                    consultantProfile: {
+                    expertProfile: {
                       select: {
                         id: true,
                         userId: true,
@@ -165,7 +166,7 @@ export async function getOperatorInvoices(
               include: {
                 webinarPlan: {
                   include: {
-                    consultantProfile: {
+                    expertProfile: {
                       select: {
                         id: true,
                         userId: true,
@@ -180,7 +181,7 @@ export async function getOperatorInvoices(
               include: {
                 classPlan: {
                   include: {
-                    consultantProfile: {
+                    expertProfile: {
                       select: {
                         id: true,
                         userId: true,
@@ -212,12 +213,10 @@ export async function getOperatorInvoices(
   ) => {
     if (!appointment) return undefined;
     return (
-      appointment.consultation?.consultationPlan?.consultantProfile?.user
-        ?.name ||
-      appointment.subscription?.subscriptionPlan?.consultantProfile?.user
-        ?.name ||
-      appointment.webinar?.webinarPlan?.consultantProfile?.user?.name ||
-      appointment.class?.classPlan?.consultantProfile?.user?.name ||
+      appointment.consultation?.consultationPlan?.expertProfile?.user?.name ||
+      appointment.mentorship?.mentorshipPlan?.expertProfile?.user?.name ||
+      appointment.webinar?.webinarPlan?.expertProfile?.user?.name ||
+      appointment.class?.classPlan?.expertProfile?.user?.name ||
       undefined
     );
   };
@@ -230,8 +229,8 @@ export async function getOperatorInvoices(
       p.organizationInvoiceSettled?.invoiceNumber ??
       `INV-${p.id.slice(-8).toUpperCase()}`,
     paymentIntent: p.paymentIntent,
-    amount: p.amount,
-    currency: p.currency,
+    amountPaise: p.amountPaise,
+    currency: SETTLEMENT_CURRENCY,
     status: p.paymentStatus,
     gateway: p.paymentGateway,
     userName: p.user?.name || "Unknown",

@@ -37,8 +37,8 @@ export type EarningReversalOutcome = {
    * or TDS. 0 = refused, post nothing (`postLedgerTxn` throws on 0).
    */
   reversedPaise: number;
-  /** `refundedShareAmount` as it stands after this call. */
-  refundedShareAmount: number;
+  /** `refundedSharePaise` as it stands after this call. */
+  refundedSharePaise: number;
   /** The row now sits at/over its share (or was already REFUNDED). */
   fullyRefunded: boolean;
   /** A concurrent writer won the CAS; the value here is the re-read state. */
@@ -93,20 +93,20 @@ const consultantRail = (
   refundableSource,
   cas: async (id, from, pin, next, terminal) =>
     (
-      await db.consultantEarnings.updateMany({
-        where: { id, status: from, refundedShareAmount: pin },
+      await db.expertEarnings.updateMany({
+        where: { id, status: from, refundedSharePaise: pin },
         data: {
-          refundedShareAmount: next,
+          refundedSharePaise: next,
           ...(terminal && { status: EarningStatus.REFUNDED }),
         },
       })
     ).count,
   read: async (id) => {
-    const r = await db.consultantEarnings.findUnique({
+    const r = await db.expertEarnings.findUnique({
       where: { id },
-      select: { status: true, refundedShareAmount: true },
+      select: { status: true, refundedSharePaise: true },
     });
-    return r && { status: r.status, reversed: Number(r.refundedShareAmount) };
+    return r && { status: r.status, reversed: Number(r.refundedSharePaise) };
   },
 });
 
@@ -237,8 +237,8 @@ export async function applyCappedEarningReversal(
   db: PrismaLike,
   row: {
     id: string;
-    consultantSharePaise: number;
-    refundedShareAmount: number;
+    expertSharePaise: number;
+    refundedSharePaise: number;
     status: EarningStatus;
   },
   requestPaise: number,
@@ -249,14 +249,14 @@ export async function applyCappedEarningReversal(
     {
       id: row.id,
       status: row.status,
-      total: row.consultantSharePaise,
-      reversed: row.refundedShareAmount,
+      total: row.expertSharePaise,
+      reversed: row.refundedSharePaise,
     },
     requestPaise,
   );
   return {
     reversedPaise: out.reversedPaise,
-    refundedShareAmount: out.reversedTotalPaise,
+    refundedSharePaise: out.reversedTotalPaise,
     fullyRefunded: out.fullyRefunded,
     lostRace: out.lostRace,
   };

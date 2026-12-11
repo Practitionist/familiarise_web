@@ -30,8 +30,6 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import { useCurrency, SUPPORTED_CURRENCIES } from "@/hooks/useCurrency";
-import { RATE_PROVIDER_NAME, RATE_PROVIDER_URL } from "@/lib/currency-codes";
 import { resolveAuthView, useRememberedAuth } from "@/hooks/useRememberedAuth";
 import { hasDarkHero, isChromeHidden } from "@/lib/navigation/public-chrome";
 import {
@@ -295,7 +293,6 @@ const Navbar = () => {
     accountMenuOpen || isOpen,
   );
   const [isScrolled, setIsScrolled] = useState(false);
-  const { currency, symbol, setCurrency, isEstimate } = useCurrency();
   const { isVisible: isAnnouncementVisible } = useAnnouncementBar();
 
   // Route lists live in lib/navigation/public-chrome.ts — they were duplicated
@@ -399,58 +396,6 @@ const Navbar = () => {
 
             {/* Desktop Auth / CTA Buttons */}
             <div className="hidden lg:flex items-center gap-3">
-              {/* Currency Selector */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={`gap-1 text-xs font-medium px-2 ${
-                      showDarkStyle
-                        ? "text-zinc-300 hover:text-white hover:bg-white/10"
-                        : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                    }`}
-                  >
-                    {symbol} {currency}
-                    <ChevronDown className="w-3 h-3" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-[120px]">
-                  {SUPPORTED_CURRENCIES.map((c) => (
-                    <DropdownMenuItem
-                      key={c.code}
-                      onClick={() => setCurrency(c.code)}
-                      className={
-                        currency === c.code ? "bg-accent font-medium" : ""
-                      }
-                    >
-                      {c.label}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-
-              {/* #1396 — ExchangeRate-API's Open Access licence requires this
-                  attribution wherever its rates are shown, and the switcher is
-                  where a visitor turns those rates on. Rendered only while the
-                  prices really are converted: `isEstimate` is false for INR and
-                  false during the no-rate degrade, when nothing on the page is
-                  the provider's work. */}
-              {isEstimate && (
-                <a
-                  href={RATE_PROVIDER_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={`hidden lg:inline text-[10px] leading-none whitespace-nowrap underline underline-offset-2 ${
-                    showDarkStyle
-                      ? "text-zinc-400 hover:text-zinc-200"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Rates by {RATE_PROVIDER_NAME}
-                </a>
-              )}
-
               {authView.mode === "unknown" ? (
                 <div className="flex items-center gap-3">
                   <Skeleton className="h-9 w-9 rounded-full" />
@@ -685,39 +630,6 @@ const Navbar = () => {
                   <span className="font-medium">{link.label}</span>
                 </Link>
               ))}
-
-              {/* Mobile Currency Selector */}
-              <div className="px-4 pt-4 mt-2 border-t border-zinc-800">
-                <span className="text-xs text-zinc-500 uppercase tracking-wide">
-                  Currency
-                </span>
-                <div className="flex flex-wrap gap-2 mt-2">
-                  {SUPPORTED_CURRENCIES.map((c) => (
-                    <button
-                      key={c.code}
-                      onClick={() => setCurrency(c.code)}
-                      className={`px-3 py-1.5 rounded-lg text-sm transition-colors ${
-                        currency === c.code
-                          ? "bg-white text-zinc-900 font-medium"
-                          : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
-                      }`}
-                    >
-                      {c.symbol} {c.code}
-                    </button>
-                  ))}
-                </div>
-                {/* Same licence term as the desktop switcher above. */}
-                {isEstimate && (
-                  <a
-                    href={RATE_PROVIDER_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-2 inline-block text-[10px] text-zinc-500 underline underline-offset-2 hover:text-zinc-300"
-                  >
-                    Rates by {RATE_PROVIDER_NAME}
-                  </a>
-                )}
-              </div>
             </div>
 
             {/* User Section */}

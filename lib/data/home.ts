@@ -33,9 +33,11 @@ import { fetchImagesFromSupabaseStorage } from "@/lib/supabase";
  * on-demand purges at the write sites, not from a short interval.
  */
 
+// The "v3" key part must change whenever the cached card shape changes: the Data Cache outlives deploys.
 export const getHomeExperts = unstable_cache(
   async () => {
-    const consultants = await prisma.consultantProfile.findMany({
+    const consultants = await prisma.expertProfile.findMany({
+      relationLoadStrategy: "join",
       // #781 §B — soft-deleted profiles leave public surfaces
       where: { verificationStatus: "VERIFIED", deletedAt: null },
       // Chosen by the same score the card shows — the raw mean picked ten by a
@@ -58,16 +60,16 @@ export const getHomeExperts = unstable_cache(
         reviews: {
           where: { deletedAt: null },
           select: { rating: true },
+          orderBy: { createdAt: "desc" },
           take: 10,
         },
         // #1527 Q4 — drafts, archived and ORG_ONLY plans are not on the card.
-        subscriptionPlans: {
+        mentorshipPlans: {
           where: oneOnOnePlanDiscoverableWhere(),
           select: {
             id: true,
             title: true,
-            price: true,
-            priceCurrency: true,
+            pricePaise: true,
             durationInMonths: true,
             sessionsPerWeek: true,
             emailSupport: true,
@@ -75,8 +77,10 @@ export const getHomeExperts = unstable_cache(
             // Same shape as lib/data/explore-experts.ts — both feed
             // IConsultantCardData, so both must carry the trial fields.
             trialEnabled: true,
-            trialPriceInPaise: true,
+            trialPricePaise: true,
           },
+          // Cheapest-first like lib/data/explore-experts.ts, so the take of five is deterministic.
+          orderBy: { pricePaise: "asc" },
           take: 5,
         },
       },
@@ -98,26 +102,27 @@ export const getHomeExperts = unstable_cache(
       }),
     );
   },
-  ["home-experts"],
+  ["home-experts", "v3"],
   { revalidate: 3600, tags: ["experts", "home"] },
 );
 
 export const getHomeReviews = unstable_cache(
   async () => {
-    const reviews = await prisma.consultantReview.findMany({
+    const reviews = await prisma.expertReview.findMany({
+      relationLoadStrategy: "join",
       // #781 §B — soft-deleted profiles leave public surfaces
       // #693 — moderation-removed reviews leave public surfaces too
       where: {
         rating: { gte: 4 },
         deletedAt: null,
-        consultantProfile: { deletedAt: null },
+        expertProfile: { deletedAt: null },
       },
       take: 20,
       // #1300 — the allowlist, not a bare `include`: these rows are cached for an
       // hour and serialised into the landing page's RSC payload for every
       // anonymous visitor, which is the widest audience any review read has.
       select: publicReviewSelect,
-      orderBy: { rating: "desc" },
+      orderBy: [{ rating: "desc" }, { createdAt: "desc" }],
     });
     return toPlain(sanitisePublicReviews(reviews));
   },
@@ -128,11 +133,12 @@ export const getHomeReviews = unstable_cache(
 /** The top-rated public reviews that have text, for the auth side panel. */
 export const getFeaturedReviews = unstable_cache(
   async () => {
-    const reviews = await prisma.consultantReview.findMany({
+    const reviews = await prisma.expertReview.findMany({
+      relationLoadStrategy: "join",
       where: {
         rating: { gte: 4 },
         deletedAt: null,
-        consultantProfile: { deletedAt: null },
+        expertProfile: { deletedAt: null },
         AND: [
           { reviewDescription: { not: null } },
           { reviewDescription: { not: "" } },
@@ -173,14 +179,14 @@ export const getHomeStats = unstable_cache(
       await runBounded([
         // #781 §B — soft-deleted profiles leave public surfaces.
         () =>
-          prisma.consultantProfile.count({
+          prisma.expertProfile.count({
             where: { verificationStatus: "VERIFIED", deletedAt: null },
           }),
         // The PUBLISHED 1:1 score, never the raw `rating` mean (0 on every
         // unreviewed profile). Weighted by rated clients in the shared
         // `deriveDirectoryRating`, which /explore/experts calls too (#1485).
         () =>
-          prisma.consultantProfile.findMany({
+          prisma.expertProfile.findMany({
             where: {
               verificationStatus: "VERIFIED",
               deletedAt: null,
@@ -198,12 +204,13 @@ export const getHomeStats = unstable_cache(
             where: { completionStatus: "COMPLETED", deletedAt: null },
           }),
         () =>
-          prisma.domain.findMany({
+          prisma.expertiseDomain.findMany({
+            relationLoadStrategy: "join",
             select: {
               name: true,
               _count: {
                 select: {
-                  consultantProfiles: {
+                  expertProfiles: {
                     where: { verificationStatus: "VERIFIED", deletedAt: null },
                   },
                 },
@@ -224,10 +231,7 @@ export const getHomeStats = unstable_cache(
       // Keyed lowercase so the hardcoded category labels can look themselves up
       // without depending on how a domain happens to be capitalised.
       consultantsByDomain: Object.fromEntries(
-        byDomain.map((d) => [
-          d.name.toLowerCase(),
-          d._count.consultantProfiles,
-        ]),
+        byDomain.map((d) => [d.name.toLowerCase(), d._count.expertProfiles]),
       ) as Record<string, number>,
     };
   },

@@ -84,7 +84,7 @@ function makeTxStub() {
       findUnique: jest.fn().mockResolvedValue({ status: "PENDING" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    subscription: {
+    mentorship: {
       findUnique: jest.fn().mockResolvedValue({ status: "PENDING" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
@@ -112,12 +112,12 @@ jest.mock("../../lib/prisma", () => ({
     // The host side of a consultee-side proposal: the plan's own expert.
     consultation: {
       findUnique: async () => ({
-        consultationPlan: { consultantProfileId: "cp-1", organizationId: null },
+        consultationPlan: { expertProfileId: "cp-1", organizationId: null },
       }),
     },
-    subscription: {
+    mentorship: {
       findUnique: async () => ({
-        subscriptionPlan: { consultantProfileId: "cp-1", organizationId: null },
+        mentorshipPlan: { expertProfileId: "cp-1", organizationId: null },
       }),
     },
     payment: {
@@ -232,7 +232,7 @@ const HOUR = 3_600_000;
 const APPT = "appt-1";
 /** What the allocator hands its in-transaction hook when no window frees. */
 const NOTHING_MOVED = {
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   freedWindows: [],
   placed: [],
 };
@@ -277,18 +277,18 @@ function openRequestRow(overrides: Record<string, unknown> = {}) {
   return {
     id: REQ,
     initiatedById: CONSULTANT_USER,
-    initiatorRole: "CONSULTANT",
+    initiatorRole: "EXPERT",
     // #1846 — the route reads the released ids with the request because it
     // reports which of the two decline outcomes it got.
     releasedOccurrenceIds: RELEASED_IDS,
     appointment: {
       consultationId: "cons-1",
-      subscriptionId: null,
+      mentorshipId: null,
       consultation: {
         requestedBy: { userId: CONSULTEE_USER },
-        consultationPlan: { consultantProfile: { userId: CONSULTANT_USER } },
+        consultationPlan: { expertProfile: { userId: CONSULTANT_USER } },
       },
-      subscription: null,
+      mentorship: null,
     },
     ...overrides,
   };
@@ -312,17 +312,17 @@ function declineRow(overrides: Record<string, unknown> = {}) {
       organizationId: null,
       appointmentType: "CONSULTATION",
       consultationId: "cons-1",
-      subscriptionId: null,
+      mentorshipId: null,
       consultation: {
         requestedBy: { user: { id: CONSULTEE_USER, name: "Consultee" } },
         consultationPlan: {
           title: "Plan",
-          consultantProfile: {
+          expertProfile: {
             user: { id: CONSULTANT_USER, name: "Consultant" },
           },
         },
       },
-      subscription: null,
+      mentorship: null,
     },
     ...overrides,
   };
@@ -332,7 +332,7 @@ function sessionOf(userId: string) {
   return {
     user: {
       id: userId,
-      consultantProfileId: userId === CONSULTANT_USER ? "cp-1" : null,
+      expertProfileId: userId === CONSULTANT_USER ? "cp-1" : null,
     },
   };
 }
@@ -374,7 +374,7 @@ beforeEach(() => {
   // #1854 — the org actor's funding proof, read off the booking's own Payment.
   // WALLET by default, so the `orgFundedRow` fixture below is honest about
   // being org-FUNDED; the tagged-but-personal case overrides it.
-  mockOrgFundingPayment.mockResolvedValue({ paymentMethod: "WALLET" });
+  mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "WALLET" }] });
   mockMembershipFindUnique.mockResolvedValue(null);
   mockWithAppointmentLock.mockImplementation(passThroughLock);
 });
@@ -650,7 +650,7 @@ describe("#1340 — a confirmation keeps the proposal it is confirming", () => {
 
   const learnerProposal = (releasedInHours: number, proposedInHours: number) =>
     proposalRow({
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
       releasedOccurrenceIds: ["released-slot-1"],
       releasedSessions: [
         {
@@ -1115,12 +1115,12 @@ describe("the respond route drives the loop for the counterparty", () => {
       openRequestRow({
         appointment: {
           consultationId: null,
-          subscriptionId: "sub-1",
+          mentorshipId: "sub-1",
           consultation: null,
-          subscription: {
+          mentorship: {
             requestedBy: { userId: CONSULTEE_USER },
-            subscriptionPlan: {
-              consultantProfile: { userId: CONSULTANT_USER },
+            mentorshipPlan: {
+              expertProfile: { userId: CONSULTANT_USER },
             },
           },
         },
@@ -1194,17 +1194,16 @@ describe("who counts as the counterparty", () => {
   function orgFundedRow(initiatedById: string) {
     return openRequestRow({
       initiatedById,
-      initiatorRole:
-        initiatedById === CONSULTANT_USER ? "CONSULTANT" : "CONSULTEE",
+      initiatorRole: initiatedById === CONSULTANT_USER ? "EXPERT" : "LEARNER",
       appointment: {
         consultationId: "cons-1",
-        subscriptionId: null,
+        mentorshipId: null,
         organizationId: ORG,
         consultation: {
           requestedBy: { userId: CONSULTEE_USER },
-          consultationPlan: { consultantProfile: { userId: CONSULTANT_USER } },
+          consultationPlan: { expertProfile: { userId: CONSULTANT_USER } },
         },
-        subscription: null,
+        mentorship: null,
       },
     });
   }
@@ -1265,7 +1264,7 @@ describe("who counts as the counterparty", () => {
   // the tag is never read as authority over a learner's own negotiation.
   it("a learner who opened a tagged-only proposal is still answered by the consultant", async () => {
     mockRequestFindFirst.mockResolvedValue(orgFundedRow(CONSULTEE_USER));
-    mockOrgFundingPayment.mockResolvedValue({ paymentMethod: "CARD" });
+    mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "CARD" }] });
 
     mockGetSession.mockResolvedValue(sessionOf(CONSULTANT_USER));
     expect((await respondHandler(makeRequest(), makeParams())).status).toBe(

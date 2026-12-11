@@ -20,7 +20,7 @@ const CLAIM_TTL_MS = 24 * 60 * 60 * 1000;
 const NAMED_PLAN = {
   select: {
     title: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 
@@ -56,14 +56,14 @@ export async function stageHostLiveBell(
             organizationId: true,
             appointmentType: true,
             participants: {
-              where: { ...paidParticipant(), role: "CONSULTEE" },
+              where: { ...paidParticipant(), role: "LEARNER" },
               select: { userId: true, organizationId: true },
             },
             consultation: { select: { consultationPlan: NAMED_PLAN } },
-            subscription: { select: { subscriptionPlan: NAMED_PLAN } },
+            mentorship: { select: { mentorshipPlan: NAMED_PLAN } },
             webinar: { select: { webinarPlan: NAMED_PLAN } },
             class: { select: { classPlan: NAMED_PLAN } },
-            trial: { select: { subscriptionPlan: NAMED_PLAN } },
+            trial: { select: { mentorshipPlan: NAMED_PLAN } },
           },
         },
       },
@@ -72,10 +72,10 @@ export async function stageHostLiveBell(
     if (!appointment) return [];
     const plan =
       appointment.consultation?.consultationPlan ??
-      appointment.subscription?.subscriptionPlan ??
+      appointment.mentorship?.mentorshipPlan ??
       appointment.webinar?.webinarPlan ??
       appointment.class?.classPlan ??
-      appointment.trial?.subscriptionPlan ??
+      appointment.trial?.mentorshipPlan ??
       null;
     const workflowId = NOVU_WORKFLOWS.SESSION_HOST_LIVE;
     const { allowedRecipients } = await resolveRecipientBellPolicy(
@@ -104,7 +104,7 @@ export async function stageHostLiveBell(
           plan?.title,
           appointment.appointmentType,
         ),
-        consultantName: plan?.consultantProfile?.user?.name || "Your host",
+        consultantName: plan?.expertProfile?.user?.name || "Your host",
         dashboardUrl: appointmentDashboardUrl(appointment.id),
       },
       dedupeKey: `host-live:${occurrenceId}`,

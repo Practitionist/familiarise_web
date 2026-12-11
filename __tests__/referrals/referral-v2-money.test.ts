@@ -32,7 +32,7 @@ const tx = {
   referralCode: { updateMany: jest.fn(), findUnique: jest.fn() },
   appointmentOccurrence: { findFirst: jest.fn(), findUnique: jest.fn() },
   platformFeeSchedule: { findFirst: jest.fn() },
-  consultantFeeWaiver: { findFirst: jest.fn(), updateMany: jest.fn() },
+  expertFeeWaiver: { findFirst: jest.fn(), updateMany: jest.fn() },
   expertCustomerRelationship: { findUnique: jest.fn() },
   payment: {
     updateMany: jest.fn(),
@@ -62,7 +62,7 @@ beforeAll(async () => {
 const config = (over: Record<string, unknown> = {}) => ({
   id: "singleton",
   isActive: true,
-  paused: false,
+  isPaused: false,
   monthlyBudgetPaise: 100_000,
   currentPeriod: "2026-10",
   currentMonthSpentPaise: 0,
@@ -91,8 +91,8 @@ const qualifying = (refunds: { status: string }[] = []) => ({
   referredUserId: "buyer",
   qualifiedAt: new Date(NOW.getTime() - 10 * DAY),
   referralCodeId: "code-1",
-  referralCode: { userId: "referrer", user: { consultantProfile: null } },
-  referredUser: { consultantProfile: null },
+  referralCode: { userId: "referrer", user: { expertProfile: null } },
+  referredUser: { expertProfile: null },
   qualifyingPayment: {
     id: "pay-1",
     userId: "buyer",
@@ -100,7 +100,7 @@ const qualifying = (refunds: { status: string }[] = []) => ({
     appointment: { appointmentType: "CONSULTATION" },
     refunds,
     disputes: [],
-    earnings: [{ consultantProfile: { userId: "expert" } }],
+    earnings: [{ expertProfile: { userId: "expert" } }],
   },
   qualifyingOccurrence: {
     id: "occ-1",
@@ -114,8 +114,13 @@ beforeEach(() => {
   jest.clearAllMocks();
   tx.referralProgramConfig.findUnique.mockResolvedValue(config());
   tx.referralProgramConfig.updateMany.mockResolvedValue({ count: 1 });
-  tx.referralCredit.findFirst.mockResolvedValue({ id: "cr-1", amount: 30_000 });
-  tx.referralCredit.aggregate.mockResolvedValue({ _sum: { amount: null } });
+  tx.referralCredit.findFirst.mockResolvedValue({
+    id: "cr-1",
+    amountPaise: 30_000,
+  });
+  tx.referralCredit.aggregate.mockResolvedValue({
+    _sum: { amountPaise: null },
+  });
   tx.referralCredit.updateMany.mockResolvedValue({ count: 1 });
   tx.referral.count.mockResolvedValue(0);
   tx.referral.updateMany.mockResolvedValue({ count: 1 });
@@ -139,7 +144,7 @@ describe("take rate", () => {
   };
 
   it("charges the own-link rate and stamps the bps on the Payment", async () => {
-    tx.consultantFeeWaiver.findFirst.mockResolvedValue(null);
+    tx.expertFeeWaiver.findFirst.mockResolvedValue(null);
     const fee = await settleB2cPlatformFeePaise(T, payment, "cp-1", 150_000, {
       allowWaiver: true,
     });
@@ -151,13 +156,13 @@ describe("take rate", () => {
   });
 
   it("spends a live waiver by CAS and charges 0", async () => {
-    tx.consultantFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
-    tx.consultantFeeWaiver.updateMany.mockResolvedValue({ count: 1 });
+    tx.expertFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
+    tx.expertFeeWaiver.updateMany.mockResolvedValue({ count: 1 });
     const fee = await settleB2cPlatformFeePaise(T, payment, "cp-1", 150_000, {
       allowWaiver: true,
     });
     expect(fee).toBe(0);
-    expect(tx.consultantFeeWaiver.updateMany).toHaveBeenCalledWith({
+    expect(tx.expertFeeWaiver.updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
         id: "w-1",
         sessionsRemaining: { gt: 0 },
@@ -244,7 +249,6 @@ describe("redemption cap", () => {
   it("caps credits at min(programme cap, take rate) of the list price", async () => {
     const derived = await deriveCheckoutAmount({
       basePaise: 150_000,
-      buyerCountry: "IN",
       gstRegime: "REGISTERED",
       useReferralCredits: true,
       creditCapBps: 1000,

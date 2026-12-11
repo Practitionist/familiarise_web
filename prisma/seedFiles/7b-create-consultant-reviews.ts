@@ -23,8 +23,8 @@ const RATING_WEIGHTS = [
 ];
 
 const LOW_SCORE_CAUSES: RatingCause[] = [
-  "CONSULTANT",
-  "CONSULTANT",
+  "EXPERT",
+  "EXPERT",
   "PLATFORM_TECHNICAL",
   "SCHEDULING",
   "CONTENT",
@@ -42,9 +42,9 @@ type HeldSlot = {
   endsAt: Date;
   track: ReviewTrack;
   ratingUnitId: string | null;
-  consultantProfileId: string;
+  expertProfileId: string;
   userId: string;
-  consulteeProfileId: string | null;
+  learnerProfileId: string | null;
 };
 
 // Every past, uncancelled slot with the consultee who held it — the same shape
@@ -69,18 +69,18 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
         select: {
           consultationPlan: {
             select: {
-              consultantProfileId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfileId: true,
+              expertProfile: { select: { userId: true } },
             },
           },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
-              consultantProfileId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfileId: true,
+              expertProfile: { select: { userId: true } },
             },
           },
         },
@@ -89,8 +89,8 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
         select: {
           webinarPlan: {
             select: {
-              consultantProfileId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfileId: true,
+              expertProfile: { select: { userId: true } },
             },
           },
         },
@@ -99,8 +99,8 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
         select: {
           classPlan: {
             select: {
-              consultantProfileId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfileId: true,
+              expertProfile: { select: { userId: true } },
             },
           },
         },
@@ -121,7 +121,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
         where: { status: { in: ["HELD", "CONFIRMED", "ATTENDED"] } },
         select: {
           userId: true,
-          user: { select: { consulteeProfile: { select: { id: true } } } },
+          user: { select: { learnerProfile: { select: { id: true } } } },
         },
       },
     },
@@ -130,19 +130,19 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
   const held: HeldSlot[] = [];
   for (const a of appointments) {
     const consultantProfileId =
-      a.consultation?.consultationPlan?.consultantProfileId ??
-      a.subscription?.subscriptionPlan?.consultantProfileId ??
-      a.webinar?.webinarPlan?.consultantProfileId ??
-      a.class?.classPlan?.consultantProfileId ??
+      a.consultation?.consultationPlan?.expertProfileId ??
+      a.mentorship?.mentorshipPlan?.expertProfileId ??
+      a.webinar?.webinarPlan?.expertProfileId ??
+      a.class?.classPlan?.expertProfileId ??
       null;
     if (!consultantProfileId) continue;
     // The roster holds the consultant too; `appointmentRaterRole` ranks them
-    // PROVIDER, never CONSULTEE.
+    // PROVIDER, never LEARNER.
     const consultantUserId =
-      a.consultation?.consultationPlan?.consultantProfile?.userId ??
-      a.subscription?.subscriptionPlan?.consultantProfile?.userId ??
-      a.webinar?.webinarPlan?.consultantProfile?.userId ??
-      a.class?.classPlan?.consultantProfile?.userId ??
+      a.consultation?.consultationPlan?.expertProfile?.userId ??
+      a.mentorship?.mentorshipPlan?.expertProfile?.userId ??
+      a.webinar?.webinarPlan?.expertProfile?.userId ??
+      a.class?.classPlan?.expertProfile?.userId ??
       null;
     const track = trackForAppointment(a);
     const ratingUnitId = a.webinarId
@@ -161,9 +161,9 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
           endsAt: slot.endsAt,
           track,
           ratingUnitId,
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           userId: seat.userId,
-          consulteeProfileId: seat.user.consulteeProfile?.id ?? null,
+          learnerProfileId: seat.user.learnerProfile?.id ?? null,
         });
       }
     }
@@ -174,10 +174,10 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
 async function createReviews(held: HeldSlot[]): Promise<number> {
   const latestByPair = new Map<string, HeldSlot>();
   for (const h of held) {
-    if (!h.consulteeProfileId) continue;
+    if (!h.learnerProfileId) continue;
     const key = h.ratingUnitId
-      ? `${h.consultantProfileId}:${h.consulteeProfileId}:${h.track}:${h.ratingUnitId}`
-      : `${h.consultantProfileId}:${h.consulteeProfileId}:${h.track}`;
+      ? `${h.expertProfileId}:${h.learnerProfileId}:${h.track}:${h.ratingUnitId}`
+      : `${h.expertProfileId}:${h.learnerProfileId}:${h.track}`;
     const prev = latestByPair.get(key);
     if (!prev || h.endsAt > prev.endsAt) latestByPair.set(key, h);
   }
@@ -192,12 +192,12 @@ async function createReviews(held: HeldSlot[]): Promise<number> {
       ? faker.date.between({ from: createdAt, to: new Date() })
       : null;
 
-    const review = await prisma.consultantReview.create({
+    const review = await prisma.expertReview.create({
       data: {
         rating,
         reviewDescription: faker.lorem.paragraph(),
-        consultantProfileId: h.consultantProfileId,
-        consulteeProfileId: h.consulteeProfileId!,
+        expertProfileId: h.expertProfileId,
+        learnerProfileId: h.learnerProfileId!,
         appointmentId: h.appointmentId,
         track: h.track,
         ratingUnitId: h.ratingUnitId,
@@ -217,7 +217,7 @@ async function createReviews(held: HeldSlot[]): Promise<number> {
     });
 
     if (edited && review.editedAt) {
-      await prisma.consultantReviewRevision.create({
+      await prisma.expertReviewRevision.create({
         data: {
           reviewId: review.id,
           revisionNo: 1,
@@ -247,13 +247,13 @@ async function createAppointmentFeedback(held: HeldSlot[]): Promise<number> {
       appointmentOccurrenceId: h.slotId,
       appointmentId: h.appointmentId,
       organizationId: h.organizationId,
-      consultantProfileId: h.consultantProfileId,
+      expertProfileId: h.expertProfileId,
       userId: h.userId,
       rating,
       comment: faker.datatype.boolean({ probability: 0.6 })
         ? faker.lorem.sentence()
         : null,
-      raterRole: "CONSULTEE" as const,
+      raterRole: "LEARNER" as const,
       ratingCause:
         rating <= 2 ? faker.helpers.arrayElement(LOW_SCORE_CAUSES) : null,
       createdAt: faker.date.between({ from: h.endsAt, to: new Date() }),
@@ -271,19 +271,19 @@ export async function createConsultantReviews(consultants: UserWithProfiles[]) {
   // review_revision_immutable trigger), so the reviews go first and the
   // Cascade FK takes the revisions with them.
   const seedProfileIds = consultants.flatMap((c) =>
-    c.consultantProfile ? [c.consultantProfile.id] : [],
+    c.expertProfile ? [c.expertProfile.id] : [],
   );
   const held = (await loadHeldSlots(now)).filter((h) =>
-    seedProfileIds.includes(h.consultantProfileId),
+    seedProfileIds.includes(h.expertProfileId),
   );
-  await prisma.consultantReview.deleteMany({
-    where: { consultantProfileId: { in: seedProfileIds } },
+  await prisma.expertReview.deleteMany({
+    where: { expertProfileId: { in: seedProfileIds } },
   });
   // Also by appointment: a row with a NULL consultantProfileId still holds the (appointment, occurrence, user) unique.
   await prisma.appointmentFeedback.deleteMany({
     where: {
       OR: [
-        { consultantProfileId: { in: seedProfileIds } },
+        { expertProfileId: { in: seedProfileIds } },
         {
           appointmentId: { in: [...new Set(held.map((h) => h.appointmentId))] },
         },
@@ -297,7 +297,7 @@ export async function createConsultantReviews(consultants: UserWithProfiles[]) {
   );
 
   const result = await recomputeAllConsultantRatings({ now });
-  const published = await prisma.consultantProfile.count({
+  const published = await prisma.expertProfile.count({
     where: {
       OR: [
         { publishedRatingOneToOne: { not: null } },

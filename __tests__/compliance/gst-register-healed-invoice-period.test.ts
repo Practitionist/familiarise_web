@@ -30,8 +30,8 @@ it("an October payment healed on 2 November is issued on 2 November with October
     payment: {
       findUnique: jest.fn(async () => ({
         id: "pay_oct",
-        amount: 118_000,
-        taxAmount: 18_000,
+        amountPaise: 118_000,
+        taxAmountPaise: 18_000,
         currency: "INR",
         paymentStatus: "SUCCEEDED",
         deletedAt: null,
@@ -50,7 +50,7 @@ it("an October payment healed on 2 November is issued on 2 November with October
           email: "buyer@example.com",
           address: null,
           city: null,
-          consulteeProfile: null,
+          learnerProfile: null,
         },
       })),
     },
@@ -59,10 +59,10 @@ it("an October payment healed on 2 November is issued on 2 November with October
   await mintConsumerInvoice(tx, { paymentId: "pay_oct" });
 
   const [[{ data }]] = create.mock.calls as unknown as [
-    [{ data: { issuedAt: Date; supplyDate: Date } }],
+    [{ data: { issuedAt: Date; suppliedAt: Date } }],
   ];
   const october = istMonthStart("2026-10");
-  expect(data.supplyDate).toEqual(paidAt);
+  expect(data.suppliedAt).toEqual(paidAt);
   expect(data.issuedAt).toEqual(new Date("2026-11-02T04:45:00Z"));
   expect(data.issuedAt >= nextMonthStart(october)).toBe(true);
 });

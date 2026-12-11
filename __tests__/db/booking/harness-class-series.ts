@@ -24,9 +24,9 @@ export async function seedClassUnderWay(host: SeededHost, shape: ClassShape) {
   const plan = await prisma.classPlan.create({
     data: {
       title: `Database tier class ${randomUUID().slice(0, 8)}`,
-      price: BigInt(shape.price),
+      pricePaise: BigInt(shape.price),
       totalSessions: shape.sessions,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const cls = await prisma.class.create({
@@ -46,7 +46,7 @@ export async function seedClassUnderWay(host: SeededHost, shape: ClassShape) {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: i < shape.delivered ? "COMPLETED" : "SCHEDULED",
       },
     });
@@ -56,7 +56,7 @@ export async function seedClassUnderWay(host: SeededHost, shape: ClassShape) {
     data: {
       appointmentId: appointment.id,
       userId: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       status: "CONFIRMED",
     },
   });
@@ -72,9 +72,9 @@ export async function seatClassBuyer(
   const boughtAt = new Date(Date.now() - 20 * DAY_MS);
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(shape.price),
-      originalAmount: BigInt(shape.price),
-      paymentMethod: "card",
+      amountPaise: BigInt(shape.price),
+      originalAmountPaise: BigInt(shape.price),
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -89,7 +89,7 @@ export async function seatClassBuyer(
     data: {
       appointmentId: cls.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment.id,
       sessionsPurchased: shape.sessions,
@@ -104,8 +104,8 @@ export async function hostCancels(host: SeededHost, appointmentId: string) {
   sessionUser.current = {
     id: host.userId,
     role: "CONSULTANT",
-    consultantProfileId: host.consultantProfileId,
-    consulteeProfileId: null,
+    expertProfileId: host.expertProfileId,
+    learnerProfileId: null,
     name: "Host",
   };
   const res = await cancel(
@@ -124,8 +124,8 @@ export async function hostCancels(host: SeededHost, appointmentId: string) {
 
 /** A verified host's two-session class at `price`, both sessions ahead, that admits a late joiner until session 2. */
 export async function seedLateJoinClass(host: SeededHost, price: number) {
-  await prisma.consultantProfile.update({
-    where: { id: host.consultantProfileId },
+  await prisma.expertProfile.update({
+    where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED" },
   });
   const cls = await seedClassUnderWay(host, {

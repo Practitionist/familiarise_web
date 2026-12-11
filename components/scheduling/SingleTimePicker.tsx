@@ -78,7 +78,7 @@ export interface SingleTimePickerProps {
   heldStarts?: ReadonlyMap<number, number>;
   /** The plan a "Notify me" on a taken time registers for; `onSignIn` is set for a signed-out visitor. */
   notifyPlan?: {
-    planKind: "CONSULTATION" | "SUBSCRIPTION";
+    planKind: "CONSULTATION" | "MENTORSHIP";
     planId: string;
     onSignIn?: (window: SingleTimeValue) => void;
   };
@@ -768,7 +768,7 @@ export function SingleTimePicker({
                             {notifyPlan && (
                               <NotifyWhenFreeButton
                                 window={{
-                                  consultantProfileId: consultantId,
+                                  expertProfileId: consultantId,
                                   windowStart: takenSlot.startsAt,
                                   windowEnd: takenSlot.endsAt,
                                   planKind: notifyPlan.planKind,

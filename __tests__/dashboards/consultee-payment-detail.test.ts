@@ -43,7 +43,7 @@ it("binds the charge to the payer and answers null for anyone else's", async () 
   ).toEqual({
     id: "pay-1",
     userId: "user-1",
-    user: { consulteeProfileId: "ce-1" },
+    user: { learnerProfile: { id: "ce-1" } },
     parentPaymentId: null,
     deletedAt: null,
   });
@@ -72,9 +72,9 @@ it("never selects or returns the gateway's raw refund failure text", async () =>
   const at = new Date("2026-09-01T10:00:00Z");
   (prisma.payment.findFirst as jest.Mock).mockResolvedValue({
     id: "pay-1",
-    amount: 50000,
-    originalAmount: 50000,
-    taxAmount: 0,
+    amountPaise: 50000,
+    originalAmountPaise: 50000,
+    taxAmountPaise: 0,
     currency: "INR",
     paymentStatus: "SUCCEEDED",
     paymentMethod: "card",
@@ -126,9 +126,9 @@ it("never selects or returns the gateway's raw refund failure text", async () =>
 describe("the detail page when nothing was charged", () => {
   const record = (over: Record<string, unknown>) => ({
     id: "pay-1",
-    amount: 50000,
-    originalAmount: 50000,
-    taxAmount: 0,
+    amountPaise: 50000,
+    originalAmountPaise: 50000,
+    taxAmountPaise: 0,
     currency: "INR",
     paymentStatus: "SUCCEEDED",
     paymentMethod: "card",
@@ -171,7 +171,10 @@ describe("the detail page when nothing was charged", () => {
   };
 
   it("a ₹0 payment says Free once and offers no charge dispute", async () => {
-    const { detail, html } = await page({ amount: 0, originalAmount: 0 });
+    const { detail, html } = await page({
+      amountPaise: 0,
+      originalAmountPaise: 0,
+    });
     expect(detail.moneyState.label).toBe("Free");
     expect(html.split(">Free<")).toHaveLength(2);
     expect(html).not.toContain("Problem with this charge");
@@ -181,8 +184,8 @@ describe("the detail page when nothing was charged", () => {
     const { detail, html } = await page({
       paymentStatus: "EXPIRED",
       paymentIntent: "premint_9f2c",
-      amount: 161_444,
-      originalAmount: 161_444,
+      amountPaise: 161_444,
+      originalAmountPaise: 161_444,
     });
     expect(detail.moneyState.line).toBe(
       "Nothing was charged for this booking.",
@@ -196,8 +199,8 @@ describe("the detail page when nothing was charged", () => {
     const { html } = await page({
       paymentStatus: "EXPIRED",
       paymentIntent: "order_Nx81",
-      amount: 161_444,
-      originalAmount: 161_444,
+      amountPaise: 161_444,
+      originalAmountPaise: 161_444,
     });
     expect(html).toContain(">Amount<");
     expect(html).not.toContain("Would have been");
@@ -207,7 +210,7 @@ describe("the detail page when nothing was charged", () => {
   it("a lapsed hold that still holds referral credit keeps the dispute door", async () => {
     const { detail, html } = await page({
       paymentStatus: "EXPIRED",
-      creditUsages: [{ amount: 20_000 }],
+      creditUsages: [{ amountPaise: 20_000 }],
     });
     expect(detail.creditHeldPaise).toBe(20_000);
     expect(html).toContain("Problem with this charge");

@@ -18,17 +18,6 @@
 // Session-document erasure has its own suite; this one pins the vendors.
 // The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("../../lib/compliance/erasure/profile-files", () =>
-  jest.requireActual("../fixtures/profile-files-erasure-stub"),
-);
-jest.mock("../../lib/storage/multipart-upload", () => ({
-  abortUserUploadsTx: jest.fn(async () => []),
-  releaseErasedUserUploads: jest.fn(async () => []),
-  retryErasedUserUploads: jest.fn(async () => []),
-}));
-jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
-  scrubMailFootprintTx: jest.fn(),
-}));
 jest.mock("../../lib/documents/document-erasure", () => ({
   eraseUserSessionDocuments: jest.fn(async () => []),
 }));
@@ -72,6 +61,7 @@ jest.mock("../../lib/supabase-storage-core", () => ({
     removeObjects(bucket, paths),
 }));
 
+import "../fixtures/erasure-side-legs-free";
 import { scrubUser } from "@/lib/compliance/erasure/scrub-user";
 import { supportScrubModels } from "../fixtures/support-erasure-models";
 
@@ -83,31 +73,14 @@ function models(overrides: Record<string, unknown>) {
   });
 }
 
-const PATH = "support-cases/c1/evidence/e1/f1.pdf";
-
-/** Support models where the user uploaded the given evidence files. */
-function supportModels(attachments: jest.Mock) {
-  const base = supportScrubModels();
-  return {
-    ...base,
-    supportCaseAttachment: {
-      ...base.supportCaseAttachment,
-      findMany: attachments,
-    },
-  };
-}
-
-function makeDb(
-  erased = false,
-  attachments: jest.Mock = jest.fn(async () => []),
-) {
+function makeDb(erased = false) {
   const tx = models({
-    ...supportModels(attachments),
+    ...supportScrubModels(),
     collaborator: { findMany: jest.fn(async () => []) },
-    erasureRequest: { findFirst: jest.fn(async () => null) },
+    erasureRequest: { updateManyAndReturn: jest.fn(async () => []) },
   });
   return models({
-    ...supportModels(attachments),
+    ...supportScrubModels(),
     user: {
       findUnique: jest.fn(async () => ({
         id: "u1",
@@ -196,44 +169,33 @@ describe("Novu off-boarding on the admin erasure path", () => {
     await scrubUser(makeDb(true) as never, "u1");
     expect(deleteSubscriber).toHaveBeenCalledWith("u1");
   });
-});
 
-describe("support evidence files on the erasure paths", () => {
-  const uploaded = () => jest.fn(async () => [{ storagePath: PATH }]);
-
-  it("completes the first scrub and still off-boards Novu when storage throws", async () => {
-    removeObjects.mockRejectedValue(new Error("storage down"));
-    const result = await scrubUser(makeDb(false, uploaded()) as never, "u1");
-    expect(result.scrubbed).toBe(true);
-    expect(result.vendorFailures).toEqual([
-      expect.stringMatching(/^support_attachments:/),
-    ]);
-    expect(deleteSubscriber).toHaveBeenCalledWith("u1");
-  });
-
-  it("retries the file delete when an erased user is scrubbed again", async () => {
-    const result = await scrubUser(makeDb(true, uploaded()) as never, "u1");
-    expect(result.scrubbed).toBe(false);
-    expect(removeObjects).toHaveBeenCalledWith("support-attachments", [PATH]);
-    expect(result.vendorFailures).toEqual([]);
-  });
-
-  it("reports, not throws, when the retry cannot list the files", async () => {
-    const failing = jest.fn(async () => {
-      throw new Error("db down");
+  it("keeps a leg past its attempt cap dead-lettered when a manual retry is refused again", async () => {
+    deleteSubscriber.mockResolvedValue(false);
+    const updateMany = jest.fn(async () => ({ count: 1 }));
+    const db = makeDb(true) as unknown as Record<string, unknown>;
+    const legs = {
+      findUnique: jest.fn(async () => ({ status: "DEAD_LETTER", attempts: 6 })),
+      updateMany,
+      createMany: jest.fn(async () => ({ count: 0 })),
+    };
+    const withLegs = new Proxy(db, {
+      get: (target, model: string) =>
+        model === "vendorErasureOutbox"
+          ? legs
+          : model === "erasureRequest"
+            ? { findFirst: jest.fn(async () => ({ id: "er-1" })) }
+            : target[model],
     });
-    const result = await scrubUser(makeDb(true, failing) as never, "u1");
-    expect(result.vendorFailures).toEqual([
-      expect.stringMatching(/support-attachments: storage cleanup failed/),
-    ]);
-    expect(deleteSubscriber).toHaveBeenCalledWith("u1");
-  });
 
-  it("reports, not throws, when the retry's storage delete throws", async () => {
-    removeObjects.mockRejectedValue(new Error("storage down"));
-    const result = await scrubUser(makeDb(true, uploaded()) as never, "u1");
-    expect(result.vendorFailures).toEqual([
-      expect.stringMatching(/^support_attachments:/),
-    ]);
+    await scrubUser(withLegs as never, "u1");
+
+    const novu = (
+      updateMany.mock.calls as unknown as [{ where: { vendor: string } }][]
+    ).find(([args]) => args.where.vendor === "NOVU");
+    expect(novu?.[0]).toMatchObject({
+      where: { status: "DEAD_LETTER", attempts: 6 },
+      data: { status: "DEAD_LETTER", nextRetryAt: null },
+    });
   });
 });

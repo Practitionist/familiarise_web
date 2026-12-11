@@ -26,7 +26,7 @@ import {
 
 interface ReimbursementRow {
   id: string;
-  amount: number;
+  amountPaise: number;
   currency: string;
   description: string | null;
   createdAt: string;

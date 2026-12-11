@@ -12,6 +12,7 @@ import type {
   DigitalProductPurchaseStatus,
   DigitalProductStatus,
   OrgPlanVisibility,
+  PaymentAttributionSource,
   Prisma,
 } from "@prisma/client";
 import * as Sentry from "@sentry/nextjs";
@@ -30,11 +31,13 @@ import {
 } from "@/lib/digital-products/purchase-email";
 import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
 import { lockDeliverableDigitalProduct } from "@/lib/digital-products/product-lock";
+import { recordExpertCustomerRelationship } from "@/lib/referrals/capture";
 import { DIGITAL_PRODUCT_SALE_PREFIX } from "@/lib/payments/webhooks/auto-refund-marker";
+import { CONSUMER_TAX_COUNTRY } from "@/lib/payments/tax/tax-engine";
+import { gatewayPaymentMethod } from "@/lib/payments/webhooks/gateway-instrument";
 import {
   AUTO_REFUND_MARKERS,
   cardLeg,
-  gatewayPaymentMethod,
   gstRegimeNote,
   paiseNote,
   refundStagedCapture,
@@ -45,6 +48,7 @@ import {
   type StageRefundInput,
   type StandaloneCharge,
 } from "@/lib/payments/webhooks/standalone-sale-capture";
+import { isId } from "@/schemas/common/id";
 
 const RAIL = "digital-product-purchase";
 const NOT_GRANTED = "Digital product NOT granted.";
@@ -56,7 +60,6 @@ export const digitalProductChargeNotesSchema = z.object({
   userId: z.string().min(1),
   originalAmountPaise: paiseNote,
   taxAmountPaise: paiseNote,
-  buyerCountry: z.string().length(2),
   gstRegime: gstRegimeNote,
 });
 const buyerNoteSchema = digitalProductChargeNotesSchema.pick({ userId: true });
@@ -68,10 +71,11 @@ const PURCHASE_SELECT = {
   amountPaise: true,
   status: true,
   gatewayPaymentId: true,
+  attributionSource: true,
   product: {
     select: {
       id: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       organizationId: true,
       visibility: true,
       status: true,
@@ -87,9 +91,10 @@ interface SettlingPurchase {
   amountPaise: number;
   status: DigitalProductPurchaseStatus;
   gatewayPaymentId: string | null;
+  attributionSource: PaymentAttributionSource | null;
   product: {
     id: string;
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     organizationId: string | null;
     visibility: OrgPlanVisibility;
     status: DigitalProductStatus;
@@ -98,14 +103,14 @@ interface SettlingPurchase {
 }
 
 type SaleOwner =
-  | { kind: "consultant"; consultantProfileId: string }
+  | { kind: "consultant"; expertProfileId: string }
   | { kind: "organization"; organizationId: string };
 
 function saleOwnerOf(product: SettlingPurchase["product"]): SaleOwner | null {
-  if (product.consultantProfileId) {
+  if (product.expertProfileId) {
     return {
       kind: "consultant",
-      consultantProfileId: product.consultantProfileId,
+      expertProfileId: product.expertProfileId,
     };
   }
   return product.organizationId
@@ -126,7 +131,7 @@ export class UnbookedProductSaleError extends Error {
  * Sequential, never Promise.all on tx: one connection serves the transaction.
  */
 async function saleIsBooked(tx: Tx, paymentId: string): Promise<boolean> {
-  const consultantRow = await tx.consultantEarnings.findFirst({
+  const consultantRow = await tx.expertEarnings.findFirst({
     where: { paymentId },
     select: { id: true },
   });
@@ -162,6 +167,7 @@ async function refundOrphanCapture(
   const buyer = buyerNoteSchema.safeParse(input.notes ?? {});
   if (
     !buyer.success ||
+    !isId(buyer.data.userId) ||
     capturedPaise === undefined ||
     !Number.isSafeInteger(capturedPaise) ||
     capturedPaise <= 0
@@ -271,11 +277,9 @@ async function settleProductSale(
   const { charge } = input;
   const product = purchase.product;
   const description = `${DIGITAL_PRODUCT_SALE_PREFIX} product ${product.id}`;
-  const buyerCountry = charge.buyerCountry
-    ? {
-        buyerCountry: charge.buyerCountry,
-        isInternational: charge.buyerCountry !== "IN",
-      }
+  // The source the order was minted under picks the fee rate; a row without one stamps nothing.
+  const attribution = purchase.attributionSource
+    ? { attributionSource: purchase.attributionSource }
     : {};
   let payment: CreateEarningsParams["payment"];
   if (orderPayment) {
@@ -294,11 +298,12 @@ async function settleProductSale(
       });
     }
     payment = await settleOrderPayment(tx, orderPayment, {
-      amount: chargedPaise,
-      originalAmount: charge.originalAmount,
-      taxAmount: charge.taxAmount,
+      amountPaise: chargedPaise,
+      originalAmountPaise: charge.originalAmount,
+      taxAmountPaise: charge.taxAmount,
       gstRegime: charge.gstRegime,
-      ...buyerCountry,
+      buyerCountry: CONSUMER_TAX_COUNTRY,
+      ...attribution,
       paymentMethod,
       capturedAt: new Date(),
       description,
@@ -309,12 +314,12 @@ async function settleProductSale(
       data: {
         userId: purchase.buyerId,
         appointmentId: null,
-        amount: chargedPaise,
-        originalAmount: charge.originalAmount,
-        taxAmount: charge.taxAmount,
+        amountPaise: chargedPaise,
+        originalAmountPaise: charge.originalAmount,
+        taxAmountPaise: charge.taxAmount,
         gstRegime: charge.gstRegime,
-        ...buyerCountry,
-        currency: "INR",
+        buyerCountry: CONSUMER_TAX_COUNTRY,
+        ...attribution,
         paymentMethod,
         paymentIntent: orderId,
         paymentGateway: "RAZORPAY",
@@ -338,10 +343,8 @@ async function settleProductSale(
     payment: {
       ...payment,
       appointment: {
-        consultantProfile:
-          owner.kind === "consultant"
-            ? { id: owner.consultantProfileId }
-            : null,
+        expertProfile:
+          owner.kind === "consultant" ? { id: owner.expertProfileId } : null,
         organizationId:
           owner.kind === "organization" ? owner.organizationId : null,
         webinar: null,
@@ -356,6 +359,14 @@ async function settleProductSale(
   // A sale commits only with its earnings or booking journal; otherwise it rolls back and the webhook retries.
   if (!(await saleIsBooked(tx, payment.id))) {
     throw new UnbookedProductSaleError(payment.id);
+  }
+  if (owner.kind === "consultant") {
+    await recordExpertCustomerRelationship(tx, {
+      expertProfileId: owner.expertProfileId,
+      buyerUserId: purchase.buyerId,
+      source: purchase.attributionSource ?? "MARKETPLACE",
+      firstPaymentId: payment.id,
+    });
   }
   return { kind: "settled", paymentId: payment.id };
 }
@@ -553,7 +564,7 @@ export async function handleDigitalProductPurchaseSuccess(
       select: {
         id: true,
         paymentStatus: true,
-        amount: true,
+        amountPaise: true,
         gatewayPaymentId: true,
       },
     }),
@@ -561,7 +572,7 @@ export async function handleDigitalProductPurchaseSuccess(
   ]);
   if (
     existing?.paymentStatus === "SUCCEEDED" &&
-    (capturedPaise === undefined || capturedPaise === existing.amount) &&
+    (capturedPaise === undefined || capturedPaise === existing.amountPaise) &&
     (!gatewayPaymentId ||
       !existing.gatewayPaymentId ||
       existing.gatewayPaymentId === gatewayPaymentId)

@@ -30,16 +30,16 @@ function makeTx(shareBps: number[] = [3000]) {
       findMany: jest.fn().mockResolvedValue(
         shareBps.map((revenueShareBps, i) => ({
           id: `row-${i + 1}`,
-          consultantProfileId: `collab-${i + 1}`,
+          expertProfileId: `collab-${i + 1}`,
           role: "CO_HOST",
           tier: "STANDARD",
           revenueShareBps,
-          consultantProfile: { userId: `collab-user-${i + 1}` },
+          expertProfile: { userId: `collab-user-${i + 1}` },
         })),
       ),
     },
     webinarPlan: {
-      findUnique: jest.fn().mockResolvedValue({ consultantProfileId: "owner" }),
+      findUnique: jest.fn().mockResolvedValue({ expertProfileId: "owner" }),
     },
     classPlan: { findUnique: jest.fn() },
   };
@@ -58,7 +58,7 @@ describe("calculateRevenueSplit reads through the client it is given", () => {
       webinarPlanId: "plan-1",
       acceptedAt: { lte: AT },
       OR: [{ endedAt: null }, { endedAt: { gt: AT } }],
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     });
     expect(tx.webinarPlan.findUnique).toHaveBeenCalledTimes(1);
     expect(globalPrisma.collaborator.findMany).not.toHaveBeenCalled();
@@ -66,18 +66,18 @@ describe("calculateRevenueSplit reads through the client it is given", () => {
     expect(globalPrisma.classPlan.findUnique).not.toHaveBeenCalled();
     expect(splits).toEqual([
       {
-        consultantProfileId: "owner",
+        expertProfileId: "owner",
         organizationId: null,
         share: 7000,
         role: "OWNER",
       },
-      { consultantProfileId: "collab-1", share: 3000, role: "CO_HOST" },
+      { expertProfileId: "collab-1", share: 3000, role: "CO_HOST" },
     ]);
   });
 
   it("reads the class plan through the same client", async () => {
     const tx = makeTx();
-    tx.classPlan.findUnique.mockResolvedValue({ consultantProfileId: "owner" });
+    tx.classPlan.findUnique.mockResolvedValue({ expertProfileId: "owner" });
     await calculateRevenueSplit(
       { planType: "class", planId: "plan-1" },
       10_000,

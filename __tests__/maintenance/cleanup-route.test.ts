@@ -72,6 +72,7 @@ import type { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
 import {
   currentRun,
+  noteCounter,
   noteRunFinished,
   noteRunId,
 } from "../../lib/cron/run-context";
@@ -207,12 +208,23 @@ describe("cleanupRoute", () => {
 
   it("rejects everyone when no cron secret is configured", async () => {
     delete process.env.CRON_SECRET;
-    delete process.env.VERCEL_CRON_SECRET;
     const run = jest.fn();
     const { POST } = cleanupRoute({ job: "test-job", run });
 
     expect((await POST(request())).status).toBe(401);
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it("refuses a bearer carrying the removed VERCEL_CRON_SECRET value, whether or not CRON_SECRET is set", async () => {
+    process.env.VERCEL_CRON_SECRET = "legacy-secret";
+    const run = jest.fn();
+    const { POST } = cleanupRoute({ job: "test-job", run });
+
+    expect((await POST(request("Bearer legacy-secret"))).status).toBe(401);
+    delete process.env.CRON_SECRET;
+    expect((await POST(request("Bearer legacy-secret"))).status).toBe(401);
+    expect(run).not.toHaveBeenCalled();
+    delete process.env.VERCEL_CRON_SECRET;
   });
 
   it("honours the route's status callback", async () => {
@@ -261,7 +273,7 @@ describe("cleanupRoute", () => {
     const res = await POST(request());
 
     expect(res.status).toBe(409);
-    expect(res.headers.get("x-run-outcome")).toBe("refused");
+    expect(res.headers.get("x-run-outcome")).toBe("REFUSED");
     expect(await res.json()).toMatchObject({
       code: "BACKGROUND_DISPATCH_PRODUCTION_ONLY",
     });
@@ -269,8 +281,8 @@ describe("cleanupRoute", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           status: "CANCELLED",
+          outcome: "REFUSED",
           result: expect.objectContaining({
-            outcome: "refused",
             reason: "background-dispatch-production-only",
           }),
         }),
@@ -289,16 +301,16 @@ describe("cleanupRoute", () => {
 
     expect(run).not.toHaveBeenCalled();
     expect(res.status).toBe(409);
-    expect(res.headers.get("x-run-outcome")).toBe("refused");
+    expect(res.headers.get("x-run-outcome")).toBe("REFUSED");
     expect(await res.json()).toMatchObject({ code: "JOB_RUN_PRODUCTION_ONLY" });
     expect(executions.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: "CANCELLED",
+          outcome: "REFUSED",
+          environment: "preview",
           result: expect.objectContaining({
-            outcome: "refused",
             reason: "job-run-production-only",
-            environment: "preview",
           }),
         }),
       }),
@@ -437,6 +449,36 @@ describe("cleanupRoute run record", () => {
     process.env = OLD_ENV;
   });
 
+  it.each([
+    ["returned", async () => ({ success: true, processed: 40 })],
+    [
+      "threw",
+      async () => {
+        throw new Error("CRON_LEASE_LOST");
+      },
+    ],
+  ])(
+    "answers a run that lost its lease as a partial failure, whatever the core %s",
+    async (_how, finish) => {
+      const { POST } = cleanupRoute({
+        job: "reconcile-payment-status",
+        run: async () => {
+          noteRunId("exec-1");
+          noteCounter("leaseLost");
+          return finish();
+        },
+      });
+
+      const res = await POST(request());
+      expect(res.status).toBe(207);
+      expect(res.headers.get("x-job-outcome")).toBe("partial_failure");
+      expect(res.headers.get("x-run-outcome")).toBe("PARTIAL");
+      // The taker's sweep and the lock's own note own that row; the route adds none.
+      expect(executions.updateMany).not.toHaveBeenCalled();
+      expect(executions.create).not.toHaveBeenCalled();
+    },
+  );
+
   it("records a 207 run as FAILED/partial with its summary, items and tick", async () => {
     const { POST } = cleanupRoute({
       job: "retry-auto-refunds",
@@ -450,7 +492,7 @@ describe("cleanupRoute run record", () => {
 
     const res = await POST(request());
     expect(res.status).toBe(207);
-    expect(res.headers.get("x-run-outcome")).toBe("partial");
+    expect(res.headers.get("x-run-outcome")).toBe("PARTIAL");
     expect(executions.updateMany).toHaveBeenCalledWith({
       where: {
         id: "exec-1",
@@ -458,8 +500,8 @@ describe("cleanupRoute run record", () => {
       },
       data: {
         status: "FAILED",
+        outcome: "PARTIAL",
         result: expect.objectContaining({
-          outcome: "partial",
           httpStatus: 207,
           tickId: TICK,
           checkpoint: "c-2",
@@ -507,13 +549,13 @@ describe("cleanupRoute run record", () => {
     expect((await route([])(request())).status).toBe(207);
     expect(executions.updateMany.mock.calls[0][0].data).toMatchObject({
       status: "COMPLETED",
-      result: expect.objectContaining({ outcome: "attention" }),
+      outcome: "ATTENTION",
     });
 
     expect((await route(["inv-9: gateway 502"])(request())).status).toBe(207);
     expect(executions.updateMany.mock.calls[1][0].data).toMatchObject({
       status: "FAILED",
-      result: expect.objectContaining({ outcome: "partial" }),
+      outcome: "PARTIAL",
     });
   });
 
@@ -532,30 +574,47 @@ describe("cleanupRoute run record", () => {
     expect((await POST(request())).status).toBe(207);
     expect(executions.updateMany.mock.calls[0][0].data).toMatchObject({
       status: "FAILED",
-      result: expect.objectContaining({ outcome: "partial" }),
+      outcome: "PARTIAL",
       errorCount: 2,
     });
   });
 
   it("takes the run trigger header only behind a valid bearer, and only in the allowed shape", async () => {
-    const seen: (string | undefined)[] = [];
+    const seen: (string | undefined)[][] = [];
     const { POST } = cleanupRoute({
       job: "transfer-recordings",
       run: async () => {
-        seen.push(currentRun()?.triggeredBy);
+        seen.push([currentRun()?.trigger, currentRun()?.triggeredByUserId]);
         return { success: true };
       },
     });
-    const admin = { "x-run-trigger": "admin:user_1" };
+    const adminId = "0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b";
+    const admin = { "x-run-trigger": "ADMIN", "x-run-trigger-user": adminId };
 
     const refused = await POST(
       request("Bearer wrong-secret-of-equal-length", admin),
     );
     expect(refused.status).toBe(401);
     expect(executions.create).not.toHaveBeenCalled();
-    await POST(request(undefined, { "x-run-trigger": "admin:x;drop" }));
+    await POST(
+      request(undefined, {
+        "x-run-trigger": "ADMIN",
+        "x-run-trigger-user": "x;drop",
+      }),
+    );
+    // The run row's triggeredByUserId is a uuid column: a non-id never names the run.
+    await POST(
+      request(undefined, {
+        "x-run-trigger": "ADMIN",
+        "x-run-trigger-user": "user_1",
+      }),
+    );
     await POST(request(undefined, admin));
-    expect(seen).toEqual(["cron", "admin:user_1"]);
+    expect(seen).toEqual([
+      ["CRON", undefined],
+      ["CRON", undefined],
+      ["ADMIN", adminId],
+    ]);
   });
 
   it("writes a zero-duration CANCELLED held row naming the holder on a 409", async () => {
@@ -572,9 +631,9 @@ describe("cleanupRoute run record", () => {
         jobName: "send-appointment-reminders",
         status: "CANCELLED",
         durationMs: 0,
-        triggeredBy: "cron",
+        trigger: "CRON",
+        outcome: "HELD",
         result: expect.objectContaining({
-          outcome: "held",
           holderRunId: "exec-live",
           tickId: TICK,
         }),
@@ -596,8 +655,8 @@ describe("cleanupRoute run record", () => {
         data: expect.objectContaining({
           jobName: "test-job",
           status: "CANCELLED",
+          outcome: "REFUSED",
           result: expect.objectContaining({
-            outcome: "refused",
             reason: "maintenance:DEGRADED",
           }),
         }),
@@ -620,8 +679,8 @@ describe("cleanupRoute run record", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           status: "CANCELLED",
+          outcome: "SKIPPED",
           result: expect.objectContaining({
-            outcome: "skipped",
             reason: "PLATFORM_GSTIN not configured",
           }),
         }),

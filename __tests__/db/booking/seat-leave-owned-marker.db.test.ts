@@ -36,7 +36,7 @@ jest.mock("../../../lib/payments/operations/event-refunds", () => ({
   })),
 }));
 
-import { leaveEventSeat } from "../../../lib/booking/seat-leave";
+import { leaveAsShown } from "./harness-seat-leave";
 
 const seatDoor = jest.requireMock(
   "../../../lib/payments/operations/event-refunds",
@@ -52,28 +52,22 @@ async function seatedBuyer() {
 }
 
 const leave = (webinarId: string, userId: string) =>
-  leaveEventSeat({
-    kind: "webinar",
-    eventId: webinarId,
-    userId,
-    actorUserId: userId,
-    isSelfLeave: true,
-  });
+  leaveAsShown({ kind: "webinar", eventId: webinarId, userId });
 
 const openSeatIntents = (appointmentId: string, userId: string) =>
-  prisma.streamRevocationRetry.count({
+  prisma.streamRevocationOutbox.count({
     where: {
       kind: "SEAT_ACCESS_REVOKE",
       planId: appointmentId,
       userId,
-      status: { not: "SUCCEEDED" },
+      status: { not: "SENT" },
     },
   });
 
 const seatStatus = async (appointmentId: string, userId: string) =>
   (
     await prisma.appointmentParticipant.findFirstOrThrow({
-      where: { appointmentId, userId, role: "CONSULTEE" },
+      where: { appointmentId, userId, role: "LEARNER" },
       select: { status: true },
     })
   ).status;

@@ -43,6 +43,7 @@ import {
   type OwnedDigitalProduct,
 } from "./load-offering";
 import { ProductFilesManager } from "./ProductFilesManager";
+import { ProductSectionsEditor } from "./ProductSectionsEditor";
 import {
   MY_DIGITAL_PRODUCTS_QUERY_KEY,
   orgDigitalProductsQueryKey,
@@ -56,7 +57,6 @@ function formValuesOf(product: OwnedDigitalProduct): DigitalProductFormValues {
     description: product.description,
     category: product.category,
     price: product.pricePaise / 100,
-    priceCurrency: "INR",
     coverImagePath: product.coverImagePath,
   };
 }
@@ -350,15 +350,23 @@ export function DigitalProductEditorContainer({
         }
         slots={{
           files: product ? (
-            <ProductFilesManager
-              productId={product.id}
-              category={product.category}
-              allowVideoDownload={product.allowVideoDownload}
-              isPublished={status === "PUBLISHED"}
-              buyerCount={product.buyerCount}
-              assets={product.assets}
-              onChanged={refresh}
-            />
+            <div className="space-y-6">
+              <ProductFilesManager
+                productId={product.id}
+                category={product.category}
+                allowVideoDownload={product.allowVideoDownload}
+                isPublished={status === "PUBLISHED"}
+                buyerCount={product.buyerCount}
+                assets={product.assets}
+                sections={product.sections}
+                onChanged={refresh}
+              />
+              <ProductSectionsEditor
+                productId={product.id}
+                sections={product.sections}
+                onChanged={refresh}
+              />
+            </div>
           ) : (
             <p className="text-sm text-muted-foreground">
               Save a draft first, then upload the files buyers get.

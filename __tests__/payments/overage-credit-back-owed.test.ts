@@ -20,7 +20,7 @@ type Row = {
 const mockRows = new Map<string, Row>();
 const mockRefunds: { paymentId: string; dedupeKey: string }[] = [];
 const mockRefundBookingPayment = jest.fn();
-const mockReportSentryError = jest.fn();
+const mockReportSentryMessage = jest.fn();
 
 type Where = {
   id?: string;
@@ -80,8 +80,8 @@ jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (input: unknown) => mockRefundBookingPayment(input),
 }));
 jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: (...a: unknown[]) => mockReportSentryError(...a),
-  reportSentryMessage: jest.fn(),
+  reportSentryError: jest.fn(),
+  reportSentryMessage: (...a: unknown[]) => mockReportSentryMessage(...a),
 }));
 jest.mock("../../lib/enterprise/system-events", () => ({
   recordSystemError: jest.fn(),
@@ -90,7 +90,7 @@ jest.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEventSafe: jest.fn(),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/payments/webhooks/handlers", () => ({}));
 
@@ -117,7 +117,7 @@ function stampedSides() {
 beforeEach(() => {
   mockRows.clear();
   mockRefunds.length = 0;
-  mockReportSentryError.mockClear();
+  mockReportSentryMessage.mockClear();
   mockRefundBookingPayment.mockReset();
   mockRefundBookingPayment.mockImplementation(
     async (input: { paymentId: string; dedupeKey: string }) => {
@@ -150,7 +150,7 @@ describe("member overage credit-back on a full parent refund", () => {
     mockRefundBookingPayment.mockRejectedValueOnce(new Error("gateway 503"));
     const first = await retryAutoRefunds({ limit: 10 });
     expect(first.owed.failed).toBe(1);
-    expect(mockReportSentryError).toHaveBeenCalledTimes(1);
+    expect(mockReportSentryMessage).toHaveBeenCalledTimes(1);
     expect(mockRows.get("side-1")).toMatchObject({
       refundOwedKey: keyOf("side-1"),
       refundOwedAttempts: 1,
@@ -158,6 +158,6 @@ describe("member overage credit-back on a full parent refund", () => {
 
     await retryAutoRefunds({ limit: 10 });
     expect(mockRefunds.map((r) => r.paymentId).sort()).toEqual(SIDES);
-    expect(mockReportSentryError).toHaveBeenCalledTimes(1);
+    expect(mockReportSentryMessage).toHaveBeenCalledTimes(1);
   });
 });

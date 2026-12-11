@@ -1,7 +1,7 @@
 /**
  * Stateless links for the newsletter: confirm and unsubscribe.
  *
- * Both are HMACs over the subscriber's email rather than random tokens in a
+ * Both are HMACs over the member's email rather than random tokens in a
  * column, so a link survives a reseed and nothing has to be cleaned up when it
  * goes unused. The purpose is bound into the signature, which is what stops a
  * confirm link from doubling as an unsubscribe link.

@@ -25,9 +25,9 @@ const m = prisma as unknown as {
 };
 
 type Row = {
-  amount: number;
+  amountPaise: number;
   currency: string;
-  paymentMethod: string;
+  legSource: string;
   organizationId: string | null;
   refunds: { amountPaise: number; status: string }[];
 };
@@ -35,25 +35,25 @@ type Row = {
 const ROWS: Row[] = [
   // The member's own card, tagged with their organization at checkout.
   {
-    amount: 150_000,
+    amountPaise: 150_000,
     currency: "INR",
-    paymentMethod: "CARD",
+    legSource: "CARD",
     organizationId: "org-1",
     refunds: [],
   },
   // An untagged personal card payment, half refunded.
   {
-    amount: 50_000,
+    amountPaise: 50_000,
     currency: "INR",
-    paymentMethod: "CARD",
+    legSource: "CARD",
     organizationId: null,
     refunds: [{ amountPaise: 25_000, status: "SUCCEEDED" }],
   },
   // Organization money on each rail: never personal spend.
-  ...["WALLET", "INVOICE", "LICENSE"].map((paymentMethod) => ({
-    amount: 99_000,
+  ...["WALLET", "INVOICE_ACCRUAL", "LICENSE"].map((legSource) => ({
+    amountPaise: 99_000,
     currency: "INR",
-    paymentMethod,
+    legSource,
     organizationId: "org-1",
     refunds: [],
   })),
@@ -61,7 +61,7 @@ const ROWS: Row[] = [
 
 type FundingWhere = {
   organizationId?: string | null;
-  paymentMethod?: { notIn?: string[] };
+  legs?: { none?: { source?: { in?: string[] } } };
 };
 
 /** Applies the two funding filters a WHERE may carry to the fixture rows. */
@@ -70,7 +70,7 @@ function applyFunding(where: FundingWhere): Row[] {
     (r) =>
       (!("organizationId" in where) ||
         r.organizationId === where.organizationId) &&
-      !(where.paymentMethod?.notIn ?? []).includes(r.paymentMethod),
+      !(where.legs?.none?.source?.in ?? []).includes(r.legSource),
   );
 }
 
@@ -79,7 +79,7 @@ beforeEach(() => {
     Promise.resolve(applyFunding(where as FundingWhere)),
   );
   m.referralCredit.aggregate.mockResolvedValue({
-    _sum: { remainingAmount: 0 },
+    _sum: { remainingAmountPaise: 0 },
   });
 });
 

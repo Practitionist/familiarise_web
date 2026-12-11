@@ -37,7 +37,7 @@ const seats = {
 };
 
 const mockRevocationPrisma = {
-  streamRevocationRetry: {
+  streamRevocationOutbox: {
     updateMany: jest.fn(async (args: unknown) => {
       const { where, data } = args as {
         where: { OR?: { id?: string; updatedAt?: Date }[] };
@@ -52,7 +52,7 @@ const mockRevocationPrisma = {
             (w.updatedAt === undefined ||
               w.updatedAt.getTime() === row.updatedAt.getTime()),
         );
-        if (!hit || row.status === "SUCCEEDED") continue;
+        if (!hit || row.status === "SENT") continue;
         row.resumeAfter = data.resumeAfter;
         row.updatedAt = new Date(row.updatedAt.getTime() + 1);
         count++;
@@ -82,7 +82,7 @@ const mockRevocationPrisma = {
             targets.some(
               (t) => t.planId === r.planId && t.userId === r.userId,
             ) &&
-            r.status !== "SUCCEEDED",
+            r.status !== "SENT",
         )
         .map((r) => ({ ...r }));
     }),
@@ -170,18 +170,18 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
 
 const plan = (hostUserId: string) => ({
   organizationId: null,
-  consultantProfile: { userId: hostUserId },
+  expertProfile: { userId: hostUserId },
   collaborators: [],
 });
 
 const webinarSeatContext = {
   deletedAt: null,
   organizationId: null,
-  occurrences: [] as { consultantProfileId: string | null }[],
+  occurrences: [] as { expertProfileId: string | null }[],
   webinar: { id: "w1", status: "SCHEDULED", webinarPlan: plan("host-1") },
   class: null,
   consultation: null,
-  subscription: null,
+  mentorship: null,
   trial: null,
 };
 
@@ -195,10 +195,10 @@ const directSeatContext = (status: string) => ({
     status,
     consultationPlan: {
       organizationId: "org-1",
-      consultantProfile: { userId: "host-1" },
+      expertProfile: { userId: "host-1" },
     },
   },
-  subscription: null,
+  mentorship: null,
   trial: null,
 });
 
@@ -229,12 +229,12 @@ function serveMeetings(rows: { id: string; streamCallId: string }[]) {
 }
 
 const settledCalls = () =>
-  mockRevocationPrisma.streamRevocationRetry.updateMany.mock.calls
+  mockRevocationPrisma.streamRevocationOutbox.updateMany.mock.calls
     .map(
       ([args]) =>
         args as { where: Record<string, unknown>; data: { status: string } },
     )
-    .filter((args) => args.data.status === "SUCCEEDED");
+    .filter((args) => args.data.status === "SENT");
 
 const webinarRoster = {
   appointment: {
@@ -243,7 +243,7 @@ const webinarRoster = {
   },
   webinarPlan: {
     organizationId: null,
-    consultantProfile: { userId: "host-1", deletedAt: null },
+    expertProfile: { userId: "host-1", deletedAt: null },
     collaborators: [],
   },
 };
@@ -284,7 +284,7 @@ describe("revocation when a seat or booking ends", () => {
 
     await revokeEndedSeatAccess("appt-1", ["attendee-1"]);
 
-    const created = mockRevocationPrisma.streamRevocationRetry.createMany.mock;
+    const created = mockRevocationPrisma.streamRevocationOutbox.createMany.mock;
     expect(created.calls[0][0]).toMatchObject({
       data: [
         {
@@ -408,7 +408,7 @@ describe("revocation when a seat or booking ends", () => {
     await revokeEndedSeatAccess("appt-1", ["attendee-1"]);
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).toHaveBeenCalledTimes(1);
     expect(mockRevocationUpdateCallMembers).toHaveBeenCalledTimes(2);
     expect(settledCalls()).toHaveLength(0);
@@ -458,7 +458,7 @@ describe("revocation when a seat or booking ends", () => {
     await persistSeatRevocation("appt-1", ["attendee-1", "attendee-1"]);
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).toHaveBeenCalledWith(
       expect.objectContaining({
         data: [expect.objectContaining({ kind: "SEAT_ACCESS_REVOKE" })],
@@ -470,7 +470,7 @@ describe("revocation when a seat or booking ends", () => {
 
   it("writes the seat intent through the ending transaction and settles that generation after", async () => {
     const tx = {
-      streamRevocationRetry: {
+      streamRevocationOutbox: {
         updateMany: jest.fn(async () => ({ count: 0 })),
         createMany: jest.fn(async () => ({ count: 1 })),
       },
@@ -484,7 +484,7 @@ describe("revocation when a seat or booking ends", () => {
       ["attendee-1", "attendee-1"],
     );
 
-    expect(tx.streamRevocationRetry.createMany).toHaveBeenCalledWith({
+    expect(tx.streamRevocationOutbox.createMany).toHaveBeenCalledWith({
       data: [
         expect.objectContaining({
           kind: "SEAT_ACCESS_REVOKE",
@@ -497,13 +497,13 @@ describe("revocation when a seat or booking ends", () => {
     });
     expect(generation?.getTime()).toBeGreaterThan(Date.now());
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).not.toHaveBeenCalled();
 
     await revokeEndedSeatAccess("appt-1", ["attendee-1"], generation);
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).not.toHaveBeenCalled();
     expect(settledCalls()).toEqual([
       expect.objectContaining({
@@ -529,7 +529,7 @@ describe("revocation when a seat or booking ends", () => {
     ).resolves.toBeUndefined();
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).toHaveBeenCalledTimes(1);
     expect(mockRemoveMembers).not.toHaveBeenCalled();
     expect(settledCalls()).toHaveLength(0);
@@ -555,7 +555,7 @@ describe("refund revocation", () => {
     await revokeRefundedSeatAccess(refundIntent);
 
     const created =
-      mockRevocationPrisma.streamRevocationRetry.createMany.mock.calls.map(
+      mockRevocationPrisma.streamRevocationOutbox.createMany.mock.calls.map(
         ([args]) => (args as { data: { kind: string }[] }).data[0],
       );
     expect(created).toEqual([
@@ -605,7 +605,7 @@ describe("refund revocation", () => {
     await revokeEndedSeatAccess("appt-1", ["client-1"]);
 
     const created =
-      mockRevocationPrisma.streamRevocationRetry.createMany.mock.calls.map(
+      mockRevocationPrisma.streamRevocationOutbox.createMany.mock.calls.map(
         ([args]) => (args as { data: { kind: string }[] }).data[0].kind,
       );
     expect(created).toEqual(["REFUND_ACCESS_REVOKE", "SEAT_ACCESS_REVOKE"]);
@@ -625,7 +625,7 @@ describe("refund revocation", () => {
         kind: "SEAT_ACCESS_REVOKE",
         planId: "appt-1",
         userId: "client-1",
-        status: "SUCCEEDED",
+        status: "SENT",
         resumeAfter: null,
         updatedAt: new Date(1_000),
       },
@@ -635,8 +635,8 @@ describe("refund revocation", () => {
       consultation: null,
       trial: {
         status: "CANCELLED",
-        consultantProfile: { userId: "host-1" },
-        subscriptionPlan: { organizationId: null },
+        expertProfile: { userId: "host-1" },
+        mentorshipPlan: { organizationId: null },
       },
     });
     const { revokeRefundedSeatAccess } =
@@ -645,7 +645,7 @@ describe("refund revocation", () => {
     await revokeRefundedSeatAccess(refundIntent);
 
     const created =
-      mockRevocationPrisma.streamRevocationRetry.createMany.mock.calls.map(
+      mockRevocationPrisma.streamRevocationOutbox.createMany.mock.calls.map(
         ([args]) => (args as { data: { kind: string }[] }).data[0],
       );
     expect(created).toEqual([
@@ -675,7 +675,7 @@ describe("refund revocation", () => {
     ).resolves.toBeUndefined();
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).toHaveBeenCalledWith(
       expect.objectContaining({
         data: [expect.objectContaining({ kind: "REFUND_ACCESS_REVOKE" })],
@@ -720,7 +720,7 @@ describe("sweep redrive", () => {
         where: {
           appointmentId: "appt-1",
           ...paidParticipant(),
-          role: "CONSULTEE",
+          role: "LEARNER",
           userId: { in: ["attendee-1"] },
         },
       }),
@@ -746,7 +746,7 @@ describe("sweep redrive", () => {
           webinar: null,
           class: null,
           consultation: { status: "SCHEDULED" },
-          subscription: null,
+          mentorship: null,
           trial: null,
         },
       },
@@ -793,7 +793,7 @@ describe("grant fence", () => {
         webinarPlan: {
           ...plan("host-1"),
           collaborators: [
-            { tier: "CREW", consultantProfile: { userId: "crew-1" } },
+            { tier: "CREW", expertProfile: { userId: "crew-1" } },
           ],
         },
       },
@@ -819,7 +819,7 @@ describe("grant fence", () => {
       { verified: true, lost: [] },
     );
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).not.toHaveBeenCalled();
   });
 });
@@ -837,7 +837,7 @@ describe("grant fence when the seat check cannot be read", () => {
     });
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).toHaveBeenCalledWith(
       expect.objectContaining({
         data: [
@@ -860,7 +860,7 @@ describe("grant fence when the seat check cannot be read", () => {
   it("spares an occurrence host who also holds a lapsed client seat", async () => {
     mockRevocationPrisma.appointment.findUnique.mockResolvedValue({
       ...webinarSeatContext,
-      occurrences: [{ consultantProfileId: "cp-occ" }],
+      occurrences: [{ expertProfileId: "cp-occ" }],
     });
     mockRevocationPrisma.user.findMany.mockResolvedValue([{ id: "occ-host" }]);
     seats.holders = ["occ-host"];
@@ -872,7 +872,7 @@ describe("grant fence when the seat check cannot be read", () => {
       lost: [],
     });
     expect(mockRevocationPrisma.user.findMany).toHaveBeenCalledWith({
-      where: { consultantProfileId: { in: ["cp-occ"] } },
+      where: { expertProfile: { id: { in: ["cp-occ"] } } },
       select: { id: true },
     });
     expect(mockRevocationUpdateCallMembers).not.toHaveBeenCalled();
@@ -886,7 +886,7 @@ describe("grant fence when the seat check cannot be read", () => {
     async (_label, userId) => {
       mockRevocationPrisma.appointment.findUnique.mockResolvedValue({
         ...webinarSeatContext,
-        occurrences: [{ consultantProfileId: "cp-occ" }],
+        occurrences: [{ expertProfileId: "cp-occ" }],
       });
       mockRevocationPrisma.user.findMany.mockResolvedValue([
         { id: "occ-host" },
@@ -1031,7 +1031,7 @@ describe("room progress across sweep attempts", () => {
     );
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.updateMany,
+      mockRevocationPrisma.streamRevocationOutbox.updateMany,
     ).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "PENDING", resumeAfter: null }),
@@ -1043,7 +1043,7 @@ describe("room progress across sweep attempts", () => {
 describe("refund intent written inside the refund's transaction", () => {
   it("writes through the transaction client only, and the drive settles that generation without re-persisting", async () => {
     const tx = {
-      streamRevocationRetry: {
+      streamRevocationOutbox: {
         updateMany: jest.fn(async () => ({ count: 0 })),
         createMany: jest.fn(async () => ({ count: 1 })),
       },
@@ -1058,7 +1058,7 @@ describe("refund intent written inside the refund's transaction", () => {
       refundIntent,
     );
 
-    expect(tx.streamRevocationRetry.createMany).toHaveBeenCalledWith({
+    expect(tx.streamRevocationOutbox.createMany).toHaveBeenCalledWith({
       data: [
         expect.objectContaining({
           kind: "REFUND_ACCESS_REVOKE",
@@ -1071,16 +1071,16 @@ describe("refund intent written inside the refund's transaction", () => {
     });
     expect(generation.getTime()).toBeGreaterThan(Date.now());
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).not.toHaveBeenCalled();
     expect(
-      mockRevocationPrisma.streamRevocationRetry.updateMany,
+      mockRevocationPrisma.streamRevocationOutbox.updateMany,
     ).not.toHaveBeenCalled();
 
     await revokeRefundedSeatAccess(refundIntent, generation);
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).not.toHaveBeenCalled();
     expect(settledCalls()).toEqual([
       expect.objectContaining({
@@ -1107,7 +1107,7 @@ describe("refund intent keyed by the Refund row", () => {
     ).resolves.toBeUndefined();
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).toHaveBeenCalledWith(
       expect.objectContaining({
         data: [
@@ -1132,7 +1132,7 @@ describe("refund intent keyed by the Refund row", () => {
           webinar: null,
           class: null,
           consultation: { status: "SCHEDULED" },
-          subscription: null,
+          mentorship: null,
           trial: null,
         },
       },
@@ -1211,7 +1211,10 @@ const openableWebinar = ({ where }: { where: { id: string } }) =>
   Promise.resolve({
     webinarPlan: {
       organization: null,
-      consultantProfile: { userId: "host-1", deletedAt: null },
+      expertProfile: {
+        userId: "0190a000-0000-7000-8000-000000000001",
+        deletedAt: null,
+      },
       collaborators: [],
     },
     appointment: {
@@ -1219,8 +1222,11 @@ const openableWebinar = ({ where }: { where: { id: string } }) =>
       organization: null,
       occurrences: [{ endsAt: new Date(Date.now() + 86_400_000) }],
       _count: { occurrences: 1 },
-      participants: (where.id === "w1"
-        ? ["attendee-keep", "attendee-2"]
+      participants: (where.id === "0190a000-0000-7000-8000-000000000011"
+        ? [
+            "0190a000-0000-7000-8000-000000000002",
+            "0190a000-0000-7000-8000-000000000003",
+          ]
         : []
       ).map((userId) => ({ userId })),
     },
@@ -1231,11 +1237,25 @@ describe("event access predicate", () => {
     mockRevocationPrisma.webinar.findFirst.mockImplementation(openableWebinar);
     const { eventParticipantsAmong, isEventParticipant } =
       await import("../../lib/stream/event-channel-service");
-    const users = ["host-1", "attendee-keep", "stranger"];
+    const users = [
+      "0190a000-0000-7000-8000-000000000001",
+      "0190a000-0000-7000-8000-000000000002",
+      "stranger",
+    ];
 
-    const batched = await eventParticipantsAmong("webinar", "w1", users);
+    const batched = await eventParticipantsAmong(
+      "webinar",
+      "0190a000-0000-7000-8000-000000000011",
+      users,
+    );
     const single = await Promise.all(
-      users.map((u) => isEventParticipant("webinar", "w1", u)),
+      users.map((u) =>
+        isEventParticipant(
+          "webinar",
+          "0190a000-0000-7000-8000-000000000011",
+          u,
+        ),
+      ),
     );
 
     expect(users.map((u) => batched?.has(u))).toEqual(single);
@@ -1249,13 +1269,17 @@ describe("event access predicate", () => {
       await import("../../lib/stream/event-channel-service");
     const { paidParticipant } = await import("../../lib/booking/participants");
 
-    await eventParticipantsAmong("webinar", "w1", ["attendee-keep"]);
+    await eventParticipantsAmong(
+      "webinar",
+      "0190a000-0000-7000-8000-000000000011",
+      ["0190a000-0000-7000-8000-000000000002"],
+    );
 
     const query = mockRevocationPrisma.webinar.findFirst.mock.calls[0][0];
     expect(query.select.appointment.select.participants.where).toEqual({
       ...paidParticipant(),
       role: { not: "COLLABORATOR" },
-      userId: { in: ["attendee-keep"] },
+      userId: { in: ["0190a000-0000-7000-8000-000000000002"] },
     });
   });
 });
@@ -1274,35 +1298,59 @@ describe("daily membership reconciler", () => {
     mockRevocationPrisma.webinarPlan.findUnique.mockResolvedValue({
       organizationId: "org-1",
       organization: { status: "ACTIVE" },
-      consultantProfile: { userId: "host-1" },
-      collaborators: [{ consultantProfile: { userId: "collab-1" } }],
+      expertProfile: { userId: "0190a000-0000-7000-8000-000000000001" },
+      collaborators: [
+        { expertProfile: { userId: "0190a000-0000-7000-8000-000000000004" } },
+      ],
     });
     mockRevocationPrisma.membership.findFirst.mockImplementation(
       async ({ where }: { where: { userId: string } }) =>
-        where.userId === "org-admin" ? { role: "MANAGER" } : null,
+        where.userId === "0190a000-0000-7000-8000-000000000005"
+          ? { role: "MANAGER" }
+          : null,
     );
   });
 
   it("removes only whom the access predicates refuse, keeps org admins, skips DMs, brakes and stops at the bound", async () => {
     mockRevocationQueryChannels.mockResolvedValueOnce([
-      channel("webinar-w1", "2026-10-01T00:00:00Z", [
-        "host-1",
-        "attendee-keep",
-        "attendee-2",
-        "attendee-gone",
-        "familiarise-support",
-      ]),
+      channel(
+        "webinar-0190a000-0000-7000-8000-000000000011",
+        "2026-10-01T00:00:00Z",
+        [
+          "0190a000-0000-7000-8000-000000000001",
+          "0190a000-0000-7000-8000-000000000002",
+          "0190a000-0000-7000-8000-000000000003",
+          "attendee-gone",
+          "familiarise-support",
+        ],
+      ),
       channel("webinar_legacy", "2026-10-02T00:00:00Z", ["anyone"]),
-      channel("collab-webinar-plan-1", "2026-10-03T00:00:00Z", [
-        "host-1",
-        "collab-1",
-        "org-admin",
-        "stranger",
-      ]),
+      channel(
+        "collab-webinar-0190a000-0000-7000-8000-000000000020",
+        "2026-10-03T00:00:00Z",
+        [
+          "0190a000-0000-7000-8000-000000000001",
+          "0190a000-0000-7000-8000-000000000004",
+          "0190a000-0000-7000-8000-000000000005",
+          "stranger",
+        ],
+      ),
       channel("dm-a-b", "2026-10-04T00:00:00Z", ["a", "b"]),
-      channel("webinar-w2", "2026-10-05T00:00:00Z", ["host-1", "x", "y"]),
-      channel("webinar-w3", "2026-10-06T00:00:00Z", ["host-1", "z"]),
-      channel("webinar-w4", "2026-10-07T00:00:00Z", ["host-1", "q"]),
+      channel(
+        "webinar-0190a000-0000-7000-8000-000000000012",
+        "2026-10-05T00:00:00Z",
+        ["0190a000-0000-7000-8000-000000000001", "x", "y"],
+      ),
+      channel(
+        "webinar-0190a000-0000-7000-8000-000000000013",
+        "2026-10-06T00:00:00Z",
+        ["0190a000-0000-7000-8000-000000000001", "z"],
+      ),
+      channel(
+        "webinar-0190a000-0000-7000-8000-000000000014",
+        "2026-10-07T00:00:00Z",
+        ["0190a000-0000-7000-8000-000000000001", "q"],
+      ),
     ]);
     const { reconcileStreamMemberships } =
       await import("../../lib/stream/membership-reconciler");
@@ -1310,9 +1358,17 @@ describe("daily membership reconciler", () => {
     const result = await reconcileStreamMemberships({ limit: 4 });
 
     expect(mockRemoveMembers.mock.calls).toEqual([
-      ["team", "webinar-w1", ["attendee-gone"]],
-      ["team", "collab-webinar-plan-1", ["stranger"]],
-      ["team", "webinar-w3", ["z"]],
+      [
+        "team",
+        "webinar-0190a000-0000-7000-8000-000000000011",
+        ["attendee-gone"],
+      ],
+      [
+        "team",
+        "collab-webinar-0190a000-0000-7000-8000-000000000020",
+        ["stranger"],
+      ],
+      ["team", "webinar-0190a000-0000-7000-8000-000000000013", ["z"]],
     ]);
     expect(result).toMatchObject({
       channelsScanned: 4,
@@ -1333,11 +1389,18 @@ describe("daily membership reconciler", () => {
   it("leaves a cancelled or expired event's channel to the lifecycle jobs", async () => {
     mockRevocationPrisma.webinar.findFirst.mockResolvedValue(null);
     mockRevocationQueryChannels.mockResolvedValueOnce([
-      channel("webinar-w9", "2026-10-01T00:00:00Z", ["host-1", "staff-1"]),
+      channel(
+        "webinar-0190a000-0000-7000-8000-000000000019",
+        "2026-10-01T00:00:00Z",
+        [
+          "0190a000-0000-7000-8000-000000000001",
+          "0190a000-0000-7000-8000-000000000006",
+        ],
+      ),
     ]);
     mockRevocationPrisma.user.findMany.mockResolvedValueOnce([
-      { id: "host-1", role: "CONSULTANT" },
-      { id: "staff-1", role: "STAFF" },
+      { id: "0190a000-0000-7000-8000-000000000001", role: "USER" },
+      { id: "0190a000-0000-7000-8000-000000000006", role: "STAFF" },
     ] as never);
     const { reconcileStreamMemberships } =
       await import("../../lib/stream/membership-reconciler");
@@ -1356,7 +1419,7 @@ describe("daily membership reconciler", () => {
 
 describe("a writer settles only the intent generation it wrote", () => {
   const writtenGenerations = () =>
-    mockRevocationPrisma.streamRevocationRetry.createMany.mock.calls.map(
+    mockRevocationPrisma.streamRevocationOutbox.createMany.mock.calls.map(
       ([args]) =>
         (args as { data: { kind: string; nextRetryAt: Date }[] }).data[0],
     );
@@ -1368,7 +1431,7 @@ describe("a writer settles only the intent generation it wrote", () => {
     await revokeEndedSeatAccess("appt-1", ["attendee-1"]);
 
     const [written] = writtenGenerations();
-    const rearm = mockRevocationPrisma.streamRevocationRetry.updateMany.mock
+    const rearm = mockRevocationPrisma.streamRevocationOutbox.updateMany.mock
       .calls[0][0] as { data: { nextRetryAt: Date } };
     expect(rearm.data.nextRetryAt).toBe(written.nextRetryAt);
     expect(settledCalls()).toEqual([
@@ -1382,7 +1445,7 @@ describe("a writer settles only the intent generation it wrote", () => {
   });
 
   it("settles nothing when its own persist failed, so another writer's row stays owed", async () => {
-    mockRevocationPrisma.streamRevocationRetry.createMany.mockRejectedValueOnce(
+    mockRevocationPrisma.streamRevocationOutbox.createMany.mockRejectedValueOnce(
       new Error("db down"),
     );
     const { revokeEndedSeatAccess } =
@@ -1403,7 +1466,7 @@ describe("a writer settles only the intent generation it wrote", () => {
           webinar: null,
           class: null,
           consultation: { status: "SCHEDULED" },
-          subscription: null,
+          mentorship: null,
           trial: null,
         },
       },
@@ -1438,7 +1501,7 @@ describe("a writer settles only the intent generation it wrote", () => {
         webinar: null,
         class: null,
         consultation: { status: "SCHEDULED" },
-        subscription: null,
+        mentorship: null,
         trial: null,
       },
     });
@@ -1474,7 +1537,7 @@ describe("a writer settles only the intent generation it wrote", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           erasureRequestId: null,
-          status: { in: ["PENDING", "FAILED"] },
+          status: { in: ["PENDING", "RETRY", "IN_FLIGHT"] },
           nextRetryAt: seatRow?.nextRetryAt,
           OR: [
             { planId: "appt-1", userId: "client-1" },
@@ -1502,7 +1565,7 @@ describe("Stream keys missing or refused", () => {
     await revokeEndedSeatAccess("appt-1", ["attendee-2"]);
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).toHaveBeenCalledTimes(2);
     expect(mockRemoveMembers).not.toHaveBeenCalled();
     expect(mockRevocationUpdateCallMembers).not.toHaveBeenCalled();
@@ -1574,7 +1637,7 @@ describe("Stream keys missing or refused", () => {
           webinar: null,
           class: null,
           consultation: { status: "SCHEDULED" },
-          subscription: null,
+          mentorship: null,
           trial: null,
         },
       },
@@ -1586,7 +1649,7 @@ describe("Stream keys missing or refused", () => {
     await revokeRefundedSeatAccess(refundIntent);
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany.mock.calls.map(
+      mockRevocationPrisma.streamRevocationOutbox.createMany.mock.calls.map(
         ([args]) => (args as { data: { kind: string }[] }).data[0].kind,
       ),
     ).toEqual(["REFUND_ACCESS_REVOKE", "SEAT_ACCESS_REVOKE"]);

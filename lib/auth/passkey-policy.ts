@@ -1,7 +1,7 @@
 import type { GenericEndpointContext } from "better-auth";
 import { APIError, getSessionFromCtx } from "better-auth/api";
 import type { PasskeyOptions } from "@better-auth/passkey";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { authUserFields } from "@/lib/auth/step-up";
 
 const PASSKEY_OPERATORS_ONLY = {
@@ -19,7 +19,7 @@ function isEnrolledOperator(user: unknown): boolean {
   const parsed = authUserFields.safeParse(user);
   return (
     parsed.success &&
-    isOperatorRole(parsed.data.role) &&
+    isBackofficeRole(parsed.data.role) &&
     parsed.data.twoFactorEnabled === true
   );
 }

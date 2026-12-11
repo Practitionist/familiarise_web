@@ -34,11 +34,11 @@ jest.mock("@/lib/prisma", () => {
       findMany: () => Promise.resolve([]),
       groupBy: () => Promise.resolve([]),
     },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: () => Promise.resolve({ userId: "u-l" }),
     },
     consultation: { findMany: (a: Row) => mockFind("consultation")(a) },
-    subscription: { findMany: (a: Row) => mockFind("subscription")(a) },
+    mentorship: { findMany: (a: Row) => mockFind("subscription")(a) },
     webinar: { findMany: (a: Row) => mockFind("webinar")(a) },
     class: { findMany: (a: Row) => mockFind("class")(a) },
     trial: { findMany: (a: Row) => mockFind("trial")(a) },
@@ -81,7 +81,7 @@ async function expertVm(status: string, pay: Pay, moving = false) {
   const { consultation, appointment } = storedConsultation(status, pay, moving);
   mockRows.appointment = [{ ...appointment, consultation }];
   const page = await readConsultantAppointmentsPage({
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     scope: { kind: "personal" },
     now: NOW,
   } as Parameters<typeof readConsultantAppointmentsPage>[0]);
@@ -130,7 +130,8 @@ describe("a pay-first 1:1 reads the same word through each list's real reader", 
 
   it("a paid plan waiting for its times is Confirmed and waits on the expert, never a Pay task", async () => {
     const { vms } = await learnerVms(() => {
-      const { subscription, appointment } = storedPaidPlanAwaitingTimes();
+      const { mentorship: subscription, appointment } =
+        storedPaidPlanAwaitingTimes();
       mockRows.subscription = [{ ...subscription, appointment }];
     });
     expect(appointmentStatusChip(vms[0], "consultee").label).toBe("Confirmed");
@@ -209,8 +210,11 @@ describe("a learner's webinar seat follows its own payment, on the list and on H
 
 describe("the organisation list reads settled payments and open moves", () => {
   it("a paid plan waiting for its times reads Confirmed", async () => {
-    const { subscription, appointment } = storedPaidPlanAwaitingTimes();
-    expect(await orgRow({ ...appointment, subscription })).toBe("Confirmed");
+    const { mentorship: subscription, appointment } =
+      storedPaidPlanAwaitingTimes();
+    expect(await orgRow({ ...appointment, mentorship: subscription })).toBe(
+      "Confirmed",
+    );
   });
 
   it("a booking with an open move reads Being moved", async () => {
@@ -336,7 +340,7 @@ describe("sweep: the viewer's own facts before the host's or the clock's shortcu
     const { consultation, appointment } = storedConsultation("PENDING", "live");
     const expired = {
       ...appointment,
-      payment: [{ ...payment("live"), expiresAt: later(-60_000) }],
+      payments: [{ ...payment("live"), expiresAt: later(-60_000) }],
     };
     mockRows.appointment = [{ ...expired, consultation }];
     const { appointments } = await getStaffAppointments({
@@ -380,7 +384,7 @@ describe("a move past its deadline reads as the original on every list, before a
       { ...lapsed.appointment, consultation: lapsed.consultation },
     ];
     const page = await readConsultantAppointmentsPage({
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       scope: { kind: "personal" },
       now: NOW,
     } as Parameters<typeof readConsultantAppointmentsPage>[0]);

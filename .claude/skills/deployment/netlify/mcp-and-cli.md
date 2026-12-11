@@ -102,6 +102,8 @@ Environment values are per context. `netlify env:set NAME value --context produc
 
 A value held in the context `all` (for example `EMAIL_ALLOWLIST`) cannot be changed through the MCP `setEnvVarValue` path: it answers 422. Send a full PUT with `netlify api updateEnvVar` instead.
 
+`netlify env:set` without `--context` writes every context, so a per-context value means rewriting the variable per context, `--context production` first with production's value kept. `--context branch:<name>` gives one branch its own value, and a build hook builds a branch that is not in the allowed list. List every context afterwards with `env:list`. Detail: `docs/prisma/09-cutover-lessons.md`, lesson 6.
+
 DNS for `familiarisenow.com` lives in the Netlify zone (`netlify api getDnsRecords`, `createDnsRecord`, `deleteDnsRecord`); the inventory is `docs/deployment/README.md` under "Domains and DNS records". GoDaddy holds only the registration, and no GoDaddy API key exists.
 
 `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` need the same per-context split (#1822): every `deploy-preview` and `branch-deploy` build shared production's single Upstash database until the vendor's 500k-command free-tier cap was hit twice in September 2026, once from production traffic alone and once with preview traffic riding along. The fix is the same `netlify env:set --context deploy-preview` / `--context branch-deploy` pattern as the Novu cutover above, pointed at a second Upstash database (its own free tier), leaving `--context production` on the paid database after the owner's pay-as-you-go upgrade.

@@ -148,7 +148,7 @@ A few additional surfaces are not in the org-scoped tree:
   `Settings`: both collided head-on with the per-org dashboard's entries of the
   same name, and an operator moving between the two layers had no way to tell
   which one they were looking at.
-  - `/home` — "Overview". Cross-org stats row + grid of orgs you OWN (showing live `walletBalance`, low-wallet warning, dunning suspension, or pending verification badges) + "+ New organization" CTA. Organisations that are not active sit in the same collapsed "Not active" group as on Spend.
+  - `/home` — "Overview". Cross-org stats row + grid of orgs you OWN (showing live `walletBalancePaise`, low-wallet warning, dunning suspension, or pending verification badges) + "+ New organization" CTA. Organisations that are not active sit in the same collapsed "Not active" group as on Spend.
   - `/activity` — cross-org audit feed aggregating `OrgAuditLog` rows
     across all owned orgs with `<FilterBar>` organization and category filters (including `WEBHOOK`). Cursor-paginated. Distinct from per-org
     `/audit` which scopes to one org and supports rich filters.
@@ -421,7 +421,7 @@ The sidebar is built by `buildOrganizationNav` in
 `lib/dashboard/nav/organization.ts` (mounted by `OrgDashboardShell` in
 `app/dashboard/organization/[orgId]/OrgDashboardShell.tsx`) from the org's
 `canSponsor` / `canHost` flags, the member's consultant profile and their
-`MemberRole` checked against the permission matrix, which reads the same
+`OrgRole` checked against the permission matrix, which reads the same
 `lib/auth/org-permissions.ts` keys as the API routes. The same file owns
 `ORGANIZATION_PAGE_LABELS`, so the sidebar label, the page header and the
 breadcrumb for a route share one name: Overview, Booking requests,
@@ -442,7 +442,7 @@ for a user without an active/suspended membership (such as
 `/dashboard/organization/[orgId]/page.tsx` or the invitations dialog),
 it resolves the destination through `resolvePersonalDashboardHref` in
 `lib/labels/personal-dashboard.ts` (`orgWorkspaceProfile →
-consultantProfile → consulteeProfile`). Do not inline a ternary.
+consultantProfile → learnerProfile`). Do not inline a ternary.
 
 ## Invitations dialog polish
 

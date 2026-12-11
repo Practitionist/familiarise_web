@@ -46,9 +46,9 @@ async function seedHeldPayment(
   const plan = await prisma.classPlan.create({
     data: {
       title: `Database tier class ${randomUUID().slice(0, 8)}`,
-      price: BigInt(PRICE),
+      pricePaise: BigInt(PRICE),
       totalSessions: 4,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const cls = await prisma.class.create({
@@ -59,9 +59,9 @@ async function seedHeldPayment(
   });
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(PRICE),
-      originalAmount: BigInt(PRICE),
-      paymentMethod: "card",
+      amountPaise: BigInt(PRICE),
+      originalAmountPaise: BigInt(PRICE),
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -76,16 +76,16 @@ async function seedHeldPayment(
       refundOwedAt: new Date(),
     },
   });
-  const consultantEarning = await prisma.consultantEarnings.create({
+  const consultantEarning = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(PRICE),
+      grossAmountPaise: BigInt(PRICE),
       platformFeePaise: BigInt(20_000),
-      consultantSharePaise: BigInt(70_000),
+      expertSharePaise: BigInt(70_000),
       cycleOrdinal: 0,
       status: earnings,
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   const orgEarning = await prisma.organizationEarnings.create({
@@ -95,9 +95,9 @@ async function seedHeldPayment(
       grossAmountPaise: BigInt(PRICE),
       platformFeePaise: BigInt(20_000),
       orgSharePaise: BigInt(10_000),
-      consultantSharePaise: BigInt(70_000),
+      expertSharePaise: BigInt(70_000),
       status: earnings,
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   return {
@@ -147,7 +147,7 @@ const activeHolds = (sourceRef: string) =>
   prisma.earningsHold.count({ where: { sourceRef, releasedAt: null } });
 
 async function statusOf(s: Seeded) {
-  const consultant = await prisma.consultantEarnings.findUniqueOrThrow({
+  const consultant = await prisma.expertEarnings.findUniqueOrThrow({
     where: { id: s.consultantEarningId },
     select: { status: true },
   });
@@ -198,14 +198,14 @@ describe("a door whose refund another door's owed refund holds", () => {
       select: {
         reason: true,
         releasedAt: true,
-        consultantEarningsId: true,
+        expertEarningsId: true,
         organizationEarningsId: true,
       },
     });
     expect(holds).toHaveLength(2);
     expect(holds.every((h) => h.reason === "OPERATOR")).toBe(true);
     expect(holds.every((h) => h.releasedAt === null)).toBe(true);
-    const consultant = await prisma.consultantEarnings.findUniqueOrThrow({
+    const consultant = await prisma.expertEarnings.findUniqueOrThrow({
       where: { id: s.consultantEarningId },
       select: { status: true },
     });
@@ -424,7 +424,7 @@ describe("a door whose refund another door's owed refund holds", () => {
       httpStatus: 409,
     });
 
-    const consultant = await prisma.consultantEarnings.findUniqueOrThrow({
+    const consultant = await prisma.expertEarnings.findUniqueOrThrow({
       where: { id: s.consultantEarningId },
       select: { status: true, preHoldStatus: true },
     });

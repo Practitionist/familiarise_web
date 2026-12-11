@@ -14,7 +14,7 @@ import { useSetBreadcrumbLabel } from "@/components/dashboard/breadcrumb-overrid
  * The consultant half of the reschedule page.
  *
  * It exists because the consultant's appointments surface used to mount the
- * CONSULTEE's dialog. Sending it to the consultee route instead would 403 on
+ * LEARNER's dialog. Sending it to the consultee route instead would 403 on
  * that route's `requirePersonalProfileAccess("consultee", …)`, so retiring the
  * dialog without this would leave consultants unable to reschedule at all.
  */

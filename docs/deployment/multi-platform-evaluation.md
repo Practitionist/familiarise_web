@@ -102,7 +102,7 @@ The scorecard ranks places to run the web tier. Hosted job services were also me
 | Trigger.dev Cloud `us-east-1`          |                                            about 185 ms |
 | Trigger.dev Cloud `us-west-2`          |                                            about 232 ms |
 
-Trigger.dev offered no Asian region to the account tested. Inngest runs no compute: it calls a route we host. A Vercel `bom1` function measured 1.0–2.1 ms. See [Background-job runtime options](../maintenance/14-background-job-runtime-options.md) for the method, the diagrams and the static-IP check, and [the experiment index](../maintenance/experiments/2026-10-31-job-runtime/README.md) for the raw reports.
+Trigger.dev offered no Asian region to the account tested. Inngest runs no compute: it calls a route we host. A Vercel `bom1` function measured 1.0–2.1 ms. See [Background-job runtime options](../jobs/06-background-job-runtime-options.md) for the method, the diagrams and the static-IP check, and [the experiment index](../jobs/experiments/2026-10-31-job-runtime/README.md) for the raw reports.
 
 ---
 

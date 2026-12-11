@@ -22,6 +22,7 @@
 import prisma from "@/lib/prisma";
 import type { Tx } from "@/lib/prisma";
 import { PaymentStatus, Prisma } from "@prisma/client";
+import { capturedInstrument } from "@/lib/payments/webhooks/gateway-instrument";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
@@ -43,7 +44,6 @@ import {
   autoRefundPendingDescription,
   unreturnedCaptureWhere,
 } from "@/lib/payments/webhooks/auto-refund-marker";
-import { prorate } from "@/lib/payments/utils/money";
 
 type OverageTxOutcome =
   | { kind: "settled"; sideId: string }
@@ -105,6 +105,7 @@ async function checkFastPathSettledOverage(
   paymentIntentId: string,
   capturedPaise?: number,
   gatewayPaymentId?: string,
+  method?: string,
 ): Promise<boolean> {
   if (!prisma.payment?.findUnique) return false;
   const existingSide = await prisma.payment.findUnique({
@@ -112,7 +113,7 @@ async function checkFastPathSettledOverage(
     select: {
       id: true,
       paymentStatus: true,
-      amount: true,
+      amountPaise: true,
       gatewayPaymentId: true,
       overageEvents: { select: { chargeStatus: true } },
     },
@@ -120,7 +121,8 @@ async function checkFastPathSettledOverage(
   if (
     !existingSide ||
     existingSide.paymentStatus !== PaymentStatus.SUCCEEDED ||
-    (capturedPaise !== undefined && capturedPaise !== existingSide.amount) ||
+    (capturedPaise !== undefined &&
+      capturedPaise !== existingSide.amountPaise) ||
     !overageCharged(existingSide.overageEvents)
   ) {
     return false;
@@ -128,7 +130,7 @@ async function checkFastPathSettledOverage(
   if (gatewayPaymentId && !existingSide.gatewayPaymentId) {
     await prisma.payment.updateMany({
       where: { id: existingSide.id, gatewayPaymentId: null },
-      data: { gatewayPaymentId },
+      data: { gatewayPaymentId, ...capturedInstrument(method) },
     });
   }
   return true;
@@ -143,6 +145,7 @@ async function resolveInvoicedBaseAfterRecarve(
   basePaise: number;
   invoiceId: string;
   overageEventId: string;
+  supplyPaymentId: string;
 } | null> {
   const recarve = await recarveOverageBase(tx, { sidePaymentId: sideId });
   if (recarve !== "invoiced") return null;
@@ -155,18 +158,19 @@ async function resolveInvoicedBaseAfterRecarve(
       payment: {
         select: {
           parentPayment: {
-            select: { billableToOrgInvoiceId: true },
+            select: { id: true, billableToOrgInvoiceId: true },
           },
         },
       },
     },
   });
-  const invoiceId = ctx?.payment?.parentPayment?.billableToOrgInvoiceId;
-  if (ctx && invoiceId && ctx.basePaise > 0) {
+  const parent = ctx?.payment?.parentPayment;
+  if (ctx && parent?.billableToOrgInvoiceId && ctx.basePaise > 0) {
     return {
       basePaise: ctx.basePaise,
-      invoiceId,
+      invoiceId: parent.billableToOrgInvoiceId,
       overageEventId: ctx.id,
+      supplyPaymentId: parent.id,
     };
   }
   await recordSystemErrorSafe({
@@ -182,15 +186,18 @@ async function resolveInvoicedBaseAfterRecarve(
 
 async function postOverageMemberLedgerEntries(
   tx: Tx,
-  side: { id: string; amount: number; taxAmount: number },
+  side: { id: string; amountPaise: number; taxAmountPaise: number },
 ): Promise<void> {
-  if (side.amount <= 0) return;
-  const taxPaise = Math.min(side.taxAmount, side.amount);
+  if (side.amountPaise <= 0) return;
+  const taxPaise = Math.min(side.taxAmountPaise, side.amountPaise);
   const event = await tx.overageEvent.findFirst({
     where: { paymentId: side.id },
     select: { basePaise: true },
   });
-  const basePaise = Math.min(event?.basePaise ?? 0, side.amount - taxPaise);
+  const basePaise = Math.min(
+    event?.basePaise ?? 0,
+    side.amountPaise - taxPaise,
+  );
   const credits: Posting[] = [
     {
       account: { kind: "DISCOUNT" },
@@ -200,7 +207,7 @@ async function postOverageMemberLedgerEntries(
     {
       account: { kind: "PLATFORM_FEE" },
       direction: "CREDIT",
-      amountPaise: side.amount - taxPaise - basePaise,
+      amountPaise: side.amountPaise - taxPaise - basePaise,
     },
     {
       account: { kind: "GST_PAYABLE" },
@@ -216,7 +223,7 @@ async function postOverageMemberLedgerEntries(
       {
         account: gatewayCashAccount(),
         direction: "DEBIT",
-        amountPaise: side.amount,
+        amountPaise: side.amountPaise,
       },
       ...credits.filter((c) => c.amountPaise > 0),
     ],
@@ -228,20 +235,24 @@ async function settleOverageSidePaymentInTx(
   paymentIntentId: string,
   capturedPaise: number | undefined,
   gatewayPaymentId?: string,
+  method?: string,
 ): Promise<OverageTxOutcome> {
   const side = await tx.payment.findUnique({
     where: { paymentIntent: paymentIntentId },
     select: {
       id: true,
-      amount: true,
-      taxAmount: true,
+      amountPaise: true,
+      taxAmountPaise: true,
       organizationId: true,
       paymentStatus: true,
       parentPaymentId: true,
     },
   });
   if (!side || capturedPaise === undefined) return null;
-  const capturedGatewayId = gatewayPaymentId ? { gatewayPaymentId } : {};
+  const capturedGatewayId = {
+    ...(gatewayPaymentId ? { gatewayPaymentId } : {}),
+    ...capturedInstrument(method),
+  };
 
   // A parentless EXPIRED row is the tombstone of a replaced order: park the capture and auto-refund it.
   if (!side.parentPaymentId) {
@@ -278,7 +289,7 @@ async function settleOverageSidePaymentInTx(
     }
     return null;
   }
-  if (capturedPaise !== side.amount) {
+  if (capturedPaise !== side.amountPaise) {
     const stamped = await tx.payment.updateMany({
       where: {
         id: side.id,
@@ -290,7 +301,7 @@ async function settleOverageSidePaymentInTx(
         paymentStatus: PaymentStatus.SUCCEEDED,
         ...capturedGatewayId,
         description: autoRefundPendingDescription(
-          `capture amount ${capturedPaise}p != expected ${side.amount}p`,
+          `capture amount ${capturedPaise}p != expected ${side.amountPaise}p`,
         ),
       },
     });
@@ -341,7 +352,7 @@ async function settleOverageSidePaymentInTx(
       data: {
         paymentId: side.id,
         source: "CARD",
-        amountPaise: side.amount,
+        amountPaise: side.amountPaise,
         sourceRef: paymentIntentId,
       },
     });
@@ -352,6 +363,7 @@ async function settleOverageSidePaymentInTx(
     basePaise: number;
     invoiceId: string;
     overageEventId: string;
+    supplyPaymentId: string;
   } | null = null;
   let moved = await transitionOverage(
     tx,
@@ -418,12 +430,15 @@ export async function handleOverageMemberSuccess(
   paymentIntentId: string,
   capturedPaise?: number,
   gatewayPaymentId?: string,
+  /** Razorpay's `method` for the capture; absent, the side payment keeps its own. */
+  method?: string,
 ): Promise<void> {
   if (
     await checkFastPathSettledOverage(
       paymentIntentId,
       capturedPaise,
       gatewayPaymentId,
+      method,
     )
   ) {
     return;
@@ -437,6 +452,7 @@ export async function handleOverageMemberSuccess(
           paymentIntentId,
           capturedPaise,
           gatewayPaymentId,
+          method,
         ),
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -480,6 +496,7 @@ async function neutraliseInvoicedOverageBase(
     basePaise: number;
     invoiceId: string;
     overageEventId: string;
+    supplyPaymentId: string;
   },
 ): Promise<void> {
   const {
@@ -489,11 +506,32 @@ async function neutraliseInvoicedOverageBase(
     basePaise,
     invoiceId,
     overageEventId,
+    supplyPaymentId,
   } = args;
   const key = `overage-recarve-invoice:${sidePaymentId}`;
 
-  // The org was already invoiced the base, so the member's base pays down its receivable.
-  if (organizationId) {
+  const invoice = await tx.organizationInvoice.findUnique({
+    where: { id: invoiceId },
+    select: { invoiceNumber: true },
+  });
+
+  const {
+    creditNoteId,
+    totalPaise: creditedPaise = 0,
+    outcome,
+  } = await mintInvoiceRefundCreditNote(tx, {
+    invoiceId,
+    overageEventId,
+    supplyPaymentId,
+    untaxedPaise: basePaise,
+    reason:
+      `Overage base for side-payment ${sidePaymentId} was paid ` +
+      `directly by the member; credit it back against invoice ` +
+      `${invoice?.invoiceNumber ?? invoiceId}`,
+  });
+
+  // The member's base pays down the receivable by exactly what the note takes off the invoice.
+  if (organizationId && creditedPaise > 0) {
     await postLedgerTxn(tx, {
       idempotencyKey: key,
       kind: "OVERAGE_MEMBER",
@@ -504,45 +542,16 @@ async function neutraliseInvoicedOverageBase(
         {
           account: { kind: "DISCOUNT" },
           direction: "DEBIT",
-          amountPaise: basePaise,
+          amountPaise: creditedPaise,
         },
         {
           account: { kind: "ORG_RECEIVABLE", organizationId },
           direction: "CREDIT",
-          amountPaise: basePaise,
+          amountPaise: creditedPaise,
         },
       ],
     });
   }
-
-  const invoice = await tx.organizationInvoice.findUnique({
-    where: { id: invoiceId },
-    select: {
-      invoiceNumber: true,
-      subtotalPaise: true,
-      igstPaise: true,
-      cgstPaise: true,
-      sgstPaise: true,
-    },
-  });
-  const taxPaise = invoice
-    ? invoice.igstPaise + invoice.cgstPaise + invoice.sgstPaise
-    : 0;
-  const grossBasePaise =
-    invoice && invoice.subtotalPaise > 0
-      ? basePaise + prorate(basePaise, taxPaise, invoice.subtotalPaise, "round")
-      : basePaise;
-
-  const { creditNoteId, outcome } = await mintInvoiceRefundCreditNote(tx, {
-    invoiceId,
-    overageEventId,
-    amountPaise: grossBasePaise,
-    exactSubtotalPaise: basePaise,
-    reason:
-      `Overage base for side-payment ${sidePaymentId} was paid ` +
-      `directly by the member; credit it back against invoice ` +
-      `${invoice?.invoiceNumber ?? invoiceId}`,
-  });
 
   if (creditNoteId) {
     await tx.organizationInvoice.updateMany({
@@ -558,14 +567,14 @@ async function neutraliseInvoicedOverageBase(
       : "NO credit note (invoice not issued / not found) — manual billing adjustment still needed";
   const summary =
     `Late capture of overage side-payment ${sidePaymentId} after its ` +
-    `parent was invoiced — base ${basePaise}p moved onto ORG_RECEIVABLE by ` +
+    `parent was invoiced — ${creditedPaise}p of its ${basePaise}p base moved onto ORG_RECEIVABLE by ` +
     `reversal ${key} and credited back on the invoice by ${creditNoteLabel}`;
   const context = {
     sidePaymentId,
     paymentIntentId,
     invoiceId,
     basePaise,
-    grossBasePaise,
+    creditedPaise,
     creditNoteId,
     creditNoteOutcome: outcome ?? null,
     ledgerReversalKey: key,

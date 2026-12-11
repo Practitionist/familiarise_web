@@ -14,7 +14,7 @@
 
 import { readdirSync, readFileSync, statSync } from "fs";
 import { join, relative } from "path";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 
 import { ORG_PERMISSIONS, type OrgSurface } from "@/lib/auth/org-permissions";
 
@@ -108,17 +108,16 @@ describe("every org route reads the matrix (#1851)", () => {
 });
 
 describe("the retired rank gates keep their resolved roles (#1851)", () => {
-  const RANK: Record<MemberRole, number> = {
+  const RANK: Record<OrgRole, number> = {
     OWNER: 100,
     MAINTAINER: 80,
     BILLING_ADMIN: 70,
     MANAGER: 60,
-    EXPERT: 40,
     SUPPORT: 30,
-    LEARNER: 20,
+    MEMBER: 10,
   };
-  const ALL = Object.keys(RANK) as MemberRole[];
-  const floor = (min: MemberRole) =>
+  const ALL = Object.keys(RANK) as OrgRole[];
+  const floor = (min: OrgRole) =>
     ALL.filter((r) => RANK[r] >= RANK[min]).sort();
   const ownerOrBillingAdmin = ["BILLING_ADMIN", "OWNER"];
 

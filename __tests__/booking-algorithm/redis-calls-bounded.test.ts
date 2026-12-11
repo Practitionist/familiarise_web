@@ -40,7 +40,7 @@ const hang = () => new Promise<never>(() => undefined);
 const CALL_BOUND_MS = 1_500;
 const WINDOW = [
   {
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     startsAt: "2027-03-01T10:00:00.000Z",
     endsAt: "2027-03-01T10:30:00.000Z",
   },

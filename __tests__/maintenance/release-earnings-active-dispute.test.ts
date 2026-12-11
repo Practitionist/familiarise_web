@@ -32,16 +32,16 @@ import {
 const dispute: Row = { status: "NEEDS_RESPONSE" };
 const payment: Row = {
   id: "pay_1",
-  amount: 100_000,
+  amountPaise: 100_000,
   organizationId: "org_sponsor",
   appointmentId: null,
   refunds: [],
   refundOwedKey: null,
   disputes: [dispute],
 };
-const consultantEarnings = prisma.consultantEarnings as unknown as Table;
+const expertEarnings = prisma.expertEarnings as unknown as Table;
 const organizationEarnings = prisma.organizationEarnings as unknown as Table;
-const tables = { consultantEarnings, organizationEarnings };
+const tables = { expertEarnings, organizationEarnings };
 
 beforeEach(() => {
   dispute.status = "NEEDS_RESPONSE";
@@ -59,7 +59,7 @@ it("holds both arms past their hold while the dispute is active, releases them o
     releasedCount: 0,
     organizationEarningsReleased: 0,
   });
-  expect(consultantEarnings.rows[0].status).toBe("PENDING");
+  expect(expertEarnings.rows[0].status).toBe("PENDING");
   expect(organizationEarnings.rows[0].status).toBe("PENDING");
 
   dispute.status = "WON";
@@ -73,15 +73,15 @@ it("the claim restates the dispute gate", async () => {
   seedEarnings(tables, "PENDING", payment);
   // The cohort read saw no dispute; one opened before the claim.
   dispute.status = "WON";
-  consultantEarnings.findMany.mockImplementationOnce(async () => {
+  expertEarnings.findMany.mockImplementationOnce(async () => {
     dispute.status = "NEEDS_RESPONSE";
-    return [{ ...consultantEarnings.rows[0] }];
+    return [{ ...expertEarnings.rows[0] }];
   });
 
   const out = await releaseEarningsFromHold();
 
   expect(out.releasedCount).toBe(0);
-  expect(consultantEarnings.rows[0].status).toBe("PENDING");
+  expect(expertEarnings.rows[0].status).toBe("PENDING");
 });
 
 it("a sponsor's trust-park release parks a disputed payment's matured rows as PENDING, not READY", async () => {

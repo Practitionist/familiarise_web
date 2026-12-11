@@ -6,9 +6,10 @@
  * gateway-CAPTURED top-up reverts to PENDING and the gateway won't resend. Before
  * #785 the abandoned-cleanup cron then hard-deleted it, losing the org's money.
  *
- * confirmTopUp now stamps `capturedAt` + `providerPaymentId` OUTSIDE the tx, so a
+ * confirmTopUp now stamps `capturedAt` + `gatewayPaymentId` OUTSIDE the tx, so a
  * captured-but-uncredited top-up keeps those even after a rollback. This job finds
- * those rows and re-runs the (idempotent) confirm to land the credit.
+ * those rows and re-runs the (idempotent) confirm to land the credit. A late capture
+ * owed back to the card is one of those rows until its refund has gone through.
  */
 import type { Prisma } from "@prisma/client";
 import prisma, { type PrismaLike } from "@/lib/prisma";
@@ -42,7 +43,7 @@ function orphanedTopupCaptureWhere(
   return {
     // FAILED is an abandoned row whose order captured late.
     status: { in: ["PENDING", "FAILED"] },
-    providerPaymentId: { not: null },
+    gatewayPaymentId: { not: null },
     capturedAt: { lt: captureBefore, gte: tooOld },
   };
 }
@@ -72,12 +73,13 @@ export async function sweepOrphanedTopupCaptures(
   return withCronLock(
     "sweep-orphaned-topup-captures",
     { failMode: "closed" },
-    () => sweepOrphanedTopupCapturesUnlocked(opts),
+    ({ signal }) => sweepOrphanedTopupCapturesUnlocked(opts, signal),
   );
 }
 
 async function sweepOrphanedTopupCapturesUnlocked(
-  opts: TopupCaptureSweepOptions = {},
+  opts: TopupCaptureSweepOptions,
+  signal: AbortSignal,
 ): Promise<TopupCaptureSweepResult> {
   const graceMinutes = opts.graceMinutes ?? DEFAULT_GRACE_MINUTES;
   const maxAgeHours = opts.maxAgeHours ?? DEFAULT_MAX_AGE_HOURS;
@@ -86,14 +88,14 @@ async function sweepOrphanedTopupCapturesUnlocked(
   const captureBefore = new Date(now - graceMinutes * 60_000);
   const tooOld = new Date(now - maxAgeHours * 3_600_000);
 
-  // Captured (capturedAt + providerPaymentId set outside the tx) but not
+  // Captured (capturedAt + gatewayPaymentId set outside the tx) but not
   // CONFIRMED ⇒ the confirm/ledger post rolled back. `lt/gte` on capturedAt also
   // excludes null (null never satisfies a comparison in Postgres).
   const orphans = await prisma.walletTopUp.findMany({
     where: orphanedTopupCaptureWhere(captureBefore, tooOld),
     select: {
-      providerOrderId: true,
-      providerPaymentId: true,
+      clientIdempotencyKey: true,
+      gatewayPaymentId: true,
       amountPaise: true,
     },
     orderBy: { capturedAt: "asc" },
@@ -105,21 +107,27 @@ async function sweepOrphanedTopupCapturesUnlocked(
   let stillFailing = 0;
 
   for (const t of orphans) {
+    if (signal.aborted) break;
     try {
       const result = await confirmTopUp(prisma, {
-        providerOrderId: t.providerOrderId,
-        providerPaymentId: t.providerPaymentId!,
+        clientIdempotencyKey: t.clientIdempotencyKey,
+        gatewayPaymentId: t.gatewayPaymentId!,
         amountPaise: t.amountPaise,
       });
-      // confirmed=false ⇒ a concurrent path already CONFIRMED it (not stuck).
-      if (result.confirmed) {
+      // confirmed=false ⇒ a concurrent path already CONFIRMED it, or its card refund is still pending (not stuck).
+      if (result.lateCaptureRefund?.refundIssued === false) {
+        stillFailing++;
+        errors.push(
+          `${t.clientIdempotencyKey}: the late capture's card refund could not be sent`,
+        );
+      } else if (result.confirmed) {
         recredited++;
-        console.log(`✅ Re-credited captured top-up ${t.providerOrderId}`);
+        console.log(`✅ Re-credited captured top-up ${t.clientIdempotencyKey}`);
       }
     } catch (e) {
       stillFailing++;
       const msg = e instanceof Error ? e.message : String(e);
-      errors.push(`${t.providerOrderId}: ${msg}`);
+      errors.push(`${t.clientIdempotencyKey}: ${msg}`);
     }
   }
 
@@ -130,8 +138,4 @@ async function sweepOrphanedTopupCapturesUnlocked(
     stillFailing,
     errors,
   };
-}
-
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

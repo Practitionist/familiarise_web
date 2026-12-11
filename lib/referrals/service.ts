@@ -20,27 +20,25 @@ import type { ReferralRequestSignals } from "./signal-hash";
 // #780 — bare model types still say bigint; the extended client returns number
 export type ReferralCodeRow = Omit<
   ReferralCode,
-  "referrerReward" | "refereeReward" | "totalEarned" | "yearRewardPaise"
+  "totalEarnedPaise" | "yearRewardPaise"
 > & {
-  referrerReward: number | null;
-  refereeReward: number | null;
-  totalEarned: number;
+  totalEarnedPaise: number;
   yearRewardPaise: number;
 };
 export type ReferralRow = Omit<
   Referral,
-  "referrerRewardAmount" | "refereeRewardAmount"
+  "referrerRewardAmountPaise" | "refereeRewardAmountPaise"
 > & {
-  referrerRewardAmount: number | null;
-  refereeRewardAmount: number | null;
+  referrerRewardAmountPaise: number | null;
+  refereeRewardAmountPaise: number | null;
 };
 export type ReferralCreditRow = Omit<
   ReferralCredit,
-  "amount" | "usedAmount" | "remainingAmount"
+  "amountPaise" | "usedAmountPaise" | "remainingAmountPaise"
 > & {
-  amount: number;
-  usedAmount: number;
-  remainingAmount: number;
+  amountPaise: number;
+  usedAmountPaise: number;
+  remainingAmountPaise: number;
 };
 
 /**
@@ -224,7 +222,7 @@ export async function applyReferralCode(
             referralCodeId: referralCode.id,
             referredUserId: newUserId,
             status: "SIGNED_UP",
-            referrerRewardAmount: cfg.referrerRewardPaise,
+            referrerRewardAmountPaise: cfg.referrerRewardPaise,
             configVersion: cfg.version,
             ipHash: signals.ipHash,
             userAgent: signals.userAgent,
@@ -266,9 +264,8 @@ export function spendableCreditsWhere(
 ): PrismaNamespace.ReferralCreditWhereInput {
   return {
     userId,
-    currency: "INR",
     state: "VESTED",
-    remainingAmount: { gt: 0 },
+    remainingAmountPaise: { gt: 0 },
     OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
   };
 }
@@ -288,7 +285,10 @@ export async function getUserCredits(
     orderBy: { expiresAt: "asc" },
   });
 
-  const totalAvailable = credits.reduce((sum, c) => sum + c.remainingAmount, 0);
+  const totalAvailable = credits.reduce(
+    (sum, c) => sum + c.remainingAmountPaise,
+    0,
+  );
 
   return { totalAvailable, credits };
 }
@@ -309,15 +309,14 @@ export async function releasableHeldCreditsPaise(
       paymentId: { in: paymentIds },
       credit: {
         userId,
-        currency: "INR",
         state: "VESTED",
         reversedAt: null,
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
     },
-    _sum: { amount: true },
+    _sum: { amountPaise: true },
   });
-  return sumPaise(held._sum.amount);
+  return sumPaise(held._sum.amountPaise);
 }
 
 /**
@@ -378,19 +377,19 @@ export async function applyCreditsToPayment(
   for (const credit of credits) {
     if (remainingToPay <= 0) break;
 
-    const useAmount = Math.min(credit.remainingAmount, remainingToPay);
+    const useAmount = Math.min(credit.remainingAmountPaise, remainingToPay);
 
     const drawn = await tx.referralCredit.updateMany({
       where: {
         id: credit.id,
         state: "VESTED",
-        remainingAmount: { gte: useAmount },
+        remainingAmountPaise: { gte: useAmount },
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
       data: {
-        usedAmount: { increment: useAmount },
-        remainingAmount: { decrement: useAmount },
-        ...(credit.remainingAmount - useAmount === 0 && { usedAt: now }),
+        usedAmountPaise: { increment: useAmount },
+        remainingAmountPaise: { decrement: useAmount },
+        ...(credit.remainingAmountPaise - useAmount === 0 && { usedAt: now }),
       },
     });
     if (drawn.count !== 1) {
@@ -407,8 +406,8 @@ export async function applyCreditsToPayment(
       data: {
         creditId: credit.id,
         paymentId,
-        amount: useAmount,
-        originalAmount: useAmount,
+        amountPaise: useAmount,
+        originalAmountPaise: useAmount,
       },
     });
     firstUsageId ??= usage.id;
@@ -450,7 +449,6 @@ const restorableCredit = {
     state: true,
     vestedAt: true,
     userId: true,
-    currency: true,
     source: true,
     configVersion: true,
     reversedAt: true,
@@ -463,7 +461,6 @@ type RestorableCredit = Pick<
   | "state"
   | "vestedAt"
   | "userId"
-  | "currency"
   | "source"
   | "configVersion"
   | "reversedAt"
@@ -523,11 +520,11 @@ async function restoreUsageToCredit(
         id: creditId,
         state: credit.state,
         reversedAt: { not: null },
-        usedAmount: { gte: give },
+        usedAmountPaise: { gte: give },
       },
       data: {
-        usedAmount: { decrement: give },
-        remainingAmount: { increment: give },
+        usedAmountPaise: { decrement: give },
+        remainingAmountPaise: { increment: give },
       },
     });
     if (kept.count !== 1) throw restoreRaced(creditId);
@@ -535,19 +532,21 @@ async function restoreUsageToCredit(
   }
 
   if (credit.state === "EXPIRED") {
-    // The old row keeps its breakage and usage trail; amount and usedAmount shrink by what moved.
+    // The old row keeps its breakage and usage trail; amountPaise and usedAmountPaise shrink by what moved.
     const shrunk = await tx.referralCredit.updateMany({
-      where: { id: creditId, state: "EXPIRED", usedAmount: { gte: give } },
-      data: { amount: { decrement: give }, usedAmount: { decrement: give } },
+      where: { id: creditId, state: "EXPIRED", usedAmountPaise: { gte: give } },
+      data: {
+        amountPaise: { decrement: give },
+        usedAmountPaise: { decrement: give },
+      },
     });
     if (shrunk.count !== 1) throw restoreRaced(creditId);
     const fresh = await tx.referralCredit.create({
       data: {
         userId: credit.userId,
-        amount: give,
-        usedAmount: 0,
-        remainingAmount: give,
-        currency: credit.currency,
+        amountPaise: give,
+        usedAmountPaise: 0,
+        remainingAmountPaise: give,
         source: credit.source,
         state: "VESTED",
         vestedAt: credit.vestedAt ? now : null,
@@ -575,8 +574,8 @@ async function restoreUsageToCredit(
   const moved = await tx.referralCredit.updateMany({
     where: { id: creditId, state: credit.state, expiresAt: credit.expiresAt },
     data: {
-      usedAmount: { decrement: give },
-      remainingAmount: { increment: give },
+      usedAmountPaise: { decrement: give },
+      remainingAmountPaise: { increment: give },
       ...(input.fullyRestored && { usedAt: null }),
       ...(extend && { expiresAt: floor }),
     },
@@ -678,11 +677,11 @@ export async function reverseCreditsForPayment(
   const now = new Date();
 
   for (const usage of usageRecords) {
-    if (usage.amount <= 0) continue;
+    if (usage.amountPaise <= 0) continue;
 
     // A lapsed credit stays consumed on a buyer cancel; the usage row is kept.
     if (!restorable(usage.credit, sellerCaused, now)) {
-      skippedExpired += usage.amount;
+      skippedExpired += usage.amountPaise;
       continue;
     }
 
@@ -692,16 +691,17 @@ export async function reverseCreditsForPayment(
       // Cumulative proportional approach: compute how much should have been
       // restored in total by now, then subtract what was already restored.
       const cumulativeTarget = Math.round(
-        (usage.originalAmount * cumulativeRefunded) / originalPaymentAmount!,
+        (usage.originalAmountPaise * cumulativeRefunded) /
+          originalPaymentAmount!,
       );
-      const alreadyRestored = usage.restoredAmount;
+      const alreadyRestored = usage.restoredAmountPaise;
       restoreAmount = Math.min(
         cumulativeTarget - alreadyRestored,
-        usage.amount,
+        usage.amountPaise,
       );
     } else {
       // Full refund — restore everything remaining
-      restoreAmount = usage.amount;
+      restoreAmount = usage.amountPaise;
     }
 
     if (restoreAmount <= 0) continue;
@@ -711,25 +711,25 @@ export async function reverseCreditsForPayment(
       usageId: usage.id,
       creditId: usage.creditId,
       credit: usage.credit,
-      restoredBefore: usage.restoredAmount,
+      restoredBefore: usage.restoredAmountPaise,
       give: restoreAmount,
-      fullyRestored: restoreAmount >= usage.amount,
+      fullyRestored: restoreAmount >= usage.amountPaise,
       sellerCaused,
       now,
     });
 
-    if (restoreAmount >= usage.amount) {
+    if (restoreAmount >= usage.amountPaise) {
       // Full restore — remove the usage record
       await tx.referralCreditUsage.delete({
         where: { id: usage.id },
       });
     } else {
-      // Partial restore — reduce usage amount and track cumulative restored
+      // Partial restore — reduce the usage amountPaise and track cumulative restored
       await tx.referralCreditUsage.update({
         where: { id: usage.id },
         data: {
-          amount: { decrement: restoreAmount },
-          restoredAmount: { increment: restoreAmount },
+          amountPaise: { decrement: restoreAmount },
+          restoredAmountPaise: { increment: restoreAmount },
         },
       });
     }
@@ -773,28 +773,31 @@ export async function restoreCreditsForPaymentUpTo(
   let restored = 0;
   for (const usage of usages) {
     if (left <= 0) break;
-    if (usage.amount <= 0 || !restorable(usage.credit, sellerCaused, now)) {
+    if (
+      usage.amountPaise <= 0 ||
+      !restorable(usage.credit, sellerCaused, now)
+    ) {
       continue;
     }
-    const give = Math.min(left, usage.amount);
+    const give = Math.min(left, usage.amountPaise);
     await restoreUsageToCredit(tx, {
       paymentId,
       usageId: usage.id,
       creditId: usage.creditId,
       credit: usage.credit,
-      restoredBefore: usage.restoredAmount,
+      restoredBefore: usage.restoredAmountPaise,
       give,
-      fullyRestored: give >= usage.amount,
+      fullyRestored: give >= usage.amountPaise,
       sellerCaused,
       now,
     });
-    // Kept at amount 0, never deleted: Σ originalAmount is the seat's value
+    // Kept at amountPaise 0, never deleted: Σ originalAmountPaise is the seat's value
     // for every later partial return, so it must not shrink.
     await tx.referralCreditUsage.update({
       where: { id: usage.id },
       data: {
-        amount: { decrement: give },
-        restoredAmount: { increment: give },
+        amountPaise: { decrement: give },
+        restoredAmountPaise: { increment: give },
       },
     });
     left -= give;

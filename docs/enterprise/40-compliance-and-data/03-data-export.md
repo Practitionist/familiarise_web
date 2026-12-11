@@ -196,7 +196,7 @@ ownership. New attempts record their own owner before uploading. An ownerless
 stored URL is never a download fallback. Preserve owned artifacts on rollback
 and keep incompatible old writers from creating new unowned objects.
 
-The [worker recovery guide](../../maintenance/12-worker-recovery.md) contains the
+The [worker recovery guide](../../jobs/04-worker-recovery.md) contains the
 full failure matrix and operating gates. `/api/health/jobs` requires an owned
 successful export-core completion within 50 minutes in the current deployment
 environment. That does not measure oldest queued work, sufficient drain rate,

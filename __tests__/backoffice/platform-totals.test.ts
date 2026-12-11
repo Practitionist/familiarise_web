@@ -3,9 +3,8 @@
  */
 
 /**
- * The Metrics totals run the same reads the Analytics page ran: the same
- * models, `where`s and aggregates. The one change is "this month", which
- * starts at 00:00 IST on the first.
+ * The Metrics totals: experts and learners are counted from their profile
+ * rows, and "this month" starts at 00:00 IST on the first.
  */
 
 type Call = { model: string; method: string; args: unknown };
@@ -43,18 +42,19 @@ const monthStart = "2026-03-31T18:30:00.000Z";
 const expected: Array<[string, string, unknown, unknown]> = [
   ["user", "count", undefined, 120],
   ["user", "count", { where: { createdAt: { gte: monthStart } } }, 7],
-  ["user", "count", { where: { role: "CONSULTANT" } }, 30],
+  // Personas are counted from the profile rows, never from the role value.
+  ["expertProfile", "count", undefined, 30],
   [
-    "user",
+    "expertProfile",
     "count",
-    { where: { role: "CONSULTANT", onboardingCompleted: true } },
+    { where: { user: { onboardingCompleted: true } } },
     21,
   ],
-  ["user", "count", { where: { role: "CONSULTEE" } }, 80],
+  ["learnerProfile", "count", undefined, 80],
   [
-    "user",
+    "learnerProfile",
     "count",
-    { where: { role: "CONSULTEE", onboardingCompleted: true } },
+    { where: { user: { onboardingCompleted: true } } },
     64,
   ],
   ["user", "count", { where: { role: "STAFF" } }, 4],
@@ -77,17 +77,17 @@ const expected: Array<[string, string, unknown, unknown]> = [
   [
     "payment",
     "aggregate",
-    { _sum: { amount: true }, where: { paymentStatus: "SUCCEEDED" } },
-    { _sum: { amount: BigInt(12_345_600) } },
+    { _sum: { amountPaise: true }, where: { paymentStatus: "SUCCEEDED" } },
+    { _sum: { amountPaise: BigInt(12_345_600) } },
   ],
   [
     "payment",
     "aggregate",
     {
-      _sum: { amount: true },
+      _sum: { amountPaise: true },
       where: { paymentStatus: "SUCCEEDED", createdAt: { gte: monthStart } },
     },
-    { _sum: { amount: 99_900 } },
+    { _sum: { amountPaise: 99_900 } },
   ],
   [
     "refund",

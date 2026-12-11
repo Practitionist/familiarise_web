@@ -38,11 +38,15 @@ it("writes SUCCEEDED only from the status the capture read", async () => {
   const row = await settleOrderPayment(
     tx,
     { id: "pay-1", paymentStatus: "PENDING" },
-    { amount: 49_900, description: "sale" },
+    { amountPaise: 49_900, description: "sale" },
   );
   expect(updateMany).toHaveBeenCalledWith({
     where: { id: "pay-1", paymentStatus: "PENDING" },
-    data: { amount: 49_900, description: "sale", paymentStatus: "SUCCEEDED" },
+    data: {
+      amountPaise: 49_900,
+      description: "sale",
+      paymentStatus: "SUCCEEDED",
+    },
   });
   expect(row).toMatchObject({ id: "pay-1", paymentStatus: "SUCCEEDED" });
 });

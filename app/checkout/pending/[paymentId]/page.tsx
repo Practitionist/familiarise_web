@@ -29,8 +29,8 @@ export default async function PendingCheckoutPage({
 
   if (pending.status === "SUCCEEDED") {
     redirect(
-      pending.consulteeProfileId
-        ? `/dashboard/consultee/${pending.consulteeProfileId}/payments/${pending.paymentId}`
+      pending.learnerProfileId
+        ? `/dashboard/consultee/${pending.learnerProfileId}/payments/${pending.paymentId}`
         : "/dashboard",
     );
   }

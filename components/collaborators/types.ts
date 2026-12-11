@@ -63,7 +63,7 @@ export interface TeamMember {
   revenueShareBps: number | null;
   /** When a pending invitation lapses; sent to a plan's manager and on the plan's own team list. */
   expiresAt?: string | null;
-  consultantProfile: { id: string; user: Person };
+  expertProfile: { id: string; user: Person };
 }
 
 // ─── Collaborator perspective types ──────────────────────────────────────────
@@ -86,19 +86,19 @@ export interface Collaboration {
   webinarPlan?: {
     id: string;
     title: string;
-    price: number;
+    pricePaise: number;
     durationInHours: number;
     maxParticipants: number;
     language: string | null;
     level: string | null;
     webinars: WebinarEventSchedule[];
-    consultantProfile: PlanOwner | null;
+    expertProfile: PlanOwner | null;
     collaborators: TeamMember[];
   } | null;
   classPlan?: {
     id: string;
     title: string;
-    price: number;
+    pricePaise: number;
     sessionDurationInHours: number;
     maxParticipants: number;
     sessionsPerWeek: number;
@@ -106,7 +106,7 @@ export interface Collaboration {
     totalSessions: number;
     lateJoinUntilSession: number | null;
     classes: ClassEventSchedule[];
-    consultantProfile: PlanOwner | null;
+    expertProfile: PlanOwner | null;
     collaborators: TeamMember[];
   } | null;
   invitedBy: { user: { name: string | null } } | null;
@@ -125,13 +125,13 @@ export type CollaborationWithPlan = Collaboration & {
 export interface HostedWebinarPlan {
   id: string;
   title: string;
-  price: number;
+  pricePaise: number;
   durationInHours: number;
   maxParticipants: number;
   language: string | null;
   level: string | null;
   /** The plan's host; absent on an organisation plan with no owning expert. */
-  consultantProfile?: { user: Person } | null;
+  expertProfile?: { user: Person } | null;
   collaborators: TeamMember[];
   webinars: WebinarEventSchedule[];
 }
@@ -139,7 +139,7 @@ export interface HostedWebinarPlan {
 export interface HostedClassPlan {
   id: string;
   title: string;
-  price: number;
+  pricePaise: number;
   sessionDurationInHours: number;
   maxParticipants: number;
   sessionsPerWeek: number;
@@ -147,7 +147,7 @@ export interface HostedClassPlan {
   totalSessions: number;
   lateJoinUntilSession: number | null;
   /** The plan's host; absent on an organisation plan with no owning expert. */
-  consultantProfile?: { user: Person } | null;
+  expertProfile?: { user: Person } | null;
   collaborators: TeamMember[];
   classes: ClassEventSchedule[];
 }
@@ -157,7 +157,7 @@ export interface HostedPlanEntry {
   planType: PlanType;
   planId: string;
   title: string;
-  price: number;
+  pricePaise: number;
   collaborators: TeamMember[];
   /** Set on the org-wide view, where the viewer is not the host. */
   host?: Person | null;
@@ -184,7 +184,7 @@ export interface WebinarPlanSchedule {
 }
 
 export interface ClassPlanSchedule {
-  price: number;
+  pricePaise: number;
   sessionDurationInHours: number;
   maxParticipants: number;
   sessionsPerWeek: number;

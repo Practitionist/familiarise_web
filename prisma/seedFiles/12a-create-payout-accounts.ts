@@ -18,7 +18,7 @@ const MAX_ACCOUNTS_PER_CONSULTANT = 2;
 const VERIFICATION_RATE = 0.8; // 80% verified
 
 interface PayoutAccountData {
-  consultantProfileId: string;
+  expertProfileId: string;
   provider: PaymentGateway;
   accountType: PayoutAccountType;
   accountHolderName?: string;
@@ -96,7 +96,7 @@ function generatePayoutAccountData(
   }
 
   return {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     isVerified: faker.datatype.boolean({ probability: VERIFICATION_RATE }),
     isDefault,
     ...accountDetails,
@@ -109,14 +109,14 @@ export async function createPayoutAccounts(): Promise<void> {
   // Get all consultants with their profiles
   const consultants = await prisma.user.findMany({
     where: {
-      consultantProfile: {
+      expertProfile: {
         isNot: null,
       },
     },
     select: {
       id: true,
       name: true,
-      consultantProfile: {
+      expertProfile: {
         select: {
           id: true,
         },
@@ -135,9 +135,9 @@ export async function createPayoutAccounts(): Promise<void> {
   const payoutAccountsToCreate: PayoutAccountData[] = [];
 
   for (const consultant of consultants) {
-    if (!consultant.consultantProfile) continue;
+    if (!consultant.expertProfile) continue;
 
-    const consultantProfileId = consultant.consultantProfile.id;
+    const consultantProfileId = consultant.expertProfile.id;
     const consultantName = consultant.name || "Account Holder";
 
     // Determine number of accounts for this consultant (1-3)
@@ -182,7 +182,7 @@ export async function createPayoutAccounts(): Promise<void> {
     try {
       await prisma.payoutAccount.createMany({
         data: batch.map((account) => ({
-          consultantProfileId: account.consultantProfileId,
+          expertProfileId: account.expertProfileId,
           provider: account.provider,
           accountType: account.accountType,
           accountHolderName: account.accountHolderName,

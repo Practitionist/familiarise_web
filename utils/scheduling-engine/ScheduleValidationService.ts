@@ -77,8 +77,8 @@ type RequestOccupancy = {
 };
 export interface LiveAppointmentOccupancy {
   consultation?: RequestOccupancy | null;
-  subscription?: RequestOccupancy | null;
-  payment?: Array<{
+  mentorship?: RequestOccupancy | null;
+  payments?: Array<{
     expiresAt?: Date | null;
     paymentStatus?: PaymentStatus | null;
   }> | null;
@@ -98,14 +98,14 @@ export function isOccupiedByLiveAppointment(
   appointment: LiveAppointmentOccupancy,
   now: Date = new Date(),
 ): boolean {
-  const request = appointment.consultation ?? appointment.subscription;
+  const request = appointment.consultation ?? appointment.mentorship;
   const pendingStatus = request?.status;
   // A row is dead when the sweep marked it EXPIRED, the gateway FAILED it, or
   // it is still PENDING past its window. Never by the clock alone: a
   // SUCCEEDED row keeps its expiresAt, and its request can sit in PENDING
   // until the confirmation write lands. Every row must be dead: a later retry
   // row can still be live.
-  const payments = appointment.payment ?? [];
+  const payments = appointment.payments ?? [];
   const allPaymentsDead =
     payments.length > 0 &&
     payments.every(
@@ -133,7 +133,7 @@ export function isOccupiedByLiveAppointment(
     moves?.rescheduleRequests === 0 &&
     moves.occurrences === 0
   ) {
-    const kind = appointment.consultation ? "CONSULTATION" : "SUBSCRIPTION";
+    const kind = appointment.consultation ? "CONSULTATION" : "MENTORSHIP";
     return new Date(request.requestedAt) >= requestHoldCutoff(kind, now);
   }
   return true;
@@ -150,7 +150,7 @@ function conflictDetailOf(
   appointment: {
     id: string;
     consultation: unknown;
-    subscription: unknown;
+    mentorship: unknown;
     webinar: unknown;
     class: unknown;
   },
@@ -158,7 +158,7 @@ function conflictDetailOf(
 ): ConflictDetail {
   let type: ConflictDetail["type"] = "Booking";
   if (appointment.consultation) type = "Consultation";
-  else if (appointment.subscription) type = "Subscription";
+  else if (appointment.mentorship) type = "Subscription";
   else if (appointment.webinar) type = "Webinar";
   else if (appointment.class) type = "Class";
   return {
@@ -278,7 +278,7 @@ export class ScheduleValidationService {
        * disagrees with validation. Optional so callers without a profile in
        * scope keep the old participant-only behavior.
        */
-      consultantProfileId?: string;
+      expertProfileId?: string;
       /**
        * The event's own appointment IDs for co-host conflict exclusions
        * (mirrors assertCollaboratorsFree's ownAppointmentIds).
@@ -358,7 +358,7 @@ export class ScheduleValidationService {
       excludeAppointmentIds,
       options?.consulteeUserId,
       options?.excludeOccurrenceIds,
-      options?.consultantProfileId,
+      options?.expertProfileId,
     );
     if (!conflictCheck.isValid) return conflictCheck;
     let conflicts = conflictCheck.conflicts;
@@ -453,7 +453,7 @@ export class ScheduleValidationService {
         collabExcludeAppointmentIds,
         undefined,
         options?.excludeOccurrenceIds,
-        collab.consultantProfileId,
+        collab.expertProfileId,
       );
       if (!collabConflictCheck.isValid) {
         return {
@@ -518,7 +518,7 @@ export class ScheduleValidationService {
     eventId: string,
   ): Promise<{
     collaborators: Array<{
-      consultantProfileId: string;
+      expertProfileId: string;
       name: string;
       hasScheduleData: boolean;
       consultantData: ConsultantAllocationData;
@@ -548,8 +548,8 @@ export class ScheduleValidationService {
   ): Promise<{
     rawCollabs:
       | Array<{
-          consultantProfileId: string;
-          consultantProfile?: {
+          expertProfileId: string;
+          expertProfile?: {
             id?: string;
             scheduleType?: ScheduleType;
             availabilityWindowsWeekly?: ConsultantAllocationData["availabilityWindowsWeekly"];
@@ -567,8 +567,8 @@ export class ScheduleValidationService {
     const collaboratorSelect = {
       where: { status: "ACCEPTED" as const },
       select: {
-        consultantProfileId: true,
-        consultantProfile: {
+        expertProfileId: true,
+        expertProfile: {
           select: {
             id: true,
             scheduleType: true,
@@ -631,8 +631,8 @@ export class ScheduleValidationService {
   }
 
   private mapRawCollaboratorRow(c?: {
-    consultantProfileId?: string;
-    consultantProfile?: {
+    expertProfileId?: string;
+    expertProfile?: {
       id?: string;
       scheduleType?: ScheduleType;
       availabilityWindowsWeekly?: ConsultantAllocationData["availabilityWindowsWeekly"];
@@ -644,24 +644,24 @@ export class ScheduleValidationService {
       } | null;
     } | null;
   }): {
-    consultantProfileId: string;
+    expertProfileId: string;
     name: string;
     hasScheduleData: boolean;
     consultantData: ConsultantAllocationData;
   } | null {
-    if (!c?.consultantProfileId) return null;
-    const profile = c.consultantProfile;
+    if (!c?.expertProfileId) return null;
+    const profile = c.expertProfile;
     const hasScheduleData = Boolean(
       profile?.scheduleType &&
       (Array.isArray(profile.availabilityWindowsWeekly) ||
         Array.isArray(profile.availabilityWindowsCustom)),
     );
     return {
-      consultantProfileId: c.consultantProfileId,
-      name: profile?.user?.name || c.consultantProfileId,
+      expertProfileId: c.expertProfileId,
+      name: profile?.user?.name || c.expertProfileId,
       hasScheduleData,
       consultantData: {
-        userId: profile?.user?.id || c.consultantProfileId,
+        userId: profile?.user?.id || c.expertProfileId,
         scheduleType: profile?.scheduleType ?? ScheduleType.WEEKLY,
         availabilityWindowsWeekly: profile?.availabilityWindowsWeekly ?? [],
         availabilityWindowsCustom: profile?.availabilityWindowsCustom ?? [],
@@ -805,8 +805,8 @@ export class ScheduleValidationService {
       : [consultantUserId];
     // A buyer who is an expert too is busy with what they host and co-host,
     // as checkout and the grid read them; their seats are in the arm above.
-    const consulteeProfile = consulteeUserId
-      ? await this.prismaClient.consultantProfile.findUnique({
+    const learnerProfile = consulteeUserId
+      ? await this.prismaClient.expertProfile.findUnique({
           where: { userId: consulteeUserId },
           select: { id: true },
         })
@@ -854,17 +854,17 @@ export class ScheduleValidationService {
                       {
                         occurrences: {
                           some: {
-                            consultantProfileId,
+                            expertProfileId: consultantProfileId,
                             ...OCCUPYING_OCCURRENCE_WHERE,
                           },
                         },
                       },
                     ]
                   : []),
-                ...(consulteeUserId && consulteeProfile
+                ...(consulteeUserId && learnerProfile
                   ? [
                       buildConsultantOccupancyWhere(
-                        consulteeProfile.id,
+                        learnerProfile.id,
                         consulteeUserId,
                         now,
                       ),
@@ -905,7 +905,7 @@ export class ScheduleValidationService {
             select: {
               startsAt: true,
               endsAt: true,
-              consultantProfileId: true,
+              expertProfileId: true,
             },
           },
           // Only what the occupancy rule and the conflict detail read.
@@ -947,7 +947,7 @@ export class ScheduleValidationService {
           existingAppointment.participants.length > 0 ||
           (consultantProfileId !== undefined &&
             existingAppointment.occurrences.some(
-              (o) => o.consultantProfileId === consultantProfileId,
+              (o) => o.expertProfileId === consultantProfileId,
             ));
         conflicts.push(
           conflictDetailOf(slot, existingAppointment, onConsultantCalendar),
@@ -1285,7 +1285,10 @@ export class ScheduleValidationService {
     // consultant proposes the same number of new slots.
     const subscriptionOccurrences =
       await this.prismaClient.appointmentOccurrence.findMany({
-        where: { appointment: { subscriptionId }, deletedAt: null },
+        where: {
+          appointment: { mentorshipId: subscriptionId },
+          deletedAt: null,
+        },
         select: {
           id: true,
           appointmentId: true,

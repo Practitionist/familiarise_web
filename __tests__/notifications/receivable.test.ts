@@ -34,7 +34,7 @@ import {
 const PERSONAL = [
   "appointmentReminders",
   "paymentNotifications",
-  "subscriptionAlerts",
+  "mentorshipAlerts",
   "trialNotifications",
   "supportUpdates",
   "feedbackAlerts",
@@ -45,10 +45,10 @@ const sorted = (set: ReadonlySet<string>) => [...set].sort();
 
 describe("receivableSwitches", () => {
   it.each([
-    ["CONSULTEE", false, PERSONAL],
+    ["LEARNER", false, PERSONAL],
     ["CONSULTANT", false, PERSONAL],
-    ["CONSULTEE", true, [...PERSONAL, ...ORG]],
-    ["ORG_WORKSPACE", false, ["supportUpdates", "feedbackAlerts", ...ORG]],
+    ["LEARNER", true, [...PERSONAL, ...ORG]],
+    ["ORG_OPERATOR", false, ["supportUpdates", "feedbackAlerts", ...ORG]],
     ["STAFF", false, Object.values(EMAIL_CATEGORY_COLUMN)],
     ["ADMIN", false, Object.values(EMAIL_CATEGORY_COLUMN)],
     [undefined, false, PERSONAL],
@@ -58,20 +58,27 @@ describe("receivableSwitches", () => {
     );
   });
 
-  it("quiet hours are for consultant profiles only", () => {
-    expect(
-      showsQuietHours({ role: "CONSULTANT", hasOrgMembership: false }),
-    ).toBe(true);
+  it("quiet hours follow the expert persona, never the role value", () => {
+    expect(showsQuietHours({ role: "USER", hasOrgMembership: false })).toBe(
+      false,
+    );
     expect(
       showsQuietHours({
-        role: "CONSULTEE",
-        consultantProfileId: "cp1",
-        hasOrgMembership: false,
+        role: "ORG_OPERATOR",
+        expertProfileId: "cp1",
+        hasOrgMembership: true,
       }),
     ).toBe(true);
     expect(
-      showsQuietHours({ role: "CONSULTEE", hasOrgMembership: false }),
-    ).toBe(false);
+      showsQuietHours({
+        role: "LEARNER",
+        expertProfileId: "cp1",
+        hasOrgMembership: false,
+      }),
+    ).toBe(true);
+    expect(showsQuietHours({ role: "LEARNER", hasOrgMembership: false })).toBe(
+      false,
+    );
     expect(showsQuietHours({ role: "ADMIN", hasOrgMembership: true })).toBe(
       false,
     );
@@ -103,7 +110,7 @@ describe("a workspace operator's channels are only their personal switches", () 
       ["op1"],
     );
     expect(allowedRecipients).toEqual(inAppEnabled ? ["op1"] : []);
-    expect(await isEmailAllowed("op1", "orgBilling")).toBe(emailEnabled);
+    expect(await isEmailAllowed("op1", "ORG_BILLING")).toBe(emailEnabled);
     for (const [args] of mockFindMany.mock.calls) {
       expect(args.select).not.toHaveProperty("orgWorkspaceProfile");
     }
@@ -124,7 +131,7 @@ describe("alwaysSentNotices", () => {
   });
 
   it("a learner sees no expert, reviewer or co-hosting notices", () => {
-    const list = text({ role: "CONSULTEE", hasOrgMembership: false });
+    const list = text({ role: "LEARNER", hasOrgMembership: false });
     expect(list).toContain("Account and security notices");
     expect(list).toContain("moderation decisions");
     expect(list).toContain("Changes someone else makes to your booking:");
@@ -140,7 +147,11 @@ describe("alwaysSentNotices", () => {
   });
 
   it("an expert sees verification and every booking and co-hosting kind once", () => {
-    const list = text({ role: "CONSULTANT", hasOrgMembership: false });
+    const list = text({
+      role: "USER",
+      expertProfileId: "cp1",
+      hasOrgMembership: false,
+    });
     expect(list).toContain("profile verification updates");
     expect(list).toContain("your booking or your co-hosting");
     for (const kind of REQUIRED_NOTICE_KINDS) {
@@ -176,7 +187,7 @@ describe("alwaysSentNotices", () => {
 
   it("a workspace operator, who books nothing, has no booking line", () => {
     const list = alwaysSentNotices({
-      role: "ORG_WORKSPACE",
+      role: "ORG_OPERATOR",
       hasOrgMembership: true,
     });
     expect(list).toEqual([

@@ -49,23 +49,26 @@ export function computeHoldUntil(args: {
 }
 
 type NewExpertDb = {
-  consultantEarnings: Pick<Tx["consultantEarnings"], "findFirst" | "aggregate">;
+  expertEarnings: Pick<Tx["expertEarnings"], "findFirst" | "aggregate">;
 };
 
 /**
- * `holdUntil` plus the new-expert days when the expert's first paid earning is
+ * `holdUntilAt` plus the new-expert days when the expert's first paid earning is
  * under the tenure window old (or they have none yet) or their lifetime share,
  * net of refunds, is below the threshold. A null hold stays null.
  */
 export async function withNewExpertHold(
   db: NewExpertDb,
   consultantProfileId: string | null,
-  holdUntil: Date | null,
+  holdUntilAt: Date | null,
   now = new Date(),
 ): Promise<Date | null> {
-  if (!holdUntil || !consultantProfileId) return holdUntil;
-  const first = await db.consultantEarnings.findFirst({
-    where: { consultantProfileId, payment: { paymentStatus: "SUCCEEDED" } },
+  if (!holdUntilAt || !consultantProfileId) return holdUntilAt;
+  const first = await db.expertEarnings.findFirst({
+    where: {
+      expertProfileId: consultantProfileId,
+      payment: { paymentStatus: "SUCCEEDED" },
+    },
     orderBy: { createdAt: "asc" },
     select: { createdAt: true },
   });
@@ -74,48 +77,55 @@ export async function withNewExpertHold(
     now.getTime() - first.createdAt.getTime() <
       PAYOUT_CONSTANTS.NEW_EXPERT_TENURE_DAYS * DAY_MS;
   if (!isNew) {
-    const lifetime = await db.consultantEarnings.aggregate({
-      where: { consultantProfileId, status: { not: EarningStatus.REFUNDED } },
-      _sum: { consultantSharePaise: true, refundedShareAmount: true },
+    const lifetime = await db.expertEarnings.aggregate({
+      where: {
+        expertProfileId: consultantProfileId,
+        status: { not: EarningStatus.REFUNDED },
+      },
+      _sum: { expertSharePaise: true, refundedSharePaise: true },
     });
     isNew =
-      sumPaise(lifetime._sum.consultantSharePaise) -
-        sumPaise(lifetime._sum.refundedShareAmount) <
+      sumPaise(lifetime._sum.expertSharePaise) -
+        sumPaise(lifetime._sum.refundedSharePaise) <
       PAYOUT_CONSTANTS.NEW_EXPERT_LIFETIME_SHARE_PAISE;
   }
   return isNew
     ? new Date(
-        holdUntil.getTime() +
+        holdUntilAt.getTime() +
           PAYOUT_CONSTANTS.NEW_EXPERT_EXTRA_HOLD_DAYS * DAY_MS,
       )
-    : holdUntil;
+    : holdUntilAt;
 }
 
 /**
- * Stamps `holdUntil` on the deferred consultant earnings `where` selects,
+ * Stamps `holdUntilAt` on the deferred consultant earnings `where` selects,
  * adding the new-expert days per payee; answers the rows stamped.
  */
 export async function stampConsultantHolds(
   db: {
-    consultantEarnings: Pick<
-      Tx["consultantEarnings"],
+    expertEarnings: Pick<
+      Tx["expertEarnings"],
       "findMany" | "findFirst" | "aggregate" | "updateMany"
     >;
   },
-  where: Prisma.ConsultantEarningsWhereInput,
-  holdUntil: Date,
+  where: Prisma.ExpertEarningsWhereInput,
+  holdUntilAt: Date,
 ): Promise<number> {
-  const payees = await db.consultantEarnings.findMany({
+  const payees = await db.expertEarnings.findMany({
     where,
-    select: { consultantProfileId: true },
-    distinct: ["consultantProfileId"],
+    select: { expertProfileId: true },
+    distinct: ["expertProfileId"],
   });
   let stamped = 0;
-  for (const { consultantProfileId } of payees) {
-    const res = await db.consultantEarnings.updateMany({
-      where: { ...where, consultantProfileId },
+  for (const { expertProfileId: consultantProfileId } of payees) {
+    const res = await db.expertEarnings.updateMany({
+      where: { ...where, expertProfileId: consultantProfileId },
       data: {
-        holdUntil: await withNewExpertHold(db, consultantProfileId, holdUntil),
+        holdUntilAt: await withNewExpertHold(
+          db,
+          consultantProfileId,
+          holdUntilAt,
+        ),
       },
     });
     stamped += res.count;
@@ -163,35 +173,35 @@ export async function restoreEarningsHold(
     where: { id: appointmentId },
     select: {
       appointmentType: true,
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { id: true },
       },
     },
   });
-  if (!appointment || appointment.payment.length === 0) return 0;
+  if (!appointment || appointment.payments.length === 0) return 0;
   const lastEnd = await lastLiveOccurrenceEnd(db, appointmentId);
   const holdHours = holdHoursFor(
     appointment.appointmentType as AppointmentType,
   );
   // A settled subscription cycle keeps its own hold (cycle settle + hold).
   const where = {
-    paymentId: { in: appointment.payment.map((p) => p.id) },
+    paymentId: { in: appointment.payments.map((p) => p.id) },
     ...UNRELEASED,
-    holdUntil: { not: null },
+    holdUntilAt: { not: null },
     cycleOrdinal: null,
   };
   const select = {
     id: true,
     createdAt: true,
-    holdUntil: true,
-    consultantProfileId: true,
+    holdUntilAt: true,
+    expertProfileId: true,
   } as const;
   const [consultantRows, orgRows] = await Promise.all([
-    db.consultantEarnings.findMany({ where, select }),
+    db.expertEarnings.findMany({ where, select }),
     db.organizationEarnings.findMany({
       where,
-      select: { id: true, createdAt: true, holdUntil: true },
+      select: { id: true, createdAt: true, holdUntilAt: true },
     }),
   ]);
   const implied = (createdAt: Date) =>
@@ -204,61 +214,26 @@ export async function restoreEarningsHold(
   for (const row of consultantRows) {
     const target = await withNewExpertHold(
       db,
-      row.consultantProfileId,
+      row.expertProfileId,
       implied(row.createdAt),
     );
-    if (!row.holdUntil || !target || row.holdUntil <= target) continue;
-    const res = await db.consultantEarnings.updateMany({
-      where: { id: row.id, ...UNRELEASED, holdUntil: row.holdUntil },
-      data: { holdUntil: target },
+    if (!row.holdUntilAt || !target || row.holdUntilAt <= target) continue;
+    const res = await db.expertEarnings.updateMany({
+      where: { id: row.id, ...UNRELEASED, holdUntilAt: row.holdUntilAt },
+      data: { holdUntilAt: target },
     });
     moved += res.count;
   }
   for (const row of orgRows) {
     const target = implied(row.createdAt);
-    if (!row.holdUntil || row.holdUntil <= target) continue;
+    if (!row.holdUntilAt || row.holdUntilAt <= target) continue;
     const res = await db.organizationEarnings.updateMany({
-      where: { id: row.id, ...UNRELEASED, holdUntil: row.holdUntil },
-      data: { holdUntil: target },
+      where: { id: row.id, ...UNRELEASED, holdUntilAt: row.holdUntilAt },
+      data: { holdUntilAt: target },
     });
     moved += res.count;
   }
   return moved;
-}
-
-/** Types whose fee buys ONE call; a subscription or class fee buys the purchase. */
-const PER_CALL_TYPES: readonly AppointmentType[] = ["CONSULTATION", "WEBINAR"];
-
-/**
- * What a capture stamps on its earnings: the paid occurrence for a per-call
- * fee (NULL for a whole-purchase fee, until it is split) and the end the hold
- * anchors on.
- */
-export async function resolveEarningsAnchor(
-  db: PrismaLike,
-  appointmentId: string | null | undefined,
-  appointmentType: AppointmentType,
-): Promise<{
-  appointmentOccurrenceId: string | null;
-  lastOccurrenceEndsAt: Date | null;
-}> {
-  if (!appointmentId) {
-    return { appointmentOccurrenceId: null, lastOccurrenceEndsAt: null };
-  }
-  const last = await db.appointmentOccurrence.findFirst({
-    where: {
-      appointmentId,
-      deletedAt: null,
-      completionStatus: { notIn: [...DEAD_OCCURRENCE_STATUSES] },
-    },
-    orderBy: { endsAt: "desc" },
-    select: { id: true, endsAt: true },
-  });
-  return {
-    appointmentOccurrenceId:
-      last && PER_CALL_TYPES.includes(appointmentType) ? last.id : null,
-    lastOccurrenceEndsAt: last?.endsAt ?? null,
-  };
 }
 
 /**
@@ -283,13 +258,13 @@ export async function recomputeEarningsHold(
     where: { id: appointmentId },
     select: {
       appointmentType: true,
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { id: true },
       },
     },
   });
-  if (!appointment || appointment.payment.length === 0) return 0;
+  if (!appointment || appointment.payments.length === 0) return 0;
 
   const lastEnd = await lastLiveOccurrenceEnd(db, appointmentId);
   const holdHours = holdHoursFor(
@@ -298,67 +273,67 @@ export async function recomputeEarningsHold(
   // A subscription tranche keeps its own date: only the completion path stamps
   // it, and once stamped a later session never moves it.
   const wherePendingHold = {
-    paymentId: { in: appointment.payment.map((p) => p.id) },
+    paymentId: { in: appointment.payments.map((p) => p.id) },
     ...UNRELEASED,
-    holdUntil: { not: null },
+    holdUntilAt: { not: null },
     cycleOrdinal: null,
   };
   const [pendingConsultant, pendingOrg] = await Promise.all([
-    db.consultantEarnings.findMany({
+    db.expertEarnings.findMany({
       where: wherePendingHold,
       select: {
         id: true,
         createdAt: true,
-        holdUntil: true,
-        consultantProfileId: true,
+        holdUntilAt: true,
+        expertProfileId: true,
       },
     }),
     db.organizationEarnings?.findMany({
       where: wherePendingHold,
-      select: { id: true, createdAt: true, holdUntil: true },
+      select: { id: true, createdAt: true, holdUntilAt: true },
     }) ?? Promise.resolve([]),
   ]);
   let moved = 0;
   for (const earning of pendingConsultant) {
-    if (!earning.holdUntil) continue;
+    if (!earning.holdUntilAt) continue;
     // The new-expert days follow the payee, as at mint.
     const computed = await withNewExpertHold(
       db,
-      earning.consultantProfileId,
+      earning.expertProfileId,
       computeHoldUntil({
         capturedAt: earning.createdAt,
         lastOccurrenceEndsAt: lastEnd,
         holdHours,
       }),
     );
-    if (!computed || computed.getTime() <= earning.holdUntil.getTime()) {
+    if (!computed || computed.getTime() <= earning.holdUntilAt.getTime()) {
       continue;
     }
-    const res = await db.consultantEarnings.updateMany({
+    const res = await db.expertEarnings.updateMany({
       where: {
         id: earning.id,
         ...UNRELEASED,
-        holdUntil: { lt: computed },
+        holdUntilAt: { lt: computed },
       },
-      data: { holdUntil: computed },
+      data: { holdUntilAt: computed },
     });
     moved += res.count;
   }
   for (const earning of pendingOrg) {
-    if (!earning.holdUntil) continue;
+    if (!earning.holdUntilAt) continue;
     const computed = computeHoldUntil({
       capturedAt: earning.createdAt,
       lastOccurrenceEndsAt: lastEnd,
       holdHours,
     });
-    if (computed.getTime() <= earning.holdUntil.getTime()) continue;
+    if (computed.getTime() <= earning.holdUntilAt.getTime()) continue;
     const res = await db.organizationEarnings.updateMany({
       where: {
         id: earning.id,
         ...UNRELEASED,
-        holdUntil: { lt: computed },
+        holdUntilAt: { lt: computed },
       },
-      data: { holdUntil: computed },
+      data: { holdUntilAt: computed },
     });
     moved += res.count;
   }

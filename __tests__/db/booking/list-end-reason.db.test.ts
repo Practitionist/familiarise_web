@@ -65,17 +65,17 @@ async function seed(shape: {
 async function lines(s: Awaited<ReturnType<typeof seed>>) {
   const now = new Date();
   const learnerRow = mapConsulteeEvents(
-    await readConsulteeEvents(s.consultee.consulteeProfileId, {
+    await readConsulteeEvents(s.consultee.learnerProfileId, {
       kind: "personal",
     }),
     now,
   ).find((vm) => vm.appointmentId === s.request.appointmentId);
   const rows = await getConsultantAppointments({
-    consultantProfileId: s.host.consultantProfileId,
+    expertProfileId: s.host.expertProfileId,
     scope: { kind: "personal" },
   });
   const expertRow = mapConsultantAppointments(
-    { appointments: rows, consultantId: s.host.consultantProfileId },
+    { appointments: rows, consultantId: s.host.expertProfileId },
     now,
   ).find((vm) => vm.appointmentId === s.request.appointmentId);
   return {

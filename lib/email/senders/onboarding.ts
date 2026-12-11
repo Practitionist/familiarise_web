@@ -43,6 +43,7 @@ export const ONBOARDING_EMAIL_TYPES = {
   VERIFICATION_DECIDED: "VERIFICATION_DECIDED",
   ORG_MEMBERSHIP_ROLE_CHANGED: "ORG_MEMBERSHIP_ROLE_CHANGED",
   ORG_MEMBERSHIP_REMOVED: "ORG_MEMBERSHIP_REMOVED",
+  ORG_DEACTIVATED: "ORG_DEACTIVATED",
   ORG_INVITE_ACCEPTED_OPERATOR: "ORG_INVITE_ACCEPTED_OPERATOR",
   ORG_CONTRACT_AND_SEAT: "ORG_CONTRACT_AND_SEAT",
   COMPLIANCE_ALERT: "COMPLIANCE_ALERT",
@@ -123,6 +124,13 @@ export interface OrgMembershipChangedEmailArgs {
   dashboardUrl: string;
 }
 
+const MEMBERSHIP_EMAIL_TYPE: Record<OrgMembershipChangeKind, string> = {
+  REMOVED: ONBOARDING_EMAIL_TYPES.ORG_MEMBERSHIP_REMOVED,
+  ROLE_CHANGED: ONBOARDING_EMAIL_TYPES.ORG_MEMBERSHIP_ROLE_CHANGED,
+  MEMBER_JOINED: ONBOARDING_EMAIL_TYPES.ORG_MEMBERSHIP_ROLE_CHANGED,
+  ORG_DEACTIVATED: ONBOARDING_EMAIL_TYPES.ORG_DEACTIVATED,
+};
+
 function buildOrgMembershipChangedSpec(args: OrgMembershipChangedEmailArgs): {
   userIds: string[];
   spec: RecipientEmailSpec;
@@ -132,10 +140,7 @@ function buildOrgMembershipChangedSpec(args: OrgMembershipChangedEmailArgs): {
   return {
     userIds: [args.userId],
     spec: {
-      emailType:
-        args.kind === "REMOVED"
-          ? ONBOARDING_EMAIL_TYPES.ORG_MEMBERSHIP_REMOVED
-          : ONBOARDING_EMAIL_TYPES.ORG_MEMBERSHIP_ROLE_CHANGED,
+      emailType: MEMBERSHIP_EMAIL_TYPE[args.kind],
       category: null,
       entityRef: `membership:${args.membershipId}`,
       from: SENDERS.notifications,

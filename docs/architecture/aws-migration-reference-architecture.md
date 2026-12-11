@@ -172,11 +172,11 @@ CURRENT STACK → AWS EQUIVALENT MAPPING
 │  │                                                                                          │ │
 │  │  Custom attributes:                     Groups (→ RBAC):                                  │ │
 │  │  • custom:role                          • CONSULTEE                                       │ │
-│  │  • custom:consultantProfileId           • CONSULTANT                                      │ │
-│  │  • custom:consulteeProfileId            • STAFF                                           │ │
+│  │  • custom:expertProfileId           • CONSULTANT                                      │ │
+│  │  • custom:learnerProfileId            • STAFF                                           │ │
 │  │  • custom:organizationId                • ADMIN                                           │ │
-│  │  • custom:orgRole (MemberRole)          • ORG_WORKSPACE                                       │ │
-│  │    OWNER/MAINTAINER/MANAGER/            • (MemberRole scoped to Membership row,           │ │
+│  │  • custom:orgRole (OrgRole)          • ORG_OPERATOR                                       │ │
+│  │    OWNER/MAINTAINER/MANAGER/            • (OrgRole scoped to Membership row,           │ │
 │  │    EXPERT/LEARNER/SUPPORT                 not Cognito groups)                             │ │
 │  │  Triggers (Lambda):                                                                       │ │
 │  │  • Pre-signup: validate, block disposable emails                                          │ │
@@ -207,7 +207,7 @@ CURRENT STACK → AWS EQUIVALENT MAPPING
 │  │                                             │   │                                        │ │
 │  │  "public" schema (Spring Data JPA):         │   │  • Session cache                      │ │
 │  │    User, ConsultantProfile,                 │   │  • Rate limiting counters              │ │
-│  │    ConsulteeProfile, StaffProfile,          │   │  • Slot lock (distributed locking)     │ │
+│  │    LearnerProfile, StaffProfile,          │   │  • Slot lock (distributed locking)     │ │
 │  │    AdminProfile, Organization,              │   │  • API response cache                  │ │
 │  │    OrgMember, Consultation,                 │   │  • Consultant availability cache       │ │
 │  │    Subscription, Payment, Payout,           │   │  • User online presence                │ │
@@ -441,7 +441,7 @@ Browser (React SPA on CloudFront)
   ├─── POST /api/consultations/book ──────────────────────────────────────────────┐
   │                                                                                │
   │    ALB → Spring Boot                                                           │
-  │      → Validate JWT + extract userId, consulteeProfileId                      │
+  │      → Validate JWT + extract userId, learnerProfileId                      │
   │      → ConsultationService.book()                                             │
   │        → ElastiCache: acquire distributed lock on slot                        │
   │        → Aurora: create Consultation + Appointment + AppointmentOccurrence        │

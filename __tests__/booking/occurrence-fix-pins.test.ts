@@ -43,7 +43,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 // The #830 sweep's own plumbing; the pin below reads its selector only.
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => Promise<unknown>) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => Promise<unknown>) => fn(),
@@ -78,6 +78,14 @@ jest.mock("../../actions/stream/chat/channel.action", () => ({
 jest.mock("../../lib/stream-logger", () => ({
   streamLogger: { info: jest.fn(), error: jest.fn(), warn: jest.fn() },
 }));
+jest.mock("@sentry/core", () => ({
+  ...jest.requireActual("@sentry/core"),
+  addBreadcrumb: jest.fn(),
+}));
+jest.mock("../../lib/observability/report", () => ({
+  ...jest.requireActual("../../lib/observability/report"),
+  reportSentryError: jest.fn(),
+}));
 jest.mock("../../lib/enterprise/system-events", () => {
   const recordSystemError = jest.fn().mockResolvedValue(undefined);
   return {
@@ -87,12 +95,15 @@ jest.mock("../../lib/enterprise/system-events", () => {
 });
 
 import prisma from "../../lib/prisma";
+import { addBreadcrumb as addBreadcrumbFn } from "@sentry/core";
+import { reportSentryError } from "../../lib/observability/report";
 import { recordSystemError } from "../../lib/enterprise/system-events";
 
 const mockPaymentFindFirst = (
   prisma as unknown as { payment: { findFirst: jest.Mock } }
 ).payment.findFirst;
 const mockSystemError = recordSystemError as jest.Mock;
+const addBreadcrumb = addBreadcrumbFn as jest.Mock;
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -161,7 +172,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
       slotFindMany,
       conflictFindFirst,
       tx: {
-        consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+        expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
         appointmentParticipant: {
           createMany: jest.fn().mockResolvedValue({ count: 1 }),
           updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -177,7 +188,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
           findUnique: jest.fn().mockResolvedValue({
             id: "appt-1",
             consultation: { id: "c1" },
-            subscription: null,
+            mentorship: null,
             webinar: null,
             class: null,
           }),
@@ -285,6 +296,40 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     expect(m.slotUpdateMany).not.toHaveBeenCalled();
   });
 
+  it("sends one Sentry event per blocked appointment, not one per re-drive", async () => {
+    await confirmExistingAppointment(
+      mockTx({ conflict: true }).tx,
+      "appt-1",
+      "booker",
+    );
+    for (let tick = 0; tick < 2; tick++) {
+      await confirmExistingAppointment(
+        mockTx({ conflict: true, alreadyRecorded: true }).tx,
+        "appt-1",
+        "booker",
+      );
+    }
+    // One event per blocked appointment: the error captured with its finding,
+    // carrying the conflict as a breadcrumb instead of a second warning event.
+    expect(reportSentryError).not.toHaveBeenCalled();
+    expect(mockSystemError).toHaveBeenCalledTimes(1);
+    expect(addBreadcrumb).toHaveBeenCalledTimes(1);
+    expect(addBreadcrumb).toHaveBeenCalledWith(
+      expect.objectContaining({
+        category: "payments",
+        message: "CONFIRMATION_BLOCKED_DOUBLE_BOOKING",
+        data: expect.objectContaining({
+          appointmentId: "appt-1",
+          conflictingAppointmentId: "appt-2",
+          slotId: "slot-1",
+        }),
+      }),
+    );
+    expect(addBreadcrumb.mock.invocationCallOrder[0]).toBeLessThan(
+      mockSystemError.mock.invocationCallOrder[0],
+    );
+  });
+
   it("confirms normally when no overlap exists", async () => {
     const m = mockTx({ conflict: false });
     await confirmExistingAppointment(m.tx, "appt-1", "booker");
@@ -383,7 +428,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
 describe("#855 — capturedAfterTerminal signal on a cancelled booking", () => {
   function mockTx(consultationStatus: string, casCount: number) {
     return {
-      consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+      expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
       // #1846 SM-B13 — the capture's consultation CAS now appends history.
       bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
       appointmentParticipant: {
@@ -397,7 +442,7 @@ describe("#855 — capturedAfterTerminal signal on a cancelled booking", () => {
         findUnique: jest.fn().mockResolvedValue({
           id: "appt-1",
           consultation: { id: "c1" },
-          subscription: null,
+          mentorship: null,
           webinar: null,
           class: null,
         }),
@@ -454,7 +499,7 @@ describe("#828 — replayByIdempotencyKey returns the original attempt", () => {
       paymentIntent: "order_original",
       paymentStatus: "PENDING",
       paymentGateway: "RAZORPAY",
-      amount: BigInt(50000),
+      amountPaise: BigInt(50000),
       currency: "INR",
       appointmentId: "appt-1",
       isMockPayment: false,
@@ -476,7 +521,7 @@ describe("#828 — replayByIdempotencyKey returns the original attempt", () => {
       paymentIntent: "order_x",
       paymentStatus: "SUCCEEDED",
       paymentGateway: "RAZORPAY",
-      amount: BigInt(50000),
+      amountPaise: BigInt(50000),
       currency: "INR",
       appointmentId: "appt-1",
       isMockPayment: false,
@@ -497,7 +542,7 @@ describe("#828 — replayByIdempotencyKey returns the original attempt", () => {
       paymentIntent: "order_x",
       paymentStatus: "FAILED",
       paymentGateway: "RAZORPAY",
-      amount: BigInt(50000),
+      amountPaise: BigInt(50000),
       currency: "INR",
       appointmentId: null,
       isMockPayment: false,
@@ -511,7 +556,7 @@ describe("#828 — replayByIdempotencyKey returns the original attempt", () => {
       paymentIntent: "cs_test_x",
       paymentStatus: "PENDING",
       paymentGateway: "STRIPE",
-      amount: BigInt(50000),
+      amountPaise: BigInt(50000),
       currency: "INR",
       appointmentId: null,
       isMockPayment: false,

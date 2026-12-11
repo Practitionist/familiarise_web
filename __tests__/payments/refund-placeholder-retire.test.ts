@@ -92,7 +92,7 @@ describe("retireSupersededPlaceholderTx", () => {
           paymentId: "pay-1",
           metadata: { seatIntent: intent },
           payment: {
-            amount: 50_000,
+            amountPaise: 50_000,
             userId: "buyer-1",
             refunds: [{ amountPaise: 50_000, status: "SUCCEEDED" }],
             disputes: [],
@@ -112,7 +112,7 @@ describe("retireSupersededPlaceholderTx", () => {
     ).resolves.toMatchObject({ seat: { endsSeat: true } });
     expect(tx.refund.updateMany).toHaveBeenCalledWith({
       where: { id: "w-1", status: "SUCCEEDED" },
-      data: { metadata: { seatIntent: intent, endsSeat: true } },
+      data: { endsSeat: true },
     });
     expect(mockStampSeat).toHaveBeenCalledWith(
       tx,

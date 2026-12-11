@@ -20,18 +20,18 @@ This page follows real money through four organisation-sponsored flows, step by 
 3. **Inside the checkout transaction.** The pool covers the booking, because 472,000 is within the ₹5,000 cap and the 1,000,000 budget. `walletDebit` takes 472,000, leaving 167,028,000 paise (₹16,70,280). The `Payment` is written `SUCCEEDED` with intent `org_wallet_...` and one `WALLET` leg of 472,000. The pool's `consumedPaise` rises by 472,000, leaving 528,000 of this month's budget.
 4. **The split.** Benjamin sits at a host organisation with `payoutRecipient = SELF`, so IIT Madras's rate card applies to the 400,000 paise before GST: platform floor(400,000 x 1000 / 10000) = 40,000, expert floor(400,000 x 8000 / 10000) = 320,000, and the organisation takes 400,000 - 40,000 - 320,000 = 40,000.
 
-| Journal `booking:<paymentId>`  | Dr      | Cr      |
-| ------------------------------ | ------- | ------- |
-| `WALLET(iit-madras)`           | 472,000 |         |
-| `PLATFORM_FEE`                 |         | 40,000  |
-| `ORG_PAYABLE(iit-madras)`      |         | 40,000  |
-| `CONSULTANT_PAYABLE(benjamin)` |         | 320,000 |
-| `GST_PAYABLE`                  |         | 72,000  |
-| Total                          | 472,000 | 472,000 |
+| Journal `booking:<paymentId>` | Dr      | Cr      |
+| ----------------------------- | ------- | ------- |
+| `WALLET(iit-madras)`          | 472,000 |         |
+| `PLATFORM_FEE`                |         | 40,000  |
+| `ORG_PAYABLE(iit-madras)`     |         | 40,000  |
+| `EXPERT_PAYABLE(benjamin)`    |         | 320,000 |
+| `GST_PAYABLE`                 |         | 72,000  |
+| Total                         | 472,000 | 472,000 |
 
 `assertWalletDebitJournaled` finds the `Dr WALLET` line, or the whole checkout would roll back. Benjamin's earning is `PENDING` until its hold-until time (48 hours after the session ends, plus 3 extra days while he is a new expert), then `READY` for the weekly payout.
 
-**What if Rachel had booked Andrew Anderson instead?** He is salaried (`payoutRecipient = ORGANIZATION`), so the organisation absorbs the expert slice: `CONSULTANT_PAYABLE` is 0 and `ORG_PAYABLE(iit-madras)` is 360,000 (the 40,000 plus 320,000). IIT Madras spends 472,000 from its wallet and earns 360,000 back, so its net pre-tax cost is the 40,000 platform fee.
+**What if Rachel had booked Andrew Anderson instead?** He is salaried (`payoutRecipient = ORGANIZATION`), so the organisation absorbs the expert slice: `EXPERT_PAYABLE` is 0 and `ORG_PAYABLE(iit-madras)` is 360,000 (the 40,000 plus 320,000). IIT Madras spends 472,000 from its wallet and earns 360,000 back, so its net pre-tax cost is the 40,000 platform fee.
 
 **What if the pool were spent?** After a second ₹4,720 booking the same month (944,000 paise consumed), a third finds only 56,000 paise of budget left (1,000,000 - 944,000), so 416,000 paise of its 472,000 falls outside the pool. The behaviour is `BLOCK`, so checkout refuses with the session-cap message (402), the transaction rolls back and the wallet is untouched. **What if the wallet were short?** `WALLET_INSUFFICIENT_FUNDS` (402) and nothing moves. **What if the nightly audit had frozen it?** `WalletFrozenError` (409).
 
@@ -41,18 +41,18 @@ This page follows real money through four organisation-sponsored flows, step by 
 
 **Setup.** Wipro's programme "Wipro Engineer Leadership Program" is `LICENSED_SEAT`: 12 covered engagements per cycle, a per-engagement price cap of ₹10,000 (1,000,000 paise), `CHARGE_ORG`. For this example the programme also carries a 15 % surcharge (`overageSurchargeBps = 1500`) and a ₹20,000 (2,000,000 paise) per-cycle ceiling (`maxOveragePerCyclePaise`); the seed does not set these, so assume the programme was configured with them. Olivia's seat has used 12 engagements. Grace Anderson sells at the 20 % fallback fee.
 
-1. **Covered booking, earlier in the cycle.** Olivia's third session with Grace costs ₹4,000, so 472,000 paise with GST. The leg is `INVOICE_ACCRUAL` for 472,000 and the journal is `Dr ORG_RECEIVABLE(wipro) 472,000 / Cr PLATFORM_FEE 80,000 / Cr CONSULTANT_PAYABLE(grace) 320,000 / Cr GST_PAYABLE 72,000`. No cash moves; Wipro owes the amount until the invoice.
+1. **Covered booking, earlier in the cycle.** Olivia's third session with Grace costs ₹4,000, so 472,000 paise with GST. The leg is `INVOICE_ACCRUAL` for 472,000 and the journal is `Dr ORG_RECEIVABLE(wipro) 472,000 / Cr PLATFORM_FEE 80,000 / Cr EXPERT_PAYABLE(grace) 320,000 / Cr GST_PAYABLE 72,000`. No cash moves; Wipro owes the amount until the invoice.
 2. **Tue 20 Oct 2026, 14:00. The 13th booking, ₹12,000.** GST is 216,000, so the price is 1,416,000. Olivia is at 12 of 12, so the booking is past the cap. `computeOverage` works on the tax-inclusive 1,416,000:
    - marginal = min(1,416,000, price cap) = 1,000,000, so `basePaise = 1,000,000`;
    - `surchargePaise = floor(1,000,000 x 1500 / 10000) = 150,000`;
    - the cycle's overage so far is 0, and 1,150,000 is within the 2,000,000 ceiling, so the booking proceeds.
-3. **The carve.** `recordOrgOverageCharge` takes 1,000,000 out of the `INVOICE_ACCRUAL` leg (leaving 416,000), computes the GST on the surcharge (18 % of 150,000 = 27,000), and writes an `OVERAGE_INVOICE_ACCRUAL` leg of 1,000,000 + 150,000 + 27,000 = 1,177,000. `Payment.amount` grows by 177,000 to 1,593,000, `taxAmount` to 243,000, and the legs sum to 416,000 + 1,177,000 = 1,593,000, which the `payment_legs_sum_to_amount` trigger checks at commit. The `OverageEvent` is `PENDING` with `basePaise` 1,000,000, `surchargePaise` 150,000 and `marginalPaise` 1,177,000.
+3. **The carve.** `recordOrgOverageCharge` takes 1,000,000 out of the `INVOICE_ACCRUAL` leg (leaving 416,000), computes the GST on the surcharge (18 % of 150,000 = 27,000), and writes an `OVERAGE_INVOICE_ACCRUAL` leg of 1,000,000 + 150,000 + 27,000 = 1,177,000. `Payment.amountPaise` grows by 177,000 to 1,593,000, `Payment.taxAmountPaise` to 243,000, and the legs sum to 416,000 + 1,177,000 = 1,593,000, which the `payment_legs_sum_to_amount` trigger checks at commit. The `OverageEvent` is `PENDING` with `basePaise` 1,000,000, `surchargePaise` 150,000 and `marginalPaise` 1,177,000.
 
 | Journal `booking:<paymentId>` | Dr        | Cr        |
 | ----------------------------- | --------- | --------- |
 | `ORG_RECEIVABLE(wipro)`       | 1,593,000 |           |
 | `PLATFORM_FEE`                |           | 390,000   |
-| `CONSULTANT_PAYABLE(grace)`   |           | 960,000   |
+| `EXPERT_PAYABLE(grace)`       |           | 960,000   |
 | `GST_PAYABLE`                 |           | 243,000   |
 | Total                         | 1,593,000 | 1,593,000 |
 
@@ -66,13 +66,13 @@ Acmeware is the reference sponsor used in the architecture documents; it is not 
 
 1. The engineer books a ₹5,000 session with Grace Anderson: GST is 90,000, so the price is 590,000.
 2. The pool covers 100,000. The rest, 490,000, is the marginal: `basePaise = 490,000`, `surchargePaise = floor(490,000 x 1000 / 10000) = 49,000`, GST on the surcharge 18 % of 49,000 = 8,820, charged 490,000 + 49,000 + 8,820 = 547,820. The overage so far plus this base and surcharge (539,000) is within the 1,000,000 ceiling.
-3. Legs: `INVOICE_ACCRUAL` 590,000 - 490,000 = 100,000 and `OVERAGE_INVOICE_ACCRUAL` 547,820, so `Payment.amount` is 647,820 and `taxAmount` 98,820.
+3. Legs: `INVOICE_ACCRUAL` 590,000 - 490,000 = 100,000 and `OVERAGE_INVOICE_ACCRUAL` 547,820, so `Payment.amountPaise` is 647,820 and `Payment.taxAmountPaise` 98,820.
 
 | Journal `booking:<paymentId>`                              | Dr      | Cr      |
 | ---------------------------------------------------------- | ------- | ------- |
 | `ORG_RECEIVABLE(acmeware)`                                 | 647,820 |         |
 | `PLATFORM_FEE` (20 % of 500,000 plus the 49,000 surcharge) |         | 149,000 |
-| `CONSULTANT_PAYABLE(grace)` (80 % of 500,000)              |         | 400,000 |
+| `EXPERT_PAYABLE(grace)` (80 % of 500,000)                  |         | 400,000 |
 | `GST_PAYABLE` (90,000 plus 8,820)                          |         | 98,820  |
 | Total                                                      | 647,820 | 647,820 |
 

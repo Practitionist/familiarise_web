@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-/** A subscriber CSV export leaves one audit row; the JSON list leaves none. */
+/** A mailing-list member CSV export leaves one audit row; the JSON list leaves none. */
 
 const mockCreate = jest.fn(async (_args: unknown) => ({ id: "log-1" }));
 
@@ -18,8 +18,8 @@ jest.mock("../../lib/auth-helpers", () => ({
 }));
 
 jest.mock("../../lib/newsletter/service", () => ({
-  exportSubscribersCsv: async () => "email\n",
-  listSubscribers: async () => ({ items: [], total: 0 }),
+  exportMailingListMembersCsv: async () => "email\n",
+  listMailingListMembers: async () => ({ items: [], total: 0 }),
 }));
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));

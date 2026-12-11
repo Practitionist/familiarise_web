@@ -36,7 +36,12 @@ it.each(["consultation", "subscription"] as const)(
     expect(findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          payment: { appointment: { [`${eventType}Id`]: "event-1" } },
+          payment: {
+            appointment: {
+              [`${eventType === "subscription" ? "mentorship" : eventType}Id`]:
+                "event-1",
+            },
+          },
         }),
       }),
     );

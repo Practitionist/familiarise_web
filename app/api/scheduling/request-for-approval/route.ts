@@ -1,3 +1,4 @@
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -83,7 +84,7 @@ const SUBMITTED_MESSAGE = "Request for approval submitted successfully";
 const REQUEST_RESPONSE_INCLUDE = {
   consultationPlan: {
     include: {
-      consultantProfile: PROFILE_WITH_USER_SELECT,
+      expertProfile: PROFILE_WITH_USER_SELECT,
     },
   },
   requestedBy: {
@@ -163,7 +164,7 @@ async function replayRequest(
     );
   }
   return NextResponse.json(
-    { message: SUBMITTED_MESSAGE, data: original },
+    { message: SUBMITTED_MESSAGE, data: withPlanCurrency(original) },
     { status: 201 },
   );
 }
@@ -196,7 +197,7 @@ async function sponsorRefusal(
     }),
     db.membership.findUnique({
       where: { userId_organizationId: { userId, organizationId } },
-      select: { status: true, role: true },
+      select: { status: true, persona: true },
     }),
   ]);
   const orgTransactable =
@@ -210,7 +211,7 @@ async function sponsorRefusal(
       },
     };
   }
-  if (membership.role !== "LEARNER") {
+  if (membership.persona !== "LEARNER") {
     return {
       httpStatus: 409,
       body: {
@@ -272,7 +273,7 @@ export async function POST(req: NextRequest) {
       );
     }
     const {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       startsAt,
       endsAt,
       availabilityWindowWeeklyId,
@@ -312,16 +313,16 @@ export async function POST(req: NextRequest) {
     const startTime = new Date(startsAt);
     const endTime = new Date(endsAt);
 
-    // Lazy-create ConsulteeProfile on first consumer action — org-workspace
+    // Lazy-create LearnerProfile on first consumer action — org-workspace
     // operators and consultants who book approvals will otherwise 404 here.
     await ensureConsulteeProfile(prisma, session.user.id);
-    const consulteeProfile = await prisma.consulteeProfile.findUnique({
+    const learnerProfile = await prisma.learnerProfile.findUnique({
       where: { userId: session.user.id },
       // The name the expert's notice shows.
       include: { user: { select: { name: true } } },
     });
 
-    if (!consulteeProfile) {
+    if (!learnerProfile) {
       return NextResponse.json(
         { error: "Consultee profile not found" },
         { status: 404 },
@@ -332,13 +333,13 @@ export async function POST(req: NextRequest) {
     const consultationPlan = await prisma.consultationPlan.findFirst({
       where: {
         id: consultationPlanId,
-        consultantProfileId: consultantProfileId,
+        expertProfileId: consultantProfileId,
       },
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
-            acceptingRequests: true,
+            isAcceptingRequests: true,
             bookingMode: true,
             maxOpenRequests: true,
             verificationStatus: true,
@@ -351,7 +352,7 @@ export async function POST(req: NextRequest) {
     });
 
     // A soft-deleted expert's plan answers as missing, as checkout does.
-    if (!consultationPlan || consultationPlan.consultantProfile.deletedAt) {
+    if (!consultationPlan || consultationPlan.expertProfile.deletedAt) {
       return NextResponse.json(
         { error: "Consultation plan not found" },
         { status: 404 },
@@ -359,7 +360,7 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      assertNotSelfBooking(session.user.consultantProfileId, consultationPlan);
+      assertNotSelfBooking(session.user.expertProfileId, consultationPlan);
     } catch (error) {
       return apiError({ tag: "[request-for-approval]", error });
     }
@@ -377,10 +378,7 @@ export async function POST(req: NextRequest) {
 
     // Checkout's sale gates: a verified expert, a plan on sale to this buyer.
     try {
-      assertExpertVerified(
-        consultationPlan.consultantProfile,
-        "This consultation",
-      );
+      assertExpertVerified(consultationPlan.expertProfile, "This consultation");
       assertPlanOnSale(consultationPlan, "This consultation", organizationId);
     } catch (error) {
       if (error instanceof BookingRuleError) return bookingRuleResponse(error);
@@ -392,7 +390,7 @@ export async function POST(req: NextRequest) {
 
     // #1703 D4 — the pause is a profile switch, so it is answered before any
     // lock is taken; the cap needs a count and runs inside the slot lock.
-    const paused = pausedRefusal(consultationPlan.consultantProfile);
+    const paused = pausedRefusal(consultationPlan.expertProfile);
     if (paused) {
       return NextResponse.json(
         { error: paused.message, code: paused.code },
@@ -401,7 +399,7 @@ export async function POST(req: NextRequest) {
     }
 
     // An instant-booking expert sells a free time at checkout; a held one is taken.
-    if (consultationPlan.consultantProfile.bookingMode !== "REQUEST") {
+    if (consultationPlan.expertProfile.bookingMode !== "REQUEST") {
       return bookingRuleResponse(
         new BookingRuleError(
           "REQUEST_NOT_OFFERED",
@@ -412,7 +410,7 @@ export async function POST(req: NextRequest) {
 
     try {
       assertWindowMatchesPlanDuration(consultationPlan, startTime, endTime);
-      assertRequestLeadFits(consultationPlan.price, startTime);
+      assertRequestLeadFits(consultationPlan.pricePaise, startTime);
     } catch (err) {
       if (err instanceof BookingRuleError) return bookingRuleResponse(err);
       throw err;
@@ -431,7 +429,10 @@ export async function POST(req: NextRequest) {
 
     if (availabilityWindowWeeklyId) {
       const weeklyWindow = await prisma.availabilityWindowWeekly.findFirst({
-        where: { id: availabilityWindowWeeklyId, consultantProfileId },
+        where: {
+          id: availabilityWindowWeeklyId,
+          expertProfileId: consultantProfileId,
+        },
         select: { id: true },
       });
       if (!weeklyWindow) {
@@ -447,7 +448,10 @@ export async function POST(req: NextRequest) {
 
     if (availabilityWindowCustomId) {
       const customWindow = await prisma.availabilityWindowCustom.findFirst({
-        where: { id: availabilityWindowCustomId, consultantProfileId },
+        where: {
+          id: availabilityWindowCustomId,
+          expertProfileId: consultantProfileId,
+        },
         select: { id: true },
       });
       if (!customWindow) {
@@ -466,7 +470,7 @@ export async function POST(req: NextRequest) {
       `Request for approval - Slot: ${startTime.toISOString()} to ${endTime.toISOString()}. ` +
       `Availability slot: ${availabilityWindowWeeklyId ? `Weekly ID: ${availabilityWindowWeeklyId}` : `Custom ID: ${availabilityWindowCustomId}`}`;
 
-    // DISTRIBUTED LOCKS: serialize on the CONSULTEE first, then the slot
+    // DISTRIBUTED LOCKS: serialize on the LEARNER first, then the slot
     // atoms. Order matters: direct checkout takes consultee → slot atoms
     // (lib/payments/checkout/orchestrate.ts), so this route must use the same
     // order — the reverse would let a checkout holding the consultee lock
@@ -515,7 +519,7 @@ export async function POST(req: NextRequest) {
       // (CodeRabbit triage on the TOCTOU).
       const activeRequests = await countActiveConsultationRequests(
         prisma,
-        consulteeProfile.id,
+        learnerProfile.id,
       );
       if (activeRequests >= MAX_ACTIVE_REQUESTS_PER_USER) {
         return NextResponse.json(
@@ -533,12 +537,12 @@ export async function POST(req: NextRequest) {
         // Use default 60s TTL (15s was too short for slow database operations)
         // An expert booking another expert also holds their own calendar's atoms.
         const slotEntries = [
-          { consultantProfileId, startsAt, endsAt },
-          ...(session.user.consultantProfileId &&
-          session.user.consultantProfileId !== consultantProfileId
+          { expertProfileId: consultantProfileId, startsAt, endsAt },
+          ...(session.user.expertProfileId &&
+          session.user.expertProfileId !== consultantProfileId
             ? [
                 {
-                  consultantProfileId: session.user.consultantProfileId,
+                  expertProfileId: session.user.expertProfileId,
                   startsAt,
                   endsAt,
                 },
@@ -571,7 +575,7 @@ export async function POST(req: NextRequest) {
           // #440 — the overlap-guard column must be set at CREATE time even on
           // tentative rows: approval/webhook confirm flips isTentative via
           // updateMany, so whatever is on the row rides into confirmed state.
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           isTentative: true, // pending approval
         });
         const slotChunkStarts = intervalStartsOf(occurrenceToCreate);
@@ -594,10 +598,10 @@ export async function POST(req: NextRequest) {
           Date.now() + PENDING_CONSULTATION_EXPIRATION_HOURS * 60 * 60 * 1000,
         );
         const preparedNotices = await prepareNewRequestNotices({
-          consultantUserId: consultationPlan.consultantProfile.user.id,
+          consultantUserId: consultationPlan.expertProfile.user.id,
           consultantName:
-            consultationPlan.consultantProfile.user.name || "Consultant",
-          consulteeName: consulteeProfile.user.name || "A consultee",
+            consultationPlan.expertProfile.user.name || "Consultant",
+          consulteeName: learnerProfile.user.name || "A consultee",
           planTitle: consultationPlan.title,
           organizationId: organizationId ?? null,
           startsAt: startTime,
@@ -617,7 +621,7 @@ export async function POST(req: NextRequest) {
               (held) =>
                 new RequestRefusal(409, {
                   error:
-                    held.consultantProfileId === consultantProfileId
+                    held.expertProfileId === consultantProfileId
                       ? "Slot no longer available"
                       : "You already have a session booked during this time.",
                   code: "SLOT_TAKEN",
@@ -632,9 +636,9 @@ export async function POST(req: NextRequest) {
             await lockRequestParentsInTx(tx, {
               userIds: [
                 session.user.id,
-                consultationPlan.consultantProfile.user.id,
+                consultationPlan.expertProfile.user.id,
               ],
-              consulteeProfileId: consulteeProfile.id,
+              learnerProfileId: learnerProfile.id,
               organizationId: organizationId ?? null,
               plan: { kind: "CONSULTATION", id: consultationPlanId },
             });
@@ -647,7 +651,7 @@ export async function POST(req: NextRequest) {
             );
             // The pause, the mode and the cap are the locked row's: a change
             // committed while this request waited for its locks decides.
-            const settings = standing ?? consultationPlan.consultantProfile;
+            const settings = standing ?? consultationPlan.expertProfile;
             const pausedNow = pausedRefusal(settings);
             if (pausedNow) {
               throw new RequestRefusal(409, {
@@ -674,7 +678,11 @@ export async function POST(req: NextRequest) {
             }
             // The lead and the cap are decided at one time, once every lock wait is over.
             const decidedAt = new Date();
-            assertRequestLeadFits(consultationPlan.price, startTime, decidedAt);
+            assertRequestLeadFits(
+              consultationPlan.pricePaise,
+              startTime,
+              decidedAt,
+            );
             const atCapacity = await capacityRefusal(
               tx,
               {
@@ -714,7 +722,7 @@ export async function POST(req: NextRequest) {
               tx,
             ).checkSlotAvailability(
               slotChunkStarts,
-              consultationPlan.consultantProfile.user.id,
+              consultationPlan.expertProfile.user.id,
               consultantProfileId,
               session.user.id,
             );
@@ -745,14 +753,14 @@ export async function POST(req: NextRequest) {
             const created = await tx.consultation.create({
               data: {
                 consultationPlanId: consultationPlanId,
-                requestedById: consulteeProfile.id,
+                requestedById: learnerProfile.id,
                 status: AppointmentStatus.PENDING,
                 requestNotes: requestNotes,
                 requestIdempotencyKey: idempotencyKey,
                 requestFingerprint: idempotencyKey
                   ? requestFingerprintOf(asked)
                   : null,
-                agreedPricePaise: consultationPlan.price,
+                agreedPricePaise: consultationPlan.pricePaise,
                 appointment: {
                   create: {
                     appointmentType: "CONSULTATION",
@@ -775,10 +783,10 @@ export async function POST(req: NextRequest) {
                 created.appointment.id,
                 [
                   {
-                    userId: consultationPlan.consultantProfile.user.id,
-                    role: "CONSULTANT",
+                    userId: consultationPlan.expertProfile.user.id,
+                    role: "EXPERT",
                   },
-                  { userId: session.user.id, role: "CONSULTEE" },
+                  { userId: session.user.id, role: "LEARNER" },
                 ],
                 { organizationId: organizationId ?? null, status: "HELD" },
               );
@@ -919,7 +927,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         message: SUBMITTED_MESSAGE,
-        data: createdConsultation,
+        data: createdConsultation && withPlanCurrency(createdConsultation),
       },
       { status: 201 },
     );

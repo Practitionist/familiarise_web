@@ -81,7 +81,7 @@ async function seedApprovedCheckoutWithCredit(
   await prisma.$transaction([
     prisma.payment.update({
       where: { id: paymentId },
-      data: { amount: charged },
+      data: { amountPaise: charged },
     }),
     prisma.paymentLeg.updateMany({
       where: { paymentId },
@@ -91,9 +91,9 @@ async function seedApprovedCheckoutWithCredit(
   const credit = await prisma.referralCredit.create({
     data: {
       userId: consultee.userId,
-      amount: BigInt(CREDIT_PAISE),
-      usedAmount: BigInt(CREDIT_PAISE),
-      remainingAmount: BigInt(0),
+      amountPaise: BigInt(CREDIT_PAISE),
+      usedAmountPaise: BigInt(CREDIT_PAISE),
+      remainingAmountPaise: BigInt(0),
       source: "REFEREE_BONUS",
       state: "VESTED",
       vestedAt: new Date(),
@@ -106,8 +106,8 @@ async function seedApprovedCheckoutWithCredit(
     data: {
       creditId: credit.id,
       paymentId,
-      amount: BigInt(CREDIT_PAISE),
-      originalAmount: BigInt(CREDIT_PAISE),
+      amountPaise: BigInt(CREDIT_PAISE),
+      originalAmountPaise: BigInt(CREDIT_PAISE),
     },
   });
   // A PENDING order's use is still counted; a dead one gave it back when it ended.
@@ -116,7 +116,7 @@ async function seedApprovedCheckoutWithCredit(
       code: `DBTIER-${randomUUID().slice(0, 8)}`,
       description: "db tier",
       discountType: "PERCENTAGE",
-      discountValue: 10,
+      percentBps: 1000,
       maxUses: 5,
       currentUses: status === "PENDING" ? 2 : 1,
     },
@@ -170,14 +170,14 @@ const usesOf = async (codeId: string) =>
 async function creditBalance(creditId: string) {
   const credit = await prisma.referralCredit.findUniqueOrThrow({
     where: { id: creditId },
-    select: { remainingAmount: true, usedAmount: true },
+    select: { remainingAmountPaise: true, usedAmountPaise: true },
   });
   const usages = await prisma.referralCreditUsage.count({
     where: { creditId },
   });
   return {
-    remaining: Number(credit.remainingAmount),
-    used: Number(credit.usedAmount),
+    remaining: Number(credit.remainingAmountPaise),
+    used: Number(credit.usedAmountPaise),
     usages,
   };
 }
@@ -201,14 +201,14 @@ describe("an approval re-mint returns what the replaced order consumed", () => {
       where: { id: paymentId },
       select: {
         paymentStatus: true,
-        amount: true,
+        amountPaise: true,
         paymentIntent: true,
         discountCodeId: true,
       },
     });
     expect(live.discountCodeId).toBeNull();
     expect(live.paymentStatus).toBe("PENDING");
-    expect(Number(live.amount)).toBeGreaterThanOrEqual(PRICE_PAISE);
+    expect(Number(live.amountPaise)).toBeGreaterThanOrEqual(PRICE_PAISE);
     expect(live.paymentIntent).not.toBe(seeded.oldIntent);
     const tombstone = await prisma.payment.findUniqueOrThrow({
       where: { paymentIntent: seeded.oldIntent },
@@ -258,6 +258,26 @@ describe("an approval re-mint returns what the replaced order consumed", () => {
       select: { paymentStatus: true, discountCodeId: true },
     });
     expect(live).toEqual({ paymentStatus: "PENDING", discountCodeId: null });
+  }, 30_000);
+
+  it("re-mints a row recorded with another country as a sale in India", async () => {
+    const seeded = await seedApprovedCheckoutWithCredit("EXPIRED");
+    await prisma.payment.update({
+      where: { id: seeded.request.payment!.id },
+      data: { buyerCountry: "US" },
+    });
+
+    const outcome = await mintApprovalPaymentAfterCommit({
+      kind: "consultation",
+      id: seeded.request.consultationId!,
+    });
+
+    expect(outcome.status).not.toBe("mint_failed");
+    const live = await prisma.payment.findUniqueOrThrow({
+      where: { id: seeded.request.payment!.id },
+      select: { paymentStatus: true, buyerCountry: true },
+    });
+    expect(live).toEqual({ paymentStatus: "PENDING", buyerCountry: "IN" });
   }, 30_000);
 
   it("clears the welcome discount, so the buyer's one live welcome slot frees", async () => {

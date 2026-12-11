@@ -7,7 +7,7 @@
 import type { Prisma } from "@prisma/client";
 
 const OWNER = {
-  consultantProfile: { select: { userId: true } },
+  expertProfile: { select: { userId: true } },
 } satisfies Prisma.ConsultationPlanSelect;
 
 // Every period a collaborator ever held on the team. The trigger
@@ -19,15 +19,15 @@ const COLLABORATOR_PERIODS = {
     status: true,
     acceptedAt: true,
     endedAt: true,
-    consultantProfile: { select: { userId: true, deletedAt: true } },
+    expertProfile: { select: { userId: true, deletedAt: true } },
   },
 } satisfies Prisma.WebinarPlan$collaboratorsArgs;
 
 /** Select on `Appointment`; feed the row to {@link sessionHostUserIds}. */
 export const SESSION_HOSTS_SELECT = {
   consultation: { select: { consultationPlan: { select: OWNER } } },
-  subscription: { select: { subscriptionPlan: { select: OWNER } } },
-  trial: { select: { subscriptionPlan: { select: OWNER } } },
+  mentorship: { select: { mentorshipPlan: { select: OWNER } } },
+  trial: { select: { mentorshipPlan: { select: OWNER } } },
   webinar: {
     select: {
       webinarPlan: {
@@ -60,13 +60,13 @@ function hostSide(
   return [
     ...new Set(
       [
-        row.consultation?.consultationPlan.consultantProfile.userId,
-        row.subscription?.subscriptionPlan.consultantProfile.userId,
-        row.trial?.subscriptionPlan.consultantProfile.userId,
-        plan?.consultantProfile?.userId,
+        row.consultation?.consultationPlan.expertProfile.userId,
+        row.mentorship?.mentorshipPlan.expertProfile.userId,
+        row.trial?.mentorshipPlan.expertProfile.userId,
+        plan?.expertProfile?.userId,
         ...(plan?.collaborators ?? [])
           .filter(counts)
-          .map((c) => c.consultantProfile.userId),
+          .map((c) => c.expertProfile.userId),
       ].filter((id): id is string => Boolean(id)),
     ),
   ];
@@ -94,6 +94,6 @@ export function sessionHostUserIds(
 export function currentSessionHostUserIds(row: SessionHostsRow): string[] {
   return hostSide(
     row,
-    (c) => c.status === "ACCEPTED" && c.consultantProfile.deletedAt === null,
+    (c) => c.status === "ACCEPTED" && c.expertProfile.deletedAt === null,
   );
 }

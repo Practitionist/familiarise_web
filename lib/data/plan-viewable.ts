@@ -1,10 +1,10 @@
 import { renderMemo } from "@/lib/render-memo";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma from "@/lib/prisma";
-import { getSession } from "@/lib/auth-server";
+import { getOptionalSession, getSession } from "@/lib/auth-server";
 import { isPlanViewable } from "@/lib/api/plans/visibility";
 import type {
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   OfferingPlanStatus,
   OrgPlanVisibility,
 } from "@prisma/client";
@@ -33,8 +33,8 @@ export async function canViewPlanDetail(
     /** #1527 Q4 — select it on 1:1 and subscription plans so drafts 404. */
     status?: OfferingPlanStatus | null;
     /** Select `publicProfileFacts` so an unverified expert's plan 404s. */
-    consultantProfile: {
-      verificationStatus: ConsultantVerificationStatus;
+    expertProfile: {
+      verificationStatus: ExpertVerificationStatus;
       deletedAt: Date | null;
     } | null;
   } | null,
@@ -49,7 +49,7 @@ export async function canViewPlanDetail(
   const resolvedSession =
     session !== undefined
       ? session
-      : await getSession().catch((error) => {
+      : await getOptionalSession().catch((error) => {
           reportSentryError(error, { subsystem: "plans", expected: true });
           return null;
         });
@@ -59,7 +59,7 @@ export async function canViewPlanDetail(
     (args) => hasActiveMembership(args.userId, args.organizationId),
     // Owner preview: an author sees their own DRAFT / archived offering at the
     // real detail URL. Nobody else's access changes.
-    resolvedSession?.user?.consultantProfileId ?? null,
+    resolvedSession?.user?.expertProfileId ?? null,
   );
 }
 

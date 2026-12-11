@@ -97,13 +97,13 @@ const at = (day: number) => new Date(Date.UTC(2027, 2, day, 10));
 const planWrapper = {
   id: "apt-1",
   organizationId: null,
-  subscription: {
+  mentorship: {
     id: "sub-1",
     status: "APPROVED",
     requestedBy: { user: { id: "u-learner", name: "Learner" } },
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: "Twelve weeks",
-      consultantProfile: { user: { id: "u-expert", name: "Expert" } },
+      expertProfile: { user: { id: "u-expert", name: "Expert" } },
     },
   },
 };
@@ -113,13 +113,13 @@ const proposal = {
   createdAt: at(1),
   originStatus: "APPROVED",
   releasedOccurrenceIds: ["occ-released"],
-  appointment: { consultationId: null, subscriptionId: "sub-1" },
+  appointment: { consultationId: null, mentorshipId: "sub-1" },
 };
 const session = (id: string, day: number) => ({
   id,
   startsAt: at(day),
   endsAt: new Date(at(day).getTime() + 3_600_000),
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
 });
 
 function frozenTx(world: {
@@ -154,7 +154,7 @@ function frozenTx(world: {
     appointmentOccurrence: {
       findMany: jest.fn(async () => world.sessions ?? []),
     },
-    subscription: { updateMany: subscriptionUpdate },
+    mentorship: { updateMany: subscriptionUpdate },
   } as unknown as Tx;
   return { tx, subscriptionUpdate, writeMark };
 }
@@ -225,7 +225,7 @@ it("leaves a mark of its start on the plan, so a verdict knows the plan was paus
   expect(writeMark).toHaveBeenCalledTimes(1);
   expect(writeMark).toHaveBeenCalledWith({
     data: {
-      entity: "SUBSCRIPTION",
+      entity: "MENTORSHIP",
       entityId: "sub-1",
       appointmentId: "apt-1",
       organizationId: null,
@@ -329,7 +329,7 @@ it("a plan that is no longer live is left alone", async () => {
   const { tx, writeMark } = frozenTx({
     wrapper: {
       ...planWrapper,
-      subscription: { ...planWrapper.subscription, status: "CANCELLED" },
+      mentorship: { ...planWrapper.mentorship, status: "CANCELLED" },
     },
   });
 
@@ -355,7 +355,7 @@ it("with nothing placed: no session is cancelled, no email names one, and the no
 describe("a consultation under a dispute", () => {
   it("keeps its session: the freeze writes nothing", async () => {
     const { tx } = frozenTx({
-      wrapper: { ...planWrapper, subscription: null },
+      wrapper: { ...planWrapper, mentorship: null },
     });
 
     expect(await freeze(tx)).toBeNull();
@@ -381,7 +381,7 @@ it("a proposal the freeze closed is not counted against either side's reschedule
   const findMany = jest.fn(async (_args: unknown) => []);
   await countedReleases({ rescheduleRequest: { findMany } } as never, {
     appointmentId: "apt-1",
-    initiatorRole: "CONSULTANT",
+    initiatorRole: "EXPERT",
   });
   expect(findMany.mock.calls[0][0]).toMatchObject({
     where: {

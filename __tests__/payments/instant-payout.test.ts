@@ -7,11 +7,11 @@
 
 type Earning = {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   status: string;
   payoutId: string | null;
-  consultantSharePaise: number;
-  refundedShareAmount: number;
+  expertSharePaise: number;
+  refundedSharePaise: number;
 };
 type Payout = { id: string; idempotencyKey: string; status: string };
 
@@ -26,17 +26,17 @@ const ready = () =>
   store.earnings.filter((e) => e.status === "READY" && e.payoutId === null);
 const earning = (id: string, share: number): Earning => ({
   id,
-  consultantProfileId: CP,
+  expertProfileId: CP,
   status: "READY",
   payoutId: null,
-  consultantSharePaise: share,
-  refundedShareAmount: 0,
+  expertSharePaise: share,
+  refundedSharePaise: 0,
 });
 
 function makeTx() {
   const created: Payout[] = [];
   const tx = {
-    consultantEarnings: {
+    expertEarnings: {
       findMany: async () => {
         const rows = ready();
         if (barrier && ++barrier.arrived === 2) barrier.open();
@@ -57,7 +57,7 @@ function makeTx() {
     },
     ledgerTransaction: { findMany: async () => [] },
     ledgerEntry: { groupBy: async () => [] },
-    consultantPayout: {
+    expertPayout: {
       create: async ({ data }: { data: Payout }) => {
         const keys = [...store.payouts, ...created].map(
           (p) => p.idempotencyKey,
@@ -82,20 +82,17 @@ function makeTx() {
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantEarnings: {
+    expertEarnings: {
       aggregate: async () => ({
         _sum: {
-          consultantSharePaise: ready().reduce(
-            (s, e) => s + e.consultantSharePaise,
-            0,
-          ),
-          refundedShareAmount: 0,
+          expertSharePaise: ready().reduce((s, e) => s + e.expertSharePaise, 0),
+          refundedSharePaise: 0,
         },
       }),
       groupBy: async () => {
-        const sum = ready().reduce((s, e) => s + e.consultantSharePaise, 0);
+        const sum = ready().reduce((s, e) => s + e.expertSharePaise, 0);
         return sum
-          ? [{ consultantProfileId: CP, _sum: { consultantSharePaise: sum } }]
+          ? [{ expertProfileId: CP, _sum: { expertSharePaise: sum } }]
           : [];
       },
     },
@@ -107,11 +104,11 @@ jest.mock("../../lib/prisma", () => ({
         isVerified: true,
       }),
     },
-    consultantTaxInfo: { findUnique: async () => null },
+    expertTaxInfo: { findUnique: async () => null },
     ledgerTransaction: { findMany: async () => [] },
     ledgerEntry: { groupBy: async () => [] },
-    consultantProfile: { findUnique: async () => null },
-    consultantPayout: { findFirst: async () => null },
+    expertProfile: { findUnique: async () => null },
+    expertPayout: { findFirst: async () => null },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
       const { tx, commit } = makeTx();
       const result = await fn(tx);
@@ -172,7 +169,7 @@ it("above the cap the payout waits in the approval queue", async () => {
   expect(outcome.awaitingApproval).toBe(true);
   expect(store.payouts[0]).toMatchObject({
     status: "PENDING",
-    kind: "INSTANT",
+    isInstant: true,
   });
 });
 

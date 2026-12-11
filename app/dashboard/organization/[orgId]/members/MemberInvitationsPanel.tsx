@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2, Copy } from "lucide-react";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
 import { MEMBER_ROLE_LABEL } from "@/lib/labels/org-labels";
 import {
@@ -101,8 +101,8 @@ export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
 
   if (!allowed) return null;
 
-  const copyInviteLink = (invitationId: string) => {
-    const url = `${window.location.origin}/organizations/invite/${invitationId}`;
+  const copyInviteLink = (token: string) => {
+    const url = `${window.location.origin}/organizations/invite/${token}`;
     navigator.clipboard.writeText(url);
   };
 
@@ -118,7 +118,7 @@ export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
       header: "Role",
       cell: (inv) => (
         <Badge variant="secondary">
-          {MEMBER_ROLE_LABEL[inv.role as MemberRole] ?? inv.role}
+          {MEMBER_ROLE_LABEL[inv.role as OrgRole] ?? inv.role}
         </Badge>
       ),
     },
@@ -146,7 +146,7 @@ export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
         variant="ghost"
         size="icon"
         aria-label="Copy invite link"
-        onClick={() => copyInviteLink(inv.id)}
+        onClick={() => copyInviteLink(inv.token)}
       >
         <Copy className="h-4 w-4" />
       </Button>

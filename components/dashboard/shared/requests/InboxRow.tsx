@@ -95,7 +95,7 @@ export function answerableProposal(row: InboxRowInput) {
   const p = row.proposal;
   if (
     p?.status !== "PENDING_REVIEW" ||
-    p.initiatorRole !== "CONSULTEE" ||
+    p.initiatorRole !== "LEARNER" ||
     !row.appointmentId ||
     p.proposedTimes.length === 0
   ) {
@@ -141,7 +141,7 @@ const isDestructive = (action: RowAction) =>
  */
 function movingActions(row: InboxRowInput): RowActions | null {
   const proposal = openProposal(row);
-  if (proposal?.initiatorRole === "CONSULTANT") {
+  if (proposal?.initiatorRole === "EXPERT") {
     return { primary: null, secondary: [{ kind: "withdraw-proposal" }] };
   }
   if (proposal) {
@@ -335,7 +335,7 @@ export function proposalLine(
   const times = first
     ? `${formatDateTime(first.startsAt, viewer)}${rest.length > 0 ? ` +${rest.length} more` : ""}`
     : null;
-  if (proposal.initiatorRole === "CONSULTANT") {
+  if (proposal.initiatorRole === "EXPERT") {
     return times
       ? `You asked to move this to ${times} · waiting for ${row.requester.name}`
       : "You released this session without times · withdraw it, then propose new times";
@@ -389,11 +389,10 @@ export function InboxRow({
   onSelect,
   onAction,
 }: Readonly<InboxRowProps>) {
-  const presentation = deriveBookingPresentation(
-    row.presentation,
-    "CONSULTANT",
-    { now, viewerZone: viewer.zone },
-  );
+  const presentation = deriveBookingPresentation(row.presentation, "EXPERT", {
+    now,
+    viewerZone: viewer.zone,
+  });
   const { bookingState, moneyState } = presentation;
   useRerenderAfter(row.reminderExpiresAt);
   const actions = rowActions(row, presentation, now);

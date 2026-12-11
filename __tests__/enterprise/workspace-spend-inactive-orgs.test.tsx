@@ -29,7 +29,7 @@ jest.mock("@/lib/prisma", () => ({
             status: "ACTIVE",
             billingAccount: {
               id: "ba-wipro",
-              walletBalance: 0,
+              walletBalancePaise: 0,
               minBalancePaise: null,
               currency: "INR",
               fundingSource: "INVOICE",
@@ -51,7 +51,7 @@ jest.mock("@/lib/prisma", () => ({
             status: "DEACTIVATED",
             billingAccount: {
               id: "ba-pool",
-              walletBalance: 4_000_000,
+              walletBalancePaise: 4_000_000,
               minBalancePaise: null,
               currency: "INR",
               fundingSource: "WALLET",

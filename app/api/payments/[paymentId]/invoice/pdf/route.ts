@@ -39,8 +39,7 @@ export async function GET(
           userId: true,
           invoiceNumber: true,
           issuedAt: true,
-          supplyDate: true,
-          currency: true,
+          suppliedAt: true,
           sacCode: true,
           taxRateBps: true,
           taxableValuePaise: true,
@@ -63,7 +62,7 @@ export async function GET(
           // #1819 — a class seat's line names the sessions it bought.
           payment: {
             select: {
-              originalAmount: true,
+              originalAmountPaise: true,
               appointment: {
                 select: {
                   class: {
@@ -93,14 +92,13 @@ export async function GET(
       const data: ConsumerInvoicePdfData = {
         invoiceNumber: invoice.invoiceNumber,
         issuedAt: invoice.issuedAt,
-        supplyDate: invoice.supplyDate,
-        currency: invoice.currency,
+        supplyDate: invoice.suppliedAt,
         sacCode: invoice.sacCode,
         taxRateBps: invoice.taxRateBps,
         taxableValuePaise: invoice.taxableValuePaise,
         discountPaise: Math.max(
           0,
-          invoice.payment.originalAmount - invoice.taxableValuePaise,
+          invoice.payment.originalAmountPaise - invoice.taxableValuePaise,
         ),
         cgstPaise: invoice.cgstPaise,
         sgstPaise: invoice.sgstPaise,

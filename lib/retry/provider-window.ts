@@ -22,7 +22,7 @@ export function providerWindowRefusal(
     : null;
 }
 
-/** The single write the anchor needs; `failedEmail` and `failedEmailBatch` both satisfy it. */
+/** The single write the anchor needs; `emailOutbox` and `emailBatchOutbox` both satisfy it. */
 export interface FirstAttemptTable {
   updateMany(args: {
     where: { id: string; firstAttemptAt: null };

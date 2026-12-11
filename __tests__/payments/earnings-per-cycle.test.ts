@@ -4,7 +4,7 @@
 
 /**
  * #1766 — a subscription's earnings are delivery-enforced escrow: ONE PENDING
- * tranche per cycle, `holdUntil` NULL until the cycle's last session
+ * tranche per cycle, `holdUntilAt` NULL until the cycle's last session
  * completes. The rows must sum to the fee and the pool exactly, with every
  * floored paisa on tranche 0, or EARNINGS_LEDGER_DRIFT fires against the
  * one booking journal the accrual still posts.
@@ -26,11 +26,11 @@ jest.mock("../../lib/api/organizations/rate-card", () => ({
 }));
 
 type EarningsCreate = {
-  grossAmount: number;
+  grossAmountPaise: number;
   platformFeePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   cycleOrdinal: number | null;
-  holdUntil: Date | null;
+  holdUntilAt: Date | null;
   status: string;
 };
 
@@ -39,7 +39,7 @@ let subscriptionRow: unknown = null;
 
 jest.mock("../../lib/prisma", () => {
   const tx = {
-    consultantEarnings: {
+    expertEarnings: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn(async ({ data }: { data: EarningsCreate }) => {
         created.push(data);
@@ -53,7 +53,7 @@ jest.mock("../../lib/prisma", () => {
       }),
     },
     appointment: {
-      findUnique: jest.fn(async () => ({ subscription: subscriptionRow })),
+      findUnique: jest.fn(async () => ({ mentorship: subscriptionRow })),
     },
     membership: { findFirst: jest.fn().mockResolvedValue(null) },
     paymentLeg: {
@@ -74,7 +74,7 @@ jest.mock("../../lib/prisma", () => {
     },
     // B2C take rate: no fee schedule row (marketplace fallback), no waiver, no stored owner.
     platformFeeSchedule: { findFirst: jest.fn().mockResolvedValue(null) },
-    consultantFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
+    expertFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
     expertCustomerRelationship: {
       findUnique: jest.fn().mockResolvedValue(null),
     },
@@ -96,14 +96,14 @@ import { createEarningsFromPayment } from "@/lib/payments/payouts/earnings-servi
 function payment(originalAmount: number) {
   return {
     id: PAYMENT_ID,
-    amount: Math.round(originalAmount * 1.18),
-    originalAmount,
-    taxAmount: Math.round(originalAmount * 0.18),
+    amountPaise: Math.round(originalAmount * 1.18),
+    originalAmountPaise: originalAmount,
+    taxAmountPaise: Math.round(originalAmount * 0.18),
     appointmentId: APPOINTMENT_ID,
     organizationId: null,
     billingAccountId: null,
     createdAt: new Date("2026-09-01T00:00:00Z"),
-    appointment: { consultantProfile: { id: PROFILE_ID } },
+    appointment: { expertProfile: { id: PROFILE_ID } },
   } as unknown as Parameters<typeof createEarningsFromPayment>[0]["payment"];
 }
 
@@ -118,7 +118,7 @@ afterEach(() => jest.restoreAllMocks());
 it("10 sessions at 3 per week → 4 tranches summing exactly to the fee and the pool, residual on 0", async () => {
   subscriptionRow = {
     sessionsTotal: 10,
-    subscriptionPlan: {
+    mentorshipPlan: {
       totalSessions: 10,
       sessionsPerWeek: 3,
       durationInMonths: 1,
@@ -129,13 +129,13 @@ it("10 sessions at 3 per week → 4 tranches summing exactly to the fee and the 
 
   const ownerId = await createEarningsFromPayment({
     payment: payment(gross),
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     teamAt: new Date("2026-10-09T10:00:00Z"),
   });
 
   expect(ownerId).toBe("earn-1");
   expect(created.map((r) => r.cycleOrdinal)).toEqual([0, 1, 2, 3]);
-  expect(created.every((r) => r.holdUntil === null)).toBe(true);
+  expect(created.every((r) => r.holdUntilAt === null)).toBe(true);
   expect(created.every((r) => r.status === "PENDING")).toBe(true);
 
   const fee = Math.floor((gross * 20) / 100);
@@ -143,15 +143,15 @@ it("10 sessions at 3 per week → 4 tranches summing exactly to the fee and the 
   const sum = (k: keyof EarningsCreate) =>
     created.reduce((s, r) => s + (r[k] as number), 0);
   expect(sum("platformFeePaise")).toBe(fee);
-  expect(sum("consultantSharePaise")).toBe(pool);
-  expect(sum("grossAmount")).toBe(gross);
+  expect(sum("expertSharePaise")).toBe(pool);
+  expect(sum("grossAmountPaise")).toBe(gross);
 
   // Tranches 1 and 2 hold 3 sessions, tranche 3 holds the short tail of 1;
   // tranche 0 is 3 sessions plus the floored remainder.
-  expect(created[1].consultantSharePaise).toBe(Math.floor((pool * 3) / 10));
-  expect(created[3].consultantSharePaise).toBe(Math.floor((pool * 1) / 10));
-  expect(created[0].consultantSharePaise).toBeGreaterThanOrEqual(
-    created[1].consultantSharePaise,
+  expect(created[1].expertSharePaise).toBe(Math.floor((pool * 3) / 10));
+  expect(created[3].expertSharePaise).toBe(Math.floor((pool * 1) / 10));
+  expect(created[0].expertSharePaise).toBeGreaterThanOrEqual(
+    created[1].expertSharePaise,
   );
 });
 
@@ -164,7 +164,7 @@ it("a non-subscription payment keeps its single row with a stamped hold and no o
 
   expect(created).toHaveLength(1);
   expect(created[0].cycleOrdinal).toBeUndefined();
-  expect(created[0].holdUntil).toBeInstanceOf(Date);
+  expect(created[0].holdUntilAt).toBeInstanceOf(Date);
 });
 
 it("new earnings look for an open support case still holding their payment", async () => {

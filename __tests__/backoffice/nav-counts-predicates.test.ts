@@ -7,7 +7,10 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 
-import { DEAD_LETTER_EMAIL_WHERE } from "@/lib/backoffice/queue-predicates";
+import {
+  DEAD_LETTER_EMAIL_WHERE,
+  OPEN_BREACH_WHERE,
+} from "@/lib/backoffice/queue-predicates";
 import {
   inboxBadgeFilters,
   parseInboxFilters,
@@ -30,7 +33,7 @@ const SHARED: Array<[string, string]> = [
   ["OPEN_DISPUTE_WHERE", "app/api/admin/disputes/route.ts"],
   ["payoutListWhere", "lib/api/operators/payouts.ts"],
   ["OPEN_ERASURE_WHERE", "app/api/admin/erasure-requests/route.ts"],
-  ["UNREPORTED_BREACH_WHERE", "app/api/admin/data-breaches/route.ts"],
+  ["OPEN_BREACH_WHERE", "app/api/admin/data-breaches/route.ts"],
   ["readRefundNeedsHuman", "app/api/admin/refunds/needs-human/route.ts"],
 ];
 
@@ -49,7 +52,14 @@ describe("nav badges reuse their page's predicate", () => {
     expect(read_).toContain("inboxWhere(inboxBadgeFilters(viewerId))");
   });
 
-  it("the failed-emails tab opens on the badge's dead-letter state", () => {
+  it("the Compliance badge counts erasures and open breaches, never failed emails", () => {
+    expect(OPEN_BREACH_WHERE).toEqual({
+      OR: [{ reportedAt: null }, { principalsNotifiedAt: null }],
+    });
+    expect(NAV_COUNTS).not.toContain("emailOutbox");
+  });
+
+  it("the failed-emails tab opens on the dead-letter state", () => {
     // Holds and policy/suppression refusals are expected outcomes, not dead letters.
     expect(DEAD_LETTER_EMAIL_WHERE).toEqual({
       status: "DEAD_LETTER",

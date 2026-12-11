@@ -7,27 +7,27 @@ import { isSuspendedInFundingOrg } from "@/lib/enterprise/suspended-member-sessi
 /** The booking fields an open reschedule's side check reads. */
 export const RESCHEDULE_SIDE_APPOINTMENT_SELECT = {
   consultationId: true,
-  subscriptionId: true,
+  mentorshipId: true,
   organizationId: true,
   consultation: { select: { requestedBy: { select: { userId: true } } } },
-  subscription: { select: { requestedBy: { select: { userId: true } } } },
+  mentorship: { select: { requestedBy: { select: { userId: true } } } },
   trial: {
     select: {
-      consultantProfileId: true,
-      consulteeProfile: { select: { userId: true } },
+      expertProfileId: true,
+      learnerProfile: { select: { userId: true } },
     },
   },
 } as const;
 
 type SideAppointment = {
   consultationId: string | null;
-  subscriptionId: string | null;
+  mentorshipId: string | null;
   organizationId: string | null;
   consultation: { requestedBy: { userId: string } } | null;
-  subscription: { requestedBy: { userId: string } } | null;
+  mentorship: { requestedBy: { userId: string } } | null;
   trial: {
-    consultantProfileId: string;
-    consulteeProfile: { userId: string };
+    expertProfileId: string;
+    learnerProfile: { userId: string };
   } | null;
 };
 
@@ -35,8 +35,8 @@ function eventOf(appointment: SideAppointment) {
   if (appointment.consultationId) {
     return { type: "consultation" as const, id: appointment.consultationId };
   }
-  if (appointment.subscriptionId) {
-    return { type: "subscription" as const, id: appointment.subscriptionId };
+  if (appointment.mentorshipId) {
+    return { type: "subscription" as const, id: appointment.mentorshipId };
   }
   return null;
 }
@@ -46,8 +46,8 @@ export function consulteeUserIdOf(
 ): string | undefined {
   return (
     appointment?.consultation?.requestedBy.userId ??
-    appointment?.subscription?.requestedBy.userId ??
-    appointment?.trial?.consulteeProfile.userId
+    appointment?.mentorship?.requestedBy.userId ??
+    appointment?.trial?.learnerProfile.userId
   );
 }
 
@@ -62,14 +62,12 @@ export async function actsForRescheduleSide(
   session: Session,
 ): Promise<boolean> {
   if (!appointment) return false;
-  if (side === "CONSULTEE") {
+  if (side === "LEARNER") {
     if (session.user.id === consulteeUserIdOf(appointment)) return true;
     return isOrgAdminOfAppointment(session.user.id, appointment, "reschedule");
   }
   if (appointment.trial) {
-    return (
-      session.user.consultantProfileId === appointment.trial.consultantProfileId
-    );
+    return session.user.expertProfileId === appointment.trial.expertProfileId;
   }
   const event = eventOf(appointment);
   if (!event) return false;

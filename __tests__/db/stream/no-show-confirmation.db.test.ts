@@ -11,6 +11,7 @@ import {
   readNoShowClaim,
 } from "../../../lib/booking/consultant-no-show";
 import { IllegalTransitionError } from "../../../lib/enterprise/transitions";
+import { readOverlappingOutages } from "../../../lib/booking/outage-windows";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { detectConsultantNoShows } from "../../../scripts/appointments/detect-consultant-no-shows";
@@ -94,7 +95,7 @@ async function moneyOf(room: Room) {
     where: { id: room.consultationId! },
     select: {
       status: true,
-      consultationPlan: { select: { consultantProfileId: true } },
+      consultationPlan: { select: { expertProfileId: true } },
     },
   });
   const refunds = (
@@ -108,7 +109,7 @@ async function moneyOf(room: Room) {
   }));
   const strikes = await prisma.systemEvent.count({
     where: {
-      correlationId: `expert-reliability:${consultation.consultationPlan.consultantProfileId}`,
+      correlationId: `expert-reliability:${consultation.consultationPlan.expertProfileId}`,
     },
   });
   const session = await prisma.appointmentOccurrence.findUniqueOrThrow({
@@ -243,7 +244,7 @@ it("a sibling session parked as nobody joined vetoes the claim in its compare-an
       startsAt: new Date(room.startsAt.getTime() - 24 * HOUR),
       endsAt: new Date(room.endsAt.getTime() - 24 * HOUR),
       isTentative: false,
-      consultantProfileId: proposed.consultantProfileId,
+      expertProfileId: proposed.expertProfileId,
       completionStatus: "UNVERIFIED",
       outcome: "NOBODY_JOINED",
       outcomeAt: proposed.outcomeAt,
@@ -282,7 +283,7 @@ it("a second proposed session the pass cannot judge strong leaves the whole book
       startsAt: new Date(room.startsAt.getTime() - 24 * HOUR),
       endsAt: new Date(room.endsAt.getTime() - 24 * HOUR),
       isTentative: false,
-      consultantProfileId: proposed.consultantProfileId,
+      expertProfileId: proposed.expertProfileId,
       completionStatus: "UNVERIFIED",
       outcome: "HOST_ABSENT",
       outcomeAt: proposed.outcomeAt,
@@ -315,14 +316,15 @@ it("a second proposed session the pass cannot judge strong leaves the whole book
 it("a claim whose other proposed session no longer matches its guard rolls back whole: the booking, the strike session and the money are as they were", async () => {
   const room = await seedNoShow(14);
   const proposed = await propose(room);
+  // Near the strike session: a day earlier is the early-hours UTC band other suites leave incidents in.
   const sibling = await prisma.appointmentOccurrence.create({
     data: {
       appointmentId: room.appointmentId,
       ordinal: 2,
-      startsAt: new Date(room.startsAt.getTime() - 24 * HOUR),
-      endsAt: new Date(room.endsAt.getTime() - 24 * HOUR),
+      startsAt: new Date(room.startsAt.getTime() - 2 * HOUR),
+      endsAt: new Date(room.endsAt.getTime() - 2 * HOUR),
       isTentative: false,
-      consultantProfileId: proposed.consultantProfileId,
+      expertProfileId: proposed.expertProfileId,
       completionStatus: "UNVERIFIED",
       outcome: "HOST_ABSENT",
       outcomeAt: proposed.outcomeAt,
@@ -330,6 +332,8 @@ it("a claim whose other proposed session no longer matches its guard rolls back 
   });
   const claim = await readNoShowClaim(prisma, room.occurrenceId);
   expect(claim).not.toBeNull();
+  // The claim reaches the other session's CAS only when no outage covers its sessions.
+  expect(await readOverlappingOutages(prisma, claim!.windows)).toEqual([]);
 
   await expect(
     prisma.$transaction((tx) =>
@@ -414,11 +418,11 @@ it("ops Set outcome expert absent on an unpaid consultation voids the one sessio
   const strikes = async () => {
     const { consultationPlan } = await prisma.consultation.findUniqueOrThrow({
       where: { id: room.consultationId! },
-      select: { consultationPlan: { select: { consultantProfileId: true } } },
+      select: { consultationPlan: { select: { expertProfileId: true } } },
     });
     return prisma.systemEvent.count({
       where: {
-        correlationId: `expert-reliability:${consultationPlan.consultantProfileId}`,
+        correlationId: `expert-reliability:${consultationPlan.expertProfileId}`,
       },
     });
   };
@@ -515,7 +519,7 @@ it("ops Set outcome expert absent on a completed, paid consultation refunds it i
   expect((await moneyOf(room)).refunds).toHaveLength(1);
 });
 
-/** A declared incident over the room's booked hour, removed with its remedies afterwards so no other suite sees it. */
+/** A declared incident over the room's booked hour; `removeIncident` clears it and its remedies afterwards so no other suite sees it. */
 const declareIncident = (room: Room) =>
   prisma.platformIncident.create({
     data: {
@@ -524,6 +528,12 @@ const declareIncident = (room: Room) =>
       reason: "Database tier incident",
     },
   });
+
+/** The incident's remedies first: a remedy restricts its incident's delete. */
+async function removeIncident(incidentId: string) {
+  await prisma.incidentRemedy.deleteMany({ where: { incidentId } });
+  await prisma.platformIncident.delete({ where: { id: incidentId } });
+}
 
 it("a claim that waited on the consultation's lock while an incident was declared over the hour cancels, refunds and strikes nothing", async () => {
   const room = await seedNoShow(9);
@@ -554,7 +564,7 @@ it("a claim that waited on the consultation's lock while an incident was declare
     });
   } finally {
     if (incidentId) {
-      await prisma.platformIncident.delete({ where: { id: incidentId } });
+      await removeIncident(incidentId);
     }
   }
 });
@@ -595,6 +605,6 @@ it("a claim that committed after its incident was enumerated and settled is stil
       ),
     ).toHaveLength(1);
   } finally {
-    await prisma.platformIncident.delete({ where: { id: incident.id } });
+    await removeIncident(incident.id);
   }
 });

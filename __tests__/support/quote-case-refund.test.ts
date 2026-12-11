@@ -98,7 +98,7 @@ function remedy(over: Row = {}): Row {
     id: "rec-1",
     paymentId: "pay-1",
     amountPaise: 300_000,
-    approved: null,
+    isApproved: null,
     voidedAt: null,
     refund: null,
     ...over,
@@ -116,7 +116,7 @@ beforeEach(() => {
   mockStore.nonRemedyRefunds = [];
   mockStore.payment = {
     id: "pay-1",
-    amount: 1_000_000,
+    amountPaise: 1_000_000,
     paymentIntent: "pi_1",
     paymentStatus: "SUCCEEDED",
     refunds: [],
@@ -126,14 +126,14 @@ beforeEach(() => {
 
 describe("quoteCaseRefund committedPaise", () => {
   it("excludes the recommendation being priced, even once approved", async () => {
-    mockStore.recommendations = [remedy({ approved: true })];
+    mockStore.recommendations = [remedy({ isApproved: true })];
     const result = await quote();
     expect(result.committedPaise).toBe(0);
     expect(result.refundablePaise).toBe(1_000_000);
     expect(db.supportFinancialRecommendation.findMany).toHaveBeenCalledWith({
       where: {
         paymentId: { in: ["pay-1"] },
-        approved: true,
+        isApproved: true,
         id: { not: "rec-1" },
       },
       select: { paymentId: true, amountPaise: true },
@@ -142,7 +142,7 @@ describe("quoteCaseRefund committedPaise", () => {
 
   it("adds live refunds that no remedy owns, such as a platform cancel", async () => {
     mockStore.recommendations.push(
-      remedy({ id: "rec-2", approved: true, amountPaise: 100_000 }),
+      remedy({ id: "rec-2", isApproved: true, amountPaise: 100_000 }),
     );
     mockStore.nonRemedyRefunds = [{ paymentId: "pay-1", amountPaise: 250_000 }];
     expect((await quote()).committedPaise).toBe(350_000);
@@ -150,16 +150,16 @@ describe("quoteCaseRefund committedPaise", () => {
 
   it("counts other approved remedies whatever their refund state", async () => {
     mockStore.recommendations.push(
-      remedy({ id: "rec-2", approved: true, amountPaise: 100_000 }),
+      remedy({ id: "rec-2", isApproved: true, amountPaise: 100_000 }),
       remedy({
         id: "rec-3",
-        approved: true,
+        isApproved: true,
         amountPaise: 50_000,
         refund: { status: "SUCCEEDED" },
       }),
       remedy({
         id: "rec-4",
-        approved: true,
+        isApproved: true,
         amountPaise: 20_000,
         refund: { status: "FAILED" },
       }),
@@ -169,18 +169,18 @@ describe("quoteCaseRefund committedPaise", () => {
 
   it("ignores unapproved, declined and voided remedies and other payments", async () => {
     mockStore.recommendations.push(
-      remedy({ id: "rec-2", approved: null, amountPaise: 100_000 }),
-      remedy({ id: "rec-3", approved: false, amountPaise: 200_000 }),
+      remedy({ id: "rec-2", isApproved: null, amountPaise: 100_000 }),
+      remedy({ id: "rec-3", isApproved: false, amountPaise: 200_000 }),
       remedy({
         id: "rec-4",
-        approved: null,
+        isApproved: null,
         voidedAt: new Date("2026-10-20T10:00:00Z"),
         amountPaise: 400_000,
       }),
       remedy({
         id: "rec-5",
         paymentId: "pay-2",
-        approved: true,
+        isApproved: true,
         amountPaise: 800_000,
       }),
     );
@@ -193,7 +193,7 @@ describe("quoteCaseRefund committedPaise", () => {
 describe("quoteCaseRefund edge cases", () => {
   it("prices a zero-amount remedy at nothing", async () => {
     mockStore.recommendations.push(
-      remedy({ id: "rec-2", approved: true, amountPaise: 0 }),
+      remedy({ id: "rec-2", isApproved: true, amountPaise: 0 }),
     );
     const result = await quote();
     expect(result.committedPaise).toBe(0);
@@ -218,7 +218,7 @@ describe("quoteCaseRefund edge cases", () => {
     expect(before.refundablePaise).toBe(1_000_000);
 
     mockStore.recommendations = [
-      remedy({ approved: true, refund: { status: "PENDING" } }),
+      remedy({ isApproved: true, refund: { status: "PENDING" } }),
     ];
     mockStore.payment.refunds = [{ amountPaise: 300_000, status: "PENDING" }];
     const first = await quote();
@@ -239,34 +239,34 @@ describe("quoteCaseRefund refundablePaise", () => {
       { amountPaise: 20_000, status: "FAILED" },
     ];
     mockStore.recommendations = [
-      remedy({ approved: true, amountPaise: 999_000 }),
-      remedy({ id: "rec-2", approved: true, amountPaise: 100_000 }),
+      remedy({ isApproved: true, amountPaise: 999_000 }),
+      remedy({ id: "rec-2", isApproved: true, amountPaise: 100_000 }),
       remedy({
         id: "rec-3",
-        approved: true,
+        isApproved: true,
         amountPaise: 50_000,
         refund: { status: "SUCCEEDED" },
       }),
       remedy({
         id: "rec-4",
-        approved: true,
+        isApproved: true,
         amountPaise: 30_000,
         refund: { status: "PENDING" },
       }),
       remedy({
         id: "rec-5",
-        approved: true,
+        isApproved: true,
         amountPaise: 20_000,
         refund: { status: "FAILED" },
       }),
       remedy({
         id: "rec-6",
-        approved: true,
+        isApproved: true,
         amountPaise: 10_000,
         refund: { status: "CANCELLED" },
       }),
-      remedy({ id: "rec-7", approved: false, amountPaise: 400_000 }),
-      remedy({ id: "rec-8", approved: null, amountPaise: 400_000 }),
+      remedy({ id: "rec-7", isApproved: false, amountPaise: 400_000 }),
+      remedy({ id: "rec-8", isApproved: null, amountPaise: 400_000 }),
     ];
     const result = await quote();
     // 1,000,000 gross - 80,000 live refunds - (100,000 + 20,000 + 10,000).
@@ -276,7 +276,7 @@ describe("quoteCaseRefund refundablePaise", () => {
 
   it("clamps at zero when unrefunded remedies exceed the balance", async () => {
     mockStore.recommendations.push(
-      remedy({ id: "rec-2", approved: true, amountPaise: 1_200_000 }),
+      remedy({ id: "rec-2", isApproved: true, amountPaise: 1_200_000 }),
     );
     expect((await quote()).refundablePaise).toBe(0);
   });

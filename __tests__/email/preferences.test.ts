@@ -43,7 +43,7 @@ function user(pref: Pref | null, timezone: string | null = "Europe/Berlin") {
             emailEnabled: true,
             appointmentReminders: true,
             paymentNotifications: true,
-            subscriptionAlerts: true,
+            mentorshipAlerts: true,
             trialNotifications: true,
             supportUpdates: true,
             feedbackAlerts: true,
@@ -60,7 +60,7 @@ beforeEach(() => jest.clearAllMocks());
 describe("loadEmailRecipients", () => {
   it("allows a user with no preference row and signs an unsubscribe link", async () => {
     mockFindMany.mockResolvedValue([user(null)]);
-    const [r] = await loadEmailRecipients(["user_1"], "appointments");
+    const [r] = await loadEmailRecipients(["user_1"], "APPOINTMENTS");
     expect(r.allowed).toBe(true);
     expect(r.unsubscribeUrl).toMatch(
       /\/api\/notifications\/unsubscribe\?u=user_1&t=[0-9a-f]{64}$/,
@@ -70,14 +70,14 @@ describe("loadEmailRecipients", () => {
 
   it("blocks every category once email is turned off", async () => {
     mockFindMany.mockResolvedValue([user({ emailEnabled: false })]);
-    const [r] = await loadEmailRecipients(["user_1"], "payments");
+    const [r] = await loadEmailRecipients(["user_1"], "PAYMENTS");
     expect(r.allowed).toBe(false);
   });
 
   it("gates on the category's own column only", async () => {
     mockFindMany.mockResolvedValue([user({ appointmentReminders: false })]);
-    const [blocked] = await loadEmailRecipients(["user_1"], "appointments");
-    const [allowed] = await loadEmailRecipients(["user_1"], "payments");
+    const [blocked] = await loadEmailRecipients(["user_1"], "APPOINTMENTS");
+    const [allowed] = await loadEmailRecipients(["user_1"], "PAYMENTS");
     expect(blocked.allowed).toBe(false);
     expect(allowed.allowed).toBe(true);
   });
@@ -91,7 +91,7 @@ describe("loadEmailRecipients", () => {
 
   it("falls back to Asia/Kolkata when the user has no timezone", async () => {
     mockFindMany.mockResolvedValue([user(null, null)]);
-    const [r] = await loadEmailRecipients(["user_1", "user_1"], "support");
+    const [r] = await loadEmailRecipients(["user_1", "user_1"], "SUPPORT");
     expect(r.zone).toBe("Asia/Kolkata");
     expect(mockFindMany).toHaveBeenCalledTimes(1);
     expect(mockFindMany.mock.calls[0][0].where.id.in).toEqual(["user_1"]);

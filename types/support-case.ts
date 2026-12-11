@@ -101,7 +101,7 @@ export interface CaseBookingFacts {
 export interface CasePayment {
   id: string;
   /** Paise, named as Payment declares it. */
-  amount: number;
+  amountPaise: number;
   currency: string;
   status: string;
   createdAt: string;

@@ -15,7 +15,7 @@ const planTitle = { select: { id: true, title: true } } as const;
 
 export async function readFilesExport(userId: string) {
   const { asLearner, asExpert } = sessionDocumentParties(userId);
-  const ownPlan = { consultantProfile: { userId } };
+  const ownPlan = { expertProfile: { userId } };
   const [
     user,
     profile,
@@ -30,7 +30,7 @@ export async function readFilesExport(userId: string) {
       where: { id: userId },
       select: { profileDisplayImage: true },
     }),
-    prisma.consultantProfile.findUnique({
+    prisma.expertProfile.findUnique({
       where: { userId },
       select: {
         coverImagePath: true,
@@ -69,8 +69,8 @@ export async function readFilesExport(userId: string) {
       where: {
         deletedAt: null,
         OR: [
-          { appointment: asLearner, uploadedByRole: "CONSULTEE" },
-          { appointment: asExpert, uploadedByRole: "CONSULTANT" },
+          { appointment: asLearner, uploadedByRole: "LEARNER" },
+          { appointment: asExpert, uploadedByRole: "EXPERT" },
         ],
       },
       orderBy: { uploadedAt: "desc" },
@@ -92,7 +92,7 @@ export async function readFilesExport(userId: string) {
       where: {
         OR: [
           { consultationPlan: ownPlan },
-          { subscriptionPlan: ownPlan },
+          { mentorshipPlan: ownPlan },
           { webinarPlan: ownPlan },
           { classPlan: ownPlan },
         ],
@@ -108,7 +108,7 @@ export async function readFilesExport(userId: string) {
         uploadedAt: true,
         updatedAt: true,
         consultationPlan: planTitle,
-        subscriptionPlan: planTitle,
+        mentorshipPlan: planTitle,
         webinarPlan: planTitle,
         classPlan: planTitle,
       },
@@ -140,7 +140,7 @@ export async function readFilesExport(userId: string) {
         product: {
           select: {
             title: true,
-            consultantProfile: { select: { user: { select: { name: true } } } },
+            expertProfile: { select: { user: { select: { name: true } } } },
             organization: { select: { name: true } },
           },
         },
@@ -219,7 +219,7 @@ export async function readFilesExport(userId: string) {
         productTitle: p.product.title,
         // The seller: the expert, or the organisation that owns the product.
         sellerName:
-          p.product.consultantProfile?.user.name ??
+          p.product.expertProfile?.user.name ??
           p.product.organization?.name ??
           null,
         amountPaise,

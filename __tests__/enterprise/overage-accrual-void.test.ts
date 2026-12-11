@@ -16,7 +16,7 @@ type Child = {
   organizationId: string;
   paymentStatus: string;
   billableToOrgInvoiceId: string | null;
-  taxAmount: number;
+  taxAmountPaise: number;
   legs: Leg[];
 };
 type Entry = {
@@ -86,7 +86,7 @@ function world(invoicedChildIds: string[] = []) {
       organizationId: "org-1",
       paymentStatus: "SUCCEEDED",
       billableToOrgInvoiceId: invoiced ? "inv-1" : null,
-      taxAmount: GST,
+      taxAmountPaise: GST,
       legs: [
         {
           source: "OVERAGE_INVOICE_ACCRUAL",
@@ -150,7 +150,7 @@ function world(invoicedChildIds: string[] = []) {
     },
     programAssignment: { updateMany: jest.fn(async () => ({ count: 1 })) },
     // No member overage holds the parent's earnings here.
-    consultantEarnings: { findMany: jest.fn(async () => []) },
+    expertEarnings: { findMany: jest.fn(async () => []) },
     organizationEarnings: { findMany: jest.fn(async () => []) },
     overageEvent: {
       findMany: jest.fn(
@@ -268,7 +268,11 @@ function world(invoicedChildIds: string[] = []) {
               c.paymentStatus === "SUCCEEDED" &&
               c.billableToOrgInvoiceId === null,
           )
-          .map((c) => ({ id: c.id, taxAmount: c.taxAmount, legs: c.legs })),
+          .map((c) => ({
+            id: c.id,
+            taxAmountPaise: c.taxAmountPaise,
+            legs: c.legs,
+          })),
       updateMany: async () => ({ count: 1 }),
     },
     organizationInvoice: { create: invoiceCreate },

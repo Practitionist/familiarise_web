@@ -138,15 +138,15 @@ const RETRO_SELECT = {
     select: {
       organizationId: true,
       consultationId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       classId: true,
       webinarId: true,
       trial: { select: { id: true, paymentId: true } },
-      subscription: {
+      mentorship: {
         select: {
           status: true,
           sessionsTotal: true,
-          subscriptionPlan: { select: { totalSessions: true } },
+          mentorshipPlan: { select: { totalSessions: true } },
         },
       },
       class: {
@@ -156,7 +156,7 @@ const RETRO_SELECT = {
         },
       },
       participants: {
-        where: { role: "CONSULTEE", status: { in: LIVE_PARTICIPANT_STATUSES } },
+        where: { role: "LEARNER", status: { in: LIVE_PARTICIPANT_STATUSES } },
         select: {
           userId: true,
           paymentId: true,
@@ -164,7 +164,7 @@ const RETRO_SELECT = {
           holdStartedAt: true,
         },
       },
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { id: true, userId: true },
       },
@@ -194,7 +194,7 @@ function remedyKindFor(
     return appt.trial.paymentId ? "REFUND_AT_DUE" : "TRIAL_REOFFER";
   }
   if (appt.consultationId) return paymentId ? "REFUND_AT_DUE" : null;
-  if (appt.subscriptionId) return "SUBSCRIPTION_EXTEND";
+  if (appt.mentorshipId) return "MENTORSHIP_EXTEND";
   if (appt.classId) return "CLASS_EXISTING";
   if (appt.webinarId) return paymentId ? "REFUND_NOW" : null;
   return null;
@@ -213,7 +213,7 @@ export function remedyRowsFor(
       const paymentId =
         appt.trial?.paymentId ??
         seat.paymentId ??
-        appt.payment.find((p) => p.userId === seat.userId)?.id ??
+        appt.payments.find((p) => p.userId === seat.userId)?.id ??
         null;
       const kind = remedyKindFor(occ, paymentId);
       if (!kind) return [];
@@ -242,7 +242,7 @@ type RetroOutcome = "voided" | "relabelled" | "kept" | "skipped" | "lost";
  * owes the session's unit in cash itself.
  */
 function settledParent(occ: RetroOccurrence): boolean {
-  const { subscription, class: cls } = occ.appointment;
+  const { mentorship: subscription, class: cls } = occ.appointment;
   if (subscription) {
     return subscription.status !== "APPROVED";
   }
@@ -254,7 +254,7 @@ function settledParentSessions(
   occ: RetroOccurrence,
   sessionsPurchased: number | null,
 ): number {
-  const { subscription, class: cls } = occ.appointment;
+  const { mentorship: subscription, class: cls } = occ.appointment;
   if (subscription) return sessionsTotalOf(subscription);
   return sessionsPurchased || cls?.classPlan?.totalSessions || 1;
 }
@@ -325,7 +325,7 @@ async function stampSettledParentRefunds(
     select: {
       id: true,
       userId: true,
-      amount: true,
+      amountPaise: true,
       createdAt: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,
@@ -335,7 +335,7 @@ async function stampSettledParentRefunds(
   const seats = await tx.appointmentParticipant.findMany({
     where: {
       appointmentId: occ.appointmentId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       OR: [
         { paymentId: { in: payments.map((p) => p.id) } },
         { paymentId: null, userId: { in: payments.map((p) => p.userId) } },
@@ -388,9 +388,10 @@ async function stampSettledParentRefunds(
   const owedOf = ({ payment, seat }: Held) =>
     Math.min(
       Math.floor(
-        payment.amount / settledParentSessions(occ, seat.sessionsPurchased),
+        payment.amountPaise /
+          settledParentSessions(occ, seat.sessionsPurchased),
       ),
-      owedBalancePaise(payment.amount, payment),
+      owedBalancePaise(payment.amountPaise, payment),
     );
   for (const undatedSeat of undated) {
     await reportUndatedSeat(
@@ -518,7 +519,7 @@ async function commitIncidentVoid(
           });
         }
         // A plan's delivered session just left its cycle undelivered.
-        if (occ.appointment.subscriptionId && isCompletedOccurrence(occ)) {
+        if (occ.appointment.mentorshipId && isCompletedOccurrence(occ)) {
           await unstampUndeliveredTranches(tx, {
             appointmentId: occ.appointmentId,
             now,
@@ -647,9 +648,10 @@ async function unreportedClaims(
       appointmentId: true,
       appointment: {
         select: {
-          payment: {
+          payments: {
             where: { paymentStatus: "SUCCEEDED", deletedAt: null },
             select: { id: true },
+            orderBy: { createdAt: "asc" },
             take: 1,
           },
         },
@@ -690,7 +692,7 @@ export function incidentsWithUnreportedClaims(
           AND o."outcomeConfirmedAt" IS NOT NULL
           AND a."consultationId" IS NOT NULL
           AND NOT EXISTS (
-            SELECT 1 FROM system_events e
+            SELECT 1 FROM "SystemEvent" e
             WHERE e."correlationId" = ${INCIDENT_NO_SHOW_CLAIM_PREFIX} || i.id || ':' || o.id
           )
       )
@@ -734,7 +736,7 @@ export async function reportClaimedNoShows(
         incidentId: incident.id,
         occurrenceId: occ.id,
         appointmentId: occ.appointmentId,
-        paymentId: occ.appointment.payment[0]?.id ?? null,
+        paymentId: occ.appointment.payments[0]?.id ?? null,
       },
       correlationId,
     });
@@ -804,12 +806,12 @@ export async function freeTrialPair(
  * False when the plan is not live.
  */
 export async function extendPlanForIncident(
-  tx: Pick<Tx, "subscription">,
+  tx: Pick<Tx, "mentorship">,
   subscriptionId: string,
   now: Date,
 ): Promise<boolean> {
   for (let attempt = 0; attempt < EXTENSION_CAS_ATTEMPTS; attempt++) {
-    const sub = await tx.subscription.findUnique({
+    const sub = await tx.mentorship.findUnique({
       where: { id: subscriptionId },
       select: {
         status: true,
@@ -817,7 +819,7 @@ export async function extendPlanForIncident(
         planEndsAt: true,
         schedulingPeriodStartsAt: true,
         schedulingTimezone: true,
-        subscriptionPlan: { select: { durationInMonths: true } },
+        mentorshipPlan: { select: { durationInMonths: true } },
       },
     });
     if (
@@ -828,7 +830,7 @@ export async function extendPlanForIncident(
     ) {
       return false;
     }
-    const { count } = await tx.subscription.updateMany({
+    const { count } = await tx.mentorship.updateMany({
       where: {
         id: subscriptionId,
         status: sub.status,

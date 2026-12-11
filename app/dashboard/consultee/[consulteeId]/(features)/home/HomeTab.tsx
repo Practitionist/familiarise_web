@@ -35,7 +35,6 @@ import { reportClientFailure } from "@/lib/errors/classification/client-failure"
 import { failureToast } from "@/components/ui/failure-toast";
 import { useInFlightGuard } from "@/hooks/scheduling/useInFlightGuard";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrency } from "@/hooks/useCurrency";
 import type { TConsulteeEventsResponse } from "@/types/consultee-events";
 import { isDeliberateEnd } from "@/lib/appointments/occurrences";
 import { noSessionLabel } from "@/lib/appointments/bucket";
@@ -89,7 +88,7 @@ import {
 
 const KIND_OF: Record<ProcessedEvent["type"], AppointmentKind> = {
   consultation: "CONSULTATION",
-  subscription: "SUBSCRIPTION",
+  subscription: "MENTORSHIP",
   webinar: "WEBINAR",
   class: "CLASS",
   trial: "TRIAL",
@@ -143,12 +142,12 @@ function awaitingLabel(reason: NeedsActionReason | null): string {
     case "PAY_NOW":
       return bookingStatus(
         { kind: "CONSULTATION", status: "APPROVED_PENDING_PAYMENT" },
-        "CONSULTEE",
+        "LEARNER",
       ).label;
     case "PENDING_APPROVAL":
       return bookingStatus(
         { kind: "CONSULTATION", status: "PENDING" },
-        "CONSULTEE",
+        "LEARNER",
       ).label;
     default:
       return noSessionLabel(reason);
@@ -372,13 +371,13 @@ function proposalsAwaiting(
       appointment: c.appointment as WithProposals | null | undefined,
       title: c.consultationPlan?.title ?? "Consultation",
       counterpartName:
-        c.consultationPlan?.consultantProfile?.user?.name ?? "Your expert",
+        c.consultationPlan?.expertProfile?.user?.name ?? "Your expert",
     })),
     ...(eventsData.subscriptions ?? []).map((s) => ({
       appointment: s.appointment as WithProposals | null | undefined,
-      title: s.subscriptionPlan?.title ?? "Subscription",
+      title: s.mentorshipPlan?.title ?? "Subscription",
       counterpartName:
-        s.subscriptionPlan?.consultantProfile?.user?.name ?? "Your expert",
+        s.mentorshipPlan?.expertProfile?.user?.name ?? "Your expert",
     })),
   ];
   return rows.flatMap((row) => {
@@ -442,7 +441,7 @@ function lowSessionSubscriptions(
 
     if (hasLiveRenewal(readSubscriptionRenewal(sub))) return [];
 
-    const planId = sub.subscriptionPlan.id ?? sub.subscriptionPlanId;
+    const planId = sub.mentorshipPlan.id ?? sub.mentorshipPlanId;
     if (!planId) return [];
 
     const planTotal = schedulableSessionsOf(sub);
@@ -455,9 +454,9 @@ function lowSessionSubscriptions(
     const remaining = Math.max(0, planTotal - completedOrPast);
 
     if (remaining > 1) return [];
-    const title = sub.subscriptionPlan.title || "Subscription";
+    const title = sub.mentorshipPlan.title || "Subscription";
     const consultantName =
-      sub.subscriptionPlan.consultantProfile?.user?.name ?? "your expert";
+      sub.mentorshipPlan.expertProfile?.user?.name ?? "your expert";
     return [
       {
         key: `renew-subscription:${sub.id}`,
@@ -525,7 +524,6 @@ export default function HomeTab({
   const [joiningEventId, setJoiningEventId] = useState<string | null>(null);
   const guardJoin = useInFlightGuard();
   const { toast } = useToast();
-  const { formatPrice } = useCurrency();
   const { data: session } = useSession();
 
   // #1280 2.7 — the ref-backed guard closes the double-click window that the
@@ -653,7 +651,7 @@ export default function HomeTab({
       ...deriveConsulteeActionItems({
         pendingPaymentCount: pendingPayments?.length ?? 0,
         pendingPaymentTotalPaise: (pendingPayments ?? []).reduce(
-          (sum, p) => sum + (p.amount ?? 0),
+          (sum, p) => sum + (p.amountPaise ?? 0),
           0,
         ),
         // startsAt/endsAt already describe the whole run here (#1061).
@@ -870,7 +868,11 @@ export default function HomeTab({
           />
           <Stat
             label="Credits"
-            value={summary ? formatPrice(summary.creditBalancePaise) : "—"}
+            value={
+              summary
+                ? formatCurrencyAmount(summary.creditBalancePaise, "INR")
+                : "—"
+            }
             hint="Available to use"
             href={`${basePath}/payments?tab=credits`}
           />

@@ -8,6 +8,7 @@ import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Prisma, User } from "@prisma/client";
+import type { UserProfileIds } from "@/types/user";
 
 import type { publicProfileUserSelect } from "../../lib/data/consultant-public";
 import type { TConsulteeProfile } from "../../types/consultee";
@@ -50,7 +51,7 @@ import {
 } from "../../lib/dashboard/operator-view";
 
 /** What `/api/user/consultees/[id]` answers STAFF: the public-field select. */
-type StaffProfileRead = Prisma.ConsulteeProfileGetPayload<{
+type StaffProfileRead = Prisma.LearnerProfileGetPayload<{
   select: {
     id: true;
     userId: true;
@@ -72,7 +73,7 @@ const staffRead: StaffProfileRead = {
     linkedinUrl: null,
     timezone: "Asia/Kolkata",
     workExperiences: [],
-    education: [],
+    educations: [],
     certifications: [],
   },
 };
@@ -82,16 +83,16 @@ const operator = {
   name: "Maria Brown",
   image: null,
   role: "STAFF",
-  consulteeProfileId: "cp_operator",
-  consultantProfileId: null,
-} as unknown as User;
+  learnerProfileId: "cp_operator",
+  expertProfileId: null,
+} as unknown as User & UserProfileIds;
 const learnerUser = {
   ...operator,
   id: "u_learner",
   name: "Patrick Anderson",
-  role: "CONSULTEE",
-  consulteeProfileId: "cp_learner",
-} as unknown as User;
+  role: "USER",
+  learnerProfileId: "cp_learner",
+} as unknown as User & UserProfileIds;
 const learner = viewedPerson(staffRead);
 
 describe("viewed learner", () => {
@@ -131,7 +132,7 @@ describe("viewed learner", () => {
     });
     expect(people.identity.name).toBe("Patrick Anderson");
     const own = personalShellPeople({
-      viewer: { name: "Patrick Anderson", image: null, role: "CONSULTEE" },
+      viewer: { name: "Patrick Anderson", image: null, role: "LEARNER" },
       owner: { name: "Patrick Anderson", image: null },
       operatorView: false,
       sideLabel: "Learner",
@@ -168,7 +169,7 @@ describe("HomePageClient in operator view", () => {
 });
 
 describe("Learner settings for a non-owner", () => {
-  function renderSettings(user: User) {
+  function renderSettings(user: User & UserProfileIds) {
     render(
       <UserProvider userDetails={user} learner={learner}>
         <ConsulteeSettingsLayout>

@@ -19,6 +19,7 @@ import { useState, type MutableRefObject } from "react";
 
 import { PricingOption } from "../defaults";
 import { bookingModeBadge } from "@/lib/booking/booking-mode";
+import { planTotalHours } from "@/lib/booking/entitlement";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
 
 const getDurationLabel = (durationInHours: number): string => {
@@ -68,10 +69,10 @@ export function ExpertPricing({
   >(autoOpenTrial ? "subscriptions" : "consultations");
 
   const formatPricingOptions = (
-    // Rows from the detail fetcher, not raw Prisma types — keeps price: number (#780)
+    // Rows from the detail fetcher, not raw Prisma types — keeps pricePaise: number
     plans: (
       | ConsultantDetailData["consultationPlans"][number]
-      | ConsultantDetailData["subscriptionPlans"][number]
+      | ConsultantDetailData["mentorshipPlans"][number]
     )[],
     type: "consultation" | "subscription",
   ): PricingOption[] => {
@@ -144,8 +145,7 @@ export function ExpertPricing({
             plan.subtitle ||
             plan.title ||
             `${plan.durationInHours} hour consultation`,
-          price: plan.price,
-          priceCurrency: plan.priceCurrency || "INR",
+          pricePaise: plan.pricePaise,
           duration: `${plan.durationInHours} hour${plan.durationInHours > 1 ? "s" : ""}`,
           durationInHours: plan.durationInHours,
           features: features,
@@ -155,22 +155,22 @@ export function ExpertPricing({
           getSubscriptionDurationLabel(plan.durationInMonths),
           plan.durationInMonths,
         );
+        const totalHours = planTotalHours(plan);
         return {
           id: plan.id,
           title: durationLabel,
           description:
             plan.title || `${plan.durationInMonths} month subscription`,
-          price: plan.price,
-          priceCurrency: plan.priceCurrency || "INR",
+          pricePaise: plan.pricePaise,
           duration: `${plan.durationInMonths}`,
           durationInMonths: plan.durationInMonths,
           durationInWeeks: plan.durationInWeeks,
-          totalHours: plan.totalHours,
+          totalHours,
           totalSessions: plan.totalSessions,
           sessionsPerWeek: plan.sessionsPerWeek,
           sessionDurationInHours: plan.sessionDurationInHours,
           features: [
-            `${plan.totalHours} total hours`,
+            `${totalHours} total hours`,
             `${plan.totalSessions} sessions`,
             `${plan.sessionsPerWeek} session${plan.sessionsPerWeek > 1 ? "s" : ""} per week`,
             `${plan.sessionDurationInHours}h per session`,
@@ -195,7 +195,7 @@ export function ExpertPricing({
     "consultation",
   );
   const subscriptionOptions = formatPricingOptions(
-    consultantDetails.subscriptionPlans.sort(
+    consultantDetails.mentorshipPlans.sort(
       (a, b) => a.durationInMonths - b.durationInMonths,
     ),
     "subscription",
@@ -229,18 +229,18 @@ export function ExpertPricing({
           </p>
           {/* Metadata only: how this expert takes bookings, shown for consultations
               (a plan is always paid at purchase). A pause stops new 1:1 bookings and trials, so it shows on every tab. */}
-          {(consultantDetails.acceptingRequests === false ||
+          {(consultantDetails.isAcceptingRequests === false ||
             (hasConsultations &&
               (!hasSubscriptions || activeServiceTab === "consultations"))) && (
             <span className="mt-3 inline-flex items-center rounded-full border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
               {bookingModeBadge(
                 consultantDetails.bookingMode,
-                consultantDetails.acceptingRequests,
+                consultantDetails.isAcceptingRequests,
               )}
             </span>
           )}
           {nextAvailableLabel &&
-            consultantDetails.acceptingRequests !== false &&
+            consultantDetails.isAcceptingRequests !== false &&
             hasConsultations &&
             (!hasSubscriptions || activeServiceTab === "consultations") && (
               <p className="mt-3 text-sm text-zinc-400">

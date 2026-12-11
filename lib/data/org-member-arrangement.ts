@@ -57,10 +57,10 @@ async function scopedPlanTitles(
       }),
     );
   }
-  const subscription = idsOf("SUBSCRIPTION");
+  const subscription = idsOf("MENTORSHIP");
   if (subscription.length > 0) {
     add(
-      await prisma.subscriptionPlan.findMany({
+      await prisma.mentorshipPlan.findMany({
         where: where(subscription),
         select,
       }),
@@ -80,11 +80,15 @@ async function scopedPlanTitles(
 export async function getMyArrangementData(params: {
   orgId: string;
   payoutRecipient: PayoutRecipient;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   rateCardOverrideId: string | null;
 }) {
-  const { orgId, payoutRecipient, consultantProfileId, rateCardOverrideId } =
-    params;
+  const {
+    orgId,
+    payoutRecipient,
+    expertProfileId: consultantProfileId,
+    rateCardOverrideId,
+  } = params;
   const now = new Date();
   const nowMs = now.getTime();
 
@@ -107,7 +111,7 @@ export async function getMyArrangementData(params: {
   const rateCard = {
     platformBps: resolved.platformBps,
     orgBps: resolved.orgBps,
-    consultantBps: resolved.consultantBps,
+    expertBps: resolved.expertBps,
     effectiveFrom: appliedCard?.effectiveFrom ?? null,
     source: rateCardSource(resolved.rateCardId, rateCardOverrideId),
   };
@@ -147,7 +151,7 @@ export async function getMyArrangementData(params: {
           planId: true,
           platformBps: true,
           orgBps: true,
-          consultantBps: true,
+          expertBps: true,
           effectiveFrom: true,
           ownerContract: { select: { effectiveFrom: true } },
         },
@@ -158,7 +162,7 @@ export async function getMyArrangementData(params: {
       id: card.id,
       platformBps: card.platformBps,
       orgBps: card.orgBps,
-      consultantBps: card.consultantBps,
+      expertBps: card.expertBps,
     };
     if (card.ownerContract) {
       return {
@@ -205,7 +209,7 @@ export async function getMyArrangementData(params: {
             organizationId: orgId,
             payment: {
               earnings: {
-                some: { consultantProfileId },
+                some: { expertProfileId: consultantProfileId },
               },
             },
           },
@@ -218,9 +222,9 @@ export async function getMyArrangementData(params: {
 
   const earnings =
     orgEarningPaymentIds.length > 0
-      ? await prisma.consultantEarnings.findMany({
+      ? await prisma.expertEarnings.findMany({
           where: {
-            consultantProfileId: consultantProfileId!,
+            expertProfileId: consultantProfileId!,
             paymentId: { in: orgEarningPaymentIds },
           },
           orderBy: { id: "desc" },
@@ -230,7 +234,6 @@ export async function getMyArrangementData(params: {
               select: {
                 id: true,
                 createdAt: true,
-                currency: true,
                 appointment: {
                   select: {
                     id: true,
@@ -267,17 +270,21 @@ export async function getMyArrangementData(params: {
           OR: [
             {
               consultation: {
-                consultationPlan: { consultantProfileId },
+                consultationPlan: { expertProfileId: consultantProfileId },
               },
             },
             {
-              subscription: {
-                subscriptionPlan: { consultantProfileId },
+              mentorship: {
+                mentorshipPlan: { expertProfileId: consultantProfileId },
               },
             },
-            { webinar: { webinarPlan: { consultantProfileId } } },
-            { class: { classPlan: { consultantProfileId } } },
-            { trial: { consultantProfileId } },
+            {
+              webinar: {
+                webinarPlan: { expertProfileId: consultantProfileId },
+              },
+            },
+            { class: { classPlan: { expertProfileId: consultantProfileId } } },
+            { trial: { expertProfileId: consultantProfileId } },
           ],
         },
         select: {
@@ -300,14 +307,14 @@ export async function getMyArrangementData(params: {
               requestedBy: { select: { user: { select: { name: true } } } },
             },
           },
-          subscription: {
+          mentorship: {
             select: {
               requestedBy: { select: { user: { select: { name: true } } } },
             },
           },
           trial: {
             select: {
-              consulteeProfile: {
+              learnerProfile: {
                 select: { user: { select: { name: true } } },
               },
             },
@@ -324,8 +331,8 @@ export async function getMyArrangementData(params: {
       const slot = a.occurrences[0];
       const learner =
         a.consultation?.requestedBy?.user?.name ??
-        a.subscription?.requestedBy?.user?.name ??
-        a.trial?.consulteeProfile?.user?.name ??
+        a.mentorship?.requestedBy?.user?.name ??
+        a.trial?.learnerProfile?.user?.name ??
         "—";
       const startMs = new Date(slot.startsAt).getTime();
       const endMs = new Date(slot.endsAt).getTime();

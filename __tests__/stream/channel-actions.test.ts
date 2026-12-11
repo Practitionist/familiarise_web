@@ -520,7 +520,7 @@ describe("Channel Actions", () => {
 
     it("should reject a non-privileged caller who is not the creator", async () => {
       mockGetSession.mockResolvedValueOnce({
-        user: { id: "random-user", role: "CONSULTEE" },
+        user: { id: "random-user", role: "LEARNER" },
       });
       // mockReset flushes unconsumed query Onces leaked from earlier tests
       // (clearAllMocks doesn't), which would otherwise shift this value
@@ -576,7 +576,7 @@ describe("Entity Channel Creation", () => {
         id: "webinar-123",
         webinarPlan: {
           title: "Test Webinar",
-          consultantProfile: { user: { id: "consultant-1" } },
+          expertProfile: { user: { id: "consultant-1" } },
         },
         appointment: {
           participants: [{ userId: "user-3" }, { userId: "user-1" }],
@@ -614,7 +614,7 @@ describe("Entity Channel Creation", () => {
     it("should throw error when consultant missing", async () => {
       mockPrisma.webinar.findUnique.mockResolvedValueOnce({
         id: "webinar-123",
-        webinarPlan: { title: "Test", consultantProfile: null },
+        webinarPlan: { title: "Test", expertProfile: null },
         appointment: null,
       });
 
@@ -639,8 +639,8 @@ describe("Entity Channel Creation", () => {
         webinarPlan: {
           title: "Org Funded Webinar",
           organizationId: null,
-          consultantProfile: { user: { id: "host-1" } },
-          collaborators: [{ consultantProfile: { userId: "collab-1" } }],
+          expertProfile: { user: { id: "host-1" } },
+          collaborators: [{ expertProfile: { userId: "collab-1" } }],
         },
         appointment: {
           organizationId: "org-funded-1",
@@ -673,7 +673,7 @@ describe("Entity Channel Creation", () => {
         id: "class-456",
         classPlan: {
           title: "Test Class",
-          consultantProfile: { user: { id: "consultant-2" } },
+          expertProfile: { user: { id: "consultant-2" } },
         },
         appointments: [
           { participants: [{ userId: "user-b" }] },
@@ -712,7 +712,7 @@ describe("Entity Channel Creation", () => {
     it("should throw error when consultant missing", async () => {
       mockPrisma.class.findUnique.mockResolvedValueOnce({
         id: "class-456",
-        classPlan: { title: "Test", consultantProfile: { user: null } },
+        classPlan: { title: "Test", expertProfile: { user: null } },
         appointments: [],
       });
 
@@ -730,7 +730,7 @@ describe("Entity Channel Creation", () => {
       mockPrisma.consultation.findUnique.mockResolvedValueOnce({
         id: "consultation-789",
         consultationPlan: {
-          consultantProfile: { user: { id: "consultant-3" } },
+          expertProfile: { user: { id: "consultant-3" } },
         },
         requestedBy: { user: { id: "consultee-1" } },
       });
@@ -768,7 +768,7 @@ describe("Entity Channel Creation", () => {
     it("should throw error when participants missing", async () => {
       mockPrisma.consultation.findUnique.mockResolvedValueOnce({
         id: "consultation-789",
-        consultationPlan: { consultantProfile: { user: { id: null } } },
+        consultationPlan: { expertProfile: { user: { id: null } } },
         requestedBy: { user: { id: "consultee-1" } },
       });
 
@@ -783,10 +783,10 @@ describe("Entity Channel Creation", () => {
 
   describe("createSubscriptionChannel", () => {
     it("should create messaging channel for subscription", async () => {
-      mockPrisma.subscription.findUnique.mockResolvedValueOnce({
+      mockPrisma.mentorship.findUnique.mockResolvedValueOnce({
         id: "subscription-101",
-        subscriptionPlan: {
-          consultantProfile: { user: { id: "consultant-4" } },
+        mentorshipPlan: {
+          expertProfile: { user: { id: "consultant-4" } },
         },
         requestedBy: { user: { id: "subscriber-1" } },
         // Production includes the org-tagged appointments relation (take:1), so
@@ -815,7 +815,7 @@ describe("Entity Channel Creation", () => {
     });
 
     it("should throw error when subscription not found", async () => {
-      mockPrisma.subscription.findUnique.mockResolvedValueOnce(null);
+      mockPrisma.mentorship.findUnique.mockResolvedValueOnce(null);
 
       const { createSubscriptionChannel } =
         await import("../../actions/stream/chat/channel.action");
@@ -826,10 +826,10 @@ describe("Entity Channel Creation", () => {
     });
 
     it("should throw error when participants missing", async () => {
-      mockPrisma.subscription.findUnique.mockResolvedValueOnce({
+      mockPrisma.mentorship.findUnique.mockResolvedValueOnce({
         id: "subscription-101",
-        subscriptionPlan: {
-          consultantProfile: { user: { id: "consultant-4" } },
+        mentorshipPlan: {
+          expertProfile: { user: { id: "consultant-4" } },
         },
         requestedBy: { user: { id: null } },
       });
@@ -944,7 +944,7 @@ describe("droppedIds filtering and collaborator channel sync", () => {
       status: "SCHEDULED",
       webinarPlan: {
         title: "Clean Webinar",
-        consultantProfile: { user: { id: "host-1" } },
+        expertProfile: { user: { id: "host-1" } },
         collaborators: [],
       },
       appointment: {
@@ -1008,7 +1008,7 @@ describe("droppedIds filtering and collaborator channel sync", () => {
       status: "SCHEDULED",
       webinarPlan: {
         title: "Large Webinar",
-        consultantProfile: { user: { id: "host-1" } },
+        expertProfile: { user: { id: "host-1" } },
         collaborators: [],
       },
       appointment: {

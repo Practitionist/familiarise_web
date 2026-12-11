@@ -59,6 +59,9 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import { HeldReferralsPanel } from "./HeldReferralsPanel";
 
+// Random v4, not newId(): an idempotency key.
+const newIdempotencyKey = () => crypto.randomUUID();
+
 const CREDIT_SOURCES = [
   "REFERRAL_BONUS",
   "REFEREE_BONUS",
@@ -73,18 +76,18 @@ type ReferralCreditStateType = "PENDING" | "VESTED" | "EXPIRED" | "VOID";
 interface CreditUsageItem {
   id: string;
   paymentId: string;
-  amount: number;
-  originalAmount: number;
-  restoredAmount: number;
+  amountPaise: number;
+  originalAmountPaise: number;
+  restoredAmountPaise: number;
   createdAt: string;
 }
 
 export interface ReferralCreditItem {
   id: string;
   userId: string;
-  amount: number;
-  usedAmount: number;
-  remainingAmount: number;
+  amountPaise: number;
+  usedAmountPaise: number;
+  remainingAmountPaise: number;
   currency: string;
   source: CreditSourceType;
   state?: ReferralCreditStateType;
@@ -121,13 +124,13 @@ interface CreditsResponse {
 
 interface FeeWaiverItem {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   reason: "REFERRED_EXPERT" | "REFERRING_EXPERT" | "FOUNDING_EXPERT";
   sessionsRemaining: number;
   expiresAt: string;
   referralId: string | null;
   createdAt: string;
-  consultantProfile: {
+  expertProfile: {
     id: string;
     userId: string;
     user: {
@@ -154,7 +157,7 @@ interface WaiversResponse {
 interface ReferralProgramConfigData {
   id: string;
   isActive: boolean;
-  paused: boolean;
+  isPaused: boolean;
   monthlyBudgetPaise: number;
   currentPeriod: string;
   currentMonthSpentPaise: number;
@@ -239,7 +242,7 @@ export function deriveCreditState(c: ReferralCreditItem): {
     c.state === "EXPIRED" ||
     (c.expiresAt &&
       new Date(c.expiresAt) <= new Date() &&
-      c.remainingAmount > 0)
+      c.remainingAmountPaise > 0)
   ) {
     return {
       label: CREDIT_STATE_LABEL.EXPIRED,
@@ -247,7 +250,7 @@ export function deriveCreditState(c: ReferralCreditItem): {
       tone: "warning",
     };
   }
-  if (c.remainingAmount <= 0) {
+  if (c.remainingAmountPaise <= 0) {
     return {
       label: CREDIT_STATE_LABEL.EXHAUSTED,
       status: "EXHAUSTED",
@@ -354,7 +357,7 @@ const REFERRAL_CREDIT_COLUMNS: ResponsiveColumn<ReferralCreditItem>[] = [
     headClassName: "text-right",
     cell: (c) => (
       <span className="font-medium tabular-nums">
-        {formatCurrencyAmount(c.amount, c.currency)}
+        {formatCurrencyAmount(c.amountPaise, c.currency)}
       </span>
     ),
   },
@@ -365,7 +368,7 @@ const REFERRAL_CREDIT_COLUMNS: ResponsiveColumn<ReferralCreditItem>[] = [
     headClassName: "text-right",
     cell: (c) => (
       <span className="tabular-nums text-muted-foreground">
-        {formatCurrencyAmount(c.usedAmount, c.currency)}
+        {formatCurrencyAmount(c.usedAmountPaise, c.currency)}
       </span>
     ),
   },
@@ -376,7 +379,7 @@ const REFERRAL_CREDIT_COLUMNS: ResponsiveColumn<ReferralCreditItem>[] = [
     headClassName: "text-right",
     cell: (c) => (
       <span className="font-semibold tabular-nums">
-        {formatCurrencyAmount(c.remainingAmount, c.currency)}
+        {formatCurrencyAmount(c.remainingAmountPaise, c.currency)}
       </span>
     ),
   },
@@ -413,10 +416,10 @@ const FEE_WAIVER_COLUMNS: ResponsiveColumn<FeeWaiverItem>[] = [
     cell: (w) => (
       <div className="min-w-0">
         <p className="truncate font-medium">
-          {w.consultantProfile.user.name || "Unnamed consultant"}
+          {w.expertProfile.user.name || "Unnamed consultant"}
         </p>
         <p className="truncate text-xs text-muted-foreground">
-          {w.consultantProfile.user.email || w.consultantProfile.userId}
+          {w.expertProfile.user.email || w.expertProfile.userId}
         </p>
       </div>
     ),
@@ -467,14 +470,14 @@ function IssueGoodwillCreditDialog({
   const [expiresAt, setExpiresAt] = useState("");
   const [reason, setReason] = useState("");
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
-    crypto.randomUUID(),
+    newIdempotencyKey(),
   );
   const [hasUncertainFailure, setHasUncertainFailure] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const rotateKeyIfCertain = () => {
     if (!hasUncertainFailure) {
-      setIdempotencyKey(crypto.randomUUID());
+      setIdempotencyKey(newIdempotencyKey());
     }
   };
 
@@ -485,7 +488,7 @@ function IssueGoodwillCreditDialog({
     setExpiresAt("");
     setReason("");
     setHasUncertainFailure(false);
-    setIdempotencyKey(crypto.randomUUID());
+    setIdempotencyKey(newIdempotencyKey());
     setError(null);
   };
 
@@ -515,7 +518,7 @@ function IssueGoodwillCreditDialog({
           setHasUncertainFailure(true);
         } else {
           setHasUncertainFailure(false);
-          setIdempotencyKey(crypto.randomUUID());
+          setIdempotencyKey(newIdempotencyKey());
         }
         throw new Error(
           (json as { error?: string }).error ?? "Failed to issue credit",
@@ -758,15 +761,18 @@ function ReverseCreditDialog({
           <p className="text-sm text-muted-foreground">
             This will zero out the remaining unused balance of{" "}
             <strong className="text-foreground">
-              {formatCurrencyAmount(credit.remainingAmount, credit.currency)}
+              {formatCurrencyAmount(
+                credit.remainingAmountPaise,
+                credit.currency,
+              )}
             </strong>{" "}
             for{" "}
             <strong className="text-foreground">
               {credit.user.email || credit.user.name || credit.userId}
             </strong>
             . Any portion already consumed on payments (
-            {formatCurrencyAmount(credit.usedAmount, credit.currency)}) remains
-            intact.
+            {formatCurrencyAmount(credit.usedAmountPaise, credit.currency)})
+            remains intact.
           </p>
 
           <div className="space-y-1.5">
@@ -846,19 +852,22 @@ function CreditDetailDialog({
             <div className="flex justify-between py-2">
               <span className="text-muted-foreground">Granted amount</span>
               <span className="font-medium">
-                {formatCurrencyAmount(credit.amount, credit.currency)}
+                {formatCurrencyAmount(credit.amountPaise, credit.currency)}
               </span>
             </div>
             <div className="flex justify-between py-2">
               <span className="text-muted-foreground">Used amount</span>
               <span className="font-medium">
-                {formatCurrencyAmount(credit.usedAmount, credit.currency)}
+                {formatCurrencyAmount(credit.usedAmountPaise, credit.currency)}
               </span>
             </div>
             <div className="flex justify-between py-2">
               <span className="text-muted-foreground">Remaining balance</span>
               <span className="font-semibold">
-                {formatCurrencyAmount(credit.remainingAmount, credit.currency)}
+                {formatCurrencyAmount(
+                  credit.remainingAmountPaise,
+                  credit.currency,
+                )}
               </span>
             </div>
             <div className="flex justify-between py-2">
@@ -920,13 +929,13 @@ function CreditDetailDialog({
                     </div>
                     <div className="text-right">
                       <p className="font-semibold">
-                        {formatCurrencyAmount(u.amount, credit.currency)}
+                        {formatCurrencyAmount(u.amountPaise, credit.currency)}
                       </p>
-                      {u.restoredAmount > 0 && (
+                      {u.restoredAmountPaise > 0 && (
                         <p className="text-emerald-600">
                           Restored:{" "}
                           {formatCurrencyAmount(
-                            u.restoredAmount,
+                            u.restoredAmountPaise,
                             credit.currency,
                           )}
                         </p>
@@ -1220,9 +1229,9 @@ function RevokeFeeWaiverDialog({
             </strong>{" "}
             for{" "}
             <strong className="text-foreground">
-              {waiver.consultantProfile.user.email ||
-                waiver.consultantProfile.user.name ||
-                waiver.consultantProfile.userId}
+              {waiver.expertProfile.user.email ||
+                waiver.expertProfile.user.name ||
+                waiver.expertProfile.userId}
             </strong>
             .
           </p>
@@ -1434,7 +1443,7 @@ function CreditsTabPanel({
 
   const renderRowActions = (c: ReferralCreditItem) => {
     const canReverse =
-      canManage && c.remainingAmount > 0 && c.reversedAt === null;
+      canManage && c.remainingAmountPaise > 0 && c.reversedAt === null;
     return (
       <div className="flex items-center justify-end gap-1">
         <Button
@@ -1714,7 +1723,7 @@ function ProgramEconomicsTabPanel({
 
   useEffect(() => {
     if (!cfg) return;
-    setPaused(cfg.paused);
+    setPaused(cfg.isPaused);
     setMonthlyBudgetINR(String(cfg.monthlyBudgetPaise / 100));
     setReferrerRewardINR(String(cfg.referrerRewardPaise / 100));
     setDiscountBps(String(cfg.discountBps));
@@ -1726,7 +1735,7 @@ function ProgramEconomicsTabPanel({
   const updateConfigMutation = useMutation({
     mutationFn: async (payload: {
       expectedVersion: number;
-      paused: boolean;
+      isPaused: boolean;
       monthlyBudgetPaise: number;
       referrerRewardPaise: number;
       discountBps: number;
@@ -1802,7 +1811,7 @@ function ProgramEconomicsTabPanel({
 
     updateConfigMutation.mutate({
       expectedVersion: cfg.version,
-      paused,
+      isPaused: paused,
       monthlyBudgetPaise,
       referrerRewardPaise,
       discountBps: parsedDiscountBps,
@@ -1831,8 +1840,8 @@ function ProgramEconomicsTabPanel({
             </div>
             {cfg && (
               <StatusBadge
-                label={cfg.paused ? "PAUSED" : "ACTIVE"}
-                tone={cfg.paused ? "warning" : "success"}
+                label={cfg.isPaused ? "PAUSED" : "ACTIVE"}
+                tone={cfg.isPaused ? "warning" : "success"}
               />
             )}
           </div>

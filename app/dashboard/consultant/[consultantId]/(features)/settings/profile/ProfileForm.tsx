@@ -6,7 +6,7 @@ import type { TConsultantProfile } from "types/consultant";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/dashboard/DataCard";
-import { SettingsSkeleton } from "@/components/dashboard/DashboardSkeletons";
+import { SettingsBodySkeleton } from "@/components/dashboard/DashboardSkeletons";
 import type {
   ProfileMediaChange,
   ProfileMediaValues,
@@ -23,7 +23,7 @@ export function ProfileForm({
   const form = useConsultantSettingsForm(consultant, { content: true });
   const queryClient = useQueryClient();
   const media: ProfileMediaValues = {
-    consultantProfileId: consultant.id,
+    expertProfileId: consultant.id,
     name: consultant.user?.name ?? "",
     avatar: consultant.user?.image ?? null,
     displayImage: consultant.user?.profileDisplayImage ?? null,
@@ -50,7 +50,7 @@ export function ProfileForm({
   };
 
   if (form.isContentLoading || form.timezoneLoading) {
-    return <SettingsSkeleton />;
+    return <SettingsBodySkeleton />;
   }
 
   if (form.contentError && form.domains.length === 0) {

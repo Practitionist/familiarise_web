@@ -14,12 +14,6 @@ jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 jest.mock("@/lib/navigation/history", () => ({ replaceUrl: jest.fn() }));
-jest.mock("@/hooks/useCurrency", () => ({
-  useCurrency: () => ({
-    formatPrice: (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`,
-  }),
-}));
-
 import AdvancedFilters from "@/app/explore/programs/components/AdvancedFilters";
 import ResultsToolbar from "@/app/explore/programs/components/ResultsToolbar";
 import { useProgramsFilters } from "@/app/explore/programs/hooks/useProgramsFilters";

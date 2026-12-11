@@ -34,6 +34,7 @@ import {
   type ReferralTerms,
 } from "@/lib/referrals/promo-math";
 import type { ReferralStatus } from "@prisma/client";
+import type { Persona } from "@/lib/auth/personas";
 import { creditSourceLabel } from "@/lib/labels/credit-source";
 import Link from "next/link";
 
@@ -43,7 +44,7 @@ interface ReferralCode {
   customCode: string | null;
   totalReferrals: number;
   successfulReferrals: number;
-  totalEarned: number;
+  totalEarnedPaise: number;
   isActive: boolean;
   maxReferrals: number;
   weekVests?: number;
@@ -60,24 +61,19 @@ export interface ConsultantFeeWaiverItem {
 
 /** A friend counts as qualified once their first paid booking is captured. */
 const QUALIFIED_STATUSES: ReadonlySet<ReferralStatus> = new Set([
-  "QUALIFIED",
-  "REWARDED",
   "QUALIFYING",
   "VESTED",
 ]);
 /** Statuses whose referrer reward has been released. */
-const REWARDED_STATUSES: ReadonlySet<ReferralStatus> = new Set([
-  "REWARDED",
-  "VESTED",
-]);
+const REWARDED_STATUSES: ReadonlySet<ReferralStatus> = new Set(["VESTED"]);
 
 interface Referral {
   id: string;
   status: ReferralStatus;
   signedUpAt: string;
   qualifiedAt: string | null;
-  referrerRewardAmount: number;
-  refereeRewardAmount: number;
+  referrerRewardAmountPaise: number;
+  refereeRewardAmountPaise: number;
   referredUser: { name: string; image: string | null };
 }
 
@@ -87,8 +83,8 @@ interface CreditData {
   totalAvailable: number;
   history: {
     id: string;
-    amount: number;
-    remainingAmount: number;
+    amountPaise: number;
+    remainingAmountPaise: number;
     source: string;
     state?: CreditVestingState;
     createdAt: string;
@@ -148,11 +144,11 @@ export interface ReferralsPageProps {
   /**
    * Which dashboard is mounting this. The data is identical for both —
    * every `/api/referrals/*` endpoint keys off the session, not a profile —
-   * so this only drives presentation: consultants see what they've earned
-   * and can customise their code; consultees see credit toward their next
+   * so this only drives presentation: experts see what they've earned
+   * and can customise their code; learners see credit toward their next
    * booking.
    */
-  role: "CONSULTANT" | "CONSULTEE";
+  persona: Persona;
   /**
    * Where the tree already lists credits (the consultee's Billing › Credits);
    * when set, this page links there instead of repeating the credit history.
@@ -161,10 +157,10 @@ export interface ReferralsPageProps {
 }
 
 export function ReferralsPage({
-  role,
+  persona,
   creditsHref,
 }: Readonly<ReferralsPageProps>) {
-  const isConsultant = role === "CONSULTANT";
+  const isConsultant = persona === "EXPERT";
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [copied, setCopied] = useState(false);
@@ -326,7 +322,7 @@ export function ReferralsPage({
   };
 
   const statsLoading = referralsLoading || creditsLoading || codeLoading;
-  // codeError belongs here: the "Total Earned" card reads `code?.totalEarned`,
+  // codeError belongs here: the "Total Earned" card reads `code?.totalEarnedPaise`,
   // so without it a failed code fetch rendered a confident ₹0.00 while every
   // neighbouring card fell back to "—".
   const statsError = referralsError || creditsError || codeError;
@@ -357,7 +353,7 @@ export function ReferralsPage({
       className: "text-right",
       cell: (ref) =>
         REWARDED_STATUSES.has(ref.status)
-          ? formatAmount(ref.referrerRewardAmount)
+          ? formatAmount(ref.referrerRewardAmountPaise)
           : "-",
     },
   ];
@@ -390,12 +386,12 @@ export function ReferralsPage({
     {
       key: "amount",
       header: "Amount",
-      cell: (credit) => formatAmount(credit.amount),
+      cell: (credit) => formatAmount(credit.amountPaise),
     },
     {
       key: "remaining",
       header: "Remaining",
-      cell: (credit) => formatAmount(credit.remainingAmount),
+      cell: (credit) => formatAmount(credit.remainingAmountPaise),
     },
     {
       key: "expires",
@@ -449,7 +445,7 @@ export function ReferralsPage({
             {isConsultant && (
               <StatCard
                 title="Total Earned"
-                value={formatAmount(code?.totalEarned ?? 0)}
+                value={formatAmount(code?.totalEarnedPaise ?? 0)}
                 icon={IndianRupee}
               />
             )}

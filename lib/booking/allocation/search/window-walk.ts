@@ -183,7 +183,7 @@ export function reportRowWalkTruncated(
     rowEnd: new Date(rowEndMs).toISOString(),
     cap: MAX_CANDIDATE_STARTS_PER_ROW,
     consultantUserId: consultant.userId,
-    consultantProfileId: walk?.consultantProfileId ?? null,
+    expertProfileId: walk?.expertProfileId ?? null,
     eventType: walk?.eventType ?? null,
     eventId: walk?.eventId ?? null,
   };
@@ -218,7 +218,7 @@ export function reportSearchBudgetSpent(
     budgetMs: budget.limitMs,
     spentMs: budget.spentMs(),
     consultantUserId: consultant.userId,
-    consultantProfileId: walk?.consultantProfileId ?? null,
+    expertProfileId: walk?.expertProfileId ?? null,
     customRows: consultant.availabilityWindowsCustom.length,
     eventType: walk?.eventType ?? null,
     eventId: walk?.eventId ?? null,

@@ -8,17 +8,17 @@ import { expireUnallocatedPaidSubscriptionForOne } from "@/scripts/appointments/
 export const POST = withOpsAction(
   "classSeries.money",
   "sweep.unallocated-48h",
-  { subscriptionId: z.string().min(1) },
+  { mentorshipId: z.string().min(1) },
   {
     mode: "gateway",
-    target: ({ body }) => ({ kind: "Subscription", id: body.subscriptionId }),
+    target: ({ body }) => ({ kind: "Subscription", id: body.mentorshipId }),
     run: async ({ body, actor }) => {
       await assertMoneyOpsBudget(actor.userId);
       const result = await expireUnallocatedPaidSubscriptionForOne(
-        body.subscriptionId,
+        body.mentorshipId,
       );
       return {
-        target: { kind: "Subscription", id: body.subscriptionId },
+        target: { kind: "Subscription", id: body.mentorshipId },
         after: {
           expired: result.expired,
           issued: result.issued,

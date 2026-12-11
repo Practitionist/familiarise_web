@@ -36,7 +36,7 @@ describe("inbox views", () => {
       AND: [
         { deletedAt: null },
         { deletedAt: null, status: { notIn: ["RESOLVED", "CLOSED"] } },
-        { activeChannel: "HUMAN", awaitingUserSince: null },
+        { activeChannel: "HUMAN", awaitingUserSinceAt: null },
       ],
     });
   });
@@ -113,7 +113,7 @@ describe("readInboxPage SLA paging", () => {
     ackDueAt: ackDue === null ? null : day(ackDue),
     resolutionDueAt: resDue === null ? null : day(resDue),
     resolvedAt: null,
-    awaitingUserSince: null,
+    awaitingUserSinceAt: null,
     pausedSeconds: 0,
     requester: { id: "u", name: "U" },
     activeChannel: "HUMAN",

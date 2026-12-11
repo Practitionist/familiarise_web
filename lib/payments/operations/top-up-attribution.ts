@@ -6,13 +6,9 @@ import { RefundStatus } from "@prisma/client";
 import { z } from "zod";
 
 import type { Tx } from "@/lib/prisma";
-import type { HandSettledOwed } from "./owed-refund-failure";
+import type { HandSettledOwed, PaidTopUp } from "@/schemas/refund-metadata";
 import type { OwedMarkerInput } from "./refund-owed";
-import {
-  handRefundPaidSchema,
-  topUpDoorKey,
-  type PaidTopUp,
-} from "./top-up-record";
+import { handRefundPaidSchema, topUpDoorKey } from "./top-up-record";
 
 /** The event that settles a held top-up inside a released seat's share, keyed `top-up-settled:<the top-up's event key>`. */
 export const TOP_UP_SETTLED_PREFIX = "top-up-settled:";

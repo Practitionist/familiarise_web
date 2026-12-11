@@ -2,6 +2,7 @@ import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
 import { reportSentryError } from "@/lib/observability/report";
 import { findUserIssues } from "@/lib/observability/sentry-issues";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import {
   personNamesMatch,
   verifiedPayoutHolderName,
@@ -41,10 +42,10 @@ async function readProfile(userId: string) {
       banReason: true,
       banExpires: true,
       erasedAt: true,
-      consultantProfile: {
+      expertProfile: {
         select: { id: true, headline: true, verificationStatus: true },
       },
-      consulteeProfile: { select: { id: true } },
+      learnerProfile: { select: { id: true } },
       staffProfile: { select: { id: true, department: true, position: true } },
       memberships: {
         take: TAKE,
@@ -61,9 +62,9 @@ async function readProfile(userId: string) {
 
 /** The PAN state the 194-O rate reads, and the names the Verify PAN door compares. */
 async function readPanState(consultantProfileId: string, name: string) {
-  const taxInfo = await prisma.consultantTaxInfo.findUnique({
-    where: { consultantProfileId },
-    select: { panEncrypted: true, panLast4: true, panVerified: true },
+  const taxInfo = await prisma.expertTaxInfo.findUnique({
+    where: { expertProfileId: consultantProfileId },
+    select: { panEncrypted: true, panLast4: true, isPanVerified: true },
   });
   const payoutHolderName = await verifiedPayoutHolderName(
     prisma,
@@ -71,7 +72,7 @@ async function readPanState(consultantProfileId: string, name: string) {
   );
   let state: "VERIFIED" | "PENDING" | "NOT_PROVIDED" = "NOT_PROVIDED";
   if (taxInfo?.panEncrypted)
-    state = taxInfo.panVerified ? "VERIFIED" : "PENDING";
+    state = taxInfo.isPanVerified ? "VERIFIED" : "PENDING";
   return {
     state,
     panLast4: taxInfo?.panLast4 ?? null,
@@ -115,19 +116,20 @@ export async function readUser360(userId: string) {
     }),
   );
   const payments = await section("payments", () =>
-    prisma.payment.findMany({
-      where: { userId },
-      orderBy: newestFirst,
-      take: TAKE,
-      select: {
-        id: true,
-        amount: true,
-        currency: true,
-        paymentStatus: true,
-        paymentGateway: true,
-        createdAt: true,
-      },
-    }),
+    prisma.payment
+      .findMany({
+        where: { userId },
+        orderBy: newestFirst,
+        take: TAKE,
+        select: {
+          id: true,
+          amountPaise: true,
+          paymentStatus: true,
+          paymentGateway: true,
+          createdAt: true,
+        },
+      })
+      .then((rows) => rows.map(withSettlementCurrency)),
   );
   const tickets = await section("tickets", () =>
     prisma.supportCase.findMany({
@@ -158,11 +160,11 @@ export async function readUser360(userId: string) {
       },
     }),
   );
-  const consultantProfileId = profile.consultantProfile?.id;
+  const consultantProfileId = profile.expertProfile?.id;
   const verifications = await section("verifications", () =>
     consultantProfileId
-      ? prisma.consultantProfileVerification.findMany({
-          where: { consultantProfileId },
+      ? prisma.expertProfileVerification.findMany({
+          where: { expertProfileId: consultantProfileId },
           orderBy: [{ submittedAt: "desc" }, { id: "asc" }],
           take: TAKE,
           select: {

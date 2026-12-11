@@ -10,6 +10,12 @@ const mockStageNotices = jest.fn();
 const mockFlush = jest.fn(async (..._args: unknown[]) => undefined);
 const mockRevoke = jest.fn(async (..._args: unknown[]) => undefined);
 const mockReport = jest.fn();
+// The purge helpers revalidate the programs tag, which needs a Next request scope.
+jest.mock("next/cache", () => ({
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
+
 jest.mock("@/lib/collaborators/notifications", () => {
   const actual = jest.requireActual("@/lib/collaborators/notifications");
   return {
@@ -66,7 +72,7 @@ jest.mock("@/lib/db/serializable-retry", () => ({
 
 const row = {
   id: "c-1",
-  consultantProfileId: "cp-guest",
+  expertProfileId: "cp-guest",
   webinarPlanId: "wp-1",
   classPlanId: null,
   invitedById: "cp-host",
@@ -92,7 +98,7 @@ let plan: {
   title: string;
   organizationId: string | null;
   organization: { name: string } | null;
-  consultantProfile: typeof hostProfile | null;
+  expertProfile: typeof hostProfile | null;
 };
 let seatHolders: string[];
 let claims: Set<string>;
@@ -108,14 +114,14 @@ const tx: Record<string, Record<string, jest.Mock> | jest.Mock> & {
     createManyAndReturn: jest.Mock;
   };
   notificationOutbox: { upsert: jest.Mock; createManyAndReturn: jest.Mock };
-  failedEmail: { create: jest.Mock; createManyAndReturn: jest.Mock };
+  emailOutbox: { create: jest.Mock; createManyAndReturn: jest.Mock };
   membership: { findFirst: jest.Mock; findMany: jest.Mock };
   appointmentParticipant: { findMany: jest.Mock };
   collaborator: { findMany: jest.Mock; updateManyAndReturn: jest.Mock };
 } = {
   $transaction: jest.fn(async (run: (db: unknown) => unknown) => run(tx)),
   webinarPlan: { findUnique: jest.fn(async () => plan) },
-  consultantProfile: {
+  expertProfile: {
     findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
       where.id === "cp-guest"
         ? { userId: "u-guest", user: { name: "Guest", erasedAt: null } }
@@ -139,7 +145,7 @@ const tx: Record<string, Record<string, jest.Mock> | jest.Mock> & {
       q.data.map((d, i) => ({ id: `page-${i}`, ...d })),
     ),
   },
-  failedEmail: {
+  emailOutbox: {
     create: jest.fn(async () => ({ id: "fe" })),
     createManyAndReturn: jest.fn(async (q: { data: { recipient: string }[] }) =>
       q.data.map((d, i) => ({ id: `fe-${i}`, recipient: d.recipient })),
@@ -212,7 +218,7 @@ const bells = (): Created[] =>
   );
 const bellsTo = () => bells().map((b) => b.recipients);
 const emailsTo = () =>
-  tx.failedEmail.create.mock.calls.map(
+  tx.emailOutbox.create.mock.calls.map(
     ([q]) => (q as { data: { recipient: string } }).data.recipient,
   );
 const learnerBells = (): Created[] =>
@@ -220,7 +226,7 @@ const learnerBells = (): Created[] =>
     ([q]) => (q as { data: Created[] }).data,
   );
 const learnerEmailsTo = () =>
-  tx.failedEmail.createManyAndReturn.mock.calls.flatMap(([q]) =>
+  tx.emailOutbox.createManyAndReturn.mock.calls.flatMap(([q]) =>
     (q as { data: { recipient: string }[] }).data.map((d) => d.recipient),
   );
 const stage = (
@@ -245,7 +251,7 @@ beforeEach(() => {
     title: "Systems",
     organizationId: null,
     organization: null,
-    consultantProfile: hostProfile,
+    expertProfile: hostProfile,
   };
   seatHolders = [];
   claims = new Set();
@@ -306,7 +312,7 @@ describe("the host side", () => {
       title: "Systems",
       organizationId: "org",
       organization: { name: "Academy" },
-      consultantProfile: null,
+      expertProfile: null,
     };
     await stage("ACCEPTED");
     expect(tx.membership.findMany).toHaveBeenCalledWith(
@@ -334,7 +340,7 @@ describe("the host side", () => {
   });
 
   it("never includes the operator who ended the row", async () => {
-    plan = { ...plan, organizationId: "org", consultantProfile: null };
+    plan = { ...plan, organizationId: "org", expertProfile: null };
     await stage("WITHDRAWN", { endedByUserId: "u-op1" });
     expect(bellsTo()).toEqual([["u-op2"]]);
   });
@@ -421,7 +427,7 @@ describe("the seat holders' emails, once the change has committed", () => {
   };
   const addressOf = (id: string) => `${id}@example.com`;
   const rowsPerInsert = () =>
-    tx.failedEmail.createManyAndReturn.mock.calls.map(
+    tx.emailOutbox.createManyAndReturn.mock.calls.map(
       ([q]) => (q as { data: unknown[] }).data.length,
     );
 

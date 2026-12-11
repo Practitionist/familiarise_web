@@ -1,4 +1,4 @@
-import { NewsletterSource } from "@prisma/client";
+import { NewsletterMailingListMemberSource } from "@prisma/client";
 import { z } from "zod";
 
 /** The largest audience the synchronous broadcast sends to; above it a campaign outbox is needed. */
@@ -11,7 +11,10 @@ export const BROADCAST_ROLES = ["LEARNER", "EXPERT", "NO_ACCOUNT"] as const;
 /** Every filter narrows the confirmed list; tags match any of the given ones. */
 export const broadcastAudienceSchema = z
   .object({
-    sources: z.array(z.nativeEnum(NewsletterSource)).max(10).optional(),
+    sources: z
+      .array(z.nativeEnum(NewsletterMailingListMemberSource))
+      .max(10)
+      .optional(),
     tags: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
     role: z.enum(BROADCAST_ROLES).optional(),
   })

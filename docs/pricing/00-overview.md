@@ -26,22 +26,22 @@ The display is computed by `buyerDisplayPricePaise()` in `lib/payments/pricing/d
 
 `deriveCheckoutAmount()` in `lib/payments/pricing/derive-checkout-amount.ts` is the single order of operations, used by checkout, the price preview, digital products and replays. It is a pure function of its inputs apart from one callback that resolves the credit balance. The order is fixed:
 
-1. Start from `basePaise`, the list price (stored as `Payment.originalAmount`).
+1. Start from `basePaise`, the list price (stored as `Payment.originalAmountPaise`).
 2. Subtract the discount: the code discount (`computeDiscountPaise()`) plus the welcome discount. A welcome discount is dropped whenever a code is present, so at most one pre-tax modifier applies.
-3. Charge GST on the discounted base (`determineTax()`); stored as `Payment.taxAmount`.
-4. Subtract referral credits from the tax-inclusive total; the result is `Payment.amount`, the gateway charge.
+3. Charge GST on the discounted base (`determineTax()`); stored as `Payment.taxAmountPaise`.
+4. Subtract referral credits from the tax-inclusive total; the result is `Payment.amountPaise`, the gateway charge.
 
 ### Discount codes
 
-The `DiscountCode` model (`prisma/schema.prisma`) holds `code`, `discountType` (`PERCENTAGE` or `FIXED_AMOUNT`), `discountValue`, `currency`, `isActive`, `expiresAt`, `maxUses`, `currentUses` and `maxDiscount`. Its limits are the ones a reader should know before relying on it:
+The `DiscountCode` model (`prisma/schema.prisma`) holds `code`, `discountType` (`PERCENTAGE` or `FIXED_AMOUNT`), `discountValue` (whole percent or paise by type; on the `feat/cutover-baseline` branch it is split into `percentBps`, 2100 for 21 percent, and `amountPaise`, exactly one of them set by the sidecar CHECK `discount_code_value_matches_type`), `currency`, `isActive`, `expiresAt`, `maxUses`, `currentUses` and `maxDiscountPaise`. Its limits are the ones a reader should know before relying on it:
 
 - A code is platform-wide. It has no owner, no funder, no plan or expert scope, no minimum order and no per-buyer limit.
-- `maxDiscount` caps a percentage code only; a fixed code is capped by the list price. The platform-funded cap (`platformFundedCapPaise`) holds the code discount, the welcome discount and the credits together to the platform fee minus the gateway estimate, so no code can push an order's platform margin below zero. A code is refused with `DISCOUNT_NOT_APPLICABLE` on an order whose take cannot fund promo.
+- `maxDiscountPaise` caps a percentage code only; a fixed code is capped by the list price. The platform-funded cap (`platformFundedCapPaise`) holds the code discount, the welcome discount and the credits together to the platform fee minus the gateway estimate, so no code can push an order's platform margin below zero. A code is refused with `DISCOUNT_NOT_APPLICABLE` on an order whose take cannot fund promo.
 - Use is counted in `currentUses`, incremented inside the payment transaction (`lib/payments/checkout/commit/payment-legs.ts`) and returned by `returnDiscountUse()` (`lib/payments/checkout/discount-use.ts`) when a pending payment ends unpaid, by every unpaid exit including an expert declining the request. The "code exhausted" check (`DISCOUNT_EXHAUSTED`) does not count the use that the buyer's own open order for the same item holds, so a reload or second tab can still use a one-use code; another buyer's pending use still exhausts it. There is no per-use audit row.
 - Nothing in the application creates a code; rows come from the seed or from SQL the owner approves.
 - Codes apply to consultations, subscriptions, webinars and classes. Digital products and replays call `deriveCheckoutAmount()` with no discount, so a code cannot be used on them.
 - The code is validated twice: the preview route `POST /api/payments/discounts/validate` and again, authoritatively, inside `calculateAmountAndValidate()` (`lib/payments/checkout/pricing.ts`).
-- The discount is platform-funded: the expert's earnings base is `originalAmount`, the undiscounted list price, so the expert is paid as if no code were used.
+- The discount is platform-funded: the expert's earnings base is `Payment.originalAmountPaise`, the undiscounted list price, so the expert is paid as if no code were used.
 
 ### The referral welcome discount
 
@@ -49,7 +49,7 @@ A buyer who signed up through a consumer referral gets a pre-tax discount on the
 
 ### Referral credits
 
-Credits are money a referrer has earned, spent after tax. `creditCapPaise()` (`lib/referrals/promo-math.ts`) limits credits plus the welcome discount to `creditCapBps` of the list price, where `creditCapBps = min(ReferralProgramConfig.redemptionCapBps, platform fee bps)`. Credits are redeemable only when the tax-inclusive total reaches `MIN_CREDIT_REDEMPTION_PAISE` (₹500, `lib/referrals/constants.ts`). A spent credit is a `REFERRAL_CREDIT` payment leg. The leg is excluded from the `payment_legs_sum_to_amount` trigger sum because `Payment.amount` is already net of it (`prisma/sql/payment-legs-triggers.sql`). Credits do not reduce the GST base: they are consideration, so GST stays on the pre-credit value.
+Credits are money a referrer has earned, spent after tax. `creditCapPaise()` (`lib/referrals/promo-math.ts`) limits credits plus the welcome discount to `creditCapBps` of the list price, where `creditCapBps = min(ReferralProgramConfig.redemptionCapBps, platform fee bps)`. Credits are redeemable only when the tax-inclusive total reaches `MIN_CREDIT_REDEMPTION_PAISE` (₹500, `lib/referrals/constants.ts`). A spent credit is a `REFERRAL_CREDIT` payment leg. The leg is excluded from the `payment_legs_sum_to_amount` trigger sum because `Payment.amountPaise` is already net of it (`prisma/sql/payment-legs-triggers.sql`). Credits do not reduce the GST base: they are consideration, so GST stays on the pre-credit value.
 
 ### The platform fee: two rates and attribution
 
@@ -71,13 +71,13 @@ The public `become-an-expert` page renders both rates from the active schedule t
 
 ### Host-organisation rate cards
 
-When an expert sells under a hosting organisation, the split is set by the organisation's `RateCard` (`platformBps`, `orgBps`, `consultantBps`, summing to 10,000) rather than by the marketplace fee. The effective card is resolved by `resolveEffectiveRateCard()` in `lib/api/organizations/rate-card.ts`, and settlement is in `lib/payments/payouts/earnings-service.ts`. The detail is in [rate cards and overage](../finance/50-b2b/03-rate-cards-and-overage.md).
+When an expert sells under a hosting organisation, the split is set by the organisation's `RateCard` (`platformBps`, `orgBps`, `expertBps`, summing to 10,000) rather than by the marketplace fee. The effective card is resolved by `resolveEffectiveRateCard()` in `lib/api/organizations/rate-card.ts`, and settlement is in `lib/payments/payouts/earnings-service.ts`. The detail is in [rate cards and overage](../finance/50-b2b/03-rate-cards-and-overage.md).
 
 ### Price bounds
 
 `lib/payments/pricing/price-bounds.ts` holds, in code, the lowest price and a suggested default for a 1:1 session by its length, and the pack rule for short packs (≤ 4 weeks): a subscription plan sold in weeks (`durationInWeeks` set) for at most `PACK_MAX_WEEKS` weeks has its price divided by `totalSessions` held to at most `MAX_PACK_DISCOUNT_BPS` below the single-session floor for its `sessionDurationInHours`. `isShortPack()` decides it; a month-based plan or a plan longer than four weeks is a subscription and has no floor until subscriptions launch. There is no maximum. `minPriceForSession()`, `defaultPriceForSession()` and `minPriceForPack()` are pure, so the offering editor imports the default too: a new consultation plan opens at the suggested 60-minute price.
 
-`assertPlanPriceWithinBounds()` throws `PlanPriceBelowFloorError` (400, `PLAN_PRICE_BELOW_FLOOR`) with a plain sentence naming the floor. Four routes call it: the consultation plan `POST` (`app/api/plans/consultations/route.ts`) and `PUT` (`app/api/plans/consultations/[consultationPlanId]/route.ts`), and the subscription plan `POST` (`app/api/plans/subscriptions/route.ts`) and `PUT` (`app/api/plans/subscriptions/[subscriptionPlanId]/route.ts`). The subscription routes call it only for a short pack. A `PUT` checks only an edit that sets the price or the length terms, against the plan as it would be saved. Checkout charges a 1:1 or a pack only from the saved plan price (`calculateAmountAndValidate()` in `lib/payments/checkout/pricing.ts`, and the pay-link in `lib/payments/operations/approval-payment.ts`), so it has no second guard; a plan saved before the floor existed keeps its price until it is next edited. `SUGGESTED_DEFAULT_PRICE_PAISE` holds the defaults for webinars, classes, monthly subscriptions, digital products and replays, which are suggestions only until each format launches. Trials keep their own floor, `PlatformPricingConfig.minTrialPriceInPaise`.
+`assertPlanPriceWithinBounds()` throws `PlanPriceBelowFloorError` (400, `PLAN_PRICE_BELOW_FLOOR`) with a plain sentence naming the floor. Four routes call it: the consultation plan `POST` (`app/api/plans/consultations/route.ts`) and `PUT` (`app/api/plans/consultations/[consultationPlanId]/route.ts`), and the subscription plan `POST` (`app/api/plans/subscriptions/route.ts`) and `PUT` (`app/api/plans/subscriptions/[subscriptionPlanId]/route.ts`). The subscription routes call it only for a short pack. A `PUT` checks only an edit that sets the price or the length terms, against the plan as it would be saved. Checkout charges a 1:1 or a pack only from the saved plan price (`calculateAmountAndValidate()` in `lib/payments/checkout/pricing.ts`, and the pay-link in `lib/payments/operations/approval-payment.ts`), so it has no second guard; a plan saved before the floor existed keeps its price until it is next edited. `SUGGESTED_DEFAULT_PRICE_PAISE` holds the defaults for webinars, classes, monthly subscriptions, digital products and replays, which are suggestions only until each format launches. Trials keep their own floor, `PlatformPricingConfig.minTrialPricePaise`.
 
 ### GST on the order
 
@@ -108,6 +108,6 @@ When an expert sells under a hosting organisation, the split is set by the organ
 
 ## Deprecated & Superseded Approaches
 
-- **Per-page price formatting for buyers.** Each explore and plan page used to format `plan.price` itself, so no page could say "incl. GST". Buyer prices now go through `useBuyerPrice()` or `BuyerPrice` on the client, and `buyerPriceLabelInr()` in server components. Do not format a buyer-facing list price directly.
+- **Per-page price formatting for buyers.** Each explore and plan page used to format `plan.pricePaise` itself, so no page could say "incl. GST". Buyer prices now go through `useBuyerPrice()` or `BuyerPrice` on the client, and `buyerPriceLabelInr()` in server components. Do not format a buyer-facing list price directly.
 - **A "+ GST" suffix on digital product cards.** `productPriceLabel()` used to print the list price followed by "+ GST" whatever the platform's registration. It now returns the all-in price with "incl. GST" once registered and the plain price before.
 - **Treating the welcome discount as a discount code.** The welcome discount is its own field (`Payment.welcomeDiscountPaise`) and is dropped when a code is present. Do not store it as a `DiscountCode` row or add it to `discountCodeId`.

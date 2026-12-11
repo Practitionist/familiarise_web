@@ -2,7 +2,7 @@
  * #777 §C — WALLET low-balance cron. NOTIFY-ONLY floor.
  *
  * Candidates: WALLET BillingAccounts with a configured minBalancePaise whose
- * live walletBalance has dipped below it, that haven't fired in the last 24h.
+ * live walletBalancePaise has dipped below it, that haven't fired in the last 24h.
  * `autoTopUpLastFiredAt` doubles as the notify cooldown — one alert per
  * account per day, claimed via a conditional updateMany so two cron replicas
  * (or a same-day re-run) can't double-notify.
@@ -22,6 +22,7 @@ import {
 import { sendOrgWalletLowEmail } from "@/lib/email";
 import { getAppUrl } from "@/lib/url";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
@@ -46,7 +47,7 @@ async function walletLowBalance(opts: {
   const now = new Date();
   const cooldownCutoff = new Date(now.getTime() - COOLDOWN_MS);
 
-  // walletBalance < minBalancePaise can't be expressed as a column compare in
+  // walletBalancePaise < minBalancePaise can't be expressed as a column compare in
   // the Prisma filter, so we narrow on the cooldown + non-null floor here and
   // do the balance comparison in JS below.
   const candidates = await prisma.billingAccount.findMany({
@@ -61,9 +62,8 @@ async function walletLowBalance(opts: {
     select: {
       id: true,
       ownerOrgId: true,
-      walletBalance: true,
+      walletBalancePaise: true,
       minBalancePaise: true,
-      currency: true,
       autoTopUpLastFiredAt: true,
       organization: { select: { name: true } },
     },
@@ -71,7 +71,7 @@ async function walletLowBalance(opts: {
 
   for (const ba of candidates) {
     if (opts.limit !== undefined && stats.scanned >= opts.limit) break;
-    const balance = ba.walletBalance ?? 0;
+    const balance = ba.walletBalancePaise ?? 0;
     const minimum = ba.minBalancePaise ?? 0;
     if (balance >= minimum) continue;
     stats.scanned += 1;
@@ -90,7 +90,7 @@ async function walletLowBalance(opts: {
       orgName: ba.organization?.name ?? "",
       balancePaise: balance,
       minimumPaise: minimum,
-      currency: ba.currency,
+      currency: SETTLEMENT_CURRENCY,
       topUpUrl: `${getAppUrl()}/dashboard/organization/${ba.ownerOrgId}/billing`,
     }).catch((err) =>
       console.error("[wallet-low-balance] notify failed:", err),
@@ -109,7 +109,7 @@ async function walletLowBalance(opts: {
       orgName: ba.organization?.name ?? "",
       balancePaise: balance,
       minimumPaise: minimum,
-      currency: ba.currency,
+      currency: SETTLEMENT_CURRENCY,
       topUpUrl: `${getAppUrl()}/dashboard/organization/${ba.ownerOrgId}/billing`,
     });
   }

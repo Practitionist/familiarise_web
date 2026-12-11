@@ -1,25 +1,28 @@
 /**
- * GET /api/admin/newsletter — newsletter subscriber list for the backoffice.
+ * GET /api/admin/newsletter — newsletter mailing-list member list for the backoffice.
  *
  * `?format=csv` returns the same filtered set as a download.
  */
 
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
-import { NewsletterSource, NewsletterStatus } from "@prisma/client";
+import {
+  NewsletterMailingListMemberSource,
+  NewsletterMailingListMemberStatus,
+} from "@prisma/client";
 import { z } from "zod";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { pageNumberSchema, pageSizeSchema } from "@/lib/backoffice/list-paging";
 import { opsActorOf, recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import prisma from "@/lib/prisma";
 import {
-  exportSubscribersCsv,
-  listSubscribers,
+  exportMailingListMembersCsv,
+  listMailingListMembers,
 } from "@/lib/newsletter/service";
 
 const querySchema = z.object({
-  status: z.nativeEnum(NewsletterStatus).optional(),
-  source: z.nativeEnum(NewsletterSource).optional(),
+  status: z.nativeEnum(NewsletterMailingListMemberStatus).optional(),
+  source: z.nativeEnum(NewsletterMailingListMemberSource).optional(),
   search: z.string().trim().max(200).optional(),
   page: pageNumberSchema,
   perPage: pageSizeSchema(50),
@@ -45,8 +48,8 @@ export async function GET(request: NextRequest): Promise<Response> {
     const { format, ...filters } = parsed.data;
 
     if (format === "csv") {
-      const csv = await exportSubscribersCsv(filters);
-      // A bulk export of subscriber emails leaves one audit row, or no file.
+      const csv = await exportMailingListMembersCsv(filters);
+      // A bulk export of mailing-list addresses leaves one audit row, or no file.
       // The search text may be an email, so the row keeps only whether one was applied.
       const actor = opsActorOf(auth.session);
       await recordOpsAction(prisma, {
@@ -54,7 +57,7 @@ export async function GET(request: NextRequest): Promise<Response> {
         actorRole: actor.role,
         surface: "newsletter.manage",
         action: "newsletter.export",
-        targetKind: "NewsletterSubscriberList",
+        targetKind: "NewsletterMailingListMemberList",
         targetId: "csv",
         reason: "Subscriber CSV export",
         after: {
@@ -71,7 +74,7 @@ export async function GET(request: NextRequest): Promise<Response> {
       });
     }
 
-    return NextResponse.json(await listSubscribers(filters));
+    return NextResponse.json(await listMailingListMembers(filters));
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
@@ -79,7 +82,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     );
     console.error("[admin/newsletter]", error);
     return NextResponse.json(
-      { error: "Failed to load subscribers" },
+      { error: "Failed to load the mailing list" },
       { status: 500 },
     );
   }

@@ -3,6 +3,7 @@ import "server-only";
 import prisma from "@/lib/prisma";
 import { lineageDisplayNames } from "@/lib/digital-products/lineage";
 import { isDigitalProductVideo } from "@/lib/digital-products/constants";
+import type { ProductSectionHeading } from "@/lib/digital-products/sections";
 
 /** A file the buyer can download or play now, under the name buyers always see. */
 export interface BuyerFile {
@@ -17,6 +18,8 @@ export interface BuyerFile {
   badge: "new" | "updated" | null;
   /** When the current version replaced an earlier one; null for a first version. */
   updatedAt: Date | null;
+  /** The section it is listed under; null for none. */
+  sectionId: string | null;
 }
 
 /** A file the buyer had that the creator removed. */
@@ -29,6 +32,8 @@ export interface RemovedBuyerFile {
 export interface BuyerFiles {
   files: BuyerFile[];
   removed: RemovedBuyerFile[];
+  /** The product's sections in order; the list shows only those holding a file. */
+  sections: ProductSectionHeading[];
 }
 
 export interface BuyerAssetRow {
@@ -41,6 +46,7 @@ export interface BuyerAssetRow {
   sizeBytes: number;
   durationSeconds: number | null;
   order: number;
+  sectionId: string | null;
   createdAt: Date;
   verifiedAt: Date | null;
   supersededAt: Date | null;
@@ -60,7 +66,7 @@ export function buyerFileView(input: {
   nameOf: (row: BuyerAssetRow) => string;
   /** The product lets buyers download its videos as well as play them. */
   allowVideoDownload: boolean;
-}): BuyerFiles {
+}): Omit<BuyerFiles, "sections"> {
   const { purchasedAt, lastDownloadByLineage, nameOf } = input;
   const rows = input.rows.filter(
     (r) =>
@@ -100,6 +106,7 @@ export function buyerFileView(input: {
             ? "new"
             : "updated",
         updatedAt: current.version > 1 ? live : null,
+        sectionId: current.sectionId,
       };
     });
   const removed: RemovedBuyerFile[] = [];
@@ -122,7 +129,7 @@ export function buyerFileView(input: {
   return { files, removed };
 }
 
-/** The file view of each purchase, keyed by purchase id: four reads for any number of purchases. */
+/** The file view of each purchase, keyed by purchase id: four reads for any number of purchases (sections ride the product read). */
 export async function readBuyerFiles(
   purchases: readonly { id: string; productId: string; createdAt: Date }[],
 ): Promise<Map<string, BuyerFiles>> {
@@ -152,6 +159,7 @@ export async function readBuyerFiles(
         sizeBytes: true,
         durationSeconds: true,
         order: true,
+        sectionId: true,
         createdAt: true,
         verifiedAt: true,
         supersededAt: true,
@@ -163,10 +171,19 @@ export async function readBuyerFiles(
       _max: { createdAt: true },
     }),
     prisma.digitalProduct.findMany({
+      relationLoadStrategy: "join",
       where: { id: { in: productIds } },
-      select: { id: true, allowVideoDownload: true },
+      select: {
+        id: true,
+        allowVideoDownload: true,
+        sections: {
+          orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+          select: { id: true, title: true },
+        },
+      },
     }),
   ]);
+  const sectionsOf = new Map(products.map((p) => [p.id, p.sections]));
   const allowsDownload = new Set(
     products.filter((p) => p.allowVideoDownload).map((p) => p.id),
   );
@@ -186,16 +203,16 @@ export async function readBuyerFiles(
       const seen = lastDownloadByLineage.get(lineageId);
       if (!seen || at > seen) lastDownloadByLineage.set(lineageId, at);
     }
-    views.set(
-      purchase.id,
-      buyerFileView({
+    views.set(purchase.id, {
+      ...buyerFileView({
         purchasedAt: purchase.createdAt,
         rows: rows.filter((r) => r.productId === purchase.productId),
         lastDownloadByLineage,
         nameOf,
         allowVideoDownload: allowsDownload.has(purchase.productId),
       }),
-    );
+      sections: sectionsOf.get(purchase.productId) ?? [],
+    });
   }
   return views;
 }

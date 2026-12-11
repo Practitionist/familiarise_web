@@ -264,7 +264,7 @@ describe("GET /api/appointments/[appointmentId]/support", () => {
     };
     mockedBuildContext.mockResolvedValue({
       planTitle: "Plan",
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       startsAt: new Date("2026-11-30T10:00:00Z"),
       organizationId: null,
       stage: "UPCOMING",

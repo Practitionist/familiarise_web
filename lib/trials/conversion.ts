@@ -18,14 +18,14 @@ export async function convertCompletedTrial(
   subscriptionId: string,
   now: Date = new Date(),
 ): Promise<string | null> {
-  const subscription = await tx.subscription.findUnique({
+  const subscription = await tx.mentorship.findUnique({
     where: { id: subscriptionId },
     select: {
       requestedById: true,
-      subscriptionPlan: { select: { consultantProfileId: true } },
+      mentorshipPlan: { select: { expertProfileId: true } },
       appointment: {
         select: {
-          payment: {
+          payments: {
             where: { paymentStatus: "SUCCEEDED", deletedAt: null },
             orderBy: { createdAt: "asc" },
             take: 1,
@@ -35,15 +35,15 @@ export async function convertCompletedTrial(
       },
     },
   });
-  if (!subscription?.subscriptionPlan) return null;
+  if (!subscription?.mentorshipPlan) return null;
   // Judged at the capture, not when a reconcile sweep got round to it.
-  const paidAt = subscription.appointment?.payment[0]?.capturedAt ?? now;
+  const paidAt = subscription.appointment?.payments[0]?.capturedAt ?? now;
   const trial = await tx.trial.findFirst({
     where: {
-      consulteeProfileId: subscription.requestedById,
-      consultantProfileId: subscription.subscriptionPlan.consultantProfileId,
+      learnerProfileId: subscription.requestedById,
+      expertProfileId: subscription.mentorshipPlan.expertProfileId,
       status: TrialStatus.COMPLETED,
-      convertedToSubscriptionId: null,
+      convertedToMentorshipId: null,
       // A trial completed after the payment did not lead to it.
       completedAt: {
         gte: new Date(paidAt.getTime() - TRIAL_CONVERSION_WINDOW_MS),
@@ -59,7 +59,7 @@ export async function convertCompletedTrial(
     await transitionTrial(tx, {
       where: { id: trial.id },
       to: TrialStatus.CONVERTED,
-      data: { convertedToSubscriptionId: subscriptionId },
+      data: { convertedToMentorshipId: subscriptionId },
     });
   } catch (err) {
     if (err instanceof IllegalTransitionError) return null;
@@ -69,7 +69,7 @@ export async function convertCompletedTrial(
     JSON.stringify({
       event: "trial_converted",
       trialId: trial.id,
-      subscriptionId,
+      mentorshipId: subscriptionId,
       timestamp: new Date().toISOString(),
     }),
   );

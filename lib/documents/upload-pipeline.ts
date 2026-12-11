@@ -1,6 +1,5 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
 import * as Sentry from "@sentry/nextjs";
 import type { AppointmentDocument } from "@prisma/client";
 import { z } from "zod";
@@ -26,7 +25,7 @@ import {
   withVersionConflictRetry,
 } from "./document-review";
 import { MAX_FILE_BYTES, validateUploadFile } from "./file-policy";
-import { getDocumentViewerUrl } from "./urls";
+import { newId } from "@/lib/ids/new-id";
 
 /**
  * Presign-then-commit for session documents. The browser PUTs bytes to
@@ -147,6 +146,17 @@ export async function lockAppointment(
   await tx.$executeRaw`SELECT 1 FROM "Appointment" WHERE id = ${appointmentId} FOR UPDATE`;
 }
 
+/**
+ * Locks both parties' account rows, before any other row a write locks. An erasure
+ * stamps the account first, so it either waits for this write or `requireWritableParty` reads it.
+ */
+export async function lockDocumentParties(
+  tx: Pick<PrismaLike, "$executeRaw">,
+  { booking }: DocumentParty,
+): Promise<void> {
+  await tx.$executeRaw`SELECT 1 FROM "User" WHERE id IN (${booking.learner.userId}, ${booking.expert.userId}) ORDER BY id FOR SHARE`;
+}
+
 /** Resolves the caller on `tx` and refuses when the booking no longer accepts writes. */
 export async function requireWritableParty(
   tx: Pick<PrismaLike, "appointment">,
@@ -167,7 +177,7 @@ export async function requireWritableParty(
   return party;
 }
 
-/** The row for a verified object; `fileUrl` holds the canonical viewer path, never a signed link. */
+/** The row for a verified object; the viewer path is derived from its id at read time. */
 export function documentRowData(args: {
   appointmentId: string;
   party: DocumentParty;
@@ -179,7 +189,7 @@ export function documentRowData(args: {
   rootDocumentId: string | null;
   versionNo: number;
 }) {
-  const id = randomUUID();
+  const id = newId();
   const byExpert = args.party.role === "expert";
   return {
     id,
@@ -188,10 +198,9 @@ export function documentRowData(args: {
     originalName: args.originalName,
     fileSize: args.stored.fileSize,
     mimeType: args.stored.mimeType,
-    fileUrl: getDocumentViewerUrl(id),
     storagePath: args.storagePath,
     description: args.description,
-    uploadedByRole: byExpert ? ("CONSULTANT" as const) : ("CONSULTEE" as const),
+    uploadedByRole: byExpert ? ("EXPERT" as const) : ("LEARNER" as const),
     responseToDocumentId: args.parentDocumentId,
     rootDocumentId: args.rootDocumentId,
     versionNo: args.versionNo,
@@ -264,6 +273,7 @@ export async function commitDocumentUpload(args: {
       () =>
         withVersionConflictRetry(() =>
           prisma.$transaction(async (tx) => {
+            await lockDocumentParties(tx, preflight);
             await lockAppointment(tx, appointmentId);
             const replayed = await findCommittedUpload(
               tx,
@@ -283,8 +293,7 @@ export async function commitDocumentUpload(args: {
             const slot = await resolveDocumentThreadSlot(tx, {
               appointmentId,
               parentDocumentId,
-              uploadedByRole:
-                party.role === "expert" ? "CONSULTANT" : "CONSULTEE",
+              uploadedByRole: party.role === "expert" ? "EXPERT" : "LEARNER",
             });
             const document = await tx.appointmentDocument.create({
               data: documentRowData({

@@ -43,7 +43,7 @@ jest.mock("@/lib/data/public-cache", () => ({
 }));
 jest.mock("@/lib/prisma", () => {
   const db: Record<string, unknown> = {
-    consultantProfile: {
+    expertProfile: {
       findFirst: jest.fn(async () => ({
         videoIntroPath: mockRow.videoIntroPath,
         videoIntroDurationSeconds: mockRow.videoIntroDurationSeconds,
@@ -85,7 +85,7 @@ import {
   createIntroVideoUpload,
 } from "@/lib/profiles/intro-video";
 
-const owner = { consultantProfileId: "cp1", userId: "u1" };
+const owner = { expertProfileId: "cp1", userId: "u1" };
 const PUBLIC = `${SUPABASE}/storage/v1/object/public/profile-media/`;
 const MP4 = concat(
   ftyp(),

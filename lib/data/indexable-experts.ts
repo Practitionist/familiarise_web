@@ -5,7 +5,7 @@ const MAX_EXPERTS = 5_000;
 
 /** Verified, not erased: the same gate the public profile page applies. */
 export async function listIndexableExpertIds(): Promise<string[]> {
-  const rows = await prisma.consultantProfile.findMany({
+  const rows = await prisma.expertProfile.findMany({
     where: { verificationStatus: "VERIFIED", deletedAt: null },
     select: { id: true },
     orderBy: { createdAt: "desc" },
@@ -16,9 +16,9 @@ export async function listIndexableExpertIds(): Promise<string[]> {
 
 /** Every field that has at least one verified expert, for its category page. */
 export async function listIndexableDomainNames(): Promise<string[]> {
-  const rows = await prisma.domain.findMany({
+  const rows = await prisma.expertiseDomain.findMany({
     where: {
-      consultantProfiles: {
+      expertProfiles: {
         some: { verificationStatus: "VERIFIED", deletedAt: null },
       },
     },

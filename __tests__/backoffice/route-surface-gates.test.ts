@@ -22,7 +22,7 @@ jest.mock("../../lib/observability/throttled-capture", () => ({
   captureThrottled: jest.fn(),
 }));
 
-const mockViewer: { role: "ADMIN" | "STAFF" | "CONSULTANT" } = {
+const mockViewer: { role: "ADMIN" | "STAFF" | "USER" } = {
   role: "ADMIN",
 };
 const mockGate = jest.fn();
@@ -43,7 +43,7 @@ jest.mock("../../lib/auth-helpers", () => ({
   },
 }));
 
-// Every model answers an empty read and every write succeeds, so only the gate decides the status.
+// Every model answers an empty read and every `updateMany` succeeds, so only the gate decides the status.
 const mockWrite = jest.fn(async () => ({ count: 1 }));
 jest.mock("../../lib/prisma", () => {
   const model = {
@@ -54,6 +54,7 @@ jest.mock("../../lib/prisma", () => {
     aggregate: async () => ({ _sum: {}, _count: 0 }),
     groupBy: async () => [],
     updateMany: () => mockWrite(),
+    updateManyAndReturn: async () => [],
     create: async () => ({ id: "ops-row" }),
   };
   const db: Record<string, unknown> = new Proxy(
@@ -120,15 +121,10 @@ jest.mock("../../lib/support/case-service", () => ({
 jest.mock("../../lib/support/deflection", () => ({
   supportHealthMetrics: async () => ({}),
 }));
-jest.mock("../../lib/currency", () => ({
-  getExchangeRateCacheInfo: () => ({ cachedAt: null, ageMs: null }),
-  invalidateExchangeRateCache: jest.fn(),
-  getExchangeRates: async () => ({ INR: 1 }),
-}));
 jest.mock("../../lib/newsletter/service", () => ({
-  listSubscribers: async () => ({ subscribers: [], total: 0 }),
-  exportSubscribersCsv: async () => "",
-  listSendableSubscribers: async () => [],
+  listMailingListMembers: async () => ({ subscribers: [], total: 0 }),
+  exportMailingListMembersCsv: async () => "",
+  listSendableMailingListMembers: async () => [],
   withLiveMarketingConsent: async () => [],
 }));
 jest.mock("../../lib/email", () => ({
@@ -174,10 +170,6 @@ import { GET as settlementLinesGet } from "../../app/api/admin/settlements/lines
 import { GET as complianceReportGet } from "../../app/api/admin/support/compliance-report/route";
 import { GET as supportHealthGet } from "../../app/api/admin/support/health/route";
 import { GET as systemEventsGet } from "../../app/api/admin/system-events/route";
-import {
-  GET as exchangeRatesGet,
-  POST as exchangeRatesPost,
-} from "../../app/api/admin/exchange-rates/route";
 import { GET as newsletterGet } from "../../app/api/admin/newsletter/route";
 import { POST as broadcastPost } from "../../app/api/admin/newsletter/broadcast/route";
 import { GET as organizationsGet } from "../../app/api/admin/organizations/route";
@@ -213,7 +205,7 @@ const floorPatch = () =>
     new NextRequest("http://test/api/admin/trial-pricing", {
       method: "PATCH",
       body: JSON.stringify({
-        minTrialPriceInPaise: 9_900,
+        minTrialPricePaise: 9_900,
         reason: "Raise the floor for launch",
       }),
     }),
@@ -372,8 +364,6 @@ const routes: Array<
     "systemJobs.manage",
     () => systemEventsGet(get("/api/admin/system-events")),
   ],
-  ["GET /api/admin/exchange-rates", "systemJobs.manage", exchangeRatesGet],
-  ["POST /api/admin/exchange-rates", "systemJobs.manage", exchangeRatesPost],
   [
     "GET /api/admin/newsletter",
     "newsletter.manage",
@@ -543,7 +533,7 @@ const routes: Array<
 ];
 
 const cases = routes.flatMap(([name, surface, call, ok = 200]) =>
-  (["ADMIN", "STAFF", "CONSULTANT"] as const).map(
+  (["ADMIN", "STAFF", "USER"] as const).map(
     (role) =>
       [
         name,

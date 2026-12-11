@@ -17,7 +17,7 @@ jest.mock("@/app/explore/programs/components/ProgramRow", () => ({
 import { ClassesAndWebinars } from "@/app/explore/experts/[consultantId]/components/ClassesAndWebinars";
 
 const plan = (id: string, title: string) =>
-  ({ id, title, description: "", imageUrl: null, price: 1000 }) as never;
+  ({ id, title, description: "", imageUrl: null, pricePaise: 1000 }) as never;
 
 const renderBoth = () =>
   render(

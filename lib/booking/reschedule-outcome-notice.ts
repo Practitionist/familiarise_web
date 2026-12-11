@@ -17,23 +17,23 @@ export const RESCHEDULE_PARTIES_SELECT = {
     select: {
       requestedBy: PARTY_USER,
       consultationPlan: {
-        select: { title: true, consultantProfile: PARTY_USER },
+        select: { title: true, expertProfile: PARTY_USER },
       },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
       requestedBy: PARTY_USER,
-      subscriptionPlan: {
-        select: { title: true, consultantProfile: PARTY_USER },
+      mentorshipPlan: {
+        select: { title: true, expertProfile: PARTY_USER },
       },
     },
   },
   trial: {
     select: {
-      consulteeProfile: PARTY_USER,
-      subscriptionPlan: {
-        select: { title: true, consultantProfile: PARTY_USER },
+      learnerProfile: PARTY_USER,
+      mentorshipPlan: {
+        select: { title: true, expertProfile: PARTY_USER },
       },
     },
   },
@@ -42,7 +42,7 @@ export const RESCHEDULE_PARTIES_SELECT = {
 type PartyUser = { id: string; name: string | null };
 type PlanSide = {
   title: string;
-  consultantProfile: { user: PartyUser };
+  expertProfile: { user: PartyUser };
 };
 
 export interface RescheduleParties {
@@ -57,18 +57,18 @@ export function rescheduleParties(appointment: {
     requestedBy: { user: PartyUser };
     consultationPlan: PlanSide;
   } | null;
-  subscription?: {
+  mentorship?: {
     requestedBy: { user: PartyUser };
-    subscriptionPlan: PlanSide;
+    mentorshipPlan: PlanSide;
   } | null;
   trial?: {
-    consulteeProfile: { user: PartyUser };
-    subscriptionPlan: PlanSide;
+    learnerProfile: { user: PartyUser };
+    mentorshipPlan: PlanSide;
   } | null;
 }): RescheduleParties | null {
   const pick = (consultee: PartyUser, plan: PlanSide): RescheduleParties => ({
     planTitle: plan.title,
-    consultantUser: plan.consultantProfile.user,
+    consultantUser: plan.expertProfile.user,
     consulteeUser: consultee,
   });
   if (appointment.consultation) {
@@ -77,16 +77,16 @@ export function rescheduleParties(appointment: {
       appointment.consultation.consultationPlan,
     );
   }
-  if (appointment.subscription) {
+  if (appointment.mentorship) {
     return pick(
-      appointment.subscription.requestedBy.user,
-      appointment.subscription.subscriptionPlan,
+      appointment.mentorship.requestedBy.user,
+      appointment.mentorship.mentorshipPlan,
     );
   }
   if (appointment.trial) {
     return pick(
-      appointment.trial.consulteeProfile.user,
-      appointment.trial.subscriptionPlan,
+      appointment.trial.learnerProfile.user,
+      appointment.trial.mentorshipPlan,
     );
   }
   return null;

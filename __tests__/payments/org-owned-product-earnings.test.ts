@@ -61,7 +61,7 @@ jest.mock("../../lib/prisma", () => {
     },
     ledgerAccount: { createMany: jest.fn(async () => ({ count: 0 })) },
     platformFeeSchedule: { findFirst: jest.fn(async () => null) },
-    consultantFeeWaiver: { findFirst: jest.fn(async () => null) },
+    expertFeeWaiver: { findFirst: jest.fn(async () => null) },
     expertCustomerRelationship: { findUnique: jest.fn(async () => null) },
     payment: { updateMany: jest.fn(async () => ({ count: 1 })) },
     paymentLeg: {
@@ -72,7 +72,7 @@ jest.mock("../../lib/prisma", () => {
       findMany: jest.fn(async () => []),
       updateMany: jest.fn(async () => ({ count: 0 })),
     },
-    consultantEarnings: {
+    expertEarnings: {
       findFirst: jest.fn(async () => null),
       count: jest.fn(async () => 1),
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -125,19 +125,19 @@ const NO_CARD = {
   rateCardId: null,
   platformBps: 0,
   orgBps: 0,
-  consultantBps: 0,
+  expertBps: 0,
 };
 
 function productSale(
-  owner: { consultantProfileId: string } | { organizationId: string },
+  owner: { expertProfileId: string } | { organizationId: string },
 ): CreateEarningsParams {
   const payment = {
     id: PAYMENT_ID,
     userId: "buyer-1",
     appointmentId: null,
-    amount: 59_000,
-    originalAmount: 50_000,
-    taxAmount: 9_000,
+    amountPaise: 59_000,
+    originalAmountPaise: 50_000,
+    taxAmountPaise: 9_000,
     organizationId: null,
     billingAccountId: null,
     platformFeeBps: null,
@@ -148,10 +148,8 @@ function productSale(
     payment: {
       ...payment,
       appointment: {
-        consultantProfile:
-          "consultantProfileId" in owner
-            ? { id: owner.consultantProfileId }
-            : null,
+        expertProfile:
+          "expertProfileId" in owner ? { id: owner.expertProfileId } : null,
         organizationId: "organizationId" in owner ? owner.organizationId : null,
         webinar: null,
         class: null,
@@ -198,7 +196,7 @@ describe("an organisation-owned product sale", () => {
       rateCardId: "rc-org-default",
       platformBps: 1000,
       orgBps: 9000,
-      consultantBps: 0,
+      expertBps: 0,
     });
     const before = Date.now();
     await createEarningsFromPayment(productSale({ organizationId: ORG }));
@@ -214,21 +212,21 @@ describe("an organisation-owned product sale", () => {
     expect(row).toMatchObject({
       organizationId: ORG,
       paymentId: PAYMENT_ID,
-      consultantProfileId: null,
+      expertProfileId: null,
       role: "OWNER",
       grossAmountPaise: 50_000,
       platformFeePaise: 5_000,
       orgSharePaise: 45_000,
-      consultantSharePaise: 0,
+      expertSharePaise: 0,
       rateCardIdApplied: "rc-org-default",
       platformBpsApplied: 1000,
       orgBpsApplied: 9000,
-      consultantBpsApplied: 0,
+      expertBpsApplied: 0,
       status: "PENDING",
     });
-    const holdUntil = (row.holdUntil as Date).getTime();
-    expect(holdUntil).toBeGreaterThanOrEqual(before + HOLD_MS);
-    expect(holdUntil).toBeLessThanOrEqual(after + HOLD_MS);
+    const holdUntilAt = (row.holdUntilAt as Date).getTime();
+    expect(holdUntilAt).toBeGreaterThanOrEqual(before + HOLD_MS);
+    expect(holdUntilAt).toBeLessThanOrEqual(after + HOLD_MS);
 
     expect(created.ledger).toHaveLength(1);
     const journal = created.ledger[0];
@@ -242,7 +240,7 @@ describe("an organisation-owned product sale", () => {
     expect(amount(journal, "CREDIT", `ORG_PAYABLE|${ORG}|_|INR`)).toBe(45_000);
     expect(amount(journal, "CREDIT", "GST_PAYABLE|_|_|INR")).toBe(9_000);
     expect(
-      lines(journal).some((l) => l.accountId.startsWith("CONSULTANT_PAYABLE")),
+      lines(journal).some((l) => l.accountId.startsWith("EXPERT_PAYABLE")),
     ).toBe(false);
     expect(sum(journal, "DEBIT")).toBe(sum(journal, "CREDIT"));
   });
@@ -259,7 +257,7 @@ describe("an organisation-owned product sale", () => {
         grossAmountPaise: 50_000,
         platformFeePaise: 10_000,
         orgSharePaise: 40_000,
-        consultantSharePaise: 0,
+        expertSharePaise: 0,
         rateCardIdApplied: null,
         platformBpsApplied: 2000,
       }),
@@ -301,24 +299,22 @@ describe("an organisation-owned product sale", () => {
 
 describe("a consultant-owned product sale (unchanged)", () => {
   it("an independent author: one consultant row on the default fee", async () => {
-    await createEarningsFromPayment(
-      productSale({ consultantProfileId: AUTHOR }),
-    );
+    await createEarningsFromPayment(productSale({ expertProfileId: AUTHOR }));
 
     expect(created.org).toEqual([]);
     expect(created.consultant).toEqual([
       expect.objectContaining({
-        consultantProfileId: AUTHOR,
+        expertProfileId: AUTHOR,
         paymentId: PAYMENT_ID,
-        grossAmount: 50_000,
+        grossAmountPaise: 50_000,
         platformFeePaise: 10_000,
-        consultantSharePaise: 40_000,
+        expertSharePaise: 40_000,
       }),
     ]);
     const journal = created.ledger[0];
-    expect(
-      amount(journal, "CREDIT", `CONSULTANT_PAYABLE|_|${AUTHOR}|INR`),
-    ).toBe(40_000);
+    expect(amount(journal, "CREDIT", `EXPERT_PAYABLE|_|${AUTHOR}|INR`)).toBe(
+      40_000,
+    );
     expect(sum(journal, "DEBIT")).toBe(sum(journal, "CREDIT"));
   });
 
@@ -333,31 +329,61 @@ describe("a consultant-owned product sale (unchanged)", () => {
       rateCardId: "rc-expert",
       platformBps: 1000,
       orgBps: 1000,
-      consultantBps: 8000,
+      expertBps: 8000,
     });
-    await createEarningsFromPayment(
-      productSale({ consultantProfileId: AUTHOR }),
-    );
+    await createEarningsFromPayment(productSale({ expertProfileId: AUTHOR }));
 
     expect(created.consultant).toEqual([
       expect.objectContaining({
-        consultantProfileId: AUTHOR,
+        expertProfileId: AUTHOR,
         platformFeePaise: 5_000,
-        consultantSharePaise: 40_000,
+        expertSharePaise: 40_000,
       }),
     ]);
     expect(created.org).toEqual([
       expect.objectContaining({
         organizationId: ORG,
-        consultantProfileId: AUTHOR,
+        expertProfileId: AUTHOR,
         role: "OWNER",
         platformFeePaise: 5_000,
         orgSharePaise: 5_000,
-        consultantSharePaise: 40_000,
+        expertSharePaise: 40_000,
       }),
     ]);
     const journal = created.ledger[0];
     expect(amount(journal, "CREDIT", `ORG_PAYABLE|${ORG}|_|INR`)).toBe(5_000);
     expect(sum(journal, "DEBIT")).toBe(sum(journal, "CREDIT"));
+  });
+});
+
+describe("a consultant-owned product sale on an approved fee schedule", () => {
+  const schedule = (
+    tx as unknown as { platformFeeSchedule: { findFirst: jest.Mock } }
+  ).platformFeeSchedule.findFirst;
+
+  it("charges the own-link rate when the Payment is stamped OWN_LINK, else the marketplace rate", async () => {
+    schedule.mockResolvedValue({
+      id: "fs-approved",
+      marketplaceBps: 2000,
+      ownLinkBps: 1000,
+    });
+    for (const [source, feePaise] of [
+      ["OWN_LINK", 5_000],
+      ["MARKETPLACE", 10_000],
+    ] as const) {
+      created.consultant = [];
+      const sale = productSale({ expertProfileId: AUTHOR });
+      await createEarningsFromPayment({
+        ...sale,
+        payment: { ...sale.payment, attributionSource: source },
+      });
+      expect(created.consultant).toEqual([
+        expect.objectContaining({
+          platformFeePaise: feePaise,
+          expertSharePaise: 50_000 - feePaise,
+        }),
+      ]);
+    }
+    schedule.mockResolvedValue(null);
   });
 });

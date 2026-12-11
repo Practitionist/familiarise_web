@@ -55,8 +55,9 @@ documentation does not say how that works for a project whose history lives in
 `prisma/migrations` (UNVERIFIED;
 [branching guide](https://supabase.com/docs/guides/deployment/branching)).
 
-Recommendation: do not adopt branching. Use a second Supabase project for
-development, as planned in `docs/deployment/db-split-plan.md`.
+Recommendation: do not adopt branching. Use two Supabase projects, as planned in
+`docs/deployment/db-split-plan.md`: today's project becomes production and
+`familiarise-e2e` becomes dev.
 
 ## Free plan limits
 

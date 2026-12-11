@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { measureEventLoopStall, probeWithStallRetry } from "@/lib/health/probe";
 import { getMaintenanceState, type MaintenanceState } from "@/lib/maintenance";
+import { readMaintenancePhase } from "@/lib/maintenance-cron";
 import { MaintenancePhase } from "@prisma/client";
 import { getStreamStatus } from "@/lib/stream/health";
 import prisma from "@/lib/prisma";
@@ -160,6 +161,26 @@ async function readLatestCompletedCronExecutionAt(): Promise<string | null> {
   }
 }
 
+// The shared Upstash client retries with backoff and has no request timeout, so a stall is cut off here.
+const REDIS_PROBE_DEADLINE_MS = 1_000;
+
+async function withRedisDeadline<T>(read: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      read,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("Redis probe timed out")),
+          REDIS_PROBE_DEADLINE_MS,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // #1822 Q-7 — the heartbeat GET doubles as the Redis probe, so a quota
 // failure (`UpstashError: ERR max requests limit exceeded`) costs no extra command.
 async function checkCronHeartbeat(): Promise<{
@@ -178,7 +199,7 @@ async function checkCronHeartbeat(): Promise<{
   }
   try {
     const [redisLastRunAt, dbLastRunAt] = await Promise.all([
-      redis.get<string>("cron:heartbeat:last"),
+      withRedisDeadline(redis.get<string>("cron:heartbeat:last")),
       readLatestCompletedCronExecutionAt(),
     ]);
     const lastRunAt = pickFresherTimestamp(redisLastRunAt, dbLastRunAt);
@@ -311,6 +332,8 @@ export async function GET(request: Request) {
           reachable: null,
         }),
     checkCronHeartbeat(),
+    // A Node phase read on production rewrites a mirror Redis lost; past the cache, every poll reaches that repair.
+    readMaintenancePhase("health", { bypassCache: true }),
   ]);
   const { cron, redis: redisStatus } = heartbeat;
 
@@ -326,9 +349,13 @@ export async function GET(request: Request) {
       ? "degraded"
       : "healthy";
 
+  // Readiness: only an unreachable database is 503; Redis-only faults stay 200 because jobs and the edge fall back.
+  const httpStatus = database === "unreachable" ? 503 : 200;
+
+  // Only a healthy answer is cached, for 30 s and never served stale, so a 503 reaches the monitor within 30 s.
   const cacheControl =
     status === "healthy" && !includeBetterStack
-      ? "public, s-maxage=30, stale-while-revalidate=60"
+      ? "public, s-maxage=30"
       : "no-store";
 
   return NextResponse.json(
@@ -355,6 +382,7 @@ export async function GET(request: Request) {
       timestamp: new Date().toISOString(),
     },
     {
+      status: httpStatus,
       headers: {
         "Cache-Control": cacheControl,
         // Keyed on the flag, or a cached plain probe answers a `?includeBetterStack=1` call.

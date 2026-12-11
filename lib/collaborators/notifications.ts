@@ -81,7 +81,7 @@ const requiredFor = (
 export type CollaboratorNoticeRow = Pick<
   Collaborator,
   | "id"
-  | "consultantProfileId"
+  | "expertProfileId"
   | "webinarPlanId"
   | "classPlanId"
   | "invitedById"
@@ -109,7 +109,7 @@ const PLAN_SELECT = {
   title: true,
   organizationId: true,
   organization: { select: { name: true } },
-  consultantProfile: { select: PERSON },
+  expertProfile: { select: PERSON },
 } as const;
 
 /** The dedupe key of one row's notice of one event; a re-invite or an edit moves `updatedAt`. */
@@ -129,10 +129,10 @@ async function hostSideUserIds(
   tx: Tx,
   plan: {
     organizationId: string | null;
-    consultantProfile: Person;
+    expertProfile: Person;
   } | null,
 ): Promise<string[]> {
-  if (plan?.consultantProfile) return [plan.consultantProfile.userId];
+  if (plan?.expertProfile) return [plan.expertProfile.userId];
   if (!plan?.organizationId) return [];
   const members = await tx.membership.findMany({
     where: {
@@ -151,7 +151,7 @@ async function seatHolderUserIds(tx: Tx, ref: PlanRef): Promise<string[]> {
   const seats = await tx.appointmentParticipant.findMany({
     where: {
       ...paidParticipant(),
-      role: "CONSULTEE",
+      role: "LEARNER",
       appointment: livePlanAppointmentsWhere(ref),
     },
     select: { userId: true },
@@ -299,11 +299,11 @@ export async function stageCollaboratorNotifications(
           where: { id: planId },
           select: PLAN_SELECT,
         });
-  const invitee: Person = await tx.consultantProfile.findUnique({
-    where: { id: row.consultantProfileId },
+  const invitee: Person = await tx.expertProfile.findUnique({
+    where: { id: row.expertProfileId },
     select: PERSON,
   });
-  const owner: Person = plan?.consultantProfile ?? null;
+  const owner: Person = plan?.expertProfile ?? null;
   if (
     event === "EXPIRING_SOON" &&
     !(invitee && (await claimReminder(tx, row, invitee.userId)))
@@ -485,7 +485,7 @@ async function actorNameOf(
 ): Promise<string | undefined> {
   if (told === "INVITED") {
     const inviter: Person = row.invitedById
-      ? await tx.consultantProfile.findUnique({
+      ? await tx.expertProfile.findUnique({
           where: { id: row.invitedById },
           select: PERSON,
         })

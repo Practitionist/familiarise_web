@@ -76,7 +76,7 @@ jest.mock("../../lib/prisma", () => {
     profileVerificationDocument: { findMany: jest.fn() },
     supportCaseAttachment: { findMany: jest.fn(async () => []) },
     certification: { findMany: jest.fn(async () => []) },
-    consultantProfile: { findMany: jest.fn(async () => []) },
+    expertProfile: { findMany: jest.fn(async () => []) },
   };
   client.$transaction.mockImplementation(
     async (fn: (tx: typeof client) => Promise<unknown>) => fn(client),
@@ -176,13 +176,21 @@ describe("purge-deleted-documents", () => {
       status: "COMPLETED",
       cancelledAt: null,
       updatedAt: now,
-      requestedBy: { id: "cp", userId: "u-l", user: { name: "L" } },
+      requestedBy: {
+        id: "cp",
+        userId: "u-l",
+        user: { name: "L", erasedAt: null },
+      },
       consultationPlan: {
         title: "Plan",
-        consultantProfile: { id: "xp", userId: "u-e", user: { name: "E" } },
+        expertProfile: {
+          id: "xp",
+          userId: "u-e",
+          user: { name: "E", erasedAt: null },
+        },
       },
     },
-    subscription: null,
+    mentorship: null,
     trial: null,
     occurrences: [
       {
@@ -225,7 +233,7 @@ describe("purge-deleted-documents", () => {
     const booking = {
       in: [
         "CONSULTATION",
-        "SUBSCRIPTION",
+        "MENTORSHIP",
         "WEBINAR",
         "CLASS",
         "TRIAL",

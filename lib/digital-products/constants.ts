@@ -5,6 +5,8 @@ const MB = 1024 * 1024;
 const GB = 1024 * MB;
 
 export const DIGITAL_PRODUCT_MAX_FILES = 20;
+/** Sections per product; a product holds at most 20 files, so never more headings than files. */
+export const DIGITAL_PRODUCT_MAX_SECTIONS = 20;
 
 interface DigitalProductCaps {
   /** One file; the column's CHECK `digital_product_asset_size_cap` allows up to 2 GiB. */
@@ -50,6 +52,12 @@ export function maxFileBytesFor(mimeType: string): number {
 export const DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES = 100 * MB;
 /** Razorpay's ₹1 order floor; CHECK `digital_product_price_free_or_min_paid` enforces free or at least this. */
 export const DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE = 100;
+/** A struck-through earlier price is the lowest of this many days before a reduction, which the publication must span. */
+export const PRIOR_PRICE_LOOKBACK_DAYS = 30;
+/** Days a struck-through earlier price stays shown after the reduction. */
+export const STRUCK_PRICE_SHOWN_DAYS = 30;
+/** Newest price rows a public reader loads; a history cut short before the window shows no struck price. */
+export const PRICE_HISTORY_READ_LIMIT = 50;
 
 /** Lifetime of the presigned PUT a creator uploads one file with. */
 export const DIGITAL_PRODUCT_UPLOAD_URL_TTL_SECONDS = 15 * 60;
@@ -257,13 +265,18 @@ export function ownProductNotice(free: boolean): string {
 
 /** The buyer's Library › Purchases; null when they have no personal dashboard yet. */
 export function digitalProductLibraryHref(user: {
-  consulteeProfileId?: string | null;
-  consultantProfileId?: string | null;
+  learnerProfileId?: string | null;
+  expertProfileId?: string | null;
 }): string | null {
-  return user.consulteeProfileId || user.consultantProfileId
+  return user.learnerProfileId || user.expertProfileId
     ? goLibraryHref("purchases")
     : null;
 }
+
+/** The one review reminder goes this many days after a buyer first opened the product, at the earliest… */
+export const REVIEW_REMINDER_MIN_DAYS = 5;
+/** …and never later than this, so an older purchase is never reminded. */
+export const REVIEW_REMINDER_MAX_DAYS = 30;
 
 /** Next data-cache tag of the public products listing. */
 export const PUBLIC_PRODUCTS_TAG = "digital-products";

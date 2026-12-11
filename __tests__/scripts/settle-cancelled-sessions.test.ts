@@ -17,8 +17,13 @@ const refundBookingPayment = jest.fn(async () => ({
 jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => refundBookingPayment(...(a as [])),
 }));
+const mockLease = { controller: new AbortController() };
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: mockLease.controller.signal }),
   readJobCheckpoint: async () => null,
 }));
 jest.mock("../../lib/novu/outbox", () => ({ stageTrigger: jest.fn() }));
@@ -58,7 +63,9 @@ jest.mock("../../lib/prisma", () => ({
         occurrenceReads.push(args.where);
         return state.due;
       },
-      findFirst: async () => state.madeUp,
+      // The console reads its one occurrence by id; the make-up probe reads by ordinal.
+      findFirst: async (args: { where?: { id?: string } } = {}) =>
+        args.where?.id ? state.due[0] : state.madeUp,
       // Subscription voids of ended plans are a separate, money-free stamp.
       updateMany: async (args: { where: { appointment?: unknown } }) =>
         args.where.appointment ? { count: 0 } : stamp(),
@@ -67,7 +74,7 @@ jest.mock("../../lib/prisma", () => ({
       findMany: async () =>
         ["pay-a", "pay-b"].map((id) => ({
           id,
-          amount: 80_000,
+          amountPaise: 80_000,
           currency: "INR",
           userId: `u-${id}`,
           createdAt: new Date("2026-08-01T00:00:00Z"),
@@ -96,7 +103,7 @@ jest.mock("../../lib/prisma", () => ({
         state.cancelActor ? { actorUserId: state.cancelActor } : null,
     },
     // No plan has ended in these scenarios; plan-end settlement has its own suite.
-    subscription: { findMany: async () => [] },
+    mentorship: { findMany: async () => [] },
     // No dispute on these payments waits for its figure.
     dispute: { findFirst: async () => null },
     systemEvent: {
@@ -117,7 +124,10 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-import { settleCancelledSessions } from "@/scripts/appointments/settle-cancelled-sessions";
+import {
+  settleCancelledSessionForOne,
+  settleCancelledSessions,
+} from "@/scripts/appointments/settle-cancelled-sessions";
 import { matchesWhere, type Where } from "../fixtures/mem-db";
 
 beforeEach(() => {
@@ -130,6 +140,7 @@ beforeEach(() => {
   state.spent = new Set(["occ:occ-5:pay:pay-a"]);
   state.events = [];
   state.cancelActor = null;
+  mockLease.controller = new AbortController();
 });
 
 it("#1834 — a paid seat still HELD goes to the ops queue once, never refunded", async () => {
@@ -163,6 +174,27 @@ it("refunds only the seat whose key is not spent, then stamps the session", asyn
   );
   expect(result.stamped).toBe(1);
 });
+
+it.each([
+  ["the scheduled run", () => settleCancelledSessions()],
+  [
+    "the console's one-occurrence run",
+    () => settleCancelledSessionForOne("occ-5"),
+  ],
+])(
+  "%s starts no further seat refund once its lease is lost, and leaves the session unstamped",
+  async (_door, settle) => {
+    state.spent = new Set();
+    refundBookingPayment.mockImplementationOnce(async () => {
+      mockLease.controller.abort();
+      return { refundId: "rf", amountRefundedPaise: 10_000, rail: "GATEWAY" };
+    });
+    const result = await settle();
+    expect(refundBookingPayment).toHaveBeenCalledTimes(1);
+    expect(stamp).not.toHaveBeenCalled();
+    expect(result.stamped).toBe(0);
+  },
+);
 
 it("a made-up session is stamped with zero refunds", async () => {
   state.madeUp = { id: "occ-make-up" };

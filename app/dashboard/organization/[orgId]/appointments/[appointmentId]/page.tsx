@@ -38,23 +38,22 @@ function allocateSessionMinutes(appointment: Appointment): number | null {
       Math.round(appointment.consultation.consultationPlan.durationInHours * 60)
     );
   }
-  if (appointment.subscription)
-    return soldSessionMinutes(appointment.subscription);
+  if (appointment.mentorship) return soldSessionMinutes(appointment.mentorship);
   return null;
 }
 
 /** ADR 20 metadata only: what the Everyone list already shows, no content. */
 function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
-  const booking = appointment.consultation ?? appointment.subscription;
+  const booking = appointment.consultation ?? appointment.mentorship;
   const plan =
     appointment.consultation?.consultationPlan ??
-    appointment.subscription?.subscriptionPlan ??
+    appointment.mentorship?.mentorshipPlan ??
     appointment.webinar?.webinarPlan ??
     appointment.class?.classPlan ??
-    appointment.trial?.subscriptionPlan ??
+    appointment.trial?.mentorshipPlan ??
     null;
   const status = (appointment.consultation?.status ??
-    appointment.subscription?.status ??
+    appointment.mentorship?.status ??
     appointment.webinar?.status ??
     appointment.class?.status ??
     appointment.trial?.status ??
@@ -69,22 +68,22 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
     // The live proposal, so the badge reads "Being moved" here as on every page.
     reschedule: open
       ? {
-          by: open.initiatorRole === "CONSULTANT" ? "CONSULTANT" : "REQUESTER",
+          by: open.initiatorRole === "EXPERT" ? "CONSULTANT" : "REQUESTER",
           proposedStartsAt: open.proposedTimes[0]?.startsAt ?? null,
           originalStartsAt: null,
           expiresAt: open.expiresAt,
         }
       : null,
-    expertName: plan?.consultantProfile?.user?.name ?? null,
-    consultantProfileId: plan?.consultantProfileId ?? null,
+    expertName: plan?.expertProfile?.user?.name ?? null,
+    expertProfileId: plan?.expertProfileId ?? null,
     sessionMinutes: allocateSessionMinutes(appointment),
     learnerUserId:
       booking?.requestedBy?.userId ??
-      appointment.trial?.consulteeProfile?.userId ??
+      appointment.trial?.learnerProfile?.userId ??
       null,
     learnerName:
       booking?.requestedBy?.user?.name ??
-      appointment.trial?.consulteeProfile?.user?.name ??
+      appointment.trial?.learnerProfile?.user?.name ??
       null,
     sessions: appointment.occurrences
       .filter((o) => !isDeadOccurrence(o))
@@ -132,13 +131,13 @@ export default async function OrgAppointmentDetailPage({
 
   const userId = access.session.user.id;
 
-  const [detail, profile, consultantProfile, viewerZone] = await Promise.all([
+  const [detail, profile, expertProfile, viewerZone] = await Promise.all([
     readAppointmentDetail(appointmentId),
-    prisma.consulteeProfile.findUnique({
+    prisma.learnerProfile.findUnique({
       where: { userId },
       select: { id: true },
     }),
-    prisma.consultantProfile.findUnique({
+    prisma.expertProfile.findUnique({
       where: { userId },
       select: { id: true },
     }),
@@ -162,8 +161,8 @@ export default async function OrgAppointmentDetailPage({
   const owns =
     profile !== null &&
     (appointment.consultation?.requestedBy?.id === profile.id ||
-      appointment.subscription?.requestedBy?.id === profile.id ||
-      appointment.trial?.consulteeProfile?.id === profile.id ||
+      appointment.mentorship?.requestedBy?.id === profile.id ||
+      appointment.trial?.learnerProfile?.id === profile.id ||
       appointment.participants.some((seat) => seat.userId === userId));
   if (owns) {
     return (
@@ -179,16 +178,13 @@ export default async function OrgAppointmentDetailPage({
   }
 
   // 2. The caller delivers it (plan consultant or accepted collaborator).
-  if (
-    consultantProfile &&
-    appointmentViewerSides(userId, detail).asConsultant
-  ) {
+  if (expertProfile && appointmentViewerSides(userId, detail).asConsultant) {
     return (
       <DisplayZoneProvider zone={viewerZone.zone}>
         <DelivererDetailClient
           orgId={orgId}
           appointmentId={appointmentId}
-          consultantId={consultantProfile.id}
+          consultantId={expertProfile.id}
           readOnly={suspended}
         />
       </DisplayZoneProvider>
@@ -204,16 +200,16 @@ export default async function OrgAppointmentDetailPage({
   if (
     !mayCancel &&
     !mayReschedule &&
-    !hasOrgPermission(role, "operations.read")
+    !hasOrgPermission({ role }, "operations.read")
   ) {
     notFound();
   }
   const mayAllocate = hasOrgPermission(
-    role,
+    { role },
     "appointments.allocate.calendarRead",
   );
 
-  const booking = appointment.consultation ?? appointment.subscription;
+  const booking = appointment.consultation ?? appointment.mentorship;
   const status = booking?.status ?? null;
   const fundedByOrg =
     booking !== null
@@ -221,7 +217,7 @@ export default async function OrgAppointmentDetailPage({
           {
             organizationId: appointment.organizationId,
             consultationId: appointment.consultation?.id ?? null,
-            subscriptionId: appointment.subscription?.id ?? null,
+            mentorshipId: appointment.mentorship?.id ?? null,
           },
           orgId,
         )
@@ -257,7 +253,7 @@ export default async function OrgAppointmentDetailPage({
         booking !== null &&
         !hasConfirmedLiveSession
       }
-      isSubscription={appointment.subscription !== null}
+      isSubscription={appointment.mentorship !== null}
       // Branches 1 and 2 returned every party, so an operator here is not one.
       opsHref={operatorOpsHref(access.session.user, false, appointmentId)}
     />

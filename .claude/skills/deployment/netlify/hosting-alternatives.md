@@ -60,11 +60,11 @@ The transactional outbox pattern, as defined at microservices.io, exists to avoi
 | Trigger.dev             | Free with $5 compute credit; Hobby $10, Pro from $50                         | No, but runs on its own compute          | Tasks beyond a function's duration ceiling, per-run logs                                                                     |
 | Netlify Async Workloads | No separate line; billed as function compute                                 | No — wraps Netlify Functions and Blobs   | Escalating retry backoff (5 s → 20 s → 80 s → 8 min, up to about a week) and multi-step durable execution; ~500 KB per event |
 
-Every option with a "Yes" in the third column requires the always-on process that ledger group 1 shows the current host cannot supply, which is why ADR 14 rejected a broker. Of the "No" options, Async Workloads and QStash are the two that fit the existing CRON_SECRET routes without new infrastructure; #1010 should be decided between them.
+Every option with a "Yes" in the third column requires the always-on process that ledger group 1 shows the current host cannot supply, which is why a broker was rejected (`docs/decisions/2026-12-08-no-message-broker.md`). Of the "No" options, Async Workloads and QStash are the two that fit the existing CRON_SECRET routes without new infrastructure, and both were rejected on 31 October 2026 (`docs/decisions/2026-10-31-ticker-scale-path-and-queue.md`): they call back into functions that still run in Singapore, and they would be a second scheduler.
 
 ## Measured hosted job runtimes, 2026-10-31
 
-These are evidence for the decided scale path, not a recommendation. The platform facts are in `job-runtime-options.md` in this folder, the library facts in `.claude/skills/maintenance/references/job-runtime-options.md`, and the depth in `docs/maintenance/14-background-job-runtime-options.md`.
+These are evidence for the decided scale path, not a recommendation. The platform facts are in `job-runtime-options.md` in this folder, the library facts in `.claude/skills/jobs/references/job-runtime-options.md`, and the depth in `docs/jobs/06-background-job-runtime-options.md`.
 
 ## Background Functions against the five-minute ticker
 
@@ -88,6 +88,16 @@ When migrating primary compute into **Mumbai (`< 4 ms` RTT to Supabase `ap-south
 2. **Vercel Pro (`bom1` Fluid Compute — `89/100`)**: Highest zero-DevOps small-team velocity **only after** resolving the P0 blockers in Issue #2095 (migrating all 8 `> 4.5 MB` upload routes + 2 buffered download routes to Supabase presigned URLs, scoping `x-nf-client-connection-ip` to `NETLIFY=true`, adding standard `Vary: Cookie` alongside `Netlify-Vary`, overriding `$0.105/min` Turbo builds to Enhanced, and budgeting `$20/seat/mo`).
 3. **Fly.io (`bom` Mumbai — `88/100`)** & **DigitalOcean App Platform (`blr1` Bangalore — `87/100`)**: Best zero-seat-tax container PaaS alternatives inside India with native `50 MB` upload support.
 4. **Cloudflare Workers (`@opennextjs/cloudflare` — `60/100`, Disqualified)**: Hard `128 MB` isolate memory ceiling across concurrent SSR + Prisma WASM executions (`Error 1102`) and no Linux `fork`/`dlopen` for `@sparticuz/chromium`, `sharp`, or native `bcrypt`.
+
+## Added 2026-11-13: an unmeasured layout, Fluid on a cold pool, and Netlify Server
+
+This section is research, not a decision; the full review is `docs/infrastructure/08-jobs-runtime-and-cold-start-review.md`.
+
+- **A layout nobody measured.** Every option above moves compute to Mumbai. Moving the database to Singapore instead would co-locate it with Netlify's `sin` functions with no app migration. Same-region statements should cost about 1–3 ms (an estimate from the `bom1` probe, not a measurement). The cost is the privacy page's statement that the database is hosted in Mumbai. A Supabase project cannot change region in place (search summary, no vendor page read), so the region is chosen when a project is created. Issue #2751 holds the comparison and the two measurements to run first.
+- **Decided 2026-12-07, changed 2026-12-11: production's database stays in Mumbai.** The owner first decided that production is a new Supabase project in Mumbai (`ap-south-1`). On 2026-12-11 the owner decided that production is instead today's project, which is already in Mumbai, wiped, upgraded to Postgres 17 and rebuilt, so the region does not change and no project is created ([the database split plan](../../../../docs/deployment/db-split-plan.md#steps)). Treat the Singapore comparison in the bullet above as the November research behind that choice, not as a step to run before creating the project.
+- **Co-location does not fix cold starts.** It removes the per-statement round trip. A cold boot is CPU-bound module loading (ADR 32), and its frequency comes from one request per instance.
+- **Fluid compute barely helps a burst onto a cold project.** In the 2026-10-31 lab, 17 of 20 requests in a first burst still got new instances; the repeat burst ran on 7 instances with none cold (`docs/jobs/experiments/2026-10-31-job-runtime/08-vercel-fluid-prisma-qstash-workflows.md`). Shared instances cut cold starts once a pool is warm. They do not remove the first one after a deploy, after idle or during a scale-out. The real app's cold boot on Vercel is unmeasured, because the app has not booted there.
+- **Netlify Server (early access, announced 2026-11-10).** Long-lived instances that serve many requests and scale to zero (search summary, no vendor page read). Whether `@netlify/plugin-nextjs` can target it, its regions and its plans are unknown. Watch it; do not plan on it.
 
 ## Sources
 

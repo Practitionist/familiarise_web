@@ -18,8 +18,8 @@ const state = {
   session: {
     id: "u-expert",
     role: "CONSULTANT",
-    consultantProfileId: "cp-1" as string | null,
-    consulteeProfileId: null as string | null,
+    expertProfileId: "cp-1" as string | null,
+    learnerProfileId: null as string | null,
   },
   trialStatus: "SCHEDULED",
   paid: true,
@@ -136,15 +136,15 @@ jest.mock("../../utils/appointmentlock", () => ({
 const trialRow = () => ({
   id: "trial-1",
   status: state.trialStatus,
-  consulteeProfileId: "cee-1",
-  consultantProfileId: "cp-1",
+  learnerProfileId: "cee-1",
+  expertProfileId: "cp-1",
   appointmentId: "apt-1",
   paymentId: state.paid ? "pay-1" : null,
   organizationId: null,
-  subscriptionPlanId: "plan-1",
-  consultantProfile: { id: "cp-1", user: { id: "u-expert", name: "Expert" } },
-  consulteeProfile: { user: { id: "u-learner", name: "Learner" } },
-  subscriptionPlan: { title: "Mentorship", trialPriceInPaise: 50_000 },
+  mentorshipPlanId: "plan-1",
+  expertProfile: { id: "cp-1", user: { id: "u-expert", name: "Expert" } },
+  learnerProfile: { user: { id: "u-learner", name: "Learner" } },
+  mentorshipPlan: { title: "Mentorship", trialPricePaise: 50_000 },
   appointment: null,
 });
 
@@ -157,7 +157,7 @@ jest.mock("../../lib/prisma", () => ({
         state.paid
           ? {
               id: "pay-1",
-              amount: 50_000,
+              amountPaise: 50_000,
               currency: "INR",
               paymentIntent: "order_1",
               refunds: [],
@@ -207,8 +207,8 @@ const asExpert = () => {
   state.session = {
     id: "u-expert",
     role: "CONSULTANT",
-    consultantProfileId: "cp-1",
-    consulteeProfileId: null,
+    expertProfileId: "cp-1",
+    learnerProfileId: null,
   };
 };
 
@@ -233,7 +233,7 @@ describe("the expert cancels a scheduled trial", () => {
       reason: expect.stringContaining("consultant-initiated"),
     });
     expect(recordExpertStrike).toHaveBeenCalledWith(expect.anything(), {
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       cause: "EXPERT_CANCEL",
       appointmentId: "apt-1",
       occurrenceIds: ["occ-1"],
@@ -369,9 +369,9 @@ describe("cancels that record no strike", () => {
   it("the learner's own cancel", async () => {
     state.session = {
       id: "u-learner",
-      role: "CONSULTEE",
-      consultantProfileId: null,
-      consulteeProfileId: "cee-1",
+      role: "LEARNER",
+      expertProfileId: null,
+      learnerProfileId: "cee-1",
     };
     state.hoursAhead = 48;
     const res = await del({ confirmedRefundPaise: 50_000 });
@@ -383,8 +383,8 @@ describe("cancels that record no strike", () => {
     state.session = {
       id: "u-learner",
       role: "STAFF",
-      consultantProfileId: null,
-      consulteeProfileId: "cee-1",
+      expertProfileId: null,
+      learnerProfileId: "cee-1",
     };
     state.hoursAhead = 48;
     const res = await del({ confirmedRefundPaise: 50_000 });
@@ -428,8 +428,8 @@ describe("an operator who is not a party", () => {
     state.session = {
       id: "u-ops",
       role,
-      consultantProfileId: null,
-      consulteeProfileId: null,
+      expertProfileId: null,
+      learnerProfileId: null,
     };
   };
 
@@ -469,9 +469,9 @@ describe("the learner's click binds the paid state the dialog showed", () => {
   const asLearner = () => {
     state.session = {
       id: "u-learner",
-      role: "CONSULTEE",
-      consultantProfileId: null,
-      consulteeProfileId: "cee-1",
+      role: "LEARNER",
+      expertProfileId: null,
+      learnerProfileId: "cee-1",
     };
   };
 

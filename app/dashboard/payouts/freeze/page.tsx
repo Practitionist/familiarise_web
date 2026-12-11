@@ -42,9 +42,9 @@ export default function FreezePayoutsPage() {
         <CardHeader>
           <CardTitle>Freeze payouts?</CardTitle>
           <CardDescription>
-            Your payout bank account was changed. If this wasn&apos;t you,
-            freeze payouts so no money is sent until support has checked the
-            account.
+            Your payout account details were added or changed. If this
+            wasn&apos;t you, freeze payouts so no money is sent until support
+            has checked the account.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">

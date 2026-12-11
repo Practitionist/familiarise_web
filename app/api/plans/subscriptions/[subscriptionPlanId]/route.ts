@@ -1,13 +1,17 @@
+import {
+  openPlanEdit,
+  planOwnedByUser,
+  requireSignedIn,
+} from "@/lib/api/plans/owned-plan";
+import { planRouteFailure } from "@/lib/api/plans/plan-route-failure";
 import { readJsonBody } from "@/lib/api/parse";
 import {
   PARTY_PROFILE_SELECT,
   PROFILE_OWNER_SELECT,
 } from "@/lib/booking/list-selects";
-import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
-import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
-import { SubscriptionPlanSchema } from "@/schemas/plans";
+import { SubscriptionPlanBodySchema } from "@/schemas/plans";
 import {
   planPublishFeasibility,
   type PlanFeasibilityOutcome,
@@ -17,7 +21,8 @@ import {
   curriculumCreateNested,
   faqReplaceNested,
 } from "@/lib/api/plans/content";
-import { findOrCreateTopics, transformTopicsToStrings } from "@/lib/topics";
+import { findOrCreateTopics } from "@/lib/topics";
+import { planJson } from "@/lib/api/plans/plan-json";
 import {
   activeClientsNotice,
   subscriptionPlanTotals,
@@ -73,15 +78,16 @@ export async function GET(
     const { subscriptionPlanId } = await params;
     // #1527 Q4 — no booking rows: this GET is open to any caller, and neither
     // the editor nor checkout reads them.
-    const subscriptionPlan = await prisma.subscriptionPlan.findUniqueOrThrow({
+    const subscriptionPlan = await prisma.mentorshipPlan.findUniqueOrThrow({
+      relationLoadStrategy: "join",
       where: { id: subscriptionPlanId },
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: { ...planConsultantSelect, ...publicProfileFacts },
         },
         topics: true,
         faqs: { orderBy: { order: "asc" } },
-        subscriptionContents: {
+        mentorshipContents: {
           orderBy: { order: "asc" },
         },
       },
@@ -99,15 +105,15 @@ export async function GET(
     // only the plan's author is told.
     const activeClients =
       request.nextUrl.searchParams.get("include") === "activeClients" &&
-      (await getSession())?.user?.consultantProfileId ===
-        subscriptionPlan.consultantProfileId
+      (await getSession())?.user?.expertProfileId ===
+        subscriptionPlan.expertProfileId
         ? await activeClientCount(prisma, subscriptionPlanId)
         : undefined;
 
     return NextResponse.json(
       {
         data: {
-          ...transformTopicsToStrings(subscriptionPlan),
+          ...planJson(subscriptionPlan),
           ...(activeClients === undefined ? {} : { activeClients }),
         },
       },
@@ -117,71 +123,42 @@ export async function GET(
     if (error instanceof SessionLookupFailedError) {
       return sessionLookupFailedResponse();
     }
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2025"
-    ) {
-      return NextResponse.json(
-        { error: "Subscription plan not found" },
-        { status: 404 },
-      );
-    }
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "plans" } },
-    );
-    console.error("Error fetching subscription plan:", error);
-    return NextResponse.json(
-      { error: "An error occurred while fetching the subscription plan" },
-      { status: 500 },
-    );
+    return planRouteFailure(error, "subscription plan", "fetching");
   }
 }
+
+const openEdit = (
+  params: Promise<{ subscriptionPlanId: string }>,
+  verb: "update" | "delete",
+) =>
+  openPlanEdit({
+    noun: "subscription plan",
+    verb,
+    planId: params.then((p) => p.subscriptionPlanId),
+    load: (id) =>
+      prisma.mentorshipPlan.findUnique({
+        where: { id },
+        include: { expertProfile: PROFILE_OWNER_SELECT },
+      }),
+    ownerUserId: (plan) => plan.expertProfile.userId,
+  });
 
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ subscriptionPlanId: string }> },
 ) {
   try {
-    // Authentication check
-    const session = await getSession();
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 },
-      );
-    }
-
-    const { subscriptionPlanId } = await params;
-
-    // Verify ownership - user must own this subscription plan
-    const existingPlan = await prisma.subscriptionPlan.findUnique({
-      where: { id: subscriptionPlanId },
-      include: { consultantProfile: PROFILE_OWNER_SELECT },
-    });
-
-    if (!existingPlan) {
-      return NextResponse.json(
-        { error: "Subscription plan not found" },
-        { status: 404 },
-      );
-    }
-
-    if (existingPlan.consultantProfile.userId !== session.user.id) {
-      return NextResponse.json(
-        {
-          error: "You do not have permission to update this subscription plan",
-        },
-        { status: 403 },
-      );
-    }
+    const opened = await openEdit(params, "update");
+    if (!opened.ok) return opened.response;
+    const { planId: subscriptionPlanId, plan: existingPlan } = opened;
 
     const read = await readJsonBody(request);
     if (read.error) return read.error;
     const body = read.body;
 
     // Validate input with Zod schema (partial for updates)
-    const validationResult = SubscriptionPlanSchema.partial().safeParse(body);
+    const validationResult =
+      SubscriptionPlanBodySchema.partial().safeParse(body);
     if (!validationResult.success) {
       return NextResponse.json(
         {
@@ -225,23 +202,23 @@ export async function PUT(
 
     // Only a short pack whose edit changes the stored price or terms is held to the pack floor.
     const storedTerms = {
-      price: existingPlan.price,
+      pricePaise: existingPlan.pricePaise,
       sessionDurationInHours: existingPlan.sessionDurationInHours,
       totalSessions: existingPlan.totalSessions,
       durationInWeeks: existingPlan.durationInWeeks,
     };
     const { terms, changed } = editedTerms(storedTerms, {
-      price:
-        validatedData.price === undefined
+      pricePaise:
+        validatedData.pricePaise === undefined
           ? undefined
-          : Math.round(validatedData.price),
+          : Math.round(validatedData.pricePaise),
       sessionDurationInHours: validatedData.sessionDurationInHours,
       totalSessions: derived?.totalSessions,
       durationInWeeks,
     });
     if (changed) {
       assertSubscriptionPlanFloor({
-        pricePaise: terms.price,
+        pricePaise: terms.pricePaise,
         sessionDurationInHours: terms.sessionDurationInHours,
         totalSessions: terms.totalSessions,
         durationInWeeks: terms.durationInWeeks,
@@ -268,7 +245,7 @@ export async function PUT(
       effectiveStatus === "PUBLISHED" && !publishing
         ? { refusal: null, warnings: [] }
         : await planPublishFeasibility(prisma, {
-            consultantProfileId: existingPlan.consultantProfileId,
+            expertProfileId: existingPlan.expertProfileId,
             sessionsPerWeek: cadence.terms.sessionsPerWeek,
             sessionMinutes: Math.round(
               cadence.terms.sessionDurationInHours * 60,
@@ -289,11 +266,11 @@ export async function PUT(
       validatedData.trialEnabled ?? existingPlan.trialEnabled;
     if (
       effectiveTrialEnabled &&
-      (validatedData.trialPriceInPaise !== undefined ||
+      (validatedData.trialPricePaise !== undefined ||
         validatedData.trialEnabled === true)
     ) {
       const effectivePrice =
-        validatedData.trialPriceInPaise ?? existingPlan.trialPriceInPaise;
+        validatedData.trialPricePaise ?? existingPlan.trialPricePaise;
       const floor = await getMinTrialPriceInPaise();
       if (effectivePrice < floor) {
         return NextResponse.json(
@@ -313,7 +290,7 @@ export async function PUT(
     }
 
     // Handle subscription contents (roadmap) if provided
-    const subscriptionContents = body.subscriptionContents as
+    const subscriptionContents = body.mentorshipContents as
       | Array<{
           id?: string;
           title: string;
@@ -329,50 +306,51 @@ export async function PUT(
 
     // Trials already requested keep the price they were requested at.
     const trialPriceChange =
-      validatedData.trialPriceInPaise !== undefined &&
-      validatedData.trialPriceInPaise !== existingPlan.trialPriceInPaise;
+      validatedData.trialPricePaise !== undefined &&
+      validatedData.trialPricePaise !== existingPlan.trialPricePaise;
 
     // Use transaction to ensure atomicity when updating subscription contents
     // This prevents data loss if the update fails after deleting old contents
     const subscriptionPlan = await prisma.$transaction(async (tx) => {
       // Save only against the price and terms this edit was validated on.
       await claimPlanTerms(
-        tx.subscriptionPlan.updateMany({
+        tx.mentorshipPlan.updateMany({
           where: {
             id: subscriptionPlanId,
             ...storedTerms,
             sessionsPerWeek: existingPlan.sessionsPerWeek,
             durationInMonths: existingPlan.durationInMonths,
           },
-          data: { price: terms.price },
+          data: { pricePaise: terms.pricePaise },
         }),
       );
       // If subscriptionContents is provided, delete existing and create new ones
       if (subscriptionContents !== undefined) {
-        await tx.subscriptionContent.deleteMany({
-          where: { subscriptionPlanId },
+        await tx.mentorshipContent.deleteMany({
+          where: { mentorshipPlanId: subscriptionPlanId },
         });
       }
       // A sold plan keeps the unit it was sold in; a new unit is a new plan.
       if (
         unitSwitch &&
-        (await tx.subscription.count({ where: { subscriptionPlanId } })) > 0
+        (await tx.mentorship.count({
+          where: { mentorshipPlanId: subscriptionPlanId },
+        })) > 0
       )
         throw new PlanLengthUnitLockedError();
       if (derived) await freezeSoldTerms(tx, subscriptionPlanId);
       if (trialPriceChange) await freezeTrialPrice(tx, subscriptionPlanId);
 
-      return tx.subscriptionPlan.update({
+      return tx.mentorshipPlan.update({
         where: { id: subscriptionPlanId },
         data: {
           title: validatedData.title,
           description: validatedData.description,
           ...derived,
-          price:
-            validatedData.price !== undefined
-              ? Math.round(validatedData.price)
+          pricePaise:
+            validatedData.pricePaise !== undefined
+              ? Math.round(validatedData.pricePaise)
               : undefined,
-          priceCurrency: validatedData.priceCurrency,
           sessionsPerWeek: validatedData.sessionsPerWeek,
           sessionDurationInHours: validatedData.sessionDurationInHours,
           emailSupport: validatedData.emailSupport,
@@ -390,9 +368,9 @@ export async function PUT(
           status: validatedData.status,
           trialEnabled: validatedData.trialEnabled,
           trialDurationMinutes: validatedData.trialDurationMinutes,
-          trialPriceInPaise: validatedData.trialPriceInPaise,
+          trialPricePaise: validatedData.trialPricePaise,
           ...topicsUpdate,
-          subscriptionContents:
+          mentorshipContents:
             subscriptionContents !== undefined
               ? {
                   create: curriculumCreateNested(
@@ -405,8 +383,8 @@ export async function PUT(
               : undefined,
         },
         include: {
-          consultantProfile: PARTY_PROFILE_SELECT,
-          subscriptions: {
+          expertProfile: PARTY_PROFILE_SELECT,
+          mentorships: {
             include: {
               requestedBy: {
                 include: {
@@ -424,7 +402,7 @@ export async function PUT(
           },
           topics: true,
           faqs: { orderBy: { order: "asc" } },
-          subscriptionContents: {
+          mentorshipContents: {
             orderBy: { order: "asc" },
           },
         },
@@ -435,7 +413,7 @@ export async function PUT(
     const activeClients = await activeClientCount(prisma, subscriptionPlanId);
     return NextResponse.json(
       {
-        data: transformTopicsToStrings(subscriptionPlan),
+        data: planJson(subscriptionPlan),
         activeClients,
         feasibilityWarnings: feasibility.warnings,
         notice: activeClientsNotice(activeClients),
@@ -451,24 +429,7 @@ export async function PUT(
         { status: 409 },
       );
     }
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2025"
-    ) {
-      return NextResponse.json(
-        { error: "Subscription plan not found" },
-        { status: 404 },
-      );
-    }
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "plans" } },
-    );
-    console.error("Error updating subscription plan:", error);
-    return NextResponse.json(
-      { error: "An error occurred while updating the subscription plan" },
-      { status: 500 },
-    );
+    return planRouteFailure(error, "subscription plan", "updating");
   }
 }
 
@@ -481,13 +442,9 @@ export async function PATCH(
   { params }: { params: Promise<{ subscriptionPlanId: string }> },
 ) {
   try {
-    const session = await getSession();
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 },
-      );
-    }
+    const signedIn = await requireSignedIn();
+    if (!signedIn.ok) return signedIn.response;
+    const { session } = signedIn;
 
     const { subscriptionPlanId } = await params;
 
@@ -500,32 +457,24 @@ export async function PATCH(
     }
     const { archived } = parsedBody;
 
-    const existingPlan = await prisma.subscriptionPlan.findUnique({
+    const found = await prisma.mentorshipPlan.findUnique({
       where: { id: subscriptionPlanId },
-      include: { consultantProfile: PROFILE_OWNER_SELECT },
+      include: { expertProfile: PROFILE_OWNER_SELECT },
     });
-
-    if (!existingPlan) {
-      return NextResponse.json(
-        { error: "Subscription plan not found" },
-        { status: 404 },
-      );
-    }
-
-    if (existingPlan.consultantProfile.userId !== session.user.id) {
-      return NextResponse.json(
-        {
-          error: "You do not have permission to update this subscription plan",
-        },
-        { status: 403 },
-      );
-    }
+    const owned = planOwnedByUser(found, {
+      noun: "subscription plan",
+      verb: "update",
+      userId: session.user.id,
+      ownerUserId: (plan) => plan.expertProfile.userId,
+    });
+    if (!owned.ok) return owned.response;
+    const existingPlan = owned.plan;
 
     if (existingPlan.organizationId) {
       return NextResponse.json(PLAN_ORG_GOVERNED_RESPONSE, { status: 403 });
     }
 
-    const subscriptionPlan = await prisma.subscriptionPlan.update({
+    const subscriptionPlan = await prisma.mentorshipPlan.update({
       where: { id: subscriptionPlanId },
       data: {
         archivedAt: archived
@@ -545,24 +494,7 @@ export async function PATCH(
       { status: 200 },
     );
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2025"
-    ) {
-      return NextResponse.json(
-        { error: "Subscription plan not found" },
-        { status: 404 },
-      );
-    }
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "plans" } },
-    );
-    console.error("Error archiving subscription plan:", error);
-    return NextResponse.json(
-      { error: "An error occurred while updating the subscription plan" },
-      { status: 500 },
-    );
+    return planRouteFailure(error, "subscription plan", "archiving");
   }
 }
 
@@ -571,62 +503,33 @@ export async function DELETE(
   { params }: { params: Promise<{ subscriptionPlanId: string }> },
 ) {
   try {
-    // Authentication check
-    const session = await getSession();
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 },
-      );
-    }
-
-    const { subscriptionPlanId } = await params;
-
-    // Verify ownership - user must own this subscription plan
-    const existingPlan = await prisma.subscriptionPlan.findUnique({
-      where: { id: subscriptionPlanId },
-      include: { consultantProfile: PROFILE_OWNER_SELECT },
-    });
-
-    if (!existingPlan) {
-      return NextResponse.json(
-        { error: "Subscription plan not found" },
-        { status: 404 },
-      );
-    }
-
-    if (existingPlan.consultantProfile.userId !== session.user.id) {
-      return NextResponse.json(
-        {
-          error: "You do not have permission to delete this subscription plan",
-        },
-        { status: 403 },
-      );
-    }
+    const opened = await openEdit(params, "delete");
+    if (!opened.ok) return opened.response;
+    const { planId: subscriptionPlanId, session } = opened;
 
     // #1846 CT-02 — the no-history guard rides the DELETE's WHERE inside one
     // Serializable transaction under the plan's checkout lock
     // (lib/booking/offering-delete.ts); a trial counts as history too.
     const ownedPlan = {
       id: subscriptionPlanId,
-      consultantProfile: { userId: session.user.id },
+      expertProfile: { userId: session.user.id },
     };
     const subscriptionPlan = await deleteUntouchedOffering(
-      "SUBSCRIPTION",
+      "MENTORSHIP",
       subscriptionPlanId,
       async (tx) => {
-        const plan = await tx.subscriptionPlan.findFirst({
+        const plan = await tx.mentorshipPlan.findFirst({
           where: ownedPlan,
           include: {
-            consultantProfile: PARTY_PROFILE_SELECT,
+            expertProfile: PARTY_PROFILE_SELECT,
             topics: true,
           },
         });
         if (!plan) return null;
-        const { count } = await tx.subscriptionPlan.deleteMany({
+        const { count } = await tx.mentorshipPlan.deleteMany({
           where: { ...ownedPlan, ...UNTOUCHED_SUBSCRIPTION_PLAN },
         });
-        if (count === 0) throw new OfferingInUseError("SUBSCRIPTION");
+        if (count === 0) throw new OfferingInUseError("MENTORSHIP");
         return plan;
       },
     );
@@ -638,7 +541,7 @@ export async function DELETE(
     }
 
     return NextResponse.json(
-      { data: transformTopicsToStrings(subscriptionPlan) },
+      { data: planJson(subscriptionPlan) },
       { status: 200 },
     );
   } catch (error) {
@@ -646,23 +549,6 @@ export async function DELETE(
     if (refusal) {
       return NextResponse.json(refusal.body, { status: refusal.status });
     }
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2025"
-    ) {
-      return NextResponse.json(
-        { error: "Subscription plan not found" },
-        { status: 404 },
-      );
-    }
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "plans" } },
-    );
-    console.error("Error deleting subscription plan:", error);
-    return NextResponse.json(
-      { error: "An error occurred while deleting the subscription plan" },
-      { status: 500 },
-    );
+    return planRouteFailure(error, "subscription plan", "deleting");
   }
 }

@@ -61,7 +61,7 @@ describe("the money list schemas name the field the model declares", () => {
     ["Payment", "paymentListItemSchema"],
     ["Refund", "refundListItemSchema"],
     ["Dispute", "disputeListItemSchema"],
-    ["ConsultantPayout", "payoutListItemSchema"],
+    ["ExpertPayout", "payoutListItemSchema"],
   ])("%s matches %s", (model, schema) => {
     expect(
       zodMoneyField(read("lib/backoffice/money-list-schemas.ts"), schema),
@@ -83,10 +83,7 @@ describe("client money interfaces name the field the schema declares", () => {
     ["Refund", "types/payments.ts", "PaymentDetailRefund"],
     ["Dispute", "types/payments.ts", "PaymentDetailDispute"],
     ["Dispute", "types/disputes.ts", "DisputeDetails"],
-    // The `Payment`-backed interfaces. These are correct today and cost
-    // nothing to hold in place; `RecentRefund` was correct once too. Their
-    // model declares a bare `amount`, so they also stop an over-eager rename
-    // sweep from "fixing" them into `amountPaise`.
+    // The `Payment`-backed interfaces: they carry the model's own field name.
     ["Payment", "types/payments.ts", "RecentPayment"],
     ["Payment", "types/payments.ts", "PaymentDetail"],
     // #1527 — the support case's payment card (types/tickets.ts retired).
@@ -98,11 +95,8 @@ describe("client money interfaces name the field the schema declares", () => {
     );
   });
 
-  it("Payment really does declare a bare `amount`, so its readers stay correct", () => {
-    // Guards against an over-eager sweep renaming every money field to
-    // `*Paise`: the invoices and subscriptions tables read Payment.amount and
-    // are correct today.
-    expect(schemaMoneyField("Payment")).toBe("amount");
+  it("Payment declares amountPaise, so every Payment-backed reader names it", () => {
+    expect(schemaMoneyField("Payment")).toBe("amountPaise");
   });
 });
 

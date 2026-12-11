@@ -82,14 +82,14 @@ describe("the one status on every surface", () => {
 
   it("the placement promise holds only until its deadline", () => {
     const plan = {
-      kind: "SUBSCRIPTION",
+      kind: "MENTORSHIP",
       status: "PENDING",
       paid: true,
       planWait: "CYCLE_1" as const,
       names: { payer: "Charlotte", consultant: "Hannah" },
     };
     const line = (allocateBy: Date) =>
-      bookingStatus({ ...plan, allocateBy }, "CONSULTEE", {
+      bookingStatus({ ...plan, allocateBy }, "LEARNER", {
         now: NOW,
         zone: "UTC",
       }).line;
@@ -115,7 +115,7 @@ describe("the one status on every surface", () => {
         },
         names: { payer: "Charlotte", consultant: "Hannah" },
       },
-      "CONSULTANT",
+      "EXPERT",
     );
     expect(s.line).toMatch(/^Hannah asked/);
   });
@@ -150,7 +150,7 @@ describe("the one status on every surface", () => {
         webinar: { id: "w1" },
         class: null,
         participants: [],
-        payment: [{ userId: "u1" }],
+        payments: [{ userId: "u1" }],
       },
     } as unknown as TAppointmentDetail;
     expect(viewerSeatReleased(detail, "u1")).toBe(true);
@@ -158,9 +158,9 @@ describe("the one status on every surface", () => {
 
   it("a plan is not Completed while it runs, even when its placed sessions are held", () => {
     const held = { live: 2, allTentative: false, done: true };
-    const plan = { kind: "SUBSCRIPTION", status: "APPROVED", sessions: held };
-    expect(bookingStatus(plan, "CONSULTEE").label).toBe("Confirmed");
-    expect(bookingStatus({ ...plan, planEnded: true }, "CONSULTEE").label).toBe(
+    const plan = { kind: "MENTORSHIP", status: "APPROVED", sessions: held };
+    expect(bookingStatus(plan, "LEARNER").label).toBe("Confirmed");
+    expect(bookingStatus({ ...plan, planEnded: true }, "LEARNER").label).toBe(
       "Completed",
     );
   });
@@ -185,16 +185,11 @@ describe("a session parked for ops holds its booking's status", () => {
 
   it("a stored COMPLETED booking with a parked session waits on a decision for every viewer", () => {
     const facts = {
-      kind: "SUBSCRIPTION",
+      kind: "MENTORSHIP",
       status: "COMPLETED",
       parkedSessions: 1,
     };
-    for (const viewer of [
-      "CONSULTEE",
-      "CONSULTANT",
-      "ORG_ADMIN",
-      "STAFF",
-    ] as const) {
+    for (const viewer of ["LEARNER", "EXPERT", "ORG_ADMIN", "STAFF"] as const) {
       expect(bookingStatus(facts, viewer)).toMatchObject({
         stage: "AWAITING_DECISION",
         label: WAITING,
@@ -207,7 +202,7 @@ describe("a session parked for ops holds its booking's status", () => {
       status: "COMPLETED",
       parkedSessions: 1,
     };
-    expect(bookingStatus(webinar, "CONSULTANT").label).toBe(WAITING);
+    expect(bookingStatus(webinar, "EXPERT").label).toBe(WAITING);
     expect(
       staffStatus(
         staffRow({
@@ -218,7 +213,7 @@ describe("a session parked for ops holds its booking's status", () => {
       ).label,
     ).toBe(WAITING);
     expect(
-      bookingStatus({ ...webinar, parkedSessions: 0 }, "CONSULTANT").label,
+      bookingStatus({ ...webinar, parkedSessions: 0 }, "EXPERT").label,
     ).toBe("Completed");
   });
 
@@ -237,19 +232,19 @@ describe("a session parked for ops holds its booking's status", () => {
           sessions: over,
           parkedSessions: 1,
         },
-        "CONSULTEE",
+        "LEARNER",
       ).label,
     ).toBe(WAITING);
     const plan = {
-      kind: "SUBSCRIPTION",
+      kind: "MENTORSHIP",
       status: "APPROVED",
       parkedSessions: 1,
     };
-    expect(bookingStatus({ ...plan, sessions: over }, "CONSULTEE").label).toBe(
+    expect(bookingStatus({ ...plan, sessions: over }, "LEARNER").label).toBe(
       "Confirmed",
     );
     expect(
-      bookingStatus({ ...plan, sessions: over, planEnded: true }, "CONSULTEE")
+      bookingStatus({ ...plan, sessions: over, planEnded: true }, "LEARNER")
         .label,
     ).toBe(WAITING);
     // A read without sessions (the back office) knows a one-session booking is over.
@@ -272,12 +267,12 @@ describe("a session parked for ops holds its booking's status", () => {
   it("a live booking keeps its word and names its parked sessions under it", () => {
     const live = { live: 8, allTentative: false, done: false };
     const plan = {
-      kind: "SUBSCRIPTION",
+      kind: "MENTORSHIP",
       status: "APPROVED",
       sessions: live,
       parkedSessions: 2,
     };
-    for (const viewer of ["CONSULTEE", "CONSULTANT", "STAFF"] as const) {
+    for (const viewer of ["LEARNER", "EXPERT", "STAFF"] as const) {
       expect(bookingStatus(plan, viewer)).toMatchObject({
         label: "Confirmed",
         line: "2 sessions are waiting on a decision.",
@@ -287,7 +282,7 @@ describe("a session parked for ops holds its booking's status", () => {
     expect(
       bookingStatus(
         { ...plan, planWait: "NEXT_CYCLE" as const, nextBatch: 2 },
-        "CONSULTANT",
+        "EXPERT",
       ).line,
     ).toBe(
       "Week done. Schedule the next 2. 2 sessions are waiting on a decision.",
@@ -305,7 +300,7 @@ describe("a session parked for ops holds its booking's status", () => {
         },
         names: { payer: "Charlotte", consultant: "Hannah" },
       },
-      "CONSULTEE",
+      "LEARNER",
     );
     expect(moving.stage).toBe("BEING_MOVED");
     expect(moving.line).toBe(
@@ -320,7 +315,7 @@ describe("a session parked for ops holds its booking's status", () => {
           sessions: live,
           parkedSessions: 1,
         },
-        "CONSULTANT",
+        "EXPERT",
       ),
     ).toMatchObject({
       label: "Scheduled",
@@ -341,7 +336,7 @@ describe("a session parked for ops holds its booking's status", () => {
       ],
     });
     const row = {
-      kind: "SUBSCRIPTION" as const,
+      kind: "MENTORSHIP" as const,
       status: "APPROVED",
       occurrences,
       parkedSessions: 1,
@@ -379,14 +374,14 @@ describe("a session parked for ops holds its booking's status", () => {
 
   it("a booking waiting on several sessions counts them", () => {
     const facts = {
-      kind: "SUBSCRIPTION",
+      kind: "MENTORSHIP",
       status: "COMPLETED",
       parkedSessions: 5,
     };
     expect(bookingStatus(facts, "STAFF").line).toBe(
       "5 sessions are in Sessions that need a decision; settlement waits for them.",
     );
-    expect(bookingStatus(facts, "CONSULTEE").line).toBe(
+    expect(bookingStatus(facts, "LEARNER").line).toBe(
       "Our team is checking what happened in 5 sessions. This booking settles once they decide.",
     );
     expect(bookingStatus({ ...facts, parkedSessions: 1 }, "STAFF").line).toBe(

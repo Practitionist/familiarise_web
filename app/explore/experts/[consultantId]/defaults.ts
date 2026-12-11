@@ -5,8 +5,7 @@ export interface PricingOption {
   id: string;
   title: string;
   description: string;
-  price: number;
-  priceCurrency: string; // Currency code (e.g., "INR", "USD")
+  pricePaise: number;
   duration: string;
   durationInHours?: number; // For consultation plans
   durationInMonths?: number; // For subscription plans

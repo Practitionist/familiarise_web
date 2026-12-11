@@ -30,7 +30,7 @@ describe("buildWhere — personal and org scopes", () => {
       organizationId: null,
       OR: [
         { consultation: { requestedBy: { userId: "u1" } } },
-        { subscription: { requestedBy: { userId: "u1" } } },
+        { mentorship: { requestedBy: { userId: "u1" } } },
         {
           participants: {
             some: { userId: "u1", status: live, ...learnerOrHost },
@@ -45,7 +45,7 @@ describe("buildWhere — personal and org scopes", () => {
       consultation: {
         consultationPlan: {
           organizationId: null,
-          consultantProfile: { userId: "u1" },
+          expertProfile: { userId: "u1" },
         },
       },
     });
@@ -54,7 +54,7 @@ describe("buildWhere — personal and org scopes", () => {
         classPlan: {
           organizationId: null,
           collaborators: {
-            some: { consultantProfile: { userId: "u1" }, status: "ACCEPTED" },
+            some: { expertProfile: { userId: "u1" }, status: "ACCEPTED" },
           },
         },
       },
@@ -72,12 +72,16 @@ describe("buildWhere — personal and org scopes", () => {
         organizationId: "org1",
         organization: readable,
         OR: [
-          { payment: { none: {} } },
+          { payments: { none: {} } },
           {
-            payment: {
+            payments: {
               some: {
                 organizationId: "org1",
-                paymentMethod: { in: ["WALLET", "INVOICE", "LICENSE"] },
+                legs: {
+                  some: {
+                    source: { in: ["WALLET", "INVOICE_ACCRUAL", "LICENSE"] },
+                  },
+                },
               },
             },
           },
@@ -89,8 +93,8 @@ describe("buildWhere — personal and org scopes", () => {
         },
       },
       {
-        subscription: {
-          subscriptionPlan: { organizationId: "org1", organization: readable },
+        mentorship: {
+          mentorshipPlan: { organizationId: "org1", organization: readable },
         },
       },
       {
@@ -117,7 +121,7 @@ describe("buildWhere — personal and org scopes", () => {
       organizationId: "org1",
       OR: [
         { consultation: { requestedBy: { userId: "u1" } } },
-        { subscription: { requestedBy: { userId: "u1" } } },
+        { mentorship: { requestedBy: { userId: "u1" } } },
         {
           participants: {
             some: { userId: "u1", status: live, ...learnerOrHost },
@@ -129,17 +133,17 @@ describe("buildWhere — personal and org scopes", () => {
       webinar: {
         webinarPlan: {
           organizationId: "org1",
-          consultantProfile: { userId: "u1" },
+          expertProfile: { userId: "u1" },
         },
       },
     });
     // A trial appears only on its delivery side, split on the plan's host org.
     expect(w.OR).toContainEqual({
       trial: {
-        consultantProfile: { userId: "u1" },
-        subscriptionPlan: { organizationId: "org1" },
+        expertProfile: { userId: "u1" },
+        mentorshipPlan: { organizationId: "org1" },
       },
     });
-    expect(JSON.stringify(w)).not.toContain("consulteeProfile");
+    expect(JSON.stringify(w)).not.toContain("learnerProfile");
   });
 });

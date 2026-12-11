@@ -100,7 +100,7 @@ import {
 
 type Row = {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   webinarPlanId: string | null;
   classPlanId: string | null;
   status: string;
@@ -120,7 +120,7 @@ const live = (where: Where) =>
 const tx = {
   user: {
     update: jest.fn(async () => ({})),
-    findUnique: jest.fn(async () => ({ consultantProfileId: "cp-1" })),
+    findUnique: jest.fn(async () => ({ expertProfileId: "cp-1" })),
     findMany: jest.fn(async () => []),
   },
   $queryRaw: jest.fn(async () => [{ ready: false }]),
@@ -128,18 +128,18 @@ const tx = {
     findMany: jest.fn(async () => []),
     deleteMany: jest.fn(async () => ({ count: 1 })),
   },
-  consultantEarnings: {
+  expertEarnings: {
     findMany: jest.fn(async () => []),
     updateMany: jest.fn(async () => ({ count: 0 })),
   },
-  consultantProfile: {
+  expertProfile: {
     findUnique: jest.fn(async () => ({ userId: "u1" })),
     updateMany: jest.fn(async () => ({ count: 1 })),
     updateManyAndReturn: jest.fn(async () => [{ id: "cp-1" }]),
   },
   // The expert has no unpaid sale open, so the reject ends none.
   consultation: { findMany: jest.fn(async () => []) },
-  subscription: { findMany: jest.fn(async () => []) },
+  mentorship: { findMany: jest.fn(async () => []) },
   trial: { findMany: jest.fn(async () => []) },
   collaborator: {
     findMany: jest.fn(async ({ where }: { where: Where }) =>
@@ -172,7 +172,7 @@ beforeEach(() => {
   rows = [
     {
       id: "c-team",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       webinarPlanId: "wp-1",
       classPlanId: null,
       status: "ACCEPTED",
@@ -181,7 +181,7 @@ beforeEach(() => {
     },
     {
       id: "c-invited",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       webinarPlanId: null,
       classPlanId: "cp-9",
       status: "PENDING",
@@ -203,7 +203,7 @@ describe("collaborations when an account loses its standing", () => {
       expect(tx.collaborator.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
-            consultantProfile: { userId: "u1" },
+            expertProfile: { userId: "u1" },
             status: { in: ["PENDING", "ACCEPTED"] },
           },
         }),

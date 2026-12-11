@@ -70,9 +70,9 @@ const earningColumns = (basePath: string): ResponsiveColumn<EarningRow>[] => [
     cell: (r) => (
       <PersonCell
         person={{
-          id: r.consultantProfile.userId,
-          name: r.consultantProfile.user.name,
-          email: r.consultantProfile.user.email,
+          id: r.expertProfile.userId,
+          name: r.expertProfile.user.name,
+          email: r.expertProfile.user.email,
         }}
       />
     ),
@@ -103,7 +103,7 @@ const earningColumns = (basePath: string): ResponsiveColumn<EarningRow>[] => [
     className: "whitespace-nowrap",
     cell: (r) => (
       <div className="flex flex-col items-start gap-1">
-        <span>{formatCurrencyAmount(r.consultantSharePaise, "INR")}</span>
+        <span>{formatCurrencyAmount(r.expertSharePaise, "INR")}</span>
         <StatusBadge {...earningStatusBadge(r.status)} size="sm" />
       </div>
     ),
@@ -111,7 +111,7 @@ const earningColumns = (basePath: string): ResponsiveColumn<EarningRow>[] => [
   {
     key: "hold",
     header: "Hold until",
-    cell: (r) => <OperatorTimeStack value={r.holdUntil} fallback="Not set" />,
+    cell: (r) => <OperatorTimeStack value={r.holdUntilAt} fallback="Not set" />,
   },
 ];
 
@@ -159,7 +159,7 @@ export function EarningsTab({
   const filters: Record<string, string> = {
     ...(status === "all" ? {} : { status }),
     ...(consultantProfileId.trim()
-      ? { consultantProfileId: consultantProfileId.trim() }
+      ? { expertProfileId: consultantProfileId.trim() }
       : {}),
     ...(paymentId.trim() ? { paymentId: paymentId.trim() } : {}),
   };

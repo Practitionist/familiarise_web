@@ -22,6 +22,7 @@ import {
   weekKey,
   type SlotLimits,
 } from "@/lib/scheduling/intervalSelectionValidation";
+import { schedulingWeekBucket } from "@/lib/scheduling/allocationMessages";
 import { makeConsecutiveTimeSlots } from "../fixtures/booking.mockData";
 import type { CalendarInterval } from "@/lib/scheduling/calendarUtils";
 
@@ -98,10 +99,9 @@ describe("weekKey (default Asia/Kolkata)", () => {
     expect(weekKey(new Date("2026-07-18T19:00:00.000Z"))).toBe("2026-07-19");
   });
 
-  it("matches startOfWeekSundayInTz exactly", () => {
+  it("matches the cap message's week start exactly", () => {
     const d = new Date("2026-07-15T10:00:00.000Z");
-    const weekStartInstant =
-      ScheduleCalculationService.startOfWeekSundayInTz(d);
+    const weekStartInstant = schedulingWeekBucket(d).start;
     // The instant is Sunday 00:00 IST = Saturday 18:30Z.
     expect(weekStartInstant.toISOString()).toBe("2026-07-11T18:30:00.000Z");
     expect(ScheduleCalculationService.dayKey(weekStartInstant)).toBe(

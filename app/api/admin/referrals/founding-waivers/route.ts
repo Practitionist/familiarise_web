@@ -22,10 +22,10 @@ export async function GET() {
   if (auth.error) return auth.error;
 
   const [waivers, cfg] = await Promise.all([
-    prisma.consultantFeeWaiver.findMany({
+    prisma.expertFeeWaiver.findMany({
       where: { reason: "FOUNDING_EXPERT" },
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
             userId: true,
@@ -52,7 +52,7 @@ export async function GET() {
 export const POST = withOpsAction(
   "referrals.manage",
   "referrals.founding-waiver.grant",
-  { consultantProfileId: z.string().trim().min(1).max(64) },
+  { expertProfileId: z.string().trim().min(1).max(64) },
   {
     mode: "tx",
     run: async (tx, { body }) => {
@@ -74,8 +74,8 @@ export const POST = withOpsAction(
         );
       }
 
-      const profile = await tx.consultantProfile.findUnique({
-        where: { id: body.consultantProfileId },
+      const profile = await tx.expertProfile.findUnique({
+        where: { id: body.expertProfileId },
         select: { id: true, verificationStatus: true },
       });
       if (!profile) {
@@ -93,7 +93,7 @@ export const POST = withOpsAction(
         );
       }
 
-      const granted = await tx.consultantFeeWaiver.count({
+      const granted = await tx.expertFeeWaiver.count({
         where: { reason: "FOUNDING_EXPERT" },
       });
       if (granted >= cfg.foundingExpertCap) {
@@ -106,10 +106,10 @@ export const POST = withOpsAction(
       }
 
       const expiresAt = new Date(Date.now() + cfg.foundingWaiverDays * DAY_MS);
-      const waiver = await tx.consultantFeeWaiver
+      const waiver = await tx.expertFeeWaiver
         .create({
           data: {
-            consultantProfileId: profile.id,
+            expertProfileId: profile.id,
             reason: "FOUNDING_EXPERT",
             sessionsRemaining: cfg.foundingWaiverSessions,
             expiresAt,
@@ -132,7 +132,7 @@ export const POST = withOpsAction(
         status: 201,
         response: { waiver, granted: granted + 1, cap: cfg.foundingExpertCap },
         after: {
-          consultantProfileId: waiver.consultantProfileId,
+          consultantProfileId: waiver.expertProfileId,
           reason: waiver.reason,
           sessionsRemaining: waiver.sessionsRemaining,
           expiresAt: waiver.expiresAt.toISOString(),

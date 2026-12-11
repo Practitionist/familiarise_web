@@ -15,17 +15,17 @@ The rule that governs every step: **a finding is an incident signal, never a thi
 
 ## Step 1: confirm what fired
 
-Read the newest report and its `summary.status` first. RUNNING means incomplete, with `ok: false` until completion; FAILED retains its checkpoint for the scheduled retry; an authenticated admin run restarts it as a fresh audit. Only a completed report provides a final clean/discrepant verdict. From the console use Reconcile, then the ledger run; over HTTP an admin session can call `GET /api/admin/reconcile-ledgers?onlyDirty=true`, which lists only reports with `ok = false`. From SQL:
+Read the newest report and its `summary.status` first. RUNNING means incomplete, with `ok: false` until completion; FAILED retains its checkpoint for the scheduled retry; an authenticated admin run restarts it as a fresh audit. Only a completed report provides a final clean/discrepant verdict. From the console use Reconcile, then the ledger run; over HTTP an admin session can call `GET /api/admin/reconcile-ledgers?onlyDirty=true`, which lists only reports with `isBalanced = false`. From SQL:
 
 ```sql
-SELECT id, "runAt", scope, ok,
+SELECT id, "runAt", scope, "isBalanced",
        summary->>'status' AS status,
        summary->>'nextStep' AS next_step,
        summary->>'unbaselinedCount' AS unbaselined,
        summary->>'baselinedCount'   AS baselined,
        summary->'baselineProblems'  AS baseline_problems,
        jsonb_array_length(findings::jsonb) AS findings
-FROM ledger_reconciliation_reports
+FROM "LedgerReconciliationReport"
 ORDER BY "runAt" DESC
 LIMIT 5;
 ```
@@ -64,7 +64,7 @@ For every kind except the wallet, the order is the same. First stop the writer f
 
 ### Wallet balance drift
 
-`WALLET_BALANCE_DRIFT` means `BillingAccount.walletBalance`, the cache, differs from the signed balance of the organisation's `WALLET` ledger account. The auditor freezes that organisation's discretionary wallet spend (`freezeDriftedWallets`, `lib/payments/wallet-freeze.ts`) before it evaluates the baseline, and the completed logical audit also pages. The freeze lives in the append-only `SystemEvent` log as a `WALLET_FREEZE` and `WALLET_UNFREEZE` pair keyed on `wallet-freeze:<billingAccountId>`. It fails closed if the log cannot be read. It blocks checkout spend only, never a top-up credit and never the recovery of a lost chargeback.
+`WALLET_BALANCE_DRIFT` means `BillingAccount.walletBalancePaise`, the cache, differs from the signed balance of the organisation's `WALLET` ledger account. The auditor freezes that organisation's discretionary wallet spend (`freezeDriftedWallets`, `lib/payments/wallet-freeze.ts`) before it evaluates the baseline, and the completed logical audit also pages. The freeze lives in the append-only `SystemEvent` log as a `WALLET_FREEZE` and `WALLET_UNFREEZE` pair keyed on `wallet-freeze:<billingAccountId>`. It fails closed if the log cannot be read. It blocks checkout spend only, never a top-up credit and never the recovery of a lost chargeback.
 
 1. **Find the root cause.** Which writer moved the cache without its journal line, or the journal without the cache. Do not replay a webhook for this finding.
 2. **Decide which side is wrong.** Then post one balanced correcting journal for that side. `adjustWallet` (the wallet-adjustment door) cannot close a cache-versus-journal gap, because it moves the cache and the journal by the same amount.

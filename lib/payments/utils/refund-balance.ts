@@ -1,5 +1,5 @@
 import { RefundStatus, type Prisma } from "@prisma/client";
-import { z } from "zod";
+import { refundMetadataSchema } from "@/schemas/refund-metadata";
 
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 
@@ -36,10 +36,10 @@ export function refundedPaise(refunds: RefundLike[]): number {
  * revocation (disputes LOST/CHARGE_REFUNDED) is deferred.
  */
 export function isPaymentEntitled(payment: {
-  amount: number;
+  amountPaise: number;
   refunds: RefundLike[];
 }): boolean {
-  return refundedPaise(payment.refunds) < payment.amount;
+  return refundedPaise(payment.refunds) < payment.amountPaise;
 }
 
 /** A refund that moved or is moving value back; FAILED/CANCELLED never did. */
@@ -51,13 +51,12 @@ function isLiveRefund(refund: RefundLike): boolean {
 }
 
 /** The metadata `restoreSessionCredits` stamps on a ₹0 stage that leaves credit consumed; the last stage is marked whole. */
-const partialCreditReturnSchema = z.object({
-  source: z.literal("free-credit-partial"),
-});
+const refundSourceSchema = refundMetadataSchema.pick({ source: true });
 
 /** True for an ops return of some sessions' credit: a partial, never a whole restoration. */
 export function isPartialCreditReturn(metadata: unknown): boolean {
-  return partialCreditReturnSchema.safeParse(metadata).success;
+  const parsed = refundSourceSchema.safeParse(metadata);
+  return parsed.success && parsed.data.source === "free-credit-partial";
 }
 
 /** A refund with the metadata that tells a partial credit return from a whole one. */
@@ -73,19 +72,19 @@ type RefundWithMetadata = RefundLike & { metadata: Prisma.JsonValue | null };
  */
 export function isFullyRefundedPurchase(
   payments: readonly {
-    amount: number;
+    amountPaise: number;
     paymentIntent: string;
     refunds: RefundWithMetadata[];
   }[],
 ): boolean {
   const bought = payments.filter(
     (payment) =>
-      payment.amount > 0 || isFreeCreditIntent(payment.paymentIntent),
+      payment.amountPaise > 0 || isFreeCreditIntent(payment.paymentIntent),
   );
   return (
     bought.length > 0 &&
     bought.every((payment) =>
-      payment.amount > 0
+      payment.amountPaise > 0
         ? !isPaymentEntitled(payment)
         : payment.refunds.some(
             (refund) =>

@@ -17,6 +17,7 @@ import {
   parseBody,
   productSlug,
 } from "@/lib/digital-products/creator";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 type RouteParams = { params: Promise<{ orgId: string }> };
 
@@ -29,7 +30,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
   });
   if (access.error) return access.error;
   const products = await prisma.digitalProduct.findMany({
-    where: { organizationId: orgId, consultantProfileId: null },
+    where: { organizationId: orgId, expertProfileId: null },
     orderBy: { createdAt: "desc" },
     take: 200,
     select: {
@@ -50,7 +51,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
       },
     },
   });
-  return NextResponse.json({ data: products });
+  return NextResponse.json({ data: products.map(withSettlementCurrency) });
 }
 
 export async function POST(request: Request, { params }: RouteParams) {

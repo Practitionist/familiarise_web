@@ -30,7 +30,7 @@ export function livePlanCollaborators(
     where: {
       ...planWhere(ref),
       status: { in: LIVE_STATUSES },
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     select: COLLABORATOR_VIEW_SELECT,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -62,7 +62,7 @@ export async function getPlanTeamForUser(
 type PeerRow = {
   status: CollaboratorStatus;
   revenueShareBps: number;
-  consultantProfile: { id: string };
+  expertProfile: { id: string };
 };
 
 /** The accepted team and the viewer's own row; only the viewer's own share is shown. */
@@ -71,12 +71,12 @@ function peersFor<T extends PeerRow>(peers: T[], consultantProfileId: string) {
     .filter(
       (peer) =>
         peer.status === "ACCEPTED" ||
-        peer.consultantProfile.id === consultantProfileId,
+        peer.expertProfile.id === consultantProfileId,
     )
     .map((peer) => ({
       ...peer,
       revenueShareBps:
-        peer.consultantProfile.id === consultantProfileId
+        peer.expertProfile.id === consultantProfileId
           ? peer.revenueShareBps
           : null,
     }));
@@ -95,7 +95,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
     await Promise.all([
       prisma.collaborator.findMany({
         where: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           ...LIVE_WEBINAR_COLLABORATOR,
           status: { in: ["PENDING", "ACCEPTED"] },
         },
@@ -105,12 +105,12 @@ export async function getMyCollaborations(consultantProfileId: string) {
             select: {
               id: true,
               title: true,
-              price: true,
+              pricePaise: true,
               durationInHours: true,
               maxParticipants: true,
               language: true,
               level: true,
-              consultantProfile: {
+              expertProfile: {
                 select: {
                   id: true,
                   user: { select: { name: true, image: true } },
@@ -123,7 +123,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
                   role: true,
                   revenueShareBps: true,
                   status: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: {
                       id: true,
                       user: { select: { name: true, image: true } },
@@ -140,7 +140,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
                       _count: {
                         select: {
                           participants: {
-                            where: { ...liveParticipant(), role: "CONSULTEE" },
+                            where: { ...liveParticipant(), role: "LEARNER" },
                           },
                         },
                       },
@@ -167,7 +167,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
       }),
       prisma.collaborator.findMany({
         where: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           ...LIVE_CLASS_COLLABORATOR,
           status: { in: ["PENDING", "ACCEPTED"] },
         },
@@ -177,14 +177,14 @@ export async function getMyCollaborations(consultantProfileId: string) {
             select: {
               id: true,
               title: true,
-              price: true,
+              pricePaise: true,
               sessionDurationInHours: true,
               maxParticipants: true,
               sessionsPerWeek: true,
               durationInMonths: true,
               totalSessions: true,
               lateJoinUntilSession: true,
-              consultantProfile: {
+              expertProfile: {
                 select: {
                   id: true,
                   user: { select: { name: true, image: true } },
@@ -197,7 +197,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
                   role: true,
                   revenueShareBps: true,
                   status: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: {
                       id: true,
                       user: { select: { name: true, image: true } },
@@ -214,7 +214,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
                       _count: {
                         select: {
                           participants: {
-                            where: { ...liveParticipant(), role: "CONSULTEE" },
+                            where: { ...liveParticipant(), role: "LEARNER" },
                           },
                         },
                       },
@@ -244,7 +244,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
         orderBy: { createdAt: "desc" },
       }),
       prisma.payoutAccount.findFirst({
-        where: { consultantProfileId, isVerified: true },
+        where: { expertProfileId: consultantProfileId, isVerified: true },
         select: { id: true },
       }),
     ]);
@@ -319,12 +319,12 @@ async function hostedCollaborationsWhere(
       select: {
         id: true,
         title: true,
-        price: true,
+        pricePaise: true,
         durationInHours: true,
         maxParticipants: true,
         language: true,
         level: true,
-        consultantProfile: {
+        expertProfile: {
           select: { user: { select: { name: true, image: true } } },
         },
         collaborators: {
@@ -340,7 +340,7 @@ async function hostedCollaborationsWhere(
                 _count: {
                   select: {
                     participants: {
-                      where: { ...liveParticipant(), role: "CONSULTEE" },
+                      where: { ...liveParticipant(), role: "LEARNER" },
                     },
                   },
                 },
@@ -371,14 +371,14 @@ async function hostedCollaborationsWhere(
       select: {
         id: true,
         title: true,
-        price: true,
+        pricePaise: true,
         sessionDurationInHours: true,
         maxParticipants: true,
         sessionsPerWeek: true,
         durationInMonths: true,
         totalSessions: true,
         lateJoinUntilSession: true,
-        consultantProfile: {
+        expertProfile: {
           select: { user: { select: { name: true, image: true } } },
         },
         collaborators: {
@@ -394,7 +394,7 @@ async function hostedCollaborationsWhere(
                 _count: {
                   select: {
                     participants: {
-                      where: { ...liveParticipant(), role: "CONSULTEE" },
+                      where: { ...liveParticipant(), role: "LEARNER" },
                     },
                   },
                 },

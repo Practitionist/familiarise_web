@@ -147,7 +147,7 @@ describe("Enterprise org mutation routes requireActive enforcement & DPDP compli
 
   it("rejects Stream token minting for erased users while allowing active users", async () => {
     mockGetSession.mockResolvedValueOnce({
-      user: { id: "u-erased", role: "CONSULTEE", banned: false },
+      user: { id: "u-erased", role: "LEARNER", banned: false },
     });
     mockPrisma.user.findUnique.mockResolvedValueOnce({
       id: "u-erased",

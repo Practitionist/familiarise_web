@@ -33,15 +33,13 @@ async function recordAdapterFailure(
         startedAt: new Date(startedAt),
         endedAt: now,
         durationMs: Math.max(0, now.getTime() - startedAt),
-        triggeredBy: "cron",
+        trigger: "CRON",
+        environment: jobEnvironment(),
         errorLog: String(
           error instanceof Error ? (error.stack ?? error.message) : error,
         ).slice(0, ERROR_LOG_MAX_CHARS),
-        result: {
-          outcome: "failed",
-          reason: "background-adapter",
-          environment: jobEnvironment(),
-        },
+        outcome: "FAILED",
+        result: { reason: "background-adapter" },
       },
       select: { id: true },
     });
@@ -82,7 +80,7 @@ export async function runBackgroundWorker(
     logRefusal(job, "method-not-allowed");
     return;
   }
-  const secret = process.env.CRON_SECRET || process.env.VERCEL_CRON_SECRET;
+  const secret = process.env.CRON_SECRET;
   if (!secret || !bearerMatches(req.headers.get("authorization"), secret)) {
     logRefusal(job, "unauthorized");
     return;

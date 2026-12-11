@@ -16,7 +16,7 @@ jest.mock("react", () => ({
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: {
-      user: { id: "buyer_cp", consultantProfileId: "cp_buyer", role: "USER" },
+      user: { id: "buyer_cp", expertProfileId: "cp_buyer", role: "USER" },
     },
   }),
   isPrivileged: () => false,
@@ -53,7 +53,8 @@ const row = {
   pricePaise: 50_000,
   coverImagePath: null,
   publishedAt: null,
-  consultantProfile: {
+  priceChanges: [],
+  expertProfile: {
     id: "cp_owner",
     headline: null,
     user: { name: "Hannah", image: null },
@@ -96,13 +97,15 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: async () => ({
         slug: product.slug,
         title: product.title,
-        consultantProfile: { user: { name: "Hannah" } },
+        expertProfile: { user: { name: "Hannah" } },
       }),
     },
     user: {
       findUnique: async () => ({
-        consulteeProfileId: null,
-        consultantProfileId: "cp_buyer",
+        learnerProfileId: null,
+        expertProfileId: "cp_buyer",
+        learnerProfile: null,
+        expertProfile: { id: "cp_buyer" },
       }),
     },
     digitalProductAsset: {
@@ -114,7 +117,7 @@ jest.mock("../../lib/prisma", () => ({
         storageKey: "products/dp_1/lin/as_1.pdf",
         originalName: "w.pdf",
         product: {
-          consultantProfileId: "cp_owner",
+          expertProfileId: "cp_owner",
           takenDownAt: product.takenDownAt,
         },
       }),

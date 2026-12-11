@@ -155,18 +155,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Stale order: the hold lapsed, so refuse before driving the pipeline.
-    if (payment.paymentStatus === "EXPIRED") {
-      return NextResponse.json(
-        {
-          verified: false,
-          error: "ORDER_EXPIRED",
-          paymentStatus: "EXPIRED",
-          orderId: razorpay_order_id,
-        },
-        { status: 409 },
-      );
-    }
+    // An EXPIRED or FAILED row takes the same pipeline: a capture on it is parked and refunded once, never booked.
 
     // The gateway is the authority on what was actually captured and on the
     // `notes` that select the handler. The signature only proves the pair
@@ -175,6 +164,7 @@ export async function POST(req: NextRequest) {
     let notes: Record<string, string> = {};
     let capturedAmountPaise: number | undefined;
     let capturedCurrency: string | undefined;
+    let capturedMethod: string | undefined;
     let captureTime: CaptureTimeEvidence | undefined;
     // Out of time to ask the gateway: the webhook confirms, the page keeps confirming.
     const gatewayWait = confirmGatewayTimeout(deadline);
@@ -200,6 +190,7 @@ export async function POST(req: NextRequest) {
       notes = gatewayPayment.notes;
       capturedAmountPaise = gatewayPayment.amount;
       capturedCurrency = gatewayPayment.currency;
+      capturedMethod = gatewayPayment.method;
       // The fetched payment carries only when it started, not when it was captured.
       captureTime = {
         kind: "payment_started",
@@ -303,6 +294,7 @@ export async function POST(req: NextRequest) {
           amountPaise: capturedAmountPaise,
           currency: capturedCurrency,
           gatewayPaymentId: razorpay_payment_id,
+          method: capturedMethod,
           captureTime,
         });
       } catch (err) {

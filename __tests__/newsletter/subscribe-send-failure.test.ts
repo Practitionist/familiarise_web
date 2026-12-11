@@ -5,7 +5,7 @@
 /**
  * A signup writes the row first and sends the confirmation second. When the
  * send fails the row is already on the list, so the caller must be told —
- * silently reporting success strands the subscriber at PENDING with no
+ * silently reporting success strands the member at PENDING with no
  * confirmation link to click.
  *
  * A signing failure inside `buildConfirmUrl` must come back as a failed send,
@@ -19,7 +19,7 @@ const mockSendConfirm = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    newsletterSubscriber: {
+    newsletterMailingListMember: {
       findUnique: (...args: unknown[]) => mockFindUnique(...args),
       upsert: (...args: unknown[]) => mockUpsert(...args),
     },

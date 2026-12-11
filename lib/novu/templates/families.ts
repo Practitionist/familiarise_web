@@ -1,5 +1,5 @@
 /**
- * The Novu plan caps an environment at 20 workflows and the app has 102 events,
+ * The Novu plan caps an environment at 20 workflows and the app has 108 events,
  * so each Novu workflow is a FAMILY — one per audience-and-opt-out — and the
  * event travels as `payload.event`. The app still triggers by event id; the
  * wire layer (`toWire`) maps it to the family.
@@ -58,28 +58,28 @@ const FAMILY_NAME: Record<FamilyId, string> = {
 };
 
 const FAMILY_CATEGORY: Record<FamilyId, PreferenceCategory | null> = {
-  appointment: "appointments",
-  "session-media": "appointments",
-  payment: "payments",
-  refund: "payments",
-  payout: "payments",
-  referral: "payments",
-  subscription: "subscriptions",
-  trial: "trials",
-  "support-ticket": "support",
-  feedback: "feedback",
+  appointment: "APPOINTMENTS",
+  "session-media": "APPOINTMENTS",
+  payment: "PAYMENTS",
+  refund: "PAYMENTS",
+  payout: "PAYMENTS",
+  referral: "PAYMENTS",
+  subscription: "MENTORSHIPS",
+  trial: "TRIALS",
+  "support-ticket": "SUPPORT",
+  feedback: "FEEDBACK",
   account: null,
-  collaborator: "appointments",
+  collaborator: "APPOINTMENTS",
   platform: null,
-  "org-billing": "orgBilling",
-  "org-membership": "orgMembership",
-  "org-program": "orgProgram",
+  "org-billing": "ORG_BILLING",
+  "org-membership": "ORG_MEMBERSHIP",
+  "org-program": "ORG_PROGRAM",
 };
 
 const FAMILY_DESCRIPTION: Record<FamilyId, string> = {
   appointment: "Booking lifecycle for both parties.",
   "session-media":
-    "What a session produced: session recordings and shared documents.",
+    "What a session produced: session recordings and shared documents, and uploads that did not finish.",
   payment: "The payer's money going out.",
   refund: "Money contested or coming back; consultant and ops.",
   payout: "The consultant's earnings leaving for their bank.",
@@ -87,7 +87,8 @@ const FAMILY_DESCRIPTION: Record<FamilyId, string> = {
   subscription: "Subscription lifecycle.",
   trial: "Free-trial lifecycle.",
   "support-ticket": "Ops-facing and owner-facing support case events.",
-  feedback: "Product feedback to admins; reviews to consultants.",
+  feedback:
+    "Product feedback to admins; reviews to consultants and product sellers; replies and one rating reminder to product buyers.",
   account: "Verification, security, moderation and applications. No opt-out.",
   collaborator:
     "Co-hosting invitations and team changes on a plan, and a co-host change told to its seat holders.",
@@ -132,6 +133,8 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "recording-available": "session-media",
   "recording-failed": "session-media",
   "recording-removed": "session-media",
+  "recording-expiring": "session-media",
+  "upload-closed": "session-media",
   "document-uploaded": "session-media",
   "document-reviewed": "session-media",
 
@@ -175,6 +178,9 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "platform-feedback-update": "feedback",
   "new-review-received": "feedback",
   "review-excluded-from-rating": "feedback",
+  "product-review-received": "feedback",
+  "product-review-replied": "feedback",
+  "product-review-reminder": "feedback",
 
   "account-security-notice": "account",
   "verification-status-changed": "account",
@@ -216,6 +222,7 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "org-invite-accepted": "org-membership",
   "org-role-changed": "org-membership",
   "org-member-removed": "org-membership",
+  "org-deactivated": "org-membership",
   "org-expert-removed": "org-membership",
   "org-sso-provider-submitted": "org-membership",
   "org-sso-provider-decided": "org-membership",

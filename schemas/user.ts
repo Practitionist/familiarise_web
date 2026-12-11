@@ -1,7 +1,8 @@
 // schemas/user.ts
 import { z } from "zod";
-import { UserRole } from "@prisma/client";
+import { OnboardingPath, PlatformRole } from "@prisma/client";
 import { experienceValidation } from "./shared";
+import { optionalE164PhoneSchema } from "./phone";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
 import { isValidTimeZone } from "@/lib/time/viewer-zone";
 
@@ -39,7 +40,7 @@ export const OfferingFormatEnum = z.enum([
 // Derived from Prisma, not hand-listed: this drifted when ORG_WORKSPACE landed,
 // which made Partial<OnboardingFormData> unassignable to every step-form prop
 // type in app/form/onboarding and forced a chain of casts at the call sites.
-export const UserRoleEnum = z.nativeEnum(UserRole);
+export const UserRoleEnum = z.nativeEnum(PlatformRole);
 
 export const ScheduleTypeEnum = z.enum(["WEEKLY", "CUSTOM"]);
 
@@ -236,15 +237,15 @@ export const websiteUrlSchema = z
 
 export const PersonalInfoAndRoleSchema = z.object({
   name: z.string().min(1, "Name is required"),
-  email: z.string().email("Invalid email address"),
+  email: z.string().email("Invalid email address").max(320),
   emailVerified: z.date().optional(),
   image: z.string().optional(),
-  phone: z.string().optional(),
+  phone: optionalE164PhoneSchema,
   address: z.string().optional(),
   onlineStatus: z.boolean().optional().default(false),
-  timezone: z.string().optional(),
+  timezone: z.string().max(64).optional(),
   onboardingCompleted: z.boolean().optional().default(false),
-  role: UserRoleEnum,
+  path: z.nativeEnum(OnboardingPath),
   // New fields
   dateOfBirth: DateOfBirthSchema,
   gender: GenderEnum.optional().nullable(),
@@ -388,7 +389,7 @@ export const ConsultantProfileSchema = z.object({
   offeringFormats: z.array(OfferingFormatEnum).default([]),
   profileCompletionPercentage: z.number().min(0).max(100).default(0),
   isVerified: z.boolean().default(false),
-  totalMenteesHelped: z.number().default(0),
+  learnersHelpedCount: z.number().default(0),
 
   // Deprecated fields (kept for backward compatibility)
   qualifications: z.string().optional(),
@@ -493,12 +494,6 @@ export const NotificationPreferenceSchema = z.object({
   // Channel preferences
   inAppEnabled: z.boolean().default(true),
   emailEnabled: z.boolean().default(true),
-  pushEnabled: z.boolean().default(false),
-
-  // Legacy category preferences (kept for backward compatibility)
-  mentions: z.boolean().default(false),
-  directMessages: z.boolean().default(false),
-  updates: z.boolean().default(false),
 
   // Category preferences
   appointmentReminders: z.boolean().default(true),
@@ -506,7 +501,7 @@ export const NotificationPreferenceSchema = z.object({
   supportUpdates: z.boolean().default(true),
   feedbackAlerts: z.boolean().default(true),
   trialNotifications: z.boolean().default(true),
-  subscriptionAlerts: z.boolean().default(true),
+  mentorshipAlerts: z.boolean().default(true),
 
   // Org category preferences (ADR 23) — the categories above are all
   // B2C-shaped, which left the ORG_* workflow family unmutable.
@@ -518,7 +513,7 @@ export const NotificationPreferenceSchema = z.object({
   quietHoursEnabled: z.boolean().default(false),
   quietHoursStart: z.string().nullable().default(null),
   quietHoursEnd: z.string().nullable().default(null),
-  quietHoursTimezone: z.string().nullable().default(null),
+  quietHoursTimezone: z.string().max(64).nullable().default(null),
 });
 
 export type NotificationPreference = z.infer<
@@ -536,16 +531,10 @@ export const WallClockTimeSchema = z
 
 /**
  * PUT body: any subset of the live switches; an unknown key is a 400, not a
- * silent drop. Columns no sender reads (push, the legacy categories) are not writable.
+ * silent drop.
  */
 export const NotificationPreferenceUpdateSchema =
-  NotificationPreferenceSchema.omit({
-    pushEnabled: true,
-    mentions: true,
-    directMessages: true,
-    updates: true,
-  })
-    .partial()
+  NotificationPreferenceSchema.partial()
     .extend({
       quietHoursStart: WallClockTimeSchema.nullable().optional(),
       quietHoursEnd: WallClockTimeSchema.nullable().optional(),
@@ -580,8 +569,8 @@ export const FullUserSchema = z.object({
   ...PersonalInfoAndRoleSchema.shape,
   createdAt: z.date().optional(),
   updatedAt: z.date().optional(),
-  consultantProfile: ConsultantProfileSchema.optional().nullable(),
-  consulteeProfile: ConsulteeProfileSchema.optional().nullable(),
+  expertProfile: ConsultantProfileSchema.optional().nullable(),
+  learnerProfile: ConsulteeProfileSchema.optional().nullable(),
   staffProfile: StaffProfileSchema.optional().nullable(),
   adminProfile: AdminProfileSchema.optional().nullable(),
   notificationPreferences: NotificationPreferenceSchema.optional().nullable(),

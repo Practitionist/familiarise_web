@@ -32,16 +32,16 @@ const period = (
   status: endedAt ? "REMOVED" : "ACCEPTED",
   acceptedAt,
   endedAt,
-  consultantProfile: { userId, deletedAt },
+  expertProfile: { userId, deletedAt },
 });
 
 const classRow = (collaborators: Period[]): SessionHostsRow => ({
   consultation: null,
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: {
-    classPlan: { consultantProfile: { userId: "owner" }, collaborators },
+    classPlan: { expertProfile: { userId: "owner" }, collaborators },
   },
 });
 

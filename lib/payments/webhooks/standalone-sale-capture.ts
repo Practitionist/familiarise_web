@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import type { PaymentStatus, Prisma } from "@prisma/client";
+import { gatewayPaymentMethod } from "@/lib/payments/webhooks/gateway-instrument";
 import * as Sentry from "@sentry/nextjs";
 import prisma, { type Tx } from "@/lib/prisma";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
@@ -30,14 +31,12 @@ export const gstRegimeNote = z.enum(["REGISTERED", "UNREGISTERED"]);
 const chargeSplitSchema = z.object({
   originalAmountPaise: paiseNote,
   taxAmountPaise: paiseNote,
-  buyerCountry: z.string().length(2),
   gstRegime: gstRegimeNote.optional(),
 });
 
 export interface StandaloneCharge {
   originalAmount: number;
   taxAmount: number;
-  buyerCountry: string | null;
   gstRegime: z.infer<typeof gstRegimeNote> | null;
 }
 
@@ -60,7 +59,6 @@ export function resolveStandaloneCharge(
     return {
       originalAmount: parsed.data.originalAmountPaise,
       taxAmount: parsed.data.taxAmountPaise,
-      buyerCountry: parsed.data.buyerCountry.toUpperCase(),
       gstRegime: parsed.data.gstRegime ?? null,
     };
   }
@@ -71,23 +69,8 @@ export function resolveStandaloneCharge(
   return {
     originalAmount: chargedPaise,
     taxAmount: 0,
-    buyerCountry: null,
     gstRegime: null,
   };
-}
-
-const razorpayMethodSchema = z.string().regex(/^[a-z_]{1,32}$/);
-
-/**
- * Payment.paymentMethod for a gateway capture, from Razorpay's `method`.
- * "WALLET" means the organisation wallet, so a prepaid wallet is GATEWAY_WALLET.
- */
-export function gatewayPaymentMethod(method: string | undefined): string {
-  const parsed = razorpayMethodSchema.safeParse(method);
-  if (!parsed.success) return "CARD";
-  return parsed.data === "wallet"
-    ? "GATEWAY_WALLET"
-    : parsed.data.toUpperCase();
 }
 
 export const AUTO_REFUND_MARKERS = [
@@ -154,7 +137,7 @@ async function stageExistingCaptureRefund(
   existing: {
     id: string;
     description: string | null;
-    amount: number;
+    amountPaise: number;
     paymentStatus: string;
     gatewayPaymentId: string | null;
   },
@@ -181,9 +164,9 @@ async function stageExistingCaptureRefund(
     const claimed = await tx.payment.updateMany({
       where: { id: existing.id, paymentStatus: "PENDING" },
       data: {
-        amount: input.chargedPaise,
-        originalAmount: input.charge.originalAmount,
-        taxAmount: input.charge.taxAmount,
+        amountPaise: input.chargedPaise,
+        originalAmountPaise: input.charge.originalAmount,
+        taxAmountPaise: input.charge.taxAmount,
         paymentStatus: "SUCCEEDED",
         paymentMethod: gatewayPaymentMethod(input.method),
         gatewayPaymentId: input.gatewayPaymentId,
@@ -220,7 +203,7 @@ async function stageExistingCaptureRefund(
   }
   await postUnappliedReceipt(tx, {
     paymentId: existing.id,
-    capturedPaise: existing.amount,
+    capturedPaise: existing.amountPaise,
   });
   return {
     kind: "refund",
@@ -243,7 +226,7 @@ export async function stageCaptureRefund(
     select: {
       id: true,
       description: true,
-      amount: true,
+      amountPaise: true,
       paymentStatus: true,
       gatewayPaymentId: true,
     },
@@ -255,11 +238,10 @@ export async function stageCaptureRefund(
     data: {
       userId: input.buyerId,
       appointmentId: null,
-      amount: input.chargedPaise,
-      originalAmount: input.charge.originalAmount,
-      taxAmount: input.charge.taxAmount,
+      amountPaise: input.chargedPaise,
+      originalAmountPaise: input.charge.originalAmount,
+      taxAmountPaise: input.charge.taxAmount,
       gstRegime: input.charge.gstRegime,
-      currency: "INR",
       paymentMethod: gatewayPaymentMethod(input.method),
       paymentIntent: input.paymentIntent,
       paymentGateway: "RAZORPAY",

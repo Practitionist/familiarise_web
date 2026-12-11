@@ -61,7 +61,7 @@ Terse rules for agents. The human explanation is in `docs/support/` (start at `d
 - Recheck presenter grants after case selection. Revoked presenters get no detail; requester-only access gets a summary. Payment and CSAT require a current correspondence grant.
 - Never write a JS reconciler for a rule the sidecar already enforces (AGENTS.md §1.3); never add a second scheduler, Redis cron lock or `jobs/` wrapper for the sweep (AGENTS.md §1.1, §1.4).
 - Never capture to Sentry per row in a sweep arm; collect into `errors` and report once.
-- Never run `prisma db push`, `npm run db:*` or the DB race tier against the shared database.
+- Never run `prisma db push`, `npm run db:*` or the DB race tier against either hosted project (`familiarise-dev`, `familiarise-prod`).
 
 ## Back office
 
@@ -98,7 +98,7 @@ The code still has the rules described above until these land; don't build again
 - `support-sla-sweep` is not in `/api/admin/system-jobs/run`; re-run via `POST /api/cleanup/support-sla-sweep` with `CRON_SECRET`.
 - The platform cancel door has no `secondApprover`; support refunds do.
 - `familiarise-support` is a Stream-only user (no `User` row); keep it in `getExcludedUserIds()` in `scripts/stream/stream-sync.ts`.
-- `releaseSeat` only marks the funded participant `REFUNDED` (no session, recording or document access; group seats resell). It never cancels the booking; that is the platform cancel door. The credits rail always releases the seat, so a credit-funded recommendation must set `releaseSeat` (400 `SEAT_RELEASE_REQUIRED` otherwise). A recommendation is refused on the same blockers as its preview (`supportRefundBlocker`: door refusal, then a live chargeback).
+- `releasesSeat` only marks the funded participant `REFUNDED` (no session, recording or document access; group seats resell). It never cancels the booking; that is the platform cancel door. The credits rail always releases the seat, so a credit-funded recommendation must set `releasesSeat` (400 `SEAT_RELEASE_REQUIRED` otherwise). A recommendation is refused on the same blockers as its preview (`supportRefundBlocker`: door refusal, then a live chargeback).
 - Customer copy must never promise that a reply reopens a case.
 - Show the requester's reply-by line (`describeWait()`) only while a first reply is owed: not resolved or closed, and no `acknowledgedAt`. `SupportRequestView` and `useSupportThread()` (`waitingLine`) both gate it.
 - Host organizations are booking parties only through captured payments (`CAPTURED_PAYMENT_WHERE` in `lib/support/evidence-parties.ts`).

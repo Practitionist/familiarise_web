@@ -16,7 +16,7 @@ VERIFIED 2026-10-17 from [Supabase pricing](https://supabase.com/pricing) and [b
 
 ## 3. Exposure in this repo
 
-- `lib/prisma.ts` builds a `PrismaPg` pool on `DATABASE_URL` (the transaction pooler). Pool size comes from `PG_POOL_MAX`, which must be set on Netlify (`1` there); connection and query timeouts come from `PG_CONNECT_TIMEOUT_MS` and `PG_QUERY_TIMEOUT_MS`, and `statement_timeout` is set one second below the query timeout. The earlier rule naming `connection_limit=5` and `pool_timeout=10` URL parameters is superseded by this code.
+- `lib/prisma.ts` builds a `PrismaPg` pool on `DATABASE_URL` (the transaction pooler). Pool size comes from `lib/db/pool-size.ts`: exactly 1 on Netlify with no variable needed, 5 by default on Vercel and containers (`PG_POOL_MAX` 2–10), and required on any other production host; connection and query timeouts come from `PG_CONNECT_TIMEOUT_MS` and `PG_QUERY_TIMEOUT_MS`, and `statement_timeout` is set one second below the query timeout. The earlier rule naming `connection_limit=5` and `pool_timeout=10` URL parameters is superseded by this code.
 - Build concurrency under Netlify in `next.config.mjs` (`staticGenerationMaxConcurrency: 2`, `cpus: 1`, `enablePrerenderSourceMaps: false`) bounds pooler load during prerender; the build prerenders against the live database.
 - Background jobs (`app/api/cleanup/[job]/route.ts`, `scripts/reconcile/reconcile-ledgers.ts`) must use set-based SQL and bounded `LIMIT` batches under `withCronLock`; no N+1 loops. Prisma round trips cost about 95 ms each, so statement count is latency and compute.
 - Dev, preview and production share the database, so a preview load test spends production compute.

@@ -8,7 +8,7 @@ export function allocationTx() {
       findUnique: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    consultantProfile: {
+    expertProfile: {
       findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
     },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },

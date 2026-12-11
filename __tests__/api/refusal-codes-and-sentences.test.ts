@@ -10,7 +10,7 @@ jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 jest.mock("@/lib/auth-helpers", () => ({
   ...jest.requireActual("@/lib/auth-helpers"),
   requireApiAuth: async () => ({
-    session: { user: { id: "u-1", role: "CONSULTEE" } },
+    session: { user: { id: "u-1", role: "LEARNER" } },
   }),
   requireOrgAccess: async () => ({
     session: { user: { id: "u-1" } },

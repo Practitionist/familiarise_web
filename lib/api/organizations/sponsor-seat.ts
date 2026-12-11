@@ -9,7 +9,7 @@ export const ASSIGNEE_SELECT = {
   id: true,
   status: true,
   userId: true,
-  role: true,
+  persona: true,
 } as const;
 
 export type AssigneeRefusal =
@@ -19,12 +19,12 @@ export type AssigneeRefusal =
   | { ok: false; code: "ROLE"; membershipId: string };
 
 /**
- * A sponsored seat (and org money) goes only to an ACTIVE LEARNER of the org,
- * never to the operator assigning it. Assignment and checkout's org funding
+ * A sponsored seat (and org money) goes only to an ACTIVE member of the org
+ * with the LEARNER persona, never to the operator assigning it. Assignment and checkout's org funding
  * both decide through here; `actorMembershipId` is null at checkout.
  */
 export function checkAssignee<
-  M extends { id: string; status: string; role: string },
+  M extends { id: string; status: string; persona: string | null },
 >(
   membership: M | null,
   membershipId: string,
@@ -42,7 +42,7 @@ export function checkAssignee<
       membershipId,
     };
   }
-  if (membership.role !== "LEARNER") {
+  if (membership.persona !== "LEARNER") {
     return { ok: false, code: "ROLE", membershipId };
   }
   return { ok: true, membership };

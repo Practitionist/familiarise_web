@@ -1,5 +1,6 @@
 import type { Collaborator, CollaboratorStatus, Prisma } from "@prisma/client";
 import type { CollaborationLifecycleEvent } from "@/emails/collaborations/CollaborationLifecycleEmail";
+import { purgeProgramSurfaces } from "@/lib/data/public-cache";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { reportSentryError } from "@/lib/observability/report";
 import type { Tx } from "@/lib/prisma";
@@ -79,8 +80,8 @@ export async function endCollaboration(
   });
   if (!collaborator) return null;
   const ref = refOf(collaborator);
-  const profile = await tx.consultantProfile.findUnique({
-    where: { id: collaborator.consultantProfileId },
+  const profile = await tx.expertProfile.findUnique({
+    where: { id: collaborator.expertProfileId },
     select: { userId: true },
   });
   if (!ref || !profile) return null;
@@ -120,7 +121,7 @@ export async function endCollaborationsForUser(
 ): Promise<EndedCollaboration[]> {
   const rows = await tx.collaborator.findMany({
     where: {
-      consultantProfile: { userId },
+      expertProfile: { userId },
       status: { in: ["PENDING", "ACCEPTED"] },
     },
     select: { id: true },
@@ -154,6 +155,8 @@ export async function afterCollaborationEnded(
   const list = Array.isArray(ended) ? ended : [ended];
   if (list.length === 0) return;
   try {
+    // An accepted co-host leaves the explore Programs card; a declined invitation was never shown.
+    if (list.some((e) => e.wasOnTeam)) purgeProgramSurfaces();
     await flushNotificationsAfter(
       {
         bells: list.flatMap((e) => e.notices.bells ?? []),

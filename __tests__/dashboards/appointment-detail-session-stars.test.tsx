@@ -108,7 +108,7 @@ function detail() {
       organizationId: null,
       organization: null,
       deletedAt: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
       trial: null,
@@ -121,10 +121,10 @@ function detail() {
         consultationPlan: {
           id: "plan-1",
           title: "Career consultation",
-          price: 150_000,
+          pricePaise: 150_000,
           priceCurrency: "INR",
           durationInHours: 1,
-          consultantProfile: {
+          expertProfile: {
             id: "cp-1",
             userId: "u-hannah",
             user: { id: "u-hannah", name: "Hannah", image: null },
@@ -136,7 +136,7 @@ function detail() {
           user: { id: "u-patrick", name: "Patrick", image: null },
         },
       },
-      payment: [],
+      payments: [],
       rescheduleRequests: [],
       occurrences: [
         session("occ-parked", 3, { outcome: "NOBODY_JOINED", parked: true }),

@@ -119,7 +119,7 @@ it("resending a ₹100 partial refund's key with no amount replays it and keeps 
 
   const refunds = await prisma.refund.findMany({
     where: { paymentId: payment.id },
-    select: { amountPaise: true, status: true, metadata: true },
+    select: { amountPaise: true, status: true, endsSeat: true },
   });
   expect(
     refunds.map((r) => ({ ...r, amountPaise: Number(r.amountPaise) })),
@@ -127,7 +127,7 @@ it("resending a ₹100 partial refund's key with no amount replays it and keeps 
     expect.objectContaining({
       amountPaise: 10_000,
       status: "SUCCEEDED",
-      metadata: expect.objectContaining({ endsSeat: false }),
+      endsSeat: false,
     }),
   ]);
   expect(mockCreateRefund).toHaveBeenCalledTimes(1);
@@ -175,9 +175,9 @@ it("keeps the seat when a concurrent ₹400 refund fails while this ₹100 one i
   expect(
     await prisma.refund.findFirstOrThrow({
       where: { paymentId: payment.id, status: "SUCCEEDED" },
-      select: { metadata: true },
+      select: { endsSeat: true },
     }),
-  ).toMatchObject({ metadata: expect.objectContaining({ endsSeat: false }) });
+  ).toMatchObject({ endsSeat: false });
   expect(mockRevokeSeat).not.toHaveBeenCalled();
   expect(
     await prisma.appointmentParticipant.findFirstOrThrow({
@@ -203,10 +203,16 @@ const seatOf = (appointmentId: string, userId: string) =>
 const rowOf = (paymentId: string, amountPaise: number) =>
   prisma.refund.findFirstOrThrow({
     where: { paymentId, amountPaise: BigInt(amountPaise) },
-    select: { id: true, status: true, metadata: true, cascadedAt: true },
+    select: {
+      id: true,
+      status: true,
+      metadata: true,
+      endsSeat: true,
+      cascadedAt: true,
+    },
   });
 const revocationIntents = (refundRowId: string) =>
-  prisma.streamRevocationRetry.count({
+  prisma.streamRevocationOutbox.count({
     where: { kind: "REFUND_ACCESS_REVOKE", planId: refundRowId },
   });
 
@@ -256,7 +262,7 @@ it.each<[keyof typeof SECOND_REFUND, string, "processed" | "failed", string]>([
 
     expect(await rowOf(payment.id, 10_000)).toMatchObject({
       status: "SUCCEEDED",
-      metadata: expect.objectContaining({ endsSeat: false }),
+      endsSeat: false,
     });
     expect(await seatOf(webinar.appointmentId, buyer.userId)).toEqual({
       status: "CONFIRMED",
@@ -311,7 +317,7 @@ it("a full refund whose gateway call timed out ends the seat when the webhook se
 
   expect(await rowOf(payment.id, 50_000)).toMatchObject({
     status: "SUCCEEDED",
-    metadata: expect.objectContaining({ endsSeat: true }),
+    endsSeat: true,
   });
   expect(await seatOf(webinar.appointmentId, buyer.userId)).toEqual({
     status: "REFUNDED",
@@ -337,7 +343,7 @@ it("a settle whose revocation intent fails rolls the SUCCEEDED flip back, and th
   await expect(settle()).rejects.toThrow("revocation table down");
   const rolledBack = await rowOf(payment.id, 50_000);
   expect(rolledBack).toMatchObject({ status: "PENDING", cascadedAt: null });
-  expect(rolledBack.metadata).not.toHaveProperty("endsSeat");
+  expect(rolledBack.endsSeat).toBeNull();
   expect(await seatOf(webinar.appointmentId, buyer.userId)).toEqual({
     status: "CONFIRMED",
   });
@@ -345,7 +351,7 @@ it("a settle whose revocation intent fails rolls the SUCCEEDED flip back, and th
   await settle();
   expect(await rowOf(payment.id, 50_000)).toMatchObject({
     status: "SUCCEEDED",
-    metadata: expect.objectContaining({ endsSeat: true }),
+    endsSeat: true,
   });
   expect(await seatOf(webinar.appointmentId, buyer.userId)).toEqual({
     status: "REFUNDED",
@@ -386,13 +392,13 @@ it("a webhook row that settled before the live bind inherits the reservation's i
 
   const rows = await prisma.refund.findMany({
     where: { paymentId: payment.id },
-    select: { id: true, refundId: true, status: true, metadata: true },
+    select: { id: true, refundId: true, status: true, endsSeat: true },
   });
   expect(rows).toEqual([
     expect.objectContaining({
       refundId: gatewayId,
       status: "SUCCEEDED",
-      metadata: expect.objectContaining({ endsSeat: true }),
+      endsSeat: true,
     }),
   ]);
   expect(await seatOf(webinar.appointmentId, buyer.userId)).toEqual({

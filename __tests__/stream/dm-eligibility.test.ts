@@ -31,7 +31,7 @@ jest.mock("../../lib/prisma", () => ({
       findFirst: (...args: unknown[]) => mockConsultationFindFirst(...args),
       findMany: (...args: unknown[]) => mockConsultationFindMany(...args),
     },
-    subscription: {
+    mentorship: {
       findFirst: (...args: unknown[]) => mockSubscriptionFindFirst(...args),
       findMany: (...args: unknown[]) => mockSubscriptionFindMany(...args),
     },
@@ -72,8 +72,8 @@ describe("DM eligibility rules and channel provisioning", () => {
       ({ where }: { where: { id: string } }) =>
         Promise.resolve(
           where.id === "consultant-u1"
-            ? { consultantProfileId: "cp-1", consulteeProfileId: null }
-            : { consultantProfileId: null, consulteeProfileId: "ce-2" },
+            ? { expertProfile: { id: "cp-1" }, learnerProfile: null }
+            : { expertProfile: null, learnerProfile: { id: "ce-2" } },
         ),
     );
     mockConsultationFindFirst.mockResolvedValue(null);
@@ -155,7 +155,7 @@ describe("DM eligibility rules and channel provisioning", () => {
         : [
             {
               consultationPlan: { organizationId: null },
-              subscriptionPlan: { organizationId: null },
+              mentorshipPlan: { organizationId: null },
               appointment: { organizationId: null },
             },
           ];
@@ -179,15 +179,15 @@ describe("DM eligibility rules and channel provisioning", () => {
       id: "appt-web-2",
       appointmentType: "WEBINAR",
       organizationId: null,
-      payment: [{ userId: "buyer-1" }],
+      payments: [{ userId: "buyer-1" }],
       participants: [{ userId: "buyer-1" }],
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: {
         id: "web-2",
         webinarPlan: {
           organizationId: null,
-          consultantProfile: { userId: "consultant-1" },
+          expertProfile: { userId: "consultant-1" },
         },
       },
       class: null,
@@ -208,12 +208,12 @@ describe("DM eligibility rules and channel provisioning", () => {
       id: "appt-trial-1",
       appointmentType: "TRIAL",
       organizationId: null,
-      payment: [{ userId: "buyer-1" }],
+      payments: [{ userId: "buyer-1" }],
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
-      trial: { consultantProfile: { userId: "consultant-1" } },
+      trial: { expertProfile: { userId: "consultant-1" } },
     });
 
     const res = await ensureChannelsForAppointment("appt-trial-1");
@@ -234,15 +234,15 @@ describe("DM eligibility rules and channel provisioning", () => {
       id: "appt-web-1",
       appointmentType: "WEBINAR",
       organizationId: "org-1",
-      payment: [{ userId: "buyer-1" }],
+      payments: [{ userId: "buyer-1" }],
       participants: [{ userId: "buyer-1" }],
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: {
         id: "web-1",
         webinarPlan: {
           organizationId: "org-plan",
-          consultantProfile: { userId: "consultant-1" },
+          expertProfile: { userId: "consultant-1" },
         },
       },
       class: null,

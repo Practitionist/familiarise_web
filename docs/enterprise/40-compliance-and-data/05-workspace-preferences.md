@@ -3,7 +3,7 @@ title: Operator workspace preferences
 band: 40-compliance-and-data
 audience: sde2
 status: live
-last-reviewed: 2026-11-07
+last-reviewed: 2026-12-09
 ---
 
 # Operator workspace preferences
@@ -11,8 +11,8 @@ last-reviewed: 2026-11-07
 Plain version: one human can run several orgs (a consultancy with
 multiple client orgs, an M&A operator, a white-label reseller). This doc
 is the small bag of preferences that follows _the person_ across all the
-orgs they touch — which org to open first and how to format numbers in
-the cross-org rollup. It is deliberately _not_ org settings; those follow
+orgs they touch — which org to open first, plus a stored locale that
+nothing reads yet. It is deliberately _not_ org settings; those follow
 the org. Notification channels are not a workspace preference: the
 operator's personal `NotificationPreference` switches are the only
 channel control, exactly as for every other user.
@@ -20,8 +20,9 @@ channel control, exactly as for every other user.
 Cross-org operators (users who own / manage more than one Organization)
 get a per-account preferences row on `OrgWorkspaceProfile`. The
 preferences back the **Settings** tab on the workspace dashboard
-(`/dashboard/org-workspace/[id]/settings`) and influence the workspace
-shell's routing and number / date formatting.
+(`/dashboard/org-workspace/[id]/settings`). The default landing org decides
+where the workspace shell opens; the stored `locale` formats nothing yet (see
+[`locale`](#locale) below).
 
 These are **per-operator**, **cross-org** preferences. Per-organization
 settings (branding, SSO, billing config) live on the org itself at
@@ -32,9 +33,8 @@ settings (branding, SSO, billing config) live on the org itself at
 enterprise) and a **LearnPro** workspace (a HOST provider co). Their
 `OrgWorkspaceProfile` remembers that Wipro is the
 `defaultLandingOrganizationId` (so the dashboard opens there, not on the
-operator overview), and pins `currencyDisplayCode = INR` so the cross-org "Outstanding" rollup reads in one currency — even
-though each org's own billing pages still render in their own billing
-currency. None of this touches either `Organization` row: swap the
+operator overview). Every amount is in rupees, so there is no display
+currency to pick. None of this touches either `Organization` row: swap the
 operator and the same two orgs would remember a different default
 landing. If the bell is noisy across two busy orgs, the operator turns
 off In-App in their own notification panel; there is no workspace-level
@@ -52,10 +52,7 @@ model OrgWorkspaceProfile {
   // Operator preferences. Per-field docs: docs/enterprise/40-compliance-and-data/05-workspace-preferences.md.
   // Soft FK on default-landing org (plain String) so org deletes don't cascade here.
   defaultLandingOrganizationId String?
-  /// Unread: personal NotificationPreference switches gate every channel; slated for drop with the next schema batch.
-  notificationRoutingMode      NotificationRoutingMode @default(BELL_AND_EMAIL)
   locale                       String? // BCP-47 (e.g. "en-IN")
-  currencyDisplayCode          String? // ISO 4217 (e.g. "INR")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -64,10 +61,9 @@ model OrgWorkspaceProfile {
 }
 ```
 
-`notificationRoutingMode` and its `NotificationRoutingMode` enum stay in
-the database only until the owner's next schema batch drops them. No code
-reads or writes the column, the settings API does not return it, and
-`PATCH` rejects it.
+The workspace profile has no routing column: the personal
+`NotificationPreference` switches gate every channel, and `PATCH` rejects a
+`notificationRoutingMode` key.
 
 ## Field-by-field
 
@@ -92,23 +88,12 @@ calling user. Otherwise the API returns 400 `DEFAULT_LANDING_ORG_INVALID`.
 
 ### `locale`
 
-BCP-47 tag (e.g. `en-IN`, `en-US`, `fr-CA`). Drives `Intl.NumberFormat`
-and `Intl.DateTimeFormat` in the **cross-org workspace shell only** —
-per-org pages render in the org's own region defaults.
+BCP-47 tag (e.g. `en-IN`, `en-US`, `fr-CA`), stored and returned by the
+settings API. Nothing reads it yet: no page formats numbers or dates with it,
+and per-org pages render in the org's own region defaults.
 
-The settings UI offers a four-tag preset list (en-IN, en-US, en-GB,
-hi-IN) plus a `Custom…` escape hatch for operators with unusual locales.
-Server-side validation is a permissive regex; we let `Intl` itself
-reject malformed tags at render time rather than maintain a strict
-allowlist.
-
-### `currencyDisplayCode`
-
-ISO 4217 three-letter code (e.g. `INR`, `USD`, `EUR`, `AED`). Applied
-to the cross-org rollup numbers on the workspace home (e.g. "Outstanding
-INR"). Per-org billing pages always render in the org's own billing
-currency — this column is the operator-overlay for the cross-org
-summary view only.
+The settings UI has no locale control yet. `PATCH` validates the tag with
+a permissive BCP-47 regex rather than a strict allowlist.
 
 ## API
 
@@ -130,7 +115,6 @@ GET response shape:
     "id": "9a0a9de2-…",
     "defaultLandingOrganizationId": null,
     "locale": "en-IN",
-    "currencyDisplayCode": null,
     "updatedAt": "2026-05-19T17:14:28.327Z"
   },
   "candidateOrgs": [
@@ -153,7 +137,7 @@ PATCH body uses an optional-undefined-vs-null trichotomy:
 
 So a partial PATCH that only carries `{ "locale": "fr-CA" }` won't
 clobber the other columns. The body is strict: an unknown key, including
-the removed `notificationRoutingMode`, is a 400.
+the removed `notificationRoutingMode` and `currencyDisplayCode`, is a 400.
 
 ## UI
 
@@ -168,8 +152,7 @@ Workspace settings has three sections, each at its own URL under
    `PUT /api/novu/preferences`, not this route.
 3. **Account** — sign-in security, sessions and consent.
 
-Locale and currency display have no section yet; they stay hidden until
-something reads them.
+Locale has no section yet; it stays hidden until something reads it.
 
 ## When to reach for this vs. `Organization.*`
 
@@ -190,4 +173,5 @@ on `Organization` (or the relevant org-scoped sub-model).
 
 ## Deprecated & Superseded Approaches
 
-- **Workspace notification routing (removed 2026-11-07).** `notificationRoutingMode` (`BELL_AND_EMAIL`, `BELL_ONLY`, `EMAIL_ONLY`, `NEITHER`) was an account-wide channel gate ANDed with the personal switches. The profile is one-to-one with the operator's own user, so it duplicated those switches; see decision 12 of `docs/decisions/2026-11-06-notification-single-preference-owner.md`. The column is unread until the next schema batch drops it.
+- **Workspace notification routing (removed 2026-11-07).** `notificationRoutingMode` (`BELL_AND_EMAIL`, `BELL_ONLY`, `EMAIL_ONLY`, `NEITHER`) was an account-wide channel gate ANDed with the personal switches. The profile is one-to-one with the operator's own user, so it duplicated those switches; see decision 12 of `docs/decisions/2026-11-06-notification-single-preference-owner.md`. The column is gone from the baseline schema.
+- **Workspace display currency (dropped at the cutover baseline).** `currencyDisplayCode` was meant to pick the currency of the cross-org rollup. Settlement is INR only, nothing read the column, and the settings `PATCH` now refuses the key with a 400.

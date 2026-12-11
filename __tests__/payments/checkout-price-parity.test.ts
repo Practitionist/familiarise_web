@@ -24,14 +24,7 @@
 
 import { calculatePricing } from "@/app/checkout/plans/math";
 import { deriveCheckoutAmount } from "@/lib/payments/pricing/derive-checkout-amount";
-import { hasValidPlatformLut } from "@/lib/compliance/lut";
 import { MIN_CREDIT_REDEMPTION_PAISE } from "@/lib/referrals/constants";
-
-// The LUT gate is env-driven; these tests pin the NO-LUT default (fail-closed
-// ⇒ international supplies are charged 18% on both sides). A dedicated
-// lut-gate suite covers the zero-rated branch.
-delete process.env.PLATFORM_LUT_NUMBER;
-delete process.env.PLATFORM_LUT_VALID_TILL;
 
 /** A full take, so the profitability floor stays out of the way of the arithmetic under test. */
 const PROMO_FEE_BPS = 10_000;
@@ -39,9 +32,8 @@ const PROMO_FEE_BPS = 10_000;
 type ServerInputs = {
   /** Plan price in paise. */
   basePaise: number;
-  buyerCountry: string;
   discount?:
-    | { type: "PERCENTAGE"; value: number; maxDiscount?: number | null }
+    | { type: "PERCENTAGE"; value: number; maxDiscountPaise?: number | null }
     | { type: "FIXED_AMOUNT"; value: number };
   creditsAvailablePaise?: number;
 };
@@ -62,16 +54,23 @@ type Amounts = {
 async function serverAmount(input: ServerInputs): Promise<Amounts> {
   const derived = await deriveCheckoutAmount({
     basePaise: input.basePaise,
-    buyerCountry: input.buyerCountry,
     gstRegime: "REGISTERED",
     serviceType: "CONSULTING",
     discount: input.discount
       ? {
           discountType: input.discount.type,
-          discountValue: input.discount.value,
-          maxDiscount:
+          // The scenario names whole percent; the code stores basis points.
+          percentBps:
             input.discount.type === "PERCENTAGE"
-              ? (input.discount.maxDiscount ?? null)
+              ? input.discount.value * 100
+              : null,
+          amountPaise:
+            input.discount.type === "FIXED_AMOUNT"
+              ? input.discount.value
+              : null,
+          maxDiscountPaise:
+            input.discount.type === "PERCENTAGE"
+              ? (input.discount.maxDiscountPaise ?? null)
               : null,
         }
       : null,
@@ -90,15 +89,9 @@ async function serverAmount(input: ServerInputs): Promise<Amounts> {
 
 /** The same booking as the checkout page computes it. */
 function clientAmount(input: ServerInputs): Amounts {
-  // #1230 — the client keys zero-rating off the server-decided
-  // `exportZeroRated` flag (platform LUT state), which the parity harness
-  // mirrors from the same env the real checkout context reads.
-  const exportZeroRated = input.buyerCountry !== "IN" && hasValidPlatformLut();
   const breakdown = calculatePricing(input.basePaise, {
-    isInternational: input.buyerCountry !== "IN",
-    exportZeroRated,
     discountPercent:
-      input.discount?.type === "PERCENTAGE" && !input.discount.maxDiscount
+      input.discount?.type === "PERCENTAGE" && !input.discount.maxDiscountPaise
         ? input.discount.value / 100
         : 0,
     // The pages prefer the API's pre-computed `discountAmount` whenever the
@@ -106,10 +99,11 @@ function clientAmount(input: ServerInputs): Amounts {
     discountAmount:
       input.discount?.type === "FIXED_AMOUNT"
         ? input.discount.value
-        : input.discount?.type === "PERCENTAGE" && input.discount.maxDiscount
+        : input.discount?.type === "PERCENTAGE" &&
+            input.discount.maxDiscountPaise
           ? Math.min(
               Math.round((input.basePaise * input.discount.value) / 100),
-              input.discount.maxDiscount,
+              input.discount.maxDiscountPaise,
             )
           : undefined,
     creditsApplied: input.creditsAvailablePaise ?? 0,
@@ -136,37 +130,30 @@ const ONE_PAISE = 1;
 const FIXTURES: Array<{ name: string; input: ServerInputs }> = [
   {
     name: "base price, domestic",
-    input: { basePaise: 500000, buyerCountry: "IN" },
+    input: { basePaise: 500000 },
   },
   {
     name: "base price with a fractional GST result",
-    input: { basePaise: 123457, buyerCountry: "IN" },
-  },
-  {
-    name: "base price, international without LUT (fail-closed IGST)",
-    input: { basePaise: 500000, buyerCountry: "US" },
+    input: { basePaise: 123457 },
   },
   {
     name: "percentage discount, domestic",
     input: {
       basePaise: 500000,
-      buyerCountry: "IN",
       discount: { type: "PERCENTAGE", value: 15 },
     },
   },
   {
-    name: "percentage discount hitting its maxDiscount cap",
+    name: "percentage discount hitting its maxDiscountPaise cap",
     input: {
       basePaise: 500000,
-      buyerCountry: "IN",
-      discount: { type: "PERCENTAGE", value: 50, maxDiscount: 100000 },
+      discount: { type: "PERCENTAGE", value: 50, maxDiscountPaise: 100000 },
     },
   },
   {
     name: "fixed-amount discount, domestic",
     input: {
       basePaise: 500000,
-      buyerCountry: "IN",
       discount: { type: "FIXED_AMOUNT", value: 75000 },
     },
   },
@@ -174,7 +161,6 @@ const FIXTURES: Array<{ name: string; input: ServerInputs }> = [
     name: "fixed-amount discount larger than the price",
     input: {
       basePaise: 40000,
-      buyerCountry: "IN",
       discount: { type: "FIXED_AMOUNT", value: 90000 },
     },
   },
@@ -182,7 +168,6 @@ const FIXTURES: Array<{ name: string; input: ServerInputs }> = [
     name: "credits applied above the redemption floor",
     input: {
       basePaise: 500000,
-      buyerCountry: "IN",
       creditsAvailablePaise: 100000,
     },
   },
@@ -190,7 +175,6 @@ const FIXTURES: Array<{ name: string; input: ServerInputs }> = [
     name: "credits covering the whole tax-inclusive total",
     input: {
       basePaise: 500000,
-      buyerCountry: "IN",
       creditsAvailablePaise: 10000000,
     },
   },
@@ -198,58 +182,9 @@ const FIXTURES: Array<{ name: string; input: ServerInputs }> = [
     name: "discount and credits together",
     input: {
       basePaise: 800000,
-      buyerCountry: "IN",
       discount: { type: "PERCENTAGE", value: 10 },
       creditsAvailablePaise: 150000,
     },
-  },
-  // #1319 — the international arm gets the same coverage as the domestic one.
-  // Every one of these runs fail-closed (no platform LUT in this environment),
-  // so the buyer is charged 18% IGST and the two sides must agree on it.
-  {
-    name: "international, percentage discount",
-    input: {
-      basePaise: 500000,
-      buyerCountry: "US",
-      discount: { type: "PERCENTAGE", value: 15 },
-    },
-  },
-  {
-    name: "international, capped percentage discount",
-    input: {
-      basePaise: 900000,
-      buyerCountry: "GB",
-      discount: { type: "PERCENTAGE", value: 40, maxDiscount: 120000 },
-    },
-  },
-  {
-    name: "international, fixed-amount discount",
-    input: {
-      basePaise: 640000,
-      buyerCountry: "AE",
-      discount: { type: "FIXED_AMOUNT", value: 99999 },
-    },
-  },
-  {
-    name: "international, credits above the redemption floor",
-    input: {
-      basePaise: 700000,
-      buyerCountry: "SG",
-      creditsAvailablePaise: 250000,
-    },
-  },
-  {
-    name: "international, discount and credits together",
-    input: {
-      basePaise: 850000,
-      buyerCountry: "DE",
-      discount: { type: "PERCENTAGE", value: 20 },
-      creditsAvailablePaise: 175000,
-    },
-  },
-  {
-    name: "international, base that taxes to a fraction of a paise",
-    input: { basePaise: 123457, buyerCountry: "CA" },
   },
 ];
 
@@ -288,27 +223,9 @@ describe("checkout price parity — page math vs server derivation", () => {
 });
 
 describe("checkout price parity — the edges that actually move money", () => {
-  it("zero-rates an international buyer on both sides (valid platform LUT)", async () => {
-    // #1230 — zero-rating now requires a current-FY LUT; this pin covers the
-    // WITH-LUT half of the gate (the no-LUT half is the fail-closed default
-    // asserted by the international fixtures above). Clock frozen inside the
-    // fixture window (CR #1234).
-    process.env.PLATFORM_LUT_NUMBER = "LUT/2627";
-    process.env.PLATFORM_LUT_VALID_TILL = "2027-03-31";
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date("2027-03-31T12:00:00Z"));
-    const input: ServerInputs = { basePaise: 500000, buyerCountry: "DE" };
-    expect((await serverAmount(input)).taxPaise).toBe(0);
-    expect(clientAmount(input).taxPaise).toBe(0);
-    jest.useRealTimers();
-    delete process.env.PLATFORM_LUT_NUMBER;
-    delete process.env.PLATFORM_LUT_VALID_TILL;
-  });
-
   it("charges 18% GST on the DISCOUNTED base, not the list price", async () => {
     const input: ServerInputs = {
       basePaise: 100000,
-      buyerCountry: "IN",
       discount: { type: "FIXED_AMOUNT", value: 20000 },
     };
     // 18% of ₹800, not of ₹1000.
@@ -316,22 +233,9 @@ describe("checkout price parity — the edges that actually move money", () => {
     expect(clientAmount(input).taxPaise).toBe(14400);
   });
 
-  it("charges 18% IGST on the DISCOUNTED base for a fail-closed export", async () => {
-    // #1230 — an export without a LUT is taxable, and the tax base is still the
-    // discounted price. This is the international mirror of the case above.
-    const input: ServerInputs = {
-      basePaise: 100000,
-      buyerCountry: "US",
-      discount: { type: "FIXED_AMOUNT", value: 20000 },
-    };
-    expect((await serverAmount(input)).taxPaise).toBe(14400);
-    expect(clientAmount(input).taxPaise).toBe(14400);
-  });
-
   it("never lets a discount drive the total below the gateway estimate", async () => {
     const input: ServerInputs = {
       basePaise: 40000,
-      buyerCountry: "IN",
       discount: { type: "FIXED_AMOUNT", value: 90000 },
     };
     // The floor keeps ceil(3.54 % of ₹472) = 1,671 paise: base 1,671 plus GST 301.
@@ -344,7 +248,6 @@ describe("checkout price parity — the edges that actually move money", () => {
   it("never applies more credit than the promo cap allows", async () => {
     const input: ServerInputs = {
       basePaise: 500000,
-      buyerCountry: "IN",
       creditsAvailablePaise: 99_999_999,
     };
     // Credits stop at the list price less the gateway estimate (20,886 on ₹5,900), so the tax stays.
@@ -357,9 +260,12 @@ describe("checkout price parity — the edges that actually move money", () => {
     // plan's list price, so the derivation has to keep that number distinct.
     const derived = await deriveCheckoutAmount({
       basePaise: 500000,
-      buyerCountry: "IN",
       gstRegime: "REGISTERED",
-      discount: { discountType: "PERCENTAGE", discountValue: 10 },
+      discount: {
+        discountType: "PERCENTAGE",
+        percentBps: 1000,
+        amountPaise: null,
+      },
       useReferralCredits: true,
       creditCapBps: 10_000,
       promoFeeBps: PROMO_FEE_BPS,
@@ -380,7 +286,6 @@ describe("checkout price parity — the edges that actually move money", () => {
     const resolve = jest.fn(() => 20000);
     await deriveCheckoutAmount({
       basePaise: 30000, // ₹300 + 18% = ₹354, below the floor
-      buyerCountry: "IN",
       gstRegime: "REGISTERED",
       useReferralCredits: true,
       resolveAvailableCreditsPaise: resolve,
@@ -397,7 +302,6 @@ describe("checkout price parity — the edges that actually move money", () => {
   it("applies the ₹500 credit-redemption floor on both sides", async () => {
     const input: ServerInputs = {
       basePaise: 30000, // ₹300 + 18% = ₹354, below the floor
-      buyerCountry: "IN",
       creditsAvailablePaise: 20000,
     };
     const server = await serverAmount(input);
@@ -413,10 +317,13 @@ describe("checkout price parity — the edges that actually move money", () => {
     await expect(
       deriveCheckoutAmount({
         basePaise: 500000,
-        buyerCountry: "IN",
         gstRegime: "REGISTERED",
-        discount: { discountType: "PERCENTAGE", discountValue: 150 },
+        discount: {
+          discountType: "PERCENTAGE",
+          percentBps: 15_000,
+          amountPaise: null,
+        },
       }),
-    ).rejects.toThrow(/between 1 and 100/);
+    ).rejects.toThrow(/Invalid discount code/);
   });
 });

@@ -64,7 +64,7 @@ it.each(["WEEKLY", "CUSTOM"] as const)(
 
     const request = RequestForApprovalSchema.safeParse(
       requestForApprovalBody({
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         consultationPlanId: "plan-1",
         pick,
       }),
@@ -73,9 +73,9 @@ it.each(["WEEKLY", "CUSTOM"] as const)(
 
     const trial = CreateTrialSchema.safeParse(
       trialCreateBody({
-        consulteeProfileId: "ce-1",
-        consultantProfileId: "cp-1",
-        subscriptionPlanId: "sp-1",
+        learnerProfileId: "ce-1",
+        expertProfileId: "cp-1",
+        mentorshipPlanId: "sp-1",
         pick,
       }),
     );

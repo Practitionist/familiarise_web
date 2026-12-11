@@ -1,7 +1,7 @@
 export interface ICollaboratorInfo {
   id: string;
   role: string;
-  consultantProfile: {
+  expertProfile: {
     id: string;
     /** Only a VERIFIED profile has a public expert page. */
     verificationStatus: string;

@@ -88,7 +88,7 @@ const tx = {
   systemEvent: { findFirst: async () => null },
   refund: { findFirst: async () => null },
   // No unpaid earnings yet: the hand top-up hold has nothing to freeze.
-  consultantEarnings: { findMany: async () => [] },
+  expertEarnings: { findMany: async () => [] },
   organizationEarnings: { findMany: async () => [] },
 } as never;
 
@@ -97,7 +97,7 @@ async function rejectAndRefund(args: {
   kind: "consultation" | "subscription";
   requestId: string;
   initiatedByUserId: string;
-  actor: "CONSULTANT" | "PLATFORM" | "CONSULTEE";
+  actor: "EXPERT" | "PLATFORM" | "LEARNER";
 }) {
   const plan = await stampRejectionRefundOwed(tx, args);
   return refundRejectedRequest({ ...args, plan });
@@ -150,7 +150,7 @@ describe("who is allowed to trigger a rejection refund", () => {
       kind: "consultation",
       requestId: "cons-1",
       initiatedByUserId: "consultee-1",
-      actor: "CONSULTEE",
+      actor: "LEARNER",
     });
 
     expect(result).toBeNull();
@@ -179,7 +179,7 @@ describe("refundRejectedRequest", () => {
       kind: "consultation",
       requestId: "cons-1",
       initiatedByUserId: "consultant-1",
-      actor: "CONSULTANT",
+      actor: "EXPERT",
     });
 
     // Platform default consultantInitiatedPct — the buyer did nothing wrong.
@@ -207,7 +207,7 @@ describe("refundRejectedRequest", () => {
       id: "pay-1",
       refundOwedKey: "cancel:appt-1:pay-1",
       refundOwedPaise: 40_000,
-      amount: 100_000,
+      amountPaise: 100_000,
       refunds: [],
       disputes: [],
     };
@@ -219,7 +219,7 @@ describe("refundRejectedRequest", () => {
       kind: "consultation",
       requestId: "cons-1",
       initiatedByUserId: "consultant-1",
-      actor: "CONSULTANT",
+      actor: "EXPERT",
     });
     expect(result).toMatchObject({
       amountRefundedPaise: 0,
@@ -245,11 +245,11 @@ describe("refundRejectedRequest", () => {
       kind: "subscription",
       requestId: "sub-1",
       initiatedByUserId: "consultant-1",
-      actor: "CONSULTANT",
+      actor: "EXPERT",
     });
 
     expect(mockResolveContext).toHaveBeenCalledWith(
-      { subscriptionId: "sub-1" },
+      { mentorshipId: "sub-1" },
       undefined,
       tx,
     );
@@ -262,7 +262,7 @@ describe("refundRejectedRequest", () => {
       kind: "consultation",
       requestId: "cons-1",
       initiatedByUserId: "consultant-1",
-      actor: "CONSULTANT",
+      actor: "EXPERT",
     });
 
     expect(result).toBeNull();
@@ -280,7 +280,7 @@ describe("refundRejectedRequest", () => {
       kind: "consultation",
       requestId: "cons-1",
       initiatedByUserId: "consultant-1",
-      actor: "CONSULTANT",
+      actor: "EXPERT",
     });
 
     expect(result?.refundPct).toBe(100);
@@ -291,7 +291,7 @@ describe("refundRejectedRequest", () => {
       kind: "consultation",
       requestId: "cons-1",
       initiatedByUserId: "consultant-1",
-      actor: "CONSULTANT",
+      actor: "EXPERT",
     });
     await Promise.resolve();
 
@@ -326,7 +326,7 @@ describe("refundRejectedRequest", () => {
       kind: "consultation",
       requestId: "cons-1",
       initiatedByUserId: "consultant-1",
-      actor: "CONSULTANT",
+      actor: "EXPERT",
     });
 
     expect(mockRefundBookingPayment).toHaveBeenCalledWith(
@@ -346,7 +346,7 @@ describe("refundRejectedRequest", () => {
       kind: "consultation",
       requestId: "cons-1",
       initiatedByUserId: "consultant-1",
-      actor: "CONSULTANT",
+      actor: "EXPERT",
     });
     await Promise.resolve();
 
@@ -382,7 +382,7 @@ describe("refundRejectedRequest", () => {
       kind: "consultation",
       requestId: "cons-1",
       initiatedByUserId: "consultant-1",
-      actor: "CONSULTANT",
+      actor: "EXPERT",
     });
 
     expect(mockRefundBookingPayment).toHaveBeenCalledWith(
@@ -402,7 +402,7 @@ describe("refundRejectedRequest", () => {
       kind: "consultation",
       requestId: "cons-1",
       initiatedByUserId: "consultant-1",
-      actor: "CONSULTANT",
+      actor: "EXPERT",
     });
 
     expect(result).toEqual({
@@ -421,7 +421,7 @@ describe("refundRejectedRequest", () => {
       kind: "consultation",
       requestId: "cons-1",
       initiatedByUserId: "consultant-1",
-      actor: "CONSULTANT",
+      actor: "EXPERT",
     });
 
     expect(result?.amountRefundedPaise).toBe(100_000);

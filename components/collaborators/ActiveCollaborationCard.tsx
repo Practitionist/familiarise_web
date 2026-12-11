@@ -52,7 +52,7 @@ export function ActiveCollaborationCard({
   const [eventsExpanded, setEventsExpanded] = useState(false);
 
   const plan = collab.webinarPlan ?? collab.classPlan;
-  const owner = plan?.consultantProfile ?? null;
+  const owner = plan?.expertProfile ?? null;
   // The accepted team apart from the viewer. A peer's share is never sent.
   const peers = (plan?.collaborators ?? []).filter(
     (c) => c.id !== collab.id && c.status === "ACCEPTED",
@@ -137,7 +137,7 @@ export function ActiveCollaborationCard({
             {peers.map((c) => (
               <TeamLine
                 key={c.id}
-                person={c.consultantProfile.user}
+                person={c.expertProfile.user}
                 role={formatRole(c.role)}
               />
             ))}

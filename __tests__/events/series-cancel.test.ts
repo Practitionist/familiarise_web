@@ -3,13 +3,12 @@
  */
 
 /**
- * #1780 D-5 — a host cancelling a class series refunds each seat only the
- * sessions it was not delivered (amount − unit × delivered), keyed per seat;
- * the delivered share of the fee, and so of the earnings, stays (the cascade
- * half is pinned in __tests__/payments/refund-operation.test.ts).
+ * A whole-event cancel stamps each seat's refund keyed per seat and owns every
+ * seat's marker or commits nothing; a class seat's share is pinned on real rows
+ * in __tests__/db/booking/event-release-doors.db.test.ts.
  */
 
-const KEY = "event-cancel:cls-1:pay:pay-a";
+const KEY = "event-cancel:web-1:pay:pay-a";
 const mockRefundBookingPayment = jest.fn(
   async (input: { amountPaise?: number }) => ({
     refundId: "rf",
@@ -39,7 +38,7 @@ jest.mock("../../lib/prisma", () => {
               {
                 id: "pay-a",
                 refundOwedKey: KEY,
-                refundOwedPaise: 50_000,
+                refundOwedPaise: 80_000,
                 refundOwedReason: "host cancelled",
                 refundOwedAttempts: 0,
               },
@@ -47,7 +46,7 @@ jest.mock("../../lib/prisma", () => {
           : [
               {
                 id: "pay-a",
-                amount: 80_000,
+                amountPaise: 80_000,
                 paymentIntent: "order_a",
                 refunds: [],
                 disputes: [],
@@ -68,7 +67,7 @@ jest.mock("../../lib/prisma", () => {
       findFirst: jest.fn(async () => null),
     },
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-    consultantEarnings: { findMany: jest.fn(async () => []) },
+    expertEarnings: { findMany: jest.fn(async () => []) },
     organizationEarnings: { findMany: jest.fn(async () => []) },
     appointmentParticipant: {
       findMany: jest.fn(async () => [{ userId: "u-a", paymentId: "pay-a" }]),
@@ -80,37 +79,23 @@ jest.mock("../../lib/prisma", () => {
 });
 
 import prisma from "@/lib/prisma";
-import { seriesCancelRefundPaise } from "@/lib/booking/class-series";
 import {
   refundWholeEventPayments,
   stampWholeEventRefundsOwed,
 } from "@/lib/payments/operations/event-refunds";
 
-const ledger = {
-  N: 8,
-  heldCount: 8,
-  unitPaise: BigInt(10_000),
-  deliveredHeld: 3,
-  inProgressHeld: 0,
-  remaining: [],
-  neverScheduled: 5,
-  unplaced: 0,
-};
-
-it("N = 8 with 3 delivered refunds each seat 5 units, keyed on the event and payment", async () => {
-  expect(seriesCancelRefundPaise(ledger, 80_000)).toBe(BigInt(50_000));
-  await refundWholeEventPayments("class", "cls-1", "host cancelled", null, {
-    ledgers: new Map([["pay-a", ledger]]),
+it("stamps a webinar seat its balance, keyed on the event and payment, then drives it under that key", async () => {
+  await refundWholeEventPayments("webinar", "web-1", "host cancelled", null, {
+    releasedAt: new Date(),
   });
-  // The seat is stamped owed its undelivered share, then driven under that key.
   const stamp = mockExecuteRaw.mock.calls[0] as unknown as [
     { values: unknown[] },
   ];
-  expect(stamp[0].values.slice(0, 3)).toEqual([["pay-a"], [KEY], [50_000]]);
+  expect(stamp[0].values.slice(0, 3)).toEqual([["pay-a"], [KEY], [80_000]]);
   expect(mockRefundBookingPayment).toHaveBeenCalledWith(
     expect.objectContaining({
       paymentId: "pay-a",
-      amountPaise: 50_000,
+      amountPaise: 80_000,
       dedupeKey: KEY,
     }),
   );
@@ -120,10 +105,10 @@ describe("a whole-event cancel owns every seat's refund marker or commits nothin
   const stamp = () =>
     prisma.$transaction((tx) =>
       stampWholeEventRefundsOwed(tx, {
-        kind: "class",
-        eventId: "cls-1",
+        kind: "webinar",
+        eventId: "web-1",
         reason: "host cancelled",
-        ledgers: new Map([["pay-a", ledger]]),
+        releasedAt: new Date(),
       }),
     );
 
@@ -140,7 +125,7 @@ describe("a whole-event cancel owns every seat's refund marker or commits nothin
     await expect(stamp()).rejects.toMatchObject({
       code: "REFUND_IN_PROGRESS",
       httpStatus: 409,
-      userMessage: expect.stringMatching(/class couldn't be cancelled yet/),
+      userMessage: expect.stringMatching(/webinar couldn't be cancelled yet/),
     });
   });
 
@@ -165,13 +150,13 @@ describe("a whole-event cancel owns every seat's refund marker or commits nothin
     const plans = await stamp();
     expect(plans.get("pay-a")).toMatchObject({
       kind: "owe",
-      marker: { key: KEY, amountPaise: 50_000 },
+      marker: { key: KEY, amountPaise: 80_000 },
     });
   });
 
   it("drives only its own markers after the commit", async () => {
-    await refundWholeEventPayments("class", "cls-1", "host cancelled", null, {
-      ledgers: new Map([["pay-a", ledger]]),
+    await refundWholeEventPayments("webinar", "web-1", "host cancelled", null, {
+      releasedAt: new Date(),
     });
     const db = jest.requireMock("../../lib/prisma").default as {
       payment: { findMany: jest.Mock };

@@ -21,7 +21,7 @@ export interface CalendarLinks {
 export function calendarSeatWhere(
   userId: string,
 ): Prisma.AppointmentParticipantWhereInput {
-  return { ...paidParticipant(userId), role: "CONSULTEE" };
+  return { ...paidParticipant(userId), role: "LEARNER" };
 }
 
 /**
@@ -38,7 +38,7 @@ export async function holdsCalendarSeat(
     select: {
       payment: {
         select: {
-          amount: true,
+          amountPaise: true,
           paymentIntent: true,
           refunds: {
             select: { amountPaise: true, status: true, metadata: true },

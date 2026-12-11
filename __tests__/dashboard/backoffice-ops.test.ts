@@ -142,9 +142,9 @@ describe("deriveCreditState", () => {
   ): ReferralCreditItem => ({
     id: "rc_1",
     userId: "u_1",
-    amount: 30000,
-    usedAmount: 0,
-    remainingAmount: 30000,
+    amountPaise: 30000,
+    usedAmountPaise: 0,
+    remainingAmountPaise: 30000,
     currency: "INR",
     source: "REFERRAL_BONUS",
     state: "VESTED",
@@ -196,14 +196,18 @@ describe("deriveCreditState", () => {
       tone: "critical",
     });
     expect(
-      deriveCreditState(makeCredit({ state: "VESTED", remainingAmount: 0 })),
+      deriveCreditState(
+        makeCredit({ state: "VESTED", remainingAmountPaise: 0 }),
+      ),
     ).toEqual({
       label: "Used up",
       status: "EXHAUSTED",
       tone: "neutral",
     });
     expect(
-      deriveCreditState(makeCredit({ state: "VESTED", remainingAmount: -100 })),
+      deriveCreditState(
+        makeCredit({ state: "VESTED", remainingAmountPaise: -100 }),
+      ),
     ).toEqual({
       label: "Used up",
       status: "EXHAUSTED",
@@ -213,7 +217,7 @@ describe("deriveCreditState", () => {
       deriveCreditState(
         makeCredit({
           state: "VESTED",
-          remainingAmount: 30000,
+          remainingAmountPaise: 30000,
           expiresAt: "2020-01-01T00:00:00.000Z",
         }),
       ),

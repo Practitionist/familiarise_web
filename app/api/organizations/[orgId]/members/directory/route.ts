@@ -58,6 +58,7 @@ export async function GET(
       select: {
         id: true,
         role: true,
+        persona: true,
         user: { select: { name: true, image: true } },
       },
       orderBy: { user: { name: "asc" } },
@@ -70,6 +71,7 @@ export async function GET(
     data: rows.map((r) => ({
       id: r.id,
       role: r.role,
+      persona: r.persona,
       name: r.user.name,
       image: r.user.image,
     })),

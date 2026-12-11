@@ -7,6 +7,7 @@ import {
 } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * #1775 B-9 — approving a REQUEST-mode booking is one decision with two
@@ -27,40 +28,40 @@ export const SETTLED_CONSULTATION: Prisma.ConsultationWhereInput = {
   OR: [
     {
       appointment: {
-        payment: {
+        payments: {
           some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
         },
       },
     },
     // Free at the price agreed at request; an older row reads the plan.
     { agreedPricePaise: 0 },
-    { agreedPricePaise: null, consultationPlan: { price: 0 } },
+    { agreedPricePaise: null, consultationPlan: { pricePaise: 0 } },
   ],
 };
 export const UNPAID_CONSULTATION = {
   appointment: {
-    payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+    payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
   },
 } as const;
-export const SETTLED_SUBSCRIPTION: Prisma.SubscriptionWhereInput = {
+export const SETTLED_SUBSCRIPTION: Prisma.MentorshipWhereInput = {
   OR: [
     {
       appointment: {
-        payment: {
+        payments: {
           some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
         },
       },
     },
-    { subscriptionPlan: { price: 0 } },
+    { mentorshipPlan: { pricePaise: 0 } },
   ],
 };
 // #1554 — a subscription may have no wrapper yet; then nothing is paid.
-export const UNPAID_SUBSCRIPTION: { OR: Prisma.SubscriptionWhereInput[] } = {
+export const UNPAID_SUBSCRIPTION: { OR: Prisma.MentorshipWhereInput[] } = {
   OR: [
     { appointment: null },
     {
       appointment: {
-        payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+        payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
       },
     },
   ],
@@ -130,7 +131,7 @@ const MINT_PLAN_SELECT = {
   select: {
     id: true,
     title: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 
@@ -277,7 +278,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
         id: row.id,
         consulteeUserId: row.requestedBy.user.id,
         consulteeName: row.requestedBy.user.name,
-        consultantName: plan.consultantProfile.user.name,
+        consultantName: plan.expertProfile.user.name,
         planTitle: plan.title,
         organizationId: row.appointment?.organizationId ?? null,
         startsAt: slot?.startsAt ?? null,
@@ -299,7 +300,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
   if (!paymentUrl) return { status: "not_delivered" };
 
   const { expiresAt } = paymentResult;
-  const consultantName = plan.consultantProfile.user.name || "Consultant";
+  const consultantName = plan.expertProfile.user.name || "Consultant";
   await Promise.all([
     notifyPaymentLink(
       row.requestedBy.user.id,
@@ -310,8 +311,8 @@ export async function mintApprovalPaymentAfterCommit(args: {
         ),
         paymentId: paymentResult.paymentId,
         appointmentId: row.appointment?.id ?? row.id,
-        amount: paymentResult.amount,
-        currency: paymentResult.currency,
+        amount: paymentResult.amountPaise,
+        currency: SETTLEMENT_CURRENCY,
         consultantName,
         appointmentType: "CONSULTATION",
         planTitle: plan.title,
@@ -333,8 +334,8 @@ export async function mintApprovalPaymentAfterCommit(args: {
         name: row.requestedBy.user.name || "User",
         consultantName,
         appointmentType: args.kind,
-        amount: paymentResult.amount,
-        currency: paymentResult.currency,
+        amount: paymentResult.amountPaise,
+        currency: SETTLEMENT_CURRENCY,
         paymentUrl,
         expiresAt,
         paymentId: paymentResult.paymentId,
@@ -354,8 +355,8 @@ export async function mintApprovalPaymentAfterCommit(args: {
   return {
     status: "minted",
     paymentUrl,
-    paymentAmount: paymentResult.amount,
-    paymentCurrency: paymentResult.currency,
+    paymentAmount: paymentResult.amountPaise,
+    paymentCurrency: SETTLEMENT_CURRENCY,
     payExpiresAt: expiresAt,
   };
 }

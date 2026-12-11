@@ -47,7 +47,7 @@ export function securityEventSubject(event: SecurityEvent): string {
     case "two-factor-locked":
       return "Two-factor sign-in is locked on your Familiarise account";
     case "payout-account-changed":
-      return "Your payout bank account was changed";
+      return "Your payout account details were added or changed";
   }
 }
 
@@ -102,7 +102,7 @@ function eventLines(
       ];
     case "payout-account-changed":
       return [
-        "Your payout bank account was changed. If this wasn't you, freeze payouts.",
+        `Your payout account details were added or changed on ${when}. If this wasn't you, freeze payouts.`,
       ];
   }
 }

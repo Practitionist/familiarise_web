@@ -3,6 +3,7 @@
 import { useCallback, useMemo } from "react";
 import type { ActiveFilter } from "../components/FilterChips";
 import type { ProgramFilters, TopicWithCount } from "@/lib/explore/programs";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
 /**
  * Structured chip key. Replaces the old `topic-${id}` string encoding so
@@ -52,9 +53,6 @@ interface UseProgramFilterChipsArgs {
   topics: TopicWithCount[];
   selectedLevel: string;
   searchTerm: string;
-  /** `useCurrency().formatPrice` takes paise (smallest currency unit) —
-   *  it divides by 100 internally for display. */
-  formatPrice: (amountInPaise: number) => string;
   updateFilters: (partial: Partial<ProgramFilters>) => void;
   setSelectedLevel: (level: string) => void;
   /** Reset both the debounced searchTerm and the input-controlled value. */
@@ -73,7 +71,6 @@ export function useProgramFilterChips({
   topics,
   selectedLevel,
   searchTerm,
-  formatPrice,
   updateFilters,
   setSelectedLevel,
   clearSearch,
@@ -110,8 +107,8 @@ export function useProgramFilterChips({
         min === 0 && max === 0
           ? "Free"
           : max === undefined
-            ? `${formatPrice(min)}+`
-            : `${formatPrice(min)} - ${formatPrice(max)}`;
+            ? `${formatCurrencyAmountDroppingZeroFraction(min, "INR")}+`
+            : `${formatCurrencyAmountDroppingZeroFraction(min, "INR")} - ${formatCurrencyAmountDroppingZeroFraction(max, "INR")}`;
       out.push({
         key: encodeChipKey({ kind: "price" }),
         label: "Price",
@@ -136,7 +133,7 @@ export function useProgramFilterChips({
     }
 
     return out;
-  }, [filters, topics, selectedLevel, searchTerm, formatPrice]);
+  }, [filters, topics, selectedLevel, searchTerm]);
 
   const removeChip = useCallback(
     (encodedKey: string) => {

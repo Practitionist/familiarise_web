@@ -66,20 +66,20 @@ async function seedEndedPlan() {
   const org = await prisma.organization.create({
     data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
   });
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Weekly mentoring",
-      price: BigInt(PRICE),
+      pricePaise: BigInt(PRICE),
       totalSessions: 4,
       sessionsPerWeek: 1,
       durationInMonths: 1,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
-  const subscription = await prisma.subscription.create({
+  const subscription = await prisma.mentorship.create({
     data: {
-      subscriptionPlanId: plan.id,
-      requestedById: buyer.consulteeProfileId,
+      mentorshipPlanId: plan.id,
+      requestedById: buyer.learnerProfileId,
       status: "APPROVED",
       bookingSource: "DIRECT_CHECKOUT",
       sessionsTotal: 4,
@@ -90,7 +90,7 @@ async function seedEndedPlan() {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", subscriptionId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
   });
   const shapes = ["COMPLETED", "COMPLETED", "VOIDED", "COMPLETED"] as const;
   for (const [i, shape] of shapes.entries()) {
@@ -102,7 +102,7 @@ async function seedEndedPlan() {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: shape,
         ...(shape === "COMPLETED" && { completedAt: startsAt }),
         ...(shape === "VOIDED" && { voidedAt: startsAt }),
@@ -111,9 +111,9 @@ async function seedEndedPlan() {
   }
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(PRICE),
-      originalAmount: BigInt(PRICE),
-      paymentMethod: "card",
+      amountPaise: BigInt(PRICE),
+      originalAmountPaise: BigInt(PRICE),
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -124,16 +124,16 @@ async function seedEndedPlan() {
       expiresAt: null,
     },
   });
-  const consultantEarning = await prisma.consultantEarnings.create({
+  const consultantEarning = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(PRICE),
+      grossAmountPaise: BigInt(PRICE),
       platformFeePaise: BigInt(20_000),
-      consultantSharePaise: BigInt(70_000),
+      expertSharePaise: BigInt(70_000),
       cycleOrdinal: 0,
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   const orgEarning = await prisma.organizationEarnings.create({
@@ -143,13 +143,13 @@ async function seedEndedPlan() {
       grossAmountPaise: BigInt(PRICE),
       platformFeePaise: BigInt(20_000),
       orgSharePaise: BigInt(10_000),
-      consultantSharePaise: BigInt(70_000),
+      expertSharePaise: BigInt(70_000),
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   return {
-    subscriptionId: subscription.id,
+    mentorshipId: subscription.id,
     paymentId: payment.id,
     consultantEarningId: consultantEarning.id,
     orgEarningId: orgEarning.id,
@@ -160,13 +160,13 @@ type Seeded = Awaited<ReturnType<typeof seedEndedPlan>>;
 
 const statuses = async (s: Seeded) => {
   const [consultant, org] = [
-    await prisma.consultantEarnings.findUniqueOrThrow({
+    await prisma.expertEarnings.findUniqueOrThrow({
       where: { id: s.consultantEarningId },
-      select: { status: true, holdUntil: true },
+      select: { status: true, holdUntilAt: true },
     }),
     await prisma.organizationEarnings.findUniqueOrThrow({
       where: { id: s.orgEarningId },
-      select: { status: true, holdUntil: true },
+      select: { status: true, holdUntilAt: true },
     }),
   ];
   return { consultant, org };
@@ -182,22 +182,22 @@ async function settleWithFailingGatewayAndLetHoldsLapse(s: Seeded) {
     select: { refundOwedKey: true, refundOwedAttempts: true },
   });
   expect(payment).toEqual({
-    refundOwedKey: planEndRefundKey(s.subscriptionId, s.paymentId),
+    refundOwedKey: planEndRefundKey(s.mentorshipId, s.paymentId),
     refundOwedAttempts: 1,
   });
   const stamped = await statuses(s);
-  expect(stamped.consultant.holdUntil).not.toBeNull();
-  expect(stamped.org.holdUntil).not.toBeNull();
+  expect(stamped.consultant.holdUntilAt).not.toBeNull();
+  expect(stamped.org.holdUntilAt).not.toBeNull();
 
   // The 168 h subscription hold has passed.
   const lapsed = new Date(Date.now() - HOUR_MS);
-  await prisma.consultantEarnings.update({
+  await prisma.expertEarnings.update({
     where: { id: s.consultantEarningId },
-    data: { holdUntil: lapsed },
+    data: { holdUntilAt: lapsed },
   });
   await prisma.organizationEarnings.update({
     where: { id: s.orgEarningId },
-    data: { holdUntil: lapsed },
+    data: { holdUntilAt: lapsed },
   });
 }
 
@@ -306,7 +306,7 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
     const s = await seedEndedPlan();
     await settleWithFailingGatewayAndLetHoldsLapse(s);
     expect(await redrive(s.paymentId)).toMatchObject({ kind: "failed" });
-    const key = planEndRefundKey(s.subscriptionId, s.paymentId);
+    const key = planEndRefundKey(s.mentorshipId, s.paymentId);
 
     // The last attempt's gateway call times out: its reservation stays PENDING.
     const reservation = nextDriveTimesOut(key);
@@ -358,7 +358,7 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
   it("a hand refund after the owed refund went out is refused, and the stale marker clears so the earnings release", async () => {
     const s = await seedEndedPlan();
     await settleWithFailingGatewayAndLetHoldsLapse(s);
-    const key = planEndRefundKey(s.subscriptionId, s.paymentId);
+    const key = planEndRefundKey(s.mentorshipId, s.paymentId);
     // A spent marker whose own refund in fact succeeded and has been applied.
     await prisma.refund.create({
       data: {
@@ -400,7 +400,7 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
   it("three ambiguous answers that reconcile fails spend the marker and list it for a human", async () => {
     const s = await seedEndedPlan();
     await settleWithFailingGatewayAndLetHoldsLapse(s);
-    const key = planEndRefundKey(s.subscriptionId, s.paymentId);
+    const key = planEndRefundKey(s.mentorshipId, s.paymentId);
     // The settlement's failed drive spent one attempt; start the loop from zero.
     await prisma.payment.update({
       where: { id: s.paymentId },
@@ -450,7 +450,7 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
   it("a refund under another key leaves the marker, and the earnings stay held", async () => {
     const s = await seedEndedPlan();
     await settleWithFailingGatewayAndLetHoldsLapse(s);
-    const key = planEndRefundKey(s.subscriptionId, s.paymentId);
+    const key = planEndRefundKey(s.mentorshipId, s.paymentId);
     const other = await prisma.refund.create({
       data: {
         paymentId: s.paymentId,

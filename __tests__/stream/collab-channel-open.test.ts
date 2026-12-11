@@ -51,7 +51,7 @@ const plan = (status: string) => ({
   id: "plan-1",
   organizationId: "org-1",
   organization: { status },
-  consultantProfile: { userId: "host-user" },
+  expertProfile: { userId: "host-user" },
   collaborators: [],
 });
 
@@ -100,8 +100,8 @@ describe("collaborator channel open", () => {
   it("re-checks a collaborator after the add: an ended one is refused, an unread one is not vouched for", async () => {
     mockWebinarPlanFindUnique.mockResolvedValue({
       ...plan("ACTIVE"),
-      consultantProfile: { userId: "owner-user" },
-      collaborators: [{ consultantProfile: { userId: "host-user" } }],
+      expertProfile: { userId: "owner-user" },
+      collaborators: [{ expertProfile: { userId: "host-user" } }],
     });
     mockCreateCollaboratorChannel.mockResolvedValue(openChannel);
     mockFence.mockResolvedValueOnce({ verified: true, lost: true });

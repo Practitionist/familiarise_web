@@ -1,20 +1,19 @@
 import * as Sentry from "@sentry/nextjs";
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth-server";
 import { refusalJson } from "@/lib/errors/refusal-json";
 import { resolveCheckoutTaxContext } from "@/lib/payments/tax/checkout-context";
 import { getUserCredits } from "@/lib/referrals/service";
 import { applyRateLimit, checkoutContextLimiter } from "@/lib/rate-limit";
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   const session = await getSession();
 
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // #1583 E-P1-06 — the context read resolves the buyer's tax profile and
-  // country per call; its own bucket, see checkoutContextLimiter for why.
+  // The read resolves the buyer's tax profile per call; see checkoutContextLimiter for its own bucket.
   const rl = await applyRateLimit(checkoutContextLimiter, session.user.id);
   if (rl) return rl;
 
@@ -25,10 +24,7 @@ export async function GET(req: NextRequest) {
     // checkout UI's "failed fetch must not read as no credits" contract. The
     // standalone /api/referrals/credits/available route stays as fallback.
     const [taxContext, credits] = await Promise.all([
-      resolveCheckoutTaxContext({
-        userId: session.user.id,
-        headers: req.headers,
-      }),
+      resolveCheckoutTaxContext({ userId: session.user.id }),
       getUserCredits(session.user.id)
         .then(({ totalAvailable }) => totalAvailable as number | null)
         .catch((creditsError) => {

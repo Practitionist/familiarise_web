@@ -1,6 +1,6 @@
 ---
 name: growth
-description: Work on this repo's growth subsystem — the newsletter (NewsletterSubscriber, double opt-in, the MARKETING_COMMS consent ledger, signed links, segmented broadcasts), announcements, the appointment waitlist ("Notify me", AppointmentWaitlist), slot backup interest (WindowBackupInterest), the shared interest lifecycle, and referrals (fraud controls, the review hold, the chargeback void). Use when the user says "newsletter", "broadcast", "waitlist", "notify me", "backup interest", "referral", "invite and earn", "announcement", "marketing consent", "growth", or is touching lib/newsletter/, lib/auth/link-signing.ts, lib/booking/event-waitlist.ts, lib/booking/backup-interest.ts, lib/booking/interest/, lib/referrals/, app/api/newsletter/, app/api/admin/newsletter/ or app/api/admin/referrals/.
+description: Work on this repo's growth subsystem — the newsletter (NewsletterMailingListMember, double opt-in, the MARKETING_COMMS consent ledger, signed links, segmented broadcasts), announcements, the appointment waitlist ("Notify me", AppointmentWaitlist), slot backup interest (WindowBackupInterest), the shared interest lifecycle, and referrals (fraud controls, the review hold, the chargeback void). Use when the user says "newsletter", "broadcast", "waitlist", "notify me", "backup interest", "referral", "invite and earn", "announcement", "marketing consent", "growth", or is touching lib/newsletter/, lib/auth/link-signing.ts, lib/booking/event-waitlist.ts, lib/booking/backup-interest.ts, lib/booking/interest/, lib/referrals/, app/api/newsletter/, app/api/admin/newsletter/ or app/api/admin/referrals/.
 ---
 
 # Growth
@@ -11,11 +11,11 @@ Terse rules for agents. The human explanation is in `docs/growth/` (start at `do
 
 Use one word per concept in code, copy and docs.
 
-| Concept                                 | Term                                               | Model                  |
-| --------------------------------------- | -------------------------------------------------- | ---------------------- |
-| The email list for product news         | newsletter subscribers                             | `NewsletterSubscriber` |
-| A learner queued for a sold-out event   | appointment waitlist (the button says "Notify me") | `AppointmentWaitlist`  |
-| A learner waiting for a held 1:1 window | slot backup interest                               | `WindowBackupInterest` |
+| Concept                                 | Term                                               | Model                         |
+| --------------------------------------- | -------------------------------------------------- | ----------------------------- |
+| The email list for product news         | newsletter mailing-list members                    | `NewsletterMailingListMember` |
+| A learner queued for a sold-out event   | appointment waitlist (the button says "Notify me") | `AppointmentWaitlist`         |
+| A learner waiting for a held 1:1 window | slot backup interest                               | `WindowBackupInterest`        |
 
 Never write "waitlist" for the newsletter. Never reintroduce `/api/waitlist/*`, `WAITLIST_*`, `EVENT_SOLD_OUT` or `WAITLIST_HMAC_SECRET`.
 
@@ -93,7 +93,7 @@ rg -n "waitlist" app/api lib emails            # must show only the appointment 
 rg -n "WAITLIST_HMAC_SECRET" .                 # must find nothing outside the decision record and deprecated sections
 ```
 
-The owner runs the schema rename and `npm run db:sidecars` (which recreates the `demand` view); never run them. Docs: `.claude/skills/documentation/SKILL.md`.
+A schema rename, and the `demand` view it touches, ship as one migration that `db-migrate.yml` applies with the owner's approval; never apply either by hand. Docs: `.claude/skills/documentation/SKILL.md`.
 
 ## Related skills
 

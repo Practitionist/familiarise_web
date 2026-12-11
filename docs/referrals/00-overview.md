@@ -103,7 +103,7 @@ The first version of the referral system paid a flat ₹500 to the referrer and 
 
 Leftovers from that version that engineers may still meet and may delete when touched:
 
-- The `referrerReward` and `refereeReward` columns on `ReferralCode`. Nothing reads or writes them, and they are dropped in a later expand-and-contract step.
-- The `QUALIFIED`, `REWARDED` and `FRAUDULENT` values of `ReferralStatus`, and `Referral.organizationId`. No code path writes them; the status values are dropped in the same later step.
+- The `referrerReward` and `refereeReward` columns on `ReferralCode`. Nothing read or wrote them, and the schema no longer has them.
+- The `QUALIFIED`, `REWARDED` and `FRAUDULENT` values of `ReferralStatus`, which no code path wrote and the schema no longer has, and `Referral.organizationId`.
 - The `REFEREE_BONUS` credit source. The referee now receives a discount on the invoice and no credit row.
-- The `processQualifyingAction` function and the daily `scripts/referrals/expire-credits.ts` job. Both are gone. The cron reference in `docs/maintenance/04-cron-jobs-reference.md` still lists an `expire-credits` row that no longer matches the registry.
+- The `processQualifyingAction` function and the daily `scripts/referrals/expire-credits.ts` job. Both are gone. The cron reference in `docs/jobs/01-cron-jobs-reference.md` still lists an `expire-credits` row that no longer matches the registry.

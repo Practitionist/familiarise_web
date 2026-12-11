@@ -17,7 +17,7 @@ function db(counts: Partial<Record<string, number>>) {
   });
   return {
     consultation: count("consultation"),
-    subscription: count("subscription"),
+    mentorship: count("subscription"),
     webinar: count("webinar"),
     class: count("class"),
     trial: count("trial"),
@@ -61,7 +61,7 @@ describe("checkActiveAppointments", () => {
       .trial.count;
     expect(trialCount).toHaveBeenCalledWith({
       where: {
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         status: { in: ["SCHEDULED", "AWAITING_PAYMENT"] },
       },
     });

@@ -89,7 +89,7 @@ function seat(
 ) {
   return {
     id: "pay-seat",
-    amount: 50_000,
+    amountPaise: 50_000,
     currency: "INR",
     organizationId: null,
     paymentIntent,

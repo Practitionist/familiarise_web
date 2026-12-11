@@ -134,6 +134,7 @@ const mockTx = {
     mockOwner.erased ? [] : [{ id: "u1" }],
   ),
   user: { updateMany: (args: never) => mockUserUpdateMany(args) },
+  digitalProduct: { updateMany: jest.fn(async () => ({ count: 1 })) },
   orgBrandingProfile: { updateMany: jest.fn(async () => ({ count: 1 })) },
   orgAuditLog: { create: jest.fn(async () => ({})) },
 };
@@ -149,13 +150,12 @@ jest.mock("@/lib/prisma", () => ({
         "coverImagePath" in args.select
           ? { coverImagePath: null }
           : {
-              consultantProfileId: "cp1",
+              expertProfileId: "cp1",
               slug: "guide",
               status: "PUBLISHED",
               takenDownAt: null,
             },
       ),
-      updateMany: jest.fn(async () => ({ count: 1 })),
     },
     orgBrandingProfile: {
       findUnique: jest.fn(async () => null),
@@ -186,6 +186,12 @@ import {
 } from "@/lib/storage/image-upload";
 
 const avatar: ImageOwner = { target: "AVATAR", userId: "u1" };
+const productCover: ImageOwner = {
+  target: "PLAN_COVER",
+  planType: "digital-products",
+  planId: "dp1",
+  userId: "u1",
+};
 const KEY = "11111111-2222-4333-8444-555555555555";
 const path = (ext = "png") => `avatars/u1/${KEY}.${ext}`;
 const staged = (p = path()) => `profile-images/${p}`;
@@ -292,8 +298,7 @@ describe("the upload-staging bucket", () => {
 
   it("refuses an image over its target's cap though under the bucket's, at grant and at commit", async () => {
     const cover: ImageOwner = {
-      target: "PLAN_COVER",
-      planType: "digital-products",
+      ...productCover,
       planId: "p1",
     };
     const size = IMAGE_TARGET_POLICY.PLAN_COVER.maxBytes + 1024 * 1024;
@@ -355,7 +360,7 @@ describe("createImageUpload", () => {
       "the consultant cover",
       {
         target: "CONSULTANT_COVER",
-        consultantProfileId: "cp1",
+        expertProfileId: "cp1",
         userId: "u1",
       } as ImageOwner,
       `profile-media/covers/cp1/${KEY}.png`,
@@ -737,7 +742,7 @@ describe("commitImageUpload", () => {
   it("purges a published product's pages after its cover changes", async () => {
     stored(PNG);
     const result = await commitImageUpload(
-      { target: "PLAN_COVER", planType: "digital-products", planId: "dp1" },
+      productCover,
       `digital-products/dp1/${KEY}.png`,
     );
     expect(result).toMatchObject({ ok: true });
@@ -745,6 +750,27 @@ describe("commitImageUpload", () => {
       expect.objectContaining({ slug: "guide" }),
     );
   });
+
+  it.each([
+    ["before the commit began", "erasedAtStart"],
+    ["while the commit was in flight", "erased"],
+  ] as const)(
+    "saves no cover for an expert erased %s, and leaves no public copy",
+    async (_when, state) => {
+      stored(PNG);
+      mockOwner[state] = true;
+      expect(
+        await commitImageUpload(
+          productCover,
+          `digital-products/dp1/${KEY}.png`,
+        ),
+      ).toEqual({ ok: false, code: "FORBIDDEN" });
+      expect(mockTx.digitalProduct.updateMany).not.toHaveBeenCalled();
+      expect(
+        [...published].filter((o) => o.startsWith("plan-images/")),
+      ).toEqual([]);
+    },
+  );
 
   it("writes an org logo with its audit row in one transaction", async () => {
     stored(PNG);

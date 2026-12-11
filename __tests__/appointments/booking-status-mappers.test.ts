@@ -18,7 +18,7 @@ const payment = {
   id: "pay-1",
   paymentStatus: "PENDING",
   expiresAt: inFifteen,
-  amount: 50_000,
+  amountPaise: 50_000,
   currency: "INR",
   refunds: [],
 };
@@ -34,7 +34,7 @@ const occurrence = {
 };
 const plan = {
   title: "Strategy call",
-  consultantProfile: {
+  expertProfile: {
     id: "cp-1",
     user: { id: "u-e", name: "Hannah", image: null },
   },
@@ -60,7 +60,7 @@ describe("a pay-first hold reads the same word on every surface", () => {
             source: "DIRECT_CHECKOUT",
             payDeadline: inFifteen,
           },
-          "CONSULTEE",
+          "LEARNER",
         ).label,
     ],
     [
@@ -75,7 +75,7 @@ describe("a pay-first hold reads the same word on every surface", () => {
                   id: "appt-1",
                   organizationId: null,
                   occurrences: [occurrence],
-                  payment: [payment],
+                  payments: [payment],
                 },
               },
             ],
@@ -97,7 +97,7 @@ describe("a pay-first hold reads the same word on every surface", () => {
                 appointmentType: "CONSULTATION",
                 organizationId: null,
                 occurrences: [occurrence],
-                payment: [payment],
+                payments: [payment],
                 consultation,
               },
             ],
@@ -132,7 +132,7 @@ describe("a released seat names what happened", () => {
         seatStatus: "CANCELLED",
         seatReleasedAt: new Date("2026-11-13T10:00:00Z"),
       },
-      "CONSULTEE",
+      "LEARNER",
       { zone: "UTC" },
     ).line;
 

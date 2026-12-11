@@ -65,7 +65,7 @@ export async function platformCancelCharges(
     where: { id: appointmentId },
     select: {
       consultationId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       webinarId: true,
       classId: true,
     },
@@ -75,7 +75,7 @@ export async function platformCancelCharges(
   if (appointment.webinarId || appointment.classId) {
     const payments = await prisma.payment.findMany({
       where: { appointmentId, paymentStatus: "SUCCEEDED", deletedAt: null },
-      select: { id: true, amount: true, ...REFUNDABLE_BALANCE_SELECT },
+      select: { id: true, amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
     });
     const committed = await committedSupportPaiseByPayment(
       prisma,
@@ -83,14 +83,14 @@ export async function platformCancelCharges(
     );
     return payments.map((payment) => ({
       paymentId: payment.id,
-      newPaise: refundableBalancePaise(Number(payment.amount), payment),
+      newPaise: refundableBalancePaise(Number(payment.amountPaise), payment),
       priorPaise: committed.get(payment.id) ?? 0,
     }));
   }
   const ctx = await resolveBookingRefundContext({
     appointmentId,
     consultationId: appointment.consultationId,
-    subscriptionId: appointment.subscriptionId,
+    mentorshipId: appointment.mentorshipId,
   });
   if (!ctx.paidPayment) return [];
   const committed = await committedSupportPaiseByPayment(prisma, [

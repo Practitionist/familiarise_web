@@ -26,12 +26,13 @@ function message(to: string) {
 function queuedEmail(data: {
   recipient: string;
   status: "PENDING" | "RETRY" | "SENT" | "DEAD_LETTER";
+  nextRetryAt?: Date;
   deliveryUserId?: string;
   lastError?: string;
   entityRef?: string;
   replyTo?: string;
 }) {
-  return prisma.failedEmail.create({
+  return prisma.emailOutbox.create({
     data: {
       subject: `For ${data.recipient}`,
       htmlBody: `<p>${data.recipient}</p>`,
@@ -48,7 +49,7 @@ function queuedBatch(
   firstAttemptAt: Date | null = null,
   status: "PENDING" | "SENT" | "DEAD_LETTER" = "PENDING",
 ) {
-  return prisma.failedEmailBatch.create({
+  return prisma.emailBatchOutbox.create({
     data: {
       idempotencyKey: `DB_TIER_TEST/${randomUUID()}`,
       emailType: "NEWSLETTER_BROADCAST",
@@ -66,7 +67,7 @@ describe("erasure mailing footprint", () => {
     const email = `${userId}@db-tier.example.invalid`;
     const other = `${randomUUID()}@db-tier.example.invalid`;
 
-    await prisma.newsletterSubscriber.createMany({
+    await prisma.newsletterMailingListMember.createMany({
       data: [
         { email: `linked-${userId}@db-tier.example.invalid`, userId },
         { email, status: "SUBSCRIBED" },
@@ -84,6 +85,7 @@ describe("erasure mailing footprint", () => {
     const byAddress = await queuedEmail({
       recipient: email.toUpperCase(),
       status: "RETRY",
+      nextRetryAt: new Date(),
     });
     const sent = await queuedEmail({
       recipient: email,
@@ -127,13 +129,13 @@ describe("erasure mailing footprint", () => {
       settledBatchesScrubbed: 2,
     });
     expect(
-      await prisma.newsletterSubscriber.findMany({
+      await prisma.newsletterMailingListMember.findMany({
         where: { OR: [{ userId }, { email }, { email: other }] },
         select: { email: true },
       }),
     ).toEqual([{ email: other }]);
 
-    const emails = await prisma.failedEmail.findMany({
+    const emails = await prisma.emailOutbox.findMany({
       where: {
         id: {
           in: [
@@ -196,7 +198,7 @@ describe("erasure mailing footprint", () => {
       htmlBody: `<p>${other}</p>`,
     });
 
-    const batches = await prisma.failedEmailBatch.findMany({
+    const batches = await prisma.emailBatchOutbox.findMany({
       where: {
         id: {
           in: [unseen.id, seen.id, onlyUser.id, sentBatch.id, deadBatch.id],

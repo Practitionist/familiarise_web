@@ -38,7 +38,7 @@ export class SubscriptionService {
     try {
       const params = new URLSearchParams({
         title,
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
       });
       if (excludeId) {
         params.append("excludeId", excludeId);
@@ -125,9 +125,8 @@ export class SubscriptionService {
         durationInWeeks: plan.durationInWeeks ?? null,
         sessionDurationInHours: plan.sessionDurationInHours,
         sessionsPerWeek: plan.sessionsPerWeek,
-        // The form edits rupees; the DB stores paise (#780 money model).
-        price: priceToPaise(plan.price),
-        priceCurrency: plan.priceCurrency,
+        // The form edits rupees; the API takes paise.
+        pricePaise: priceToPaise(plan.price),
         emailSupport: plan.emailSupport,
         language: plan.language,
         level: plan.level,
@@ -137,14 +136,14 @@ export class SubscriptionService {
         topics: plan.topics ?? [],
         trialEnabled: plan.trialEnabled ?? false,
         trialDurationMinutes: plan.trialDurationMinutes ?? 30,
-        // Edited in rupees like `price` (#1527); stored in paise.
-        trialPriceInPaise: priceToPaise(plan.trialPriceInPaise),
-        subscriptionContents: plan.subscriptionContents ?? [],
+        // Edited in rupees like `price`; sent in paise.
+        trialPricePaise: priceToPaise(plan.trialPrice),
+        mentorshipContents: plan.mentorshipContents ?? [],
         ...positioningPayload(plan),
         ...recordingPayload(plan),
         // #1527 Q4 — absent keeps the stored status (PUBLISHED on create).
         ...(plan.status ? { status: plan.status } : {}),
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
         ...(isUpdate && plan.id ? { id: plan.id } : {}),
       };
 

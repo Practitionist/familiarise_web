@@ -121,23 +121,23 @@ function verdict(id: string, overrides: Row = {}, meeting: Row = {}): Row {
     outcomeConfirmedAt: null,
     meeting: {
       endedAt: at(62),
-      endedReason: "session_timeout",
+      endedReason: "SESSION_TIMEOUT",
       attendanceSettledAt: hoursAgo(51),
       attendanceCorroboratedSessionIds: [],
       presences: [{ userId: "hannah", joinedAt: at(0), leftAt: at(60) }],
       ...meeting,
     },
     appointment: {
-      subscriptionId: null,
+      mentorshipId: null,
       participants: [{ userId: "priya", createdAt: at(-600) }],
       organizationId: null,
       consultation: {
         consultationPlan: {
-          consultantProfileId: "cp-hannah",
-          consultantProfile: { userId: "hannah" },
+          expertProfileId: "cp-hannah",
+          expertProfile: { userId: "hannah" },
         },
       },
-      subscription: null,
+      mentorship: null,
       trial: null,
       webinar: null,
       class: null,
@@ -180,7 +180,7 @@ describe("the predicates", () => {
     ).toBe(false);
     expect(
       matchesWhere(
-        { ...open, appointment: { subscriptionId: "sub-1" } },
+        { ...open, appointment: { mentorshipId: "sub-1" } },
         UNCONFIRMED_LEARNER_ABSENT,
       ),
     ).toBe(true);
@@ -208,17 +208,17 @@ describe("who may report on each side", () => {
       status: endedAt ? ("REMOVED" as const) : ("ACCEPTED" as const),
       acceptedAt,
       endedAt,
-      consultantProfile: { userId, deletedAt: null },
+      expertProfile: { userId, deletedAt: null },
     });
     const parties = reportParties(
       {
         consultation: null,
-        subscription: null,
+        mentorship: null,
         trial: null,
         webinar: null,
         class: {
           classPlan: {
-            consultantProfile: { userId: "hannah" },
+            expertProfile: { userId: "hannah" },
             collaborators: [
               period("cohost-then", at(-600), at(600)),
               period("priya", at(600), null),
@@ -244,11 +244,11 @@ describe("which learner seats count for a session", () => {
     ...participants: (ReturnType<typeof seatTimes> & { userId: string })[]
   ) => ({
     consultation: null,
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar: null,
     class: {
-      classPlan: { consultantProfile: { userId: "hannah" }, collaborators: [] },
+      classPlan: { expertProfile: { userId: "hannah" }, collaborators: [] },
     },
     participants,
   });
@@ -299,7 +299,7 @@ describe("the window-close pass", () => {
         status: "ACCEPTED",
         acceptedAt: at(600),
         endedAt: null,
-        consultantProfile: { userId: "priya", deletedAt: null },
+        expertProfile: { userId: "priya", deletedAt: null },
       },
     ];
     occurrences.rows.push(
@@ -309,15 +309,15 @@ describe("the window-close pass", () => {
           completionStatus: "VOIDED",
           outcome: "HOST_ABSENT",
           appointment: {
-            subscriptionId: null,
+            mentorshipId: null,
             participants: [{ userId: "priya", createdAt: at(-600) }],
             consultation: null,
-            subscription: null,
+            mentorship: null,
             trial: null,
             webinar: null,
             class: {
               classPlan: {
-                consultantProfile: { userId: "hannah" },
+                expertProfile: { userId: "hannah" },
                 collaborators,
               },
             },
@@ -430,7 +430,7 @@ describe("the window-close pass", () => {
         appointmentParticipations: [
           {
             appointmentId: "apt-removed",
-            role: "CONSULTEE",
+            role: "LEARNER",
             status: "CANCELLED",
             createdAt: at(-600),
           },
@@ -630,7 +630,7 @@ function seatTimes(createdAt: Date, holdStartedAt: Date | null = null) {
 /** A requester's live learner seat on the booking, as the confirmation CAS reads it. */
 const seatOn = (appointmentId: string, createdAt = at(-600)): Row => ({
   appointmentParticipations: [
-    { appointmentId, role: "CONSULTEE", status: "CONFIRMED", createdAt },
+    { appointmentId, role: "LEARNER", status: "CONFIRMED", createdAt },
   ],
 });
 
@@ -889,7 +889,7 @@ describe("set-outcome", () => {
     verdict("a", {
       ordinal: 1,
       seatsSettledAt: null,
-      appointment: { classId: null, subscription: null },
+      appointment: { classId: null, mentorship: null },
       ...overrides,
     });
 
@@ -1094,7 +1094,7 @@ describe("a host-attributed class void", () => {
         consultation: null,
         class: {
           classPlan: {
-            consultantProfile: { userId: "hannah" },
+            expertProfile: { userId: "hannah" },
             collaborators: [],
           },
         },

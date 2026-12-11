@@ -62,7 +62,7 @@ export interface OrgActorDetailProps {
     learnerName: string | null;
     learnerUserId: string | null;
     /** The delivering expert and one session's length, for the allocate picker. */
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     sessionMinutes: number | null;
     sessions: { id: string; startsAt: Date; endsAt: Date | null }[];
   };
@@ -227,7 +227,7 @@ export function OrgActorDetail({
 
   const reschedule = async ({ reason }: { reason?: string }) => {
     const url = isSubscription
-      ? `/api/appointments/${appointmentId}/reschedule?type=SUBSCRIPTION`
+      ? `/api/appointments/${appointmentId}/reschedule?type=MENTORSHIP`
       : `/api/appointments/${appointmentId}/reschedule`;
     const body = { reason };
     // Keyed on the whole request and the times it releases, so a later move of
@@ -305,7 +305,7 @@ export function OrgActorDetail({
         {acting && (
           <div className="flex flex-wrap gap-2">
             {showAllocate &&
-              meta.consultantProfileId &&
+              meta.expertProfileId &&
               meta.sessionMinutes !== null && (
                 <AllocateOrgBookingDialog
                   orgId={orgId}
@@ -314,7 +314,7 @@ export function OrgActorDetail({
                   expertName={meta.expertName}
                   learnerName={meta.learnerName}
                   learnerUserId={meta.learnerUserId}
-                  consultantProfileId={meta.consultantProfileId}
+                  expertProfileId={meta.expertProfileId}
                   sessionMinutes={meta.sessionMinutes}
                 />
               )}

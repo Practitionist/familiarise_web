@@ -23,6 +23,7 @@ import {
   sumEarningBuckets,
   type EarningRowInput,
   type PayoutRowInput,
+  shownToExpert,
 } from "@/lib/dashboard/earnings-state";
 
 const NOW = new Date("2026-09-20T09:12:00Z"); // a Sunday
@@ -35,9 +36,9 @@ const earning = (
   over: Partial<EarningRowInput> = {},
 ): EarningRowInput => ({
   status,
-  holdUntil: IN_5D,
-  consultantSharePaise: 80_000,
-  refundedShareAmount: 0,
+  holdUntilAt: IN_5D,
+  expertSharePaise: 80_000,
+  refundedSharePaise: 0,
   ...over,
 });
 
@@ -46,9 +47,9 @@ const payout = (
   over: Partial<PayoutRowInput> = {},
 ): PayoutRowInput => ({
   status,
-  amount: 100_000,
-  tdsDeducted: 100,
-  netAmount: 99_900,
+  amountPaise: 100_000,
+  tdsAmountPaise: 100,
+  netAmountPaise: 99_900,
   recoveredPaise: 0,
   tdsRateAppliedBps: 10,
   processedAt: "2026-09-14T20:05:00Z",
@@ -95,12 +96,12 @@ describe("deriveEarningPresentation — every EarningStatus lands in one bucket"
     expect(held.line).toBe("On hold — payment under review");
     expect(held.bucket).toBe("PENDING");
     expect(
-      deriveEarningPresentation(earning("PENDING", { holdUntil: null }), LIVE)
+      deriveEarningPresentation(earning("PENDING", { holdUntilAt: null }), LIVE)
         .line,
     ).toBe("available after your sessions");
     expect(
       deriveEarningPresentation(
-        earning("PENDING", { holdUntil: "2026-09-01T00:00:00Z" }),
+        earning("PENDING", { holdUntilAt: "2026-09-01T00:00:00Z" }),
         LIVE,
       ).line,
     ).toBe("releasing shortly");
@@ -170,13 +171,13 @@ describe("nextPayoutCopy and the tile sums", () => {
 
   it("Available nets refunds, Pending gathers the waiting states, trust-parked money has its own sum, Paid out is net of TDS", () => {
     const rows = [
-      earning("READY", { refundedShareAmount: 5_000 }),
+      earning("READY", { refundedSharePaise: 5_000 }),
       earning("BATCHED"),
       earning("PENDING"),
       earning("HELD"),
       earning("PENDING_TRUST"),
       earning("PAID"),
-      earning("REFUNDED", { refundedShareAmount: 80_000 }),
+      earning("REFUNDED", { refundedSharePaise: 80_000 }),
     ];
     const payouts = [payout("COMPLETED"), payout("FAILED"), payout("PENDING")];
     expect(sumEarningBuckets(rows, payouts)).toEqual({
@@ -185,7 +186,7 @@ describe("nextPayoutCopy and the tile sums", () => {
       paidOut: 99_900,
       awaitingOrg: 80_000,
     });
-    expect(moneyWalk(payout("COMPLETED", { netAmount: null }))).toEqual({
+    expect(moneyWalk(payout("COMPLETED", { netAmountPaise: null }))).toEqual({
       share: 100_000,
       tds: 100,
       tdsRateBps: 10,
@@ -197,7 +198,7 @@ describe("nextPayoutCopy and the tile sums", () => {
   it("a partly refunded trust-parked row counts only its remaining share", () => {
     expect(
       sumEarningBuckets(
-        [earning("PENDING_TRUST", { refundedShareAmount: 30_000 })],
+        [earning("PENDING_TRUST", { refundedSharePaise: 30_000 })],
         [],
       ).awaitingOrg,
     ).toBe(50_000);
@@ -208,30 +209,36 @@ describe("nextPayoutCopy and the tile sums", () => {
     expect(
       nextClearDate(
         [
-          earning("PENDING_TRUST", { holdUntil: IN_2D }),
-          earning("PENDING", { holdUntil: "2026-09-19T00:00:00Z" }),
-          earning("HELD", { holdUntil: null }),
+          earning("PENDING_TRUST", { holdUntilAt: IN_2D }),
+          earning("PENDING", { holdUntilAt: "2026-09-19T00:00:00Z" }),
+          earning("HELD", { holdUntilAt: null }),
           earning("PENDING"),
         ],
         NOW,
       ),
     ).toEqual(IN_5D);
     expect(
-      nextClearDate([earning("PENDING_TRUST", { holdUntil: IN_2D })], NOW),
+      nextClearDate([earning("PENDING_TRUST", { holdUntilAt: IN_2D })], NOW),
     ).toBeNull();
   });
 
   it("a zero row and a zero payout add nothing; a row refunded to its share nets to zero", () => {
     expect(
       sumEarningBuckets(
-        [earning("READY", { consultantSharePaise: 0 })],
-        [payout("COMPLETED", { amount: 0, tdsDeducted: 0, netAmount: 0 })],
+        [earning("READY", { expertSharePaise: 0 })],
+        [
+          payout("COMPLETED", {
+            amountPaise: 0,
+            tdsAmountPaise: 0,
+            netAmountPaise: 0,
+          }),
+        ],
       ),
     ).toEqual({ available: 0, pending: 0, paidOut: 0, awaitingOrg: 0 });
     // refundEarnings caps the reversal at the share (earnings-service.ts), so
     // the floor a row can reach is exactly zero.
     expect(
-      sumEarningBuckets([earning("READY", { refundedShareAmount: 80_000 })], [])
+      sumEarningBuckets([earning("READY", { refundedSharePaise: 80_000 })], [])
         .available,
     ).toBe(0);
   });
@@ -247,4 +254,16 @@ describe("the consultant payout read never names gateway internals", () => {
     expect(block).toContain("gatewayUtr: true");
     expect(block).not.toMatch(/providerPayoutId|idempotencyKey|batchId/);
   });
+});
+
+it("a failed payout shows the expert no withholding; a completed one shows its own", () => {
+  const sent = { tdsAmountPaise: 1_000, netAmountPaise: 99_000 };
+  const row = (status: "FAILED" | "COMPLETED") =>
+    shownToExpert({ ...payout(status, sent), tdsFinancialYear: "2026-27" });
+  expect(row("FAILED")).toMatchObject({
+    tdsAmountPaise: 0,
+    netAmountPaise: null,
+    tdsFinancialYear: null,
+  });
+  expect(row("COMPLETED")).toMatchObject(sent);
 });

@@ -2,7 +2,8 @@
  * Settlement reconciliation on real Postgres: report lines are stored once, a
  * settlement journal is posted only when its stored lines add up to the
  * settlement entity's amount, and a line left unresolved is matched again in
- * place. The gateway is a fake report keyed by IST day.
+ * place. A parked capture refunded in full leaves only the gateway's fee spent. The gateway is a fake report
+ * keyed by IST day.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -36,6 +37,8 @@ jest.mock("../../../lib/payments/core/razorpay", () => ({
 
 import { runReconcileGatewaySettlements } from "../../../jobs/reconcile/reconcile-gateway-settlements";
 import { postGatewayFee } from "../../../lib/payments/ledger/gateway-fee";
+import { parkUnappliedCapture } from "../../../lib/payments/webhooks/unapplied-capture";
+import { handleRefundCreated } from "../../../app/api/webhooks/utils";
 
 // 2026-10-20 08:00 IST; the report day under test is 2026-10-19 IST.
 const NOW = new Date("2026-10-20T02:30:00Z");
@@ -188,9 +191,9 @@ describe("the capture fee: the first booking stands and the report line flags a 
     const gatewayPaymentId = `pay_dbtier_${randomUUID()}`;
     await prisma.payment.create({
       data: {
-        amount: BigInt(CAPTURED_PAISE),
-        originalAmount: BigInt(CAPTURED_PAISE),
-        paymentMethod: "card",
+        amountPaise: BigInt(CAPTURED_PAISE),
+        originalAmountPaise: BigInt(CAPTURED_PAISE),
+        paymentMethod: "CARD",
         paymentIntent: `order_dbtier_${randomUUID()}`,
         clientIdempotencyKey: randomUUID(),
         paymentGateway: "RAZORPAY",
@@ -294,5 +297,101 @@ describe("the capture fee: the first booking stands and the report line flags a 
         "DEBIT GST_INPUT_CREDIT 360",
       ],
     ]);
+  });
+});
+
+it("a parked ₹500 capture refunded in full leaves the gateway's ₹11.80 fee in the fee accounts and the clearing account at zero once both settlements post", async () => {
+  const pay = `pay_dbtier${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  const gatewayRefundId = `rfnd_dbtier_${randomUUID()}`;
+  await prisma.$transaction((tx) =>
+    parkUnappliedCapture(tx, {
+      gatewayPaymentId: pay,
+      orderId: `order_dbtier_${randomUUID()}`,
+      amount: 50_000,
+      currency: "INR",
+      order: null,
+    }),
+  );
+  // The capture webhook books the fee the payment entity carries.
+  await postGatewayFee(prisma, {
+    gatewayPaymentId: pay,
+    feePaise: 1_180,
+    taxPaise: 180,
+  });
+  await handleRefundCreated(
+    gatewayRefundId,
+    pay,
+    50_000,
+    "INR",
+    "processed",
+    pay,
+    {},
+    true,
+  );
+  const captureSettlement = `setl_dbtier_${randomUUID()}`;
+  const refundSettlement = `setl_dbtier_${randomUUID()}`;
+  mockPagesByDay.set("2026-10-19", [
+    {
+      entity_id: pay,
+      type: "payment",
+      amount: 50_000,
+      fee: 1_180,
+      tax: 180,
+      credit: 48_820,
+      debit: 0,
+      settlement_id: captureSettlement,
+      settled_at: SETTLED_AT,
+    },
+    {
+      entity_id: gatewayRefundId,
+      type: "refund",
+      payment_id: pay,
+      amount: 50_000,
+      credit: 0,
+      debit: 50_000,
+      settlement_id: refundSettlement,
+      settled_at: SETTLED_AT,
+    },
+  ]);
+  mockSettlements.set(captureSettlement, 48_820);
+  mockSettlements.set(refundSettlement, -50_000);
+
+  await run();
+
+  const journals = await prisma.ledgerTransaction.findMany({
+    where: {
+      idempotencyKey: {
+        in: [
+          `unapplied:${pay}`,
+          `gatewayfee:${pay}`,
+          `unapplied-refund:${gatewayRefundId}`,
+          `settlement:${captureSettlement}`,
+          `settlement:${refundSettlement}`,
+        ],
+      },
+    },
+    select: {
+      entries: {
+        select: {
+          direction: true,
+          amountPaise: true,
+          account: { select: { kind: true } },
+        },
+      },
+    },
+  });
+  expect(journals).toHaveLength(5);
+  const net = new Map<string, number>();
+  for (const e of journals.flatMap((j) => j.entries)) {
+    const signed =
+      e.direction === "DEBIT" ? Number(e.amountPaise) : -Number(e.amountPaise);
+    net.set(e.account.kind, (net.get(e.account.kind) ?? 0) + signed);
+  }
+  expect(Object.fromEntries(net)).toEqual({
+    GATEWAY_CLEARING: 0,
+    UNAPPLIED_RECEIPTS: 0,
+    GATEWAY_FEE: 1_000,
+    GST_INPUT_CREDIT: 180,
+    CASH: -1_180,
   });
 });

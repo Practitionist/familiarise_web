@@ -17,7 +17,7 @@ jest.mock("../../../lib/novu/client", () => ({
 }));
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
 }));
 
 // react-email's renderer needs ESM dynamic import, which this tier's VM lacks; the row is what is pinned.
@@ -100,7 +100,7 @@ async function alertRows(hostUserId: string, consultationId: string) {
       where: { transactionId },
       select: { payload: true },
     }),
-    prisma.failedEmail.count({
+    prisma.emailOutbox.count({
       where: {
         emailType: REQUEST_EXPIRING_EMAIL_TYPE,
         entityRef: requestExpiringEntityRef(consultationId),
@@ -157,7 +157,7 @@ describe("paid plan still unplaced at hour 36", () => {
           NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
           [host.userId],
           {},
-          subscriptionNudgeDedupeKey(sub.subscriptionId, 36),
+          subscriptionNudgeDedupeKey(sub.mentorshipId, 36),
         ),
       },
       select: { payload: true },

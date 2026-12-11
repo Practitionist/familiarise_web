@@ -18,16 +18,16 @@
  */
 
 import prisma from "@/lib/prisma";
-import type { CoveredPlanType, Currency } from "@prisma/client";
+import type { CoveredPlanType } from "@prisma/client";
 import { publicExpertProfileWhere } from "@/lib/profiles/public-profile";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const CARD_SELECT = {
   id: true,
   title: true,
   subtitle: true,
   description: true,
-  price: true,
-  priceCurrency: true,
+  pricePaise: true,
   visibility: true,
 } as const;
 
@@ -39,9 +39,9 @@ const memberVisibleWhere = (orgId: string) => ({
 });
 
 // A 1:1 plan always has an expert; an org may own a webinar or class plan alone.
-const verifiedExpertWhere = { consultantProfile: publicExpertProfileWhere };
+const verifiedExpertWhere = { expertProfile: publicExpertProfileWhere };
 const verifiedOrNoExpertWhere = {
-  OR: [{ consultantProfile: null }, verifiedExpertWhere],
+  OR: [{ expertProfile: null }, verifiedExpertWhere],
 };
 
 export type OrgCatalogEntry = {
@@ -51,8 +51,8 @@ export type OrgCatalogEntry = {
   description: string | null;
   // Number, not bigint: the extended client returns plan prices as numbers
   // at runtime (#780). Still paise.
-  price: number;
-  priceCurrency: Currency;
+  pricePaise: number;
+  currency: string;
   planType: CoveredPlanType;
   isMembersOnly: boolean;
 };
@@ -67,7 +67,7 @@ export async function getOrgMemberCatalog(
       where: { ...where, ...verifiedExpertWhere, status: "PUBLISHED" },
       select: CARD_SELECT,
     }),
-    prisma.subscriptionPlan.findMany({
+    prisma.mentorshipPlan.findMany({
       where: { ...where, ...verifiedExpertWhere, status: "PUBLISHED" },
       select: CARD_SELECT,
     }),
@@ -90,8 +90,8 @@ export async function getOrgMemberCatalog(
       title: row.title,
       subtitle: row.subtitle,
       description: row.description,
-      price: row.price,
-      priceCurrency: row.priceCurrency,
+      pricePaise: row.pricePaise,
+      currency: SETTLEMENT_CURRENCY,
       planType,
       // Worth surfacing: a member should know an offering is internal, so they
       // do not try to share the link with someone outside the org.
@@ -100,7 +100,7 @@ export async function getOrgMemberCatalog(
 
   return [
     ...tag(consultations, "CONSULTATION"),
-    ...tag(subscriptions, "SUBSCRIPTION"),
+    ...tag(subscriptions, "MENTORSHIP"),
     ...tag(webinars, "WEBINAR"),
     ...tag(classes, "CLASS"),
   ].sort((a, b) => a.title.localeCompare(b.title));

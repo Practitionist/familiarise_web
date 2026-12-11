@@ -25,10 +25,10 @@ import { OpsRefusal } from "./ops-refusal-error";
 export const REFUND_DOOR_SELECT = {
   paymentStatus: true,
   paymentIntent: true,
-  amount: true,
-  originalAmount: true,
+  amountPaise: true,
+  originalAmountPaise: true,
   ...REFUNDABLE_BALANCE_SELECT,
-  creditUsages: { select: { amount: true } },
+  creditUsages: { select: { amountPaise: true } },
 } as const;
 
 type AmountWithStatus = { amountPaise: number; status: string };
@@ -36,11 +36,11 @@ type AmountWithStatus = { amountPaise: number; status: string };
 export interface RefundDoorPayment {
   paymentStatus: PaymentStatus;
   paymentIntent: string;
-  amount: number | bigint;
-  originalAmount: number | bigint;
+  amountPaise: number | bigint;
+  originalAmountPaise: number | bigint;
   refunds: AmountWithStatus[];
   disputes: AmountWithStatus[];
-  creditUsages: { amount: number | bigint }[];
+  creditUsages: { amountPaise: number | bigint }[];
 }
 
 export type RefundDoorRefusal = {
@@ -60,13 +60,13 @@ const INACTIVE_DISPUTES: ReadonlySet<string> = new Set(
 export function isDiscountFreeBooking(
   p: Pick<
     RefundDoorPayment,
-    "paymentIntent" | "amount" | "originalAmount" | "creditUsages"
+    "paymentIntent" | "amountPaise" | "originalAmountPaise" | "creditUsages"
   >,
 ): boolean {
   return (
     fundingRailForIntent(p.paymentIntent) === "CREDITS" &&
-    Number(p.amount) === 0 &&
-    Number(p.originalAmount) > 0 &&
+    Number(p.amountPaise) === 0 &&
+    Number(p.originalAmountPaise) > 0 &&
     p.creditUsages.length === 0
   );
 }
@@ -87,8 +87,8 @@ export function refundDoorRefusal(
     if (
       isPriceFreePayment({
         paymentIntent: p.paymentIntent,
-        amountPaise: Number(p.amount),
-        listPricePaise: Number(p.originalAmount),
+        amountPaise: Number(p.amountPaise),
+        listPricePaise: Number(p.originalAmountPaise),
       })
     ) {
       return {
@@ -109,7 +109,10 @@ export function refundDoorRefusal(
           }
         : null;
     }
-    const stillUsed = p.creditUsages.reduce((s, u) => s + Number(u.amount), 0);
+    const stillUsed = p.creditUsages.reduce(
+      (s, u) => s + Number(u.amountPaise),
+      0,
+    );
     return ended || stillUsed <= 0
       ? {
           code: "ALREADY_FULLY_REFUNDED",
@@ -117,7 +120,7 @@ export function refundDoorRefusal(
         }
       : null;
   }
-  if (refundableBalancePaise(Number(p.amount), p) <= 0) {
+  if (refundableBalancePaise(Number(p.amountPaise), p) <= 0) {
     return {
       code: "ALREADY_FULLY_REFUNDED",
       message: "Nothing is left to refund on this payment.",

@@ -47,7 +47,7 @@ describe("GET /api/participants/event-seats", () => {
     await GET();
     const { where } = findMany.mock.calls[0][0];
     expect(where.userId).toBe("u-1");
-    expect(where.role).toBe("CONSULTEE");
+    expect(where.role).toBe("LEARNER");
     expect(where.status).toEqual({ in: ["HELD", "CONFIRMED", "ATTENDED"] });
   });
 

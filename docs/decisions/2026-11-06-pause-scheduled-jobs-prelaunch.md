@@ -40,7 +40,7 @@ The homepage and `/api/health` monitors stay on, so an outage of the site itself
 
 ## How to resume (go-live, or any time)
 
-1. In Upstash, delete the key, or set `ops:active_cron_platform` to `netlify`: `DEL ops:active_cron_platform` in the `Familiarise` database.
+1. Set `ops:active_cron_platform` to `netlify` through the audited admin route (`POST /api/admin/system-jobs/fleet-switch` with `{"platform":"netlify","reason":"..."}`; see the [failback runbook](../deployment/emergency-failback-runbook.md#setting-the-switch)). When the app is down, delete the key in Upstash instead: `DEL ops:active_cron_platform` in the `Familiarise` database.
 2. After the next 5-minute tick, confirm a new production `cron-tick` row exists in `SystemJobExecution`.
 3. Unpause the three Better Stack items, and the `sentry-canary` heartbeat once it is created (`PATCH https://uptime.betterstack.com/api/v2/heartbeats/<id>` and `/monitors/<id>` with `{"paused": false}`). Re-enable the Sentry cron monitor (`sentry api /organizations/practitionist/monitors/cron-tick/ -X PUT -d '{"status":"active"}'`) and the uptime detector (`sentry api /organizations/practitionist/detectors/7689936/ -X PUT -d '{"enabled":true}'`). A heartbeat that has never been pinged stays Pending and opens no incident, so with `SENTRY_STATS_TOKEN` and `BETTERSTACK_CANARY_HEARTBEAT_URL` deployed, run `sentry-ingest-canary` once by hand after the unpause. Require `verdict: "accepted"` and `heartbeat: "pinged"`, then `paused: false` and status `up`.
 4. Run the weekly and quarterly windowed jobs once by hand, if the probe lists them overdue. Run `ops-digest` once, and confirm `/api/health/jobs` answers 200.

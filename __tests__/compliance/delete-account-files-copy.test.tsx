@@ -1,0 +1,64 @@
+/**
+ * The account deletion section says what erasure does to the person's files,
+ * recordings and digital products, as `scrubUser` does it.
+ */
+import { render, screen } from "@testing-library/react";
+
+jest.mock("@/lib/auth-client", () => ({
+  useSession: () => ({
+    data: { user: { id: "u_1", email: "asha@example.com" } },
+  }),
+}));
+jest.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: jest.fn() }),
+}));
+jest.mock("@/lib/auth/sign-out", () => ({ signOutEverywhere: jest.fn() }));
+jest.mock("@/lib/auth/reauth-client", () => ({ fetchWithReauth: jest.fn() }));
+// The list and the dialog's sentence are pinned here; the dialog's own behaviour has its own suites.
+jest.mock("@/components/dashboard/ConfirmDialog", () => ({
+  ConfirmDialog: ({ description }: { description: string }) => (
+    <p data-testid="confirm-description">{description}</p>
+  ),
+}));
+
+import { DeleteAccountSection } from "@/components/dashboard/account/PrivacySection";
+
+it("lists the files, recordings and products that erasure deletes or keeps", () => {
+  render(<DeleteAccountSection />);
+  const text = document.body.textContent ?? "";
+  expect(screen.getByText("Your files are deleted:")).toBeTruthy();
+  expect(text).toContain(
+    "profile photos, intro video, certificate files and verification documents",
+  );
+  expect(text).toContain("the cover images of your own plans and products");
+  expect(text).toContain(
+    "A privacy complaint you made stays on file, and so does a report about you that we have not decided yet.",
+  );
+  expect(text).toContain(
+    "recordings of your one-to-one sessions and trials, whether you hosted or attended them",
+  );
+  expect(screen.getByText("Digital products:")).toBeTruthy();
+  expect(text).toContain(
+    "Products you sell yourself are taken off sale and their files deleted, so buyers can no longer download them.",
+  );
+  expect(text).toContain(
+    "Products an organisation sells stay with the organisation.",
+  );
+  expect(text).toContain(
+    "Free products you claimed are removed; a paid purchase is kept only as a payment record.",
+  );
+});
+
+it("says class and webinar recordings are kept, and the dialog names the exception", () => {
+  render(<DeleteAccountSection />);
+  const text = document.body.textContent ?? "";
+  expect(
+    screen.getByText("Class and webinar recordings are kept:"),
+  ).toBeTruthy();
+  expect(text).toContain(
+    "Recordings of classes and webinars you hosted or attended are not deleted with your account. People who booked them can still watch them until they are deleted on the usual schedule: 1 year after a webinar or after a class's last session, or sooner if the organisation running it set a shorter time.",
+  );
+  expect(screen.getByTestId("confirm-description")).toHaveTextContent(
+    "Your personal data and files will be erased, except the records and the class and webinar recordings listed above. All active consents will be withdrawn and your account permanently closed. This cannot be undone.",
+  );
+});

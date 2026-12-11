@@ -35,8 +35,8 @@ async function seedMissedClass(host: SeededHost) {
   const plan = await prisma.classPlan.create({
     data: {
       title: "Database tier class",
-      price: BigInt(200_000),
-      consultantProfileId: host.consultantProfileId,
+      pricePaise: BigInt(200_000),
+      expertProfileId: host.expertProfileId,
     },
   });
   const cls = await prisma.class.create({
@@ -52,7 +52,7 @@ async function seedMissedClass(host: SeededHost) {
       startsAt: futureAt(1, 9),
       endsAt: futureAt(1, 10),
       isTentative: false,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       completionStatus: "CANCELLED",
       hostCancelledAt: new Date(),
     },
@@ -61,7 +61,7 @@ async function seedMissedClass(host: SeededHost) {
     data: {
       appointmentId: appointment.id,
       userId: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       status: "CONFIRMED",
     },
   });
@@ -147,7 +147,7 @@ describe("make-up × every hold kind on the host's time", () => {
       expect(
         await prisma.appointmentOccurrence.count({
           where: {
-            consultantProfileId: host.consultantProfileId,
+            expertProfileId: host.expertProfileId,
             startsAt: WINDOW().startsAt,
             appointment: { classId: { not: null } },
           },
@@ -190,16 +190,16 @@ describe("make-up × the attendee's free leave", () => {
         startsAt: futureAt(6, 9),
         endsAt: futureAt(6, 10),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     const buyer = await seedSeatBuyer();
     const price = BigInt(200_000);
     const payment = await prisma.payment.create({
       data: {
-        amount: price,
-        originalAmount: price,
-        paymentMethod: "card",
+        amountPaise: price,
+        originalAmountPaise: price,
+        paymentMethod: "CARD",
         paymentIntent: `order_dbtier_makeup_${appointmentId}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",
@@ -213,7 +213,7 @@ describe("make-up × the attendee's free leave", () => {
       data: {
         appointmentId,
         userId: buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CONFIRMED",
         paymentId: payment.id,
       },

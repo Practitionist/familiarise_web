@@ -1,3 +1,4 @@
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { Redis } from "@upstash/redis";
 import redisClient, {
   withCircuitBreaker,
@@ -55,7 +56,7 @@ export class EventCheckoutLockUnavailableError extends Error {
   readonly code = "EVENT_CHECKOUT_LOCK_UNAVAILABLE" as const;
   constructor(readonly appointmentType: string) {
     super(
-      `Cannot secure a checkout lock for this ${appointmentType.toLowerCase()} right now (locking service unavailable). Please try again shortly.`,
+      `Cannot secure a checkout lock for this ${planTypeWord(appointmentType)} right now (locking service unavailable). Please try again shortly.`,
     );
     this.name = "EventCheckoutLockUnavailableError";
   }
@@ -66,7 +67,7 @@ export class EventFullError extends Error {
   readonly code = "EVENT_SOLD_OUT" as const;
   constructor(readonly appointmentType: string) {
     super(
-      `This ${appointmentType.toLowerCase()} is sold out. Your card was not charged.`,
+      `This ${planTypeWord(appointmentType)} is sold out. Your card was not charged.`,
     );
     this.name = "EventFullError";
   }
@@ -166,7 +167,7 @@ const DEFAULT_LOCK_TTL = 60000;
  */
 export const CHECKOUT_LOCK_TTL_MS: Record<string, number> = {
   CONSULTATION: 60_000,
-  SUBSCRIPTION: 45_000,
+  MENTORSHIP: 45_000,
   WEBINAR: 45_000,
   CLASS: 45_000,
 };
@@ -176,6 +177,7 @@ export const CHECKOUT_LOCK_TTL_MS: Record<string, number> = {
 // ============================================================================
 
 function generateLockValue(): string {
+  // Random v4, not newId(): a lock token only its holder can present.
   return crypto.randomUUID();
 }
 
@@ -679,7 +681,7 @@ export class EventCheckoutBusyError extends Error {
     /** Who is refused: a buyer, or the host changing the event. */
     refused: "buyer" | "host" = "buyer",
   ) {
-    const kind = appointmentType.toLowerCase();
+    const kind = planTypeWord(appointmentType);
     super(
       refused === "host"
         ? `Someone is booking a seat on this ${kind} right now. Please try again in a few seconds.`
@@ -712,7 +714,7 @@ export function slotAtomStarts(startsAt: Date, endsAt: Date): Date[] {
 
 /** One profile's interval a write makes busy; a batch spans every profile the write touches. */
 export interface SlotBatchEntry {
-  consultantProfileId: string;
+  expertProfileId: string;
   startsAt: Date | string;
   endsAt: Date | string;
 }
@@ -733,7 +735,7 @@ function slotKey(consultantProfileId: string, atom: Date): string {
 /** The interval a slot key names, so a refused batch can say which times are taken. */
 export function parseSlotKey(
   key: string,
-): { consultantProfileId: string; startsAt: Date; endsAt: Date } | null {
+): { expertProfileId: string; startsAt: Date; endsAt: Date } | null {
   if (!key.startsWith(SLOT_KEY_PREFIX)) return null;
   const rest = key.slice(SLOT_KEY_PREFIX.length);
   const split = rest.indexOf(":");
@@ -741,7 +743,7 @@ export function parseSlotKey(
   const startsAt = new Date(rest.slice(split + 1));
   if (Number.isNaN(startsAt.getTime())) return null;
   return {
-    consultantProfileId: rest.slice(0, split),
+    expertProfileId: rest.slice(0, split),
     startsAt,
     endsAt: new Date(startsAt.getTime() + SLOT_ATOM_MS),
   };
@@ -817,8 +819,7 @@ export function slotBatchKeys(entries: readonly SlotBatchEntry[]): string[] {
         `slot batch: empty interval ${fmt(start, entry.startsAt)} → ${fmt(end, entry.endsAt)}`,
       );
     }
-    for (const atom of atoms)
-      keys.add(slotKey(entry.consultantProfileId, atom));
+    for (const atom of atoms) keys.add(slotKey(entry.expertProfileId, atom));
   }
   // Code-unit order: the lock order must not depend on the runtime's locale.
   return [...keys].sort(byCodeUnit);
@@ -958,7 +959,7 @@ export async function lockSlotBatch(
   });
   const held = parseSlotKey(heldKeys[0] ?? "");
   throw new SlotLockError(
-    held?.consultantProfileId ?? entries[0]?.consultantProfileId ?? "unknown",
+    held?.expertProfileId ?? entries[0]?.expertProfileId ?? "unknown",
     held?.startsAt.toISOString() ?? String(entries[0]?.startsAt),
     60,
   );
@@ -970,7 +971,10 @@ export async function lockSlotInterval(
   endsAt: Date | string,
   ttl: number = DEFAULT_LOCK_TTL,
 ): Promise<SlotBatchGrant> {
-  return lockSlotBatch([{ consultantProfileId, startsAt, endsAt }], ttl);
+  return lockSlotBatch(
+    [{ expertProfileId: consultantProfileId, startsAt, endsAt }],
+    ttl,
+  );
 }
 
 /** Compare-value DEL of every key in one call; never throws. */
@@ -1044,13 +1048,23 @@ export async function unlockSlotBooking(locks: ApprovalLock[]): Promise<void> {
 // Public API - Event Checkout, Appointment, Auto-Allocate & Consultee Locks
 // ============================================================================
 
+/** The key keeps the old spelling of MENTORSHIP, so an old and a new build contend on one mutex. */
+export function eventCheckoutKey(
+  appointmentType: string,
+  eventOrPlanId: string,
+): string {
+  const segment =
+    appointmentType === "MENTORSHIP" ? "SUBSCRIPTION" : appointmentType;
+  return `event-checkout:${segment}:${eventOrPlanId}`;
+}
+
 export async function lockEventCheckout(
   appointmentType: string,
   eventOrPlanId: string,
   ttl: number = DEFAULT_LOCK_TTL,
   retryConfig: LockRetryConfig = REQUEST_PATH_RETRY_CONFIG,
 ): Promise<ApprovalLock> {
-  const key = `event-checkout:${appointmentType}:${eventOrPlanId}`;
+  const key = eventCheckoutKey(appointmentType, eventOrPlanId);
   try {
     // The context is the atom family that tags contention telemetry.
     return await acquireGuarded(key, ttl, "event-checkout", retryConfig);

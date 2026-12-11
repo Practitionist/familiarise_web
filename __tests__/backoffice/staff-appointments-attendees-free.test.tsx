@@ -57,10 +57,10 @@ const freeConsultation = {
       isTentative: false,
     },
   ],
-  payment: [
+  payments: [
     {
       id: "p1",
-      amount: 0,
+      amountPaise: 0,
       currency: "INR",
       paymentStatus: "SUCCEEDED",
       paymentGateway: "RAZORPAY",
@@ -75,14 +75,14 @@ const freeConsultation = {
     consultationPlan: {
       id: "plan-1",
       title: "qa-S-08 free consultation",
-      price: 0,
+      pricePaise: 0,
       priceCurrency: "INR",
       durationInHours: 0.5,
-      consultantProfile: { userId: "u-host" },
+      expertProfile: { userId: "u-host" },
     },
     requestedBy: { userId: "u-learner" },
   },
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: null,
@@ -91,7 +91,7 @@ const freeConsultation = {
 it("counts consultee seats in a live status, never the host's row", async () => {
   const where = APPOINTMENT_HEADLINE_SELECT._count.select.participants.where;
   expect(where).toMatchObject({
-    role: "CONSULTEE",
+    role: "LEARNER",
     status: { in: expect.arrayContaining(["CONFIRMED"]) },
   });
   expect(JSON.stringify(where)).not.toContain("CANCELLED");

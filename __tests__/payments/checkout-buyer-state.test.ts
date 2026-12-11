@@ -64,7 +64,7 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe("the buyer's GST state at checkout", () => {
-  it("a domestic buyer-paid checkout without one is refused on the field, before any write", async () => {
+  it("a buyer-paid checkout without one is refused on the field, before any write", async () => {
     const error = await handleCheckout(webinarInput(), "buyer").catch(
       (caught: unknown) => caught,
     );
@@ -97,22 +97,16 @@ describe("the buyer's GST state at checkout", () => {
     expect(storedStateCode()).toBeNull();
   });
 
-  it("a free domestic checkout needs no state: no consumer invoice is issued for it", async () => {
+  it("a free checkout needs no state: no consumer invoice is issued for it", async () => {
     resetDouble({
       ...buyerPaidWebinar,
       "webinar.findUnique": () => ({
         ...webinar,
-        webinarPlan: { ...webinar.webinarPlan, price: 0 },
+        webinarPlan: { ...webinar.webinarPlan, pricePaise: 0 },
       }),
     });
     const result = await handleCheckout(webinarInput(), "buyer");
     expect(result).toMatchObject({ success: true, isZeroAmountPayment: true });
-    expect(storedStateCode()).toBeNull();
-  });
-
-  it("an export checkout needs no state", async () => {
-    const result = await handleCheckout(webinarInput(), "buyer", false, "US");
-    expect(result).toMatchObject({ success: true });
     expect(storedStateCode()).toBeNull();
   });
 });
@@ -133,7 +127,7 @@ it("a free 1:1 marks the booker's overlapping wait BOOKED and leaves another lea
   };
   resetDouble({
     "appointmentOccurrence.findMany": () => [
-      { consultantProfileId: "cons-profile", startsAt: at(9), endsAt: at(10) },
+      { expertProfileId: "cons-profile", startsAt: at(9), endsAt: at(10) },
     ],
     "windowBackupInterest.updateMany": (args) => {
       const { where, data } = args as {
@@ -166,8 +160,6 @@ it("a free 1:1 marks the booker's overlapping wait BOOKED and leaves another lea
       isOrgLicensedPayment: false,
       isOrgSponsoredPayment: false,
       isZeroAmountPayment: true,
-      displayCurrencyAtCheckout: "INR",
-      exchangeRateAtCheckout: null,
       priced: { amount: 0, originalAmount: 0, currency: "INR" },
     } as never,
     {

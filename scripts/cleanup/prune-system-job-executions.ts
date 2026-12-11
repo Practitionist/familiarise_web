@@ -94,7 +94,6 @@ export interface SecondaryRetentionPruneResult {
   cookiePreferencesPruned: number;
   unconfirmedNewsletterPruned: number;
   meetingPresencePruned: number;
-  meetingAttendancePruned: number;
   streamRevocationRetriesPruned: number;
   hasMore: boolean;
 }
@@ -146,7 +145,7 @@ async function pruneMessagingRetentionPages(
   const deadLetterBefore = deadLetterOutboxRetentionCutoff(now);
   const emailEventBefore = emailEventRetentionCutoff(now);
 
-  const scrubEmailWhere: Prisma.FailedEmailWhereInput = {
+  const scrubEmailWhere: Prisma.EmailOutboxWhereInput = {
     status: "SENT",
     AND: [
       {
@@ -158,7 +157,7 @@ async function pruneMessagingRetentionPages(
       { OR: [{ htmlBody: { not: "" } }, { textBody: { not: null } }] },
     ],
   };
-  const scrubEmailBatchWhere: Prisma.FailedEmailBatchWhereInput = {
+  const scrubEmailBatchWhere: Prisma.EmailBatchOutboxWhereInput = {
     status: "SENT",
     OR: [
       { sentAt: { lt: scrubBefore } },
@@ -166,14 +165,14 @@ async function pruneMessagingRetentionPages(
     ],
     payload: { not: [] },
   };
-  const expiredEmailWhere: Prisma.FailedEmailWhereInput = {
+  const expiredEmailWhere: Prisma.EmailOutboxWhereInput = {
     OR: [
       { status: "SENT", sentAt: { lt: sentBefore } },
       { status: "SENT", sentAt: null, updatedAt: { lt: sentBefore } },
       { status: "DEAD_LETTER", updatedAt: { lt: deadLetterBefore } },
     ],
   };
-  const expiredEmailBatchWhere: Prisma.FailedEmailBatchWhereInput = {
+  const expiredEmailBatchWhere: Prisma.EmailBatchOutboxWhereInput = {
     OR: [
       { status: "SENT", sentAt: { lt: sentBefore } },
       { status: "SENT", sentAt: null, updatedAt: { lt: sentBefore } },
@@ -191,7 +190,7 @@ async function pruneMessagingRetentionPages(
     limit,
     deadline,
     (take) =>
-      prisma.failedEmail.findMany({
+      prisma.emailOutbox.findMany({
         where: scrubEmailWhere,
         select: { id: true },
         orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
@@ -200,7 +199,7 @@ async function pruneMessagingRetentionPages(
     async (ids) => ({
       // Preserve the retention clock on legacy rows without sentAt.
       count: await prisma.$executeRaw(Prisma.sql`
-        UPDATE "FailedEmail" SET "htmlBody" = '', "textBody" = NULL
+        UPDATE "EmailOutbox" SET "htmlBody" = '', "textBody" = NULL
         WHERE "id" IN (${Prisma.join(ids)}) AND "status" = 'SENT'
           AND COALESCE("sentAt", "updatedAt") < ${scrubBefore}
           AND ("htmlBody" <> '' OR "textBody" IS NOT NULL)
@@ -211,7 +210,7 @@ async function pruneMessagingRetentionPages(
     limit,
     deadline,
     (take) =>
-      prisma.failedEmailBatch.findMany({
+      prisma.emailBatchOutbox.findMany({
         where: scrubEmailBatchWhere,
         select: { id: true },
         orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
@@ -219,7 +218,7 @@ async function pruneMessagingRetentionPages(
       }),
     async (ids) => ({
       count: await prisma.$executeRaw(Prisma.sql`
-        UPDATE "FailedEmailBatch" SET "payload" = '[]'::jsonb
+        UPDATE "EmailBatchOutbox" SET "payload" = '[]'::jsonb
         WHERE "id" IN (${Prisma.join(ids)}) AND "status" = 'SENT'
           AND COALESCE("sentAt", "updatedAt") < ${scrubBefore}
           AND "payload" <> '[]'::jsonb
@@ -230,14 +229,14 @@ async function pruneMessagingRetentionPages(
     limit,
     deadline,
     (take) =>
-      prisma.failedEmail.findMany({
+      prisma.emailOutbox.findMany({
         where: expiredEmailWhere,
         select: { id: true },
         orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
         take,
       }),
     (ids) =>
-      prisma.failedEmail.deleteMany({
+      prisma.emailOutbox.deleteMany({
         where: { AND: [expiredEmailWhere, { id: { in: ids } }] },
       }),
   );
@@ -245,14 +244,14 @@ async function pruneMessagingRetentionPages(
     limit,
     deadline,
     (take) =>
-      prisma.failedEmailBatch.findMany({
+      prisma.emailBatchOutbox.findMany({
         where: expiredEmailBatchWhere,
         select: { id: true },
         orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
         take,
       }),
     (ids) =>
-      prisma.failedEmailBatch.deleteMany({
+      prisma.emailBatchOutbox.deleteMany({
         where: { AND: [expiredEmailBatchWhere, { id: { in: ids } }] },
       }),
   );
@@ -321,7 +320,7 @@ async function pruneSecondaryRetentionPages(
   };
   // A sign-up never confirmed carries no consent; a re-signup restarts the window.
   const unconfirmedCutoff = unconfirmedNewsletterRetentionCutoff(now);
-  const unconfirmedWhere: Prisma.NewsletterSubscriberWhereInput = {
+  const unconfirmedWhere: Prisma.NewsletterMailingListMemberWhereInput = {
     status: "PENDING",
     createdAt: { lt: unconfirmedCutoff },
     updatedAt: { lt: unconfirmedCutoff },
@@ -330,9 +329,9 @@ async function pruneSecondaryRetentionPages(
     occurrence: { endsAt: { lt: meetingPresenceRetentionCutoff(now) } },
   };
   // Erasure rows stay with their request; an owed row is never a candidate.
-  const settledRevocationWhere: Prisma.StreamRevocationRetryWhereInput = {
+  const settledRevocationWhere: Prisma.StreamRevocationOutboxWhereInput = {
     erasureRequestId: null,
-    status: "SUCCEEDED",
+    status: "SENT",
     completedAt: { lt: sentOutboxRetentionCutoff(now) },
   };
   const exportJobs = await mutateRetentionPage(
@@ -369,14 +368,14 @@ async function pruneSecondaryRetentionPages(
     limit,
     deadline,
     (take) =>
-      prisma.newsletterSubscriber.findMany({
+      prisma.newsletterMailingListMember.findMany({
         where: unconfirmedWhere,
         select: { id: true },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take,
       }),
     (ids) =>
-      prisma.newsletterSubscriber.deleteMany({
+      prisma.newsletterMailingListMember.deleteMany({
         where: { ...unconfirmedWhere, id: { in: ids } },
       }),
   );
@@ -395,33 +394,18 @@ async function pruneSecondaryRetentionPages(
         where: { ...occurrenceEnded, id: { in: ids } },
       }),
   );
-  const attendance = await mutateRetentionPage(
-    limit,
-    deadline,
-    (take) =>
-      prisma.meetingAttendance.findMany({
-        where: occurrenceEnded,
-        select: { id: true },
-        orderBy: [{ firstJoinedAt: "asc" }, { id: "asc" }],
-        take,
-      }),
-    (ids) =>
-      prisma.meetingAttendance.deleteMany({
-        where: { ...occurrenceEnded, id: { in: ids } },
-      }),
-  );
   const revocations = await mutateRetentionPage(
     limit,
     deadline,
     (take) =>
-      prisma.streamRevocationRetry.findMany({
+      prisma.streamRevocationOutbox.findMany({
         where: settledRevocationWhere,
         select: { id: true },
         orderBy: [{ completedAt: "asc" }, { id: "asc" }],
         take,
       }),
     (ids) =>
-      prisma.streamRevocationRetry.deleteMany({
+      prisma.streamRevocationOutbox.deleteMany({
         where: { ...settledRevocationWhere, id: { in: ids } },
       }),
   );
@@ -430,16 +414,10 @@ async function pruneSecondaryRetentionPages(
     cookiePreferencesPruned: cookies.count,
     unconfirmedNewsletterPruned: unconfirmed.count,
     meetingPresencePruned: presence.count,
-    meetingAttendancePruned: attendance.count,
     streamRevocationRetriesPruned: revocations.count,
-    hasMore: [
-      exportJobs,
-      cookies,
-      unconfirmed,
-      presence,
-      attendance,
-      revocations,
-    ].some((p) => p.hasMore),
+    hasMore: [exportJobs, cookies, unconfirmed, presence, revocations].some(
+      (p) => p.hasMore,
+    ),
   };
 }
 
@@ -455,7 +433,7 @@ function noOpRunBatch(cutoff: Date): Prisma.Sql {
         AND COALESCE(s."itemsProcessed", 0) = 0
         AND COALESCE(s."errorCount", 0) = 0
         AND s."errorLog" IS NULL
-        AND COALESCE(s."triggeredBy", '') NOT LIKE 'admin:%'
+        AND s."trigger" <> 'ADMIN'
         AND NOT COALESCE(jsonb_exists(s."result", 'checkpoint'), false)
         AND COALESCE(jsonb_array_length(CASE
           WHEN jsonb_typeof(s."result"->(${IDLE_RESULT_KEY}::text)) = 'array'
@@ -520,7 +498,12 @@ export async function pruneSystemJobExecutions(
               status: "RUNNING",
               startedAt: { lt: stranded },
             },
-            data: { status: "FAILED", endedAt: now, errorLog: STRANDED_ERROR },
+            data: {
+              status: "FAILED",
+              outcome: "FAILED",
+              endedAt: now,
+              errorLog: STRANDED_ERROR,
+            },
           }),
       );
       const settledBefore = adminRunRequestRetentionCutoff(now);

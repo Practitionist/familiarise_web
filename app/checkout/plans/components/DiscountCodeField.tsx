@@ -40,7 +40,8 @@ interface ValidateResponse {
   valid?: boolean;
   code?: string;
   discountType?: AppliedDiscount["discountType"];
-  discountValue?: number;
+  percentBps?: number | null;
+  amountPaise?: number | null;
   discountAmount?: number;
   message?: string;
 }
@@ -51,7 +52,8 @@ function appliedFrom(data: ValidateResponse): AppliedDiscount | null {
   return {
     code: data.code,
     discountType: data.discountType,
-    discountValue: data.discountValue ?? 0,
+    percentBps: data.percentBps ?? null,
+    amountPaise: data.amountPaise ?? null,
     discountAmount: data.discountAmount,
   };
 }
@@ -59,11 +61,15 @@ function appliedFrom(data: ValidateResponse): AppliedDiscount | null {
 /** The discount code state of one checkout page: the input, the applied code and its inline error. */
 export function useDiscountCode(params: {
   amountPaise: number;
-  consultantProfileId: string | undefined;
+  expertProfileId: string | undefined;
   /** The item being bought; the buyer's own open order for it does not use up the code. */
   checkout?: CheckoutInput | null;
 }) {
-  const { amountPaise, consultantProfileId, checkout } = params;
+  const {
+    amountPaise,
+    expertProfileId: consultantProfileId,
+    checkout,
+  } = params;
   const [input, setInputValue] = useState("");
   const [applied, setApplied] = useState<AppliedDiscount | null>(null);
   const [isApplying, setIsApplying] = useState(false);
@@ -84,7 +90,7 @@ export function useDiscountCode(params: {
         body: JSON.stringify({
           code,
           amount: amountPaise,
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           ...(checkout ? { checkout } : {}),
         }),
       });

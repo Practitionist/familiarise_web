@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { recordBookingUtilization } from "../../../lib/api/organizations/program-helpers";
+import { learnerSeat } from "../seed";
 
 const DAY_MS = 24 * 3_600_000;
 export const CREDIT_PAISE = 20_000;
@@ -29,7 +30,12 @@ async function seedAssignment(userId: string) {
     data: { contractId: contract.id, type: "LICENSED_SEAT", name: "Seat" },
   });
   const membership = await prisma.membership.create({
-    data: { userId, organizationId: org.id, role: "LEARNER" },
+    data: {
+      userId,
+      organizationId: org.id,
+      role: "MEMBER",
+      ...(await learnerSeat(userId)),
+    },
   });
   return prisma.programAssignment.create({
     data: {
@@ -50,9 +56,9 @@ export async function seedCheckoutConsumption(
   const credit = await prisma.referralCredit.create({
     data: {
       userId,
-      amount: BigInt(CREDIT_PAISE),
-      usedAmount: BigInt(CREDIT_PAISE),
-      remainingAmount: BigInt(0),
+      amountPaise: BigInt(CREDIT_PAISE),
+      usedAmountPaise: BigInt(CREDIT_PAISE),
+      remainingAmountPaise: BigInt(0),
       source: "REFEREE_BONUS",
       state: "VESTED",
       vestedAt: new Date(),
@@ -65,8 +71,8 @@ export async function seedCheckoutConsumption(
     data: {
       creditId: credit.id,
       paymentId,
-      amount: BigInt(CREDIT_PAISE),
-      originalAmount: BigInt(CREDIT_PAISE),
+      amountPaise: BigInt(CREDIT_PAISE),
+      originalAmountPaise: BigInt(CREDIT_PAISE),
     },
   });
   const code = await prisma.discountCode.create({
@@ -74,7 +80,7 @@ export async function seedCheckoutConsumption(
       code: `DBTIER-${randomUUID().slice(0, 8)}`,
       description: "db tier",
       discountType: "PERCENTAGE",
-      discountValue: 10,
+      percentBps: 1000,
       maxUses: 5,
       currentUses: 1,
     },
@@ -108,7 +114,7 @@ export type SeededConsumption = Awaited<
 export async function consumedBy(seeded: SeededConsumption) {
   const credit = await prisma.referralCredit.findUniqueOrThrow({
     where: { id: seeded.creditId },
-    select: { remainingAmount: true, usedAmount: true },
+    select: { remainingAmountPaise: true, usedAmountPaise: true },
   });
   const usages = await prisma.referralCreditUsage.count({
     where: { paymentId: seeded.paymentId },
@@ -123,8 +129,8 @@ export async function consumedBy(seeded: SeededConsumption) {
   });
   return {
     credit: {
-      remaining: Number(credit.remainingAmount),
-      used: Number(credit.usedAmount),
+      remaining: Number(credit.remainingAmountPaise),
+      used: Number(credit.usedAmountPaise),
       usages,
     },
     codeUses: code.currentUses,

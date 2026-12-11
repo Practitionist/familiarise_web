@@ -17,7 +17,7 @@
 import { reportSentryError } from "@/lib/observability/report";
 import type {
   FundingSource,
-  MemberRole,
+  OrgRole,
   OrgAuditCategory,
   OrgStatus,
   Prisma,
@@ -25,6 +25,12 @@ import type {
 import prisma from "@/lib/prisma";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { describeAuditRows } from "@/lib/enterprise/audit-describe";
+import { isId } from "@/schemas/common/id";
+import {
+  SETTLEMENT_CURRENCY,
+  withSettlementCurrency,
+  type SettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 /* ------------------------------------------------------------------ *
  * GET /api/organizations                                              *
@@ -32,7 +38,7 @@ import { describeAuditRows } from "@/lib/enterprise/audit-describe";
 
 export interface OperatorOrgRow {
   membershipId: string;
-  role: MemberRole;
+  role: OrgRole;
   status: string;
   organization: {
     id: string;
@@ -44,9 +50,9 @@ export interface OperatorOrgRow {
     logo: string | null;
     billingAccount: {
       fundingSource: FundingSource;
-      walletBalance: number | null;
+      walletBalancePaise: number | null;
       minBalancePaise: number | null;
-      currency: string;
+      currency: SettlementCurrency;
     } | null;
   };
 }
@@ -73,9 +79,8 @@ export async function getOperatorOrganizations(
           billingAccount: {
             select: {
               fundingSource: true,
-              walletBalance: true,
+              walletBalancePaise: true,
               minBalancePaise: true,
-              currency: true,
             },
           },
         },
@@ -98,7 +103,9 @@ export async function getOperatorOrganizations(
         canHost: m.organization.canHost,
         // Flatten brandingProfile.logo so the UI sees the same shape as before.
         logo: m.organization.brandingProfile?.logo ?? null,
-        billingAccount: m.organization.billingAccount,
+        billingAccount:
+          m.organization.billingAccount &&
+          withSettlementCurrency(m.organization.billingAccount),
       },
     })),
   };
@@ -163,8 +170,7 @@ export async function getWorkspaceBillingRollup(
           billingAccount: {
             select: {
               id: true,
-              walletBalance: true,
-              currency: true,
+              walletBalancePaise: true,
               fundingSource: true,
             },
           },
@@ -227,8 +233,8 @@ export async function getWorkspaceBillingRollup(
       organizationSlug: m.organization.slug,
       organizationStatus: m.organization.status,
       fundingSource: ba?.fundingSource ?? null,
-      currency: ba?.currency ?? "INR",
-      walletBalancePaise: ba?.walletBalance ?? 0,
+      currency: SETTLEMENT_CURRENCY,
+      walletBalancePaise: ba?.walletBalancePaise ?? 0,
       outstandingCount: inv?.outstandingCount ?? 0,
       outstandingPaise: inv?.outstandingPaise ?? 0,
       activeMembers: membersByOrg.get(m.organization.id) ?? 0,
@@ -398,7 +404,10 @@ export async function getWorkspaceActivity(
 
   const actorIds = Array.from(
     new Set(
-      slice.map((r) => r.actorMembershipId).filter((v): v is string => !!v),
+      slice
+        .map((r) => r.actorMembershipId)
+        // A platform admin's stub id is a label, not a membership.
+        .filter((v): v is string => !!v && isId(v)),
     ),
   );
   const actors = actorIds.length
@@ -446,7 +455,6 @@ export interface WorkspaceSettingsProfile {
   id: string;
   defaultLandingOrganizationId: string | null;
   locale: string | null;
-  currencyDisplayCode: string | null;
   updatedAt: string;
 }
 
@@ -482,7 +490,6 @@ export async function getWorkspaceSettings(
       id: true,
       defaultLandingOrganizationId: true,
       locale: true,
-      currencyDisplayCode: true,
       updatedAt: true,
     },
   });
@@ -516,7 +523,6 @@ export async function getWorkspaceSettings(
       id: profile.id,
       defaultLandingOrganizationId: profile.defaultLandingOrganizationId,
       locale: profile.locale,
-      currencyDisplayCode: profile.currencyDisplayCode,
       updatedAt: profile.updatedAt.toISOString(),
     },
     candidateOrgs,

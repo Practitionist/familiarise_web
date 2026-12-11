@@ -1,7 +1,7 @@
 /**
  * #474 — Transactional-email retry worker; since #1654 also the outbox relay.
  *
- * Drains `FailedEmail` rows that lib/email/deliver.ts staged before its inline
+ * Drains `EmailOutbox` rows that lib/email/deliver.ts staged before its inline
  * send (status PENDING when that send timed out, failed transiently or never
  * ran; RETRY on any subsequent scheduled attempt) and whose `nextRetryAt` is
  * now or earlier. One tick:
@@ -36,7 +36,7 @@
  * transactional-email volume comfortably. The table IS the queue.
  *
  * #1647 — two additions on the same tick and lock: a row whose recipient is on
- * `EmailSuppression` is dead-lettered without a send, and `FailedEmailBatch`
+ * `EmailSuppression` is dead-lettered without a send, and `EmailBatchOutbox`
  * rows (the newsletter's batch requests) are replayed through
  * `resend.batch.send` under their stored idempotency key, five per tick.
  *
@@ -47,8 +47,8 @@
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import type {
   EmailSuppression,
-  FailedEmail,
-  FailedEmailBatch,
+  EmailOutbox,
+  EmailBatchOutbox,
   Prisma,
 } from "@prisma/client";
 import {
@@ -81,11 +81,8 @@ import {
   logHeld,
   recipientsOf,
 } from "@/lib/email/delivery-guard";
-import { withCronLock, CronLockHeldError } from "@/lib/cron/with-cron-lock";
-import { recordSystemError } from "@/lib/enterprise/system-events";
-import { abortIfMaintenance } from "@/lib/maintenance-cron";
+import { withCronLock } from "@/lib/cron/with-cron-lock";
 import * as Sentry from "@sentry/nextjs";
-import { runJob } from "@/lib/observability/job-sentry";
 import { postOpsChat } from "@/lib/observability/ops-chat";
 import { nextRetryAt } from "@/lib/retry/backoff";
 import {
@@ -106,7 +103,7 @@ export { BACKOFF_MS } from "@/lib/retry/backoff";
 /** Rows and batches due a send at `now`; shared by the relay and the ticker's idle probe. */
 function retryDueWhere(
   now: Date,
-): Prisma.FailedEmailWhereInput & Prisma.FailedEmailBatchWhereInput {
+): Prisma.EmailOutboxWhereInput & Prisma.EmailBatchOutboxWhereInput {
   return {
     OR: [
       {
@@ -125,13 +122,13 @@ export async function hasEmailRetryWork(
   outOfTime: () => boolean,
 ): Promise<boolean> {
   if (outOfTime()) return true;
-  const row = await db.failedEmail.findFirst({
+  const row = await db.emailOutbox.findFirst({
     where: retryDueWhere(now),
     select: { id: true },
   });
   if (row) return true;
   if (outOfTime()) return true;
-  const batch = await db.failedEmailBatch.findFirst({
+  const batch = await db.emailBatchOutbox.findFirst({
     where: retryDueWhere(now),
     select: { id: true },
   });
@@ -153,12 +150,12 @@ export interface EmailRetryRunResult {
 }
 
 export interface FailedEmailStore extends EmailPolicyReader {
-  failedEmail: {
-    findMany(args: Prisma.FailedEmailFindManyArgs): Promise<FailedEmail[]>;
+  emailOutbox: {
+    findMany(args: Prisma.EmailOutboxFindManyArgs): Promise<EmailOutbox[]>;
     updateMany(
-      args: Prisma.FailedEmailUpdateManyArgs,
+      args: Prisma.EmailOutboxUpdateManyArgs,
     ): Promise<Prisma.BatchPayload>;
-    count?(args?: Prisma.FailedEmailCountArgs): Promise<number>;
+    count?(args?: Prisma.EmailOutboxCountArgs): Promise<number>;
   };
   emailSuppression: SuppressionReader["emailSuppression"] & {
     findUnique(args: {
@@ -166,12 +163,12 @@ export interface FailedEmailStore extends EmailPolicyReader {
       select: { reason: true };
     }): Promise<Pick<EmailSuppression, "reason"> | null>;
   };
-  failedEmailBatch: {
+  emailBatchOutbox: {
     findMany(
-      args: Prisma.FailedEmailBatchFindManyArgs,
-    ): Promise<FailedEmailBatch[]>;
+      args: Prisma.EmailBatchOutboxFindManyArgs,
+    ): Promise<EmailBatchOutbox[]>;
     updateMany(
-      args: Prisma.FailedEmailBatchUpdateManyArgs,
+      args: Prisma.EmailBatchOutboxUpdateManyArgs,
     ): Promise<Prisma.BatchPayload>;
   };
 }
@@ -185,9 +182,9 @@ export interface RelaySender {
 async function settleEmail(
   db: FailedEmailStore,
   id: string,
-  data: Prisma.FailedEmailUpdateManyMutationInput,
+  data: Prisma.EmailOutboxUpdateManyMutationInput,
 ): Promise<boolean> {
-  const { count } = await db.failedEmail.updateMany({
+  const { count } = await db.emailOutbox.updateMany({
     where: { id, status: UNSETTLED },
     data,
   });
@@ -197,9 +194,9 @@ async function settleEmail(
 async function settleBatch(
   db: FailedEmailStore,
   id: string,
-  data: Prisma.FailedEmailBatchUpdateManyMutationInput,
+  data: Prisma.EmailBatchOutboxUpdateManyMutationInput,
 ): Promise<boolean> {
-  const { count } = await db.failedEmailBatch.updateMany({
+  const { count } = await db.emailBatchOutbox.updateMany({
     where: { id, status: UNSETTLED },
     data,
   });
@@ -209,7 +206,7 @@ async function settleBatch(
 /** Current account policy, then suppression, read just before a send; throws on a failed read. */
 async function recipientRefusal(
   db: FailedEmailStore,
-  row: FailedEmail,
+  row: EmailOutbox,
 ): Promise<string | null> {
   const policy = await emailPolicyRefusal(
     deliveryPolicyOf(row),
@@ -247,6 +244,8 @@ export async function runEmailRetryTick(params: {
   resend?: RelaySender;
   now?: () => number;
   maxBatch?: number;
+  /** The run's lease; once it aborts no further send starts. */
+  signal?: AbortSignal;
 }): Promise<EmailRetryRunResult> {
   const runBody = async (span?: Sentry.Span): Promise<EmailRetryRunResult> => {
     const { prisma } = params;
@@ -274,7 +273,7 @@ export async function runEmailRetryTick(params: {
     const { emails } = sender;
 
     const nowDate = new Date(now());
-    const dueRows = await prisma.failedEmail.findMany({
+    const dueRows = await prisma.emailOutbox.findMany({
       where: retryDueWhere(nowDate),
       orderBy: [{ nextRetryAt: { sort: "asc", nulls: "first" } }],
       take: batchLimit,
@@ -284,6 +283,7 @@ export async function runEmailRetryTick(params: {
     const recheckFailures: RecheckFailures = { count: 0 };
 
     for (const [index, row] of dueRows.entries()) {
+      if (params.signal?.aborted) break;
       result.scanned += 1;
 
       // A recorded receipt means Resend accepted it; settle instead of sending again.
@@ -340,12 +340,13 @@ export async function runEmailRetryTick(params: {
       }
 
       if (index > 0) await sleep(SEND_GAP_MS);
+      if (params.signal?.aborted) break;
 
       let refusal: string | null;
       try {
         refusal = await recipientRefusal(prisma, row);
         if (!refusal) {
-          await stampFirstAttempt(prisma.failedEmail, row.id, new Date(now()));
+          await stampFirstAttempt(prisma.emailOutbox, row.id, new Date(now()));
         }
       } catch (error) {
         noteRecheckFailure(recheckFailures, error);
@@ -363,6 +364,8 @@ export async function runEmailRetryTick(params: {
         continue;
       }
 
+      // The rechecks above await the database; a takeover found there starts no send.
+      if (params.signal?.aborted) break;
       let sendError: string | undefined;
       let resendId: string | null = null;
       try {
@@ -462,6 +465,7 @@ export async function runEmailRetryTick(params: {
       result,
       alerts,
       recheckFailures,
+      signal: params.signal,
     });
     if (recheckFailures.count > 0) {
       result.errors.push(
@@ -513,9 +517,9 @@ export async function runEmailRetryTick(params: {
       );
     }
 
-    if (typeof prisma.failedEmail.count === "function") {
+    if (typeof prisma.emailOutbox.count === "function") {
       try {
-        const pendingCount = await prisma.failedEmail.count({
+        const pendingCount = await prisma.emailOutbox.count({
           where: { status: { in: ["PENDING", "RETRY"] } },
         });
         Sentry.metrics?.gauge?.("email.outbox.pending", pendingCount);
@@ -543,16 +547,18 @@ async function drainBatches(ctx: {
   result: EmailRetryRunResult;
   alerts: Map<string, DeadLetterAlert>;
   recheckFailures: RecheckFailures;
+  signal?: AbortSignal;
 }): Promise<void> {
   const { prisma, sender, now, result, alerts, recheckFailures } = ctx;
   const nowDate = new Date(now());
-  const dueBatches = await prisma.failedEmailBatch.findMany({
+  const dueBatches = await prisma.emailBatchOutbox.findMany({
     where: retryDueWhere(nowDate),
     orderBy: { createdAt: "asc" },
     take: MAX_BATCH_ROWS,
   });
 
   for (const [index, row] of dueBatches.entries()) {
+    if (ctx.signal?.aborted) break;
     result.batchesScanned += 1;
 
     if (row.sentAt) {
@@ -606,6 +612,7 @@ async function drainBatches(ctx: {
     }
 
     if (index > 0) await sleep(SEND_GAP_MS);
+    if (ctx.signal?.aborted) break;
 
     let refusal: string | null = null;
     try {
@@ -618,7 +625,7 @@ async function drainBatches(ctx: {
       );
       if (kept.length === messages.length) {
         await stampFirstAttempt(
-          prisma.failedEmailBatch,
+          prisma.emailBatchOutbox,
           row.id,
           new Date(now()),
         );
@@ -629,7 +636,7 @@ async function drainBatches(ctx: {
         refusal = "suppressed:all_recipients";
       } else {
         // Resend has never seen this key, so the narrowed payload becomes the row's own.
-        const claimed = await prisma.failedEmailBatch.updateMany({
+        const claimed = await prisma.emailBatchOutbox.updateMany({
           where: { id: row.id, firstAttemptAt: null },
           data: { firstAttemptAt: new Date(now()), payload: kept },
         });
@@ -653,6 +660,8 @@ async function drainBatches(ctx: {
       continue;
     }
 
+    // The rechecks above await the database; a takeover found there starts no send.
+    if (ctx.signal?.aborted) break;
     let sendError: string | undefined;
     try {
       const response = await sender.batch.send(messages, {
@@ -731,62 +740,17 @@ function buildResendSender(): RelaySender | null {
   return { emails: client.emails, batch: client.batch };
 }
 
-// #476 — no IN_FLIGHT soft lock on FailedEmail, so the cron lock is the only
-// thing keeping two overlapping ticks from double-sending a row.
-// Wave-3 (#1230): flipped from fail-open to FAIL-CLOSED. The original rationale
-// ("a missing lock shouldn't block the sweep") predates #1179's ops-paging:
-// today a held/unavailable lock now fails the tick loudly and pages, whereas
-// fail-open silently allowed two replicas to send every failed email twice.
-// Deferred retries resume next tick once Redis recovers — no message loss,
-// just delay.
+// EmailOutbox has no IN_FLIGHT soft lock, so the cron lock is the only thing
+// keeping two overlapping ticks from double-sending a row. It fails closed: an
+// unavailable lock fails the tick loudly, and deferred rows resume next tick.
 export async function retryFailedEmails(opts?: {
-  /** #1654 — the ticker's bite; the Actions run omits it and drains MAX_BATCH. */
+  /** The ticker's bite; omitted, the run drains MAX_BATCH. */
   limit?: number;
 }): Promise<EmailRetryRunResult> {
-  return withCronLock("retry-failed-emails", { failMode: "closed" }, () =>
-    runEmailRetryTick({ prisma, maxBatch: opts?.limit }),
+  return withCronLock(
+    "drain-email-outbox",
+    { failMode: "closed" },
+    ({ signal }) =>
+      runEmailRetryTick({ prisma, maxBatch: opts?.limit, signal }),
   );
-}
-
-if (require.main === module) {
-  // tsx doesn't auto-load .env outside the Next.js runtime; without this
-  // RESEND_API_KEY/DATABASE_URL are undefined. (Mirrors the webhook wrapper.)
-  runJob("retry-failed-emails", async () => {
-    // Loaded here (not at module top) so importing this file from Next/tests never
-    // reads .env; dynamic import is the ESM form of the old lazy require.
-    await import("dotenv/config");
-    await abortIfMaintenance("retry-failed-emails");
-    Sentry.logger.info("job:retry-failed-emails started");
-    console.log("📧 Retrying dead-lettered transactional emails...");
-    try {
-      const result = await retryFailedEmails();
-      console.log(JSON.stringify(result, null, 2));
-      Sentry.logger.info("job:retry-failed-emails finished", {
-        scanned: result.scanned,
-        sent: result.sent,
-        retried: result.retried,
-        deadLettered: result.deadLettered,
-        batchesScanned: result.batchesScanned,
-        batchesSent: result.batchesSent,
-        batchesRetried: result.batchesRetried,
-        batchesDeadLettered: result.batchesDeadLettered,
-        errors: result.errors.length,
-      });
-      if (result.errors.length > 0) process.exitCode = 1;
-    } catch (err) {
-      // A crashed retry sweep means transactional emails stay stuck — surface
-      // it to the telemetry sink too. Everything generic (capture, job tag,
-      // step annotation, exit code, lock-held skip) is runJob's. (#1066)
-      if (!(err instanceof CronLockHeldError)) {
-        await recordSystemError({
-          category: "EMAIL",
-          summary: "Transactional email retry job crashed",
-          err,
-        });
-      }
-      throw err;
-    } finally {
-      await prisma.$disconnect();
-    }
-  });
 }

@@ -19,7 +19,7 @@ Every money procedure (a stuck top-up, refund or payout, an overdue invoice, an 
 
 ## 🗓️ Scheduled work and ownership
 
-Use the [cron reference](../../maintenance/04-cron-jobs-reference.md) and
+Use the [cron reference](../../jobs/01-cron-jobs-reference.md) and
 [SRE orientation](../../start-here/09-infra-and-maintenance-sre-orientation.md)
 for the current job inventory and operational boundaries. Source registry
 entries determine the implementation; the ticker determines its due slots.
@@ -81,7 +81,7 @@ withdrawal-of-consent request doesn't propagate.
 
 ## 🗓️ Onboarding a new enterprise org
 
-1. Verify creator role: `user.role = ORG_WORKSPACE` (or platform `ADMIN`).
+1. Verify creator role: `user.role = ORG_OPERATOR` (or platform `ADMIN`).
 2. Run through the wizard at `/dashboard/organization/create` —
    **org creation only fires on the Review step's "Launch" action**, so
    dropping out mid-flow is safe and leaves no orphan rows.

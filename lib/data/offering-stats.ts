@@ -30,7 +30,7 @@ const BOOKED: ReadonlySet<AppointmentStatus> = new Set([
 interface PlanHead {
   id: string;
   title: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   archivedAt: Date | null;
 }
@@ -38,7 +38,7 @@ interface PlanHead {
 const PLAN_HEAD = {
   id: true,
   title: true,
-  consultantProfileId: true,
+  expertProfileId: true,
   organizationId: true,
   archivedAt: true,
 } as const;
@@ -48,7 +48,7 @@ const eventPlanHead = (consultantProfileId: string) =>
   ({
     ...PLAN_HEAD,
     collaborators: {
-      where: { consultantProfileId, status: "ACCEPTED" },
+      where: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
       select: { id: true },
     },
   }) as const;
@@ -81,14 +81,14 @@ async function readRequestTallies(
     }
   }
   if (subscriptionPlanIds.length > 0) {
-    const rows = await prisma.subscription.groupBy({
-      by: ["subscriptionPlanId", "status"],
-      where: { subscriptionPlanId: { in: subscriptionPlanIds } },
+    const rows = await prisma.mentorship.groupBy({
+      by: ["mentorshipPlanId", "status"],
+      where: { mentorshipPlanId: { in: subscriptionPlanIds } },
       _count: { _all: true },
     });
     for (const r of rows) {
       add(
-        offeringStatKey("subscription", r.subscriptionPlanId),
+        offeringStatKey("subscription", r.mentorshipPlanId),
         r.status,
         r._count._all,
       );
@@ -100,7 +100,7 @@ const SEAT_COUNTS = {
   select: {
     _count: {
       select: {
-        participants: { where: { ...liveParticipant(), role: "CONSULTEE" } },
+        participants: { where: { ...liveParticipant(), role: "LEARNER" } },
       },
     },
   },
@@ -203,7 +203,7 @@ async function readDeletablePlanIds(ids: {
       where: { id: { in: ids.consultation }, ...UNTOUCHED_PLAN.consultation },
       ...pick,
     })),
-    ...(await prisma.subscriptionPlan.findMany({
+    ...(await prisma.mentorshipPlan.findMany({
       where: { id: { in: ids.subscription }, ...UNTOUCHED_PLAN.subscription },
       ...pick,
     })),
@@ -230,10 +230,10 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
   const paidWebinarPlanIds = new Set<string>();
   const paidClassPlanIds = new Set<string>();
 
-  const grouped = await prisma.consultantEarnings.groupBy({
+  const grouped = await prisma.expertEarnings.groupBy({
     by: ["paymentId"],
-    where: { consultantProfileId },
-    _sum: { consultantSharePaise: true, refundedShareAmount: true },
+    where: { expertProfileId: consultantProfileId },
+    _sum: { expertSharePaise: true, refundedSharePaise: true },
   });
   if (grouped.length === 0) {
     return {
@@ -248,8 +248,7 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
   let lifetime = 0;
   for (const g of grouped) {
     const net =
-      sumPaise(g._sum.consultantSharePaise) -
-      sumPaise(g._sum.refundedShareAmount);
+      sumPaise(g._sum.expertSharePaise) - sumPaise(g._sum.refundedSharePaise);
     netByPayment.set(g.paymentId, net);
     lifetime += net;
   }
@@ -261,7 +260,7 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
       appointment: {
         select: {
           consultation: { select: { consultationPlanId: true } },
-          subscription: { select: { subscriptionPlanId: true } },
+          mentorship: { select: { mentorshipPlanId: true } },
           webinar: { select: { webinarPlanId: true } },
           class: { select: { classPlanId: true } },
         },
@@ -273,8 +272,8 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
     let key: string | undefined;
     if (a?.consultation) {
       key = offeringStatKey("consultation", a.consultation.consultationPlanId);
-    } else if (a?.subscription) {
-      key = offeringStatKey("subscription", a.subscription.subscriptionPlanId);
+    } else if (a?.mentorship) {
+      key = offeringStatKey("subscription", a.mentorship.mentorshipPlanId);
     } else if (a?.webinar?.webinarPlanId) {
       paidWebinarPlanIds.add(a.webinar.webinarPlanId);
       key = offeringStatKey("webinar", a.webinar.webinarPlanId);
@@ -299,29 +298,31 @@ export async function readOfferingStats(
   const { byPlan, lifetime, paidWebinarPlanIds, paidClassPlanIds } =
     await readEarningsByPlan(consultantProfileId);
 
-  const ownedWhere = { consultantProfileId };
+  const ownedWhere = { expertProfileId: consultantProfileId };
   const consultationPlans = await prisma.consultationPlan.findMany({
     where: ownedWhere,
     select: PLAN_HEAD,
   });
-  const subscriptionPlans = await prisma.subscriptionPlan.findMany({
+  const subscriptionPlans = await prisma.mentorshipPlan.findMany({
     where: ownedWhere,
     select: PLAN_HEAD,
   });
   const webinarPlans = await prisma.webinarPlan.findMany({
     where: {
       OR: [
-        { consultantProfileId },
+        { expertProfileId: consultantProfileId },
         {
           collaborators: {
-            some: { consultantProfileId, status: "ACCEPTED" },
+            some: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
           },
         },
         ...(paidWebinarPlanIds.length > 0
           ? [
               {
                 id: { in: paidWebinarPlanIds },
-                collaborators: { some: { consultantProfileId } },
+                collaborators: {
+                  some: { expertProfileId: consultantProfileId },
+                },
               },
             ]
           : []),
@@ -332,17 +333,19 @@ export async function readOfferingStats(
   const classPlans = await prisma.classPlan.findMany({
     where: {
       OR: [
-        { consultantProfileId },
+        { expertProfileId: consultantProfileId },
         {
           collaborators: {
-            some: { consultantProfileId, status: "ACCEPTED" },
+            some: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
           },
         },
         ...(paidClassPlanIds.length > 0
           ? [
               {
                 id: { in: paidClassPlanIds },
-                collaborators: { some: { consultantProfileId } },
+                collaborators: {
+                  some: { expertProfileId: consultantProfileId },
+                },
               },
             ]
           : []),
@@ -359,13 +362,13 @@ export async function readOfferingStats(
     plans
       .filter(
         (p) =>
-          p.consultantProfileId === consultantProfileId ||
+          p.expertProfileId === consultantProfileId ||
           p.collaborators.length > 0,
       )
       .map((p) => p.id);
   const ownedIds = (plans: PlanHead[]) =>
     plans
-      .filter((p) => p.consultantProfileId === consultantProfileId)
+      .filter((p) => p.expertProfileId === consultantProfileId)
       .map((p) => p.id);
 
   const tallies = new Map<string, Tally>();
@@ -400,7 +403,7 @@ export async function readOfferingStats(
         bookings: tally.bookings,
         earningsPaise,
         canDelete:
-          plan.consultantProfileId === consultantProfileId &&
+          plan.expertProfileId === consultantProfileId &&
           deletable.has(plan.id),
         orgGoverned: plan.organizationId !== null,
         archived: plan.archivedAt !== null,

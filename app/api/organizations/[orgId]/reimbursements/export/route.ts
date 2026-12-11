@@ -14,6 +14,7 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 // #1861 — formula-safe (= + - @) escaping; names and descriptions are user-typed.
 import { escapeCsvField } from "@/lib/csv/keyset-export";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const QuerySchema = z.object({
   from: z.string().datetime().optional(),
@@ -121,7 +122,7 @@ export async function GET(
   ];
   const rows: string[] = [header.join(",")];
   for (const p of items) {
-    const grossPaise = sumPaise(p.amount);
+    const grossPaise = sumPaise(p.amountPaise);
     const refundedPaise = p.refunds.reduce(
       (acc, r) => acc + sumPaise(r.amountPaise),
       0,
@@ -138,7 +139,7 @@ export async function GET(
         String(grossPaise),
         String(refundedPaise),
         String(netPaise),
-        p.currency,
+        SETTLEMENT_CURRENCY,
         p.id,
         p.paymentIntent,
       ].join(","),

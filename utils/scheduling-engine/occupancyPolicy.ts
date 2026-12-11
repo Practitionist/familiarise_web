@@ -62,15 +62,15 @@ export function buildOccupiedAppointmentFilter(
     {
       consultation: {
         ...(consultantProfileId
-          ? { consultationPlan: { consultantProfileId } }
+          ? { consultationPlan: { expertProfileId: consultantProfileId } }
           : {}),
         status: { in: OCCUPIED_REQUEST_STATUSES },
       },
     },
     {
-      subscription: {
+      mentorship: {
         ...(consultantProfileId
-          ? { subscriptionPlan: { consultantProfileId } }
+          ? { mentorshipPlan: { expertProfileId: consultantProfileId } }
           : {}),
         status: { in: OCCUPIED_REQUEST_STATUSES },
       },
@@ -78,14 +78,16 @@ export function buildOccupiedAppointmentFilter(
     {
       webinar: {
         ...(consultantProfileId
-          ? { webinarPlan: { consultantProfileId } }
+          ? { webinarPlan: { expertProfileId: consultantProfileId } }
           : {}),
         status: { in: [...OCCUPIED_EVENT_STATUSES] },
       },
     },
     {
       class: {
-        ...(consultantProfileId ? { classPlan: { consultantProfileId } } : {}),
+        ...(consultantProfileId
+          ? { classPlan: { expertProfileId: consultantProfileId } }
+          : {}),
         status: { in: [...OCCUPIED_EVENT_STATUSES] },
       },
     },
@@ -108,7 +110,7 @@ export function buildOccupiedAppointmentFilter(
     filters.push({
       trial: {
         is: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           status: { in: OCCUPYING_TRIAL_STATUSES },
         },
       },
@@ -195,7 +197,7 @@ export function buildCohostCommitmentFilter(
 ): Prisma.AppointmentWhereInput[] {
   const acceptedSeat = {
     some: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: CollaboratorStatus.ACCEPTED,
     },
   };
@@ -229,10 +231,10 @@ export const LIVE_OCCUPANCY_READ = {
   consultation: {
     select: { status: true, bookingSource: true, requestedAt: true },
   },
-  subscription: {
+  mentorship: {
     select: { status: true, bookingSource: true, requestedAt: true },
   },
-  payment: { select: { expiresAt: true, paymentStatus: true } },
+  payments: { select: { expiresAt: true, paymentStatus: true } },
   _count: BEING_MOVED_COUNTS,
 } satisfies Prisma.AppointmentSelect;
 
@@ -242,7 +244,7 @@ export const LIVE_OCCUPANCY_READ = {
  * (`holdingSince`), from the same window.
  */
 export function requestHoldCutoff(
-  kind: "CONSULTATION" | "SUBSCRIPTION",
+  kind: "CONSULTATION" | "MENTORSHIP",
   now: Date,
 ): Date {
   const releasesAt = requestHoldDeadline(kind, now) ?? now;
@@ -264,7 +266,7 @@ export function requestHoldCutoff(
  */
 export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
   const allPaymentsDead: Prisma.AppointmentWhereInput = {
-    payment: {
+    payments: {
       some: {},
       every: {
         OR: [
@@ -277,7 +279,7 @@ export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
       },
     },
   };
-  const unanswered = (kind: "CONSULTATION" | "SUBSCRIPTION") => ({
+  const unanswered = (kind: "CONSULTATION" | "MENTORSHIP") => ({
     status: AppointmentStatus.PENDING,
     bookingSource: BookingSource.REQUEST_SUBMITTED,
     requestedAt: { lt: requestHoldCutoff(kind, now) },
@@ -303,7 +305,7 @@ export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
         ...allPaymentsDead,
       },
       {
-        subscription: { status: AppointmentStatus.APPROVED_PENDING_PAYMENT },
+        mentorship: { status: AppointmentStatus.APPROVED_PENDING_PAYMENT },
         ...allPaymentsDead,
       },
       {
@@ -314,14 +316,14 @@ export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
         ...allPaymentsDead,
       },
       {
-        subscription: {
+        mentorship: {
           status: AppointmentStatus.PENDING,
           bookingSource: BookingSource.DIRECT_CHECKOUT,
         },
         ...allPaymentsDead,
       },
       { consultation: unanswered("CONSULTATION"), ...notBeingMoved },
-      { subscription: unanswered("SUBSCRIPTION"), ...notBeingMoved },
+      { mentorship: unanswered("MENTORSHIP"), ...notBeingMoved },
     ],
   };
 }
@@ -372,7 +374,7 @@ export function seatHoldingParticipant(
 ): Prisma.AppointmentParticipantWhereInput {
   return {
     ...liveParticipant(),
-    role: "CONSULTEE",
+    role: "LEARNER",
     NOT: buildDeadSeatFilter(now),
   };
 }

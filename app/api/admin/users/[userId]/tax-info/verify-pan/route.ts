@@ -23,7 +23,7 @@ export const POST = withOpsAction(
   {
     mode: "tx",
     run: async (tx, { body, params }) => {
-      const profile = await tx.consultantProfile.findUnique({
+      const profile = await tx.expertProfile.findUnique({
         where: { userId: params.userId },
         select: {
           id: true,
@@ -34,7 +34,7 @@ export const POST = withOpsAction(
               id: true,
               panEncrypted: true,
               panLast4: true,
-              panVerified: true,
+              isPanVerified: true,
             },
           },
         },
@@ -53,7 +53,7 @@ export const POST = withOpsAction(
 
       const verify = body.decision === "VERIFY";
       // An unverified PAN already takes the no-PAN rate, so rejecting it would change nothing.
-      if (!verify && !taxInfo.panVerified) {
+      if (!verify && !taxInfo.isPanVerified) {
         throw new OpsRefusal(
           "PAN_NOT_VERIFIED",
           "This PAN is not verified, so there is nothing to reject.",
@@ -81,12 +81,12 @@ export const POST = withOpsAction(
       }
 
       // The PAN read above must still be the one on file, so a concurrent change is never verified.
-      const updated = await tx.consultantTaxInfo.updateMany({
+      const updated = await tx.expertTaxInfo.updateMany({
         where: {
           id: taxInfo.id,
           panEncrypted: { equals: taxInfo.panEncrypted },
         },
-        data: { panVerified: verify },
+        data: { isPanVerified: verify },
       });
       if (updated.count === 0) {
         throw new OpsRefusal(
@@ -99,14 +99,14 @@ export const POST = withOpsAction(
         target: { kind: "ConsultantProfile", id: profile.id },
         before: {
           panLast4: taxInfo.panLast4,
-          panVerified: taxInfo.panVerified,
+          panVerified: taxInfo.isPanVerified,
         },
         after: {
           panLast4: taxInfo.panLast4,
           panVerified: verify,
           ...nameCheck,
         },
-        response: { panVerified: verify },
+        response: { isPanVerified: verify },
       };
     },
   },

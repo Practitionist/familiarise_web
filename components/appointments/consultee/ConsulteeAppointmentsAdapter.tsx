@@ -56,6 +56,10 @@ import {
   refundChangedToast,
   type ShownCancelQuote,
 } from "@/lib/appointments/cancel-requote";
+import {
+  sendSeatLeave,
+  type SeatLeaveOutcome,
+} from "@/lib/appointments/seat-leave-requote";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
 import { trialCancelRequest } from "@/schemas/trials";
 import { bookingPayHref } from "@/lib/appointments/trial-checkout-href";
@@ -95,7 +99,7 @@ function sourceId(vm: AppointmentVM): string | null {
         webinarId?: string | null;
         classId?: string | null;
         consultationId?: string | null;
-        subscriptionId?: string | null;
+        mentorshipId?: string | null;
         trial?: { id?: string } | null;
       }
     | undefined;
@@ -110,15 +114,15 @@ function sourceId(vm: AppointmentVM): string | null {
       return appt.trial?.id ?? null;
     case "CONSULTATION":
       return appt.consultationId ?? null;
-    case "SUBSCRIPTION":
-      return appt.subscriptionId ?? null;
+    case "MENTORSHIP":
+      return appt.mentorshipId ?? null;
     default:
       return null;
   }
 }
 
 type UserRef = { id?: string; name?: string | null };
-type PlanRef = { consultantProfile?: { user?: UserRef } } | null | undefined;
+type PlanRef = { expertProfile?: { user?: UserRef } } | null | undefined;
 
 /** The first reference that carries an id, so the name always belongs to that user. */
 function firstUser(...refs: (UserRef | null | undefined)[]): UserRef | null {
@@ -129,7 +133,7 @@ function consultantUserOf(vm: AppointmentVM): UserRef | null {
   const src = vm.raw.source as
     | {
         consultationPlan?: PlanRef;
-        subscriptionPlan?: PlanRef;
+        mentorshipPlan?: PlanRef;
         webinarPlan?: PlanRef;
         classPlan?: PlanRef;
       }
@@ -137,20 +141,20 @@ function consultantUserOf(vm: AppointmentVM): UserRef | null {
   const appt = vm.raw.appointment as
     | {
         consultation?: { consultationPlan?: PlanRef } | null;
-        subscription?: { subscriptionPlan?: PlanRef } | null;
+        mentorship?: { mentorshipPlan?: PlanRef } | null;
         webinar?: { webinarPlan?: PlanRef } | null;
         class?: { classPlan?: PlanRef } | null;
       }
     | undefined;
   return firstUser(
-    src?.consultationPlan?.consultantProfile?.user,
-    src?.subscriptionPlan?.consultantProfile?.user,
-    src?.webinarPlan?.consultantProfile?.user,
-    src?.classPlan?.consultantProfile?.user,
-    appt?.consultation?.consultationPlan?.consultantProfile?.user,
-    appt?.subscription?.subscriptionPlan?.consultantProfile?.user,
-    appt?.webinar?.webinarPlan?.consultantProfile?.user,
-    appt?.class?.classPlan?.consultantProfile?.user,
+    src?.consultationPlan?.expertProfile?.user,
+    src?.mentorshipPlan?.expertProfile?.user,
+    src?.webinarPlan?.expertProfile?.user,
+    src?.classPlan?.expertProfile?.user,
+    appt?.consultation?.consultationPlan?.expertProfile?.user,
+    appt?.mentorship?.mentorshipPlan?.expertProfile?.user,
+    appt?.webinar?.webinarPlan?.expertProfile?.user,
+    appt?.class?.classPlan?.expertProfile?.user,
   );
 }
 
@@ -159,14 +163,14 @@ function consulteeUserOf(vm: AppointmentVM): UserRef | null {
   const src = vm.raw.source as
     | {
         requestedBy?: { user?: UserRef };
-        consulteeProfile?: { user?: UserRef };
+        learnerProfile?: { user?: UserRef };
       }
     | undefined;
   return firstUser(
     appt?.consultation?.requestedBy?.user,
-    appt?.subscription?.requestedBy?.user,
+    appt?.mentorship?.requestedBy?.user,
     src?.requestedBy?.user,
-    src?.consulteeProfile?.user,
+    src?.learnerProfile?.user,
   );
 }
 
@@ -298,7 +302,7 @@ const KIND_TO_TYPE: Record<
   "Consultation" | "Subscription" | "Webinar" | "Class" | "Trial"
 > = {
   CONSULTATION: "Consultation",
-  SUBSCRIPTION: "Subscription",
+  MENTORSHIP: "Subscription",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
@@ -325,7 +329,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
   const consulteeId =
     options?.consulteeId ||
     params?.consulteeId ||
-    session?.user?.consulteeProfileId ||
+    session?.user?.learnerProfileId ||
     undefined;
 
   // ONE set of dialogs, keyed off the row that opened them.
@@ -395,8 +399,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
   const isPartyTo = (vm: AppointmentVM): boolean =>
     Boolean(
       viewer &&
-      ((viewer.consulteeProfileId &&
-        viewer.consulteeProfileId === consulteeId) ||
+      ((viewer.learnerProfileId && viewer.learnerProfileId === consulteeId) ||
         [consulteeUserIdOf(vm), consultantUserIdOf(vm)].includes(viewer.id)),
     );
 
@@ -538,7 +541,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
       (isConfirmedStatus(vm.status) || isCompletedLikeStatus(vm.status)) &&
       (vm.kind === "CONSULTATION" ||
         vm.kind === "TRIAL" ||
-        vm.kind === "SUBSCRIPTION")
+        vm.kind === "MENTORSHIP")
     ) {
       items.push({
         key: "documents",
@@ -661,36 +664,25 @@ export function useConsulteeAppointmentsAdapter(options?: {
     return true;
   };
 
+  // The leave carries the seat quote the dialog showed; a changed one answers
+  // 409 and the dialog stays open on the new figure for a second click.
   const leaveEvent = async (
-    kind: Extract<AppointmentVM["kind"], "WEBINAR" | "CLASS">,
+    vm: AppointmentVM & { kind: "WEBINAR" | "CLASS" },
     id: string,
     userId: string,
-    title: string,
-  ) => {
-    let path: string;
-    switch (kind) {
-      case "WEBINAR":
-        path = `/api/participants/webinar/${id}?userId=${encodeURIComponent(userId)}`;
-        break;
-      case "CLASS":
-        path = `/api/participants/class/${id}?userId=${encodeURIComponent(userId)}`;
-        break;
-      default: {
-        const _exhaustive: never = kind;
-        throw new Error(`Unsupported leave-event kind: ${_exhaustive}`);
-      }
-    }
-    const response = await fetch(path, { method: "DELETE" });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(
-        (data as { error?: string }).error || "Failed to leave the event",
-      );
-    }
-    toast({
-      title: "Left event",
-      description: `You have left "${title}".`,
+    quote?: ShownCancelQuote,
+  ): Promise<SeatLeaveOutcome> => {
+    const outcome = await sendSeatLeave({
+      kind: vm.kind === "WEBINAR" ? "webinar" : "class",
+      eventId: id,
+      userId,
+      appointmentId: vm.appointmentId,
+      quote,
+      queryClient,
+      toast,
+      leftTitle: "Left event",
     });
+    return outcome;
   };
 
   const confirmDestructive = async (quote?: ShownCancelQuote) => {
@@ -718,7 +710,18 @@ export function useConsulteeAppointmentsAdapter(options?: {
         if (activeVm.kind !== "WEBINAR" && activeVm.kind !== "CLASS") {
           throw new Error("Only webinars and classes support leave-event");
         }
-        await leaveEvent(activeVm.kind, id, userId, activeVm.title);
+        const outcome = await leaveEvent(
+          { ...activeVm, kind: activeVm.kind },
+          id,
+          userId,
+          quote,
+        );
+        if (outcome === "requoted") return;
+        if (outcome === "closed") {
+          closeDialog();
+          invalidateBookings();
+          return;
+        }
         // The seat is released, so its detail page no longer answers: go to the list, drop it.
         closeDialog();
         if (consulteeId) {

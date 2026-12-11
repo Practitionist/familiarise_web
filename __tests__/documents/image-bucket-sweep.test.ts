@@ -89,7 +89,7 @@ const users: Array<{
 }> = [];
 const orgProfiles: Array<{ logo: string | null; bannerImage: string | null }> =
   [];
-const consultantProfiles: Array<{
+const expertProfiles: Array<{
   coverImagePath: string | null;
   videoIntroPath: string | null;
 }> = [];
@@ -142,10 +142,10 @@ jest.mock("../../lib/prisma", () => {
       classPlan: none,
       webinarPlan: none,
       consultationPlan: none,
-      subscriptionPlan: none,
+      mentorshipPlan: none,
       digitalProduct: none,
       orgBrandingProfile: { findMany: jest.fn(async () => orgProfiles) },
-      consultantProfile: {
+      expertProfile: {
         findMany: jest.fn(async (args?: OwnerRead) =>
           args?.where?.user
             ? mockErasedOf(
@@ -153,7 +153,7 @@ jest.mock("../../lib/prisma", () => {
                 ["coverImagePath", "videoIntroPath"],
                 args,
               )
-            : consultantProfiles,
+            : expertProfiles,
         ),
       },
       certification: none,
@@ -177,7 +177,7 @@ beforeEach(() => {
   for (const key of Object.keys(listingErrors)) delete listingErrors[key];
   users.length = 0;
   orgProfiles.length = 0;
-  consultantProfiles.length = 0;
+  expertProfiles.length = 0;
   mockErasedUsers.clear();
   mockErasedProfiles.clear();
   mockOwnerRead.error = null;
@@ -247,9 +247,12 @@ describe("planImageBucketSweep beside an erased owner's deletions", () => {
     createdAt: createdAt ? new Date(createdAt) : undefined,
   });
   const listed = [
-    file("avatars/u1/cur.png", OLD),
-    file("avatars/u2/old.png", OLD),
-    file("avatars/u9/fresh.png", "2026-05-31T23:55:00Z"),
+    file("avatars/0190a000-0000-7000-8000-000000000001/cur.png", OLD),
+    file("avatars/0190a000-0000-7000-8000-000000000002/old.png", OLD),
+    file(
+      "avatars/0190a000-0000-7000-8000-000000000005/fresh.png",
+      "2026-05-31T23:55:00Z",
+    ),
   ];
 
   it("plans the ordinary orphans over the objects that are not erased-owner deletions", () => {
@@ -257,20 +260,34 @@ describe("planImageBucketSweep beside an erased owner's deletions", () => {
       planImageBucketSweep({
         bucket: "profile-images",
         listed,
-        referenced: new Set(["avatars/u1/cur.png"]),
-        erasedOwnerPaths: new Set(["avatars/u9/fresh.png"]),
+        referenced: new Set([
+          "avatars/0190a000-0000-7000-8000-000000000001/cur.png",
+        ]),
+        erasedOwnerPaths: new Set([
+          "avatars/0190a000-0000-7000-8000-000000000005/fresh.png",
+        ]),
         now,
       }),
-    ).toEqual({ kind: "delete", paths: ["avatars/u2/old.png"] });
+    ).toEqual({
+      kind: "delete",
+      paths: ["avatars/0190a000-0000-7000-8000-000000000002/old.png"],
+    });
   });
 
   it("refuses nothing when every listed object is an erased-owner deletion", () => {
     expect(
       planImageBucketSweep({
         bucket: "profile-images",
-        listed: [file("avatars/u9/fresh.png", "2026-05-31T23:55:00Z")],
+        listed: [
+          file(
+            "avatars/0190a000-0000-7000-8000-000000000005/fresh.png",
+            "2026-05-31T23:55:00Z",
+          ),
+        ],
         referenced: new Set(),
-        erasedOwnerPaths: new Set(["avatars/u9/fresh.png"]),
+        erasedOwnerPaths: new Set([
+          "avatars/0190a000-0000-7000-8000-000000000005/fresh.png",
+        ]),
         now,
       }),
     ).toEqual({ kind: "delete", paths: [] });
@@ -282,7 +299,9 @@ describe("planImageBucketSweep beside an erased owner's deletions", () => {
         bucket: "profile-images",
         listed,
         referenced: new Set(),
-        erasedOwnerPaths: new Set(["avatars/u9/fresh.png"]),
+        erasedOwnerPaths: new Set([
+          "avatars/0190a000-0000-7000-8000-000000000005/fresh.png",
+        ]),
         now,
       }),
     ).toEqual({
@@ -299,7 +318,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
     new Date(Date.now() - m * 60_000).toISOString();
   const daysAgo = (d: number) =>
     new Date(Date.now() - d * 86_400_000).toISOString();
-  const ownerReads = (model: "user" | "consultantProfile") =>
+  const ownerReads = (model: "user" | "expertProfile") =>
     jest
       .requireMock<{
         default: Record<typeof model, { findMany: jest.Mock }>;
@@ -311,7 +330,11 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
       );
   /** Three avatars rows name, so the bucket is never refused for naming nothing. */
   function referencedAvatars(): Array<[string, string]> {
-    const paths = ["u1", "u2", "u3"].map((u) => `avatars/${u}/cur.png`);
+    const paths = [
+      "0190a000-0000-7000-8000-000000000001",
+      "0190a000-0000-7000-8000-000000000002",
+      "0190a000-0000-7000-8000-000000000003",
+    ].map((u) => `avatars/${u}/cur.png`);
     users.push(
       ...paths.map((p) => ({
         image: url("profile-images", p),
@@ -323,12 +346,12 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
 
   it("deletes a minutes-old avatar copy a commit published before crashing, once its owner is erased", async () => {
     // The commit copied to a fresh key and the process exited before the column swap.
-    const crashed = `avatars/u9/${G}.${C}.png`;
+    const crashed = `avatars/0190a000-0000-7000-8000-000000000005/${G}.${C}.png`;
     bucketFiles["profile-images"] = [
       ...referencedAvatars(),
       [crashed, minutesAgo(5)],
     ];
-    mockErasedUsers.set("u9", {});
+    mockErasedUsers.set("0190a000-0000-7000-8000-000000000005", {});
 
     const result = await reconcileDocumentStorage();
 
@@ -346,7 +369,14 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
       [
         {
           where: {
-            id: { in: ["u1", "u2", "u3", "u9"] },
+            id: {
+              in: [
+                "0190a000-0000-7000-8000-000000000001",
+                "0190a000-0000-7000-8000-000000000002",
+                "0190a000-0000-7000-8000-000000000003",
+                "0190a000-0000-7000-8000-000000000005",
+              ],
+            },
             erasedAt: { not: null },
           },
           select: { id: true, image: true, profileDisplayImage: true },
@@ -356,27 +386,39 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
   });
 
   it("deletes a minutes-old intro video and cover copy of an erased consultant", async () => {
-    const intro = `intro/cp9/${G}.${C}.mp4`;
-    const cover = `covers/cp9/${G}.${C}.png`;
+    const intro = `intro/0190a000-0000-7000-8000-000000000008/${G}.${C}.mp4`;
+    const cover = `covers/0190a000-0000-7000-8000-000000000008/${G}.${C}.png`;
     bucketFiles["profile-media"] = [
-      ["covers/cp1/cur.jpg", OLD],
-      ["intro/cp1/cur.mp4", OLD],
-      ["covers/cp2/cur.jpg", OLD],
-      ["intro/cp2/cur.mp4", OLD],
+      ["covers/0190a000-0000-7000-8000-000000000006/cur.jpg", OLD],
+      ["intro/0190a000-0000-7000-8000-000000000006/cur.mp4", OLD],
+      ["covers/0190a000-0000-7000-8000-000000000007/cur.jpg", OLD],
+      ["intro/0190a000-0000-7000-8000-000000000007/cur.mp4", OLD],
       [intro, minutesAgo(5)],
       [cover, minutesAgo(5)],
     ];
-    consultantProfiles.push(
+    expertProfiles.push(
       {
-        coverImagePath: url("profile-media", "covers/cp1/cur.jpg"),
-        videoIntroPath: url("profile-media", "intro/cp1/cur.mp4"),
+        coverImagePath: url(
+          "profile-media",
+          "covers/0190a000-0000-7000-8000-000000000006/cur.jpg",
+        ),
+        videoIntroPath: url(
+          "profile-media",
+          "intro/0190a000-0000-7000-8000-000000000006/cur.mp4",
+        ),
       },
       {
-        coverImagePath: url("profile-media", "covers/cp2/cur.jpg"),
-        videoIntroPath: url("profile-media", "intro/cp2/cur.mp4"),
+        coverImagePath: url(
+          "profile-media",
+          "covers/0190a000-0000-7000-8000-000000000007/cur.jpg",
+        ),
+        videoIntroPath: url(
+          "profile-media",
+          "intro/0190a000-0000-7000-8000-000000000007/cur.mp4",
+        ),
       },
     );
-    mockErasedProfiles.set("cp9", {});
+    mockErasedProfiles.set("0190a000-0000-7000-8000-000000000008", {});
 
     const result = await reconcileDocumentStorage();
 
@@ -392,11 +434,17 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
         refused: null,
       }),
     );
-    expect(ownerReads("consultantProfile")).toEqual([
+    expect(ownerReads("expertProfile")).toEqual([
       [
         {
           where: {
-            id: { in: ["cp1", "cp2", "cp9"] },
+            id: {
+              in: [
+                "0190a000-0000-7000-8000-000000000006",
+                "0190a000-0000-7000-8000-000000000007",
+                "0190a000-0000-7000-8000-000000000008",
+              ],
+            },
             user: { erasedAt: { not: null } },
           },
           select: { id: true, coverImagePath: true, videoIntroPath: true },
@@ -408,16 +456,22 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
   it("keeps a live owner's orphan until it is 7 days old", async () => {
     bucketFiles["profile-images"] = [
       ...referencedAvatars(),
-      [`avatars/u8/${G}.${C}.png`, minutesAgo(5)],
-      [`avatars/u8/${G}.${G}.png`, daysAgo(6)],
-      ["avatars/u8/old.png", daysAgo(8)],
+      [
+        `avatars/0190a000-0000-7000-8000-000000000004/${G}.${C}.png`,
+        minutesAgo(5),
+      ],
+      [
+        `avatars/0190a000-0000-7000-8000-000000000004/${G}.${G}.png`,
+        daysAgo(6),
+      ],
+      ["avatars/0190a000-0000-7000-8000-000000000004/old.png", daysAgo(8)],
     ];
 
     const result = await reconcileDocumentStorage();
 
     expect(mockRemoveObjects).toHaveBeenCalledTimes(1);
     expect(mockRemoveObjects).toHaveBeenCalledWith("profile-images", [
-      "avatars/u8/old.png",
+      "avatars/0190a000-0000-7000-8000-000000000004/old.png",
     ]);
     expect(result.imageBuckets).toContainEqual(
       expect.objectContaining({
@@ -432,12 +486,18 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
     bucketFiles["profile-images"] = [
       ...referencedAvatars(),
       // No user row answers for this id.
-      [`avatars/gone/${G}.${C}.png`, minutesAgo(5)],
+      [
+        `avatars/0190a000-0000-7000-8000-000000000009/${G}.${C}.png`,
+        minutesAgo(5),
+      ],
       // Outside every owner's folder.
       ["stray.png", minutesAgo(5)],
-      [`avatars/u9/nested/${G}.png`, minutesAgo(5)],
+      [
+        `avatars/0190a000-0000-7000-8000-000000000005/nested/${G}.png`,
+        minutesAgo(5),
+      ],
     ];
-    mockErasedUsers.set("u9", {});
+    mockErasedUsers.set("0190a000-0000-7000-8000-000000000005", {});
 
     const result = await reconcileDocumentStorage();
 
@@ -454,7 +514,14 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
       [
         {
           where: {
-            id: { in: ["u1", "u2", "u3", "gone"] },
+            id: {
+              in: [
+                "0190a000-0000-7000-8000-000000000001",
+                "0190a000-0000-7000-8000-000000000002",
+                "0190a000-0000-7000-8000-000000000003",
+                "0190a000-0000-7000-8000-000000000009",
+              ],
+            },
             erasedAt: { not: null },
           },
           select: { id: true, image: true, profileDisplayImage: true },
@@ -469,9 +536,9 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
   ])(
     "deletes the only file of a bucket when it is an erased owner's, %s old",
     async (_age, createdAt) => {
-      const crashed = `avatars/u9/${G}.${C}.png`;
+      const crashed = `avatars/0190a000-0000-7000-8000-000000000005/${G}.${C}.png`;
       bucketFiles["profile-images"] = [[crashed, createdAt]];
-      mockErasedUsers.set("u9", {});
+      mockErasedUsers.set("0190a000-0000-7000-8000-000000000005", {});
 
       const result = await reconcileDocumentStorage();
 
@@ -494,18 +561,21 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
   );
 
   it("deletes the erased owner's file and refuses the ordinary orphans when they are more than half, reporting the run once", async () => {
-    const crashed = `avatars/u9/${G}.${C}.png`;
+    const crashed = `avatars/0190a000-0000-7000-8000-000000000005/${G}.${C}.png`;
     bucketFiles["profile-images"] = [
-      ["avatars/u1/cur.png", OLD],
-      ["avatars/u2/old.png", OLD],
-      ["avatars/u3/old.png", OLD],
+      ["avatars/0190a000-0000-7000-8000-000000000001/cur.png", OLD],
+      ["avatars/0190a000-0000-7000-8000-000000000002/old.png", OLD],
+      ["avatars/0190a000-0000-7000-8000-000000000003/old.png", OLD],
       [crashed, minutesAgo(5)],
     ];
     users.push({
-      image: url("profile-images", "avatars/u1/cur.png"),
+      image: url(
+        "profile-images",
+        "avatars/0190a000-0000-7000-8000-000000000001/cur.png",
+      ),
       profileDisplayImage: null,
     });
-    mockErasedUsers.set("u9", {});
+    mockErasedUsers.set("0190a000-0000-7000-8000-000000000005", {});
 
     const result = await reconcileDocumentStorage();
 
@@ -524,13 +594,13 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
   });
 
   it("deletes only the erased owner's file in a bucket no row names", async () => {
-    const crashed = `avatars/u9/${G}.${C}.png`;
+    const crashed = `avatars/0190a000-0000-7000-8000-000000000005/${G}.${C}.png`;
     bucketFiles["profile-images"] = [
       [crashed, minutesAgo(5)],
-      ["avatars/u2/old.png", OLD],
-      ["display/u3/old.png", OLD],
+      ["avatars/0190a000-0000-7000-8000-000000000002/old.png", OLD],
+      ["display/0190a000-0000-7000-8000-000000000003/old.png", OLD],
     ];
-    mockErasedUsers.set("u9", {});
+    mockErasedUsers.set("0190a000-0000-7000-8000-000000000005", {});
 
     const result = await reconcileDocumentStorage();
 
@@ -547,9 +617,9 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
   });
 
   it("keeps an erased owner's objects that the owner's own columns still name, whatever the bucket-wide references say", async () => {
-    const avatar = `avatars/u9/${G}.${C}.png`;
-    const display = `display/u9/${G}.${C}.png`;
-    const stray = `avatars/u9/${C}.${G}.png`;
+    const avatar = `avatars/0190a000-0000-7000-8000-000000000005/${G}.${C}.png`;
+    const display = `display/0190a000-0000-7000-8000-000000000005/${G}.${C}.png`;
+    const stray = `avatars/0190a000-0000-7000-8000-000000000005/${C}.${G}.png`;
     bucketFiles["profile-images"] = [
       ...referencedAvatars(),
       [avatar, minutesAgo(5)],
@@ -557,7 +627,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
       [stray, minutesAgo(5)],
     ];
     // Only the owner's own read names them; the bucket-wide read misses them.
-    mockErasedUsers.set("u9", {
+    mockErasedUsers.set("0190a000-0000-7000-8000-000000000005", {
       image: url("profile-images", avatar),
       profileDisplayImage: url("profile-images", display),
     });
@@ -577,13 +647,13 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
   });
 
   it("keeps an erased consultant's intro video its own row still names", async () => {
-    const intro = `intro/cp9/${G}.${C}.mp4`;
-    const cover = `covers/cp9/${G}.${C}.png`;
+    const intro = `intro/0190a000-0000-7000-8000-000000000008/${G}.${C}.mp4`;
+    const cover = `covers/0190a000-0000-7000-8000-000000000008/${G}.${C}.png`;
     bucketFiles["profile-media"] = [
       [intro, minutesAgo(5)],
       [cover, minutesAgo(5)],
     ];
-    mockErasedProfiles.set("cp9", {
+    mockErasedProfiles.set("0190a000-0000-7000-8000-000000000008", {
       videoIntroPath: url("profile-media", intro),
     });
 
@@ -603,17 +673,20 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
   it("deletes no erased owner's object when the owner read fails, still sweeps the ordinary orphans, and says so", async () => {
     bucketFiles["profile-images"] = [
       ...referencedAvatars(),
-      [`avatars/u9/${G}.${C}.png`, minutesAgo(5)],
-      ["avatars/u8/old.png", daysAgo(8)],
+      [
+        `avatars/0190a000-0000-7000-8000-000000000005/${G}.${C}.png`,
+        minutesAgo(5),
+      ],
+      ["avatars/0190a000-0000-7000-8000-000000000004/old.png", daysAgo(8)],
     ];
-    mockErasedUsers.set("u9", {});
+    mockErasedUsers.set("0190a000-0000-7000-8000-000000000005", {});
     mockOwnerRead.error = new Error("connection reset");
 
     const result = await reconcileDocumentStorage();
 
     expect(mockRemoveObjects).toHaveBeenCalledTimes(1);
     expect(mockRemoveObjects).toHaveBeenCalledWith("profile-images", [
-      "avatars/u8/old.png",
+      "avatars/0190a000-0000-7000-8000-000000000004/old.png",
     ]);
     expect(result.imageBuckets).toContainEqual(
       expect.objectContaining({
@@ -631,25 +704,34 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
 describe("resolveImageReferences", () => {
   it("counts a value it cannot parse into the bucket and matches nothing with it", () => {
     const refs = resolveImageReferences(SUPABASE, "profile-images", [
-      url("profile-images", "avatars/u1/a.png"),
+      url(
+        "profile-images",
+        "avatars/0190a000-0000-7000-8000-000000000001/a.png",
+      ),
       "https://lh3.googleusercontent.com/a/photo",
-      url("plan-images", "avatars/u1/b.png"),
+      url("plan-images", "avatars/0190a000-0000-7000-8000-000000000001/b.png"),
     ]);
-    expect([...refs.paths]).toEqual(["avatars/u1/a.png"]);
+    expect([...refs.paths]).toEqual([
+      "avatars/0190a000-0000-7000-8000-000000000001/a.png",
+    ]);
     expect(refs.unparseable).toBe(2);
   });
 });
 
 describe("reconcileDocumentStorage over the public image buckets", () => {
   it("sweeps one orphan, refuses two guarded buckets, and reports the run once", async () => {
-    const referenced = ["u1", "u4", "u5", "u6", "u7"].map(
-      (u) => `avatars/${u}/cur.png`,
-    );
+    const referenced = [
+      "0190a000-0000-7000-8000-000000000001",
+      "u4",
+      "u5",
+      "u6",
+      "u7",
+    ].map((u) => `avatars/${u}/cur.png`);
     bucketFiles["profile-images"] = [
       ...referenced.map((p): [string, string] => [p, OLD]),
-      ["display/u1/cur.png", OLD],
-      ["avatars/u2/young.png", YOUNG],
-      ["avatars/u3/orphan.png", OLD],
+      ["display/0190a000-0000-7000-8000-000000000001/cur.png", OLD],
+      ["avatars/0190a000-0000-7000-8000-000000000002/young.png", YOUNG],
+      ["avatars/0190a000-0000-7000-8000-000000000003/orphan.png", OLD],
     ];
     users.push(
       ...referenced.map((p) => ({
@@ -658,12 +740,15 @@ describe("reconcileDocumentStorage over the public image buckets", () => {
       })),
       {
         image: "https://lh3.googleusercontent.com/a/photo",
-        profileDisplayImage: url("profile-images", "display/u1/cur.png"),
+        profileDisplayImage: url(
+          "profile-images",
+          "display/0190a000-0000-7000-8000-000000000001/cur.png",
+        ),
       },
       // Another project's URL for the orphan's path must not protect it.
       {
         image:
-          "https://old.supabase.co/storage/v1/object/public/profile-images/avatars/u3/orphan.png",
+          "https://old.supabase.co/storage/v1/object/public/profile-images/avatars/0190a000-0000-7000-8000-000000000003/orphan.png",
         profileDisplayImage: null,
       },
     );
@@ -685,7 +770,7 @@ describe("reconcileDocumentStorage over the public image buckets", () => {
 
     expect(mockRemoveObjects).toHaveBeenCalledTimes(1);
     expect(mockRemoveObjects).toHaveBeenCalledWith("profile-images", [
-      "avatars/u3/orphan.png",
+      "avatars/0190a000-0000-7000-8000-000000000003/orphan.png",
     ]);
     expect(result.imageBuckets).toEqual([
       expect.objectContaining({
@@ -760,13 +845,16 @@ describe("reconcileDocumentStorage over the public image buckets", () => {
 
   it("deletes nothing in a bucket whose removal is not confirmed, and says so", async () => {
     bucketFiles["profile-images"] = [
-      ["avatars/u1/cur.png", OLD],
+      ["avatars/0190a000-0000-7000-8000-000000000001/cur.png", OLD],
       ["avatars/u4/cur.png", OLD],
-      ["avatars/u3/orphan.png", OLD],
+      ["avatars/0190a000-0000-7000-8000-000000000003/orphan.png", OLD],
     ];
     users.push(
       {
-        image: url("profile-images", "avatars/u1/cur.png"),
+        image: url(
+          "profile-images",
+          "avatars/0190a000-0000-7000-8000-000000000001/cur.png",
+        ),
         profileDisplayImage: null,
       },
       {
@@ -789,21 +877,33 @@ describe("reconcileDocumentStorage over the public image buckets", () => {
 describe("reconcileDocumentStorage over profile-media", () => {
   it("keeps the cover images and intro videos rows name and deletes an old unreferenced one", async () => {
     bucketFiles["profile-media"] = [
-      ["covers/cp1/cur.jpg", OLD],
-      ["intro/cp1/cur.mp4", OLD],
-      ["covers/cp2/cur.png", OLD],
-      ["intro/cp2/cur.mp4", OLD],
-      ["intro/cp1/replaced.mp4", OLD],
+      ["covers/0190a000-0000-7000-8000-000000000006/cur.jpg", OLD],
+      ["intro/0190a000-0000-7000-8000-000000000006/cur.mp4", OLD],
+      ["covers/0190a000-0000-7000-8000-000000000007/cur.png", OLD],
+      ["intro/0190a000-0000-7000-8000-000000000007/cur.mp4", OLD],
+      ["intro/0190a000-0000-7000-8000-000000000006/replaced.mp4", OLD],
       ["intro/cp3/uncommitted.mp4", YOUNG],
     ];
-    consultantProfiles.push(
+    expertProfiles.push(
       {
-        coverImagePath: url("profile-media", "covers/cp1/cur.jpg"),
-        videoIntroPath: url("profile-media", "intro/cp1/cur.mp4"),
+        coverImagePath: url(
+          "profile-media",
+          "covers/0190a000-0000-7000-8000-000000000006/cur.jpg",
+        ),
+        videoIntroPath: url(
+          "profile-media",
+          "intro/0190a000-0000-7000-8000-000000000006/cur.mp4",
+        ),
       },
       {
-        coverImagePath: url("profile-media", "covers/cp2/cur.png"),
-        videoIntroPath: url("profile-media", "intro/cp2/cur.mp4"),
+        coverImagePath: url(
+          "profile-media",
+          "covers/0190a000-0000-7000-8000-000000000007/cur.png",
+        ),
+        videoIntroPath: url(
+          "profile-media",
+          "intro/0190a000-0000-7000-8000-000000000007/cur.mp4",
+        ),
       },
     );
 
@@ -811,7 +911,7 @@ describe("reconcileDocumentStorage over profile-media", () => {
 
     expect(mockRemoveObjects).toHaveBeenCalledTimes(1);
     expect(mockRemoveObjects).toHaveBeenCalledWith("profile-media", [
-      "intro/cp1/replaced.mp4",
+      "intro/0190a000-0000-7000-8000-000000000006/replaced.mp4",
     ]);
     expect(result.imageBuckets).toContainEqual(
       expect.objectContaining({
@@ -826,8 +926,8 @@ describe("reconcileDocumentStorage over profile-media", () => {
 
   it("deletes nothing when no row names any of its objects", async () => {
     bucketFiles["profile-media"] = [
-      ["covers/cp1/a.jpg", OLD],
-      ["intro/cp1/a.mp4", OLD],
+      ["covers/0190a000-0000-7000-8000-000000000006/a.jpg", OLD],
+      ["intro/0190a000-0000-7000-8000-000000000006/a.mp4", OLD],
     ];
     const result = await reconcileDocumentStorage();
     expect(mockRemoveObjects).not.toHaveBeenCalled();
@@ -841,12 +941,15 @@ describe("reconcileDocumentStorage over profile-media", () => {
 
   it("deletes nothing when more than half the bucket looks orphaned", async () => {
     bucketFiles["profile-media"] = [
-      ["covers/cp1/cur.jpg", OLD],
-      ["intro/cp1/old1.mp4", OLD],
-      ["intro/cp1/old2.mp4", OLD],
+      ["covers/0190a000-0000-7000-8000-000000000006/cur.jpg", OLD],
+      ["intro/0190a000-0000-7000-8000-000000000006/old1.mp4", OLD],
+      ["intro/0190a000-0000-7000-8000-000000000006/old2.mp4", OLD],
     ];
-    consultantProfiles.push({
-      coverImagePath: url("profile-media", "covers/cp1/cur.jpg"),
+    expertProfiles.push({
+      coverImagePath: url(
+        "profile-media",
+        "covers/0190a000-0000-7000-8000-000000000006/cur.jpg",
+      ),
       videoIntroPath: null,
     });
     const result = await reconcileDocumentStorage();
@@ -873,14 +976,19 @@ describe("planStagingSweep", () => {
     expect(
       planStagingSweep(
         [
-          file("profile-images/avatars/u1/old.png", hoursAgo(25)),
+          file(
+            "profile-images/avatars/0190a000-0000-7000-8000-000000000001/old.png",
+            hoursAgo(25),
+          ),
           file("plan-images/class-plans/p1/young.png", hoursAgo(23)),
           file("organization-images/logos/o1/undated.png"),
         ],
         now,
         10,
       ),
-    ).toEqual(["profile-images/avatars/u1/old.png"]);
+    ).toEqual([
+      "profile-images/avatars/0190a000-0000-7000-8000-000000000001/old.png",
+    ]);
   });
 
   it("caps the deletions of one run", () => {
@@ -894,7 +1002,10 @@ describe("planStagingSweep", () => {
 describe("reconcileDocumentStorage over upload-staging", () => {
   it("deletes only staged objects older than 24 hours, with no reference lookup", async () => {
     bucketFiles["upload-staging"] = [
-      ["profile-images/avatars/u1/stale.png", OLD],
+      [
+        "profile-images/avatars/0190a000-0000-7000-8000-000000000001/stale.png",
+        OLD,
+      ],
       ["plan-images/class-plans/p1/fresh.png", YOUNG],
     ];
 
@@ -902,7 +1013,7 @@ describe("reconcileDocumentStorage over upload-staging", () => {
 
     expect(mockRemoveObjects).toHaveBeenCalledTimes(1);
     expect(mockRemoveObjects).toHaveBeenCalledWith("upload-staging", [
-      "profile-images/avatars/u1/stale.png",
+      "profile-images/avatars/0190a000-0000-7000-8000-000000000001/stale.png",
     ]);
     expect(result.uploadStaging).toEqual({
       listed: 2,
@@ -915,17 +1026,26 @@ describe("reconcileDocumentStorage over upload-staging", () => {
 
   it("deletes a stale staged intro video and cover, and keeps a young staged video", async () => {
     bucketFiles["upload-staging"] = [
-      ["profile-media/intro/cp1/stale.mp4", OLD],
-      ["profile-media/covers/cp1/stale.png", OLD],
-      ["profile-media/intro/cp2/fresh.mp4", YOUNG],
+      [
+        "profile-media/intro/0190a000-0000-7000-8000-000000000006/stale.mp4",
+        OLD,
+      ],
+      [
+        "profile-media/covers/0190a000-0000-7000-8000-000000000006/stale.png",
+        OLD,
+      ],
+      [
+        "profile-media/intro/0190a000-0000-7000-8000-000000000007/fresh.mp4",
+        YOUNG,
+      ],
     ];
 
     const result = await reconcileDocumentStorage();
 
     expect(mockRemoveObjects).toHaveBeenCalledTimes(1);
     expect(mockRemoveObjects).toHaveBeenCalledWith("upload-staging", [
-      "profile-media/intro/cp1/stale.mp4",
-      "profile-media/covers/cp1/stale.png",
+      "profile-media/intro/0190a000-0000-7000-8000-000000000006/stale.mp4",
+      "profile-media/covers/0190a000-0000-7000-8000-000000000006/stale.png",
     ]);
     expect(result.uploadStaging).toEqual({
       listed: 3,
@@ -936,8 +1056,14 @@ describe("reconcileDocumentStorage over upload-staging", () => {
 
   it("reports a staging delete Storage did not confirm once per run", async () => {
     bucketFiles["upload-staging"] = [
-      ["profile-images/avatars/u1/a.png", OLD],
-      ["profile-images/avatars/u2/b.png", OLD],
+      [
+        "profile-images/avatars/0190a000-0000-7000-8000-000000000001/a.png",
+        OLD,
+      ],
+      [
+        "profile-images/avatars/0190a000-0000-7000-8000-000000000002/b.png",
+        OLD,
+      ],
     ];
     mockRemoveObjects.mockResolvedValueOnce(false);
 
@@ -965,8 +1091,10 @@ describe("reconcileDocumentStorage over upload-staging", () => {
         { name: "verification", folder: true },
         { name: "appointments", folder: true },
       ],
-      "documents/verification": [{ name: "u1", folder: true }],
-      "documents/verification/u1": [
+      "documents/verification": [
+        { name: "0190a000-0000-7000-8000-000000000001", folder: true },
+      ],
+      "documents/verification/0190a000-0000-7000-8000-000000000001": [
         { name: "11111111-2222-4333-8444-555555555555.pdf", created_at: OLD },
         { name: "22222222-2222-4333-8444-555555555555.pdf", created_at: YOUNG },
       ],
@@ -983,7 +1111,7 @@ describe("reconcileDocumentStorage over upload-staging", () => {
     try {
       const result = await reconcileDocumentStorage();
       expect(mockRemoveObjects).toHaveBeenCalledWith("upload-staging", [
-        "documents/verification/u1/11111111-2222-4333-8444-555555555555.pdf",
+        "documents/verification/0190a000-0000-7000-8000-000000000001/11111111-2222-4333-8444-555555555555.pdf",
         "documents/appointments/apt-1/consultee-p1/33333333-2222-4333-8444-555555555555.pdf",
         "profile-images/avatars/44444444-2222-4333-8444-555555555555.png",
       ]);

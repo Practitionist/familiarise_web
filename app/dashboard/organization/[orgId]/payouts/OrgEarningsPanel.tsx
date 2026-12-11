@@ -27,7 +27,7 @@ interface OrgEarningRow {
   grossAmountPaise: number;
   platformFeePaise: number;
   orgSharePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   refundedAmountPaise: number;
   createdAt: string;
 }
@@ -77,7 +77,7 @@ const columns: ResponsiveColumn<OrgEarningRow>[] = [
     key: "expert",
     header: "Expert share",
     className: "tabular-nums text-muted-foreground",
-    cell: (r) => formatCurrencyAmount(r.consultantSharePaise, r.currency),
+    cell: (r) => formatCurrencyAmount(r.expertSharePaise, r.currency),
   },
   {
     key: "status",

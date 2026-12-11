@@ -14,6 +14,7 @@ import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { keysetCsvStream, keysetWhere } from "@/lib/csv/keyset-export";
 import { formatInvoiceDate } from "@/lib/time/invoice-date";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const INVOICE_EXPORT_COLUMNS = 14;
 // Issue and due dates are India calendar dates; paid_at is the payment's UTC instant.
@@ -45,7 +46,6 @@ export async function GET(
     id: string;
     invoiceNumber: string;
     status: string;
-    displayCurrency: string;
     subtotalPaise: number;
     igstPaise: number;
     cgstPaise: number;
@@ -79,7 +79,6 @@ export async function GET(
           id: true,
           invoiceNumber: true,
           status: true,
-          displayCurrency: true,
           subtotalPaise: true,
           igstPaise: true,
           cgstPaise: true,
@@ -107,7 +106,7 @@ export async function GET(
     rowToCells: (r) => [
       r.invoiceNumber,
       r.status,
-      r.displayCurrency,
+      SETTLEMENT_CURRENCY,
       r.subtotalPaise.toString(),
       r.igstPaise.toString(),
       r.cgstPaise.toString(),

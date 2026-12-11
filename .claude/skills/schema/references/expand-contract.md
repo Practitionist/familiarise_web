@@ -357,30 +357,16 @@ Other contract rules:
   (Postgres 12 and later uses the validated check to skip the scan), then drop the
   check ([PostgreSQL 15 `ALTER TABLE`](https://www.postgresql.org/docs/15/sql-altertable.html)).
 
-### Worked example: this repository's Referral contract **(planned)**
+### Worked example: this repository's Referral contract
 
-The candidates for removal are `ReferralCode.referrerReward` and
-`ReferralCode.refereeReward` (both nullable `BigInt?` in `prisma/schema.prisma`)
-and some `ReferralStatus` values. Verify each with grep before acting; here is
-what the grep showed when this was written.
-
-- The two columns are no longer written: `prisma/seedFiles/13a-create-referral-codes.ts`
-  creates a `ReferralCode` with only `userId`, `code` and `isActive`, and the
-  `referralCode.create`/`update` calls in `lib/referrals/service.ts` do not set
-  them. They are still **declared** in three places that must change in release 1:
-  the `ReferralCodeRow` type in `lib/referrals/service.ts`, the `referralCode`
-  entry in `lib/prisma-extensions.ts`, and the money-column name pattern in
-  `scripts/ci/check-money-columns.ts`.
-- The enum values `QUALIFIED`, `REWARDED` and `FRAUDULENT` are **not unused**.
-  `REFERRAL_STATUS_BADGE` in `lib/labels/session-labels.ts` is a
-  `Record<ReferralStatus, ...>`, so every value needs an entry. `QUALIFIED_STATUSES`
-  and `REWARDED_STATUSES` in `components/dashboard/shared/ReferralsPage.tsx` use
-  `QUALIFIED` and `REWARDED`, and the seed `prisma/seedFiles/13a-create-referral-codes.ts`
-  creates referrals with those two. Removing any of the three values is a
-  code-and-data change, not a clean-up. Only remove one after a read-only row
-  count shows zero rows and the references above are gone.
-
-The four releases:
+`ReferralCode.referrerRewardPaise`, `ReferralCode.refereeRewardPaise` and the
+`ReferralStatus` values `QUALIFIED`, `REWARDED` and `FRAUDULENT` were the
+candidates for a four-release contract. The cutover rebuilds the database from
+the baseline, so no live row is carried across and the drill collapsed into one
+schema edit: the baseline drops the columns and the values together with the
+code, the label table and the seed that named them (`docs/prisma/04-baseline-drops.md`,
+DR-14). After the launch the drill below applies unchanged to the next such
+removal: verify each candidate with grep and a read-only row count first.
 
 | Release | What ships                                                                                                                                              |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
