@@ -3,6 +3,7 @@
 - **Status**: Accepted for review. Built in the pull request for issue #2770 part B ("OFFLINE convergence"), on top of pull request #3268 (merged), which added the Postgres fallback for jobs and the money gate.
 - **Date**: 2026-12-08
 - **Author**: Platform engineering
+- **Amended by**: [the Redis blip and absent key decision](./2026-12-11-maintenance-redis-blip-and-absent-key.md): an edge isolate whose refresh fails follows its last confirmed phase for one minute before it fails closed.
 - **Related**: issue #2770 (finding 1, "Maintenance convergence and the OFFLINE barrier"); tracker issue #3265 (section 1, rows "Redis outage" and "Infra scope"); [maintenance architecture](../maintenance/01-architecture.md); [DEGRADED and OFFLINE](../maintenance/02-degraded-vs-offline.md); [before maintenance](../maintenance/05-pre-maintenance-checklist.md).
 - **Supersedes**: the three-minute edge cache and the one-minute job cache described in [the money gate and recovery reference](../finance/70-operations/03-maintenance-gate-and-recovery.md); and, in [the readiness decision](./2026-12-07-readiness-redis-fallback-fleet-switch.md) section 2, the job reader trusting Redis whenever it answers, with Postgres only on a Redis failure.
 

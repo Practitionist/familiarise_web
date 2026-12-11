@@ -253,7 +253,7 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
   });
   expect(await payoutOf(payout.id)).toMatchObject({
     status: "FAILED",
-    netAmountPaise: null,
+    netAmountPaise: SHARE,
     needsReconciliationAt: null,
   });
   expect(await earningOf(earning.earningId)).toMatchObject({
@@ -356,6 +356,26 @@ it("a payout the bank returns after it completed freezes the account it was sent
   });
   const next = await batch(host.expertProfileId);
   expect(next).toMatchObject({ payoutAccountId: other.id, amountPaise: SHARE });
+});
+
+it("an approved payout whose account was submitted again since is not sent; its earnings return to the next batch", async () => {
+  const { host, buyer, account } = await seedPayee();
+  const earning = await seedReadyEarning(host.expertProfileId, buyer.userId);
+  const payout = await batch(host.expertProfileId);
+  expect(payout.status).toBe("APPROVED");
+  await prisma.payoutAccount.update({
+    where: { id: account.id },
+    data: { payoutsAllowedFromAt: new Date(Date.now() + TWO_DAYS_MS) },
+  });
+
+  await processPayoutById(payout.id);
+
+  expect(createPayout).not.toHaveBeenCalled();
+  expect((await payoutOf(payout.id)).status).toBe("FAILED");
+  expect(await earningOf(earning.earningId)).toMatchObject({
+    status: "READY",
+    payoutId: null,
+  });
 });
 
 it("an owed refund leaves alone an open payout that was claimed before, with its earnings", async () => {

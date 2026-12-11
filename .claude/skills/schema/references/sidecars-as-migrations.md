@@ -1,10 +1,9 @@
 # Sidecars become migrations
 
-Today the CHECK constraints, triggers, partial indexes and views live in
-`prisma/sql/*.sql` and are replayed by `npm run db:sidecars` after every
-`db push` (`this-repo.md`). After the cutover (`runbook-cutover.md`) `db push`
-is gone, and these objects change only through Prisma migrations. This reference
-says how. The migration mechanics are in `prisma-mechanics.md`.
+Until the cutover the CHECK constraints, triggers, partial indexes and views
+lived in `prisma/sql/*.sql` and were replayed after every `db push`. Since
+12 December 2026 `db push` is gone, and these objects live in and change only
+through Prisma migrations (`this-repo.md`). This reference says how. The migration mechanics are in `prisma-mechanics.md`.
 
 ## Rules
 

@@ -61,7 +61,7 @@ Terse rules for agents. The human explanation is in `docs/support/` (start at `d
 - Recheck presenter grants after case selection. Revoked presenters get no detail; requester-only access gets a summary. Payment and CSAT require a current correspondence grant.
 - Never write a JS reconciler for a rule the sidecar already enforces (AGENTS.md §1.3); never add a second scheduler, Redis cron lock or `jobs/` wrapper for the sweep (AGENTS.md §1.1, §1.4).
 - Never capture to Sentry per row in a sweep arm; collect into `errors` and report once.
-- Never run `prisma db push`, `npm run db:*` or the DB race tier against the shared database.
+- Never run `prisma db push`, `npm run db:*` or the DB race tier against either hosted project (`familiarise-dev`, `familiarise-prod`).
 
 ## Back office
 

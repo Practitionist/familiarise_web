@@ -489,6 +489,45 @@ describe("reconcile-payment-status — SUCCEEDED routes through routeCapturedPay
     expect(prisma.payment.updateMany).not.toHaveBeenCalled();
   });
 
+  it("never routes a paid order whose only payment Razorpay refunded in full", async () => {
+    const bookingRow = {
+      ...pendingRow,
+      id: "pay-refunded",
+      paymentIntent: "order_refunded",
+      appointmentId: "appt-refunded",
+      appointment: { id: "appt-refunded", slotsOfAppointment: [] },
+    };
+    (prisma.payment.findMany as jest.Mock)
+      .mockResolvedValueOnce([bookingRow])
+      .mockResolvedValueOnce([]);
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ status: "paid" }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          items: [
+            {
+              id: "pay_refunded",
+              status: "refunded",
+              amount: 50000,
+              amount_refunded: 50000,
+              notes: {},
+            },
+          ],
+        }),
+      });
+
+    const res = await POST(request());
+    const body = await res.json();
+
+    expect(routeCapturedPayment).not.toHaveBeenCalled();
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
+    expect(body).toMatchObject({ skippedCount: 1, reconciledCount: 0 });
+  });
+
   it("refuses to stamp SUCCEEDED and records PAYMENT_RECONCILE_MISSING_BOOKING_CONTEXT when a booking lacks appointment and notes", async () => {
     const orphanRow = {
       ...pendingRow,
@@ -1206,6 +1245,64 @@ describe("reconcile-payment-status — a capture older than the reconcile window
     expect(JSON.stringify(paging.pages()[0])).toContain(
       "older than the reconcile window",
     );
+  });
+
+  it.each([
+    ["past the window", () => pastWindow([lateRow])],
+    [
+      "inside the window",
+      () =>
+        findMany
+          .mockResolvedValueOnce([
+            { ...lateRow, createdAt: new Date(Date.now() - DAY) },
+          ])
+          .mockResolvedValueOnce([]),
+    ],
+  ])(
+    "holds a capture %s that Razorpay already refunded in part, and pages it once",
+    async (_when, cohort) => {
+      const paging = acceptRowFailurePages();
+      const bodies = [];
+      for (let tick = 0; tick < 2; tick++) {
+        cohort();
+        razorpayCaptured({
+          id: "pay_late",
+          amount: 50000,
+          amount_refunded: 20000,
+          notes: {},
+          created_at: 1_764_000_000,
+        });
+        const res = await POST(request());
+        expect(res.status).toBe(207);
+        bodies.push(await res.json());
+      }
+
+      expect(routeCapturedPayment).not.toHaveBeenCalled();
+      expect(prisma.payment.updateMany).not.toHaveBeenCalled();
+      expect(bodies[0]).toMatchObject({
+        heldForRefund: ["pay-late"],
+        capturedOutsideWindow: [],
+        succeededCount: 0,
+        errors: [],
+      });
+      expect(bodies.map((b) => b.repeatFailures)).toEqual([0, 1]);
+      expect(paging.pages()).toHaveLength(1);
+      expect(JSON.stringify(paging.pages()[0])).toContain("already refunded");
+    },
+  );
+
+  it("routes a capture with nothing refunded", async () => {
+    pastWindow([lateRow]);
+    razorpayCaptured({
+      id: "pay_late",
+      amount: 50000,
+      amount_refunded: 0,
+      notes: {},
+    });
+
+    await reconcilePaymentStatus();
+
+    expect(routeCapturedPayment).toHaveBeenCalledTimes(1);
   });
 
   it("pages a past-window capture with no booking context once, without failing either run", async () => {

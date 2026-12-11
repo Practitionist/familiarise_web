@@ -7,6 +7,8 @@ import type { PaymentLegSource } from "@prisma/client";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import type { Tx } from "@/lib/prisma";
+import { sumPaise } from "@/lib/payments/utils/money";
+import { carveAccrualLeg } from "./overage-base-carve";
 import { transitionOverage } from "./overage-transitions";
 
 /** The legs an organisation's invoice bills, with the reversals that net them down. */
@@ -51,11 +53,55 @@ export async function assertDraftEqualsBookings(
   }
 }
 
+type ReleaseTx = Pick<
+  Tx,
+  "payment" | "paymentLeg" | "overageEvent" | "creditNote"
+>;
+
+/**
+ * Takes off each booking's accrual the overage bases members paid after the
+ * invoice was issued, which only its credit notes recorded. A booking already
+ * off the invoice is left alone, and none goes below what it still accrues.
+ */
+async function carveMemberPaidBases(
+  tx: ReleaseTx,
+  invoiceId: string,
+): Promise<void> {
+  const notes = await tx.creditNote.findMany({
+    where: { invoiceId, overageEventId: { not: null } },
+    select: {
+      totalPaise: true,
+      overageEvent: {
+        select: { payment: { select: { parentPaymentId: true } } },
+      },
+    },
+  });
+  for (const note of notes) {
+    const bookingId = note.overageEvent?.payment?.parentPaymentId;
+    if (!bookingId) continue;
+    const accrued = await tx.paymentLeg.aggregate({
+      where: {
+        paymentId: bookingId,
+        source: { in: INVOICE_ACCRUAL_SOURCES },
+      },
+      _sum: { amountPaise: true },
+    });
+    const paise = Math.min(note.totalPaise, sumPaise(accrued._sum.amountPaise));
+    if (paise <= 0) continue;
+    const cut = await tx.payment.updateMany({
+      where: { id: bookingId, billableToOrgInvoiceId: invoiceId },
+      data: { amountPaise: { decrement: paise } },
+    });
+    if (cut.count > 0) await carveAccrualLeg(tx, bookingId, paise);
+  }
+}
+
 /** Run in the transaction that ends the invoice; returns the bookings sent back to the next rollup. */
 export async function releaseInvoiceBookings(
-  tx: Pick<Tx, "payment" | "overageEvent">,
+  tx: ReleaseTx,
   invoiceId: string,
 ): Promise<number> {
+  await carveMemberPaidBases(tx, invoiceId);
   const released = await tx.payment.updateMany({
     where: { billableToOrgInvoiceId: invoiceId },
     data: { billableToOrgInvoiceId: null },

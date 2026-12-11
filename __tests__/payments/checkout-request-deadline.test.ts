@@ -197,7 +197,7 @@ function stages(
   priced: typeof PRICED = PRICED,
 ) {
   calculateAmountAndValidate.mockImplementation((...a: unknown[]) =>
-    stageTaking(ms.pricing ?? 50, priced, a[5] as TxOptions | undefined),
+    stageTaking(ms.pricing ?? 50, priced, a[4] as TxOptions | undefined),
   );
   revalidateInsideLock.mockImplementation((...a: unknown[]) =>
     stageTaking(ms.revalidate ?? 50, null, a[4] as TxOptions | undefined),
@@ -302,7 +302,7 @@ it("a slow pricing stage alone keeps its full limits, and the lock wait ends at 
   const res = await POST(consultationCheckout());
 
   expect(res.status).toBe(200);
-  expect(calculateAmountAndValidate.mock.calls[0][5]).toEqual(
+  expect(calculateAmountAndValidate.mock.calls[0][4]).toEqual(
     CHECKOUT_PRE_COMMIT_TX_OPTIONS,
   );
   const lockBudget = (acquireCheckoutLock.mock.calls[0] as unknown[])[3] as {
